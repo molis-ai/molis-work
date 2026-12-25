@@ -663,7 +663,15 @@ export function eventDocumentClient(host: EventDocumentHost) {
 
   const references = host.references ? mountConcernReferences(documentPane, host.references, lifecycle.signal) : null;
   const conversations = host.references ? goalConversations(root, host.references, lifecycle.signal) : null;
-  const nameCited = () => { if (keepAlive()) references?.refresh(); };
+  /** The Goal's closed row says how many inputs it has and how many wait for the person: counted from the list, which accepting, adding and removing change in place. */
+  const countInputs = () => {
+    const article = root(), list = article?.querySelector("[data-goal-inputs]"), said = article?.querySelector("[data-goal-materials-entry] > span:nth-of-type(2)");
+    if (!list || !said) return;
+    const count = list.querySelectorAll("article").length, waiting = list.querySelectorAll("[data-placement-input-accept]").length;
+    const words = waiting ? globalThis.t.text("goals.event-document-ui.count-inputs-waiting", { count, waiting })
+      : count ? globalThis.t.text("goals.event-document-ui.count", { count }) : globalThis.t.text("goals.event-document-ui.create-link");
+    if (said.textContent !== words) said.textContent = words;
+  };
 
   document.addEventListener("click", (event) => {
     if (!keepAlive()) return;
@@ -688,7 +696,7 @@ export function eventDocumentClient(host: EventDocumentHost) {
       syncPanelPresence();
     });
   }, { signal: lifecycle.signal });
-  observer = new MutationObserver(nameCited);
+  observer = new MutationObserver(() => { if (keepAlive()) { references?.refresh(); countInputs(); } });
   observer.observe(documentPane, { childList: true, subtree: true });
 
   return {

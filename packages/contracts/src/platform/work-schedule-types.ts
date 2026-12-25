@@ -47,6 +47,8 @@ export interface WorkEvent {
   state?: StateRingState;
   /** It waits on the person. */
   needs_attention: boolean; open: OpenTarget | null;
+  /** Something settled or noted about its subject along the way, not the subject itself: the line of matters tells it among what happened, a list of what is done leaves it out. */
+  along_the_way?: true;
 }
 export interface WorkEventCollection {
   revision?: string;
@@ -66,7 +68,7 @@ export const OPEN_TARGET_SCHEMA = { type: "object", properties: { kind: { enum: 
 const WORK_EVENT_STATES: readonly StateRingState[] = /* @__PURE__ */ STATE_RING_FAMILIES.flatMap(family => [...family.states]);
 export const WORK_EVENT_SCHEMA = { type: "object", properties: { event_id: workEventId, event_kind: workEventId, subject: ACTION_SUBJECT_SCHEMA, occurred_at: workEventInstant, scheduled_at: workEventInstant, state: { enum: WORK_EVENT_STATES },
   placement: { enum: ["occurred", "active", "today"] }, category: { enum: ["personal", "organization"] }, title: workEventId, summary: workEventText, content: workEventText,
-  facts: { type: "array", items: { type: "array", items: workEventText, minItems: 2, maxItems: 2 } }, needs_attention: { type: "boolean" },
+  facts: { type: "array", items: { type: "array", items: workEventText, minItems: 2, maxItems: 2 } }, needs_attention: { type: "boolean" }, along_the_way: { const: true },
   open: { anyOf: [{ type: "null" }, OPEN_TARGET_SCHEMA] } },
   required: ["event_id", "subject", "occurred_at", "placement", "category", "title", "summary", "content", "facts", "needs_attention", "open"] };
 export const WORK_EVENT_SOURCE_SCHEMA = { type: "object", properties: { surface: workEventToken, title: workEventId, icon: workEventToken }, required: ["surface", "title", "icon"] };
@@ -128,8 +130,8 @@ export interface BackgroundTaskDecision {
   ask: string;
   /** Why it is asked. */
   why?: string;
-  /** What agreeing would change, one place a line. */
-  changes: Array<{ label: string; value: string; format?: "diff" }>;
+  /** What agreeing would change, one place a line. `exact`: the call as it will be sent, for whoever wants to check it; it is folded under the rest. */
+  changes: Array<{ label: string; value: string; format?: "diff" | "exact" }>;
   answers: BackgroundTaskAnswer[];
 }
 
@@ -190,7 +192,7 @@ const phrase = { type: "object", properties: { text: nonemptyText }, required: [
 const command = (roles: readonly string[]) => ({ type: "object", properties: { role: { enum: roles }, action: ACTION_REFERENCE_SCHEMA, input: { type: "object" }, summary: bgText },
   required: ["role", "action", "input", "summary"] });
 export const BACKGROUND_TASK_DECISION_SCHEMA = { type: "object", properties: { id: bgId, reference: REVIEW_REFERENCE_SCHEMA, ask: nonemptyText, why: nonemptyText,
-  changes: { type: "array", items: { type: "object", properties: { label: nonemptyText, value: bgText, format: { const: "diff" } }, required: ["label", "value"] } },
+  changes: { type: "array", items: { type: "object", properties: { label: nonemptyText, value: bgText, format: { enum: ["diff", "exact"] } }, required: ["label", "value"] } },
   answers: { type: "array", items: command(["approve", "revise", "reject"]) } }, required: ["id", "ask", "changes", "answers"] };
 const BACKGROUND_TASK_STATES: readonly StateRingState[] = /* @__PURE__ */ STATE_RING_FAMILIES.flatMap(family => [...family.states]);
 export const BACKGROUND_TASK_SCHEMA = { type: "object", properties: {
@@ -617,12 +619,26 @@ export function defineWorkExecutorActions(options: Readonly<Record<WorkExecutorR
  * Manifest with exactly these schemas (`validatePresentationDeclaration`), so a plugin cannot offer another owner's kind.
  */
 
-/** 「建成 xx」「变成 xx」: make one object named so; the same `request_id` gives the same object, so a retried call makes one. */
-export interface WorkItemCreateInput { name: string; request_id: string }
+/** Whether 「建成 xx」 takes the day the object is for (`item.date`): asked of the person, never filled in for them. */
+export type WorkItemDate = "optional" | "required";
+/**
+ * 「建成 xx」「变成 xx」: make one object named so; the same `request_id` gives the same object, so a retried call makes one. `date` is a
+ * local day (`YYYY-MM-DD`), sent only to a source whose declaration says it takes one.
+ */
+export interface WorkItemCreateInput { name: string; request_id: string; date?: string }
 export interface WorkItemCreateResult { subject: ActionSubject }
+/** The person says one object is done, or is not after all, wherever it is shown; the owner marks it so by its own rules. */
+export interface WorkItemCompleteInput { subject: ActionSubject; completed: boolean }
+export interface WorkItemCompleteResult { subject: ActionSubject }
 /** The owner's own relation: what in this plugin belongs with this object (a Goal's documents). */
 export interface WorkItemRelatedInput { subject: ActionSubject }
 export interface WorkItemRelatedResult { subjects: ActionSubject[] }
+/**
+ * What belongs to a work item itself, whoever made the item, because its owner keeps that relation (a conversation opened in it). Asked once
+ * for many items; an item nothing of the owner's belongs to may be left out of the answer.
+ */
+export interface WorkItemBelongingInput { item_ids: string[] }
+export interface WorkItemBelongingResult { items: Array<{ item_id: string; subjects: ActionSubject[] }> }
 /**
  * The next step for each object, asked once for many. `text` starts with a verb; `waiting_on` says what is missing or whom it waits on;
  * `start` is one of the owner's own actions with its input, and the mainline service refuses one naming another provider.
@@ -633,10 +649,18 @@ export interface WorkItemNextResult { items: Array<{ subject: ActionSubject; nex
 
 const workItemText = { type: "string", minLength: 1 } as const;
 export const WORK_ITEM_CREATE_INPUT_SCHEMA = { type: "object", properties: { name: workItemText, request_id: workItemText }, required: ["name", "request_id"] } as const;
+/** What a source that takes the day accepts besides (`WorkItemDate`). */
+const workItemDated = (date: WorkItemDate) => ({ ...WORK_ITEM_CREATE_INPUT_SCHEMA, properties: { ...WORK_ITEM_CREATE_INPUT_SCHEMA.properties, date: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" } },
+  required: [...WORK_ITEM_CREATE_INPUT_SCHEMA.required, ...(date === "required" ? ["date"] : [])] }) as const;
+export const WORK_ITEM_COMPLETE_INPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, completed: { type: "boolean" } }, required: ["subject", "completed"] } as const;
+export const WORK_ITEM_COMPLETE_OUTPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA }, required: ["subject"] } as const;
 export const WORK_ITEM_CREATE_OUTPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA }, required: ["subject"] } as const;
 export const WORK_ITEM_RELATED_INPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA }, required: ["subject"] } as const;
 export const WORK_ITEM_RELATED_OUTPUT_SCHEMA = { type: "object", properties: { subjects: { type: "array", items: ACTION_SUBJECT_SCHEMA } },
   required: ["subjects"] } as const;
+const WORK_ITEM_BELONGING_INPUT_SCHEMA = { type: "object", properties: { item_ids: { type: "array", minItems: 1, items: workItemText } }, required: ["item_ids"] } as const;
+const WORK_ITEM_BELONGING_OUTPUT_SCHEMA = { type: "object", properties: { items: { type: "array", items: { type: "object",
+  properties: { item_id: workItemText, subjects: { type: "array", items: ACTION_SUBJECT_SCHEMA } }, required: ["item_id", "subjects"] } } }, required: ["items"] } as const;
 export const WORK_ITEM_NEXT_INPUT_SCHEMA = { type: "object", properties: { subjects: { type: "array", minItems: 1, items: ACTION_SUBJECT_SCHEMA } },
   required: ["subjects"] } as const;
 export const WORK_ITEM_NEXT_STEP_SCHEMA = { type: "object", properties: { text: { type: "string", minLength: 1 },
@@ -647,9 +671,10 @@ export const WORK_ITEM_NEXT_OUTPUT_SCHEMA = { type: "object", properties: { item
   properties: { subject: ACTION_SUBJECT_SCHEMA, next: { anyOf: [{ type: "null" }, WORK_ITEM_NEXT_STEP_SCHEMA] } }, required: ["subject", "next"] } } },
   required: ["items"] } as const;
 
-/** The three parts a declaration may name, with the schemas each has to keep (`protocolSchemaFits`). */
+/** The parts a declaration may name, with the schemas each has to keep (`protocolSchemaFits`). */
 export const WORK_ITEM_PARTS = {
   create: { operation: "command", input_schema: WORK_ITEM_CREATE_INPUT_SCHEMA, output_schema: WORK_ITEM_CREATE_OUTPUT_SCHEMA },
+  complete: { operation: "command", input_schema: WORK_ITEM_COMPLETE_INPUT_SCHEMA, output_schema: WORK_ITEM_COMPLETE_OUTPUT_SCHEMA },
   related: { operation: "query", input_schema: WORK_ITEM_RELATED_INPUT_SCHEMA, output_schema: WORK_ITEM_RELATED_OUTPUT_SCHEMA },
   next: { operation: "query", input_schema: WORK_ITEM_NEXT_INPUT_SCHEMA, output_schema: WORK_ITEM_NEXT_OUTPUT_SCHEMA },
 } as const;
@@ -659,10 +684,17 @@ type Audience = "user" | "agent" | "workflow" | "mcp" | "plugin";
 interface WorkItemActionOptions { kind: string; title: string; description: string; permissions: string[]; audiences?: Audience[] }
 
 /** 「建成 xx」: the owner makes one object of `kind`; called as the person (or an Agent the person runs), never as a workflow. */
-export function defineItemCreateAction(capabilityId: string, options: WorkItemActionOptions): ActionDefinition<WorkItemCreateInput, WorkItemCreateResult> {
+export function defineItemCreateAction(capabilityId: string, options: WorkItemActionOptions & { date?: WorkItemDate }): ActionDefinition<WorkItemCreateInput, WorkItemCreateResult> {
   return { capability_id: capabilityId, operation: "command", action: { title: options.title, description: options.description, kind: "operation", scope: "project",
     scheduling: "concurrent", effect: "local_write", audiences: options.audiences ?? ["user", "agent", "mcp"], permissions: options.permissions, subject_kinds: [options.kind],
-    input_schema: inputSchemaFor<WorkItemCreateInput>()(WORK_ITEM_CREATE_INPUT_SCHEMA), output_schema: WORK_ITEM_CREATE_OUTPUT_SCHEMA } };
+    input_schema: options.date ? workItemDated(options.date) : WORK_ITEM_CREATE_INPUT_SCHEMA, output_schema: WORK_ITEM_CREATE_OUTPUT_SCHEMA } };
+}
+
+/** 「完成」 on the line of matters: the owner marks its object done. The person may do it from there; an Agent when they ask. */
+export function defineItemCompleteAction(capabilityId: string, options: WorkItemActionOptions): ActionDefinition<WorkItemCompleteInput, WorkItemCompleteResult> {
+  return { capability_id: capabilityId, operation: "command", action: { title: options.title, description: options.description, kind: "operation", scope: "project",
+    scheduling: "concurrent", effect: "local_write", audiences: options.audiences ?? ["user", "agent", "mcp"], permissions: options.permissions, subject_kinds: [options.kind],
+    input_schema: inputSchemaFor<WorkItemCompleteInput>()(WORK_ITEM_COMPLETE_INPUT_SCHEMA), output_schema: WORK_ITEM_COMPLETE_OUTPUT_SCHEMA } };
 }
 
 /** The owner's own relation, read-only. */
@@ -670,6 +702,13 @@ export function defineItemRelatedAction(capabilityId: string, options: WorkItemA
   return { capability_id: capabilityId, operation: "query", action: { title: options.title, description: options.description, kind: "query", scope: "project",
     scheduling: "concurrent", effect: "read", audiences: options.audiences ?? ["user", "agent", "workflow", "mcp"], permissions: options.permissions, subject_kinds: [options.kind],
     input_schema: inputSchemaFor<WorkItemRelatedInput>()(WORK_ITEM_RELATED_INPUT_SCHEMA), output_schema: WORK_ITEM_RELATED_OUTPUT_SCHEMA } };
+}
+
+/** Which of the owner's objects belong to a work item itself, read-only: the mainline lists and counts them in it beside what the person put there. It is found by its shape; no declaration names it. */
+export function defineItemBelongingAction(capabilityId: string, options: Omit<WorkItemActionOptions, "kind">): ActionDefinition<WorkItemBelongingInput, WorkItemBelongingResult> {
+  return { capability_id: capabilityId, operation: "query", action: { title: options.title, description: options.description, kind: "query", scope: "project",
+    scheduling: "concurrent", effect: "read", audiences: options.audiences ?? ["user", "agent", "workflow", "mcp"], permissions: options.permissions, subject_kinds: ["work_item"],
+    input_schema: inputSchemaFor<WorkItemBelongingInput>()(WORK_ITEM_BELONGING_INPUT_SCHEMA), output_schema: WORK_ITEM_BELONGING_OUTPUT_SCHEMA } };
 }
 
 /** The next step of many objects in one call, read-only. */
@@ -684,14 +723,19 @@ export function parseItemPartReference(value: unknown): { capability_id: string 
   return typeof value === "string" && /^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/u.test(value) ? { capability_id: value } : null;
 }
 
+type SourceAction = { readonly operation?: unknown; readonly action?: { readonly subject_kinds?: readonly string[]; readonly input_schema?: unknown; readonly output_schema?: unknown } };
+const fits = ({ operation, action }: SourceAction, kind: string, shape: { readonly operation: string; readonly input_schema: Record<string, unknown>; readonly output_schema: Record<string, unknown> }): boolean =>
+  operation === shape.operation && !!action && Array.isArray(action.subject_kinds) && action.subject_kinds.includes(kind)
+    && protocolSchemaFits(action.input_schema, shape.input_schema, true) && protocolSchemaFits(action.output_schema, shape.output_schema, false);
 /**
  * An action is a part of an item source when its operation is the platform's for that part and its schemas keep that part's shape
  * (`protocolSchemaFits`: read for meaning, so key order and added descriptions do not matter), for this kind: the one check the SDK runs
- * on a Manifest and the mainline service runs on the directory, so every source is called alike.
+ * on a Manifest and the mainline service runs on the directory, so every source is called alike. `date` is what the declaration says of
+ * the day 「建成」 takes: its action has to take it the same way.
  */
-export function isItemPartAction(action: { readonly operation?: unknown; readonly action?: { readonly subject_kinds?: readonly string[]; readonly input_schema?: unknown; readonly output_schema?: unknown } },
-  part: WorkItemPart, kind: string): boolean {
-  const shape = WORK_ITEM_PARTS[part], metadata = action.action;
-  return action.operation === shape.operation && !!metadata && Array.isArray(metadata.subject_kinds) && metadata.subject_kinds.includes(kind)
-    && protocolSchemaFits(metadata.input_schema, shape.input_schema, true) && protocolSchemaFits(metadata.output_schema, shape.output_schema, false);
+export function isItemPartAction(action: SourceAction, part: WorkItemPart, kind: string, date?: WorkItemDate): boolean {
+  const shape = WORK_ITEM_PARTS[part];
+  return fits(action, kind, part === "create" && date ? { ...shape, input_schema: workItemDated(date) } : shape);
 }
+export const isItemBelongingAction = (action: SourceAction): boolean =>
+  fits(action, "work_item", { operation: "query", input_schema: WORK_ITEM_BELONGING_INPUT_SCHEMA, output_schema: WORK_ITEM_BELONGING_OUTPUT_SCHEMA });

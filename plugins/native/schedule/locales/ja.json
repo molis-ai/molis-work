@@ -101,6 +101,8 @@
     "schedule.error.sync-task-active": "このコンピューターで有効になっています。停止してから同期してください",
     "schedule.notification.operation-succeeded": "{plugin}：{title}",
     "schedule.notification.operation-failed": "{plugin}：{title}は完了しませんでした",
+    "schedule.notification.operation-unsure": "{plugin}：{title}が完了したか分かりません",
+    "schedule.notification.operation-unsure-body": "止まっています。先に確認してから、スキップか再試行を選んでください",
     "schedule.notification.operation-ended": "終了しました。説明は残されていません",
     "schedule.read-group.tasks.title": "スケジュール実行",
     "schedule.read-group.tasks.description": "このプロジェクトのスケジュール、アシスタントへの指示、ほかのプラグインが定時に行うこととその内容",
@@ -155,7 +157,7 @@
     "schedule.notification.kind-done": "完了",
     "schedule.notification.kind-done-about": "定時の作業が終わったとき",
     "schedule.notification.kind-failed": "実行できなかった",
-    "schedule.notification.kind-failed-about": "時刻に失敗したとき、または時刻を過ぎたとき",
+    "schedule.notification.kind-failed-about": "時刻に失敗したとき、完了したか分からないとき、または時刻を過ぎたとき",
     "schedule.notification.task-failed": "「{title}」を実行できませんでした",
     "schedule.notification.missed": "「{title}」の時刻を過ぎました",
     "schedule.notification.missed-last": "{count} 回過ぎました。最後は {at}"

@@ -528,6 +528,7 @@
     "todo.organize.relative-day-no-time": "The material has no time written on it; counted from today, “{phrase}” is {date}",
     "todo.organize.dates-differ": "“{phrase}” means different days in different materials ({dates}). Please confirm",
     "todo.organize.day-estimated": "“{phrase}” doesn’t name a specific day; {date} is only an estimate",
+    "todo.organize.day-unread": "Couldn’t tell which day “{phrase}” is. Please set it yourself",
     "todo.organize.due-guessed": "The original doesn’t state a due date; this one is a guess",
     "todo.organize.owner-unstated": "The original doesn’t say who is responsible",
     "todo.skill.todo-find-work.name": "Find the work in materials",
@@ -706,6 +707,13 @@
     "todo.notification.nudge": "Time to nudge",
     "todo.notification.nudge-about": "Someone you’re waiting on hasn’t replied by the day you set",
     "todo.notification.nudge-who": "Still waiting on {who}. It’s time to follow up",
-    "todo.notification.nudge-reply": "Still waiting for a reply. It’s time to follow up"
+    "todo.notification.nudge-reply": "Still waiting for a reply. It’s time to follow up",
+    "todo.actions.work-item-create.title": "Make it a to-do",
+    "todo.actions.work-item-create.description": "Creates a to-do with this name for a matter. It has a due date only when you name a day.",
+    "todo.actions.work-item-complete.title": "Mark a to-do done",
+    "todo.actions.work-item-complete.description": "Marks a to-do done, or opens it again",
+    "todo.work-event.due-on": "Due {date}",
+    "todo.work-event.planned-on": "Planned for {date}",
+    "todo.work-event.follow-up-on": "Follow up {date}"
   }
 }

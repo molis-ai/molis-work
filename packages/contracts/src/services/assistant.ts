@@ -98,6 +98,8 @@ export interface AssistantSurfaceContext {
   /** What the person calls this surface, e.g. "Pages". */
   surface_title?: string;
   object?: AssistantObjectRef;
+  /** What stands open, by the id it is opened with, when that is not the object's: one day of a repeating entry, or something that is no object of its own. */
+  open_id?: string;
   /** The object has edits not saved yet. */
   unsaved?: boolean;
   /** Those edits are kept as a draft and come back by themselves: leaving or reloading the page loses nothing, so the workbench does not ask first. */

@@ -8,6 +8,6 @@ If no date is given, set due.date to null; you may separately propose suggested_
 
 evidence.excerpt must quote the corresponding material body exactly. Do not include a candidate without a quote.
 
-Compare with existing Todo items. Keep an already tracked item as a candidate with existing populated. Use same for the same work, update when the request or date changed (put new values in changes), conflict when they contradict, or maybe_done when the source suggests completion (give evidence in reason). Do not create duplicates. Explain combined steps in why and link prerequisites with depends_on refs.
+Compare with existing Todo items. Keep an already tracked item as a candidate with existing populated. Use same for the same work, update when the request or date changed (put new values in changes), conflict when they contradict, or maybe_done when the source suggests completion (give evidence in reason). Do not create duplicates. Give each candidate a ref of its own (c1, c2, c3). Explain combined steps in why and link prerequisites with depends_on refs.
 
 why, uncertain and reason are user-facing. Address the person as "you"; do not mention input field names or restate these rules. Add suggested_date only when it differs from the due date and helps schedule the work. If no candidates are supported, return an empty candidates list.

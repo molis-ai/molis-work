@@ -55,6 +55,10 @@ test("UPP-15 Jelly is a partition plugin with eighteen typed actions and no mode
   await assert.rejects(f.service.invoke({ ...f.caller, permissions: ["jelly:write"] }, a.saveNote, { title: "denied" }), { code: "actions.forbidden" });
   await assert.rejects(f.bound.invoke(a.createItem, { item: { title: "bad", start_date: "2026-02-30" } }), { code: "jelly.invalid" });
   // W1-b: an actor in the input is dropped before the handler, so the entry is the caller's own and names no "x".
+  // 125-5: "at ten" says no end. It was refused, and whoever asked could not tell why.
+  const at = async (start_time: number) => (await f.bound.invoke(a.createItem, { item: { title: "at", start_date: "2026-09-02", start_time } })).item;
+  const ends = ({ end_date, end_time }: { end_date: string; end_time: number | null }) => [end_date, end_time];
+  assert.deepEqual([ends(await at(600)), ends(await at(1410))], [["2026-09-02", 660], ["2026-09-03", 30]]);
   const named = await f.bound.invoke(a.createItem, { item: { title: "named", start_date: "2026-09-01" }, actor_id: "forged-actor" } as never);
   assert.doesNotMatch(JSON.stringify(named), /forged-actor/u);
   await f.bound.invoke(a.saveNote, { title: "Home A", body: "private" });
@@ -311,7 +315,7 @@ test("SLIM-20 Jelly invalidates only committed changes on redelivery, undo and a
     const occurrences = (await bound.invoke(a.calendar, { start: "2026-09-14", end: "2026-09-14" })).items;
     const newId = occurrences.find(entry => entry.title === "Later")?.series_id;
     assert.ok(newId && newId !== series.id);
-    assert.deepEqual(notices, [{ topics: ["self", "overview", "search"], subjects: [
+    assert.deepEqual(notices, [{ topics: ["self", "overview", "search", "home", "mainline"], subjects: [
       { kind: "jelly_item", id: series.id }, { kind: "jelly_item", id: newId },
     ] }]);
     for (const action of [jellyContentActions.receive, a.restore, a.updateSeries]) assert.deepEqual(action.action.invalidates, []);
@@ -1593,4 +1597,16 @@ test("125-4 several entries are changed together or not at all, a repeating one 
   await f.bound.invoke(a.changeEntries, { entries: [one.id, `${series!.id}@${day(14)}`], change: "complete" });
   const more = await f.bound.invoke(a.changeEntries, { entries: [one.id, two.id, `${series!.id}@${day(14)}`, `${series!.id}@${day(21)}`], change: "complete" });
   assert.equal(more.changed, 2, "those already done are not counted");
+});
+
+test("122-2 the calendar tells the line what is not over yet and starts inside the window, a repeating entry once by its next date; an item becomes an entry only on a day", async t => {
+  const f = fixture(t), action = (id: string) => jellyManifest.actions!.find(one => one.capability_id === id)! as never;
+  const make = (input: object) => f.bound.invoke(action("jelly.work-item.create"), input as never) as Promise<{ subject: { kind: string; id: string } }>;
+  const made = await make({ name: "开放日", request_id: "r-1", date: "2026-09-20" });
+  assert.deepEqual(await make({ name: "开放日", request_id: "r-1", date: "2026-09-20" }), made, "the same request, the same entry");
+  await assert.rejects(make({ name: "没有日子", request_id: "r-2" }), { code: "actions.input_invalid" });
+  await make({ name: "已经过了", request_id: "r-3", date: "2026-09-10" });
+  await make({ name: "太远了", request_id: "r-4", date: "2026-11-01" });
+  const { events } = await f.bound.invoke(action("jelly.events"), { from: "2026-09-15T00:00:00.000Z", to: "2026-09-29T00:00:00.000Z", now: "2026-09-15T04:00:00.000Z" } as never) as { events: Array<{ title: string; scheduled_at?: string; needs_attention: boolean; subject: unknown }> };
+  assert.deepEqual(events.map(event => [event.title, event.needs_attention, event.subject]), [["开放日", false, made.subject]]);
 });

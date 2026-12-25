@@ -8,16 +8,18 @@ import { isTerminalOrReconcilingAgentPhase, type AgentActionStep, type AgentRunR
 import { actionInputSubject, actionResultSubject, declaredChangeView, type ActionSubject, declaredUndo, requireSynchronous, type ActionView, presentActionResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import { folderQuestion, type AssistantUndoable, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { identity, revisionOf } from "./assistant-relations.js";
-import { changeIdentity, type AssistantStore, type StoredRoundResult, type StoredWork } from "./assistant-store.js";
+import { changeIdentity, type AssistantStore, type StoredPathNote, type StoredRoundResult, type StoredWork } from "./assistant-store.js";
 import type { AssistantJobs } from "./assistant-jobs.js";
 import { randomUUID } from "node:crypto";
 import { assertPersonDecisionProject, type AssistantPersonDecision, type PersonActions } from "./assistant-executor.js";
 import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { exactRevision } from "./assistant-inputs.js";
-import { titleIn } from "./assistant-present.js";
+import { settledWords, titleIn } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
 import { assistantEndControl, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-permissions.js";
+import { answeredNotes, keepMade } from "./assistant-work-line.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { isAccountQuestionId } from "../agent-definitions/skill-catalog.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
@@ -41,7 +43,7 @@ async function finishedFolderQuestion(adapter: AgentRuntimeAdapter, ref: AgentRu
   } finally { off?.(); if (stop) signal.removeEventListener("abort", stop); }
 }
 
-export type AssistantOutcomesLinks = Pick<AssistantDispatch, "executorOf" | "dispatch"> & Pick<AssistantWorkReads, "latestRun"> & { signal: AbortSignal; read(workId: string): Promise<AssistantWorkView>; jobs: Pick<AssistantJobs, "follow"> };
+export type AssistantOutcomesLinks = Pick<AssistantDispatch, "executorOf" | "dispatch"> & Pick<AssistantWorkReads, "latestRun"> & { signal: AbortSignal; parentOf(work: StoredWork): StoredWork | undefined; read(workId: string): Promise<AssistantWorkView>; jobs: Pick<AssistantJobs, "follow"> };
 
 export interface AssistantAnswerExecution {
   beforeEffect(): Promise<void>; assertCurrent(): void; handed(): void; accepted(): void;
@@ -64,7 +66,7 @@ function changeOf(action: ActionView["action"], { subject, revision }: { subject
  * `link`.
  */
 export class AssistantOutcomes {
-  constructor(private readonly store: Pick<AssistantStore, "addCard" | "get" | "madeInRound" | "permissionTransitions" | "notices" | "relations" | "rounds" | "saveUndo" | "rememberObjectTitle" | "undos" | "workChanged">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly link: AssistantOutcomesLinks) {}
+  constructor(private readonly store: Pick<AssistantStore, "addCard" | "get" | "madeInRound" | "notePath" | "permissionTransitions" | "notices" | "relations" | "rounds" | "saveUndo" | "rememberObjectTitle" | "undos" | "workChanged">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly link: AssistantOutcomesLinks) {}
 
   async answer(workId: string, input: { run_id: string; pending_id: string; pending_revision?: number; text?: string; workspace_id?: string;
     answers?: ReadonlyArray<import("@molis-ai/molis-work-contracts/services/agent-interaction").AgentQuestionAnswer> }, caller: AssistantCaller | AssistantRoundControl = {}, execution?: AssistantAnswerExecution, fromParent?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentParentAnswer): Promise<AssistantWorkView> {
@@ -111,6 +113,7 @@ export class AssistantOutcomes {
         ...(execution ? { continue_after_answer: false } : {}),
         ...(input.text !== undefined ? { text: input.text } : {}), ...(input.answers ? { answers: input.answers } : {}) });
       execution?.accepted();
+      if (!fromParent) this.settled(work, run!.ref.run_id, answeredNotes(run!.awaiting_input.find(item => item.pending_id === input.pending_id)!, input));
       return this.link.read(workId);
     }
     const { taken, session_id } = conversationOf(work), at = { runtime_id: RUNTIME, session_id: session_id! };
@@ -144,6 +147,7 @@ export class AssistantOutcomes {
     if (commitChoice && adapter.withEffect) await adapter.withEffect({ beforeEffect, assert_current: () => { assertCurrent(); commitChoice!(); } }, sendAnswer);
     else await inAssistantWorkEffect(adapter, { beforeEffect, assertCurrent }, sendAnswer);
     execution?.accepted();
+    if (!fromParent) this.settled(work, run.ref.run_id, answeredNotes(question, { ...input, ...(answers ? { answers } : {}) }));
     if (folder) {
       // The SDK has accepted the answer. The follow-up belongs to the work, independent of this HTTP request.
       const { signal } = this.link;
@@ -225,8 +229,27 @@ export class AssistantOutcomes {
     if (receipt.delivery_error) {
       throw assistantErrors.state("Decision recorded but delivery unconfirmed", { key: "workbench.assistant.error.decision-undelivered" });
     }
+    // Going on with the next step is part of how the round runs, not something settled about the work.
+    if (review.kind !== "step-continuation" && review.run) this.settled(work, review.run.run_id, [{ text: settledWords(review.document), decision: input.decision }]);
     this.store.workChanged(workId);
     return this.link.read(workId);
+  }
+
+  /** What the person just settled, for their line of matters. The owner has already taken it. */
+  private settled(work: StoredWork, runId: string, notes: readonly Pick<StoredPathNote, "text" | "said" | "decision">[]): void {
+    if (this.store.rounds(work.work_id).some(round => round.run_id === runId))
+      this.store.notePath(work.work_id, runId, notes.filter(note => typeof note.text === "string" ? note.text.trim() : note.text.length).map(note => ({ note_id: randomUUID(), at: this.now().toISOString(), by: "person", ...note })));
+  }
+
+  /** What it newly made goes into the work item the conversation is done for. The change itself stands whatever becomes of this. */
+  private keep(work: StoredWork, made: ActionSubject): void {
+    // As it stands now: the first round's own copy was taken before the conversation had a session.
+    const { scopeActions } = this.ports, { signal } = this.link, held = this.store.get(this.actorId, work.work_id), original = assistantEndControl(this.store, held);
+    if (scopeActions) void (async () => keepMade(held, made, await scopeActions.call(this.ports, held, undefined, signal), at => this.link.parentOf(at), () => {
+      signal.throwIfAborted(); original.assertCurrent();
+      const current = this.store.get(this.actorId, work.work_id);
+      if (current.archived || current.delegated_by?.taken_back_at) throw assistantErrors.state("Work archived or taken back", { key: "workbench.assistant.error.work-closed" });
+    }))().catch(error => { if (!signal.aborted) hostLog.warn("assistant", "made_not_in_work_item", error); });
   }
 
   /**
@@ -254,6 +277,8 @@ export class AssistantOutcomes {
     this.recordUndo(work, view, output, result && step?.run_id ? { run_id: step.run_id, ...result.subject, ...(came.change ? { change: came.change } : {}) } : undefined);
     if (!result) return;
     const { kind, id } = result.subject;
+    // Only the first time: what the person took out of the item afterwards is not put back by a later step.
+    if (came.change === "created" && !this.store.relations.forWork(identity(work)).some(({ relation, object }) => relation === "result" && object.kind === kind && object.id === id)) this.keep(work, result.subject);
     // An action that declares its result and tells no version left the object as the work last recorded it: that version tells a later edit by the
     // person apart. One that declares nothing may have changed it, and an old version would show that change as somebody else's.
     const kept = result.revision === null && view.action.result_subject

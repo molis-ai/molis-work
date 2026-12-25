@@ -232,6 +232,7 @@ export type WorkflowContentRole = "list" | "read" | "receive" | "create" | "appe
 export interface WorkflowContentStation {
   readonly id: string;
   readonly title: string;
+  readonly title_text?: TextRef;
   readonly icon: string;
   readonly role: WorkflowContentRole;
   readonly protocol: 1;
@@ -346,6 +347,8 @@ export type WorkflowSourceContentActions = Omit<WorkflowContentActions, "receive
  */
 export type WorkflowStationCreate = boolean | { readonly title: string; readonly title_text?: TextRef };
 interface WorkflowStationSpec { id: string; title: string; icon: string; create?: WorkflowStationCreate; subject_kind: string;
+  /** What a person reads for `title`, from the plugin's dictionary. Left out, a station called what its `create` is called uses those words. */
+  title_text?: TextRef;
   /** The station's items are tables: it takes rows for one it already has. */
   append?: true;
   /** The station's items are tables: it adds one up, whole or by one of its columns. */
@@ -375,7 +378,8 @@ function roleTypes(role: WorkflowContentRole) {
 }
 
 function roleStation(station: WorkflowStationSpec & { receive?: boolean }, role: WorkflowContentRole): WorkflowContentStation {
-  return { id: station.id, title: station.title, icon: station.icon, role, protocol: 1, ...(station.receive === false ? { receives: false as const } : {}) };
+  const title_text = station.title_text ?? (typeof station.create === "object" && station.create.title === station.title ? station.create.title_text : undefined);
+  return { id: station.id, title: station.title, ...(title_text ? { title_text } : {}), icon: station.icon, role, protocol: 1, ...(station.receive === false ? { receives: false as const } : {}) };
 }
 
 /**

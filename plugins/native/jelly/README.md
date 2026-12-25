@@ -33,7 +33,7 @@ Each partition has one database (`database.jelly_database` version 1, Clean v1, 
 - Each write changes only the rows it needs to change, in one transaction, on their content at that moment. The same statement is still written conditionally on the `revision` just read, so that two writes at the same moment do not overwrite each other.
 - Changing an event and writing a note do not lock each other's tables.
 - Sync works row by row (`src/store.ts`), and the key is `["jelly", kind, id]`.
-- The overview (`src/store.ts`) generates `event` rows from the unfinished single events and from the recurring events inside the rolling window, with the reminders that are set. Event writes and sync receipt both update these rows in the same transaction. Jelly declares in the Manifest that recurring events expand 90 days ahead, and it keeps extending by the time zone of each series. Single events have no cap on count. The calendar page reads from the event source table, so it can page beyond the overview window.
+- The overview (`src/store.ts`) generates `event` rows from the unfinished single events and from the recurring events inside the rolling window, with the reminders that are set. A reminder comes ahead of its event, so what it says is when the event begins (`jellyDue`). Event writes and sync receipt both update these rows in the same transaction. Jelly declares in the Manifest that recurring events expand 90 days ahead, and it keeps extending by the time zone of each series. Single events have no cap on count. The calendar page reads from the event source table, so it can page beyond the overview window.
 
 ## Actions
 

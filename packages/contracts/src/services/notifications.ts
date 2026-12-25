@@ -96,7 +96,7 @@ export type NotificationReceipt = PluginNotificationReceipt;
 export type NotificationTarget =
   | { readonly notification_id: string }
   | { readonly work_id: string; readonly channels?: readonly string[] }
-  | { readonly owner_id: string; readonly partition_id?: string | null; readonly object_id: string; /** The ids of those that still stand. */ readonly keep?: readonly string[] }
+  | { readonly owner_id: string; readonly partition_id?: string | null; readonly object_id: string; readonly key_prefix?: string; /** The ids of those that still stand. */ readonly keep?: readonly string[] }
   | { readonly owner_id: string; readonly partition_id?: string | null; readonly channel_id?: string; readonly key_prefix: string; readonly keep_prefix?: string };
 
 /** A notification as the person's own page shows it. `off` is shown nowhere, `silent` only marks the place it opens. */
@@ -111,6 +111,8 @@ export interface PersonNotification extends NotificationKindRef {
   /** Who says it and which kind it is, in the reader's language. */
   readonly from: string;
   readonly kind?: string;
+  /** The project it was said in, by its name. None for the person's own space, which has no name of its own, and for what is about no space. */
+  readonly space?: string;
   readonly text: OwnedTextRef;
   readonly detail?: OwnedTextRef;
   /** Where it goes: the conversation, the object on a plugin's page (that page alone without an `id`), or a settings address. */

@@ -1,0 +1,228 @@
+import { ActionError, defineItemBelongingAction, defineSubjectContextAction, subjectContext, type ActionDefinition, type ActionSchema, type ActionExecutionContext, type ActionHandlerBinding, type ActionSubject, bindActionHandler, type InferActionInput, requireSynchronous, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type AgentPendingQuestion, type AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineItemActions, WORK_ITEM_KIND, type MainlineReadResult, type WorkItem, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
+import { eventSaid, waitingMark, workLineWindow, workPathOf, type WorkPath, type WorkPathInput } from "@molis-ai/molis-work-contracts/services/work-line";
+import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createActionDefinition, localDate } from "@molis-ai/molis-work-plugin-sdk";
+import { randomUUID } from "node:crypto";
+import { assistantErrors } from "./assistant-errors.js";
+import type { PersonActions } from "./assistant-executor.js";
+import { reviewWordsText } from "./assistant-present.js";
+import { workPartition } from "./assistant-service-shared.js";
+import type { AssistantStore, StoredPathNote, StoredWork } from "./assistant-store.js";
+
+/**
+ * The Assistant on the person's line of matters (specs/work-mainline §4.1). The task board holds the Assistant's own steps; this holds the
+ * person's work: which work item a conversation is done for, what it makes for it, and what was settled on the way. What the Host already
+ * knows it records itself (an answer, an approval, an object made); the round only says which item it works for and what nothing else shows.
+ */
+const PROVIDER = "system.assistant.rules";
+const ASSISTANT_WORK_KIND = "assistant_work";
+type Client = Pick<PersonActions, "invoke">;
+const mainline = (capability_id: string) => ({ capability_id, provider_id: MAINLINE_PROVIDER_ID });
+const conversation = (work: Pick<StoredWork, "work_id">): ActionSubject => ({ kind: ASSISTANT_WORK_KIND, id: work.work_id });
+
+/** The open work item a conversation is done for: the one it was opened in, else the only one that holds it. In several, none of them says whose work it is. */
+export async function workItemOf(work: StoredWork, client: Client): Promise<WorkItem | undefined> {
+  const items = async () => (await client.invoke(mainline(mainlineItemActions.read.capability_id), {}) as MainlineReadResult).mainline;
+  if (work.work_item_id) return (await items()).items.find(item => item.item_id === work.work_item_id);
+  const { targets } = await client.invoke(mainline(mainlineItemActions.holdsList.capability_id), { subject: conversation(work) }) as { targets: ActionSubject[] };
+  if (!targets.length) return undefined;
+  const { items: all, completed } = await items(), open = targets.flatMap(target => all.find(item => item.item_id === target.id && !completed.includes(item.item_id)) ?? []);
+  return open.length === 1 ? open[0] : undefined;
+}
+
+/**
+ * What a conversation newly made goes into the work item it is done for, as the person would put it there. A part that was handed out makes
+ * it for the work that asked. `assertCurrent` is asked again right before it is written: a conversation put away meanwhile keeps the object to itself.
+ */
+export async function keepMade(work: StoredWork, made: ActionSubject, client: Client, parentOf: (work: StoredWork) => StoredWork | undefined, assertCurrent: () => void): Promise<void> {
+  for (let at: StoredWork | undefined = work; at; at = parentOf(at)) {
+    const item = await workItemOf(at, client);
+    if (!item) continue;
+    assertCurrent();
+    await client.invoke(mainline(mainlineItemActions.holdsBind.capability_id), { subject: made, target: { kind: WORK_ITEM_KIND, id: item.item_id } });
+    return;
+  }
+}
+
+/** What the person answered, in the words they were asked in and theirs: one note a question. One left empty settled nothing. */
+export function answeredNotes(question: Pick<AgentPendingQuestion, "prompt" | "options" | "questions">, input: { text?: string; answers?: readonly AgentQuestionAnswer[] }): Pick<StoredPathNote, "text" | "said">[] {
+  const note = (text: string, said: readonly (string | undefined)[]) => { const words = said.flatMap(one => one?.trim() ? [one.trim()] : []); return text.trim() && words.length ? [{ text: text.trim(), said: words }] : []; };
+  if (!question.questions?.length || !input.answers) return note(question.prompt, [question.options.find(option => option.value === input.text)?.label ?? input.text]);
+  return question.questions.flatMap(asked => {
+    const answer = input.answers!.find(one => one.question === asked.index), value = answer?.value;
+    return note(asked.prompt, [...(answer?.indexes ?? []).map(index => asked.options.find(option => option.index === index)?.label), answer?.other,
+      ...(value === null || value === undefined ? [] : typeof value === "object" ? value.map(one => one.label) : [asked.unit ? `${value} ${asked.unit}` : String(value)])]);
+  });
+}
+
+const settledTitle = ({ text: asked, said, decision }: StoredPathNote, text = typeof asked === "string" ? asked : reviewWordsText(asked)) => decision === "approve" ? uiText.text("workbench.assistant-line.you-approved", { what: text })
+  : decision === "reject" ? uiText.text("workbench.assistant-line.you-declined", { what: text }) : said ? uiText.text("workbench.assistant-line.you-said", { ask: text, said: listArg(said) }) : text;
+
+/** What was settled and noted along the way as events behind now. They are about the conversation and are not its end (`along_the_way`). */
+export const pathEvents = (notes: readonly { work: StoredWork; note: StoredPathNote }[], openOf: (work: StoredWork) => WorkEvent["open"]): WorkEvent[] => notes.map(({ work, note }) => ({
+  event_id: `${work.work_id}:${note.note_id}`, event_kind: note.by === "person" ? "settled" : "noted", subject: conversation(work), title: settledTitle(note),
+  summary: note.by === "assistant" ? uiText.text("workbench.assistant-line.noted") : "", content: "", facts: [], category: "personal", placement: "occurred", occurred_at: note.at,
+  needs_attention: false, open: openOf(work), along_the_way: true }));
+
+/** The order of the person's line as their own page has it, for a round to read. No answer and no command is in it (S-49). */
+export interface AssistantLineRow { subject: ActionSubject; title: string; work_item_id?: string }
+export interface AssistantLineOrder {
+  /** What the person can do now, first to last, and why it stands there. */
+  now: Array<AssistantLineRow & { why: WorkPath["now"][number]["reason"]["code"]; day?: string }>;
+  ahead: Array<AssistantLineRow & { how: WorkPath["ahead"][number]["way"]["code"]; day?: string }>;
+  /** Open work items nothing on the line belongs to: nobody is on them now. */
+  quiet: string[];
+}
+const row = ({ subject, title, item_id }: WorkPath["now"][number] | WorkPath["ahead"][number]): AssistantLineRow => ({ subject: { kind: subject.kind, id: subject.id }, title, ...(item_id === undefined ? {} : { work_item_id: item_id }) });
+export const lineOrder = (path: WorkPath): AssistantLineOrder => ({
+  now: path.now.map(step => ({ ...row(step), why: step.reason.code, ...("at" in step.reason ? { day: step.reason.at } : {}) })),
+  ahead: path.ahead.map(step => ({ ...row(step), how: step.way.code, ...("at" in step.way && step.way.at !== null ? { day: step.way.at } : {}) })), quiet: path.idle });
+
+/** The person's line and its task table, read as them through the mainline service and put in order by the rule their page runs. */
+export async function readPersonPath(client: Client, putOffs: WorkPathInput["putOffs"], at = new Date()): Promise<{ path: WorkPath; table: WorkLineReadResult["table"] }> {
+  const now = at.toISOString();
+  const [line, read] = await Promise.all([
+    client.invoke(mainline(mainlineActions.line.capability_id), workLineWindow(at.getTime())) as Promise<WorkLineReadResult>,
+    client.invoke(mainline(mainlineItemActions.read.capability_id), { counts: true }) as Promise<MainlineReadResult>]);
+  const key = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
+  const items = new Map([...read.counts?.task_items ?? [], ...read.counts?.subject_items ?? []].map(one => [key(one.subject), one.item_id]));
+  return { table: line.table, path: workPathOf({ events: line.events, tasks: line.table.tasks, mainline: read.mainline, itemOf: subject => subject.kind === WORK_ITEM_KIND ? subject.id : items.get(key(subject)),
+    completes: new Set(read.sources.filter(source => source.complete).map(source => source.kind)), putOffs, now, dayOf: value => localDate(new Date(value)) }) };
+}
+
+const id = { type: "string", minLength: 1, maxLength: 200 } as const, words = { type: "string", minLength: 1 } as const;
+const own = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, provider_id: PROVIDER });
+const JOIN = { type: "object", properties: { item_id: { ...id, title: "Work item ID" }, name: { ...words, title: "Name of the new work item", description: "The person’s own words." } } } as const;
+const LEAVE = { type: "object", required: ["work_id", "item_id", "created"], properties: { work_id: id, item_id: id, created: { type: "boolean" } } } as const;
+const NOTE = { type: "object", required: ["text"], properties: { text: { ...words, title: "Note", description: "One sentence, from the person’s side." } } } as const;
+const UNNOTE = { type: "object", required: ["work_id", "note_id"], properties: { work_id: id, note_id: id } } as const;
+const PUT_OFF = { type: "object", required: ["kind", "id", "title", "until"], properties: { kind: id, id, title: { ...words, title: "What to put off", description: "Its title on the line, exactly as assistant.background.read gives it." },
+  until: { type: "string", format: "date-time", title: "Until" } } } as const;
+const action = <O>() => <const S extends ActionSchema>(capability: string, title: string, description: string, input_schema: S, output_schema: ActionSchema, audiences: ("user" | "agent")[], undo?: ActionDefinition["action"]["undo"]) => own({
+  ...createActionDefinition<InferActionInput<S>, O>(capability, "local_write", { title, description, scope: "project", audiences, permissions: [], subject_kinds: [ASSISTANT_WORK_KIND], input_schema, output_schema, ...(undo ? { undo } : {}) }) });
+
+
+const conversationSubject = defineSubjectContextAction("assistant.conversation.read", ASSISTANT_WORK_KIND, "conversation", []);
+/**
+ * A conversation as an object of the person's: its name and where it opens, so it can go into a work item and be listed there, and the ones
+ * opened in an item, which belong to it from the start (MLN-16). For the person alone, and never what was said in it.
+ */
+export const ASSISTANT_CONVERSATION_ACTIONS = {
+  subject: own({ ...conversationSubject, action: { ...conversationSubject.action, audiences: ["user"] as ("user")[], description: "Read the name of one of the person’s conversations and where it opens. Its content is not returned." } }),
+  ofItems: own(defineItemBelongingAction("assistant.work-item.conversations", { title: "Conversations of work items", description: "List the conversations opened in each of these work items.", permissions: [], audiences: ["user"] })),
+};
+
+export interface JoinedItem { work_id: string; item_id: string; name: string; created: boolean }
+/**
+ * Joining an item, or making one for this conversation, and a note run without asking: each says how it is undone. Putting something off
+ * says none, so every one of them waits for the person's confirmation (S-notification-source).
+ */
+export const ASSISTANT_WORK_LINE_ACTIONS = {
+  join: action<JoinedItem>()("assistant.work-item.join", "Put this conversation in a work item",
+    "Put this conversation in one of the person’s open work items (item_id, from mainline.read), or in a new one (name). What you newly create here then joins that item on its own. Give exactly one of the two. A conversation that is in an item already stays in it.",
+    JOIN, { type: "object", properties: { work_id: id, item_id: id, name: { type: "string" }, created: { type: "boolean" } }, required: ["work_id", "item_id", "name", "created"] }, ["agent"],
+    { capability_id: "assistant.work-item.leave", input: { work_id: "work_id", item_id: "item_id", created: "created" } }),
+  leave: action<{ left: boolean }>()("assistant.work-item.leave", "Take a conversation back out of a work item",
+    "Undo assistant.work-item.join with the values it returned. An item made for the conversation is removed; everything that was put in it stays where it is.",
+    LEAVE, { type: "object", properties: { left: { type: "boolean" } }, required: ["left"] }, ["user", "agent"]),
+  note: action<{ work_id: string; note_id: string }>()("assistant.work-line.note", "Note something on the person’s work line",
+    "Note one thing about the person’s work that nothing else shows: something agreed in conversation, with its reason, or something outside that the work now waits for. Answers, approvals and what you create are recorded without it.",
+    NOTE, { type: "object", properties: { work_id: id, note_id: id }, required: ["work_id", "note_id"] }, ["agent"], { capability_id: "assistant.work-line.unnote", input: { work_id: "work_id", note_id: "note_id" } }),
+  unnote: action<{ removed: boolean }>()("assistant.work-line.unnote", "Take a note off the work line",
+    "Remove a note you made with assistant.work-line.note. What the person answered or approved cannot be removed.", UNNOTE, { type: "object", properties: { removed: { type: "boolean" } }, required: ["removed"] }, ["user", "agent"]),
+  putOff: action<{ until: string }>()("assistant.work-line.put-off", "Put something off",
+    "Put one thing that waits for the person off to a later time, when they ask for it. It comes back then, or earlier if it changes. The person confirms each time. Nothing is answered or stopped.",
+    PUT_OFF, { type: "object", properties: { until: { type: "string" } }, required: ["until"] }, ["agent"]),
+};
+
+/** What these need of the Assistant service: its conversations, the person's own actions there, and what is put off. */
+export interface AssistantWorkLineSource {
+  store: Pick<AssistantStore, "get" | "list" | "notePath" | "dropPathNote">;
+  actorId: string;
+  now(): Date;
+  person(work: StoredWork, signal?: AbortSignal): Promise<Client>;
+  putOffs(projectId: string): WorkPathInput["putOffs"];
+  /** Keeps what the person's own page keeps when they put it off there. */
+  putOff(projectId: string, one: { object_id: string; mark: string; until: string; also: readonly string[]; asks: readonly string[] }): void;
+}
+
+export function assistantWorkLineRegistration(source: () => AssistantWorkLineSource): { definitions: ActionDefinition[]; handlers: ActionHandlerBinding[] } {
+  const A = ASSISTANT_WORK_LINE_ACTIONS;
+  /** The conversation whose own round is calling: the Host says which session it runs in, no input can. */
+  const calling = (caller: ActionExecutionContext): StoredWork => {
+    const { store, actorId } = source();
+    const work = caller.audience === "agent" && caller.skill_round?.consumer === "assistant" && !caller.host_plugin && !caller.delegated_by && caller.runtime_session_id
+      ? store.list(actorId).find(one => one.session_id === caller.runtime_session_id && workPartition(one) === caller.project_id) : undefined;
+    if (!work) throw assistantErrors.scope("Only a round of the Assistant's own conversation can do this", { key: "common.error.forbidden" });
+    return work;
+  };
+  /** The same conversation, or the person's own click on its undo. */
+  const mine = (caller: ActionExecutionContext, workId: string): StoredWork => {
+    const { store, actorId } = source(), work = caller.audience === "user" ? store.get(actorId, workId) : calling(caller);
+    if (work.work_id !== workId || workPartition(work) !== caller.project_id) throw assistantErrors.not_found("Work missing or inaccessible", { key: "workbench.assistant.error.work-inaccessible" });
+    return work;
+  };
+  const beforeWrite = async (caller: ActionExecutionContext) => { await caller.beforeEffect(); caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.(), "Final authority check must be synchronous"); };
+  const C = ASSISTANT_CONVERSATION_ACTIONS;
+  return { definitions: [...Object.values(A), ...Object.values(C)] as ActionDefinition[], handlers: [
+    bindActionHandler(C.subject, ({ subject_id }, caller) => {
+      const work = mine(caller, subject_id);
+      return subjectContext({ subject: conversation(work), revision: String(work.revision), title: work.title || uiText.text("workbench.assistant-line.untitled"), content: "", open: { surface: "assistant", id: work.work_id } });
+    }),
+    bindActionHandler(C.ofItems, ({ item_ids }, caller) => {
+      const asked = new Map(item_ids.map(item_id => [item_id, [] as ActionSubject[]]));
+      for (const work of source().store.list(source().actorId)) if (workPartition(work) === caller.project_id && !work.delegated_by && !work.reply_target) asked.get(work.work_item_id ?? "")?.push(conversation(work));
+      return { items: [...asked].flatMap(([item_id, subjects]) => subjects.length ? [{ item_id, subjects }] : []) };
+    }),
+    bindActionHandler(A.join, async ({ item_id, name }, caller) => {
+      if ((item_id === undefined) === (name === undefined || !name.trim())) throw assistantErrors.invalid("Give either item_id or name", { key: "common.error.invalid" });
+      const work = calling(caller), client = await source().person(work, caller.signal), subject = conversation(work);
+      const { mainline: { items, completed } } = await client.invoke(mainline(mainlineItemActions.read.capability_id), {}) as MainlineReadResult;
+      const named = (id: string) => items.find(item => item.item_id === id)?.name ?? "", held = (await client.invoke(mainline(mainlineItemActions.holdsList.capability_id), { subject }) as { targets: ActionSubject[] }).targets.map(target => target.id);
+      const already = work.work_item_id ?? held.find(id => items.some(item => item.item_id === id) && !completed.includes(id));
+      // Which item a conversation belongs to is the person's: the round is told, and moves nothing.
+      if (already !== undefined && already !== item_id) throw assistantErrors.conflict(`This conversation is in work item ${already} already`, { key: "workbench.assistant.error.item-fixed" });
+      if (already !== undefined) return { work_id: work.work_id, item_id: already, name: named(already), created: false };
+      await beforeWrite(caller);
+      if (item_id !== undefined) {
+        await client.invoke(mainline(mainlineItemActions.holdsBind.capability_id), { subject, target: { kind: WORK_ITEM_KIND, id: item_id } });
+        return { work_id: work.work_id, item_id, name: named(item_id), created: false };
+      }
+      const made = await client.invoke(mainline(mainlineItemActions.holdsCreate.capability_id), { subject, name: name!.trim() }) as { targets: ActionSubject[] };
+      return { work_id: work.work_id, item_id: made.targets.find(target => !held.includes(target.id))!.id, name: name!.trim(), created: true };
+    }),
+    bindActionHandler(A.leave, async ({ work_id, item_id, created }, caller) => {
+      const work = mine(caller, work_id), client = await source().person(work, caller.signal);
+      await beforeWrite(caller);
+      if (created) await client.invoke(mainline(mainlineItemActions.remove.capability_id), { item_id });
+      else await client.invoke(mainline(mainlineItemActions.holdsRelease.capability_id), { subject: conversation(work), target: { kind: WORK_ITEM_KIND, id: item_id } });
+      return { left: true };
+    }),
+    bindActionHandler(A.note, async ({ text }, caller) => {
+      if (!text.trim()) throw assistantErrors.invalid("A note needs words", { key: "common.error.invalid" });
+      const work = calling(caller), note: StoredPathNote = { note_id: randomUUID(), at: source().now().toISOString(), by: "assistant", text: text.trim() };
+      await beforeWrite(caller);
+      source().store.notePath(work.work_id, undefined, [note]);
+      return { work_id: work.work_id, note_id: note.note_id };
+    }),
+    bindActionHandler(A.unnote, async ({ work_id, note_id }, caller) => {
+      const work = mine(caller, work_id);
+      await beforeWrite(caller);
+      return { removed: source().store.dropPathNote(work.work_id, note_id) };
+    }),
+    bindActionHandler(A.putOff, async ({ kind, id, title, until }, caller) => {
+      const work = calling(caller), projectId = workPartition(work), { putOffs, now } = source();
+      if (!(Date.parse(until) > now().getTime())) throw new ActionError("actions.input_invalid", "Later must be in the future", { text_key: "workbench.notification.error-later-past" });
+      const { path } = await readPersonPath(await source().person(work, caller.signal), putOffs(projectId), now());
+      const step = path.now.find(one => one.subject.kind === kind && one.subject.id === id);
+      if (!step) throw assistantErrors.not_found("That no longer waits for the person", { key: "workbench.assistant.error.not-waiting" });
+      // The person confirmed a card that shows this title: it has to be the thing's own.
+      if (step.title !== title) throw assistantErrors.invalid("The title is not the one on the line", { key: "common.error.invalid" });
+      await beforeWrite(caller);
+      source().putOff(projectId, { object_id: id, mark: waitingMark(step.asks, step.event && eventSaid(step.event)), until: new Date(until).toISOString(), also: step.asks.map(task => task.subject.id), asks: step.asks.flatMap(task => task.decisions.map(one => one.id)) });
+      return { until: new Date(until).toISOString() };
+    }),
+  ] };
+}

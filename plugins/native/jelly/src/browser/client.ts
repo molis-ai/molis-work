@@ -128,9 +128,9 @@ function createPainter(host: JellyHost, view: HTMLElement, state: JellyState, ho
     const object = entry
       ? { kind: "jelly_item", id: entry.series_id ?? entry.id, version: String(entry.revision), title: entry.title }
       : note ? { kind: "jelly_note", id: note.id, version: String(note.revision), title: noteName(note) } : null;
-    if (object) root.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: "180d8725-84a4-4575-b313-1b2bc156db5b", surface_title: "Jelly", object }));
-    else if (contextBefore === null) root.removeAttribute("data-assistant-context");
-    else root.setAttribute("data-assistant-context", contextBefore);
+    const page = { plugin_id: "180d8725-84a4-4575-b313-1b2bc156db5b", surface_title: "Jelly" };
+    // Said also when nothing is open: a tab opened for one entry does not mean that it still is.
+    root.setAttribute("data-assistant-context", object ? JSON.stringify({ ...page, object, ...(entry?.series_id ? { open_id: entry.id } : {}) }) : contextBefore ?? JSON.stringify(page));
   }
 
   function paintPanel(): void {
@@ -637,9 +637,11 @@ function bindSelectItem(host: JellyHost, state: JellyState, today: string, deps:
         if (!quiet || refused) { state.notice = { error: reason }; deps.paint(); }
         return;
       }
-      const day = found?.item ? entry.start_date : entry.start_date > today ? entry.start_date : today;
+      // One day of a repeating entry is named by it, `<series>@<day>`, as a reminder does; it may have been moved to another since.
+      const named = found?.series && id.split("@")[1];
+      const day = found?.item ? entry.start_date : named ? found.series!.exceptions[named]?.patch?.start_date ?? named : entry.start_date > today ? entry.start_date : today;
       await deps.show(() => { state.tab = "calendar"; state.anchor = day; state.selected = day; });
-      if (found?.item) { await deps.openEntry(entry.id); deps.paint(); }
+      if (found?.item || named) { await deps.openEntry(named ? id : entry.id); deps.paint(); }
     });
   });
 }

@@ -463,6 +463,44 @@ test("B2 T3 (Q4): when one part's replies stay unusable or its model call fails,
   assert.equal((await down.me.invoke(organize.list, {})).items.length, 0);
 });
 
+test("125-5 one part of an answer that does not fit costs that part only: a number written as text, an empty wait, and two candidates under one ref", async t => {
+  const f = fixture(t, () => JSON.stringify({ reference_only: [], candidates: [
+    { ref: "1", kind: "request", title: "发送新版方案", owner: { who: "你", stated: true }, due: { date: "2026-10-02", time: "", phrase: "周五前", when: { kind: "weekday", weekday: "5", offset: "", day: null } }, existing: {}, evidence: [{ material: 1, excerpt: "请周五前发新版方案" }] },
+    { ref: "1", kind: "waiting", title: "等待小李确认预算", owner: { who: "小李", stated: true }, waiting: {}, due: {}, evidence: [{ material: 1, excerpt: "预算等小李确认" }] },
+    { ref: "c3", kind: "suggestion", title: "催小李", depends_on: ["1"], evidence: [{ material: 1, excerpt: "预算等小李确认" }] },
+  ] }));
+  const { batch } = await f.me.invoke(organize.extract, { materials: [{ title: "张总来信", text: "请周五前发新版方案，预算等小李确认。", received_at: "2026-09-30T09:00:00+08:00" }] });
+  assert.deepEqual([batch.raw_replies ?? [], batch.candidates.map(one => [one.title, one.waiting?.who ?? null, one.due_date, one.depends_on])],
+    [[], [["发送新版方案", null, "2026-10-02", []], ["等待小李确认预算", "小李", null, []], ["催小李", null, null, []]]], "nothing says which of the two the third waits for");
+});
+
+test("125-5 a date that was said and cannot be read is told, never passed over: no day and hour of the reader's own, and an update stays one", async t => {
+  const text = "投标书今天下午三点半前交。合同改到周五下午三点。海报计划改到下周。", received_at = "2026-09-30T09:00:00+08:00", stated = { who: "你", stated: true };
+  let id = "";
+  const f = fixture(t, () => JSON.stringify({ reference_only: [], candidates: [
+    { ref: "c1", kind: "request", title: "交投标书", owner: stated, due: { phrase: "今天下午三点半前", date: "9/30", when: { kind: "days" } }, evidence: [{ material: 1, excerpt: "投标书今天下午三点半前交" }] },
+    { ref: "c2", kind: "request", title: "改合同", owner: stated, due: { phrase: "周五下午三点", date: "2026-10-02", when: { kind: "weekday", weekday: 5, time: "下午三点" } }, evidence: [{ material: 1, excerpt: "合同改到周五下午三点" }], existing: { id, relation: "update", changes: { planned_date: "" } } },
+  ] }));
+  id = (await f.agent.invoke(todoActions.create, { title: "改合同", due_date: "2026-10-01", due_time: "10:00" })).item.id;
+  const { batch } = await f.me.invoke(organize.extract, { materials: [{ title: "周会", text, received_at }] });
+  assert.deepEqual(batch.candidates.map(one => [one.title, one.due_date, one.due_time, one.suggested_date, one.uncertain.length, one.existing?.changes ?? null]),
+    [["交投标书", null, null, null, 1, null], ["改合同", null, null, "2026-10-02", 1, {}]], "each says which words it could not read, and the ten o'clock it had stays");
+});
+
+test("125-5 the hour is read as models write it, and a to-do the model points at is that to-do, whatever it leaves out about it", async t => {
+  let id = "";
+  const f = fixture(t, () => JSON.stringify({ reference_only: [], candidates: [
+    { ref: "c1", kind: "request", title: "改合同", owner: { who: "你", stated: true }, due: { phrase: "周五下午三点", when: { kind: "weekday", weekday: 5, time: "15:00:00" } }, evidence: [{ material: 1, excerpt: "合同改到周五下午三点" }], existing: { id } },
+    { ref: "c2", kind: "waiting", title: "等王磊的报价", owner: { who: "王磊", stated: true }, waiting: { who: "", what: "报价" }, evidence: [{ material: 1, excerpt: "王磊的报价还没来" }] },
+    { ref: "c3", kind: "waiting", title: "等李宁盖章", owner: { who: "你", stated: true }, waiting: { who: "李宁" }, evidence: [{ material: 1, excerpt: "等李宁盖章" }] },
+  ] }));
+  id = (await f.agent.invoke(todoActions.create, { title: "改合同", due_date: "2026-10-01", due_time: "10:00" })).item.id;
+  const { batch } = await f.me.invoke(organize.extract, { materials: [{ title: "周会", text: "合同改到周五下午三点。王磊的报价还没来。等李宁盖章。", received_at: "2026-09-30T09:00:00+08:00" }] });
+  const [contract, ...waits] = batch.candidates;
+  assert.deepEqual([contract!.existing?.item_id, contract!.existing?.relation, contract!.existing?.changes], [id, "update", { due_date: "2026-10-02", due_time: "15:00" }], "not a second one beside it");
+  assert.deepEqual(waits.map(one => [one.waiting?.who, one.waiting?.what]), [["王磊", "报价"], ["李宁", "等李宁盖章"]]);
+});
+
 test("one long material keeps the candidates from its successful part when the next call fails", async t => {
   let calls = 0;
   const f = fixture(t, () => {

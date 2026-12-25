@@ -112,13 +112,15 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
   readonly verbs: ReadonlyMap<T, DestinationWords>;
   /** What a 「挂到…」 relation's owner calls its other end, by the relation's `list` part. */
   readonly nouns: ReadonlyMap<T, string>;
+  /** What a content station declares it is called. */
+  readonly stations: ReadonlyMap<T, string>;
 } {
   const titles = new Map<T, string>();
   const descriptions = new Map<T, string>();
   const providers = new Map<T, string>();
   const fragments = new Map<string, { title: string; hint: string }>();
   const verbs = new Map<T, DestinationWords>();
-  const nouns = new Map<T, string>();
+  const nouns = new Map<T, string>(), stations = new Map<T, string>();
   const fields = new Map<T, Partial<Pick<ActionView["action"], "input_schema" | "output_schema">>>();
   const readers = new Map<string, PluginTextReader | null>();
   const locale = options.locale ?? activeLocale() ?? currentLocale();
@@ -172,6 +174,8 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
       });
     }
     const target = view.action.placement_relation?.target;
+    const station = view.action.workflow_content;
+    if (station?.title_text) stations.set(view, resolveManifestText(owner, station.title, station.title_text, resolve));
     if (target?.noun_text) nouns.set(view, resolveManifestText(owner, target.noun, target.noun_text, resolve));
     const { intake, attach } = view.action;
     const intakeVerb = intake && "verb_text" in intake && intake.verb_text ? resolveManifestText(owner, intake.verb, intake.verb_text, resolve) : undefined;
@@ -182,13 +186,13 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
     const file = intakeMaterial(intake, "file"), fileHint = file?.hint_text ? resolveManifestText(owner, file.hint, file.hint_text, resolve) : undefined;
     if (intakeTitle !== undefined || intakeVerb !== undefined || attachVerb !== undefined || needs || fileHint !== undefined) verbs.set(view, { ...(intakeTitle === undefined ? {} : { title: intakeTitle }), ...(fileHint === undefined ? {} : { file: fileHint }), ...(intakeVerb === undefined ? {} : { intake: intakeVerb }), ...(attachVerb === undefined ? {} : { attach: attachVerb }), ...(needs ? { needs } : {}) });
   }
-  return { titles, descriptions, providers, verbs, nouns, fragments, fields };
+  return { titles, descriptions, providers, verbs, nouns, stations, fragments, fields };
 }
 
-/** What a station that takes content is called: its plugin's own name where it goes by that, or the title it declares. */
-export const receiverTitle = <T extends Omit<ActionView, "availability">>(words: { readonly providers: ReadonlyMap<T, string> }, view: T): string => {
+/** What a station that takes content is called in the reader's language: the words it declares, its plugin's own name where it goes by that, or the title as written. */
+export const receiverTitle = <T extends Omit<ActionView, "availability">>(words: { readonly providers: ReadonlyMap<T, string>; readonly stations: ReadonlyMap<T, string> }, view: T): string => {
   const { title } = view.action.workflow_content!;
-  return title === view.provider.title ? words.providers.get(view) ?? title : title;
+  return words.stations.get(view) ?? (title === view.provider.title ? words.providers.get(view) ?? title : title);
 };
 
 /** An action as a record kept it, for reading its titles the way the capability library reads the live action. */

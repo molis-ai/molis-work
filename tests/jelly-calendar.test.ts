@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { changeJellySeries, encodeJellyRow, JELLY_DATABASE, jellyAddDays, jellyDate, jellyOccurrences, jellyRowColumns, rollJellySeriesOverview, validateJellyEntry, validateJellySeries, type JellyItem, type JellySeries } from "@molis-ai/molis-work-plugin-jelly";
+import { changeJellySeries, encodeJellyRow, JELLY_DATABASE, jellyAddDays, jellyDate, jellyDue, jellyOccurrences, jellyRowColumns, rollJellySeriesOverview, validateJellyEntry, validateJellySeries, type JellyItem, type JellySeries } from "@molis-ai/molis-work-plugin-jelly";
 
 const at = "2026-09-01T08:00:00.000Z", zone = "Asia/Shanghai";
 const categories = new Set(["uncategorized", "work"]);
@@ -148,4 +148,24 @@ test("a repeating entry's reminder stands for two days after its date, not once 
   assert.deepEqual(roll("2026-12-13"), ["2026-12-11", "2026-12-12"]);
   save({ ...pills, completions: { "2026-12-12": "2026-12-12T22:00:00.000Z" } });
   assert.deepEqual(roll("2026-12-13"), ["2026-12-11"]);
+});
+
+// 125-5: the reminder comes ahead of the entry, so what it says is when the entry begins, not when it rang.
+test("a reminder says when the entry begins: the clock time on its own day, the date too from a day ahead, and a whole day by its date", () => {
+  const db = new DatabaseSync(":memory:");
+  db.exec(JELLY_DATABASE.schema);
+  const rows = { get: (sql: string, values: never[] = []) => db.prepare(sql).get(...values) } as never, here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const said = (id: string, starts: Date, ahead: number, all_day = 0) => {
+    const due = new Date(starts.getTime() - ahead * 60_000).toISOString();
+    db.prepare("INSERT INTO molis_overview_rows (kind, row_id, title, updated_at, starts_at, ends_at, all_day, time_zone, remind_at) VALUES ('event', ?, '志愿者说明会', ?, ?, ?, ?, ?, ?)")
+      .run(id, at, starts.toISOString(), starts.toISOString(), all_day, all_day ? "Asia/Tokyo" : null, due);
+    const { reminder } = jellyDue(rows, `event:${id}`, due);
+    assert.deepEqual([reminder!.title, reminder!.open], ["志愿者说明会", { surface: "180d8725-84a4-4575-b313-1b2bc156db5b", id }]);
+    return reminder!.body;
+  };
+  const morning = new Date(2026, 11, 17, 10, 30), at_ = morning.toISOString();
+  assert.deepEqual(said("soon", morning, 10), { key: "jelly.reminder.starts", args: [{ name: "at", kind: "date", at: at_, style: "time", time_zone: here }] });
+  assert.deepEqual(said("ahead", morning, 1440), { key: "jelly.reminder.starts", args: [{ name: "at", kind: "date", at: at_, style: "month-day-time", time_zone: here }] });
+  const tokyo = new Date("2026-12-17T15:00:00.000Z");
+  assert.deepEqual(said("day", tokyo, 0, 1), { key: "jelly.reminder.all-day", args: [{ name: "date", kind: "date", at: tokyo.toISOString(), style: "month-day", time_zone: "Asia/Tokyo" }] }, "18 December there, whatever this computer's date is");
 });

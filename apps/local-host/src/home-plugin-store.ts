@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS assistant_rounds (
   work_id TEXT NOT NULL, run_id TEXT NOT NULL, position INTEGER NOT NULL, body TEXT NOT NULL,
   PRIMARY KEY(work_id, run_id)
 );
+CREATE INDEX IF NOT EXISTS assistant_rounds_by_path ON assistant_rounds(json_extract(body,'$.path[#-1].at')) WHERE json_extract(body,'$.path') IS NOT NULL;
 CREATE TABLE IF NOT EXISTS assistant_cards (
   card_id TEXT PRIMARY KEY, work_id TEXT NOT NULL, revision INTEGER NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, body TEXT NOT NULL
 );

@@ -549,7 +549,7 @@ export interface GoalInputBindingsApi {
   /** Atomically adopts a new digest, or deactivates with a null next digest, while the reviewed digest is current. */
   acknowledgeSourceChange?(bindingId: string, expectedOldDigest: string, nextDigest: string | null, reason: string): boolean;
   /** The person accepts an input that was only proposed: `proposed` becomes `confirmed`. Returns false when the binding is not `proposed`. */
-  accept(bindingId: string, by: string): boolean;
+  accept(bindingId: string, by: string, read?: string | null): boolean;
 }
 
 /** A Plugin object bound to a Goal (source_type `plugin_object`): the owner's subject kind and id, in the Goal's project. */

@@ -267,6 +267,10 @@ test("118-3 a to-do's row on the project home and on the personal home shows it 
       return { group, rows: answer.display.rows.filter(row => row.subject.kind === "todo_item") };
     };
     const later = (await post<{ item: { id: string } }>(items, { title: "还没到时候", planned_date: addDays(today, 3) })).item;
+    for (const [locale, name] of [["zh", "待办"], ["en", "Todo"], ["ja", "ToDo"]] as const) {
+      const answer = await request(`/projects/${encodeURIComponent(project_id)}${home}`, { method: "POST", body: {}, headers: { "accept-language": locale } });
+      assert.equal((await answer.json() as { display: { owners: Record<string, { name: string }> } }).display.owners[todoManifest.plugin_uuid]?.name, name, "the home names a plugin in the page's language");
+    }
     const before = await read();
     assert.deepEqual([before.group.state, before.group.items], ["ok", []], "a section without rows is not drawn");
     const soon = (await post<{ item: { id: string } }>(items, { title: "快到期", due_date: addDays(today, 2) })).item;

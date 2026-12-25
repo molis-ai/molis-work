@@ -205,3 +205,21 @@ test("the project board keeps a conversation's title and request whole, however 
   assert.ok(queued.title.includes(title) && queued.reports.at(-1)!.note.includes(title), "the conversation it waits for is named whole");
   assert.equal((await boards.project.read("p")).items.find(item => item.session_id === "b")!.doing, later);
 });
+
+// Decision 124 ⑥: a conversation stays on the person's line while steps of it are left; the cell that holds its rounds together is no step.
+test("a conversation is in hand while a step of its own is open, not for the cell that holds its rounds together", async () => {
+  const { runtime, board } = memoryBoards();
+  const index = { read: async (id: string) => ({ ref: { kind: "session", id, revision: 1 }, owner: { project_id: "p", actor_id: "user" }, title: "对话" }) };
+  const boards = createConversationBoards(runtime as never, index as never, { load: async () => ({}), save: async () => undefined } as never, () => false);
+  await boards.project.begin("a", { run_id: "run-a", title: "订场地", task: "订场地", directory: "/w", paths: [] }, () => undefined);
+  const cell = (id: string, state: string) => ({ id, title: id, state, reports: [], generation: 1, attempts: [], assignee: { kind: "session", id: "a", revision: 1 } }), mine = board("molis-conversation:a").nodes;
+  mine.push(cell("work", "running"));
+  await boards.project.sync("p", "a");
+  assert.deepEqual(await boards.project.inHand("p"), []);
+  mine.push(cell("step-1", "ready"));
+  await boards.project.sync("p", "a");
+  assert.deepEqual(await boards.project.inHand("p"), ["a"]);
+  mine.at(-1)!.state = "succeeded";
+  await boards.project.sync("p", "a");
+  assert.deepEqual(await boards.project.inHand("p"), []);
+});

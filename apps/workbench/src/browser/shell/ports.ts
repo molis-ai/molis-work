@@ -580,8 +580,9 @@ export function collapseSurfaceStage(topLevelSurface: (plugin: string) => HTMLEl
     if (!node.hasAttribute("data-assistant-context")) return;
     try {
       const context = JSON.parse(node.getAttribute("data-assistant-context") || "{}");
-      if (!context.object) return;
+      if (!context.object && !context.open_id) return;
       delete context.object;
+      delete context.open_id;
       delete context.unsaved;
       node.setAttribute("data-assistant-context", JSON.stringify(context));
     } catch {

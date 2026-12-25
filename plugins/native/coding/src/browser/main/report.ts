@@ -424,5 +424,7 @@ export function renderPill(page: Page) {
   if (!shown || !run) return;
   pill.dataset.phase = run.phase;
   pill.dataset.mwState = phaseRing(run.phase);
-  pill.textContent = s.phases[run.phase] || run.phase;
+  const words = s.phases[run.phase] || run.phase;
+  // Written again, it would lose its ring until that is drawn anew, and a full head its second line with it.
+  if (pill.textContent !== words) pill.textContent = words;
 }

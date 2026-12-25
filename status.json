@@ -1,6 +1,6 @@
 {
-  "revision": "97b7b31737081936a9371b57e0d8a8600d3b0f29",
-  "generatedAt": "2026-12-25T08:25:28Z",
+  "revision": "1c7fefe770161c460158cae4d3193603813369be",
+  "generatedAt": "2026-12-25T08:30:50Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -7029,12 +7029,10 @@
         "4007",
         "4030"
       ],
-      "openPrs": [
-        "4030"
-      ],
+      "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "助理、Coding 的补充回执写明加了哪一步，任务格写来自哪句话，附件写明引用或打开过没有，Goal 页列出处理过它的助理对话；未验桌面版、真机触屏与本人验收 另有对应的开放 PR。",
+      "note": "助理、Coding 的补充回执写明加了哪一步，任务格写来自哪句话，附件写明引用或打开过没有，Goal 页列出处理过它的助理对话；未验桌面版、真机触屏与本人验收；#4030 复查修正：附件「没打开过」按整段对话算，助理与 Coding 共用一条规则；目标页不再多读对话内容",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8937,7 +8935,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/97b7b31737081936a9371b57e0d8a8600d3b0f29/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/1c7fefe770161c460158cae4d3193603813369be/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },

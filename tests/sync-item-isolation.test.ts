@@ -158,3 +158,7 @@ test('S-33 what only the person can settle does not keep the short interval',asy
  for(let second=14;second<300;second+=1)if(await quiet(1_000))seen.push(second+1);
  assert.ok(seen.length>=2&&seen.length<=6,`rounds at ${seen.join(', ')}`);
 });
+test('a round carries many small changes in few requests',async t=>{
+ const f=fixture(t);f.repair();for(let n=0;n<100;n++)f.edit('small-'+n,'value '+n);
+ await f.client.run();assert.equal(f.events.length,100);assert.equal(f.client.status().error,null,'more than 40 of them, in one round');
+});

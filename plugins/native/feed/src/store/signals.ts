@@ -29,14 +29,16 @@ function assertSignalDraft(draft: SignalDraft): void {
   }
 }
 
+/** What the event says. Which pull brought it (`listener_operation_id`, `raw_event_id`) is this device's own record: the same mail pulled on two devices is one content. */
 function signalContentHash(draft: SignalDraft): string {
+  const { listener_operation_id: _pull, raw_event_id: _raw, ...provenance } = draft.provenance;
   return sha256(stableSignalJson({
     kind: draft.kind,
     occurred_at: draft.occurred_at,
     payload: draft.payload,
     content_refs: draft.content_refs ?? [],
     adapter: { plugin_id: draft.adapter.plugin_id },
-    provenance: draft.provenance,
+    provenance,
   }));
 }
 
@@ -301,21 +303,20 @@ function validateSignalsReplica(rows: ProjectReplicaRows, projectId: string): vo
 }
 
 /**
- * The same source event accepted on two devices. The longer history goes on from the shorter one; where one revision number holds different
- * content on each, both cannot stand. When a device first saw it differs and is not content: the first of the two is kept.
+ * The same source event accepted on two devices. Nobody decided anything in it, so the person is never asked: the longer history stands
+ * whole, and of two as long the one read from the service last. When a device first saw it differs and is not content: the first of the
+ * two is kept.
  */
-function mergeSignalRecord(a: ProjectReplicaRows, b: ProjectReplicaRows): ProjectReplicaRows | null {
+function mergeSignalRecord(a: ProjectReplicaRows, b: ProjectReplicaRows): ProjectReplicaRows {
   const left = a.signals![0], right = b.signals![0];
   if (!left || !right) return left ? a : b;
-  const order = (row: ProjectReplicaRow) => [String(row.revision).padStart(16, "0"), JSON.stringify(SIGNAL_FIELDS.map(field => row[field]))].join("\u0000");
+  const order = (row: ProjectReplicaRow) => [String(row.revision).padStart(16, "0"), String(row.observed_at), JSON.stringify(SIGNAL_FIELDS.map(field => row[field]))].join("\u0000");
   const longer = order(left) >= order(right) ? a : b, head = longer.signals![0]!;
-  const revisions = new Map(longer.signal_revisions!.map(row => [row.revision, row]));
-  for (const row of (longer === a ? b : a).signal_revisions!) if (revisions.get(row.revision!)?.content_hash !== row.content_hash) return null;
   const events = new Map<unknown, ProjectReplicaRow>();
   for (const row of [...a.signal_events!, ...b.signal_events!].sort((x, y) => String(x.at).localeCompare(String(y.at)) || String(x.event_id).localeCompare(String(y.event_id)))) {
     if (!events.has(row.revision)) events.set(row.revision, row);
   }
-  return { signals: [{ ...head, created_at: [String(left.created_at), String(right.created_at)].sort()[0]! }], signal_revisions: [...revisions.values()], signal_events: [...events.values()] };
+  return { signals: [{ ...head, created_at: [String(left.created_at), String(right.created_at)].sort()[0]! }], signal_revisions: longer.signal_revisions!, signal_events: [...events.values()] };
 }
 
 /** Saved accepted facts and exact revision history, never raw listener deliveries/checkpoints/leases. */

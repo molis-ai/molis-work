@@ -158,12 +158,13 @@ function owner(db:ReplicaDatabase,context:Context,projectId:string,definition:Sy
   const ownWire=(sections:Sections)=>{const facts=readFacts(sections),history=journal?.read();return (history?mapReplicaSequences(facts,fields,history.encode):facts) as Record<string,ProjectReplicaRows>;};
   const clash=():never=>{throw syncError('conflict','sync.concurrent_edits');};
   /**
+   * A record gone on both devices is no clash, whoever removed it first.
    * `whole`: the copy is put in place as it is, the way the person chose it. Otherwise a change of this device's own that was not sent yet
    * is joined with it where the owner says how, and where the two cannot stand it is left for the person.
    */
   const apply=(input:string,value:unknown,whole:boolean)=>{
       const sections=sectionsOf(check(input)),joins=!whole&&merges&&hasUnsentReplicaChange(db,input);db.exec('PRAGMA defer_foreign_keys=ON');
-      if(value===null){if(journal)throw replicaError('replica_invalid');if(joins)clash();for(let i=parts.length-1;i>=0;i--)sections[i]!.write(emptyProjectReplicaRows(parts[i]!));writeReplicaExtras(db,input,undefined);return;}
+      if(value===null){if(journal)throw replicaError('replica_invalid');if(joins&&Object.values(readFacts(sections)).some(part=>Object.values(part).some(rows=>rows.length)))clash();for(let i=parts.length-1;i>=0;i--)sections[i]!.write(emptyProjectReplicaRows(parts[i]!));writeReplicaExtras(db,input,undefined);return;}
       const {copy,extras}=received(value),own=ownWire(sections);
       const facts=Object.fromEntries(parts.map((d,i)=>[d.id,sections[i]!.fillFrom(copy.facts[d.id]??{},own[d.id])])) as Record<string,ProjectReplicaRows>;
       if(joins){

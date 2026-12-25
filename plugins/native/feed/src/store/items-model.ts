@@ -367,9 +367,11 @@ function mergeFeedRecord(a: ProjectReplicaRows, b: ProjectReplicaRows): ProjectR
   const eventsOf = (rows: ProjectReplicaRows) => new Map(rows.feed_item_events!.map(row => [row.event_id, row]));
   const [seenA, seenB] = [eventsOf(a), eventsOf(b)];
   const decided = (events: typeof seenA, other: typeof seenA) => [...events.values()].some(row => !other.has(row.event_id) && DECIDED.has(text(row.type)));
-  const alike = DECISION_COLUMNS.every(column => left[column] === right[column]), byA = decided(seenA, seenB), byB = decided(seenB, seenA);
-  if (!alike && byA === byB) return null;
-  const decision = byA ? left : right;
+  const byA = decided(seenA, seenB), byB = decided(seenB, seenA);
+  if (left.disposition !== right.disposition && byA === byB) return null;
+  // Decided alike, what was there before (`ignored_*`) may still differ: either will do, as long as both devices take the same.
+  const before = (row: ProjectReplicaRow) => JSON.stringify(DECISION_COLUMNS.map(column => row[column]));
+  const decision = byA === byB ? before(left) <= before(right) ? left : right : byA ? left : right;
   // The words are the latest fetched: the newer signal revision, then the later import or update.
   const fetched = (row: ProjectReplicaRow, events: typeof seenA) => [text(Number(row.signal_revision ?? 0)).padStart(16, "0"),
     text([...events.values()].filter(event => event.type === "feed_item.updated" || event.type === "feed_item.created").map(event => event.at).sort().at(-1)),

@@ -7,10 +7,11 @@ import { partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { CodingSessionStore, createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
 import { createFeedPlugin, FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
-import { FeedModule, fromProjectConnection, SignalsModule } from "@molis-ai/molis-work-plugin-feed/store";
+import { FeedModule, fromProjectConnection, ListenerHost, SignalsModule } from "@molis-ai/molis-work-plugin-feed/store";
 import { LocalSqliteStorage, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { clearSupersededMarks, crowdedChangeJournals, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
 import { noEffect } from "./fixtures/coding-sessions.js";
+import { driverConnector } from "./fixtures/connector-control.js";
 import { feedLedgerPort } from "./fixtures/feed-ledger.js";
 import { partitionPluginSyncFixture } from "./fixtures/project-plugin-sync.js";
 
@@ -82,6 +83,65 @@ test("S-01 the same message pulled on both devices is one message, and what each
   assert.deepEqual(a.replica.conflicts(), []); assert.deepEqual(b.replica.conflicts(), []);
   assert.deepEqual(a.signals.query.list("project"), b.signals.query.list("project"));
   assert.deepEqual(a.feed.events.list("project").map(event => event.event_id).sort(), b.feed.events.list("project").map(event => event.event_id).sort());
+});
+
+/** One pull through the listener, the way every account source is read; each device's pull has an operation of its own. */
+async function pullMail(device: ReturnType<typeof feedDevice>, operation: string, title = "Mail 1", observed = at) {
+  const event = { raw_event_id: `raw-${operation}`, provider_dedupe_id: "mail-1", occurred_at: at, observed_at: observed, payload: { title, summary: "" } };
+  const connector = driverConnector({ connector_id: "c", poll: async () => ({ ok: true, events: [event], cursor_after: { n: 1 }, observed_at: observed }),
+    health: async () => ({ ok: true, status: "connected", message: "" }) } as never) as never;
+  const host = new ListenerHost(fromProjectConnection(device.db), connector, device.signals.commands, {
+    afterSignalAccepted: (_event: never, { signal }: { signal: { signal_id: string; revision: number } }) => {
+      device.feed.commands.ingest({ project_id: "project", source_id: "source", source_kind: "gmail", source_label: "Mail", external_id: "source:mail-1",
+        signal: { signal_id: signal.signal_id, revision: signal.revision }, title, summary: "", occurred_at: at, attention: false });
+    } } as never);
+  await host.run({ project_id: "project", source_id: "source", connection_id: "x", operation_id: operation, adapter: { adapter: { plugin_id: "fixture" },
+    toSignalDraft: (read: typeof event) => ({ kind: "update", occurred_at: read.occurred_at, observed_at: read.observed_at, payload: read.payload, content_refs: [], provenance: { service: "mail" } }) } } as never);
+}
+
+test("S-01 the same mail read from the account on both devices is one, and so are two readings of it at different times", async t => {
+  const a = feedDevice(t), b = feedDevice(t, "2026-12-24T01:00:00.000Z"), sync = cloud(a, b);
+  await pullMail(a, "pull-of-a"); await pullMail(b, "pull-of-b");
+  assert.notDeepEqual(a.signals.query.list("project")[0]!.provenance, b.signals.query.list("project")[0]!.provenance, "each remembers its own pull");
+  sync.settle();
+  assert.deepEqual([a.list(), b.list()], [["Mail 1:inbox"], ["Mail 1:inbox"]]);
+  assert.deepEqual([a.replica.counts(), b.replica.counts()], [{ pending: 0, conflicts: 0 }, { pending: 0, conflicts: 0 }]);
+  // Pulled again as it was, it is no new version of itself.
+  await pullMail(b, "second-pull-of-b");
+  assert.deepEqual([b.signals.query.list("project")[0]!.revision, b.replica.counts().pending], [1, 0]);
+  // The service's text moved on between the two pulls: nobody decided anything, so nobody is asked, and the later reading stands on both.
+  await pullMail(a, "later-of-a", "Mail 1, corrected", "2026-12-24T02:00:00.000Z"); await pullMail(b, "later-of-b", "Mail 1, final", "2026-12-24T03:00:00.000Z");
+  sync.settle();
+  assert.deepEqual([a.replica.conflicts(), b.replica.conflicts()], [[], []]);
+  const titles = (device: typeof a) => [device.signals.query.list("project")[0]!.payload.title, device.signals.query.list("project")[0]!.revision];
+  assert.deepEqual([titles(a), titles(b)], [["Mail 1, final", 2], ["Mail 1, final", 2]]);
+  assert.deepEqual(a.list(), b.list());
+});
+
+test("S-01 the same done on both devices is no question: removed on both, or ignored on both", t => {
+  const a = feedDevice(t), b = feedDevice(t), sync = cloud(a, b);
+  for (const id of ["1", "2", "3"]) a.pull(id);
+  sync.settle();
+  a.feed.commands.setDisposition("project", a.item("Message 3").item_id, "saved");
+  for (const device of [a, b]) device.feed.commands.setDisposition("project", device.item("Message 3").item_id, "archived");
+  sync.settle();
+  assert.deepEqual([a.replica.conflicts(), b.replica.conflicts()], [[], []], "one had saved it first");
+  for (const device of [a, b]) { device.feed.commands.deleteBySource("project", "source"); device.signals.commands.deleteBySource("source"); }
+  sync.settle();
+  assert.deepEqual([a.list(), b.list(), a.replica.counts(), b.replica.counts()], [[], [], { pending: 0, conflicts: 0 }, { pending: 0, conflicts: 0 }]);
+});
+
+test("S-01 a message read again as it was is not sent again, and does not hold back its removal elsewhere", t => {
+  const a = feedDevice(t), b = feedDevice(t), sync = cloud(a, b);
+  const read = (device: typeof a, captured: string, preview = "text") => device.feed.commands.ingest({ project_id: "project", source_id: "source", source_kind: "rss", source_label: "Feed",
+    external_id: "source:1", title: "Entry", summary: "", occurred_at: at, attention: false, material: { material_id: "m1", canonical_url: null, title: "Entry", source_name: "Feed", published_at: null, preview,
+      content_hash: preview, content_ref: null, content_available: false, content_type: "text/plain", character_count: preview.length, captured_at: captured, provenance: {} } });
+  read(a, at); sync.settle();
+  read(b, "2026-12-24T05:00:00.000Z");
+  assert.equal(b.replica.counts().pending, 0);
+  a.feed.commands.deleteBySource("project", "source"); sync.settle();
+  assert.deepEqual([b.list(), b.replica.conflicts()], [[], []]);
+  read(b, "2026-12-24T06:00:00.000Z", "changed text"); assert.equal(b.replica.counts().pending, 1, "a change is one");
 });
 
 test("S-01 two different decisions about one message wait for the person, and only that message does", t => {

@@ -321,7 +321,7 @@ export class PersonalSync {
           finally { if (!signal.aborted) try { this.status(); } catch { this.lastProgress = null; } }
         });
         // What only the person can settle (a refused item, a full account) is no reason to ask again every 15 seconds: it waits like a quiet round.
-        if (errors.length) { this.scheduler.completed(active || errors.some(problem => !WAITS_FOR_PERSON.has(problem.code))); this.error = errors; return; }
+        if (errors.length) { this.scheduler.completed(active || errors.some(problem => !WAITS_FOR_PERSON.has(problem.code) || problem.details?.automatic)); this.error = errors; return; }
         this.backoff.succeeded();
         this.scheduler.completed(active);
         this.error = null;

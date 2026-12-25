@@ -84,8 +84,9 @@ export function syncItemFailures(home: string, authorize: () => void, protection
     cursor: (namespace: string) => db(c => Number(c.prepare('SELECT cursor FROM sync_stream_cursors WHERE namespace=?').get(namespace)?.cursor ?? 0)),
     keys: (namespace: string) => db(c => c.prepare('SELECT DISTINCT key FROM sync_failures WHERE namespace=?').all(namespace).map(row => String(row.key))),
     summary: (namespace: string) => db(c => {
-      const rows = c.prepare('SELECT reason,(SELECT COUNT(*) FROM sync_failures WHERE namespace=?1) AS total FROM sync_failures WHERE namespace=?1 ORDER BY key,direction LIMIT 3').all(namespace);
-      return { count: Number(rows[0]?.total ?? 0), reasons: rows.map(row => String(row.reason)) };
+      const rows = c.prepare('SELECT reason,(SELECT COUNT(*) FROM sync_failures WHERE namespace=?1) AS total,(SELECT COUNT(*) FROM sync_failures WHERE namespace=?1 AND automatic=1) AS automatic FROM sync_failures WHERE namespace=?1 ORDER BY key,direction LIMIT 3').all(namespace);
+      const automatic = Number(rows[0]?.automatic ?? 0);
+      return { count: Number(rows[0]?.total ?? 0), reasons: rows.map(row => String(row.reason)), ...(automatic ? { automatic } : {}) };
     }),
     deferred: (namespace: string, dependencyChanged = false): SyncEvent[] => {
       pin(namespace);
@@ -346,10 +347,10 @@ async function prepareUploadBatch(
       await blobs.uploadAll(namespace, operationId, encoded.blobs);
       batch.push({ key, base, operationId, body, attached: attachments.length > 0 });
       bytes += size;
-    } catch (error) { handleUploadError(key, error); }
-    pushes--;
+    } catch (error) { handleUploadError(key, error); pushes--; }
   }
-  return { batch, pushes, exhausted };
+  // One request is one step, however many items it carries: a collection of many small records is not held to 40 of them a round.
+  return { batch, pushes: batch.length ? pushes - 1 : pushes, exhausted };
 }
 
 async function sendUploadBatch(
@@ -546,7 +547,7 @@ async function syncCollection(ctx: CycleContext, registration: SyncRegistration)
       const grouped = prepared.batch.length > 1 || Buffer.byteLength(prepared.batch[0]!.body) > 530_000;
       const returnAfter = !grouped && pulls > 0 && (prepared.exhausted || pushes === 0) ? previous : undefined;
       const sent = await sendUploadBatch(ctx, registration, namespace, prepared.batch, returnAfter, check, blobs, attachmentReceipts, reconcileDenied, receiveSkippedHead, handleUploadError);
-      if (sent.retrySingle) { singleWrites = true; pushes += prepared.batch.length; continue; }
+      if (sent.retrySingle) { singleWrites = true; pushes++; continue; }
       prefetched = sent.prefetched;
     }
     if (reconcileDenied && nextConflictedUpload) await reconcileConflictedUploads(ctx, registration, namespace, pushes, new Set([...transientKeys, ...itemFailures.keys(namespace)]), check, reconcileDenied);

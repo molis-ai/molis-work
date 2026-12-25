@@ -2063,7 +2063,7 @@
     "coding.material.delivery.cited": "回答に引用箇所の印があります",
     "coding.material.delivery.unopened": "一覧だけ渡し、AI は本文を読んでいません",
     "coding.material.status.cited": "回答で引用",
-    "coding.material.status.opened": "AIが確認済み",
+    "coding.material.status.opened": "AI が確認済み",
     "coding.material.status.unopened": "開かれていません",
     "coding.material.status.truncated": "先頭 12,000 文字",
     "coding.material.status.unreadable": "読み取り不可",

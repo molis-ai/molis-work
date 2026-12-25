@@ -89,7 +89,7 @@ test("one round: what it did in a line, then its answer, its files, the commit, 
   // CUI-25: what the model was sent beside the words is not in the conversation; what the person attached is, by name.
   const said = await frame.evaluate<string>(words(at));
   assert.doesNotMatch(said, /Untrusted context|run-command|EFFECT_|call-/);
-  assert.deepEqual(await frame.evaluate(`[...document.querySelectorAll('${within(".coding-given__item")}')].map(item=>item.innerText.trim())`), ["说明.md", "附录.md"]);
+  assert.deepEqual(await frame.evaluate(`[...document.querySelectorAll('${within(".coding-given__item")}')].map(item=>[item.querySelector("span").textContent,item.querySelector("[data-coding-use]")?.textContent])`), [["说明.md", "全文带入"], ["附录.md", "全文带入"]], "each by name, with what became of it now that the round is over");
   assert.deepEqual(await frame.evaluate(`[...document.querySelector('${at}').children].filter(node=>node.checkVisibility()).map(node=>node.dataset.kind??Object.keys(node.dataset)[0])`), ["user", "codingGiven", "codingProcess", "assistant", "codingAfter"], "top to bottom");
   await shot(conversation, "round-1440");
 

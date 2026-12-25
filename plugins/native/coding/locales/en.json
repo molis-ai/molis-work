@@ -2153,7 +2153,7 @@
     "coding.material.delivery.cited": "The answer marks where it is cited",
     "coding.material.delivery.unopened": "Only listed; the AI did not read the text",
     "coding.material.status.cited": "Cited in the answer",
-    "coding.material.status.opened": "Opened by the AI",
+    "coding.material.status.opened": "Read by the AI",
     "coding.material.status.unopened": "Never opened",
     "coding.material.status.truncated": "First 12,000 chars",
     "coding.material.status.unreadable": "Unreadable",

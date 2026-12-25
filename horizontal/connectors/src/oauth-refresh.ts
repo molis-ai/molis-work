@@ -346,8 +346,8 @@ export async function commitApiOAuth(home: string, state: string, config: OAuthC
   const clientSecret = text(object(JSON.parse(staged.get("client") || "{}")).clientSecret);
   const credentialsToHide = [token, text(tokens.refresh_token), clientSecret].filter(Boolean);
   const declaredScopes = new Set([...scopeNames(method.scopes.join(" ")), ...owner.additionalScopes ?? []]);
-  const answered = oauthGrantedScopes(method, tokens)
-    ?? scopeNames(oauthScope(requestedMethod(method, config.requestedScopes ?? []), settingsOf(config.serviceId, method, config.settings, owner)));
+  const named = oauthGrantedScopes(method, tokens);
+  const answered = named ?? scopeNames(oauthScope(requestedMethod(method, config.requestedScopes ?? []), settingsOf(config.serviceId, method, config.settings, owner)));
   const grantedScopes = answered.filter(scope => declaredScopes.has(scope));
   if (grantedScopes.some(scope => credentialsToHide.some(secret => scope.includes(secret))) ||
       config.requestedScopes?.some(scope => !owner.additionalScopes?.includes(scope) || !grantedScopes.includes(scope)))
@@ -371,7 +371,7 @@ export async function commitApiOAuth(home: string, state: string, config: OAuthC
   const expires = oauthExpiry(method, tokens, Date.now());
   const credentials = { [secrets.reference("client")]: staged.get("client") || "{}", [secrets.reference("access")]: token,
     [secrets.reference("oauth")]: refreshToken || null, [secrets.reference("expires")]: expires ? String(expires) : null };
-  const saved: OAuthConfiguration = { ...config, grantedScopes, sessionId: config.connectionId,
+  const saved: OAuthConfiguration = { ...config, grantedScopes, scopesAssumed: named ? undefined : true, sessionId: config.connectionId,
     binding: { plugin_id: config.plugin!.plugin_id, endpoint: oauthEndpointFingerprint(method) } };
   delete saved.requestedScopes; delete saved.previousRevision; delete saved.plugin; delete saved.fingerprint; delete saved.issuer; delete saved.callback; delete saved.returnTo;
   const result = submitConnectorActivation(home, state, { kind: "oauth", target: { connectionId: config.connectionId, expectedRevision: config.previousRevision },
@@ -483,7 +483,7 @@ async function renewed(home: string, id: string, read: { config: OAuthConfigurat
   if (outcome === "deliver") {
     const answered = oauthGrantedScopes(method, json);
     const saved: OAuthConfiguration = { ...config, context: { ...config.context, ...kept },
-      ...(answered ? { grantedScopes: answered.filter(scope => config.grantedScopes?.includes(scope)) } : {}) };
+      ...(answered ? { grantedScopes: answered.filter(scope => config.grantedScopes?.includes(scope)), scopesAssumed: undefined } : {}) };
     withConnectorProtocols(home, store => store.save(saved));
   }
   return next;

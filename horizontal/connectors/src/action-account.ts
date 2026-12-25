@@ -147,13 +147,15 @@ function candidates(home: string, caller: ActionCallContext, use: ActionAccount,
         : shownState(home, row, store.state(row), lastConnectorCheck(store, row.connection_id)) !== "connected" ? "reauth_required" as const : undefined;
       const protocol = readProtocol(row.connection_id);
       const granted = protocol?.protocol === method && protocol.serviceId === use.service_id ? protocol.grantedScopes : undefined;
+      // Only what the service itself named is known. A 403 may still say that one is missing.
+      const mayLack = method === "token" ? granted === undefined : protocol?.scopesAssumed === true;
       const upgraded = granted?.some(scope => service.declaration.additional_scopes?.includes(scope)) ?? false;
       const unknownScopes = method === "token" && granted === undefined;
       const missing = unknownScopes ? [] : use.scopes?.filter(scope => !granted?.includes(scope)) ?? [];
       const label = row.account_label && row.account_label !== row.display_name ? `${row.display_name} · ${row.account_label}` : row.display_name;
       // The person chose this account for the plugin itself; one bound to a single record of it says nothing of its other calls.
       const chosen = bindings.some(binding => binding.project_id === undefined);
-      return [{ row, uses, chosen, problem, missing, unknownScopes, upgraded, origin: use.send?.origin ?? use.post?.origin ?? store.targetOrigin(row.connection_id) ?? profile.origins[0],
+      return [{ row, uses, chosen, problem, missing, unknownScopes, mayLack, upgraded, origin: use.send?.origin ?? use.post?.origin ?? store.targetOrigin(row.connection_id) ?? profile.origins[0],
         choice: { account: row.connection_id, label, method } }];
     });
   }, true) ?? [];
@@ -412,7 +414,7 @@ export function resolveActionAccount(home: string, caller: ActionCallContext, de
   let requested = false, dispatched = false, scopeDenied = false;
   const scopeRefused = (): never => {
     scopeDenied = true;
-    refuse("scope_required", id, { ...first.choice, scopes: use.scopes, repair: "replace_token" });
+    refuse("scope_required", id, { ...first.choice, scopes: use.scopes, repair: row.auth_method === "token" ? "replace_token" : service.declaration.scope_upgrade });
   };
   const assertCurrent = () => {
     lifetime?.assertActive();
@@ -467,7 +469,7 @@ export function resolveActionAccount(home: string, caller: ActionCallContext, de
               { url: url.href, method, headers: { ...headers, ...reviewedHeaders }, body },
               { declaration: use, upload,
                 ...(selection.delivery && { onDelivery() { dispatched = Boolean(send); } }),
-                ...(send && first.unknownScopes ? { scopeRefused } : {}),
+                ...(send && first.mayLack ? { scopeRefused } : {}),
                 ...(typeof format === "object" ? {
                   material: (bytes: Buffer) => keepServiceMaterial(home, materialOwner(caller), format.material, bytes, control),
                 } : {}) });

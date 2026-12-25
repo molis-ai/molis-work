@@ -23,14 +23,15 @@ async function setup(t: TestContext) {
   function token(serviceId: string, token = "fixture-key-" + serviceId) {
     return withConnectorConnections(home, store => store.createToken({ serviceId, displayName: "Studio", token })).connection_id;
   }
-  async function oauth(serviceId: string, identity: object, upgrade?: { connectionId: string; additionalScopes: string[] }) {
+  /** `unnamed`: the service answers without saying what it granted. */
+  async function oauth(serviceId: string, identity: object, upgrade?: { connectionId: string; additionalScopes: string[] }, unnamed = false) {
     const start = await startApiOAuth(home, { serviceId, origin, displayName: "Studio",
       ...(upgrade ? { ...upgrade, clientId: "" } : { clientId: "studio-id", clientSecret: "studio-secret",
         ...(serviceId === "confluence" && { settings: { site_url: site } }) }) });
     const params = new URL(start.authorization_url).searchParams;
     await completeApiOAuth(home, { origin, state: params.get("state")!, code: "fixture-code" }, async (url, init) => {
       if (String(url).endsWith("/accessible-resources")) return Response.json([{ id: cloud, url: site }]);
-      return Response.json(init?.method === "POST" ? { scope: params.get("scope"), access_token: "studio-" + serviceId,
+      return Response.json(init?.method === "POST" ? { ...(unnamed ? {} : { scope: params.get("scope") }), access_token: "studio-" + serviceId,
         refresh_token: "fixture-refresh", expires_in: 3600 } : identity);
     });
     return start.connection_id;
@@ -408,6 +409,20 @@ test("an application token the service ended early is dropped: a read is asked a
   assert.deepEqual(delivered, ["token-2"], "the send went out once");
   assert.deepEqual(await send(), { msgid: "m1" });
   assert.deepEqual([exchanges, delivered], [3, ["token-2", "token-3"]], "and the next one takes a new token");
+});
+
+test("a permission only assumed to be granted is offered again when the service says it is missing", async t => {
+  const { call, oauth } = await setup(t);
+  const identity = { id: "7", login: "ada@example.test" };
+  const account = await oauth("box", identity, undefined, true);
+  await oauth("box", identity, { connectionId: account, additionalScopes: ["root_readwrite"] }, true);
+  const sent = oauthNetwork(t, () => new Response("{}", { status: 403, headers: { "www-authenticate": 'Bearer realm="Service", error="insufficient_scope"' } }));
+  await assert.rejects(call("box.file.rename", { fileId: "123", name: "new.txt" }), (error: any) => {
+    assert.equal(error.code, "service.scope_required");
+    assert.deepEqual([error.details.account, error.details.scopes, error.details.repair], [account, ["root_readwrite"], "reconnect"]);
+    return true;
+  });
+  assert.equal(sent.length, 1);
 });
 
 test("Notion binds each data source to one encoded path segment and keeps the query when paging", async t => {

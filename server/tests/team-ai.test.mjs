@@ -336,7 +336,7 @@ test('a revocation at the result transaction rolls back every chunk and settles 
   const batch=f.db.batch.bind(f.db);
   f.db.batch=async statements=>{
     if(statements.some(s=>s.query.startsWith('INSERT INTO team_ai_results'))){
-      f.sql.prepare('INSERT INTO team_revocations VALUES(?,?,?,1)').run('s','alice','membership');
+      f.sql.prepare('INSERT INTO team_revocations(space,user_id,scope,version) VALUES(?,?,?,1)').run('s','alice','membership');
     }
     return batch(statements);
   };

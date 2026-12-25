@@ -97,6 +97,24 @@ impl Team {
         method: Method,
         path: &str,
     ) -> ApiResult<Self> {
+        // The second check starts from a cleared record; needing a third means access is changing right now.
+        for _ in 0..2 {
+            if let Some(team) = Self::check(env, auth, user, id.clone(), &method, path).await? {
+                return Ok(team);
+            }
+        }
+        Err(crate::team_access::CHANGED)
+    }
+
+    /// One live check. `None` when it lifted a recorded refusal and has to be made again.
+    async fn check(
+        env: &Env,
+        auth: &Credentials,
+        user: &str,
+        id: String,
+        method: &Method,
+        path: &str,
+    ) -> ApiResult<Option<Self>> {
         require(
             id.len() <= 160
                 && id.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
@@ -131,8 +149,8 @@ impl Team {
         }
         let entitlement = entitlement.map_err(|error| {
             if error == billing::SEAT_UNCONFIRMED
-                && method != Method::Get
-                && !cleanup(&method, path)
+                && *method != Method::Get
+                && !cleanup(method, path)
             {
                 Failure(409, "TEAM_SYNC_READ_ONLY")
             } else {
@@ -153,18 +171,20 @@ impl Team {
         if entitlement.read_only() {
             denied.push(WRITE);
         }
-        access.revoke(&db, &denied).await?;
+        if !access.settle(&db, &denied).await? {
+            return Ok(None);
+        }
         // Restoration cleanup and withdrawal of one's own publication survive plan expiry.
-        if method != Method::Get && !cleanup(&method, path) && path != "/v1/team-memory/retract" {
+        if *method != Method::Get && !cleanup(method, path) && path != "/v1/team-memory/retract" {
             access.observe(WRITE);
         }
-        Ok(Self {
+        Ok(Some(Self {
             id,
             role,
             entitlement,
             grants,
             access,
-        })
+        }))
     }
 
     pub(crate) fn read_only(&self) -> bool {

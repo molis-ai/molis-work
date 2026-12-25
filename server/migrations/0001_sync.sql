@@ -5,6 +5,8 @@ INSERT INTO sync_schema(version) VALUES (1);
 CREATE TABLE team_revocations (
   space TEXT NOT NULL, user_id TEXT NOT NULL, scope TEXT NOT NULL,
   version INTEGER NOT NULL CHECK(version > 0),
+  -- 1 while a standing refusal is on record: asking again and being refused again writes nothing.
+  denied INTEGER NOT NULL DEFAULT 0 CHECK(denied IN (0,1)),
   PRIMARY KEY(space,user_id,scope)
 ) WITHOUT ROWID;
 

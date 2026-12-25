@@ -2,6 +2,7 @@
  * The foot of the workbench and the information column's lists (specs/screen-polish §4「底栏第十三版」; specs/work-line §2, §4).
  * Lists & stack live in `work-line-layout.ts` (re-exported here for tests), tasks in `work-tasks.ts`, cards & acceptance in `work-acceptance.ts`.
  */
+import { eventSaid, WORK_LINE_TO_CHECK as CHECK } from "@molis-ai/molis-work-contracts/services/work-line";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { StateRingState, UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { BackgroundTaskRow, BackgroundTasksReadResult, MainlineIssue, WorkLineEvent, WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
@@ -14,6 +15,9 @@ import {
 } from "../work-line-parts.js";
 import type { ConversationKey } from "./assistant/types.js";
 import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { lineIsWhole } from "./attention-store.js";
+import type { MattersLine } from "./matters/ports.js";
+import { NOTIFICATION_LATER_CHANGED } from "@molis-ai/molis-work-contracts/services/notifications";
 import { createPutOffs, type Waiting, waitingOf } from "./notifications/put-offs.js";
 import { installAcceptance, installEventCards, type EventCardHandle, type EventCardOpen, type PositionViews } from "./work-acceptance.js";
 import { installLists, installStack, installWorkLineLayout, type StackItem } from "./work-line-layout.js";
@@ -53,6 +57,8 @@ export interface WorkBarHandle {
   waiting(): { key: string; at: string; settled: boolean; html: string }[];
   goWaiting(key: string): void;
   card(slot: HTMLElement, card: EventCardOpen): EventCardHandle;
+  /** The same state for the page of all matters (`matters/`): one read, one answer, wherever it is given. */
+  readonly matters: MattersLine;
 }
 export type LineEventPress = Parameters<WorkBarHost["openEvent"]>[0];
 
@@ -60,7 +66,6 @@ const EVENT_PAGES = "event";
 const RUNNING: ReadonlySet<StateRingState> = /* @__PURE__ */ new Set(["doing", "starting", "running", "generating", "saving", "indexing", "syncing", "retrying"]);
 const QUEUED: ReadonlySet<StateRingState> = /* @__PURE__ */ new Set(["queued", "waiting"]);
 const STOPPED: ReadonlySet<StateRingState> = /* @__PURE__ */ new Set(["paused", "stopped", "cancelled", "interrupted"]);
-const CHECK: ReadonlySet<StateRingState> = /* @__PURE__ */ new Set(["verify", "conflict", "partial", "disconnected"]);
 const DONE: ReadonlySet<StateRingState> = /* @__PURE__ */ new Set(["done", "saved", "round-ended", "staged"]);
 
 const keyOf = (subject: ActionSubject) => `${subject.kind}:${subject.id}`;
@@ -203,7 +208,7 @@ function bindEventSystemPages(line: HTMLElement, cards: ReturnType<typeof instal
   });
 }
 
-const eventWaiting = (event: WorkLineEvent, tasks: WorkTasks) => waitingOf(event.subject, event.title, tasks.asking(event.subject), [event.state ?? "", event.summary]);
+const eventWaiting = (event: WorkLineEvent, tasks: WorkTasks) => waitingOf(event.subject, event.title, tasks.asking(event.subject), eventSaid(event));
 const taskWaiting = (task: BackgroundTaskRow, tasks: WorkTasks) => waitingOf(task.subject, task.title, tasks.asking(task.subject));
 
 function buildStackItems(
@@ -287,7 +292,8 @@ function bindWorkBarDialog(keys: HTMLElement, dialog: HTMLElement, host: WorkBar
 
 function paintScopeToggle(scopeGroup: HTMLElement | null, activeItemId: string | null): void {
   if (!scopeGroup) return;
-  scopeGroup.hidden = !activeItemId;
+  // While the page of matters is in view the line is the whole project's whatever was chosen: there is nothing to switch.
+  scopeGroup.hidden = !activeItemId || document.body.dataset.workLineWhole !== undefined;
   const mode = document.body.dataset.workLineScope === "project" ? "project" : "item";
   for (const btn of scopeGroup.querySelectorAll<HTMLElement>("[data-work-scope]")) btn.setAttribute("aria-pressed", String(btn.dataset.workScope === mode));
 }
@@ -327,14 +333,15 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   let activeItemId: string | null = null, otherItemsWaiting = 0, knownAt: string | null = null, unread = false, tasksReady = false;
   let discussion: boolean | null = null;
   let taskItems: Readonly<Record<string, { readonly item_id: string; readonly name: string }>> = {};
-  const itemScope = () => Boolean(activeItemId && document.body.dataset.workLineScope !== "project");
+  const itemScope = () => Boolean(activeItemId && !lineIsWhole());
   const cacheKey = () => itemScope() ? projectCache + ":item:" + activeItemId : projectCache;
   const focusKey = () => projectCache + ":focus:" + (activeItemId ?? "");
   const again = () => document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
+  const mattersListeners = new Set<() => void>(), tellMatters = () => { for (const run of mattersListeners) run(); };
   const eventOf = (subject: ActionSubject) => eventOfSubject(events, subject);
   const wing = (id: WorkListId) => wingOf(events, id);
   const askingEvents = () => waitingEventsOf(events);
-  const putOffs = createPutOffs(request, () => [...askingEvents().map(event => eventWaiting(event, tasks)), ...tasks.loose().map(task => taskWaiting(task, tasks))], () => { list.draw(); cardStack.paint(); }, again);
+  const putOffs = createPutOffs(request, () => [...askingEvents().map(event => eventWaiting(event, tasks)), ...tasks.loose().map(task => taskWaiting(task, tasks))], () => { list.draw(); cardStack.paint(); tellMatters(); }, again);
   const waitingEvents = () => askingEvents().filter(event => !putOffs.has(eventWaiting(event, tasks)));
   const looseTasks = () => tasks.loose().filter(task => !putOffs.has(taskWaiting(task, tasks)));
   const toLook = () => (host.attention?.() ?? []).filter(subject =>
@@ -378,7 +385,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   const acceptance = installAcceptance(host.route, request, open => host.dialog?.(open), subject => void host.openObject?.(subject));
   const tasks = installTasks(withPage, {
     events: () => events.values(), press: ev => pressOf(ev, focused), keyOf, hue, again, request,
-    repaint: () => { cards.paint(); list.draw(); cardStack.paint(); },
+    repaint: () => { cards.paint(); list.draw(); cardStack.paint(); tellMatters(); },
     acceptance: (slot, target) => acceptance.overview(slot, () => [target]),
     subtasks: () => host.subtasks?.() ?? [],
     itemName: (subject, serves) => taskItems[keyOf(subject)]?.name ?? serves.map(one => taskItems[keyOf(one)]?.name).find(Boolean),
@@ -390,7 +397,9 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   });
   bindEventSystemPages(line, cards);
 
-  const adopt = (result: WorkLineDisplay) => { const before = events; events = new Map(result.events.map(e => [e.id, e])); issues = result.issues; return before; };
+  /** What was settled on the way: the line of matters tells it, this bar's own lists are of the things themselves. */
+  let passed: WorkLineEvent[] = [];
+  const adopt = (result: WorkLineDisplay) => { const before = events; events = new Map(result.events.filter(e => !e.along_the_way).map(e => [e.id, e])); passed = result.events.filter(e => e.along_the_way); issues = result.issues; return before; };
   const draw = (result: WorkLineDisplay, before = adopt(result)): boolean => {
     const drawn = lineDisplaySignature(result);
     if (drawn === shown) return false;
@@ -441,7 +450,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
       cardStack.paint();
     }
     if (read && table && !tasks.unreadable().size) putOffs.release(!itemScope() && !issues.length, tasks.unread());
-    cards.paint(); acceptance.refresh();
+    cards.paint(); acceptance.refresh(); tellMatters();
   });
   document.addEventListener("molis-work:attention-unreachable", event => {
     const since = (event as CustomEvent<{ since?: string | null }>).detail?.since ?? knownAt;
@@ -460,7 +469,25 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   });
   const [waiting, goWaiting] = createWaitingLog(tasks, () => activeItemId, () => tasksReady, id => events.get(id), openPressed);
   restoreScopeLine(); paintKey();
+  const waitingStep = (step: Parameters<MattersLine["passOver"]>[0]) => waitingOf(step.subject, step.title, tasks.asking(step.subject), step.event && eventSaid(step.event));
+  const matters: MattersLine = {
+    read: () => ({ events: [...events.values(), ...passed], tasks: tasks.all(), putOffs: putOffs.all(), ready: tasksReady }),
+    quiet: () => [...askingEvents().filter(event => putOffs.has(eventWaiting(event, tasks))).flatMap(event => tasks.asking(event.subject)), ...tasks.loose().filter(task => putOffs.has(taskWaiting(task, tasks)))],
+    // Matters are looked at as a whole: the line goes back to what it was read for when their page is out of view.
+    whole(on) {
+      const before = itemScope();
+      if (on) document.body.dataset.workLineWhole = ""; else delete document.body.dataset.workLineWhole;
+      paintScopeToggle(scopeGroup, activeItemId);
+      if (before !== itemScope()) { restoreScopeLine(); again(); }
+    },
+    changed(run) { mattersListeners.add(run); return () => { mattersListeners.delete(run); }; },
+    questions: list => tasks.asked(list),
+    putOff: (step, from, within) => { void putOffs.later(waitingStep(step))(from, within, () => {}); },
+    passOver: step => putOffs.put(waitingStep(step), NOTIFICATION_LATER_CHANGED),
+    takeBack: putOffs.back,
+  };
   return {
+    matters,
     event(subject) { const found = eventOf(subject); return found ? { ...pressOf(found, focused), group: groupOf(found) } : null; },
     card: cards.mount, events: () => [...events.values()].map(ev => pressOf(ev, focused)),
     placed: task => renderPlacedReply(events, task), place: subject => tasks.place(subject), waiting, goWaiting,

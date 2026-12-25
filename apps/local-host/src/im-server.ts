@@ -12,6 +12,7 @@ import {
 import { actionErrorKind, actionHttpStatus, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type { CloudImClient } from "./cloud-im-client.js";
 import { cloudImHttp } from "./cloud-im-http.js";
+import type { DiscussionMessageAt } from "./discussion-actions.js";
 import { DISCUSSION_HOME_STORE } from "./home-plugin-store.js";
 import { tellDiscussions } from "./notifications/platform-notices.js";
 import { platformChanged } from "./platform-sync-catalog.js";
@@ -366,6 +367,16 @@ export function createLocalImServer(
       } : current.options;
       await createServerRequestHandler(options, () => origin)(request, response);
       return true;
+    },
+    /** One message of a project's discussion as this device has it: of the cloud room the project is linked to, else of the room kept here. */
+    message(projectId: string, messageId: string): DiscussionMessageAt | undefined {
+      if (stopping) return undefined;
+      const link = cloud?.cache(cache => cache.link(projectId));
+      if (cloud && link) {
+        const found = link.revoked ? null : cloud.cache(cache => cache.message(link.room, messageId));
+        return found ? { message_id: found.id, thread_id: found.threadId, author: found.authorDisplayName, body: found.body } : undefined;
+      }
+      return teamSpace ? undefined : (resources ??= initialize()).collab.im.messageIn(projectId, messageId);
     },
     /** End SSE before http.Server.close waits for its active connections. */
     stop(): void {

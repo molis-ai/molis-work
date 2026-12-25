@@ -46,6 +46,8 @@ test("one sentence, from the nearest thing that was read: the item in play, what
   assert.deepEqual(line({ progress, events, description: "一句话。" }), { kind: "current", title: "目标 now", detail: "先核对版本号" });
   assert.deepEqual(line({ progress: [goal("done", "completed", 10), goal("gone", "cancelled", 1)], events: [event("past", "occurred", 1)] }), { kind: "all-done", total: 1 }, "a cancelled item is not part of the count");
   assert.deepEqual(line({ progress: [goal("done", "completed", 10)], events }), { kind: "next", title: "事项 ahead" }, "what is ahead comes before what is over, newest first");
+  const dated = (id: string, days: number) => event(id, "today", -24 * days, { scheduled_at: hours(-24 * days) });
+  assert.deepEqual(line({ events: [dated("in ten days", 10), dated("tomorrow", 1), event("going", "active", 1)] }), { kind: "next", title: "事项 tomorrow" }, "of what has a day, the nearest");
   assert.deepEqual(line({ events: [event("past-2", "occurred", 3), event("past-1", "occurred", 1)], description: "一句话。" }), { kind: "recent", title: "事项 past-1", at: hours(1) });
   assert.deepEqual(line({ description: "一句话。" }), { kind: "description", text: "一句话。" });
   assert.deepEqual(line({}), { kind: "begin" });

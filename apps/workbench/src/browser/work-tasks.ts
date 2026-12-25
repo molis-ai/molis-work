@@ -2,6 +2,8 @@
  * The tasks behind the events (specs/work-line §2「后台任务在哪看」, §6; WLN-34～WLN-36), from the task table the page's one
  * attention read brings. A part of the work bar's bundle (work-bar.ts).
  */
+import { keepNote } from "./decision-note.js";
+import { workLineWindow, WORK_LINE_ASKING as ASKS, WORK_LINE_FAILED as FAILED } from "@molis-ai/molis-work-contracts/services/work-line";
 import { BACKGROUND_TASK_DONE_STATES, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { StateRingState, UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { BackgroundTaskRow, BackgroundTasksReadResult, WorkLineEvent } from "@molis-ai/molis-work-contracts/services/mainline";
@@ -12,8 +14,7 @@ import { acceptedAnswers, type AcceptedAnswers } from "./browser-utils.js";
 import type { LineEventPress, WorkBarHost } from "./work-bar.js";
 import { installTaskFloatShell, installWorkLineLayout } from "./work-line-layout.js";
 
-export const ASKS: ReadonlySet<StateRingState> = /* @__PURE__ */ new Set(["answer", "approval", "reauth"]);
-export const FAILED: ReadonlySet<StateRingState> = /* @__PURE__ */ new Set(["failed", "blocked", "unavailable", "quarantined"]);
+export { ASKS, FAILED };
 
 export interface SubtaskRef { parent: ActionSubject; key: string; subject?: ActionSubject; title: string; ring: StateRingState; step: string }
 
@@ -28,21 +29,6 @@ export interface TaskPanelLine {
   acceptance(slot: HTMLElement, target: { provider_id: string; subject: ActionSubject }): { update(): void; destroy(): void };
   subtasks(): readonly SubtaskRef[];
   itemName?(subject: ActionSubject, serves: readonly ActionSubject[]): string | undefined;
-}
-
-/** Draw `root` again and keep the words being written into a decision's field, with the caret, when the field is still there. */
-export function keepNote(root: ParentNode, paint: () => void): void {
-  const field = root.querySelector<HTMLTextAreaElement>("[data-decision-note]");
-  const identity = (node: HTMLTextAreaElement) => {
-    const part = node.closest<HTMLElement>("[data-task-decision]");
-    return part && JSON.stringify([part.dataset.task, part.dataset.taskDecision, part.dataset.reviewReference, part.dataset.reviewVersion]);
-  };
-  const had = field ? { key: identity(field), value: field.value, focus: document.activeElement === field, at: field.selectionStart } : null;
-  paint();
-  const now = root.querySelector<HTMLTextAreaElement>("[data-decision-note]");
-  if (!had?.key || !now || identity(now) !== had.key) return;
-  now.value = had.value;
-  if (had.focus) { now.focus(); now.setSelectionRange(had.at, had.at); }
 }
 
 function installDecisionAnswers(host: WorkBarHost, request: TaskPanelLine["request"], accepted: AcceptedAnswers, ports: { task(id: string | undefined): BackgroundTaskRow | undefined; repaint(): void; again(): void; failed(error: unknown): void; go(task: BackgroundTaskRow): void }) {
@@ -136,6 +122,9 @@ export interface WorkTasks {
   questions(of: ActionSubject | BackgroundTaskRow): { task: string; id: string; ask: string; answers: BackgroundTaskRow["decisions"][number]["answers"][number]["role"][]; hasChanges: boolean; busy: boolean }[];
   open(id: string): void;
   close(): boolean;
+  all(): readonly BackgroundTaskRow[];
+  /** The questions of these tasks as their card draws them; an answer given anywhere goes the one way. */
+  asked(list: readonly BackgroundTaskRow[]): string;
 }
 
 const decisionHasChanges = (decision: BackgroundTaskRow["decisions"][number]) =>
@@ -197,10 +186,10 @@ function handleTasksClick(
   if (stop) stops.stop(task);
   else if (target.closest("[data-place-change]")) { state[2] = !state[2]; paintCard(); }
   else if (to) {
-    const subject = eventById(to.dataset.placeEvent ?? "")?.subject, now = Date.now(), DAY = 86_400_000;
+    const subject = eventById(to.dataset.placeEvent ?? "")?.subject;
     state[2] = false; paintCard();
     void line.request(host.route("/api/mainline/place"), { body: { task: task.subject, to: { kind: to.dataset.placeTo, ...(subject ? { subject } : {}) },
-      window: { from: new Date(now - 30 * DAY).toISOString(), to: new Date(now + 2 * DAY).toISOString(), now: new Date(now).toISOString() } } }).catch(failed).finally(line.again);
+      window: workLineWindow() } }).catch(failed).finally(line.again);
   } else if (target.closest("[data-task-event]")) { if (served) { shell.hide(); host.openEvent(line.press(served)); } }
   else if (target.closest("[data-task-go]")) go(task);
 }
@@ -297,7 +286,7 @@ export function installTasks(host: WorkBarHost, line: TaskPanelLine): WorkTasks 
     asking: subject => st[0].filter(task => taskAsks(task) && !taskEnded(task) && [task.subject, ...task.serves].some(one => keyOf(one) === keyOf(subject))),
     subjects: subject => serving(subject).map(task => ({ provider_id: task.source.provider_id, subject: task.subject })),
     place(subject) { const now = st[0].find(task => keyOf(task.subject) === keyOf(subject)); if (now) open(now.id, true); else { wanted = keyOf(subject); again(); } },
-    open: id => open(id),
+    open: id => open(id), all: () => st[0], asked: list => decisionsOf(list, () => false),
     close() { if (!shell.shown) return false; shell.hide(); return true; },
   };
 }

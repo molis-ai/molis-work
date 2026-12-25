@@ -282,6 +282,19 @@
     "jelly.batch.ask-note": "{titles}。删哪几次？删了都能撤销。",
     "jelly.batch.ask-one": "只删勾上的这几次",
     "jelly.batch.ask-rest": "勾上的和以后的都删",
-    "jelly.batch.ask-others": "重复的不删，只删另外几件"
+    "jelly.batch.ask-others": "重复的不删，只删另外几件",
+    "jelly.cap.presentation-values.title": "日程显示字段",
+    "jelly.cap.presentation-values.description": "读取日程在别处显示时用的名称、状态和开始时间",
+    "jelly.cap.events.title": "接下来的日程",
+    "jelly.cap.events.description": "读取这段时间里还没过去的日程，给事项和首页用",
+    "jelly.cap.work-item-create.title": "放进日历",
+    "jelly.cap.work-item-create.description": "在你说的那天建一条全天日程，供事项使用",
+    "jelly.intake.entry.title": "日程",
+    "jelly.item.untitled": "没有名字的日程",
+    "jelly.status.open": "还没到",
+    "jelly.status.done": "已完成",
+    "jelly.work-event.all-day": "全天",
+    "jelly.work-event.starts": "{time} 开始",
+    "jelly.work-event.open": "打开日程"
   }
 }

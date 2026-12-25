@@ -1,6 +1,7 @@
 import { escapeHtml as esc, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AgentReviewRow } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ComputerState, ComputerControlMode } from "@molis-ai/molis-work-contracts/services/computer";
+import { attentionStore } from "../../attention-store.js";
 import { aiName, reviewFieldText, reviewWordsText, surfaceReviews, type SurfaceReview } from "../reviews.js";
 
 interface ComputerReviews {
@@ -24,20 +25,20 @@ export function bindComputerReviews({ state, visible, sayError, routePrefix, app
       session = state()?.control?.session_id || null;
     if (mode === "assistant" && (lastMode !== "assistant" || session !== lastSession) && !visible())
       document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "computer" } }));
-    if (mode !== lastMode || session !== lastSession || !reviewRead) void readReviews();
+    if (mode !== lastMode || session !== lastSession || !reviewRead) void readReviews(true);
     lastMode = mode;
     lastSession = session;
   };
-  const readReviews = async () => {
+  const readReviews = async (again = false) => {
     const read = ++reviewRead;
     let rows;
     try {
-      // Only the round holding the computer, so another project's round never shows its card here.
+      // Only the round holding the computer, so another project's round never shows its card here. It may be of another project, so it is asked for by itself.
       const holder = state()?.control?.session_id;
-      const result = await molisWorkRequest<{ reviews: AgentReviewRow[] }>(
-        routePrefix + "/api/agent/reviews?status=pending" + (holder ? "&run_session_id=" + encodeURIComponent(holder) : ""),
-      );
-      rows = surfaceReviews(result.reviews || [], "app");
+      const waiting = holder
+        ? (await molisWorkRequest<{ reviews?: AgentReviewRow[] }>(routePrefix + "/api/agent/reviews?status=pending&run_session_id=" + encodeURIComponent(holder))).reviews ?? []
+        : await attentionStore().reviews(routePrefix, again);
+      rows = surfaceReviews(waiting, "app");
     } catch {
       /* Keep the visible card when a read fails. */
     }
@@ -117,7 +118,7 @@ export function bindComputerReviews({ state, visible, sayError, routePrefix, app
         reviewing = null;
         reviewMode = null;
       }
-      void readReviews();
+      void readReviews(true);
     } catch (error) {
       sayError(error);
     } finally {

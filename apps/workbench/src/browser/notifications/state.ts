@@ -4,6 +4,7 @@ import { objectLink } from "@molis-ai/molis-work-contracts/platform/object-link"
 import { countsOnBadge, type PersonNotification, type PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import type { AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { Display, Host, Session } from "../assistant/types.js";
+import { attentionStore } from "../attention-store.js";
 import { loadNotifications } from "./loader.js";
 import { systemDelivery } from "./system.js";
 
@@ -59,7 +60,7 @@ export function settingsPathOf(path: string | undefined, projectId: string | und
  */
 export function createNotifications({ host, session, display, panel, openWork, openDiscussion, openObject, openOnItsPage, changed, putAway }: NotificationsOptions) {
   const { signal } = session, system = globalThis.molisWorkSystemNotices, you = document.querySelector<HTMLElement>("[data-bar-you]");
-  let read: PersonNotifications = { items: [], put_off: [] }, taken: unknown, detail: AttentionDetail = {}, lost = false, changedAt = -1;
+  let read: PersonNotifications = { items: [], put_off: [] }, taken: unknown, lost = false, changedAt = -1;
   let seeing = false, tried = "", failures = 0, retryAt = 0;
   const listed = new Set<string>(), offered = new Set<string>();
   let pressed: string | null = null;
@@ -116,7 +117,8 @@ export function createNotifications({ host, session, display, panel, openWork, o
 
   /** Where an approval waits: the task that asks for it. Without one the plugin's page is opened. */
   const waitingAt = ({ asks, open: at }: Notice): Open | undefined => {
-    const to = [...detail.tasks?.tasks ?? [], ...detail.background_tasks?.tasks ?? []].find(one => one.open?.id && one.decisions.some(decision => asks?.includes(decision.id)))?.open;
+    const { tasks, background_tasks } = attentionStore().read();
+    const to = [...tasks?.tasks ?? [], ...background_tasks?.tasks ?? []].find(one => one.open?.id && one.decisions.some(decision => asks?.includes(decision.id)))?.open;
     return at && to?.id ? { surface: to.surface, id: to.id, title: to.title, project_id: at.project_id } : undefined;
   };
   /** On a page of that project's workbench it opens in place; from anywhere else that page is gone to. */
@@ -223,7 +225,6 @@ export function createNotifications({ host, session, display, panel, openWork, o
   }, { signal });
   document.addEventListener("molis-work:attention", event => {
     const next = (event as CustomEvent<AttentionDetail>).detail ?? {}, { notifications } = next;
-    detail = { tasks: next.tasks ?? detail.tasks, background_tasks: next.background_tasks ?? detail.background_tasks };
     // Reading the work line again hands on the same answer; one asked for before a change of the person's tells how it was before it.
     const fresh = notifications !== undefined && notifications !== taken && !(Number(next.started) < changedAt);
     if (notifications !== undefined) taken = notifications;

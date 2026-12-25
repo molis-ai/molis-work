@@ -545,6 +545,21 @@ While a session waits for Agent approval, a task row can add `held_reviews: { se
 
 **Putting events on the work line.** The line at the bottom, the project's home page and the work brief read the same event registration: a plugin declares a project-scope read-only query with `defineWorkEventsAction(capability id, subject kinds, title, permissions)` and answers `{ source: { surface, title, icon }, events }` (the contract is exported from `@molis-ai/molis-work-contracts/platform/actions`). Each event carries its own object, a name and one sentence on where it stands, when it happened (`occurred_at`), when it is scheduled (`scheduled_at`, optional), where it goes (`placement`: happened, in progress, today), a state ring value `state` (optional), whether it waits for you, and how to open it. The Host finds registrants by the two input and output types; there is no other list. A repeated event id or an object kind outside the declaration voids that whole answer. Work in progress is not written into the event: it is a row in the task list whose `serves` points at this event's object, and the line then shows the event as in progress or waiting for you; after the task ends, the event returns to its own state.
 
+An event's day decides how the person meets it. One with `scheduled_at` in the coming days is told to them on that day, so report what is ahead and not only today. Set `along_the_way: true` on an event that says what happened on the way (something settled in a conversation): it is listed behind the person and changes nothing about where its object stands.
+
+<a id="work-item-source"></a>
+**Letting an object be a matter.** A matter (事项, `work_item`) is one thing the person is working on; it has a name and holds references. Any object the person can read can be put into one, with no declaration. To let your own object *be* a matter, name your actions in `presentation.objects[].item`:
+
+| Field | Action, from the SDK | What the person gets |
+| --- | --- | --- |
+| `create` | `defineItemCreateAction` | “Make it a …” on a matter that has only a name. The same `request_id` must return the same object |
+| `date` | `"optional"` or `"required"`, with the same value given to `defineItemCreateAction` | With `required` the page asks for the day first; it is never filled in for the person |
+| `complete` | `defineItemCompleteAction` | “Done” on the line. Only a kind that declares it is something *to do* on its day; for any other kind the day is only a time |
+| `related` | `defineItemRelatedAction` | What else of yours belongs with that object |
+| `next` | `defineItemNextAction` | The next step, offered first |
+
+The word on the button is the title of your own `create` action. A plugin whose objects belong to a matter from the start, such as a conversation opened in it, declares one query with `defineItemBelongingAction`. It is asked once for many matters and answers which of your objects belong to each, so nobody has to put them in again. To do (`plugins/native/todo/src/presentation.ts`) declares an optional day and `complete`; Calendar (`plugins/native/jelly/src/presentation.ts`) requires a day and has no `complete`.
+
 ## Startup, jobs and stopping must all finish
 
 The platform sets no deadline on a plugin's own `start()`, kept jobs or stop hook, and does not force them to abort. It reclaims them only as follows:

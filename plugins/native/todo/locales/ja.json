@@ -658,6 +658,13 @@
     "todo.notification.nudge": "催促のタイミング",
     "todo.notification.nudge-about": "待っている相手から、決めた日になっても返信がないとき",
     "todo.notification.nudge-who": "{who} からの返信を待っています。フォローアップの日になりました",
-    "todo.notification.nudge-reply": "返信を待っています。フォローアップの日になりました"
+    "todo.notification.nudge-reply": "返信を待っています。フォローアップの日になりました",
+    "todo.actions.work-item-create.title": "ToDo にする",
+    "todo.actions.work-item-create.description": "この名前で事項用のタスクを作ります。日付を言ったときだけ期限が付きます。",
+    "todo.actions.work-item-complete.title": "タスクを完了にする",
+    "todo.actions.work-item-complete.description": "タスクを完了にするか、もう一度未着手に戻します",
+    "todo.work-event.due-on": "{date} が期限",
+    "todo.work-event.planned-on": "{date} に予定",
+    "todo.work-event.follow-up-on": "{date} にフォロー"
   }
 }

@@ -1,10 +1,10 @@
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { AgentReviewRow } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type {
   BrowserControlMode,
   BrowserPageProblem,
   BrowserPageState,
 } from "@molis-ai/molis-work-contracts/services/browser";
+import { attentionStore } from "../../attention-store.js";
 import { aiName, reviewFieldText, reviewWordsText, surfaceReviews, type SurfaceReview } from "../reviews.js";
 
 export const browserButton = (action: string, label: string, kind = "secondary", scope?: string) =>
@@ -691,16 +691,14 @@ export function bindBrowserReviews({ routePrefix, approval, tool, visible, curre
     if (!visible()) document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "browser" } }));
     say(globalThis.t.text("workbench.side-panel-browser.assistant-asks-confirm-what", { who: aiName(row.request.plugin_id), what: summary }), true);
   };
-  const readReviews = async (visibleOnly = false) => {
+  /** `again`: after an answer, or while a card is in view, when nothing has said that something changed. */
+  const readReviews = async (visibleOnly = false, again = visibleOnly) => {
     const read = ++reviewRead;
     clearTimeout(reviewTimer);
     readingReviews = true;
     let rows;
     try {
-      const result = await molisWorkRequest<{ reviews: AgentReviewRow[] }>(
-        routePrefix + "/api/agent/reviews?status=pending",
-      );
-      rows = surfaceReviews(result.reviews || [], "site");
+      rows = surfaceReviews(await attentionStore().reviews(routePrefix, again), "site");
     } catch {
       /* Keep the visible card when a read fails. */
     }
@@ -718,7 +716,7 @@ export function bindBrowserReviews({ routePrefix, approval, tool, visible, curre
     lastMode = mode;
     lastWork = work;
     if (changed && reviewRow) renderApproval(reviewRow);
-    if (changed || !reviewRead) void readReviews();
+    if (changed || !reviewRead) void readReviews(false, changed);
   };
   const decide = async (decision: "approve" | "reject", site?: string) => {
     const id = reviewing;
@@ -740,7 +738,7 @@ export function bindBrowserReviews({ routePrefix, approval, tool, visible, curre
         fallback: globalThis.t.text("workbench.side-panel-browser.answer-was-not-sent"),
       });
       if (reviewing === id) renderApproval(null);
-      void readReviews();
+      void readReviews(false, true);
     } catch (error) {
       fail(error);
     } finally {

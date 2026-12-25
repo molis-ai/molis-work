@@ -1,5 +1,5 @@
 import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { ImMessage } from "@molis-ai/molis-work-contracts/services/im";
+import { DISCUSSION_MESSAGE_KIND, type ImMessage } from "@molis-ai/molis-work-contracts/services/im";
 import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { DiscussionObjectBridge } from "../../project-position.js";
 import { createAttachedCheck, subjectKey, type Drafts } from "./drafts.js";
@@ -75,23 +75,23 @@ function renderMessageRow(
     button.dataset.discussionAct = name;
     acts.append(button);
   };
+  const glyph = (name: string, icon: "flag" | "bookmark", label: string) => {
+    acts.insertAdjacentHTML(
+      "beforeend",
+      renderButton({ variant: "ghost", size: "sm", icon, iconOnly: true, label, attrs: { "data-discussion-act": name } }),
+    );
+    return acts.lastElementChild as HTMLElement;
+  };
   act("quote", globalThis.t.text("workbench.discussion.reply-quote"), onQuote);
   if (!msg.thread_id) act("topic", globalThis.t.text("workbench.discussion.start-topic"), onTopic);
   // A conclusion is shared from below its words, beside the way to revise it.
   else if (!msg.conclusion) act("share", globalThis.t.text("workbench.discussion.share-main"), onShare);
   if (onNote && canCite(msg)) {
-    acts.insertAdjacentHTML(
-      "beforeend",
-      renderButton({
-        variant: "ghost",
-        size: "sm",
-        icon: "flag",
-        iconOnly: true,
-        label: globalThis.t.text("workbench.discussion.record-conclusion"),
-        attrs: { "data-discussion-act": "note" },
-      }),
-    );
-    acts.lastElementChild!.addEventListener("click", () => onNote(msg));
+    glyph("note", "flag", globalThis.t.text("workbench.discussion.record-conclusion")).addEventListener("click", () => onNote(msg));
+  }
+  if (globalThis.molisWorkMatters) {
+    const button = glyph("matter", "bookmark", globalThis.t.text("workbench.discussion.put-in-matter"));
+    button.addEventListener("click", () => globalThis.molisWorkMatters?.choose({ kind: DISCUSSION_MESSAGE_KIND, id: msg.id }, button));
   }
   head.append(acts);
   row.append(head);
@@ -148,6 +148,31 @@ function renderMessageRow(
   return row;
 }
 
+let watchingMatters = false;
+/** Which matter a message is in changes elsewhere too. They are read once messages are first shown, not before. */
+function watchMatters(paintAll: () => void): void {
+  if (watchingMatters || !globalThis.molisWorkMatters) return;
+  watchingMatters = true;
+  globalThis.molisWorkMatters.changed(paintAll);
+  globalThis.molisWorkMatters.ready();
+}
+
+/** Where a message was put into a matter, the way there stands below it. */
+function paintMatter(row: HTMLElement, id: string): void {
+  const matter = globalThis.molisWorkMatters?.of({ kind: DISCUSSION_MESSAGE_KIND, id }),
+    shown = row.querySelector<HTMLButtonElement>("[data-discussion-matter]");
+  if (!matter) return void shown?.remove();
+  const button = shown ?? el("button", "mw-disc-msg-share mw-disc-reference"),
+    words = globalThis.t.text("workbench.discussion.in-matter", { name: matter.name });
+  if (!shown) {
+    button.type = "button";
+    button.addEventListener("click", () => globalThis.molisWorkMatters?.open(button.dataset.discussionMatter!));
+    row.append(button);
+  }
+  button.dataset.discussionMatter = matter.id;
+  if (button.textContent !== words) button.textContent = words;
+}
+
 /** The day on which what a stream shows was drawn. */
 const days = new WeakMap<HTMLElement, string>();
 function paintStream(
@@ -158,6 +183,7 @@ function paintStream(
 ) {
   if (!scrollEl) return;
   const keepPlace = hold(scrollEl);
+  if (state.messages.length) watchMatters(paintAll);
   // Until there is a name nothing is read, and nothing is waited for.
   scrollEl.setAttribute("aria-busy", String(!state.loaded && !state.error && !(state.booted && !state.member)));
   scrollEl.setAttribute("aria-label", titleOf(state, state.target.threadId));
@@ -207,6 +233,7 @@ function paintStream(
       followFrom(msg.id),
     );
     paintNext(node, msg, state, { follow: followFrom(msg.id), revise: notes.revise, share: steps.share });
+    paintMatter(node, msg.id);
     // Earlier messages go in above; the rows already here, and the unread line between them, are not moved.
     const above = node.previousElementSibling;
     if (!old || (above?.matches("[data-discussion-unread]") ? above.previousElementSibling : above) !== prev) {

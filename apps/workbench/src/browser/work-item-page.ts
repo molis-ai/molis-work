@@ -5,8 +5,9 @@ import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { runBusy } from "./browser-utils.js";
 import {
   escapeHtml as e, icon, renderButton, t as uiText,
-  type MainlineContentEntryView, type MainlineSourceView, type WorkItemChangedDetail, type WorkItemSummary, showUndoOrToast,
+  type MainlineContentEntryView, type MainlineSourceView, type WorkItemChangedDetail, type WorkItemSummary,
 } from "./mainline-ui.js";
+import { showUndoOrToast } from "./mainline-names.js";
 import { requestTransfer } from "./shell/spatial-transfer.js";
 
 const WORK_ITEM_SYSTEM_OWNER = "work-item";
@@ -95,7 +96,7 @@ function renderWorkItemPageHtml(
   item: WorkItemSummary, sources: readonly MainlineSourceView[], renaming: boolean, bodyHtml: string, contentsPaneOpen: boolean,
 ): string {
   const convertButtons = (item.light ? sources.filter((s) => s.create) : []).map((src) => renderButton({
-    variant: "secondary", size: "sm", label: uiText.text("workbench.mainline.convert-to", { kind: src.label }),
+    variant: "secondary", size: "sm", label: src.create_title ?? uiText.text("workbench.mainline.convert-to", { kind: src.label }),
     attrs: { "data-item-page-convert": src.kind, "data-item-page-id": item.item_id },
   })).join("");
   const titleArea = renaming
@@ -257,7 +258,8 @@ export function mountWorkItemPage(host: WorkItemPageHost) {
   document.addEventListener("molis-work:attention", (event) => {
     const detail = (event as CustomEvent<{ line?: WorkLineReadResult | null; lineRoute?: string; lineItem?: string | null }>).detail;
     if (!detail || detail.lineRoute !== host.route("/api/attention") || (detail.lineItem && detail.lineItem !== currentItemId)) return;
-    lineRoute = detail.lineRoute; lineEvents = detail.lineItem === currentItemId ? detail.line?.events ?? [] : []; repaintAll();
+    const mine = (event: WorkLineEvent) => detail.lineItem === currentItemId || globalThis.molisWorkMatters?.of(event.subject)?.id === currentItemId;
+    lineRoute = detail.lineRoute; lineEvents = currentItemId ? (detail.line?.events ?? []).filter(event => !event.along_the_way && mine(event)) : []; repaintAll();
   });
   document.addEventListener("molis:side-shown", (event) => {
     const detail = (event as CustomEvent<{ tab?: string | null; open?: boolean }>).detail;

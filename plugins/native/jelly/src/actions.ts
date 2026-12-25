@@ -6,6 +6,7 @@ import { arraySchema as array, bindDirectoryListHandler, canonicalJsonText, comp
 import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assertJellyDateRange, changeJellySeries, isJellyFailure, JELLY_UNCATEGORIZED_ID, jellyAddDays, jellyAssert, jellyDaysBetween, jellyErrors, pickOccurrence } from "./calendar.js";
 import { JELLY_PLUGIN_ID, type JellyCategory, type JellyItem, type JellyNote, type JellyOccurrence, type JellyRestoreReceipt, type JellyRestoreRows, type JellySeries } from "./contract.js";
+import { createJellyPresentationHandlers, jellyPresentationActions } from "./presentation.js";
 import type { JellyRowKind, JellyRows, JellyStore, JellyStores } from "./store.js";
 import { calendarTopics, excerpt, invalidateRows, JELLY_CATEGORY_SUBJECT_KIND, JELLY_ITEM_SUBJECT_KIND, JELLY_NOTE_SUBJECT_KIND, noteName, noteTopics, type JellyRefreshUi } from "./ui.js";
 
@@ -162,7 +163,7 @@ export function createJellyContentHandlers(stores: JellyStores, ui: JellyRefresh
 export const JELLY_READ = ["jelly:read"];
 /** A command returns what it changed, so write permission alone would disclose rows: every command needs read too. */
 export const JELLY_WRITE = ["jelly:read", "jelly:write"];
-type Extra = Partial<Pick<ActionMetadata, "result_subject" | "input_subject" | "undo" | "effect" | "invalidates">>;
+type Extra = Partial<Pick<ActionMetadata, "result_subject" | "input_subject" | "undo" | "effect" | "invalidates" | "intake">>;
 /** `define<Output>()("name", …)`: the input type comes from the schema. Curried because TypeScript cannot infer `S` while `Output` is written. */
 const define = <O>() => <const S extends ActionSchema>(name: string, actionTitle: string, description: string, operation: ActionShape, subject: string, input: S, output: ActionSchema, extra: Extra = {}) =>
   createActionDefinition<InferActionInput<S>, O>(`jelly.${name}`, operation, { title: actionTitle, description, scope: "project", audiences: ["user", "workflow", "agent", "mcp"],
@@ -174,6 +175,10 @@ const changed = (key: "item" | "series" | "note") => ({ result_subject: { id: `$
 /** A modified row may be deleted and recreated at the same revision. Keep its precise after-image compact in the undo receipt. */
 const rowDigest = (row: JellyRows[JellyRowKind]) => createHash("sha256").update(canonicalJsonText(row, "null")).digest("hex");
 const undoGuard = (rowKind: "item" | "series", row: JellyItem | JellySeries) => ({ kind: rowKind, id: row.id, digest: rowDigest(row) });
+
+/** 「新建日程」 as a creation entry, so what it makes is known to be new. */
+const JELLY_ENTRY_INTAKE = { intake_id: "entry", item_kind: JELLY_ITEM_SUBJECT_KIND, title: "日程", title_text: { key: "jelly.intake.entry.title" }, verb: "New", verb_text: { key: "common.intake.new" },
+  describe: "Create a calendar entry", accepts: [], examples: [] } as const;
 
 export const jellyActions = {
   // An occurrence is `series_id@original_date`. Changing "this and later ones" starts a new series, and moving the whole series moves its dates, so those get new ids.
@@ -194,7 +199,7 @@ export const jellyActions = {
   // A new entry can be taken back while unchanged using the one-time creation_token this call issues (Decision 88 / Ruling 28 D1, C-08).
   createItem: define<{ item: JellyItem; creation_token: string }>()("item.create", "新建日程", "Create a one-off event or task. Omit both times for an all-day item. The time zone defaults to the device's. Keep the single-use creation_token to undo creation while the item is unchanged.", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ item: itemInput }), object({ item: itemSchema, creation_token: creationToken }),
-    { ...changed("item"), invalidates: calendarTopics, undo: { capability_id: "jelly.item.discard", input: { id: "item.id", creation_token: "creation_token" } } }),
+    { ...changed("item"), intake: JELLY_ENTRY_INTAKE, invalidates: calendarTopics, undo: { capability_id: "jelly.item.discard", input: { id: "item.id", creation_token: "creation_token" } } }),
   discardItem: define<{ ok: true }>()("item.discard", "撤销新建日程", "Undo creation of an unchanged one-off item using its ID and the single-use creation_token from jelly.item.create. Changed items and requests with invalid or spent tokens are refused.", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ id, creation_token: creationToken }), object({ ok: { const: true } }), { effect: "local_write", invalidates: calendarTopics }),
   updateItem: define<{ item: JellyItem }>()("item.update", "修改日程", "Patch the current one-off item or mark it completed. Changing only start_date moves the entire date range.", "local_write", JELLY_ITEM_SUBJECT_KIND,
@@ -228,7 +233,7 @@ export const jellyActions = {
     "Pass the deletion's restore receipt unchanged. Restore only rows still absent or unchanged since deletion or reassignment. Later changes are preserved and their IDs returned in skipped. Uncategorized remains untouched.", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ rows: restoreInput }), object({ rows: rowsSchema, skipped: array(id) }), { effect: "local_write", invalidates: [] }),
 };
-export const JELLY_ACTIONS: readonly ActionDefinition[] = [...Object.values(jellyActions), ...Object.values(jellySearchActions), ...Object.values(jellyContentActions)];
+export const JELLY_ACTIONS: readonly ActionDefinition[] = [...Object.values(jellyActions), ...Object.values(jellySearchActions), ...Object.values(jellyContentActions), ...Object.values(jellyPresentationActions)];
 export const JELLY_ACTION_PERMISSIONS = [...new Set(JELLY_ACTIONS.flatMap(definition => definition.action.permissions))];
 
 const homeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -456,5 +461,7 @@ export function createJellyActionHandlers(stores: JellyStores, ui: JellyRefreshU
     ...createCategoryNoteHandlers(ui, write),
     ...createJellySearchHandlers(stores.read),
     ...createJellyContentHandlers(stores, ui),
+    ...createJellyPresentationHandlers(stores, ({ id: entry, title: name, date: day }) => write((store, now) =>
+      store.get("item", entry) ?? store.insert("item", { ...newEntryBase({ id: entry, title: name, kind: "event", start_date: day }, now), completed_at: null }))),
   ];
 }

@@ -148,6 +148,16 @@ export interface ImMessage {
   };
 }
 
+/** One message, as an object the person can put into a work item. */
+export const DISCUSSION_MESSAGE_KIND = "discussion_message";
+/** Where a message is opened (`OpenTarget.id` of the `discussion` surface): its topic, empty for the main discussion, and the message. */
+export const discussionPlace = (threadId: string | null, messageId: string): string => `${threadId ?? ""}#${messageId}`;
+/** A place without a message is the topic itself. */
+export function readDiscussionPlace(place: string): { thread_id: string; message_id?: string } {
+  const at = place.indexOf("#");
+  return at < 0 ? { thread_id: place } : { thread_id: place.slice(0, at), message_id: place.slice(at + 1) };
+}
+
 export interface ImThread {
   id: string;
   room_id: string;

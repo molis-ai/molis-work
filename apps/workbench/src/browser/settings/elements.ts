@@ -70,6 +70,7 @@ interface Clients {
   usage: typeof import("./usage/entry.js");
   notifications: typeof import("./notifications/entry.js");
   notices: typeof import("../notifications/entry.js");
+  matters: typeof import("../matters/entry.js");
 }
 
 // Keep the synchronous path for an already opened section. Concurrent requests share

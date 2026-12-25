@@ -503,6 +503,13 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} button.assistant-attachment:hover { background: var(--nav-active); color: var(--ink); }
   ${ASSIST} .assistant-attachment .assistant-glyph-icon svg { width: 13px; height: 13px; }
   ${ASSIST} .assistant-attachment-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* What became of it, after its name: the name gives way first. */
+  ${ASSIST} .assistant-attachment[data-use] { max-width: min(320px, 100%); }
+  ${ASSIST} .assistant-attachment-use { flex: none; padding-left: 6px; border-left: 1px solid var(--line); color: var(--muted); }
+  ${ASSIST} .assistant-attachment[data-use="unopened"] .assistant-attachment-use { color: var(--ink-soft); font-weight: 500; }
+  ${ASSIST} .assistant-attachment-pair { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
+  ${ASSIST} .assistant-attachment-pair > .assistant-attachment { flex: 0 1 auto; min-width: 0; }
+  ${ASSIST} .assistant-attachment-again { flex: none; min-height: 24px; padding: 0 4px; font-size: 11px; }
   ${ASSIST} .assistant-attachment.is-draft { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone-attention, #c27c0e) 40%, transparent); }
   ${ASSIST} .assistant-attachment.is-expired { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, currentColor 50%, transparent); }
   /* Each step of the process with the glyph of what it did; one still running turns. */

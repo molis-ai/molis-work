@@ -26,7 +26,7 @@ function fixture(options: Parameters<typeof inspectBlueprint>[1] = packageOption
   const part = (part_id: string, proposal: BlueprintProposal, required = true, layer: BlueprintPart["layer"] = "project"): BlueprintPart => (
     { part_id, required, layer, proposal }
   );
-  const blueprint: Blueprint = {
+  const blueprint: Blueprint & Required<Pick<Blueprint, "purpose" | "example_task">> = {
     title: text("blueprint.title"),
     parts: [
       part("publication", plugin, false), part("search", skill), part("editor", { kind: "role", template: editor }),
@@ -51,6 +51,8 @@ function rejectAt(value: unknown, path: string, reason?: RegExp): void {
   assert.ok(problem, `Expected ${path}, got ${JSON.stringify(problems)}`);
   if (reason) assert.match(problem.reason, reason);
 }
+
+const PANE = "11111111-1111-4111-8111-111111111111";
 
 test("SPC-C03: all six proposals validate without installed providers or implicit collaborator dependencies", () => {
   for (const options of [packageOptions, draftOptions]) {
@@ -278,4 +280,22 @@ test("118-3 what a scene asks is said with its slot still open, and a scene that
   assert.deepEqual([said.place, said.ask], ["personal", { prompt: { literal: "notes.ask.prompt" }, options: [{ literal: "notes.ask.ai" }], title: { literal: "{answer}观察" }, first_task: { literal: "先看看{answer}" } }]);
   const plain = blueprintInWords(blueprint, say);
   assert.ok(!("ask" in plain) && !("place" in plain));
+});
+
+test("118-4: a draft or a saved setup may say neither what it is for nor a first task, and may keep an off Skill and its panes; a package may not", () => {
+  const { blueprint } = fixture(draftOptions), { purpose: _purpose, example_task: _example, ...plain } = blueprint;
+  assert.deepEqual(inspectBlueprint(plain, draftOptions), []);
+  const { blueprint: packaged } = fixture(), { purpose: _without, example_task: _none, ...bare } = packaged;
+  assert.deepEqual(new Set(inspectBlueprint(bare, packageOptions).map(problem => problem.path)), new Set(["$.purpose", "$.example_task"]));
+
+  const off = { part_id: "off", required: false, layer: "project" as const, proposal: { kind: "skill" as const, skill: { pack: PANE, skill_id: "one" }, state: "off" as const } };
+  assert.deepEqual(inspectBlueprint({ ...plain, parts: [...plain.parts, off] }, draftOptions), []);
+  assert.match(inspectBlueprint({ ...packaged, parts: [...packaged.parts, off] }, packageOptions)[0]?.path ?? "", /state$/);
+
+  const problems = (opening: unknown) => inspectBlueprint({ ...plain, opening } as Blueprint, draftOptions).map(problem => problem.path);
+  assert.deepEqual(problems({ direction: "row", ratio: .5, panes: [{ plugins: [PANE], shown: PANE }, { plugins: [] }] }), []);
+  assert.deepEqual(problems({ plugins: ["pages"] }), ["$.opening.plugins"]);
+  assert.deepEqual(problems({ plugins: [], shown: PANE }), ["$.opening.shown"]);
+  assert.deepEqual(problems({ direction: "row", ratio: 1, panes: [{ plugins: [] }] }), ["$.opening.ratio", "$.opening.panes"]);
+  assert.deepEqual(problems({ plugins: [], document: "note-1" }), ["$.opening.document"], "which record was open is never kept");
 });

@@ -16,7 +16,7 @@ type Start = Parameters<DispatchTakers["start"]>[2];
 
 export function workTaker(at: () => { readonly host: AgentHost; readonly adapter: AgentRuntimeAdapter }, home: string, person: { readonly project_id: string; readonly actor_id: string }) {
   const owner = { ...person, plugin_id: TAKER, install_id: "taker" }, runtimeOf = (id: string) => ({ runtime_id: "prologue" as const, session_id: id.slice("made:".length) });
-  const taker = { on: true, folders: [{ workspace_id: "main", name: "main" }], opened: [] as Array<{ place: Omit<DispatchPlace, "plugin_id" | "title">; given: { title: string; done_when: string } }>, started: [] as string[], /** The round it says every start goes on from, in place of the words it was given. */ claims: undefined as string | undefined, /** What each round was asked to leave to whoever started it. */ tells: [] as string[][], /** How many times it is held up now. */ up: 0, /** Why none of its conversations goes on by itself, for good: the runtime holds it for the person. */ refuses: "",
+  const taker = { on: true, /** The person lets it begin work: taken back, its other actions stay. */ begins: true, folders: [{ workspace_id: "main", name: "main" }], opened: [] as Array<{ place: Omit<DispatchPlace, "plugin_id" | "title">; given: { title: string; done_when: string } }>, started: [] as string[], /** The round it says every start goes on from, in place of the words it was given. */ claims: undefined as string | undefined, /** What each round was asked to leave to whoever started it. */ tells: [] as string[][], /** How many times it is held up now. */ up: 0, /** Why none of its conversations goes on by itself, for good: the runtime holds it for the person. */ refuses: "",
     /** Told right before it opens or starts anything: a test changes the world there. */
     before: async (_what: "open" | "start"): Promise<void> => {} };
   const standing = () => { if (!taker.on) throw new ActionError("actions.unavailable", "It takes no work now", { text_key: "common.error.unavailable" }); };
@@ -73,7 +73,8 @@ export function workTaker(at: () => { readonly host: AgentHost; readonly adapter
     control: async (_space, { session_id }, run_id, given, check) => control(session_id, run_id, given, check),
   };
   const views = roleViews(TAKER, "Workshop", "made_thing");
-  const client = { discover: async () => taker.on ? views : [], discoverOne: async () => undefined, invoke: async ({ capability_id }: { capability_id: string }, input: Record<string, any>, during?: { assert_authority_current?(): void }) => {
+  const client = { discover: async () => !taker.on ? [] : taker.begins ? views : views.map(view => ["session.read", "run.control"].includes(roleOfCapability(TAKER, view.capability_id)) ? view
+    : { ...view, availability: { available: false as const, code: "actions.not_granted", reason: "Taken back" } }), discoverOne: async () => undefined, invoke: async ({ capability_id }: { capability_id: string }, input: Record<string, any>, during?: { assert_authority_current?(): void }) => {
     const check = () => { during?.assert_authority_current?.(); };
     check();
     switch (roleOfCapability(TAKER, capability_id)) {

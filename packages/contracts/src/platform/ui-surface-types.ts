@@ -71,6 +71,11 @@ export interface InteractionQuestionView {
   banner?: { text: string; tone: InteractionTone; actions: InteractionAction[] };
   intro?: string;
   fields: InteractionField[];
+  /**
+   * `answers`: every question comes with an answer, so each is one line, the question and what it is answered with now.
+   * Pressing an answer opens its control in place. Absent, every control shows.
+   */
+  layout?: "answers";
   /** When present the answer was received: the summary shows and the form stays in the page, hidden, so a live
    * client can reopen it with the draft intact. */
   answered?: { rows: Array<[string, string]>; actions?: InteractionAction[] };

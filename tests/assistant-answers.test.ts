@@ -794,6 +794,7 @@ test("handoff withdraws the old review without execution and a new round needs a
   await assert.rejects(start([]), { code: "assistant.busy" });
   assert.deepEqual(await service.handoff.preview(source, project.project_id), preview);
   const next = await start([]);
+  assert.deepEqual([source, next.work_id].map(id => f.store.get("web-user", id).title_is_words), [true, true], "120-3: the words it goes by came along, and are still the person's");
   assert.deepEqual(f.store.get("web-user", next.work_id).handoff!.checks, [], "a withdrawn approval has no dispatched write to check");
   const receipt = f.queue.receipt(old.review_id)!;
   assert.equal(receipt.status, "rejected");

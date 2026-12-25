@@ -9,7 +9,7 @@ import { isMemoryPluginScene } from "@molis-ai/molis-work-contracts/services/mem
 import { inspectActionCrossReferences } from "./action-cross-references.js";
 import { inspectActionDeclarations } from "./action-declarations.js";
 import { readManifestRefreshFields } from "./manifest-advisories.js";
-import { inspectAgentDeclaration } from "./agent-declarations.js";
+import { inspectAgentDeclaration, takesWorkProblems } from "./agent-declarations.js";
 import { inspectDeclarationsOnly } from "./declaration-problems.js";
 import { quoted, refuseDeclarations } from "./declaration-problems.js";
 import { inspectSkillDeclarations } from "./skill-declarations.js";
@@ -249,6 +249,7 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
     parsed.methods,
     parsed.actions,
   ));
+  problems.push(...takesWorkProblems(parsed, declaredPermissions));
   problems.push(...inspectSkillDeclarations(parsed.methods));
   // A role's Skills are read from the shared catalog by its rounds, under the Plugin's own grant.
   if (parsed.agent?.roles?.some(role => role.skills?.length) && !declaredPermissions.has("skills:read")) {

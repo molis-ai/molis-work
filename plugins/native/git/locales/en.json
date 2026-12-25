@@ -1025,7 +1025,13 @@
     "git.fix.reading": "{executor} is on it · reading {file}",
     "git.fix.command": "{executor} is on it · running a command",
     "git.fix.waiting": "{executor} is waiting for your answer or approval",
-    "git.fix.done": "{executor} changed {count} files. If they look right, commit and push, and the checks run again.",
+    "git.fix.done": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{executor} changed {count} file. If it looks right, commit and push, and the checks run again.",
+        "other": "{executor} changed {count} files. If they look right, commit and push, and the checks run again."
+      }
+    },
     "git.fix.nothing": "{executor} finished without changing any file. See what it said in the conversation.",
     "git.fix.failed": "{executor} did not finish. What it changed is kept.",
     "git.fix.undone": "On this branch, nothing {executor} changed is still to be committed.",

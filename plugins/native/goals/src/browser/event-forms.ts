@@ -19,12 +19,15 @@ interface PinCandidate { readonly subject: unknown; readonly title: string }
  */
 export function eventDeliverables(host: { readonly route: Route; readonly goalId: () => string }) {
   const { route, goalId } = host;
+  let latest = 0;
   const loadDeliverables = async (form: HTMLElement, reconcile = false) => {
     const box = form.querySelector<HTMLElement>("[data-closure-deliverables]"), currentGoal = goalId();
     if (!box || (!reconcile && box.dataset.loadedFor === currentGoal)) return;
     const list = box.querySelector<HTMLElement>("[data-closure-deliverable-list]");
     const status = box.querySelector<HTMLElement>("[data-deliverable-read-status]");
     if (!list || !status) return;
+    // Read again while an earlier read is on its way: only the later one is shown.
+    const turn = ++latest, left = () => goalId() !== currentGoal || !form.isConnected || !reconcile && turn !== latest;
     const edited = [...list.querySelectorAll<HTMLInputElement>('input[name="deliverable"]')].filter(input => input.checked !== (input.dataset.was === "true"))
       .map(input => ({ reference: JSON.parse(input.value) as VersionReference, checked: input.checked }));
     if (reconcile) {
@@ -43,7 +46,7 @@ export function eventDeliverables(host: { readonly route: Route; readonly goalId
           if (cursor !== null) query.set("cursor", cursor);
           const path = GOALS_PLUGIN_API + "/goals/" + encodeURIComponent(currentGoal) + "/deliverables";
           const page: Page<T> = await read<Page<T>>(query.size ? path + "?" + query : path);
-          if (goalId() !== currentGoal || !form.isConnected) return [];
+          if (left()) return [];
           for (const item of page.items) rows.push(item);
           cursor = page.next_cursor;
         } while (cursor !== null);
@@ -51,7 +54,7 @@ export function eventDeliverables(host: { readonly route: Route; readonly goalId
       };
       const [library, recorded, candidates] = await Promise.all([read<{ versions?: LibraryVersion[] }>("/api/artifacts/versions"),
         readPages<RecordedDeliverable>("deliverables"), readPages<PinCandidate>("candidates")]);
-      if (goalId() !== currentGoal || !form.isConnected) return;
+      if (left()) return;
       const key = (reference: VersionReference) => reference.version_uuid;
       const listed = new Set(recorded.map(item => key(item.reference)));
       const was = new Set(recorded.filter(item => !item.proposed).map(item => key(item.reference)));
@@ -98,7 +101,7 @@ export function eventDeliverables(host: { readonly route: Route; readonly goalId
         if (formStatus) formStatus.hidden = true;
       }
     } catch {
-      if (goalId() !== currentGoal || !form.isConnected) return;
+      if (left()) return;
       if (reconcile) status.textContent = globalThis.t.text("goals.event-document-deliverables.deliverable-list-could-not-be-read-check-again");
       else list.textContent = globalThis.t.text("goals.event-document-deliverables.results-library-cannot-be-read-right-now-can");
     }
@@ -128,7 +131,8 @@ export function eventDeliverables(host: { readonly route: Route; readonly goalId
       }
     }
   };
-  return { loadDeliverables, saveDeliverables };
+  const forgetDeliverables = (form: HTMLElement) => { delete form.querySelector<HTMLElement>("[data-closure-deliverables]")?.dataset.loadedFor; };
+  return { loadDeliverables, forgetDeliverables, saveDeliverables };
 }
 
 type Host = Pick<UiPluginClientHost<HTMLElement>, "invokeAction" | "subjectKinds" | "surfaceFor" | "pluginTitle" | "view">;
@@ -327,12 +331,18 @@ export const conflictLines = (state: EventState) =>
   "<p>" + escapeHtml(globalThis.t.text("goals.event-document-client.current-expected-result", { result: state.agreement?.outcome || globalThis.t.text("goals.event-document-client.not-filled") })) + "</p>"
   + "<p>" + escapeHtml(globalThis.t.text("goals.event-document-client.agreement-version")) + " " + escapeHtml(state.agreement?.version ?? "") + " · " + escapeHtml(globalThis.t.text("goals.event-document-client.configuration-version")) + " " + escapeHtml(state.config?.version ?? "") + "</p>";
 
+const newId = (kind: string) => kind + "-" + (globalThis.crypto?.randomUUID?.().slice(0, 8) || String(Date.now()));
+
+/** Gives what the document's forms would make an id of its own, once each time the document is drawn: sending a form again names the same thing. */
+export const giveNewIds = (article: ParentNode) => {
+  for (const input of article.querySelectorAll<HTMLInputElement>("input[data-new-id]")) input.value ||= newId(input.dataset.newId!);
+};
+
 /** A new row of a record template's field list. */
 export const typeFieldRow = () => {
   const wrap = document.createElement("div");
   wrap.className = "type-field-row";
-  const id = "field-" + (globalThis.crypto?.randomUUID?.().slice(0, 8) || String(Date.now()));
-  wrap.innerHTML = '<input type="hidden" name="field_id" value="' + id + '"><label><span>' + escapeHtml(globalThis.t.text("goals.event-document-client.field-name")) + '</span><input name="field_name" required></label><label><span>' + escapeHtml(globalThis.t.text("goals.event-document-client.description")) + '</span><input name="field_purpose" required value="' + escapeHtml(globalThis.t.text("goals.event-document-client.record-original-text")) + '"></label><div class="type-field-tools"><label><span>' + escapeHtml(globalThis.t.text("goals.event-document-client.content-form")) + '</span><select class="mw-select" name="field_format"><option value="text">' + escapeHtml(globalThis.t.text("goals.event-document-client.short-text")) + '</option><option value="longtext" selected>' + escapeHtml(globalThis.t.text("goals.event-document-client.long-text")) + '</option></select></label><label class="check-row"><input type="checkbox" name="field_required" checked><span>' + escapeHtml(globalThis.t.text("goals.event-document-client.required")) + '</span></label><button type="button" class="mw-btn mw-btn--link" data-remove-type-field>' + escapeHtml(globalThis.t.text("goals.event-document-client.remove")) + "</button></div>";
+  wrap.innerHTML = '<input type="hidden" name="field_id" value="' + newId("field") + '"><label><span>' + escapeHtml(globalThis.t.text("goals.event-document-client.field-name")) + '</span><input name="field_name" required></label><label><span>' + escapeHtml(globalThis.t.text("goals.event-document-client.description")) + '</span><input name="field_purpose" required value="' + escapeHtml(globalThis.t.text("goals.event-document-client.record-original-text")) + '"></label><div class="type-field-tools"><label><span>' + escapeHtml(globalThis.t.text("goals.event-document-client.content-form")) + '</span><select class="mw-select" name="field_format"><option value="text">' + escapeHtml(globalThis.t.text("goals.event-document-client.short-text")) + '</option><option value="longtext" selected>' + escapeHtml(globalThis.t.text("goals.event-document-client.long-text")) + '</option></select></label><label class="check-row"><input type="checkbox" name="field_required" checked><span>' + escapeHtml(globalThis.t.text("goals.event-document-client.required")) + '</span></label><button type="button" class="mw-btn mw-btn--link" data-remove-type-field>' + escapeHtml(globalThis.t.text("goals.event-document-client.remove")) + "</button></div>";
   return wrap;
 };
 

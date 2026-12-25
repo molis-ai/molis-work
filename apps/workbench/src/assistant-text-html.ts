@@ -1,14 +1,16 @@
 import { type AssistantPendingReview, type AssistantSavedText, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { readReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { OwnedTextRef, UiSayTool } from "@molis-ai/molis-work-contracts/platform/ui";
-import { citationHtml, citationOf, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { citationHtml, citationOf, escapeHtml, type Citation } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AssistantReviewDisplay, AssistantReviewField, AssistantReviewWords, FormattedReviewField } from "@molis-ai/molis-work-ui-host";
 import { refusedAsUnreadable, renderFullChange, renderOpens } from "./agent-review-diff.js";
 
 export interface AssistantTextPorts {
   say(key: string, args?: Record<string, string | number>): string;
   objects: AssistantWorkView["objects"];
-  materials?: AssistantWorkView["rounds"][number]["materials"];
+  materials?: readonly Pick<AssistantWorkView["rounds"][number]["materials"][number], "title" | "citation">[];
+  /** Hears each citation as it is marked: which source, and which line of it. */
+  cited?(citation: Citation): void;
   language(hint: string): string;
   tokens(text: string, language: string): Array<[string | null, string]>;
 }
@@ -69,6 +71,7 @@ const link = (label: string, href: string): string => /^(https?:\/\/|mailto:)/i.
 function inlineLink(label: string, href: string, ports: AssistantTextPorts) {
   const cited = ports.materials && citationOf(href, ports.materials.map(item => item.citation));
   if (!cited) return link(label, href);
+  ports.cited?.(cited);
   const name = ports.materials![cited.index]!.title;
   return citationHtml(assistantInlineHtml(label, ports), cited, ports.say("workbench.assistant-source.preview", { name }));
 }

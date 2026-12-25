@@ -50,10 +50,12 @@ export function executorProviders(views: readonly ActionView[]): ExecutorProvide
   });
 }
 
+/** What the person needs to look at work that is there and to stop it: also of an executor that may not begin any more. */
+export const TO_CONTROL: readonly WorkExecutorRole[] = ["session.read", "run.control"];
+
 /** Keep the full availability until the call or view needs the reason. */
-function blockedRole(provider: ExecutorProvider) {
-  for (const view of Object.values(provider.roles)) if (!view.availability.available) return view.availability;
-  return null;
+function blockedRole(provider: ExecutorProvider, needs: readonly WorkExecutorRole[] = WORK_EXECUTOR_ROLES) {
+  return needs.map(role => provider.roles[role].availability).find(availability => !availability.available) ?? null;
 }
 
 const executorHelp = () => ({ action: readWorkbenchText("workbench.assistant-executor.check-plugin-management") });
@@ -81,11 +83,11 @@ function executorRefusal(blocked: NonNullable<ReturnType<typeof blockedRole>>) {
 export class WorkExecutor {
   constructor(private readonly actions: BoundActionClient, readonly provider: ExecutorProvider, private readonly dispatch?: ExecutorControl) {}
 
-  /** The provider a work is kept with, found again in the current directory: stopped, uninstalled, without a grant or short of a role, it is refused and no other one is used. */
-  static async bind(actions: BoundActionClient, pluginId: string, dispatch?: ExecutorControl): Promise<WorkExecutor> {
+  /** The provider a work is kept with, found again in the current directory: stopped, uninstalled, without a grant or short of a role, it is refused and no other one is used. `needs`: what of it is to be used. */
+  static async bind(actions: BoundActionClient, pluginId: string, dispatch?: ExecutorControl, needs?: readonly WorkExecutorRole[]): Promise<WorkExecutor> {
     const views = await actions.discover(), provider = executorProviders(views).find(row => row.plugin_id === pluginId);
     if (!provider) throw await missingExecutor(actions, views, pluginId);
-    const blocked = blockedRole(provider);
+    const blocked = blockedRole(provider, needs);
     if (blocked) throw executorRefusal(blocked);
     return new WorkExecutor(actions, provider, dispatch);
   }

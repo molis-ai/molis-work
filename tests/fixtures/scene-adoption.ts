@@ -32,10 +32,10 @@ export async function adopt(user: BoundActionClient, blueprint: Blueprint, reque
   return { preview, request, decisions: Object.fromEntries(preview.parts.map(part => [part.part_id, part.decision === "skip" ? part.reason : part.decision])), applied: await user.invoke(a.apply, request) };
 }
 
-export async function hostWithProject(t: TestContext) {
+export async function hostWithProject(t: TestContext, host?: NonNullable<Parameters<typeof openTestHome>[1]>["host"]) {
   const home = mkdtempSync(join(tmpdir(), "molis-scene-owners-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
-  const served = await openTestHome(t, { homeDirectory: home }), project = await served.createProject("采用");
+  const served = await openTestHome(t, { homeDirectory: home, ...(host && { host }) }), project = await served.createProject("采用");
   const caller = await served.host.localPersonContext(project.reference);
   const user = bindActionClient(served.host.actionClient(project.reference), () => caller);
   const open = async () => (await user.invoke(partitionPluginActions.get, {})).plugins;

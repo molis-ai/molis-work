@@ -224,7 +224,7 @@ test("RCPT-374: the person's words and every title stay text, however they are w
   assert.ok(text.includes("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;"), "shown as the text it was written as");
   assert.doesNotMatch(text, /x"onclick/, "a quote cannot close an attribute");
   assert.ok(text.includes("…"), "long words are cut for the button, never in the middle of a tag");
-  assert.doesNotMatch(text.replace(/<\/?(?:div|p|ul|li|button|small)\b[^>]*>/g, ""), /[<>]/, "every angle bracket outside the note's own tags is escaped");
+  assert.doesNotMatch(text.replace(/<\/?(?:div|p|ul|li|button|small|span)\b[^>]*>/g, ""), /[<>]/, "every angle bracket outside the note's own tags is escaped");
   assert.match(deliverySteps(rich, say).map(step => step.label).join("|"), /看交付说明\|打开「<img src=x/, "a step's label is plain text for the row, which escapes it when it draws");
   assert.ok(assistantStepRow(rich, say).next_html.includes("&lt;img src=x"), "…and does");
 });

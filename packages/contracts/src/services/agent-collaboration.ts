@@ -302,10 +302,14 @@ export interface AgentHandoutSession {
   readonly owner: import("./agent-host-start.js").AgentSessionOwner;
   readonly board?: string;
   readonly handed_from?: AgentHandedFrom;
+  /** How its next round starts, where its latest one does not say. */
+  readonly next?: import("./agent-host-start.js").AgentSessionNext;
+  /** What counts as done for the work it was opened for. */
+  readonly done_when?: string;
   /** What its plugin's page knows it by, as its latest round said (`AgentStartInput.session_item`). */
   readonly item_id?: string;
-  /** Its rounds, oldest first: the plugin's role each ran in, and the words it was started with (`person`: theirs). One it went on with by itself has none. */
-  readonly rounds: readonly { readonly run_id: string; readonly role_id: string; readonly given?: { readonly text: string; readonly person: boolean } }[];
+  /** Its rounds, oldest first: the plugin's role each ran in, and the words it was started with (`person`: theirs). One it went on with by itself (`by_itself`) has none. `given_up`: when something the conversation waited for was given up, with that its latest round. */
+  readonly rounds: readonly { readonly run_id: string; readonly role_id: string; readonly by_itself?: true; readonly given_up?: string; readonly given?: { readonly text: string; readonly person: boolean } }[];
 }
 
 /** The durable record of what conversations handed out. Reads are synchronous over what `load` brought in: a guard asks in the tick it writes in. */
@@ -324,6 +328,8 @@ export interface AgentHandoutsPort {
   conversationOf(taskboard_id: string): string | null | undefined;
   /** Say whose part this conversation is, before anything of it runs. */
   adopt(session_id: string, from: AgentHandedFrom): Promise<void>;
+  /** Say how its next round starts, in place of what was said before. */
+  expect(session_id: string, next: import("./agent-host-start.js").AgentSessionNext): Promise<void>;
   /** This installation's conversations that handed something out, themselves and their parts loaded: what a restart takes up again. */
   parents(owner: import("./agent-host-start.js").AgentSessionOwner): Promise<string[]>;
   /** Every installation with such conversations, whether it runs or not. */
@@ -417,7 +423,7 @@ const STORY_POINTS = { anyOf: [{ type: "integer", minimum: 1, maximum: Number.MA
 /** One person's change, each kind with exactly its own fields (`AgentBoardChange`). */
 export const AGENT_BOARD_CHANGE_SCHEMA = { oneOf: [
   { type: "object", required: ["kind", "title"],
-    properties: { kind: { const: "add" }, title: WORDS, origin: { type: "string", minLength: 1, maxLength: 200 } } },
+    properties: { kind: { const: "add" }, title: WORDS } },
   { type: "object", required: ["kind", "node", "title"], properties: { kind: { const: "rename" }, node: STEP, title: WORDS } },
   { type: "object", required: ["kind", "node"], properties: { kind: { const: "remove" }, node: STEP, reason: SAID } },
   { type: "object", required: ["kind", "node", "after"], properties: { kind: { const: "order" }, node: STEP, after: { anyOf: [STEP, { type: "null" }] } } },

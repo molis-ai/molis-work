@@ -804,7 +804,7 @@ export interface PluginLocaleReader {
 
 **08 要改（归第 08 批）：** `inspectContentPlugin` 的白名单收 `ui.locales`，去掉 `ui.messages`、`ui.translations`；`payload.files`「不多不少」的清单带上声明的语言文件。
 
-**20 要改（归第 20 批）：** `blueprints.packs.save@1` 把草稿组成包时，`literal` 转成键，加单语言 `locales/<语言>.json`；草稿记 `locale`（第 15.4 节）。
+**20 已改（2026-12-24，118-4）：** 本人存的一套是场景服务里的一条记录，不再组成内容包，`blueprints.packs.save@1` 已删；记录和草稿都记 `locale`（第 15.4 节）。
 
 A 段写了 `ui.locales` 的沙箱包被拒绝，**要有专门的拒绝，由 T7 加**（`apps/local-host/src/sandbox-package.ts`）：`readSandboxPackage`、`readSandboxIntegrationPackage` 在比较文件和形状之前，看到 `manifest.ui.locales` 就拒绝，消息说清沙箱包第 16 批才支持，现在要试语言文件走 `molis-work plugin dev`，要安装就先去掉 `ui.locales` 和 `locales/`。不提「先用 `ui.messages`」：沙箱包写 `ui.messages` 同样过不了（`sandbox-package.ts:114-121`，清单的形状不收它）。不能靠现成的错误：不带语言文件时形状比较报「清单不是沙箱插件的形状」，带了语言文件时报「包里有格式之外的文件」，作者都看不出原因，FSS-53 要的是被拒并说明。
 
@@ -1246,7 +1246,7 @@ T10 不依赖其余各片，也不碰文字工具。
 | 正文写在声明里 | §3 `content.body`、§5 `RoleTemplate.instructions` | **整份场景包一个文件。** 内容包里是 `blueprint.json`（默认语言）和 `blueprint.<语言>.json`，形状都是 `Blueprint`。Manifest 的 `blueprint` 键写 `{ locales: string[] }`，是 `ui.locales.available` 的子集，「不多不少」由它判；有场景包时 `ui.locales` 必填（标题要键）。**单语言包写 `locales: []`**（键在，就表示包里有 `blueprint.json`）。08 §3 的「至少一项」是说内容包的 `methods` 和场景包两者至少要有一个，**不是指语言**，`locales` 为空不违反它。`locales` 只列译文，写了默认语言就拒绝；没有 `ui.locales` 却写 `locales` 也拒绝，否则清单会算出 `blueprint.zh.json`。草稿仍是一行 JSON、一种语言 |
 | 静态检查 | §3 `inspectBlueprint(blueprint)` | 加 `{ source: "package" \| "draft" }`：包拒 `literal`，草稿拒 `key`。新函数 `inspectBlueprintLocales(default, others)`：除 `body`、`instructions` 和 `TextRef` 外全等。`schema` 按每种语言核放到 `adoption.preview` 的主人检查里，静态检查不看目录 |
 | 采用 | §5、§7 | `instructions`、`body`、`title`、`materials`、`outputs` 都按采用当时的语言取。`adoptions` 加 `locale`。撤销和升级差异按这个语言比 |
-| 另存 | §7 `packs.save@1` | 草稿记 `locale`。存包时 `literal` 转成键，加单语言 `locales/<语言>.json`，`blueprint.json` 就是草稿的语言。转过去的词可能有 `R&D`，所以这条路也按内容包不查标记字符。**花括号同样不放宽（第 15.3 节）：** 这里是用户自己写的字，`{项目名} 周报` 这样的标题会被拒，第 20 批要在保存时把问题说给用户并给下一步，不能让用户看到 `ui.locale_placeholder` |
+| 另存 | §7 `setups.save@1` | 本人存的一套记 `locale`，标题照本人写的原样保存；不转成键、不组成包，所以不受语言文件的花括号规则限制（2026-12-24，118-4） |
 | 没装的包 | 08 `plugins.bundled.list@1`、预览 | 从包文件用 `createTextReader` 按语言读（第 6.2 节）。调用本身转义全文，`.text` 给纯文本；写进 HTML 不许用 `.text`（第 5.3 节） |
 | 接得上的，不改 | §8 `adopt` 的 `schema`、§3 `skill` 建议、§6 生成页面 | 平台选好语言再交给主人，主人不用知道语言文件 |
 

@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { Runtime } from "@prologue/sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { AgentBoardChange, AgentBoardChangeResult, AgentRunRef, AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentBoardChange, AgentBoardChangeResult, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
-import { checkOrigin } from "../material-instructions.js";
 import { isValidStoryPoints } from "../tool-catalog.js";
 import { BOARD_CHANGED, hostNote } from "../run-prompts.js";
 import { canonicalLocalId, finished, fullId, stepChain, stepTitle, type OpenPlan } from "./prologue-confirmed-plan.js";
@@ -40,7 +39,7 @@ export function createBoardChanges(deps: {
   readonly tell: (session: string, text: string) => Promise<boolean>;
 }) {
   const { runtime, index, boards } = deps;
-  return async (session: string, change: AgentBoardChange, actor: string, turns: () => readonly AgentTurnView[]): Promise<AgentBoardChangeResult> => {
+  return async (session: string, change: AgentBoardChange, actor: string): Promise<AgentBoardChangeResult> => {
     const saved = await index.read(session);
     if (!saved || (await runtime.sessions.open(saved.ref))?.state !== "active") throw agentErrors.session_unknown("Conversation is not open", { key: "workbench.agent-host.error.session-missing" });
     const ref = await boards.open(session), person = { kind: "human" as const, id: actor }, conversation = saved.conversation ?? session;
@@ -158,10 +157,7 @@ export function createBoardChanges(deps: {
         const open = (one: Node): Node[] => { const held = board().nodes.filter(child => child.parent === one.id && child.state !== "cancelled"); return held.length ? held.flatMap(open) : ENDED_CELL.includes(one.state) ? [] : [one]; };
         const last = boardOrder(board()).filter(one => (!one.parent || one.parent === root?.id) && !hostKept(one, session, ref.id)).map(open).filter(steps => steps.length).at(-1) ?? [];
         const around = last[0] && await planOf(last[0].id), within = around && !finished(board(), around.place, around.facts, around.unknown) ? around : undefined;
-        // Right before the board takes the step: the supplement may have been taken back while this waited.
-        if (change.origin !== undefined) checkOrigin(change.origin, turns());
-        const made = await stand(title, { dependsOn: last.filter(one => !last.some(other => other.dependsOn.includes(one.id))).map(one => one.id), ...(root ? { parent: root.id } : {}), onFailure: "block-for-human", assignee: saved.ref,
-          ...(change.origin === undefined ? {} : { origins: [{ session, input: change.origin }] }) }, within);
+        const made = await stand(title, { dependsOn: last.filter(one => !last.some(other => other.dependsOn.includes(one.id))).map(one => one.id), ...(root ? { parent: root.id } : {}), onFailure: "block-for-human", assignee: saved.ref }, within);
         node = made.id;
         await fact(authored(), made.local, within);
         break;
@@ -172,8 +168,7 @@ export function createBoardChanges(deps: {
         if (title === (plan ? stepTitle(before, plan.place) : before.title)) return { node, told: false };
         // The new one is there first: the list never runs out of steps meanwhile, which would let on whoever waits for this conversation, and
         // nothing written is lost whatever happens in between. It waits for the old one too, so nobody begins it before that is off.
-        const made = await stand(title, { dependsOn: [...before.dependsOn, before.id], ...(before.parent ? { parent: before.parent } : {}), onFailure: before.onFailure, ...(before.assignee ? { assignee: before.assignee } : {}),
-          ...(before.origins?.length ? { origins: before.origins } : {}), from: { board: ref.id, node: before.id } }, plan);
+        const made = await stand(title, { dependsOn: [...before.dependsOn, before.id], ...(before.parent ? { parent: before.parent } : {}), onFailure: before.onFailure, ...(before.assignee ? { assignee: before.assignee } : {}), from: { board: ref.id, node: before.id } }, plan);
         try { await cancel(tryUiText("workbench.agent-host.plan.reworded", { title }) ?? `User reworded this step: ${title}`); }
         catch (error) { await report(made.id, tryUiText("workbench.agent-host.plan.removed") ?? "User took this step off", "cancelled").catch(() => undefined); throw error; }
         await pass(before.id, [made.id], waiting(before.id).filter(id => id !== made.id));

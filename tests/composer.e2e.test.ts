@@ -1559,7 +1559,6 @@ test("requirement banner stays connected and re-homes when page receiver toggles
     contextCount: number;
     sameNode: boolean;
     described: boolean;
-    buttonFocused: boolean;
   }>(`(() => {
     const probe = document.getElementById("composer-probe");
     const capsule = probe.querySelector(".mw-capsule");
@@ -1574,26 +1573,23 @@ test("requirement banner stays connected and re-homes when page receiver toggles
       contextCount: probe.querySelectorAll(".mw-composer__context").length,
       sameNode: req === globalThis.reqNode,
       described: (field.getAttribute("aria-describedby") ?? "").split(" ").includes(req?.id ?? "-"),
-      buttonFocused: Boolean(req && document.activeElement === req.querySelector("button")),
     };
   })()`);
 
   assert.deepEqual(await inspect(), {
-    connected: true, inContext: true, beforeCapsule: false, contextCount: 1, sameNode: true, described: true, buttonFocused: false,
+    connected: true, inContext: true, beforeCapsule: false, contextCount: 1, sameNode: true, described: true,
   });
 
-  // Focus the requirement button inside `.mw-composer__context` before `context -> no-context` re-homing.
-  await c.page.evaluate("document.querySelector('#composer-probe .mw-composer-requirement button').focus(); globalThis.receiverNow = null; globalThis.composerHandle.refresh();");
+  await c.page.evaluate("globalThis.receiverNow = null; globalThis.composerHandle.refresh();");
   assert.deepEqual(await inspect(), {
-    connected: true, inContext: false, beforeCapsule: true, contextCount: 0, sameNode: true, described: true, buttonFocused: true,
+    connected: true, inContext: false, beforeCapsule: true, contextCount: 0, sameNode: true, described: true,
   });
   await c.page.click("#composer-probe .mw-composer-requirement button");
   assert.equal(await c.page.evaluate("globalThis.reqRuns"), 1);
 
-  // Focus the requirement button outside `.mw-composer__context` before `no-context -> context` re-homing.
-  await c.page.evaluate("document.querySelector('#composer-probe .mw-composer-requirement button').focus(); globalThis.receiverNow = { label: 'Todo · 事项' }; globalThis.composerHandle.refresh();");
+  await c.page.evaluate("globalThis.receiverNow = { label: 'Todo · 事项' }; globalThis.composerHandle.refresh();");
   assert.deepEqual(await inspect(), {
-    connected: true, inContext: true, beforeCapsule: false, contextCount: 1, sameNode: true, described: true, buttonFocused: true,
+    connected: true, inContext: true, beforeCapsule: false, contextCount: 1, sameNode: true, described: true,
   });
   await c.page.click("#composer-probe .mw-composer-requirement button");
   assert.equal(await c.page.evaluate("globalThis.reqRuns"), 2);

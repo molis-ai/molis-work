@@ -510,6 +510,16 @@ test("library versions an agent proposes as a Goal's inputs wait beside the othe
   await b.navigate(() => b.command("Page.reload", {}, b.sessionId));
   await b.openGoalWork();
   await closedRow("输入2 份");
+
+  // Turned down and proposed once more, a version waits again.
+  const propose = () => agent.invoke(goalsActions.artifactInputsAdd, { goal_id: "ORDER", reference: { version_uuid: unwanted }, reason: "合同要引用它" });
+  await propose();
+  await closedRow("输入3 份，1 份待确认");
+  await goals.click("[data-goal-materials-entry]");
+  await goals.click(`[data-event-reader-root] article:has([data-workbench-item-id="/artifacts/versions/${unwanted}"]) [data-placement-input-release]`);
+  await closedRow("输入2 份");
+  await propose();
+  await closedRow("输入3 份，1 份待确认");
 });
 
 test("library versions an agent proposes as a Goal's deliverables wait for the person; accepting one and declining the other changes the page in place", { timeout: 90_000 }, async t => {
@@ -600,6 +610,9 @@ test("library versions an agent proposes as a Goal's deliverables wait for the p
   await press(unwanted, "release");
   await goals.waitFor("document.querySelector('[data-goal-deliverables-entry]').hidden && document.querySelector('[data-goal-deliverables]').hidden");
   assert.deepEqual(await links(), []);
+  // Proposed once more, the Goal reads word for word as it did before the answer; what the page changed in place counts too.
+  await agent.invoke(goalsActions.deliverablesAdd, { goal_id: "ORDER", reference: { version_uuid: unwanted } });
+  await closedRow("交付物1 份待确认");
 });
 
 for (const retryRead of [false, true]) test("the Goals frame confirms a tree and records a separate event decision through the project review port" +

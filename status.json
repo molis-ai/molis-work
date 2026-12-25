@@ -1,11 +1,11 @@
 {
-  "revision": "10b55155441159b7302e619d4dcbe644d2c367f6",
-  "generatedAt": "2026-12-25T05:14:04Z",
+  "revision": "5c81de30079dd80ef9fefcfd0c87800ded94ac73",
+  "generatedAt": "2026-12-25T05:20:43Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 4,
-    "next": 4,
-    "ready": 4,
+    "active": 3,
+    "next": 3,
+    "ready": 5,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -13,18 +13,17 @@
   "groups": {
     "active": [
       "114-1",
-      "116-3",
       "122-2",
       "125-5"
     ],
     "next": [
       "114-2",
-      "116-4",
       "121-2",
       "132-6"
     ],
     "ready": [
       "115-2A",
+      "116-4",
       "124-8",
       "124-7",
       "134-6"
@@ -6701,19 +6700,36 @@
       "batch": "116",
       "title": "当场修改 AI 记下的约定，提高准确性",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "待评审",
+      "status": "已合入",
+      "progressText": "已合入",
       "condition": "",
-      "group": "active",
+      "group": "merged",
       "prs": [
         "4022"
       ],
-      "openPrs": [
-        "4022"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#4022 lane/116-3-memory-auto",
+      "who": "",
+      "note": "插件申报记忆、范围三选一、卡片、记忆页与对话旁边一块、无痕、自动记，六个小 PR；剩本人验收，触屏真机与读屏未试。",
+      "waiting": [],
+      "partial": [],
+      "externalPrereqs": []
+    },
+    "116-4": {
+      "code": "116-4",
+      "anchor": "batch-116-item-4",
+      "batch": "116",
+      "title": "空闲整理、按需查原话与反馈",
+      "kind": "实现",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "可开始",
+      "group": "ready",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8328,23 +8344,23 @@
       "partial": [],
       "externalPrereqs": []
     },
-    "116-4": {
-      "code": "116-4",
-      "anchor": "batch-116-item-4",
+    "116-5": {
+      "code": "116-5",
+      "anchor": "batch-116-item-5",
       "batch": "116",
-      "title": "空闲整理、按需查原话与反馈",
-      "kind": "实现",
+      "title": "记忆质量、成本与恢复验收",
+      "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 116-3",
-      "group": "next",
+      "condition": "等 116-4",
+      "group": "proactive",
       "prs": [],
       "openPrs": [],
       "parts": [],
       "who": "",
       "note": "",
       "waiting": [
-        "116-3"
+        "116-4"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -8450,27 +8466,6 @@
       "note": "",
       "waiting": [
         "115-3"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
-    "116-5": {
-      "code": "116-5",
-      "anchor": "batch-116-item-5",
-      "batch": "116",
-      "title": "记忆质量、成本与恢复验收",
-      "kind": "验收运维",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 116-4",
-      "group": "proactive",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "116-4"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -8863,9 +8858,7 @@
       "waiting": [
         "117-5"
       ],
-      "partial": [
-        "116-3"
-      ],
+      "partial": [],
       "externalPrereqs": []
     },
     "118-6": {
@@ -8979,7 +8972,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/10b55155441159b7302e619d4dcbe644d2c367f6/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/5c81de30079dd80ef9fefcfd0c87800ded94ac73/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -9325,7 +9318,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 116-3、116-4 等 12 项",
+      "condition": "等 116-4、116-5 等 11 项",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -9333,7 +9326,6 @@
       "who": "",
       "note": "",
       "waiting": [
-        "116-3",
         "116-4",
         "116-5",
         "117-4",
@@ -9452,7 +9444,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、73-B 等 56 项",
+      "condition": "等 57、73-B 等 55 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9485,7 +9477,6 @@
         "115-13",
         "115-14",
         "115-15",
-        "116-3",
         "116-4",
         "116-5",
         "117-2",

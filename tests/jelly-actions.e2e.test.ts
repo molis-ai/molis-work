@@ -157,7 +157,7 @@ test("125-5 what is said about one day of a repeating entry is seen while that d
   const context = "document.querySelector('[data-assistant-context]')?.getAttribute('data-assistant-context') ?? ''";
   await browser.waitFor(`(${context}).includes(${JSON.stringify(days[1])})`, 20_000);
   await browser.waitFor("document.querySelector('[data-bar-notices-count]')?.hidden", 20_000);
-  await stage.evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+  await stage.click("[data-jelly-act=cancel]");
   await browser.waitFor(`!(${context}).includes("open_id")`, 20_000);
   assert.equal(await browser.evaluate("document.querySelector(\".tab-item[aria-current='page'][data-item-id]\")?.dataset.itemId"), days[1]);
   say(days[1]!, "again");

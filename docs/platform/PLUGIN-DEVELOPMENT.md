@@ -422,7 +422,7 @@ What the AI remembers about the person is filed on cards, and cards sit in categ
 }
 ```
 
-- **`keeps` and `open_when` are read by the model**, in English, and by the person, in their language (`_text`). The AI files a new memory by `keeps`, and decides by `open_when` whether to open the card. Say the subject and the moment. Never write a memory's content there, and never name another plugin.
+- **`keeps` and `open_when` are read by the model**, in English, and by the person, in their language (`_text`). The AI files a new memory by `keeps`, and decides by `open_when` whether to open the card. It is given the card's name as the person sees it (`name_text`, or the name they gave it), since it may say it back to them. Say the subject and the moment. Never write a memory's content there, and never name another plugin.
 - **It is only a starting point.** The person can rename, reword, extend or delete all of it. Keep `category_id` and `card_id` stable: what they filed is kept under them.
 - **`suggested_scope: "everywhere"`** suggests that what is filed there apply in every project. It is shown as your suggestion; until the person chooses it, a memory applies only where it was noted.
 - **`reads`** names a category of another plugin, or of a platform part (`system.assistant`), that your own AI wants to read, each with the reason. Your own categories need no entry. The person can close each one at any time, so your AI must work without it. A plugin without code has no AI of its own and may only bring categories.

@@ -13,7 +13,7 @@ const FILMS = "36c0caec-8f06-4e7a-b6a8-e3842d06334e";
 const person = (project_id: string | null = null): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id, consumer: "ui", person: true });
 const assistant = (project_id = "project-a"): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id, consumer: "assistant", current_scene: "assistant" });
 const plugin = (project_id = "project-a"): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id, consumer: "agent", current_scene: "common", plugin_id: FILMS });
-const guide = (name: string, keeps: string, open_when: string, model = name) => ({ suggests_everywhere: false, shown: { name, keeps, open_when }, model: { name: model, keeps: `${model}: what belongs`, open_when: `${model}: when` } });
+const guide = (name: string, keeps: string, open_when: string, model = name) => ({ suggests_everywhere: false, shown: { name, keeps, open_when }, model: { keeps: `${model}: what belongs`, open_when: `${model}: when` } });
 const VENUE = `${FILMS}/films/venue`, KIT = `${FILMS}/films/kit`;
 const films: BroughtCategories = { provider_id: FILMS, name: "放映", categories: [{ category_id: "films", ...guide("放映", "放映会的事", "安排放映时", "Screenings"),
   cards: [{ card_id: "venue", ...guide("场地", "场地怎么进", "写指引时", "Venue") }, { card_id: "kit", ...guide("设备", "要借的设备", "安排设备时", "Equipment"), suggests_everywhere: true }] }] };
@@ -109,7 +109,7 @@ test("what is filed on a card is used everywhere only once the person chose so f
   const noted = async (text: string, card: string) => { f.extraction.set([{ text, kind: "convention", basis: "explicit", quote: text, card }]);
     const { learned } = await f.service.learnFromWork({ ...assistant(), operation_id: randomUUID() }, { said: [text], sources: [f.originals.add(randomUUID(), text)] });
     assert.equal(learned[0]?.outcome, "written", learned[0]?.reason); const { spaces, cards } = (await f.service.list(person())).items.find(item => item.text === text)!; return [spaces, cards]; };
-  assert.deepEqual([await noted("设备当天清点一遍", "Equipment"), await noted("场地提前一小时开门", "Venue")], [[["*"], [KIT]], [["project-a"], [VENUE]]]);
+  assert.deepEqual([await noted("设备当天清点一遍", "设备"), await noted("场地提前一小时开门", "场地")], [[["*"], [KIT]], [["project-a"], [VENUE]]]);
 });
 
 test("an AI files only where it may; anything else stays unfiled and is kept all the same", { timeout: 60_000 }, async t => {
@@ -128,11 +128,11 @@ test("an AI is given a directory of the cards it may read here, then opens them;
   const f = await home(t);
   const clinic = (await f.change({ action: "add-card", category_id: (await f.change({ action: "add-category", name: "体检" })).id!, name: "体检安排", keeps: "体检的事" })).id!;
   await f.keep("从东门进", ["project-a"], VENUE); await f.keep("空腹去", ["project-b"], clinic); await f.keep("先写结论", ["*"]);
-  assert.deepEqual(await f.given(assistant()), { cards: [["Venue", 1]], unfiled: 1 });
+  assert.deepEqual(await f.given(assistant()), { cards: [["场地", 1]], unfiled: 1 });
   const first = await f.service.list(assistant());
-  assert.deepEqual([first.items, first.directory!.cards], [[], [{ card_id: VENUE, category: "Screenings", name: "Venue", open_when: "Venue: when", count: 1 }]], "the plugin's own English, and no memory yet");
+  assert.deepEqual([first.items, first.directory!.cards], [[], [{ card_id: VENUE, category: "放映", name: "场地", open_when: "Venue: when", count: 1 }]], "what it is for in the plugin's own English, called what the person calls it, and no memory yet");
   assert.ok(!JSON.stringify(first).includes("体检"), "a card the person made, with nothing readable here, is named nowhere");
-  assert.deepEqual(first.directory!.places.map(place => place.name), ["Venue", "Equipment"]);
+  assert.deepEqual(first.directory!.places.map(place => place.name), ["场地", "设备"]);
   assert.deepEqual((await f.service.list(assistant(), { card_id: VENUE })).items.map(item => [item.text, item.cards]), [["从东门进", [VENUE]]]);
   assert.deepEqual((await f.service.list(assistant(), { card_id: "unfiled" })).items.map(item => item.text), ["先写结论"]);
   assert.deepEqual((await f.service.list(assistant(), { card_id: clinic })).items, []);
@@ -151,7 +151,7 @@ test("a card closed to a reader gives it nothing, by every way in; open to a plu
     const named = [];
     for (const { memory_id, text, kind } of (await f.service.list(person())).items) {
       const answer = await policy.authorize(asked, { appId: APP, operation: "read", scopes: [STORE], refs: [{ kind: "memory", id: memory_id, revision: 1 }], context: undefined as never, consumer: undefined as never } as never);
-      if (answer.allowed && !answer.restrictions?.some(rule => rule.read === "none" && rule.kinds?.includes(kind))) named.push({ text });
+      if (answer.allowed && !answer.restrictions?.some(rule => rule.read === "none" && (!rule.kinds || rule.kinds.includes(kind)))) named.push({ text });
     }
     assert.deepEqual([texts((await f.service.recall(caller)).items), texts(named)], [listed, listed], "recall and the store's read by name say the same");
     return listed;
@@ -189,7 +189,7 @@ test("upkeep that merges two of the same keeps both cards; what is drawn out of 
     const { learned } = await f.service.learnFromWork({ ...assistant(), operation_id: randomUUID() }, { said: [text], sources: [f.originals.add(randomUUID(), text)] });
     return (await f.service.list(person())).items.find(item => item.memory_id === learned[0]!.memory_id)!;
   };
-  const a = await say("周报先写风险", "Venue"), b = await say("周报要先写风险", "Equipment");
+  const a = await say("周报先写风险", "场地"), b = await say("周报要先写风险", "设备");
   assert.deepEqual([a.cards, b.cards], [[VENUE], [KIT]]);
   assert.equal((await f.service.upkeep(person(), { tidy: async () => ({ duplicates: [[a.memory_id, b.memory_id]], conflicts: [] }) })).merged, 1);
   const [left] = (await f.service.list(person())).items;

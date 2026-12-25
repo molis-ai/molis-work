@@ -19,7 +19,7 @@ import { declarationText, directoryWordResolver } from "../ui-text-provider.js";
  * The categories memories are kept in (116-3, decision 122): the Assistant's, then what each installed plugin's Manifest brings, read from the
  * Manifests as they are now. Who opens a card is the permission service's to answer (谁会翻); here is only which of its switches that is.
  */
-/** What the Assistant brings. The words are the workbench's own dictionary; the English is what the model reads. */
+/** What the Assistant brings. The words are the workbench's own dictionary; the English is what the model reads, names apart: it calls a card what the person does. */
 const ASSISTANT_MEMORY = { categories: [{ category_id: "conversation", name: "Conversation", name_text: { key: "workbench.memory-cards.conversation" },
   keeps: "Habits from talking to the Assistant and asking it for things.", keeps_text: { key: "workbench.memory-cards.conversation-keeps" },
   open_when: "When working with the person on anything that is not a plugin's own work.", open_when_text: { key: "workbench.memory-cards.conversation-open" },
@@ -41,7 +41,7 @@ const ASSISTANT_MEMORY = { categories: [{ category_id: "conversation", name: "Co
 type Words = { name: string; name_text?: TextRef; keeps: string; keeps_text?: TextRef; open_when: string; open_when_text?: TextRef; suggested_scope?: "everywhere" };
 const guide = (words: Words, say: (original: string, ref: TextRef | undefined) => string): BroughtGuide => ({ suggests_everywhere: words.suggested_scope === "everywhere",
   shown: { name: say(words.name, words.name_text), keeps: say(words.keeps, words.keeps_text), open_when: say(words.open_when, words.open_when_text) },
-  model: { name: words.name, keeps: words.keeps, open_when: words.open_when } });
+  model: { keeps: words.keeps, open_when: words.open_when } });
 const categoriesOf = (declared: PluginMemoryDeclaration | undefined, say: (original: string, ref: TextRef | undefined) => string): BroughtCategories["categories"] =>
   (declared?.categories ?? []).map(category => ({ category_id: category.category_id, ...guide(category, say), cards: (category.cards ?? []).map(one => ({ card_id: one.card_id, ...guide(one, say) })) }));
 

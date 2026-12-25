@@ -5,8 +5,8 @@ import type {
 import type { MemoryReaderIdentity } from "./spaces.js";
 import { memoryErrors, personOnly, type MemoryCaller } from "./support.js";
 
-/** One guide a plugin or a platform part brings, in the person's language (`shown`) and in the English the model reads (`model`). */
-export interface BroughtGuide { shown: GuideWords; model: GuideWords; suggests_everywhere: boolean }
+/** One guide a plugin or a platform part brings, in the person's language (`shown`), and what it is for in the English the model reads (`model`). An AI calls it by the name the person sees. */
+export interface BroughtGuide { shown: GuideWords; model: Omit<GuideWords, "name">; suggests_everywhere: boolean }
 interface GuideWords { name: string; keeps: string; open_when: string }
 /** The categories brought now, from the Manifests of what is installed: asked anew each time, never copied. */
 export interface BroughtCategories { provider_id: string; name: string; categories: ReadonlyArray<BroughtGuide & { category_id: string; cards: ReadonlyArray<BroughtGuide & { card_id: string }> }> }
@@ -23,7 +23,7 @@ const START: Settings = { everywhere: false, ai_adds: true };
 const wordsOf = ({ name, keeps, open_when }: GuideWords): GuideWords => ({ name, keeps, open_when });
 
 /** A category or card as it stands: the person's own words over the plugin's, over what the plugin last said here. */
-interface Standing extends MemoryCard { parent: string | null; model: GuideWords; from: MemoryCategory["from"]; removed: boolean }
+interface Standing extends MemoryCard { parent: string | null; model: BroughtGuide["model"]; from: MemoryCategory["from"]; removed: boolean }
 
 /**
  * 分类和卡片 (decision 122). What a plugin brings stays its Manifest's; the ledger keeps only what the person made or changed, and for what
@@ -34,11 +34,11 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; cards?: Mem
 
   const standing = (actorId: string): Map<string, Standing> => {
     const rows = new Map(ports.ledger.cards(actorId).map(row => [row.id, row])), out = new Map<string, Standing>();
-    const put = (id: string, parent: string | null, brought: MemoryCardRow["brought"], model: GuideWords | undefined, installed: boolean, inherits: Settings) => {
+    const put = (id: string, parent: string | null, brought: MemoryCardRow["brought"], model: BroughtGuide["model"] | undefined, installed: boolean, inherits: Settings) => {
       const row = rows.get(id), set = row?.set ?? {}, said = brought ?? { name: "", keeps: "", open_when: "" };
       const chosen = { name: set.name ?? said.name, keeps: set.keeps ?? said.keeps, open_when: set.open_when ?? said.open_when };
       out.set(id, { ...chosen, card_id: id, category_id: parent ?? id, parent, everywhere: set.everywhere ?? inherits.everywhere, ai_adds: set.ai_adds ?? inherits.ai_adds,
-        suggests_everywhere: brought?.suggests_everywhere ?? false, model: { ...wordsOf(model ?? said), ...(set.name ? { name: set.name } : {}), ...(set.keeps !== undefined ? { keeps: set.keeps } : {}), ...(set.open_when !== undefined ? { open_when: set.open_when } : {}) },
+        suggests_everywhere: brought?.suggests_everywhere ?? false, model: { keeps: set.keeps ?? (model ?? said).keeps, open_when: set.open_when ?? (model ?? said).open_when },
         from: brought ? { provider_id: brought.provider_id, name: brought.provider, installed } : null, removed: row?.removed === true });
       rows.delete(id);
     };
@@ -146,7 +146,7 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; cards?: Mem
       const there = live(caller.actor_id), count = new Map<string, number>();
       for (const item of items) for (const id of item.cards) count.set(id, (count.get(id) ?? 0) + 1);
       return { unfiled: items.filter(item => !item.cards.length).length, cards: [...there.values()].filter(card => count.has(card.card_id)).map(card =>
-        ({ card_id: card.card_id, category: there.get(card.parent!)!.model.name, name: card.model.name, open_when: card.model.open_when, count: count.get(card.card_id)! })) };
+        ({ card_id: card.card_id, category: there.get(card.parent!)!.name, name: card.name, open_when: card.model.open_when, count: count.get(card.card_id)! })) };
     },
     /**
      * The cards this AI may file on, for it to choose from. One the person made or reworded is named only where something on it may be read
@@ -159,7 +159,7 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; cards?: Mem
         const category = card.parent ? there.get(card.parent)! : undefined;
         if (!category || !card.ai_adds || port.opens(card, caller) === "none") return [];
         if ((words.has(card.card_id) || words.has(category.card_id)) && used.has(card.card_id) && !here.has(card.card_id)) return [];
-        return [{ card_id: card.card_id, category: category.model.name, name: card.model.name, keeps: card.model.keeps }];
+        return [{ card_id: card.card_id, category: category.name, name: card.name, keeps: card.model.keeps }];
       });
     },
     /** The card something newly kept goes on, and whether the person had it used everywhere from there. Undefined: unfiled. */

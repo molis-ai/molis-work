@@ -293,9 +293,7 @@ export type AssistantExecutor =
       /** The Agent Host session its rounds run in, once that plugin said which: whether anything goes on there is read from it, that plugin being up or not. */
       runtime_session_id?: string;
       /** The session's own next-round mode, shared with the plugin's page: one of the modes its `state` offers. */
-      mode?: string;
-      /** The Runtime conversation its rounds run in, once one of this work's has begun there. */
-      conversation_id?: string };
+      mode?: string };
 
 /** Who the person picks to carry a new work, or to take over an existing one. */
 export type AssistantExecutorChoice = { kind: "assistant" } | { kind: "plugin"; plugin_id: string };

@@ -175,7 +175,8 @@ export class AssistantDispatch {
     } else if (mode) await executor.setMode(sessionId, mode);
     await change?.finish();
     await control.beforeEffect(); control.assertCurrent();
-    this.store.update(this.actorId, work.work_id, null, { executor: { kind: "plugin", plugin_id: provider.plugin_id, title: provider.title, session_id: sessionId, ...(runtime ? { runtime_session_id: runtime } : {}) }, pending_handover: true, remembering });
+    this.store.update(this.actorId, work.work_id, null, { executor: { kind: "plugin", plugin_id: provider.plugin_id, title: provider.title, session_id: sessionId, ...(runtime ? { runtime_session_id: runtime } : {}) }, pending_handover: true });
+    if (remembering) this.link.setRemembering(work.work_id, remembering);
   }
 
   /** What the executor is told when the Assistant hands it a work: the person's requests, where it got to, and its objects. */

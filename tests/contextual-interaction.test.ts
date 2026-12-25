@@ -129,7 +129,7 @@ function selectionPage(t: TestContext) {
     };
   };
   const context = {
-    window, document, location: { origin: "https://workbench.test" }, CustomEvent, Element: Surface, MutationObserver: class { observe() {} },
+    window, document, location: { origin: "https://workbench.test" }, CustomEvent, Event, Element: Surface, MutationObserver: class { observe() {} },
     setTimeout, clearTimeout, setInterval, clearInterval, Date, AbortController, crypto: globalThis.crypto,
     matchMedia: () => ({ matches: false }), innerWidth: 1280, t: { text: pageText("zh") }, listArg,
     File, getSelection: () => passage ? { anchorNode: document, focusNode: document, rangeCount: 1, toString: () => passage,
@@ -151,6 +151,8 @@ function selectionPage(t: TestContext) {
     get shown() { return view; },
     fromSide(data: object, index = 0) { window.dispatchEvent(Object.assign(new Event("message"), { source: sides[index].contentWindow, data })); },
     select(text: string) { passage = text; document.dispatchEvent(new Event("selectionchange")); },
+    /** As in a busy page, where the browser has not told of it yet. */
+    selectUntold(text: string) { passage = text; },
     report(context_id: string, activity: SurfaceFocus["activity"] = "selecting") {
       document.dispatchEvent(new CustomEvent("molis:surface-focus", { detail: focus({ context_id, activity }) }));
     },
@@ -194,6 +196,54 @@ test("119-4: a press on words just selected says them first, so a drag begun at 
   assert.deepEqual(page.requests.map(request => request.body.focus.selection_text), ["first", "second"]);
   await page.tick(200);
   assert.equal(page.requests.length, 2, "and they are not read again while the drag goes on");
+});
+
+test("the same words selected again bring the bar back after it was put away, however quickly they were let go of and selected", async t => {
+  const page = selectionPage(t);
+  const ranked = async (since: number) => {
+    await page.tick(120);
+    await page.tick(350);
+    for (const request of page.requests.slice(since)) if (/candidates|judge/.test(request.path)) request.reply("make");
+    await page.tick(0);
+  };
+  page.select("words");
+  await ranked(0);
+  page.controls.dismiss();
+  assert.equal(page.shown, undefined);
+  // A drag that begins beside the words and ends on the same ones: it never rests for the 120 ms the reader waits.
+  let since = page.requests.length;
+  page.select("");
+  await page.tick(60);
+  page.select("wo");
+  await page.tick(60);
+  page.select("words");
+  await ranked(since);
+  assert.equal(page.shown?.actions[0].label, "make");
+  // Told of again without having been let go of, they are the same ones in hand: a bar put away stays away.
+  page.controls.dismiss();
+  since = page.requests.length;
+  page.select("words");
+  await ranked(since);
+  assert.equal(page.shown, undefined);
+  assert.equal(page.requests.length, since);
+});
+
+test("in a busy page the next press or key tells that the words were let go of, once, before an editor hears of the ones selected after them", t => {
+  const page = selectionPage(t);
+  let told = 0;
+  page.select("words");
+  page.document.addEventListener("selectionchange", () => { told++; });
+  const steps = ["pointerdown", "keydown"], next = (step: string) => page.document.dispatchEvent(Object.assign(new Event(step), { key: "Shift" }));
+  steps.forEach(next);
+  assert.equal(told, 0, "still selected: nothing to tell");
+  for (const step of steps) {
+    told = 0;
+    page.selectUntold("");
+    next(step);
+    next(step);
+    assert.equal(told, 1, step);
+    page.select("words");
+  }
 });
 
 test("119-2: a creation entry only the row before held is not listed under 全部操作; a proposal waiting for its card is", async t => {

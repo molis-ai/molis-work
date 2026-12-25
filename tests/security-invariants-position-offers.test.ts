@@ -210,7 +210,7 @@ function watchReceiver(t: Parameters<typeof serveHomeRuntime>[0], receive = "pag
 
 test("ARCV-18 S-protected-position-commands IUI-07 IUI-08 IUI-10 IUI-13: a discussion card links and converts through the original Placement and receiver", { timeout: 90_000 }, async t => {
   const swap = watchReceiver(t);
-  const f = await serveHomeRuntime(t), project = await f.project("Card source", ["goals", "pages", "dataset"].map(builtinPluginUuid)), target = await f.project("A real linked project");
+  const f = await serveHomeRuntime(t), project = await f.project("Card source", ["goals", "pages", "jelly", "dataset"].map(builtinPluginUuid)), target = await f.project("A real linked project");
   const prefix = "/projects/" + project.project_id;
   const web = new LocalHostHttpClient({ origin: f.origin, controlToken: f.token });
   await addProjectPlugin(web, project.project_id, builtinPluginUuid("pages"));
@@ -272,6 +272,7 @@ test("ARCV-18 S-protected-position-commands IUI-07 IUI-08 IUI-10 IUI-13: a discu
 
   const all = await prepare("hand_off");
   assert.ok(all.choices.some(choice => choice.label === "Pages") && all.choices.length > 1, "the default project keeps multiple real stations");
+  assert.ok(!all.choices.some(choice => /数据表|Data table/u.test(choice.label)), "a card is not a table: " + all.choices.map(choice => choice.label).join());
   const dataset = f.host.inspectActionMetadata({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: [] }, project.reference)
     .find(view => view.capability_id === "dataset.content.receive");
   assert.ok(dataset);

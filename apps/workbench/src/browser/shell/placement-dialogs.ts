@@ -10,6 +10,7 @@ import type {
   PlacementOpen,
   PlacementSpaceView,
 } from "@molis-ai/molis-work-contracts/services/placement";
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { enablePlugin, spacePlugins } from "../browser-utils.js";
 import { readSideFileSources } from "../side-tools/files/sources.js";
 import type { PlacementHost } from "./ports.js";
@@ -86,14 +87,20 @@ export function namedVerb(readText: PlacementHost["translate"], verb: string, ti
   return title ? readText("workbench.placement.verb-title", { verb, title }) : verb;
 }
 
+/**
+ * Closing the dialog while `run` works aborts `signal`. Work that stops for it says no more. Work that goes on, or was done already, tells
+ * how it went with its own card, or with an error card (`failed`) once the dialog can no longer say so.
+ */
 export function openPlacementDialog(
   c: PlacementCtx,
   title: string,
   lede: string,
   body: HTMLElement[],
   confirm: string,
-  run: (data: FormData) => void | Promise<void>,
+  run: (data: FormData, signal: AbortSignal) => void | Promise<void>,
+  failed = c.t("workbench.placement.couldn-t-do-that-right-now"),
 ) {
+  const lifetime = new AbortController();
   const { el: panel, anchor: lastPanelAnchor } = c.panel();
   const active =
     document.activeElement instanceof HTMLElement && document.activeElement !== document.body
@@ -126,14 +133,19 @@ export function openPlacementDialog(
     ok.disabled = true;
     error.textContent = "";
     try {
-      await run(new FormData(form));
+      await run(new FormData(form), lifetime.signal);
       shell.close();
     } catch (failure) {
+      if (!shell.open) {
+        if (!isAbort(failure) && (failure as { code?: unknown } | null)?.code !== "actions.cancelled") c.card(failed, failure, [], "error");
+        return;
+      }
       molisWorkRequest.show(error, failure);
       ok.disabled = false;
     }
   });
   shell.addEventListener("close", () => {
+    lifetime.abort();
     shell.remove();
     if (opener?.isConnected) opener.focus({ preventScroll: true });
   });
@@ -564,7 +576,7 @@ export async function keepPersonally(env: PlacementCtx, view: PlacementDescripti
   const keep = () => carry(env, view, "move", PERSONAL_SPACE_PROJECT_ID, note);
   if ((await spacePlugins(PERSONAL_SPACE_PROJECT_ID))?.plugins.includes(plugin.plugin_id) !== false) return keep();
   let state: "asking" | "keeping" | "kept" = "asking";
-  const stayed = (detail: unknown, tone: string) => env.card(readText("workbench.placement.not-kept-personally", { title: view.title }), detail, [], tone);
+  const notKept = readText("workbench.placement.not-kept-personally", { title: view.title });
   const dialog = openPlacementDialog(
     env,
     readText("workbench.placement.keep-personally-title", { name: plugin.title }),
@@ -579,22 +591,21 @@ export async function keepPersonally(env: PlacementCtx, view: PlacementDescripti
         state = "kept";
       } catch (error) {
         state = "asking";
-        // Closed meanwhile, the dialog can no longer say so.
-        if (!dialog.open) stayed(error, "error");
         throw error;
       }
     },
+    notKept,
   );
   dialog.addEventListener("close", () => {
-    if (state === "asking") stayed(readText("workbench.placement.not-kept-personally-note", { place: view.location ? view.location.title : "" }), "done");
+    if (state === "asking") env.card(notKept, readText("workbench.placement.not-kept-personally-note", { place: view.location ? view.location.title : "" }), [], "done");
   });
 }
 
-/** What the source becomes, chosen among what takes it here; `except` leaves out what the asking page has its own button for. */
+/** What the source becomes, chosen among what takes it here; `except` leaves out what the asking page has its own button for. Cancel stops it. */
 export async function chooseConversion(
   env: PlacementCtx,
   except: readonly string[],
-  convert: (to: PlacementConvertTarget) => Promise<void>,
+  convert: (to: PlacementConvertTarget, signal: AbortSignal) => Promise<void>,
 ) {
   const { t: readText, api, card } = env;
   const { targets } = await api<{ targets: PlacementConvertTargetView[] }>("convert-targets", {});
@@ -609,10 +620,11 @@ export async function chooseConversion(
     readText("workbench.placement.original-stays-new-item-records-where-came"),
     offered.map((target, i) => choiceRow("target", target.kind + ":" + target.id, target.title, "", i === 0)),
     readText("workbench.placement.convert"),
-    async (data) => {
+    async (data, signal) => {
       const chosen = offered.find((target) => target.kind + ":" + target.id === data.get("target"));
-      if (chosen) await convert(chosen.kind === "attach" ? { attach_kind: chosen.id } : { station: chosen.id });
+      if (chosen) await convert(chosen.kind === "attach" ? { attach_kind: chosen.id } : { station: chosen.id }, signal);
     },
+    readText("workbench.placement.couldn-t-convert"),
   );
 }
 

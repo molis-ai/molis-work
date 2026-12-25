@@ -71,6 +71,18 @@ export function accountPostQuery(view: ActionView): boolean {
 }
 
 /**
+ * The `input` every capability tool declares, whichever action it ends up calling.
+ *
+ * It names objects and arrays only. Providers turn a model's call into JSON by the declared type: with `string` listed, MiniMax-M4 sends
+ * nested input as one piece of text, and with no type at all MiniMax-M3 sends "" for an action without fields (measured 2026-12-24). The
+ * types stay inside `anyOf`, because the runtime checks only a property's own `type`: text, a number or null still reaches the gateway,
+ * which runs it where the action's schema takes it and otherwise says what arrived and declares that action's schema.
+ */
+export function capabilityInputSchema(description: string) {
+  return { description, anyOf: [{ type: "object" }, { type: "array" }] };
+}
+
+/**
  * What read-capability, change-capability and change-reversible take: the exact identity find-capabilities returned, and the input.
  * Open on purpose: the runtime drops keys a closed schema does not list, so a field written beside the identity would vanish and the
  * capability would run on what is left. Open, it reaches the gateway, which refuses it with the contract (suggest-action likewise).
@@ -78,7 +90,7 @@ export function accountPostQuery(view: ActionView): boolean {
 export const CAPABILITY_PARAMETERS = { type: "object", properties: {
   capability_id: { type: "string", description: CAPABILITY_FIELDS.id.body },
   provider_id: { type: "string", description: CAPABILITY_FIELDS.provider.body },
-  input: { type: ["object", "array", "string", "number", "boolean", "null"], description: CAPABILITY_FIELDS.input.body },
+  input: capabilityInputSchema(CAPABILITY_FIELDS.input.body),
 }, required: ["capability_id", "provider_id"], additionalProperties: true };
 
 /** What suggest-action takes: the button's words beside the same identity and input. */
@@ -87,7 +99,7 @@ export const SUGGEST_PARAMETERS = { type: "object", properties: {
   summary: { type: "string", description: SUGGEST_FIELDS.summary.body },
   capability_id: { type: "string", description: CAPABILITY_FIELDS.id.body },
   provider_id: { type: "string", description: CAPABILITY_FIELDS.provider.body },
-  input: { type: ["object", "array", "string", "number", "boolean", "null"], description: SUGGEST_FIELDS.input.body },
+  input: capabilityInputSchema(SUGGEST_FIELDS.input.body),
   editable: { type: "array", items: { type: "string" }, description: SUGGEST_FIELDS.editable.body },
   missing: { type: "array", items: { type: "object", properties: { field: { type: "string" }, question: { type: "string" } }, required: ["field", "question"] }, description: SUGGEST_FIELDS.missing.body },
 }, required: ["title", "summary", "capability_id", "provider_id", "input"], additionalProperties: true };

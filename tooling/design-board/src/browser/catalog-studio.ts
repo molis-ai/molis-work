@@ -366,16 +366,16 @@ function fitWidths(controls: HTMLElement) {
   };
 }
 
-/** Reuse the mounted wordmark, caption, file groups and brief. Restore their original positions in reference mode. */
+/** Reuse the mounted wordmark, caption and file groups. Restore their original positions in reference mode. */
 function wireWelcome(section: HTMLElement): void {
   const flow = section.querySelector<HTMLElement>("[data-walkthrough]")!;
   const scene = flow.querySelector<HTMLElement>(".mw-walkthrough__scene")!;
-  const stages = [["wordmark", "caption"], ["bar-context", "file-list"], ["brief"]];
+  const stages = [["wordmark", "caption"], ["file-list"]];
   const slots = stages.map(names => names.map(name => {
     const node = section.querySelector<HTMLElement>(`[data-primitive="${name}"] .mw-catalog__row`)!;
     return { node, parent: node.parentElement! };
   }));
-  const files = slots[1]![1]!.node;
+  const files = slots[1]![0]!.node;
   const groupCheck = files.querySelector<HTMLInputElement>(".mw-file-group__head input")!;
   const fileChecks = all<HTMLInputElement>(files, ".mw-file-row input");
   const sync = () => {

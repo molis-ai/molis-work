@@ -1,7 +1,7 @@
 import { existsSync, lstatSync } from "node:fs";
 import { type ActionCallContext, ActionError, type ActionProviderRegistration, bindActionHandler, defineErrorCodes, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { isDirectHuman, isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { PLUGIN_DATA_EXPORT_FORMAT, PLUGIN_DATA_EXPORT_VERSION, PLUGIN_DATA_PROVIDER_ID, type PluginArtifactClient, pluginDataActions, type PluginDatabaseDeclaration, type PluginDataExportResult, type PluginDataFileSnapshot, type PluginDataSectionDeclaration, pluginDataSectionsFromManifest, type PluginDataSectionSnapshot, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { createPluginArtifactOperations, type PluginArtifactOperationsInput } from "@molis-ai/molis-work-module-artifacts";
@@ -315,7 +315,7 @@ export function homePluginArtifactsFor(declared: PluginManifest, context: Plugin
     const manifest: PluginManifest = copy ? { ...declared, artifacts: { ...declared.artifacts, consumes: copy.artifacts },
       process_items: { produces: declared.process_items?.produces ?? [], consumes: copy.process_items } } : declared;
     const client = createPluginArtifactOperations({ ...open, manifest, project_id: projectId, actor_id: scope!.caller.actor_id, assertInput: assertActionInput,
-      authorize: permission => context.requireGrant(permission), assertCallerCurrent: () => assertPluginActionCurrent(context) }).client;
+      authorize: permission => context.requireGrant(permission), assertCallerCurrent: () => assertPluginActionCurrent(context), personActs: () => isDirectHuman(scope!.caller) }).client;
     return { client, allows: copy ? copy.allows : () => true };
   };
   return platformClient<PluginArtifactClient>({

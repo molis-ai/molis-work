@@ -41,6 +41,8 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
     });
   } }); if (!browser) return;
   const width = place === "home" ? source === "work" ? 390 : 1024 : 1440;
+  // Beside the input there is room for the tasks at 1440 only: narrower, they lie over the conversation when asked for.
+  const over = width < 1440;
   const locale = source === "sdk" ? "en" : "zh", theme = source === "sdk" ? "dark" : "light";
   await browser.command("Emulation.setDeviceMetricsOverride", { width, height: 960, deviceScaleFactor: 1, mobile: width === 390 }, browser.sessionId);
   await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }, { name: "prefers-reduced-motion", value: "reduce" }] }, browser.sessionId);
@@ -84,7 +86,7 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
   const entry = ".assistant-board button.mw-task-line:not([data-board-group])";
   const ready = async () => {
     await browser.waitFor("document.querySelector('.assistant-board button.mw-task-line')", 15_000);
-    if (width === 390) await browser.click(".mw-task-glance");
+    if (over) await browser.click(".mw-task-glance");
     await browser.waitFor(`document.querySelector('${entry}')?.offsetWidth > 0`);
   };
   await ready();
@@ -205,7 +207,7 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
   await browser.click("[data-assistant-composer] .mw-composer__input");
   assert.equal(await browser.evaluate("document.activeElement===document.querySelector('[data-assistant-composer] .mw-composer__input')"), true);
   assert.equal(await browser.evaluate("document.activeElement.value"), "main draft stays");
-  assert.equal(await browser.evaluate("document.querySelectorAll('.assistant-records [role=tab]').length"), width === 390 ? 3 : 2);
+  assert.equal(await browser.evaluate("document.querySelectorAll('.assistant-records [role=tab]').length"), over ? 3 : 2);
   await browser.click(".assistant-records .mw-record-tab:last-child [role=tab]");
   await browser.waitFor(childInput);
   await browser.click(".assistant-records [data-current] [data-record-close]");

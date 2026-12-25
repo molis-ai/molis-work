@@ -2,9 +2,9 @@ import { CATALOG_DIRECTORY, catalogTitleKey, mark, resolveCatalogSay, section, s
 import { colorSample, paletteIntro, studioLinks, studioOverview, STUDIO_STYLES } from "./catalog-studio.js";
 import { chapterIcons, stylePreview, topicNav, welcomeSteps, GALLERY_STYLES } from "./catalog-gallery.js";
 import { renderCatalogExamples, CATALOG_CLIENT_SCRIPT } from "./catalog-examples.js";
-import { RECURRENCE_EDITOR_STYLES, escapeHtml, icon, renderButton, renderDirectoryRow, renderStatusMark, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { RECURRENCE_EDITOR_STYLES, escapeHtml, icon, renderButton, renderStatusMark, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { CATALOG_PRIMITIVE_STYLES } from "./catalog-primitives.js";
-import { TASK_BOARD_STYLES, WORKSPACE_FRAME_STYLES, ICON_LIBRARY, SKILL_PACK_STYLES, BASELINE_SPEC, baselineToken, renderProjectMonogram, MW_ACTION_TONES, MW_CONTENT_MARKS, MW_CONTENT_SURFACES, MW_HUES, MW_STATUS_TONES, MW_SURFACES, MW_TYPE_TONES, type MwContentMarkId, type MwHueId, renderBarContext, renderBarStatus, renderBrief, renderBriefFocus, renderBriefRecent, renderBriefSection, renderBriefStatus, renderCaption, renderFileGroup, renderFileRow, renderProgressTrack, renderSteps, renderWordmark, CAPSULE_COMPOSER_STYLES, COMPOSER_STYLES, PRESENTATION_FORM_STYLES, DIFF_VIEW_STYLES, LIST_STAGE_STYLES, RESTING_STATE_STYLES, STAGE_DETAIL_BAR_STYLES, NOTICE_STYLES, CHART_STYLES, COMPOSITION_STYLES } from "@molis-ai/molis-work-design-system";
+import { TASK_BOARD_STYLES, WORKSPACE_FRAME_STYLES, ICON_LIBRARY, SKILL_PACK_STYLES, BASELINE_SPEC, baselineToken, renderProjectMonogram, MW_ACTION_TONES, MW_CONTENT_MARKS, MW_CONTENT_SURFACES, MW_HUES, MW_STATUS_TONES, MW_SURFACES, MW_TYPE_TONES, type MwContentMarkId, type MwHueId, renderBarStatus, renderCaption, renderFileGroup, renderFileRow, renderSteps, renderWordmark, CAPSULE_COMPOSER_STYLES, COMPOSER_STYLES, PRESENTATION_FORM_STYLES, DIFF_VIEW_STYLES, LIST_STAGE_STYLES, RESTING_STATE_STYLES, STAGE_DETAIL_BAR_STYLES, NOTICE_STYLES, CHART_STYLES, COMPOSITION_STYLES } from "@molis-ai/molis-work-design-system";
 import { renderStateRingCatalog, RING_STATE_KEY } from "./status-ring-catalog.js";
 import { choiceSection, composeSection, advancedFieldSection, badgeSection, buttonSection, severityGridSection, calendarSection, feedbackSection, fieldSection, formSection, groupsSection, menuSection, overlaySection, separatorSection, tabsSection, noteSection, sourceLadderSection, CATALOG_USAGE } from "./catalog-controls.js";
 import { directorySection, layoutSection, COMPOSITION_BOARD_STYLES, compositionBudgetSection, compositionLevelsSection, compositionSection, compositionSettingsSection, detailBarSection, dimmedRowsSection, listStageSection, reflowSection, selectionBarSection, STAGE_BOARD_STYLES, widthsSection, windowBlurSection } from "./catalog-layout.js";
@@ -402,35 +402,6 @@ function motionSection(say: CatalogSay): string {
 
 /** The parts the opening, the Welcome questions, the project chooser and the new-project journey share. */
 function arrivalSection(say: CatalogSay): string {
-  const monogram = renderProjectMonogram("FlyLeaf-V0.1", "flyleaf", escapeHtml);
-  const focusGoalTitle = say("workbench.catalog-board.ds.arrival-goal-5");
-  const goals = [
-    [say("workbench.catalog-board.ds.arrival-goal-1"), "done"],
-    [say("workbench.catalog-board.ds.arrival-goal-2"), "done"],
-    [say("workbench.catalog-board.ds.arrival-goal-3"), "done"],
-    [say("workbench.catalog-board.ds.arrival-goal-4"), "done"],
-    [focusGoalTitle, "doing"],
-    [say("workbench.catalog-board.ds.arrival-goal-6"), "todo"],
-  ] as const;
-  const track = renderProgressTrack({ items: goals.map(([title, state]) => ({ title, state })), label: say("workbench.catalog-board.ds.arrival-track-label") });
-  const next = renderBriefSection({
-    title: say("workbench.catalog-board.ds.arrival-next-title"),
-    body: `<div class="mw-brief__list">${renderDirectoryRow({ title: say("workbench.catalog-board.ds.arrival-next-1-title"), caption: say("workbench.catalog-board.ds.arrival-next-1-caption"), density: "meta", status: say("workbench.assistant-delivery.progress"), statusTone: "progress", statusIcon: "status-progress" })}${renderDirectoryRow({ title: say("workbench.catalog-board.ds.arrival-next-2-title"), caption: say("workbench.catalog-board.ds.arrival-next-2-caption"), density: "meta", status: say("workbench.catalog-board.ds.arrival-status-confirm"), statusTone: "attention", statusIcon: "status-needs-you" })}</div>`,
-  });
-  const recent = renderBriefSection({
-    title: say("workbench.catalog-board.ds.arrival-recent-title"),
-    body: renderBriefRecent([
-      { when: say("workbench.catalog-board.ds.arrival-recent-1-when"), text: say("workbench.catalog-board.ds.arrival-recent-1-text") },
-      { when: say("workbench.catalog-board.ds.arrival-recent-2-when"), text: say("workbench.catalog-board.ds.arrival-recent-2-text") },
-    ]),
-  });
-  const brief = renderBrief({
-    kicker: `${renderBriefStatus({ label: say("workbench.assistant-delivery.progress"), tone: "progress", glyph: "status-progress" })}<span>${escapeHtml(say("workbench.catalog-board.ds.arrival-opened-2h"))}</span>`,
-    title: "FlyLeaf-V0.1",
-    description: say("workbench.catalog-board.ds.arrival-brief-desc"),
-    focus: renderBriefFocus({ label: say("workbench.catalog-board.ds.arrival-focus-label"), count: `<b>4</b> ${escapeHtml(say("workbench.catalog-board.ds.arrival-focus-count", { total: 6 }))}`, title: focusGoalTitle, body: say("workbench.catalog-board.ds.arrival-focus-body"), track }),
-    sections: [next, recent],
-  });
   const unreadState = `<span class="mw-file-row__state">${escapeHtml(say("workbench.catalog-board.ds.arrival-file-unread"))}</span>`;
   const files = renderFileGroup({
     glyph: "folder", title: say("workbench.catalog-board.ds.arrival-folder-title"), caption: say("workbench.catalog-board.ds.arrival-folder-caption"), count: "2/3",
@@ -459,11 +430,8 @@ function arrivalSection(say: CatalogSay): string {
       ${mark("caption", specimen(escapeHtml(say("workbench.catalog-board.ds.arrival-spec-caption")), renderCaption({ label: say("workbench.catalog-board.ds.arrival-caption-pause"), playLabel: say("workbench.catalog-board.ds.arrival-caption-play"), title: say("workbench.catalog-board.ds.arrival-caption-title") })))}
       ${mark("steps", specimen(escapeHtml(say("workbench.catalog-board.ds.arrival-spec-steps")), `<div class="mw-arrival-bar-strip">${renderSteps({ total: 6, current: 2, label: say("workbench.catalog-board.ds.arrival-steps-label") })}</div>`))}
       ${specimen(escapeHtml(say("workbench.catalog-board.ds.arrival-spec-enter-btn")), `${renderButton({ label: say("workbench.catalog-board.ds.arrival-continue"), variant: "primary", size: "lg", key: "↵" })}${renderButton({ label: say("workbench.catalog-board.ds.arrival-back-project"), variant: "ghost", size: "lg", icon: "back" })}`)}
-      ${mark("bar-context", specimen(escapeHtml(say("workbench.catalog-board.ds.arrival-spec-bar-context")), `<div class="mw-arrival-bar-strip">${renderBarContext({ mark: monogram, title: "FlyLeaf-V0.1", caption: say("workbench.catalog-board.ds.arrival-preview-enter") })}</div>`))}
       ${mark("bar-status", specimen(escapeHtml(say("workbench.catalog-board.ds.arrival-spec-bar-status")), `<div class="mw-arrival-bar-strip">${renderBarStatus({ spin: true, title: say("workbench.catalog-board.ds.arrival-organizing-title"), caption: say("workbench.catalog-board.ds.arrival-organizing-caption") })}${renderBarStatus({ glyph: "shield", title: say("workbench.catalog-board.ds.arrival-selected-title"), caption: say("workbench.catalog-board.ds.arrival-selected-caption") })}</div>`))}
-      ${mark("progress-track", specimen(escapeHtml(say("workbench.catalog-board.ds.arrival-spec-goal-track")), `<div class="mw-arrival-wide">${track}</div>`))}
       ${mark("file-list", specimen(escapeHtml(say("workbench.catalog-board.ds.arrival-spec-file-list")), `<div class="mw-arrival-wide">${files}${added}</div>`))}
-      ${mark("brief", specimen(escapeHtml(say("workbench.catalog-board.ds.arrival-spec-brief")), `<div class="mw-arrival-brief">${brief}</div>`))}
     </div>`);
 }
 

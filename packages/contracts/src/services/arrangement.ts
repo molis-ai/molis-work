@@ -152,7 +152,7 @@ export const arrangementActions = {
       result_view: { summary: "整理页已打开", link: { label: "打开整理", href_template: "/onboarding?mode=new-project&project={project_id}&tidy" } } }),
   /** The other way out of an ordinary conversation: nothing is saved here, the person looks at what would be and saves it themselves. */
   setup: arrangementAction<Record<string, never>, { opened: true }>("arrangement.setup.open", "Look at this project as a setup to keep",
-    "Open the view where the person looks over how this project is set up (open plugins, roles, workflows, how the panes stand) and keeps it as a setup to start other projects from. Documents, chosen objects and accounts stay behind. When they ask to keep, save or reuse this arrangement, offer this with suggest-action; you cannot save it for them.",
+    "Open the view where the person looks over how this project is set up (open plugins, roles, workflows, how the panes stand) and keeps it as a setup to start other projects from. Documents, project guidance, chosen objects and accounts stay behind. When they ask to keep, save or reuse this arrangement, offer this with suggest-action; you cannot save it for them.",
     "query", none, objectSchema({ opened: { const: true } }), { audiences: ["agent", "user"], agent_session: undefined,
       result_view: { summary: "可以看一眼再存", link: { label: "看一眼再存", href_template: "/projects/{project_id}?save-setup" } } }),
 };

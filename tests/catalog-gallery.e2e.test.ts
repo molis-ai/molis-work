@@ -86,8 +86,7 @@ test("the gallery keeps references reachable and previews edits without changing
   await click("[data-welcome-next]");
   await click(".mw-walkthrough .mw-file-group__head input");
   assert.ok(await evaluate("[...document.querySelectorAll('.mw-walkthrough .mw-file-row input')].every(input => input.checked)"));
-  await click("[data-welcome-next]");
-  assert.ok(await evaluate(visible(".mw-walkthrough .mw-brief")));
+  assert.equal(await evaluate(visible("[data-welcome-next]")), false, "the files are the last step");
   await click("[data-expand-gallery]");
   assert.ok(await evaluate(visible("#arrival [data-primitive=wordmark] [data-arrival-wordmark]")));
   assert.ok(await evaluate(visible("#compose .mw-compose--split")));

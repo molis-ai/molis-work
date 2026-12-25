@@ -73,8 +73,8 @@ export const MEMORY_SURFACE_STYLES = String.raw`${SELECTION_BAR_STYLES}
 .memory-selection .memory-choose{max-height:min(320px,46vh);overflow:auto;padding:14px 16px;border-radius:var(--r-card);background:var(--paper);box-shadow:var(--lift-2)}
 .memory-choose{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:8px}
 .memory-choose>:is(.memory-group,.memory-hint){flex-basis:100%;margin:6px 0 0}
-.memory-side{min-width:0;outline:none;font-size:14px;line-height:1.6}
-.memory-words{margin:0;font-size:16px;font-weight:var(--weight-control);line-height:1.5;overflow-wrap:anywhere}
+.memory-side{min-width:0;outline:none;font-size:13px;line-height:1.6}
+.memory-words{margin:0;font-size:17px;font-weight:var(--weight-control);line-height:1.5;overflow-wrap:anywhere}
 .memory-edit{margin:0 -8px;padding:4px 8px;border-radius:var(--r-control);outline:none;overflow-wrap:anywhere;white-space:pre-wrap;cursor:text}
 .memory-edit:hover{background:var(--wash)}
 .memory-edit:focus{background:var(--wash);box-shadow:inset 0 0 0 1px var(--focus-stroke)}

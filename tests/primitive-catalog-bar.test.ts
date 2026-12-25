@@ -50,14 +50,15 @@ test("RAC-80/81: the bar specimen draws the plugin directory with the sample pro
     "the grey cells are exactly the directory's plugins the sample project has not added");
   assert.ok(bright.length > 0 && grey.length > 0, "both states are visible");
   assert.match(html, /class="plugin-rail-tile is-available[^"]*" data-plugin-tile="/, "a grey tile carries the not-added class");
-  for (const surface of ["artifacts", "sessions"] as const) {
+  const surfaces = ["artifacts", "sessions", "memory"];
+  for (const surface of surfaces) {
     assert.deepEqual(tiles(html).filter(id => id === surface), [surface], `the platform ${surface} surface is present once`);
     assert.equal(directory.includes(surface), false, `the platform ${surface} surface is not in the Plugin market`);
     assert.doesNotMatch(html, new RegExp(`data-plugin-toggle="${surface}"`), `the platform ${surface} surface cannot be added or removed as a Plugin`);
     assert.match(html, new RegExp(`class="plugin-rail-tile" data-plugin-tile="${surface}"`), `the platform ${surface} surface is available to open, not a grey unavailable Plugin`);
     assert.match(html, new RegExp(`data-plugin-id="${surface}"[^>]*data-work-surface-open="${surface}"`), `the ${surface} tile opens the existing platform work surface`);
   }
-  for (const id of tiles(html).filter(id => id !== "artifacts" && id !== "sessions")) assert.ok(bright.includes(id) || grey.includes(id), `${id} is drawn as bright or grey`);
+  for (const id of tiles(html).filter(id => !surfaces.includes(id))) assert.ok(bright.includes(id) || grey.includes(id), `${id} is drawn as bright or grey`);
 });
 
 test("VUX-55 VUX-56: the component board renders the 4 Batch 03 on-demand help specimens in zh and en", () => {

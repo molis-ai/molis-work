@@ -246,7 +246,7 @@ test("RAC-76 W5-06-PLACE-02 the rail lists each plugin in declared group order",
   const bare = railTiles(renderMolisWorkWeb(projectView([...BUILTIN_PLUGIN_IDS])));
   for (const { id, group } of bare) {
     if (BACKBONE.has(id)) continue;
-    assert.equal(group, id === "artifacts" ? "make" : declaredGroups.get(id), id);
+    assert.equal(group, id === "artifacts" ? "make" : id === "memory" ? "personal" : declaredGroups.get(id), id);
   }
   // The declarations keep the groups the shell used to list by name. Within a group the views go by their `order`, then by plugin
   // id (UiViewRegistry): Workflows (25) before Schedule (35), and Images before the platform's Artifacts at 60 (`9be7b865-e8f0-45b5-9a69-56d79237ad94`

@@ -12,6 +12,9 @@ import { openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { replayWork } from "./fixtures/assistant-stream-replay.js";
 import { openConversation, TASK_COLUMN_SHOWN } from "./fixtures/coding-conversation.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { openWork, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
+import type { IssueModelBehavior } from "./fixtures/issue-model.js";
+import { foldConversation } from "./fixtures/workbench-bar.js";
 
 const chrome = sharedGoalChrome();
 type Shown = { command: (method: string, params: Record<string, unknown>, session: string) => Promise<unknown>; sessionId: string };
@@ -77,6 +80,10 @@ test("120-3: the receipt names the step it brought and opens it, the step names 
   await waitFor("!one('.assistant-attachment-again')");
   await evaluate("sample.work.archived = false; snapshot()");
   await waitFor("one('.assistant-attachment-again')");
+  // A later round may have read it since: nothing more is said of it, nor offered.
+  await evaluate("delete sample.rounds.at(-1).materials[2].use; snapshot()");
+  await waitFor("!one('.assistant-attachment-again')");
+  assert.deepEqual(await evaluate("(() => { const chip = [...document.querySelectorAll('.assistant-attachment')][2]; return [chip.textContent, chip.getAttribute('aria-label') ?? '', chip.dataset.use ?? '']; })()"), ["往年方案.docx", "往年方案.docx · 附件 3", ""], "its name is all that is left, for a screen reader too");
 });
 
 test("120-3: in Coding, words sent while a round works name the step the AI added on reading them, and the step names the words", { timeout: 120_000 }, async t => {
@@ -175,4 +182,47 @@ test("120-3: a Goal lists the conversations that worked on it, how each stands, 
   await goals.waitFor("innerWidth <= 390");
   await goals.evaluate(`${section}.scrollIntoView({ block: "center" })`);
   await shot(b, "goal-390-dark");
+});
+
+test("120-3: a Goal the Assistant made and then changed lists that conversation as it goes, and opens it at the round that changed it last", { timeout: 150_000 }, async t => {
+  const change = (capability_id: string, input: object) => ({ name: "change-capability", input: { capability_id, provider_id: GOALS_PLUGIN_ID, input } });
+  let goal_id = "";
+  const behavior: IssueModelBehavior = { script: [
+    change("goals.create", { title: "办周六的露天放映", outcome: "放映办成", idempotency_key: "create" }), { text: "建好了。" },
+    () => change("goals.note", { goal_id, body: "票价改成 60 元", idempotency_key: "note" }), { text: "记下了。" },
+  ] };
+  const page = await sendBrowser(t, true, ["goals"], behavior, chrome);
+  assert.ok(page, "A dedicated Chrome is required");
+  const { goals } = page;
+  await page.navigate(() => page.command("Page.navigate", { url: `${page.origin}/projects/${page.projectId}/` }, page.sessionId));
+  await page.waitFor("document.querySelector('[data-assistant-composer] textarea')");
+  const say = async (text: string, work_id?: string) => {
+    const body = { text, scope: page.projectId, materials: [], ...(work_id ? { work_id } : {}) };
+    const { work, run_id } = await page.evaluate<{ work: { work_id: string }; run_id: string }>(`fetch("/projects/${page.projectId}/api/assistant/send", { method: "POST", headers: molisWorkControlHeaders(), body: JSON.stringify({ ...${JSON.stringify(body)}, request_id: crypto.randomUUID() }) }).then(answer => answer.json())`);
+    await waitWork(page, work.work_id, view => view.reviews.some(review => review.run_id === run_id));
+    return { work: work.work_id, run: run_id };
+  };
+  const approve = async (work: string, run: string) => {
+    await openWork(page, work);
+    await page.click(`[data-round="${run}"] > [data-review] [data-assistant-decision="approve"]`);
+    const view = await waitWork(page, work, one => one.work.state === "completed");
+    await foldConversation(page);
+    return view;
+  };
+  const first = await say("帮我建一个周六露天放映的目标");
+  goal_id = (await approve(first.work, first.run)).rounds[0]!.made!.find(item => item.subject.kind === "goal")!.subject.id;
+  await page.click(`[data-work-surface-open="${GOALS_PLUGIN_ID}"]`);
+  await goals.clientReady();
+  await goals.click(`.tree-node[data-select-goal="${goal_id}"]`);
+  const row = `document.querySelector('[data-goal-conversations] [data-goal-conversation="${first.work}"]')`;
+  const stands = (run: string, word: string) => goals.waitFor(`${row}?.checkVisibility() && ${row}.dataset.run === ${JSON.stringify(run)} && ${row}.innerText.includes(${JSON.stringify(word)})`, 20_000);
+  await stands(first.run, "已结束");
+  // It goes on while the Goal is on show: no reload, and nobody told the page but the platform.
+  const second = await say("记一条：票价改成 60 元", first.work);
+  await stands(first.run, "等你确认");
+  await approve(second.work, second.run);
+  await stands(second.run, "已结束");
+  await goals.click(`[data-goal-conversation="${first.work}"]`);
+  await page.waitFor(`document.querySelector('[data-assistant-head]')?.dataset.about === '${first.work}'`, 15_000);
+  await page.waitFor(`(() => { const round = document.querySelector('[data-round="${second.run}"]')?.getBoundingClientRect(), thread = document.querySelector('[data-assistant-thread]').getBoundingClientRect(); return round && round.top >= thread.top - 1 && round.top < thread.bottom; })()`, 15_000);
 });

@@ -401,7 +401,14 @@ function createAttachmentChips(
       place.append(key);
     }
     const chip = place.classList.contains("assistant-attachment") ? place : place.querySelector<HTMLElement>(".assistant-attachment")!;
-    if (!material.use || chip.dataset.use === material.use) return;
+    if (chip.dataset.use === material.use) return;
+    // A later round may have read it since: what was said of it no longer holds, and nothing is said.
+    if (!material.use) {
+      chip.querySelector(".assistant-attachment-use")?.remove();
+      if (chip.dataset.label) chip.setAttribute("aria-label", chip.dataset.label);
+      delete chip.dataset.use;
+      return;
+    }
     chip.dataset.use = material.use;
     const use = keyed(chip, "data-part", "use", () => el("span", "assistant-attachment-use")), label = chip.dataset.label ??= chip.getAttribute("aria-label") ?? "";
     setText(use, readText(USE_WORDS[material.use]));

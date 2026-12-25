@@ -270,7 +270,10 @@ export interface AssistantMaterial {
   truncated?: boolean;
   /** In a work's view: an image whose bytes are no longer kept (removed, or brought before attachments were kept); it cannot be shown or sent again. */
   expired?: boolean;
-  /** In a work's view, once the round is over: what became of it. Absent when the round's record does not follow it (what a later message brought, a role, a method). */
+  /**
+   * In a work's view, once the round is over: what became of it. Absent when the round's record does not follow it (what a later message
+   * brought, a role, a method), and when it was not read then but may have been since, by a later round or whoever a part was handed to.
+   */
   use?: AgentMaterialUse;
   /** True when the person added it themselves; false when it came from the current page and they left it in. */
   explicit: boolean;

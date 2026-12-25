@@ -1,4 +1,3 @@
-import { agentActionToolName } from "../horizontal/agent-host/dist/adapters/prologue-action-tools.js";
 import { BUILDER_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 /**
  * Golden E2E #45 (spec.md §5.5 & §6.2 #3, SLIM-17): Plugin Studio end-to-end.
@@ -244,12 +243,7 @@ test("SLIM-17 Plugin Studio renders workbench surface, enforces C-05 Advanced Se
   });
 
   type ModelRequest = { system?: unknown; messages?: unknown; tools?: Array<{ name: string; description?: string }> };
-  // An action tool's name follows only its provider and capability (S-28).
-  const studioTool = (capability_id: string) => agentActionToolName({ capability_id, provider_id: PLUGIN_STUDIO_PROVIDER_ID });
-  const buildName = studioTool("plugin_builder.build");
-  const sandboxTestName = studioTool("plugin_builder.sandbox.test");
-  const deleteName = studioTool("plugin_builder.drafts.delete");
-  const settingsSaveName = studioTool("plugin_builder.settings.save");
+  const DIRECT = "change-reversible", studioCallOf = (capability_id: string) => ({ name: DIRECT, input: { capability_id, provider_id: PLUGIN_STUDIO_PROVIDER_ID, input: { build_uuid: buildUuidForModel } } });
 
   const requests: ModelRequest[] = [];
   let buildUuidForModel = "";
@@ -267,8 +261,6 @@ test("SLIM-17 Plugin Studio renders workbench surface, enforces C-05 Advanced Se
       const body = JSON.parse(raw) as ModelRequest;
       requests.push(body);
       const toolNames = (body.tools ?? []).map(tool => tool.name);
-      const buildTool = toolNames.find(name => name === buildName);
-      const sandboxTestTool = toolNames.find(name => name === sandboxTestName);
       const listTool = toolNames.find(name => name === "list");
       const current = turn++;
       if (readFrom !== undefined && toolNames.includes("read-role-prompt")) {
@@ -276,10 +268,8 @@ test("SLIM-17 Plugin Studio renders workbench surface, enforces C-05 Advanced Se
         readFrom = undefined;
       } else if (current === 0 && listTool) {
         result = cogniaScriptedResponse({ name: listTool, input: { path: "." } });
-      } else if (current === 1 && buildTool) {
-        result = cogniaScriptedResponse({ name: buildTool, input: { build_uuid: buildUuidForModel } });
-      } else if (current === 2 && sandboxTestTool) {
-        result = cogniaScriptedResponse({ name: sandboxTestTool, input: { build_uuid: buildUuidForModel } });
+      } else if (current === 1 || current === 2) {
+        result = cogniaScriptedResponse(studioCallOf(current === 1 ? "plugin_builder.build" : "plugin_builder.sandbox.test"));
       } else {
         result = cogniaModelResponse("Draft built and verified in the isolated sandbox.");
       }
@@ -358,20 +348,10 @@ test("SLIM-17 Plugin Studio renders workbench surface, enforces C-05 Advanced Se
   });
   assert.ok(started.session_id && started.run_id);
 
-  // Wait for the live Prologue round to finish all tool turns, approving any pending Studio action reviews in real time.
+  // The round finishes all its tool turns by itself: nothing it does in its own draft waits for the person.
   const reviews = ensureSystemAgentService(localHost, browser.homeDirectory).agentHost.reviews;
-  const approvedReviewIds = new Set<string>();
   const finished = await pollUntil(async () => {
-    for (const pending of reviews.list(PERSONAL_SPACE_PROJECT_ID, "pending")) {
-      if (pending.run?.run_id !== started.run_id || approvedReviewIds.has(pending.review_id)) continue;
-      approvedReviewIds.add(pending.review_id);
-      await reviews.respond({
-        review_id: pending.review_id,
-        version: pending.reference.version,
-        actor_id: LOCAL_PERSON_ACTOR_ID,
-        decision: "approve",
-      });
-    }
+    assert.deepEqual(reviews.list(PERSONAL_SPACE_PROJECT_ID, "pending"), [], "nobody is asked to approve");
     const { session } = await studioCall<{ session: AgentSessionView | null }>("plugin_builder.session.get", { build_uuid: draft.build_uuid });
     const run = session?.latest_run?.ref.run_id === started.run_id ? session.latest_run : undefined;
     if (!run) return undefined;
@@ -400,18 +380,16 @@ test("SLIM-17 Plugin Studio renders workbench surface, enforces C-05 Advanced Se
   assert.equal(receipts()[0]!.user_revision, null);
 
   const exposedTools = (firstRequest.tools ?? []).map(tool => tool.name);
-  assert.ok(exposedTools.includes(buildName), "Studio round exposes plugin_builder.build");
-  assert.ok(exposedTools.includes(sandboxTestName), "Studio round exposes plugin_builder.sandbox.test");
+  assert.ok(exposedTools.includes(DIRECT) && exposedTools.includes("delegate-work"), "it calls the Studio's actions through the gateway and may hand parts out");
   assert.equal(exposedTools.includes("run-command"), false, "Studio Coding Agent never runs arbitrary shell commands");
-  assert.equal(exposedTools.includes(deleteName), false, "Studio round never exposes drafts.delete");
-  assert.equal(exposedTools.includes(settingsSaveName), false, "Studio round never exposes settings.save");
+  for (const never of ["plugin_builder.drafts.delete", "plugin_builder.settings.save"]) assert.ok(!JSON.stringify(firstRequest).includes(never), `${never} is never offered`);
 
   // Confirm both build & sandbox.test tool results returned ok:true to the model.
-  type Part = { type: string; name?: string; id?: string; tool_use_id?: string; content?: unknown; is_error?: boolean };
+  type Part = { type: string; name?: string; input?: unknown; id?: string; tool_use_id?: string; content?: unknown; is_error?: boolean };
   const messages = requests.at(-1)?.messages as Array<{ content: string | Part[] }>;
   const parts = messages.flatMap(message => Array.isArray(message.content) ? message.content : []);
-  for (const suffix of [buildName, sandboxTestName]) {
-    const call = parts.find(part => part.type === "tool_use" && part.name === suffix);
+  for (const suffix of ["plugin_builder.build", "plugin_builder.sandbox.test"]) {
+    const call = parts.find(part => part.type === "tool_use" && part.name === DIRECT && (part.input as { capability_id?: string }).capability_id === suffix);
     assert.ok(call?.id, `model saw the call to ${suffix}`);
     const result = parts.find(part => part.type === "tool_result" && part.tool_use_id === call.id);
     assert.ok(result && !result.is_error, `a successful receipt for ${suffix}`);

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { browserErrors } from "./errors.js";
+import { contentFrame, type FrameTreeNode } from "./surface-observation.js";
 import type { BrowserPage } from "./browser-host.js";
 import type { SurfaceElementOutline as ElementOutline, SurfaceOutline } from "./surface-node-types.js";
 
@@ -25,7 +26,7 @@ export class BrowserSurfaceNodes {
   private retained: Retained | null = null;
   private generation = 0;
 
-  constructor(private readonly page: BrowserPage, private readonly assertRound: () => void) {}
+  constructor(private readonly page: BrowserPage, private readonly assertRound: () => void, private readonly framed: boolean) {}
 
   async clear(): Promise<number> {
     const generation = ++this.generation;
@@ -46,9 +47,9 @@ export class BrowserSurfaceNodes {
     original(); this.assertRound();
     if (generation !== this.generation) throw unavailable();
     const session = await this.page.session(() => { original(); this.assertRound(); });
-    const tree = await session.send("Page.getFrameTree") as { frameTree?: { frame?: { id?: string } } };
+    const tree = await session.send("Page.getFrameTree") as { frameTree?: FrameTreeNode };
     original(); this.assertRound(); session.assertCurrent();
-    const frameId = tree.frameTree?.frame?.id;
+    const frameId = contentFrame(tree.frameTree, this.framed);
     if (!frameId) throw unavailable();
     const world = await session.send("Page.createIsolatedWorld", { frameId, worldName: "molis-surface-nodes" });
     original(); this.assertRound(); session.assertCurrent();

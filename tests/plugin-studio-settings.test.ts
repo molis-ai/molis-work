@@ -9,7 +9,7 @@ import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import {
   effectiveStudioSettings, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, renderStudioStandardsPrompt,
-  STUDIO_ROUND_TOOLS, STUDIO_STANDARDS, type PluginStudioAdvancedSettings, type StudioSettingsView,
+  STUDIO_LEAD, STUDIO_STANDARDS, type PluginStudioAdvancedSettings, type StudioSettingsView,
 } from "@molis-ai/molis-work-plugin-studio";
 
 // Spec §5.5 pillar two (SLIM-17): the Studio's Advanced Settings are guidance the builder's prompt carries. Every standard can be turned
@@ -29,8 +29,8 @@ test("SLIM-17 every built-in standard is on by default and reaches the builder's
   assert.equal(effective.agent.model, null);
   const prompt = renderStudioStandardsPrompt();
   for (const item of effective.standards) assert.ok(prompt.includes(item.text), item.id);
-  // P1-22: default Studio prompt names the real STUDIO_ROUND_TOOLS, never nonexistent sandbox_* aliases.
-  for (const tool of STUDIO_ROUND_TOOLS) assert.ok(prompt.includes(tool.capability_id), `prompt must reference real tool ${tool.capability_id}`);
+  // P1-22: the default standards name the real build and sandbox actions, never nonexistent sandbox_* aliases.
+  for (const action of STUDIO_LEAD.actions.filter(id => /build$|sandbox/u.test(id))) assert.ok(prompt.includes(action), `prompt must reference real action ${action}`);
   for (const bogus of ["sandbox_build", "sandbox_test", "sandbox_invoke", "sandbox_preview", "sandbox_reset"]) {
     assert.equal(prompt.includes(bogus), false, `prompt must not reference nonexistent tool ${bogus}`);
   }

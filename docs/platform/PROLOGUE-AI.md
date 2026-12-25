@@ -381,7 +381,7 @@ The repository's own tests for these checks are listed in [Repository tests](#re
 
 - General (every AI capability): sections 4–8.
 - Coding-specific: sessions, turns, plans, delegation, parallel subagents, cross-turn summaries, commit message drafting (`coding.drafts.write`), collaboration and waits belong to Coding; do not copy them into single-call cases.
-- Plugin Studio: a specialized Coding Agent (same Prologue Agent loop and workspace tools, Advanced Settings as soft guidance, an Isolated Test Sandbox). Its current state is in the Plugin Studio guide; there is no Studio-specific model path.
+- Plugin Studio: a creation assistant and five members on the same Prologue Agent loop, workspace tools and hand-outs, with Advanced Settings as soft guidance and an Isolated Test Sandbox. Its current state is in the Plugin Studio guide; there is no Studio-specific model path. It is the example of a platform Agent with members of its own: `authorize(part)` gives a part its own rules, and `chosenFor(part)` the model the person chose for that role ([S-agent-handout](../system/security-invariants/S-agent-handout.md)).
 - Judgment functions (Jev/TypeSafe): the judgment rules module.
 
 Coding's background follower watches runs per activation, cancels its waits when stopped and refuses late results; a stopped run or one needing reconciliation emits `run-updated`. Git emits `operation-updated` from new ReviewQueue results checked against Prologue Effects and dispatch receipts; restored history stays silent. Both make Git reread the current state; neither claims files changed, and a failed notification never retries the original execution.

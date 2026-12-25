@@ -12,6 +12,8 @@ export const browserErrors = defineErrorCodes("browser", {
   page_missing: "conflict",
   busy: "conflict",
   download_missing: "not_found",
+  /** The fixed browser could not be fetched, or is not the one its publisher published. */
+  fetch_failed: "unavailable",
 });
 
 /** The original BrowserError domain, including codes the page state reports without raising. */

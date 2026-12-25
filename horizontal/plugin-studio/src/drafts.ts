@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { lstatSync } from "node:fs";
+import { lstatSync, readFileSync } from "node:fs";
 import { lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest, type PluginPackageBundle, type PluginPackageFile } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { codePackageFiles, parsePluginPackageManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { codePackageFiles, parseJson, parsePluginPackageManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ensurePlatformOwnerFilesBase, withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 import { buildDraft, studioErrors, type StudioBuildInput, type StudioBuildResult } from "./build.js";
@@ -19,9 +19,12 @@ export const PLUGIN_STUDIO_OWNER = "plugin-studio";
 
 /** What a new draft starts with: the smallest standard plugin that builds. 114-2 brings real samples. */
 function skeleton(pluginUuid: string, title: string): Record<string, string> {
+  // A brace in a language file marks an argument, and the title is the person's own words, kept as typed: such a name has no words of its own yet.
+  // The key is the new plugin's, in a dictionary of its own; none of the Studio's code reads it.
+  const own = `${pluginUuid}.name`, worded = !/[{}]/u.test(title);
   return {
     "manifest.json": JSON.stringify({
-      plugin_uuid: pluginUuid, name: title,
+      plugin_uuid: pluginUuid, name: title, ...(worded ? { name_text: Object.fromEntries([["key", own]]) as { key: string } } : {}),
       entrypoints: [{ deployment: "local", entrypoint: "./" + PLUGIN_PACKAGE_FILES.entry }],
       permissions: [], artifacts: { produces: [], consumes: [] },
       ui: { contributions: [], locales: { default: "en", available: ["en"], text_prefix: pluginUuid } },
@@ -30,11 +33,11 @@ function skeleton(pluginUuid: string, title: string): Record<string, string> {
     // The platform loads the default export in its extension process, as it loads every installed plugin's.
     "src/index.ts": "import type { PluginDefinition } from \"@molis-ai/molis-work-contracts/platform/plugin\";\n\n"
       + "export default {\n  async start() {\n    return {};\n  },\n} satisfies Pick<PluginDefinition, \"start\">;\n",
-    "locales/en.json": JSON.stringify({ format_version: 1, owner: pluginUuid, locale: "en", messages: {} }, null, 2) + "\n",
+    "locales/en.json": JSON.stringify({ format_version: 1, owner: pluginUuid, locale: "en", messages: worded ? { [own]: title } : {} }, null, 2) + "\n",
   };
 }
 
-/** The Studio's tables in `home.db`: the person's drafts, their Advanced Settings (`settings.ts`) and each draft's conversation (`sessions`). Statements run on every open, so each one is `IF NOT EXISTS`. */
+/** The Studio's tables in `home.db`: the person's drafts, their Advanced Settings (`settings.ts`), each draft's conversation (`sessions`), its requirement list and what QA recorded (`qa.ts`). Statements run on every open, so each one is `IF NOT EXISTS`. */
 export const PLUGIN_STUDIO_HOME_TABLES: HomeTables = {
   block: "home",
   owner: "horizontal/plugin-studio",
@@ -42,7 +45,16 @@ export const PLUGIN_STUDIO_HOME_TABLES: HomeTables = {
     build_uuid TEXT PRIMARY KEY, plugin_uuid TEXT NOT NULL UNIQUE, title TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
   );
   CREATE TABLE IF NOT EXISTS plugin_studio_settings (id INTEGER PRIMARY KEY CHECK (id = 1), value TEXT NOT NULL, updated_at TEXT NOT NULL);
-  CREATE TABLE IF NOT EXISTS plugin_studio_sessions (build_uuid TEXT PRIMARY KEY, session_id TEXT NOT NULL, created_at TEXT NOT NULL)`,
+  CREATE TABLE IF NOT EXISTS plugin_studio_sessions (build_uuid TEXT PRIMARY KEY, session_id TEXT NOT NULL, created_at TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS plugin_studio_requirements (
+    build_uuid TEXT NOT NULL, requirement_id TEXT NOT NULL, position INTEGER NOT NULL, statement TEXT NOT NULL, expected TEXT NOT NULL,
+    PRIMARY KEY (build_uuid, requirement_id)
+  );
+  CREATE TABLE IF NOT EXISTS plugin_studio_qa_records (
+    record_id INTEGER PRIMARY KEY AUTOINCREMENT, build_uuid TEXT NOT NULL, requirement_id TEXT NOT NULL, version TEXT NOT NULL, result TEXT NOT NULL,
+    evidence TEXT NOT NULL, carried_from TEXT, session_id TEXT NOT NULL, created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS plugin_studio_qa_records_of ON plugin_studio_qa_records (build_uuid, version, requirement_id)`,
 };
 
 export interface StudioDraft {
@@ -58,6 +70,8 @@ const row = (value: unknown): StudioDraft => {
   const { build_uuid, plugin_uuid, title, created_at, updated_at } = value as StudioDraft;
   return { build_uuid, plugin_uuid, title, created_at, updated_at };
 };
+
+const readFileOrNull = (path: string): string | null => { try { return readFileSync(path, "utf8"); } catch { return null; } };
 
 type WriteCall = Pick<StudioBuildInput, "signal" | "beforeEffect"> & { assertCurrent?: () => void };
 const checkCall = (call?: WriteCall) => {
@@ -197,6 +211,12 @@ export class StudioDrafts {
     return { bundle: { payload: { manifest, files } }, build_ok: report.ok };
   }
 
+  /** The latest build that worked, by its content: what the sandbox runs and what QA's findings are about. */
+  version(buildUuid: string): string | null {
+    const report = parseJson<Partial<StudioBuildResult> | null>(readFileOrNull(join(this.folders(buildUuid).build, "build-result.json")), null);
+    return report?.ok === true && typeof report.version === "string" ? report.version : null;
+  }
+
   private exists(buildUuid: string): boolean {
     return this.db(db => db.reader.prepare("SELECT 1 FROM plugin_studio_drafts WHERE build_uuid = ?").get(buildUuid)) !== undefined;
   }
@@ -215,13 +235,13 @@ export class StudioDrafts {
     ).run(buildUuid, sessionId, this.now().toISOString(), buildUuid));
   }
 
-  /** Removes the draft, its files, its build and its conversation record; one already gone is not an error (the person's intent is met). */
+  /** Removes the draft, its files, its build, its requirement list with what QA recorded and its conversation record; one already gone is not an error (the person's intent is met). */
   async remove(buildUuid: string, call?: WriteCall): Promise<{ removed: boolean }> {
     checkCall(call);
     await call?.beforeEffect?.();
     const result = this.db(db => {
       checkCall(call);
-      db.writer.prepare("DELETE FROM plugin_studio_sessions WHERE build_uuid = ?").run(buildUuid);
+      for (const table of ["plugin_studio_sessions", "plugin_studio_requirements", "plugin_studio_qa_records"]) db.writer.prepare(`DELETE FROM ${table} WHERE build_uuid = ?`).run(buildUuid);
       return db.writer.prepare("DELETE FROM plugin_studio_drafts WHERE build_uuid = ?").run(buildUuid);
     });
     if (isUuid(buildUuid)) {

@@ -1,0 +1,116 @@
+import { withHomeDatabase } from "@molis-ai/molis-work-storage";
+import type { AgentGoalCheckResult } from "@molis-ai/molis-work-contracts/services/agent-conversations";
+import { PLUGIN_STUDIO_HOME_TABLES } from "./drafts.js";
+
+// What a draft is to do and what QA found (114-1). They stand beside the draft and are deleted with it: the platform's own acceptance record
+// is append-only and synced, so it could not go with a draft the person deletes. Whether the work is done is read from these rows alone,
+// never from what anybody wrote in a reply (decision 90). It decides when the team may stop, never whether the person may install.
+
+export interface StudioRequirement {
+  readonly requirement_id: string;
+  readonly statement: string;
+  /** What is seen when it holds. */
+  readonly expected: string;
+}
+
+export const STUDIO_QA_RESULTS = ["passed", "failed", "unverifiable"] as const;
+export type StudioQaResult = (typeof STUDIO_QA_RESULTS)[number];
+
+export interface StudioQaFinding {
+  readonly requirement_id: string;
+  readonly result: StudioQaResult;
+  readonly evidence: string;
+  /** The earlier build whose pass still stands for this one, by QA's own word. */
+  readonly carried_from?: string;
+}
+
+/** One requirement as it stands on a build: what QA last recorded for that build, or nothing yet. */
+export interface StudioRequirementState extends StudioRequirement {
+  readonly result: StudioQaResult | null;
+  readonly evidence?: string;
+  readonly carried_from?: string;
+}
+
+/** The whole list on the latest build. `version` is null while the draft has no build that worked. */
+export interface StudioQaState {
+  readonly version: string | null;
+  readonly requirements: readonly StudioRequirementState[];
+}
+
+/**
+ * Whether the work is done: every requirement passed on the latest build. One that failed or that nobody checked sends the team on; where
+ * only what cannot be verified here is left, it stops and the person is told, and that is never called passed.
+ */
+export function studioQaVerdict({ version, requirements }: StudioQaState): AgentGoalCheckResult["status"] {
+  if (version === null || !requirements.length || requirements.some(({ result }) => result === null || result === "failed")) return "continue";
+  return requirements.some(({ result }) => result === "unverifiable") ? "park" : "met";
+}
+
+type Row = { requirement_id: string; statement: string; expected: string };
+type RecordRow = { requirement_id: string; result: StudioQaResult; evidence: string; carried_from: string | null };
+
+/** The requirement list and QA records of the person's drafts, in the Studio's own `home.db` tables. A draft that is gone takes no more of either. */
+export class StudioQa {
+  constructor(private readonly home: string, private readonly now: () => Date = () => new Date()) {}
+
+  private db<T>(fn: Parameters<typeof withHomeDatabase<T>>[2]): T {
+    return withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, fn);
+  }
+
+  requirements(buildUuid: string): StudioRequirement[] {
+    return this.db(({ reader }) => reader.prepare("SELECT requirement_id, statement, expected FROM plugin_studio_requirements WHERE build_uuid = ? ORDER BY position").all(buildUuid) as Row[])
+      .map(({ requirement_id, statement, expected }) => ({ requirement_id, statement, expected }));
+  }
+
+  /**
+   * Replaces the whole list. An entry left as it was keeps its id, and with it what QA found; one that was reworded is another requirement
+   * with an id nothing had before, so no earlier pass counts for it.
+   */
+  save(buildUuid: string, given: readonly Omit<StudioRequirement, "requirement_id">[], assertCurrent: () => void = () => {}): StudioRequirement[] {
+    this.db(({ writer }) => {
+      assertCurrent();
+      if (!writer.prepare("SELECT 1 FROM plugin_studio_drafts WHERE build_uuid = ?").get(buildUuid)) return;
+      const before = writer.prepare("SELECT requirement_id, statement, expected FROM plugin_studio_requirements WHERE build_uuid = ? ORDER BY position").all(buildUuid) as Row[];
+      const used = writer.prepare(`SELECT requirement_id FROM plugin_studio_requirements WHERE build_uuid = ?1
+        UNION SELECT requirement_id FROM plugin_studio_qa_records WHERE build_uuid = ?1`).all(buildUuid) as { requirement_id: string }[];
+      let last = Math.max(0, ...used.map(({ requirement_id }) => Number(requirement_id.slice(1))));
+      const kept = [...before];
+      writer.prepare("DELETE FROM plugin_studio_requirements WHERE build_uuid = ?").run(buildUuid);
+      given.forEach(({ statement, expected }, position) => {
+        const at = kept.findIndex(row => row.statement === statement && row.expected === expected);
+        const id = at < 0 ? `r${++last}` : kept.splice(at, 1)[0]!.requirement_id;
+        writer.prepare("INSERT INTO plugin_studio_requirements (build_uuid, requirement_id, position, statement, expected) VALUES (?, ?, ?, ?, ?)").run(buildUuid, id, position, statement, expected);
+      });
+    });
+    return this.requirements(buildUuid);
+  }
+
+  /** Whether QA itself saw this requirement pass on that build. A pass that was carried over is no ground to carry on from. */
+  passedOn(buildUuid: string, requirementId: string, version: string): boolean {
+    const last = this.db(({ reader }) => reader.prepare(`SELECT result, carried_from FROM plugin_studio_qa_records WHERE build_uuid = ? AND requirement_id = ? AND version = ?
+      ORDER BY record_id DESC LIMIT 1`).get(buildUuid, requirementId, version)) as Pick<RecordRow, "result" | "carried_from"> | undefined;
+    return last?.result === "passed" && last.carried_from === null;
+  }
+
+  /** Adds QA's findings on one build. What was recorded before stays: the last word on a build is the one that counts. */
+  record(buildUuid: string, version: string, sessionId: string, findings: readonly StudioQaFinding[], assertCurrent: () => void = () => {}): void {
+    this.db(({ writer }) => {
+      assertCurrent();
+      const insert = writer.prepare(`INSERT INTO plugin_studio_qa_records (build_uuid, requirement_id, version, result, evidence, carried_from, session_id, created_at)
+        SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 WHERE EXISTS (SELECT 1 FROM plugin_studio_requirements WHERE build_uuid = ?1 AND requirement_id = ?2)`);
+      for (const { requirement_id, result, evidence, carried_from } of findings) {
+        insert.run(buildUuid, requirement_id, version, result, evidence, carried_from ?? null, sessionId, this.now().toISOString());
+      }
+    });
+  }
+
+  state(buildUuid: string, version: string | null): StudioQaState {
+    const found = version === null ? [] : this.db(({ reader }) => reader.prepare(`SELECT requirement_id, result, evidence, carried_from FROM plugin_studio_qa_records
+      WHERE build_uuid = ? AND version = ? ORDER BY record_id`).all(buildUuid, version)) as RecordRow[];
+    const last = new Map(found.map(row => [row.requirement_id, row]));
+    return { version, requirements: this.requirements(buildUuid).map(requirement => {
+      const row = last.get(requirement.requirement_id);
+      return { ...requirement, result: row?.result ?? null, ...(row ? { evidence: row.evidence } : {}), ...(row?.carried_from ? { carried_from: row.carried_from } : {}) };
+    }) };
+  }
+}

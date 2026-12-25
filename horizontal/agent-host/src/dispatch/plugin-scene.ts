@@ -49,8 +49,13 @@ export interface PluginDispatchPorts {
    * platform tells the person that as well, in the plugin's name. `changed`: one began, or stands otherwise than before, and its pages read them again.
    */
   readonly answered?: { changed(): void };
-  /** What it may start now, outside any call of its own. */
-  authorize(): Promise<AgentStartAuthority>;
+  /** What it may start now, outside any call of its own. `part`: for a round of that part, whose role may have rules of its own. */
+  authorize(part?: DispatchConversation): Promise<AgentStartAuthority>;
+  /**
+   * What the person chose for the role a part works as (its model, its effort, its budget), over what the round that handed it out runs with.
+   * Read as each of its rounds starts, never from what a model said. Absent, or nothing chosen: as that round.
+   */
+  chosenFor?(part: DispatchConversation): Pick<AgentStartRequest, "model_selection" | "reasoning_effort" | "budget"> | undefined;
   /**
    * Has a round of a part start, as far as the work it is for may still go on: `undefined`, with nothing started, once what another plugin handed over
    * (S-executor-handed) was stopped or taken back. `round`: that of the conversation the part works for.
@@ -78,8 +83,8 @@ const STATES: Partial<Record<AgentRunPhase, string>> = { "awaiting-input": "wait
 /**
  * The conversations of any plugin whose rounds the platform starts, as they hand work to roles (dispatch/port.ts). A part is a session of the
  * plugin's own: the platform opens it, starts each of its rounds and goes on with it by itself; the plugin declares nothing for it and never
- * has to know it. It works where the round that handed it out worked, on that round's model, as the role that was named, with no tool that
- * round did not have. What is kept is on the sessions themselves (`handed_out`, `handed_from`) and on the boards. A part whose role works in
+ * has to know it. It works where the round that handed it out worked, on that round's model unless the person chose another for the role
+ * (`chosenFor`), as the role that was named, with no tool that round did not have. What is kept is on the sessions themselves (`handed_out`, `handed_from`) and on the boards. A part whose role works in
  * another plugin is that plugin's conversation: it runs its own rounds, and only what is started, answered or stopped from here goes through it.
  */
 export class PluginDispatches {
@@ -503,7 +508,7 @@ export class PluginDispatches {
     const round = await this.#handedIn(part), { frozen } = round;
     // What the call that handed it out carried is that call's: the person's words in it, what a schedule or an outside task told it, who made it,
     // whose work that call was, and the side panel, which no part has (S-surface-round).
-    const { original_input: _words, round_instructions: _told, executor_task: _task, startedBy: _starter, sidePanel: _panel, pieces_of_work: _of, ...authority } = await this.ports.authorize();
+    const { original_input: _words, round_instructions: _told, executor_task: _task, startedBy: _starter, sidePanel: _panel, pieces_of_work: _of, ...authority } = await this.ports.authorize(part);
     const current = (purpose?: "stop-record") => { this.ports.assertActive(); check(purpose); };
     const under: AgentStartAuthority = { ...authority, ...await this.#forWork(part, also), within: frozen, ...(authority.actions ? { actions: async (runtime, round) => ({ ...withinCharacter(await authority.actions!(runtime, round), frozen.character), reader: "work" as const }) } : {}),
       ...(also.task_instruction ? { task_instruction: also.task_instruction } : {}),
@@ -522,7 +527,7 @@ export class PluginDispatches {
   async #start(part: DispatchConversation, told: PartTold, also: PartStart = {}): Promise<AgentRunHandle> {
     return this.#begin(part, also, async () => {
       const { round, authority, taken } = await this.#under(part, also), { role } = part;
-      const handle = await this.host.start(RUNTIME, { ...this.ports.owner, session: this.#ref(part.id), session_title: part.title, ...startedLike(round, withDefaults(authority.manifest).conversation),
+      const handle = await this.host.start(RUNTIME, { ...this.ports.owner, session: this.#ref(part.id), session_title: part.title, ...startedLike(round, withDefaults(authority.manifest).conversation), ...this.ports.chosenFor?.(part),
         ...(role ? { character: dispatchRole(authority.roles?.() ?? null, role.id).ref } : {}), ...(round.frozen.action_gateway ? { action_gateway: true } : {}), ...told }, authority);
       await taken(handle.ref);
       return handle;

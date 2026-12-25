@@ -874,6 +874,9 @@ importers:
       '@molis-ai/molis-work-storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      '@molis-ai/molis-work-translation-check':
+        specifier: workspace:*
+        version: link:../../tooling/translation-check
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2

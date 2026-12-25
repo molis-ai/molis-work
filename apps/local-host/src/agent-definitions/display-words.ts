@@ -78,17 +78,11 @@ const ASSISTANT_ROLES = {
   "thread-reply": { name: "workbench.agent-assistant-role.thread-reply.name", purpose: "workbench.agent-assistant-role.thread-reply.purpose" },
 } as const;
 
-const PLUGIN_STUDIO_ROLES = {
-  "plugin-builder": { name: "workbench.agent-plugin-studio-role.plugin-builder.name", purpose: "workbench.agent-plugin-studio-role.plugin-builder.purpose" },
-  "plugin-reviewer": { name: "workbench.agent-plugin-studio-role.plugin-reviewer.name", purpose: "workbench.agent-plugin-studio-role.plugin-reviewer.purpose" },
-} as const;
-
 function words(source: DisplaySource, id: string, original: { name: string; purpose?: string }, locale?: string): Record<string, string> {
   const { reader, namespace } = source, selected = locale ? reader.pack(locale) : null, fallback = reader.pack(reader.default);
   const role = namespace
     ? namespace === "assistant" ? ASSISTANT_ROLES[id as keyof typeof ASSISTANT_ROLES]
-      : namespace === "plugin-studio" ? PLUGIN_STUDIO_ROLES[id as keyof typeof PLUGIN_STUDIO_ROLES]
-        : undefined
+      : undefined
     : roleDisplayKeys(reader.textOwner.prefix, id);
   const result = { ...original };
   if (!role) return result;

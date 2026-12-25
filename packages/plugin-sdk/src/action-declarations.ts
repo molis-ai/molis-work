@@ -445,7 +445,7 @@ function workflowContentProblems(key: string, operation: unknown, a: ActionBody)
   if (a.workflow_content === undefined) return [];
   const w = a.workflow_content;
   if (!isRecord(w) || !/^[a-z][a-z0-9-]{1,40}$/.test(String(w.id)) || !isText(w.title) || (w.title_text !== undefined && !(isRecord(w.title_text) && isText(w.title_text.key))) || !isText(w.icon)
-    || w.protocol !== 1 || !Object.hasOwn(WORKFLOW_CONTENT_VERSIONS, String(w.role)) || (w.receives !== undefined && (w.receives !== false || w.role === "receive"))) {
+    || w.protocol !== 1 || !Object.hasOwn(WORKFLOW_CONTENT_VERSIONS, String(w.role)) || (w.receives !== undefined && w.receives !== "table" && (w.receives !== false || w.role === "receive"))) {
     return [`Action ${key} workflow_content declaration is invalid`];
   }
   const role = w.role as WorkflowContentStation["role"];

@@ -309,11 +309,17 @@ export class PluginStudioRounds implements StudioAgentPort {
     const calling = (reference: ActionReference, signal?: AbortSignal): ActionCallContext => ({ ...context, ...(signal ? { signal } : {}),
       ...(skill(reference) || lists(reference) ? { permissions: [SKILLS_READ_PERMISSION], skill_round: { ...structuredClone(skillRound ?? { consumer: "agent", named: [] }), assembled: structuredClone([...skills]), ...(auto_chars === undefined ? {} : { auto_chars }) } } : {}) });
     const viewed = (view: ActionView) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
-    const offered = (reference: ActionReference) => {
-      if (!studio(reference) && !skill(reference) && !lists(reference) && !own(reference)) throw new ActionError("actions.missing", "Action not available to this Studio round", { kind: "not_found", text_key: "common.error.not-found" });
+    const current = async () => { await validate?.(); this.#assertActive(bound); };
+    const discoverOne = async (reference: ActionReference) => {
+      await current();
+      if (!studio(reference) && !skill(reference)) return undefined;
+      return client.discoverOne ? client.discoverOne(calling(reference), reference) : (await client.discover(calling(reference))).find(view => view.capability_id === reference.capability_id && view.provider.provider_id === reference.provider_id);
     };
-    const permitted = (reference: ActionReference, input: unknown) => {
-      offered(reference);
+    const permitted = async (reference: ActionReference, input: unknown) => {
+      if (!studio(reference) && !skill(reference) && !lists(reference) && !own(reference)) throw new ActionError("actions.missing", "Action not available to this Studio round", { kind: "not_found", text_key: "common.error.not-found" });
+      // Its shape first: a call that names no draft at all is shown what the action takes, not told that its draft is missing.
+      const view = await discoverOne(reference);
+      if (view) assertActionInput(view.action.input_schema, input);
       if (studio(reference) && (input as { build_uuid?: unknown } | null | undefined)?.build_uuid !== build_uuid) {
         throw new ActionError("plugin_builder.draft_missing", "Studio round cannot access another draft", { kind: "not_found", text_key: "workbench.plugin-studio.error.round-draft" });
       }
@@ -321,29 +327,16 @@ export class PluginStudioRounds implements StudioAgentPort {
         const { refs, ref } = input as { refs?: readonly SkillRef[]; ref?: SkillRef };
         if (![...refs ?? [], ...ref ? [ref] : []].every(chapter)) throw new ActionError("actions.forbidden", "A Studio round reads the Skills of its own role and no other", { kind: "forbidden", text_key: "common.error.forbidden" });
       }
-    };
-    const current = async () => { await validate?.(); this.#assertActive(bound); };
-    const discoverOne = async (reference: ActionReference) => {
       await current();
-      if (!studio(reference) && !skill(reference)) return undefined;
-      return client.discoverOne ? client.discoverOne(calling(reference), reference) : (await client.discover(calling(reference))).find(view => view.capability_id === reference.capability_id && view.provider.provider_id === reference.provider_id);
     };
     return {
       budgetSkills: chars => { auto_chars = chars; },
       discover: async () => { await current(); return (await client.discover(calling({ capability_id: skillCatalogActions.list.capability_id, provider_id: SKILLS_PROVIDER_ID }))).filter(view => studio(viewed(view)) || skill(viewed(view))); },
       discoverOne,
-      check: async (reference, input) => {
-        offered(reference);
-        // Its shape first: a call that names no draft at all is shown what the action takes, not told that its draft is missing.
-        const view = await discoverOne(reference);
-        if (view) assertActionInput(view.action.input_schema, input);
-        permitted(reference, input);
-        await current();
-      },
+      check: permitted,
       direct: view => studio(viewed(view)),
       invoke: async (reference: ExactActionReference, input, signal) => {
-        permitted(reference, input);
-        await current();
+        await permitted(reference, input);
         const answer = await client.invoke(calling(reference, signal), own(reference) ? { ...reference, provider_id: PLUGIN_STUDIO_PROVIDER_ID } : reference, input);
         return lists(reference) ? { ...answer as object, skills: (answer as { skills: readonly { ref: SkillRef }[] }).skills.filter(({ ref }) => chapter(ref)) } : answer;
       },

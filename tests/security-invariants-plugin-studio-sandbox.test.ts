@@ -90,7 +90,10 @@ test("S-studio-sandbox-contained: a builder round may call only the Studio's own
   assert.equal(existsSync(drafts.folders(theirs.build_uuid).build), false, "the other draft was not built");
   // Asked before the call: another draft is refused, and an input that names none is told what is wrong with it rather than that its draft is gone.
   await assert.rejects(client.check!(build as never, { build_uuid: theirs.build_uuid }), { code: "plugin_builder.draft_missing" });
-  await assert.rejects(client.check!(build as never, {}), { code: "actions.input_invalid" });
+  for (const misplaced of [{}, [own.build_uuid]]) {
+    await assert.rejects(client.check!(build as never, misplaced), { code: "actions.input_invalid" });
+    await assert.rejects(client.invoke(build as never, misplaced), { code: "actions.input_invalid" });
+  }
   await client.check!(build as never, { build_uuid: own.build_uuid });
   await assert.rejects(client.invoke({ ...build, capability_id: "plugin_builder.drafts.delete" }, { build_uuid: own.build_uuid }),
     (error: { code?: string }) => error.code === "actions.missing");

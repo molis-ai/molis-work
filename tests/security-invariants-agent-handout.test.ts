@@ -3,101 +3,14 @@
  * declares nothing for it but the hand-out tools, and has no code of its own to go on with.
  */
 import assert from "node:assert/strict";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import test, { type TestContext } from "node:test";
+import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { internalPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
-import type { AgentFrozenCharacter, AgentRunRef, AgentSessionRef, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, goOn, DispatchSlots, partSteps, PluginDispatches, withParts, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
-import { loopbackModel } from "@molis-ai/molis-work-test-kit";
-import { agentPrompt, declaredPrompts } from "./fixtures/agent-prompts.js";
-import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AgentHost, partSteps } from "@molis-ai/molis-work-service-agent-host";
 import { boardReport, finishSteps } from "./fixtures/board-report.js";
-import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
-import { testPermissionService } from "./fixtures/test-permissions.js";
-
-const OWNER = { project_id: "space", plugin_id: "7d0f2f0e-5f0e-4c7d-9f1f-1c2a3b4c5d6e", install_id: "install", actor_id: "person" };
-const HANDS = ["dispatch-subagent", "await-subagents", "steer-subagent"], BOARD = ["board-read", "board-open", "board-plan", "board-revise", "board-report", "board-wait"];
-const MANIFEST: AgentManifest = { roles: [{ role_id: "editor", name: "Editor", execution: "operate", prompts: ["editor"], host_tools: ["ask-user", ...BOARD, "read-file", "write", ...HANDS] }] };
-const EDITOR = { ref: { kind: "personal" as const, character_id: "checker" }, title: "Fact checker" }, AWAY = { ref: { kind: "personal" as const, character_id: "away" }, title: "Away" };
-
-type Call = { name: string; input: object };
-type Body = { system?: unknown; tools?: Array<{ name: string }>; messages: Array<{ role: string; content: unknown }> };
-type Reply = string | Call | Promise<string | Call>;
-
-/** One Home with the runtime and one running installation. `parent` and `part` answer the model calls of each, in order. */
-async function world(t: TestContext, script: { parent: Array<(body: Body) => Reply>; part: Array<(body: Body) => Reply> }, more: { limit?: number; tools?: string[] | null } = {}) {
-  const home = await realpath(await mkdtemp(join(tmpdir(), "molis-dispatch-roles-")));
-  const seen = { parent: [] as Body[], part: [] as Body[] };
-  const endpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
-    const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)) as Body, all = JSON.stringify(body);
-    if (all.includes("SAY A TITLE") || !body.tools?.length) return cogniaModelResponse("Title");
-    const who = all.includes("CHECK_THE_FIGURES") && !all.includes("WRITE_THE_REPORT") ? "part" as const : "parent" as const;
-    seen[who].push(body);
-    const next = await (script[who].shift() ?? (() => "Done."))(body);
-    return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next);
-  });
-  const worked: AgentRunRef[] = [];
-  let active = true, taken = false, leave = true, chosen = true, asks: Partial<AgentStartRequest> = {}, extra: Partial<AgentStartAuthority> = {}, limit = more.limit ?? 3, limitChanged = () => {};
-  let stop = new AbortController();
-  const failures: unknown[] = [];
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
-  const slots = new DispatchSlots({ limit: () => limit, onLimit: changed => { limitChanged = changed; return () => {}; }, changed: () => {}, failures: { failed: (_key, error) => failures.push(error), worked: () => {} } });
-  const catalog = (): CharacterRoleCatalog => ({ in_project: false, members: [], defaults: { personal: null, project: null }, effective: { kind: "assistant" } as never,
-    originals: [{ ...EDITOR, availability: chosen ? { available: true } : { available: false, reason: "disabled" } }, { ...AWAY, availability: { available: false, reason: "disabled" } }] as never,
-    plugin_roles: [{ ref: { kind: "plugin", plugin_id: "other", role_id: "layout" }, title: "Layout", purpose: "Lays a page out", plugin_title: "Pages", state: "active", availability: { available: true }, host_tools: null }] as never });
-  const snapshot = (): AgentFrozenCharacter => ({ ...EDITOR, character_id: "checker", project_id: null, owner_actor_id: OWNER.actor_id, saved_at: "2026-12-01T00:00:00.000Z",
-    instructions: "You check every figure against its source.", host_tools: more.tools === undefined ? null : more.tools });
-  const assertActive = () => { if (!active) throw new ActionError("actions.plugin_unavailable", "Plugin stopped", { text_key: "common.error.plugin-unavailable" }); };
-  const assertMayStart = () => { if (!leave) throw new ActionError("actions.plugin_permission", "No leave to start rounds", { text_key: "common.error.forbidden" }); };
-  const authority = async (): Promise<AgentStartAuthority> => ({ sidePanel: () => true, startedBy: "person", manifest: MANIFEST, prompts: [agentPrompt("editor", "You edit reports.")], authorizedDirectories: [home],
-    assertBeforeStart: assertActive, assertBeforeDispatch: assertActive, revocationSignal: stop.signal, sessionInstallation: { generation: "1",
-      childSlot: async (child, _subject, grant) => slots.slot(child, `sub-task ${child} under ${grant.version}`, () => { assertActive(); grant.assertCurrent(); }, null) }, space: () => ({ in_use: [], can_be_added: [] }),
-    roles: catalog, resolveCharacter: snapshot, readCharacter: snapshot,
-    actions: async () => ({ discover: async () => [], invoke: async () => { throw new Error("nothing here"); } }), ...extra });
-  let host!: AgentHost, adapter!: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, dispatches!: PluginDispatches;
-  const bind = () => {
-    const bound = new PluginDispatches(host, { owner: OWNER, slots, failures: { failed: (_key, error) => failures.push(error), worked: () => {} }, limits: () => ({ materials: 3, followUps: 2 }), assertActive, assertMayStart, authorize: authority,
-      onward: async (round, start) => { worked.push(round); return taken ? undefined : start(); } }, stop.signal);
-    host.bindDispatches(OWNER, bound, stop.signal);
-    return bound;
-  };
-  const open = async () => {
-    host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
-    adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "io.molis.dispatch-roles", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"), reviewQueue: queue,
-      checks: { directoryAuthorized: async (_project, path) => path === home, holdWorkspaceDirectory: async (_project, path) => path === home ? { identity: "folder", beforeEffect: async () => {}, assertCurrent: () => {} } : undefined },
-      modelConfiguration: async chosen => ({ protocol: "anthropic-compatible", endpoint, model: chosen?.model_id ?? "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
-    host.register(adapter);
-    dispatches = bind();
-    adapter.collaboration!.serveStarts!(async request => {
-      assertActive();
-      if (request.stopped) return { refused: { code: "agent.stopped_by_person" } };
-      if (await dispatches.carries(request.session_id)) return dispatches.goOn(request);
-      return goOn(host, request, OWNER, { ...await authority(), startedBy: "job", assertBeforeStart: () => { assertActive(); assertMayStart(); } });
-    });
-  };
-  const start = async (session: AgentSessionRef, task: string) => host.start("prologue", { ...OWNER, session, role_id: "editor", task, action_gateway: true, directory: { canonical_path: home, realpath_verified: true }, ...asks }, await authority());
-  await open();
-  t.after(async () => { dispatches.close(); await adapter.close(); slots.close(); await rm(home, { recursive: true, force: true }); });
-  const session = await host.createSession("prologue", { ...OWNER, title: "Report", role_id: "editor" }, await authority());
-  const parts = async () => { const { boards } = adapter.collaboration!; await boards!.handouts.load(session.session_id); return boards!.handouts.of(session.session_id); };
-  return { script, seen, failures, slots, session, /** For which rounds a part was to start, and that their work was stopped or taken back. */ worked, takeBack() { taken = true; }, start: (task: string, at = session) => start(at, task), parts, queue,
-    get adapter() { return adapter; }, get dispatches() { return dispatches; }, asks(more: Partial<AgentStartRequest>) { asks = more; }, holds(more: Partial<AgentStartAuthority>) { extra = more; }, choose(yes: boolean) { chosen = yes; }, subtasks: () => withParts(adapter.subagents, adapter, dispatches),
-    async restart() { dispatches.close(); await adapter.close(); await open(); },
-    stopPlugin() { active = false; stop.abort(new Error("stopped")); },
-    async startPlugin() { active = true; stop = new AbortController(); dispatches = bind(); }, letStart(yes: boolean) { leave = yes; }, allow(n: number) { limit = n; limitChanged(); },
-    rounds: async (id = session.session_id) => { const view = await adapter.readSession({ runtime_id: "prologue", session_id: id }); return Promise.all(view.runs.map(run => adapter.read(run))); },
-    ended: async (ref: AgentRunRef) => until(async () => { const view = await adapter.read(ref); return view.ended_at ? view : undefined; }) };
-}
-
-const step = { name: "board-open", input: { id: "figures", title: "Check the figures", onFailure: "block-for-human" } };
-const handOut = (role: string | undefined = "personal:checker", brief = "CHECK_THE_FIGURES in the draft.") => ({ name: "delegate-work", input: { title: "Figures", brief, acceptance: "Each figure has a source.", ...(role ? { role } : {}) } });
-const said = (body: Body) => JSON.stringify(body.messages);
+import { handOut, OWNER, said, step, world, type Body, type Call } from "./fixtures/dispatch-world.js";
 
 test("S-agent-handout a plugin's round hands a part to a role: a conversation of its own on the round's step, whose result starts the next round", { timeout: 60_000 }, async t => {
   const w = await world(t, { parent: [() => step, () => handOut(), () => "Handed out.",
@@ -692,4 +605,46 @@ test("what a helper asks that only the person may answer wakes no round, while a
   await until(async () => { const all = await w.rounds(); return all.length === 2 && all[1]!.ended_at; });
   await new Promise(resolve => setTimeout(resolve, 400));
   assert.equal((await w.rounds()).length, 2);
+});
+
+test("what a helper asks is still to come after a round the person started in a mode that uses no helpers: only what a round was told is taken as heard", { timeout: 60_000 }, async t => {
+  const role = Promise.withResolvers<void>(), helper = Promise.withResolvers<void>(), heard: boolean[] = [];
+  t.after(() => role.resolve());
+  const hears = (body: Body) => { heard.push(/subtask-questions[^]*Which month/u.test(said(body))); return "I do not know that."; };
+  const w = await world(t, { parent: [() => step, () => handOut(), () => ({ name: "delegate-work", input: { subagent: { instruction: "CHECK_THE_FIGURES: find the month", idempotencyKey: "month", background: true } } }), () => "Both are out.", hears, hears],
+    part: Array.from({ length: 4 }, () => async (body: Body) => {
+      if (!said(body).includes("find the month")) { await role.promise; return "Two figures have no source."; }
+      await helper.promise; return { name: "ask-user", input: { purpose: "information", why: "Which month?" } };
+    }) });
+  const { ref } = await w.start("WRITE_THE_REPORT");
+  await w.ended(ref);
+  // It may start no round by itself while the question comes in, so the person's is the first.
+  w.letStart(false); helper.resolve();
+  const asked = await until(async () => (await w.subtasks().list(ref)).find(one => one.subagent_id.startsWith("sub-")));
+  await until(async () => (await w.subtasks().conversation!(ref, asked.subagent_id)).questions.length);
+  w.asks({ role_id: "talker" });
+  await w.ended((await w.start("WRITE_THE_REPORT: let us talk first.")).ref);
+  w.asks({});
+  await w.ended((await w.start("WRITE_THE_REPORT now.")).ref);
+  assert.deepEqual(heard, [false, true]);
+});
+
+test("a round reads the past of its conversation for nothing when it waits for nobody: it asks only what its helpers ask now", { timeout: 60_000 }, async t => {
+  const w = await world(t, { parent: [() => step, () => handOut(), () => "Handed out.", ...Array.from({ length: 6 }, () => (body: Body) => finishSteps(body.messages as never) ?? "Ready.")], part: [() => "All are right."] });
+  await w.start("WRITE_THE_REPORT");
+  await until(async () => { const all = await w.rounds(); return all.length === 2 && all[1]!.ended_at; });
+  const { boards } = w.adapter.collaboration!, returned = t.mock.method(boards!, "returned"), asking = t.mock.method(boards!, "asking");
+  await w.ended((await w.start("WRITE_THE_REPORT once more.")).ref);
+  assert.deepEqual([returned.mock.callCount(), asking.mock.callCount()], [0, 1]);
+});
+
+test("roles that cannot be read cost a plugin's round that list alone: it is told so, and what it was told of them before stands", { timeout: 60_000 }, async t => {
+  const w = await world(t, { parent: [() => "Ready.", () => "Still ready."], part: [] });
+  await w.ended((await w.start("WRITE_THE_REPORT")).ref);
+  assert.match(said(w.seen.parent[0]!), /given:roles/u);
+  w.holds({ roles: () => { throw new Error("The characters cannot be read"); } });
+  assert.equal((await w.ended((await w.start("WRITE_THE_REPORT again.")).ref)).phase, "completed");
+  const told = said(w.seen.parent.at(-1)!);
+  assert.match(told, /given:roles:unread.{0,600}told_before[^a-z]+stands/u);
+  assert.doesNotMatch(told, /Nothing is given under this name now/u);
 });

@@ -1,3 +1,4 @@
+import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { DiffOp, TextDiff } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PluginReviewField } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
@@ -149,3 +150,9 @@ export function renderAgentReviewRecovery(view: AgentReviewRecoveryView, escape:
     <p data-review-recovery-error role="alert"></p>
   </section>`;
 }
+
+/** A text that can be long, on a card: its title and how it begins, opened in full where it stands. */
+export const renderOpens = (title: string, text: string, escape: (value: string) => string): string => {
+  const [begins = ""] = text.trimStart().split("\n", 1), long = text.trim() !== begins || begins.length > 80;
+  return long ? `<details class="agent-review-text" data-review-detail="${escape("text:" + title)}"><summary translate="no">${escape(title)} · ${escape(cutHead(begins, 80))}</summary><div class="agent-review-text__body" translate="no">${escape(text)}</div></details>` : `<span translate="no">${escape(title)} · ${escape(begins)}</span>`;
+};

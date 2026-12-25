@@ -192,8 +192,8 @@ export interface MemoryServicePorts {
   projectExists?(projectId: string): Promise<boolean | null>;
   /** The Runtime session an original input came from (the Host owns that identity): a session's page and clear include what was learned there. */
   sourceSession?: MemorySourceSession;
-  /** The conversation the person sees for a session: a sub-task, or a part that was handed out, is kept out of memory with the one it works for. */
-  conversationOf?(sessionId: string): string | undefined;
+  /** The conversations of the person's a session answers to, each by the ids its choice may be kept under (`AgentHandoutsPort.answersTo`). */
+  answersTo?(sessionId: string): readonly (readonly string[])[] | undefined;
 }
 
 /**

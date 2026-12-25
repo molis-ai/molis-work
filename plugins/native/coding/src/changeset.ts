@@ -8,7 +8,7 @@ import type { FixedVersionRecord, ArtifactReference } from "@molis-ai/molis-work
 import type { AgentReviewRequest, AgentReviewReceipt, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CODING_CHANGESET_TYPE, parseCodingChangeSet, parseFilePath, type CodingChangeSet, type CodingFileChange } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { splitLines } from "@molis-ai/molis-work-plugin-sdk";
-import type { WriterIntegrationResult } from "./executor.js";
+import type { WriterIntegrationResult } from "./git-actions.js";
 
 export const codingChangeSetLine = (sessionId: string, runId: string) => `coding-changeset:${encodeURIComponent(sessionId)}:${encodeURIComponent(runId)}`;
 

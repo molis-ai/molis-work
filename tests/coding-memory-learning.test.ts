@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import test from "node:test";
 import { STORE } from "./fixtures/memory-service-home.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
-import type { AgentRunRef, AgentMemoryCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentRunRef, AgentRunView, AgentMemoryCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
-import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
+import { finishSteps } from "./fixtures/board-report.js";
+import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
@@ -338,4 +341,37 @@ test("MEM-V0-A4-L an unrelated canonical Session archive leaves the real Coding 
   assert.equal(entries.length, 1, "the source-confirmed canonical candidate is durable");
   const overview = await f.call<{ candidates: Array<{ candidate_id: string }> }>(f.project.project_id, "/api/memory/overview?scope=project");
   assert.equal(overview.body.candidates.length, 1, "unrelated Session writes do not suppress actual App ledger registration");
+});
+
+test("MEM-V0-C2 what the person says while a Coding round goes on by itself is learned, once; the words it goes on from were learned with the round they opened", { timeout: 120_000 }, async t => {
+  const learned: string[][] = [], opening = "先等导出的文件", wish = "本项目以后统一用 pnpm 安装依赖", going = Promise.withResolvers<void>(), said = Promise.withResolvers<void>();
+  t.after(() => said.resolve());
+  const replies: Array<() => Promise<Response> | Response> = [
+    () => cogniaScriptedResponse({ name: "board-open", input: { id: "export", title: "Wait for the export", onFailure: "block-for-human" } }),
+    () => cogniaScriptedResponse({ name: "board-wait", input: { on: [{ kind: "external", checker: "molis.file-present", params: { path: "ready.txt" } }], reason: "The export" } }),
+    () => cogniaModelResponse("在等。"),
+    async () => { going.resolve(); await said.promise; return cogniaModelResponse("到了。"); }];
+  const f = await codingProductHost(t, async request => {
+    const data = formation(request);
+    if (data) { learned.push(data.sources.map(source => source.text)); return cogniaModelResponse(JSON.stringify({ drafts: [] })); }
+    if (!request.tools?.length) return cogniaModelResponse("{}");
+    const next = finishSteps(request.messages as never);
+    return await replies.shift()?.() ?? (next ? cogniaScriptedResponse(next) : cogniaModelResponse("记下了。"));
+  });
+  const { project_id } = f.project, { body: { session: { session_id } } } = await f.call<{ session: { session_id: string } }>(project_id, coding + "/sessions", {}), at = `${coding}/sessions/${session_id}`;
+  const started = await f.call<{ run: { ref: AgentRunRef } }>(project_id, `${at}/runs`, { task: opening, intent: "execute", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model", original_input: { input_id: randomUUID(), text: opening } });
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  const { ref } = started.body.run;
+  await f.ended(ref);
+  assert.equal((await settled(f, (await queued(f, ref)).key)).state, "done");
+  await writeFile(join(f.directory, "ready.txt"), "OK\n");
+  await going.promise;
+  const runs = async () => (await f.call<{ runs: AgentRunView[] }>(project_id, `${at}/runs`)).body.runs, on = (await runs())[1]!, input_id = randomUUID();
+  assert.deepEqual(on.frozen.continued_from, ref);
+  const sent = await f.call(project_id, `${at}/control`, { kind: "steer", run_id: on.ref.run_id, text: wish, mode: "next-boundary", key: `send.${input_id}`, original_input: { input_id, text: wish, use: "supplement" } });
+  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  said.resolve();
+  assert.equal((await f.ended(on.ref)).phase, "completed");
+  assert.equal((await settled(f, (await queued(f, on.ref)).key)).state, "done");
+  assert.deepEqual(learned, [[opening], [wish]]);
 });

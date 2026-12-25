@@ -73,6 +73,22 @@ test("nothing is learned from it, and what was said in it is not learned after i
   assert.deepEqual(await learn(talking("quiet", { said_at: new Date(Date.now() + 1000).toISOString() })), ["written"]);
 });
 
+test("it goes on where the conversation does: in a new session of it, in a branch until that is chosen for, and in what another plugin took from it", { timeout: 60_000 }, async t => {
+  // Each by the ids the Agent Host gives (`answersTo`): "later" is "first" gone on in a new session, and "there" was handed over by it.
+  const at: Record<string, string[][]> = { first: [["first"]], later: [["first"]], branch: [["branch", "first"]], there: [["there"], ["first"]], helper: [["there"], ["first"]] };
+  const env = await memoryServiceHome(t, { projects: [PROJECT], projectTitle: async () => "Q4 plan", answersTo: id => at[id] }), service = await env.open();
+  const set = (id: string, incognito: boolean, no_earlier = false) => service.saveConversation(person, id, { incognito, no_earlier });
+  const quiet = () => Object.keys(at).filter(id => service.conversation(person.actor_id, id).incognito), kept = async (id: string) => (await service.write(talking(id), { text: `周报用短句 ${id}`, said: `周报用短句 ${id}` }, { originals: [`周报用短句 ${id}`] })).outcome;
+  set("later", true, true);
+  assert.deepEqual(quiet(), ["first", "later", "branch", "there", "helper"]);
+  for (const id of Object.keys(at)) assert.deepEqual([await kept(id), service.bindableSpaces(talking(id))], ["refused", []], id);
+  assert.throws(() => set("there", false), { code: "memory.forbidden", text_key: "workbench.memory.error.incognito-follows" }, "it is turned off where the work came from");
+  set("branch", false);
+  assert.deepEqual([quiet(), await kept("branch")], [["first", "later", "there", "helper"], "written"], "the branch has a choice of its own now");
+  set("first", false); set("there", true);
+  assert.deepEqual([quiet(), await kept("later"), await kept("helper")], [["there", "helper"], "written", "refused"], "and one another plugin took may be kept out alone");
+});
+
 const toolsOf = (request: CodingProviderRequest) => (request.tools ?? []).map(tool => tool.name).filter(name => name === "remember" || name === "list-memories");
 type Host = Awaited<ReturnType<typeof codingProductHost>>;
 async function finished(f: Host, workId: string): Promise<AssistantWorkView> {

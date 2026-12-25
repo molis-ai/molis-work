@@ -1,12 +1,13 @@
+import { NEWS } from "../notifications/parts.js";
 import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AssistantFollowUps } from "./assistant-followups.js";
-import { conversationOf, type AssistantDelegations } from "./assistant-delegation.js";
+import type { AssistantDelegations } from "./assistant-delegation.js";
 import { assistantAsksPerson, assistantRoundOpen, assistantStateUnknown, type AssistantWorkState, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import type { AssistantJobs } from "./assistant-jobs.js";
 import { whenThere, assistantWords, savedFailure, type SavedFailure } from "./assistant-errors.js";
-import { workPartition } from "./assistant-service-shared.js";
+import { conversationOf, workPartition } from "./assistant-service-shared.js";
 import { identity, type WorkIdentity } from "./assistant-relations.js";
 import { memoryLearningSources } from "./assistant-inputs.js";
 import type { AssistantServicePorts } from "./assistant-service-shared.js";
@@ -17,9 +18,6 @@ import { findSubjectReader, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, typ
 import type { PersonActions } from "./assistant-executor.js";
 
 const SUBTASK_RESULT = "workbench.assistant-notice.subtask-result";
-/** What a round came to, as the person is told it, and the platform's kind for it. */
-const NEWS = { asks: ["confirm", "workbench.assistant-notice.waiting-input"], held: ["confirm", "workbench.assistant-notice.held"],
-  unfinished: ["stuck", "workbench.assistant-notice.failed"], done: ["done", "workbench.assistant-notice.completed"] } as const;
 /** Whether it waits for the person until they have done something about it. */
 export const newsWaits = (news: WorkExecutorNews | null): boolean => news !== null && NEWS[news.what][0] === "confirm";
 

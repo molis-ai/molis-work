@@ -46,8 +46,11 @@ export interface SessionIndex {
   /** Rooted child sessions may omit this; their frozen intent carries the authorized directory. */
   parent_run?: AgentRunRef;
   ref: ExactRef<"session">;
+  /** As it was made with, or as its latest round that said so did (`session_title`). Empty while its plugin has no name for it. */
   title: string;
   owner: PrologueRestoredSession["owner"];
+  /** What its plugin's page knows it by, as its latest round that said so did (`session_item`). */
+  item_id?: string;
   /** A conversation that went on in a fresh session: the session it began in (its board's key names that one), and those before and after this one. */
   conversation?: string;
   continues?: string;
@@ -57,11 +60,13 @@ export interface SessionIndex {
    * carried over with it: those are its history, not rounds this session started.
    */
   forked_from?: { session: string; run?: string; inherited: string[]; /** What those rounds were told as they opened. */ told?: ToldOpening[] };
+  /** What that conversation answered to then, by the ids of `AgentHandoutsPort.answersTo`: what was chosen for it holds here until this one is chosen for. */
+  branch_of?: string[];
   /** The latest plan those earlier sessions put on the conversation's board: this session numbers its own after it. */
   earlier_plan?: number;
   /** The person asked to approve each next step of this conversation. Absent: rounds go from step to step. */
   step_pause_mode?: "ask_before_next_step";
-  /** The person turned the network off for this conversation (115-2). Absent: only the project's switch says. Its sub-tasks, the parts it handed out and its branches follow it: what a part has of its own here says nothing. */
+  /** The person turned the network off for this conversation (115-2). Absent: only the project's switch says. Its sub-tasks, the parts it handed out and its branches follow it: what a part has of its own here says nothing, unless another plugin took it: that one has a page to turn it off on. */
   network_off?: true;
   /** What compacting this session between its rounds came to (prologue-compact-session.ts). */
   compactions?: import("@molis-ai/molis-work-contracts/services/agent-conversations").AgentConversationCompactions;
@@ -130,7 +135,7 @@ export interface SessionIndexStore {
   /** Already loaded Host metadata, joined to the SDK event without a second store read. */
   supplement(id: string, identity: string): SupplementContext | undefined;
   /** Synchronous only (a board rule asks in a synchronous step); not loaded → undefined. */
-  peek(id: string): Pick<SessionIndex, "ref" | "owner" | "title" | "parent_run" | "handed_from" | "network_off" | "compactions"> | undefined;
+  peek(id: string): Pick<SessionIndex, "ref" | "owner" | "title" | "parent_run" | "handed_from" | "conversation" | "branch_of" | "network_off" | "compactions"> | undefined;
   /**
    * Every index a project's sessions keep, children with an index of their own included: a deleted project's are purged.
    * An index that cannot be read fails the call, unless it still plainly names another project.
@@ -139,7 +144,7 @@ export interface SessionIndexStore {
   /** The session was purged: its index goes too. One already gone is fine. */
   remove(id: string): Promise<void>;
   /** All of it but what only the boards know: which board is whose. */
-  readonly handouts: Omit<AgentHandoutsPort, "session" | "conversationOf" | "seenAs" | "parents"> & { session(id: string): Omit<import("@molis-ai/molis-work-contracts/services/agent-collaboration").AgentHandoutSession, "board"> | undefined };
+  readonly handouts: Omit<AgentHandoutsPort, "session" | "conversationOf" | "answersTo" | "parents" | "givers"> & { session(id: string): Omit<import("@molis-ai/molis-work-contracts/services/agent-collaboration").AgentHandoutSession, "board"> | undefined };
 }
 
 /** A round of this session the Host accounts for: one it started, or one carried over when the conversation branched off another. */
@@ -218,7 +223,8 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
   };
   const peek = (id: string) => {
     const held = indexes.get(id)?.value;
-    if (held) return structuredClone({ ref: held.ref, owner: held.owner, title: held.title, ...(held.parent_run ? { parent_run: held.parent_run } : {}), ...(held.handed_from ? { handed_from: held.handed_from } : {}), ...(held.network_off ? { network_off: true as const } : {}), ...(held.compactions ? { compactions: held.compactions } : {}) });
+    if (held) return structuredClone({ ref: held.ref, owner: held.owner, title: held.title, ...(held.parent_run ? { parent_run: held.parent_run } : {}), ...(held.handed_from ? { handed_from: held.handed_from } : {}),
+      ...(held.conversation ? { conversation: held.conversation } : {}), ...(held.branch_of ? { branch_of: held.branch_of } : {}), ...(held.network_off ? { network_off: true as const } : {}), ...(held.compactions ? { compactions: held.compactions } : {}) });
     // A sub-task with nothing for the Host to review has no index of its own: it is its parent's, as the parent's
     // attempt recorded when the SDK opened it, and it stays a child (no letters, its parent's owner).
     for (const { value: parent } of indexes.values()) for (const attempt of parent.attempts) {
@@ -286,7 +292,7 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
       if (!held) return undefined;
       const written = (attempt: SessionIndex["attempts"][number]) => attempt.original_input
         ?? held.attempts.find(one => one.original_input?.ref.input_id === (attempt.original_input_ref?.input_id ?? ""))?.original_input;
-      return structuredClone({ title: held.title, owner: held.owner, ...(held.handed_from ? { handed_from: held.handed_from } : {}),
+      return structuredClone({ title: held.title, owner: held.owner, ...(held.handed_from ? { handed_from: held.handed_from } : {}), ...(held.item_id === undefined ? {} : { item_id: held.item_id }),
         rounds: held.attempts.flatMap(attempt => {
           const given = written(attempt);
           return attempt.refused || !attempt.run_id ? [] : [{ run_id: attempt.run_id, role_id: attempt.frozen.role_id, ...(given ? { given: { text: given.text, person: given.written_by === "person" } } : {}) }];

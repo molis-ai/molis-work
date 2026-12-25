@@ -224,7 +224,10 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   await open(GIT_PLUGIN_ID);
   await waitFor(`/连不上/.test(document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-status]').textContent) && !/fetch/i.test(document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-status]').textContent)`);
   await command("Network.setBlockedURLs", { urls: [] }, sessionId);
-  await click(`[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-status] button`);
+  // The page also reads again by itself when it hears of a change in the project; then the list is there and nothing is left to retry.
+  await click(`[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-status] button`).catch(async (error: unknown) => {
+    if (!await evaluate(`Boolean(document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-path]'))`)) throw error;
+  });
   await waitFor(`document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-path]')`);
   await waitFor(`!document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-refresh]').disabled`);
   await click(`[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-group=staged] [data-git-path]`);

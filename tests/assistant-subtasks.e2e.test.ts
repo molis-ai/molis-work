@@ -7,6 +7,7 @@ import { serveTestHost } from "./fixtures/test-home.js";
 import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { untilPasses } from "./fixtures/until-passes.js";
 
 const chrome = sharedGoalChrome();
 import { recordingTextModel, type ModelWire } from "./fixtures/recording-text-model.js";
@@ -455,7 +456,7 @@ for (const continued of [false, true]) test(`CUI-21/22: a child question reaches
       await click(".assistant-task-input [data-composer-send]");
       assert.equal(await evaluate("document.activeElement.matches('.assistant-task-input textarea')"), true);
       await other.wait(`document.querySelector(".assistant-task-record").innerText.includes(${JSON.stringify(note)})`);
-      await t.waitFor(() => assert.equal(called.child, 3));
+      await untilPasses(() => assert.equal(called.child, 3));
       await other.wait("document.querySelector('.assistant-task-input textarea:disabled')");
       assert.equal(await other.evaluate(`!!document.querySelector("${input}")`), false, "no previous draft on an unverified view");
       await other.evaluate("window.molisWorkUiTransport = window.previousTransport");
@@ -498,7 +499,7 @@ test("CUI-21/22: a parked child can take its original answer after restarting, w
         });
         owner = result.work.work_id;
         const path = "/api/assistant/works/" + owner;
-        await t.waitFor(async () => {
+        await untilPasses(async () => {
           const view = await server.web.get<AssistantWorkView>(path);
           for (const review of view.reviews) await server.web.post(path + "/reviews/" + review.review_id, { decision: "approve", version: review.version });
           assert.equal(view.work.state, "completed");
@@ -533,7 +534,7 @@ test("CUI-21/22: a parked child can take its original answer after restarting, w
   await click(input);
   await command("Input.insertText", { text: "45" }, sessionId);
   await click(answer);
-  await t.waitFor(async () => {
+  await untilPasses(async () => {
     const { view } = await read();
     assert.notEqual(view.rounds.at(-1)?.run_id, before.run_id);
     assert.equal(view.work.state, "completed");
@@ -580,7 +581,7 @@ test("an SDK child's approval card comes into view from its head, under what was
   assert.ok(work);
   await evaluate(`document.dispatchEvent(new CustomEvent("molis:assistant-open",{detail:{work_id:${JSON.stringify(work.work_id)}}}))`);
   const queue = localHost.ensureAgentService(browser.homeDirectory, () => { throw new Error("The web composition owns the Agent service"); }).agentHost.reviews;
-  const waiting = (count: number) => t.waitFor(() => {
+  const waiting = (count: number) => untilPasses(() => {
     // The parent's own proposal to hand the notes over is not what this test is about.
     for (const review of queue.list(projectId, "pending")) if (review.run?.session_id === work.session_id) void queue.respond({ review_id: review.review_id, version: review.reference.version, actor_id: "web-user", decision: "approve" }).catch(() => undefined);
     const review = queue.list(projectId, "pending").find(one => one.run?.session_id !== work.session_id);

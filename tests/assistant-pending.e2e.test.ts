@@ -506,6 +506,8 @@ async function otherWindow(t: TestContext, browser: SendBrowser) {
   await first.viewport(1280, 900);
   await first.command("Page.navigate", { url: browser.origin + "/" });
   await first.wait(`${field} && document.querySelector('.chooser')?.dataset.selected === ${JSON.stringify(browser.projectId)}`);
+  // The box is on the page before its script runs, and a file pasted then has nobody to take it.
+  await first.wait("window.molisComposerProgram");
   return first;
 }
 

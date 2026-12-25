@@ -1,5 +1,5 @@
 import { type CodingHost, controls, drawComposer, renderMethods, api, sessionPath, status, sessionSending, showReviews } from "./helpers.js";
-import { mountBoard, followBoard, showRound } from "./board.js";
+import { mountBoard, followBoard, showRound, tellColumn } from "./board.js";
 import { readCurrent, loadEarlier } from "./read.js";
 import { mountRecords, drawRecords, openRecord, showRecord } from "./records.js";
 import { openCodingItem, select, renderRuns, surfaceChanged } from "./select.js";
@@ -38,7 +38,7 @@ export function mountCoding(host: CodingHost): void {
   if (!page) return;
   page.refs.hooks = {
     mountComposer: mountCodingComposer, applyConfiguration, refreshState, retitle,
-    renderRuns: (...drawn) => { renderRuns(...drawn); void followPull(page); }, drawRecords, openRecord, showRecord, followBoard, surfaceChanged, select,
+    renderRuns: (...drawn) => { renderRuns(...drawn); tellColumn(page); void followPull(page); }, drawRecords, openRecord, showRecord, followBoard, surfaceChanged, select,
     renderQuestions, stopRound, openMcp, promptCommands,
   };
   mountFoundations(page);

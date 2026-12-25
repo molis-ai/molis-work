@@ -31,13 +31,15 @@ class El {
   }
   addEventListener(type: string, listener: (event: unknown) => void) { (this.listeners[type] ??= []).push(listener); }
   remove() { if (this.parent) this.parent.kids = this.parent.kids.filter(kid => kid !== this); this.parent = null; }
+  /** The places for the steps added on reading a supplement; these notes have none. */
+  querySelectorAll(): El[] { return []; }
   /** Only what the factory asks of the thread: its direct child by class. */
   querySelector(selector: string) { const name = /^:scope > \.([\w-]+)$/u.exec(selector)?.[1] ?? ""; return this.kids.find(kid => kid.className.split(" ").includes(name)) ?? null; }
 }
 
 /** The record the Host draws: its key, and the words inside. */
 const wrap = (work: string, inner: string) => `<div class="mw-receipt" data-ix-record="delivery:${work}" aria-live="off">${inner}</div>`;
-const note = (id: string, inner: string) => ({ work: { work_id: id, executor: { kind: "assistant" } }, rounds: [{ run_id: "run-1", phase: "completed" }], delivery_html: wrap(id, inner) });
+const note = (id: string, inner: string) => ({ work: { work_id: id, executor: { kind: "assistant" } }, rounds: [{ run_id: "run-1", phase: "completed", turns: [] }], delivery_html: wrap(id, inner) });
 
 function page(tray?: El) {
   const thread = new El("div"), opened: string[] = [], known = new Set(["s1"]), boxes: El[] = [];
@@ -83,7 +85,7 @@ test("RCPT-375: a changed note is redrawn whole as a new element; a note of anot
   after(null);
   assert.equal(notes().length, 0, "no work open");
   assert.equal(thread.kids.length, 0);
-  after({ work: { work_id: "w1", executor: { kind: "assistant" } }, rounds: [{ run_id: "run-1", phase: "completed" }] });
+  after({ work: { work_id: "w1", executor: { kind: "assistant" } }, rounds: [{ run_id: "run-1", phase: "completed", turns: [] }] });
   assert.equal(notes().length, 0, "a view with no note at all");
 });
 

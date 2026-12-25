@@ -336,6 +336,7 @@
     "todo.work.continue": "Continue",
     "todo.work.failed": "Not finished",
     "todo.work.idle": "Not started",
+    "todo.work.unnamed": "Untitled conversation",
     "todo.work.moved-to": "Moved to “{place}”",
     "todo.work.needs-check": "Needs checking",
     "todo.work.unreadable": "Status unavailable",

@@ -1,12 +1,15 @@
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { contentHtml, setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
+import { stepsAddedOn } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { citationOptions, citedSources } from "./report.js";
 import { turnHtml, writtenHtml } from "../rich-text.js";
 import { el } from "../dom.js";
 import { enrichCode, linkedText } from "./results-index.js";
 import { foldTurn } from "./run-folds.js";
 import type { Page } from "./page.js";
+import { showStep, listedOf } from "./board.js";
+import { stateWord } from "../task-lines.js";
 import { api, sessionPath } from "./helpers.js";
 import type { RunView, TurnView } from "./shapes.js";
 
@@ -101,7 +104,9 @@ export function turnNode(page: Page, block: HTMLElement, turn: TurnView, run: Ru
   }
   if (turn.kind === "assistant" && citedSources(run).length) page.refs.citations.markers(node, run);
   if (turn.kind === "user" && run.frozen.image_materials?.length && run.turns.find(one => one.kind === "user") === turn) roundPictures(page, node, run);
-  const receipt = host.receipts.line(turns, turn, { run_id: run.ref.run_id, awaiting_input: run.awaiting_input, step_board: run.step_board }, inputReceipts.act(s.current, run.ref.run_id));
+  const receipt = host.receipts.line(turns, turn, { run_id: run.ref.run_id, awaiting_input: run.awaiting_input,
+    added: (readBy: string) => { const tasks = listedOf(page); return tasks && stepsAddedOn(run.ref.run_id, readBy, tasks).map(({ id, title, state }) => ({ id, title, state: stateWord(state) })); },
+    openStep: (id: string) => showStep(page, id) }, inputReceipts.act(s.current, run.ref.run_id));
   if (receipt && receipt.parentNode !== node) node.append(receipt);
   return node;
 }

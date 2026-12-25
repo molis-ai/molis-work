@@ -48,7 +48,7 @@ export type {
   AgentWorkspace,
   AgentTextMaterial,
   AgentOnDemandTextMaterial,
-  AgentMaterialDeliveryMode,
+  AgentMaterialDeliveryMode, AgentMaterialUse,
   AgentMaterialChecklistItem,
   AgentMaterialOrigin,
   AgentImageMaterial,

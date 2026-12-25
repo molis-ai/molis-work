@@ -1,6 +1,6 @@
 import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { DISCUSSION_MESSAGE_KIND, type ImMessage } from "@molis-ai/molis-work-contracts/services/im";
-import { afterPress } from "../../browser-utils.js";
+import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { DiscussionObjectBridge } from "../../project-position.js";
 import { createAttachedCheck, subjectKey, type Drafts } from "./drafts.js";
 import { paintNotices as drawNotices } from "./notices.js";

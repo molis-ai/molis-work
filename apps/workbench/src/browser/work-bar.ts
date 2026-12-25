@@ -14,7 +14,7 @@ import {
   type LineEventState, type LineEventView, type LineOwnerView, type WorkListId,
 } from "../work-line-parts.js";
 import type { ConversationKey } from "./assistant/types.js";
-import { afterPress } from "./browser-utils.js";
+import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { lineIsWhole } from "./attention-store.js";
 import type { MattersLine } from "./matters/ports.js";
 import { NOTIFICATION_LATER_CHANGED } from "@molis-ai/molis-work-contracts/services/notifications";

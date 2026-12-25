@@ -983,5 +983,5 @@ export type UiRequest = UiRequestCall & UiFailureView;
 
 export type ReceiptWords = {
   FACT: Record<AgentTurnSteer["state"], string>; QUESTION: Record<AgentInputQuestion["state"], string>;
-  STEP: Record<AgentStepState, string>; MARK: Partial<Record<AgentStepState, string>>;
+  STEP: Record<AgentStepState, string>;
 };

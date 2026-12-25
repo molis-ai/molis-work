@@ -269,7 +269,7 @@ export class AssistantService {
     await caller.beforeStart?.(); requireSynchronous(caller.assertBeforeStart?.(), "Final authority check must be synchronous");
     // Decision 91 rule 4: the work starts named by the request as it was written (a page shortens a long one on screen only); an
     // automatic title the text model writes may replace it (`titleWork`), never one the person gave.
-    return this.store.create({ actor_id: this.actorId, title: text.trim(), scope: partition.project_id, origin: context && !hasExternalSessionContext(context) ? context.source : null, ...(scopeTitle ? { scope_title: scopeTitle } : {}), ...(workItemId ? { work_item_id: workItemId } : {}), ...(serves ? { serves } : {}),
+    return this.store.create({ actor_id: this.actorId, title: text.trim(), title_is_words: true, scope: partition.project_id, origin: context && !hasExternalSessionContext(context) ? context.source : null, ...(scopeTitle ? { scope_title: scopeTitle } : {}), ...(workItemId ? { work_item_id: workItemId } : {}), ...(serves ? { serves } : {}),
       ...(executor ? { executor: { kind: "plugin" as const, plugin_id: executor.provider.plugin_id, title: executor.provider.title, session_id: null } } : {}),
       ...(caller.arrangement ? { arrangement: { id: caller.arrangement } } : {}), project_ref: partition });
   }
@@ -744,7 +744,7 @@ const WORK_TITLE_SCHEMA = { type: "object", properties: { title: { type: "string
  * replaces theirs. A local save, so the last name wins, also while a round is running (Decision 88 / D6): no revision is compared.
  */
 export function renameWork(store: Pick<AssistantStore, "update">, actorId: string, workId: string, title: string): StoredWork {
-  return store.update(actorId, workId, null, { title: checkText(title, "title").trim(), renamed: true, title_kept: undefined });
+  return store.update(actorId, workId, null, { title: checkText(title, "title").trim(), renamed: true, title_kept: undefined, title_is_words: undefined });
 }
 
 /**
@@ -796,6 +796,6 @@ export function titleWork(store: Pick<AssistantStore, "get" | "update">, actorId
   void titler(request, { ...control, actorId, projectId: workPartition(work) }).then(drafted => {
     control.signal.throwIfAborted();
     const now = drafted ? untouched() : null;
-    if (drafted && now) store.update(actorId, work.work_id, now.revision, { title: drafted.title, title_kept: drafted.kept }, false);
+    if (drafted && now) store.update(actorId, work.work_id, now.revision, { title: drafted.title, title_kept: drafted.kept, title_is_words: undefined }, false);
   }).catch(error => { if (!control.signal.aborted) failed(error); });
 }

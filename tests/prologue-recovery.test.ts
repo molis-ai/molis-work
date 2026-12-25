@@ -255,8 +255,10 @@ test("RC-09: the next round takes what waits in the session, shows it with its r
     const second = await round("继续");
     const view = await ended(second.ref);
     assert.equal(view.phase, "completed");
+    const readBy = view.turns.find(turn => turn.steer)?.steer?.read_by;
+    assert.ok(readBy, "120-3: which reply read it");
     assert.deepEqual(view.turns.filter(turn => turn.steer).map(turn => ({ kind: turn.kind, text: turn.text, steer: turn.steer })),
-      [{ kind: "user", text: "下一轮顺便看注册接口", steer: { id: kept.input_id, key: "send.c1", state: "read", source: "person", accepted_at_ms: acceptedAt } }], "the round keeps the original input identity and acceptance time when it carries the supplement");
+      [{ kind: "user", text: "下一轮顺便看注册接口", steer: { id: kept.input_id, key: "send.c1", state: "read", read_by: readBy, source: "person", accepted_at_ms: acceptedAt } }], "the round keeps the original input identity and acceptance time when it carries the supplement");
     assert.equal(view.turns.find(turn => turn.steer)!.steer!.key, "send.c1", "RC-17: a carried supplement keeps the key it was sent under, so a lost answer can still be matched to it");
     assert.deepEqual((await adapter.recovery!.inspect(session)).inputs, [], "taken by the round, it no longer waits");
     assert.deepEqual((await adapter.readSession(session)).queued_inputs, [], "RC-18: the round ended, so the queue was read, and nothing waits (3b-2c: read and empty is [], not absent)");

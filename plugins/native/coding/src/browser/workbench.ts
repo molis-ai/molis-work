@@ -69,10 +69,10 @@ export function codingWorkbench(host: CodingWorkbenchHost): void {
 }
 
 // Merged from browser/side-board.ts
-/** What the conversation answers the column (main/board.ts): which runtime session its board belongs to, the task whose record is open, and whether a round runs. */
-export interface BoardAnswer { readonly session: { readonly runtime_id: string; readonly session_id: string } | null; readonly current: string | null; readonly running: boolean }
+/** What the conversation answers the column (main/board.ts): which runtime session its board belongs to, the task whose record is open, whether a round runs, and by step the words of the person it was added on. */
+export interface BoardAnswer { readonly session: { readonly runtime_id: string; readonly session_id: string } | null; readonly current: string | null; readonly running: boolean; readonly sources: Readonly<Record<string, string>> }
 /** What the column asks of the conversation: `watch` is answered once the answer differs from `known`; `open` names the round of this conversation the pressed line showed waiting for the person (`asks`); `go-on` lets a stopped conversation go on with the board; `away` says the column was put away. */
-export type BoardAsk = { readonly request_id: string } & ({ readonly kind: "watch"; readonly known: BoardAnswer | null } | { readonly kind: "open"; readonly task: string; readonly asks?: string } | { readonly kind: "go-on" } | { readonly kind: "away" });
+export type BoardAsk = { readonly request_id: string } & ({ readonly kind: "watch"; readonly known: BoardAnswer | null } | { readonly kind: "open"; readonly task: string; readonly asks?: string } | { readonly kind: "source"; readonly task: string } | { readonly kind: "go-on" } | { readonly kind: "away" });
 
 /**
  * The task board of the Coding conversation in front, in the workbench's right column. It follows the board itself, on its own page grant;
@@ -84,7 +84,7 @@ export function mountSideBoard(host: CodingWorkbenchHost): void {
   const place = root.querySelector<HTMLElement>("[data-coding-tasks]")!, opened: OpenedStages = {};
   const request = pluginRequest({ pluginRoute: path => host.pluginRoute(path) }, { scope, fallback: () => t.text("coding.error.request") });
   let hand: BoardHand = {};
-  let context: UiSideContext | null = null, epoch = -1, answer: BoardAnswer | null = null, asked = "", shown = false, opening: { readonly request: string; readonly task: string; readonly asks?: string } | undefined;
+  let context: UiSideContext | null = null, epoch = -1, answer: BoardAnswer | null = null, asked = "", shown = false, opening: { readonly request: string; readonly kind: "open" | "source"; readonly task: string; readonly asks?: string } | undefined;
   let board: ReturnType<typeof followConversationBoard> | undefined, state: Parameters<typeof drawTasks>[1] = { kind: "loading" };
 
   const ask = (command: Omit<BoardAsk, "request_id"> & Record<string, unknown>, focus = false) => {
@@ -97,12 +97,13 @@ export function mountSideBoard(host: CodingWorkbenchHost): void {
     const task = state.kind === "loading" ? undefined : state.view?.tasks.find(one => one.id === id);
     return task?.state === "waiting" && task.attempt?.session_id === answer?.session?.session_id ? task.attempt?.run_id : undefined;
   };
-  const open = (task: string, asks = asking(task)) => { opening = { request: ask({ kind: "open", task, asks }, true), task, asks }; };
+  const go = (kind: "open" | "source", task: string, asks?: string) => { opening = { request: ask({ kind, task, ...(kind === "open" ? { asks } : {}) }, true), kind, task, asks }; };
+  const open = (task: string) => go("open", task, asking(task));
   const watch = () => { asked = ask({ kind: "watch", known: answer }); };
   const draw = () => {
     // Not answered yet is not "no tasks": nothing is said until the conversation says whose board it is.
     if (context && !answer) { paintBoard(place, ""); return; }
-    if (answer?.session) drawTasks(place, state, opened, hand, answer.running, answer.current ?? undefined);
+    if (answer?.session) { const { sources } = answer; drawTasks(place, state, opened, hand, answer.running, answer.current ?? undefined, task => sources[task.id]); }
     else paintBoard(place, `<p class="mw-tasks__notice">${t(context ? "coding.tasks.none" : "coding.tasks.no-conversation")}</p>`);
   };
   const follow = () => {
@@ -130,12 +131,12 @@ export function mountSideBoard(host: CodingWorkbenchHost): void {
       }
       if (shown) watch();
     } else if (message.type === "molis:side-context-result" && message.request_id === opening?.request) {
-      const { task, asks } = opening!;
+      const { kind, task, asks } = opening!;
       opening = undefined;
-      if (message.stale) open(task, asks);
+      if (message.stale) go(kind, task, asks);
     }
   };
-  boardActions(place, scope, () => opened, () => hand, { redraw: draw, open: task => open(task), readAgain: () => board?.readAgain(), goOn: () => ask({ kind: "go-on" }, true),
+  boardActions(place, scope, () => opened, () => hand, { redraw: draw, open, openSource: task => go("source", task), readAgain: () => board?.readAgain(), goOn: () => ask({ kind: "go-on" }, true),
     change: change => request<AgentBoardChangeResult>("POST", "/sessions/" + encodeURIComponent(context!.object_ref.id) + "/steps", { change }) });
   scope.own(messages.listen(receive));
   scope.whenVisible(signal => {

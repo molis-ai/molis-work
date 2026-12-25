@@ -63,6 +63,8 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "pending_contr
   project_ref: LocalHostProjectReference;
   /** The person named this work themselves: an automatic title never replaces theirs. */
   renamed?: true;
+  /** Its title is still the words it was asked with, until the text model or the person names it: the conversation's own, so no plugin is given them. */
+  title_is_words?: true;
   /**
    * Set when the automatic title is a model answer kept although it is not all it was asked to be (decision 70): no structured `title`
    * field came back (`structure_invalid`), or the reply was cut off. Cleared when the person renames the work. Never shown as the title.
@@ -412,11 +414,11 @@ export class AssistantStore extends AssistantStoreEntries {
     return row && readStoredWork(row.body);
   }
 
-  create(input: { handoff?: StoredWork["handoff"]; character?: AssistantCharacter; actor_id: string; title: string; scope: PartitionId; scope_title?: string; origin: AssistantSurfaceRef | null; project_ref: LocalHostProjectReference; executor?: AssistantExecutor;
+  create(input: { title_is_words?: true; handoff?: StoredWork["handoff"]; character?: AssistantCharacter; actor_id: string; title: string; scope: PartitionId; scope_title?: string; origin: AssistantSurfaceRef | null; project_ref: LocalHostProjectReference; executor?: AssistantExecutor;
     report?: StoredWork["report"]; delegated_by?: StoredWork["delegated_by"]; work_item_id?: string; serves?: StoredWork["serves"]; line_event?: true; scheduled_by?: string; told_as?: StoredWork["told_as"]; arrangement?: StoredWork["arrangement"]; handed_by?: string; handed_for?: StoredWork["handed_for"] }): StoredWork {
     const at = this.now().toISOString();
     if (input.project_ref.project_id !== input.scope) throw assistantErrors.scope("Work partition does not match project", { key: "common.error.forbidden" });
-    const work: StoredWork = { work_id: `work-${randomUUID()}`, revision: 1, title: input.title, scope: { kind: "project", project_id: input.scope }, origin: input.origin ? structuredClone(input.origin) : null,
+    const work: StoredWork = { work_id: `work-${randomUUID()}`, revision: 1, title: input.title, ...(input.title_is_words ? { title_is_words: true as const } : {}), scope: { kind: "project", project_id: input.scope }, origin: input.origin ? structuredClone(input.origin) : null,
       ...(input.character ? { character: structuredClone(input.character) } : {}),
       ...(input.scope_title ? { scope_title: input.scope_title } : {}),
       ...(input.report ? { report: structuredClone(input.report) } : {}),
@@ -468,7 +470,7 @@ export class AssistantStore extends AssistantStoreEntries {
   }
 
   /** Optimistic: a caller holding an older revision gets a conflict instead of overwriting a newer change. */
-  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "terminal_hidden" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "held_drafts" | "archived" | "executor" | "pending_handover" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "stopped_reply" | "serves" | "line_event" | "ask_each_step" | "handoff_preview">>, touch = true): StoredWork {
+  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "title_is_words" | "terminal_hidden" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "held_drafts" | "archived" | "executor" | "pending_handover" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "stopped_reply" | "serves" | "line_event" | "ask_each_step" | "handoff_preview">>, touch = true): StoredWork {
     const current = this.get(actorId, workId);
     if (expected !== null && current.revision !== expected) throw assistantErrors.conflict("Work revision changed", { key: "workbench.assistant.error.refresh-work" });
     if (Object.hasOwn(patch, "session_id")) {
@@ -563,6 +565,15 @@ export class AssistantStore extends AssistantStoreEntries {
     const rows = last === undefined ? this.db.prepare("SELECT body FROM assistant_rounds WHERE work_id=? ORDER BY position").all(workId)
       : this.db.prepare("SELECT body FROM assistant_rounds WHERE work_id=? ORDER BY position DESC LIMIT ?").all(workId, last).reverse();
     return rows.map(row => JSON.parse(String(row.body)) as StoredRound);
+  }
+
+  /** The latest round of a work with a step that made this object or acted on it, as the round itself recorded it (`made`). */
+  actedIn(workId: string, subject: { kind: string; id: string }): string | undefined {
+    const rows = this.db.prepare("SELECT run_id, json_extract(body,'$.made') AS made FROM assistant_rounds WHERE work_id=? AND json_extract(body,'$.made') IS NOT NULL ORDER BY position DESC").iterate(workId);
+    for (const row of rows) {
+      if ((JSON.parse(String(row.made)) as StoredRoundResult[]).some(item => item.subject.kind === subject.kind && item.subject.id === subject.id)) return String(row.run_id);
+    }
+    return undefined;
   }
 
   /** A saved work or delegated part may have jobs on its graph when the Host starts. */

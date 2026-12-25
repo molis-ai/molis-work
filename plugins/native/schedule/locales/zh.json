@@ -101,6 +101,8 @@
     "schedule.error.sync-task-active": "这台电脑正开着它，先停用再同步",
     "schedule.notification.operation-succeeded": "{plugin}：{title}",
     "schedule.notification.operation-failed": "{plugin}：{title}没有办成",
+    "schedule.notification.operation-unsure": "{plugin}：不知道{title}办成没有",
+    "schedule.notification.operation-unsure-body": "它先停着。去那边看一眼，再选跳过还是重试",
     "schedule.notification.operation-ended": "跑完了，它没有留下说明",
     "schedule.read-group.tasks.title": "定时",
     "schedule.read-group.tasks.description": "本项目定好要办的事、写给助理的原话，以及其他插件定时要做的和交给它们的内容",
@@ -155,7 +157,7 @@
     "schedule.notification.kind-done": "跑完了",
     "schedule.notification.kind-done-about": "定时办的事办完了",
     "schedule.notification.kind-failed": "没跑成",
-    "schedule.notification.kind-failed-about": "到点没办成，或者错过了时间",
+    "schedule.notification.kind-failed-about": "到点没办成、不知道办成没有，或者错过了时间",
     "schedule.notification.task-failed": "「{title}」没有办成",
     "schedule.notification.missed": "「{title}」错过了",
     "schedule.notification.missed-last": "错过 {count} 次，最近一次是 {at}"

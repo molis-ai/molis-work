@@ -19,10 +19,12 @@ const boolean = { type: "boolean" } as const;
 /** A row's revision: 1 when created, one more with every write. The uncategorized category is 0 until its colour is first changed. */
 const revision = { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER } as const;
 const date = { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" } as const;
-const minute = nullable({ type: "integer", minimum: 0, maximum: 1439 });
-const reminder = nullable({ type: "integer", minimum: 0, maximum: 10_080 });
+const minute = { ...nullable({ type: "integer", minimum: 0, maximum: 1439 }), description: "Minutes after midnight, 600 for 10:00." } as const;
+const reminder = { ...nullable({ type: "integer", minimum: 0, maximum: 10_080 }), title: "Minutes ahead to remind", title_text: { key: "jelly.field.reminder" } } as const;
+/** The rule as a field of an entry: what the person confirms names it as the form does. */
+const repeats = { ...rule, title: "Repeats", title_text: { key: "jelly.field.repeat" } } as const;
 const title = { type: "string", minLength: 1, pattern: "\\S" } as const;
-const kind = { enum: ["task", "event"] } as const;
+const kind = { oneOf: [{ const: "task", title: "Task", title_text: { key: "jelly.kind.task" } }, { const: "event", title: "Event", title_text: { key: "jelly.kind.event" } }] } as const;
 /** Null follows the clock of whichever computer shows it. */
 const timeZone = nullable(text);
 const scope = { enum: ["onlyThis", "thisAndFuture", "all"], description: "Use onlyThis for the occurrence on original_date, thisAndFuture for that occurrence and later ones, or all for the entire series." } as const;
@@ -50,8 +52,8 @@ const occurrencePatch = { title, ...sharedScheduleFields } as const;
 const entryInputFields = { id: entryId, ...occurrencePatch, time_zone: timeZone } as const;
 const itemInput = object({ ...entryInputFields, completed: boolean }, ["title", "start_date"]);
 const itemPatch = object({ ...occurrencePatch, time_zone: timeZone, completed: boolean }, []);
-const seriesInput = object({ ...entryInputFields, rule }, ["title", "start_date", "rule"]);
-const seriesPatch = object({ ...occurrencePatch, rule, time_zone: timeZone, completed: boolean }, []);
+const seriesInput = object({ ...entryInputFields, rule: repeats }, ["title", "start_date", "rule"]);
+const seriesPatch = object({ ...occurrencePatch, rule: repeats, time_zone: timeZone, completed: boolean }, []);
 export type JellySeriesPatch = InferActionInput<typeof seriesPatch>;
 const changeEntriesInput = object({ entries: { type: "array", items: id, minItems: 1, uniqueItems: true }, change: { enum: ["complete", "reopen", "delete", "move"] }, start_date: date, scope: { enum: ["onlyThis", "thisAndFuture"] } }, ["entries", "change"]);
 type ChangeEntriesInput = InferActionInput<typeof changeEntriesInput>;
@@ -198,19 +200,19 @@ export const jellyActions = {
   note: define<{ note: JellyNote }>()("note.get", "读取一篇随手记", "Read a note's complete plain text or Markdown and its revision by ID.", "query", JELLY_NOTE_SUBJECT_KIND,
     object({ id }), object({ note: noteSchema })),
   // A new entry can be taken back while unchanged using the one-time creation_token this call issues (Decision 88 / Ruling 28 D1, C-08).
-  createItem: define<{ item: JellyItem; creation_token: string }>()("item.create", "新建日程", "Create a one-off event or task. Omit both times for an all-day item. The time zone defaults to the device's. Keep the single-use creation_token to undo creation while the item is unchanged.", "local_write", JELLY_ITEM_SUBJECT_KIND,
+  createItem: define<{ item: JellyItem; creation_token: string }>()("item.create", "新建日程", "Create a one-off event or task. Omit both times for an all-day item. A start_time alone makes it an hour long. The time zone defaults to the device's. Keep the single-use creation_token to undo creation while the item is unchanged.", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ item: itemInput }), object({ item: itemSchema, creation_token: creationToken }),
     { ...changed("item"), intake: JELLY_ENTRY_INTAKE, invalidates: calendarTopics, undo: { capability_id: "jelly.item.discard", input: { id: "item.id", creation_token: "creation_token" } } }),
   discardItem: define<{ ok: true }>()("item.discard", "撤销新建日程", "Undo creation of an unchanged one-off item using its ID and the single-use creation_token from jelly.item.create. Changed items and requests with invalid or spent tokens are refused.", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ id, creation_token: creationToken }), object({ ok: { const: true } }), { effect: "local_write", invalidates: calendarTopics }),
-  updateItem: define<{ item: JellyItem }>()("item.update", "修改日程", "Patch the current one-off item or mark it completed. Changing only start_date moves the entire date range.", "local_write", JELLY_ITEM_SUBJECT_KIND,
+  updateItem: define<{ item: JellyItem }>()("item.update", "修改日程", "Patch the current one-off item or mark it completed. Changing only start_date moves the entire date range. Give start_time and end_time together.", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ id, patch: itemPatch }), object({ item: itemSchema }), { ...changed("item"), invalidates: calendarTopics }),
   deleteItem: define<{ restore: JellyRestoreRows }>()("item.delete", "删除日程", "Delete one nonrecurring item. Keep the restore receipt for jelly.restore.", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ id }), object({ restore: rowsSchema }), { effect: "local_write", undo: restoreUndo, invalidates: calendarTopics }),
-  createSeries: define<{ series: JellySeries }>()("series.create", "新建重复日程", "Create a series that repeats by day, week, month, quarter or year from start_date on. Omit time_zone to follow the clock of the computer that shows it. The start and end dates give the length of each occurrence.", "local_write", JELLY_ITEM_SUBJECT_KIND,
+  createSeries: define<{ series: JellySeries }>()("series.create", "新建重复日程", "Create a series that repeats by day, week, month, quarter or year from start_date on. Omit time_zone to follow the clock of the computer that shows it. The start and end dates give the length of each occurrence. A start_time alone makes it an hour long.", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ series: seriesInput }), object({ series: seriesSchema }), { ...changed("series"), invalidates: calendarTopics }),
   updateSeries: define<{ series: JellySeries; ended: JellySeries | null }>()("series.update", "修改重复日程",
-    "Use original_date and scope to change one occurrence, this and following occurrences, or the whole series. A new rule or time zone applies to following occurrences or all, never to one. When split, series is the new series and ended is the original through the preceding day. Mark completion only with onlyThis.", "local_write", JELLY_ITEM_SUBJECT_KIND,
+    "Use original_date and scope to change one occurrence, this and following occurrences, or the whole series. A new rule or time zone applies to following occurrences or all, never to one. Give start_time and end_time together. When split, series is the new series and ended is the original through the preceding day. Mark completion only with onlyThis.", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ id, original_date: date, scope, patch: seriesPatch }), object({ series: seriesSchema, ended: nullable(seriesSchema) }), { ...changed("series"), invalidates: [] }),
   deleteSeries: define<{ series: JellySeries | null; restore: JellyRestoreReceipt }>()("series.delete", "删除重复日程",
     "Delete one occurrence, this and following occurrences, or the entire series. Returns the remaining series or null if none remains. Keep the restore receipt for jelly.restore.", "local_write", JELLY_ITEM_SUBJECT_KIND,
@@ -241,9 +243,17 @@ const homeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 /** Moving only the start of an entry moves its end with it. */
 const shiftEnd = (before: { start_date: string; end_date: string }, patch: { start_date?: string; end_date?: string }) =>
   patch.start_date === undefined || patch.end_date !== undefined ? {} : { end_date: jellyAddDays(before.end_date, jellyDaysBetween(before.start_date, patch.start_date)) };
+/** How long an entry is that says only when it begins, as in the page's own form. */
+const HOUR = 60;
+/** An hour from 23:30 ends the next day, unless the last day is given too. */
+const entryEnd = ({ start_date, end_date, start_time, end_time }: { start_date: string; end_date?: string; start_time?: number | null; end_time?: number | null }) => {
+  const end = end_time ?? (start_time == null ? null : start_time + HOUR);
+  if (end === null || end < 1440) return { end_date: end_date ?? start_date, end_time: end };
+  return end_date === undefined ? { end_date: jellyAddDays(start_date, 1), end_time: end - 1440 } : { end_date, end_time: 1439 };
+};
 const newEntryBase = (input: { id?: string; title: string; kind?: "task" | "event"; category_id?: string; notes?: string; start_date: string; end_date?: string; start_time?: number | null; end_time?: number | null; reminder_minutes?: number | null; time_zone?: string | null }, now: string) => ({
   id: input.id ?? randomUUID(), title: input.title.trim(), kind: input.kind ?? "task", category_id: input.category_id ?? JELLY_UNCATEGORIZED_ID, notes: input.notes ?? "",
-  start_date: input.start_date, end_date: input.end_date ?? input.start_date, start_time: input.start_time ?? null, end_time: input.end_time ?? null, reminder_minutes: input.reminder_minutes ?? null,
+  start_date: input.start_date, start_time: input.start_time ?? null, ...entryEnd(input), reminder_minutes: input.reminder_minutes ?? null,
   time_zone: input.time_zone === undefined ? homeZone() : input.time_zone, revision: 1, created_at: now, updated_at: now,
 });
 type WriteRunner = <T>(run: (store: JellyStore, now: string) => T) => Promise<T>;

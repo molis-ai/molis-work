@@ -3,7 +3,7 @@ export * from "./manifest.js";
 export { JELLY_ITEM_SUBJECT_KIND, JELLY_NOTE_SUBJECT_KIND, JELLY_STYLES, JELLY_UI_CONTRIBUTION_ID, jellyUiContribution } from "./ui.js";
 export { changeJellySeries, compareJellyOccurrences, isJellyFailure, JELLY_UNCATEGORIZED_ID, jellyAddDays, jellyAssert, jellyDate, jellyErrors, jellyOccurrences, jellyOccurs, occurrenceOf, validateJellyEntry, validateJellySeries } from "./calendar.js";
 export type { JellyCategoryIds, JellySeriesChange, JellySeriesScope } from "./calendar.js";
-export { decodeJellyRow, encodeJellyRow, JELLY_DATABASE, JELLY_TABLES, JELLY_UNCATEGORIZED, jellyCollection, JellyStore, jellyRowColumns, jellySync, jellyTracking, otherEntryKind, rollJellySeriesOverview, updateJellyOverview, validateJellyRow } from "./store.js";
+export { decodeJellyRow, encodeJellyRow, JELLY_DATABASE, JELLY_TABLES, JELLY_UNCATEGORIZED, jellyCollection, jellyDue, JellyStore, jellyRowColumns, jellySync, jellyTracking, otherEntryKind, rollJellySeriesOverview, updateJellyOverview, validateJellyRow } from "./store.js";
 export type { JellyRowKind, JellyRows, JellyStores } from "./store.js";
 export * from "./plugin.js";
 export { createJellyActionHandlers, createJellyContentHandlers, createJellySearchHandlers, JELLY_ACTION_PERMISSIONS, JELLY_ACTIONS, JELLY_READ, JELLY_WRITE, jellyActions, jellyContentActions, jellyNoteTitle, jellySearchActions } from "./actions.js";

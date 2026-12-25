@@ -55,6 +55,10 @@ test("UPP-15 Jelly is a partition plugin with eighteen typed actions and no mode
   await assert.rejects(f.service.invoke({ ...f.caller, permissions: ["jelly:write"] }, a.saveNote, { title: "denied" }), { code: "actions.forbidden" });
   await assert.rejects(f.bound.invoke(a.createItem, { item: { title: "bad", start_date: "2026-02-30" } }), { code: "jelly.invalid" });
   // W1-b: an actor in the input is dropped before the handler, so the entry is the caller's own and names no "x".
+  // 125-5: "at ten" says no end. It was refused, and whoever asked could not tell why.
+  const at = async (start_time: number) => (await f.bound.invoke(a.createItem, { item: { title: "at", start_date: "2026-09-02", start_time } })).item;
+  const ends = ({ end_date, end_time }: { end_date: string; end_time: number | null }) => [end_date, end_time];
+  assert.deepEqual([ends(await at(600)), ends(await at(1410))], [["2026-09-02", 660], ["2026-09-03", 30]]);
   const named = await f.bound.invoke(a.createItem, { item: { title: "named", start_date: "2026-09-01" }, actor_id: "forged-actor" } as never);
   assert.doesNotMatch(JSON.stringify(named), /forged-actor/u);
   await f.bound.invoke(a.saveNote, { title: "Home A", body: "private" });

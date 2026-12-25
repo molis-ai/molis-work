@@ -427,16 +427,19 @@ const define = <const S extends ActionSchema>(capability: string, operation: Act
 
 const followUpsOutput: ActionSchema = { type: "object", properties: { followups: { type: "array", title: "Scheduled turns for this work", items: { type: "object" } } }, required: ["followups"] };
 
-const defineFollowUp = <const S extends ActionSchema>(capability: string, operation: ActionShape, title: string, description: string, input: S) =>
-  define(capability, operation, title, description, input, followUpsOutput);
+/** `title_key`: what the person is asked to approve, in their language. */
+const defineFollowUp = <const S extends ActionSchema>(capability: string, operation: ActionShape, title: string, title_key: string, description: string, input: S) => {
+  const made = define(capability, operation, title, description, input, followUpsOutput);
+  return { ...made, action: { ...made.action, title_text: { key: title_key } } };
+};
 
 /** Timed rounds of a work: “每天六点汇总今天的工作”. They run only while Molis Work runs here; missed times are not replayed. */
 export const ASSISTANT_FOLLOW_UP_ACTIONS = {
-  list: defineFollowUp("assistant.followups.list", "query", "List scheduled turns", "List scheduled turns for this work, their instructions, next run and previous outcome (started, missed, skipped or failed).", { type: "object", properties: {} }),
-  add: defineFollowUp("assistant.followups.add", "local_write", "Add scheduled turn",
-    "Schedule a turn for this work at the person’s request. Use text as the new task at the exact time at, with an explicit time zone offset. Set repeat for a turn by day, week, month, quarter or year, always at the same local time. Molis Work must be running here then. Missed runs are reported and never replayed automatically. Use the person’s wording for label.",
+  list: defineFollowUp("assistant.followups.list", "query", "List scheduled turns", "workbench.capability-library.system-assistant-rules--assistant-followups-list.title", "List scheduled turns for this work, their instructions, next run and previous outcome (started, missed, skipped or failed).", { type: "object", properties: {} }),
+  add: defineFollowUp("assistant.followups.add", "local_write", "Add scheduled turn", "workbench.capability-library.system-assistant-rules--assistant-followups-add.title",
+    "Come back to this same conversation at a time, at the person’s request: text is sent here then as its next turn, at the exact time at, with an explicit time zone offset. This is the way when they want to be told here later. A scheduled task opens a conversation of its own instead. Set repeat for a turn by day, week, month, quarter or year, always at the same local time. Molis Work must be running here then. Missed runs are reported and never replayed automatically. Use the person’s wording for label.",
     addFollowUpInput),
-  remove: defineFollowUp("assistant.followups.remove", "local_write", "Cancel scheduled turn", "Cancel a scheduled turn for this work. Use a followup_id returned by assistant.followups.list.",
+  remove: defineFollowUp("assistant.followups.remove", "local_write", "Cancel scheduled turn", "workbench.capability-library.system-assistant-rules--assistant-followups-remove.title", "Cancel a scheduled turn for this work. Use a followup_id returned by assistant.followups.list.",
     { type: "object", required: ["followup_id"], properties: { followup_id: { type: "string", title: "Follow-up ID" } } }),
 } as const;
 

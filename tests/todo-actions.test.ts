@@ -472,6 +472,13 @@ test("quick entry keeps only dates that hold up: words really in the line, a day
   assert.deepEqual(read.parts.map(part => [part.field, part.date]), [["due_date", "2026-10-02"]]);
 });
 
+test("125-5 quick entry takes an hour as models write it, and shows the answer instead of making up nine o'clock when it cannot be read", () => {
+  const now = new Date(2026, 8, 28, 10, 30), line = "明天早上8点半提醒我交费";
+  const read = (time: string) => readQuickDates(datesReply({ phrase: "明天早上8点半提醒我", when: { kind: "days", offset: 1, time }, remind: true }), line, now, "as it came");
+  for (const time of ["08:30", "8:30", "08:30:00"]) assert.deepEqual(read(time).parts.map(part => [part.date, part.time]), [["2026-09-29", "08:30"]], time);
+  for (const time of ["早上八点半", "25:00"]) assert.deepEqual(read(time), { parts: [], raw_reply: "as it came" }, time);
+});
+
 test("date arithmetic: each kind of expression counted from the anchor's wall clock, with no calendar overflow", () => {
   const monday = new Date(2026, 8, 28, 10, 30), sunday = new Date(2026, 8, 27, 16, 0);
   const day = (when: Record<string, unknown>, anchor = monday) => {

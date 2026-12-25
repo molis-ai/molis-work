@@ -1,5 +1,5 @@
 import type { PersonNotification } from "@molis-ai/molis-work-contracts/services/notifications";
-import { noticeFrom, renderNoticeBanner } from "../../notification-parts.js";
+import { noticePlace, renderNoticeBanner } from "../../notification-parts.js";
 import { glyphOf } from "./glyph.js";
 
 const SHOWN_MS = 6000, LOOK_MS = 300;
@@ -37,7 +37,7 @@ export function createBannerPlace(signal?: AbortSignal) {
 
 /** Banners of notifications: each is shown by the one window that claimed it, and only while it is still news there. */
 export function createBanners(page: {
-  readonly signal: AbortSignal; items(): readonly PersonNotification[]; inFront(notice: PersonNotification): boolean;
+  readonly signal: AbortSignal; here(): string; items(): readonly PersonNotification[]; inFront(notice: PersonNotification): boolean;
   change<T>(body: object): Promise<T>; go(notice: PersonNotification): void;
 }) {
   const place = createBannerPlace(page.signal);
@@ -52,7 +52,7 @@ export function createBanners(page: {
     if (!now) { next(); return; }
     // It may be dealt with, or come into view, while the banner is up: then it stands in the way of the very thing it is about.
     looking = window.setInterval(() => { if (!news(now)) place.close(); }, LOOK_MS);
-    place.show({ from: noticeFrom(now), text: now.text, detail: now.detail }, glyphOf(now), () => page.go(now), () => { clearInterval(looking); next(); });
+    place.show({ from: noticePlace(now, page.here()), text: now.text, detail: now.detail }, glyphOf(now), () => page.go(now), () => { clearInterval(looking); next(); });
   };
   return async (due: readonly PersonNotification[]) => {
     if (document.hidden) return;

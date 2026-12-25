@@ -23,7 +23,9 @@ function drawRow(row: HTMLElement, item: ListItem, waits: boolean): void {
 const refreshers = new WeakMap<GitPage, (() => void)[]>();
 
 /** Puts the three groups of changes in the list, keeping the rows that are still there (and their focus and picks). */
-export function paint(page: GitPage): void {
+export const paint = (page: GitPage): void => page.rowsSettled(page.drawRows ??= () => drawRows(page));
+
+function drawRows(page: GitPage): void {
   const view = page.view;
   if (!view) return;
   const wanted = new Map(page.changeRows.map(item => [changeId(item.path, sideOf(item.kind)), item]));
@@ -209,7 +211,9 @@ export async function refresh(page: GitPage, then?: () => void): Promise<void> {
     page.q("[data-git-quiet]").hidden = true;
     page.status.textContent = "";
     paint(page);
-    page.landed = new Set();
+    // What landed is marked as its row is drawn.
+    const { landed } = page;
+    page.rowsSettled(() => { if (page.landed === landed) page.landed = new Set(); });
     page.hooks.readPulls();
     const next = page.afterRead; page.afterRead = null;
     if (next) next();

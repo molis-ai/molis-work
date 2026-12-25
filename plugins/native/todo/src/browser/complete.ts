@@ -27,6 +27,13 @@ export function installComplete(page: TodoPage): void {
   const stepOut = async (id: string, row: HTMLElement) => {
     // The tick is seen before the row moves.
     if (!isCraftStill()) await pause(motionDuration("--dur-arrive", 320));
+    // Its neighbours do not move from under a press either. A page that is gone draws nothing, and its press is over.
+    const { signal } = page.host.scope;
+    await new Promise<void>(resolve => {
+      const over = () => { signal.removeEventListener("abort", over); resolve(); };
+      signal.addEventListener("abort", over);
+      if (signal.aborted) over(); else page.settled(over);
+    });
     if (!page.host.scope.alive || !row.isConnected) return;
     // Read after the pause: another row may have left meanwhile.
     const all = [...el.rowsEl.querySelectorAll<HTMLElement>("[data-todo-row]")];

@@ -96,7 +96,7 @@ export function installQuick(page: TodoPage): void {
       const viewName = page.$(`[data-todo-view="${viewKey}"]`).dataset.todoViewLabel ?? "";
       page.showNote(shown ? uiText.text("todo.note.added", { title }) : uiText.text("todo.note.added-in-view", { title, view: viewName }),
         { undo: undoOf(payload), ...(shown ? {} : { view: { key: viewKey, id: payload.item.id } }) });
-      arrive(el.rowsEl.querySelector<HTMLElement>(`[data-todo-row="${CSS.escape(payload.item.id)}"]`));
+      page.settled(() => arrive(el.rowsEl.querySelector<HTMLElement>(`[data-todo-row="${CSS.escape(payload.item.id)}"]`)));
     } catch (error) { page.showFailure(error, uiText.text("todo.note.not-added")); }
     finally { page.setBusy(false); el.quickInput.focus(); }
   };

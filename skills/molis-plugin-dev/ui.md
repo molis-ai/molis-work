@@ -10,6 +10,8 @@ Take related behaviors from `@molis-ai/molis-work-plugin-sdk/ui`. For example, `
 
 For a multi-select listbox, bind `bindListboxSelection` from `/ui` once with `host.scope.signal`, a stable key for each option and a single `Set<string>` for the page. Call the returned function after changing or filtering the rows. Use `onChange` to update the selection bar and `open` to save edits before showing another record. The frame handles ordinary arrow keys. Keep tree grids and editors in charge of their own keys.
 
+A refresh can arrive while the person holds a row down. The browser sends no click for a row that is replaced, or that moves from under the pointer. Create `afterPress(target => list.contains(target), host.scope.signal)` from `/browser` once, and pass it one draw function that reads the current state. It draws at once, or after the press. Code that needs the new rows goes through it as well.
+
 After rows move, `await waitForMotion(list)` from `/browser` lets the current animations finish or stop before a redraw. The page chooses where focus goes and how to undo the action. Use the write result to decide what succeeded.
 
 In an editor that saves by itself, never freeze the page during a write. `createPageWork` from `/page-work` queues writes and openings, leaves a model's answer running beside them, lets a later choice supersede one still being read and shows the wait on the pressed button alone. `followSave` from the same entry keeps the save line: silent at rest, and a failure is retried in place.

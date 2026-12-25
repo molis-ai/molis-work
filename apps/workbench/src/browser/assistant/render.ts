@@ -57,14 +57,16 @@ export function createSummary({ pickable, api, adoptView, takeBackMemory, keepMe
     const jobs = work && session.view!.jobs ? session.view!.jobs : [];
     const unsettled = work && session.view!.unsettled ? session.view!.unsettled : [];
     const kept = work && session.view!.memory_changes ? session.view!.memory_changes : [];
+    // What the latest round was given counts too: the block beside the conversation lists it.
+    const latest = work ? session.view!.rounds.at(-1) : undefined;
+    const memorySignature = JSON.stringify([work?.work_id, kept.map((m) => [m.change_id, m.state]), latest?.memories_used ? [latest.run_id, latest.memories_used.used.map((one) => one.memory_id)] : null]);
+    if (node.dataset.memorySignature && node.dataset.memorySignature !== memorySignature && JSON.parse(node.dataset.memorySignature)[0] === work?.work_id)
+      document.dispatchEvent(new CustomEvent("molis-work:memory-changed", { detail: { work_id: work!.work_id } }));
+    node.dataset.memorySignature = memorySignature;
     const signature = JSON.stringify([work?.work_id, results.map((o) => [o.subject.id, o.state, o.title, o.current_revision]), undoable.map((u) => [u.undo_id, u.state, u.detail]),
       jobs.map((j) => [j.node_id, j.state]), unsettled.map((u) => [u.change_id, u.state, u.detail]), kept.map((m) => [m.change_id, m.state, m.undoable, m.text, mayComeBack(m)])]);
     if (node.dataset.signature === signature) return;
     node.dataset.signature = signature;
-    const memorySignature = JSON.stringify([work?.work_id, kept.map((m) => [m.change_id, m.state])]);
-    if (node.dataset.memorySignature && node.dataset.memorySignature !== memorySignature && JSON.parse(node.dataset.memorySignature)[0] === work?.work_id)
-      document.dispatchEvent(new CustomEvent("molis-work:memory-changed", { detail: { work_id: work!.work_id } }));
-    node.dataset.memorySignature = memorySignature;
     kit.keepFocus(node.parentElement!, () => {
       const made = results.map((o) => pickable(kit.objectCard(o, "done"), o, kit.objectTitle(o))), fixed = made.filter((_, i) => results[i].subject.kind === ARTIFACT_SUBJECT_KIND);
       const changes = undoable.slice().reverse().map((change) => kit.card({ icon: change.state === "undone" ? "undo" : "edit", tone: change.state === "failed" ? "blocked" : "",

@@ -7,6 +7,7 @@ import {
   type MemoryChangeResult, type MemoryEvidence, type MemoryLedgerPort, type MemoryMetaRecord,
   type MemorySource, type MemoryWriteResult,
 } from "@molis-ai/molis-work-contracts/services/memory";
+import { ERASED_MARK, withoutPassages } from "@molis-ai/molis-work-contracts/services/memory-erase";
 import { changeView, disableEarlierContentUndo, EXPLICIT_SOURCES, fromEntryMeta, isExpired, memoryActor, toEntryMeta } from "./facts.js";
 import type { MemoryPromotionApi } from "./forgetting.js";
 import type { MemoryOperations, MemoryPurgeTarget } from "./operations.js";
@@ -17,8 +18,6 @@ import { covers, sameSpaces } from "./spaces.js";
 import { isErrorCode, memoryErrors, optSignal, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller } from "./support.js";
 import { sameRestatement } from "./text.js";
 
-/** What replaces a passage the person had erased: the same everywhere, so it says nothing about what was there. */
-export const ERASED_MARK = "••••";
 
 /** The duplicate's existing state is authoritative for the person and for the Agent's receipt. */
 export function memoryDuplicateState(item: Pick<MemoryMetaRecord, "expires_at" | "state">, now: Date) {
@@ -127,7 +126,7 @@ export function createMemoryEdits(ports: {
             if (request.character) ports.ledger.noteCharacter({ character_id: request.character.id, title: request.character.title });
             ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "edited", by, at });
             disableEarlierContentUndo(ports.ledger, entry.memory_id, entry.version);
-            return ports.record(caller, { kind: "spaces", spaces: next, memory_id: entry.memory_id, text: entry.text, by, rule: null, reason: null, applied_version: entry.version,
+            return ports.record(caller, { kind: "spaces", spaces: next, character_id, memory_id: entry.memory_id, text: entry.text, by, rule: null, reason: null, applied_version: entry.version,
               undo: { action: "restore", version: before, spaces: located.entry.version === before ? located.meta.spaces : [] } });
           });
           return { memory: ports.scopes.item(caller, { entry, meta: fromEntryMeta(entry)! }), change: changeView(change) };
@@ -175,7 +174,7 @@ export function createMemoryEdits(ports: {
             ports.operations.committed(caller, mark, { memory_id: entry.memory_id, version: entry.version });
             ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "restored", by, at });
             if (!undoing) disableEarlierContentUndo(ports.ledger, entry.memory_id, entry.version);
-            return ports.record(caller, { kind: "restored", spaces: entry.meta.applies_when!.spaces!, memory_kind: fromEntryMeta(entry)!.kind, memory_id: entry.memory_id, text: entry.text, by, rule: null,
+            return ports.record(caller, { kind: "restored", spaces: entry.meta.applies_when!.spaces!, character_id: fromEntryMeta(entry)!.character_id, memory_kind: fromEntryMeta(entry)!.kind, memory_id: entry.memory_id, text: entry.text, by, rule: null,
               reason: tryUiText("workbench.memory.change.restored", { version: revision.version }) ?? `Restored to version ${revision.version}`,
               applied_version: entry.version, undo: undoing ? null : { action: "restore", version: baseVersion } });
           });
@@ -319,8 +318,7 @@ export function createMemoryErase(ports: {
       if (!passages.length || passages.some(one => !one || one === ERASED_MARK)) throw memoryErrors.invalid("Missing original passage for erasure", { key: "workbench.memory.error.passage-required" });
       return erase(caller, request.memory_id, source => {
         if (passages.some(one => !source.entry.text.includes(one))) throw memoryErrors.invalid("Passage not found in memory", { key: "workbench.memory.error.passage-missing" });
-        // The longest first, so that none of them hides part of another.
-      }, text => [...passages].sort((a, b) => b.length - a.length).reduce((left, one) => left.split(one).join(ERASED_MARK), text));
+      }, text => withoutPassages(text, passages));
     },
   };
 }

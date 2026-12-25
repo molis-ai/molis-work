@@ -294,6 +294,11 @@ export interface AgentHandedFrom {
    * own settings; here only whose part it is is kept.
    */
   taken_as?: string;
+  /**
+   * What that conversation answered to then, by the ids of `AgentHandoutsPort.answersTo`: once it is deleted, what was chosen for it holds here
+   * until this one is chosen for, and while it cannot be told of it holds beside this one's.
+   */
+  answers_to?: readonly string[];
 }
 
 /** A plugin's conversation as this process holds it now, for a check that reads in the tick it writes in. */
@@ -330,7 +335,8 @@ export interface AgentHandoutsPort {
   /**
    * The conversations of the person's a session answers to, the nearest first, as far up as is loaded: a sub-task and a part that was handed
    * out are of the one they work for; one another plugin took has a page of its own there, and answers to both. Each by the ids to look for
-   * it under: the one it began with, which going on in a new session does not change, then those of what it branched off.
+   * it under: the one it began with, which going on in a new session does not change, then those of what it branched off, or was taken from
+   * and outlived.
    */
   answersTo(session_id: string): readonly (readonly string[])[];
   /** Say whose part this conversation is, before anything of it runs. */

@@ -16,10 +16,13 @@ let board: MemoryBoard | undefined, failure: unknown, reading: Promise<void> | u
 /** Something changed the memories elsewhere: a conversation, the settings, or another window while this one was behind. */
 export function watchElsewhere(): void {
   const again = () => { if (board) void store.load(); };
-  document.addEventListener("molis-work:memory-changed", again);
+  document.addEventListener("molis-work:memory-changed", event => { if (!ours(event)) again(); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) again(); });
 }
 const changed = () => { for (const listener of [...listeners]) listener(); };
+/** Said to the conversations and the settings after a change made here, which is read again here already. */
+const tellElsewhere = () => document.dispatchEvent(new CustomEvent("molis-work:memory-changed", { detail: { from: "memory" } }));
+export const ours = (event: Event): boolean => (event as CustomEvent<{ from?: string }>).detail?.from === "memory";
 
 export const store = {
   get board() { return board; },
@@ -58,19 +61,25 @@ let places: string[] = [];
 
 const failed = (error: unknown) => window.molisToast?.(molisWorkRequest.text(error), { tone: "error" });
 
+/** Each is forgotten by itself, so that each row brings back its own memory; several at once can all be brought back in one press too. */
 export async function forget(ids: readonly string[]): Promise<void> {
-  const rows = ids.flatMap(id => store.row(id) ?? []);
+  const rows = ids.flatMap(id => store.row(id) ?? []), gone: string[] = [];
   if (!rows.length) return;
   places = store.rows().map(row => row.memory_id);
-  try {
-    const answer = await send<MemoryForgetting>("/forget", { memory_ids: ids }), until = Date.parse(answer.until);
+  for (const row of rows) try {
+    const answer = await send<MemoryForgetting>("/forget", { memory_ids: [row.memory_id] }), until = Date.parse(answer.until);
     // The minute is the Host's: this page's clock only takes the row away with it.
     const timer = window.setTimeout(() => { leaving.delete(answer.forget_id); changed(); }, Math.max(0, until - Date.now()));
-    leaving.set(answer.forget_id, { id: answer.forget_id, rows, until, timer });
-    if (board) board = { ...board, rows: board.rows.filter(row => !ids.includes(row.memory_id)) };
+    leaving.set(answer.forget_id, { id: answer.forget_id, rows: [row], until, timer });
+    if (board) board = { ...board, rows: board.rows.filter(one => one.memory_id !== row.memory_id) };
+    gone.push(row.memory_id);
     changed();
-    window.molisAnnounce?.(say("workbench.memory-page.forgotten-n", { count: rows.length }));
-  } catch (error) { failed(error); void store.load(); }
+  } catch (error) { failed(error); void store.load(); break; }
+  if (!gone.length) return;
+  tellElsewhere();
+  const words = say("workbench.memory-page.forgotten-n", { count: gone.length });
+  if (gone.length === 1) window.molisAnnounce?.(words);
+  else window.molisToast?.(words, { undo: async () => { for (const id of gone) await takeBack(id); } });
 }
 
 export async function takeBack(id: string): Promise<void> {
@@ -83,6 +92,7 @@ export async function takeBack(id: string): Promise<void> {
     leaving.delete(one.id);
     if (board) board = { ...board, rows: [...board.rows, ...one.rows] };
     changed();
+    tellElsewhere();
     // Refused or unanswered, the row and its way back stay for the rest of the minute: the timer takes them away, as the Host does.
   } catch (error) { one.asked = false; failed(error); }
 }
@@ -92,12 +102,13 @@ interface Change { memory_id: string; action: string; [field: string]: unknown }
 export async function applyChange(body: Change, done?: string): Promise<MemoryChangeResult> {
   const result = await send<MemoryChangeResult>(body.action === "erase" ? "/erase" : "/change", body), undo = result.change.undoable ? result.change.change_id : undefined;
   void store.load();
+  tellElsewhere();
   if (done) window.molisToast?.(done, undo ? { undo: async () => { await undoChange(undo); } } : {});
   return result;
 }
 export const change = (body: Change, done?: string): Promise<MemoryChangeResult | undefined> => applyChange(body, done).catch(error => { failed(error); void store.load(); return undefined; });
 export async function undoChange(id: string): Promise<boolean> {
-  try { await send("/changes/" + encodeURIComponent(id) + "/undo", {}); void store.load(); return true; } catch (error) { failed(error); return false; }
+  try { await send("/changes/" + encodeURIComponent(id) + "/undo", {}); void store.load(); tellElsewhere(); return true; } catch (error) { failed(error); return false; }
 }
 
 export async function applyCards(body: MemoryCardChange, done?: string, undo?: MemoryCardChange): Promise<MemoryCardChangeResult> {

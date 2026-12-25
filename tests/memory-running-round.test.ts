@@ -4,7 +4,8 @@ import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MEMORY_PROVIDER_ID, memoryActions, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
-import { createMemoryTold, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
+import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { grantMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -41,6 +42,27 @@ async function round(t: TestContext, calls: readonly Parameters<typeof cogniaScr
   return { f, turns, start };
 }
 
+/** What a look-up's answer in these messages has in it: a tool's result, not what a round is given as it starts. */
+const looked = (messages: string) => (JSON.parse(messages) as { content: unknown }[]).some(({ content }) => Array.isArray(content) && content.some((one: { type?: string }) => one.type === "tool_result" && JSON.stringify(one).includes(BODY)));
+/** Work whose first step is given to a sub-task, which looks something up twice; before its second answer `first` runs, then what it found is forgotten. */
+async function handed(t: TestContext, plugin: string | null, child: string[], look: Parameters<typeof cogniaScriptedResponse>[0], seen = { parent: 0 }, first = async () => {}): Promise<Home> {
+  let kept = "";
+  const f: Home = await codingProductHost(t, async (request: CodingProviderRequest) => {
+    if (memorySelectionAnswer(request)) return cogniaScriptedResponse({ name: "submit_answer", input: { positions: [] } });
+    if (!request.tools?.length) return cogniaModelResponse("{}");
+    const messages = JSON.stringify(request.messages);
+    if (messages.includes("HELPER_LOOKS") && !request.tools.some(tool => tool.name === "delegate-work")) {
+      const at = child.push(messages);
+      if (at === 2) { await first(); await f.web.post("/api/memory/forget", { memory_ids: [kept], operation_id: randomUUID() }); }
+      return at < 4 ? cogniaScriptedResponse(look) : cogniaModelResponse("看过了。");
+    }
+    const character = /molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u.exec(JSON.stringify(request.system))?.[0];
+    return ++seen.parent === 1 ? cogniaScriptedResponse({ name: "delegate-work", input: { subagent: { instruction: "HELPER_LOOKS：看看记着什么", idempotencyKey: "looks", ...(plugin ? { character } : { background: true }) } } }) : cogniaModelResponse("好的。");
+  }, { memoryExtractAside: true });
+  kept = (await f.web.post<MemoryWriteResult>("/api/memory/items", { text: BODY, kind: "convention", spaces: [f.project.project_id], card_id: NOTICES })).memory!.memory_id;
+  return f;
+}
+
 for (const [what, close] of Object.entries(closing)) test(`${what} while a round carries it: the next request is without it, and the round finishes`, { timeout: 60_000 }, async t => {
   const call = { name: "read-capability", input: { capability_id: memoryActions.list.capability_id, provider_id: MEMORY_PROVIDER_ID, input: { query: "通知" } } };
   const { turns, start } = await round(t, [call, call], close), view = await start();
@@ -56,17 +78,51 @@ for (const [what, close] of Object.entries(closing)) test(`${what} after the rou
   assert.equal((await start()).phase, "completed");
 });
 
-test("what the AI changes itself, or the person changes in words only, does not stop its round; closing a place it was used in does", async t => {
-  const env = await memoryServiceHome(t, { projects: ["here", "there"], told: createMemoryTold() }), service = await env.open();
-  const person: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "here", consumer: "ui", person: true }, session_id = "talk";
-  const ai: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "here", consumer: "assistant", session_id, spaces: ["*", "here"] };
+// MR-24: a sub-task looks up for itself, and the round it was handed out from may have ended, with another under way in the same conversation.
+test("a sub-task of a Coding round that looked up what is then forgotten sends nothing more", { timeout: 120_000 }, async t => {
+  const LOOK = { name: "list-memories", input: { query: "通知" } }, child: string[] = [], f = await handed(t, CODING, child, LOOK);
+  const { body: { session } } = await f.call<{ session: { session_id: string } }>(f.project.project_id, `/api/plugins/${CODING}/sessions`, {});
+  const started = await f.call<{ run: { ref: AgentRunRef } }>(f.project.project_id, `/api/plugins/${CODING}/sessions/${session.session_id}/runs`, { task: "派人看看记着什么", intent: "execute", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  await f.ended(started.body.run.ref);
+  assert.deepEqual(child.map(one => one.includes(BODY)), [false, true], "the request after it was never sent");
+});
+
+test("a helper that outlives its round is held to what it looked up, also once the next round has begun", { timeout: 120_000 }, async t => {
+  const LOOK = { name: "list-memories", input: { query: "通知" } }, child: string[] = [], seen = { parent: 0 };
+  let work = "";
+  const f = await handed(t, null, child, LOOK, seen, async () => {
+    for (const end = Date.now() + 30_000; seen.parent < 2 && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 50));
+    const next = seen.parent;
+    await send({ work_id: work, text: "再说一句" });
+    for (const end = Date.now() + 30_000; seen.parent === next && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 50));
+    assert.ok(seen.parent > next, "the next round is under way");
+  });
+  const send = async (body: object) => { const sent = await f.call<AssistantSendResult>(f.project.project_id, "/api/assistant/send", { request_id: randomUUID(), scope: f.project.project_id, ...body }); assert.equal(sent.status, 200, JSON.stringify(sent.body)); return sent.body.work.work_id; };
+  work = await send({ text: "派人看看记着什么" });
+  for (const end = Date.now() + 60_000; child.length < 2 && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 50));
+  for (const end = Date.now() + 60_000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 100))) {
+    const { sdk_subtasks: found } = (await f.call<AssistantWorkView>(f.project.project_id, `/api/assistant/works/${work}`)).body;
+    if (found && "children" in found && found.children.length && found.children.every(one => one.state !== "running")) break;
+  }
+  // What the look-up answered, not what a round is given as it starts.
+  assert.deepEqual(child.map(one => looked(one)), [false, true], "nothing was sent after it was forgotten");
+});
+
+test("what a round looked up stands until the person takes it back from this reader; words they changed, and what the AI switched off, do not stop it", async t => {
+  const env = await memoryServiceHome(t, { projects: ["here", "there"] }), service = await env.open();
+  const person: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "here", consumer: "ui", person: true }, mina = { id: "mina", title: "米娜" };
+  const ai: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "here", consumer: "assistant", session_id: "talk", spaces: ["*", "here"] };
   const write = async (text: string) => (await service.write(person, { text, spaces: ["here"] })).memory!.memory_id;
-  const [a, b] = [await write("周报用短句"), await write("海报用蓝色")], stands = () => { try { service.assertTold(session_id); return true; } catch (error) { assert.equal((error as { code: string }).code, "memory.forbidden"); return false; } };
-  service.tell(ai, [a, b]);
-  await service.change(ai, { memory_id: a, action: "disable" }); await service.change(person, { memory_id: b, action: "update", text: "海报用深蓝" });
-  assert.equal(stands(), true);
-  await service.change(person, { memory_id: b, action: "spaces", spaces: ["there"] });
-  assert.equal(stands(), false);
-  service.roundBegins(session_id);
-  assert.equal(stands(), true, "another round starts with nothing looked up");
+  const stands = (id: string, reader = ai) => { try { service.assertStands(reader, [id]); return true; } catch (error) { assert.equal((error as { code: string }).code, "memory.forbidden"); return false; } };
+  const byAi = await write("周报用短句"), reworded = await write("海报用蓝色"), stopped = await write("封面用照片"), limited = await write("标题用问句");
+  await service.change(ai, { memory_id: byAi, action: "disable" }); await service.change(person, { memory_id: reworded, action: "update", text: "海报用深蓝" });
+  assert.deepEqual([stands(byAi), stands(reworded)], [true, true]);
+  await service.forget({ ...person, operation_id: "forget-it" }, [byAi]);
+  await service.change(person, { memory_id: reworded, action: "spaces", spaces: ["there"] });
+  await service.change(person, { memory_id: stopped, action: "disable" });
+  await service.change(person, { memory_id: limited, action: "spaces", spaces: ["here"], character: mina });
+  assert.deepEqual([stands(byAi), stands(reworded), stands(stopped), stands(limited), stands(limited, { ...ai, character: mina })], [false, false, false, false, true]);
+  await service.change(person, { memory_id: stopped, action: "enable" });
+  assert.equal(stands(stopped), true, "switched on again it is given again");
 });

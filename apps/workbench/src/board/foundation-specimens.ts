@@ -315,12 +315,12 @@ function objectRows(): string {
 
 function listRows(): string {
   const row = (name: string, meta: string) => `<li class="mw-list-row"><span class="mw-setting-row__copy"><strong>${escapeHtml(text(name))}</strong><span>${escapeHtml(text(meta))}</span></span>${renderButton({ label: text("common.control.delete"), variant: "ghost" })}</li>`;
-  return renderSettingsSection({ title: text("workbench.settings-memory.my-memories"), lead: renderListToolbar({ label: text("workbench.settings-memory.filter-memories"),
-    search: `<input class="mw-input" type="search" placeholder="${t("workbench.settings-memory.search-memories")}" aria-label="${t("workbench.settings-memory.search-memories")}">`,
-    filters: select("workbench.settings-memory.scene", [text("workbench.settings-memory.all-scenes"), text("workbench.settings-memory.sample-scene")]) + select("workbench.settings-memory.state", [text("workbench.settings-memory.all-states"), text("workbench.settings-memory.active")]),
-    more: { label: text("workbench.settings-memory.more-filters"), body: select("workbench.settings-memory.kind", [text("workbench.settings-memory.all-kinds")]) + select("workbench.settings-memory.source", [text("workbench.settings-memory.all-sources")]) },
-    end: renderButton({ label: text("workbench.settings-memory.add"), variant: "secondary", size: "sm" }) }),
-    body: `<ul class="mw-setting-list">${row("workbench.settings-row-specimens.sample-memory-a", "workbench.settings-memory.preference")}${row("workbench.settings-row-specimens.sample-memory-b", "workbench.settings-memory.convention")}</ul>` });
+  return renderSettingsSection({ title: text("workbench.mcp-access.capabilities"), lead: renderListToolbar({ label: text("workbench.mcp-access.search-capabilities"),
+    search: `<input class="mw-input" type="search" placeholder="${t("workbench.mcp-access.name-purpose-provider")}" aria-label="${t("workbench.mcp-access.search-capabilities")}">`,
+    filters: select("workbench.mcp-access.show", [text("workbench.mcp-access.all"), text("workbench.mcp-access.authorized")]),
+    more: { label: text("workbench.settings-memory.more-filters"), body: select("workbench.mcp-access.access-scope", [text("workbench.mcp-access.global-capabilities")]) },
+    end: renderButton({ label: text("workbench.mcp-access.update-list"), variant: "secondary", size: "sm" }) }),
+    body: `<ul class="mw-setting-list">${row("workbench.settings-assistant.memory", "workbench.mcp-access.authorized")}${row("workbench.notification.settings", "workbench.mcp-access.needs-attention")}</ul>` });
 }
 
 /** The section the board places after 回到原处. */

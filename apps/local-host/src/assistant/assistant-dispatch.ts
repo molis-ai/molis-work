@@ -312,8 +312,7 @@ export class AssistantDispatch {
       requireSynchronous(base.assertBeforeStart?.(), "Final authority check must be synchronous");
       requireSynchronous(assertBeforeStart?.(), "Final authority check must be synchronous"); assertSendCurrent(stillCurrent); handoff.assertCurrent();
     };
-    let memoryStands: (() => void) | undefined;
-    const startAuthority = () => ({ ...base, conversationOpened: (id: string) => { memoryStands = this.ports.memoryRound?.(id); },
+    const startAuthority = () => ({ ...base,
       childSlot: (session: string) => this.link.delegations.dispatches.helperSlot(conversationOf(work), session, assertDispatchCurrent),
       ...(work.delegated_by ? { beforeDispatch: async () => {
         await this.link.delegations.slots.enter(work.work_id);
@@ -322,7 +321,7 @@ export class AssistantDispatch {
       } } : {}),
       beforeStart: async () => {
       await base.beforeStart?.(); await beforeStart?.(); assertStartCurrent();
-    }, assertBeforeStart: assertStartCurrent, assertBeforeDispatch: (purpose?: "stop-record") => { assertDispatchCurrent(purpose); if (purpose !== "stop-record") memoryStands?.(); }, original_input, ...(replyLocale ? { reply_language: replyLanguage(replyLocale) } : {}) });
+    }, assertBeforeStart: assertStartCurrent, assertBeforeDispatch: assertDispatchCurrent, original_input, ...(replyLocale ? { reply_language: replyLanguage(replyLocale) } : {}) });
     let authority = startAuthority();
     const inputEffect = {
       beforeEffect: async () => { await authority.beforeStart?.(); },

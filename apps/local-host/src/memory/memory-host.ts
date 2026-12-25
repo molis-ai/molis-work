@@ -9,7 +9,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import {
-  isMemorySessionBindingAction, isMemorySessionScene, MEMORY_EVERYWHERE, MEMORY_PROVIDER_ID, MEMORY_UNFILED, memoryActions, memoryLearningActions, type MemoryBoard, type MemoryCandidate, type MemoryCategory, type MemoryConversation, type MemoryListResponse, type MemoryOperationsPage, type MemoryPageResponse, type MemoryReaderCards, type MemoryReadersView, type MemoryRound, type MemoryTidied,
+  isMemorySessionScene, MEMORY_EVERYWHERE, MEMORY_PROVIDER_ID, MEMORY_UNFILED, memoryActions, memoryLearningActions, type MemoryBoard, type MemoryCandidate, type MemoryCategory, type MemoryConversation, type MemoryListResponse, type MemoryOperationsPage, type MemoryPageResponse, type MemoryReaderCards, type MemoryReadersView, type MemoryRound, type MemoryTidied,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { CHARACTER_PLUGIN_ID, characterRoleActions, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { hostLog, localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
@@ -17,7 +17,7 @@ import type { AgentHost, PrologueNodeAdapterOptions } from "@molis-ai/molis-work
 import {
   decodePreferenceSetting, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, MEMORY_SETTING_KEYS,
   MemoryService, memoryErrors, memorySettingActions, memorySettingHandlers, openMemoryLedger, switchesOf,
-  createMemoryTold, type MemoryCaller, type MemoryServicePorts,
+  type MemoryCaller, type MemoryServicePorts,
 } from "@molis-ai/molis-work-service-memory";
 import type { StorageOwner } from "@molis-ai/molis-work-storage";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -33,7 +33,7 @@ import {
 } from "./memory-effect.js";
 import { learnFromQueuedWork, pluginMemoryLearning } from "./memory-learning.js";
 import {
-  memorySceneChoices, memoryWorkEvents, memoryWorkEventsAction, pluginMemoryScene, readMemoryInputSource,
+  lastSaid, memoryInputSnapshots, memoryWorkEvents, memoryWorkEventsAction, pluginMemoryScene, readMemoryInputSource,
 } from "./memory-plugin-scene.js";
 import { memoryCardsPort, readCardReaders, readReaderCards, saveCardReader } from "./memory-cards.js";
 import { memoryReaderAccess, readersSpace, readMemoryReaders, saveMemoryReader } from "./memory-readers.js";
@@ -91,10 +91,9 @@ export function memoryHostFor(localHost: HostActionClients & HostActionDirectory
   return hosts.get(localHost)?.host;
 }
 
-/** A round begins in this conversation. The answer is asked before each of its model requests: whether what it looks up still stands. */
-export function memoryRound(localHost: Parameters<typeof memoryHostFor>[0], sessionId: string): () => void {
-  memoryHostFor(localHost)?.service.roundBegins(sessionId);
-  return () => memoryHostFor(localHost)?.service.assertTold(sessionId);
+/** Whether what a round looked up is still this reader's to be given, asked before each of its model requests. */
+export function assertMemories(localHost: Parameters<typeof memoryHostFor>[0], reader: Omit<MemoryCaller, "actor_id" | "work" | "person">, memoryIds: readonly string[]): void {
+  memoryHostFor(localHost)?.service.assertStands({ actor_id: LOCAL_PERSON_ACTOR_ID, ...reader }, memoryIds);
 }
 
 /** Only the Runtime's persisted session owner may report usage; deleted projects stay forgotten. */
@@ -310,7 +309,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
   const started = () => ports.agentHost.descriptors().some(runtime => runtime.runtime_id === RUNTIME);
   // Before the runtime is up no conversation goes on, and none is known to be of another.
   const answersTo = (id: string) => started() ? ports.agentHost.adapter(RUNTIME).collaboration?.boards?.handouts.answersTo(id) : undefined;
-  const servicePorts = { backend, ledger, access, cards, told: createMemoryTold(), startedAt: new Date().toISOString(), sourceSession, answersTo, ...(ports.projectTitle ? { projectTitle: ports.projectTitle } : {}),
+  const servicePorts = { backend, ledger, access, cards, startedAt: new Date().toISOString(), sourceSession, answersTo, ...(ports.projectTitle ? { projectTitle: ports.projectTitle } : {}),
     ...(ports.projectExists ? { projectExists: (id: string) => ports.projectExists!(id).catch(() => null) } : {}) };
   const projection = new MemoryService(servicePorts);
   const service = controlledMemoryService(servicePorts, control => prologueMemoryBackend(store, control),
@@ -321,6 +320,14 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
   const reading = async (context: ActionExecutionContext) => { if ((context.project_id ?? PERSONAL_SPACE_PROJECT_ID) === PERSONAL_SPACE_PROJECT_ID) await refreshProjects(); return forCall(context); };
   const caller = memoryCaller;
   const { upkeepNow, learnLater, pluginLearning, removeAfter } = memoryBackgroundWork({ ports, service, servicePorts, store, businessAlive, assertBusiness, refreshProjects, shutdownSignal: shutdown.signal });
+  /** Once 无痕 was on in a conversation, what its AI asks to keep says when the person said it, by their own messages there. */
+  const dated = async (who: MemoryCaller, { text, said }: { text: string; said?: string }): Promise<MemoryCaller> => {
+    if (who.person || !who.session_id || service.keeps(who) || service.conversation(who.actor_id, who.session_id).incognito) return who;
+    const adapter = ports.agentHost.adapter(RUNTIME), { runs } = await adapter.readSession({ runtime_id: RUNTIME, session_id: who.session_id });
+    const sources = memoryInputSnapshots(who.actor_id, await Promise.all(runs.map(run => adapter.read(run))));
+    const said_at = lastSaid(text, sources) ?? (said ? lastSaid(said, sources) : undefined);
+    return said_at ? { ...who, said_at } : who;
+  };
   // Only words known to carry a provider's key: the store's code also stands for a changed retry and a damaged row, whose outcome is not known.
   const vendorKeyInWords = (error: unknown): never => {
     if (error instanceof ActionError && error.details?.outcome === "refused") throw memoryErrors.invalid(error.message, { key: "workbench.memory.refused.vendor-key" }, error.details);
@@ -340,7 +347,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     bindActionHandler(memoryActions.recall, async (input, context) => (await reading(context)).recall(caller(context), input, { beforeEffect: () => context.beforeEffect(), readMode: context.memory_read_mode ?? "task" })), // concurrent: it changes nothing
     bindActionHandler(memoryActions.page, (input, context) => forCall(context).page(caller(context), input)),
     bindActionHandler(memoryActions.list, async (input, context) => (await reading(context)).list(caller(context), input)),
-    bindActionHandler(memoryActions.write, async (input, context) => { const call = forCall(context); await context.beforeEffect(); return call.write(caller(context), input); }),
+    bindActionHandler(memoryActions.write, async (input, context) => { const call = forCall(context), who = await dated(caller(context), input); await context.beforeEffect(); return call.write(who, input); }),
     bindActionHandler(memoryActions.change, async (input, context) => { const call = forCall(context); await context.beforeEffect();
       return call.change(caller(context), input).catch(vendorKeyInWords); }),
     bindActionHandler(memoryActions.remove, async (input, context) => { const call = forCall(context); await context.beforeEffect();
@@ -511,17 +518,6 @@ function parseMemorySessionRoute(parts: string[], url: URL): { kind: string; id:
   return { kind: parts[1]!, pluginId: parts[2]!, ...(providerId !== undefined ? { providerId } : {}), id: parts[3]!, rest: parts.slice(4) };
 }
 
-function projectSessionPluginTitles(localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostPluginReach & HostProjects, caller: ActionCallContext, projectRef?: LocalHostProjectReference): Record<string, string> | undefined {
-  if (!projectRef) return undefined;
-  const titles: Record<string, string> = {};
-  for (const view of localHost.inspectActionMetadata(caller, projectRef)) {
-    if (isMemorySessionBindingAction(view) && view.provider.plugin_id && view.provider.project_id === projectRef.project_id) {
-      titles[view.provider.plugin_id] = view.provider.title || view.provider.plugin_id;
-    }
-  }
-  return titles;
-}
-
 /**
  * `/api/memory/*` for the settings pages and the work panel: each call is the shared directory's `memory.*` action,
  * invoked with the local person's own context in this page's scope (the project page reaches that project's memories).
@@ -610,11 +606,9 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
             return { candidates: null };
           }), call(memoryActions.changes, { ...(spaces ? { spaces } : {}), limit: 30 }), counting,
         ]);
-        const pluginTitles = projectSessionPluginTitles(ports.localHost, await context(), projectRef);
         return { status: 200, body: { scope: wanted, ...(page as object), project_id: wanted === "project" ? projectRef?.project_id : null, ...(prefs as object), readers, ...(candidates as object), ...(changes as object), ...counts, pairs: null,
           ...(sessionOwner ? { session_owner: sessionOwner } : {}),
-          ...(pluginTitles ? { plugin_titles: pluginTitles } : {}),
-          labels: await pageLabels(page as MemoryPageResponse), scenes: memorySceneChoices(hosts.get(ports.localHost)!.home), last_upkeep: memoryHostFor(ports.localHost)?.service.lastUpkeep(LOCAL_PERSON) ?? null } };
+          labels: await pageLabels(page as MemoryPageResponse), last_upkeep: memoryHostFor(ports.localHost)?.service.lastUpkeep(LOCAL_PERSON) ?? null } };
       }
       // The 「记忆」 page in one read, each part the person's own action.
       if (method === "GET" && parts.length === 1 && parts[0] === "board") {
@@ -624,7 +618,7 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
           (call(memoryActions.candidates, {}) as Promise<{ candidates: MemoryBoard["waiting"] }>).then(one => one.candidates, error => { if (abort.signal.aborted) throw error; return null; }),
           memoryHostFor(ports.localHost)!.projectNames(),
           (client.invoke(await context(), { capability_id: characterRoleActions.list.capability_id, provider_id: CHARACTER_PLUGIN_ID }, {}) as Promise<CharacterRoleCatalog>)
-            .then(catalog => catalog.originals.map(one => ({ id: one.ref.character_id, title: one.title })), error => { if (abort.signal.aborted) throw error; return []; }),
+            .then(catalog => catalog.originals.map(one => ({ id: one.ref.character_id, title: one.title })), error => { if (abort.signal.aborted) throw error; return null; }),
         ]);
         return { status: 200, body: { categories, waiting, projects, characters, rows: items.map(item => ({ memory_id: item.memory_id, text: item.text, cards: item.cards, spaces: item.spaces, kind: item.kind,
           source: item.source, basis: item.basis, state: item.state, state_reason: item.state_reason, expires_at: item.expires_at, ...(item.check_first ? { check_first: true as const } : {}),

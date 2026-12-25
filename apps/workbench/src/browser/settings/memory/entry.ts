@@ -1,6 +1,6 @@
 import type { SettingLayer, SettingSource } from "@molis-ai/molis-work-contracts/platform/settings";
-import type { MemoryExportPackage, MemoryPrefs, MemoryPrefsChange, MemoryReaderCards, MemoryReadersView } from "@molis-ai/molis-work-contracts/services/memory";
-import { localDate, renderSettingRow, renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { MemoryExportPackage, MemoryImportResult, MemoryPrefs, MemoryPrefsChange, MemoryReaderCards, MemoryReadersView } from "@molis-ai/molis-work-contracts/services/memory";
+import { escapeHtml, localDate, renderButton, renderSettingRow, renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { spacesPicker } from "../../memory/places.js";
 
 interface PreferenceSetting { key: string; revision: string; source: SettingSource; value: MemoryPrefs; layers: Partial<Record<SettingSource, MemoryPrefs>> }
@@ -21,11 +21,16 @@ export function mount(root: HTMLElement): void {
   const at = <T extends HTMLElement = HTMLElement>(name: string) => root.querySelector<T>(`[data-memory-${name}]`)!;
   const get = <T>(path: string) => molisWorkRequest<T>(base + path);
   const post = <T>(path: string, body: object) => molisWorkRequest<T>(base + path, { body });
-  let choices: Choices | undefined, busy = false, late = false;
+  let choices: Choices | undefined, busy = false, late = false, failed = false;
+  /** The switch the keyboard was on when it was pressed: held back while it is saved, it loses it. */
+  let on: { memoryPref?: string; memoryReader?: string } | undefined;
 
   const fail = (error: unknown) => { molisWorkRequest.show(at("error"), error); at("error").hidden = false; };
   function paint(): void {
-    if (!choices) return;
+    if (!choices) {
+      if (failed) at("who").innerHTML = `<p class="settings-muted">${escapeHtml(say("workbench.settings-memory.unread"))}</p>${renderButton({ label: say("workbench.memory-page.read-again"), size: "sm", variant: "secondary", attrs: { "data-memory-read-again": "" } })}`;
+      return;
+    }
     const { prefs, preference_setting: setting, readers, who, unfinished } = choices;
     for (const box of root.querySelectorAll<HTMLInputElement>("[data-memory-pref]")) { box.checked = SWITCHES[box.dataset.memoryPref!].on(prefs); box.disabled = busy; }
     const follow = root.querySelector<HTMLElement>("[data-memory-follow]");
@@ -36,17 +41,18 @@ export function mount(root: HTMLElement): void {
     const opens = (one: MemoryReaderCards) => !one.opens.length ? say("workbench.settings-memory.opens-none") : one.closed.length ? globalThis.format.list.text(one.opens) : say("workbench.settings-memory.opens-all");
     const row = (reader: string, name: string, hint: string, allowed: boolean) =>
       renderSettingRow({ name, hint, label: true, control: renderSwitch({ checked: allowed, disabled: busy, attrs: { "data-memory-reader": reader, "aria-label": name } }) });
-    const held = root.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.memoryReader : undefined;
     at("who").innerHTML = who.map(one => row(one.reader, one.name, opens(one), one.reader === "assistant" ? readers.assistant : readers.plugin[one.reader] ?? readers.plugins)).join("")
       + row("plugins", say("workbench.settings-memory.later-plugins"), say("workbench.settings-memory.later-plugins-hint"), readers.plugins)
       + row("mcp_clients", say("workbench.settings-memory.outside-tools"), say(scope === "project" ? "workbench.settings-memory.outside-tools-project-hint" : "workbench.settings-memory.outside-tools-hint"), readers.mcp_clients);
-    if (held) root.querySelector<HTMLElement>(`[data-memory-reader="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });
+    if (on && !busy && (document.activeElement === document.body || root.contains(document.activeElement)))
+      root.querySelector<HTMLElement>(on.memoryReader ? `[data-memory-reader="${CSS.escape(on.memoryReader)}"]` : `[data-memory-pref="${on.memoryPref}"]`)?.focus({ preventScroll: true });
+    if (!busy) on = undefined;
     at("unfinished").hidden = !unfinished;
     at("unfinished-count").textContent = say("workbench.settings-memory.unfinished-hint", { count: unfinished });
   }
   async function load(): Promise<void> {
     late = false;
-    try { choices = await get<Choices>("/choices?scope=" + scope); at("error").hidden = true; } catch (error) { fail(error); }
+    try { choices = await get<Choices>("/choices?scope=" + scope); at("error").hidden = true; failed = false; } catch (error) { failed = true; fail(error); }
     paint();
   }
   /** One thing asked for at a time; afterwards the page says what is so now, whichever way it went. */
@@ -71,6 +77,7 @@ export function mount(root: HTMLElement): void {
 
   root.addEventListener("change", event => {
     const box = event.target as HTMLInputElement, { memoryPref, memoryReader } = box.dataset;
+    if (memoryPref || memoryReader) on = { memoryPref, memoryReader };
     if (memoryPref) void savePrefs(SWITCHES[memoryPref].set(box.checked));
     if (memoryReader) { const allowed = box.checked; void run(async () => { await post("/readers", { scope, reader: memoryReader, allowed }); }); }
     if (box.matches("[data-memory-import]")) void importFrom(box);
@@ -78,6 +85,7 @@ export function mount(root: HTMLElement): void {
   root.addEventListener("click", event => {
     const button = (event.target as Element).closest<HTMLElement>("button");
     if (!button) return;
+    if (button.matches("[data-memory-read-again]")) void load();
     if (button.matches("[data-memory-inherit]")) void savePrefs(null);
     if (button.matches("[data-memory-go-on]")) void run(async () => { await post("/upkeep", {}); });
     if (button.matches("[data-memory-forget]")) sure(at("forget-sure").hidden);
@@ -108,7 +116,13 @@ export function mount(root: HTMLElement): void {
     leave.firstElementChild!.addEventListener("click", () => { place.hidden = true; box.focus(); });
     place.replaceChildren(about, spacesPicker({ value: [], projects, confirm: say("workbench.settings-memory.import-here"), choose: chosen => {
       place.hidden = true;
-      void run(async () => { await post("/import", { spaces: chosen, package: pack, operation_id: crypto.randomUUID() }); changedElsewhere(); return say("workbench.settings-memory.imported"); });
+      void run(async () => {
+        const { written, skipped, refused } = await post<MemoryImportResult>("/import", { spaces: chosen, package: pack, operation_id: crypto.randomUUID() });
+        changedElsewhere();
+        // Nothing went in without a word: what was here already, and what waits for the person or was not taken.
+        return globalThis.format.list.text([say("workbench.settings-memory.imported-n", { count: written }), ...skipped ? [say("workbench.settings-memory.imported-skipped", { count: skipped })] : [],
+          ...refused ? [say("workbench.settings-memory.imported-refused", { count: refused })] : []]);
+      });
     } }), leave);
     place.hidden = false;
     place.querySelector<HTMLElement>("button")?.focus();

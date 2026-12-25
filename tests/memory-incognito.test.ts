@@ -89,6 +89,22 @@ test("it goes on where the conversation does: in a new session of it, in a branc
   assert.deepEqual([quiet(), await kept("later"), await kept("helper")], [["there", "helper"], "written", "refused"], "and one another plugin took may be kept out alone");
 });
 
+test("turned off, what an AI asks to keep says when the person said it: from before, or with no saying when, it is not kept", { timeout: 60_000 }, async t => {
+  const { service } = await home(t), text = "我在面试别的公司", said = { text, said: text }, quiet = talking("quiet"), options = { originals: [text] };
+  const off = (await service.write(person, { spaces: [PROJECT], text: "周报用表格" })).memory!;
+  await service.change(person, { memory_id: off.memory_id, action: "disable" });
+  service.saveConversation(person, "quiet", { incognito: true, no_earlier: false });
+  const during = new Date(Date.now() - 1000).toISOString();
+  service.saveConversation(person, "quiet", { incognito: false, no_earlier: false });
+  for (const caller of [quiet, { ...quiet, said_at: during }]) {
+    assert.deepEqual([service.keeps(caller), (await service.write(caller, said, options)).incognito], [false, true]);
+    await assert.rejects(service.propose(caller, { text, kind: "preference", basis: "inferred", why: "说过", from: "work" }), SECRET);
+  }
+  assert.equal((await service.change(quiet, { memory_id: off.memory_id, action: "enable" })).memory!.state, "active", "that has no words of theirs in it");
+  assert.equal((await service.write({ ...quiet, said_at: new Date(Date.now() + 1000).toISOString() }, said, options)).outcome, "written");
+  assert.equal(service.keeps(talking("never")), true, "a conversation that never was in it needs no such thing");
+});
+
 const toolsOf = (request: CodingProviderRequest) => (request.tools ?? []).map(tool => tool.name).filter(name => name === "remember" || name === "list-memories");
 type Host = Awaited<ReturnType<typeof codingProductHost>>;
 async function finished(f: Host, workId: string): Promise<AssistantWorkView> {
@@ -211,4 +227,29 @@ test("a part Coding hands to a role is in it with the conversation: nothing kept
   for (const end = Date.now() + 60_000; !told.length && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 50));
   assert.ok(turns[0]?.includes("remember"), JSON.stringify(turns)); assert.match(told[0]!, /made this conversation incognito/); assert.ok(!told[0]!.includes("回答先给结论"));
   assert.deepEqual([(await f.web.get<MemoryBoard>("/api/memory/board")).rows.map(row => row.text), await memoryHostFor(f.host)!.service.candidates({ ...person, project_id: project })], [["回答先给结论"], []]);
+});
+
+for (const carrier of ["assistant", "coding"] as const) test(`said to ${carrier} while it was on, it is not kept when asked for afterwards; said again, it is`, { timeout: 150_000 }, async t => {
+  const SAID = "我在面试别的公司", AGAIN = "记住：周报先写风险", told: string[] = []; let ask: { text: string; said: string } | undefined, offered: string[] = [];
+  const f = await codingProductHost(t, request => {
+    const names = (request.tools ?? []).map(tool => tool.name);
+    if (!names.includes("list-memories")) return cogniaModelResponse("好的。");
+    const last = JSON.stringify(request.messages.at(-1));
+    if (last.includes('"tool_result"')) { told.push(last); return cogniaModelResponse("好的。"); }
+    offered = names;
+    const input = ask; ask = undefined;
+    return input && names.includes("remember") ? cogniaScriptedResponse({ name: "remember", input }) : cogniaModelResponse("好的。");
+  }, { memoryExtractAside: true }), project = f.project.project_id;
+  const send = async (body: object) => { const sent = await f.call<AssistantSendResult>(project, "/api/assistant/send", { request_id: randomUUID(), scope: project, ...body }); assert.equal(sent.status, 200, JSON.stringify(sent.body)); await finished(f, sent.body.work.work_id); return sent.body.work.work_id; };
+  const work_id = await send({ text: SAID, remembering: { incognito: true }, ...(carrier === "coding" ? { executor: { kind: "plugin", plugin_id: CODING }, mode: "discuss" } : {}) });
+  assert.equal((await f.call(project, `/api/assistant/works/${work_id}/remembering`, { incognito: false })).status, 200);
+  const waiting = async () => (await memoryHostFor(f.host)!.service.candidates({ ...person, project_id: project })).map(one => one.text), kept = async () => (await f.web.get<MemoryBoard>("/api/memory/board")).rows.map(row => row.text);
+  ask = { text: SAID, said: SAID };
+  await send({ work_id, text: "帮我看看今天的安排" });
+  assert.match(told.at(-1)!, /made this conversation incognito/); assert.ok(!offered.includes("suggest-memory"), "nor is it asked to suggest anything: nobody could say from when");
+  assert.deepEqual([await kept(), await waiting()], [[], []]);
+  ask = { text: "周报先写风险", said: AGAIN };
+  await send({ work_id, text: AGAIN });
+  // What a plugin's AI asks to keep always waits for the person.
+  assert.deepEqual(carrier === "assistant" ? await kept() : await waiting(), [carrier === "assistant" ? AGAIN : "周报先写风险"]);
 });

@@ -1,5 +1,5 @@
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { capability, subjectKeyOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, permissionScopeKey, subjectKeyOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { MemoryCategoryRead, PluginManifest, PluginMemoryDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginUuid, pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -134,10 +134,20 @@ export function readReaderCards(home: string, permissions: Pick<UnifiedPermissio
   });
 }
 
-/** The person's choice for one card and one reader, kept until they change it. Closed, the round now reading stops being given it (C-09). */
+/**
+ * The person's choice for one card and one reader. Closed, it stays so until they open it, and the round now reading stops being given it (C-09).
+ * Opened again it lets through what it did before: only what they agreed to at an install opens a card to a plugin's AI in full.
+ */
 export async function saveCardReader(permissions: UnifiedPermissionService, context: ActionCallContext, categories: readonly MemoryCategory[], input: { card_id: string; reader: string; opens: boolean }): Promise<void> {
   const at = cardAt(categories, input.card_id), subjectKey = input.reader === "assistant" ? ASSISTANT_KEY : isPluginUuid(input.reader) ? pluginSubjectKey(input.reader) : undefined;
   if (!subjectKey) throw memoryErrors.invalid("Unknown memory reader", { key: "common.error.invalid" });
   if (!context.principal) throw new ActionError("memory.forbidden", "Missing caller identity", { text_key: "workbench.memory.error.person-only" });
-  await permissions.patchToggle({ principal: context.principal, project_id: context.project_id }, { scope: { kind: "home" }, subjectKey, capability: capability.memoryCard(at.card_id), enabled: input.opens });
+  const person = { principal: context.principal, project_id: context.project_id }, card = capability.memoryCard(at.card_id);
+  if (input.opens) {
+    const refused = await permissions.listGrants(context, { scopeKey: permissionScopeKey({ kind: "home" }), subjectKey, capabilityPrefix: card, effect: "deny" }, { page_size: Number.MAX_SAFE_INTEGER });
+    for (const row of refused.items) if (row.capability === card) await permissions.revoke(person, row.grantId);
+    if (accessOf(permissions, at, subjectKey) !== "deny") return;
+  }
+  // Closed; or opened in a category that is closed to this reader as a whole.
+  await permissions.patchToggle(person, { scope: { kind: "home" }, subjectKey, capability: card, enabled: input.opens });
 }

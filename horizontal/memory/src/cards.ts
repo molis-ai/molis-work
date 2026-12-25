@@ -23,7 +23,7 @@ const START: Settings = { everywhere: false, ai_adds: true };
 const wordsOf = ({ name, keeps, open_when }: GuideWords): GuideWords => ({ name, keeps, open_when });
 
 /** A category or card as it stands: the person's own words over the plugin's, over what the plugin last said here. */
-interface Standing extends MemoryCard { parent: string | null; model: BroughtGuide["model"]; from: MemoryCategory["from"]; removed: boolean }
+interface Standing extends MemoryCard { parent: string | null; said: GuideWords; model: BroughtGuide["model"]; from: MemoryCategory["from"]; removed: boolean }
 
 /**
  * 分类和卡片 (decision 122). What a plugin brings stays its Manifest's; the ledger keeps only what the person made or changed, and for what
@@ -37,7 +37,7 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; cards?: Mem
     const put = (id: string, parent: string | null, brought: MemoryCardRow["brought"], model: BroughtGuide["model"] | undefined, installed: boolean, inherits: Settings) => {
       const row = rows.get(id), set = row?.set ?? {}, said = brought ?? { name: "", keeps: "", open_when: "" };
       const chosen = { name: set.name ?? said.name, keeps: set.keeps ?? said.keeps, open_when: set.open_when ?? said.open_when };
-      out.set(id, { ...chosen, card_id: id, category_id: parent ?? id, parent, everywhere: set.everywhere ?? inherits.everywhere, ai_adds: set.ai_adds ?? inherits.ai_adds,
+      out.set(id, { ...chosen, said: wordsOf(said), card_id: id, category_id: parent ?? id, parent, everywhere: set.everywhere ?? inherits.everywhere, ai_adds: set.ai_adds ?? inherits.ai_adds,
         suggests_everywhere: brought?.suggests_everywhere ?? false, model: { keeps: set.keeps ?? (model ?? said).keeps, open_when: set.open_when ?? (model ?? said).open_when },
         from: brought ? { provider_id: brought.provider_id, name: brought.provider, installed } : null, removed: row?.removed === true });
       rows.delete(id);
@@ -65,7 +65,7 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; cards?: Mem
 
   const view = (actorId: string): MemoryCategory[] => {
     const all = [...live(actorId).values()];
-    const shown = ({ parent: _parent, model: _model, removed: _removed, from: _from, ...card }: Standing): MemoryCard => card;
+    const shown = ({ parent: _parent, said: _said, model: _model, removed: _removed, from: _from, ...card }: Standing): MemoryCard => card;
     return all.filter(one => !one.parent).map(one => {
       const { card_id: _id, ...category } = shown(one);
       return { ...category, from: one.from, cards: all.filter(card => card.parent === one.card_id).map(shown) };
@@ -218,9 +218,11 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; cards?: Mem
         case "edit": {
           const one = need(there, request.id);
           if (one.removed) throw memoryErrors.not_found("Memory card not found", { key: "workbench.memory.error.card-missing" });
-          const row = rowOf(actorId, one);
-          ports.ledger.saveCard(actorId, { ...row, set: { ...row.set, ...(request.name === undefined ? {} : { name: named(request.name) }), ...(request.keeps === undefined ? {} : { keeps: line(request.keeps, 200) }),
-            ...(request.open_when === undefined ? {} : { open_when: line(request.open_when, 200) }), ...(request.everywhere === undefined ? {} : { everywhere: request.everywhere }), ...(request.ai_adds === undefined ? {} : { ai_adds: request.ai_adds }) } });
+          const row = rowOf(actorId, one), words: Partial<GuideWords> = { ...(request.name === undefined ? {} : { name: named(request.name) }), ...(request.keeps === undefined ? {} : { keeps: line(request.keeps, 200) }),
+            ...(request.open_when === undefined ? {} : { open_when: line(request.open_when, 200) }) }, { ...set } = row.set;
+          // Put back to what its plugin says, it is the plugin's words again, in whatever language the page is in.
+          for (const key of ["name", "keeps", "open_when"] as const) if (words[key] !== undefined) if (one.from && words[key] === one.said[key]) delete set[key]; else set[key] = words[key];
+          ports.ledger.saveCard(actorId, { ...row, set: { ...set, ...(request.everywhere === undefined ? {} : { everywhere: request.everywhere }), ...(request.ai_adds === undefined ? {} : { ai_adds: request.ai_adds }) } });
           return done(one.card_id);
         }
         case "remove": case "restore": {

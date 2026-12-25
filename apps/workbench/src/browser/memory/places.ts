@@ -1,16 +1,16 @@
-import { e, icon, type PlaceMode, placeMode, segments, spacesOf } from "./words.js";
+import { e, icon, type PlaceMode, placeMode, samePlaces, segments, spacesOf } from "./words.js";
 import { say } from "./store.js";
 
 /**
  * 哪里能用: everywhere, only in the personal space, or in the projects ticked. The one control for it, here and where a package is imported.
- * A press is the choice; with no project ticked yet nothing is chosen.
+ * A press is the choice; with no project ticked nothing is chosen, and what is chosen already is not chosen again.
  */
 export function spacesPicker(options: { value: readonly string[]; projects: ReadonlyArray<{ project_id: string; display_name: string }>; choose(spaces: string[]): void;
   /** Several projects are ticked before anything is done: the words of the button that does it. */
   confirm?: string }): HTMLElement {
   const node = document.createElement("div");
   node.className = "memory-places";
-  let mode: PlaceMode | "" = options.value.length ? placeMode(options.value) : "", ticked = new Set(mode === "projects" ? options.value : []);
+  let chosen = options.value, mode: PlaceMode | "" = options.value.length ? placeMode(options.value) : "", ticked = new Set(mode === "projects" ? options.value : []);
   // A project that is not in the list any more is said to be unavailable, never left out.
   const projects = [...options.projects, ...[...ticked].filter(id => !options.projects.some(one => one.project_id === id)).map(project_id => ({ project_id, display_name: say("common.text.unavailable") }))];
   const hint = () => mode === "projects" ? say(!projects.length ? "workbench.memory-page.where-no-project" : ticked.size ? "workbench.memory-page.where-one-copy" : "workbench.memory-page.where-tick")
@@ -30,7 +30,8 @@ export function spacesPicker(options: { value: readonly string[]; projects: Read
     if (tick) { ticked = new Set(ticked); if (!ticked.delete(tick)) ticked.add(tick); } else mode = arg;
     paint();
     node.querySelector<HTMLElement>(tick ? `[data-memory-tick="${CSS.escape(tick)}"]` : `[data-memory-arg="${arg}"]`)?.focus();
-    if (mode && mode !== "projects") options.choose(spacesOf(mode)); else if (tick && ticked.size && !options.confirm) options.choose([...ticked]);
+    const next = mode && mode !== "projects" ? spacesOf(mode) : tick && !options.confirm ? [...ticked] : [];
+    if (next.length && !samePlaces(next, chosen)) options.choose(chosen = next);
   });
   paint();
   return node;

@@ -205,14 +205,16 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
     },
 
     recall: async (caller, request = {}, options = {}) => {
-      // Recalled for work done here, the person's own page included: it gives what a reader here may use, never another project's.
+      // Recalled for work done here, the person's own page included, where the platform's own AI is who gets it: it gives what a reader here may
+      // use, never another project's, what is on a card closed to that AI, or what is a Character's or a plugin's alone.
+      const reader = caller.person ? { ...caller, person: undefined } : caller, access = ports.cards.access(reader);
       const receipt_id = `recall-${ports.newId()}`, bound = caller.person ? bindableSpaces(caller, rule, options.readMode !== "explicit") : boundSpaces(caller);
       const limit = request.limit ?? Infinity, budget = request.budget_chars ?? Infinity;
       const query = [request.query, request.situation?.task].filter(Boolean).join(" ").trim();
       const method = query ? "full-text" : "unfiltered";
       if (!bound.length) return { state: "off", items: [], omitted: [], method, receipt_id,
         reason: caller.consumer === "mcp" ? "memory.off" : tryUiText("workbench.memory.off.consumer", { consumer: consumerLabel(caller.consumer) }) ?? `You turned off ${consumerLabel(caller.consumer)} access to memories here` };
-      const now = ports.now(), candidates = (await refusedAsNothing(located({ ...caller, facts: situationFacts(caller, request.situation) }))).filter(({ meta }) => usedIn(meta.spaces, bound) && meta.state === "active" && !isExpired(meta, now)
+      const now = ports.now(), candidates = (await refusedAsNothing(located({ ...caller, facts: situationFacts(caller, request.situation) }))).filter(({ entry, meta }) => allowed(reader, meta, bound, access(entry.memory_id)) && meta.state === "active" && !isExpired(meta, now)
         && (!request.kinds?.length || request.kinds.some(kind => kind === meta.kind)) && applies(meta.applies, request.situation, now));
       await options.beforeEffect?.();
       caller.signal?.throwIfAborted();

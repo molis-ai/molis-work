@@ -11,7 +11,10 @@ type Speaker = Pick<MemoryCaller, "actor_id" | "session_id" | "said_at"> & { per
 export interface MemoryConversationsApi {
   read(actorId: string, sessionId: string): MemoryConversation;
   save(caller: MemoryCaller, sessionId: string, choice: MemoryConversation): MemoryConversation;
-  /** Whether what is said here may be kept. What was said before 无痕 was turned off is not kept afterwards either. */
+  /**
+   * Whether what is said here may be kept. What was said before 无痕 was turned off is not kept afterwards either, nor is anything of which
+   * nobody can say when it was said (`said_at`).
+   */
   keeps(caller: Speaker): boolean;
   /** Whether its AI may be given anything from before. */
   gives(reader: Speaker): boolean;
@@ -37,7 +40,7 @@ export function createMemoryConversations(ledger: Pick<MemoryLedgerPort, "prefsN
       if (before || incognito) ledger.savePrefsNote(caller.actor_id, PROFILE, ids[0]!, next);
       return view(stored(caller.actor_id, sessionId));
     },
-    keeps: caller => of(caller).every(one => !one.incognito && !(one.ended_at && caller.said_at && caller.said_at < one.ended_at)),
+    keeps: caller => of(caller).every(one => !one.incognito && !(one.ended_at && !(caller.said_at && caller.said_at >= one.ended_at))),
     gives: reader => !view(of(reader)).no_earlier,
   };
 }

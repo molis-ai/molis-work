@@ -290,6 +290,8 @@ export interface AssistantMaterial {
 export type AssistantExecutor =
   | { kind: "assistant" }
   | { kind: "plugin"; plugin_id: string; title: string; session_id: string | null;
+      /** The Agent Host session its rounds run in, once that plugin said which: whether anything goes on there is read from it, that plugin being up or not. */
+      runtime_session_id?: string;
       /** The session's own next-round mode, shared with the plugin's page: one of the modes its `state` offers. */
       mode?: string };
 
@@ -792,8 +794,9 @@ export interface AssistantUndoable {
   state: "available" | "undone" | "failed";
   created_at: string;
   undone_at?: string;
-  /** What it was done to, and in which round; absent when the change names no object or no round. */
-  made?: { run_id: string; kind: string; id: string };
+  /** What it was done to, and in which round; absent when the change names no object or no round. `change`: whether this very step made the object
+   * or edited it, so taking it back removes the one or the other; absent when the action does not tell. */
+  made?: { run_id: string; kind: string; id: string; change?: "created" | "updated" };
   /** Why taking it back did not work, in the owner's words. */
   detail?: string;
   /** The owner's capability that takes it back: once it has, the owner's page rereads, as after the change itself. */

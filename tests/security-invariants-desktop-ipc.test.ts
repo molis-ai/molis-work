@@ -32,7 +32,7 @@ const capabilities: Capability[] = templateFiles.map(name => JSON.parse(readFile
 /** The web host the shell loads, by its two loopback names, on the proved port. A fixed or other port, a scheme other than http, another host or a wildcard host is a different promise. */
 const ORIGIN_PATTERN = /^http:\/\/(?:127\.0\.0\.1|localhost):\{port\}\/(?:[A-Za-z0-9_\-/]*\*)?$/;
 const PERMISSIONS = new Map<string, string[]>([
-  ["default", ["allow-native-language", "allow-shelf-desktop", "core:app:default", "core:event:default", "core:webview:default", "core:window:allow-start-dragging", "core:window:default", "core:default"].sort()],
+  ["default", ["allow-native-language", "allow-shelf-desktop", "allow-system-notices", "core:app:default", "core:event:default", "core:webview:default", "core:window:allow-start-dragging", "core:window:default", "core:default"].sort()],
   ["context-directories", ["allow-context-directories"]],
   // Personal login was added by this branch: fixed loopback account routes only, not a general HTTP bridge.
   ["main-external-links", ["allow-open-external-url", "allow-personal-account-request"]],
@@ -84,6 +84,8 @@ test("S-14 each permission is defined in the shell, allows only commands the she
     if (permission.startsWith("core:")) continue;
     assert.ok(definitions.has(permission), `${capability.identifier}: ${permission} is defined nowhere`);
   }
+  // 125-3b: the system's banners. None of these takes words, an address or a level from the page.
+  assert.deepEqual(definitions.get("allow-system-notices"), ["system_notices", "system_notices_try", "system_notices_open_settings", "system_notice_pressed"]);
   // SYS-14: process spawning is only the authenticated WebSocket service, never a second native entry.
   const spawning = capabilities.filter(capability => (capability.permissions as string[]).some(permission => (definitions.get(permission) ?? []).includes("pty_spawn")));
   assert.deepEqual(spawning, []);

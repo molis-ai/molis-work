@@ -1,7 +1,7 @@
 import { isMaterialExcerpt, type ReadMaterial, methodKey, type MethodHandoff, type ReadRoleMaterial } from "./assistant-external-sessions.js";
 import { assistantWords, reportedTask, scheduledMessage, assistantErrors, whenThere, assistantFailureWords } from "./assistant-errors.js";
 import { readWorkbenchRef, readWorkbenchText, repeatingFailure } from "@molis-ai/molis-work-host-base";
-import { type RelatedInput, storedCharacter, ownerOf, sessionProblem, RUNTIME, sessionRef, workPartition, readWorkSubject, whereNow, type AssistantServicePorts, pendingAssistantControl, characterSelectionView } from "./assistant-service-shared.js";
+import { type AssistantServicePorts, characterSelectionView, conversationOf, ownerOf, pendingAssistantControl, readWorkSubject, type RelatedInput, RUNTIME, sessionProblem, sessionRef, storedCharacter, whereNow, workPartition } from "./assistant-service-shared.js";
 import { textArgs, t as uiText, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { type AssistantMethodSelection, type AssistantMethod, type AssistantPendingReview, type AssistantRound, type AssistantWork, type AssistantWorkState, type AssistantWorkView, type AssistantRelatedWork, type AssistantWorkObject, type AssistantDiagnostics, type AssistantRoundDiagnostics, type AssistantActivity, type AssistantChanges, type AssistantRoundResult, type AssistantUnsettledChange, assistantChildActivity } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -10,11 +10,11 @@ import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { pickScopedRole, pluginTitleOf, type ScopedRole } from "../plugin-local-tools-service.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AssistantContinuations } from "./assistant-continuations.js";
-import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import { standingThere, takenState, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { type AgentRunView, isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError, type ActionChangeText, type ActionSubjectContext, type ActionView, type WorkExecutorNews, type WorkExecutorSession } from "@molis-ai/molis-work-contracts/platform/actions";
 import { describeReview, projectAssistantReview, stateOf, spokenTurns, roundDiagnostics, stopInWords, presentActivity } from "./assistant-present.js";
-import { conversationOf, type AssistantDelegations } from "./assistant-delegation.js";
+import type { AssistantDelegations } from "./assistant-delegation.js";
 import { identity } from "./assistant-relations.js";
 import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { finishCursorPage, pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -46,7 +46,7 @@ export interface AssistantRunSource {
   project(view: AgentRunView): AssistantRound;
 }
 
-export type AssistantWorkReadsLinks = Pick<AssistantDispatch, "executorOf" | "startingAt"> & Pick<AssistantMaterialAccess, "holdsImage"> & { continuations: Pick<AssistantContinuations, "state">; delegations: Pick<AssistantDelegations, "shown"> };
+export type AssistantWorkReadsLinks = Pick<AssistantDispatch, "executorOf" | "startingAt"> & Pick<AssistantMaterialAccess, "holdsImage"> & { continuations: Pick<AssistantContinuations, "state">; delegations: Pick<AssistantDelegations, "dispatches" | "shown" | "waitsForTurn"> };
 
 /** R8, §7 C2: initial display size only. Earlier rounds and the remaining objects have continuation cursors. */
 const WORK_VIEW_PAGE = 30;
@@ -114,7 +114,8 @@ export class AssistantWorkReads {
       const own = stored.get(run.ref.run_id);
       // A round opened elsewhere, or a start whose reply was lost, can still have
       // an original in the executor's session. An unbound task is no such receipt.
-      const original = run.original_input;
+      // One that goes on by itself has those of the round it goes on from, which are shown there. A plugin need not say how a round was started.
+      const { frozen }: Partial<Pick<AgentRunView, "frozen">> = run, original = frozen?.continued_from ? undefined : run.original_input;
       const view = projectRoundView(this.link, own ?? {
         run_id: run.ref.run_id, executor: "plugin", text: original?.text ?? "",
         ...(original?.written_by === "host" ? { written_by: "host" } : {}),
@@ -279,12 +280,22 @@ export class AssistantWorkReads {
     if (work.executor.kind === "plugin") {
       if (!work.executor.session_id) { this.news.delete(work.work_id); return "idle"; }
       try {
+        if (work.delegated_by && await this.link.delegations.waitsForTurn(work)) return "queued";
+        // What the person has going on there themselves says nothing of the part.
+        const own = work.delegated_by?.taken && await this.link.delegations.dispatches.aside(conversationOf(work));
+        if (own) { this.news.delete(work.work_id); return own; }
         const read = await (await this.link.executorOf(work)).read(work.executor.session_id, 1);
         this.stateReads.worked(work.work_id);
         this.news.set(work.work_id, read.for_caller);
         const starting = this.link.startingAt(work.work_id, work.executor.session_id, read.runs) < read.runs.length;
-        return stateOf(starting ? "starting" : read.runs.at(-1)?.phase, Boolean(read.recovery));
-      } catch (error) { return this.unreadable(work, error); }
+        const state = starting ? "running" : takenState(read);
+        // The person stopped it while it only waited there: its last round is over, and it is not done.
+        return state === "completed" && work.continuation_hold === "stopped" ? "stopped" : state;
+      } catch (error) {
+        // Its plugin is off: what was done there stands, by the record of the runtime that ran it.
+        const { runtime_session_id: held } = work.executor;
+        return held ? await standingThere(host.adapter(RUNTIME), workPartition(work), held).then(state => state as AssistantWorkState, () => this.unreadable(work, error)) : this.unreadable(work, error);
+      }
     }
     if (!work.session_id) return "idle";
     const adapter = host.adapter(RUNTIME);

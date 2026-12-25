@@ -18,7 +18,7 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { isTerminalEventType, type DynamicTool, type ExactRef, type ResolveCheck, type Runtime } from "@prologue/sdk";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import { askedAtEachUse, permissionScopeKey, subjectKeyOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { isAskedEachUse, permissionScopeKey, subjectKeyOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { agentTextMaterialContent, type AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
@@ -108,6 +108,8 @@ async function recordAttempt(deps: RunDeps, input: PrologueStartInput, attempt: 
     recordOriginalInput(index, intent, input.original_input);
     for (const round of [index.forked_from, ...index.attempts]) if (round?.told) round.told = round.told.filter(openings.needed);
     index.attempts.push(intent);
+    if (input.session_title) index.title = input.session_title;
+    if (input.session_item !== undefined) index.item_id = input.session_item;
   });
   const abandon = () => deps.effects.detach(() => deps.index.update(input.session_id, saved => {
     const held = saved.attempts[attemptIndex];
@@ -291,7 +293,7 @@ export function pluginRevocationSignal(
   const partitionScope = owner.project_id ? permissionScopeKey({ kind: "partition", partitionId: owner.project_id }) : undefined;
   const unsubscribe = permissions.onRevoked(event => {
     if (event.capability.startsWith("delegation:")) return;
-    if (askedAtEachUse(event.capability)) return;
+    if (isAskedEachUse(event.capability)) return;
     // Per-action Assistant switches (`assistant:disabled:*`, `assistant:confirm:*`) are enforced per action by
     // `AssistantActionPolicies.hold()` so turning off one action rejects that action without aborting unrelated work (`APR-07`, `APR-08`).
     if (isAssistant && (event.capability.startsWith("assistant:disabled:") || event.capability.startsWith("assistant:confirm:"))) return;

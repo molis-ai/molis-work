@@ -1,5 +1,5 @@
 import { type CodingHost, controls, drawComposer, renderMethods, api, sessionPath, status, sessionSending, showReviews } from "./helpers.js";
-import { mountBoard, followBoard } from "./board.js";
+import { mountBoard, followBoard, showRound } from "./board.js";
 import { readCurrent, loadEarlier } from "./read.js";
 import { mountRecords, drawRecords, openRecord, showRecord } from "./records.js";
 import { openCodingItem, select, renderRuns, surfaceChanged } from "./select.js";
@@ -69,6 +69,8 @@ function listenSelect(page: Page) {
   lifetime.listen(root, "molis-work:select-item", event => {
     const detail = detailOf<SelectDetail>(event), itemId = detail?.itemId;
     event.preventDefault();
+    // A press on a task still on its way does not bring the conversation back over what was chosen since.
+    if (itemId !== s.current) s.taskPress?.abort();
     root.dataset.codingDetail = String(Boolean(itemId));
     s.sessionOnShow = Boolean(itemId);
     drawComposer(page);
@@ -168,7 +170,7 @@ export function mountControlEvents(page: Page) {
     else if (!(related instanceof Node) || !row.contains(related)) row.removeAttribute("data-step-focus");
   });
   lifetime.listen(part(directory, "[data-coding-search]"), "input", () => renderDirectory(page));
-  // Late growth (a review card loading, a group opening) keeps a following reader at the newest line.
+  // Late growth (a group opening) keeps a following reader at the newest line. For a review card the platform does that, where it gives it its room.
   lifetime.observe(new MutationObserver(() => { if (!s.reportRun) s.follow.pin(); }), turns, { childList: true, subtree: true, characterData: true });
   lifetime.listen(q("[data-coding-method-search]"), "input", () => renderMethods(page));
   lifetime.listen(q("[data-coding-goal-search]"), "input", () => renderGoalRows(page));
@@ -259,7 +261,7 @@ async function executePlan(page: Page, revision: number, versionUuid: string) {
 /** The plan and the review of a round's changes: each opens in the results panel, and the review's remarks go to the draft. */
 function mountReview(page: Page) {
   const { readText, input, lifetime, q, refs, root, s } = page;
-  refs.plans = plansClient({ ...s.ports, execute: (revision, uuid) => executePlan(page, revision, uuid) });
+  refs.plans = plansClient({ ...s.ports, execute: (revision, uuid) => executePlan(page, revision, uuid), showRound: run => showRound(page, run).catch(error => status(page, { error })) });
   refs.changeReview = changesetClient({
     lifetime, translate: readText, root, q, api: s.ports.api, current: () => s.current, closeReport: () => closeReport(page), returnToTask: () => returnFromChange(page),
     onRunOpen: () => { s.changeItem = ""; s.reportItem = ""; renderArtifacts(page); },

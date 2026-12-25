@@ -358,6 +358,17 @@ test("CUI-26: a call written in the wrong form and written again is no failure; 
   assert.match(readRound([owners, create("c2", {})]).after, /新建文档/, "its owner turned it down: a failure, whatever kind the owner gives it");
 }));
 
+test("CUI-26: a file edit or a command that failed and then went through is no failure; another file, another command or half a line proves nothing", () => withPageText("zh", [], () => {
+  const step = (call_id: string, verb: string, target: string, state: AssistantActivity["state"]): AssistantActivity => ({ call_id, verb, target, state, sequence: Number(call_id.slice(1)) });
+  for (const [verb, target] of [["file-change", "notes.md"], ["command", "pnpm test"]] as const) {
+    assert.equal(readRound([step("c1", verb, target, "failed"), step("c2", verb, target, "completed")]).after, "", verb);
+    assert.match(readRound([step("c1", verb, target, "failed"), step("c2", verb, "other", "completed")]).after, new RegExp(target), verb + " of something else");
+    assert.match(readRound([step("c1", verb, target, "completed"), step("c2", verb, target, "failed")]).after, new RegExp(target), "it went wrong afterwards");
+  }
+  const long = "x".repeat(200) + "…";
+  assert.match(readRound([step("c1", "command", long, "failed"), step("c2", "command", long, "completed")]).after, /x{20}/, "two long lines may differ where the record stops");
+}));
+
 test("CUI-26: what checking found is said for a command too, whose own record has nowhere to keep it", () => withPageText("zh", [], () => {
   const step: AssistantActivity = { call_id: "c1", verb: "command", target: "pnpm build", state: "unknown", sequence: 1 };
   assert.match(readRound([step]).after, /data-check-step="c1"/);

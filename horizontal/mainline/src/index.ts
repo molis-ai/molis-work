@@ -255,6 +255,12 @@ export interface WorkEventSourceAnswer {
 export type WorkEventSliceReader = (view: ActionView, window: WorkEventWindow, read: (signal?: AbortSignal) => Promise<WorkEventCollection>,
   late: () => boolean) => Promise<WorkEventCollection | undefined>;
 
+/**
+ * The most text of its own an event brings to the line, which is read again at every change and kept by the page. A longer one, as a mail or an
+ * article is, gives its summary there; whoever opens it reads the whole from its owner.
+ */
+const EVENT_CONTENT_CHARS = 2_000;
+
 export async function gatherWorkEvents(caller: ActionCallContext, client: Pick<ActionClient, "invoke">, window: WorkEventWindow, sources: readonly ActionView[], slice?: WorkEventSliceReader): Promise<WorkEventSourceAnswer[]> {
   assertWorkEventWindow(window);
   return await Promise.all(sources.map(async (view): Promise<WorkEventSourceAnswer> => {
@@ -270,7 +276,7 @@ export async function gatherWorkEvents(caller: ActionCallContext, client: Pick<A
         if (ids.has(event.event_id) || !view.action.subject_kinds.includes(event.subject.kind)) throw new ActionError("actions.event_invalid", "Duplicate or undeclared event subject", { text_key: "common.error.conflict" });
         ids.add(event.event_id);
       }
-      return { view, source, ...(result.revision === undefined ? {} : { revision: result.revision }), events: result.events.map(event => ({ ...event, id: JSON.stringify([source.provider_id, source.capability_id, event.event_id]), source, origin: result.source })) };
+      return { view, source, ...(result.revision === undefined ? {} : { revision: result.revision }), events: result.events.map(event => ({ ...event, content: event.content.length > EVENT_CONTENT_CHARS ? event.summary : event.content, id: JSON.stringify([source.provider_id, source.capability_id, event.event_id]), source, origin: result.source })) };
     } catch (error) {
       caller.signal?.throwIfAborted();
       return { view, source, failure: { kind: "failed", code: codeOf(error), error } };

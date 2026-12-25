@@ -1,6 +1,6 @@
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import type { OverviewIndexStage } from "@molis-ai/molis-work-contracts/services/search";
-import { ActionError, RUN_MISSED_GRACE_MS, runIsMissed } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, RUN_MISSED_GRACE_MS, runIsMissed, type PieceOfWork } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_REFRESH_ENTRY_KEY } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { DueInterval, DueRepeat, RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -80,6 +80,12 @@ CREATE TABLE IF NOT EXISTS due_watch_changes (
   gone INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS due_watch_changes_entry ON due_watch_changes (install_id, partition_id, entry_key, seq);
+CREATE TABLE IF NOT EXISTS due_watch_change_works (
+  seq INTEGER NOT NULL REFERENCES due_watch_changes (seq) ON DELETE CASCADE,
+  plugin_uuid TEXT NOT NULL,
+  work TEXT NOT NULL,
+  PRIMARY KEY (seq, plugin_uuid, work)
+) WITHOUT ROWID;
 `;
 export const DUE_REGISTRY_BASELINE: SqliteBaseline = { version: 1, schema: DUE_REGISTRY_SCHEMA };
 export const DUE_REGISTRY_HOME_TABLES: HomeTables = { block: "home", owner: "horizontal/scheduler", schema: DUE_REGISTRY_SCHEMA };
@@ -189,7 +195,7 @@ export class DueRegistry {
    * An object of a partition changed, or was deleted (`gone`); `by` names the pieces of work it was done for. `revision`: the version it is at now, where
    * whoever tells knows it: one that was told before is the same object saved again as it was. Answers whether an entry waits for that.
    */
-  changed(partitionId: string, subject: DueWatch["subject"], by: readonly { readonly plugin_uuid: string; readonly work: string }[] = [], { gone = false, revision }: { readonly gone?: boolean; readonly revision?: string } = {}): boolean {
+  changed(partitionId: string, subject: DueWatch["subject"], by: readonly PieceOfWork[] = [], { gone = false, revision }: { readonly gone?: boolean; readonly revision?: string } = {}): boolean {
     const watches = this.db.prepare("SELECT * FROM due_watches WHERE partition_id = ? AND subject_plugin = ? AND subject_kind = ? AND subject_id = ?").all(partitionId, subject.plugin_uuid, subject.kind, subject.id)
       .filter(row => gone || revision === undefined || row.seen !== revision);
     if (!watches.length) return false;
@@ -197,8 +203,9 @@ export class DueRegistry {
       for (const row of watches) {
         this.db.prepare("UPDATE due_watches SET seen = ? WHERE install_id = ? AND partition_id = ? AND entry_key = ?").run(revision ?? null, String(row.install_id), partitionId, String(row.entry_key));
         const owner = { install_id: String(row.install_id), plugin_id: String(row.plugin_id), partition_id: partitionId }, entryKey = String(row.entry_key);
-        this.db.prepare("INSERT INTO due_watch_changes (install_id, partition_id, entry_key, at, work, gone) VALUES (?, ?, ?, ?, ?, ?)")
-          .run(owner.install_id, partitionId, entryKey, this.now().toISOString(), by.find(piece => piece.plugin_uuid === owner.plugin_id)?.work ?? null, gone ? 1 : 0);
+        const { lastInsertRowid: seq } = this.db.prepare("INSERT INTO due_watch_changes (install_id, partition_id, entry_key, at, work, gone) VALUES (?, ?, ?, ?, ?, ?)")
+          .run(owner.install_id, partitionId, entryKey, this.now().toISOString(), by.find(piece => piece.plugin_uuid === owner.plugin_id && !piece.led)?.work ?? null, gone ? 1 : 0);
+        for (const piece of by) this.db.prepare("INSERT OR IGNORE INTO due_watch_change_works VALUES (?, ?, ?)").run(seq, piece.plugin_uuid, piece.work);
         this.placeWatch({ ...owner, entry_key: entryKey });
       }
     });
@@ -218,8 +225,26 @@ export class DueRegistry {
   }
   /** What a watching entry has to hand over now, with the last change of it, so that only those are let go of once its wake succeeded. */
   private changeOf(entry: DueEntryRecord): DueEntryRecord["change"] {
-    const rows = this.db.prepare("SELECT work, gone, MAX(seq) AS upto FROM due_watch_changes WHERE install_id = ? AND partition_id = ? AND entry_key = ? GROUP BY work, gone ORDER BY upto").all(entry.install_id, entry.partition_id, entry.entry_key) as { work: string | null; gone: number; upto: number }[], last = rows.at(-1);
-    return { of: this.watchOf(entry)?.subject_plugin ?? entry.plugin_id, works: [...new Set(rows.flatMap(row => row.work ?? []))], others: rows.some(row => row.work === null), ...(last?.gone ? { gone: true as const } : {}), upto: last?.upto ?? 0 };
+    const key = [entry.install_id, entry.partition_id, entry.entry_key] as const, own = entry.plugin_id;
+    const rows = this.db.prepare("SELECT seq, work, gone FROM due_watch_changes WHERE install_id = ? AND partition_id = ? AND entry_key = ? ORDER BY seq").all(...key) as { seq: number; work: string | null; gone: number }[];
+    const pieces = this.db.prepare(`SELECT seq, plugin_uuid, work FROM due_watch_change_works WHERE seq IN
+      (SELECT seq FROM due_watch_changes WHERE install_id = ? AND partition_id = ? AND entry_key = ?) ORDER BY seq`).all(...key) as { seq: number; plugin_uuid: string; work: string }[];
+    const behind = new Map<number, PieceOfWork[]>(), known = new Map<string, PieceOfWork>();
+    for (const { seq, plugin_uuid, work } of pieces) {
+      const name = JSON.stringify([plugin_uuid, work]), piece = known.get(name) ?? { plugin_uuid, work };
+      known.set(name, piece); behind.set(seq, [...behind.get(seq) ?? [], piece]);
+    }
+    const works = new Set<string>(), led = new Set<string>();
+    let others = false;
+    for (const { seq, work } of rows) {
+      const mine = behind.get(seq)?.filter(piece => piece.plugin_uuid === own) ?? [];
+      if (work !== null) works.add(work);
+      else if (mine.length) for (const piece of mine) led.add(piece.work);
+      else others = true;
+    }
+    const last = rows.at(-1);
+    return { of: this.watchOf(entry)?.subject_plugin ?? own, works: [...works], led: [...led], others, ...(last?.gone ? { gone: true as const } : {}), upto: last?.seq ?? 0,
+      behind: rows.every(row => behind.has(row.seq)) ? [...known.values()] : [] };
   }
   /** A watching entry with all that changed until now. */
   asItStands(entry: DueEntryRecord): DueEntryRecord { return { ...entry, change: this.changeOf(entry)! }; }

@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
 import { assistantHandedActions, type AssistantHandedWork } from "@molis-ai/molis-work-contracts/services/assistant-handed";
 import { AssistantStore, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { executorInputActions } from "../apps/local-host/dist/assistant/assistant-action-policy.js";
+import type { HostPersonEntry } from "../apps/local-host/dist/project-host-ports.js";
 import { asHanded, AssistantHandedWorks, assistantHandedRegistration } from "../apps/local-host/dist/assistant/assistant-handed.js";
 import { assistantActionContext } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
 
@@ -65,6 +67,12 @@ test("124-8 what the handed round changes was changed for the work it was handed
   assert.deepEqual([behind(true), behind(false)], [pieces_of_work, undefined], "however often the Host goes on with it");
   b.store.addRound(work_id, { run_id: "run-part", text: "", materials: [], context: null, written_by: "assistant", started_at: "2026-12-22T01:40:00.000Z" } as never);
   assert.deepEqual(behind(true), pieces_of_work, "or the Assistant asks a part of it again");
+  // Done in another plugin, it is that work's there too: the plugin that takes a part is told with the call, as the person's.
+  let there: ActionCallContext | undefined;
+  const host = { inspectPreparedActionMetadata: async () => [], withProject: async () => undefined, actionClient: () => ({ discover: async (caller: ActionCallContext) => { there = caller; return []; } }) } as unknown as HostPersonEntry;
+  const { handed_for } = asHanded(b.store, work(), true);
+  await executorInputActions(host, work().project_ref, [], { ...(handed_for ? { pieces_of_work: handed_for } : {}) }, OTHER).discover();
+  assert.deepEqual([there?.principal, there?.pieces_of_work], [{ kind: "human", entry: "workbench" }, pieces_of_work]);
   b.store.addRound(work_id, { run_id: "run-2", text: "再改一处", materials: [], context: null, started_at: "2026-12-22T02:00:00.000Z" } as never);
   assert.deepEqual([behind(true), behind(false)], [undefined, undefined]);
   assert.equal(work().handed_by, FLOWS);

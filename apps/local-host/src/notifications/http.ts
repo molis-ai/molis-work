@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ActionError, type ActionDefinition, type ActionProviderRegistration, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition, type ActionProviderRegistration, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { NOTIFICATION_LEVELS } from "@molis-ai/molis-work-contracts/platform/notifications";
-import { NOTIFICATION_LATER_CHANGED, type NotificationQuietInput, type NotificationSettings } from "@molis-ai/molis-work-contracts/services/notifications";
+import { NOTIFICATION_LATER_CHANGED, type NotificationQuietInput, type NotificationSettings, type PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import { localizeActionErrorResponse, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 import { webEffectControl } from "../authorization-settings-control.js";
 import type { HostActionClients, HostAuthorizationAccess, HostHomeParts, HostProjects } from "../project-host-ports.js";
@@ -9,7 +9,7 @@ import { responseAbortSignal, webEntryDoor, webEntryProvider } from "../web-entr
 import { readLocalWebBody, sendLocalWebJson, writeLocalJson } from "../web-http.js";
 import { notificationKinds, PLATFORM } from "./kinds.js";
 import { keepLater } from "./later.js";
-import { earlierNotifications } from "./list.js";
+import { earlierNotifications, systemNotifications } from "./list.js";
 import { withPersonNotices } from "./person-notices.js";
 import { kindRef, NOTIFICATIONS_PROVIDER, QUIET_ACTIONS, quietHandlers, quietInput, removeQuiet, saveQuiet } from "./quiet.js";
 
@@ -85,9 +85,14 @@ export function notificationSettings(home: string, pages: NotificationSettings["
 export interface NotificationsHttpPorts extends Entry {
   readonly host: HostActionClients & HostAuthorizationAccess & HostHomeParts & HostProjects;
   readonly assertAccountCurrent?: () => void;
+  /** What counts now, with no page in front. */
+  readonly current: () => Promise<PersonNotifications>;
+  readonly projectTitle: (projectId: string) => Promise<string | null>;
 }
 
 const NOTIFICATIONS_PATH = "/api/notifications";
+/** What the desktop shell reads for the system's banners and the Dock. */
+const SYSTEM_PATH = NOTIFICATIONS_PATH + "/system";
 type Change = (run: <Input>(definition: ActionDefinition<Input, unknown>) => Promise<unknown>) => Promise<unknown>;
 /** Each change by the field only it carries; the schema of the change checks the rest. */
 const CHANGES: readonly (readonly [field: string, change: Change])[] = [
@@ -95,14 +100,21 @@ const CHANGES: readonly (readonly [field: string, change: Change])[] = [
   ["banners", run => run(notificationActions.banners.definition)], ["until", run => run(notificationActions.later.definition)], ["state", run => run(notificationActions.mark.definition)],
 ];
 
-/** `GET` reads a page of the earlier ones; `POST` makes one change, told apart by what it carries. */
+/** `GET` reads a page of the earlier ones, or what the system shows now; `POST` makes one change, told apart by what it carries. */
 export async function handleNotificationsHttp(request: IncomingMessage, response: ServerResponse, url: URL, ports: NotificationsHttpPorts): Promise<boolean> {
-  if (url.pathname !== NOTIFICATIONS_PATH || request.method !== "GET" && request.method !== "POST") return false;
+  const system = url.pathname === SYSTEM_PATH;
+  if (!system && url.pathname !== NOTIFICATIONS_PATH || request.method !== "GET" && (system || request.method !== "POST")) return false;
   const control = webEffectControl(request, response, ports.host, ports.assertAccountCurrent);
   try {
     control.assertCurrent();
     if (!webManagementAuthenticated(request) || request.headers["x-molis-plugin-page"] !== undefined || request.headers["x-molis-context-page"] !== undefined)
       throw new ActionError("actions.forbidden", "Notifications belong to the person's own page", { text_key: "common.error.forbidden" });
+    if (system) {
+      const shown = await systemNotifications(await ports.current(), id => id === PERSONAL_SPACE_PROJECT_ID ? Promise.resolve(null) : ports.projectTitle(id));
+      control.assertCurrent();
+      sendLocalWebJson(response, 200, shown);
+      return true;
+    }
     if (request.method === "GET") { sendLocalWebJson(response, 200, earlierNotifications(ports.home, url.searchParams.get("cursor"))); return true; }
     const call = { host: ports.host, request, entry: { home: ports.home, pages: ports.pages, placeOf: ports.placeOf }, signal: responseAbortSignal(response), assertCurrent: control.assertCurrent };
     const body = await readLocalWebBody(request), change = CHANGES.find(([field]) => Object.hasOwn(body, field));

@@ -26,6 +26,8 @@ export interface PlanRun {
 export interface PlanPorts extends Pick<PagePorts, "lifetime" | "q" | "api" | "current" | "status"> {
   /** Starts a round that carries out the plan's revision. */
   readonly execute: (revision: number, versionUuid: string) => Promise<unknown>;
+  /** Leads to a round in the conversation. */
+  readonly showRound: (runId: string) => Promise<void>;
 }
 
 export interface PlansClient {
@@ -306,20 +308,13 @@ async function action(state: Plans, job: (id: string) => Promise<unknown>) {
 
 /** The confirm or execute button of the plan, or what carrying it out has come to. */
 function drawProgress(state: Plans, plan: PlanDraft, active: boolean) {
-  const { ports, region, runs } = state, { q, api, current, status, execute } = ports;
+  const { ports, region, runs } = state, { api, current, status, execute, showRound } = ports;
   const confirmed = plan.confirmed;
   const execution = confirmed ? runs.find(run => run.frozen.text_materials.some(item => item.source_version_uuid === confirmed.version_uuid)) : null;
   if (execution) {
     const names: Readonly<Record<string, string>> = { completed: uiText.text("coding.plan.run.completed"), failed: uiText.text("coding.plan.run.failed"), stopped: uiText.text("coding.plan.run.stopped"), cancelled: uiText.text("coding.state.cancelled"), "awaiting-review": uiText.text("coding.plan.run.awaiting-review"), "awaiting-input": uiText.text("coding.phase.awaiting-input"), "reconcile-required": uiText.text("coding.plan.run.reconcile") };
     region.append(el("p", names[execution.phase] || uiText.text("coding.plan.run.running")));
-    region.append(button(state, uiText.text("coding.plan.view-run"), () => {
-      const block = [...q("[data-coding-turns]").children].find((node): node is HTMLElement => node instanceof HTMLElement && node.dataset.run === execution.ref.run_id);
-      if (block) {
-        block.scrollIntoView({ block: "start" });
-        block.tabIndex = -1;
-        block.focus({ preventScroll: true });
-      }
-    }));
+    region.append(button(state, uiText.text("coding.plan.view-run"), () => showRound(execution.ref.run_id)));
   } else if (confirmed) {
     region.append(button(state, uiText.text("coding.plan.execute"), () => action(state, () => execute(plan.revision, confirmed.version_uuid)), state.busy || active));
   } else {

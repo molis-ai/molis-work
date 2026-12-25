@@ -159,7 +159,7 @@ test("C-09 knowledge.locate stopped while the model answers ends its request at 
   await seedConfiguredModels(home.home, [{ provider_id: "fixture", model_id: "fixture-model" }], `http://127.0.0.1:${address.port}`, home.host.ensureWebCatalog(home.home, openMolisWorkProjectCatalog).withCatalog);
   const caller = await home.host.localPersonContext(project.reference), client = home.host.actionClient(project.reference);
   const stop = new AbortController();
-  const held = assert.rejects(client.invoke({ ...caller, signal: stop.signal }, { ...knowledgeActions.locate, provider_id: "system.knowledge" }, { question: "这份资料讲什么？", subjects: [listed.cards[0]!.subject] }));
+  const held = assert.rejects(client.invoke({ ...caller, signal: stop.signal }, { ...knowledgeActions.locate, provider_id: "system.knowledge" }, { question: "这份资料讲什么？", subjects: [listed.cards[0]!.subject] }), { name: "AbortError" });
   await started.promise;
   stop.abort();
   await Promise.all([held, disconnected.promise]);

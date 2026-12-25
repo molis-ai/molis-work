@@ -4,6 +4,8 @@ import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AssistantFollowUps } from "./assistant-followups.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import { assistantAsksPerson, assistantRoundOpen, assistantStateUnknown, type AssistantWorkState, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
+import { callerTells } from "@molis-ai/molis-work-service-agent-host";
+import { stillHosted } from "./assistant-hosted.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import type { AssistantJobs } from "./assistant-jobs.js";
 import { whenThere, assistantWords, savedFailure, type SavedFailure } from "./assistant-errors.js";
@@ -105,6 +107,8 @@ export class AssistantNotices {
 
   /** Whether it was told now: an end is told once, also when the work has another title since. */
   #tell(work: StoredWork, what: WorkExecutorNews["what"], once: string): boolean {
+    // What the plugin that had this done tells of it itself, until the person goes on here.
+    if (work.caller_tells && callerTells({ what }, work.caller_tells) && stillHosted(this.store, work.work_id)) return false;
     // The plugin whose time opened this conversation is who tells how that one round ended.
     const { notices } = this.store, [kind, words] = NEWS[what], partition = workPartition(work), notice = { work_id: work.work_id, text: assistantWords(words, { title: work.title }) };
     if (kind === "confirm") return notices.raise(kind, partition, notice, once);

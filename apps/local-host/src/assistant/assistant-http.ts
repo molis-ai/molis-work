@@ -10,10 +10,9 @@ import type { AgentStartAuthority, AgentHost } from "@molis-ai/molis-work-servic
 import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ASSISTANT_DUE_OWNER } from "./assistant-followups.js";
 import { attachPlatformDue, platformDueEntries } from "../partition-platform-services.js";
-import { asHanded, assistantHandedRegistration } from "./assistant-handed.js";
 import { ExecutorHandedWorks, executorHandedRegistration, handedWorksOf } from "./executor-handed.js";
 import { handedConversation } from "./handed-conversation.js";
-import type { HoldFolder } from "./assistant-hosted.js";
+import { asHanded, hostedPlace, hostedPlaceOf, type HoldFolder } from "./assistant-hosted.js";
 import { assistantScheduledRegistration } from "./assistant-scheduled.js";
 import { holdRoundFolder, RUNTIME, workReference, assistantResolveRole, assistantRoleCatalog } from "./assistant-service-shared.js";
 import { pluginPageRequest } from "../plugin-page-authority.js";
@@ -240,7 +239,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     },
     defaultFolder, chosenFolder,
     authority: async (given, origin, locale, namedSkills, autoSkills, categories, sent) => {
-      const work = asHanded(store, given, origin?.source === "host");
+      const work = asHanded(store, given, { host: origin?.source === "host", goes_on_from: origin?.goes_on_from });
       return work.reply_target ? { manifest: ASSISTANT_AGENT, prompts: ASSISTANT_PROMPTS, authorizedDirectories: [], beforeDispatch: () => threads.authorize(work), assertBeforeDispatch: () => threads.assertAuthority(work) } : ({ ...assistantRoundActions(ports.localHost, work, () => store.disabledActions(WEB_ACTOR), (offer, views, signal) => service.offers.recordOffer(work, offer, views, undefined, () => signal?.throwIfAborted()),
       (view, input, output, step) => service.outcomes.recordResult(work, view, input, output, origin?.source !== "card", step), service.delegation(work),
       (view, call, step) => service.dispatcher.trackUnsettled(work, view, call, step), service.memory.memoryTools(work, origin?.source === "host"), () => store.confirmAlways(WEB_ACTOR),
@@ -322,14 +321,14 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   // Deleting a project also stops the round its works still run and cancels their timed follow-ups, which only this service can do.
   const disposeProjectOwner = projectDeletedRegistrar(ports.homeDirectory).register({ id: "assistant", label: { key: "workbench.project-deletion.assistant" }, alive: () => ports.localHost.lifecycle() === "running",
     clear: async projectId => { await purgeAssistantProject(ports.homeDirectory, projectId, { stop: id => service.closeForProjectDeletion(id) }); } });
-  let letGoHanded = () => {};
-  const workChanges = () => { progressClosed = true; letGoHanded(); if (progressTimer !== undefined) { clearTimeout(progressTimer); progressTimer = undefined; } stopStoreChanges(); disposeProjectOwner(); };
+  let letGoHanded = () => {}, letGoPlace = () => {};
+  const workChanges = () => { progressClosed = true; letGoHanded(); letGoPlace(); if (progressTimer !== undefined) { clearTimeout(progressTimer); progressTimer = undefined; } stopStoreChanges(); disposeProjectOwner(); };
   const entry = { home: ports.homeDirectory, service, store, threads, surroundings, terminals, reports: watchTaskReports(ports, taskTable, service.reports), workChanges };
   services.set(ports.localHost, entry);
   // The runtime looks at the background jobs these works follow with the work's own authority, from its first look on.
   registerWorkAuthority(ports.localHost, at => service.jobs.authority(at));
   const scheduledActions = assistantScheduledRegistration(() => service.scheduled, id => ports.projectReference(id), defaultFolder);
-  const handedActions = assistantHandedRegistration(() => service.handed, id => ports.projectReference(id), defaultFolder);
+  letGoPlace = hostedPlaceOf.bind(ports.homeDirectory, hostedPlace(service.hosted, defaultFolder));
   const handedWorks = new ExecutorHandedWorks({ homeDirectory: ports.homeDirectory, project: id => ports.projectReference(id),
     person: (project, starts) => starts ? executorInputActions(ports.localHost, project, LOCAL_OWNER_PERMISSIONS, starts, starts.plugin_id) : bindLocalWebActions(ports.localHost, project, LOCAL_OWNER_PERMISSIONS),
     awake: (project, pluginId) => outsidePluginAction(() => startPartitionPeer(ports.homeDirectory, project.project_id, pluginId)),
@@ -345,8 +344,8 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     putOff: (projectId, { also, asks, ...one }) => putOffWaiting(ports.homeDirectory, projectId, one, [...also, ...asks.flatMap(id => { const asked = ports.agentHost.reviews.get(id); return asked ? [waitingPlace(asked)] : []; })]) }));
   const threadActions = assistantThreadRegistration(threads), relatedActions = assistantRelatedRegistration(() => relatedSource(service));
   try { registerAssistantRuleActions(ports.localHost.actionRegistry(), () => service, ports.homeDirectory,
-    { definitions: [...threadActions.definitions, ...relatedActions.definitions, ...lineActions.definitions, ...workLineActions.definitions, ...scheduledActions.definitions, ...handedActions.definitions, ...executorActions.definitions],
-      handlers: [...threadActions.handlers, ...relatedActions.handlers, ...lineActions.handlers, ...workLineActions.handlers, ...scheduledActions.handlers, ...handedActions.handlers, ...executorActions.handlers] }); }
+    { definitions: [...threadActions.definitions, ...relatedActions.definitions, ...lineActions.definitions, ...workLineActions.definitions, ...scheduledActions.definitions, ...executorActions.definitions],
+      handlers: [...threadActions.handlers, ...relatedActions.handlers, ...lineActions.handlers, ...workLineActions.handlers, ...scheduledActions.handlers, ...executorActions.handlers] }); }
   catch (error) { hostLog.warn("assistant", "rule_actions_registration_failed", error); }
   return entry;
 }

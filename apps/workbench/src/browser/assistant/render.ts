@@ -145,7 +145,7 @@ function appendPathSteps(opts: SidePathOptions, work: AssistantWork | null,
     });
     step(done + "/" + children.length, waiting ? "attention" : done === children.length ? "done" : "", globalThis.t.text("workbench.assistant-side-path.sub-tasks-handed-out"), kit.progress(done, children.length, globalThis.t.text("workbench.assistant-side-path.sub-task")), ...rows);
   }
-  if (sdk?.error) step("workflow", "attention", globalThis.t.text("workbench.assistant-side-path.sub-tasks-handed-out"), kit.card({ title: globalThis.t.text("workbench.subtask-conversation.read-failed"), sub: sdk.error, actions: [kit.sideAct(globalThis.t.text("workbench.subtask-conversation.retry"), "", async () => { await reload(); poll(); })] }));
+  if (sdk?.error) step("workflow", "attention", globalThis.t.text("workbench.assistant-side-path.sub-tasks-handed-out"), kit.card({ title: globalThis.t.text("common.conversation.read-failed"), sub: sdk.error, actions: [kit.sideAct(globalThis.t.text("common.conversation.read-again"), "", async () => { await reload(); poll(); })] }));
   else if (separate?.length) {
     const rows = separate.map(child => {
       const row = el("div", "assistant-subtask"), mark = el("span", "assistant-subtask-mark"); mark.append(kit.spinner(child.queued ? "queued" : child.state === "completed" ? "round-ended" : child.state === "reconcile-required" ? "verify" : child.state));

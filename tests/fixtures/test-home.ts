@@ -1,3 +1,4 @@
+import { projectInstallation } from "./installed-package-host.js";
 import "./own-home.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -210,6 +211,11 @@ export async function createPackageProject(h: TestHome, name: string) {
       await h.web.post(base + "/install/confirm", { preview_id, consent: true });
     },
     disable: (plugin_id: string) => h.web.post(base + "/installed/disable", { plugin_id }),
+    async enable(plugin_id: string) {
+      const { plugins } = await h.web.get<{ plugins: ProjectPluginInstalledView[] }>(base + "/overview"), row = plugins.find(one => one.plugin_id === plugin_id);
+      assert.ok(row);
+      await h.web.post(base + "/installed/enable", { plugin_id, expected_installation: projectInstallation(row) });
+    },
     overview: async () => (await h.web.get<{ plugins: ProjectPluginInstalledView[] }>(base + "/overview")).plugins,
     async uninstall(plugin_id: string) {
       const { plugins } = await h.web.get<{ plugins: ProjectPluginInstalledView[] }>(base + "/overview");

@@ -30,7 +30,7 @@ export async function newsHere(adapter: Pick<AgentRuntimeAdapter, "readSession" 
 }
 
 /** Whether that is among what whoever started the round said it tells itself (`WorkExecutorRunStart.caller_tells`). */
-export const callerTells = ({ what }: WorkExecutorNews, tells: readonly WorkExecutorTelling[]): boolean => tells.includes(what === "asks" || what === "held" ? "asks" : "end");
+export const callerTells = ({ what }: Pick<WorkExecutorNews, "what">, tells: readonly WorkExecutorTelling[]): boolean => tells.includes(what === "asks" || what === "held" ? "asks" : "end");
 
 /**
  * What there is to tell the person of a part now, and is the platform's to tell, for the conversation that handed it out: a question that

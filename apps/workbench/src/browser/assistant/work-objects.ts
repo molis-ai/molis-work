@@ -260,7 +260,7 @@ export function taskRecords(options: TaskRecordOptions) {
     if (state.context !== html) { state.context = html; path.innerHTML = html; }
     const pending = !turn && run && session.view?.earlier_rounds && !attempted && (entering || state.loading === run);
     const text = next !== "missing" ? "" : stale ? say("workbench.assistant-board.stale")
-      : pending ? say("workbench.subtask-conversation.loading") : say("workbench.assistant-board.unavailable");
+      : pending ? say("common.conversation.loading") : say("workbench.assistant-board.unavailable");
     if (message.textContent !== text) message.textContent = text;
     if (pending && entering) void readEarlier(run);
     if (turn || thread.hasAttribute("data-record-filter")) {

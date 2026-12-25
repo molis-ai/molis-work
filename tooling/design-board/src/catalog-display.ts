@@ -394,7 +394,7 @@ export function recoverySections(say: CatalogSay = t): string {
   });
 
   const attemptBudget = renderTaskAttemptBudget({
-    headerText: say("workbench.subtask-conversation.budget-exhausted", { attempt: 2, max: 3, pct: 86 }),
+    headerText: say("common.conversation.budget-exhausted", { attempt: 2, max: 3, pct: 86 }),
     budgetPercent: 86,
     meterLabel: say("workbench.catalog-recovery.attempt-meter-label", { pct: 86 }),
     retryReasonLabel: say("workbench.catalog-recovery.attempt-retry-reason"),
@@ -402,7 +402,7 @@ export function recoverySections(say: CatalogSay = t): string {
     summaryText: say("workbench.catalog-recovery.attempt-summary"),
     pastSummaryLabel: say("workbench.catalog-recovery.attempt-past-summary", { n: 1 }),
     pastAttempts: [{ state: "blocked", text: say("workbench.catalog-recovery.attempt-past-item") }],
-    actions: [{ label: say("workbench.subtask-conversation.extend-budget"), variant: "secondary" }],
+    actions: [{ label: say("common.conversation.extend-budget"), variant: "secondary" }],
   });
 
   const funnel = renderMaterialsFunnel([

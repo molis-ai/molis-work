@@ -63,25 +63,25 @@ interface ShellOptions {
 
 /**
  * The words of the shell, in the board's language. `add` is the running send's name (补充, English Add), read by its stable key
- * (`workbench.composer.next-boundary`) where the board has the platform's words: by its Chinese alone it would meet the receipts'
+ * (`common.conversation.input.next-boundary`) where the board has the platform's words: by its Chinese alone it would meet the receipts'
  * 补充 (an input's kind, English Supplement).
  */
 export const composerLabelsIn = (say: Say, to: string, add: string): MwComposerAiLabels => ({
-  input: say("workbench.catalog-composer.message-to-who", { who: to }), send: say("workbench.assistant-dock.send"), sendTitle: say("workbench.composer.send"), add: say("workbench.catalog-composer.add-files-and-materials"), more: say("workbench.context-toolbar.more"),
-  files: say("workbench.catalog-composer.files-and-images"), filesHint: say("workbench.catalog-composer.pick-from-this-computer-or-drag-them"), dropRefused: say("workbench.composer.only-files-can-be-dropped-here"), commands: say("workbench.pane.command"),
-  searching: say("workbench.composer.searching"), nothing: say("workbench.agent-question-card.no-matches"), unavailable: say("workbench.composer.name-cannot-be-used-right-now"), reading: say("workbench.assistant-context-strip.reading"), remove: say("workbench.composer.remove-name"), retryFile: say("workbench.composer.retry-name"),
-  blocked: say("workbench.composer.remove-the-item-that-cannot-be-attached-then"), restored: say("workbench.composer.restored-your-unsent-draft-time"), clear: say("workbench.composer.clear-draft"), unsaved: say("workbench.catalog-composer.the-draft-could-not-be-saved-on-this"),
-  notice: say("workbench.composer.note"), sending: say("workbench.composer.sending-2"), sendingText: say("workbench.composer.sending"),
-  failed: say("workbench.composer.not-sent"), retry: say("common.control.retry"), unknown: say("workbench.catalog-composer.pending-confirmation"), unknownText: say("workbench.composer.could-not-confirm-it-arrived-don-t-send"), check: say("workbench.composer.check"),
-  notSent: say("workbench.composer.checked-it-did-not-arrive-your-text-is"),
-  to: say("workbench.composer.send-to"), stop: say("workbench.attention.stop"), stopTitle: say("workbench.composer.stop-this-turn"), delivery: say("workbench.composer.choose-how-it-is-delivered"), deliveryGroup: say("workbench.composer.how-it-is-delivered"),
+  input: say("workbench.catalog-composer.message-to-who", { who: to }), send: say("workbench.assistant-dock.send"), sendTitle: say("common.conversation.input.send-title"), add: say("workbench.catalog-composer.add-files-and-materials"), more: say("workbench.context-toolbar.more"),
+  files: say("workbench.catalog-composer.files-and-images"), filesHint: say("workbench.catalog-composer.pick-from-this-computer-or-drag-them"), dropRefused: say("common.conversation.input.drop-refused"), commands: say("workbench.pane.command"),
+  searching: say("common.conversation.input.searching"), nothing: say("workbench.agent-question-card.no-matches"), unavailable: say("common.conversation.input.not-now"), reading: say("workbench.assistant-context-strip.reading"), remove: say("common.conversation.input.remove"), retryFile: say("common.conversation.input.retry-file"),
+  blocked: say("common.conversation.input.blocked"), restored: say("common.conversation.input.restored"), clear: say("common.conversation.input.clear"), unsaved: say("workbench.catalog-composer.the-draft-could-not-be-saved-on-this"),
+  notice: say("common.conversation.input.notice"), sending: say("common.conversation.input.sending"), sendingText: say("common.conversation.input.sending-text"),
+  failed: say("common.conversation.input.failed"), retry: say("common.control.retry"), unknown: say("workbench.catalog-composer.pending-confirmation"), unknownText: say("common.conversation.input.unknown-text"), check: say("common.conversation.input.check"),
+  notSent: say("common.conversation.input.not-sent"),
+  to: say("common.conversation.input.to"), stop: say("workbench.attention.stop"), stopTitle: say("common.conversation.input.stop-title"), delivery: say("common.conversation.input.delivery"), deliveryGroup: say("common.conversation.input.delivery-group"),
   modes: {
-    "next-boundary": { name: add, title: say("workbench.composer.add"), description: say("workbench.composer.read-once-the-current-reply-or-tool") },
-    interrupt: { name: say("workbench.composer.interrupt-and-redirect"), title: say("workbench.composer.interrupt-and-redirect"), description: say("workbench.composer.drops-the-reply-in-progress-and-follows-this") },
-    "after-run": { name: say("workbench.composer.do-it-next-turn"), title: say("workbench.composer.do-it-next-turn-2"), description: say("workbench.composer.waits-for-the-start-of-the-next") },
+    "next-boundary": { name: add, title: say("common.conversation.input.next-boundary-title"), description: say("common.conversation.input.next-boundary-hint") },
+    interrupt: { name: say("common.conversation.input.interrupt"), title: say("common.conversation.input.interrupt"), description: say("common.conversation.input.interrupt-hint") },
+    "after-run": { name: say("common.conversation.input.after-run"), title: say("common.conversation.input.after-run-title"), description: say("common.conversation.input.after-run-hint") },
   },
   unsupported: say("workbench.catalog-composer.this-receiver-does-not-take-this-kind-of"),
-  queued: say("workbench.catalog-composer.this-turn-had-just-ended-it-waits-for"), replayed: say("workbench.composer.this-was-already-sent-it-was-not-sent"),
+  queued: say("workbench.catalog-composer.this-turn-had-just-ended-it-waits-for"), replayed: say("common.conversation.input.replayed"),
 });
 
 /**
@@ -102,7 +102,7 @@ function shell(say: Say, add: string, options: ShellOptions): string {
     attrs: { "data-catalog-focus": options.focus, "data-catalog-menu-room": options.menuRoom },
   });
   const restored = options.restored
-    ? `<p class="mw-field__hint mw-composer__restore">${escapeHtml(say("workbench.catalog-composer.restored-your-unsent-draft-11-02-am"))} · ${renderButton({ label: say("workbench.composer.clear-draft"), variant: "link" })}</p>` : "";
+    ? `<p class="mw-field__hint mw-composer__restore">${escapeHtml(say("workbench.catalog-composer.restored-your-unsent-draft-11-02-am"))} · ${renderButton({ label: say("common.conversation.input.clear"), variant: "link" })}</p>` : "";
   const menu = deliveryMenu(say, add, "catalog-composer-running");
   const notice = options.notice;
   return drawn
@@ -129,7 +129,7 @@ function notices(say: Say, add: string): string {
 /** The attachment strip is the board's upload rows: one being read, one read, one refused with its reason. */
 function files(say: Say): string {
   const row = (mark: Parameters<typeof icon>[0], name: string, body: string) =>
-    `<li class="mw-upload"><span class="mw-mark">${icon(mark)}</span><span>${escapeHtml(name)}${body}</span>${ghostIcon(say("workbench.composer.remove-name", { name }), "x")}</li>`;
+    `<li class="mw-upload"><span class="mw-mark">${icon(mark)}</span><span>${escapeHtml(name)}${body}</span>${ghostIcon(say("common.conversation.input.remove", { name }), "x")}</li>`;
   const interview = say("workbench.catalog-board.ds.composer-file-interview");
   const sketch = say("workbench.catalog-board.ds.composer-file-sketch");
   const report = say("workbench.catalog-board.ds.composer-file-report");
@@ -140,7 +140,7 @@ function files(say: Say): string {
   }</ul>`;
 }
 
-export function composerSection(say: Say, add = say("workbench.composer.next-boundary")): string {
+export function composerSection(say: Say, add = say("common.conversation.input.next-boundary")): string {
   const folder = say("workbench.catalog-composer.folder");
   const scope = say("workbench.composer.folder-turn", { access: say("workbench.project-directories-section.read-only") });
   const task = say("workbench.catalog-composer.add-the-tests-for-step-3");
@@ -163,9 +163,9 @@ export function composerSection(say: Say, add = say("workbench.composer.next-bou
     ${specimen(escapeHtml(say("workbench.catalog-composer.plain-editor-layer-only")), renderComposer({ kind: "plain", labels: { ...composerLabelsIn(say, say("workbench.common.assistant"), add), input: say("workbench.catalog-composer.comment") }, placeholder: say("workbench.catalog-composer.write-a-comment"), add: false }))}
     ${specimen(escapeHtml(say("workbench.catalog-composer.focus")), shell(say, add, { focus: true, text: task }))}
     ${specimen(escapeHtml(say("workbench.catalog-composer.draft-restored-line")), shell(say, add, { restored: true, text: say("workbench.catalog-composer.add-the-tests-for-step-3-then-look") }))}
-    ${specimen(escapeHtml(scope), shell(say, add, { files: renderComposerFolderChip(folder, scope, say("workbench.composer.remove-name", { name: folder })), text: say("workbench.catalog-composer.folder-task") }))}
+    ${specimen(escapeHtml(scope), shell(say, add, { files: renderComposerFolderChip(folder, scope, say("common.conversation.input.remove", { name: folder })), text: say("workbench.catalog-composer.folder-task") }))}
     ${specimen(escapeHtml(say("workbench.catalog-composer.attachments-grown-to-the-cap-scrolls-inside")), shell(say, add, { to: say("workbench.catalog-composer.coding-sign-up-endpoint"), files: files(say), text: long }))}
-    ${specimen(escapeHtml(say("workbench.catalog-composer.working-sending")), shell(say, add, { state: "sending", text: task, status: { caption: say("workbench.composer.sending-2"), text: say("workbench.composer.sending") } }))}
+    ${specimen(escapeHtml(say("workbench.catalog-composer.working-sending")), shell(say, add, { state: "sending", text: task, status: { caption: say("common.conversation.input.sending"), text: say("common.conversation.input.sending-text") } }))}
     ${specimen(escapeHtml(say("workbench.catalog-composer.working-running-delivery-menu")), shell(say, add, { state: "running", menuRoom: true, text: say("workbench.catalog-composer.attach-the-failure-screenshots-too") }))}
     ${specimen(escapeHtml(say("common.generated.failed")), shell(say, add, { state: "failed", text: task, status: { caption: say("common.generated.failed"), text: say("workbench.catalog-composer.not-sent-the-connection-was-reset-your"), action: say("common.control.retry") } }))}
     ${specimen(escapeHtml(say("workbench.catalog-composer.pending-confirmation")), shell(say, add, { state: "unknown", text: task, status: { caption: say("workbench.catalog-composer.pending-confirmation"), text: say("workbench.catalog-composer.could-not-confirm-it-arrived-checking-now-don"), action: say("workbench.settings-sync-history.details") } }))}
@@ -179,7 +179,7 @@ export function composerSection(say: Say, add = say("workbench.composer.next-bou
  * cannot be read still listed and marked, and a group with none teaching how to add one. The chip a chosen command leaves in the box
  * is the board's command chip (`#coding-basics`).
  */
-export function commandsSection(say: Say, add = say("workbench.composer.next-boundary")): string {
+export function commandsSection(say: Say, add = say("common.conversation.input.next-boundary")): string {
   const labels = composerLabelsIn(say, "Coding", add);
   const groups = [{ label: say("workbench.catalog-composer.cmd-builtin") }, { label: say("workbench.catalog-composer.cmd-project"), empty: say("workbench.catalog-composer.cmd-project-empty") }, { label: say("workbench.catalog-composer.cmd-mine") }];
   const note = say("workbench.catalog-composer.cmd-note");
@@ -195,7 +195,7 @@ export function commandsSection(say: Say, add = say("workbench.composer.next-bou
   </div>`);
 }
 
-export function menuDescSection(say: Say, delivery = say("workbench.composer.next-boundary")): string {
+export function menuDescSection(say: Say, delivery = say("common.conversation.input.next-boundary")): string {
   const add = renderMenu({ items: renderMenuGroup({ items: renderMenuItem({ label: say("workbench.catalog-composer.project-materials"), iconName: "book", description: say("workbench.catalog-composer.pick-from-the-materials-this-project-already") })
     + renderMenuItem({ label: say("workbench.catalog-composer.files-and-images"), iconName: "paperclip", description: say("workbench.catalog-composer.pick-from-this-computer-or-drag-them") })
     + renderMenuItem({ label: say("workbench.catalog-composer.todo-to-dos"), iconName: "package", description: say("workbench.catalog-composer.no-to-dos-to-pick-none-created"), disabled: true }) }) });
@@ -470,11 +470,11 @@ const SAMPLE_PICTURE = "data:image/svg+xml;utf8," + encodeURIComponent('<svg xml
 const fill = (text: string, values: Readonly<Record<string, string>>) => text.replace(/\{(\w+)\}/gu, (whole, name: string) => values[name] ?? whole);
 
 export function codingBasicsSection(say: Say = t): string {
-  const remove = (name: string) => fill(say("workbench.composer.remove-name"), { name });
+  const remove = (name: string) => fill(say("common.conversation.input.remove"), { name });
   const chip = renderCommandChip({ name: "review-pr", source: say("workbench.catalog-coding-basics.command-source"), removeLabel: remove("/review-pr") });
   const prompt = renderCommandPrompt({ label: say("workbench.catalog-coding-basics.command-prompt-label"), text: say("workbench.catalog-coding-basics.command-prompt-text"), open: true });
   const builtin = renderCommandChip({ name: "init", source: say("workbench.catalog-coding-basics.command-builtin"), removeLabel: remove("/init") });
-  const labels = composerLabelsIn(say, say("workbench.common.assistant"), say("workbench.composer.add"));
+  const labels = composerLabelsIn(say, say("workbench.common.assistant"), say("common.conversation.input.next-boundary-title"));
   const picture = (key: string, title: string, extra: Pick<ComposerStripItem, "state"> & Partial<ComposerStripItem>): ComposerStripItem => ({ key, title, thumb: SAMPLE_PICTURE, open: say("workbench.catalog-coding-basics.thumb-open", { name: title }), ...extra });
   const pictures = renderComposerStrip(labels, [
     picture("thumb-1", say("workbench.catalog-coding-basics.thumb-1-name"), { state: "attached", meta: say("workbench.catalog-coding-basics.thumb-1-meta") }),

@@ -52,7 +52,7 @@ export function workTakers({ localHost, homeDirectory, project }: WorkTakerPorts
         assertCurrent: () => { requireSynchronous(caller.assert_authority_current?.(reference, start.action.permissions), "The taker's check must be synchronous"); } };
     }),
     open: (space, { plugin_id, role_id, workspace_id }, { title, done_when }, check) => there(space, plugin_id, ({ provider }, { client }) =>
-      new WorkExecutor(client(), provider, during(check)).open(title, { role_id, done_when, ...(workspace_id ? { workspace_id } : {}) })),
+      new WorkExecutor(client(), provider, during(check)).open(title, { role_id, ...(done_when === undefined ? {} : { done_when }), ...(workspace_id ? { workspace_id } : {}) })),
     start: (space, { plugin_id, session_id }, { task, materials, resume_answer, original_input, caller_tells, pieces_of_work }, check) => there(space, plugin_id, async ({ provider: taker }, { caller: { pieces_of_work: _here, ...own }, client }) => {
       const { capability_id, provider } = taker.roles["run.start"];
       const caller: ActionCallContext = { ...own, ...(pieces_of_work?.length ? { pieces_of_work } : {}) };

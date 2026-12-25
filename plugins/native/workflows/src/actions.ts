@@ -16,7 +16,7 @@ import {
   ActionError, bindActionHandler, defineActionUsagesAction, referencesAction, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionUsage, type BackgroundJobStep, type InferActionInput,
   type SearchEntriesPage, type SearchEntry,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { asksPerson, isAbility, judgeRulesOf, objectSourcesOf, offeredOf, type Ability, type JudgeRule, type ObjectSource } from "./catalog.js";
+import { asksPerson, isAbility, judgeRulesOf, objectSourcesOf, offeredOf, type Ability, type JudgeRule, type ObjectSource, type StepRoles } from "./catalog.js";
 import { CARRIED_SCHEMA, createCarried, type CarriedWorkflow } from "./carried.js";
 import { movedOn, WORKFLOWS_PLUGIN_ID, workflowsErrors } from "./errors.js";
 import { agreedKeys } from "./auto.js";
@@ -28,7 +28,7 @@ import { createWorkflowsSearchHandlers, workflowsSearchActions } from "./search.
 import { choicePage, pageFields, pageOutput, type RunSummary, type WorkflowSummary, type WorkflowsStore } from "./store.js";
 import { resultName } from "./shape.js";
 import { definitionAt, flatSteps, numberOf, parseStart, parseSteps, withFreshIds, type WorkflowStep } from "./steps.js";
-import { abilitiesNow, abilityNow, assertRunnable, gapsOf, namedBlanks, stepTitle, usedBy, type StepGaps } from "./uses.js";
+import { abilitiesNow, abilityNow, assertRunnable, gapsOf, namedBlanks, rolesNow, stepTitle, usedBy, type StepGaps } from "./uses.js";
 
 /** Where the handlers read and write, and how they reach the rest of the directory: always as the running call, never as the plugin itself. */
 export interface WorkflowsActionPorts extends RunPorts {
@@ -83,8 +83,8 @@ export const workflowsActions = {
   list: define<Page<WorkflowSummary>>()("list", "工作流列表", "List the project's workflows by most recent edit, each with its latest run.", "query", object(pageFields, []), object(pageOutput(workflow)), read),
   get: define<{ workflow: Workflow; gaps: StepGaps; ai_available: boolean; auto: AutoView | null }>()("get", "读取工作流",
     "Read a workflow's steps. `gaps` says, by step, what keeps it from running as it stands. `auto` says whether it starts by itself here, when next, and why not.", "query", object({ id }), object({ workflow, gaps: { type: "object" }, ai_available: { type: "boolean" }, auto: { type: ["object", "null"] } }), read),
-  abilities: define<Page<Ability> & { objects: readonly ObjectSource[]; roles: CharacterRoleCatalog | null }>()("abilities.list", "能放进工作流的事",
-    "Page through what a workflow step can do: every action a plugin opens to workflows, with the blanks it takes (`fields`) and what it hands on to later steps (`gives`). An `external_send` ability always waits for the person's OK at that step. `objects` lists where to pick the things they act on, and `roles` whom an `ai` step can work as.",
+  abilities: define<Page<Ability> & { objects: readonly ObjectSource[]; roles: StepRoles | null }>()("abilities.list", "能放进工作流的事",
+    "Page through what a workflow step can do: every action a plugin opens to workflows, with the blanks it takes (`fields`) and what it hands on to later steps (`gives`). An `external_send` ability always waits for the person's OK at that step. `objects` lists where to pick the things they act on, and `roles` whom an `ai` step can be given to, by its `how`: `role` and `title` of one that is `available` make the step's `role` ({ ref, title }).",
     "query", object(pageFields, []), object({ ...pageOutput({ type: "object" }), objects: { type: "array" }, roles: { type: ["object", "null"] } }), read),
   objects: define<{ items: readonly SearchEntry[]; next_cursor: string | null }>()("objects.list", "可以选的东西",
     "List the objects of one source from `workflows.abilities.list`, a page at a time.", "query", objectsInput, object({ items: { type: "array" }, next_cursor: { type: ["string", "null"] } }), read),
@@ -218,7 +218,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       const directory = await reach.discover();
       return { ...choicePage(await abilitiesNow(reach, directory, offeredOf(directory)), input, one => [one.group, one.title, one.action.provider_id, one.action.capability_id]), objects: objectSourcesOf(directory),
         // Someone who may not read the roles still sees everything else; an AI step then works as the Assistant.
-        roles: await reach.invoke(characterRoleActions.list, {}).then(found => found as CharacterRoleCatalog, () => null) };
+        roles: await rolesNow(reach) };
     }),
     bind(workflowsActions.objects, async (input, _caller, reach) => {
       const source = await reach.find(input.source);
@@ -307,7 +307,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
         // A send is never repeated from here: it waits for the person's nod again, over what it would send.
         return store.mergeRun(stored, step.send ? withStep(stored, index, { state: "waiting", send: { ...step.send, version: step.send.version + 1 } }, ["attempted_at", "problem"])
           // Work that ended without an answer is handed over anew; work only lost from sight, or not to be read just then, is followed on.
-          : withStep(stored, index, { state: "queued" }, ["attempted_at", "problem", "started_at", ...(step.problem && "key" in step.problem && WORK_ENDED.includes(step.problem.key) ? ["conversation"] as const : [])]));
+          : withStep(stored, index, { state: "queued" }, ["attempted_at", "problem", "started_at", ...(step.problem && "key" in step.problem && WORK_ENDED.includes(step.problem.key) ? ["conversation", "open"] as const : [])]));
       };
       return moves(async mark => {
         const { answered, on, left, working, theirs } = await ports.write(store => {
@@ -324,7 +324,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
         if (working) await lets(input.id, working);
         executor.answered(input.id);
         // Left out, it needs no answer any more. A stop that does not reach the conversation changes nothing here.
-        if (left) await ports.release(left).catch(() => undefined);
+        if (left) await ports.agents.stop(left).catch(() => undefined);
         if (theirs) await doneByPerson(answered, input.step);
         else if (answered.outer ? on : answered.state === "running") await goesOnAfter(on ?? answered);
         else ports.moved(answered);

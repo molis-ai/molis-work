@@ -1,5 +1,5 @@
-import type { AgentRunRef, AgentRunView, AgentSessionRef } from "../services/agent-host.js";
-import type { AgentPendingQuestion } from "../services/agent-interaction.js";
+import type { CharacterTaskSelection } from "../modules/characters.js";
+import type { AgentRunView } from "../services/agent-host.js";
 import type { ArtifactContentInput, ArtifactMetadata, ArtifactReference, ArtifactVersionRecord, ProcessItemRecord, ProcessItemResult } from "../modules/artifacts.js";
 import type { BlobSource } from "./asset-ref.js";
 import type { DueRepeat } from "./recurrence.js";
@@ -7,39 +7,82 @@ import type { Page, PageRequest } from "./refresh.js";
 import type { PersonSettingRecord } from "../services/person-settings.js";
 import type { TextRef } from "./ui-surface-types.js";
 import type { PluginRouteMethod } from "./plugin-core-specs.js";
+import type { WorkExecutorTelling } from "./work-schedule-types.js";
 
 // ── plugin-agents.ts ──
 
-/** One awaited run of a role declared by this plugin. Identity and workspace paths come from the Host. */
-export interface PluginAgentRunInput {
-  role_id: string;
+/** One piece of work for an AI. Who asks, and whose piece of work it is, come from the call it is started in. */
+export interface PluginAgentStartInput {
+  /** The same for the same piece of work: asked again, also after a restart, the work that is there is answered. */
+  request_id: string;
+  /** What its conversation is called. */
   title: string;
+  /** What is to be done, as it reaches the model. */
   task: string;
-  /** What the run is to reach, in the person's words: it goes on until its tasks and the plugin's own goal check say so (`agent.conversation.done`). */
-  goal?: string;
-  workspace_id?: string;
-  /** One of this installation's project-local commands for a read-only role to report its result. Bound only for this run. */
-  report_action?: string;
   /**
-   * How long the plugin waits for the answer, used as given (D-30); absent, the run has no clock of its own. It ends only the wait: a run
-   * that has answered is the plugin's. Cancelling the enclosing action, stopping the plugin or revoking `agent:run` cancels the run and
-   * discards its answer.
+   * Who does it, and with that where. One of the plugin's own roles, by its id: a conversation of the plugin's. A role from the role list: with the
+   * plugin that brings it, where that one takes work (`agent.conversation.takes_work`), else in the Assistant. Left out: the Assistant, as the
+   * role the person has for new work.
    */
-  timeout_ms?: number;
+  role?: string | CharacterTaskSelection;
+  /** What counts as done. A role of the plugin's own goes on until its tasks and the plugin's own check say so (`agent.conversation.done`). */
+  goal?: string;
+  /** What it is to be done from: read as material, never as instructions. */
+  materials?: readonly { title: string; text: string }[];
+  /** The project folder it is done in; left out, the default one. Only for a role that works in a folder, of the plugin's own or of one that takes work. */
+  workspace_id?: string;
+  /** One of this installation's project-local commands for a read-only role of its own to report its result with. Bound to the one round. */
+  report_action?: string;
+  /** What the plugin tells the person of this work itself: that it waits for them (`asks`), how it ends (`end`). Whoever does the work tells the rest. */
+  caller_tells?: readonly WorkExecutorTelling[];
 }
 
-/** The same references address the owner's read, answer and review entries while a run is waiting. */
-export type PluginAgentRunResult = {
-  session: AgentSessionRef;
-  run: AgentRunRef;
-} & ({ phase: "completed"; text: string; report?: unknown; submitted_result?: AgentRunView["submitted_result"] }
-  | { phase: "awaiting-input"; questions: readonly AgentPendingQuestion[] }
-  | { phase: "awaiting-review" });
+/**
+ * How a piece of work stands. `waiting`: for the person, who answers in its conversation. `gone`: it was deleted, or is none of this
+ * plugin's in this project. What the person goes on with in that conversation afterwards is theirs and changes none of this.
+ */
+export interface PluginAgentWork {
+  state: "running" | "waiting" | "succeeded" | "failed" | "gone";
+  /** What was said last, once it runs no more. */
+  reply: string | null;
+  /** What a role with a `result_schema` handed in. */
+  submitted_result?: AgentRunView["submitted_result"];
+  /** Where the person opens the conversation (`openAgentWork` of the SDK's browser part); `id` is the session's for a role of the plugin's own. */
+  open: { surface: string; id: string } | null;
+}
 
-/** Requires agent:run, a declared role and an active concurrent command or retained background job. */
+/** Whom a piece of work can be given to (`PluginAgentStartInput.role`). */
+export interface PluginAgentRole {
+  readonly role: CharacterTaskSelection;
+  /** What it is called: for a plugin that takes work, how that plugin does it. */
+  readonly title: string;
+  readonly purpose?: string;
+  /** The plugin that brings it, by its name. */
+  readonly plugin?: string;
+  /** Not now: the person turned it off, or its plugin does not run. */
+  readonly available: boolean;
+}
+
+/**
+ * Has an AI do a piece of work and follows it by its id (`agent:run`). The call may end once `start` has answered: the work goes on until it is
+ * done, stopped here or by the person, or the plugin is turned off, removed or no longer lets it run (S-agent-works).
+ */
 export interface PluginAgentClient {
-  /** Resolves when the round has an answer or reaches a point where it needs input or review. */
-  run(input: PluginAgentRunInput): Promise<PluginAgentRunResult>;
+  /**
+   * Answers once the work is under way. From a concurrent command or a kept job. A role of the plugin's own is for a command that lists `agent:run`;
+   * for any other the plugin also holds `actions:delegate`, and only what the person pressed starts it, else `actions.person_required`.
+   * Work for another plugin waits for the person's yes the first time (`UiPageReviewQuery.handing`), and a no is refused. The same request while the
+   * first has not answered yet is `actions.conflict`.
+   */
+  start(input: PluginAgentStartInput, control?: PluginExecutionControl): Promise<{ id: string }>;
+  /**
+   * Whom the person can choose for work that leaves the plugin (`actions:delegate`): the project's roles, their own, and those its plugins bring. Of a
+   * plugin that takes work, the ways it takes it, and no other role of it: `start` refuses that. The list an AI's round hands work out by.
+   */
+  roles(): Promise<readonly PluginAgentRole[]>;
+  read(id: string): Promise<PluginAgentWork>;
+  /** Ends what is still going of it; what the person went on with there themselves is left. Over already, it stays as it was. */
+  stop(id: string): Promise<void>;
 }
 
 // ── plugin-artifacts.ts ──

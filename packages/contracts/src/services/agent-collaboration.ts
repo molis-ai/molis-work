@@ -30,6 +30,8 @@ export interface AgentCollaborationWait {
   session_id: string;
   /** The round that registered it, or whose stopped reply left the sub-tasks it waits for; none when the Host did, for the person. */
   run_id?: string;
+  /** The rounds it is for: that one, or of the Host's wait for what was handed to roles, those that handed these parts out or last called them back. */
+  for_rounds: readonly string[];
   /** The conversation board the waiting cell is on, and the cell. */
   taskboard_id: string;
   node_id: string;
@@ -104,6 +106,9 @@ export const openWait = (view: AgentCollaborationSessionView | undefined) => {
   const all = openWaits(view);
   return all.find(one => one.wait.wait_id === view!.wait?.wait_id) ?? all[0];
 };
+
+/** The rounds that wait for something there. One the person queued waits for none: it is theirs. */
+export const waitingRounds = (view: AgentCollaborationSessionView | undefined): string[] => [...new Set(openWaits(view).flatMap(({ wait }) => queuedByPerson(wait) ? [] : wait.for_rounds))];
 
 /** Whether a session goes on from its wait only by the person's word: it failed, was refused, or may not by itself. */
 export const heldForPerson = ({ continuation }: Pick<AgentCollaborationSessionView, "continuation">): boolean => !!continuation && (["blocked", "needs-reconciliation"].includes(continuation.state)
@@ -257,7 +262,7 @@ export interface AgentHandout {
   acceptance: string;
   /** The catalogue id of the role it was given to; null for the scene's own. */
   role: string | null;
-  /** The round whose instruction it carries out: a fact the person wrote there may answer a question of the part. */
+  /** The round that handed it out: a fact in what the person wrote for that round may answer a question of the part. */
   instruction_run?: string;
   /** The session that round was in: the conversation may have gone on in a fresh one since (`agent.conversation.continue`). */
   instruction_session?: string;
@@ -296,6 +301,12 @@ export interface AgentHandedFrom {
   taken_as?: string;
 }
 
+/**
+ * What of its conversation was still open as a round began: rounds that waited for something, or stopped on a question. It goes on from these; `said`:
+ * somebody began it with words of their own meanwhile, so it only may take up what they waited for.
+ */
+export interface AgentRoundOrigin { readonly rounds: readonly string[]; readonly said?: true }
+
 /** A plugin's conversation as this process holds it now, for a check that reads in the tick it writes in. */
 export interface AgentHandoutSession {
   readonly title: string;
@@ -309,7 +320,7 @@ export interface AgentHandoutSession {
   /** What its plugin's page knows it by, as its latest round said (`AgentStartInput.session_item`). */
   readonly item_id?: string;
   /** Its rounds, oldest first: the plugin's role each ran in, and the words it was started with (`person`: theirs). One it went on with by itself (`by_itself`) has none. `given_up`: when something the conversation waited for was given up, with that its latest round. */
-  readonly rounds: readonly { readonly run_id: string; readonly role_id: string; readonly by_itself?: true; readonly given_up?: string; readonly given?: { readonly text: string; readonly person: boolean };
+  readonly rounds: readonly { readonly run_id: string; readonly role_id: string; readonly by_itself?: true; readonly goes_on_from?: AgentRoundOrigin; readonly given_up?: string; readonly given?: { readonly text: string; readonly person: boolean };
     /** Whose work it is (`AgentStartExecution.pieces_of_work`). */ readonly pieces_of_work?: readonly import("../platform/actions.js").PieceOfWork[] }[];
 }
 

@@ -1,10 +1,13 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { requireSynchronous, type WorkExecutorSession, type WorkExecutorSessionState } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterRefKey, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { heldForPerson, openWaits, queuedByPerson, type AgentConversationBoardPort, type AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentHandoutInput, type AgentHandoutPermit, type AgentRunPhase, type AgentRunRef, type AgentRuntimeAdapter, type AgentToolOperationReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { DELEGATION_TOOLS } from "../gateway-prompts.js";
-import { mayHandWork, reviewField, reviewText } from "../review-decisions.js";
+import { askInQueue, type Asking } from "../person-asks.js";
+import { handWorkPermission, mayHandWork, reviewField, reviewText } from "../review-decisions.js";
+import type { AgentReviewQueue } from "../reviews.js";
 import { boardsOf, handoutChanged, inHandoutEffect, theirOwn, worksFor } from "./parts.js";
 import type { DispatchConversation, DispatchPlace, DispatchScene, DispatchTaken, DispatchTaker, DispatchTakers } from "./port.js";
 import { dispatchRole, type DispatchRole, type RolePlaces } from "./roles.js";
@@ -15,6 +18,8 @@ import { dispatchRole, type DispatchRole, type RolePlaces } from "./roles.js";
  * before it is opened and before it starts. What it does there is by that plugin's own settings and the person's permissions for it.
  */
 
+/** The person said no to work that a plugin would hand to another. */
+export const workDeclined = () => refusal.declined();
 const refusal = {
   declined: () => agentErrors.handout_scope("The person did not let this work go to another plugin", { key: "workbench.agent-host.error.handout-declined" }, { reason: "delegateDeclined" }),
   withdrawn: () => agentErrors.handout_scope("The person no longer lets work go to that plugin", { key: "workbench.agent-host.error.handout-let-withdrawn" }, { reason: "delegateDeclined" }),
@@ -77,19 +82,23 @@ async function maySend(scene: DispatchScene, from: DispatchConversation, to: Pic
   return () => mayHandWork(permissions, { project_id: from.space, plugin_id: scene.plugin_id }, to);
 }
 
-/** The person's own answer on the card, or a refusal. The card says everything that goes there. */
-async function ask(scene: DispatchScene, from: DispatchConversation, to: DispatchTaker, { title, brief, done, way, materials = [] }: Asked, { folder, asks }: Awaited<ReturnType<typeof folderFor>>, allowed: boolean, signal?: AbortSignal) {
-  const { adapter, run } = await latestIn(scene, from), put = adapter.collaboration?.askHandout;
-  signal?.throwIfAborted();
-  if (!run || !put) throw refusal.declined();
+/** The card: everything that goes there. */
+const handCard = (to: DispatchTaker, { title, brief, done, way, materials = [] }: Asked, { folder, asks }: Awaited<ReturnType<typeof folderFor>>): AgentToolOperationReviewDocument => {
   const place = asks ? undefined : to.folders.find(one => one.workspace_id === folder);
-  const document: AgentToolOperationReviewDocument = { kind: "tool-operation", tool: DELEGATION_TOOLS.start,
+  return { kind: "tool-operation", tool: DELEGATION_TOOLS.start,
     summary_text: [reviewText("workbench.assistant-review.hand-over", { title, plugin: to.title })],
     fields: [reviewField("hand-to", { value: to.title }), ...(way ? [reviewField("hand-way", { value: way })] : []), ...(place ? [reviewField("hand-folder", { value: place.name })] : []),
       reviewField("hand-task", { value: brief }), ...(done ? [reviewField("hand-done", { value: done })] : []),
       ...materials.map(({ title: opens, text }) => reviewField("hand-material", { value: text, opens }))],
     ...(asks ? { folders: { chosen: folder!, items: to.folders.map(({ workspace_id, name }) => ({ workspace_id, name })) } } : {}) };
-  const answer = await put(run, { title, document, hands_to: { plugin_id: to.plugin_id, title: to.title }, lasting: !allowed });
+};
+
+/** The person's own answer on the card, or a refusal. */
+async function ask(scene: DispatchScene, from: DispatchConversation, to: DispatchTaker, asked: Asked, place: Awaited<ReturnType<typeof folderFor>>, allowed: boolean, signal?: AbortSignal) {
+  const { adapter, run } = await latestIn(scene, from), put = adapter.collaboration?.askHandout;
+  signal?.throwIfAborted();
+  if (!run || !put) throw refusal.declined();
+  const answer = await put(run, { title: asked.title, document: handCard(to, asked, place), hands_to: { plugin_id: to.plugin_id, title: to.title }, lasting: !allowed });
   signal?.throwIfAborted();
   if (!answer) throw refusal.declined();
   return answer;
@@ -101,6 +110,28 @@ export async function permitFor(scene: DispatchScene, from: DispatchConversation
   if (allowed && !place.asks) return { ...permit, workspace_id: place.folder, once: false };
   const answer = await ask(scene, from, to, { ...given, done: doneWhen(given), way: role.title }, place, allowed, signal);
   return { ...permit, workspace_id: answer.folder ?? place.folder, once: !allowed && !answer.lasting };
+}
+
+/**
+ * The same yes for work a plugin's own call hands to another plugin (`services.agents.start`): nobody can tell whether the person meant it, so they
+ * are asked the first time. It needs no round: the call stands still for it, and the card waits where that plugin keeps a place for it
+ * (`UiPageReviewQuery.handing`). The folder is the one the plugin named, else the project's; where several could be meant the person picks on the card.
+ * `declined` hears the person's own no, which nothing else is: a call that ended or a plugin that was turned off is none.
+ */
+export async function permitWork(queue: AgentReviewQueue, owner: Asking["owner"], to: DispatchTaker, { request_id, folder: named, ...asked }: Asked & { readonly request_id: string; readonly folder?: string | undefined },
+  { signal, assertCurrent, declined }: Pick<Asking, "signal" | "assertCurrent"> & { declined?(): void }): Promise<{ readonly workspace_id: string | null; assertCurrent(): void }> {
+  if (named !== undefined && !to.folders.some(one => one.workspace_id === named)) throw refusal.folder();
+  const may = () => mayHandWork(queue.permissions, owner, to), [first, ...others] = to.folders, chosen = named ?? to.folder ?? (others.length ? null : first?.workspace_id ?? null);
+  if (may()) return { workspace_id: chosen, assertCurrent: () => { if (!may()) throw refusal.withdrawn(); } };
+  const shown = chosen ?? first?.workspace_id ?? null, { yes, decision, kept } = await askInQueue(queue, { owner, by: { operation: { operation_id: request_id, kind: "hand-work" } }, signal,
+    // The answer comes in a call of the person's own; a plugin in a process of its own answers for the call that asked alone.
+    assertCurrent: AsyncLocalStorage.bind(assertCurrent) },
+    { about: "hand", document: handCard(to, asked, { folder: shown, ...(named === undefined && others.length ? { asks: true as const } : {}) }), target: asked.title, lasting: handWorkPermission(owner, to), ...(chosen !== null || !others.length ? { alone: true as const } : {}) });
+  if (!yes && decision) declined?.();
+  signal.throwIfAborted();
+  if (!yes) throw refusal.declined();
+  // Let for good on another card, it goes where one that is not asked for goes.
+  return { workspace_id: decision ? decision.folder ?? shown : chosen, assertCurrent: () => { if ((kept || !decision) && !may()) throw refusal.withdrawn(); } };
 }
 
 /** A part that is there already is asked to do more: the yes it went out with holds for it, a lasting one only as long as it stands. */
@@ -217,6 +248,13 @@ export async function openPart(scene: Pick<DispatchScene, "host" | "takers">, fr
   return { plugin_id: there.plugin_id, session_id, runtime_session_id };
 }
 
+/** The conversation that a part, done in this session, was handed out in; none for any other, and once that was deleted. */
+export async function givenIn({ handouts }: AgentConversationBoardPort, session: string): Promise<string | undefined> {
+  await handouts.load(session);
+  const from = handouts.session(session)?.handed_from;
+  return (from && handouts.conversationOf(from.board)) ?? undefined;
+}
+
 /**
  * For a conversation another plugin took: whose part it is, and the round there it is at work for (as of its round `upTo`), if not for the
  * person. None for any other conversation, and for one whose conversation was deleted: what is left there is the person's. Its own plugin
@@ -230,7 +268,7 @@ export async function takenFor(boards: AgentConversationBoardPort, session: stri
   if (giver) await handouts.load(giver);
   const owner = giver && handouts.session(giver)?.owner;
   if (!owner) throw handoutChanged("Whose part it is cannot be told");
-  const handout = handouts.of(giver).find(one => one.part_id === session), round = handout && worksFor(boards, session, handout, upTo);
+  const handout = handouts.of(giver).find(one => one.part_id === session), round = handout && worksFor(handouts.session(session)?.rounds, handout, upTo);
   return { plugin_id: owner.plugin_id, ...(round ? { round } : {}) };
 }
 

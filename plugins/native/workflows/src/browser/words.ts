@@ -1,6 +1,6 @@
 import { escapeHtml as esc, format, icon, listArg, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { HandedValue } from "../catalog.js";
-import { isStepValue, OWN_VALUES, TEST_ANSWERS, type AbilityStep, type EachStep, type JudgePath, type JudgeStep, type StepValue, type ValueSource, type WorkflowStep } from "../shape.js";
+import { isStepValue, OWN_VALUES, TEST_ANSWERS, type AbilityStep, type AiStep, type EachStep, type JudgePath, type JudgeStep, type StepValue, type ValueSource, type WorkflowStep } from "../shape.js";
 import { flatSteps, listsAround, numberOf } from "../tree.js";
 import { abilityFor, type Ui } from "./page.js";
 
@@ -100,11 +100,18 @@ export function restSentence(ui: Ui, step: JudgeStep): string {
   return rest.length ? sentence(slots => t.text("workflows.path.else-with", slots), { then, rest: answersWords(step, rest) }) : sentence(slots => t.text("workflows.path.else", slots), { then });
 }
 
+/** Who does it. A role that a plugin brings is named under that plugin: work with tools may be done there. */
+function roleName({ roles }: Ui, { role }: AiStep): string {
+  // By the plugin, not by the role, which may be offered no more.
+  const from = role?.ref?.kind === "plugin" ? role.ref.plugin_id : undefined, brought = [...roles?.work ?? [], ...roles?.write ?? []].find(one => one.role.kind === "plugin" && one.role.plugin_id === from)?.plugin;
+  return role ? [...(brought ? [brought] : []), role.title].join(" · ") : t.text("workflows.ai.assistant");
+}
+
 export function stepSentence(ui: Ui, steps: readonly WorkflowStep[], step: WorkflowStep): string {
   const id = step.step_id;
   if (step.type === "review") return sentence(slots => t.text("workflows.say.review", slots), { value: usesWord(ui, steps, step) });
   if (step.type === "ai") {
-    const pieces = { who: word(id, "who", esc(step.role?.title || t.text("workflows.ai.assistant"))), value: usesWord(ui, steps, step),
+    const pieces = { who: word(id, "who", esc(roleName(ui, step))), value: usesWord(ui, steps, step),
       how: word(id, "doing", step.how === "work" ? t("workflows.ai.with-tools") : t("workflows.ai.straight")) };
     // Work answers with one text; only writing can be asked for in pieces.
     return step.how === "work" ? sentence(slots => t.text("workflows.say.ai-work", slots), pieces)

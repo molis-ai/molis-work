@@ -69,6 +69,51 @@ test("the round that is on is followed and not asked for again at each word, wha
   assert.equal(f.followed[1]!.left, true, "nothing is followed once it is off the page");
 });
 
+test("a question the stream only announces is read whole for the page to show, once however often the round is heard of", async () => {
+  const shown: unknown[] = [], question = { pending_id: "p", pending_revision: 1, prompt: "Which month?" }, whole = { ...question, options: [{ value: "0", label: "March" }] };
+  const f = fixture([round(1, "running", [["assistant", "Let me ask."]])], { details: (_id, latest) => { shown.push(latest.awaiting_input); return []; } }), life = new AbortController();
+  await f.source.subscribe!("s", () => {}, life.signal);
+  await f.view();
+  f.rounds.splice(0, 1, round(1, "awaiting-input", [["assistant", "Let me ask."]], { awaiting_input: [whole] }));
+  for (const text of ["Let me ask.", "Let me ask you."]) {
+    f.followed[0]!.receive(round(1, "awaiting-input", [["assistant", text]], { awaiting_input: [{ ...question, options: [], answerable: false, unavailable_code: "loading" }] }));
+    assert.deepEqual((await f.view()).messages.map(one => "text" in one.content && one.content.text), [text]);
+  }
+  assert.deepEqual([shown, f.asked(CONVERSATION_CALLS.round)], [[[], [whole], [whole]], 1]);
+  life.abort();
+});
+
+test("a question that is not there whole yet is read again until it is, and reads at once share one", async () => {
+  const question = { pending_id: "p", pending_revision: 1, prompt: "Which month?" }, whole = { ...question, options: [{ value: "0", label: "March" }] }, shown: unknown[] = [];
+  const f = fixture([round(1, "running", [["assistant", "Let me ask."]])], { details: (_id, latest) => { shown.push(latest.awaiting_input); return []; } }), life = new AbortController();
+  await f.source.subscribe!("s", () => {}, life.signal);
+  await f.view();
+  f.followed[0]!.receive(round(1, "awaiting-input", [["assistant", "Let me ask."]], { awaiting_input: [{ ...question, options: [], answerable: false, unavailable_code: "loading" }] }));
+  for (const [kept, times] of [[[], 1], [[{ ...question, options: [], unavailable_code: "loading" }], 2], [[whole], 3], [[whole], 3]] as const) {
+    f.rounds.splice(0, 1, round(1, "awaiting-input", [["assistant", "Let me ask."]], { awaiting_input: kept }));
+    shown.length = 0;
+    await Promise.all([f.view(), f.view(), f.view()]);
+    assert.deepEqual([shown, f.asked(CONVERSATION_CALLS.round)], [[kept, kept, kept], times]);
+  }
+  life.abort();
+});
+
+test("a question whose read failed is read again the next time", async () => {
+  const question = { pending_id: "p", pending_revision: 1, prompt: "Which month?" }, whole = { ...question, options: [{ value: "0", label: "March" }] }, shown: unknown[] = [];
+  const f = fixture([round(1, "running", [["assistant", "Let me ask."]])], { details: (_id, latest) => { shown.push(latest.awaiting_input); return []; } }), life = new AbortController();
+  await f.source.subscribe!("s", () => {}, life.signal);
+  await f.view();
+  f.followed[0]!.receive(round(1, "awaiting-input", [["assistant", "Let me ask."]], { awaiting_input: [{ ...question, options: [], answerable: false, unavailable_code: "loading" }] }));
+  f.rounds.splice(0, 1, round(1, "awaiting-input", [["assistant", "Let me ask."]], { awaiting_input: [whole] }));
+  shown.length = 0;
+  f.refuse(Object.assign(new Error("Not now"), { status: 503 }));
+  await assert.rejects(f.view(), { message: "Not now" });
+  f.refuse(undefined);
+  await f.view();
+  assert.deepEqual([shown, f.asked(CONVERSATION_CALLS.round)], [[[whole]], 2]);
+  life.abort();
+});
+
 test("it is added to, answered and stopped where it runs, and gone on with in the person's words only by the page's own way", async () => {
   const signal = new AbortController().signal, started: unknown[] = [], on = fixture([round(1, "awaiting-input", [["assistant", "Which month?"]])], { start: async (...given) => { started.push(given); } });
   const act = async (f: typeof on, id: string, ref: string): Promise<SubtaskActionOutcome> => { const view = await f.view(); return f.source.act(view, { id, ref, label: id }, "q1", signal); };

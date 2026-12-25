@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { actionFieldValue, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionFieldValue, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { searchActions } from "@molis-ai/molis-work-contracts/services/search";
 import { pagesActions, pagesContentActions } from "@molis-ai/molis-work-plugin-pages";
@@ -21,14 +21,15 @@ const BODY = { type: "doc", content: [
 test("an AI, a workflow and the project's knowledge read a document with its headings, lists and tables", { timeout: 60_000 }, async t => {
   const f = await serveHomeRuntime(t), project = await f.project("文档", [builtinPluginUuid("pages")]);
   const client = f.host.actionClient(project.reference), person = await f.host.localPersonContext(project.reference), agent: ActionCallContext = { ...person, actor_id: "agent:assistant", audience: "agent", principal: { kind: "assistant" } };
-  const { document } = await client.invoke(person, pagesActions.create, { title: "清单", body: BODY as never });
-  const text = (await client.invoke(agent, pagesActions.subject, { subject_id: document.id })).content;
+  const as = (caller: ActionCallContext) => async <I, O>(definition: ActionDefinition<I, O>, input: I) => await client.invoke(caller, definition, input) as O;
+  const { document } = await as(person)(pagesActions.create, { title: "清单", body: BODY as never });
+  const text = (await as(agent)(pagesActions.subject, { subject_id: document.id })).content;
   assert.match(text, /^## 采购$/mu);
   assert.match(text, /^- 买牛奶\n- 寄快递$/mu);
   assert.match(text, /^\| 姓名 \| 分数 \|$/mu);
   assert.equal(((await client.invoke({ ...person, audience: "workflow" }, pagesContentActions.read!, { item_id: document.id } as never)) as { body: string }).body, text);
-  await untilSetup(async () => (await client.invoke(person, searchActions.query, { query: "寄快递", scope: "project" })).hits.length || undefined, "the document is found by a word of its list");
-  const read = await client.invoke(agent, knowledgeActions.read, { subject: { kind: "pages_document", id: document.id } }) as { content?: string; text?: string };
+  await untilSetup(async () => (await as(person)(searchActions.query, { query: "寄快递", scope: "project" })).hits.length || undefined, "the document is found by a word of its list");
+  const read = await as(agent)(knowledgeActions.read, { subject: { kind: "pages_document", id: document.id } });
   assert.match(JSON.stringify(read), /- 买牛奶/u);
 });
 

@@ -236,6 +236,9 @@ function renderInteractionExample(say: CatalogSay = resolveCatalogSay()): string
     about: say('workbench.catalog-board.ex.ix-q-about'), target: { prefix: say('workbench.catalog-board.ex.ix-prefix-for'), label: say('workbench.catalog-board.ex.ix-target-label'), version: say('workbench.catalog-board.ex.ix-ver-1') },
     evidence: { label: say('workbench.catalog-board.ex.ix-evidence-label'), rows: [['request_id', 'req-7f3a'], ['about', 'input-12'], ['pending', say('workbench.catalog-board.ex.ix-evidence-pending')]] },
     fields: fields({ minutes: errMinutes, materials: errMaterials }, say('workbench.catalog-board.ex.ix-refreshed')), footer: footer(say('workbench.catalog-board.ex.ix-note-errors', { count: 2 }), true) });
+  // Every question comes with an answer: one line each, pressed to change it in place.
+  const settled = renderInteractionQuestion({ id: 'ix-q-answers', layout: 'answers', kicker: say('workbench.catalog-board.ex.ix-q-kicker-open'), title: say('workbench.catalog-board.ex.ix-q-title'),
+    fields: fields().filter(field => ['format', 'topics', 'minutes', 'when'].includes(field.id)).map(({ hint: _hint, ...field }) => field), footer: footer(say('workbench.catalog-board.ex.ix-note-draft-local')) });
   // An Agent writes its questions itself: a whole sentence takes the full line above its control, a short name stays beside it.
   const sentences = renderInteractionQuestion({ id: 'ix-q-long', kicker: say('workbench.catalog-board.ex.ix-ql-kicker'), title: say('workbench.catalog-board.ex.ix-ql-title'), badge: { label: say('workbench.catalog-board.ex.ix-badge-waiting'), tone: 'waiting' },
     fields: [
@@ -293,7 +296,7 @@ function renderInteractionExample(say: CatalogSay = resolveCatalogSay()): string
         client.showErrors(errors,{focus:true});
         const count=Object.keys(errors).length;
         const note=card.querySelector('[data-ix-note]');if(note){note.textContent=count===0?copy.noteOk:count===1?copy.noteErr1:copy.noteErr2;note.dataset.tone=count?'error':''}}
-    });})()`;
+    });(${INTERACTION_CLIENT_SCRIPT})(document.querySelector('[data-ix-question="ix-q-answers"]'),{});})()`;
   return `<style>${INTERACTION_STYLES}
     .mw-ix-specimen { width: min(620px, 100%); }
     .mw-ix-specimen--wide { grid-column: 1 / -1; }
@@ -303,6 +306,7 @@ function renderInteractionExample(say: CatalogSay = resolveCatalogSay()): string
   </style>
   <div class="mw-catalog__specimens">
     ${card(say('workbench.catalog-board.ex.ix-cap-q-open'), question, true)}
+    ${card(say('workbench.catalog-board.ex.ix-cap-q-answers'), settled)}
     ${card(say('workbench.catalog-board.ex.ix-cap-q-long'), sentences)}
     ${card(say('workbench.catalog-board.ex.ix-cap-q-done'), answered)}
     ${card(say('workbench.catalog-board.ex.ix-cap-q-expired'), expired)}

@@ -96,6 +96,8 @@ export const SYSTEM_LIBRARY_WORDS: Readonly<Record<string, { readonly title: Tex
     description: { key: "workbench.capability-library.system-arrangement--arrangement-proposal-save.description" } },
   "system.arrangement/arrangement.proposal.undo": { title: { key: "workbench.capability-library.system-arrangement--arrangement-proposal-undo.title" },
     description: { key: "workbench.capability-library.system-arrangement--arrangement-proposal-undo.description" } },
+  "system.arrangement/arrangement.setup.open": { title: { key: "workbench.capability-library.system-arrangement--arrangement-setup-open.title" },
+    description: { key: "workbench.capability-library.system-arrangement--arrangement-setup-open.description" } },
   "system.arrangement/arrangement.tidy.open": { title: { key: "workbench.capability-library.system-arrangement--arrangement-tidy-open.title" },
     description: { key: "workbench.capability-library.system-arrangement--arrangement-tidy-open.description" } },
   "system.blueprints/blueprints.drafts.read": { title: { key: "workbench.capability-library.system-blueprints--blueprints-drafts-read.title" },

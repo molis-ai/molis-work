@@ -7,7 +7,7 @@ import { ActionError, defineWorkExecutorActions, WORK_EXECUTOR_ROLES } from "@mo
 // dropped, reworded or reordered fails here, not somewhere downstream.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CONTENT_ADOPTION_RESULT_SCHEMA, CONTENT_ADOPTION_REVERT_INPUT_SCHEMA, CONTENT_ADOPTION_REVERT_RESULT_SCHEMA, contentAdoptionInputSchema, contentAdoptionReadInputSchema,
+import { CONTENT_ADOPTION_RESULT_SCHEMA, CONTENT_ADOPTION_REVERT_INPUT_SCHEMA, CONTENT_ADOPTION_REVERT_RESULT_SCHEMA, CONTENT_OFFER_INPUT_SCHEMA, contentOfferOutputSchema, contentAdoptionInputSchema, contentAdoptionReadInputSchema,
   contentAdoptionReadOutputSchema } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
 import {
@@ -708,13 +708,16 @@ test("adopts: each content type names the plugin's own actions, in the platform'
     action("adopt", false, contentAdoptionInputSchema(body), CONTENT_ADOPTION_RESULT_SCHEMA, over.adopt),
     action("read", true, contentAdoptionReadInputSchema(body), contentAdoptionReadOutputSchema(), over.read),
     action("revert", false, CONTENT_ADOPTION_REVERT_INPUT_SCHEMA, CONTENT_ADOPTION_REVERT_RESULT_SCHEMA, over.revert),
+    action("offer", true, CONTENT_OFFER_INPUT_SCHEMA, contentOfferOutputSchema(body), over.offer),
   ];
+  const offering = { offer: { capability_id: "example.outline.offer" } };
   const declared = (over: Part = {}) => ({ type: "example.outline.v1", title: { key: "common.connect" }, schema: body, adopt: { capability_id: "example.outline.adopt" },
     read: { capability_id: "example.outline.read" }, revert: { capability_id: "example.outline.revert" }, ...over });
   const verdict = (adopts: unknown, over?: Record<string, Part>) => manifestProblems(declarationManifest({ actions: actions(over), adopts }));
   assert.equal(verdict([declared()]), "");
   const { revert: _revert, ...withoutUndo } = declared();
   assert.equal(verdict([withoutUndo]), "", "taking content back is optional");
+  assert.equal(verdict([declared(offering)]), "", "and so is letting it go along with a saved setup");
   for (const [adopts, over, expected] of [
     [{}, undefined, /adopts 必须是数组/],
     [[declared(), declared()], undefined, /同一种内容只能声明一次/],
@@ -725,5 +728,7 @@ test("adopts: each content type names the plugin's own actions, in the platform'
     [[declared()], { adopt: { effect: "external_send" } }, /只能写本机数据/],
     [[declared()], { read: { input_schema: { type: "object" } } }, /平台固定的采用 schema/],
     [[declared()], { revert: { scope: "home" } }, /同一个 scope/],
+    [[declared(offering)], { offer: { effect: "local_write" } }, /只读查询/],
+    [[declared(offering)], { offer: { output_schema: { type: "object" } } }, /平台固定的采用 schema/],
   ] as const) assert.match(verdict(adopts, over as Record<string, Part> | undefined), expected);
 });

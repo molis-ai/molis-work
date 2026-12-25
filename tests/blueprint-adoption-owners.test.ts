@@ -7,15 +7,15 @@ import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-ho
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition, type ActionExecutionContext, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { BLUEPRINT_ANSWER, type BlueprintProposal, type ContentAdoptionInput, type ContentAdoptionReadInput, type ContentAdoptionReadOutput, type ContentAdoptionResult, type ContentAdoptionRevertInput, type ContentAdoptionRevertResult } from "@molis-ai/molis-work-contracts/platform/blueprints";
+import { sceneIdOf, BLUEPRINT_ANSWER, type BlueprintProposal, type ContentAdoptionInput, type ContentAdoptionReadInput, type ContentAdoptionReadOutput, type ContentAdoptionResult, type ContentAdoptionRevertInput, type ContentAdoptionRevertResult } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import { blueprintActions as a } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { blueprintProvider, type AdoptionAccess, type ContentOwner } from "@molis-ai/molis-work-service-blueprints";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { adopt, hostWithProject, plugin, role, scene, states } from "./fixtures/scene-adoption.js";
 
-// 118-2: every kind of part goes to its own owner. Plugins, Skills and roles run through a real Host; content runs against a stand-in owner,
-// since no shipped plugin takes scene content yet.
+// 118-2: every kind of part goes to its own owner. Plugins, Skills and roles run through a real Host; content runs against a stand-in owner here,
+// and against a real one (Workflows) in blueprint-saved-setups.
 
 const USUAL_THREE = "0703d68c-0142-494e-aff9-f44cd9b7cb65", INDUSTRY_WATCH = "2b7e4c91-5d38-4f0a-9c6e-71a4d0b85f23", CODING_PROJECT = "4c8f1a27-93be-4d65-8a10-6e2b7f50c9d4", PLANNING = "475194e3-663f-4855-87af-a64ff4b4b3d0";
 const pages = builtinPluginUuid("pages"), risk = builtinPluginUuid("risk"), dataset = builtinPluginUuid("dataset");
@@ -87,7 +87,7 @@ test("118-3 writing code opens its plugins in a new project without an account, 
 
 /** One of the scenes that come with the application, taken whole into a new project the way the setup page does: the project first, then its parts from inside it. */
 async function inNewProject(served: Awaited<ReturnType<typeof hostWithProject>>, pluginId: string) {
-  const { user } = served, pack = (await user.invoke(a.library, {})).packs.find(one => one.source.plugin_id === pluginId)!, { part_ids } = pack;
+  const { user } = served, pack = (await user.invoke(a.library, {})).packs.find(one => sceneIdOf(one.source) === pluginId)!, { part_ids } = pack;
   const preview = await user.invoke(a.preview, { source: pack.source, target: { kind: "new_project", display_name: "新项目" }, part_ids });
   const request = { preview_id: preview.preview_id, part_ids, request_id: "ready-made" }, made = await user.invoke(a.apply, request);
   assert.ok(made.target.kind === "project");
@@ -104,7 +104,7 @@ async function inSpace({ host, home, withCatalog }: Pick<Awaited<ReturnType<type
 
 test("118-3 following a field goes into the person's own space with its two roles, and its Skills start by themselves only there", async t => {
   const served = await hostWithProject(t), mine = await inSpace(served, PERSONAL_SPACE_PROJECT_ID);
-  const { packs } = await mine.invoke(a.library, {}), watch = packs.find(pack => pack.source.plugin_id === INDUSTRY_WATCH)!;
+  const { packs } = await mine.invoke(a.library, {}), watch = packs.find(pack => sceneIdOf(pack.source) === INDUSTRY_WATCH)!;
   assert.equal(watch.place, "personal");
   assert.ok(watch.ask && watch.ask.options.length > 0 && [watch.ask.title, watch.ask.first_task].every(ref => "literal" in ref && ref.literal.split(BLUEPRINT_ANSWER).length === 2), "each sentence takes the answer once");
   const preview = await mine.invoke(a.preview, { source: watch.source, target: { kind: "current_project" }, part_ids: watch.part_ids });
@@ -199,7 +199,7 @@ function notesOwner() {
   const items = new Map<string, { body: unknown; revision: number; origin: ContentAdoptionInput["blueprint"] | null }>(), receipts = new Map<string, ContentAdoptionResult>();
   const state = { open: true, loseAnswer: false, broken: false, undoable: true, writes: 0 };
   const exact = (capability_id: string) => ({ capability_id, provider_id: "notes" });
-  const owner = (): ContentOwner => ({ title: { literal: "提纲" }, schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] }, ...(!state.open && { unavailable: "owner_disabled" as const }),
+  const owner = (): ContentOwner => ({ type: OUTLINE, title: { literal: "提纲" }, schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] }, ...(!state.open && { unavailable: "owner_disabled" as const }),
     binding: { provider_id: "notes", project_scoped: true, install_id: "i", generation: "g", text_owner: NOTES, adopt: exact("notes.adopt"), read: exact("notes.read"), ...(state.undoable && { revert: exact("notes.revert") }) } });
   const current = (id: string) => { const item = items.get(id); return item ? { state: "present" as const, value: item.body as never, revision: item.revision, origin: item.origin } : { state: "missing" as const }; };
   const answer = (action: string, input: unknown): unknown => {
@@ -231,7 +231,7 @@ function standIn(t: TestContext) {
   const access: AdoptionAccess = {
     discover: async () => [], read: async () => [], write: async () => assert.fail("no settings here"),
     installedPlugins: () => new Map([[NOTES, { title: { literal: "笔记" }, switched_off: false }]]), connected: async () => false,
-    contentOwners: type => type === OUTLINE ? [notes.owner()] : [],
+    contentOwners: type => type === OUTLINE ? [notes.owner()] : [], offeringOwners: () => [],
     async invoke<Input, Output>(action: ActionDefinition<Input, Output>, input: Input) {
       if (action.capability_id === partitionPluginActions.get.capability_id) return { partition_id: "p", plugins: [...members], revision: String(members.size) } as Output;
       if (action.capability_id === partitionPluginActions.set.capability_id) {

@@ -1,6 +1,6 @@
 {
   "revision": "3efd917578129aeae9225f526190efe71d1352b7",
-  "generatedAt": "2026-12-25T07:04:16Z",
+  "generatedAt": "2026-12-25T07:05:53Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -6502,8 +6502,8 @@
       "batch": "114",
       "title": "创作台个人草稿、小队协作与浏览器检查",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [

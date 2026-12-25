@@ -1,9 +1,10 @@
-import { randomUUID } from "node:crypto";
 import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import type { HostSurfaceObservationKind, HostSurfaceExpectedTarget } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { cutHead, cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { browserErrors } from "./errors.js";
+import { coverPng } from "./png-cover.js";
+import { SENSITIVE_AUTOCOMPLETE, placesToCover } from "./surface-cover.js";
 import type { SurfaceElementOutline } from "./surface-node-types.js";
 import type { BrowserSurfaceRound, BrowserSurfaceSession } from "./surface-round.js";
 
@@ -13,7 +14,7 @@ const VIEWPORT_TEXT_PREVIEW_UNITS = 6_000;
 const ELEMENT_PREVIEW_LIMIT = 300;
 const encoder = new TextEncoder();
 
-export type FrameTreeNode = { frame?: { id?: string; securityOrigin?: string }; childFrames?: FrameTreeNode[] };
+export type FrameTreeNode = { frame?: { id?: string }; childFrames?: FrameTreeNode[] };
 
 /**
  * The frame a look reads and an act lands in: the page's own, or for a page that only frames another document (`framed`), that document. Such
@@ -22,27 +23,6 @@ export type FrameTreeNode = { frame?: { id?: string; securityOrigin?: string }; 
 export function contentFrame(tree: FrameTreeNode | undefined, framed: boolean): string | undefined {
   const drawn = framed && tree?.childFrames?.length === 1 ? tree.childFrames[0] : tree;
   return typeof drawn?.frame?.id === "string" && drawn.frame.id ? drawn.frame.id : undefined;
-}
-
-interface CollectedFrame {
-  readonly id: string;
-  readonly parentId?: string;
-  readonly foreignToParent: boolean;
-}
-
-function isOpaqueOrigin(origin: string | undefined): boolean {
-  return !origin || origin === "null" || origin === "://";
-}
-
-function collectFrames(node: FrameTreeNode | undefined, parentId?: string, parentOrigin?: string, out: CollectedFrame[] = []): CollectedFrame[] {
-  const id = typeof node?.frame?.id === "string" && node.frame.id ? node.frame.id : undefined;
-  const origin = typeof node?.frame?.securityOrigin === "string" ? node.frame.securityOrigin : undefined;
-  if (id) {
-    const foreignToParent = parentId !== undefined && (isOpaqueOrigin(origin) || isOpaqueOrigin(parentOrigin) || origin !== parentOrigin);
-    out.push({ id, ...(parentId !== undefined ? { parentId } : {}), foreignToParent });
-  }
-  for (const child of node?.childFrames ?? []) collectFrames(child, id ?? parentId, id ? origin : parentOrigin, out);
-  return out;
 }
 
 async function isolatedContext(session: BrowserSurfaceSession, frameId: string, worldName: string): Promise<number> {
@@ -98,7 +78,7 @@ export async function withSurfaceFocus<T>(session: BrowserSurfaceSession, use: (
     expression: `(() => { let el = document.activeElement; while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
       if (!el) return [null, '', false, false];
       if (['iframe', 'frame', 'object', 'embed'].includes(el.localName)) return null;
-      const sensitive = el.type === 'password' || /cc-|one-time-code/i.test(el.getAttribute('autocomplete') || '');
+      const sensitive = el.type === 'password' || /${SENSITIVE_AUTOCOMPLETE}/i.test(el.getAttribute('autocomplete') || '');
       const editable = ['input', 'textarea'].includes(el.localName) || el.isContentEditable;
       if (!editable && ['textbox', 'searchbox', 'combobox'].includes(String(el.getAttribute('role') || '').toLowerCase())) return null;
       const label = editable ? String(el.getAttribute('aria-label') || (el.labels && el.labels[0] && el.labels[0].innerText) || el.getAttribute('placeholder') || el.getAttribute('name') || '').replace(/\\s+/g, ' ').trim().slice(0, 40) : '';
@@ -131,142 +111,43 @@ export async function withSurfaceFocus<T>(session: BrowserSurfaceSession, use: (
   }
 }
 
-const MASK_CSS = 'input[type="password" i],input[autocomplete*="cc-" i],input[autocomplete="one-time-code" i]{color:transparent!important;text-shadow:none!important;background:#1d1d1f!important;caret-color:transparent!important}';
-
+/**
+ * What is on the screen, with the fields no AI is shown painted over in the picture. Their places are read before and after it is taken:
+ * a field that moved meanwhile is covered all the way between, and one that came up meanwhile as well. Any step that fails refuses the picture.
+ */
 async function screenshot(round: BrowserSurfaceRound, session: BrowserSurfaceSession): Promise<Uint8Array> {
-  const maskId = `__molis_side_mask_${randomUUID().replaceAll("-", "")}`;
-  const maskedContexts: number[] = [];
-  const injectStyleExpression = `(() => {
-    const css = ${JSON.stringify(MASK_CSS)};
-    const id = ${JSON.stringify(maskId)};
-    let unreadable = 0;
-    const apply = (root) => {
-      if (!root) return;
-      const target = root === document ? (document.head || document.documentElement) : root;
-      if (target && !root.getElementById?.(id) && !target.querySelector?.('#' + id)) {
-        const s = document.createElement('style');
-        s.id = id;
-        s.textContent = css;
-        target.append(s);
-      }
-      const all = root.querySelectorAll ? root.querySelectorAll('*') : [];
-      for (const el of all) {
-        if (el.localName === 'iframe' || el.localName === 'frame') {
-          let readable = false;
-          try { readable = Boolean(el.contentDocument); } catch { readable = false; }
-          if (!readable) unreadable += 1;
-        }
-        if (el.shadowRoot) apply(el.shadowRoot);
-      }
-    };
-    apply(document);
-    return unreadable;
-  })()`;
-  const coverForeignFramesExpression = `(() => {
-    const id = ${JSON.stringify(maskId)};
-    const docEl = document.documentElement;
-    if (!docEl) return;
-    let idx = 0;
-    const cover = (root) => {
-      if (!root || !root.querySelectorAll) return;
-      for (const f of root.querySelectorAll('iframe,frame')) {
-        let readable = false;
-        try { readable = Boolean(f.contentDocument); } catch { readable = false; }
-        if (readable) continue;
-        const r = f.getBoundingClientRect();
-        if (r.width <= 0 || r.height <= 0) continue;
-        const ov = document.createElement('div');
-        ov.id = id + '_ov_' + (idx++);
-        ov.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;background:#1d1d1f;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;';
-        docEl.append(ov);
-      }
-      for (const el of root.querySelectorAll('*')) {
-        if (el.shadowRoot) cover(el.shadowRoot);
-      }
-    };
-    cover(document);
-  })()`;
-  const cleanupExpression = `(() => {
-    const id = ${JSON.stringify(maskId)};
-    const clear = (root) => {
-      if (!root || !root.querySelectorAll) return;
-      for (const node of root.querySelectorAll('[id^="' + id + '"]')) node.remove();
-      for (const el of root.querySelectorAll('*')) {
-        if (el.shadowRoot) clear(el.shadowRoot);
-      }
-    };
-    clear(document);
-  })()`;
+  const unsafe = (error: unknown) => { session.assertCurrent(); return browserErrors.load_failed("Failed to cover sensitive fields", { key: "workbench.browser.error.mask-failed" }, { cause: error }); };
+  const scrolled = async (): Promise<{ x: number; y: number }> => {
+    const { cssVisualViewport: at } = await session.send("Page.getLayoutMetrics") as { cssVisualViewport?: { pageX?: unknown; pageY?: unknown } };
+    session.assertCurrent();
+    if (typeof at?.pageX !== "number" || typeof at.pageY !== "number") throw new Error("Page gave no scroll position");
+    return { x: at.pageX, y: at.pageY };
+  };
+  const places = () => Promise.all([scrolled(), placesToCover(session)]).catch(error => { throw unsafe(error); });
   try {
-    const tree = await session.send("Page.getFrameTree") as { frameTree?: FrameTreeNode };
-    session.assertCurrent();
-    const frames = collectFrames(tree.frameTree);
-    const mainFrame = frames[0];
-    if (!mainFrame) throw browserErrors.load_failed("Failed to mask sensitive fields", { key: "workbench.browser.error.mask-failed" });
-    let childMaskFailed = false;
-    const maskedForeignChildren = new Map<string, number>();
-    const unreadableByFrame = new Map<string, number>();
-    for (const frame of frames.slice(1)) {
-      try {
-        const contextId = await isolatedContext(session, frame.id, "molis-surface-mask");
-        const masked = await session.send("Runtime.evaluate", { contextId, expression: injectStyleExpression, returnByValue: true });
-        session.assertCurrent();
-        if (masked.exceptionDetails) { childMaskFailed = true; continue; }
-        maskedContexts.push(contextId);
-        const unreadable = (masked.result as { value?: unknown } | undefined)?.value;
-        if (typeof unreadable === "number") unreadableByFrame.set(frame.id, unreadable);
-        else childMaskFailed = true;
-        if (frame.foreignToParent && frame.parentId) {
-          maskedForeignChildren.set(frame.parentId, (maskedForeignChildren.get(frame.parentId) ?? 0) + 1);
-        }
-      } catch {
-        session.assertCurrent();
-        childMaskFailed = true;
-      }
-    }
-    const mainContextId = await isolatedContext(session, mainFrame.id, "molis-surface-mask");
-    maskedContexts.push(mainContextId);
-    const mainMask = await session.send("Runtime.evaluate", { contextId: mainContextId, expression: injectStyleExpression, returnByValue: true });
-    session.assertCurrent();
-    if (mainMask.exceptionDetails) throw browserErrors.load_failed("Failed to mask sensitive fields", { key: "workbench.browser.error.mask-failed" });
-    const mainUnreadable = (mainMask.result as { value?: unknown } | undefined)?.value;
-    if (typeof mainUnreadable === "number") unreadableByFrame.set(mainFrame.id, mainUnreadable);
-    else childMaskFailed = true;
-    // Cross-site OOPIFs may be omitted from `Page.getFrameTree` altogether; cover unreadable frames whenever any child mask
-    // failed or any accessible frame sees more unreadable child frames than were masked under it.
-    let needsForeignOverlay = childMaskFailed;
-    if (!needsForeignOverlay) {
-      for (const [frameId, unreadable] of unreadableByFrame) {
-        if (unreadable > (maskedForeignChildren.get(frameId) ?? 0)) {
-          needsForeignOverlay = true;
-          break;
-        }
-      }
-    }
-    if (needsForeignOverlay) {
-      for (const contextId of maskedContexts) {
-        let overlay: Record<string, unknown>;
-        try {
-          overlay = await session.send("Runtime.evaluate", { contextId, expression: coverForeignFramesExpression });
-        } catch {
-          session.assertCurrent();
-          throw browserErrors.load_failed("Failed to mask sensitive fields", { key: "workbench.browser.error.mask-failed" });
-        }
-        session.assertCurrent();
-        if (overlay.exceptionDetails) throw browserErrors.load_failed("Failed to mask sensitive fields", { key: "workbench.browser.error.mask-failed" });
-      }
-    }
+    const [from, before] = await places();
     const { width, height } = round.page.snapshot().viewport;
+    // The clip is counted from the top of the document, not of the window.
     const shot = await session.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false,
-      clip: { x: 0, y: 0, width, height, scale: 1 / round.page.pixelRatio } });
+      clip: { ...from, width, height, scale: 1 / round.page.pixelRatio } });
     session.assertCurrent();
     if (typeof shot.data !== "string") throw browserErrors.load_failed("Browser returned no screenshot data", { key: "common.error.invalid" });
-    const bytes = new Uint8Array(Buffer.from(shot.data, "base64")); round.rememberScreen(bytes); return bytes;
+    const [to, after] = await places();
+    const moved = { x: to.x - from.x, y: to.y - from.y };
+    const areas = [...new Set([...before.keys(), ...after.keys()])].map(node => {
+      const now = after.get(node), then = before.get(node);
+      const last = now && { left: now.left + moved.x, top: now.top + moved.y, right: now.right + moved.x, bottom: now.bottom + moved.y };
+      if (!last || !then) return (last ?? then)!;
+      return { left: Math.min(then.left, last.left), top: Math.min(then.top, last.top), right: Math.max(then.right, last.right), bottom: Math.max(then.bottom, last.bottom) };
+    });
+    let bytes: Uint8Array = new Uint8Array(Buffer.from(shot.data, "base64"));
+    if (areas.length) bytes = await coverPng(bytes, areas, 1).catch(error => { throw unsafe(error); });
+    session.assertCurrent();
+    round.rememberScreen(bytes);
+    return bytes;
   } finally {
-    // Only remove this observation's masks, on the same CDP session even after its round has ended.
-    for (const contextId of maskedContexts) {
-      await session.cleanup("Runtime.evaluate", { contextId, expression: cleanupExpression }).catch(() => undefined);
-    }
+    // Reading the tree starts the browser reporting every change to it.
+    void session.cleanup("DOM.disable").catch(() => undefined);
   }
 }
 

@@ -1,9 +1,9 @@
 {
   "revision": "2b4897f76ab673538189438ed53c06c5b75c40ce",
-  "generatedAt": "2026-12-25T01:57:12Z",
+  "generatedAt": "2026-12-25T02:17:07Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 7,
+    "active": 6,
     "next": 6,
     "ready": 2,
     "design": 0,
@@ -14,7 +14,6 @@
     "active": [
       "114-1",
       "116-3",
-      "118-4",
       "122-2",
       "124-6",
       "125-5",
@@ -6828,19 +6827,17 @@
       "batch": "118",
       "title": "通用任务引导与场景复用",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "待评审",
+      "status": "已合入",
+      "progressText": "已合入",
       "condition": "",
-      "group": "active",
+      "group": "merged",
       "prs": [
         "3988"
       ],
-      "openPrs": [
-        "3988"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#3988 lane/118-4-task-prep-saved-setups",
+      "who": "",
+      "note": "动手前补问、存成一套、工作流带得走三件都已合入；剩本人试用、真机触屏与桌面版",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8642,7 +8639,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 117-2、118-4 等 5 项",
+      "condition": "等 117-2、117-4 等 4 项",
       "group": "personal",
       "prs": [],
       "openPrs": [],
@@ -8651,7 +8648,6 @@
       "note": "",
       "waiting": [
         "117-2",
-        "118-4",
         "117-4",
         "121-2",
         "122-2"
@@ -8887,7 +8883,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 118-4、118-5",
+      "condition": "等 118-5",
       "group": "personal",
       "prs": [],
       "openPrs": [],
@@ -8895,7 +8891,6 @@
       "who": "",
       "note": "",
       "waiting": [
-        "118-4",
         "118-5"
       ],
       "partial": [],
@@ -9464,7 +9459,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、73-B 等 58 项",
+      "condition": "等 57、73-B 等 57 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9507,7 +9502,6 @@
         "117-7",
         "117-8",
         "117-9",
-        "118-4",
         "118-5",
         "118-6",
         "118-7",
@@ -10149,6 +10143,10 @@
     {
       "number": 4026,
       "title": "助理子任务的对话，打开就停在等你批准的那张卡上"
+    },
+    {
+      "number": 4027,
+      "title": "从旧通知打开定时任务，标签页最终是当前名字，不再来回跳"
     }
   ]
 }

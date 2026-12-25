@@ -189,9 +189,8 @@ export function pollingSource({ manifest, createProvider, presentAccount, normal
           };
         },
         async poll(request, control) {
-          const mode = request.intent?.sync_mode === "rebuild_cursor"
-            ? "rebuild_cursor"
-            : "normal";
+          const asked = request.intent?.sync_mode;
+          const mode = asked === "rebuild_cursor" || asked === "preview" ? asked : "normal";
           const result = await provider.sync({ cursor: request.cursor, mode }, control);
           await control.beforeEffect(); control.current();
           if (!result.ok) {

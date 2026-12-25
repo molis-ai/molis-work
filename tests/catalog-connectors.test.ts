@@ -54,6 +54,11 @@ test("a Manifest that names a markup rule or an ended token wrongly is refused",
     [{ url, body: { ...body, properties: { query: { type: "string" } }, required: ["query"] } }]]) {
     assert.throws(reads(JSON.parse(JSON.stringify(wrong))), { code: "plugin.declaration_invalid" }, JSON.stringify(wrong));
   }
+  // Where the plugin's own actions send, only a document that reads is a read.
+  const contacts = "https://api.hubapi.com/crm/objects/2026-09/contacts", document = (query: string) => ({ ...body, properties: { query: { type: "string", const: query } }, required: ["query"] });
+  assert.throws(reads([{ url: contacts, body }], "hubspot"), { code: "plugin.declaration_invalid" });
+  assert.throws(reads([{ url: "https://api.linear.app/graphql", body: document("mutation { issueDelete }") }], "linear"), { code: "plugin.declaration_invalid" });
+  assert.ok(reads([{ url: "https://api.linear.app/graphql", body: document("{ viewer { id } }") }], "linear")());
   // A source without POST has no such reads.
   assert.throws(reads([{ url: "https://gitlab.com/api/v4/events", body }], "gitlab"), { code: "plugin.declaration_invalid" });
   const expired = (value: unknown) => changed("wechat", manifest => { manifest.connection_services[0].card.credential.exchange.expired = value; });

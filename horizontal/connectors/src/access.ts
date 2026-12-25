@@ -134,7 +134,7 @@ export function createPluginConnectionsPort(home: string, options: PluginConnect
 /** A worker gets a call-bound port. Neither a connection selector nor a key travels over the bridge. */
 type AccountTarget = { kind: "candidate"; token: string; scopes?: string[] } | { kind: "saved"; connection: ConnectorConnectionRecord };
 
-type AccountScope = Pick<SourceAccountCall, "readMethods" | "requestService"> &
+type AccountScope = Pick<SourceAccountCall, "readMethods" | "readPosts" | "requestService"> &
   (Pick<SourceAccountCall, "granted"> & { identity?: true; action?: never } | { action: AccountAction; identity?: never });
 
 /** The action has already bound its method, destination and payload to the reviewed proposal. */
@@ -190,7 +190,7 @@ export async function withAccount<T>(home: string, declaration: PluginConnection
       if ((service.tenant || pinned) && pinned !== origin) throw pluginRequestErrors.origin_refused("Account request origin mismatch", { key: "workbench.connectors.error.site-mismatch" });
       refuseCredentialHeaders(service, dispatch);
       const readOnly = connection && !delivery && !action?.declaration.post;
-      const checkRead = readOnly ? checkAccountRead(home, { service_id: id, readMethods: scope.readMethods }, connection, dispatch) : undefined;
+      const checkRead = readOnly ? checkAccountRead(home, { service_id: id, readMethods: scope.readMethods, readPosts: scope.readPosts }, connection, dispatch) : undefined;
       if (cli) {
         const response = await cli(dispatch.url, { method: dispatch.method, signal: dispatch.signal });
         const body = await response.text();
@@ -278,8 +278,10 @@ export async function readPluginIdentity(home: string, service: string, target: 
   const reader = scope.current().accounts?.[service];
   if (!reader) throw pluginErrors.integration_unavailable("Account reader is unavailable", { key: "common.error.unavailable" });
   const { origin, read_methods } = declaration.account_reader;
+  // The account request of a service that takes it by POST is one of its source's declared reads.
+  const source = registry.accountSource(service), readPosts = source && registry.sourceAccount(source.integration_id)?.readPosts;
   const requestService = connectorRequestServiceFrom(origin ? { origins: [origin], request_credential: declaration.request_credential } : declaration);
-  const result: AccountIdentity = await withAccount(home, declaration, target, { identity: true, granted: scope.granted, readMethods: read_methods, requestService },
+  const result: AccountIdentity = await withAccount(home, declaration, target, { identity: true, granted: scope.granted, readMethods: read_methods, readPosts, requestService },
     control, async call => {
       try { return await reader.identity(call); }
       catch { return { ok: false as const, failure: "network", message: "Account read failed" }; }
@@ -300,7 +302,7 @@ async function previewRead(home: string, connection: ConnectorConnectionRecord, 
   const scope = registry.sourceAccount(source.integration_id)!;
   const bound = await registry.bind(source.integration_id, "source", bindingOf(connection, "preview", undefined));
   const read = await withAccount(home, registry.connectionService(service)!.declaration, { kind: "saved", connection }, scope,
-    control, call => bound.connector_driver.poll({ cursor: null }, call));
+    control, call => bound.connector_driver.poll({ cursor: null, intent: { sync_mode: "preview" } }, call));
   assertProviderEvents(read);
   if (!read.ok) throw connectorReadFailure({ ...read, retryAfterAt: read.retry_after_at });
   return { record_count: read.events.length, items: read.events.map(event => event.payload) };

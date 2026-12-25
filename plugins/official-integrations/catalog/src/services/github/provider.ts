@@ -205,7 +205,9 @@ export function createGithubProvider(opts?: {
         ) {
           throw new GithubLiveError("needs_auth", 403, githubSays("github.error.notifications"));
         }
-        const synced = await liveSyncNotifications(fetchImpl, token, previous, syncAt);
+        const synced = await liveSyncNotifications(fetchImpl, token,
+          // Another account's position says nothing of this one.
+          previous?.account_login && previous.account_login !== identity.login ? null : previous, syncAt);
         await control.beforeEffect(); control.current();
         const authorizationKind = identity.scopes.includes("repo")
           ? "classic_pat_or_oauth_repo"

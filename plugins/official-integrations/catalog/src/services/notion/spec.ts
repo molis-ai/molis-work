@@ -3,7 +3,8 @@ import { catalogFallback } from "../../fallback-text.js";
 import { item, mapList, get, post, spec, readPost } from "../../catalog-entry.js";
 
 const SEARCH = "https://api.notion.com/v1/search";
-const NEWEST = { page_size: 50, sort: { direction: "descending", timestamp: "last_edited_time" } };
+/** A page comes with every property it has, so twenty of them are read at a time. */
+const NEWEST = { page_size: 20, sort: { direction: "descending", timestamp: "last_edited_time" } };
 
 export default spec("notion", "Notion", "files", { key: "notion.connection.summary" }, { key: "notion.connection.inbound" }, {
   token_label: { key: "notion.connection.token-label" },

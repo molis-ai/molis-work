@@ -1,7 +1,7 @@
 import { asRecord, bearer, text } from "../../http.js";
 import { catalogFallback } from "../../fallback-text.js";
 import { graphPage } from "../microsoft-graph.js";
-import { item, mapList, get, spec, readPages, homeAccount } from "../../catalog-entry.js";
+import { item, mapList, get, spec, homeAccount } from "../../catalog-entry.js";
 
 export default spec("sharepoint", "SharePoint", "files", { key: "sharepoint.connection.summary" }, { key: "sharepoint.connection.inbound" }, {
   token_label: { key: "sharepoint.connection.token-label" },
@@ -14,8 +14,9 @@ export default spec("sharepoint", "SharePoint", "files", { key: "sharepoint.conn
     read: (json) => text(asRecord(json)?.userPrincipalName, asRecord(json)?.displayName),
   },
   feed: {
-    collect: (ctx, http) => readPages(http, page => get("https://graph.microsoft.com/v1.0/me/followedSites" + (page && `?${page}`), bearer(ctx)), json => ({
-      items: mapList(json, "sharepoint", (row) => item({
+    list: {
+      request: (ctx, page) => get("https://graph.microsoft.com/v1.0/me/followedSites" + (page && `?${page}`), bearer(ctx)),
+      read: (json, ctx) => mapList(json, "sharepoint", (row) => item({
         externalId: `sharepoint-${text(row.id)}`,
         title: text(row.displayName, row.name) || catalogFallback("catalog.fallback.sharepoint-site", undefined, ctx.locale),
         url: text(row.webUrl) || undefined,
@@ -23,7 +24,7 @@ export default spec("sharepoint", "SharePoint", "files", { key: "sharepoint.conn
         sourceUpdatedAt: text(row.lastModifiedDateTime),
         occurredAt: text(row.lastModifiedDateTime, row.createdDateTime),
       })),
-      next: graphPage(json),
-    })),
+      next: json => graphPage(json),
+    },
   },
 });

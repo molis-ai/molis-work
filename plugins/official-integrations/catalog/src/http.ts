@@ -51,8 +51,18 @@ type CatalogFeed =
     request(ctx: CatalogAuthContext, position: string): CatalogHttpRequest;
     read(json: unknown, ctx: CatalogAuthContext): IntegrationProviderItem[];
     next(json: unknown): { readonly position: string; readonly more: boolean };
+    /** One page of what is there now, for a preview: the changes alone would call a full account empty. */
+    listing(ctx: CatalogAuthContext): CatalogHttpRequest;
+    listed(json: unknown, ctx: CatalogAuthContext): IntegrationProviderItem[];
   } }
-  /** A list that is read whole each time. */
+  /** A list in no order that says what is new, read whole each time, one page after another. */
+  | { readonly list: {
+    request(ctx: CatalogAuthContext, page: string): CatalogHttpRequest;
+    read(json: unknown, ctx: CatalogAuthContext): IntegrationProviderItem[];
+    /** The service's own mark for the page after `page`, empty after the last one. */
+    next(json: unknown, page: string): string;
+  } }
+  /** A list whose pages only go together: the questions depend on the moment or on an answer before them. */
   | { collect(ctx: CatalogAuthContext, http: CatalogHttp): Promise<IntegrationProviderItem[]> };
 
 export interface CatalogConnectorSpec {
@@ -198,6 +208,13 @@ export function nestedText(record: Record<string, unknown> | null, path: string[
   return text(current);
 }
 
+/** JSON whose whole numbers past 2^53 (Box's stream position, an id) keep their digits, as text. */
+function exactJson(body: string): unknown {
+  return JSON.parse(body, function (_key, value, context?: { source?: string }) {
+    return typeof value === "number" && Number.isInteger(value) && !Number.isSafeInteger(value) && /^-?\d+$/u.test(context?.source ?? "") ? context!.source : value;
+  } as (key: string, value: unknown) => unknown);
+}
+
 /** `signal` is the caller's own: a request it ends stops at once (no undocumented wall-clock kill). */
 export function createCatalogHttp(fetchImpl: CatalogFetch, now: () => Date, signal?: AbortSignal): CatalogHttp {
   return {
@@ -218,6 +235,7 @@ export function createCatalogHttp(fetchImpl: CatalogFetch, now: () => Date, sign
       } catch (error) {
         if (signal?.aborted || (error as { name?: string } | null)?.name === "AbortError") throw error;
         const refused = hostRefusal(error);
+        if (refused === "too_large") throw new CatalogLiveError("provider", undefined, "Catalog answer exceeds the size limit", undefined, "catalog.error.too-large");
         if (refused === "reconnect") throw new CatalogLiveError("needs_auth", undefined, "Account is unavailable to this request");
         if (refused) throw new CatalogLiveError("configuration", undefined, "Request refused before it was sent", undefined, "catalog.error.host-refused");
         throw new CatalogLiveError("network", undefined, "Catalog request failed");
@@ -236,7 +254,7 @@ export function createCatalogHttp(fetchImpl: CatalogFetch, now: () => Date, sign
         throw new CatalogLiveError("provider", response.status, "Catalog request returned a failure status");
       }
       let json: unknown;
-      try { json = await response.json(); }
+      try { json = exactJson(await response.text()); }
       catch { throw new CatalogLiveError("provider", response.status, "Invalid catalog response JSON"); }
       if (!json || typeof json !== "object") throw new CatalogLiveError("provider", response.status, "Expected a catalog response object");
       throwIfProviderPayloadFailed(json, response.status);

@@ -4,6 +4,9 @@ import { item, mapList, get, spec, unixTime, post, closed, readPost } from "../.
 
 const SEARCH = "https://api.intercom.io/conversations/search";
 
+/** A conversation comes with its message and its people, so twenty of them are read at a time. */
+const PAGE = 20;
+
 export default spec("intercom", "Intercom", "crm", { key: "intercom.connection.summary" }, { key: "intercom.connection.inbound" }, {
   token_label: { key: "intercom.connection.token-label" },
   token_placeholder: "dG9r…",
@@ -12,7 +15,7 @@ export default spec("intercom", "Intercom", "crm", { key: "intercom.connection.s
   account_id: [["identity:/app/id_code"], ["identity:/id"]],
   read_posts: [readPost(SEARCH, {}, {
     query: closed({ field: { type: "string", const: "updated_at" }, operator: { type: "string", const: ">" }, value: { type: "integer" } }),
-    pagination: closed({ per_page: { type: "integer", const: 50 }, starting_after: { type: "string" } }, ["starting_after"]),
+    pagination: closed({ per_page: { type: "integer", const: PAGE }, starting_after: { type: "string" } }, ["starting_after"]),
   })],
   identity: {
     request: (ctx) => get("https://api.intercom.io/me", bearer(ctx, { Accept: "application/json", "Intercom-Version": "2.13" })),
@@ -24,7 +27,7 @@ export default spec("intercom", "Intercom", "crm", { key: "intercom.connection.s
     start: now => new Date(Math.floor(now.getTime() / 1000) * 1000 - 86_400_000).toISOString(),
     request: (ctx, { page, since }) => post(SEARCH, bearer(ctx, { Accept: "application/json", "Intercom-Version": "2.13" }), {
       query: { field: "updated_at", operator: ">", value: Math.floor(Date.parse(since ?? "") / 1000) - 1 },
-      pagination: { per_page: 50, ...(page ? { starting_after: page } : {}) },
+      pagination: { per_page: PAGE, ...(page ? { starting_after: page } : {}) },
     }),
     next: json => nestedText(asRecord(json), ["pages", "next", "starting_after"]),
     read: (json, ctx) => mapList(asRecord(json)?.conversations, "intercom", (row) => item({

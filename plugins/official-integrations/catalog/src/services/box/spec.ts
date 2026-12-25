@@ -1,6 +1,13 @@
-import { asList, asRecord, bearer, nestedText, text } from "../../http.js";
+import { asList, asRecord, bearer, nestedText, text, type CatalogAuthContext } from "../../http.js";
 import { catalogFallback } from "../../fallback-text.js";
 import { item, mapList, get, spec, homeAccount } from "../../catalog-entry.js";
+
+const entry = (row: Record<string, unknown>, ctx: CatalogAuthContext) => item({
+  externalId: `box-${text(row.id)}`,
+  title: text(row.name) || catalogFallback("catalog.fallback.box-file", undefined, ctx.locale),
+  url: nestedText(row, ["shared_link", "url"]) || undefined,
+  occurredAt: text(row.modified_at),
+});
 
 export default spec("box", "Box", "files", { key: "box.connection.summary" }, { key: "box.connection.inbound" }, {
   token_label: { key: "box.connection.token-label" },
@@ -22,13 +29,10 @@ export default spec("box", "Box", "files", { key: "box.connection.summary" }, { 
       },
       read: (json, ctx) => mapList(asRecord(json)?.entries, "box", ({ source }) => {
         const file = asRecord(source);
-        return file?.type === "file" ? item({
-          externalId: `box-${text(file.id)}`,
-          title: text(file.name) || catalogFallback("catalog.fallback.box-file", undefined, ctx.locale),
-          url: nestedText(file, ["shared_link", "url"]) || undefined,
-          occurredAt: text(file.modified_at),
-        }) : null;
+        return file?.type === "file" ? entry(file, ctx) : null;
       }),
+      listing: ctx => get("https://api.box.com/2.0/folders/0/items?limit=50&sort=date&direction=DESC&fields=id,type,name,modified_at,shared_link", bearer(ctx)),
+      listed: (json, ctx) => mapList(asRecord(json)?.entries, "box", row => entry(row, ctx)),
     },
   },
 });

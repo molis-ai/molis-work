@@ -75,7 +75,7 @@ export async function catalogServiceIdentity(spec: CatalogServiceSpec, extras: R
 
 /** How far a source has read. */
 interface FeedProgress {
-  /** The newest time a finished pull has read. */
+  /** The newest time a finished pull has read, by the service's own clock. */
   since?: string;
   /** Between the pages of one pull: the service's mark for the next page, and the newest time met so far. */
   page?: string;
@@ -96,7 +96,23 @@ async function readBatch(spec: CatalogServiceSpec, ctx: CatalogAuthContext, http
   Promise<{ items: IntegrationProviderItem[]; progress: FeedProgress }> {
   const { feed } = spec;
   await spec.prepare?.(ctx, http);
+  // A mark kept over a long break may be unknown to the service by now. What was read is stored, and the rest is found again from the first page.
+  const paged = async (read: (page: string) => ReturnType<CatalogHttp["json"]>) => {
+    const page = progress.page ?? "";
+    try { return { page, ...await read(page) }; }
+    catch (error) {
+      if (!page || !(error instanceof CatalogLiveError) || error.kind !== "provider" || ![200, 400, 404, 410].includes(error.status ?? 0)
+        || now.getTime() - Date.parse(synced_at ?? "") < PAGE_KEPT_MS) throw error;
+      return { page: "", ...await read("") };
+    }
+  };
   if ("collect" in feed) return { items: await feed.collect(ctx, http), progress: {} };
+  if ("list" in feed) {
+    const { page, json } = await paged(page => http.json(feed.list.request(ctx, page)));
+    const next = feed.list.next(json, page);
+    if (next && next === page) throw new CatalogLiveError("provider", undefined, "Catalog pagination returned a repeated page");
+    return { items: feed.list.read(json, ctx), progress: next ? { page: next, more: true } : {} };
+  }
   if ("changes" in feed) {
     const position = progress.position ?? "";
     let json: unknown;
@@ -113,27 +129,28 @@ async function readBatch(spec: CatalogServiceSpec, ctx: CatalogAuthContext, http
   }
 
   const since = progress.since ?? feed.start?.(now);
-  const read = (page: string) => http.json(feed.request(ctx, { page, ...(since ? { since } : {}) }));
-  let page = progress.page ?? "", result: Awaited<ReturnType<typeof read>>;
-  try { result = await read(page); }
-  catch (error) {
-    // A mark kept over a long break may be unknown to the service by now. What was read is stored, and the rest is found again from the first page.
-    if (!page || !(error instanceof CatalogLiveError) || ![400, 404, 410].includes(error.status ?? 0)
-      || now.getTime() - Date.parse(synced_at ?? "") < PAGE_KEPT_MS) throw error;
-    page = "";
-    result = await read(page);
-  }
-  const items = feed.read(result.json, ctx);
+  const { page, json, headers } = await paged(page => http.json(feed.request(ctx, { page, ...(since ? { since } : {}) })));
+  // The service's clock, not this computer's. An entry dated ahead of it must not hide what comes in until then.
+  const clock = Date.parse(headers.get("date") ?? "") || now.getTime();
+  const items = feed.read(json, ctx);
   const times = items.map(entry => Date.parse(entry.occurredAt ?? "")).filter(Number.isFinite);
   const met = progress.newest ? [Date.parse(progress.newest), ...times] : times;
-  const latest = met.length ? new Date(Math.max(...met)).toISOString() : undefined;
-  const next = feed.next(result.json, result.headers, page);
+  const latest = met.length ? new Date(Math.min(Math.max(...met), clock)).toISOString() : undefined;
+  const next = feed.next(json, headers, page);
   if (next && next === page) throw new CatalogLiveError("provider", undefined, "Catalog pagination returned a repeated page");
-  // Entries without a time cannot say where the last pull ended, so the pages stop there.
-  if (next && since && times.length > 0 && !times.some(time => time < Date.parse(since))) {
-    return { items, progress: { since, page: next, ...(latest ? { newest: latest } : {}), more: true } };
+  // A page may be empty with more behind it. Entries without a time cannot say where the last pull ended, so the pages stop there.
+  if (next && (items.length === 0 || since && times.length > 0 && !times.some(time => time < Date.parse(since)))) {
+    return { items, progress: { ...(since ? { since } : {}), page: next, ...(latest ? { newest: latest } : {}), more: true } };
   }
-  return { items, progress: { since: latest ?? since ?? now.toISOString() } };
+  return { items, progress: { since: latest ?? since ?? new Date(clock).toISOString() } };
+}
+
+/** What the account holds, for a preview. It keeps no position. */
+async function readListing(spec: CatalogServiceSpec, ctx: CatalogAuthContext, http: CatalogHttp, now: Date): Promise<IntegrationProviderItem[]> {
+  const { feed } = spec;
+  if (!("changes" in feed)) return (await readBatch(spec, ctx, http, {}, undefined, now)).items;
+  await spec.prepare?.(ctx, http);
+  return feed.changes.listed((await http.json(feed.changes.listing(ctx))).json, ctx);
 }
 
 interface CatalogProviderOptions {
@@ -159,8 +176,8 @@ export function createCatalogServiceProvider(spec: CatalogServiceSpec, opts: Cat
   }
 
   /** The name the source shows for its account. Some entries read what the feed's address needs (an organization, a user id) from the same answer. */
-  const accountName = async (control: ConnectorCallControl, ctx: CatalogAuthContext, http: CatalogHttp) => spec.identity_needs_token
-    ? (await control.account?.describe())?.display_name : (await readIdentity(spec, ctx, http)).login;
+  const accountOf = async (control: ConnectorCallControl, ctx: CatalogAuthContext, http: CatalogHttp): Promise<{ login?: string; account_id?: string }> => spec.identity_needs_token
+    ? { login: (await control.account?.describe())?.display_name } : await readIdentity(spec, ctx, http);
 
   return {
     type: spec.id,
@@ -168,7 +185,7 @@ export function createCatalogServiceProvider(spec: CatalogServiceSpec, opts: Cat
       control.current();
       try {
         const login = await withLiveContext(control, async (ctx, http) => {
-          const name = await accountName(control, ctx, http);
+          const { login: name } = await accountOf(control, ctx, http);
           // The saved name proves nothing: a page of the feed does.
           if (spec.identity_needs_token) await readBatch(spec, ctx, http, {}, undefined, now());
           return name;
@@ -195,12 +212,21 @@ export function createCatalogServiceProvider(spec: CatalogServiceSpec, opts: Cat
       if (previous && mode !== "rebuild_cursor" && !previous.more && Date.parse(previous.next_poll_at) > syncAt.getTime()) {
         return { ok: true, mode: "live", items: [], cursor: previous };
       }
-      // Rebuilding drops a mark or position the service no longer takes. What was read stays read.
-      const progress: FeedProgress = mode === "rebuild_cursor" ? { ...(previous?.since ? { since: previous.since } : {}) } : previous ?? {};
       try {
-        const { login, batch } = await withLiveContext(control, async (ctx, http) => {
-          const name = await accountName(control, ctx, http);
-          return { login: name, batch: await readBatch(spec, ctx, http, progress, previous?.synced_at, syncAt) };
+        if (mode === "preview") {
+          const items = await withLiveContext(control, async (ctx, http) => {
+            await accountOf(control, ctx, http);
+            return readListing(spec, ctx, http, syncAt);
+          });
+          return { ok: true, mode: "live", items, cursor: {} };
+        }
+        const { login, account_id, batch } = await withLiveContext(control, async (ctx, http) => {
+          const account = await accountOf(control, ctx, http);
+          // Another account's position says nothing of this one: its entries would be skipped, and its marks refused.
+          const same = previous && (previous.account_id && account.account_id ? previous.account_id === account.account_id : previous.account_login === account.login);
+          // Rebuilding drops a mark or position the service no longer takes. What was read stays read.
+          const progress: FeedProgress = !previous || !same ? {} : mode === "rebuild_cursor" ? { ...(previous.since ? { since: previous.since } : {}) } : previous;
+          return { ...account, batch: await readBatch(spec, ctx, http, progress, previous?.synced_at, syncAt) };
         });
         return {
           ok: true,
@@ -211,6 +237,7 @@ export function createCatalogServiceProvider(spec: CatalogServiceSpec, opts: Cat
             provider: spec.id,
             mode: "live",
             account_login: login,
+            ...(account_id ? { account_id } : {}),
             poll_interval_seconds: 60,
             next_poll_at: new Date(syncAt.getTime() + 60_000).toISOString(),
             synced_at: syncAt.toISOString(),
@@ -231,6 +258,7 @@ interface CatalogCursor extends FeedProgress {
   provider: string;
   mode: "live";
   account_login?: string;
+  account_id?: string;
   poll_interval_seconds: number;
   next_poll_at: string;
   synced_at: string;
@@ -251,6 +279,7 @@ function catalogCursor(value: unknown, provider: string): CatalogCursor | null {
     provider,
     mode: "live",
     ...(typeof cursor.account_login === "string" ? { account_login: cursor.account_login } : {}),
+    ...(typeof cursor.account_id === "string" ? { account_id: cursor.account_id } : {}),
     poll_interval_seconds: 60,
     next_poll_at: cursor.next_poll_at,
     synced_at: typeof cursor.synced_at === "string" ? cursor.synced_at : cursor.next_poll_at,

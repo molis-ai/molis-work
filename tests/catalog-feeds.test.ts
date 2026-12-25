@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { inspectApiConnection, withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-service-connectors";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { catalogHome, catalogSource, catalogWorker, later } from "./fixtures/catalog-source.js";
 
@@ -34,7 +35,7 @@ const LISTINGS: readonly Listing[] = [
     const { rows, next } = page(query.get("pageToken"), query.get("orderBy") === "modifiedTime desc" ? "newest" : "oldest", Number(query.get("pageSize")));
     return { files: rows.map(row => ({ id: row.id, name: row.id, modifiedTime: iso(row.at) })), ...(next ? { nextPageToken: next } : {}) };
   } },
-  { id: "notion", size: 50, answer({ path, body }, _rows, page) {
+  { id: "notion", size: 20, answer({ path, body }, _rows, page) {
     if (path === "/v1/users/me") return { id: "bot", name: "Ada" };
     const { rows, next } = page(body.start_cursor as string, "newest", body.page_size as number);
     return { results: rows.map(row => ({ id: row.id, last_edited_time: iso(row.at) })), has_more: !!next, next_cursor: next || null };
@@ -54,7 +55,7 @@ const LISTINGS: readonly Listing[] = [
   { id: "hubspot", size: 50, answer({ path, body }, _rows, page) {
     if (path === "/integrations/v1/me") return { hub_domain: "fixture" };
     const [sort] = (body.sorts ?? []) as Array<{ propertyName: string; direction: string }>;
-    const { rows, next } = page(body.after as string, sort?.propertyName === "lastmodifieddate" && sort.direction === "DESCENDING" ? "newest" : "oldest", body.limit as number);
+    const { rows, next } = page(body.after as string | undefined, sort?.propertyName === "lastmodifieddate" && sort.direction === "DESCENDING" ? "newest" : "oldest", body.limit as number);
     return { results: rows.map(row => ({ id: row.id, properties: { email: row.id, lastmodifieddate: iso(row.at) } })), ...(next ? { paging: { next: { after: next } } } : {}) };
   } },
   { id: "salesforce", token: "https://acme.my.salesforce.com|fixture", size: 200, answer({ path, query }, _rows, page) {
@@ -121,7 +122,7 @@ const LISTINGS: readonly Listing[] = [
     void page;
     return { tasks: kept.slice(from, from + 100).map(row => ({ id: row.id, name: row.id, date_updated: String(row.at) })), last_page: from + 100 >= kept.length };
   } },
-  { id: "intercom", size: 50, answer({ path, body }, all) {
+  { id: "intercom", size: 20, answer({ path, body }, all) {
     if (path === "/me") return { email: "ada@example.test" };
     assert.equal(path, "/conversations/search");
     const { value } = body.query as { value: number }, { starting_after, per_page } = body.pagination as { starting_after?: string; per_page: number };
@@ -273,7 +274,7 @@ test("Google says why it refuses: a limit waits, an API that is off is the perso
   assert.ok(waiting.retryAfterAt, "and the time the service named is kept");
 });
 
-test("a source that reads its whole list says what is in it: monday's boards past the first hundred, Zoom's scheduled meetings", async t => {
+test("a source that reads its whole list says what is in it: monday's boards past the first hundred, Zoom's scheduled meetings on every page", async t => {
   const boards = Array.from({ length: 130 }, (_, index) => ({ id: `b${index}`, name: `b${index}` }));
   const home = await catalogHome(t);
   home.answer((_url, init) => {
@@ -283,6 +284,16 @@ test("a source that reads its whole list says what is in it: monday's boards pas
     return Response.json({ data: { boards: boards.slice(from, from + 100) } });
   });
   assert.equal((await (await home.source("monday")).pull()).items.length, 130);
+
+  home.answer(address => {
+    const url = new URL(address);
+    if (url.pathname === "/v2/users/me") return Response.json({ id: "7", email: "ada@example.test" });
+    assert.deepEqual([url.pathname, url.searchParams.get("type")], ["/v2/users/me/meetings", "scheduled"], "what is planned, not what was recorded");
+    return Response.json(url.searchParams.get("next_page_token") === "p2" ? { meetings: [{ id: 2, topic: "Second", start_time: "2026-12-30T09:00:00Z" }], next_page_token: "" }
+      : { meetings: [{ id: 1, topic: "First", start_time: "2026-12-29T09:00:00Z" }], next_page_token: "p2" });
+  });
+  assert.deepEqual((await (await home.source("zoom")).pull()).items.map(item => [item.externalId, item.title, item.occurredAt]),
+    [["zoom-1", "First", "2026-12-29T09:00:00Z"], ["zoom-2", "Second", "2026-12-30T09:00:00Z"]]);
 });
 
 test("GitHub's own pace for asking again reaches the source", async t => {
@@ -319,4 +330,173 @@ test("a request the platform kept back is not called a network problem", async (
     assert.equal(result.failure, failure, `${service}: ${error.message}`);
     assert.ok(result.action);
   }
+});
+
+const files = { files: [{ id: "f", name: "f" }] };
+const PREVIEWS: Record<string, { granted: string; answer(url: URL, body: any): unknown }> = {
+  linear: { granted: "issues:create", answer: (_url, body) => body.query.includes("viewer") ? { data: { viewer: { id: "7", name: "Ada" } } }
+    : { data: { issues: { nodes: [{ id: "f", title: "f" }], pageInfo: { hasNextPage: false } } } } },
+  monday: { granted: "boards:write", answer: (_url, body) => body.query.includes("me {") ? { data: { me: { id: "7", name: "Ada", account: { id: "1" } } } } : { data: { boards: [{ id: "f", name: "f" }] } } },
+  notion: { granted: "insert_content", answer: url => url.pathname.endsWith("/me") ? { id: "7", name: "Ada" } : { results: [{ id: "f" }] } },
+  hubspot: { granted: "crm.objects.contacts.write", answer: url => url.pathname.endsWith("/me") ? { hub_domain: "f", portalId: 1 } : { results: [{ id: "f", properties: { email: "f" } }] } },
+  intercom: { granted: "write_conversations", answer: url => url.pathname.endsWith("/me") ? { email: "a@example.test", id: "1", app: { id_code: "a" } } : { conversations: [{ id: "f", source: { subject: "f" } }] } },
+  // What changed since now is nothing, and the account is not empty.
+  dropbox: { granted: "files.content.write", answer: url => url.pathname.endsWith("/get_current_account") ? { email: "a@example.test", account_id: "1" }
+    : url.pathname.endsWith("/list_folder") ? { entries: [{ ".tag": "folder", id: "f", name: "f" }], cursor: "c", has_more: true } : { cursor: "p1", has_more: false, entries: [] } },
+  onedrive: { granted: "Files.ReadWrite", answer: url => url.pathname === "/v1.0/me" ? { id: "7", displayName: "Ada" }
+    : url.pathname.endsWith("/children") ? { value: [{ id: "f", name: "f", folder: {} }] } : { value: [], "@odata.deltaLink": "https://graph.microsoft.com/v1.0/me/drive/root/delta?token=p1" } },
+  box: { granted: "root_readwrite", answer: url => url.pathname === "/2.0/users/me" ? { id: "7", login: "a" } : url.pathname === "/2.0/folders/0/items" ? { entries: [{ type: "folder", id: "f", name: "f" }] } : { entries: [], next_stream_position: 1 } },
+  "google-drive": { granted: "https://www.googleapis.com/auth/drive", answer: url => url.pathname.endsWith("/about") ? { user: { emailAddress: "a@example.test", permissionId: "7" } } : files },
+};
+
+test("the settings preview and a record read show what the account holds, before and after the person lets it write", async t => {
+  const home = await catalogHome(t);
+  for (const [service, { granted, answer }] of Object.entries(PREVIEWS)) for (const write of [false, true]) {
+    home.answer((url, init) => Response.json(answer(new URL(url), init.body ? JSON.parse(init.body) : null)));
+    const { connection_id } = withConnectorConnections(home.home, store => store.createToken({ serviceId: service, displayName: "Work", token: "fixture-token" }));
+    if (write) withConnectorProtocols(home.home, store => store.save({ connectionId: connection_id, serviceId: service, protocol: "token", grantedScopes: [granted] }));
+    const read = await inspectApiConnection(home.home, connection_id, true);
+    assert.deepEqual([read.record_count, (read.items as Array<{ externalId: string }>)[0]?.externalId.endsWith("-f")], [1, true], `${service}, write: ${write}`);
+  }
+});
+
+const HOUR = 60 * 60_000, whole = (at: number) => Math.floor(at / 1000) * 1000;
+
+test("an empty page with more behind it does not end a pull, on the first pull either", async t => {
+  const base = whole(Date.now()) - 72 * HOUR, row = (id: string, at: number) => ({ id, last_edited_time: iso(at) });
+  let pages: Record<string, { rows: unknown[]; next?: string }> = { "": { rows: [], next: "p2" }, p2: { rows: [row("old", base)] } };
+  const source = await catalogSource(t, "notion", (url, init) => {
+    if (url.endsWith("/me")) return Response.json({ id: "7", name: "Ada" });
+    const { rows, next } = pages[(JSON.parse(init.body) as { start_cursor?: string }).start_cursor ?? ""]!;
+    return Response.json({ results: rows, has_more: !!next, next_cursor: next ?? null });
+  });
+  const first = await source.pull();
+  assert.deepEqual(first.items.map(item => item.externalId), ["notion-old"]);
+  pages = { "": { rows: [row("n3", base + 3 * HOUR)], next: "p2" }, p2: { rows: [], next: "p3" }, p3: { rows: [row("n1", base + HOUR), row("old", base)] } };
+  assert.deepEqual((await source.pull(later(first.cursor))).items.map(item => item.externalId), ["notion-n3", "notion-n1", "notion-old"]);
+});
+
+test("a HubSpot source goes on past the ten thousandth result, which the search does not reach", async t => {
+  const base = whole(Date.now()) - 72 * HOUR;
+  let contacts = [{ id: "old", at: base }];
+  const source = await catalogSource(t, "hubspot", (url, init) => {
+    if (url.endsWith("/me")) return Response.json({ hub_domain: "fixture", portalId: 1 });
+    const { after = "0", limit, filterGroups } = JSON.parse(init.body) as { after?: string; limit: number; filterGroups?: [{ filters: [{ value: string }] }] };
+    const from = Number(after), until = Number(filterGroups?.[0].filters[0].value ?? Infinity);
+    if (from + limit > 10_000) return Response.json({ status: "error" }, { status: 400 });
+    const kept = contacts.filter(row => row.at <= until);
+    return Response.json({ results: kept.slice(from, from + limit).map(row => ({ id: row.id, properties: { email: row.id, lastmodifieddate: iso(row.at) } })),
+      ...(from + limit < kept.length ? { paging: { next: { after: String(from + limit) } } } : {}) });
+  });
+  const first = await source.pull();
+  contacts = [...Array.from({ length: 10_300 }, (_, index) => ({ id: `n${index}`, at: base + (10_300 - index) * 1000 })), ...contacts];
+  const brought = new Set((await source.pull(later(first.cursor))).items.map(item => item.externalId));
+  assert.equal(contacts.filter(row => !brought.has(`hubspot-${row.id}`)).length, 0);
+});
+
+test("a position larger than a number holds keeps every digit", async t => {
+  const asked: string[] = [];
+  const source = await catalogSource(t, "box", address => {
+    const url = new URL(address), json = (body: string) => new Response(body, { headers: { "content-type": "application/json" } });
+    if (url.pathname.endsWith("/me")) return Response.json({ id: "7", login: "ada" });
+    asked.push(url.searchParams.get("stream_position")!);
+    return json(asked.at(-1) === "1152922976252290886" ? '{"entries":[{"source":{"type":"file","id":"new","name":"new"}}],"next_stream_position":1152922976252290900}'
+      : `{"entries":[],"next_stream_position":${asked.at(-1) === "now" ? "1152922976252290886" : "1152922976252290900"}}`);
+  });
+  const first = await source.pull();
+  assert.deepEqual((await source.pull(later(first.cursor))).items.map(item => item.externalId), ["box-new"]);
+  assert.deepEqual(asked, ["now", "1152922976252290886", "1152922976252290900"]);
+});
+
+test("a source given another account starts again there, and a renamed account keeps its place", async t => {
+  let account = { account_id: "a", email: "first@example.test" };
+  const asked: string[] = [];
+  const source = await catalogSource(t, "dropbox", (url, init) => {
+    if (url.endsWith("/get_current_account")) return Response.json(account);
+    asked.push(url.endsWith("/continue") ? (JSON.parse(init.body) as { cursor: string }).cursor : "new");
+    return asked.at(-1) === "place-b" || !account.account_id.startsWith("b") || asked.at(-1) === "new" ? Response.json({ cursor: `place-${account.account_id}`, has_more: false, entries: [] })
+      : new Response("{}", { status: 400 });
+  });
+  const first = await source.pull();
+  account = { account_id: "a", email: "renamed@example.test" };
+  const renamed = await source.pull(later(first.cursor));
+  account = { account_id: "b", email: "second@example.test" };
+  const other = await source.pull(later(renamed.cursor));
+  await source.pull(later(other.cursor));
+  assert.deepEqual(asked, ["new", "place-a", "new", "place-b"]);
+});
+
+test("Dropbox and OneDrive are asked for pages the Host can carry, and an answer that is too large says so", async t => {
+  const home = await catalogHome(t);
+  const bodies: Array<{ limit?: number }> = [];
+  home.answer((url, init) => {
+    if (url.endsWith("/get_current_account")) return Response.json({ account_id: "a", email: "ada@example.test" });
+    bodies.push(JSON.parse(init.body));
+    return Response.json(url.endsWith("/get_latest_cursor") ? { cursor: "p1" } : { cursor: "p2", has_more: false, entries: [{ ".tag": "file", id: "f", name: "x".repeat(1_100_000) }] });
+  });
+  const dropbox = await home.source("dropbox"), first = await dropbox.pull();
+  assert.equal(bodies[0]?.limit, 500);
+  const large = await dropbox.sync({ cursor: later(first.cursor) });
+  assert.ok(!large.ok);
+  assert.equal(large.failure, "provider");
+  assert.match(large.action ?? "", /超过了可读取的大小|more than one read|サイズを超えた/u);
+
+  home.answer(url => url.endsWith("/v1.0/me") ? Response.json({ id: "7", displayName: "Ada" }) : Response.json({ value: [], "@odata.deltaLink": "https://graph.microsoft.com/v1.0/me/drive/root/delta?token=p1" }));
+  await (await home.source("onedrive")).pull();
+  const query = new URL(home.sent.at(-1)!).searchParams;
+  assert.deepEqual([query.get("token"), query.get("$top")], ["latest", "200"]);
+  assert.ok(query.get("$select")?.split(",").includes("lastModifiedDateTime"));
+});
+
+test("a Slack workspace larger than one rate limit is read on from the page it had reached", async t => {
+  let allowed = 2;
+  const asked: string[] = [];
+  const source = await catalogSource(t, "slack", address => {
+    const url = new URL(address);
+    if (url.pathname.endsWith("/auth.test")) return Response.json({ ok: true, user: "ada", team_id: "T", user_id: "U" });
+    if (!allowed--) { allowed = 0; return Response.json({ ok: false, error: "ratelimited" }, { status: 429, headers: { "retry-after": "30" } }); }
+    const page = Number(url.searchParams.get("cursor") ?? 1);
+    asked.push(String(page));
+    return Response.json({ ok: true, channels: [{ id: `C${page}`, name: `c${page}` }], response_metadata: { next_cursor: page < 4 ? String(page + 1) : "" } });
+  });
+  const one = await source.sync();
+  assert.ok(one.ok && one.more);
+  const two = await source.sync({ cursor: one.cursor });
+  assert.ok(two.ok && two.more);
+  const limited = await source.sync({ cursor: two.cursor });
+  assert.ok(!limited.ok && limited.failure === "rate_limited");
+  allowed = 10;
+  const rest = await source.pull(two.cursor);
+  assert.deepEqual(rest.items.map(item => item.externalId), ["slack-C3", "slack-C4"]);
+  assert.deepEqual(asked, ["1", "2", "3", "4"]);
+});
+
+test("a file dated in the future hides nothing, and an empty first pull is dated by the service", async t => {
+  const now = whole(Date.now()), base = now - 72 * HOUR;
+  let rows = [{ id: "future", at: now + 720 * HOUR }, { id: "old", at: base }], date = iso(now - 24 * HOUR);
+  const home = await catalogHome(t);
+  home.answer(address => {
+    const url = new URL(address);
+    if (url.pathname.endsWith("/about")) return Response.json({ user: { emailAddress: "ada@example.test", permissionId: "7" } });
+    const from = Number(url.searchParams.get("pageToken") ?? 0), sorted = [...rows].sort((a, b) => b.at - a.at);
+    return Response.json({ files: sorted.slice(from, from + 50).map(row => ({ id: row.id, name: row.id, modifiedTime: iso(row.at) })), ...(from + 50 < sorted.length ? { nextPageToken: String(from + 50) } : {}) },
+      { headers: { date: new Date(date).toUTCString() } });
+  });
+  const drive = await home.source("google-drive"), first = await drive.pull();
+  rows = [...rows, ...Array.from({ length: 120 }, (_, index) => ({ id: `n${index}`, at: now - 12 * HOUR + index * 1000 }))];
+  date = iso(now);
+  assert.equal((await drive.pull(later(first.cursor))).items.filter(item => item.externalId.startsWith("gdrive-n")).length, 120);
+
+  // This computer is a day ahead of ClickUp.
+  const after: string[] = [];
+  home.answer(address => {
+    const url = new URL(address);
+    if (url.pathname.endsWith("/user")) return Response.json({ user: { id: 7, username: "ada" } });
+    if (url.pathname.endsWith("/team")) return Response.json({ teams: [{ id: "9" }] });
+    after.push(url.searchParams.get("date_updated_gt") ?? "");
+    return Response.json({ tasks: [], last_page: true }, { headers: { date: new Date(now - 24 * HOUR).toUTCString() } });
+  });
+  const clickup = await home.source("clickup"), none = await clickup.pull();
+  await clickup.pull(later(none.cursor));
+  assert.deepEqual(after, ["", String(now - 24 * HOUR - 1)]);
 });

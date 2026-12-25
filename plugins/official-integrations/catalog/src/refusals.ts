@@ -1,11 +1,12 @@
 import { actionErrorKind, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 
 /**
- * What a request that brought no answer means. The platform may have refused to send it, or the account may need connecting again; only the rest
+ * What a request that brought no answer means. The platform may have refused to send it, the account may need connecting again, or the answer was larger than one request may bring; only the rest
  * is the network.
  */
-export function hostRefusal(error: unknown): "refused" | "reconnect" | undefined {
+export function hostRefusal(error: unknown): "refused" | "reconnect" | "too_large" | undefined {
   const kind = actionErrorKind(error);
+  if (kind === "too_large") return kind;
   return kind === "forbidden" || kind === "invalid" ? "refused" : kind === "conflict" ? "reconnect" : undefined;
 }
 

@@ -1,13 +1,13 @@
 /** Conversations of a plugin's own that nobody's round handed out (agent-host `dispatch/plugin-scene.ts`): how the next round of one starts, and what is told of it. */
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { ActionError, type WorkExecutorNews } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentConversationActions } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import { agentHostCapabilities, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createAgentConversationSource } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { registerAgentHostCapabilities, standing } from "@molis-ai/molis-work-service-agent-host";
-import { handOut, OWNER, step, world, type Body } from "./fixtures/dispatch-world.js";
+import { handOut, OWNER, step, world, type Body, type Reply } from "./fixtures/dispatch-world.js";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
 
@@ -88,6 +88,96 @@ test("a question left open over a restart is taken up by the next round once it 
   assert.deepEqual(w.failures, []);
 });
 
+test("S-partition-wake-scope whose work a round is stays with the one that takes up the answer to its question, over a restart too; what the person asks for there is theirs, and the round's plugin reads none of it", { timeout: 60_000 }, async t => {
+  const w = await world(t, { parent: [() => ({ name: "ask-user", input: { purpose: "person", why: "Which month counts?" } })], part: [] }, { answered: true }), by = await w.authority();
+  const of = await w.dispatches.open({ title: "Figures", role_id: "talker" }, by), first = await w.dispatches.startOwn(of, { task: "Check." }, { ...by, pieces_of_work: FOR });
+  await until(async () => (await w.adapter.read(first)).awaiting_input[0]);
+  await w.restart();
+  const { awaiting_input: [question] } = await w.adapter.read(first);
+  await w.adapter.control(first, { kind: "answer", pending_id: question!.pending_id, pending_revision: question!.pending_revision!, text: "March" });
+  const next = await w.dispatches.takeUp(of, first.run_id, question!.pending_id, await w.authority());
+  await w.ended(next);
+  const mine = { input_id: "mine", text: "Now the title.", written_by: "person" as const, occurred_at: "2026-12-24T00:00:00.000Z" };
+  const own = await w.dispatches.startOwn(of, { task: mine.text, original_input: mine }, { ...by, original_input: { ...mine, install_id: OWNER.install_id } });
+  await w.ended(own);
+  assert.deepEqual(w.adapter.collaboration!.boards!.handouts.session(of.id)!.rounds.map(round => [round.run_id, round.pieces_of_work]), [[first.run_id, FOR], [next.run_id, FOR], [own.run_id, undefined]]);
+  for (const run of [first, next]) assert.doesNotMatch(JSON.stringify(await w.adapter.read(run)), /run-7/u);
+  assert.doesNotMatch(JSON.stringify(await w.adapter.readSession({ runtime_id: "prologue", session_id: of.id })), /run-7/u);
+});
+
+/** A round at work for `run-7` hands a part to a role. What the part's rounds are for, by the order they came in. */
+const FOR = [{ plugin_uuid: "flows", work: "run-7" }];
+async function handedPart(t: TestContext, part: Array<(body: Body) => Reply>) {
+  const w = await world(t, { parent: [() => step, () => handOut(), () => "Handed out."], part });
+  w.holds({ pieces_of_work: FOR });
+  const { ref: from } = await w.start("WRITE_THE_REPORT");
+  w.holds({});
+  await w.ended(from);
+  const id = (await w.parts())[0]!.part_id, shown = async () => (await w.subtasks().list(from)).find(one => one.subagent_id === id)!;
+  const command = async (input: object, original_text?: string) => w.subtasks().command!(from, id, { child_run: (await shown()).child_run!, ...input } as never, { actor_id: OWNER.actor_id, ...(original_text ? { original_text } : {}), execution: {} });
+  return { w, id, shown, from, inTheirWords: (text: string) => command({ kind: "continue", request_id: "go-on", text }, text), command,
+    works: () => w.adapter.collaboration!.boards!.handouts.session(id)!.rounds.map(round => round.pieces_of_work), over: (count: number) => until(async () => { const all = await w.rounds(id); return all.length === count && all.at(-1)!.ended_at; }) };
+}
+/** Has a helper look for `what`, and goes on once that is back. */
+const byItself = (what: string) => async (body: Body) => !body.tools!.some(tool => tool.name === "delegate-work") ? "Sources listed." : said(body).includes("Sources listed.") ? "It is right."
+  : said(body).includes(`CHECK_THE_FIGURES of ${what}`) ? "The helper is looking." : { name: "delegate-work", input: { subagent: { instruction: `CHECK_THE_FIGURES of ${what}`, idempotencyKey: what, background: true } } };
+
+test("S-partition-wake-scope a part goes on by itself for the work it was handed out for", { timeout: 60_000 }, async t => {
+  const { over, works, w } = await handedPart(t, Array.from({ length: 5 }, () => byItself("March")));
+  await over(2);
+  assert.deepEqual([works(), w.failures], [[FOR, FOR], []]);
+});
+
+test("S-partition-wake-scope once the person goes on with a part in their own words it is theirs, also as it goes on by itself, or takes up their answer after a restart", { timeout: 90_000 }, async t => {
+  const alone = await handedPart(t, [() => "First done.", ...Array.from({ length: 5 }, () => byItself("April"))]);
+  await until(async () => (await alone.shown()).state === "completed");
+  await alone.inTheirWords("Just April.");
+  await alone.over(3);
+  assert.deepEqual([alone.works(), alone.w.failures], [[FOR, undefined, undefined], []]);
+  const asked = await handedPart(t, [() => "First done.", () => ({ name: "ask-user", input: { purpose: "person", why: "Which month counts?" } }), () => "March it is."]), { w, id } = asked;
+  await until(async () => (await asked.shown()).state === "completed");
+  await asked.inTheirWords("Just one month.");
+  await until(async () => (await w.rounds(id))[1]?.awaiting_input.length);
+  await w.restart();
+  await w.parts();
+  await asked.shown();
+  const { questions: [question] } = await w.subtasks().conversation!(asked.from, id);
+  await asked.command({ kind: "answer", request_id: "answer", pending_id: question!.pending_id, pending_revision: question!.pending_revision!, text: "March" });
+  await asked.over(3);
+  assert.deepEqual([asked.works(), w.failures], [[FOR, undefined, undefined], []]);
+});
+
+test("S-partition-wake-scope a helper works for what its round is for, until the person goes on with it in their own words", { timeout: 60_000 }, async t => {
+  const calls: unknown[] = [], text = "CHECK_THE_FIGURES of March only.";
+  const w = await world(t, { parent: [() => ({ name: "delegate-work", input: { subagent: { instruction: "CHECK_THE_FIGURES", idempotencyKey: "figures", background: true } } })], part: [() => "Sources listed.", () => "March listed."] });
+  const actions: Awaited<ReturnType<typeof w.authority>>["actions"] = async (_runtime, round) => { if (round?.session && round.session.session_id !== w.session.session_id) calls.push(round.pieces_of_work); return { discover: async () => [], invoke: async () => { throw new Error("nothing here"); } }; };
+  w.holds({ pieces_of_work: FOR, actions });
+  const { ref: from } = await w.start("WRITE_THE_REPORT");
+  w.holds({ actions });
+  await w.ended(from);
+  const helper = await until(async () => (await w.subtasks().list(from)).find(one => one.state === "completed"));
+  assert.deepEqual([calls.length > 0, calls.splice(0).filter(one => JSON.stringify(one) !== JSON.stringify(FOR))], [true, []]);
+  const ask = await page(w, undefined, { original_input: { input_id: "mine", text, written_by: "person", occurred_at: "2026-12-24T00:00:00.000Z", install_id: OWNER.install_id } });
+  await ask(agentHostCapabilities.commandSubagent, [w.session, from, helper.subagent_id, { kind: "continue", child_run: helper.child_run!, request_id: "mine", text }]);
+  assert.deepEqual([calls.length > 0, calls.filter(one => JSON.stringify(one) !== "[]")], [true, []]);
+});
+
+for (const [whose, one, two] of [["the person's own round had", undefined, FOR], ["a workflow's round had", FOR, undefined]] as const) test(`S-partition-wake-scope a helper that ${whose} work, called back by a round of another's, works for what that one is for`, { timeout: 60_000 }, async t => {
+  const calls: unknown[] = [];
+  let id = "";
+  const w = await world(t, { parent: [() => ({ name: "delegate-work", input: { subagent: { instruction: "CHECK_THE_FIGURES", idempotencyKey: "figures", background: true } } }), () => "Looking.",
+    ...Array.from({ length: 8 }, () => (body: Body) => !said(body).includes("SECOND_ASK") ? "Seen." : said(body).includes("DEEPER") ? "Called back." : { name: "follow-up-delegated-work", input: { work_id: id, text: "DEEPER please" } })], part: Array.from({ length: 4 }, () => () => "Sources listed.") });
+  const actions: Awaited<ReturnType<typeof w.authority>>["actions"] = async (_runtime, round) => { if (round?.session && round.session.session_id !== w.session.session_id) calls.push(round.pieces_of_work); return { discover: async () => [], invoke: async () => { throw new Error("nothing here"); } }; };
+  const start = async (task: string, pieces_of_work?: typeof FOR) => { w.holds({ actions, ...(pieces_of_work ? { pieces_of_work } : {}) }); const { ref } = await w.start(task); w.holds({ actions }); return ref; };
+  const from = await start("WRITE_THE_REPORT", one);
+  id = (await until(async () => (await w.subtasks().list(from)).find(helper => helper.state === "completed"))).subagent_id;
+  await w.ended(from);
+  assert.deepEqual([calls.length > 0, calls.splice(0).filter(call => JSON.stringify(call) !== JSON.stringify(one ?? []))], [true, []], "at first");
+  await w.ended(await start("WRITE_THE_REPORT SECOND_ASK", two));
+  await until(async () => calls.length);
+  assert.deepEqual(calls.filter(call => JSON.stringify(call) !== JSON.stringify(two ?? [])), [], "called back");
+});
+
 test("of a conversation the platform answers for, a question, a wait held for the person and an end are told once each: by whoever handed the work over what they said they would, else by the platform", { timeout: 60_000 }, async t => {
   const ask = { name: "ask-user", input: { purpose: "person", why: "Which month counts?" } }, w = await world(t, { parent: [], part: [] }, { answered: true }), by = await w.authority();
   const cases = [["a round the person began there", undefined, ["asks", "done"], null], ["work whose caller tells all", ["asks", "end"], [], "done"], ["work whose caller tells how it ends", ["end"], ["asks"], "done"], ["work whose caller tells nothing", [], ["asks", "done"], null]] as const;
@@ -146,10 +236,10 @@ test("a role the plugin has no longer is refused for the next round, and never s
 });
 
 /** What a page of the plugin's asks the platform for goes through the registered actions, as that plugin. `may`: whether the person lets it start rounds. */
-async function page(w: Awaited<ReturnType<typeof world>>, may = () => true) {
+async function page(w: Awaited<ReturnType<typeof world>>, may = () => true, more: Partial<Awaited<ReturnType<typeof w.authority>>> = {}) {
   const handlers = new Map<string, (project: unknown, input: unknown, invocation: unknown) => Promise<unknown>>(), given = await w.authority();
   registerAgentHostCapabilities({ register: (definition, handler) => { handlers.set(definition.capability_id, handler as never); return () => {}; } }, { agentHost: () => w.host, projectId: () => OWNER.project_id,
-    authority: async () => ({ ...given, assertMayStart: () => { if (!may()) throw new ActionError("actions.plugin_permission", "Taken back", { text_key: "common.error.forbidden" }); } }) } as never);
+    authority: async () => ({ ...given, ...more, assertMayStart: () => { if (!may()) throw new ActionError("actions.plugin_permission", "Taken back", { text_key: "common.error.forbidden" }); } }) } as never);
   return (action: { capability_id: string }, input: unknown) => handlers.get(action.capability_id)!({}, input, { plugin: { ...OWNER, assertActive() {} }, consumer: "plugin", beforeEffect: async () => {}, assertAuthorityCurrent() {} });
 }
 

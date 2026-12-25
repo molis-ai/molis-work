@@ -23,7 +23,7 @@ export interface WorkTakerPorts {
  */
 export function workTakers({ localHost, homeDirectory, project }: WorkTakerPorts): DispatchTakers {
   const person = async (space: string) => {
-    // The work the round that hands it over is at goes along, as it does to a role's: what is changed there was changed for that (S-partition-wake-scope).
+    // What the call going on here is for goes along: the conversation it opens there was opened for that (S-partition-wake-scope). A round is told by its own `start`.
     const behind = workBehind(currentPluginInvocation()?.caller), reference = await project(space);
     const caller: ActionCallContext = { ...await localWebActionContext(localHost, reference, LOCAL_OWNER_PERMISSIONS), ...behind };
     return { caller, client: (as: ActionCallContext = caller) => bindActionClient(localHost.actionClient(reference), () => as) };
@@ -53,11 +53,12 @@ export function workTakers({ localHost, homeDirectory, project }: WorkTakerPorts
     }),
     open: (space, { plugin_id, role_id, workspace_id }, { title, done_when }, check) => there(space, plugin_id, ({ provider }, { client }) =>
       new WorkExecutor(client(), provider, during(check)).open(title, { role_id, ...(done_when === undefined ? {} : { done_when }), ...(workspace_id ? { workspace_id } : {}) })),
-    start: (space, { plugin_id, session_id }, { task, materials, resume_answer, original_input, caller_tells, pieces_of_work }, check) => there(space, plugin_id, async ({ provider: taker }, { caller, client }) => {
+    start: (space, { plugin_id, session_id }, { task, materials, resume_answer, original_input, caller_tells, pieces_of_work }, check) => there(space, plugin_id, async ({ provider: taker }, { caller: { pieces_of_work: _here, ...own }, client }) => {
       const { capability_id, provider } = taker.roles["run.start"];
+      const caller: ActionCallContext = { ...own, ...(pieces_of_work?.length ? { pieces_of_work } : {}) };
       // Whose words the round opens with is the Host's to say, for this one call of this installation's.
-      const by = pieces_of_work?.length ? { ...caller, pieces_of_work } : caller, as = original_input && provider.plugin_install_id ? { ...by, original_input: { input_id: original_input.input_id, text: original_input.text, written_by: original_input.written_by, occurred_at: original_input.occurred_at,
-        install_id: provider.plugin_install_id, action: { capability_id, provider_id: provider.provider_id } } } : by;
+      const as = original_input && provider.plugin_install_id ? { ...caller, original_input: { input_id: original_input.input_id, text: original_input.text, written_by: original_input.written_by, occurred_at: original_input.occurred_at,
+        install_id: provider.plugin_install_id, action: { capability_id, provider_id: provider.provider_id } } } : caller;
       const [only] = materials ?? [], brought = materials && materials.length > 1 ? materials : only;
       return { run_id: await new WorkExecutor(client(as), taker, during(check)).start(session_id, { text: task }, [], resume_answer,
         brought && { material_id: "handed-over", title: only!.title, ...fencedMaterialText(brought) }, caller_tells) };

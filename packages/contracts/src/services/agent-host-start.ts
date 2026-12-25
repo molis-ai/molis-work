@@ -20,6 +20,8 @@ import type { AgentDelegationSubject, AgentDelegationTargetOwner } from "./agent
 
 /** Host-owned, in-memory: authority checks, and the call number the Host gave the round (never from a Plugin payload). */
 export interface AgentStartExecution extends ActionCallOrigin {
+  /** The pieces of work the round is for, and what set those off (`ActionCallContext.pieces_of_work`): kept with the round for those that go on from it, and never told to its plugin. */
+  pieces_of_work?: readonly import("../platform/actions.js").PieceOfWork[];
   beforeStart?(): void | Promise<void>;
   /** Original invocation's synchronous fence; only the start/accept phase uses it, never background dispatch. */
   assertBeforeStart?(): void;

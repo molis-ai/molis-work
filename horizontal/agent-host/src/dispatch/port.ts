@@ -1,8 +1,8 @@
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
-import { WORK_EXECUTOR_TELLINGS, type ActionCallContext, type WorkExecutorRunControl, type WorkExecutorRunStart, type WorkExecutorSession, type WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
+import { WORK_EXECUTOR_TELLINGS, type WorkExecutorRunControl, type WorkExecutorRunStart, type WorkExecutorSession, type WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentAnswerControl, AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AgentHandedBack, AgentHandout, AgentHandoutPending, AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import type { AgentDelegatedWork, AgentDelegation, AgentParentAnswer, AgentRunRef, AgentStartRequest, AgentSubagentCommand, AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentDelegatedWork, AgentDelegation, AgentParentAnswer, AgentRunRef, AgentStartExecution, AgentStartRequest, AgentSubagentCommand, AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "../index.js";
 import type { DispatchRole } from "./roles.js";
 import type { DispatchSlots } from "./slots.js";
@@ -73,7 +73,7 @@ export interface DispatchTakers {
   standing(space: string, plugin_id: string): Promise<DispatchPermission & { readonly title: string; readonly session_kind: string }>;
   /** `assertCurrent` is asked at each of that plugin's own steps, here and in what follows. */
   open(space: string, place: DispatchPlace, given: { readonly title: string; readonly done_when?: string }, assertCurrent: () => void): Promise<{ readonly session_id: string; readonly runtime_session_id: string }>;
-  start(space: string, part: DispatchTaken, given: Pick<WorkExecutorRunStart, "task" | "resume_answer" | "caller_tells"> & { readonly materials?: DispatchInput["materials"]; /** Whose words the task is, for a round told in its own words. */ readonly original_input?: AgentStartRequest["original_input"]; /** The pieces of plugins' work it is for (`ActionCallContext.pieces_of_work`). */ readonly pieces_of_work?: ActionCallContext["pieces_of_work"] }, assertCurrent: () => void): Promise<{ readonly run_id: string }>;
+  start(space: string, part: DispatchTaken, given: Pick<WorkExecutorRunStart, "task" | "resume_answer" | "caller_tells"> & { /** Whose work it is (`AgentStartAuthority.pieces_of_work`); none is said when it is the person's own. */ readonly pieces_of_work?: AgentStartExecution["pieces_of_work"]; readonly materials?: DispatchInput["materials"]; /** Whose words the task is, for a round told in its own words. */ readonly original_input?: AgentStartRequest["original_input"] }, assertCurrent: () => void): Promise<{ readonly run_id: string }>;
   read(space: string, part: DispatchTaken): Promise<WorkExecutorSession>;
   control(space: string, part: DispatchTaken, run_id: string, control: DispatchTakenControl, assertCurrent: () => void): Promise<void>;
 }

@@ -10,6 +10,7 @@ import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
 import { replayWork } from "./fixtures/assistant-stream-replay.js";
 import { openWork, putInput, readWork, seedWork, sendBarrier, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
 import { domCounters } from "./fixtures/dom-counters.js";
+import { untilPasses } from "./fixtures/until-passes.js";
 
 test("CUI-01/19: switching a live conversation releases its subscription, and the old account keeps no visible work", { timeout: 120_000 }, async t => {
   const browser = await sendBrowser(t);
@@ -37,7 +38,7 @@ test("CUI-01/19: switching a live conversation releases its subscription, and th
   const leave = async () => {
     await evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { new: true } }))");
     await waitFor(`!${CURRENT_WORK} && !${answer}`);
-    await t.waitFor(() => assert.equal(active.size, 0));
+    await untilPasses(() => assert.equal(active.size, 0));
   };
   const cycle = async () => { await read(); await leave(); };
   await cycle(); await cycle();
@@ -58,7 +59,7 @@ test("CUI-01/19: switching a live conversation releases its subscription, and th
   assert.equal((await readWork(browser, id)).work.draft, "切换账号前的最后一次编辑");
   assert.equal(active.size, 1, "cancelling the switch keeps exactly the current stream");
   await evaluate("molisWorkAccountTransition.prepare('switch').then(() => molisWorkAccountTransition.invalidate())");
-  await t.waitFor(() => assert.equal(active.size, 0));
+  await untilPasses(() => assert.equal(active.size, 0));
   assert.equal(await evaluate("!!document.querySelector('[data-assistant-island] *, [data-assistant-thread], [data-assistant-composer]')"), false);
   await evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { work_id: '" + id + "' } }))");
   assert.equal(starts, turns + 3);
@@ -232,7 +233,7 @@ for (const stage of ["request", "response"] as const) test(
           id = sent.work.work_id;
           const path = `/api/assistant/works/${id}`;
           const read = () => server.web.get<AssistantWorkView>(path);
-          await t.waitFor(async () => assert.equal((await read()).work.state, "waiting-input"), { timeout: 15_000 });
+          await untilPasses(async () => assert.equal((await read()).work.state, "waiting-input"), { timeout: 15_000 });
           const { pending_id, pending_revision } = (await read()).rounds[0]!.awaiting_input[0]!;
           await server.web.post(path + "/question-draft", { run_id: sent.run_id, pending_id, pending_revision, values: { text: draft } });
         } finally { await server.close(); }

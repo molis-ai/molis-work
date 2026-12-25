@@ -407,6 +407,8 @@ export interface PrologueStartInput {
   /** Host provenance, persisted before execution; never credentials or event history. */
   original_input?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInput;
   provenance: { frozen: AgentRunView["frozen"]; started_at: string;
+    /** Whose work the round is: the Host's alone, so it stands beside what is frozen, which the round's plugin reads. */
+    pieces_of_work?: AgentStartExecution["pieces_of_work"];
     /** Exact SDK caller slot for a task delivered by range. Its original stays in the same encrypted attempt. */
     paged_task?: { id: string; opening: string; use?: import("@molis-ai/molis-work-contracts/platform/model-prompts").PromptUse };
     task_spans?: readonly import("../model-dispatch.js").MaterialSpan[] };

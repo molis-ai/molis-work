@@ -10,8 +10,8 @@ import { preparePrompt, promptRequest } from "./agent-definitions/instructions.j
 import { TEAM_AI_REPLY } from "./agent-definitions/system-prompts.js";
 import { cloudServiceEndpoint } from "./cloud-im-client.js";
 import {
-  defaultTextModel, hostTextGeneration, isModelCallFailureCode, textModelRequired, type HostTextGeneration, type HostTextReceipt,
-  hostTextOrigin, observeHostTextUsage, promptIdFromKey, resolvePrologueInference,
+  defaultTextModel, hostTextGeneration, isModelCallFailureCode, textModelRequired, type HostTextReceipt,
+  hostTextOrigin, observeHostTextUsage, resolvePrologueInference,
 } from "@molis-ai/molis-work-service-models";
 import { homeBinding, hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { liveObservation } from "./observation-live.js";
@@ -134,41 +134,6 @@ export function managedTeamReceipt(requestId: string, configuredModel: string): 
     attempts: [attempt],
     protocol: "team-managed",
     prompt_includes_cache: false,
-  };
-}
-
-export function managedTeamText(home: string): HostTextGeneration | undefined {
-  const authority = owners.get(home)?.authority;
-  if (!authority) return undefined;
-  return async (prompt, options = {}) => {
-    if (options.images?.length || options.structured) throw new ActionError("actions.unavailable", "Managed team AI accepts only plain text", { text_key: "workbench.team-ai.error.text-only" });
-    await options.beforeDispatch?.();
-    const requestId = randomUUID();
-    const signal = typeof options.timeoutMs === "number" ? AbortSignal.timeout(options.timeoutMs) : authority.lease.signal;
-    const reply = await invokeManaged(authority, {
-      requestId, prompt, ...(options.system ? { system: options.system } : {}),
-      ...(typeof options.maxOutputTokens === "number" ? { maxOutputTokens: options.maxOutputTokens } : {}),
-    }, AbortSignal.any([signal, options.signal ?? authority.lease.signal]));
-    authority.assertCurrent();
-    await options.beforeDispatch?.();
-    const fullReceipt = managedTeamReceipt(requestId, typeof reply.configuredModel === "string" ? reply.configuredModel : "managed");
-    const receipt = {
-      run_ref: fullReceipt.run_ref, state: "completed" as const,
-      configuredModel: fullReceipt.configuredModel,
-      reportedModels: fullReceipt.reportedModels, usage: fullReceipt.usage, attempts: fullReceipt.attempts,
-      actorUserId: authority.lease.userId, label: reply.label,
-    };
-    recordTeamInference(home, authority.lease.userId, reply.label, requestId, "managed");
-    if (options.onReceipt) {
-      options.onReceipt(fullReceipt);
-    } else {
-      observeHostTextUsage(
-        home,
-        hostTextOrigin({ actor_id: authority.lease.userId, project_id: null, call_id: requestId }),
-        options.prepared ? promptIdFromKey(options.prepared.use.key) : "team-ai.managed",
-      )?.(fullReceipt);
-    }
-    return { ...receipt, value: reply.text, validateResult: authority.assertCurrent };
   };
 }
 

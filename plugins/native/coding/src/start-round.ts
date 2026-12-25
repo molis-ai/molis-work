@@ -79,7 +79,6 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
       }
       await notices?.asks(view);
       if (!isTerminalOrReconcilingAgentPhase(view.phase)) continue;
-      if (round.receipted && await keepRoundCommits(a, codingJobWrite(control), workspaceId, run)) tellSessionChanged(context, sessionId);
       // Notification only: terminal does not mean every tool succeeded or that a file changed.
       // The activation-owned events client rejects publication after stop/revocation.
       try { context.services?.events?.publish({ event_type_id: CODING_RUN_UPDATED_EVENT, type_version: 1,
@@ -95,6 +94,8 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
         await codingActions(context, beforeWrite).invoke(memoryLearningActions.enqueue, run,
           { ...codingActionControl(beforeWrite), assert_memory_sources_current: codingMemorySources(execution, projectId, beforeWrite) });
       }
+      // Last, since Git can be slow and the next send ends this job: what is lost then is one line of the report, never the notice or the learning.
+      if (round.receipted && await keepRoundCommits(a, codingJobWrite(control), workspaceId, run)) tellSessionChanged(context, sessionId);
       return;
     }
   }

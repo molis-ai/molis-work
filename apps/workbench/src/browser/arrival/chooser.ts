@@ -172,9 +172,26 @@ function createCredits({ line, arrival, rows, rowOf, shown }: CreditsHost) {
       await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
       if (controller.signal.aborted || shown() !== id) return;
     }
+    // What was read before stays, and says how old it is.
+    const sayOlder = (at: number, failed: DocumentFragment, sentence: HTMLElement, words: HTMLElement) => {
+      const note = document.createElement("span");
+      note.dataset.briefCachedAt = "";
+      note.textContent = globalThis.t.text("workbench.chooser-client.cached-at", { time: new Date(at).toLocaleString(currentLocale()) });
+      words.after(note);
+      sentence.dataset.aside = "";
+      line.querySelector("[data-aside]")?.remove();
+      line.append(failed);
+    };
     try {
       const result = await molisWorkRequest<Brief>("/api/projects/" + encodeURIComponent(id) + "/brief", { signal: controller.signal });
       if (controller.signal.aborted || shown() !== id) return;
+      if (result.summary.partial && cached?.html && !cached.summary.partial) {
+        // Part of it could not be read: a count from the rest would say fewer things wait than there are.
+        const failed = template("error"), sentence = $(".credits-say", failed), words = $("span", sentence);
+        words.textContent = "";
+        sayOlder(cached.at, failed, sentence, words);
+        return;
+      }
       paintCount(result.summary);
       if (!result.summary.partial) writeStorage("local", cacheKey(id), JSON.stringify({ html: result.html, summary: result.summary, at: Date.now() }));
       // The line that is already there is left alone when nothing changed.
@@ -184,14 +201,7 @@ function createCredits({ line, arrival, rows, rowOf, shown }: CreditsHost) {
       const failed = template("error"), sentence = $(".credits-say", failed), words = $("span", sentence);
       molisWorkRequest.show(words, error, words.textContent!);
       if (cached?.html) {
-        // What was read before stays, and says how old it is.
-        const note = document.createElement("span");
-        note.dataset.briefCachedAt = "";
-        note.textContent = globalThis.t.text("workbench.chooser-client.cached-at", { time: new Date(cached.at).toLocaleString(currentLocale()) });
-        words.after(note);
-        sentence.dataset.aside = "";
-        line.querySelector("[data-aside]")?.remove();
-        line.append(failed);
+        sayOlder(cached.at, failed, sentence, words);
       } else say(failed);
     }
   };

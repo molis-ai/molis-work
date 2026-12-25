@@ -44,8 +44,8 @@ export interface AnswerFlags { json_invalid?: true; truncated?: true }
 export function answerFlags({ json_invalid, truncated }: AnswerFlags): AnswerFlags {
   return { ...(json_invalid && { json_invalid }), ...(truncated && { truncated }) };
 }
-/** `uncited`: the model's answer cites none of its sources; kept for the person to review, and shown as not citing any. `replaces`: the conclusion it was written again for, which adopting it makes a new version of. */
-export interface Draft extends AnswerFlags { id: string; title: string; body: string; domain_id: string | null; references: Reference[]; mode: "synthesize" | "query"; saved_id: string | null; created_at: string; uncited?: true; replaces?: string }
+/** `uncited`: the model's answer cites none of its sources; kept for the person to review, and shown as not citing any. `replaces`: the conclusion it was written again for, which adopting it makes a new version of; `replaces_changed`: that conclusion was changed after this was written, so adopting it leaves the change to the version before. Read with the draft, never stored. */
+export interface Draft extends AnswerFlags { id: string; title: string; body: string; domain_id: string | null; references: Reference[]; mode: "synthesize" | "query"; saved_id: string | null; created_at: string; uncited?: true; replaces?: string; replaces_changed?: true }
 /** A draft in the list: `cited` is how many materials it cites. */
 export type DraftSummary = Omit<Draft, "body" | "references"> & { cited: number };
 /** One version of a material, as a person saw it. */

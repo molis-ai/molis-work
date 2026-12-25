@@ -1,92 +1,48 @@
-import { t as uiText, renderSettingRow, renderSettingsSection, renderSwitch, escapeHtml, renderListToolbar, icon, renderButton, t, renderNote, renderObjectRow } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, renderSettingRow, renderSettingsSection, renderSwitch, escapeHtml, icon, renderButton, t, renderNote, renderObjectRow } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readFileSync } from "node:fs";
 import { CHARACTER_IMPORT_RUNTIMES } from "@molis-ai/molis-work-contracts/modules/characters";
+import { objectLink } from "@molis-ai/molis-work-contracts/platform/object-link";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { ANCHORED_MENU_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
 import { scriptJson } from "./plugin-directory.js";
 import type { WebSettingsProject, AgentDisplayModel } from "./settings-view.js";
 
-/** One switch of the memory preferences: the whole row is its label. The switch waits, disabled, for the page to read what is stored. */
-function prefRow(key: string, title: string, description: string): string {
-  return renderSettingRow({ name: title, hint: description, label: true, className: "memory-pref",
-    control: renderSwitch({ disabled: true, attrs: { "data-memory-pref": key, "aria-label": title } }) });
-}
-
-export function renderMemoryPreferences(personal: boolean): string {
-  return `${renderSettingsSection({ title: uiText.text("workbench.settings-memory.how-memories-form"), id: "memory-form-title", className: "memory-prefs",
-    body: `      ${renderSettingRow({ name: "", nameAttrs: { "data-memory-preference-source": true }, control: `<button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-memory-preference-inherit hidden>${uiText("workbench.settings-memory.follow-default")}</button>` })}
-      ${prefRow("form", uiText.text("workbench.settings-memory.allow-remembering"), personal ? uiText.text("workbench.settings-memory.main-switch-off-no-new-memories-no-suggestions") : uiText.text("workbench.settings-memory.off-no-new-memories-suggestions-project"))}
-      ${renderSettingRow({ name: uiText.text("workbench.settings-memory.remember-when-ask"), hint: uiText.text("workbench.settings-memory.when-say-now-remember-kept-once-told-where"), hintAttrs: { "data-memory-pref-ask-copy": true }, className: "memory-pref-static", attrs: { "data-memory-pref-ask": true }, control: `<span data-memory-pref-ask-value>${uiText("workbench.settings-memory.always")}</span>` })}
-      ${prefRow("auto", uiText.text("workbench.settings-memory.keep-low-risk-preferences-lessons-automatically"), uiText.text("workbench.settings-memory.kept-automatically-when-ask-same-thing-two-different"))}
-      ${prefRow("auto_merge", uiText.text("workbench.settings-memory.merge-duplicates"), uiText.text("workbench.settings-memory.merge-duplicates-hint"))}
-      ${prefRow("learn_from_work", uiText.text("workbench.settings-memory.suggest-work"), uiText.text("workbench.settings-memory.when-work-ends-suggest-what-worth-keeping-accept"))}
-      ${prefRow("learn_from_ui", uiText.text("workbench.settings-memory.learn-interface"), uiText.text("workbench.settings-memory.only-counts-how-often-accept-ignore-rewrite-undo"))}` })}
-    ${renderSettingsSection({ title: uiText.text("workbench.settings-memory.who-can-use-them"), id: "memory-use-title", className: "memory-prefs",
-      body: `      ${prefRow("consumers.assistant", uiText.text("workbench.settings-memory.assistant"), uiText.text("workbench.settings-memory.work-give-assistant-bottom-bar"))}
-      ${prefRow("consumers.agent", uiText.text("workbench.settings-memory.agent-work"), uiText.text("workbench.settings-memory.plugin-agents-workflows"))}
-      ${prefRow("consumers.ui", uiText.text("workbench.settings-memory.interface-suggestions"), uiText.text("workbench.settings-memory.suggestions-based-what-looking"))}
-      ${prefRow("consumers.plugin", uiText.text("workbench.settings-memory.plugins"), uiText.text("workbench.settings-memory.plugins-read-preferences-conventions-project-facts"))}
-      ${prefRow("consumers.mcp", uiText.text("workbench.settings-memory.external-ai-clients"), personal ? uiText.text("workbench.settings-memory.clients-connected-over-mcp-personal-memories-closed-them") : uiText.text("workbench.settings-memory.clients-connected-over-mcp-read-only"))}` })}`;
-}
-
-const attributeJson = (value: unknown): string => escapeHtml(JSON.stringify(value));
 /**
- * The memory settings page (specs/archive/memory-system §10): 个人 → 记忆 in the global settings, and 项目记忆 in a project's
- * settings. Both are the same page in a different scope; everything it shows and changes goes through `/api/memory/*`,
- * which invokes the shared directory's `memory.*` actions as the person.
+ * 「设置 › 记忆」 (116-3, decision 122): how memories come about, who may use them, and taking them along or out. The memories themselves are on
+ * the 「记忆」 page. A project's settings hold the same switches for that project, and what is taken along or out is that project's.
  */
-export function renderMemorySettings({ scope, projectId, projects = [] }: { scope: "personal" | "project"; projectId: string | null;
-  /** On the personal page: the partitions a memory can be moved into, the personal space included (the move itself goes through that partition's own route). */
-  projects?: readonly { project_id: string; display_name: string }[] }): string {
-  const personal = scope === "personal";
-  const title = personal ? uiText.text("workbench.settings-memory.memory") : uiText.text("workbench.settings-memory.project-memory");
-  const lead = personal
-    ? uiText.text("workbench.settings-memory.preferences-habits-used-assistant-agent-work-plugins-interface")
-    : uiText.text("workbench.settings-memory.project-s-conventions-background-lessons-used-only-project");
-  return `<section class="settings-document memory-settings" aria-labelledby="memory-title" data-memory-settings data-memory-scope="${scope}" data-project="${projectId ?? ""}"${personal && projects.length ? ` data-memory-projects="${attributeJson(projects.map(({ project_id, display_name }) => ({ project_id, display_name })))}"` : ""}>
-    <header class="settings-page-heading memory-heading"><h1 id="memory-title" data-memory-title>${title}</h1><p data-memory-intro>${lead}</p>
-      <p class="settings-muted" data-memory-session-owner hidden></p>
-      <p class="memory-summary" data-memory-summary aria-live="polite">${uiText("workbench.settings-memory.loading")}</p></header>
+export function renderMemorySettings({ scope, projectId, projects }: { scope: "personal" | "project"; projectId: string | null;
+  /** The person's projects a memory can be used in. The personal space is a choice of its own. */
+  projects: readonly { project_id: string; display_name: string }[] }): string {
+  const personal = scope === "personal", { text } = uiText;
+  const choices = projects.filter((project) => project.project_id !== PERSONAL_SPACE_PROJECT_ID).map(({ project_id, display_name }) => ({ project_id, display_name }));
+  // The switches wait, disabled, for the page to read what is stored.
+  const pref = (key: "auto" | "learn_from_ui" | "auto_merge", name: string, hint: string) =>
+    renderSettingRow({ name, hint, label: true, control: renderSwitch({ disabled: true, attrs: { "data-memory-pref": key, "aria-label": name } }) });
+  const button = (label: string, attrs: Record<string, string>, variant: "secondary" | "danger-outline" = "secondary") => renderButton({ label, variant, size: "sm", attrs });
+  return `<section class="settings-document memory-settings" aria-labelledby="memory-title" data-memory-settings data-memory-scope="${scope}" data-project="${escapeHtml(projectId ?? "")}" data-memory-projects="${escapeHtml(JSON.stringify(choices))}">
+    <header class="settings-page-heading"><h1 id="memory-title">${escapeHtml(text(personal ? "workbench.settings-memory.memory" : "workbench.settings-memory.project-memory"))}</h1><p>${escapeHtml(text(personal ? "workbench.settings-memory.lead" : "workbench.settings-memory.project-lead"))}</p></header>
     <p class="settings-form-error" data-memory-error role="alert" hidden></p>
-    ${renderSettingsSection({ title: uiText.text("workbench.settings-memory.operations-waiting-retry"), id: "memory-retries-title", attrs: { "data-memory-retries": true, hidden: true },
-      body: `      <p class="mw-settings-section__note">${uiText("workbench.settings-memory.resume-unfinished")}</p>
-      <ul class="memory-list" data-memory-retry-list></ul>` })}
-    ${renderSettingsSection({ title: uiText.text("workbench.settings-memory.recent-changes"), id: "memory-changes-title", className: "memory-changes", attrs: { "data-memory-changes-section": true, hidden: true },
-      body: `      <ul class="memory-change-list" data-memory-changes></ul>` })}
-    ${renderSettingsSection({ title: uiText.text("workbench.settings-memory.waiting"), id: "memory-candidates-title", className: "memory-candidates", attrs: { "data-memory-candidates-section": true, hidden: true },
-      body: `      <p class="mw-settings-section__note">${uiText("workbench.settings-memory.suggested-work-how-use-interface-held-back-write")}</p>
-      <ul class="memory-list" data-memory-candidates></ul>` })}
-    ${renderSettingsSection({ title: personal ? uiText.text("workbench.settings-memory.my-memories") : uiText.text("workbench.settings-memory.project-s-memories"), id: "memory-items-title", className: "memory-items",
-      lead: renderListToolbar({ label: uiText.text("workbench.settings-memory.filter-memories"),
-        search: `<input class="mw-input memory-search" type="search" data-memory-filter="query" placeholder="${uiText("workbench.settings-memory.search-memories")}" aria-label="${uiText("workbench.settings-memory.search-memories")}">`,
-        filters: `<select class="mw-select" data-memory-filter="scene" aria-label="${uiText("workbench.settings-memory.scene")}"><option value="">${uiText("workbench.settings-memory.all-scenes")}</option><option value="assistant">${uiText("workbench.settings-memory.assistant")}</option><option value="common">${uiText("workbench.settings-memory.common")}</option><option value="unclassified">${uiText("workbench.settings-memory.unclassified")}</option></select><select class="mw-select" data-memory-filter="state" aria-label="${uiText("workbench.settings-memory.state")}"><option value="">${uiText("workbench.settings-memory.all-states")}</option><option value="active">${uiText("workbench.settings-memory.active")}</option><option value="disabled">${uiText("workbench.settings-memory.state-disabled")}</option></select>`,
-        more: { label: uiText.text("workbench.settings-memory.more-filters"), body: `<select class="mw-select" data-memory-filter="kind" aria-label="${uiText("workbench.settings-memory.kind")}"><option value="">${uiText("workbench.settings-memory.all-kinds")}</option><option value="preference">${uiText("workbench.settings-memory.preference")}</option><option value="convention">${uiText("workbench.settings-memory.convention")}</option><option value="fact">${uiText("workbench.settings-memory.background-fact")}</option><option value="experience">${uiText("workbench.settings-memory.lesson")}</option><option value="habit">${uiText("workbench.settings-memory.habit")}</option><option value="project-decision">${uiText("workbench.settings-memory.project-decision")}</option></select><select class="mw-select" data-memory-filter="lifecycle" aria-label="${uiText("workbench.settings-memory.retention")}"><option value="">${uiText("workbench.settings-memory.all-retention-types")}</option><option value="long-term">${uiText("workbench.settings-memory.long-term")}</option><option value="short-term">${uiText("workbench.settings-memory.short-term")}</option><option value="session">${uiText("workbench.settings-memory.within-session")}</option></select><select class="mw-select" data-memory-filter="source" aria-label="${uiText("workbench.settings-memory.source")}"><option value="">${uiText("workbench.settings-memory.all-sources")}</option><option value="said">${uiText("workbench.settings-memory.said")}</option><option value="accepted">${uiText("workbench.settings-memory.accepted")}</option><option value="auto">${uiText("workbench.settings-memory.kept-automatically")}</option><option value="manual">${uiText("workbench.settings-memory.added")}</option><option value="imported">${uiText("workbench.settings-memory.imported")}</option><option value="plugin">${uiText("workbench.settings-memory.kept-plugin")}</option></select><select class="mw-select" data-memory-filter="expired" aria-label="${uiText("workbench.settings-memory.expiry-state")}"><option value="">${uiText("workbench.settings-memory.all-expiry-states")}</option><option value="true">${uiText("workbench.settings-memory.expired-2")}</option><option value="false">${uiText("workbench.settings-memory.not-expired")}</option></select>` },
-        end: `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-memory-add>${uiText("workbench.settings-memory.add")}</button>` }),
-      body: `      <div class="memory-toolbar" data-memory-batch>
-        <span class="settings-muted" data-memory-selected aria-live="polite"></span>
-        <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-memory-batch-action="disable" disabled>${uiText("workbench.settings-memory.disable-selected")}</button>
-        <button type="button" class="mw-btn mw-btn--danger-outline mw-btn--sm" data-memory-batch-action="remove" disabled>${uiText("workbench.settings-memory.forget-selected")}</button>
-        <button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-memory-selection-reset>${uiText("workbench.settings-memory.clear-selection")}</button>
-      </div>
-      <ul class="memory-list" data-memory-batch-results aria-live="polite" hidden></ul>
-      <div class="memory-editor-slot" data-memory-new hidden></div>
-      <ul class="memory-list" data-memory-list><li class="settings-muted">${uiText("workbench.settings-memory.loading")}</li></ul>
-      <nav class="memory-toolbar" aria-label="${uiText("workbench.settings-memory.pages")}">
-        <button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-memory-previous disabled>${uiText("workbench.settings-memory.previous-page")}</button>
-        <button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-memory-next disabled>${uiText("workbench.settings-memory.next-page")}</button>
-        <button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-memory-reload>${uiText("workbench.settings-memory.reload")}</button>
-        <span class="settings-muted" data-memory-page-status aria-live="polite"></span>
-      </nav>` })}
-    ${renderMemoryPreferences(personal)}
-    ${renderSettingsSection({ title: uiText.text("workbench.settings-memory.tidying-data"), id: "memory-data-title", className: "memory-data",
-      body: `      <div data-memory-pairs-section>${renderSettingRow({ name: uiText.text("workbench.settings-memory.possible-duplicates-conflicts"), nameAttrs: { id: "memory-pairs-title" }, hint: uiText.text("workbench.settings-memory.pairs-found-while-tidying-keep-one-other-switched"), control: `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-memory-pairs-read>${uiText("workbench.settings-memory.review-possible-duplicates-conflicts")}</button>` })}
-        <ul class="memory-list" data-memory-pairs></ul></div>
-      ${renderSettingRow({ name: uiText.text("workbench.settings-memory.tidying"), hint: uiText.text("workbench.settings-memory.once-day-expired-long-unused-ones-switched-off"), hintAttrs: { "data-memory-upkeep": true }, control: `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-memory-upkeep-run>${uiText("workbench.settings-memory.tidy-now")}</button>` })}
-      ${renderSettingRow({ name: uiText.text("workbench.settings-memory.export"), hint: uiText.text("workbench.settings-memory.download-memory-package-keys-local-paths-taken-out"), control: `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-memory-export>${uiText("workbench.settings-memory.export")}</button>` })}
-      ${renderSettingRow({ name: uiText.text("workbench.settings-memory.imported"), hint: uiText.text("workbench.settings-memory.choose-memory-package-what-already-kept-skipped-damaged"), control: `<label class="mw-btn mw-btn--secondary mw-btn--sm memory-import">${uiText("workbench.settings-memory.imported")}<input type="file" accept="application/json,.json" data-memory-import hidden></label>` })}
-      ${renderSettingRow({ name: personal ? uiText.text("workbench.settings-memory.clear-personal-memories") : uiText.text("workbench.settings-memory.clear-project-s-memories"), nameAttrs: { "data-memory-clear-title": true }, control: `<button class="mw-btn mw-btn--danger-outline mw-btn--sm" type="button" data-memory-clear>${uiText("workbench.settings-memory.clear")}</button>` })}
-      <p class="settings-muted" data-memory-clear-status aria-live="polite" hidden></p>` })}
-    ${personal ? `<p class="settings-muted memory-rules-note">${uiText("workbench.settings-memory.interaction-rules-such-dont-interrupt-while-i-write")} <a href="/settings/assistant">${uiText("workbench.settings-memory.assistant-settings")}</a></p>` : ""}
+    ${renderSettingsSection({ title: text("workbench.settings-memory.how"), id: "memory-how-title", body: `
+      ${pref("auto", text("workbench.settings-memory.by-itself"), text("workbench.settings-memory.by-itself-hint"))}
+      ${pref("learn_from_ui", text("workbench.settings-memory.from-changes"), text("workbench.settings-memory.from-changes-hint"))}
+      ${pref("auto_merge", text("workbench.settings-memory.tidy"), text("workbench.settings-memory.tidy-hint"))}
+      ${personal ? "" : renderSettingRow({ name: text("workbench.settings-memory.follow"), hint: "", hintAttrs: { "data-memory-source": true }, attrs: { "data-memory-follow": true, hidden: true }, control: button(text("workbench.settings-memory.follow-again"), { "data-memory-inherit": "" }) })}` })}
+    ${renderSettingsSection({ title: text("workbench.settings-memory.who"), id: "memory-who-title",
+      body: `<div data-memory-who aria-live="polite"><p class="settings-muted">${uiText("workbench.settings-memory.loading")}</p></div><p class="mw-settings-section__note">${uiText("workbench.settings-memory.who-note")}</p>` })}
+    ${renderSettingsSection({ title: text("workbench.settings-memory.take"), id: "memory-take-title", body: `
+      <div data-memory-unfinished hidden>${renderSettingRow({ name: text("workbench.settings-memory.unfinished"), hint: "", hintAttrs: { "data-memory-unfinished-count": true }, control: button(text("workbench.settings-memory.unfinished-go-on"), { "data-memory-go-on": "" }) })}</div>
+      ${renderSettingRow({ name: text("workbench.settings-memory.open"), hint: text("workbench.settings-memory.open-hint"),
+        control: renderButton({ label: text("workbench.settings-memory.open-it"), size: "sm", variant: "secondary", href: objectLink(projectId ?? PERSONAL_SPACE_PROJECT_ID, { surface: "memory" }), attrs: { "data-work-surface-link": "memory" } }) })}
+      ${renderSettingRow({ name: text("workbench.settings-memory.export"), hint: text("workbench.settings-memory.export-hint"), control: button(text("workbench.settings-memory.export"), { "data-memory-export": "" }) })}
+      ${renderSettingRow({ name: text("workbench.settings-memory.import"), hint: text("workbench.settings-memory.import-hint"),
+        control: `<label class="mw-btn mw-btn--secondary mw-btn--sm">${uiText("workbench.settings-memory.import-choose")}<input type="file" accept="application/json,.json" data-memory-import hidden></label>` })}
+      <div class="memory-settings-more" data-memory-import-to hidden></div>
+      ${renderSettingRow({ name: text(personal ? "workbench.settings-memory.forget-all" : "workbench.settings-memory.forget-project"), hint: text(personal ? "workbench.settings-memory.forget-all-hint" : "workbench.settings-memory.forget-project-hint"),
+        control: button(text("workbench.settings-memory.forget-do"), { "data-memory-forget": "", "aria-expanded": "false" }, "danger-outline") })}
+      <div class="memory-settings-more" data-memory-forget-sure hidden><p>${escapeHtml(text(personal ? "workbench.settings-memory.forget-all-sure" : "workbench.settings-memory.forget-project-sure"))}</p>
+        <div>${renderButton({ label: text("workbench.settings-memory.forget-yes"), variant: "danger", size: "sm", attrs: { "data-memory-forget-yes": "" } })}${button(text("workbench.settings-memory.forget-no"), { "data-memory-forget-no": "" })}</div></div>` })}
   </section>`;
 }
 

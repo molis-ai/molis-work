@@ -214,7 +214,7 @@ export function createWorkbenchProjectSettingsPages(ports: ProjectSettingsPagePo
     if (section === "workspaces") return renderProjectDirectoriesSection(readText, view.route_prefix || `/projects/${encodeURIComponent(view.project!.project_id)}`);
     if (section === "general") return renderProjectGeneralSection(folds, hubProject(view));
     if (section === "guidance") return renderGuidance(guidance ?? { entries: [], inactive_entries: [], proposals: [], revisions: [] });
-    if (section === "memory") return renderMemorySettings({ scope: "project", projectId: view.project!.project_id });
+    if (section === "memory") return renderMemorySettings({ scope: "project", projectId: view.project!.project_id, projects: view.projects });
     if (section === "knowledge") return renderKnowledgeSettings({ readText, projectId: escapeHtml(view.project!.project_id) });
     if (section === "kit") return renderKitSettings({ projectId: view.project!.project_id });
     // 项目设置 › 角色 (docs/design/role-scope, plan C): this project's default and members; the person's own roles are in Settings › 角色.

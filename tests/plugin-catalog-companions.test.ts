@@ -70,15 +70,15 @@ test("W1-c 内置插件在导航条上的顺序由各自声明的 order 决定�
   // Batch 113 W1-c: identities became UUIDs, so the built-ins that shared an order (todo/workflows, git/inbox, jelly/schedule, form/issues)
   // now declare distinct ones. The rail is the one main showed when they were still ordered by their readable ids, in every language.
   const keys = PAGE_REGISTRATIONS.map(entry => entry.manifest.plugin_uuid);
-  assert.deepEqual(railEntries(keys).map(entry => entry.surface), ["artifacts", "sessions"], "IDs alone do not register plugin pages");
+  assert.deepEqual(railEntries(keys).map(entry => entry.surface), ["artifacts", "sessions", "memory"], "IDs alone do not register plugin pages");
   assert.deepEqual(railEntries(keys, pagePluginDirectory()).map(entry => entry.surface), [...["work-brief", "goals", "workflows", "todo", "git", "inbox", "jelly", "schedule", "cognia",
-    "feed", "risk", "coding", "pages", "form", "issues", "dataset", "ppt", "images"].map(builtinPluginUuid), "artifacts", builtinPluginUuid("diff"), "sessions"]);
+    "feed", "risk", "coding", "pages", "form", "issues", "dataset", "ppt", "images"].map(builtinPluginUuid), "artifacts", builtinPluginUuid("diff"), "sessions", "memory"]);
   const orders = PAGE_REGISTRATIONS.flatMap(entry => (entry.manifest.ui.views ?? []).filter(view => view.slot === "navigator").map(view => view.order));
   assert.equal(new Set(orders).size, orders.length, "no two built-in navigator views share an order, so none is placed by its plugin's identity");
 });
 
 test("没被启用的插件不会出现在导航条上，平台成果入口始终可见", () => {
   const rail = railEntries([builtinPluginUuid("goals")], pagePluginDirectory()).map(entry => entry.surface);
-  assert.deepEqual(rail, [builtinPluginUuid("goals"), "artifacts", "sessions"]);
-  assert.deepEqual(railEntries([], pagePluginDirectory()).map(entry => entry.surface), ["artifacts", "sessions"]);
+  assert.deepEqual(rail, [builtinPluginUuid("goals"), "artifacts", "sessions", "memory"]);
+  assert.deepEqual(railEntries([], pagePluginDirectory()).map(entry => entry.surface), ["artifacts", "sessions", "memory"]);
 });

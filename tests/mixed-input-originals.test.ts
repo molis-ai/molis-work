@@ -103,9 +103,9 @@ test("MIX-IN-03: Coding business source or original cannot manufacture personal 
 for (const executor of ["assistant", "coding"] as const) test(`MIX-IN-01: protected Assistant HTTP preserves its raw supplement in ${executor} execution`, { timeout: 120_000 }, async t => {
   const gate = Promise.withResolvers<void>(); t.after(() => gate.resolve());
   const f = await codingProductHost(t, async (_body, turn) => {
-    if (turn === 1) { await gate.promise; return cogniaScriptedResponse(executor === "coding" ? { name: "read", input: { path: "note" } } : { name: "list-memories", input: {} }); }
-    if (executor === "assistant" && turn === 2) return cogniaScriptedResponse({ name: "remember", input: { text: "周报先列风险。", said: raw, scope: "personal" } });
-    if (executor === "assistant" && turn === 3) return cogniaScriptedResponse({ name: "remember", input: { text: raw, said: raw, scope: "personal" } });
+    if (turn === 1) { await gate.promise; return cogniaScriptedResponse(executor === "coding" ? { name: "read", input: { path: "note" } } : { name: "list-memories", input: { card_id: "unfiled" } }); }
+    if (executor === "assistant" && turn === 2) return cogniaScriptedResponse({ name: "remember", input: { text: "周报先列风险。", said: raw } });
+    if (executor === "assistant" && turn === 3) return cogniaScriptedResponse({ name: "remember", input: { text: raw, said: raw } });
     return cogniaModelResponse("已读完补充。");
   });
   await writeFile(join(f.directory, "note"), "read-only input fixture");

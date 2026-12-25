@@ -1,0 +1,75 @@
+import type { MemoryForgetting, MemoryLedgerPort } from "@molis-ai/molis-work-contracts/services/memory";
+import type { MemoryOperations } from "./operations.js";
+import type { MemoryScopeCommandsApi } from "./scope-commands.js";
+import { isErrorCode, memoryErrors, personOnly, type MemoryCaller } from "./support.js";
+import { readTask, saveTask } from "./tasks.js";
+
+/** How long the person can take a forgetting back (decision 122 ④). */
+const TAKE_BACK_MS = 60_000;
+
+/** What they forgot, on the disk from the moment they said so. `begun`: it is being removed, and nothing can be taken back. */
+export interface ForgetSoonPlan { memory_ids: string[]; until: string; begun?: true }
+
+/**
+ * Forgetting that can be taken back for a minute (MR-31). From the first moment nobody reads the memories (`leaving` in the ledger's forgetting
+ * facts); nothing is removed yet, so taking it back is only dropping the row. After that, or as soon as the memory service starts again,
+ * they are removed as any deletion is.
+ */
+export function createMemoryForgetSoon(ports: {
+  ledger: MemoryLedgerPort; operations: MemoryOperations; scopes: Pick<MemoryScopeCommandsApi, "find">;
+  remove(caller: MemoryCaller, memoryId: string): Promise<unknown>;
+  bindEditTargets?(ids: readonly string[], effect?: "local_write" | "destructive"): void;
+  beforeEffect?(): void | Promise<void>; assertCurrent?(): void;
+  startedAt: string; now(): Date;
+}) {
+  const running = new Set<string>();
+  return {
+    forget: async (caller: MemoryCaller, memoryIds: readonly string[]): Promise<MemoryForgetting> => {
+      caller = ports.operations.caller(caller);
+      personOnly(caller, "Only the person can forget memories");
+      const ids = [...new Set(memoryIds)], forget_id = caller.operation_id!, earlier = readTask(ports.ledger, "forget-soon", caller.actor_id, forget_id);
+      // Sent again, it answers what it was answered.
+      if (earlier) return { forget_id, memory_ids: earlier.memory_ids, until: earlier.until };
+      if (!ids.length) throw memoryErrors.invalid("Forgetting names its memories", { key: "common.error.invalid" });
+      ports.bindEditTargets?.(ids);
+      for (const id of ids) await ports.scopes.find(caller, id);
+      await ports.beforeEffect?.(); caller.signal?.throwIfAborted(); ports.assertCurrent?.();
+      const at = ports.now(), until = new Date(at.getTime() + TAKE_BACK_MS).toISOString();
+      saveTask(ports.ledger, "forget-soon", caller.actor_id, forget_id, { memory_ids: ids, until }, at.toISOString());
+      return { forget_id, memory_ids: ids, until };
+    },
+    takeBack: (caller: MemoryCaller, forgetId: string): { memory_ids: string[] } => {
+      personOnly(caller, "Only the person can take a forgetting back");
+      return ports.ledger.transaction(() => {
+        const plan = readTask(ports.ledger, "forget-soon", caller.actor_id, forgetId);
+        if (!plan || plan.begun) throw memoryErrors.conflict("This memory is already forgotten", { key: "workbench.memory.error.forgotten-for-good" });
+        ports.ledger.dropTask("forget-soon", caller.actor_id, forgetId);
+        return { memory_ids: plan.memory_ids };
+      });
+    },
+    /** Those whose minute is over, or that were forgotten before the service last started. */
+    due: (actorId: string): string[] => {
+      const now = ports.now().toISOString();
+      return ports.ledger.tasks("forget-soon", actorId).filter(row => row.at < ports.startedAt || (row.body as ForgetSoonPlan).until <= now).map(row => row.id);
+    },
+    /** Removes them for good. Stopped halfway, the row is still there and the rest goes on at the next start. */
+    carryOut: async (caller: MemoryCaller, forgetId: string): Promise<boolean | null> => {
+      const { ledger } = ports, plan = readTask(ledger, "forget-soon", caller.actor_id, forgetId);
+      if (!plan || running.has(forgetId)) return null;
+      running.add(forgetId);
+      try {
+        const row = ledger.task("forget-soon", caller.actor_id, forgetId)!;
+        if (!plan.begun) saveTask(ledger, "forget-soon", caller.actor_id, forgetId, { ...plan, begun: true }, row.at);
+        for (const memory_id of plan.memory_ids) {
+          if (ledger.removed(memory_id)) continue;
+          await ports.remove({ ...caller, operation_id: `${forgetId}:${memory_id}`, leaving: memory_id }, memory_id)
+            // Gone by itself since, with its project.
+            .catch(error => { if (!isErrorCode(error, "memory.not_found")) throw error; });
+        }
+        ledger.dropTask("forget-soon", caller.actor_id, forgetId);
+        return true;
+      } finally { running.delete(forgetId); }
+    },
+  };
+}
+export type MemoryForgetSoonApi = ReturnType<typeof createMemoryForgetSoon>;

@@ -16,13 +16,13 @@ const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.ur
 test("RAC-2340 platform Artifact navigation and declared surfaces remain reachable without any project Plugins", () => withPageText("zh", [], () => {
   assert.equal(PAGE_REGISTRATIONS.some(entry => entry.manifest.plugin_uuid === "artifacts"), false);
   const nav = railEntries([], []);
-  assert.deepEqual(nav.map(entry => [entry.id, entry.platform]), [["artifacts", true], ["sessions", true]]);
+  assert.deepEqual(nav.map(entry => [entry.id, entry.platform]), [["artifacts", true], ["sessions", true], ["memory", true]]);
   const tabs = clientPluginDirectory([]);
   assert.deepEqual(tabs.map(entry => entry.id).sort(), ["home", "market", ...nav.map(entry => entry.id)].sort());
   const directory = new Map(tabs.map(entry => [entry.id, entry]));
   assert.equal(directory.get("home")?.icon, "home");
   assert.equal(directory.get("market")?.icon, "grid");
-  for (const [id, icon, acceptsObjects] of [["artifacts", "package", true], ["sessions", "history", true]] as const) {
+  for (const [id, icon, acceptsObjects] of [["artifacts", "package", true], ["sessions", "history", true], ["memory", "note", false]] as const) {
     const entry = directory.get(id);
     assert.ok(entry);
     assert.deepEqual([entry.icon, entry.accepts_objects], [icon, acceptsObjects]);

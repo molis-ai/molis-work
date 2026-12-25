@@ -51,6 +51,7 @@ export { pluginErrors, type PluginDeclarationProblem } from "./plugin-core-specs
 export type { PluginAgentClient, PluginAgentRunInput, PluginAgentRunResult } from "./plugin-capability-specs.js";
 export type { PluginReadGroupDeclaration } from "./plugin-capability-specs.js";
 export type { PluginInstallationClient, PluginInstallationView } from "./plugin-core-specs.js";
+export type { MemoryCardDeclaration, MemoryCategoryDeclaration, MemoryCategoryRead, PluginMemoryDeclaration } from "./plugin-memory.js";
 export type { PluginNotificationClient, PluginNotificationPost, PluginNotificationReceipt, PluginNotificationSettle } from "./notifications.js";
 
 /** The provider id the Host registers its plugin install service under (installing, and importing Skills as a package): one name, shared by the Host and the AI kit's reporter table (`services/kit`). */

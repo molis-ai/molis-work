@@ -281,7 +281,7 @@ async function handleCollectionRoute(ctx: RouteContext): Promise<NativePluginJso
   if (method === "GET" && parts.length === 1 && parts[0] === "usage") return { status: 200, body: { today: await service.usage.today() } };
   // What the person asked the Assistant to keep: personal, and this project's when on a project's page.
   if (method === "GET" && parts.length === 1 && parts[0] === "memories") {
-    return { status: 200, body: { memories: await service.memory.memories(ports.projectRef?.project_id ?? null), prefs: service.memory.memoryPrefs() } };
+    return { status: 200, body: { memories: await service.memory.memories(ports.projectRef?.project_id ?? null) } };
   }
   if (method === "POST" && parts.length === 1 && parts[0] === "memories") {
     requestControl.assertCurrent();
@@ -289,14 +289,11 @@ async function handleCollectionRoute(ctx: RouteContext): Promise<NativePluginJso
     if (!action) throw assistantErrors.invalid("Unknown assistant operation", { key: "common.error.invalid" });
     const person = bindLocalWebActions(ports.localHost, ports.projectRef, [MEMORY_WRITE_PERMISSION], { signal: responseAbortSignal(response), assertCurrent: requestControl.assertCurrent });
     const version = body.expected_version === undefined ? {} : { expected_version: body.expected_version as number };
+    await service.memory.assertShown(String(body.memory_id ?? ""), ports.projectRef?.project_id ?? null);
     if (action === "remove") await person.invoke(memoryActions.remove, { memory_id: body.memory_id as string, ...version });
     else await person.invoke(memoryActions.change, { memory_id: body.memory_id as string, action, ...version,
       ...(body.text === undefined ? {} : { text: body.text as string }) });
     return { status: 200, body: { memories: await service.memory.memories(ports.projectRef?.project_id ?? null) } };
-  }
-  if (method === "POST" && parts.length === 1 && parts[0] === "memory-prefs") {
-    requestControl.assertCurrent();
-    return { status: 200, body: { prefs: service.memory.saveMemoryPrefs(body as never) } };
   }
   // What works suggest keeping: the person accepts (optionally reworded) or declines each.
   if (method === "GET" && parts.length === 1 && parts[0] === "memory-candidates") return { status: 200, body: { candidates: await service.memory.memoryCandidates().catch(error => {

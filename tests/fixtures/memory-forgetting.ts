@@ -6,7 +6,7 @@ import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 export function inspectMemoryForgetting(home: string): MemoryForgettingFacts {
   const db = new DatabaseSync(homeSqlitePath(home, "home"), { readOnly: true });
   try {
-    return { decisions: db.prepare("SELECT body FROM memory_tasks WHERE kind='forget' ORDER BY actor_id, id").all()
+    return { leaving: [], decisions: db.prepare("SELECT body FROM memory_pending WHERE kind='forget' ORDER BY actor_id, id").all()
       .map(row => JSON.parse(String(row.body)) as MemoryForgettingFacts["decisions"][number]) };
   } finally { db.close(); }
 }

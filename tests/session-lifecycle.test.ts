@@ -123,7 +123,7 @@ test("MEM-V0-A4-L archive and restore retain Session memory bytes, expiry and di
   const expiry = Date.now() + 1000;
   for (const state of ["active", "disabled", "expired"] as const) {
     const saved = await bound().write({ ...location, text: `保留原正文 ${state}`, origin: "person", operation_id: `retain-${state}`, meta: {
-      kind: "preference", classification: { scenes: ["coding"], lifecycle: "session" }, session_ref: { kind: "session", id: session.session_id, revision: 1 },
+      kind: "preference", classification: { scenes: ["coding"], lifecycle: "session" }, session_ref: { kind: "session", id: session.session_id, revision: 1 }, applies_when: { spaces: ["*"] },
       expires_at_ms: state === "expired" ? expiry : Date.now() + 86_400_000 } });
     if (state === "disabled") await bound().disable({ ...location,
       memory_id: saved.memory_id, expected_version: saved.version, operation_id: `state-${state}`, reason: `original ${state}` });
@@ -377,7 +377,7 @@ test("MEM-V0-A4-L nonempty task memory stays current after start returns and the
   const manager = bindActionClient(f.host.actionClient(reference), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: row.project_id,
     audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
   await manager.invoke(memoryActions.savePrefs, { scope: "project", preset: "reviewed" });
-  const saved = await manager.invoke(memoryActions.write, { scope: "project", kind: "convention", text: "Release checklist A4_L_NONEMPTY_ORIGINAL: keep rollback instructions." });
+  const saved = await manager.invoke(memoryActions.write, { kind: "convention", text: "Release checklist A4_L_NONEMPTY_ORIGINAL: keep rollback instructions." });
   assert.ok(saved.memory);
   const classified = await manager.invoke(memoryActions.change, { action: "reclassify", memory_id: saved.memory.memory_id, expected_version: saved.memory.version,
     kind: "convention", classification: { scenes: ["coding"], lifecycle: "long-term" } });

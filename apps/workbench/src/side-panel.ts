@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { t as uiText, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderBarTools, renderSideBlock, renderSideColumn } from "@molis-ai/molis-work-design-system";
+import { renderSideMemory } from "./memory/ui.js";
 import { BACKGROUND_TASKS_STYLES } from "./styles/workbench-frame.js";
 import { DISCUSSION_UNIFIED_STYLES, renderDiscussionDockedPane } from "./discussion-unified.js";
 
@@ -18,7 +19,7 @@ export interface SidePanelPrimitives {
 }
 
 /** A page of the platform's own that the Host draws in the column. */
-type SidePage = "item-contents" | "files" | "browser" | "computer" | "discussion" | "conversation" | "help" | "tasks";
+type SidePage = "item-contents" | "files" | "browser" | "computer" | "discussion" | "conversation" | "help" | "tasks" | "memory";
 
 export interface SideTab {
   readonly key: string;
@@ -47,6 +48,7 @@ const PAGE_LABEL = {
   conversation: "workbench.side-panel-tab.conversation",
   help: "workbench.side-panel-tab.help",
   tasks: "workbench.side-panel-tab.background-tasks",
+  memory: "workbench.memory-page.title",
 } as const satisfies Record<SidePage, string>;
 
 const PROJECT_PAGES: readonly PlatformPage[] = [
@@ -59,6 +61,8 @@ const PROJECT_PAGES: readonly PlatformPage[] = [
   { page: "help", icon: "question", order: 58, onRequest: true },
 ];
 const TASKS_PAGE: PlatformPage = { page: "tasks", icon: "activity", order: 60 };
+/** One memory, a card's settings, or what a conversation was given: wherever the person is, opened by what names it. */
+const MEMORY_PAGE: PlatformPage = { page: "memory", icon: "note", order: 57, onRequest: true };
 
 /** The reader toolbar for the project's folders (design A「就地预览」), in the side panel and in the main area. */
 export function renderMaterialsTools(name: "side-materials" | "stage-materials"): string {
@@ -484,7 +488,7 @@ export function pluginSideTab(view: { readonly plugin_id: string; readonly view_
 }
 
 function sideTabs(pluginTabs: readonly SideTab[], views: SideViews): SideTab[] {
-  const pages = [...views.projectTools === false ? [] : PROJECT_PAGES, ...views.tasks ? [TASKS_PAGE] : []]
+  const pages = [...views.projectTools === false ? [] : PROJECT_PAGES, ...views.tasks ? [TASKS_PAGE] : [], MEMORY_PAGE]
     .map(({ page, icon, order, onRequest }): SideTab => ({ key: page, title: uiText.text(PAGE_LABEL[page]), icon, order, ...(onRequest ? { onRequest } : {}), mount: { page } }));
   return [...pages, ...pluginTabs].sort((a, b) => a.order - b.order);
 }
@@ -515,6 +519,7 @@ export function renderSidePanel(primitives: SidePanelPrimitives, pluginTabs: rea
     "item-contents": { body: () => `<div class="side-item-contents" data-side-item-contents></div>` },
     conversation: { body: () => `<div class="side-parked" data-side-parked data-empty="true"><p class="side-parked-empty mw-empty">${uiText("workbench.work-line.nothing-parked")}</p></div>` },
     help: { body: () => renderSideHelp() },
+    memory: { body: () => renderSideMemory() },
     discussion: { body: () => renderDiscussionDockedPane(primitives.icon), fill: true, flush: true },
     browser: { body: () => renderSideBrowser(primitives), attrs: { "data-side-browser": "" }, fill: true, flush: true },
     computer: { body: () => renderSideComputer(primitives), attrs: { "data-side-computer": "" }, fill: true, flush: true },

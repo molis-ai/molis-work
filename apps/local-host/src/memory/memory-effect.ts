@@ -4,8 +4,8 @@ import { ActionError, requireSynchronous, LOCAL_PERSON_ACTOR_ID, type ActionExec
 import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import type { AgentMemoryCandidateEntry, AgentMemoryCapability, AgentMemoryEntry, AgentMemoryExecutionControl } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { MemoryLedgerPort, MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
+import { memoryStorePlace, type AgentMemoryCandidateEntry, type AgentMemoryCapability, type AgentMemoryEntry, type AgentMemoryExecutionControl } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { MemoryLedgerPort } from "@molis-ai/molis-work-contracts/services/memory";
 import { isUnreadableRow, MemoryService, memoryErrors, purgeProjectMemories, type MemoryBackendPort, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { hasStorageBusinessFiles, rankTextCandidates } from "@molis-ai/molis-work-storage";
 import { agentRuntimeDirectory } from "../agent-runtime-paths.js";
@@ -79,7 +79,7 @@ export function memoryCaller(context: ActionCallContext, work?: { work_id: strin
     ...(session ? { session_id: session.session.session_id, memory_session: structuredClone({ session: session.session, current_scene: session.current_scene, target: session.target }),
       current_scene: session.current_scene, purpose: "management" as const } : {}),
     ...(context.memory_context_selection ? { context_selection: true } : {}),
-    ...(run ? { session_id: context.runtime_session_id, purpose: "task" as const, current_scene: run.current_scene, class_restrictions: structuredClone(run.class_restrictions) } : {}),
+    ...(run ? { session_id: context.runtime_session_id, purpose: "task" as const, current_scene: run.current_scene, spaces: [...run.spaces] } : {}),
     ...(context.memory_operation_id ?? context.call_id ? { operation_id: context.memory_operation_id ?? context.call_id } : {}),
     ...(context.signal ? { signal: context.signal } : {}),
     person };
@@ -136,7 +136,10 @@ export function controlledMemoryService(ports: ConstructorParameters<typeof Memo
 
 // --- Prologue Memory backend adapter ---
 
-/** Prologue Memory of the runtime as the memory service's store: personal memories are its `user` scope. */
+/**
+ * Prologue Memory of the runtime as the memory service's store. All of a person's memories are in one place of it (`memoryStorePlace`),
+ * named here and nowhere else; who reads one is the spaces it carries.
+ */
 export function prologueMemoryBackend(source: () => Promise<AgentMemoryCapability>, control?: AgentMemoryExecutionControl, caller?: MemoryCaller): MemoryBackendPort {
   const store = async () => {
     if (!caller) throw memoryErrors.off("Memory backend requires a trusted caller", { key: "common.error.invalid" });
@@ -147,7 +150,7 @@ export function prologueMemoryBackend(source: () => Promise<AgentMemoryCapabilit
       ...(caller.context_selection ? { run_explicit: true } : {}),
       ...(caller.source_use ? { source_use: caller.source_use } : {}),
       ...(caller.candidate_access ? { candidate_access: structuredClone(caller.candidate_access) } : {}),
-      ...(caller.class_restrictions ? { class_restrictions: structuredClone(caller.class_restrictions) } : {}),
+      ...(caller.spaces ? { spaces: [...caller.spaces] } : {}), ...(caller.facts ? { facts: structuredClone(caller.facts) } : {}), ...(caller.screened ? { screened: true as const } : {}),
       ...(caller.character ? { character_id: caller.character.id } : {}),
       ...(caller.change ? { change: caller.change } : {}), ...(caller.erase_target ? { erase_target: caller.erase_target } : {}),
       current_scene: caller.current_scene ?? (caller.plugin_id ? pluginMemoryScene(caller.plugin_id, undefined, caller.project_id) : caller.consumer === "assistant" ? "assistant" : "common"), purpose: caller.purpose ?? "management" });
@@ -155,7 +158,8 @@ export function prologueMemoryBackend(source: () => Promise<AgentMemoryCapabilit
     if (!memory.withExecution) throw memoryErrors.off("Memory backend lacks execution control", { key: "common.error.invalid" });
     return memory.withExecution(control);
   };
-  const prologueScope = (scope: MemoryScope) => scope === "personal" ? "user" as const : scope === "character" ? "character" as const : "project" as const;
+  const place = () => memoryStorePlace(caller!.actor_id);
+  const placed = <T extends object>(input: T) => ({ ...input, ...place() });
   const view = ({ scope: _scope, owner: _owner, ...entry }: AgentMemoryEntry) => entry;
   const candidateView = ({ scope: _scope, owner: _owner, ...entry }: AgentMemoryCandidateEntry) => entry;
   return {
@@ -163,53 +167,46 @@ export function prologueMemoryBackend(source: () => Promise<AgentMemoryCapabilit
     previewSessionPurge: async input => {
       const memory = await store();
       if (!memory.previewSessionPurge) throw memoryErrors.unavailable("Session purge preview is unavailable", { key: "common.error.unavailable" });
-      const page = await memory.previewSessionPurge(input);
-      return { ...page, items: page.items.map(item => ({ ...item, scope: item.scope === "user" ? "personal" : item.scope })) };
+      const page = await memory.previewSessionPurge(input), here = place();
+      // What an earlier version kept under another name is never read, nor cleared by this.
+      return { ...page, items: page.items.filter(item => item.scope === here.scope && item.owner === here.owner).map(({ scope: _scope, owner: _owner, ...item }) => item) };
     },
     purgeSessionTarget: async input => {
       const memory = await store();
       if (!memory.purgeSessionTarget) throw memoryErrors.unavailable("Session purge cannot resume from the original decision", { key: "common.error.unavailable" });
-      return memory.purgeSessionTarget({ ...input, scope: prologueScope(input.scope) });
+      return memory.purgeSessionTarget(placed(input));
     },
     withCaller: ({ signal, ...identity }) => prologueMemoryBackend(source, control, Object.freeze({ ...structuredClone(identity), ...(signal ? { signal } : {}) })),
     observeWrites: async () => (await store()).observeWrites(),
-    list: async (scope, owner) => (await (await store()).list(prologueScope(scope), owner)).map(view),
+    list: async () => { const { scope, owner } = place(); return (await (await store()).list(scope, owner)).map(view); },
     page: async input => {
-      const page = await (await store()).page({ ...input, scope: prologueScope(input.scope) });
+      const page = await (await store()).page(placed(input));
       return { ...page, items: page.items.map(view) };
     },
     history: async input => {
-      const page = await (await store()).history({ ...input, scope: prologueScope(input.scope) });
-      return { ...page, scope: page.scope === "user" ? "personal" : page.scope };
+      const { scope: _scope, owner: _owner, ...page } = await (await store()).history(placed(input));
+      return page;
     },
-    write: async input => view(await (await store()).write({ ...input, scope: prologueScope(input.scope) })),
-    update: async input => view(await (await store()).update({ ...input, scope: prologueScope(input.scope) })),
-    restore: async input => view(await (await store()).restore({ ...input, scope: prologueScope(input.scope) })),
-    renew: async input => view(await (await store()).renew({ ...input, scope: prologueScope(input.scope) })),
-    setMeta: async input => view(await (await store()).setMeta({ ...input, scope: prologueScope(input.scope) })),
-    disable: async input => view(await (await store()).disable({ ...input, scope: prologueScope(input.scope) })),
-    resume: async input => view(await (await store()).resume({ ...input, scope: prologueScope(input.scope) })),
-    previewMutation: async input => (await store()).previewMutation({ ...input, scope: prologueScope(input.scope) }),
-    tombstone: async input => view(await (await store()).tombstone({ ...input, scope: prologueScope(input.scope) })),
-    remove: async input => (await store()).remove({ ...input, scope: prologueScope(input.scope) }),
+    write: async input => view(await (await store()).write(placed(input))),
+    update: async input => view(await (await store()).update(placed(input))),
+    restore: async input => view(await (await store()).restore(placed(input))),
+    renew: async input => view(await (await store()).renew(placed(input))),
+    setMeta: async input => view(await (await store()).setMeta(placed(input))),
+    disable: async input => view(await (await store()).disable(placed(input))),
+    resume: async input => view(await (await store()).resume(placed(input))),
+    previewMutation: async input => (await store()).previewMutation(placed(input)),
+    tombstone: async input => view(await (await store()).tombstone(placed(input))),
+    remove: async input => (await store()).remove(placed(input)),
     screen: async text => { const memory = await source(); if (!memory.screen) throw memoryErrors.off("Memory screening is unavailable", { key: "common.error.invalid" }); return memory.screen(text); },
-    previewBatch: async input => (await store()).previewBatch({ ...input, scope: prologueScope(input.scope) }),
+    previewBatch: async input => (await store()).previewBatch(placed(input)),
     applyBatch: async input => (await store()).applyBatch(input),
-    previewScope: async (scope, owner) => (await store()).previewScope(prologueScope(scope), owner),
-    clearScope: async input => (await store()).clearScope({ ...input, scope: prologueScope(input.scope) }),
     candidates: {
-      form: async ({ slots, context, ...input }) => (await store()).candidates.form({ ...input,
-        ...(slots ? { slots: slots.map(slot => ({ ...slot, scope: prologueScope(slot.scope) })) } : {}),
-        ...(context ? { context: { ...context,
-          existing: context.existing.map(entry => ({ ...entry, scope: prologueScope(entry.scope) })),
-          pending: context.pending.map(entry => ({ ...entry, scope: prologueScope(entry.scope) })),
-        } } : {}),
-      }),
-      propose: async input => candidateView(await (await store()).candidates.propose({ ...input, scope: prologueScope(input.scope) })),
-      list: async (scope, owner) => (await (await store()).candidates.list(prologueScope(scope), owner)).map(candidateView),
+      form: async ({ slots, ...input }) => (await store()).candidates.form({ ...input, ...(slots ? { slots: slots.map(placed) } : {}) }),
+      propose: async input => candidateView(await (await store()).candidates.propose(placed(input))),
+      list: async () => { const { scope, owner } = place(); return (await (await store()).candidates.list(scope, owner)).map(candidateView); },
       get: async input => {
         const memory = await store();
-        const found = await memory.candidates.get({ ...input, scope: prologueScope(input.scope) }).catch((error: unknown) => {
+        const found = await memory.candidates.get(placed(input)).catch((error: unknown) => {
           // Proposal intake checks ledger IDs omitted by the candidate list. Keep that scan's bad-row isolation
           // for those lookups only. Management and formation receipts still report a corrupt record.
           if (caller?.candidate_access?.purpose === "proposal-check" && isUnreadableRow(error)) return undefined;
@@ -217,10 +214,10 @@ export function prologueMemoryBackend(source: () => Promise<AgentMemoryCapabilit
         });
         return found ? candidateView(found) : undefined;
       },
-      accept: async input => view(await (await store()).candidates.accept({ ...input, scope: prologueScope(input.scope) })),
-      promote: async input => view(await (await store()).candidates.promote({ ...input, scope: prologueScope(input.scope) })),
-      settleInto: async input => view(await (await store()).candidates.settleInto({ ...input, scope: prologueScope(input.scope) })),
-      close: async input => (await store()).candidates.close({ ...input, scope: prologueScope(input.scope) }),
+      accept: async input => view(await (await store()).candidates.accept(placed(input))),
+      promote: async input => view(await (await store()).candidates.promote(placed(input))),
+      settleInto: async input => view(await (await store()).candidates.settleInto(placed(input))),
+      close: async input => (await store()).candidates.close(placed(input)),
     },
   };
 }

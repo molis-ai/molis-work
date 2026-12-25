@@ -163,15 +163,12 @@ test("通知: each kind is one choice of four with the recommended one named, a 
   assert.match(html, /data-quiet-rule="r1"[\s\S]*?写 &lt;文档&gt; 时别吵我/);
 });
 
-test("记忆: one toolbar with the search and two filters, the rest behind 更多筛选; no empty card (POLISH-30)", () => {
+test("记忆: three switches, who may use them, and taking them out; the memories themselves are on their own page (116-3)", () => {
   const html = documentOf(page(settings("memory")));
-  const bar = html.slice(html.indexOf('data-slot="list-toolbar"'), html.indexOf("data-memory-batch"));
-  const more = bar.indexOf("mw-list-toolbar__more-body");
-  const filters = [...bar.matchAll(/data-memory-filter="(\w+)"/g)].map(match => ({ name: match[1], inMore: (match.index ?? 0) > more }));
-  assert.deepEqual(filters.filter(filter => !filter.inMore).map(filter => filter.name), ["query", "scene", "state"]);
-  assert.deepEqual(filters.filter(filter => filter.inMore).map(filter => filter.name).sort(), ["expired", "kind", "lifecycle", "source"]);
-  assert.doesNotMatch(html, /class="settings-section|data-memory-classes/, "7-dropdown memory class matrix removed (D-16 / §5.3)");
-  assert.doesNotMatch(html, /<section[^>]*data-memory-pairs-section/, "可能重复或冲突 is one row with its button, not a card that sits empty");
+  assert.deepEqual([...html.matchAll(/data-memory-pref="(\w+)"/g)].map(match => match[1]), ["auto", "learn_from_ui", "auto_merge"]);
+  assert.equal((html.match(/data-slot="settings-section"/g) ?? []).length, 3);
+  assert.match(html, /href="\/projects\/personal\/\?openPlugin=memory"/, "from a page of its own the memories are one link away");
+  assert.match(html, /data-memory-forget-sure hidden/, "asked where it is pressed, not in a dialog");
 });
 
 test("对外接入: who, where and what are rows of one card; each capability is one row that opens in place (POLISH-30, POLISH-32)", () => {

@@ -58,7 +58,7 @@ import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION } from "@molis-ai/molis-work
 import { agentHostCapabilities, agentPickReadsMaterials, type AgentMcpLibrary, type AgentReviewRequest, type AgentRuntimeDescriptor, type AgentSkillOwner, type AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { installationCredentialFolders, resolveConfiguredHome } from "./product-home.js";
 import { goOnHanded } from "./assistant/executor-handed.js";
-import { memoryForAgentRun } from "./memory/memory-host.js";
+import { memoryForAgentRun, memoryHostFor, memoryRound } from "./memory/memory-host.js";
 import { assistantConnectionCheckers } from "./assistant/assistant-action-policy.js";
 import { modelRoundLocale, replyLanguage } from "./product-home.js";
 import {
@@ -690,14 +690,18 @@ async function startAuthority(
   // A read of the person's picks ends when the plugin stops or when the call that asked for it does.
   const readSignals = [caller?.signal, outer?.signal].filter((signal): signal is AbortSignal => signal !== undefined);
   const readSignal = readSignals.length > 1 ? AbortSignal.any(readSignals) : readSignals[0];
+  let memoryStands: (() => void) | undefined;
   return {
     call_id: callId,
     ...(handed?.scheduled ? { round_instructions: [handed.scheduled] } : {}),
     ...(handed?.task ? { executor_task: handed.task } : {}),
+    conversationOpened: id => { handed?.opened?.(id); memoryStands = memoryRound(localHost, id); },
+    memoryTold: (round, ids) => memoryHostFor(localHost)?.service.tell({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: runtime.project_id, consumer: "agent", plugin_id: pluginId, ...round }, ids),
     reply_language: replyLanguage(locale),
-    assertBeforeDispatch: () => {
+    assertBeforeDispatch: purpose => {
       caller?.assertActive();
       if (localHost.lifecycle && localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Action runtime has closed", { text_key: "common.error.unavailable" });
+      if (purpose !== "stop-record") memoryStands?.();
     },
     ...(caller?.signal ? { revocationSignal: revokedUnlessHostClosing(caller.signal, localHost) } : {}),
     ...(original ? { original_input: original } : {}),
@@ -750,7 +754,7 @@ async function startAuthority(
       catch (error) { hostLog.warn("agent-host", "connected_services_unreadable", error, { project_id: runtime.project_id }); throw error; }
     },
     actions: async (runtimeId, { validate, session, skillRound, memory, context } = {}) => {
-      const runtimeMemory = memory ? { plugin_id: pluginId, current_scene: memory.current_scene, class_restrictions: structuredClone(memory.class_restrictions) } : undefined;
+      const runtimeMemory = memory ? { plugin_id: pluginId, current_scene: memory.current_scene, spaces: [...memory.spaces] } : undefined;
       // `actor_id` selects the Agent's grants in this project. `principal` keeps the originating plugin, whose live permission decision
       // must also allow every action. A read-only round admits project reads and registered Home MCP tools only. The session is checked by the Host,
       // never one read from the request or the tool input: it scopes what the tools write and who is recorded as author (`agent:<runtime>:<session>`).
@@ -813,8 +817,8 @@ async function startAuthority(
     ...(pluginRoles && caller ? { roles: () => spaceRoles(homeDirectory, caller.actor_id, runtime.project_id, pluginRoles), resolveCharacter: (choice, actorId) => resolveRoleCharacter(homeDirectory, actorId, runtime.project_id, choice, pluginRoles),
       readCharacter: (version, actorId) => readCurrentRole(homeDirectory, actorId, runtime.project_id, version, pluginRoles) } : {}),
     // The platform memory under the Agent work switch: the person's and this project's, where they apply.
-    memory: (task, context) => memoryForAgentRun(localHost, { project_id: runtime.project_id, task, plugin_id: pluginId,
-      ...(manifest?.memory_scene ? { memory_scene: manifest.memory_scene } : {}), ...(context?.character ? { character: context.character } : {}),
+    memory: (task, context) => memoryForAgentRun(localHost, { project_id: runtime.project_id, session_id: context.session_id, task, plugin_id: pluginId,
+      ...(manifest?.memory_scene ? { memory_scene: manifest.memory_scene } : {}), ...(context.character ? { character: context.character } : {}),
       // The use is named by the plugin doing the work: the person's request is never cut into a label (decision 91).
       used_for: manifest?.name ?? pluginId }),
   };

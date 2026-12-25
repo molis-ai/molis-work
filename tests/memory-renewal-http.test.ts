@@ -13,7 +13,7 @@ test("HTTP renewal keeps the original decision after a lost response, rejects in
   t.mock.timers.enable({ apis: ["Date"], now: START });
   const env = await serveHomeRuntime(t), client = bindActionClient(env.host.homeActionClient(), () => person(MEMORY_PERMISSIONS));
   assert.equal(memoryActions.change.capability_id, "memory.change");
-  const saved = (await client.invoke(memoryActions.write, { scope: "personal", text: "The original HTTP expiry decision", kind: "convention",
+  const saved = (await client.invoke(memoryActions.write, { spaces: ["*"], text: "The original HTTP expiry decision", kind: "convention",
     expires_at: new Date(START + 1000).toISOString() })).memory!;
   const disabled = (await client.invoke(memoryActions.change, { memory_id: saved.memory_id, expected_version: saved.version, action: "disable" })).memory!;
   t.mock.timers.setTime(START + 2000);
@@ -54,7 +54,7 @@ test("HTTP renewal keeps the original decision after a lost response, rejects in
   const changedExpiry = await post({ ...body, expires_at: new Date(START + 2 * DAY).toISOString() }); assert.equal(changedExpiry.status, 409);
   const changedAction = await post({ memory_id: saved.memory_id, expected_version: disabled.version, action: "remove", operation_id: body.operation_id });
   assert.equal(changedAction.status, 409);
-  const pageResponse = await env.request("/api/memory/page?input=" + encodeURIComponent(JSON.stringify({ scope: "personal" })));
+  const pageResponse = await env.request("/api/memory/page?input=" + encodeURIComponent(JSON.stringify({ spaces: ["*"] })));
   const page = await pageResponse.json() as MemoryPageResponse; assert.equal(pageResponse.status, 200);
   assert.equal(page.items[0]!.expired, false); assert.equal(page.items[0]!.state, "disabled");
   const later = (await client.invoke(memoryActions.change, { action: "update", memory_id: saved.memory_id,
@@ -68,7 +68,7 @@ test("project HTTP renewal cannot cross the trusted project or create an unknown
   t.mock.timers.enable({ apis: ["Date"], now: START });
   const env = await serveHomeRuntime(t), a = await env.project("Expiry owner A"), b = await env.project("Expiry owner B");
   const client = bindActionClient(env.host.actionClient(a.reference), () => person(MEMORY_PERMISSIONS, a.project_id));
-  const saved = (await client.invoke(memoryActions.write, { scope: "project", text: "A project-specific expiry", kind: "convention",
+  const saved = (await client.invoke(memoryActions.write, { text: "A project-specific expiry", kind: "convention",
     expires_at: new Date(START + 1000).toISOString() })).memory!;
   t.mock.timers.setTime(START + 2000);
   const body = { memory_id: saved.memory_id, expected_version: saved.version, action: "renew", expires_at: new Date(START + DAY).toISOString(), operation_id: randomUUID() };
@@ -76,8 +76,8 @@ test("project HTTP renewal cannot cross the trusted project or create an unknown
   assert.notEqual(refused.status, 200, JSON.stringify(await refused.json()));
   const valid = await env.request(`/projects/${a.project_id}/api/memory/change`, { method: "POST", body });
   const result = await valid.json() as MemoryChangeResult; assert.equal(valid.status, 200, JSON.stringify(result));
-  assert.equal(result.memory!.memory_id, saved.memory_id); assert.equal(result.memory!.project_id, a.project_id);
+  assert.equal(result.memory!.memory_id, saved.memory_id); assert.deepEqual(result.memory!.spaces, [a.project_id]);
   const missing = await env.request(`/projects/${a.project_id}/api/memory/change`, { method: "POST", body: { ...body,
     memory_id: "unknown-formal-ref", operation_id: randomUUID() } });
-  assert.notEqual(missing.status, 200); assert.equal((await client.invoke(memoryActions.page, { scope: "project" })).items.length, 1);
+  assert.notEqual(missing.status, 200); assert.equal((await client.invoke(memoryActions.page, { spaces: [a.project_id] })).items.length, 1);
 });

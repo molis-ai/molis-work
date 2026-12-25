@@ -46,6 +46,7 @@ const arrivalScript = { body: ARRIVAL_CLIENT_SCRIPT, etag: `"${createHash("sha25
 const SURFACE_CLIENT_PATHS: Readonly<Record<PlatformSurfaceClientPath, true>> = {
   "/assets/platform/characters.js": true,
   "/assets/platform/sessions.js": true,
+  "/assets/platform/memory.js": true,
 };
 const isSurfaceClientPath = (pathname: string): pathname is PlatformSurfaceClientPath => Object.hasOwn(SURFACE_CLIENT_PATHS, pathname);
 

@@ -1,6 +1,6 @@
 {
-  "revision": "d233ba1eec50317ebaf5cd56f9b99e72e3ef4d4e",
-  "generatedAt": "2026-12-25T04:45:11Z",
+  "revision": "a59944258a8baf56372c9f37910766cc39087344",
+  "generatedAt": "2026-12-25T05:03:58Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -8979,7 +8979,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/d233ba1eec50317ebaf5cd56f9b99e72e3ef4d4e/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/a59944258a8baf56372c9f37910766cc39087344/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10135,10 +10135,6 @@
     {
       "number": 4029,
       "title": "124-8 · 派出去的活一直算在交办的那件工作名下，排队的不再拿错"
-    },
-    {
-      "number": 4031,
-      "title": "118-4 · 复审修正：同名角色请本人选，提问卡和预览的话说准"
     },
     {
       "number": 4032,

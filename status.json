@@ -1,17 +1,18 @@
 {
-  "revision": "0086134836b9e026fe94f9668c2dd5ee97f1ff20",
-  "generatedAt": "2026-12-25T01:17:12Z",
+  "revision": "c80ee05aaa41bcbf480a1c3c22fa738ae537fe43",
+  "generatedAt": "2026-12-25T01:27:20Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 6,
-    "next": 5,
-    "ready": 3,
+    "active": 7,
+    "next": 6,
+    "ready": 2,
     "design": 0,
     "check": 0,
     "paused": 3
   },
   "groups": {
     "active": [
+      "114-1",
       "116-3",
       "118-4",
       "122-2",
@@ -20,6 +21,7 @@
       "134-5"
     ],
     "next": [
+      "114-2",
       "116-4",
       "121-2",
       "124-7",
@@ -27,7 +29,6 @@
       "134-6"
     ],
     "ready": [
-      "114-1",
       "115-2A",
       "124-8"
     ],
@@ -6509,15 +6510,19 @@
       "batch": "114",
       "title": "创作台个人草稿、小队协作与浏览器检查",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "4024"
+      ],
+      "openPrs": [
+        "4024"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#4024 lane/114-1-studio-base",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8234,7 +8239,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 114-1",
-      "group": "local",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -8985,7 +8990,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/0086134836b9e026fe94f9668c2dd5ee97f1ff20/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/c80ee05aaa41bcbf480a1c3c22fa738ae537fe43/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10129,10 +10134,6 @@
       "title": "116-3 · 卡片：记忆按分类和卡片放，AI 先看目录再翻开，插件能带自己的卡（决定 122）"
     },
     {
-      "number": 4015,
-      "title": "修好 C-09 P2-1c(b) 安全用例的竞态：孙进程先忽略 SIGTERM 再写编号"
-    },
-    {
       "number": 4018,
       "title": "116-3 · 新界面：记忆有自己的一页，忘掉能反悔，对话旁边看这次用了哪几条（决定 122）"
     },
@@ -10143,6 +10144,10 @@
     {
       "number": 4023,
       "title": "115-2A · 2A-4（二）：插件写一行「能接活」，平台替它答"
+    },
+    {
+      "number": 4025,
+      "title": "「＋」菜单按下时列表刚到也算数；三处零星变红的用例修好"
     }
   ]
 }

@@ -85,7 +85,7 @@ import { ACTIONS_DELEGATE_PERMISSION, carriedPermissions, hostServiceEffect } fr
 import { skillConsumerOf } from "./memory/memory-plugin-scene.js";
 import type { PluginReviewsHostPorts } from "./plugin-reviews-service.js";
 import { runReader } from "./web-mcp-action-settings.js";
-import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
+import { hostSearchPathNow, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 
 /**
  * Wires the Agent Host into a running Host.
@@ -273,7 +273,7 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
         checks: hostConditionChecks(options),
         // The person's language servers for the coding pack's `coding.find-symbol` (see the Home's language-servers.json), found on
         // the Host's search path the way every local program is (C-06).
-        ...(codeServers === undefined ? {} : { codeIntelligence: { ...codeServers, findProgram: (name: string) => resolveLocalExecutable(name, process.env.PATH ?? "") } }),
+        ...(codeServers === undefined ? {} : { codeIntelligence: { ...codeServers, findProgram: (name: string) => resolveLocalExecutable(name, hostSearchPathNow()) } }),
         reviewQueue: agentHost.reviews,
         // 75-A: a request whose provider sent no cost is estimated at the person's own price for that model, and only then.
         modelPrice: options.prologue.modelPrice ?? modelPriceEstimator(options.homeDirectory ?? resolveConfiguredHome()),

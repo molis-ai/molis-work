@@ -195,7 +195,7 @@ test("APR-13: production browser focus reads the open shadow chain and refuses u
     assert.equal(await page.evaluate("window.closedFixture.value"), "");
   });
 
-  await t.test("PR-11 / P0-22: shortcuts Meta/Control+a/c/x and Backspace/Delete respect sensitive focus; isolated world ignores main-world rect tampering; masks clean up in iframe/shadow DOM", async () => {
+  await t.test("PR-11 / P0-22: shortcuts Meta/Control+a/c/x and Backspace/Delete respect sensitive focus; isolated world ignores main-world rect tampering", async () => {
     await page.evaluate(`(() => {
       document.documentElement.replaceChild(document.createElement('body'), document.body);
       const card = document.createElement('input');
@@ -226,193 +226,132 @@ test("APR-13: production browser focus reads the open shadow chain and refuses u
     })()`);
     const tree = new TextDecoder().decode(await surface.observe("accessibility-tree", context, original));
     assert.match(tree, /RealButton.*@\(170,110\)/, "isolated-world node capture must ignore main-world getBoundingClientRect tampering");
-
-    // Screenshot on page containing same-origin iframe password field + open Shadow DOM uppercase ONE-TIME-CODE masks and leaves zero leftover style tags.
-    await page.evaluate(`(async () => {
-      document.documentElement.replaceChild(document.createElement('body'), document.body);
-      const host = document.createElement('div');
-      const shadow = host.attachShadow({ mode: 'open' });
-      const otp = document.createElement('input');
-      otp.setAttribute('autocomplete', 'ONE-TIME-CODE');
-      otp.value = '987654';
-      shadow.append(otp);
-      document.body.append(host);
-      const frame = document.createElement('iframe');
-      frame.srcdoc = '<input type="password" value="secret">';
-      const loaded = new Promise(resolve => { frame.onload = resolve; });
-      document.body.append(frame);
-      await loaded;
-      window.shadowHost = host;
-    })()`);
-    const png = await surface.observe("screenshot", context, original);
-    assert.ok(png.byteLength > 0);
-    const leftovers = await page.evaluate(`(() => {
-      const mainStyles = document.querySelectorAll('style[id^="__molis_side_mask_"]').length;
-      const shadowStyles = window.shadowHost.shadowRoot.querySelectorAll('style[id^="__molis_side_mask_"]').length;
-      const frameStyles = document.querySelector('iframe').contentDocument.querySelectorAll('style[id^="__molis_side_mask_"]').length;
-      return mainStyles + shadowStyles + frameStyles;
-    })()`);
-    assert.equal(leftovers, 0, "screenshot mask styles must be cleaned up in main, shadow DOM, and iframe");
   });
 
-  await t.test("C-07 C-02 P1-4: screenshot masks cross-origin grandchild inside same-origin child frame, masks cross-origin iframe inside open shadow DOM, and fails closed if overlay injection fails", async () => {
-    const viewport = page.snapshot().viewport;
+  await t.test("C-07 C-02 P1-4: a screenshot has sensitive fields and frames that cannot be read painted over, wherever they stand, leaves the page alone, and is refused when that cannot be done", async () => {
+    const viewport = page.snapshot().viewport, cover = [0x1d, 0x1d, 0x1f], white = [0xff, 0xff, 0xff], green = [0, 0xff, 0];
     const realSession = page.session.bind(page);
+    /** Puts `build` on an empty page and takes its picture; every change to the page while it is taken counts. */
+    const picture = async (build: string, scroll = 0) => {
+      await page.evaluate(`(async () => {
+        document.documentElement.replaceChild(document.createElement('body'), document.body);
+        document.body.style.cssText = 'margin:0;background:#ffffff;';
+        const box = (tag, left, top, more, into) => {
+          const el = document.createElement(tag);
+          Object.assign(el, more);
+          el.style.cssText = 'position:absolute;margin:0;border:0;padding:0;outline:0;background:#00ff00;width:160px;height:40px;left:' + left + 'px;top:' + top + 'px;' + (more?.css ?? '');
+          (into ?? document.body).append(el);
+          return el;
+        };
+        const loaded = frame => new Promise(resolve => { frame.onload = resolve; });
+        await (${build})({ box, loaded });
+        scrollTo(0, ${scroll});
+        window.changes = 0;
+        const seen = new MutationObserver(records => { window.changes += records.length; });
+        seen.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+      })()`);
+      const png = await surface.observe("screenshot", context, original);
+      assert.equal(await page.evaluate("window.changes"), 0, "taking a picture changes nothing in the page");
+      return (x: number, y: number) => readPngPixel(png, x, y, viewport);
+    };
 
-    // 1. Nested: main -> same-origin child -> failed cross-origin grandchild.
-    await page.evaluate(`(async () => {
-      document.documentElement.replaceChild(document.createElement('body'), document.body);
-      document.body.style.cssText = 'margin:0;background:#ffffff;';
-      const child = document.createElement('iframe');
-      child.id = 'same-child';
-      child.src = '/same-child';
-      child.style.cssText = 'position:fixed;left:30px;top:30px;width:300px;height:200px;border:0;';
-      const loaded = new Promise(resolve => { child.onload = resolve; });
-      document.body.append(child);
-      await loaded;
-      const grandchild = child.contentDocument.getElementById('foreign-grandchild');
-      if (grandchild && grandchild.getBoundingClientRect().width === 0) throw new Error('missing grandchild');
-    })()`);
+    const fields = await picture(`({ box }) => {
+      box('input', 20, 20, { type: 'password', value: 'secret' });
+      box('input', 220, 20, { value: 'an ordinary field' }).style.color = 'transparent';
+      const open = document.createElement('div').attachShadow({ mode: 'open' }), closed = document.createElement('div').attachShadow({ mode: 'closed' });
+      const deeper = document.createElement('div').attachShadow({ mode: 'closed' });
+      document.body.append(open.host, closed.host); closed.append(deeper.host);
+      box('input', 20, 80, { autocomplete: 'ONE-TIME-CODE', value: '987654' }, open).setAttribute('autocomplete', 'ONE-TIME-CODE');
+      box('input', 20, 140, { type: 'password', value: 'secret' }, closed);
+      box('input', 20, 200, { value: '4111 1111 1111 1111' }, deeper).setAttribute('autocomplete', 'section-pay cc-number');
+      box('input', 20, 260, { type: 'password', css: 'visibility:hidden' });
+      box('input', 20, 320, { type: 'password', css: 'display:none' });
+    }`);
+    assert.deepEqual(fields(100, 40), cover, "a password");
+    assert.deepEqual(fields(300, 24), green, "an ordinary field stays readable");
+    assert.deepEqual(fields(100, 100), cover, "a one-time code in an open shadow root");
+    assert.deepEqual(fields(100, 160), cover, "a password in a closed shadow root");
+    assert.deepEqual(fields(100, 220), cover, "a card number in a closed shadow root inside another");
+    assert.deepEqual([fields(100, 280), fields(100, 340)], [white, white], "a field the page hides blacks nothing out");
 
-    let grandchildFrameId: string | undefined;
-    let sameChildFrameId: string | undefined;
-    let sameChildContextId: number | undefined;
-    let failOverlayOnChild = false;
-    let screenshotCalls = 0;
+    // The clip of a picture is counted from the top of the document: without the scroll it was of a part nobody was looking at.
+    const scrolled = await picture(`({ box }) => {
+      document.body.style.height = '4000px';
+      box('div', 0, 1000, { css: 'background:#0000ff;width:200px;height:200px' });
+      box('input', 220, 1040, { type: 'password' });
+      box('input', 420, 100, { type: 'password', css: 'position:fixed' });
+    }`, 1000);
+    assert.deepEqual(scrolled(100, 100), [0, 0, 0xff], "what is on the screen is what the picture shows");
+    assert.deepEqual([scrolled(300, 60), scrolled(500, 120)], [cover, cover], "and its fields are covered where they are now");
+    assert.deepEqual(scrolled(300, 120), white);
 
+    const frames = await picture(`async ({ box, loaded }) => {
+      const own = box('iframe', 20, 20, { srcdoc: '<body style="margin:0;background:#fff"><input type="password" style="position:fixed;left:10px;top:10px;width:100px;height:20px;border:0">', css: 'width:200px;height:100px;border:5px solid #00f' });
+      await loaded(own);
+      const dialog = document.createElement('dialog');
+      document.body.append(dialog); dialog.style.cssText = 'margin:0;border:0;padding:0;inset:auto;left:300px;top:20px;width:200px;height:100px';
+      box('input', 20, 20, { type: 'password' }, dialog); dialog.showModal();
+    }`);
+    assert.deepEqual(frames(80, 45), cover, "a password in a frame, counted from the page");
+    assert.deepEqual(frames(200, 100), [0xe5, 0xe5, 0xe5], "the rest of that frame stays, dimmed behind the dialog");
+    assert.deepEqual(frames(380, 60), cover, "a password in a dialog above everything");
+
+    // Real frames of another site, straight in the page and inside a frame of the page's own site, with nothing of the browser's answers
+    // changed: whether this browser gives what they hold (their password is covered) or keeps it (all of the frame is).
+    const apart = await picture(`async ({ box, loaded }) => {
+      const near = box('iframe', 20, 20, { src: ${JSON.stringify(`${crossSiteOrigin}/secret`)}, css: 'width:200px;height:120px' });
+      await loaded(near);
+      const own = box('iframe', 320, 20, { src: '/same-child-oopif', css: 'width:300px;height:200px' });
+      await loaded(own);
+    }`);
+    assert.deepEqual([apart(40, 30), apart(360, 50)], [cover, cover], "the password in each");
+    assert.deepEqual(apart(330, 30), white, "the frame around the second stays readable");
+
+    // A page's strict style policy kept style-based masks out; nothing here depends on the page.
+    const strict = await picture(`({ box }) => {
+      const policy = document.createElement('meta');
+      policy.httpEquiv = 'Content-Security-Policy'; policy.content = "style-src 'none'";
+      const field = box('input', 20, 20, { type: 'password', value: 'secret' });
+      document.head.append(policy);
+    }`);
+    assert.deepEqual(strict(100, 40), cover);
+
+    let shots = 0, change: ((method: string, answer: Record<string, unknown>) => Record<string, unknown>) | undefined;
     page.session = (async (assertCurrent?: () => void) => {
       const inner = await realSession(assertCurrent);
-      return {
-        ...inner,
-        send: async (method: string, params: Record<string, unknown> = {}, beforeSend?: () => void) => {
-          if (method === "Page.getFrameTree") {
-            const res = await inner.send(method, params, beforeSend) as {
-              frameTree?: { frame?: { id?: string }; childFrames?: Array<{ frame?: { id?: string }; childFrames?: Array<{ frame?: { id?: string } }> }> };
-            };
-            sameChildFrameId = res.frameTree?.childFrames?.[0]?.frame?.id;
-            grandchildFrameId = res.frameTree?.childFrames?.[0]?.childFrames?.[0]?.frame?.id;
-            return res;
-          }
-          if (method === "Page.createIsolatedWorld" && params.frameId === grandchildFrameId && grandchildFrameId) {
-            throw new Error("Cross-origin grandchild isolated world unavailable");
-          }
-          if (method === "Page.createIsolatedWorld" && params.frameId === sameChildFrameId && sameChildFrameId) {
-            const res = await inner.send(method, params, beforeSend);
-            sameChildContextId = res.executionContextId as number;
-            return res;
-          }
-          if (failOverlayOnChild && method === "Runtime.evaluate" && params.contextId === sameChildContextId
-            && typeof params.expression === "string" && params.expression.includes("_ov_")) {
-            return { exceptionDetails: { text: "overlay injection failed" } };
-          }
-          if (method === "Page.captureScreenshot") screenshotCalls += 1;
-          return inner.send(method, params, beforeSend);
-        },
-      };
+      return { ...inner, send: async (method: string, params: Record<string, unknown> = {}, beforeSend?: () => void) => {
+        const answer = await inner.send(method, params, beforeSend);
+        if (method === "Page.captureScreenshot") shots += 1;
+        return change?.(method, answer) ?? answer;
+      } };
     }) as typeof page.session;
-
     try {
-      const nestedPng = await surface.observe("screenshot", context, original);
-      assert.ok(grandchildFrameId, "frame tree must include cross-origin grandchild frame");
-      // Center of cross-origin grandchild (30+20+100 = 150, 30+20+60 = 110) must be masked #1d1d1f, NOT #00ff00.
-      assert.deepEqual(readPngPixel(nestedPng, 150, 110, viewport), [0x1d, 0x1d, 0x1f],
-        "cross-origin grandchild inside same-origin child must be masked with #1d1d1f overlay");
-      // Same-origin child area outside grandchild (30+8 = 38, 30+8 = 38) stays visible white.
-      assert.deepEqual(readPngPixel(nestedPng, 38, 38, viewport), [0xff, 0xff, 0xff],
-        "same-origin child frame outside the unreadable grandchild stays visible");
-      const nestedLeftovers = await page.evaluate(`(() => {
-        const main = document.querySelectorAll('[id^="__molis_side_mask_"]').length;
-        const child = document.getElementById('same-child').contentDocument.querySelectorAll('[id^="__molis_side_mask_"]').length;
-        return main + child;
-      })()`);
-      assert.equal(nestedLeftovers, 0, "all nested mask styles and overlays must be cleaned up");
-
-      // Fail-closed: if foreign-frame overlay injection fails on the same-origin child context, screenshot must refuse without capturing.
-      failOverlayOnChild = true;
-      screenshotCalls = 0;
-      await assert.rejects(surface.observe("screenshot", context, original), {
-        code: "browser.load_failed",
-        text_key: "workbench.browser.error.mask-failed",
-      });
-      assert.equal(screenshotCalls, 0, "failed overlay injection must fail closed before Page.captureScreenshot");
-      const failedLeftovers = await page.evaluate(`(() => {
-        const main = document.querySelectorAll('[id^="__molis_side_mask_"]').length;
-        const child = document.getElementById('same-child').contentDocument.querySelectorAll('[id^="__molis_side_mask_"]').length;
-        return main + child;
-      })()`);
-      assert.equal(failedLeftovers, 0, "failed overlay pass must still clean up earlier masks");
-      failOverlayOnChild = false;
-
-      // 2. Shadow DOM: main -> open shadowRoot -> nested open shadowRoot -> failed cross-origin iframe.
-      await page.evaluate(`(async () => {
-        document.documentElement.replaceChild(document.createElement('body'), document.body);
-        document.body.style.cssText = 'margin:0;background:#ffffff;';
-        const outer = document.createElement('div');
-        const outerShadow = outer.attachShadow({ mode: 'open' });
-        const inner = document.createElement('div');
-        const innerShadow = inner.attachShadow({ mode: 'open' });
-        const frame = document.createElement('iframe');
-        frame.src = ${JSON.stringify(`${foreignOrigin}/secret`)};
-        frame.style.cssText = 'position:fixed;left:40px;top:40px;width:200px;height:120px;border:0;';
-        const loaded = new Promise(resolve => { frame.onload = resolve; });
-        innerShadow.append(frame);
-        outerShadow.append(inner);
-        document.body.append(outer);
-        await loaded;
-        window.shadowMaskOuter = outer;
-      })()`);
-
-      grandchildFrameId = undefined;
-      page.session = (async (assertCurrent?: () => void) => {
-        const inner = await realSession(assertCurrent);
-        return {
-          ...inner,
-          send: async (method: string, params: Record<string, unknown> = {}, beforeSend?: () => void) => {
-            if (method === "Page.getFrameTree") {
-              const res = await inner.send(method, params, beforeSend) as {
-                frameTree?: { childFrames?: Array<{ frame?: { id?: string } }> };
-              };
-              grandchildFrameId = res.frameTree?.childFrames?.[0]?.frame?.id;
-              return res;
-            }
-            if (method === "Page.createIsolatedWorld" && params.frameId === grandchildFrameId && grandchildFrameId) {
-              throw new Error("Shadow DOM cross-origin iframe isolated world unavailable");
-            }
-            return inner.send(method, params, beforeSend);
-          },
+      // A site in a process of its own is a frame whose content the browser does not give: all of it is covered.
+      type Tree = { localName?: string; contentDocument?: unknown; children?: Tree[]; shadowRoots?: Tree[] };
+      change = (method, answer) => {
+        if (method !== "DOM.getDocument") return answer;
+        const strip = (node: Tree): Tree => {
+          const { contentDocument, ...rest } = node;
+          return { ...rest, ...(node.localName !== "iframe" && contentDocument ? { contentDocument } : {}), children: node.children?.map(strip), shadowRoots: node.shadowRoots?.map(strip) };
         };
-      }) as typeof page.session;
+        return { root: strip(answer.root as Tree) };
+      };
+      const foreign = await picture(`async ({ box, loaded }) => {
+        const closed = document.createElement('div').attachShadow({ mode: 'closed' }); document.body.append(closed.host);
+        const frame = box('iframe', 20, 20, { src: ${JSON.stringify(`${foreignOrigin}/secret`)}, css: 'width:200px;height:120px' }, closed);
+        await loaded(frame);
+      }`);
+      assert.deepEqual(foreign(120, 80), cover, "a frame that cannot be read");
+      assert.deepEqual(foreign(300, 80), white);
 
-      const shadowPng = await surface.observe("screenshot", context, original);
-      assert.ok(grandchildFrameId, "frame tree must include shadow DOM cross-origin iframe");
-      assert.deepEqual(readPngPixel(shadowPng, 140, 100, viewport), [0x1d, 0x1d, 0x1f],
-        "cross-origin iframe inside nested open shadowRoot must be masked with #1d1d1f overlay");
-      const shadowLeftovers = await page.evaluate(`(() => {
-        const main = document.querySelectorAll('[id^="__molis_side_mask_"]').length;
-        const outer = window.shadowMaskOuter.shadowRoot.querySelectorAll('[id^="__molis_side_mask_"]').length;
-        const inner = window.shadowMaskOuter.shadowRoot.firstElementChild.shadowRoot.querySelectorAll('[id^="__molis_side_mask_"]').length;
-        return main + outer + inner;
-      })()`);
-      assert.equal(shadowLeftovers, 0, "shadow DOM overlay and style masks must be cleaned up");
-
-      // 3. Real unmocked cross-site OOPIF (127.0.0.1 -> same-origin child -> localhost OOPIF omitted from Page.getFrameTree).
-      page.session = realSession;
-      await page.evaluate(`(async () => {
-        document.documentElement.replaceChild(document.createElement('body'), document.body);
-        document.body.style.cssText = 'margin:0;background:#ffffff;';
-        const child = document.createElement('iframe');
-        child.id = 'same-child-oopif';
-        child.src = '/same-child-oopif';
-        child.style.cssText = 'position:fixed;left:30px;top:30px;width:300px;height:200px;border:0;';
-        const loaded = new Promise(resolve => { child.onload = resolve; });
-        document.body.append(child);
-        await loaded;
-      })()`);
-      const oopifPng = await surface.observe("screenshot", context, original);
-      assert.deepEqual(readPngPixel(oopifPng, 150, 110, viewport), [0x1d, 0x1d, 0x1f],
-        "unmocked real Chrome cross-site OOPIF grandchild omitted from Page.getFrameTree must still be masked with #1d1d1f");
-    } finally {
-      page.session = realSession;
-    }
+      for (const failing of ["DOM.getDocument", "DOM.getContentQuads", "Page.getLayoutMetrics"]) {
+        shots = 0;
+        change = method => { if (method === failing) throw new Error("no answer"); return undefined as never; };
+        await assert.rejects(surface.observe("screenshot", context, original), { code: "browser.load_failed", text_key: "workbench.browser.error.mask-failed" });
+        assert.equal(shots, 0, `${failing} failing leaves no picture`);
+      }
+      change = (method, answer) => method === "Page.captureScreenshot" ? { data: Buffer.from("not a picture").toString("base64") } : answer;
+      await assert.rejects(surface.observe("screenshot", context, original), { code: "browser.load_failed", text_key: "workbench.browser.error.mask-failed" }, "a picture that could not be painted is not shown");
+    } finally { page.session = realSession; }
   });
 });

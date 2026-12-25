@@ -14,35 +14,40 @@ export function isPathWithin(root: string, candidate: string): boolean {
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
+/** A link whose target is not there yet reads as "not there" itself. Passing over it would call a write to the target a write beside the link. */
+function refuseDanglingLink(path: string): void {
+  let entry: ReturnType<typeof lstatSync>;
+  try { entry = lstatSync(path, { throwIfNoEntry: false }); }
+  catch (error) {
+    // Below a plain file nothing stands, a link neither.
+    if ((error as NodeJS.ErrnoException).code === "ENOTDIR") return;
+    throw error;
+  }
+  if (entry?.isSymbolicLink()) {
+    throw new ActionError("actions.forbidden", "Path goes through a link to nowhere", { kind: "forbidden", text_key: "common.error.forbidden" });
+  }
+}
+
 /**
  * Resolves `targetPath` through its deepest existing ancestor using `realpathSync.native` so symlinked
  * aliases (e.g. `/var` vs `/private/var`) canonicalize identically even before the target exists.
- * Fails closed on NUL bytes and rethrows non-`ENOENT`/non-`ENOTDIR` errors such as `ELOOP` or `EACCES`.
+ * Fails closed on NUL bytes and on a link to nowhere, and rethrows non-`ENOENT`/non-`ENOTDIR` errors such as `ELOOP` or `EACCES`.
  */
 export function canonicalHomePath(targetPath: string): string {
   if (!targetPath || targetPath.includes("\0")) {
     throw new ActionError("actions.forbidden", "Invalid path", { kind: "forbidden", text_key: "common.error.forbidden" });
   }
   const resolved = resolve(targetPath);
-  try {
-    return realpathSync.native(resolved);
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException | null)?.code;
-    if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
-  }
   const missing: string[] = [];
-  let current = resolved;
-  while (true) {
-    const parent = dirname(current);
-    if (parent === current) return resolved;
-    missing.unshift(current.slice(parent.endsWith(sep) ? parent.length : parent.length + sep.length));
-    current = parent;
+  for (let current = resolved; ; current = dirname(current)) {
     try {
-      const ancestor = realpathSync.native(current);
-      return resolve(ancestor, join(...missing));
+      return join(realpathSync.native(current), ...missing);
     } catch (error) {
       const code = (error as NodeJS.ErrnoException | null)?.code;
       if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
+      refuseDanglingLink(current);
+      if (dirname(current) === current) return resolved;
+      missing.unshift(basename(current));
     }
   }
 }
@@ -66,7 +71,8 @@ export function homeKey(home: string): string {
 
 /**
  * The real location of a path through its deepest existing ancestor, for a write that must stay where it was given: a link inside the
- * root that points elsewhere resolves outside it. Only "not there yet" is passed over; any other failure is thrown, so the write is refused.
+ * root that points elsewhere resolves outside it. Only "not there yet" is passed over; a link to nowhere and any other failure are thrown, so the
+ * write is refused.
  */
 export function realPathThroughExisting(candidate: string): string {
   const absolute = resolve(candidate);
@@ -77,6 +83,7 @@ export function realPathThroughExisting(candidate: string): string {
       return join(realpathSync(at), ...rest.reverse());
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      refuseDanglingLink(at);
       const parent = dirname(at);
       if (parent === at) return absolute;
       rest.push(basename(at));

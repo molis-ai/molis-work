@@ -58,7 +58,7 @@ export interface GoalsDocumentView {
   event_document?: import("./event-document-ui.js").GoalEventDocumentView | null;
   artifact_embed_html?: string;
   artifact_outputs?: number;
-  artifact_inputs?: ReadonlyArray<{ version_uuid: string; version: number | null; title: string | null; state: "available" | "unavailable" | "archived" | "missing"; reason: string | null }>;
+  artifact_inputs?: ReadonlyArray<{ version_uuid: string; proposed: boolean; version: number | null; title: string | null; state: "available" | "unavailable" | "archived" | "missing"; reason: string | null }>;
 }
 
 function groupByKey<T>(items: readonly T[], keyFor: (item: T) => string | null | undefined): Map<string, T[]> {

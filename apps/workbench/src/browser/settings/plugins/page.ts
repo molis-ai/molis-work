@@ -47,6 +47,7 @@ export interface Preview {
   origins?: { title: string; origins: string[]; added?: string[] }[];
   auth_pins?: { title: string; method: string; addresses: string[]; added?: string[] }[];
   local_access?: { files: boolean; network: boolean; reason: string };
+  memory?: { brings: { name: string; cards: string[] }[]; reads: { from: string; category: string; reason: string }[] };
   predecessor?: { plugin_id: string; name: string | null; can_inherit_grants: boolean };
   closed_permissions?: readonly ClosedPluginPermission[];
 }
@@ -296,6 +297,15 @@ function buildInstallReview(page: PluginPage, shown: Preview, fromRelease: boole
       group(readText("workbench.settings-plugins.uses-this-computer"), "", [
         ...(local.files ? [row(readText("workbench.settings-plugins.local-files"), closedMark(closed, "local:files", reopens), local.reason)] : []),
         ...(local.network ? [row(readText("workbench.settings-plugins.local-network"), closedMark(closed, "local:network", reopens), local.reason)] : []),
+      ]),
+    );
+  }
+  if (shown.memory && (shown.memory.reads.length || shown.memory.brings.length)) {
+    const { reads, brings } = shown.memory;
+    panel.append(
+      group(readText("workbench.settings-plugins.your-memories"), "", [
+        ...reads.map((read) => row(readText("workbench.settings-plugins.memory-reads", { from: read.from, category: read.category }), read.reason)),
+        ...brings.map((one) => row(readText("workbench.settings-plugins.memory-brings", { category: one.name }), one.cards.length ? readText("workbench.settings-plugins.memory-brings-cards", { cards: globalThis.listArg(one.cards) }) : "")),
       ]),
     );
   }

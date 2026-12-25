@@ -138,8 +138,8 @@ export interface AgentRoundCalls {
    * (`ActionCallContext.skill_round`, specs/capability-pack/contract-design.md §2.3) and on no other action's call.
    */
   skillRound?: ActionSkillRound;
-  /** The round's memory recipe: its scene and class restrictions travel with its tool calls, so a memory action inside it is held to the same scene. */
-  memory?: Pick<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory, "current_scene" | "class_restrictions"> | null;
+  /** The round's memory recipe: its scene and bound spaces travel with its tool calls, so a memory action inside it is held to the same scene. */
+  memory?: Pick<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory, "current_scene" | "spaces"> | null;
   /** How a plugin reads what the turn knows of the person's work (`ActionCallContext.context_reader`); a child started in the turn is given the same. */
   context?: import("@molis-ai/molis-work-contracts/platform/plugin-context").PluginContextReader;
 }
@@ -168,6 +168,10 @@ export interface AgentStartAuthority {
   caller_tells?: readonly import("@molis-ai/molis-work-contracts/platform/actions").WorkExecutorTelling[];
   /** The person gave the round's folder to it alone: what it hands out has none (S-assistant-round-folder). */
   folder_for_round_only?: true;
+  /** Told the conversation of a start that was checked, before the round is given anything: what the Host holds of it is so by then. Failing ends the start. */
+  conversationOpened?(sessionId: string): void;
+  /** Told which memories the round's own look-up put into a tool's answer: the runtime cannot take those back out, as it does what it puts in itself. */
+  memoryTold?(round: { session_id: string; spaces: readonly string[] }, memoryIds: readonly string[]): void;
   /** Original text from the protected Host entry/current Action, never a plugin's start DTO. */
   original_input?: Omit<import("@molis-ai/molis-work-contracts/platform/actions").HostOfferedOriginalInput, "action">;
   /**
@@ -302,7 +306,7 @@ export interface AgentStartAuthority {
    * The platform memory for this run, recalled by the Host for this consumer (the switches and scopes are the Host's).
    * Absent or null: the run is given no memory.
    */
-  memory?(task: string, context?: { character?: { character_id: string; title: string } }): Promise<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory | null>;
+  memory?(task: string, context: { session_id: string; character?: { character_id: string; title: string } }): Promise<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory | null>;
 }
 
 /** The Home's prompt register, as a round reads it: the text each prompt runs with now, the person's version when they edited it. */
@@ -567,6 +571,7 @@ export class AgentHost implements AgentHostApi {
     const { role, execution, place } = checkStartRole(adapter, runtimeId, request, authority, worktrees);
     const session = await adapter.readSession(request.session);
     checkStartSession(session, request, runtimeId);
+    authority.conversationOpened?.(session.session.session_id);
     // A session that took a conversation over starts without its history: the round may read what was said and done before it.
     const { continues } = session;
     if (continues) resolvedTextMaterials.push(onDemandTextMaterial({ material_id: `conversation-${continues.session_id}`,
@@ -645,7 +650,7 @@ export class AgentHost implements AgentHostApi {
       }
     }
     assertMaySuggest(characterTools, execution);
-    const memory = authority.memory ? await authority.memory(task, character ? { character: { character_id: character.character_id, title: character.title } } : {}).catch(() => null) : null;
+    const memory = authority.memory ? await authority.memory(task, { session_id: session.session.session_id, ...(character ? { character: { character_id: character.character_id, title: character.title } } : {}) }).catch(() => null) : null;
     // What the round's own tool calls to `system.skills` read as: the frozen consumer and named list (§2.3). Only the Host's calls carry it,
     // and only where the composition asks for `system.skills`; a tool call into any other plugin's action never does (§2.6, S-skill-delegation).
     const skillRound: ActionSkillRound = { consumer: skillConsumer, named: structuredClone(authority.skillCatalog?.named ?? []),
@@ -661,7 +666,7 @@ export class AgentHost implements AgentHostApi {
     const catalogue = gateway && authority.space && resolve ? await roundCatalogue(gateway.client, { space: authority.space, connectedServices: () => authority.connectedServices?.() ?? new Set(), autoSkills: request.auto_skills !== false, operate: gateway.operate, roles: async () => handing?.roles?.(),
       known: [...authority.skillCatalog?.named ?? [], ...request.skills ?? []], instruction: resolve.inForce(ROUND_CATALOGUE.owner_id, ROUND_CATALOGUE.prompt_id, ROUND_CATALOGUE), tag: dispatch.tagMaterial }) : undefined;
     if (gateway && catalogue) {
-      const kept = memory ? await roundMemory(gateway.client) : undefined;
+      const kept = memory ? await roundMemory(gateway.client, session.owner.project_id || null, ids => authority.memoryTold?.({ session_id: session.session.session_id, spaces: memory.spaces }, ids)) : undefined;
       gateway = { ...gateway, client: { ...withRoundSkillHandles(gateway.client, catalogue.handles), ...(kept ? { memory: kept } : {}) } };
       resolvedTextMaterials.unshift(...catalogue.materials);
     }

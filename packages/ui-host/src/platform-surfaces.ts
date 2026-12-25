@@ -1,6 +1,7 @@
 import { CHARACTER_PLUGIN_ID } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { HostSurfaceRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { PLATFORM_RECEIVE_STATION, type OwnedTextRef, type UiViewGroup, type UiViewHue } from "@molis-ai/molis-work-contracts/platform/ui";
+import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
 import { SESSIONS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/sessions";
 import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PLATFORM_SURFACE_CLIENT_PATHS, PLATFORM_SURFACE_SEARCH_ROWS } from "./platform-client-paths.js";
@@ -63,6 +64,15 @@ export const PLATFORM_SURFACES = [
     client: { path: PLATFORM_SURFACE_CLIENT_PATHS.sessions },
     search_row: PLATFORM_SURFACE_SEARCH_ROWS.sessions,
     scope: "project-or-home", prefixes: ["/api/sessions"], access: "local-owner",
+  },
+  {
+    // Its data is the memory service's own `/api/memory`, the same in every project: there is no route of its own here.
+    id: "memory", provider_id: MEMORY_PROVIDER_ID, mount: "deferred", accepts_objects: false,
+    navigation: { glyph: "note", group: "personal", order: 70, hue: "indigo",
+      label: { owner: "workbench", key: "workbench.memory-page.title" },
+      hint: { owner: "workbench", key: "workbench.memory-page.navigation-hint" } },
+    client: { path: PLATFORM_SURFACE_CLIENT_PATHS.memory },
+    scope: "project-or-home", prefixes: [], access: "local-owner",
   },
   {
     provider_id: PLATFORM_RECEIVE_STATION, mount: "frame",

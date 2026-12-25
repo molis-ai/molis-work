@@ -6,7 +6,7 @@ import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 export function memoryUses(home: string, filter: { memory_id?: string; work_id?: string } = {}): MemoryUseRecord[] {
   const db = new DatabaseSync(homeSqlitePath(home, "home"), { readOnly: true });
   try {
-    return db.prepare("SELECT body FROM memory_log WHERE entry='use' ORDER BY at DESC, rowid DESC").all().map(row => JSON.parse(String(row.body)) as MemoryUseRecord)
+    return db.prepare("SELECT body FROM memory_events WHERE entry='use' ORDER BY at DESC, rowid DESC").all().map(row => JSON.parse(String(row.body)) as MemoryUseRecord)
       .filter(use => (!filter.memory_id || use.memory_id === filter.memory_id) && (!filter.work_id || use.work_id === filter.work_id));
   } finally { db.close(); }
 }

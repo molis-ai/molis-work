@@ -3,10 +3,10 @@ import { randomUUID } from "node:crypto";
 import type { PrologueEffects } from "./prologue-effects.js";
 import { agentErrors } from "../errors.js";
 import { HARD_SECRET_PATTERNS, redactText, screenInbound, createPrologueError, isPrologueError, type ExactRef, type Runtime, type MemoryCallerContext, type AgentMemoryControl, type MemoryRecallReference } from "@prologue/sdk";
-import { type AgentMemoryCaller, type AgentMemoryFormationContext, type AgentMemoryMutation, type AgentMemoryChange, type AgentMemoryExecutionControl, type AgentMemoryCapability, type AgentMemoryEntry, type AgentMemoryMeta, isTerminalAgentPhase, type AgentActionClient, type AgentFrozenRole, type AgentRecalledMemory, type AgentStartExecution } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AgentMemoryCaller, type AgentMemoryDraftNote, type AgentMemoryFormationContext, type AgentMemoryMutation, type AgentMemoryChange, type AgentMemoryExecutionControl, type AgentMemoryCapability, type AgentMemoryEntry, type AgentMemoryMeta, isTerminalAgentPhase, type AgentActionClient, type AgentFrozenRole, type AgentRecalledMemory, type AgentStartExecution } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isDeepStrictEqual } from "node:util";
 import { ActionError, exactBoundActionView, requireSynchronous, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MEMORY_PROVIDER_ID, memoryActions, type MemoryScope, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_PROVIDER_ID, memoryActions, type MemoryListResponse, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { prologuePhaseOf } from "./prologue-stream.js";
 import type { RunRecord } from "./prologue-run-store.js";
 
@@ -17,19 +17,23 @@ import type { RunRecord } from "./prologue-run-store.js";
 export interface PrologueMemoryBinding {
   context(caller: AgentMemoryCaller): MemoryCallerContext;
   run<T>(caller: AgentMemoryCaller, work: () => Promise<T>, call?: PrologueMemoryCallFrame): Promise<T>;
+  /** Notes a memory or suggestion the call in progress is about to change, as it stands. */
+  changing(meta: AgentMemoryMeta): void;
 }
 
 /**
- * What a direct write or class change is about to store, as the platform port handed it over. The SDK's question names no
- * entry, so only this adapter knows the class a write lands in; the Host's class switches are judged against it.
+ * What a write stores (`meta`, as the platform port handed it over) and the entries it changes, as they stand (`changing`). The SDK's
+ * question names no body, so only this adapter knows them; the Host judges the switches of the spaces they are used in.
  */
-export interface PrologueMemoryWriteTarget { meta: AgentMemoryMeta }
+export interface PrologueMemoryWriteTarget { meta?: AgentMemoryMeta; changing?: readonly AgentMemoryMeta[] }
 
 /** What one platform call carries beside its caller: a formation's plan and recheck, or the class a write stores. */
 export interface PrologueMemoryCallFrame {
   formation?: AgentMemoryFormationContext;
   validateContext?: (answered?: boolean) => Promise<void>;
-  target?: PrologueMemoryWriteTarget;
+  /** Told which card the model put a slot's draft on. */
+  noted?: (slotId: string, note: AgentMemoryDraftNote) => void;
+  target?: { meta: AgentMemoryMeta };
 }
 
 /** The public SDK Session inspection and fixed-purge bridge share the facade's same controlled call. */
@@ -52,7 +56,7 @@ function sessionPurgeCapability(call: <T>(work: (bound: ReturnType<Runtime["bind
   };
 }
 
-type Bound = ReturnType<Runtime["bindMemory"]>;
+type Bound = Pick<ReturnType<Runtime["bindMemory"]>, "memory" | "candidates" | "previewPurge"> & Pick<PrologueMemoryBinding, "changing">;
 
 type Entry = AgentMemoryEntry;
 
@@ -68,12 +72,14 @@ const change = (input: AgentMemoryChange) => ({ text: input.text, ...(input.orig
 const formal = async (bound: Bound, input: { scope: Entry["scope"]; owner: string; memory_id: string }, explicit = false) => {
   const reference = ref("memory", input.memory_id), found = await bound.memory.get(reference, { scope: input.scope, owner: input.owner, ...(explicit ? { readMode: "explicit" as const } : {}) });
   if (found && (found.scope !== input.scope || found.owner !== input.owner)) throw agentErrors.capability_unavailable("Memory does not belong to the requested scope", { key: "common.error.invalid" });
+  if (found) bound.changing(fromSdkMemoryMeta(found.meta));
   return reference;
 };
 
 const candidate = async (bound: Bound, input: { scope: Entry["scope"]; owner: string; candidate_id: string }) => {
   const reference = ref("memory", input.candidate_id), found = await bound.candidates.get(reference, { scope: input.scope, owner: input.owner });
   if (found && (found.scope !== input.scope || found.owner !== input.owner)) throw agentErrors.capability_unavailable("Candidate does not belong to the requested scope", { key: "common.error.invalid" });
+  if (found) bound.changing(fromSdkMemoryMeta(found.meta));
   return reference;
 };
 
@@ -152,9 +158,9 @@ function candidatesCapability(
 ): AgentMemoryCapability["candidates"] {
   return {
     form: input => call(async bound => formationView(await bound.candidates.form(formationInput(input))),
-      input.trigger === "none" ? undefined : { formation: input.context, ...(input.validate_context ? { validateContext: input.validate_context } : {}) }),
+      input.trigger === "none" ? undefined : { formation: input.context, ...(input.validate_context ? { validateContext: input.validate_context } : {}), ...(input.noted ? { noted: input.noted } : {}) }),
     propose: input => call(async bound => candidateView(await bound.candidates.propose({ scope: input.scope, owner: input.owner,
-      text: input.text, origin: input.origin, ...(input.tags ? { tags: input.tags } : {}), ...(input.meta ? { meta: toSdkMemoryMeta(input.meta) } : {}),
+      text: input.text, origin: input.origin, ...(input.tags ? { tags: input.tags } : {}), meta: toSdkMemoryMeta(input.meta),
       ...(input.sources ? { sources: input.sources.map(source => ({ eventId: source.event_id, version: source.version })) } : {}) }, mutation(input)))),
     list: (scope, owner) => caller?.candidate_access?.purpose === "formation-receipt"
       ? rebind({ ...caller, candidate_access: undefined }).candidates.list(scope, owner)
@@ -190,11 +196,14 @@ export function createPrologueMemory(runtime: Runtime, effects: Pick<PrologueEff
     const call = <T>(work: (bound: Bound) => Promise<T>, frame?: PrologueMemoryCallFrame, who = caller): Promise<T> => {
       if (!who) return Promise.reject(agentErrors.capability_unavailable("Memory call lacks a trusted caller binding", { key: "common.error.invalid" }));
       return binding.run(who, () => {
-        const operation = () => work(runtime.bindMemory(binding.context(who)));
+        const operation = () => {
+          const sdk = runtime.bindMemory(binding.context(who));
+          return work({ memory: sdk.memory, candidates: sdk.candidates, previewPurge: input => sdk.previewPurge(input), changing: meta => binding.changing(meta) });
+        };
         return effects.memory(control, operation);
       }, frame);
     };
-    // The class a direct write or class change stores, for the Host's class switches (PrologueMemoryWriteTarget).
+    // What a direct write stores (PrologueMemoryWriteTarget).
     const storing = (meta: AgentMemoryMeta | undefined): PrologueMemoryCallFrame | undefined => meta ? { target: { meta } } : undefined;
     const namespaces = readableNamespaces(caller), visible = visibleTo(namespaces);
     return {
@@ -218,7 +227,7 @@ export function createPrologueMemory(runtime: Runtime, effects: Pick<PrologueEff
       }),
       write: input => call(async bound => memoryView(await bound.memory.write({ scope: input.scope, owner: input.owner, text: input.text,
         origin: input.origin, idempotencyKey: input.operation_id, ...(input.signal ? { signal: input.signal } : {}),
-        ...(input.tags ? { tags: input.tags } : {}), ...(input.meta ? { meta: toSdkMemoryMeta(input.meta) } : {}) })), storing(input.meta)),
+        ...(input.tags ? { tags: input.tags } : {}), meta: toSdkMemoryMeta(input.meta) })), storing(input.meta)),
       update: input => call(async bound => memoryView(await bound.memory.update(await formal(bound, input, caller?.run_explicit), change(input.change), mutation(input))),
         storing(input.change.meta)),
       renew: input => call(async bound => memoryView(await bound.memory.renew(await formal(bound, input), input.expires_at_ms, mutation(input)))).catch(error => {
@@ -257,7 +266,7 @@ export function createPrologueMemory(runtime: Runtime, effects: Pick<PrologueEff
   return { capability: facade() };
 }
 
-type Identity = { memory_id: string; version: number; scope: MemoryScope };
+type Identity = { memory_id: string; version: number };
 
 /** A single live Run's selection bridge. It owns no memory contents, permissions, budget or model loop. */
 export type RunMemoryBinding = {
@@ -300,12 +309,10 @@ export function createRunMemoryBinding(recipe: AgentRecalledMemory | undefined, 
   };
   const expand = async (items: readonly Identity[], signal?: AbortSignal) => {
     const { memory } = await current(signal);
-    const references: MemoryRecallReference[] = items.map(item => {
-      const scope = item.scope === "personal" ? "user" : item.scope;
-      const slots = recipe?.scopes.filter(one => one.scope === scope) ?? [];
-      if (slots.length !== 1) throw new ActionError("actions.unavailable", "Memory outside the authorized scope", { text_key: "common.error.unavailable" });
-      return { scope, owner: slots[0]!.owner, ref: { kind: "memory", id: item.memory_id, revision: 1 }, version: item.version };
-    });
+    // Every memory of the person is kept in one place; which of them this Run reads is the SDK's own question (its spaces).
+    const place = recipe?.scopes.length === 1 ? recipe.scopes[0]! : undefined;
+    if (!place) throw new ActionError("actions.unavailable", "Memory outside the authorized scope", { text_key: "common.error.unavailable" });
+    const references: MemoryRecallReference[] = items.map(item => ({ ...place, ref: { kind: "memory", id: item.memory_id, revision: 1 }, version: item.version }));
     assertCurrent();
     const receipt = await memory.expand({ references, ...(signal ? { signal } : {}) });
     signal?.throwIfAborted(); assertCurrent();
@@ -317,10 +324,10 @@ export function createRunMemoryBinding(recipe: AgentRecalledMemory | undefined, 
     invoke: async (reference, input, signal, memorySelection, review, holdRead, step) => {
       if (reference.provider_id === MEMORY_PROVIDER_ID && reference.capability_id === memoryActions.write.capability_id) {
         // The service validates the full receipt. The model needs the decision and identity, never UI explanations or a second copy of the text.
-        const { outcome, memory, candidate, change_id } = await base.invoke(reference, input, signal, memorySelection, review, holdRead, step) as MemoryWriteResult;
-        return { outcome, change_id,
-          memory: memory && { memory_id: memory.memory_id, scope: memory.scope, version: memory.version },
-          candidate: candidate && { candidate_id: candidate.candidate_id, scope: candidate.scope, version: candidate.version, basis: candidate.basis } };
+        const { outcome, memory, candidate, change_id, incognito } = await base.invoke(reference, input, signal, memorySelection, review, holdRead, step) as MemoryWriteResult;
+        return { outcome, change_id, ...(incognito ? { incognito } : {}),
+          memory: memory && { memory_id: memory.memory_id, spaces: memory.spaces, version: memory.version },
+          candidate: candidate && { candidate_id: candidate.candidate_id, spaces: candidate.spaces, version: candidate.version, basis: candidate.basis } };
       }
       const definition = reference.provider_id === MEMORY_PROVIDER_ID
         ? [memoryActions.list, memoryActions.recall].find(one => one.capability_id === reference.capability_id) : undefined;
@@ -333,8 +340,10 @@ export function createRunMemoryBinding(recipe: AgentRecalledMemory | undefined, 
         throw new ActionError("actions.unavailable", "Memory capability unavailable or changed", { text_key: "common.error.unavailable" });
       assertCurrent();
       // The ActionService still validates its original body-bearing output before this tool-only projection.
-      const result = await base.invoke(reference, input, signal, { assert_current: assertCurrent }) as { items: Identity[] };
-      return expand(result.items, signal);
+      const result = await base.invoke(reference, input, signal, { assert_current: assertCurrent }) as { items: Identity[]; directory?: MemoryListResponse["directory"] };
+      // Asked for no card and no words, the answer is the directory: what the cards are called and when to look, no memory's text.
+      const { items, directory } = result;
+      return directory && !items.length ? { directory } : { ...(directory ? { directory } : {}), ...await expand(items, signal) };
     },
   });
   return {

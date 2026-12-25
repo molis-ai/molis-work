@@ -1,4 +1,5 @@
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { STORE } from "./fixtures/memory-service-home.js";
 import assert from "node:assert/strict";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import test from "node:test";
@@ -24,8 +25,8 @@ test(`source snapshot withdrawal: ${scenario}`, { timeout: 60_000 }, async t => 
   const adapter = system.agentHost.adapter("prologue"), capability = adapter.memory!;
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "ui" as const, person: true,
     current_scene: "common", purpose: "management" as const };
-  const formal = () => capability.withCaller(caller).list("user", LOCAL_PERSON_ACTOR_ID);
-  const candidates = () => capability.withCaller(caller).candidates.list("user", LOCAL_PERSON_ACTOR_ID);
+  const formal = () => capability.withCaller(caller).list(STORE.scope, STORE.owner);
+  const candidates = () => capability.withCaller(caller).candidates.list(STORE.scope, STORE.owner);
   let reached = false, captured: Parameters<MemoryService["write"]> | undefined;
   const completedCall = Promise.withResolvers<{ result?: unknown; error?: string }>();
   const write = MemoryService.prototype.write;
@@ -71,9 +72,9 @@ test(`source snapshot withdrawal: ${scenario}`, { timeout: 60_000 }, async t => 
   await connectorAssistantModel(t, home.home, async (body, turn) => {
     if (!heldModel && body.model === "fixture") { heldModel = true; modelReached.resolve(); await modelGate.promise; }
     return turn === 1
-    ? { name: "list-memories", input: {} } : turn === 2
-      ? scenario === "propose" ? { name: "suggest-memory", input: { text, scope: "personal", why: "以后交付时使用", applies: "交付答复时" } }
-        : { name: "remember", input: { text, said: text, scope: "personal" } } : "已处理。";
+    ? { name: "list-memories", input: { card_id: "unfiled" } } : turn === 2
+      ? scenario === "propose" ? { name: "suggest-memory", input: { text, why: "以后交付时使用", applies: "交付答复时" } }
+        : { name: "remember", input: { text, said: text } } : "已处理。";
   }, home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
   const sent = await home.web.post<AssistantSendResult>("/api/assistant/send", { text: scenario === "unrelated" ? `${text}。` : "整理本周安排", request_id: randomUUID() });
   await modelReached.promise;
@@ -117,8 +118,8 @@ test(`source snapshot withdrawal: ${scenario}`, { timeout: 60_000 }, async t => 
   try {
     const again = ensureSystemAgentService(reopened, home.home); await again.ready;
     const memory = again.agentHost.adapter("prologue").memory!.withCaller(caller);
-    restored = (await memory.list("user", LOCAL_PERSON_ACTOR_ID)).length;
-    restoredCandidates = (await memory.candidates.list("user", LOCAL_PERSON_ACTOR_ID)).length;
+    restored = (await memory.list(STORE.scope, STORE.owner)).length;
+    restoredCandidates = (await memory.candidates.list(STORE.scope, STORE.owner)).length;
     const reopenedLedger = openMemoryLedger({ homeDirectory: home.home });
     try { restoredChanges = reopenedLedger.changes(LOCAL_PERSON_ACTOR_ID, 100).length; } finally { reopenedLedger.close(); }
   } finally { await reopened.close(); }

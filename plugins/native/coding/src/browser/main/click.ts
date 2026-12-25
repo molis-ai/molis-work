@@ -165,6 +165,9 @@ export const NAVIGATION_CLICKS: readonly ClickRule[] = [
     page.directory.querySelectorAll("[data-coding-filter]").forEach(item => item.setAttribute("aria-pressed", String(item === target)));
     renderDirectory(page);
   }],
+  // What this session was given and noted is the platform's block beside it.
+  ["[data-coding-memory-open]", ({ host, s }) => { if (s.current) host.messages.send({ type: "molis:side-open", tab: "memory", focus: true,
+    target: { view: "round", session: { kind: "coding", id: s.current, project_id: host.projectId(), plugin_id: CODING_PLUGIN_ID } } }); }],
   ["[data-coding-face]", openFace],
   ["[data-tasks-glance]", showBoard],
   ["[data-coding-record-path] [data-record-tab]", page => backToTalk(page)],

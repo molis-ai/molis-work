@@ -159,6 +159,18 @@ export const codingManifest: PluginManifest = {
   summary: "Plan, implement, and review code changes in an authorized workspace. Keep a record of each turn.", summary_text: { key: "coding.directory.summary" },
   market: { category: "develop" },
   memory_scene: "coding",
+  memory: {
+    categories: [{ category_id: "coding", name: "Coding", name_text: { key: "coding.memory.coding.name" },
+      keeps: "Coding conventions, reply tone, how problems get traced.", keeps_text: { key: "coding.memory.coding.keeps" },
+      open_when: "When writing or reading code in Coding.", open_when_text: { key: "coding.memory.coding.open-when" },
+      cards: [
+        { card_id: "conventions", name: "Project conventions", name_text: { key: "coding.memory.conventions.name" }, keeps: "Coding conventions for this project.", keeps_text: { key: "coding.memory.conventions.keeps" },
+          open_when: "Before changing code.", open_when_text: { key: "coding.memory.conventions.open-when" } },
+        { card_id: "replies", name: "Reply style", name_text: { key: "coding.memory.replies.name" }, keeps: "Tone and length of replies to the person.", keeps_text: { key: "coding.memory.replies.keeps" },
+          open_when: "Whenever you reply to the person.", open_when_text: { key: "coding.memory.replies.open-when" }, suggested_scope: "everywhere" },
+      ] }],
+    reads: [{ provider_id: "system.assistant", category_id: "conversation", reason: "To write and work the way the person already told the Assistant.", reason_text: { key: "coding.memory.reads-conversation" } }],
+  },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   // Parallel writers' worktrees and their integration are Git's (batch 109-2): enabling Coding enables Git with it, and without Git a

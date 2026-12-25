@@ -7,7 +7,7 @@ import { createPagesDocument } from "./action-schema.js";
 import type { PagesStores } from "./store.js";
 import { PAGES_SUBJECT_KIND } from "./store-support.js";
 import { nodeFromUnknown, pagesNodeJSON } from "./schema.js";
-import { nodesToMarkdown } from "./markdown.js";
+import { documentMarkdown } from "./markdown.js";
 import { blocksFromMarkdown } from "./written-markdown.js";
 import { dataPicture, isPictureRef } from "./picture-refs.js";
 import { readPagesText as localized, safePagesImageSrc } from "./schema-attrs.js";
@@ -26,9 +26,7 @@ export function createPagesContentHandlers({ read, write }: Pick<PagesStores, "r
     list: (request, caller) => workflowStartPage(read(store => store.list()).map(doc => ({ item_id: doc.id, title: doc.title, caption: "Pages", at: doc.updated_at })), request, 100, caller),
     read: ({ item_id }) => {
       const page = read(store => store.get(item_id));
-      const nodes: Array<Parameters<typeof nodesToMarkdown>[0][number]> = [];
-      nodeFromUnknown(page.body).forEach(node => { nodes.push(node); });
-      return { title: page.title, body: nodesToMarkdown(nodes).trim(), source: "Pages" };
+      return { title: page.title, body: documentMarkdown(page.body), source: "Pages" };
     },
     pictures: ({ item_id }) => {
       const page = read(store => store.get(item_id)), pictures: WorkflowPicture[] = [];

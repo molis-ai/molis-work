@@ -1,6 +1,6 @@
 import { Fragment, Mark, Node, Slice } from "prosemirror-model";
 import { bookmarkLabel, cardText, imageAlt, readPagesText as localized, safePagesBookmarkTitle, safePagesHref, safePagesImageSrc, safePagesLanguage, safePagesTone } from "./schema-attrs.js";
-import { pagesSchema, safePagesHeadingLevel } from "./schema.js";
+import { nodeFromUnknown, pagesSchema, safePagesHeadingLevel } from "./schema.js";
 import { EditorState, NodeSelection, TextSelection } from "prosemirror-state";
 import { blocksFromMarkdown } from "./written-markdown.js";
 
@@ -443,3 +443,6 @@ export function pastePlain(state: EditorState, raw: string) {
   const tr = state.tr.replaceSelection(new Slice(Fragment.from(blocks), 1, 1));
   return tr.setStoredMarks(marks);
 }
+
+/** A document's own text wherever somebody reads it as text: a model, a search, another plugin, a download. Its headings, lists and tables stay what they are. */
+export const documentMarkdown = (body: unknown): string => nodesToMarkdown(nodeFromUnknown(body).content.content).trim();

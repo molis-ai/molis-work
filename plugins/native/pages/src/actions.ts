@@ -11,7 +11,7 @@ import type { ActionAvailability, ActionChangeText, ActionCallContext, ArtifactP
 import { IMPORTED_DOCUMENT_READ_TYPES, IMPORTED_DOCUMENT_TYPE, importedDocumentFile } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { createPagesCommentHandlers, createPagesLandingHandlers, definePagesLandingActions, pagesCommentActions } from "./comment-actions.js";
 import { assertPagesBodySize, pagesErrors } from "./document.js";
-import { nodesToMarkdown } from "./markdown.js";
+import { documentMarkdown } from "./markdown.js";
 import { blocksFromMarkdown } from "./written-markdown.js";
 import { cutHead, exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { PAGES_ARTIFACT_SCHEMA_VERSION, PAGES_ARTIFACT_TYPE_ID, PAGES_PLUGIN_ID } from "./contract.js";
@@ -29,7 +29,7 @@ import type { PagesStores } from "./store.js";
 import type { PluginModelRequest, PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pagesTemplateSummaries } from "./templates.js";
 import type { PagesTemplateChoice, PagesTemplateChoices } from "./templates.js";
-import { nodeFromUnknown, pagesNodeJSON, pagesSchema } from "./schema.js";
+import { pagesNodeJSON, pagesSchema } from "./schema.js";
 import { PAGES_FRAGMENT_CHOICES, preparePagesFragmentOffers } from "./fragment-offers.js";
 import { PAGES_DOCUMENT_INTAKE, preparePagesFromFile, preparePagesIntakeOffers } from "./intake-offers.js";
 import { bindPresentationValuesHandler } from "@molis-ai/molis-work-contracts/platform/presentation";
@@ -327,7 +327,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bindPresentationOverviewHandler(pagesActions.overview, 50, () => ports.read(store => store.presentationOverview())),
     // The whole document (整篇) is prepared from its stored text; preparing never writes.
     bind(pagesActions.fragmentOffers, (input) => ({ offers: preparePagesFragmentOffers(input, PAGES_SUBJECT_KIND, undefined, id => ports.read(store => {
-      try { return String(actionFieldValue("body", store.get(id).body) ?? ""); } catch { return null; }
+      try { return documentMarkdown(store.get(id).body); } catch { return null; }
     })) })),
     bind(pagesActions.intakeOffers, input => ({ offers: preparePagesIntakeOffers(input) })),
     bind(pagesActions.fileOffers, async (input, caller) => ({ offers: await preparePagesFromFile(input, file => ports.prepareImport([file], caller)) })),
@@ -336,7 +336,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       try { document = store.get(input.subject_id); }
       catch (error) { throw (error as { code?: string }).code === "pages.not_found" ? pagesErrors.not_found("Document not found", { key: "pages.error.not-found" }) : error; }
       return subjectContextPage({ subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, revision: String(document.version), title: pagesDisplayTitle(document),
-        content: actionFieldValue("body", document.body), attached_to: document.goal_id ? [{ kind: "goal", id: document.goal_id }] : [], open: { surface: PAGES_PLUGIN_ID, id: document.id } }, input, caller);
+        content: documentMarkdown(document.body), attached_to: document.goal_id ? [{ kind: "goal", id: document.goal_id }] : [], open: { surface: PAGES_PLUGIN_ID, id: document.id } }, input, caller);
     })),
     bind(pagesActions.folderSubject, (input, caller) => ports.read(store => {
       const folder = store.getFolder(input.subject_id);
@@ -368,19 +368,15 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     })),
     bindArtifactPreview(pagesActions.artifactPreview, PAGES_ARTIFACT_TYPE_ID, (artifact, value) => {
       const content = pagesContentOf(value);
-      const nodes: Array<Parameters<typeof nodesToMarkdown>[0][number]> = [];
-      nodeFromUnknown(content.body).forEach(node => { nodes.push(node); });
       const title = pagesDisplayTitle({ id: artifact.version_uuid, title: content.title });
-      return { media_type: "text/markdown", text: `# ${title}\n\n${nodesToMarkdown(nodes).trim()}\n` };
+      return { media_type: "text/markdown", text: `# ${title}\n\n${documentMarkdown(content.body)}\n` };
     }, ports.kept),
     bind(pagesActions.fileContent, (input) => ports.read(store => {
       let document: PagesRecord;
       try { document = store.get(input.subject.id); }
       catch (error) { throw (error as { code?: string }).code === "pages.not_found" ? pagesErrors.not_found("Document not found", { key: "pages.error.not-found" }) : error; }
-      const nodes: Array<Parameters<typeof nodesToMarkdown>[0][number]> = [];
-      nodeFromUnknown(document.body).forEach(node => { nodes.push(node); });
       const title = pagesDisplayTitle(document);
-      return fileContentOf({ subject: input.subject, revision: String(document.version), title, media_type: "text/markdown", text: `# ${title}\n\n${nodesToMarkdown(nodes).trim()}\n` });
+      return fileContentOf({ subject: input.subject, revision: String(document.version), title, media_type: "text/markdown", text: `# ${title}\n\n${documentMarkdown(document.body)}\n` });
     })),
     bind(pagesActions.placementExport, (input, caller) => {
       callerProject(caller);

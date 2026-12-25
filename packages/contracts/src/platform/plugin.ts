@@ -391,7 +391,8 @@ export interface IntegrationProviderPort {
   }>;
   sync(input: {
     cursor: unknown;
-    mode?: "normal" | "rebuild_cursor";
+    /** `preview` shows what the account holds and keeps no position: a source that otherwise only tells of changes lists something instead. */
+    mode?: "normal" | "rebuild_cursor" | "preview";
   }, control: import("../services/connector-host.js").ConnectorCallControl): Promise<IntegrationProviderSyncResult>;
   /** Where one of an item's files is (`IntegrationProviderItem.attachments`); a provider that lists none leaves it out. */
   attachment?(input: { item_id: string; attachment_id: string }, control: import("../services/connector-host.js").ConnectorCallControl):

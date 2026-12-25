@@ -1,9 +1,10 @@
 import type { IntegrationProviderSyncResult } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { isRecord, parseRetryAfter } from "@molis-ai/molis-work-plugin-sdk";
+import { parseRetryAfter } from "@molis-ai/molis-work-plugin-sdk";
 import { activeUiLocale, dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { catalogAction, catalogFallback } from "../../fallback-text.js";
 import { gmailLocales } from "../../locale-files.js";
 import { serviceWords } from "../../provider-words.js";
+import { googleForbidden, hostRefusal, type GoogleForbidden } from "../../refusals.js";
 
 /** Gmail's own words (`providers/gmail/locales/`) in the reader's language, cycle-free. */
 export const { says: gmailSays } = serviceWords("141b6974-4801-4c93-a485-4b4349aa2342", "gmail", gmailLocales);
@@ -105,7 +106,7 @@ const STAGE_LABEL: Readonly<Record<GmailFailureStage, string>> = {
 
 const STAGE_SUFFIX = (stage: GmailFailureStage) => (stage === "profile" || stage === "history" ? ` (${stage})` : "");
 
-export type GmailForbiddenDisposition = "service_disabled" | "insufficient_scope" | "provider";
+export type GmailForbiddenDisposition = GoogleForbidden | "provider";
 
 export function liveFailure(
   failure: ConnectorSyncFailure["failure"],
@@ -123,7 +124,11 @@ export function liveFailure(
   };
 }
 
-export function networkFailure(stage: GmailFailureStage): ConnectorSyncFailure {
+/** A request that brought no answer: the platform kept it back, or the network did. */
+export function networkFailure(stage: GmailFailureStage, error?: unknown): ConnectorSyncFailure {
+  const refused = hostRefusal(error);
+  if (refused === "reconnect") return liveFailure("needs_auth", `Gmail account is unavailable${STAGE_SUFFIX(stage)}`, { action: catalogAction("catalog.error.reconnect") });
+  if (refused) return liveFailure("configuration", `Gmail request refused before it was sent${STAGE_SUFFIX(stage)}`, { action: catalogAction("catalog.error.host-refused") });
   return liveFailure("network", `Gmail ${STAGE_LABEL[stage]} network error`, { action: catalogAction("catalog.error.network") });
 }
 
@@ -142,28 +147,16 @@ function configurationFailure(stage: GmailFailureStage, status: number): Connect
 }
 
 /** Reads only Google's documented closed reason fields; messages are ignored. */
-export function classifyGmailForbiddenPayload(payload: unknown): GmailForbiddenDisposition {
-  if (!isRecord(payload) || !isRecord(payload.error)) return "provider";
-  const reasons: string[] = [];
-  for (const field of [payload.error.errors, payload.error.details]) {
-    if (!Array.isArray(field)) continue;
-    for (const item of field) {
-      if (isRecord(item) && typeof item.reason === "string") reasons.push(item.reason.toLowerCase());
-    }
-  }
-  if (reasons.includes("accessnotconfigured") || reasons.includes("service_disabled")) return "service_disabled";
-  if (reasons.includes("insufficientpermissions") || reasons.includes("access_token_scope_insufficient")) return "insufficient_scope";
-  return "provider";
-}
+export const classifyGmailForbiddenPayload = (payload: unknown): GmailForbiddenDisposition => googleForbidden(payload) ?? "provider";
 
 function rateLimitedFailure(stage: GmailFailureStage, response: Response, now: number): ConnectorSyncFailure {
   const retryMs = parseRetryAfter(response.headers.get("retry-after"), now);
   const retryAfterAt = retryMs === undefined ? undefined : new Date(retryMs).toISOString();
-  return liveFailure("rate_limited", `Gmail ${STAGE_LABEL[stage]} HTTP 429`, {
+  return liveFailure("rate_limited", `Gmail ${STAGE_LABEL[stage]} HTTP ${response.status}`, {
     action: retryAfterAt
       ? catalogFallback("catalog.error.retry-at", { at: dateArg(retryAfterAt, "datetime-with-seconds") }, activeUiLocale())
       : catalogAction("catalog.error.rate-limited"),
-    httpStatus: 429,
+    httpStatus: response.status,
     retryAfterAt,
   });
 }
@@ -174,11 +167,13 @@ export async function classifyGmailHttpBoundaryFailure(
   now: number | (() => number) = () => Date.now(),
 ): Promise<ConnectorSyncFailure | null> {
   if (response.status === 401) return authFailure(stage, response.status);
-  if (response.status === 429) return rateLimitedFailure(stage, response, typeof now === "function" ? now() : now);
+  const limited = () => rateLimitedFailure(stage, response, typeof now === "function" ? now() : now);
+  if (response.status === 429) return limited();
   if (response.status !== 403) return null;
   let payload: unknown = null;
   try { payload = await response.json(); } catch { /* Unparseable 403 stays a Provider decision. */ }
   const disposition = classifyGmailForbiddenPayload(payload);
+  if (disposition === "rate_limited") return limited();
   if (disposition === "service_disabled") return configurationFailure(stage, response.status);
   if (disposition === "insufficient_scope") return authFailure(stage, response.status);
   return providerFailure(stage, { httpStatus: response.status, reason: "http" });

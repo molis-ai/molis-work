@@ -176,7 +176,8 @@ export function createOAuthBroker(fetchImpl: typeof fetch = fetch, clock: () => 
         // Provider account/context fields are retained; client secrets and unknown
         // error bodies never pass through. Refresh tokens remain opaque to clients.
         const safe: Record<string, unknown> = {};
-        for (const field of ["access_token", "token_type", "expires_in", "scope", "workspace_id", "team_id", "instance_url"]) if (result[field] !== undefined) safe[field] = result[field];
+        // `scopes` is where HubSpot lists what was granted.
+        for (const field of ["access_token", "token_type", "expires_in", "scope", "scopes", "workspace_id", "team_id", "instance_url"]) if (result[field] !== undefined) safe[field] = result[field];
         // Retain only Sentry's stable identity, not profile/email or unknown fields.
         if (service === "sentry" && text(object(result.user).id)) safe.user = { id: text(object(result.user).id) };
         const refresh = text(result.refresh_token) || (refreshing ? text(payload.refreshToken) : "");

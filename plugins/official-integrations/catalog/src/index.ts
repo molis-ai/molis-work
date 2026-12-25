@@ -14,7 +14,7 @@ import { cliMethods } from "./cli-methods.js";
 import { catalogMcpMethod } from "./mcp-methods.js";
 import { officialMethodsFor } from "./methods.js";
 import { catalogPluginUuid } from "./plugin-uuids.js";
-import { CATALOG_SERVICE_REQUEST_PROFILES, CATALOG_SOURCE_READ_METHODS } from "./request-profiles.js";
+import { CATALOG_SERVICE_REQUEST_PROFILES } from "./request-profiles.js";
 
 /**
  * The document sources the 成果库 can import through a connected service, the service each reads with, and the ways of connecting its
@@ -36,11 +36,11 @@ const CONNECTION_CARDS: Readonly<Record<string, PluginConnectionCardDeclaration>
   loom: { purpose: { key: "loom.connection.purpose" } },
   figma: { purpose: { key: "figma.connection.purpose" }, preferred_method: "mcp" },
   feishu: { preferred_method: "cli", client_note: { key: "feishu.connection.client-note" }, own_app: true, credential: { ...credential(":", ["username", { key: "feishu.credential.app-id" }, "text", "cli_…"], ["secret", { key: "feishu.credential.app-secret" }, "password"]),
-    exchange: { url: "https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal", username: "app_id", secret: "app_secret", result: "tenant_access_token", expires_in: "expire" } } },
+    exchange: { url: "https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal", username: "app_id", secret: "app_secret", result: "tenant_access_token", expires_in: "expire", expired: { field: "code", codes: [99991663] } } } },
   lark: { own_app: true, credential: { ...credential(":", ["username", { key: "lark.credential.app-id" }, "text", "cli_…"], ["secret", { key: "lark.credential.app-secret" }, "password"]),
-    exchange: { url: "https://open.larksuite.com/open-apis/auth/v3/tenant_access_token/internal", username: "app_id", secret: "app_secret", result: "tenant_access_token", expires_in: "expire" } } },
+    exchange: { url: "https://open.larksuite.com/open-apis/auth/v3/tenant_access_token/internal", username: "app_id", secret: "app_secret", result: "tenant_access_token", expires_in: "expire", expired: { field: "code", codes: [99991663] } } } },
   wechat: { preferred_method: "token", credential: { ...credential(":", ["username", { key: "wechat.credential.corp-id" }, "text", "ww…"], ["secret", { key: "wechat.credential.corp-secret" }, "password"]),
-    exchange: { url: "https://qyapi.weixin.qq.com/cgi-bin/gettoken", username: "corpid", secret: "corpsecret", result: "access_token", expires_in: "expires_in", as_query: "access_token" } } },
+    exchange: { url: "https://qyapi.weixin.qq.com/cgi-bin/gettoken", username: "corpid", secret: "corpsecret", result: "access_token", expires_in: "expires_in", as_query: "access_token", expired: { field: "errcode", codes: [40014, 42001] } } } },
   bitbucket: { credential: credential(":", ["username", { key: "bitbucket.credential.atlassian-email" }, "email"], ["secret", { key: "bitbucket.credential.api-token" }, "password"]) },
   jira: { credential: credential("|", ["site", { key: "jira.credential.site-domain" }, "text", "your-site.atlassian.net"], ["username", { key: "jira.credential.atlassian-email" }, "email"], ["secret", { key: "jira.credential.api-token" }, "password"]) },
   confluence: { credential: credential("|", ["site", { key: "confluence.credential.site-domain" }, "text", "your-site.atlassian.net"], ["username", { key: "confluence.credential.atlassian-email" }, "email"], ["secret", { key: "confluence.credential.api-token" }, "password"]) },
@@ -89,6 +89,8 @@ const CONNECTION_DOES: Readonly<Record<string, PluginConnectionDoesDeclaration>>
   linkedin: { writes: { key: "linkedin.does.writes" } },
 };
 
+const READ_AND_POST = ["GET", "HEAD", "POST"] as const;
+
 /** The service this connector is, and the card shown for it where a person connects accounts. */
 function catalogConnectionService(connectorId: string): PluginConnectionServiceDeclaration {
   const spec = getCatalogSpec(connectorId);
@@ -98,7 +100,7 @@ function catalogConnectionService(connectorId: string): PluginConnectionServiceD
   const mcp = catalogMcpMethod(connectorId);
   const profile = CATALOG_SERVICE_REQUEST_PROFILES[connectorId];
   const origin = !profile?.origins && !profile?.tenant ? profile?.account_origins?.[0] : undefined;
-  const read_methods = CATALOG_SOURCE_READ_METHODS[connectorId];
+  const read_methods = spec.read_posts && READ_AND_POST;
   const hasDocumentImport = Object.values(DOCUMENT_SOURCES).some(source => source.service === connectorId);
   const hasInboundCapability = feed || Boolean(spec.web_search) || hasDocumentImport || Boolean(mcp);
   const capabilities = hasInboundCapability
@@ -136,8 +138,8 @@ function catalogConnectionService(connectorId: string): PluginConnectionServiceD
 function catalogIntegrations(connectorId: string): PluginIntegrationDeclaration[] {
   const integrations: PluginIntegrationDeclaration[] = [];
   if (getCatalogSpec(connectorId).source_available !== false) {
-    const readMethods = CATALOG_SOURCE_READ_METHODS[connectorId];
-    integrations.push({ integration_id: connectorId, kind: "source", service_id: connectorId, ...(readMethods ? { read_methods: readMethods } : {}) });
+    const { read_posts } = getCatalogSpec(connectorId);
+    integrations.push({ integration_id: connectorId, kind: "source", service_id: connectorId, ...(read_posts ? { read_methods: READ_AND_POST, read_posts } : {}) });
   }
   const search = getCatalogSpec(connectorId).web_search;
   if (search) integrations.push({ integration_id: `${connectorId}-web`, kind: "web_search", service_id: connectorId, read_methods: [search.read_method],
@@ -236,7 +238,6 @@ export function catalogIntegrationManifest(connectorId: string): PluginManifest 
 export { CATALOG_CONNECTORS, catalogConnectorIds, getCatalogSpec } from "./catalog.js";
 export { officialMethodsFor, OFFICIAL_CONNECTOR_METHODS } from "./methods.js";
 export { CATALOG_OAUTH_METHODS, catalogOAuthMethod } from "./oauth-methods.js";
-export { catalogWhoami, createCatalogProvider, type CatalogWhoamiResult } from "./provider.js";
 export { CatalogLiveError, type CatalogFetch, type CatalogWebResult } from "./http.js";
 export { externalDocumentErrors } from "./document-import.js";
 export type { ExternalDocumentSource } from "./document-import.js";

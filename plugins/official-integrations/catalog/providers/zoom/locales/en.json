@@ -10,7 +10,7 @@
     "zoom.meeting.create": "Schedule a Zoom meeting",
     "zoom.meeting.create.description": "Schedule a Zoom meeting with a UTC start time and duration in minutes.",
     "zoom.connection.auth-help": "Use a Zoom OAuth user access token. The identity check calls /v2/users/me. Server-to-Server account tokens can’t access /users/me and fail the live check, so use a token with user context.",
-    "zoom.connection.inbound": "Feed retrieves meetings and recordings",
+    "zoom.connection.inbound": "Feed reads scheduled meetings",
     "zoom.connection.summary": "Meetings and recordings.",
     "zoom.connection.token-label": "Zoom access token",
     "zoom.guide.mcp-link": "View the official Zoom MCP",
@@ -23,6 +23,6 @@
     "zoom.permission.secret.reason": "Use your securely stored Zoom connection credentials",
     "zoom.does.things": "meetings and recordings",
     "zoom.does.writes": "creating meetings",
-    "zoom.does.watches": "meetings and recordings"
+    "zoom.does.watches": "scheduled meetings"
   }
 }

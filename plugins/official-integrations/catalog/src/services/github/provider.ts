@@ -9,6 +9,7 @@ import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { catalogAction } from "../../fallback-text.js";
 import { githubLocales } from "../../locale-files.js";
 import { serviceWords } from "../../provider-words.js";
+import { hostRefusal } from "../../refusals.js";
 
 /** GitHub's own words (`providers/github/locales/`) in the reader's language, cycle-free. */
 export const { says: githubSays } = serviceWords("07f1ab23-3499-4e60-b804-8c6150d9c277", "github", githubLocales);
@@ -72,46 +73,6 @@ export function githubAccountPresentation(cursor: unknown, currentAccountLabel: 
   };
 }
 
-/**
- * GitHub Connector — live mode by default.
- * Fixture mode is available only in an explicit test/fixture process.
- * Tokens never written to Item rows.
- * Live failures are closed typed results (no silent fixture fallback).
- */
-const FIXTURE_ISSUES: IntegrationProviderItem[] = [
-  {
-    externalId: "gh-issue-1001",
-    title: "Bug: null pointer in auth middleware",
-    summary: "Production 500s when Authorization header is missing",
-    body: "## Report\nStack trace in api-gateway logs after deploy.",
-    url: "https://github.com/example/relay/issues/1001",
-    kind: "issue",
-    priority: "high",
-    tags: ["github", "bug"],
-    author: "octocat",
-  },
-  {
-    externalId: "gh-pr-88",
-    title: "PR #88: harden rate limiter",
-    summary: "Add token bucket + tests for concurrent requests",
-    url: "https://github.com/example/relay/pull/88",
-    kind: "pr",
-    priority: "medium",
-    tags: ["github", "pr"],
-    author: "dev-alice",
-  },
-  {
-    externalId: "gh-mention-12",
-    title: "@you mentioned in discussion #12",
-    summary: "Design review for connector architecture",
-    url: "https://github.com/example/relay/discussions/12",
-    kind: "mention",
-    priority: "low",
-    tags: ["github", "mention"],
-    author: "team-lead",
-  },
-];
-
 export type GithubFetch = (
   input: string,
   init?: RequestInit,
@@ -153,25 +114,10 @@ interface GithubIdentity extends GithubAccountIdentity {
   scopes: string[];
 }
 
-function fixtureSuccess(items: IntegrationProviderItem[]): Extract<IntegrationProviderSyncResult, { ok: true }> {
-  return {
-    ok: true,
-    mode: "fixture",
-    items: items.slice(0),
-    cursor: {
-      index: items.length,
-      mode: "fixture",
-      syncedAt: new Date().toISOString(),
-    },
-  };
-}
-
+/** GitHub's notifications and the account that reads them. */
 export function createGithubProvider(opts?: {
-  fixture?: IntegrationProviderItem[];
   token?: string;
   resolveToken?: (control: ConnectorCallControl) => Promise<string | null | undefined>;
-  /** Explicitly allow deterministic fixture responses (tests only). */
-  allowFixture?: boolean;
   /** Injectable for tests — defaults to global fetch */
   fetchImpl?: GithubFetch;
   /** Call-scoped transport adapter (e.g. ExtensionHost `control.account.request`). */
@@ -179,8 +125,6 @@ export function createGithubProvider(opts?: {
   /** Injectable clock for polling and retry tests. */
   now?: () => Date;
 }): IntegrationProviderPort {
-  const fixture = opts?.fixture ?? FIXTURE_ISSUES;
-  const allowFixture = opts?.allowFixture ?? false;
   const resolveToken = (control: ConnectorCallControl) =>
     opts?.token ?? opts?.resolveToken?.(control);
   const defaultFetch = opts?.fetchImpl ?? globalThis.fetch?.bind(globalThis);
@@ -198,20 +142,7 @@ export function createGithubProvider(opts?: {
       const token = await resolveToken(control);
       await control.beforeEffect(); control.current();
       if (!token) {
-        if (!allowFixture) {
-          return {
-            ok: false,
-            status: "disconnected",
-            message: "GitHub credentials missing",
-            action: catalogAction("catalog.error.connect"),
-          };
-        }
-        return {
-          ok: true,
-          status: "mock",
-          message: "Fixture mode — bind token in Settings or set MOLIS_WORK_GITHUB_TOKEN",
-          action: "Settings › External connections · PAT / Device Flow",
-        };
+        return { ok: false, status: "disconnected", message: "GitHub credentials missing", action: catalogAction("catalog.error.connect") };
       }
       if (!fetchImpl) {
         return { ok: true, status: "connected", message: "Token present but fetch unavailable" };
@@ -247,14 +178,11 @@ export function createGithubProvider(opts?: {
       const token = await resolveToken(control);
       await control.beforeEffect(); control.current();
       if (!token) {
-        if (!allowFixture) {
-          return {
-            ok: false, mode: "live", failure: "needs_auth",
-            message: "GitHub credentials missing",
-            action: catalogAction("catalog.error.connect"),
-          };
-        }
-        return fixtureSuccess(fixture);
+        return {
+          ok: false, mode: "live", failure: "needs_auth",
+          message: "GitHub credentials missing",
+          action: catalogAction("catalog.error.connect"),
+        };
       }
       if (!fetchImpl) {
         return {
@@ -277,7 +205,9 @@ export function createGithubProvider(opts?: {
         ) {
           throw new GithubLiveError("needs_auth", 403, githubSays("github.error.notifications"));
         }
-        const synced = await liveSyncNotifications(fetchImpl, token, previous, syncAt);
+        const synced = await liveSyncNotifications(fetchImpl, token,
+          // Another account's position says nothing of this one.
+          previous?.account_login && previous.account_login !== identity.login ? null : previous, syncAt);
         await control.beforeEffect(); control.current();
         const authorizationKind = identity.scopes.includes("repo")
           ? "classic_pat_or_oauth_repo"
@@ -305,7 +235,7 @@ export function createGithubProvider(opts?: {
 
 class GithubLiveError extends Error {
   constructor(
-    readonly kind: "needs_auth" | "provider" | "network" | "rate_limited",
+    readonly kind: "needs_auth" | "provider" | "network" | "rate_limited" | "configuration",
     readonly status?: number,
     readonly action?: string,
     readonly retryAfterAt?: string,
@@ -313,6 +243,13 @@ class GithubLiveError extends Error {
     super(kind);
     this.name = "GithubLiveError";
   }
+}
+
+/** A request that brought no answer: the platform kept it back, or the network did. */
+function unsentRequest(error: unknown): GithubLiveError {
+  const refused = hostRefusal(error);
+  return refused === "reconnect" ? new GithubLiveError("needs_auth", undefined, catalogAction("catalog.error.reconnect"))
+    : new GithubLiveError(refused ? "configuration" : "network");
 }
 
 function classifyGithubLiveError(e: unknown): Extract<IntegrationProviderSyncResult, { ok: false }> {
@@ -333,6 +270,9 @@ function classifyGithubLiveError(e: unknown): Extract<IntegrationProviderSyncRes
         httpStatus: e.status,
         retryAfterAt: e.retryAfterAt,
       };
+    }
+    if (e.kind === "configuration") {
+      return { ok: false, mode: "live", failure: "configuration", message: "GitHub request refused before it was sent", action: catalogAction("catalog.error.host-refused") };
     }
     if (e.kind === "provider") {
       return {
@@ -436,8 +376,8 @@ async function fetchGithubIdentity(
   let res: Response;
   try {
     res = await fetchImpl("https://api.github.com/user", { headers: githubHeaders(token), redirect: "error" });
-  } catch {
-    throw new GithubLiveError("network");
+  } catch (error) {
+    throw unsentRequest(error);
   }
   if (!res.ok) throwGithubResponseError(res, at);
   let raw: unknown;
@@ -535,7 +475,7 @@ async function liveSyncNotifications(
     const url = page === 1 ? GITHUB_NOTIFICATIONS_URL : GITHUB_NOTIFICATIONS_URL + "&page=" + page;
     let res: Response;
     try { res = await fetchImpl(url, { headers, redirect: "error" }); }
-    catch { throw new GithubLiveError("network"); }
+    catch (error) { throw unsentRequest(error); }
     first ??= res;
     if (res.status === 304) {
       if (page !== 1) throw new GithubLiveError("provider", res.status);

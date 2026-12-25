@@ -1,4 +1,4 @@
-import type { IntegrationProviderItem, IntegrationProviderPort, IntegrationProviderSyncResult } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { IntegrationProviderPort, IntegrationProviderSyncResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { controlledConnectorFetch, parseRetryAfter } from "@molis-ai/molis-work-plugin-sdk";
 import { catalogAction } from "../../fallback-text.js";
@@ -7,32 +7,6 @@ import { GMAIL_HOST, locateAttachment, PROFILE_PATH, runFullSync, runIncremental
 import { classifyGmailHttpBoundaryFailure, invalidCursorFailure, liveFailure, normalizeGmailScope, safeFetchUnavailableFailure, type GmailScope } from "./scope.js";
 
 export { classifyGmailForbiddenPayload, type GmailForbiddenDisposition } from "./scope.js";
-
-const FIXTURE_MAIL: IntegrationProviderItem[] = [
-  {
-    externalId: "gmail-msg-a1",
-    title: "Investor update - Q3 metrics",
-    summary: "Please review the attached deck before Thursday call",
-    body: "Hi - could you draft a short reply confirming attendance?",
-    kind: "message",
-    priority: "high",
-    tags: ["gmail", "investor"],
-    author: "partner@example.com",
-  },
-  {
-    externalId: "gmail-msg-b2",
-    title: "CI failure notification",
-    summary: "relay main branch build failed on ubuntu-latest",
-    kind: "notification",
-    priority: "medium",
-    tags: ["gmail", "ci"],
-    author: "notifications@github.com",
-  },
-];
-
-function fixtureSuccess(items: IntegrationProviderItem[]): Extract<IntegrationProviderSyncResult, { ok: true }> {
-  return { ok: true, mode: "fixture", items: items.slice(0), cursor: { historyId: "fixture-complete", mode: "fixture" } };
-}
 
 /** Identity comes from the authenticated profile response, never from a saved display name. A 429 says it is a rate limit, and until when. */
 export async function gmailHealthResponse(response: Response, now = Date.now()): ReturnType<IntegrationProviderPort["health"]> {
@@ -53,9 +27,7 @@ export async function gmailHealthResponse(response: Response, now = Date.now()):
 }
 
 /**
- * Gmail Connector - live mode by default; deterministic fixture mode is
- * available only in an explicit test/fixture process.
- * Live sync runs either full_sync (profile watermark + messages.list + details)
+ * Sync runs either full_sync (profile watermark + messages.list + details)
  * or incremental (history.list + bounded details) driven by history-cursor.ts.
  */
 export type GmailUsableTokenResult =
@@ -66,8 +38,6 @@ export type GmailUsableTokenResult =
 export type GmailFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 interface GmailProviderOperations {
-  fixture: IntegrationProviderItem[];
-  allowFixture: boolean;
   fetchImpl: GmailFetch | undefined;
   scope: GmailScope;
   getNowMs: (() => number) | undefined;
@@ -76,9 +46,6 @@ interface GmailProviderOperations {
 }
 
 export function createGmailProvider(opts?: {
-  fixture?: IntegrationProviderItem[];
-  /** Explicitly allow deterministic fixture responses (tests only). */
-  allowFixture?: boolean;
   authRef?: string;
   /** Direct access token for tests / env (not stored on Item) */
   accessToken?: string;
@@ -94,8 +61,6 @@ export function createGmailProvider(opts?: {
   /** Host-owned OAuth refresh boundary for a connection's tokens. */
   resolveUsableToken?: (input: { control: ConnectorCallControl; fetchImpl?: GmailFetch; nowMs?: number }) => Promise<GmailUsableTokenResult>;
 }): IntegrationProviderPort {
-  const fixture = opts?.fixture ?? FIXTURE_MAIL;
-  const allowFixture = opts?.allowFixture ?? false;
   const authRef = opts?.authRef;
   const scope = normalizeGmailScope(opts?.scope);
   const envToken = opts?.accessToken;
@@ -117,7 +82,7 @@ export function createGmailProvider(opts?: {
     return opts?.resolveUsableToken?.({ control, fetchImpl, nowMs: getNowMs?.() }) ?? { ok: false, status: "none" };
   };
 
-  const operations: GmailProviderOperations = { fixture, allowFixture, fetchImpl, scope, getNowMs, resolveUsable, ...(opts?.fetchForCall ? { fetchForCall: opts.fetchForCall } : {}) };
+  const operations: GmailProviderOperations = { fetchImpl, scope, getNowMs, resolveUsable, ...(opts?.fetchForCall ? { fetchForCall: opts.fetchForCall } : {}) };
   return {
     type: "gmail",
     health: checkGmailHealth.bind(undefined, operations),
@@ -142,10 +107,7 @@ async function checkGmailHealth(operations: GmailProviderOperations, control: Co
     if (usable.status === "needs_auth") {
       return { ok: false, status: "needs_auth", message: usable.message, action: usable.action };
     }
-    if (!operations.allowFixture) {
-      return { ok: false, status: "disconnected", message: "Gmail credentials missing", action: catalogAction("catalog.error.connect") };
-    }
-    return { ok: true, status: "mock", message: "Fixture mode - authorize Gmail in Settings wizard", action: "Sources → Gmail OAuth or paste token / MOLIS_WORK_GMAIL_ACCESS_TOKEN" };
+    return { ok: false, status: "disconnected", message: "Gmail credentials missing", action: catalogAction("catalog.error.connect") };
   }
   if (!fetchImpl) return { ok: true, status: "connected", message: "Token bound (fetch unavailable)" };
   try {
@@ -178,8 +140,7 @@ async function syncGmail(operations: GmailProviderOperations, { cursor, mode }: 
   await control.beforeEffect(); control.current();
   if (!usable.ok) {
     if (usable.status === "needs_auth") return liveFailure("needs_auth", usable.message, { action: usable.action });
-    if (!operations.allowFixture) return liveFailure("needs_auth", "Gmail credentials missing", { action: catalogAction("catalog.error.connect") });
-    return fixtureSuccess(operations.fixture);
+    return liveFailure("needs_auth", "Gmail credentials missing", { action: catalogAction("catalog.error.connect") });
   }
   if (!fetchImpl) return safeFetchUnavailableFailure();
   const baseDecision = decideGmailSyncFromCursor(mode === "rebuild_cursor" ? null : cursor);

@@ -6,11 +6,11 @@
     "monday.task.create": "monday · 新建任务",
     "monday.task.create.help": "在指定的 monday 看板中新建任务。",
     "monday.task.update": "monday · 修改任务",
-    "monday.task.update.help": "用文本值修改 monday 任务的名称、状态、负责人或日期列。",
+    "monday.task.update.help": "用文本值修改 monday 任务的一列。列写 name，或「列出看板的列」给出的 ID。",
     "monday.task.comment": "monday · 评论任务",
     "monday.task.comment.help": "在指定的 monday 任务下发表评论。",
     "monday.connection.auth-help": "monday.com 个人 API token。官方要求 Authorization 头直接放 token，不要加 Bearer。",
-    "monday.connection.inbound": "Feed 拉看板与工作流",
+    "monday.connection.inbound": "Feed 读取看板列表",
     "monday.connection.summary": "看板与工作流。",
     "monday.connection.token-label": "monday.com API Token",
     "monday.guide.mcp-link": "查看 monday 官方 MCP",
@@ -27,6 +27,8 @@
     "monday.task.read.help": "按 ID 读取 monday 任务和评论。",
     "monday.does.things": "任务",
     "monday.does.writes": "建任务、修改、评论",
-    "monday.does.watches": "任务更新"
+    "monday.does.watches": "看板列表",
+    "monday.board.columns": "monday · 列出看板的列",
+    "monday.board.columns.help": "列出 monday 看板的列和修改时要用的 ID。"
   }
 }

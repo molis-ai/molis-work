@@ -12,6 +12,7 @@ import { aimAt, openWork, putInput, readWork, seedWork, sendBarrier, sendBrowser
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { issueModel, type IssueModelBehavior } from "./fixtures/issue-model.js";
 import { serveTestHost } from "./fixtures/test-home.js";
+import { untilPasses } from "./fixtures/until-passes.js";
 
 const chrome = sharedGoalChrome();
 import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
@@ -891,7 +892,7 @@ test("91-3: answering a parked question on a streamed work surfaces transient af
           });
           id = sent.work.work_id;
           const read = () => server.web.get<AssistantWorkView>(`/api/assistant/works/${id}`);
-          await t.waitFor(async () => assert.equal((await read()).work.state, "waiting-input"), { timeout: 15_000 });
+          await untilPasses(async () => assert.equal((await read()).work.state, "waiting-input"), { timeout: 15_000 });
         } finally { await server.close(); }
       } finally { await host.close(); }
       // Disable the model after parking the question so automatic continuation fails with a specific refusal reason.

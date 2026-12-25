@@ -1,6 +1,7 @@
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { pageText } from "./fixtures/page-text.js";
 import { WORKBENCH_LANGUAGES } from "@molis-ai/molis-work-app-workbench";
+import { createPrologueSubagents } from "../horizontal/agent-host/dist/adapters/prologue-subagents.js";
 import { childPromptDelivery, childTail } from "../horizontal/agent-host/dist/adapters/prologue-round-children.js";
 import { TASKBOARD_PROMPT } from "../horizontal/agent-host/dist/run-prompts.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
@@ -21,7 +22,7 @@ import { createRequire } from "node:module";
 import { AgentHost, AgentReviewQueue, PARKED_ANSWER, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { waitForSubagentChange } from "@molis-ai/molis-work-service-agent-host/testing";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
-import { CONVERSATION_CHILD_HOST_TOOLS, CONVERSATION_HOST_TOOLS, SUBAGENT_HOST_TOOLS, type AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { CONVERSATION_CHILD_HOST_TOOLS, CONVERSATION_HOST_TOOLS, HELPER_ROLE_ID, SUBAGENT_HOST_TOOLS, type AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { AgentConversationBoardView, AgentSubagentCommand, AgentSubagentControl, AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { skillAutoChars } from "@molis-ai/molis-work-contracts/services/skills";
@@ -611,6 +612,100 @@ test("a gateway subagent's first run binds its own action session and keeps writ
 
     assert.deepEqual(f.errors, []);
   } finally { await f.close(); }
+});
+
+// The child's phase is replayed from its own events, and none of them says that the person decided.
+test("a child goes back to running as soon as nothing of it waits for the person, before its next event", { timeout: 60_000 }, async () => {
+  const saving = Promise.withResolvers<void>(), thinking = Promise.withResolvers<void>();
+  const written: string[] = [];
+  let childCalls = 0, parentCalls = 0;
+  const action: ActionView = { capability_id: "fixture.save", operation: "command", action: { title: "Save", description: "Save a note", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } },
+    provider: { provider_id: "fixture", kind: "plugin", title: "Fixture" }, availability: { available: true } };
+  const client: AgentActionClient = { discover: async () => [action], budgetSkills: () => {}, invoke: async (_ref, input) => {
+    const { text } = input as { text: string };
+    if (text === "first") await saving.promise;
+    written.push(text); return { saved: true };
+  } };
+  const save = (text: string) => ({ name: "change-capability", input: { capability_id: "fixture.save", provider_id: "fixture", input: { text } } });
+  const f = await fixture(async body => {
+    if (userTexts(body).some(one => one.startsWith("TWO_NOTES"))) {
+      childCalls++;
+      if (childCalls === 1) return reply(save("first"));
+      if (childCalls === 2) { await thinking.promise; return reply(save("second")); }
+      return reply(undefined, "The notes were saved.");
+    }
+    if (++parentCalls > 1) return reply(undefined, "The child is handling the notes.");
+    const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0]; assert.ok(character);
+    return reply({ name: "dispatch-subagent", input: { instruction: "TWO_NOTES: save them.", tools: [], character, idempotencyKey: "two-notes", background: true } });
+  });
+  try {
+    const manifest: AgentManifest = { roles: [{ role_id: "parent", name: "Parent", execution: "operate", host_tools: [...CONVERSATION_HOST_TOOLS, ...SUBAGENT_HOST_TOOLS], prompts: [] }], subagents: { parent_role_ids: ["parent"], roles: [{ role_id: "child", name: "Child", execution: "operate", host_tools: [...CONVERSATION_CHILD_HOST_TOOLS] }] } };
+    const session = await f.adapter.createSession({ ...owner, title: "Notes", role_id: "parent" });
+    const parent = await f.host.start("prologue", { ...owner, session, role_id: "parent", task: "Have two notes saved.", action_gateway: true },
+      { manifest, prompts: [agentPrompt("child", "Save the notes.")], authorizedDirectories: [], actions: async () => client });
+    const port = f.adapter.subagents!;
+    const pending = () => f.host.reviews.list(owner.project_id, "pending").filter(one => one.run?.session_id !== session.session_id);
+    const waiting = async (count: number) => {
+      for (const deadline = Date.now() + 25_000; pending().length !== count;) {
+        assert.deepEqual(f.errors, []); assert.ok(Date.now() < deadline, `${count} approvals expected: ${JSON.stringify(pending())}`);
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      return pending();
+    };
+    const approve = async (item: ReturnType<typeof pending>[number]) => assert.equal((await f.host.reviews.respond({ review_id: item.review_id, version: item.reference.version, actor_id: owner.actor_id, decision: "approve" })).status, "approved");
+    const [first] = await waiting(1);
+    const id = (await port.list(parent.ref))[0]!.subagent_id, read = () => port.conversation!(parent.ref, id);
+    assert.equal((await read()).phase, "awaiting-review"); assert.equal((await read()).approvals.length, 1);
+
+    // What was approved takes its time and says nothing meanwhile: whoever follows the child hears it from the decision itself.
+    const before = await waitForSubagentChange(port, parent.ref, id, null, 0);
+    let looked = 0;
+    const following = { subscribe: port.subscribe!, conversation: async (...of: Parameters<NonNullable<typeof port.conversation>>) => { const view = await port.conversation!(...of); looked++; return view; } };
+    const changed = waitForSubagentChange(following, parent.ref, id, before.version, 20_000), since = Date.now();
+    while (!looked) await new Promise(resolve => setImmediate(resolve));
+    await approve(first!);
+    assert.equal((await changed).view.phase, "running");
+    assert.ok(Date.now() - since < 10_000, "told by the decision, not by the end of the wait");
+    assert.deepEqual(written, []);
+    assert.deepEqual((await read()).approvals, []);
+    assert.equal((await read()).child.state, "running");
+
+    saving.resolve();
+    await f.until(() => childCalls === 2);
+    assert.equal((await read()).phase, "running", "the model has not answered yet");
+    thinking.resolve();
+    const [second] = await waiting(1);
+    assert.equal((await read()).phase, "awaiting-review", "it asks again");
+    await approve(second!);
+    await f.until(async () => (await read()).phase === "completed");
+    assert.deepEqual(written, ["first", "second"]);
+    assert.deepEqual(f.errors, []);
+  } finally { saving.resolve(); thinking.resolve(); await f.close(); }
+});
+
+// The runtime asks for writes one at a time, so what a child has several of is put to the projection itself.
+test("a child waits for the person until the last thing it asked is decided, and one whose outcome is to be checked never looks under way", async () => {
+  const ref = <Kind extends string>(kind: Kind, id: string) => ({ kind, id, revision: 1 as const });
+  const parentRef = { runtime_id: "prologue", session_id: "parent", run_id: "parent-run" };
+  const asked = [["one", "effect-approval"], ["two", "effect-approval"], ["question", "questionnaire"]] as const;
+  const events = asked.map(([id, kind], seq) => kind === "effect-approval" ? { type: "awaiting-approval", seq, pendingRef: ref("pending", id), effectRef: ref("effect", id), why: "" }
+    : { type: "awaiting-input", seq, pendingRef: ref("pending", id), kind, why: "" });
+  const phase = async (state: string, open: readonly string[], unconfirmed = false) => {
+    const child = { ref: ref("subagent", "child"), session: ref("session", "child-session"), run: ref("run", "child-run"), parentSession: ref("session", "parent"), parentRun: ref("run", "parent-run"), state,
+      ...(unconfirmed ? { queued: "slot" } : {}) };
+    const runtime = { subagents: { list: () => [child] }, sessions: { inspectRecovery: async () => {}, open: async () => ({ ref: child.session, terminalRuns: async () => [], readRunProgress: async () => events, inputQueue: async () => ({ queued: [] }) }) },
+      effects: { pendings: { readByOrigin: async () => asked.map(([id, kind]) => ({ ref: ref("pending", id), kind, state: open.includes(id) ? "open" : "settled" })) } } };
+    const role = { role_id: HELPER_ROLE_ID, name: "Helper", execution: "operate", host_tools: [], prompts: [] };
+    const port = createPrologueSubagents(runtime as never, async () => ({ path: null, roles: [[HELPER_ROLE_ID, role as never]] }),
+      { inputs: { supplement: () => undefined }, unconfirmedQueues: new WeakSet(unconfirmed ? [child as never] : []) });
+    return (await port.conversation!(parentRef, "child")).phase;
+  };
+  assert.equal(await phase("running", ["one", "two", "question"]), "awaiting-review");
+  assert.equal(await phase("running", ["two"]), "awaiting-review", "one of two approved");
+  assert.equal(await phase("running", ["question"]), "awaiting-input", "what is left is a question");
+  assert.equal(await phase("running", []), "running");
+  assert.notEqual(await phase("reconcile-required", []), "running");
+  assert.equal(await phase("failed", [], true), "reconcile-required");
 });
 
 // SAI-06/08/09/10: original pending owner, normal-shutdown recovery with inherited and explicitly assigned workspaces.

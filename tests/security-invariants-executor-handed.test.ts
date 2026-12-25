@@ -360,12 +360,12 @@ test("C-09 S-executor-handed S-agent-handover a conversation another plugin took
 });
 
 test("S-partition-wake-scope a round handed over is begun for the work it was handed over for, so that what it changes is not taken for somebody else's", async t => {
-  const b = await bench(t), behind = [{ plugin_uuid: GIT, work: "run-7" }];
+  const b = await bench(t), pieces_of_work = [{ plugin_uuid: GIT, work: "run-7" }];
   b.works.set("w", new AbortController());
   await b.run();
-  await b.run({ request_id: "check:9002" }, { pieces_of_work: behind });
-  await b.run({ request_id: "check:9003" }, { principal: { kind: "workflow", workflow_id: "w" }, pieces_of_work: behind } as never);
-  assert.deepEqual(b.world.starts, [{ plugin_id: CODER }, { plugin_id: CODER, behind }, { plugin_id: CODER, alone: true, behind }]);
+  await b.run({ request_id: "check:9002" }, { pieces_of_work });
+  await b.run({ request_id: "check:9003" }, { principal: { kind: "workflow", workflow_id: "w" }, pieces_of_work } as never);
+  assert.deepEqual(b.world.starts, [{ plugin_id: CODER }, { plugin_id: CODER, pieces_of_work }, { plugin_id: CODER, alone: true, pieces_of_work }]);
 });
 
 test("C-09 S-executor-handed of the rounds that are to end, one that runs is stopped whatever became of the others, and one a restart cut off is closed unless something is left to check", async () => {

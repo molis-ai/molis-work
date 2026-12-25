@@ -8,8 +8,8 @@ import type { AssistantStore, StoredWork } from "./assistant-store.js";
 export interface PersonActions {
   discover(): Promise<readonly ActionView[]>;
   discoverOne?(reference: ActionReference): Promise<ActionView | undefined>;
-  /** `for_model`: what it answers goes to a model, so a piece the person keeps from AI is refused (`answersModel`). */
-  invoke(reference: ExactActionReference, input: unknown, as?: Pick<ActionCallContext, "for_model">): Promise<unknown>;
+  /** `for_model`: what it answers goes to a model, so a piece the person keeps from AI is refused (`answersModel`); `audit_actor_id` says whose reading it was. */
+  invoke(reference: ExactActionReference, input: unknown, as?: Pick<ActionCallContext, "for_model" | "audit_actor_id">): Promise<unknown>;
 }
 
 /** An authenticated click in the workbench, held only while that request still counts. */

@@ -204,6 +204,8 @@ export function createPluginArtifactClient(input: Omit<PluginArtifactOperationsI
   actions: { registry: ActionRegistryPort; client: SyncActionClient; project_id: string };
   context: PluginStartContext;
   plugin_caller: HostPluginCaller;
+  /** Whether what is read now answers a model, by the call the plugin's code runs in (`answersModel`). */
+  forModel?(): Pick<ActionCallContext, "for_model">;
 }): { client: PluginArtifactClient; process: PluginProcessItemClient; dispose(): void } {
   const { context, actor_id, manifest } = input;
   if (manifest.plugin_uuid !== context.plugin_id) {
@@ -263,7 +265,7 @@ export function createPluginArtifactClient(input: Omit<PluginArtifactOperationsI
   const invoke = (definition: ActionDefinition | undefined, value: unknown) => {
     if (!definition) throw pluginArtifactErrors.plugin_denied("Undeclared artifact permission", { key: "common.error.forbidden" });
     context.requireGrant(definition.action.permissions[0]!);
-    return input.actions.client.invokeSync(caller, definition, value);
+    return input.actions.client.invokeSync({ ...caller, ...input.forModel?.() }, definition, value);
   };
   return { dispose, client: {
     read: value => invoke(read, referenceInput(value)) as ReturnType<PluginArtifactClient["read"]>,
@@ -297,7 +299,7 @@ function action<Operation extends keyof typeof pluginArtifactContracts>(operatio
   return createActionDefinition<InferActionInput<typeof pluginArtifactContracts[Operation]["input"]>>(operation, read ? "query" : "local_write", {
     title, title_text, description: "使用当前安装实例的类型合同和生产者身份访问成果",
     audiences: ["plugin"], permissions: [read ? "artifact:read" : "artifact:write"], subject_kinds: ["artifact"],
-    input_schema: contract.input, output_schema: contract.output,
+    input_schema: contract.input, output_schema: contract.output, ...(operation === "read" || operation === "own" ? { input_subject: { id: "version_uuid" } } : {}),
   });
 }
 

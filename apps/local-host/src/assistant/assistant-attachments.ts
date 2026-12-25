@@ -537,7 +537,7 @@ function personReaders(picked: readonly AssistantMaterial[], scope: Required<Pic
     async owner({ ref }, index) {
       if (ref.pin.mode !== "current" || ref.range) throw assistantErrors.unsupported("Only current full text is supported", { key: "workbench.assistant.error.current-text-only" });
       const material = picked[index]!, directory = await (readers ??= discover());
-      const found = directory && await readWorkSubject(scope.project_ref.project_id, directory.actions, directory.views, ref.subject.kind, ref.subject.id, "model", material.source);
+      const found = directory && await readWorkSubject(scope.project_ref.project_id, directory.actions, directory.views, ref.subject.kind, ref.subject.id, {}, material.source);
       if (found === "missing") throw assistantErrors.not_found("Selected source is missing", { key: "workbench.assistant-reference.missing", args: { title: material.title } });
       if (!found || found === "moved") throw assistantErrors.scope("Selected source cannot be resolved in this project", { key: "workbench.assistant-source.unavailable" });
       return found;

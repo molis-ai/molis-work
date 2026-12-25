@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
-import { ActionError, isSearchEntriesSource, isSubjectReader, SUBJECT_STATE_TYPE, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, isSearchEntriesSource, isSubjectReader, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { knowledgeActions, knowledgeManageActions, type KnowledgeReceiptsResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { searchActions } from "@molis-ai/molis-work-contracts/services/search";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ARTIFACT_ACTIONS } from "@molis-ai/molis-work-module-artifacts";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
+import { aiReadingAuthority } from "@molis-ai/molis-work-service-knowledge";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assistant-model.js";
@@ -103,18 +104,164 @@ for (const road of ["dependencies", "directory"] as const) test(`a plugin asked 
   assert.ok((await me(relay, { document: secret.id })).text.includes(SECRET), "for the person it reads as before");
 });
 
-test("every shipped reading action open to AI says which object it reads, so that one kept from AI is refused by it", () => {
+/**
+ * Queries open to AI that name a thing which is not an object of theirs, and what it is. Whatever else takes an id says that the object it
+ * reads is there (`input_subject`, or `id`), so a kept one is refused by it with the platform's own sentence.
+ */
+const ELSEWHERE: Readonly<Record<string, string>> = {
+  "ppt.charts.read": "a table of another plugin", "artifacts.references.open": "a file's path in the project's folder", "artifacts.subject.embeds": "the object whose links are asked for",
+  "feed.rules.preview": "a source to try a filter on", "diff.state": "a fixed version, which it reads through the platform's artifacts", "goals.tree.read": "a proposal", "coding.state": "a folder", "coding.artifacts.list": "a version, for a list", "pages.generations.get": "a generation",
+  "cognia.workspace.get": "a domain and a source to list by", "cognia.material.search": "a domain and a source to search in",
+};
+test("every shipped query open to AI that takes an object's id says so, optional ones included", () => {
   const actions = [...PAGE_REGISTRATIONS.flatMap(({ manifest }) => manifest.actions ?? []), ...ARTIFACT_ACTIONS];
   const listed = new Set(actions.filter(({ action }) => isSearchEntriesSource(action)).flatMap(({ action }) => action.subject_kinds));
-  /** Named by something else than the object: another owner's table, a file path in the project's folder. */
-  const elsewhere = new Set(["ppt.charts.read", "artifacts.references.open", "artifacts.subject.embeds", "feed.rules.preview"]);
   const silent = actions.filter(({ capability_id, operation, action }) => {
-    if (operation !== "query" || elsewhere.has(capability_id) || !action.audiences.some(one => one === "agent" || one === "mcp") || !action.subject_kinds.some(kind => listed.has(kind))) return false;
-    const required = ((action.input_schema as { required?: readonly string[] }).required ?? []).filter(field => field !== "request_id" && /(^|_)id$|^reference$/.test(field));
-    if (!required.length || isSubjectReader(action) || action.output_type === SUBJECT_STATE_TYPE) return false;
-    return !action.input_subject && !(required.includes("id") && action.subject_kinds.length === 1);
+    if (operation !== "query" || !action.audiences.some(one => one === "agent" || one === "mcp") || !action.subject_kinds.some(kind => listed.has(kind))) return false;
+    const names = Object.keys((action.input_schema as { properties?: object }).properties ?? {}).filter(field => !/^(?:request|slot|run|version|proposal)_id$/.test(field) && /(^|_)id$|^reference$/.test(field));
+    if (!names.length || isSubjectReader(action) || action.output_type === SUBJECT_STATE_TYPE) return false;
+    return !action.input_subject && !(names.includes("id") && action.subject_kinds.length === 1) && !Object.hasOwn(ELSEWHERE, capability_id);
   }).map(item => item.capability_id);
   assert.deepEqual(silent, []);
+});
+
+/** One object of each kind that a project lists and a test can make, each with a word of its own that nothing else says. */
+async function oneOfEach(run: (capability: string, input: unknown) => Promise<unknown>) {
+  const today = new Date().toISOString().slice(0, 10), later = new Date(Date.now() + 3 * 86_400_000).toISOString().replace(/\.\d+Z$/, "+00:00");
+  const at = (value: unknown, path: string) => path.split(".").reduce<unknown>((node, key) => (node as Record<string, unknown>)[key], value) as string;
+  const category = at(await run("jelly.category.save", { name: "工作", color: "#112233", sort_index: 1 }), "category.id");
+  const made: { kind: string; id: string; word: string }[] = [];
+  for (const [kind, word, capability, input, id] of [
+    ["pages_document", "KEPTPAGE", "pages.create", { title: "页甲", body: body("KEPTPAGE") }, "document.id"],
+    ["goal", "KEPTGOAL", "goals.create", { title: "目标乙", outcome: "KEPTGOAL", why: "KEPTGOAL", idempotency_key: randomUUID() }, "goal.goal_id"],
+    ["jelly_item", "KEPTEVENT", "jelly.item.create", { item: { id: randomUUID(), title: "谈薪", kind: "event", category_id: category, notes: "KEPTEVENT", start_date: today, end_date: today, is_all_day: true } }, "item.id"],
+    ["jelly_note", "KEPTNOTE", "jelly.note.save", { title: "笔记", body: "KEPTNOTE", day: today }, "note.id"],
+    ["schedule_task", "KEPTSCHEDULE", "schedule.tasks.create", { title: "提醒", instructions: "KEPTSCHEDULE", at: later }, "item.id"],
+    ["todo_item", "KEPTTODO", "todo.items.create", { title: "待办", notes: "KEPTTODO", planned_date: today }, "item.id"],
+    ["risk", "KEPTRISK", "risk.create", { title: "风险", statement: "KEPTRISK", impact: "high", likelihood: "high" }, "risk.risk_id"],
+    ["lingguang_spark", "KEPTSPARK", "lingguang.create", { title: "灵光", body: "KEPTSPARK" }, "spark.id"],
+    ["cognia_material", "KEPTMATERIAL", "cognia.material.create", { title: "材料", body: "KEPTMATERIAL" }, "material.id"],
+    ["feed_item", "KEPTFEED", "feed.content.receive", { title: "消息", body: "KEPTFEED", request_id: randomUUID() }, "subject.id"],
+    ["artifact", "KEPTARTIFACT", "artifacts.import.file", { source: "file", filename: "salary.md", content: "# x\n\nKEPTARTIFACT" }, "version_uuid"],
+  ] as const) made.push({ kind, word, id: at(await run(capability, input), id) });
+  return made;
+}
+
+test("no query open to AI answers with a word of an object kept from it, however it is asked", { timeout: 240_000 }, async t => {
+  const f = await serveHomeRuntime(t);
+  const project = await f.project("全部", [...new Set(PAGE_REGISTRATIONS.map(({ manifest }) => manifest.plugin_uuid))]);
+  const client = f.host.actionClient(project.reference), person = await f.host.localPersonContext(project.reference);
+  const agent: ActionCallContext = { ...person, actor_id: "agent:assistant", audience: "agent", principal: { kind: "assistant" }, locale: "zh" };
+  const made = await oneOfEach((capability_id, input) => Promise.resolve(client.invoke(person, { capability_id } as never, input as never)));
+  for (const { kind, id } of made) {
+    await untilSetup(async () => {
+      const { cards } = await client.invoke(person, knowledgeManageActions.cards, { subjects: [{ kind, id }] }) as { cards: unknown[] };
+      return cards.length ? cards : undefined;
+    }, `${kind} is listed`);
+    await client.invoke(person, knowledgeManageActions.exclude, { subject: { kind, id }, excluded: true });
+  }
+  const now = new Date(), day = now.toISOString().slice(0, 10), instants = { from: new Date(+now - 86_400_000), to: new Date(+now + 7 * 86_400_000), now };
+  const told = new Set<string>(), broken = new Set<string>();
+  let asked = 0;
+  for (const { capability_id, provider, operation, action, availability } of await client.discover(agent)) {
+    if (operation !== "query" || !availability.available || action.account || action.owner_only) continue;
+    const { properties = {}, required = [] } = action.input_schema as { properties?: Record<string, { pattern?: string }>; required?: readonly string[] };
+    const base: Record<string, unknown> = {}, names: string[] = [];
+    let askable = true;
+    for (const [field, schema] of Object.entries(properties)) {
+      const needed = required.includes(field);
+      if (/(^|_)ids?$/.test(field) && field !== "request_id" || ["reference", "subject", "subjects"].includes(field)) names.push(field);
+      else if (field === "with_content") base[field] = true;
+      else if (!needed) continue;
+      else if (field === "cursor") base[field] = null;
+      else if (field === "limit") base[field] = 50;
+      else if (field in instants) base[field] = instants[field as keyof typeof instants].toISOString();
+      else if (field === "start" || field === "end") base[field] = schema.pattern ? day : now.toISOString();
+      else if (field === "request_id") base[field] = randomUUID();
+      else if (field === "query") base[field] = "KEPT";
+      else if (field === "fields") base[field] = ["title", "status"];
+      else askable = false;
+    }
+    if (!askable) continue;
+    const inputs = names.some(name => required.includes(name)) ? [] : [base];
+    for (const name of names) for (const { kind, id } of made) {
+      if (names.some(other => other !== name && required.includes(other)) || name === "reference" && kind !== "artifact") continue;
+      inputs.push({ ...base, [name]: /ids$/.test(name) ? [id] : name === "reference" ? { version_uuid: id } : name === "subject" ? { kind, id } : name === "subjects" ? [{ kind, id }] : id });
+    }
+    for (const input of inputs) {
+      asked += 1;
+      const answer = await Promise.resolve(client.invoke(agent, { capability_id, provider_id: provider.provider_id }, input as never)).then(value => JSON.stringify(value) ?? "", (error: unknown) => {
+        // Nothing was named, so nothing kept was asked for: the rest of what it reads is still AI's to have.
+        if (input === base && error instanceof ActionError && error.code === "knowledge.excluded") broken.add(capability_id);
+        return "";
+      });
+      for (const { word } of made) if (answer.includes(word)) told.add(`${capability_id} ${Object.keys(input).join(",")} -> ${word}`);
+    }
+  }
+  assert.ok(asked > 200, `the sweep asked ${asked} questions`);
+  assert.deepEqual([...told], []);
+  assert.deepEqual([...broken], []);
+});
+
+test("only what is the kept object, or is said of it, leaves an answer: what merely points at it stays", () => {
+  const goal = { kind: "goal", id: "goal-kept" }, page = { kind: "pages_document", id: "page-kept" }, elsewhere = { kind: "pages_document", id: "page-other" };
+  const recorded: { chars: number; revision: string }[] = [];
+  const cards = {
+    get: (project: string, subject: { id: string }) => project === "p" && [goal.id, page.id].includes(subject.id) ? { excluded: true, revision: "card" } as never : subject.id === "read" ? { excluded: false, revision: "card" } as never : null,
+    excluded: (project: string) => project === "p" ? [goal, page] : [elsewhere], addReceipt: (receipt: { chars: number; revision: string }) => { recorded.push(receipt); },
+  };
+  const agent: ActionCallContext = { actor_id: "agent", project_id: "p", audience: "agent", principal: { kind: "assistant" }, permissions: [] };
+  const given = (action: Partial<ActionDefinition["action"]>, result: unknown, input: unknown = {}, operation: "query" | "command" = "query") => {
+    const authority = aiReadingAuthority(cards, agent, { capability_id: "x", operation, action: { title: "x", description: "x", kind: "query", subject_kinds: [], audiences: ["agent"], permissions: [], input_schema: {}, ...action } as ActionDefinition["action"] }, input)!;
+    authority.assertCurrent();
+    return authority.deliver!(result);
+  };
+  // A task has an id of its own; the goal it is for is only what it points at. An event has none: it is told of its subject.
+  const tasks = { items: [{ id: "task", kind: "task", subject: goal, instructions: "stays" }, { id: page.id, kind: "event", notes: "goes" }] };
+  assert.deepEqual(given({ subject_kinds: ["pages_document"], result_items: { list: "items", id: "id" } }, tasks), { items: [tasks.items[0]] });
+  assert.deepEqual(given({ subject_kinds: ["schedule_task"] }, { events: [{ event_id: "e", subject: goal, title: "goes" }, { event_id: "f", subject: { kind: "goal", id: "g" }, title: "stays" }] }),
+    { events: [{ event_id: "f", subject: { kind: "goal", id: "g" }, title: "stays" }] });
+  // Wherever it is: deep in the answer, wrapped in an entry, in a field of its own. A bare reference says nothing and stays.
+  assert.deepEqual(given({ subject_kinds: ["goal"] }, { board: { columns: [{ name: "a", goals: [{ goal_id: goal.id, title: "goes" }, { goal_id: "g", title: "stays" }] }], active: { goal_id: goal.id, title: "goes" } }, due: [{ late: true, item: { id: goal.id, title: "goes" } }], points_at: goal }),
+    { board: { columns: [{ name: "a", goals: [{ goal_id: "g", title: "stays" }] }], active: null }, due: [], points_at: goal });
+  // A hit of another project is kept back there, not here.
+  assert.deepEqual(given({}, { hits: [{ hit_id: "1", project_id: "q", subject: elsewhere }, { hit_id: "2", project_id: "p", subject: elsewhere }] }), { hits: [{ hit_id: "2", project_id: "p", subject: elsewhere }] });
+  const untouched = { items: [{ goal_id: "g" }] };
+  assert.equal(given({ subject_kinds: ["goal"] }, untouched), untouched, "an answer that holds nothing kept is handed over as it is");
+  for (const operation of ["query", "command"] as const) assert.throws(() => given({ subject_kinds: ["goal"], input_subject: { id: "goal_id" } }, {}, { goal_id: goal.id }, operation), kept);
+  // Only text that was handed over is a reading, at the revision it was read at. A name, a list or a command is none.
+  assert.equal(recorded.length, 0);
+  const reader = { subject_kinds: ["pages_document"], input_type: SUBJECT_REFERENCE_TYPE, output_type: SUBJECT_CONTEXT_TYPE };
+  given(reader, { subject: { kind: "pages_document", id: "read" }, revision: "7", title: "t", content: "four" }, { subject_id: "read" });
+  given(reader, { subject: { kind: "pages_document", id: "read" }, revision: "7", title: "t", content: "f" }, { subject_id: "read", page_size: 1 });
+  given({ subject_kinds: ["pages_document"], result_items: { list: "items", id: "id" } }, { items: [] }, { id: "read" });
+  given({ subject_kinds: ["pages_document"] }, { document: { id: "read", version: 9 } }, { id: "read" });
+  given({ subject_kinds: ["pages_document"] }, { document: { id: "read", version: 10 } }, { id: "read" }, "command");
+  assert.deepEqual(recorded.map(({ chars, revision }) => [chars, revision]), [[4, "7"], [0, "9"]]);
+});
+
+test("a goal's deliverables are listed to AI though one of them is kept from it: that one stands there without its title", { timeout: 90_000 }, async t => {
+  const f = await serveHomeRuntime(t), project = await f.project("交付", [builtinPluginUuid("goals")]);
+  const client = f.host.actionClient(project.reference), person = await f.host.localPersonContext(project.reference);
+  const run = async (caller: ActionCallContext, capability_id: string, input: unknown) => await client.invoke(caller, { capability_id } as never, input as never) as Record<string, never>;
+  const imported = async (name: string) => (await run(person, "artifacts.import.file", { source: "file", filename: `${name}.md`, content: `# ${name}` })).version_uuid as string;
+  const [keptId, openId] = [await imported("薪酬"), await imported("日历")];
+  const goal_id = ((await run(person, "goals.create", { title: "目标", outcome: "o", why: "w", idempotency_key: randomUUID() })).goal as { goal_id: string }).goal_id;
+  for (const version_uuid of [keptId, openId]) await run(person, "goals.deliverables.add", { goal_id, reference: { version_uuid } });
+  await untilSetup(async () => (await client.invoke(person, knowledgeManageActions.cards, { subjects: [{ kind: "artifact", id: keptId }] }) as { cards: unknown[] }).cards.length || undefined, "the version is listed");
+  await client.invoke(person, knowledgeManageActions.exclude, { subject: { kind: "artifact", id: keptId }, excluded: true });
+  const listed = (await run({ ...person, actor_id: "agent:assistant", audience: "agent", principal: { kind: "assistant" } }, "goals.deliverables.list", { goal_id })).items as { reference: { version_uuid: string }; title: string | null }[];
+  assert.deepEqual(new Map(listed.map(item => [item.reference.version_uuid, item.title === null])), new Map([[keptId, true], [openId, false]]));
+});
+
+test("AI changes nothing of a document kept from it, whose answer would hold it; the person does as before", { timeout: 90_000 }, async t => {
+  const { me, agent, secret, open, exclude } = await world(t);
+  await exclude(true);
+  const change = { id: secret.id, starred: true, read_version: secret.version };
+  await assert.rejects(agent(pagesActions.update, change), kept);
+  assert.equal((await me(pagesActions.get, { id: secret.id })).document.version, secret.version, "nothing was written");
+  assert.equal((await me(pagesActions.update, change)).document.starred, true);
+  assert.equal((await agent(pagesActions.update, { id: open.id, starred: true, read_version: open.version })).document.starred, true, "and it goes on with the others");
 });
 
 test("the Assistant is not given a document kept from AI, neither as the one open beside it nor as one picked with @", { timeout: 90_000 }, async t => {
@@ -155,6 +302,8 @@ test("the Assistant is not given a document kept from AI, neither as the one ope
   assert.ok(!said().includes("三个月"), "no request to the model carries a word of it");
   assert.ok(said().includes("The person keeps this from AI."), "the round is told that it is kept back, not that it is empty");
   assert.equal((await receipts()).total, 0);
-  assert.ok((await receipts(other)).total > 0, "what the Assistant did read beside the message is on the record");
+  const read = await receipts(other);
+  assert.ok(read.total > 0, "what the Assistant did read beside the message is on the record");
+  assert.ok(read.receipts.every(receipt => receipt.agent?.startsWith("assistant:")), "as the Assistant's reading, not the person's");
   assert.equal((await me(pagesActions.get, { id: open.id })).document.id, open.id);
 });

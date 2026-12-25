@@ -467,7 +467,7 @@ async function readObjects(store: WorkReadsStore, ports: AssistantServicePorts, 
   return Promise.all(relations.map(async (relation): Promise<AssistantWorkObject> => {
     const base = { relation: relation.relation, subject: { kind: relation.object.kind, id: relation.object.id }, recorded_revision: relation.object.revision, recorded_at: relation.recorded_at };
     // Only a handover asks for the text (`capture`), and it is for the model that takes the work over.
-    const result = actions && await readWorkSubject(workPartition(work), actions, views, relation.object.kind, relation.object.id, capture ? "model" : "person")
+    const result = actions && await readWorkSubject(workPartition(work), actions, views, relation.object.kind, relation.object.id, capture ? { work_id: work.work_id } : "person")
       .catch((error: unknown) => { if (keptFromAi(error)) return null; throw error; });
     if (result && typeof result !== "string") {
       const { context } = result;

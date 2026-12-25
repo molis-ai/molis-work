@@ -160,6 +160,7 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
   createActionDefinition<InferActionInput<S>, O>(`cognia.${name}`, operation, { title, description,
     ...(operation === "query" ? {} : { invalidates: writeTopics(name) }),
     ...(name === "material.create" || name === "material.update" || name === "draft.save" ? { result_subject: { id: "material.id", revision: "version" } } : ABOUT_NO_MATERIAL.has(name) ? { result_subject: false as const } : {}),
+    ...(operation === "query" && (input.properties as Readonly<Record<string, unknown>> | undefined)?.material_id ? { input_subject: { id: "material_id" } } : {}),
     ...(execution ? { execution } : {}), scope: "project", audiences, permissions, subject_kinds: ["cognia_material"], input_schema: input, output_schema: output, ...(concurrent ? { scheduling: "concurrent" } : {}), ...(required_actions ? { required_actions } : {}) });
 
 type Summary = Omit<Material, "body" | "frontmatter"> & { excerpt: string };

@@ -326,7 +326,7 @@ export interface ServiceSelection {
 
 export interface ActionInputAuthority {
   assertCurrent(): void;
-  /** What the caller is given of a query's answer, asked once, right before it is handed over: the answer itself, or with things it may not see left out. */
+  /** What the caller is given of the answer, asked once, right before it is handed over: the answer itself, or with things it may not see left out. */
   deliver?(result: unknown): unknown;
   readonly selection?: ServiceSelection;
   open?(caller: ActionExecutionContext): ActionAccountClient;

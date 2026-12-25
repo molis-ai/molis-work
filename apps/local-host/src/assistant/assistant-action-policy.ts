@@ -329,7 +329,7 @@ export function assistantPersonActions(localHost: HostActionClients,
         discoverOne: async action => client.discoverOne(await context, action),
         invoke: async (action, input, as) => {
           if (!decision) return client.invoke({ ...await context, ...as }, action, input);
-          const caller = { ...await context, user_action: decision.entry };
+          const caller = { ...await context, ...as, user_action: decision.entry };
           await decision.beforeEffect();
           if (action.provider_id !== AUTOMATION_ADOPTION_PROVIDER_ID) return client.invoke(caller, action, input);
           assertPersonDecisionProject(caller.project_id, decision);

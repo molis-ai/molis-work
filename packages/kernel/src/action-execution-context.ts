@@ -400,7 +400,7 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
       }));
       const checked = (value: unknown) => {
         const answer = checkedResult(value);
-        return definition.operation === "query" && checkInputAuthority?.deliver ? requireSynchronous(checkInputAuthority.deliver(answer), "Input authority delivery must be synchronous") : answer;
+        return checkInputAuthority?.deliver ? requireSynchronous(checkInputAuthority.deliver(answer), "Input authority delivery must be synchronous") : answer;
       };
       // The call is settled by whoever dispatched it (ActionService.invoke / invokeSync), where refusals before this point are seen too.
       const result = runActionHandler(context, execution, () => executing, () => handler.handle(execution, checkDecision ? checkDecision.input : input));

@@ -257,7 +257,7 @@ export interface KnowledgeQuota { day: string; used_pieces: number; used_chars: 
 export interface KnowledgeCardMatch { subject: ActionSubject; field: "title" | "card" }
 /**
  * One time original text of a piece reached a caller (`knowledge.read`, lines found by `knowledge.grep`, or its owner's own reading action
- * answering a model): who, in which round, which revision, how much. Written only after the call is still current right before it (a cancelled or revoked call leaves none).
+ * answering a model): who, in which round, which revision, how much (`chars` 0: the whole piece in its owner's own form, whose length says nothing of the text). Written only after the call is still current right before it (a cancelled or revoked call leaves none).
  */
 export interface KnowledgeReadReceipt {
   project_id: string;

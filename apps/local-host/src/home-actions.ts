@@ -390,7 +390,8 @@ async function judgeHomeSubject(dock: HomeDockRuntime, caller: ActionExecutionCo
   const slot = dock.slot();
   if (!slot?.enabled) throw new ActionError("actions.binding_missing", "No home judgment rule is enabled", { text_key: "workbench.home.error.rule-missing" });
   const keys = judgmentRecommendationKeys(await dock.assertSubjectFits(subject, caller))!;
-  const context = await dock.resolve(subject, caller), request_id = randomUUID();
+  // Its text goes to the judgment's model: one the person keeps from AI is not judged.
+  const context = await dock.resolve(subject, { ...caller, for_model: true }), request_id = randomUUID();
   const offers = (await dock.prepareOffers(subject, caller, request_id)).filter(offer => keys.includes(offer.recommendation_key!));
   if (!offers.length) throw new ActionError("actions.subject_unavailable", "No action can be recommended for this subject", { text_key: "workbench.home.error.no-offers" });
   const state: HomeSubjectState = { ...context, request_id, offers };

@@ -329,7 +329,7 @@ export class AssistantRoundMaterials {
     const scope = await this.scopeDiscovery(work);
     if (!scope) return undefined;
     const { actions, views: offered } = scope;
-    const outcomeOf = (kind: string, id: string) => readWorkSubject(workPartition(work), actions, offered, kind, id, "model")
+    const outcomeOf = (kind: string, id: string, name_only?: true) => readWorkSubject(workPartition(work), actions, offered, kind, id, { work_id: work.work_id, ...(name_only ? { name_only } : {}) })
       .catch((error: unknown) => { if (keptFromAi(error)) return "kept" as const; throw error; });
     const contextOf = (outcome: Awaited<ReturnType<typeof outcomeOf>>): ActionSubjectContext | null => typeof outcome === "string" ? null : outcome?.context ?? null;
     const outcome = await outcomeOf(object.kind, object.id), context = contextOf(outcome);
@@ -341,7 +341,7 @@ export class AssistantRoundMaterials {
       if (moved) return JSON.stringify({ title: moved.title, moved_to: moved.to });
       return outcome === null && (!offered.length || findSubjectReaders(offered, object.kind).length) ? undefined : null;
     }
-    const attached = (await Promise.all((context.attached_to ?? []).map(async item => contextOf(await outcomeOf(item.kind, item.id))?.title ?? item.id)));
+    const attached = (await Promise.all((context.attached_to ?? []).map(async item => contextOf(await outcomeOf(item.kind, item.id, true))?.title ?? item.id)));
     const others = (await this.link.related(identity(work).project_id, { kind: object.kind, id: object.id })).filter(row => row.work_id !== work.work_id);
     const claimed = object.version === undefined ? null : String(object.version);
     return JSON.stringify({ title: context.title, kind: object.kind, id: object.id, revision: context.revision,
@@ -381,7 +381,7 @@ export class AssistantRoundMaterials {
       }
       const subject = opened.subject;
       const owner = material.source?.plugin_id ? { plugin_id: material.source.plugin_id } : undefined;
-      const readOutcome = await readWorkSubject(workPartition(work), actions, views, subject.kind, subject.id, "model", owner)
+      const readOutcome = await readWorkSubject(workPartition(work), actions, views, subject.kind, subject.id, { work_id: work.work_id }, owner)
         .catch((error: unknown) => { throw keptFromAi(error) ? unreadPick(title, error) : error; });
       if (readOutcome === "moved") {
         throw assistantErrors.invalid("Cannot verify reference", { key: "workbench.assistant-reference.cannot-check", args: { title } });

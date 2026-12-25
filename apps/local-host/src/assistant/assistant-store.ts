@@ -6,6 +6,7 @@ import { workReference } from "./assistant-service-shared.js";
 import path from "node:path";
 import { createPermissionService, memoryPermissionDatabase, type LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { activePermissionService, homePermissionServiceFor } from "../permission-host.js";
+import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { DispatchSlots } from "@molis-ai/molis-work-service-agent-host";
 import { AssistantSettingRecords } from "./assistant-setting-records.js";
 import { AssistantActionPolicies, AssistantPermissionTransitions, AssistantRequests, AssistantObservedStates } from "./assistant-requests.js";
@@ -370,7 +371,7 @@ export class AssistantStore extends AssistantStoreEntries {
   /** One pool for this Host, for every AI: the person's one setting is kept here, and a plugin may start before the Assistant is opened. */
   dispatchSlots(person: string) {
     return this.#slots ??= new DispatchSlots({ limit: () => this.preferences.budgets(person).activeDelegations,
-      onLimit: changed => this.preferences.onBudgetsChanged(actor => { if (actor === person) changed(); }),
+      onLimit: changed => this.preferences.onBudgetsChanged(actor => { if (actor === person) changed(); }), apart: outsidePluginAction,
       changed: (id, helperOf) => { if (helperOf === undefined) this.workChanged(id); else if (helperOf !== null) this.subtasksChanged(helperOf); },
       failures: repeatingFailure("agent-host", "dispatch_slots_unavailable") });
   }

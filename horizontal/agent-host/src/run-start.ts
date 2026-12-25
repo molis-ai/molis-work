@@ -13,6 +13,7 @@ import type { AgentActionClient, AgentActionOffer, AgentFrozenCharacter, AgentFr
 import { declaredCompactionLine, effectiveCompactionAboveTokens } from "./adapters/prologue-frozen.js";
 import { SUGGEST_HOST_TOOL } from "./adapters/prologue-action-tools.js";
 import type { AgentHost, AgentRoundCalls, AgentStartAuthority } from "./index.js";
+import { workOfRound } from "./dispatch/parts.js";
 import { withinCharacter } from "./rounds/character-scope.js";
 import { type AgentDeclaration, type AgentRole, completed, type Completed } from "./rounds/declaration.js";
 import { roundMemory } from "./rounds/memory.js";
@@ -580,13 +581,13 @@ export async function backgroundReturnGuard(adapter: AgentRuntimeAdapter, sessio
   return { check, parts, origin: view.wait.run_id ? { session_id: id, run_id: view.wait.run_id } : undefined };
 }
 
-/** A child of an earlier round goes on under what that round was given, its memory recipe included. */
+/** A child of an earlier round goes on under what that round was given, its memory recipe included. `pieces_of_work`: whose work it does from here on, where that is not that round's. */
 export function sessionSubagentExecution(host: AgentHost, authority: AgentStartAuthority, session: AgentSessionView,
-  { frozen, memory_scene, memory_spaces }: Pick<AgentRunView, "frozen" | "memory_scene" | "memory_spaces">): AgentStartExecution {
+  { ref, frozen, memory_scene, memory_spaces }: Pick<AgentRunView, "ref" | "frozen" | "memory_scene" | "memory_spaces">, pieces_of_work?: AgentRoundCalls["pieces_of_work"]): AgentStartExecution {
   // One another plugin took works by that plugin's own rules, as any conversation of it.
-  const from = host.adapter(session.session.runtime_id).collaboration?.boards?.handouts.session(session.session.session_id)?.handed_from, handed = from !== undefined && !from.taken_as;
+  const handouts = host.adapter(session.session.runtime_id).collaboration?.boards?.handouts, from = handouts?.session(session.session.session_id)?.handed_from, handed = from !== undefined && !from.taken_as;
   return {
-    ...subagentExecution(authority, session.session.runtime_id, { ...frozen, handed }, session.owner, undefined,
+    ...subagentExecution(authority, session.session.runtime_id, { ...frozen, handed, pieces_of_work: pieces_of_work ?? (handouts && workOfRound(handouts, ref)) ?? [] }, session.owner, undefined,
       memory_scene && memory_spaces ? { current_scene: memory_scene, spaces: [...memory_spaces] } : undefined),
     ...sessionBinding(host, authority, session, frozen.role_id),
     revocationSignal: authority.revocationSignal,
@@ -595,9 +596,9 @@ export function sessionSubagentExecution(host: AgentHost, authority: AgentStartA
 
 /** Current Host authority, never the parent's Work-specific tool closures. `context`: the parent turn's, which a child started in it works on too. */
 export function subagentExecution(given: AgentStartAuthority, runtimeId: string,
-  parent: Pick<AgentFrozenStart, "role_id" | "execution" | "host_tools" | "character"> & { readonly handed?: boolean }, owner: { actor_id: string; project_id: string },
+  parent: Pick<AgentFrozenStart, "role_id" | "execution" | "host_tools" | "character"> & { readonly handed?: boolean; readonly pieces_of_work?: AgentRoundCalls["pieces_of_work"] }, owner: { actor_id: string; project_id: string },
   context?: PluginContextReader, memory?: AgentRoundCalls["memory"]): AgentStartExecution {
-  const authority = completed(given);
+  const authority = completed(given), forWork = parent.pieces_of_work ? { pieces_of_work: parent.pieces_of_work } : {};
   const assertParent = () => {
     const role = authority.manifest.roles.find(one => one.role_id === parent.role_id);
     if (!role || role.execution !== parent.execution || parent.host_tools.some(tool => !role.host_tools.includes(tool))) {
@@ -638,14 +639,14 @@ export function subagentExecution(given: AgentStartAuthority, runtimeId: string,
       if (!["read-only", "operate"].includes(role.execution) || !authority.actions) {
         throw agentErrors.role_execution_exceeded("Child role or tool permission is no longer available", { key: "workbench.agent-host.error.child-unavailable" });
       }
-      const granted = withinCharacter(await authority.actions(runtimeId, { session, skillRound: { consumer: "agent", named: structuredClone(authority.skillCatalog?.named ?? []), round: randomUUID() }, context }), parent.character);
+      const granted = withinCharacter(await authority.actions(runtimeId, { session, skillRound: { consumer: "agent", named: structuredClone(authority.skillCatalog?.named ?? []), round: randomUUID() }, context, ...forWork }), parent.character);
       // The child has its own session context and may use ordinary authorized actions/reviews. The parent's delegation,
       // delivery and other memory tools are bound to its Work and cannot become a child's authority by object inheritance.
       // `budgetSkills` stays: the child's round gets its own text budget for Skills it picks (D-15), set by the adapter that binds it.
       const { discover, invoke, check, offer, direct, prepareReview, budgetSkills } = granted;
       // It looks up what is kept as its parent does and keeps nothing: the Assistant gives its own look-up, a plugin's is the memory action under
       // the parent's recipe. A child that goes on after that is gone still has the tool, which then refuses.
-      const kept = granted.memory ?? (authority.space && memory ? await roundMemory(withinCharacter(await authority.actions(runtimeId, { session, memory, context }), parent.character), owner.project_id || null) : undefined);
+      const kept = granted.memory ?? (authority.space && memory ? await roundMemory(withinCharacter(await authority.actions(runtimeId, { session, memory, context, ...forWork }), parent.character), owner.project_id || null) : undefined);
       // A child's gateway requests changes only where both it and its parent may (C-11: narrowing only, its own folder notwithstanding).
       return { operate: role.execution === "operate" && parent.execution === "operate", client: {
         discover: () => discover.call(granted), invoke: (...args) => invoke.call(granted, ...args),

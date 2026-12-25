@@ -525,6 +525,50 @@ for (const retryRead of [false, true]) test("the Goals frame confirms a tree and
   assert.deepEqual(reviews, ["request", "decide", "request", "decide"]);
 });
 
+test("after a decision, a refresh with nothing new leaves the open Goal in place, and unsaved words outlive any refresh", { timeout: 90_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals"], chrome, requireChrome: true });
+  assert.ok(b, "A dedicated Chrome is required");
+  const { goals } = b, project_id = b.projectId!;
+  const { goalEvents } = goalApplicationFor(b.store, project_id);
+  const goal = { project_id, goal_id: "DECIDE" }, runtime = { actor_kind: "runtime" as const, actor_id: "runtime:planner" };
+  goalEvents.createIntent({ ...goal, actor_kind: "user", actor_id: "browser-test", title: "选定交付时间", outcome: "确认排期", idempotency_key: "create-goal" });
+  goalEvents.requestDecision({ ...goal, ...runtime, idempotency_key: "ask", question: "沿用原排期吗？", purpose: "suggestion",
+    scope: { action: "confirm_schedule" }, options: [{ option_id: "keep", label: "沿用", impact: "按期交付" }, { option_id: "move", label: "调整", impact: "重新排期" }] });
+  // The page's own handler, so that each refresh is over before the page is looked at.
+  b.observePageClient(GOALS_PLUGIN_ID, `const register = host.onRefresh;
+    host.onRefresh = handler => { window.refreshPage = topic => handler({ trigger: "invalidated", signal: host.scope.signal, target: { topics: [topic] } }); return register(handler); };`);
+  const refresh = async () => { for (const topic of ["self", "view:stage", "self"]) await goals.evaluate(`window.refreshPage("${topic}")`); };
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + project_id + "/" }, b.sessionId));
+  await b.showGoalStageList();
+  await b.openGoalWork(goal.goal_id);
+  await goals.click("[data-event-form-open=decision]");
+  await goals.click("[data-event-form=decision] input[value=keep]");
+  await goals.click("[data-event-form=decision] button[type=submit]");
+  const row = "[data-timeline-item].is-decision";
+  await goals.waitFor(`document.querySelectorAll('${row}').length === 2`);
+  await goals.evaluate(`void (window.rowOnShow = document.querySelector('${row}'))`);
+  await refresh();
+  assert.equal(await goals.evaluate("window.rowOnShow.isConnected"), true, "the row a person may be pressing is not replaced by the same row");
+
+  await goals.click("[data-record-menu] > summary");
+  await goals.click("[data-event-form-open=note]");
+  const words = "还没存的话 <稍后再说>";
+  await goals.evaluate(`(() => {
+    const field = document.querySelector("[data-event-form=note] textarea");
+    field.value = ${JSON.stringify(words)};
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  const written = () => goals.evaluate(`document.querySelector("[data-event-form=note]:not([hidden]) textarea")?.value`);
+  await refresh();
+  assert.equal(await written(), words);
+  const note = goalEvents.recordNote({ ...goal, ...runtime, body: "新交付物已收到", idempotency_key: "late-note" });
+  await refresh();
+  assert.equal(await written(), words);
+  // What came meanwhile was only put off: it is on the page once the form is left.
+  await goals.click("[data-event-form=note] [data-event-back]");
+  await goals.waitFor(`document.querySelector('[data-timeline-item="${note.event_id}"]')?.checkVisibility()`);
+});
+
 test("a Goal made elsewhere under the one that is open is on its page without a reload", { timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals"], chrome, requireChrome: true });
   assert.ok(b, "A dedicated Chrome is required");

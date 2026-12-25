@@ -89,14 +89,14 @@ export function pluginNotificationsFor(manifest: PluginManifest, context: Plugin
         return Object.freeze({ notification_id, outcome });
       } finally { telling.delete(one); }
     },
-    async settle({ id, key_prefix = "" }) {
+    async settle({ id, key_prefix }) {
       if (!filled(id)) throw invalid("id");
-      if (typeof key_prefix !== "string") throw invalid("key_prefix");
-      const one = { about: id, keep: [] as string[] }, earlier = [...telling].filter(({ about, key }) => about === id && key.startsWith(key_prefix));
+      if (key_prefix !== undefined && !filled(key_prefix)) throw invalid("key_prefix");
+      const one = { about: id, keep: [] as string[] }, earlier = [...telling].filter(({ about, key }) => about === id && key.startsWith(key_prefix ?? ""));
       taking.add(one);
       try {
         await write(false, () => {
-          withPersonNotices(home, false, notices => notices.all.close({ owner_id: manifest.plugin_uuid, partition_id: projectId, object_id: id, key_prefix: OWN_KEY + key_prefix, keep: one.keep }, "over"));
+          withPersonNotices(home, false, notices => notices.all.close({ owner_id: manifest.plugin_uuid, partition_id: projectId, object_id: id, ...(key_prefix === undefined ? {} : { key_prefix: OWN_KEY + key_prefix }), keep: one.keep }, "over"));
           for (const told of earlier) told.over = true;
         });
       } finally { taking.delete(one); }

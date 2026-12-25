@@ -302,8 +302,9 @@ export function createMaterials(options: Options) {
   };
   session.signal.addEventListener("abort", () => kindRequest?.abort(), { once: true });
   loadKinds();
+  const surfaceShown = () => isNodeVisible(lastSurface) ? lastSurface : [...document.querySelectorAll<HTMLElement>("[data-assistant-context]")].find((node) => isNodeVisible(node) && !island.contains(node));
   const pageCtx = (): (AssistantSurfaceContext & { surface?: string }) | null => {
-    const surf = isNodeVisible(lastSurface) ? lastSurface : [...document.querySelectorAll<HTMLElement>("[data-assistant-context]")].find((node) => isNodeVisible(node) && !island.contains(node));
+    const surf = surfaceShown();
     if (surf) { try { return JSON.parse(surf.getAttribute("data-assistant-context") || "null"); } catch { return null; } }
     const shown = document.querySelector<HTMLElement>(".plugin-rail-items [aria-current][data-plugin-id]");
     if (tray.background && tray.background.object && shown && shown.dataset.pluginId === tray.background.source.plugin_id) {
@@ -315,10 +316,10 @@ export function createMaterials(options: Options) {
     const kind = tab.dataset.plugin && Object.hasOwn(declaredKinds, tab.dataset.plugin) && declaredKinds[tab.dataset.plugin], title = tab.getAttribute("title") || "";
     return { plugin_id: tab.dataset.tabOwner!, surface: tab.dataset.plugin, surface_title: title, ...(kind ? { object: { kind, id: tab.dataset.itemId!, title } } : {}) };
   };
-  /** The page says what it has open; a tab opened for one thing is that thing's, also while its page has nothing to say yet. */
+  /** The page says what it has open, or that it has nothing: it may have left what its tab was opened for. Only where no page says anything does the tab. */
   const standsOpen = (id: string): boolean => {
-    const ctx = pageCtx();
-    return id === (ctx?.open_id ?? ctx?.object?.id) || document.querySelector<HTMLElement>(".tab-item[aria-current='page'][data-item-id]")?.dataset.itemId === id;
+    const ctx = pageCtx(), open = ctx?.open_id ?? ctx?.object?.id;
+    return id === (surfaceShown() ? open : open ?? document.querySelector<HTMLElement>(".tab-item[aria-current='page'][data-item-id]")?.dataset.itemId);
   };
   const { objectKey, belongsToWork, holds, relatedWorks, pickable, forgetRelated } = createWorkObjects({ api, signal: session.signal, joined: tray.joined, open: () => Boolean(panel && !panel.hidden),
     current: () => (session.view && session.view.work.work_id === session.curId ? session.view : null), repaint: () => paintMats() });

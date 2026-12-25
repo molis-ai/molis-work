@@ -479,19 +479,19 @@ test("125-5 a date that was said and cannot be read is told, never passed over: 
   let id = "";
   const f = fixture(t, () => JSON.stringify({ reference_only: [], candidates: [
     { ref: "c1", kind: "request", title: "交投标书", owner: stated, due: { phrase: "今天下午三点半前", date: "9/30", when: { kind: "days" } }, evidence: [{ material: 1, excerpt: "投标书今天下午三点半前交" }] },
-    { ref: "c2", kind: "request", title: "改合同", owner: stated, due: { phrase: "周五下午三点", when: { kind: "weekday", weekday: 5, time: "下午三点" } }, evidence: [{ material: 1, excerpt: "合同改到周五下午三点" }], existing: { id, relation: "update" } },
+    { ref: "c2", kind: "request", title: "改合同", owner: stated, due: { phrase: "周五下午三点", date: "2026-10-02", when: { kind: "weekday", weekday: 5, time: "下午三点" } }, evidence: [{ material: 1, excerpt: "合同改到周五下午三点" }], existing: { id, relation: "update", changes: { planned_date: "" } } },
   ] }));
   id = (await f.agent.invoke(todoActions.create, { title: "改合同", due_date: "2026-10-01", due_time: "10:00" })).item.id;
   const { batch } = await f.me.invoke(organize.extract, { materials: [{ title: "周会", text, received_at }] });
-  assert.deepEqual(batch.candidates.map(one => [one.title, one.due_date, one.due_time, one.uncertain.length, one.existing?.changes ?? null]),
-    [["交投标书", null, null, 1, null], ["改合同", null, null, 1, {}]], "each says which words it could not read, and the ten o'clock it had stays");
+  assert.deepEqual(batch.candidates.map(one => [one.title, one.due_date, one.due_time, one.suggested_date, one.uncertain.length, one.existing?.changes ?? null]),
+    [["交投标书", null, null, null, 1, null], ["改合同", null, null, "2026-10-02", 1, {}]], "each says which words it could not read, and the ten o'clock it had stays");
 });
 
 test("125-5 the hour is read as models write it, and a to-do the model points at is that to-do, whatever it leaves out about it", async t => {
   let id = "";
   const f = fixture(t, () => JSON.stringify({ reference_only: [], candidates: [
     { ref: "c1", kind: "request", title: "改合同", owner: { who: "你", stated: true }, due: { phrase: "周五下午三点", when: { kind: "weekday", weekday: 5, time: "15:00:00" } }, evidence: [{ material: 1, excerpt: "合同改到周五下午三点" }], existing: { id } },
-    { ref: "c2", kind: "waiting", title: "等王磊的报价", owner: { who: "王磊", stated: true }, waiting: { what: "报价" }, evidence: [{ material: 1, excerpt: "王磊的报价还没来" }] },
+    { ref: "c2", kind: "waiting", title: "等王磊的报价", owner: { who: "王磊", stated: true }, waiting: { who: "", what: "报价" }, evidence: [{ material: 1, excerpt: "王磊的报价还没来" }] },
     { ref: "c3", kind: "waiting", title: "等李宁盖章", owner: { who: "你", stated: true }, waiting: { who: "李宁" }, evidence: [{ material: 1, excerpt: "等李宁盖章" }] },
   ] }));
   id = (await f.agent.invoke(todoActions.create, { title: "改合同", due_date: "2026-10-01", due_time: "10:00" })).item.id;

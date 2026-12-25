@@ -223,15 +223,18 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
       } else if (reading) {
         dueDate = reading.date;
         dueTime = reading.time;
+      } else if (due.when?.kind || (!dueDate && cleanText(due.date))) {
+        unread = true;
+        suggested = suggested ?? dueDate;
+        dueDate = null;
+        dueTime = null;
+        uncertain.push(todoNote("todo.organize.day-unread", { phrase }));
       } else if (dueDate) {
         // A phrase that names no single day ("这周", "月中") does not become a due date on the model's word.
         suggested = suggested ?? dueDate;
         dueDate = null;
         dueTime = null;
         uncertain.push(todoNote("todo.organize.day-estimated", { phrase, date: suggested }));
-      } else if (due.when || cleanText(due.date)) {
-        unread = true;
-        uncertain.push(todoNote("todo.organize.day-unread", { phrase }));
       }
     }
     if (dueDate && !sources.length) {
@@ -245,7 +248,7 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
     const ownerStated = owner?.stated === true;
     // The model only marks the owner as unstated; the note is said here, once, in place of the model writing its own.
     if (!ownerStated) uncertain.push(todoNote("todo.organize.owner-unstated"));
-    const waiting = kind === "waiting" ? { who: value.waiting?.who === undefined ? ownerWho : cleanText(value.waiting.who), what: cleanText(value.waiting?.what) || title,
+    const waiting = kind === "waiting" ? { who: cleanText(value.waiting?.who) || ownerWho, what: cleanText(value.waiting?.what) || title,
       ...askedIn(evidence, materials, value.waiting?.address?.trim() ?? "", today) } : null;
     let existingLink: TodoCandidateDraft["existing"] = null;
     const match = value.existing;
@@ -259,7 +262,7 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
         if (dueField ? !dueDate : !match.changes || !(field in match.changes)) continue;
         const next = dueField ? field === "due_date" ? dueDate : dueTime : match.changes?.[field];
         const valid = next === null || (field.endsWith("date") ? isTodoDate(next) : field === "due_time" ? isTodoTime(next) : typeof next === "string" && next.trim().length > 0);
-        if (!valid && field === "planned_date") { unread = true; uncertain.push(todoNote("todo.organize.day-unread", { phrase: cleanText(next) })); }
+        if (!valid && field === "planned_date" && cleanText(next)) { unread = true; uncertain.push(todoNote("todo.organize.day-unread", { phrase: cleanText(next) })); }
         if (!valid || JSON.stringify(item[field]) === JSON.stringify(next)) continue;
         if ((item.edited_fields as readonly string[]).includes(field)) protectedFields.push({ field, value: next as string | null });
         else changes[field] = next as string | null;

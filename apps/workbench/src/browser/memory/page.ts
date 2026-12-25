@@ -1,3 +1,4 @@
+import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { MemoryBoard, MemoryBoardRow } from "@molis-ai/molis-work-contracts/services/memory";
 import { renderEmpty, renderSelectionBar, renderSkeleton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { askHtml } from "./asks.js";
@@ -203,7 +204,9 @@ export function mountMemoryPage(root: HTMLElement, signal?: AbortSignal): void {
   document.addEventListener("molis:side-open", event => { const { tab, target } = (event as CustomEvent<{ tab?: string; target?: { view?: string; id?: string } }>).detail ?? {}; if (tab !== "memory") return;
     front = target?.view === "one" ? target.id : undefined; askedBeside = target?.view === "tidied"; paint(); }, { signal });
   document.addEventListener("molis:side-shown", event => { const detail = (event as CustomEvent<{ tab?: string; open?: boolean }>).detail; if (detail?.tab === "memory" && !detail.open && (front || askedBeside)) { front = undefined; askedBeside = false; paint(); } }, { signal });
-  store.watch(paint, signal);
+  // Drawn while a row is pressed, the list would take the press away.
+  const settled = afterPress(target => root.contains(target), signal);
+  store.watch(() => settled(paint), signal);
   paint();
   void store.load();
 }

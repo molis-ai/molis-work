@@ -5,6 +5,7 @@ import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/
 import type { MemoryBoard, MemoryBoardRow, MemoryCard, MemoryConversation, MemoryCardGuide, MemoryCardReader, MemoryCategory, MemoryHistoryResponse, MemoryItem, MemoryRevisionView, MemoryRound, MemorySessionTarget, MemoryTidied } from "@molis-ai/molis-work-contracts/services/memory";
 import type { MemorySessionClearResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { ERASED_MARK, erasedParts } from "@molis-ai/molis-work-contracts/services/memory-erase";
+import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workHash } from "../assistant/work-hash.js";
 import { askHtml, didHtml, pairHtml } from "./asks.js";
@@ -21,7 +22,8 @@ const editable = (label: string, field: string, text: string, className = "", mi
 const toggle = (name: string, act: string, arg: string, checked: boolean, hint = "") => line(name, renderSwitch({ checked, attrs: { "aria-label": name, "data-memory-switch": act, "data-memory-arg": arg } }), hint);
 
 /** What the person wrote and could not be saved, with why. */
-interface Unsaved { text: string; why: string }
+/** `told`: the person has been told of it where they went on to. */
+interface Unsaved { text: string; why: string; told?: boolean }
 interface Shown {
   target: SideTarget;
   item?: MemoryItem;
@@ -97,7 +99,13 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget, along?:
   /** By where it was written: it is there again whenever that is opened, until the person saves it or lets it go. */
   const unsaved = new Map<string, Unsaved>(), writtenAt = (one: SideTarget | undefined, field: string) => `${one?.view} ${one && "id" in one ? one.id : ""} ${field}`;
   const kept = (field: string) => unsaved.get(writtenAt(target(), field));
+  /** Somewhere else by now, the person is told what was not saved: their words are still where they wrote them. */
+  const tellUnsaved = (left: SideTarget) => {
+    for (const [at, one] of unsaved) if (!one.told && at.startsWith(writtenAt(left, ""))) { one.told = true; window.molisToast?.(say("workbench.memory-page.not-saved", { why: one.why }), { tone: "error" }); }
+  };
 
+  /** An answer that arrives while something here is pressed is drawn once the press is over: drawn at once it would take the press away. */
+  const settled = afterPress(target => root.contains(target));
   async function load(): Promise<void> {
     const mine = ++turn, at = shown;
     if (!at) return;
@@ -113,7 +121,7 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget, along?:
       if (one.view === "round") { const read = "none" in one ? { round: { used: new Map(), left: new Map(), noted: [], own: [] }, session: undefined } : "work_id" in one ? await readWork(one.work_id) : { round: await readSession(one.session), session: one.session }; if (mine === turn) Object.assign(at, read); }
       if (mine === turn) at.failure = undefined;
     } catch (error) { if (mine === turn) at.failure = error; }
-    if (mine === turn) paint();
+    if (mine === turn) settled(paint);
   }
 
   /** Used in one project and nowhere else, it may be a rule of that project: its guidance is the person's to write, and starts from these words. */
@@ -335,10 +343,8 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget, along?:
       else await applyCards({ action: "edit", id: one.id, [name]: text }, say("workbench.memory-page.saved"), { action: "edit", id: one.id, [name]: was });
       unsaved.delete(written);
     } catch (error) {
-      const why = molisWorkRequest.text(error);
-      unsaved.set(written, { text, why });
-      // Somewhere else by now, the person is told: their words are still where they wrote them.
-      if (shown?.target !== one) window.molisToast?.(say("workbench.memory-page.not-saved", { why }), { tone: "error" });
+      unsaved.set(written, { text, why: molisWorkRequest.text(error) });
+      if (shown?.target !== one) tellUnsaved(one);
       void store.load();
     }
     if (shown === at) await load();
@@ -348,7 +354,7 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget, along?:
     // Drawn anew under the person's hands, it is not them leaving it.
     if (!field?.isConnected) return;
     const next = (field.textContent ?? "").trim(), was = field.dataset.was ?? "", name = field.dataset.memoryEdit!;
-    if (next === was.trim()) { if (unsaved.delete(writtenAt(target(), name))) paint(); return; }
+    if (next === was.trim()) { if (unsaved.delete(writtenAt(target(), name))) settled(paint); return; }
     if (next === kept(name)?.text) return;
     if (!next && name !== "keeps" && name !== "open_when") { field.textContent = was; return; }
     void save(name, next, was);
@@ -357,8 +363,10 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget, along?:
   const show = (next: SideTarget, along = false) => {
     // The conversation it stands beside has gone on: read again where the person is looking.
     if (along && shown && JSON.stringify(shown.target) === JSON.stringify(next)) { void load(); return; }
+    // The answer may be here before the press that leads away has ended.
+    if (shown && JSON.stringify(shown.target) !== JSON.stringify(next)) tellUnsaved(shown.target);
     shown = { target: next }; paint(); root.scrollTop = 0; if (!store.reading && (!store.board || next.view === "one" && !store.row(next.id))) void store.load(); if (next.view !== "category") void load(); };
-  store.watch(() => { if (!shown) return; const one = shown.target; if (one.view === "one" && shown.item && store.row(one.id)?.text !== shown.item.text) void load(); paint(); });
+  store.watch(() => { if (!shown) return; const one = shown.target; if (one.view === "one" && shown.item && store.row(one.id)?.text !== shown.item.text) void load(); settled(paint); });
   // What a conversation was given and what is noted from it changes while it is beside it.
   document.addEventListener("molis-work:memory-changed", event => { if (!ours(event) && shown && shown.target.view !== "category") void load(); });
   return show;

@@ -124,7 +124,7 @@ test("a todo pressed in the list while the list is read again opens, and what is
 
 test("a todo pressed while the one ticked above it leaves the list opens, and the ticked one leaves after it", { timeout: 90_000 }, async t => {
   const page = await openPlugin(t, "todo"); if (!page) return;
-  const { browser, plugin, project, home } = page;
+  const { browser, project, home } = page;
   for (const title of [FIRST, SECOND]) addTodo(home, project, title);
   const frame = await page.enter();
   await frame.waitFor("document.querySelectorAll('[data-todo-row]').length === 2");

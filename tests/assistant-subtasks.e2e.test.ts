@@ -606,6 +606,16 @@ test("an SDK child's approval card comes into view from its head, under what was
   await click(row);
   await seen(first.review_id);
   assert.equal(await evaluate(`${thread}.scrollTop > 0`), true, "the conversation is longer than its place");
+  const at = await evaluate<{ x: number; y: number }>(`(() => { const box=${thread}.getBoundingClientRect(); return {x:box.x+box.width/2,y:box.y+box.height/2}; })()`);
+  // The wheel's own scroll has come to rest before the place is read.
+  const rest = () => evaluate<number>(`new Promise(done => { const thread=${thread}; let last=-1, still=0;
+    (function look() { still = thread.scrollTop === last ? still+1 : 0; last = thread.scrollTop; if (still > 10) done(last); else requestAnimationFrame(look); })(); })`);
+  const wheel = async (deltaY: number) => { await command("Input.dispatchMouseEvent", { type: "mouseWheel", ...at, deltaX: 0, deltaY }, sessionId); return rest(); };
+  // Reading on down to the card's foot is not undone by the next thing drawn.
+  const head = await rest(), foot = await wheel(900);
+  assert.ok(foot > head);
+  await evaluate(`window.molisFollow(${thread}).pin()`);
+  assert.equal(await rest(), foot);
   await decide(first);
   const second = await waiting(2);
   await seen(second.review_id);
@@ -614,15 +624,15 @@ test("an SDK child's approval card comes into view from its head, under what was
   // Someone who went back to read is left there; the card is where they come back to.
   await decide(second);
   await waitFor(`!document.querySelector("${list}[data-agent-review-phase=pending]")`, 15_000);
-  const at = await evaluate<{ x: number; y: number }>(`(() => { const box=${thread}.getBoundingClientRect(); return {x:box.x+box.width/2,y:box.y+box.height/2}; })()`);
-  await command("Input.dispatchMouseEvent", { type: "mouseWheel", ...at, deltaX: 0, deltaY: -900 }, sessionId);
-  await waitFor(`${thread}.dataset.follow === "detached"`);
-  // The wheel's own scroll has come to rest before the place is read.
-  const place = await evaluate<number>(`new Promise(done => { const thread=${thread}; let last=-1, still=0;
-    (function look() { still = thread.scrollTop === last ? still+1 : 0; last = thread.scrollTop; if (still > 10) done(last); else requestAnimationFrame(look); })(); })`);
+  const place = await wheel(-900);
+  assert.equal(await evaluate(`${thread}.dataset.follow`), "detached");
   third.resolve();
   const last = await waiting(3);
   await waitFor(`document.querySelector('${list}[data-agent-review-item="${last.review_id}"]')`, 15_000);
   await evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))");
   assert.equal(await evaluate(`${thread}.scrollTop`), place);
+  // Back at the card's head they are at the newest again, though its foot is still further down.
+  await wheel(await evaluate<number>(`document.querySelector('${list}[data-agent-review-item="${last.review_id}"]').getBoundingClientRect().top - ${thread}.getBoundingClientRect().top - 10`));
+  assert.equal(await evaluate(`${thread}.dataset.follow`), "following");
+  await seen(last.review_id);
 });

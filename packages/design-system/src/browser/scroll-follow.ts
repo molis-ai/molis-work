@@ -101,21 +101,22 @@ function molisFollow(scroller: HTMLElement, options: { onChange?: (state: State)
     const selection = getSelection();
     if (selection && !selection.isCollapsed && selection.anchorNode && scroller.contains(selection.anchorNode)) leave();
   }, { signal });
-  // Under the person's input, reaching the end follows and moving away from it (a touch or scrollbar drag upwards) detaches;
-  // moving towards the end, as on the way back to latest, changes nothing until it gets there. Away means upwards: content
-  // growing while the person scrolls down also leaves the end further away, and that is not them leaving.
-  scroller.addEventListener("scroll", () => {
-    const distance = followDistance(scroller), theirs = holdingScrollbar || performance.now() - lastInput <= FOLLOW_INPUT_WINDOW_MS;
-    if (theirs && distance <= FOLLOW_NEAR_PX) set(FOLLOWING);
-    else if (theirs && distance > before + 1 && scroller.scrollTop < top) set(DETACHED);
-    before = distance; top = scroller.scrollTop;
-  }, passive);
-
+  /** Where the newest line is brought: the end, or the head of what waits there when the end would show only its foot. */
   const landing = () => {
     const end = scroller.scrollHeight - scroller.clientHeight;
     const head = [...scroller.querySelectorAll("[data-follow-head]")].find(one => one.getClientRects().length > 0);
     return head ? Math.min(end, Math.floor(scroller.scrollTop + head.getBoundingClientRect().top - scroller.getBoundingClientRect().top)) : end;
   };
+  // Under the person's input, reaching the end follows and moving away from it (a touch or scrollbar drag upwards) detaches;
+  // moving towards the end, as on the way back to latest, changes nothing until it gets there. Away means upwards: content
+  // growing while the person scrolls down also leaves the end further away, and that is not them leaving.
+  scroller.addEventListener("scroll", () => {
+    const distance = followDistance(scroller), theirs = holdingScrollbar || performance.now() - lastInput <= FOLLOW_INPUT_WINDOW_MS;
+    if (theirs && landing() - scroller.scrollTop <= FOLLOW_NEAR_PX) set(FOLLOWING);
+    else if (theirs && distance > before + 1 && scroller.scrollTop < top) set(DETACHED);
+    before = distance; top = scroller.scrollTop;
+  }, passive);
+
   const follower: Follower = {
     get state() { return state; },
     pin() {

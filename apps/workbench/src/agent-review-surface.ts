@@ -381,7 +381,7 @@ function renderDeck(run: string, rows: readonly AgentReviewRow[], p: AgentReview
       <span class="agent-review-deck__gap"></span>
       ${renderButton({ variant: "ghost", iconOnly: true, icon: "chevron-up", label: uiText.text("workbench.agent-review.deck-collapse"), attrs: { "data-deck-fold": "", "data-deck-key": "fold", "aria-expanded": "true", "aria-controls": id("body"), "aria-keyshortcuts": "Escape" } })}
     </header>
-    <p class="agent-review-deck__status" data-deck-status role="status" hidden></p>
+    <p class="agent-review-deck__status" data-follow-head data-deck-status role="status" hidden></p>
     <div class="agent-review-deck__body" id="${id("body")}" data-deck-body>
       <div class="agent-review-deck__sheet" data-follow-head data-deck-sheet>${cards}<div class="agent-review-deck__foot">${pager}<span class="agent-review-deck__gap"></span>${later}</div></div>
       ${summary}

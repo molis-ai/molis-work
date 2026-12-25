@@ -324,8 +324,11 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
   const dated = async (who: MemoryCaller, { text, said }: { text: string; said?: string }): Promise<MemoryCaller> => {
     if (who.person || !who.session_id || service.keeps(who) || service.conversation(who.actor_id, who.session_id).incognito) return who;
     const adapter = ports.agentHost.adapter(RUNTIME), { runs } = await adapter.readSession({ runtime_id: RUNTIME, session_id: who.session_id });
-    const sources = memoryInputSnapshots(who.actor_id, await Promise.all(runs.map(run => adapter.read(run))));
-    const said_at = lastSaid(text, sources) ?? (said ? lastSaid(said, sources) : undefined);
+    const rounds = await Promise.all(runs.map(run => adapter.read(run)));
+    // Words another conversation carried here are on record there; here they are what the round opened with. What rests on them waits for the person.
+    const carried = rounds.flatMap(round => round.original_input ? [] : round.turns.filter(turn => turn.kind === "user" && !turn.steer).slice(0, 1)
+      .map(({ text }) => ({ text, occurred_at_ms: Date.parse(round.started_at) })));
+    const heard = [...memoryInputSnapshots(who.actor_id, rounds), ...carried], said_at = lastSaid(text, heard) ?? (said ? lastSaid(said, heard) : undefined);
     return said_at ? { ...who, said_at } : who;
   };
   // Only words known to carry a provider's key: the store's code also stands for a changed retry and a damaged row, whose outcome is not known.

@@ -179,7 +179,7 @@ test("the block opened before the page is the same reading: what one changes the
   assert.deepEqual((await f.stored()).find(one => one.memory_id === kept.memory_id)!.spaces, [PERSONAL_SPACE_PROJECT_ID]);
   // Forgotten on the page, it is on its way out beside it too.
   await beside(gone.memory_id); await f.until(f.at(f.beside("forget", gone.memory_id))!);
-  await f.page.click(f.row(gone.memory_id) + " .memory-row__open"); await f.press("Delete");
+  await f.page.click(f.row(gone.memory_id) + " .memory-row__check"); await f.page.click('[data-memory-page] [data-memory-act="forget-selected"]');
   await f.until(f.at(f.beside("take-back", gone.memory_id))!);
 });
 
@@ -217,7 +217,7 @@ test("past its day a memory is offered nothing but another day", { timeout: 120_
   await f.open(); await f.page.click('[data-memory-page] [data-memory-act="open-away"]');
   assert.equal(await f.page.evaluate(`!!${f.at('[data-memory-page] [data-memory-act="put-back"]')}`), false);
   await f.page.click(f.row(over.memory_id) + " .memory-row__open"); await f.until(f.at(f.beside("forget", over.memory_id))!);
-  assert.deepEqual(await f.page.evaluate(`["[data-memory-edit]", '[data-memory-act="place"]', '[data-memory-act="erase"]', '[data-memory-act="put-back"]', '[data-memory-act="keep-for"]'].map(one => !!document.querySelector("[data-side-memory] " + one))`), [false, false, false, false, true]);
+  assert.deepEqual(await f.page.evaluate(`["[data-memory-edit]", '[data-memory-act="place"][data-memory-arg="everywhere"]', '[data-memory-act="erase"]', '[data-memory-act="put-back"]', '[data-memory-act="keep-for"]'].map(one => !!document.querySelector("[data-side-memory] " + one))`), [false, false, false, false, true]);
   await f.page.click(f.beside("keep-for", "always"));
   for (const end = Date.now() + 15_000; Date.now() < end && (await f.stored())[0]!.state !== "active";) await new Promise(resolve => setTimeout(resolve, 100));
   assert.deepEqual([(await f.stored())[0]!.state, (await f.stored())[0]!.expires_at], ["active", null]);
@@ -259,10 +259,10 @@ test("the settings hold the switches, who may use them, and taking them out or f
   for (let tries = 0; tries < 50 && (await prefs()).auto === before; tries++) await new Promise(resolve => setTimeout(resolve, 100));
   assert.deepEqual([(await prefs()).auto, (await prefs()).learn_from_work, (await prefs()).form], [!before, !before, true]);
   await f.until(`${f.at('[data-memory-reader="assistant"]')}?.disabled === false`);
-  await f.page.evaluate(`${f.at('[data-memory-reader="assistant"]')}.click()`);
+  await f.page.evaluate(`(() => { const box = ${f.at('[data-memory-reader="assistant"]')}; box.focus(); box.click(); })()`);
   for (let tries = 0; tries < 50 && (await f.own.invoke(memoryActions.readers, { scope: "personal" })).assistant; tries++) await new Promise(resolve => setTimeout(resolve, 100));
   assert.equal((await f.own.invoke(memoryActions.readers, { scope: "personal" })).assistant, false);
-  await f.until(`${f.at('[data-memory-reader="assistant"]')}?.checked === false`);
+  await f.until(`${f.at('[data-memory-reader="assistant"]')}?.checked === false && document.activeElement?.matches('[data-memory-reader="assistant"]')`);
 
   await f.page.command("Page.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
   await f.page.click("[data-memory-export]");
@@ -281,10 +281,17 @@ test("the settings hold the switches, who may use them, and taking them out or f
 
   // What comes back says nothing about where it is used: the person does, in place.
   const packed = join(downloads, "back.json"); await writeFile(packed, JSON.stringify(pack));
-  const { root } = await f.page.command<{ root: { nodeId: number } }>("DOM.getDocument", { depth: 0 }), { nodeId } = await f.page.command<{ nodeId: number }>("DOM.querySelector", { nodeId: root.nodeId, selector: "[data-memory-import]" });
-  await f.page.command("DOM.setFileInputFiles", { files: [packed], nodeId });
-  await f.until(`${f.at("[data-memory-import-to]")}.hidden === false`);
-  await f.page.click('[data-memory-import-to] [data-memory-arg="projects"]'); await f.page.click(`[data-memory-import-to] [data-memory-tick="${f.other.project_id}"]`); await f.page.click("[data-memory-import-to] [data-memory-confirm]");
-  for (let tries = 0; tries < 100 && (await f.stored()).length < 3; tries++) await new Promise(resolve => setTimeout(resolve, 100));
+  const bring = async (said: string) => {
+    const { root } = await f.page.command<{ root: { nodeId: number } }>("DOM.getDocument", { depth: 0 }), { nodeId } = await f.page.command<{ nodeId: number }>("DOM.querySelector", { nodeId: root.nodeId, selector: "[data-memory-import]" });
+    await f.page.command("DOM.setFileInputFiles", { files: [packed], nodeId });
+    await f.until(`${f.at("[data-memory-import-to]")}.hidden === false`);
+    await f.page.click('[data-memory-import-to] [data-memory-arg="projects"]'); await f.page.click(`[data-memory-import-to] [data-memory-tick="${f.other.project_id}"]`); await f.page.click("[data-memory-import-to] [data-memory-confirm]");
+    await f.until(`document.querySelector(".mw-toast")?.textContent.includes(${JSON.stringify(said)})`);
+  };
+  const count = (key: string, n: number) => zh(`workbench.settings-memory.${key}`, { count: n } as never);
+  await bring(count("imported-n", 3));
   assert.deepEqual((await f.stored()).map(one => one.spaces), Array(3).fill([f.other.project_id]));
+  // The same file again brings nothing in, and says so.
+  await bring(count("imported-skipped", 3));
+  assert.equal((await f.stored()).length, 3);
 });

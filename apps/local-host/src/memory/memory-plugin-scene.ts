@@ -185,8 +185,8 @@ export function memoryInputSnapshots(actorId: string, views: readonly AgentRunVi
 /** When the first of these was said: 无痕 asks whether that was during it. */
 export const saidAt = (sources: readonly AgentMemorySourceSnapshot[]): string => new Date(Math.min(...sources.map(one => one.occurred_at_ms))).toISOString();
 
-/** When the person last said these words, by their own messages; undefined where none of these has them. */
-export function lastSaid(words: string, sources: readonly AgentMemorySourceSnapshot[]): string | undefined {
+/** When these words were last said, by the messages given; undefined where none of them has them. */
+export function lastSaid(words: string, sources: readonly Pick<AgentMemorySourceSnapshot, "text" | "occurred_at_ms">[]): string | undefined {
   const at = sources.filter(one => theirMessage(words, [one.text]) !== null).map(one => one.occurred_at_ms);
   return at.length ? new Date(Math.max(...at)).toISOString() : undefined;
 }

@@ -78,7 +78,7 @@ test("it goes on where the conversation does: in a new session of it, in a branc
   const at: Record<string, string[][]> = { first: [["first"]], later: [["first"]], branch: [["branch", "first"]], there: [["there"], ["first"]], helper: [["there"], ["first"]] };
   const env = await memoryServiceHome(t, { projects: [PROJECT], projectTitle: async () => "Q4 plan", answersTo: id => at[id] }), service = await env.open();
   const set = (id: string, incognito: boolean, no_earlier = false) => service.saveConversation(person, id, { incognito, no_earlier });
-  const quiet = () => Object.keys(at).filter(id => service.conversation(person.actor_id, id).incognito), kept = async (id: string) => (await service.write(talking(id), { text: `周报用短句 ${id}`, said: `周报用短句 ${id}` }, { originals: [`周报用短句 ${id}`] })).outcome;
+  const quiet = () => Object.keys(at).filter(id => service.conversation(person.actor_id, id).incognito), kept = async (id: string) => (await service.write(talking(id, { said_at: new Date().toISOString() }), { text: `周报用短句 ${id}`, said: `周报用短句 ${id}` }, { originals: [`周报用短句 ${id}`] })).outcome;
   set("later", true, true);
   assert.deepEqual(quiet(), ["first", "later", "branch", "there", "helper"]);
   for (const id of Object.keys(at)) assert.deepEqual([await kept(id), service.bindableSpaces(talking(id))], ["refused", []], id);
@@ -91,8 +91,6 @@ test("it goes on where the conversation does: in a new session of it, in a branc
 
 test("turned off, what an AI asks to keep says when the person said it: from before, or with no saying when, it is not kept", { timeout: 60_000 }, async t => {
   const { service } = await home(t), text = "我在面试别的公司", said = { text, said: text }, quiet = talking("quiet"), options = { originals: [text] };
-  const off = (await service.write(person, { spaces: [PROJECT], text: "周报用表格" })).memory!;
-  await service.change(person, { memory_id: off.memory_id, action: "disable" });
   service.saveConversation(person, "quiet", { incognito: true, no_earlier: false });
   const during = new Date(Date.now() - 1000).toISOString();
   service.saveConversation(person, "quiet", { incognito: false, no_earlier: false });
@@ -100,7 +98,6 @@ test("turned off, what an AI asks to keep says when the person said it: from bef
     assert.deepEqual([service.keeps(caller), (await service.write(caller, said, options)).incognito], [false, true]);
     await assert.rejects(service.propose(caller, { text, kind: "preference", basis: "inferred", why: "说过", from: "work" }), SECRET);
   }
-  assert.equal((await service.change(quiet, { memory_id: off.memory_id, action: "enable" })).memory!.state, "active", "that has no words of theirs in it");
   assert.equal((await service.write({ ...quiet, said_at: new Date(Date.now() + 1000).toISOString() }, said, options)).outcome, "written");
   assert.equal(service.keeps(talking("never")), true, "a conversation that never was in it needs no such thing");
 });

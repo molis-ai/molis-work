@@ -660,7 +660,7 @@ export function subagentExecution(given: AgentStartAuthority, runtimeId: string,
         memory: { list: async (call, asked) => {
           if (!kept) throw new ActionError("memory.unavailable", "The look-up of this child's parent is gone", { text_key: "common.error.unavailable" });
           return kept.list(call, asked);
-        }, shown: ids => kept?.shown?.(ids) },
+        }, ...(kept?.shown ? { shown: kept.shown } : {}) },
       } };
     },
   };

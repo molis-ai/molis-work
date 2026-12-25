@@ -44,7 +44,7 @@ export function mount(root: HTMLElement): void {
     at("who").innerHTML = who.map(one => row(one.reader, one.name, opens(one), one.reader === "assistant" ? readers.assistant : readers.plugin[one.reader] ?? readers.plugins)).join("")
       + row("plugins", say("workbench.settings-memory.later-plugins"), say("workbench.settings-memory.later-plugins-hint"), readers.plugins)
       + row("mcp_clients", say("workbench.settings-memory.outside-tools"), say(scope === "project" ? "workbench.settings-memory.outside-tools-project-hint" : "workbench.settings-memory.outside-tools-hint"), readers.mcp_clients);
-    if (on && !busy && (document.activeElement === document.body || root.contains(document.activeElement)))
+    if (on && !busy && document.activeElement === document.body)
       root.querySelector<HTMLElement>(on.memoryReader ? `[data-memory-reader="${CSS.escape(on.memoryReader)}"]` : `[data-memory-pref="${on.memoryPref}"]`)?.focus({ preventScroll: true });
     if (!busy) on = undefined;
     at("unfinished").hidden = !unfinished;

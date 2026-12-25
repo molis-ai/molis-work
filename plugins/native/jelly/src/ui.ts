@@ -21,7 +21,7 @@ export const jellyUiContribution: UiPageContribution = {
 export const JELLY_ITEM_SUBJECT_KIND = "jelly_item";
 export const JELLY_NOTE_SUBJECT_KIND = "jelly_note";
 export const JELLY_CATEGORY_SUBJECT_KIND = "jelly_category";
-export const calendarTopics = ["self", "overview", "search"] as const satisfies readonly InvalidateTopic[];
+export const calendarTopics = ["self", "overview", "search", "home", "mainline"] as const satisfies readonly InvalidateTopic[];
 export const noteTopics = ["self", "search"] as const satisfies readonly InvalidateTopic[];
 export type JellyRefreshUi = Pick<PluginUiClient, "invalidate">;
 

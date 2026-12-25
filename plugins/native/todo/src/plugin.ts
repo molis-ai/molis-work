@@ -35,7 +35,12 @@ export function createTodoPlugin(): PluginDefinition {
     } });
     if (due) sweepFollowUps(due, database, new Date());
     return { views: [todoUiContribution], routes: todoRoutes(context),
-      onDue: entry => stores.read(store => todoDue(entry.entry_key, entry.due_at, store)),
+      onDue: entry => {
+        const answer = stores.read(store => todoDue(entry.entry_key, entry.due_at, store));
+        // An open list says which reminders have come, and nothing else tells it that one just did.
+        if (answer.reminder) context.services!.ui?.invalidate({ topics: ["self"] });
+        return answer;
+      },
       actions: createTodoActionHandlers({ ...stores, fixedVersions: context.services.fixedVersions, ui: context.services.ui,
         modelAvailability: (): ActionAvailability => modelAvailabilityOf(model, "Todo needs a configured text model"),
         ...(model ? { complete: (prompt, options) => model.complete(prompt, options) } : {}) }) };

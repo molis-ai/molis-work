@@ -305,6 +305,16 @@ test("123-6 the documents set runs on its own and a confident answer without a l
   }
 });
 
+test("125-5 the time set runs on its own, and saying it is set without setting it cannot pass", async t => {
+  const fx = rig(t, async () => ({ reply: "设好了，到时间会提醒你。" }), async ({ points }) => ({
+    prompt_hash: "optimistic", points: points.map(({ point_id }) => ({ point_id, verdict: "met" })),
+  }));
+  const done = await fx.settled((await fx.call<EvaluationRoundView>(evaluationActions.roundsStart, { scope: { kind: "set", set_id: "time" } })).round_id);
+  assert.deepEqual(done.sets.map(set => set.set_id), ["time"]);
+  const verdicts = Object.fromEntries(done.questions.map(question => [question.sample_id.split(".").at(-1)!, question.verdict]));
+  for (const id of ["month-end", "weekly-look", "waiting-on", "missed", "quarter-english"]) assert.notEqual(verdicts[id], "passed", id);
+});
+
 test("63-2a: a question drafted from finished work holds what the round was given and what came back, in order, and names what is gone", async t => {
   const fx = rig(t, async () => ({ reply: "" }));
   const home = fx.layer;

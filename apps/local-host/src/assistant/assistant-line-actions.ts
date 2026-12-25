@@ -1,3 +1,4 @@
+import { workLineWindow } from "@molis-ai/molis-work-contracts/services/work-line";
 import { workPartition, decideInput, type ReviewDecision, addFollowUpInput, roleInput, relatedInput, type RelatedInput, startThreadInput, threadId as id, threadTarget as target } from "./assistant-service-shared.js";
 import { withinWorkEventWindow, type WorkEventWindow, bindActionHandler, defineBackgroundTasksAction, type InferActionInput, defineTaskServesAction, defineWorkEventsAction, assertWorkEventWindow, requireSynchronous, type ActionDefinition, type ActionHandlerBinding, type ActionSubject, type BackgroundTask, type BackgroundTaskCollection, type BackgroundTaskDecision, type OpenTarget, type TaskServesResult, type WorkEvent, type WorkEventCollection, defineRunDecisionAction, defineRunsOverviewAction, type ActionRegistryPort, type ActionSchema, ActionError, isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
 import { dateArg, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -7,8 +8,11 @@ import { refusedAsUnreadable } from "@molis-ai/molis-work-app-workbench";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineItemActions, type BackgroundTasksReadResult, type MainlineReadResult, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { assistantErrors } from "./assistant-errors.js";
-import type { AssistantStore, StoredWork } from "./assistant-store.js";
+import type { AssistantStore, StoredPathNote, StoredWork } from "./assistant-store.js";
+import { type AssistantLineOrder, lineOrder, pathEvents } from "./assistant-work-line.js";
+import type { WorkPath } from "@molis-ai/molis-work-contracts/services/work-line";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { promptReadResult } from "@molis-ai/molis-work-service-agent-host";
 import { createActionDefinition, type ActionShape, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
 import { checkedRoleSelection } from "./assistant-attachments.js";
@@ -37,7 +41,8 @@ const STATE_WORD = {
  *
  * - A conversation the person started (not said for another event, not a reply into a thread) is an event; so is a background
  *   task registered as one (`line_event`). It is on the line only while something in it is under way, waits on the person, or
- *   a part it handed out has not ended: a conversation that only chatted, or has finished, is not on the line, and is still
+ *   a part it handed out has not ended, or its board still has steps that are not done (decision 78: its cell on the project's
+ *   board): a conversation that only chatted, or has finished, is not on the line, and is still
  *   there to talk in (user decision 2026-12-01, specs/slimming-and-unified-permissions §5.9 item 31). There is no main conversation.
  * - Every such work that is under way or waits on the person is a row of the task table. A work that is an event serves
  *   itself; a background task serves what its record says (`serves`), or nothing.
@@ -51,7 +56,7 @@ const PROVIDER = "system.assistant.rules";
 export const ASSISTANT_WORK_KIND = "assistant_work";
 
 /** Who registered the Assistant's events and tasks, named in the reader's language. */
-const sourceNamed = () => ({ surface: "assistant", title: uiText.text("workbench.assistant-line.assistant"), icon: "assistant" }) as const;
+const sourceNamed = () => ({ surface: "assistant", title: uiText.text("workbench.assistant-line.assistant"), icon: "sparkles" }) as const;
 
 const own = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, provider_id: PROVIDER });
 
@@ -84,42 +89,49 @@ export const ASSISTANT_LINE_ACTIONS = {
  */
 export interface AssistantTaskTableRow { subject: ActionSubject; title: string; state: StateRingState; step?: string; waiting: boolean; who: string; from: string; serves: ActionSubject[]; asks: string[]; updated_at: string }
 
-export interface AssistantTaskTable { tasks: AssistantTaskTableRow[]; unreadable: string[] }
+export interface AssistantTaskTable { tasks: AssistantTaskTableRow[]; line: AssistantLineOrder; unreadable: string[] }
 
 const SUBJECT = { type: "object", properties: { kind: { type: "string" }, id: { type: "string" } }, required: ["kind", "id"] } as const;
 
 const taskTableInput = { type: "object", properties: {} } as const;
+const LINE_ROW = { subject: SUBJECT, title: { type: "string" }, work_item_id: { type: "string" }, day: { type: "string" } } as const;
 
 export const ASSISTANT_TASK_TABLE_ACTION = own<InferActionInput<typeof taskTableInput>, AssistantTaskTable>({ capability_id: "assistant.background.read", operation: "query", action: { title: "后台任务办到哪了",
-  description: "Read this project’s running and waiting tasks, their progress, executors, linked events and pending decisions. Use for status questions. You cannot stop tasks or answer for the person with this tool.",
+  description: "Read this project’s running and waiting tasks, their progress, executors, linked events and pending decisions, and the person’s work line: what is theirs to do now in order and why, what comes later, which work items nobody is on. Use for status questions and for what to do next. You cannot stop tasks or answer for the person with this tool.",
   kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["agent"], permissions: [], subject_kinds: [],
   input_schema: taskTableInput,
   output_schema: { type: "object", properties: { tasks: { type: "array", items: { type: "object", properties: { subject: SUBJECT, title: { type: "string" }, state: { type: "string" }, step: { type: "string" },
     waiting: { type: "boolean" }, who: { type: "string" }, from: { type: "string" }, serves: { type: "array", items: SUBJECT }, asks: { type: "array", items: { type: "string" } }, updated_at: { type: "string" } },
-    required: ["subject", "title", "state", "waiting", "who", "from", "serves", "asks", "updated_at"] } }, unreadable: { type: "array", items: { type: "string" } } },
-    required: ["tasks", "unreadable"] } } });
+    required: ["subject", "title", "state", "waiting", "who", "from", "serves", "asks", "updated_at"] } },
+    line: { type: "object", properties: { now: { type: "array", items: { type: "object", properties: { ...LINE_ROW, why: { enum: ["chosen", "asked", "stuck", "overdue", "due", "arrived"] } }, required: ["subject", "title", "why"] } },
+      ahead: { type: "array", items: { type: "object", properties: { ...LINE_ROW, how: { enum: ["dated", "put_off", "running", "paused"] } }, required: ["subject", "title", "how"] } },
+      quiet: { type: "array", items: { type: "string" } } }, required: ["now", "ahead", "quiet"] },
+    unreadable: { type: "array", items: { type: "string" } } },
+    required: ["tasks", "line", "unreadable"] } } });
 
-/** The reading copy of the table: what a row says, never what can be done to it. */
-export function assistantTaskTable(table: BackgroundTasksReadResult): AssistantTaskTable {
+/** The reading copy of the table and the line: what they say, never what can be done to it. */
+export function assistantTaskTable({ table, path }: { table: BackgroundTasksReadResult; path: WorkPath }): AssistantTaskTable {
   return { tasks: table.tasks.map(task => ({ subject: { kind: task.subject.kind, id: task.subject.id }, title: task.title, state: task.state,
     ...(task.step ? { step: task.step.text } : {}), waiting: task.waiting, who: task.executor.label, from: task.origin.title,
     serves: task.serves.map(one => ({ kind: one.kind, id: one.id })), asks: task.decisions.map(decision => decision.ask), updated_at: task.updated_at })),
-    unreadable: table.issues.map(issue => issue.title) };
+    line: lineOrder(path), unreadable: table.issues.map(issue => issue.title) };
 }
 
 /** How the Assistant service reads that table: as the person, in that project, through the mainline service — the providers answer nobody else (S-49). */
 export const personTaskTable = <Reference>(reference: ((projectId: string) => Promise<Reference>) | undefined,
-  client: (reference: Reference) => { invoke(action: { capability_id: string; provider_id: string }, input: unknown): Promise<unknown> }): AssistantLineSource["table"] => async projectId => {
+  client: (reference: Reference) => { invoke(action: { capability_id: string; provider_id: string }, input: unknown): Promise<unknown> }): (projectId: string) => Promise<BackgroundTasksReadResult> => async projectId => {
   if (!reference) throw assistantErrors.scope("Project context missing", { key: "common.error.forbidden" });
   return await client(await reference(projectId)).invoke({ capability_id: mainlineActions.tasks.capability_id, provider_id: MAINLINE_PROVIDER_ID }, {}) as BackgroundTasksReadResult;
 };
 
 /** What the line needs of the Assistant service: the person's works in a project with their state now, the task's own record, and its stop. */
 export interface AssistantLineSource {
-  /** `since`: when it came to that state, where that was seen. `reviews`: the effects held for the person's confirmation, read for a work that waits on one; `acceptance`: delivered requirements waiting on the person's OK (APR-15, APR-16). */
-  works(projectId: string, caller?: { user_action?: import("@molis-ai/molis-work-contracts/platform/actions").ActionUserAction; signal?: AbortSignal }): Promise<Array<{ work: StoredWork; state: AssistantWorkState; since?: string; reviews?: readonly AssistantPendingReview[]; acceptance?: ReviewRequest }>>;
-  /** The project's task table, read as the person (every provider the person can read there). */
-  table(projectId: string): Promise<BackgroundTasksReadResult>;
+  /** `since`: when it came to that state, where that was seen. `in_hand`: its board has steps that are not done, or a round that waits its turn. `reviews`: the effects held for the person's confirmation, read for a work that waits on one; `acceptance`: delivered requirements waiting on the person's OK (APR-15, APR-16). */
+  works(projectId: string, caller?: { user_action?: import("@molis-ai/molis-work-contracts/platform/actions").ActionUserAction; signal?: AbortSignal }): Promise<Array<{ work: StoredWork; state: AssistantWorkState; since?: string; in_hand?: boolean; reviews?: readonly AssistantPendingReview[]; acceptance?: ReviewRequest }>>;
+  /** What was settled or noted in that project's conversations in the window. */
+  settled(projectId: string, window: WorkEventWindow): Array<{ work: StoredWork; note: StoredPathNote }>;
+  /** The project's task table and the person's line, read as the person (every provider the person can read there). */
+  line(projectId: string): Promise<{ table: BackgroundTasksReadResult; path: WorkPath }>;
   /** Record the person's answer to one held effect or acceptance request of a work; the work goes on as that answer says. */
   decide(workId: string, input: ReviewDecision,
     boundary?: { beforeEffect?(): void | Promise<void>; assertCurrent?(): void },
@@ -158,15 +170,18 @@ export const eventBehind = (parent: StoredWork): StoredWork["serves"] =>
 
 const servesOf = (work: StoredWork): ActionSubject[] => isEvent(work) ? [subjectOf(work)] : (work.serves ?? []).map(one => ({ kind: one.kind, id: one.id }));
 
-export function assistantWorkEvents(works: ReadonlyArray<{ work: StoredWork; state: AssistantWorkState; since?: string }>, window?: WorkEventWindow): WorkEvent[] {
+export function assistantWorkEvents(works: ReadonlyArray<{ work: StoredWork; state: AssistantWorkState; since?: string; in_hand?: boolean }>, window?: WorkEventWindow): WorkEvent[] {
   // A part still going keeps the event it is done for on the line, though the conversation itself has paused.
   const partsGoing = new Set(works.filter(({ work, state }) => !isEvent(work) && assistantUnderWay(state))
     .flatMap(({ work }) => (work.serves ?? []).filter(one => one.kind === ASSISTANT_WORK_KIND).map(one => one.id)));
-  return works.filter(({ work, state }) => isEvent(work) && (assistantUnderWay(state) || partsGoing.has(work.work_id) || state === "completed" && !!window && withinWorkEventWindow(work.updated_at, window))).map(({ work, state, since }): WorkEvent => ({
-    event_id: work.work_id, ...(state === "completed" ? { event_kind: "work-finished" } : {}), subject: subjectOf(work), title: nameOf(work), summary: state === "completed" ? replied(since ?? work.updated_at) : words(state), content: "", facts: [], category: "personal",
-    placement: state === "completed" && !partsGoing.has(work.work_id) ? "occurred" : "active", occurred_at: work.updated_at, state: RING[state],
+  // Its round ended and its board has steps left: the person says when it goes on.
+  const stopped = ({ work, state, in_hand }: (typeof works)[number]) => in_hand === true && !assistantUnderWay(state) && !partsGoing.has(work.work_id);
+  return works.filter(one => isEvent(one.work) && (assistantUnderWay(one.state) || stopped(one) || partsGoing.has(one.work.work_id) || one.state === "completed" && !!window && withinWorkEventWindow(one.work.updated_at, window))).map((one): WorkEvent => {
+    const { work, state } = one, paused = stopped(one);
+    return { event_id: work.work_id, ...(state === "completed" && !paused ? { event_kind: "work-finished" } : {}), subject: subjectOf(work), title: nameOf(work), summary: paused ? uiText.text("workbench.assistant-line.steps-left") : state === "completed" ? replied(one.since ?? work.updated_at) : words(state), content: "", facts: [], category: "personal",
+    placement: state === "completed" && !paused && !partsGoing.has(work.work_id) ? "occurred" : "active", occurred_at: work.updated_at, state: paused ? "paused" : RING[state],
     // What waits on the person is said by the task table's row for the same work, so the line counts it once.
-    needs_attention: false, open: openOf(work) }));
+    needs_attention: false, open: openOf(work) }; });
 }
 
 /** The held effects of a work as what its row asks (WLN-10): one decision an effect, by the review's own id, so an answer reaches that effect only. */
@@ -245,7 +260,9 @@ export function assistantLineRegistration(source: () => AssistantLineSource): { 
   return { definitions, handlers: [
     bindActionHandler(A.events, async (window, caller): Promise<WorkEventCollection> => {
       assertWorkEventWindow(window);
-      return { source: sourceNamed(), events: assistantWorkEvents(await source().works(project(caller), caller), window) };
+      const events = assistantWorkEvents(await source().works(project(caller), caller), window);
+      // What the person was asked and answered is theirs: another reader of the line hears of the conversation, not of its answers.
+      return { source: sourceNamed(), events: caller.audience === "user" ? [...events, ...pathEvents(source().settled(project(caller), window), openOf)] : events };
     }),
     bindActionHandler(A.tasks, async (_input, caller): Promise<BackgroundTaskCollection> => ({ source: sourceNamed(), tasks: assistantBackgroundTasks(await source().works(project(caller), caller)) })),
     bindActionHandler(A.stop, async (input, caller) => {
@@ -257,7 +274,7 @@ export function assistantLineRegistration(source: () => AssistantLineSource): { 
     // Only the Assistant's own round (the Host writes `skill_round`; no input can), in its project. What it gets is a copy to read.
     bindActionHandler(ASSISTANT_TASK_TABLE_ACTION, async (_input, caller): Promise<AssistantTaskTable> => {
       if (caller.audience !== "agent" || caller.skill_round?.consumer !== "assistant" || caller.host_plugin || caller.delegated_by) throw assistantErrors.scope("Job overview requires an assistant round", { key: "common.error.forbidden" });
-      return assistantTaskTable(await source().table(project(caller)));
+      return assistantTaskTable(await source().line(project(caller)));
     }),
     // The answer is for one held effect of the caller's own work; whether that effect is still held is the review queue's to say.
     bindActionHandler(A.decide, async (input, caller) => {
@@ -303,15 +320,18 @@ export interface AssistantLineAcceptance {
 const ENDED_STATES: readonly AssistantWorkState[] = ["idle", "completed", "failed", "stopped"];
 
 /** The line's source over the Assistant's own store and service: nothing here is a second record of a work. */
-export function assistantLineSource(store: Pick<AssistantStore, "list" | "observed" | "update">, table: AssistantLineSource["table"], service: { reads: { stateSafely(work: StoredWork): Promise<AssistantWorkState> }; control(workId: string, control: { kind: "stop" }): Promise<unknown>;
+export function assistantLineSource(store: Pick<AssistantStore, "get" | "list" | "observed" | "pathSince" | "update">, line: AssistantLineSource["line"], service: { reads: { stateSafely(work: StoredWork): Promise<AssistantWorkState> }; control(workId: string, control: { kind: "stop" }): Promise<unknown>;
   read(workId: string): Promise<{ reviews: AssistantPendingReview[] }>; outcomes: { decide(workId: string, input: ReviewDecision,
     boundary?: { beforeEffect?(): void | Promise<void>; assertCurrent?(review: { run: { session_id: string } | null }): void }): Promise<unknown> } }, actorId: string,
   assertReviewCurrent?: (review: { run: { session_id: string } | null }) => void,
-  acceptance?: AssistantLineAcceptance): AssistantLineSource {
+  acceptance?: AssistantLineAcceptance,
+  /** The sessions with something in hand on the project's board. One that cannot be read leaves the conversations as their rounds have them. */
+  inHand?: (projectId: string) => Promise<readonly string[]>): AssistantLineSource {
   return {
     // A work last seen ended is read from that record; one that may be under way is read from its session.
     works: async (projectId, caller) => {
       const scoped = store.list(actorId).filter(work => workPartition(work) === projectId);
+      const held = new Set(scoped.some(work => work.session_id) ? await inHand?.(projectId).catch((error: unknown) => { hostLog.warn("assistant", "project_board_unreadable", error); return []; }) : []);
       const reviewsByWork = acceptance ? await acceptance.read(projectId, scoped.filter(isTask), caller).catch(() => new Map<string, ReviewRequest>()) : new Map<string, ReviewRequest>();
       return Promise.all(scoped.map(async work => {
         const seen = store.observed.of(actorId, work.work_id);
@@ -319,7 +339,7 @@ export function assistantLineSource(store: Pick<AssistantStore, "list" | "observ
         const state = ended ? seen : await service.reads.stateSafely(work);
         const acceptanceReview = reviewsByWork.get(work.work_id);
         // What is held is read only for a work that waits on a confirmation; a work whose view cannot be read still shows as waiting, with 「去处理」.
-        const base = state === "waiting-review" ? { work, state, reviews: await service.read(work.work_id).then(view => view.reviews, () => []) } : { work, state, ...(since ? { since } : {}) };
+        const base = state === "waiting-review" ? { work, state, reviews: await service.read(work.work_id).then(view => view.reviews, () => []) } : { work, state, ...(since ? { since } : {}), ...(work.session_id && held.has(work.session_id) ? { in_hand: true } : {}) };
         return acceptanceReview ? { ...base, acceptance: acceptanceReview } : base;
       }));
     },
@@ -333,7 +353,9 @@ export function assistantLineSource(store: Pick<AssistantStore, "list" | "observ
         assertCurrent: review => { boundary?.assertCurrent?.(); assertReviewCurrent?.(review); },
       });
     },
-    table,
+    line,
+    settled: (projectId, window) => store.pathSince(actorId, window.from).filter(({ note }) => withinWorkEventWindow(note.at, window))
+      .flatMap(({ work_id, note }) => { const work = store.get(actorId, work_id); return workPartition(work) === projectId ? [{ work, note }] : []; }),
     place: (workId, to) => store.update(actorId, workId, null, { serves: to.serves.length ? to.serves.map(one => ({ kind: one.kind, id: one.id })) : undefined, line_event: to.line_event ? true : undefined }, false),
     stop: async workId => { await service.control(workId, { kind: "stop" }); },
   };
@@ -392,10 +414,9 @@ export async function eventServes(input: AssistantSendInput, actions: (() => Pro
 /** The events the work line shows to a work, read with the work's own authority (a sub-task is hung only on one of these). */
 export async function lineEventsFor(actions: Pick<AgentActionClient, "invoke"> | undefined): Promise<ActionSubject[]> {
   if (!actions) throw assistantErrors.unsupported("Work timeline unavailable", { key: "workbench.assistant.error.timeline-unavailable" });
-  const at = Date.now(), day = 86_400_000;
   const line = await actions.invoke({ capability_id: mainlineActions.line.capability_id, provider_id: MAINLINE_PROVIDER_ID },
-    { from: new Date(at - 30 * day).toISOString(), to: new Date(at + 2 * day).toISOString(), now: new Date(at).toISOString() }) as WorkLineReadResult;
-  return line.events.map(event => event.subject);
+    workLineWindow()) as WorkLineReadResult;
+  return line.events.filter(event => !event.along_the_way).map(event => event.subject);
 }
 
 export const ASSISTANT_RULES_PROVIDER = "system.assistant.rules";
@@ -406,16 +427,19 @@ const define = <const S extends ActionSchema>(capability: string, operation: Act
 
 const followUpsOutput: ActionSchema = { type: "object", properties: { followups: { type: "array", title: "Scheduled turns for this work", items: { type: "object" } } }, required: ["followups"] };
 
-const defineFollowUp = <const S extends ActionSchema>(capability: string, operation: ActionShape, title: string, description: string, input: S) =>
-  define(capability, operation, title, description, input, followUpsOutput);
+/** `title_key`: what the person is asked to approve, in their language. */
+const defineFollowUp = <const S extends ActionSchema>(capability: string, operation: ActionShape, title: string, title_key: string, description: string, input: S) => {
+  const made = define(capability, operation, title, description, input, followUpsOutput);
+  return { ...made, action: { ...made.action, title_text: { key: title_key } } };
+};
 
 /** Timed rounds of a work: “每天六点汇总今天的工作”. They run only while Molis Work runs here; missed times are not replayed. */
 export const ASSISTANT_FOLLOW_UP_ACTIONS = {
-  list: defineFollowUp("assistant.followups.list", "query", "List scheduled turns", "List scheduled turns for this work, their instructions, next run and previous outcome (started, missed, skipped or failed).", { type: "object", properties: {} }),
-  add: defineFollowUp("assistant.followups.add", "local_write", "Add scheduled turn",
-    "Schedule a turn for this work at the person’s request. Use text as the new task at the exact time at, with an explicit time zone offset. Set repeat for a turn by day, week, month, quarter or year, always at the same local time. Molis Work must be running here then. Missed runs are reported and never replayed automatically. Use the person’s wording for label.",
+  list: defineFollowUp("assistant.followups.list", "query", "List scheduled turns", "workbench.capability-library.system-assistant-rules--assistant-followups-list.title", "List scheduled turns for this work, their instructions, next run and previous outcome (started, missed, skipped or failed).", { type: "object", properties: {} }),
+  add: defineFollowUp("assistant.followups.add", "local_write", "Add scheduled turn", "workbench.capability-library.system-assistant-rules--assistant-followups-add.title",
+    "Come back to this same conversation at a time, at the person’s request: text is sent here then as its next turn, at the exact time at, with an explicit time zone offset. This is the way when they want to be told here later. A scheduled task opens a conversation of its own instead. Set repeat for a turn by day, week, month, quarter or year, always at the same local time. Molis Work must be running here then. Missed runs are reported and never replayed automatically. Use the person’s wording for label.",
     addFollowUpInput),
-  remove: defineFollowUp("assistant.followups.remove", "local_write", "Cancel scheduled turn", "Cancel a scheduled turn for this work. Use a followup_id returned by assistant.followups.list.",
+  remove: defineFollowUp("assistant.followups.remove", "local_write", "Cancel scheduled turn", "workbench.capability-library.system-assistant-rules--assistant-followups-remove.title", "Cancel a scheduled turn for this work. Use a followup_id returned by assistant.followups.list.",
     { type: "object", required: ["followup_id"], properties: { followup_id: { type: "string", title: "Follow-up ID" } } }),
 } as const;
 

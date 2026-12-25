@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition, type ActionProviderRegistration, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionDefinition, type ActionProviderRegistration, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { NOTIFICATION_LEVELS } from "@molis-ai/molis-work-contracts/platform/notifications";
 import { NOTIFICATION_LATER_CHANGED, type NotificationQuietInput, type NotificationSettings, type PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import { localizeActionErrorResponse, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
@@ -8,7 +8,7 @@ import type { HostActionClients, HostAuthorizationAccess, HostHomeParts, HostPro
 import { responseAbortSignal, webEntryDoor, webEntryProvider } from "../web-entry-actions.js";
 import { readLocalWebBody, sendLocalWebJson, writeLocalJson } from "../web-http.js";
 import { notificationKinds, PLATFORM } from "./kinds.js";
-import { keepLater } from "./later.js";
+import { keepLater, putOffWaiting } from "./later.js";
 import { earlierNotifications, systemNotifications } from "./list.js";
 import { withPersonNotices } from "./person-notices.js";
 import { kindRef, NOTIFICATIONS_PROVIDER, QUIET_ACTIONS, quietHandlers, quietInput, removeQuiet, saveQuiet } from "./quiet.js";
@@ -59,9 +59,9 @@ export const notificationActions = {
   }, async ({ home, placeOf }, { until, notification_id, object_id, partition_id = null, mark = "", asks = [], also = [] }, caller) => {
     if (until !== null && until !== NOTIFICATION_LATER_CHANGED && !(Date.parse(until) > Date.now())) throw new ActionError("actions.input_invalid", "Later must be in the future", { text_key: "workbench.notification.error-later-past" });
     await caller.beforeEffect();
-    withPersonNotices(home, true, ({ all }) => {
+    if (!notification_id && object_id && until !== null) putOffWaiting(home, partition_id, { object_id, mark, until }, [...also, ...asks.flatMap(id => placeOf(id) ?? [])]);
+    else withPersonNotices(home, true, ({ all }) => {
       if (notification_id) { const kept = all.later(notification_id, until); if (kept) keepLater(home, partition_id, notification_id, until); }
-      else if (object_id && until !== null) keepLater(home, partition_id, all.putOff({ owner_id: PLATFORM }, { partition_id, object_id, mark, until }, [...also, ...asks.flatMap(id => placeOf(id) ?? [])]), until);
       else if (object_id) for (const id of all.takeBack({ owner_id: PLATFORM, partition_id }, object_id)) keepLater(home, partition_id, id, null);
     });
     return {};
@@ -87,7 +87,6 @@ export interface NotificationsHttpPorts extends Entry {
   readonly assertAccountCurrent?: () => void;
   /** What counts now, with no page in front. */
   readonly current: () => Promise<PersonNotifications>;
-  readonly projectTitle: (projectId: string) => Promise<string | null>;
 }
 
 const NOTIFICATIONS_PATH = "/api/notifications";
@@ -110,7 +109,7 @@ export async function handleNotificationsHttp(request: IncomingMessage, response
     if (!webManagementAuthenticated(request) || request.headers["x-molis-plugin-page"] !== undefined || request.headers["x-molis-context-page"] !== undefined)
       throw new ActionError("actions.forbidden", "Notifications belong to the person's own page", { text_key: "common.error.forbidden" });
     if (system) {
-      const shown = await systemNotifications(await ports.current(), id => id === PERSONAL_SPACE_PROJECT_ID ? Promise.resolve(null) : ports.projectTitle(id));
+      const shown = systemNotifications(await ports.current());
       control.assertCurrent();
       sendLocalWebJson(response, 200, shown);
       return true;

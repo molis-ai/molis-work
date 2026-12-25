@@ -254,6 +254,7 @@
     "cognia.draft.saves-unfiled": "存进未分类",
     "cognia.draft.saved-to": "已存进「{name}」",
     "cognia.draft.saved-unfiled": "已存进资料库",
+    "cognia.draft.uncited-ends-recheck": "存下以后，资料再改也不会提醒重看这条结论。",
     "cognia.draft.uncited-note": "这份没有附出处，看不出哪句话来自哪份资料。请先核对再用。",
     "cognia.edit.put-in": "放进",
     "cognia.edit.placeholder": "写点什么，或粘贴进来。支持 Markdown，用 [[标题]] 链到别的资料。",

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { uuidFromDigest } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { sameCarriedRecord, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, sameCarriedRecord, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { canonicalJsonText, liveMarks, mergeLine, mergeLines } from "@molis-ai/molis-work-plugin-sdk";
 import { addDays, cursorKey, finishPage, isTodoDate, localDate, pageSize, todoErrors, type TodoBatchChange, type TodoCreateInput, type TodoFields, type TodoLinkChange, type TodoLinkInput, type TodoRevertInput } from "./action-schema.js";
@@ -478,6 +478,17 @@ export class TodoStore extends TodoStoreBase {
       }
     });
     return { items, changed_count: changed, batch_id: changed ? batchId : null };
+  }
+
+  /** Done was taken back: the finishing is undone, with the next one it made, while nothing has come after it. Otherwise it is open again as it stands. */
+  reopen(id: string, access: TodoAccess): void {
+    if (this.get(id, access).status !== "done") return;
+    const last = this.history(id, access, { page_size: 1 }).items[0];
+    if (last?.kind === "status" && !last.reverted_by) {
+      try { this.revert({ change_id: last.change_id }, access); return; }
+      catch (error) { if (!(error instanceof ActionError) || error.code !== "todo.conflict") throw error; }
+    }
+    this.setStatus(id, "open", access);
   }
 
   revert(target: TodoRevertInput, access: TodoAccess): { items: TodoItem[]; removed_ids: string[] } {

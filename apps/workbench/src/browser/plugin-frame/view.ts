@@ -298,8 +298,8 @@ export function collapsePage(root: HTMLElement): void {
   [root, ...root.querySelectorAll("[data-assistant-context]")].forEach(node => {
     try {
       const context = JSON.parse(node.getAttribute("data-assistant-context") ?? "null");
-      if (!context?.object) return;
-      delete context.object; delete context.unsaved; node.setAttribute("data-assistant-context", JSON.stringify(context));
+      if (!context?.object && !context?.open_id) return;
+      delete context.object; delete context.open_id; delete context.unsaved; node.setAttribute("data-assistant-context", JSON.stringify(context));
     } catch { /* ignore */ }
   });
   root.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId: null } }));

@@ -1,0 +1,66 @@
+import assert from "node:assert/strict";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import test from "node:test";
+import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
+import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
+import { readWork, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
+import { foldConversation } from "./fixtures/workbench-bar.js";
+
+/**
+ * A matter handed to the Assistant (specs/work-mainline §4.2, §6; decision 124), run by the real Host with a scripted model: its question stands on
+ * the line like anyone else's, leads to the conversation, is answered from the line, and what it made is in the matter afterwards.
+ */
+test("a matter handed to the Assistant: what it asks stands on the line and opens its conversation, the answer is kept, and the document it made is in the matter", { timeout: 120_000 }, async t => {
+  const page = await sendBrowser(t, true, ["pages"], { script: [
+    { name: "change-capability", input: { capability_id: "pages.create", provider_id: PAGES_PLUGIN_ID, input: { title: "餐厅对比", markdown: "三家都能坐 12 人。" } } }, { text: "对比写好了，三家都能坐 12 人。" }] });
+  if (!page) return;
+  const { evaluate, waitFor, click, navigate, command, sessionId, projectId } = page;
+  const shot = async (name: string) => {
+    if (!process.env.MATTERS_SHOTS) return;
+    await mkdir(process.env.MATTERS_SHOTS, { recursive: true });
+    await writeFile(join(process.env.MATTERS_SHOTS, name + ".png"), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  };
+  const mainline = <T>(path: string, body: object) => evaluate<T>(`fetch("/projects/${projectId}/api/mainline/${path}", { method: "POST", headers: molisWorkControlHeaders(), body: ${JSON.stringify(JSON.stringify(body))} }).then(answer => answer.json())`);
+  await page.setViewport(1280, 860);
+  await navigate(() => command("Page.navigate", { url: page.origin + "/projects/" + projectId + "/" }, sessionId));
+  await foldConversation(page);
+  await click("[data-bar-menu=projects]");
+  await click("[data-mainline-all]");
+  await waitFor("!!document.querySelector('[data-mt-name=item] input, [data-mt-jot]')");
+  const { item } = await mainline<{ item: { item_id: string } }>("items/create", { name: "订庆功宴的地方" });
+  await waitFor(`!!document.querySelector('.mt-face [data-mt-start="${item.item_id}"]')`);
+  await click(`.mt-face [data-mt-start="${item.item_id}"]`);
+  await click(`.mt-face [data-mt-way=assistant]`);
+  await waitFor(`!!${CURRENT_WORK}`);
+  const work_id = await evaluate<string>(CURRENT_WORK);
+  assert.equal((await readWork(page, work_id)).work.work_item_id, item.item_id, "a new conversation that belongs to the matter");
+  await waitWork(page, work_id, view => view.reviews.length > 0);
+  await foldConversation(page);
+  const now = ".mt-face [data-stop=now]";
+  // Whose it is, and how to answer it.
+  await waitFor(`!!document.querySelector('${now} .mw-btn--primary') && document.querySelector('${now} .mt-lead').textContent.includes('订庆功宴的地方')`);
+  assert.equal(await evaluate(`document.querySelector('${now} .work-decision-exact').open`), false, "the call as it will be sent is there to check, folded");
+  assert.doesNotMatch(await evaluate(`document.querySelector('${now} .work-decision-changes').textContent`), /pages\.create/);
+  await shot("assistant-1-asks");
+  await click(`${now} .mt-source`);
+  await waitFor("document.querySelector('[data-round] [data-review], [data-round] [data-entry]')?.checkVisibility()");
+  assert.equal(await evaluate("!!document.querySelector('[data-matters-rail], [data-matters-strip]')"), false, "it opens beside the page, so the line stays in it");
+  await shot("assistant-2-conversation");
+  await foldConversation(page);
+  await new Promise(resolve => setTimeout(resolve, 500));
+  await click(`${now} .mw-btn--primary`);
+  const done = await waitWork(page, work_id, view => view.work.state === "completed");
+  const made = done.rounds[0]!.made![0]!.subject;
+  await waitFor(`[...document.querySelectorAll('.mt-face [data-stop=old], .mt-face [data-stop=done]')].some(one => one.textContent.includes('新建文档'))`);
+  await shot("assistant-3-kept");
+  // It is through, with no step of its own left: nothing of it is still to come.
+  await waitFor(`!document.querySelector('.mt-face [data-mt-ahead]') && !!document.querySelector('.mt-face [data-mt-start="${item.item_id}"]')`);
+  let held: { kind: string; id: string }[] = [];
+  for (let i = 0; i < 50 && !held.length; i++) { held = (await mainline<{ held: typeof held }>("items/contents", { item_id: item.item_id })).held; if (!held.length) await new Promise(resolve => setTimeout(resolve, 100)); }
+  assert.deepEqual(held, [{ kind: made.kind, id: made.id }]);
+  await click("[data-mt-face=all]");
+  await click(`[data-mt-open="${item.item_id}"]`);
+  await waitFor(`[...document.querySelectorAll('[data-mt-item="${item.item_id}"] .mt-thing')].length === 2`);
+  await shot("assistant-4-inside");
+});

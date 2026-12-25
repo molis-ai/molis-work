@@ -229,7 +229,9 @@ pub(crate) fn later(app: &AppHandle, notification_id: String, partition_id: Opti
     thread::spawn(move || {
         let body = serde_json::json!({ "until": system::in_an_hour(), "notification_id": notification_id, "partition_id": partition_id });
         let Err(error) = until_it_works(HOST_WAIT, || {
-            signed_in().and_then(|_| post_json(CHANGES, &body))
+            // Asking who is signed in brings the session back when the app has just started. What it says decides nothing: the Host does.
+            let _ = signed_in();
+            post_json(CHANGES, &body)
         }) else {
             return;
         };

@@ -260,6 +260,7 @@
     "cognia.draft.saves-unfiled": "Saves as unclassified",
     "cognia.draft.saved-to": "Saved to “{name}”",
     "cognia.draft.saved-unfiled": "Saved to your library",
+    "cognia.draft.uncited-ends-recheck": "Once saved, changes to the materials no longer bring this conclusion back for another look.",
     "cognia.draft.uncited-note": "This cites nothing, so you cannot tell which material a line came from. Check it before relying on it.",
     "cognia.edit.put-in": "In",
     "cognia.edit.placeholder": "Write, or paste it in. Markdown works, and [[title]] links to another material.",

@@ -27,6 +27,7 @@ export const COMMON_ACTION_FIELD_KEYS = {
   expected_revision: "common.action-field.expected-version", expected_version: "common.action-field.expected-version", id: "common.action-field.object",
   item: "common.action-field.content", markdown: "common.action-field.body", folder_id: "common.action-field.folder",
   project_id: "common.action-field.project", starred: "common.action-field.starred",
+  request_id: "common.action-field.request", completed: "common.action-field.done",
   // The names services share for what an account sends or changes.
   account: "common.action-field.account", to: "common.action-field.to", cc: "common.action-field.cc", subject: "common.action-field.subject",
   message: "common.action-field.message", comment: "common.action-field.comment", file: "common.action-field.file", path: "common.action-field.path",
@@ -51,7 +52,7 @@ const COMMON_FIELD_LABELS = {
   kind: "Type", type: "Type", status: "Status", priority: "Priority", category_id: "Category", tags: "Tags", url: "Link",
   date: "Date", start_date: "Start date", end_date: "End date", due_date: "Due date", start_time: "Start time", end_time: "End time", time_zone: "Time zone",
   starts_at: "Start time", ends_at: "End time", remind_at: "Reminder time", expected_revision: "Base version", expected_version: "Base version", id: "Item", item: "Content",
-  markdown: "Body", folder_id: "Folder", project_id: "Project", starred: "Starred",
+  markdown: "Body", folder_id: "Folder", project_id: "Project", starred: "Starred", request_id: "Request number", completed: "Done",
   account: "Account", to: "To", cc: "Cc", subject: "Subject", message: "Message", comment: "Comment",
   file: "File", path: "Location", start: "Start time", end: "End time", location: "Place", channel: "Channel",
   channel_id: "Channel", owner: "Owner", repository: "Repository", number: "Number", state: "Status", topic: "Topic",

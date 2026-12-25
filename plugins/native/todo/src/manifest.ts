@@ -103,6 +103,8 @@ const ACTION_TEXT = {
   "todo.dates.read": ["todo.actions.dates-read.title", "todo.actions.dates-read.description"],
   "todo.nudge.draft": ["todo.actions.nudge-draft.title", "todo.actions.nudge-draft.description"],
   "todo.nudge.record": ["todo.actions.nudge-record.title", "todo.actions.nudge-record.description"],
+  "todo.work-item.create": ["todo.actions.work-item-create.title", "todo.actions.work-item-create.description"],
+  "todo.work-item.complete": ["todo.actions.work-item-complete.title", "todo.actions.work-item-complete.description"],
   "todo.presentation.values": ["todo.actions.presentation-values.title", "todo.actions.presentation-values.description"],
   "todo.presentation.overview": ["todo.actions.presentation-overview.title", "todo.actions.presentation-overview.description"],
 } as const;

@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { JELLY_PLUGIN_ID as id } from "@molis-ai/molis-work-plugin-jelly";
+import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { JELLY_PLUGIN_ID as id, jellyActions } from "@molis-ai/molis-work-plugin-jelly";
+import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { pageText } from "./fixtures/page-text.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 test("Jelly changes calendar mode and restores a saved note after reopening the page", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["jelly"], requireChrome: true });
@@ -125,4 +129,39 @@ test("91B-3 Jelly: nothing covers Save, done shows at once and is taken back whe
   await waitFor("!document.querySelector('[data-jelly-panel]').open");
   assert.deepEqual(await evaluate(`(() => { const grid = document.querySelector('.jelly-month').getBoundingClientRect(), rail = document.querySelector('.jelly-rail').getBoundingClientRect();
     return [grid.height > 240, rail.top >= grid.bottom, document.querySelectorAll('[data-jelly-step]').length, [...document.querySelectorAll('[data-jelly-step]')].every(step => step.checkVisibility()), document.documentElement.scrollWidth <= innerWidth]; })()`), [true, true, 2, true, true]);
+});
+
+test("125-5 what is said about one day of a repeating entry is seen while that day is open, not while the calendar is, for another day, or once it is closed in its tab", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["jelly"], requireChrome: true });
+  assert.ok(browser, "A dedicated Chrome is required");
+  const projectId = browser.projectId!, today = await browser.evaluate<string>("new Date().toLocaleDateString('sv')");
+  const client = typedActionClient(browser.localHost!.actionClient(molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId })));
+  const caller: ActionCallContext = { actor_id: "browser-test", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["jelly:read", "jelly:write"] };
+  const { series } = await client.invoke(caller, jellyActions.createSeries, { series: { title: "交场地费", start_date: today, rule: { unit: "week", every: 1, weekdays: [1, 2, 3, 4, 5, 6, 7] } } });
+  const later = await browser.evaluate<string>("(day => { day.setDate(day.getDate() + 40); return day.toLocaleDateString('sv'); })(new Date())"), days = [`${series.id}@${today}`, `${series.id}@${later}`];
+  const say = (day: string, key: string) => withPersonNotices(browser.homeDirectory, true, notices => notices.say({ plugin_id: id, install_id: id, partition_id: projectId }, { channel_id: "reminder", recommended: "strong" },
+    { text: { literal: day }, open: { surface: id, id: day, title: "交场地费", project_id: projectId } }, key));
+  for (const day of days) say(day, `own:${day}`);
+  const unseen = () => withPersonNotices(browser.homeDirectory, false, notices => notices.all.current().filter(row => row.state === "new").map(row => row.key));
+  const stage = await pluginFrameBrowser(t, browser, id);
+  await browser.setViewport(1440, 900);
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${id}` }, browser.sessionId));
+  await stage.waitFor(`Boolean(document.querySelector('[data-jelly-open="${days[0]}"]'))`, 20_000);
+  await browser.waitFor("document.querySelector('[data-bar-notices-count]')?.textContent === '2'", 20_000);
+  assert.equal(unseen()!.length, 2, "the calendar is in front, and neither day is open");
+  await stage.click(`[data-jelly-open="${days[0]}"]`);
+  await browser.waitFor("document.querySelector('[data-bar-notices-count]')?.textContent === '1'", 20_000);
+  assert.deepEqual(unseen(), [`own:${days[1]}`]);
+  // What it opens is that day, more than a month on; closed there, the tab is still that day's, and the day is not open.
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${id}&openItem=${encodeURIComponent(days[1]!)}` }, browser.sessionId));
+  const context = "document.querySelector('[data-assistant-context]')?.getAttribute('data-assistant-context') ?? ''";
+  await browser.waitFor(`(${context}).includes(${JSON.stringify(days[1])})`, 20_000);
+  await browser.waitFor("document.querySelector('[data-bar-notices-count]')?.hidden", 20_000);
+  await stage.click("[data-jelly-act=cancel]");
+  await browser.waitFor(`!(${context}).includes("open_id")`, 20_000);
+  assert.equal(await browser.evaluate("document.querySelector(\".tab-item[aria-current='page'][data-item-id]\")?.dataset.itemId"), days[1]);
+  say(days[1]!, "again");
+  await browser.evaluate("document.dispatchEvent(new CustomEvent('molis-work:attention-refresh'))");
+  await browser.waitFor("document.querySelector('[data-bar-notices-count]')?.textContent === '1'", 20_000);
+  assert.deepEqual(unseen(), ["again"]);
 });

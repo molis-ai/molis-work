@@ -126,9 +126,11 @@ test("an input an Agent proposed waits for the person, who alone accepts it, and
     assert.deepEqual(await asAgent.invoke(goalsActions.inputsBind, input("item-a")), { binding: accepted.binding, replayed: true });
 
     // The person linking what was only proposed to them accepts it, too.
-    const { binding: waiting } = await asAgent.invoke(goalsActions.inputsBind, { ...input("item-c"), goal_id: "OTHER-GOAL" });
-    const linked = await asPerson.invoke(goalsActions.inputsBind, { goal_id: "OTHER-GOAL", subject: message("item-c"), title: "一条消息" });
+    const { binding: waiting } = await asAgent.invoke(goalsActions.inputsBind, { ...input("item-c"), goal_id: "OTHER-GOAL", read_revision: "a".repeat(64) });
+    const linked = await asPerson.invoke(goalsActions.inputsBind, { goal_id: "OTHER-GOAL", subject: message("item-c"), title: "一条消息", read_revision: "b".repeat(64) });
     assert.deepEqual([linked.binding.binding_id, linked.binding.state, linked.replayed], [waiting.binding_id, "confirmed", false]);
+    // What counts from then on is the version the person read, not the one the proposer had.
+    assert.deepEqual([waiting.snapshot_digest, linked.binding.snapshot_digest, (await receipts("OTHER-GOAL"))[0]!.snapshot_digest], ["a", "b", "b"].map(one => `sha256:${one.repeat(64)}`));
 
     // The person can turn a proposal down: the receipt stays as history and no longer counts, and it cannot be accepted afterwards.
     const { binding: declined } = await asAgent.invoke(goalsActions.inputsBind, input("item-b"));

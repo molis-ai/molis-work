@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { isItemPartAction } from "@molis-ai/molis-work-contracts/platform/actions";
-import { defineItemCreateAction, defineItemNextAction, defineItemRelatedAction, definePresentationValuesAction } from "@molis-ai/molis-work-plugin-sdk";
+import { defineItemCompleteAction, defineItemCreateAction, defineItemNextAction, defineItemRelatedAction, definePresentationValuesAction } from "@molis-ai/molis-work-plugin-sdk";
 import { isItemPart, validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 
@@ -37,7 +37,7 @@ test("MLC-09 a declaration naming another's action, a hand-made shape, another k
   assert.deepEqual(problems({ related: "notes.items.related" }, [values, asQuery]), ["presentation.objects[0].item.related 要用 platform/work-items 的定义器定义（related），并以 note 为对象种类"]);
   assert.deepEqual(problems({ create: "notes.memos.create" }), ["presentation.objects[0].item.create 要用 platform/work-items 的定义器定义（create），并以 note 为对象种类"], "a memo's create is not a note's");
   assert.deepEqual(problems({ next: "notes.items.related" }), ["presentation.objects[0].item.next 要用 platform/work-items 的定义器定义（next），并以 note 为对象种类"], "a part used as another");
-  assert.equal(problems({ start: "notes.items.next" }).length, 1, "only create, related and next");
+  assert.equal(problems({ start: "notes.items.next" }).length, 1, "only the parts there are");
   assert.equal(problems("notes.items.create").length, 1);
 });
 
@@ -58,4 +58,16 @@ test("MLC-09 Goals is one source among others: its Manifest declares create and 
   assert.deepEqual(validatePresentationDeclaration(goalsManifest), []);
   const goal = goalsManifest.presentation!.objects.find(object => object.kind === "goal")!;
   assert.deepEqual(goal.item, { create: "goals.items.create", next: "goals.items.next" });
+});
+
+test("122-2 a source may take a day and offer done: the declaration and the action have to say the same", () => {
+  const permissions = ["notes:write"], named = { kind: "note", title: "建成笔记", description: "新建一条笔记。", permissions };
+  const dated = defineItemCreateAction("notes.items.create", { ...named, date: "required" }), done = defineItemCompleteAction("notes.items.complete", { kind: "note", title: "标完成", description: "把笔记标为完成。", permissions });
+  const problems = (item: unknown, actions: unknown[]) => validatePresentationDeclaration(declaration(item, actions));
+  assert.deepEqual(problems({ create: "notes.items.create", date: "required", complete: "notes.items.complete" }, [values, dated, done]), []);
+  assert.equal(problems({ create: "notes.items.create", date: "required" }, [values, create]).length, 1, "it says a day is needed and its action takes none");
+  assert.equal(problems({ create: "notes.items.create" }, [values, dated]).length, 1, "its action needs a day the declaration does not tell the person of");
+  assert.equal(problems({ complete: "notes.items.next" }, [values, next]).length, 1);
+  assert.equal(isItemPartAction(done, "complete", "note"), true);
+  assert.equal(isItemPartAction(dated, "create", "note", "required"), true);
 });

@@ -309,7 +309,8 @@ function condition(target: NotificationTarget): [where: string, values: string[]
     return channels === undefined ? ["work_id = ?", [target.work_id]] : [`work_id = ? AND channel_id IN (${channels.map(() => "?").join(", ")})`, [target.work_id, ...channels]];
   }
   const space = target.partition_id === undefined ? "" : " AND partition_id = ?", owner = [target.owner_id, ...(target.partition_id === undefined ? [] : [target.partition_id ?? NOWHERE])];
-  if ("object_id" in target) return [`owner_id = ?${space} AND object_id = ? AND notification_id NOT IN (SELECT value FROM json_each(?))`, [...owner, target.object_id, JSON.stringify(target.keep ?? [])]];
+  if ("object_id" in target) return [`owner_id = ?${space} AND object_id = ? AND substr(key, 1, length(?)) = ? AND notification_id NOT IN (SELECT value FROM json_each(?))`,
+    [...owner, target.object_id, target.key_prefix ?? "", target.key_prefix ?? "", JSON.stringify(target.keep ?? [])]];
   const keep = target.keep_prefix, channel = target.channel_id;
   return [`owner_id = ?${space}${channel === undefined ? "" : " AND channel_id = ?"} AND substr(key, 1, length(?)) = ?${keep === undefined ? "" : " AND substr(key, 1, length(?)) <> ?"}`,
     [...owner, ...(channel === undefined ? [] : [channel]), target.key_prefix, target.key_prefix, ...(keep === undefined ? [] : [keep, keep])]];

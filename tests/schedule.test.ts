@@ -177,9 +177,10 @@ test("125-4b starting again puts right what a stop left: runs that never ended, 
   await bench.start();
   assert.deepEqual((await bench.item(task.id)).runs[0]!, { due_at: "2026-12-13T15:00:00.000Z", state: "failed", work_id: null, result: null, problem: { text_key: "schedule.run.interrupted" }, reply: null });
   assert.equal((await bench.item(scheduleId)).state, "review", "an operation cut off may have taken effect: the person decides");
-  assert.deepEqual([bench.told.map(sent => [sent.key, sent.channel_id]), bench.entries()], [[[`${task.id}:2026-12-13T15:00:00.000Z`, "failed"], ["kept", "done"]], [["task", "2026-12-14T15:00:00.000Z"]]]);
+  assert.deepEqual([bench.told.map(sent => [sent.key, sent.channel_id]), bench.entries()], [
+    [[`${task.id}:2026-12-13T15:00:00.000Z`, "failed"], [`unsure:${scheduleId}:2026-12-13T15:00:00.000Z:2026-12-14T02:00:00.000Z`, "failed"], ["kept", "done"]], [["task", "2026-12-14T15:00:00.000Z"]]]);
   await bench.start();
-  assert.equal(bench.told.length, 2, "what was said is not said again by the next start");
+  assert.equal(bench.told.length, 3, "what was said is not said again by the next start");
 });
 
 test("125-4b what comes next is written for the Home's list and the directory, soonest first, and follows every change", async t => {
@@ -194,7 +195,7 @@ test("125-4b what comes next is written for the Home's list and the directory, s
   assert.deepEqual(rows(), [["改了名", "2026-12-14T15:00:00.000Z"]]);
 });
 
-for (const cut of ["pause", "cancel", "disable", "replace"] as const) test(`125-4b C-08 an operation cut off by ${cut} is unknown: no notice, no replay, and its later times wait`, async t => {
+for (const cut of ["pause", "cancel", "disable", "replace"] as const) test(`125-4b C-08 an operation cut off by ${cut} is unknown: the person is told once that it waits for them, no replay, and its later times wait`, async t => {
   const bench = await scheduleBench(t), { scheduleId } = await bench.schedule({ repeat: daily("23:00"), notify_done: true });
   const entered = Promise.withResolvers<void>(), released = Promise.withResolvers<void>();
   let calls = 0;
@@ -207,12 +208,24 @@ for (const cut of ["pause", "cancel", "disable", "replace"] as const) test(`125-
   if (cut === "replace") bench.world.install = "owner-again";
   released.resolve();
   await wake;
-  assert.deepEqual([calls, bench.told], [1, []]);
-  if (cut === "cancel") return assert.equal((await bench.list()).items.length, 0);
+  const told = () => bench.told.map(sent => [sent.channel_id, (sent.title as { key: string }).key]);
+  if (cut === "cancel") return assert.deepEqual([calls, bench.told, (await bench.list()).items.length], [1, [], 0]);
+  assert.deepEqual([calls, told()], [1, [["failed", "schedule.notification.operation-unsure"]]]);
   assert.deepEqual([(await bench.item(scheduleId)).state, (await bench.item(scheduleId)).runs[0]!.state], ["review", "unknown"]);
   bench.world.owner = "running";
   await bench.at("2026-12-15T15:00:00.000Z");
-  assert.deepEqual([calls, bench.told], [1, []], "never replayed on its own");
+  assert.deepEqual([calls, told().length], [1, 1], "never replayed on its own, and told once");
+});
+
+test("125-5 deciding about an unknown run takes down that notice only: what an earlier time came to is still there to read", async t => {
+  const bench = await scheduleBench(t), { scheduleId } = await bench.schedule({ repeat: daily("23:00"), notify_done: true }), due_at = "2026-12-15T15:00:00.000Z";
+  bench.world.operation = async () => "周一的结果";
+  await bench.at("2026-12-14T15:00:00.000Z");
+  bench.world.operation = async () => { throw new ActionError("actions.outcome_unknown", "Lost the answer", { text_key: "" }); };
+  await bench.at(due_at);
+  assert.deepEqual(bench.told.map(sent => sent.channel_id), ["done", "failed"]);
+  await bench.call(scheduleActions.recover, { operation_id: scheduleId, decision: "skip", due_at });
+  assert.deepEqual(bench.told.map(sent => [sent.channel_id, sent.body]), [["done", "周一的结果"]]);
 });
 
 test("125-4b a retry the person chose is not lost: refused while its plugin is off, unknown again if it goes before its turn or is paused", async t => {
@@ -222,14 +235,14 @@ test("125-4b a retry the person chose is not lost: refused while its plugin is o
   await bench.at(due_at);
   bench.world.owner = "stopped";
   await assert.rejects(recover("retry"), refused("schedule.plugin_unavailable", "schedule.error.plugin-not-running"));
-  assert.deepEqual(await state(), ["review", "unknown"], "nothing changed");
+  assert.deepEqual([await state(), bench.told.length], [["review", "unknown"], 1], "nothing changed");
   bench.world.owner = "running";
   await recover("retry");
-  assert.deepEqual(await state(), ["ended", "running"], "it waits to be tried");
+  assert.deepEqual([await state(), bench.told], [["ended", "running"], []], "it waits to be tried, and no longer for the person");
   bench.world.owner = "stopped";
   await bench.at("2026-12-14T15:01:00.000Z");
   await bench.at("2026-12-14T15:12:00.000Z");
-  assert.deepEqual(await state(), ["review", "unknown"], "its plugin went first: the person is asked again");
+  assert.deepEqual([await state(), bench.told.length], [["review", "unknown"], 1], "its plugin went first: the person is asked again");
   bench.world.owner = "running";
   let calls = 0;
   bench.world.operation = async () => { calls += 1; return "done"; };
@@ -342,7 +355,9 @@ test("125-4b C-08 an operation the platform stopped part way is unknown, whateve
     const { scheduleId } = await bench.schedule({ at: "2026-12-14T23:00:00+08:00" });
     bench.world.operation = async () => { bench.world.withdrawn = true; throw new ActionError(code, "Stopped", { text_key: "common.error.unavailable" }); };
     await bench.at("2026-12-14T15:00:00.000Z");
-    assert.deepEqual([(await bench.item(scheduleId)).state, bench.told], ["review", []], code);
+    assert.deepEqual([(await bench.item(scheduleId)).state, bench.told.map(sent => [sent.open!.id, (sent.title as { key: string }).key])], ["review", [[scheduleId, "schedule.notification.operation-unsure"]]], code);
+    await bench.call(scheduleActions.recover, { operation_id: scheduleId, decision: "skip", due_at: "2026-12-14T15:00:00.000Z" });
+    assert.deepEqual(bench.told, [], "decided, it no longer waits for the person");
     bench.world.withdrawn = false;
     bench.set("2026-12-14T02:00:00.000Z");
   }

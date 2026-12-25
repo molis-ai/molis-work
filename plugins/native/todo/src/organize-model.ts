@@ -179,7 +179,9 @@ const cleanText = (value: unknown): string => typeof value === "string" ? value.
 export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly TodoOrganizeMaterial[], existing: ReadonlyMap<string, TodoItem>, today: string = localDate()): TodoOrganizeParse {
   const candidates: TodoCandidateDraft[] = [];
   // Every candidate, piece of evidence and note the model gave is kept: none is silently dropped for count (113-6 ③ C13).
-  const refs = new Set<string>();
+  const names = reply.candidates.map((value, position) => value.ref?.trim() || `c${position + 1}`);
+  // Two of one name are still two things to do; only what waits on that name can no longer say on which of them.
+  const shared = new Set(names.filter((name, position) => names.indexOf(name) !== position));
   for (const [position, value] of reply.candidates.entries()) {
     const { kind } = value;
     const title = cleanText(value.title);
@@ -202,6 +204,8 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
       .filter(material => material.text.includes(phrase)) : [];
     let dueDate = isTodoDate(due.date) ? due.date : null;
     let dueTime = isTodoTime(due.time) ? due.time : null;
+    // A date the material states and the model did give, in a form no day can be read from: the person is told, whatever becomes of the rest.
+    let unread = false;
     let suggested = isTodoDate(value.suggested_date) ? value.suggested_date : null;
     if (phrase && sources.length) {
       // The model's reading of the phrase decides the date, counted against the material it came from; the model's own arithmetic does not.
@@ -219,6 +223,12 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
       } else if (reading) {
         dueDate = reading.date;
         dueTime = reading.time;
+      } else if (due.when?.kind || (!dueDate && cleanText(due.date))) {
+        unread = true;
+        suggested = suggested ?? dueDate;
+        dueDate = null;
+        dueTime = null;
+        uncertain.push(todoNote("todo.organize.day-unread", { phrase }));
       } else if (dueDate) {
         // A phrase that names no single day ("这周", "月中") does not become a due date on the model's word.
         suggested = suggested ?? dueDate;
@@ -238,11 +248,11 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
     const ownerStated = owner?.stated === true;
     // The model only marks the owner as unstated; the note is said here, once, in place of the model writing its own.
     if (!ownerStated) uncertain.push(todoNote("todo.organize.owner-unstated"));
-    const waiting = kind === "waiting" ? { who: value.waiting ? cleanText(value.waiting.who) : ownerWho, what: value.waiting ? cleanText(value.waiting.what) : title,
+    const waiting = kind === "waiting" ? { who: cleanText(value.waiting?.who) || ownerWho, what: cleanText(value.waiting?.what) || title,
       ...askedIn(evidence, materials, value.waiting?.address?.trim() ?? "", today) } : null;
     let existingLink: TodoCandidateDraft["existing"] = null;
     const match = value.existing;
-    const item = match ? existing.get(match.id) : undefined;
+    const item = match?.id === undefined ? undefined : existing.get(match.id);
     if (match && item) {
       const changes: Record<string, string | null> = {};
       const protectedFields: { field: (typeof CHANGE_FIELDS)[number]; value: string | null }[] = [];
@@ -252,26 +262,27 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
         if (dueField ? !dueDate : !match.changes || !(field in match.changes)) continue;
         const next = dueField ? field === "due_date" ? dueDate : dueTime : match.changes?.[field];
         const valid = next === null || (field.endsWith("date") ? isTodoDate(next) : field === "due_time" ? isTodoTime(next) : typeof next === "string" && next.trim().length > 0);
+        if (!valid && field === "planned_date" && cleanText(next)) { unread = true; uncertain.push(todoNote("todo.organize.day-unread", { phrase: cleanText(next) })); }
         if (!valid || JSON.stringify(item[field]) === JSON.stringify(next)) continue;
         if ((item.edited_fields as readonly string[]).includes(field)) protectedFields.push({ field, value: next as string | null });
         else changes[field] = next as string | null;
       }
       const closed = item.status === "done" || item.status === "cancelled";
-      let relation: NonNullable<TodoCandidateDraft["existing"]>["relation"] = match.relation;
+      let relation: NonNullable<TodoCandidateDraft["existing"]>["relation"] = match.relation ?? "same";
       if (relation === "update" && !Object.keys(changes).length) relation = protectedFields.length ? "conflict" : "same";
       if (relation === "same" && Object.keys(changes).length) relation = "update";
       if (relation === "same" && protectedFields.length) relation = "conflict";
+      // Something about it did change, only which day is not known: it is not the same thing again, which is passed over.
+      if (relation === "same" && unread) relation = "update";
       if (closed && relation !== "maybe_done") relation = Object.keys(changes).length ? "reopen" : "same";
       existingLink = { item_id: item.id, title: item.title, relation, changes, protected: protectedFields, reason: cleanText(match.reason) };
     }
-    const ref = value.ref?.trim() || `c${position + 1}`;
-    if (refs.has(ref)) continue;
-    refs.add(ref);
+    const ref = shared.has(names[position]!) ? `${names[position]}#${position + 1}` : names[position]!;
     candidates.push({
       ref, kind, title, why: cleanText(value.why), owner: { value: ownerWho, stated: ownerStated },
       due_date: dueDate, due_time: dueDate ? dueTime : null, due_phrase: phrase,
       suggested_date: suggested, topic: cleanText(value.topic) || null,
-      waiting, evidence, uncertain, depends_on: (value.depends_on ?? []).map(entry => entry.trim()).filter(Boolean),
+      waiting, evidence, uncertain, depends_on: (value.depends_on ?? []).map(entry => entry.trim()).filter(entry => entry && !shared.has(entry)),
       existing: existingLink,
       ...(unverified ? { unverified: true } : {}),
     });

@@ -250,5 +250,7 @@ CREATE TABLE team_room_ops (
 -- Cancelling competes for the same reference, never a second billable operation.
 CREATE TABLE team_ai_results (
   reference TEXT PRIMARY KEY, parts INTEGER, model TEXT,
+  -- The model stopped at the output limit: the text is what it wrote until then.
+  truncated INTEGER NOT NULL DEFAULT 0,
   cancelled INTEGER NOT NULL DEFAULT 0
 );

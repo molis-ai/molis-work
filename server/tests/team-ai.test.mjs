@@ -26,6 +26,7 @@ function fixture(t = null, {managed = true} = {}) {
     state.accesses++;
     assert.equal(request.headers.get('Authorization'),'Bearer alice');
     assert.equal(new URL(request.url).pathname,'/internal/team/ai/access');
+    if (state.unanswered?.(state)) return Response.json({error:'SYNC_RATE_LIMITED'}, {status:state.unansweredStatus ?? 429});
     if (state.accesses === state.unauthorizedAt) return Response.json({error:'UNAUTHORIZED'}, {status:401});
     return state.denied ? Response.json({error:'TEAM_POLICY_DENIED'}, {status:403})
       : ok({...actor,proof:state.proof ?? proof});
@@ -121,7 +122,7 @@ function fixture(t = null, {managed = true} = {}) {
           throw Error('aborted');
         }
         if (state.modelFailure) return new Response(null,{status:503});
-        return ok({text:state.text ?? 'answer', configuredModel:'test-model',
+        return ok({text:state.text ?? 'answer', truncated:state.truncated, configuredModel:'test-model',
           upstreamRequestId:'up-1', usage:state.usage});
       }},
     } : {DEEPSEEK_API_KEY:'sk-test'}),
@@ -436,4 +437,54 @@ test('team AI accepts optional taskId and promptId and caps light tasks at 4096'
   const unknown = await general.send({requestId:'unknown',prompt:'p',promptId:'unknown.prompt'});
   assert.equal(unknown.status,200);
   assert.equal(general.sql.prepare('SELECT prompt_id FROM ai_billing_receipts').get().prompt_id,'general.chat');
+});
+
+test('an access check that cannot be made after the answer keeps the paid answer for the replay', async t => {
+  for (const status of [429, 503]) await t.test(String(status), async () => {
+    const f = fixture();
+    f.state.unansweredStatus = status;
+    f.state.unanswered = state => state.runs === 1 && !state.answering;
+    const withheld = await f.send();
+    assert.equal(withheld.status, status);
+    assert.equal(f.sql.prepare('SELECT count(*) AS n FROM team_ai_results').get().n, 1);
+    f.state.answering = true;
+    const replay = await f.send();
+    assert.equal(replay.status, 200);
+    assert.equal((await replay.json()).text, 'answer');
+    assert.equal(f.state.runs, 1);
+    assert.deepEqual(f.requests.map(request => request.action), ['holds','settle']);
+    assert.equal(f.sql.prepare('SELECT status FROM ai_usage_ledger').get().status, 'succeeded');
+  });
+  await t.test('a refusal still discards it', async () => {
+    const f = fixture();
+    f.state.unansweredStatus = 503;
+    f.state.unanswered = state => state.runs === 1 && !state.answering;
+    assert.equal((await f.send()).status, 503);
+    f.state.answering = f.state.denied = true;
+    assert.equal((await f.send()).status, 403);
+  });
+});
+
+test('an answer cut at the output limit says so, and a blank one fails without a charge', async t => {
+  const f = fixture();
+  f.state.truncated = true;
+  const cut = await f.send();
+  assert.equal(cut.status, 200);
+  assert.deepEqual([(await cut.json()).truncated, (await (await f.send()).json()).truncated], [true, true]);
+  const whole = fixture();
+  assert.equal('truncated' in await (await whole.send()).json(), false);
+
+  const realFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = realFetch; });
+  const usage = {prompt_tokens:1000, prompt_cache_hit_tokens:0, prompt_cache_miss_tokens:1000, completion_tokens:100};
+  const direct = message => {
+    const d = fixture(null, {managed:false});
+    d.state.captureAmounts = true;
+    globalThis.fetch = async () => Response.json({id:'x', choices:[{message, finish_reason:'length'}], usage});
+    return d;
+  };
+  assert.equal((await (await direct({content:'half an ans'}).send()).json()).truncated, true);
+  const blank = direct({content:'', reasoning_content:'thinking'});
+  assert.equal((await blank.send()).status, 503);
+  assert.equal(blank.requests.find(request => request.action === 'settle').body.requestedUnits, '0');
 });

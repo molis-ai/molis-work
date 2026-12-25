@@ -1,6 +1,6 @@
 import { DEFAULT_CONNECTION_SERVICE_CATEGORY, type ConnectionServiceCategory } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
-import { t as uiText, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { safeExternalHref, t as uiText, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { FeedItemProvider } from "./contract/feed.js";
 import type { FeedItemRecord, FeedSourceCatalogView, FeedSourceRecord } from "./projection.js";
 
@@ -24,6 +24,12 @@ export type FeedHydrate = (item: FeedItemRecord) => FeedItemRecord | Promise<Fee
 /** A message can have its own body. For a pulled article, the retained body wins over its preview. */
 export function feedItemBody(item: FeedItemRecord): string {
   return item.body || item.materials.map(material => material.content || material.preview).filter(Boolean).join("\n\n") || item.summary || "";
+}
+
+/** The text with the message's own web address under it, unless the text gives it already: what is made from the message can go back to it. */
+export function withAddress(item: Pick<FeedItemRecord, "url">, text: string): string {
+  const address = safeExternalHref(item.url);
+  return address && !text.includes(item.url!) && !text.includes(address) ? [text, address].filter(Boolean).join("\n\n") : text;
 }
 
 /** The body as it is handed on, to a workflow or as chosen material: it says so when it is not the whole text. */

@@ -23,4 +23,13 @@ MOLIS_EVAL_API_KEY=<key> pnpm exec tsx scripts/evaluation/todo-organize/run.mts 
 
 What the first run showed, and the one change it led to: the prompt asked the model to "describe" what a date phrase means, so it often wrote a sentence where the app needs a structured date, and the whole answer could not be read. 58 of 102 were found then. The prompt now names the structured forms, and an entry with no date at all is accepted.
 
+2026-12-24, after an answer stopped being thrown away whole for one ill-fitting detail (a number written as text, a reference used twice, an empty object for "nothing"):
+
+| | Found | Added wrongly | Precision | Texts with no readable answer |
+| --- | --- | --- | --- | --- |
+| `deepseek-flash` | 96 of 102 (94%) | 6 | 94% | 1 (the model was not reached) |
+| `MiniMax-M3` before | 43 of 102 (42%) | 11 | 80% | 28 |
+| `MiniMax-M3` after | 68 of 102 (67%) | 12 | 85% | 11 |
+| `MiniMax-M3` after, a date that cannot be read being told | 71 of 102 (70%) | 15 | 83% | 12 |
+
 What is left is the model's own judgement and is not patched: it takes other people's work as something the person waits for (6 of the 8 added wrongly), leaves out a stated date it finds has already passed or could be read two ways (8), and passes over requests addressed to everyone or sent by a system (3 of the 6 missed; 2 more were one failed call).

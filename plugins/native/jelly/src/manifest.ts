@@ -2,6 +2,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { localizeManifestActions, localizeManifestPermissions } from "@molis-ai/molis-work-plugin-sdk";
 import { JELLY_ACTION_PERMISSIONS, JELLY_ACTIONS } from "./actions.js";
 import { JELLY_PLUGIN_ID } from "./contract.js";
+import { jellyPresentation } from "./presentation.js";
 import { JELLY_DATABASE, JELLY_OVERVIEW, jellyPublications, jellySync } from "./store.js";
 import { JELLY_UI_CONTRIBUTION_ID } from "./ui.js";
 
@@ -15,6 +16,9 @@ const ACTION_TEXT = {
   "jelly.item.compare": ["jelly.item.artifact.compare.title", "jelly.item.artifact.compare.description"],
   "jelly.item.continue": ["jelly.item.artifact.continue.title", "jelly.item.artifact.continue.description"],
   "jelly.calendar.list": ["jelly.cap.calendar-list.title", "jelly.cap.calendar-list.description"],
+  "jelly.presentation.values": ["jelly.cap.presentation-values.title", "jelly.cap.presentation-values.description"],
+  "jelly.events": ["jelly.cap.events.title", "jelly.cap.events.description"],
+  "jelly.work-item.create": ["jelly.cap.work-item-create.title", "jelly.cap.work-item-create.description"],
   "jelly.item.get": ["jelly.cap.item-get.title", "jelly.cap.item-get.description"],
   "jelly.note.days": ["jelly.cap.note-days.title", "jelly.cap.note-days.description"],
   "jelly.note.list": ["jelly.cap.note-list.title", "jelly.cap.note-list.description"],
@@ -83,6 +87,8 @@ export const jellyManifest: PluginManifest = {
   // Each partition's own calendar and notes (specs/unified-partition-plugins §4.2, batch 108); its open entries are the overview's events.
   databases: { partition: JELLY_DATABASE },
   overview_projection: JELLY_OVERVIEW,
+  presentation: jellyPresentation,
+  mainline: { refresh: { interval_ms: 60_000, revalidate_on_visible: true } },
   sync: jellySync,
   ui: { style_features: ["list-stage"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "jelly" },
     help: {

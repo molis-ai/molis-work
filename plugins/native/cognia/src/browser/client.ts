@@ -155,9 +155,9 @@ async function discardDraft(page: CogniaPage): Promise<void> {
 async function saveDraft(page: CogniaPage): Promise<void> {
   const { draft } = page;
   if (!draft) return;
-  const { material } = await page.api<{ material: { id: string } }>(`/drafts/${encodeURIComponent(draft.id)}/save`, {});
+  const { material } = await page.api<{ material: { id: string; title: string } }>(`/drafts/${encodeURIComponent(draft.id)}/save`, {});
   const domain = domainName(page, draft.domain_id);
-  page.host.showToast(draft.replaces ? uiText.text("cognia.draft.updated", { title: draft.title }) : domain ? uiText.text("cognia.draft.saved-to", { name: domain }) : uiText.text("cognia.draft.saved-unfiled"), { tone: "success" });
+  page.host.showToast(draft.replaces ? uiText.text("cognia.draft.updated", { title: material.title }) : domain ? uiText.text("cognia.draft.saved-to", { name: domain }) : uiText.text("cognia.draft.saved-unfiled"), { tone: "success" });
   if (page.draft?.id === draft.id) await openMaterial(page, material.id);
   await reload(page);
 }

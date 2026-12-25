@@ -669,6 +669,9 @@ test("an SDK child's approval card is given the room to stand whole, under what 
   // Someone who went back to read is left there; the card is where they come back to.
   await decide(second);
   await waitFor(`!document.querySelector("${list}[data-agent-review-phase=pending]")`, 15_000);
+  // The model has not answered yet: the conversation already says the child goes on, and that it waits again once it asks.
+  const stands = (state: string) => waitFor(`document.querySelector(".assistant-task-record .mw-subtask__state [data-mw-state]")?.dataset.mwState === "${state}"`, 15_000);
+  await stands("running");
   // Nothing waits: the panel has gone back.
   const usual = await height();
   assert.ok(usual < grown, `${usual} < ${grown}`);
@@ -677,6 +680,7 @@ test("an SDK child's approval card is given the room to stand whole, under what 
   third.resolve();
   const last = await waiting(3);
   await waitFor(`document.querySelector('${list}[data-agent-review-item="${last.review_id}"]')`, 15_000);
+  await stands("approval");
   await evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))");
   assert.equal(await evaluate(`${thread}.scrollTop`), place);
   assert.equal(await height(), usual, "the panel does not move under someone reading");

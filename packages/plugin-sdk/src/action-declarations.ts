@@ -444,7 +444,7 @@ function changeViewProblems(key: string, operation: unknown, a: ActionBody): str
 function workflowContentProblems(key: string, operation: unknown, a: ActionBody): string[] {
   if (a.workflow_content === undefined) return [];
   const w = a.workflow_content;
-  if (!isRecord(w) || !/^[a-z][a-z0-9-]{1,40}$/.test(String(w.id)) || !isText(w.title) || !isText(w.icon)
+  if (!isRecord(w) || !/^[a-z][a-z0-9-]{1,40}$/.test(String(w.id)) || !isText(w.title) || (w.title_text !== undefined && !(isRecord(w.title_text) && isText(w.title_text.key))) || !isText(w.icon)
     || w.protocol !== 1 || !Object.hasOwn(WORKFLOW_CONTENT_VERSIONS, String(w.role)) || (w.receives !== undefined && (w.receives !== false || w.role === "receive"))) {
     return [`Action ${key} workflow_content declaration is invalid`];
   }

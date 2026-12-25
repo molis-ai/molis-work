@@ -133,10 +133,10 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
     });
   };
   /** What is linked already stays as it is, but the person linking what was only proposed to them accepts it. */
-  const settle = (existing: GoalBoundObject, person: boolean, caller: ActionExecutionContext) => {
+  const settle = (existing: GoalBoundObject, person: boolean, caller: ActionExecutionContext, read: string | null) => {
     if (existing.state !== "proposed" || !person) return { binding: existing, replayed: true };
-    inputs.accept(existing.binding_id, goalActor(caller).actor_id);
-    return { binding: { ...existing, state: "confirmed" as const }, replayed: false };
+    inputs.accept(existing.binding_id, goalActor(caller).actor_id, read);
+    return { binding: { ...existing, state: "confirmed" as const, snapshot_digest: read ?? existing.snapshot_digest }, replayed: false };
   };
   /** Only the person's own call settles what a Goal takes as input (user decision 2026-10-10); anyone else's waits for them. */
   const standing = (person: boolean, linked: string): Pick<GoalInputBindingRecord, "state" | "reason"> => person ? { state: "confirmed", reason: linked }
@@ -153,7 +153,7 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
       requireGoal(value.goal_id);
       const existing = active().find(item => item.goal_id === value.goal_id && item.subject.kind === GOAL_MATERIAL_SNAPSHOT_SOURCE && item.subject.id === locator);
       const shown = (item: GoalBoundObject) => ({ ...item, subject: { kind: ref.subject.kind, id: ref.subject.id }, ref: read.ref, readable: true });
-      const person = personAsked(caller, ref.subject.kind), settled = existing && settle(existing, person, caller);
+      const person = personAsked(caller, ref.subject.kind), settled = existing && settle(existing, person, caller, read.read_revision);
       if (settled) return { ...settled, binding: shown(settled.binding) };
       const record: GoalInputBindingRecord = { binding_id: crypto.randomUUID(), project_id: projectId, goal_id: value.goal_id, input_name: value.title || read.title,
         source_type: GOAL_MATERIAL_SNAPSHOT_SOURCE, source_ref: locator, snapshot_digest: read.read_revision,
@@ -169,7 +169,7 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
         requireGoal(value.goal_id);
         const existing = active().find(item => item.goal_id === value.goal_id && item.subject.kind === value.subject.kind && item.subject.id === value.subject.id);
         const person = personAsked(caller, value.subject.kind);
-        const settled = existing && settle(existing, person, caller);
+        const settled = existing && settle(existing, person, caller, digestOf(value.read_revision));
         if (settled) return settled;
         const record: GoalInputBindingRecord = { binding_id: crypto.randomUUID(), project_id: projectId, goal_id: value.goal_id, input_name: value.title,
           source_type: GOAL_PLUGIN_OBJECT_SOURCE, source_ref: goalPluginObjectRef(value.subject), snapshot_digest: digestOf(value.read_revision), ...standing(person, tryUiText("goals.input.reason-linked-material") ?? "Material linked by user"), created_by: goalActor(caller).actor_id, created_at: new Date().toISOString() };

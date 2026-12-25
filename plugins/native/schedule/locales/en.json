@@ -107,6 +107,8 @@
     "schedule.error.sync-task-active": "It is on at this computer. Turn it off before syncing",
     "schedule.notification.operation-succeeded": "{plugin}: {title}",
     "schedule.notification.operation-failed": "{plugin}: {title} did not finish",
+    "schedule.notification.operation-unsure": "{plugin}: {title} may or may not have worked",
+    "schedule.notification.operation-unsure-body": "It is on hold. Check there first, then skip it or retry",
     "schedule.notification.operation-ended": "It finished and left no note",
     "schedule.read-group.tasks.title": "Scheduled runs",
     "schedule.read-group.tasks.description": "What is set to run in this project, the words written for the Assistant, and what other plugins run on schedule with what they are given",
@@ -161,7 +163,7 @@
     "schedule.notification.kind-done": "Finished",
     "schedule.notification.kind-done-about": "Something scheduled has finished",
     "schedule.notification.kind-failed": "Did not run",
-    "schedule.notification.kind-failed-about": "It failed at its time, or the time was missed",
+    "schedule.notification.kind-failed-about": "It failed at its time, may or may not have worked, or the time was missed",
     "schedule.notification.task-failed": "“{title}” did not run",
     "schedule.notification.missed": "“{title}” was missed",
     "schedule.notification.missed-last": {

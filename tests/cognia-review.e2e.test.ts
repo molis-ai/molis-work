@@ -351,4 +351,17 @@ test("124-6 a conclusion whose cited text changed waits above the list, shows wh
   assert.deepEqual(kept.map(item => item.id).sort(), [material.id, conclusion.id].sort(), "no second conclusion");
   assert.deepEqual([kept.find(item => item.id === conclusion.id)?.title, kept.find(item => item.id === conclusion.id)?.revision], ["100 seats", conclusion.revision + 1]);
   assert.equal((await web.get<{ material: Material }>(`${path}/materials/${conclusion.id}?revision=${conclusion.revision}`)).material.title, "120 seats", "the version before is kept");
+
+  // An answer that cites nothing ends the reminders once it is kept, so it says that before the person keeps it.
+  await change("Venue notes", "The terrace holds 90 people.", renamed.revision + 1);
+  answer = { title: "90 seats", body: "The terrace holds 90 people.", cited: [] };
+  await web.post(path + "/ai", { mode: "synthesize", replaces: conclusion.id });
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${COGNIA_PLUGIN_ID}` }, browser.sessionId));
+  await browser.surfaceReady(COGNIA_PLUGIN_ID);
+  const draftButton = "[...document.querySelectorAll('[data-cognia-action=draft]')].find(button => button.checkVisibility())";
+  await waitFor(`Boolean(${draftButton})`);
+  await evaluate(`${draftButton}.click()`);
+  await waitFor("document.querySelector('[data-cognia-reading]').innerText.includes('holds 90 people')");
+  const words = JSON.parse(readFileSync(new URL("../plugins/native/cognia/locales/zh.json", import.meta.url), "utf8")).messages as Record<string, string>;
+  assert.ok((await evaluate<string>("document.querySelector('[data-cognia-reading] .cognia-note').innerText")).includes(words["cognia.draft.uncited-ends-recheck"]!));
 });

@@ -39,7 +39,7 @@ test("WLN-39 what runs on its own and was missed is a task that waits on the per
   };
   const { client, calls } = clientOf([overview("schedule"), decision("schedule"), overview("feed"), overview("home", "home"), decision("other")], capability => answers[capability]);
   const read = await readBackgroundTasks(CALLER, client);
-  assert.deepEqual(read.issues, []);
+  assert.deepEqual(read.issues.map(issue => [issue.source.capability_id, issue.code]), [["schedule.runs.overview", "actions.output_invalid"]], "the one that cannot be drawn is told, not left out in silence");
   assert.deepEqual(read.tasks.map(row => [row.subject.kind, row.subject.id]), [["scheduled_run", "pull"], ["scheduled_run", "r1"], ["scheduled_run", "r2"]], "only what was missed and can be drawn, newest first");
   assert.deepEqual(calls.map(call => [call[0], call[2]]).sort(), [["feed.runs.overview", true], ["schedule.runs.overview", true]], "each project owner once, read-only; a Home owner is not this project's");
   const window = calls[0]![1] as { now: string; upcoming_until: string };
@@ -60,7 +60,7 @@ test("WLN-39 what runs on its own and was missed is a task that waits on the per
   // An owner that fails or sends something else is an issue by its code, and the others are still listed.
   answers["feed.runs.overview"] = { missed: "none" };
   const partial = await readBackgroundTasks(CALLER, client);
-  assert.deepEqual([partial.tasks.length, partial.issues.map(issue => [issue.source.capability_id, issue.code])], [2, [["feed.runs.overview", "actions.output_invalid"]]]);
+  assert.deepEqual([partial.tasks.length, partial.issues.map(issue => [issue.source.capability_id, issue.code])], [2, [["schedule.runs.overview", "actions.output_invalid"], ["feed.runs.overview", "actions.output_invalid"]]]);
 });
 
 test("WLN-39, WLN-10 answering a missed run asks its owner again and runs the owner's decision as the person: 「现在做一次」 and 「跳过」 carry that run only, and a run no longer missed is refused with nothing called", async t => {

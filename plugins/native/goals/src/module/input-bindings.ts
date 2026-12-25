@@ -43,9 +43,9 @@ export class GoalInputBindings implements GoalInputBindingsApi {
     return Number(result.changes) > 0;
   }
 
-  /** `by` answers for it from now on, as if they had linked it. */
-  accept(bindingId: string, by: string): boolean {
-    const result = this.db.prepare("UPDATE input_bindings SET state = 'confirmed', created_by = ? WHERE binding_id = ? AND state = 'proposed'").run(by, bindingId);
+  /** `by` answers for it from now on, as if they had linked it; `read` is the version they had read, when they linked it themselves. */
+  accept(bindingId: string, by: string, read: string | null = null): boolean {
+    const result = this.db.prepare("UPDATE input_bindings SET state = 'confirmed', created_by = ?, snapshot_digest = coalesce(?, snapshot_digest) WHERE binding_id = ? AND state = 'proposed'").run(by, read, bindingId);
     return Number(result.changes) > 0;
   }
 

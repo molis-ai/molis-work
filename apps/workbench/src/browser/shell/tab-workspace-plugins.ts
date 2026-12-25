@@ -538,7 +538,11 @@ function openItemInWorkspace(
   if (view !== undefined) ws.ops.writeView(ws.state, ws.ops.focused(ws.state).id, view, tab.id);
   const pane = ws.ops.focused(ws.state);
   const current = paneSurfaceOf(ws, pane, plugin);
-  if (current) delete (current as HTMLElement).dataset.paneKey;
+  if (current) {
+    delete (current as HTMLElement).dataset.paneKey;
+    // The tab now has the opener's name for it. The page is told every time, also right after the last, so that it can say the newest.
+    ws.lastSelection.delete(current as HTMLElement);
+  }
   ws.panes.apply(focus ? pane : undefined);
   ws.panes.persist();
   void ws.host.prepareSurface?.(paneSurfaceOf(ws, ws.ops.focused(ws.state), plugin) as HTMLElement, "open");

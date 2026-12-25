@@ -687,6 +687,8 @@ export const createImmersiveNavigation = (host: ImmersiveHost) => {
   const toggle = document.querySelector<HTMLElement>("[data-directory-toggle]")!;
   const key = "molis.directory:" + (document.body.dataset.projectId || "");
   let kept = false;
+  /** The place is lent to the line of matters while it stands beside a page: open for it, and as the person keeps it once it is given back. */
+  let lent = false;
   try {
     kept = localStorage.getItem(key) === "1";
   } catch {
@@ -714,7 +716,7 @@ export const createImmersiveNavigation = (host: ImmersiveHost) => {
         ? settingsDirectoryOpen
           ? "open"
           : "closed"
-        : kept
+        : kept || lent
           ? "open"
           : "closed"
       : workspace.dataset.mobileView === "tree"
@@ -797,9 +799,16 @@ export const createImmersiveNavigation = (host: ImmersiveHost) => {
     hideDirectory,
     onCloseOpen: () => {
       if (inSettings()) settingsDirectoryOpen = false;
-      else keep(false);
+      else {
+        lent = false;
+        keep(false);
+      }
     },
     saveUiState,
   });
-  return { sync, syncPresence: place, hideDirectory, showDirectory };
+  const lendDirectory = (on: boolean) => {
+    lent = on;
+    place();
+  };
+  return { sync, syncPresence: place, hideDirectory, showDirectory, lendDirectory };
 };

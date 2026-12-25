@@ -4,6 +4,7 @@ import { objectLink } from "@molis-ai/molis-work-contracts/platform/object-link"
 import { countsOnBadge, type PersonNotification, type PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import type { AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { Display, Host, Session } from "../assistant/types.js";
+import { attentionStore } from "../attention-store.js";
 import { loadNotifications } from "./loader.js";
 import { systemDelivery } from "./system.js";
 
@@ -15,8 +16,8 @@ interface AttentionDetail { readonly started?: number; readonly notifications?: 
 export interface NotificationsOptions {
   readonly host: Host; readonly session: Session; readonly display: Display; readonly panel: HTMLElement | null;
   readonly openWork: (work: string) => void; readonly openDiscussion: (thread: string) => void;
-  /** The object the page in front has open, by its id. */
-  readonly openObject: () => string | undefined;
+  /** Whether the page in front has this open, by the id it is opened with. */
+  readonly standsOpen: (id: string) => boolean;
   readonly openOnItsPage: (open: NonNullable<AssistantWorkObject["open"]>, title: string, project: string) => void;
   /** What the conversations' own list marks may have changed. */
   readonly changed: () => void;
@@ -27,6 +28,8 @@ export interface NotificationsOptions {
 /** What the list and the banner need of the page. */
 export interface NotificationsPage {
   readonly signal: AbortSignal;
+  /** The space of this page, by its id. */
+  here(): string;
   /** What counts now, newest first, `silent` ones among them. */
   items(): readonly Notice[];
   paused(): PersonNotifications["paused"];
@@ -57,9 +60,9 @@ export function settingsPathOf(path: string | undefined, projectId: string | und
  * The page's one hold on the person's notifications: the number, the dots, the marks of the conversations, what counts as seen where it
  * happened, and where each one goes. The list and the banner are their own program, fetched when they are first needed.
  */
-export function createNotifications({ host, session, display, panel, openWork, openDiscussion, openObject, openOnItsPage, changed, putAway }: NotificationsOptions) {
+export function createNotifications({ host, session, display, panel, openWork, openDiscussion, standsOpen, openOnItsPage, changed, putAway }: NotificationsOptions) {
   const { signal } = session, system = globalThis.molisWorkSystemNotices, you = document.querySelector<HTMLElement>("[data-bar-you]");
-  let read: PersonNotifications = { items: [], put_off: [] }, taken: unknown, detail: AttentionDetail = {}, lost = false, changedAt = -1;
+  let read: PersonNotifications = { items: [], put_off: [] }, taken: unknown, lost = false, changedAt = -1;
   let seeing = false, tried = "", failures = 0, retryAt = 0;
   const listed = new Set<string>(), offered = new Set<string>();
   let pressed: string | null = null;
@@ -74,13 +77,15 @@ export function createNotifications({ host, session, display, panel, openWork, o
     .some(card => asks.includes(card.dataset.agentReviewItem ?? card.dataset.taskDecision!) && card.checkVisibility());
   /** The desktop's window may stand open behind another app: nothing in it is before the person then, and the system tells them. */
   const behind = () => system !== undefined && document.documentElement.dataset.windowActive === "false";
-  const inFront = ({ work_id, open: at, settings_path, asks }: Notice): boolean => {
+  const inFront = ({ work_id, open: at, settings_path, asks, level }: Notice): boolean => {
     if (behind()) return false;
     if (asks && cardShown(asks)) return true;
     if (settings_path) return document.querySelector<HTMLElement>(`[data-settings-panel="${settings_path.match(/\/settings\/([a-z-]+)/)?.[1] ?? ""}"]`)?.checkVisibility() === true;
     if (work_id) return Boolean(panel && !panel.hidden && !display.discussionMode && session.curId === work_id);
     if (!at || (at.project_id ?? PERSONAL_SPACE_PROJECT_ID) !== here()) return false;
     if (at.surface === "discussion") return discussionShown() && globalThis.molisWorkDiscussion?.target().threadId === (at.id ?? "");
+    // One about an object is before the person while they have that object open. A list it stands in says nothing of its time having come.
+    if (at.id !== undefined && level !== "silent" && !standsOpen(at.id)) return false;
     const front = document.querySelector<HTMLElement>(".plugin-rail-items [aria-current][data-plugin-id]")?.dataset;
     return front !== undefined && (front.workSurfaceOpen === at.surface || front.pluginId === at.surface);
   };
@@ -104,8 +109,7 @@ export function createNotifications({ host, session, display, panel, openWork, o
    * while it cannot be kept.
    */
   const seeInFront = () => {
-    const object = openObject();
-    const notice = read.items.find(one => one.unseen && (one.work_id !== undefined || one.level === "silent" || one.open?.id === undefined || one.open.id === object) && inFront(one));
+    const notice = read.items.find(one => one.unseen && inFront(one));
     if (!notice || document.hidden) return;
     const key = notice.work_id ?? notice.notification_id;
     if (key !== tried) { tried = key; failures = 0; retryAt = 0; }
@@ -116,7 +120,8 @@ export function createNotifications({ host, session, display, panel, openWork, o
 
   /** Where an approval waits: the task that asks for it. Without one the plugin's page is opened. */
   const waitingAt = ({ asks, open: at }: Notice): Open | undefined => {
-    const to = [...detail.tasks?.tasks ?? [], ...detail.background_tasks?.tasks ?? []].find(one => one.open?.id && one.decisions.some(decision => asks?.includes(decision.id)))?.open;
+    const { tasks, background_tasks } = attentionStore().read();
+    const to = [...tasks?.tasks ?? [], ...background_tasks?.tasks ?? []].find(one => one.open?.id && one.decisions.some(decision => asks?.includes(decision.id)))?.open;
     return at && to?.id ? { surface: to.surface, id: to.id, title: to.title, project_id: at.project_id } : undefined;
   };
   /** On a page of that project's workbench it opens in place; from anywhere else that page is gone to. */
@@ -213,7 +218,7 @@ export function createNotifications({ host, session, display, panel, openWork, o
   const askPressed = () => void system?.pressed().then(id => { if (id !== null && !signal.aborted) { pressed = id; refresh(); } }, () => { /* The window is in front, and it is in the list. */ });
 
   const page: NotificationsPage = {
-    signal, items: () => read.items, paused: () => read.paused, lost: () => lost, inFront, change, go, putAway,
+    signal, here, items: () => read.items, paused: () => read.paused, lost: () => lost, inFront, change, go, putAway,
     shown(notices) { for (const one of notices) listed.add(arrival(one)); },
   };
 
@@ -223,7 +228,6 @@ export function createNotifications({ host, session, display, panel, openWork, o
   }, { signal });
   document.addEventListener("molis-work:attention", event => {
     const next = (event as CustomEvent<AttentionDetail>).detail ?? {}, { notifications } = next;
-    detail = { tasks: next.tasks ?? detail.tasks, background_tasks: next.background_tasks ?? detail.background_tasks };
     // Reading the work line again hands on the same answer; one asked for before a change of the person's tells how it was before it.
     const fresh = notifications !== undefined && notifications !== taken && !(Number(next.started) < changedAt);
     if (notifications !== undefined) taken = notifications;

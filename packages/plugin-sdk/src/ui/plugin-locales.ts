@@ -244,6 +244,8 @@ const fields = (manifest: DirectoryWordManifest) => [
       ...(attach ? [["动作 " + capability_id + " 的 attach.verb_text", attach.verb_text]] as const : []),
     ];
   }),
+  ...(manifest.actions ?? []).flatMap(({ action, capability_id }) => action.workflow_content?.title_text === undefined ? []
+    : [["动作 " + capability_id + " 的 workflow_content.title_text", action.workflow_content.title_text] as const]),
   ...(manifest.actions ?? []).flatMap(({ action, capability_id }) => action.composer_source?.title_text === undefined ? []
     : [["动作 " + capability_id + " 的 composer_source.title_text", action.composer_source.title_text] as const]),
 ] satisfies ReadonlyArray<readonly [string, TextRef | undefined]>;

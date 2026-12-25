@@ -6,7 +6,7 @@ import { scheduleActions, type ScheduleItem } from "@molis-ai/molis-work-plugin-
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
-import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { notifyPluginPage, pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { fireScheduleDue } from "./fixtures/schedule-runtime.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
@@ -37,24 +37,92 @@ async function projectPage(t: TestContext) {
     } };
 }
 
-test("what Schedule tells opens its task under its name; an older notification does not take a newer name away", { timeout: 90_000 }, async t => {
-  const page = await projectPage(t); if (!page) return;
-  const { browser, projectId } = page;
+/** A task whose run failed, told by Schedule itself under the name it had: with no model the run fails. */
+async function toldTask({ browser, projectId }: { browser: NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>; projectId: string }) {
   const client = typedActionClient(browser.localHost!.actionClient(molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId })));
   const caller: ActionCallContext = { actor_id: "browser-test", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["schedule:read", "schedule:write"] };
   const { item } = await client.invoke(caller, scheduleActions.create, { title: "周一简报", instructions: "写简报", at: new Date(Date.now() + 3_600_000).toISOString() }) as { item: ScheduleItem };
+  return { item,
+    fail: () => fireScheduleDue(browser.homeDirectory, projectId, new Date(Date.parse(item.next_at!) + 1000)),
+    rename: (title: string) => client.invoke(caller, scheduleActions.update, { task_id: item.id, title }) };
+}
+
+test("what Schedule tells opens its task under its name; an older notification does not take a newer name away", { timeout: 90_000 }, async t => {
+  const page = await projectPage(t); if (!page) return;
+  const { browser } = page;
+  const { item, fail, rename } = await toldTask(page);
   await page.watch(item.id);
-  // With no model the run fails, and Schedule says so itself.
-  await fireScheduleDue(browser.homeDirectory, projectId, new Date(Date.parse(item.next_at!) + 1000));
+  await fail();
   await page.press("周一简报");
   await browser.waitFor("window.__names.length > 0", 20_000);
   await browser.surfaceReady(SCHEDULE);
   assert.deepEqual(await page.names(), ["周一简报"]);
-  await client.invoke(caller, scheduleActions.update, { task_id: item.id, title: "周报" });
+  await rename("周报");
   await page.named("周报");
   await page.press("周一简报");
   await page.named("周报");
   assert.deepEqual(await page.names(), ["周一简报", "周报", "周一简报", "周报"], "the notification's older name, then the page's own");
+});
+
+test("a Schedule task keeps its newest name whichever read answers last, and gets it back at every press of an older notification", { timeout: 150_000 }, async t => {
+  const page = await projectPage(t); if (!page) return;
+  const { browser } = page;
+  const { item, fail, rename } = await toldTask(page);
+  // What the page reads is answered as it was when asked for, and handed over when the test says: `lists` and `tasks` hold it while set.
+  browser.observePageClient(SCHEDULE, `const { invokeAction, recordSelected, view } = host, { readData } = view;
+    const reads = window.__reads = { lists: null, tasks: null, open: 0, said: [], root: host.root };
+    const handed = async (kind, answer) => { if (reads[kind]) await new Promise(go => reads[kind].push(go)); return answer; };
+    view.readData = async query => handed("lists", await readData(query));
+    host.invokeAction = async (action, input) => { if (action.capability_id !== "schedule.tasks.get") return invokeAction(action, input);
+      reads.open++; try { return await handed("tasks", await invokeAction(action, input)); } finally { reads.open--; } };
+    host.recordSelected = (id, name) => { reads.said.push(name); recordSelected(id, name); };`);
+  await page.watch(item.id);
+  await fail();
+  await page.press("周一简报");
+  await browser.waitFor("window.__names.length > 0", 20_000);
+  await browser.surfaceReady(SCHEDULE);
+  const frame = await pluginFrameBrowser(t, browser, SCHEDULE);
+  const said = () => frame.evaluate<string[]>("window.__reads.said");
+  const show = `window.__reads.root.dispatchEvent(new CustomEvent("molis-work:select-item", { cancelable: true, detail: { itemId: "${item.id}", intent: "restore" } }))`;
+  /** Hands over what is held of `kind`; from then on it is handed over at once, or held anew. */
+  const release = (kind: "lists" | "tasks", again = false) => frame.evaluate(`(async () => { const held = window.__reads.${kind}; window.__reads.${kind} = ${again ? "[]" : "null"}; held.forEach(go => go()); await new Promise(go => setTimeout(go)); })()`);
+  const held = (kind: "lists" | "tasks") => frame.waitFor(`window.__reads.${kind}?.length > 0`, 20_000);
+  await frame.waitFor("window.__reads.said.length > 0 && window.__reads.open === 0", 20_000);
+
+  // The table was read before the task was renamed, the task after it: shown again, it is not named after its row.
+  await frame.evaluate("window.__reads.lists = []");
+  notifyPluginPage(browser, SCHEDULE);
+  await held("lists");
+  await rename("周报");
+  await release("lists", true);
+  await frame.waitFor("window.__reads.said.at(-1) === '周报'", 20_000);
+  await frame.evaluate(`(async () => { ${show}; await new Promise(go => setTimeout(go)); })()`);
+  await frame.waitFor("window.__reads.open === 0", 20_000);
+  const names = await said();
+  assert.ok(names.lastIndexOf("周一简报") < names.indexOf("周报"), "the older name is not said again");
+
+  // The task was read before it was renamed once more, and is answered after the page has the new name.
+  await frame.evaluate(`window.__reads.tasks = []; ${show}`);
+  await held("tasks");
+  await rename("月报");
+  await frame.evaluate("window.__late = window.__reads.tasks; window.__reads.tasks = null");
+  await release("lists");
+  await frame.waitFor("window.__reads.said.at(-1) === '月报'", 20_000);
+  await frame.evaluate("(async () => { window.__late.forEach(go => go()); await new Promise(go => setTimeout(go)); })()");
+  await frame.waitFor("window.__reads.open === 0", 20_000);
+  assert.equal((await said()).at(-1), "月报");
+  await page.named("月报");
+
+  // Pressed twice in one moment, with nothing read anew that would put the name right by itself.
+  await frame.evaluate("window.__reads.lists = []");
+  await browser.evaluate("(() => { const { now } = Date, moment = now(); window.__clock = stopped => { Date.now = stopped ? () => moment : now; }; })()");
+  for (let press = 0; press < 2; press++) {
+    await browser.evaluate("window.__clock(true)");
+    await page.press("周一简报");
+    await browser.evaluate("window.__clock(false)");
+    await page.named("月报");
+  }
+  assert.deepEqual(await page.names(), ["周一简报", "周报", "月报", "周一简报", "月报", "周一简报", "月报"]);
 });
 
 test("a Coding session keeps the name it has when a notification that knew it by another opens it", { timeout: 90_000 }, async t => {

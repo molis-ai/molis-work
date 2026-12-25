@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginContribution, PluginNotificationPost, PluginSqlValue, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginContribution, PluginNotificationPost, PluginNotificationSettle, PluginSqlValue, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { assistantScheduledActions, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { createSchedulePlugin, SCHEDULE_DATABASE, SCHEDULE_PLUGIN_ID, scheduleActions, scheduledOperationActions, scheduleManifest, type ScheduleItem } from "@molis-ai/molis-work-plugin-schedule";
@@ -75,7 +75,7 @@ export async function scheduleBench(t: TestContext, startAt = "2026-12-14T02:00:
     actions: { invoke, dependencies: { check: async (_reference: unknown, input: { text?: unknown }) => { if (input.text === undefined) throw new ActionError("actions.input_invalid", "text is required", { text_key: "common.error.invalid" }); }, discover: async () => world.owner === "running" ? [target] : [], discoverOne: async () => world.owner === "running" && !world.withdrawn ? target : undefined,
       invoke: (_reference: unknown, input: unknown, execution: ActionExecutionContext) => world.operation(input, execution) } },
     installations: { list: installations, get: (id: string) => installations().find(row => row.install_id === id) ?? null },
-    notifications: { settle: async ({ id }: { id: string }) => { for (const over of told.filter(sent => sent.open?.id === id)) told.splice(told.indexOf(over), 1); }, send: async (input: PluginNotificationPost) => {
+    notifications: { settle: async ({ id, key_prefix = "" }: PluginNotificationSettle) => { for (const over of told.filter(sent => sent.open?.id === id && sent.key.startsWith(key_prefix))) told.splice(told.indexOf(over), 1); }, send: async (input: PluginNotificationPost) => {
       if (declared.getStore()?.includes("notifications:write") === false) throw new ActionError("actions.forbidden", "The action declares no notifications:write", { text_key: "common.error.forbidden" });
       const at = told.findIndex(sent => sent.key === input.key); if (at < 0) told.push(input); else told[at] = input; } },
     ui: { invalidate: (event: unknown) => { invalidated.push(event); } }, model: { availability: () => ({ available: world.modelReady }) },

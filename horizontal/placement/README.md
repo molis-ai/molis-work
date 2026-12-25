@@ -23,7 +23,7 @@ The contracts are in `@molis-ai/molis-work-contracts/services/placement` (system
 
 ## Wiring and boundaries
 
-A plugin that declares an object reader can be described and linked. A plugin that declares the move and copy protocol actions can move and copy. A plugin that declares a workflow content station `receive` can be a destination for "convert". Neither the Host nor this service needs to change.
+A plugin that declares an object reader can be described and linked. A plugin that declares the move and copy protocol actions can move and copy. A plugin that declares a workflow content station `receive`, or an attach relation with both `list` and `create`, can be a destination for "convert". Neither the Host nor this service needs to change.
 
 Workspace dependencies: `@molis-ai/molis-work-contracts` and `@molis-ai/molis-work-plugin-sdk` (only `canonicalJsonText` and `compareCodeUnits`).
 

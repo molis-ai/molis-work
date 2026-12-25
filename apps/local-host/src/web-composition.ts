@@ -19,6 +19,7 @@ import type { VoiceHelperPort } from "@molis-ai/molis-work-service-voice";
 import { failInterruptedCliAuthorizations, registerConnectorDevicePolling } from "@molis-ai/molis-work-service-connectors";
 import { registerOnboardingStagingCleanup } from "./context-onboarding-service.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
+import { discussionProvider } from "./discussion-actions.js";
 import { createLocalImServer } from "./im-server.js";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
 import { onPartitionReminder } from "./partition-plugin-scope.js";
@@ -197,7 +198,8 @@ export function createWebStorageResources(options: {
       return project ? { id: project.project_id, title: project.display_name, reference: molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path }) } : null;
     });
   }, localHost, cloud, Boolean(teamId), options.accountName && { name: options.accountName, own: space?.kind === "personal" });
-  resources.push(["discussion", () => im.close()]);
+  const removeDiscussion = localHost.actionRegistry().registerProvider(discussionProvider(im.message));
+  resources.push(["discussion", () => { removeDiscussion(); im.close(); }]);
   const browserHost = lazyBrowserHost(home, options.listening);
   resources.push(["browser", () => browserHost.current()?.close()]);
   const sites = new BrowserSiteDecisions(home), drivers = new Map<string, HostSurfaceDriver>();

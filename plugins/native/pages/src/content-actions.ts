@@ -2,6 +2,7 @@ import { workflowStartPage } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash } from "node:crypto";
 import { bindWorkflowContentHandlers, defineWorkflowContentActions } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { WorkflowPicture } from "@molis-ai/molis-work-contracts/platform/actions";
+import { safeExternalHref } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createPagesDocument } from "./action-schema.js";
 import type { PagesStores } from "./store.js";
 import { PAGES_SUBJECT_KIND } from "./store-support.js";
@@ -47,7 +48,8 @@ export function createPagesContentHandlers({ read, write }: Pick<PagesStores, "r
     },
     create: async ({ title, request_id }) => ref(await write(store => createPagesDocument(store, { title }, request_id).document)),
     receive: async input => {
-      const source = input.url && !input.body.includes(input.url)
+      // Only an address a person can open: the platform's own marks which object it came from, for a station that keeps one record per source.
+      const source = input.url && safeExternalHref(input.url) && !input.body.includes(input.url)
         ? `\n${input.source
           ? localized("pages.content.source-named", "Source: {source} {url}", { source: input.source, url: input.url })
           : localized("pages.content.source-url", "Source: {url}", { url: input.url })}`

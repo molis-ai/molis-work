@@ -108,6 +108,7 @@ export function anchorFor(read: () => SurfaceFocus | null) {
 type ObjectContext = Partial<Pick<SurfaceFocus, "object" | "plugin_id" | "belongs_to" | "unsaved">> & {
   named_by?: string;
   draft_text?: string;
+  open_id?: string;
 };
 
 export function readContext(root: Element): ObjectContext | null {
@@ -118,7 +119,7 @@ export function readContext(root: Element): ObjectContext | null {
 const namedItself = (context: ObjectContext | null) => context?.object && context.named_by !== "workbench";
 
 function forget(surface: Element, context: ObjectContext) {
-  const { object, named_by, ...rest } = context;
+  const { object, named_by, open_id, ...rest } = context;
   surface.setAttribute("data-assistant-context", JSON.stringify(rest));
 }
 

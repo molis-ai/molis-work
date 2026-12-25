@@ -126,7 +126,7 @@ for (const outcome of ["failed", "unknown"] as const) test(`SYS-15-D2: a real sc
   const due = (await f.item(scheduleId)).next_at!;
   await f.tick(due);
   const item = await f.item(scheduleId);
-  assert.deepEqual([item.runs[0]!.state, item.state, f.told().length], outcome === "unknown" ? ["unknown", "review", 0] : ["failed", "on", 1]);
+  assert.deepEqual([item.runs[0]!.state, item.state, f.told().length], outcome === "unknown" ? ["unknown", "review", 1] : ["failed", "on", 1]);
   await f.tick(new Date(Date.parse(due) + 86_400_000).toISOString());
   assert.equal(f.calls(), outcome === "unknown" ? 1 : 2);
 });
@@ -153,5 +153,5 @@ test("125-4b C-08 on a real Host, an operation whose plugin is turned off while 
   await existingPartitionPluginHost(f.home)!.platform(f.id, f.project.project_id)!.runtime.stop((await f.record()).install_id);
   await fired;
   const item = await f.item(scheduleId);
-  assert.deepEqual([item.state, item.runs.map(run => run.state), f.told()], ["review", ["unknown"], []]);
+  assert.deepEqual([item.state, item.runs.map(run => run.state), f.told().map(row => (row.content.text as { key: string }).key)], ["review", ["unknown"], ["schedule.notification.operation-unsure"]]);
 });

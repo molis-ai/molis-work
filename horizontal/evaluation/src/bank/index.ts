@@ -3,6 +3,7 @@ import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { EvaluationPoint, EvaluationRecordedAnswer, EvaluationSampleInput } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { bankSet, called, must, mustNot, recorded, text } from "./define.js";
 import { DOCUMENT_QUESTIONS } from "./documents.js";
+import { TIME_QUESTIONS } from "./time.js";
 
 /**
  * TB-06 (specs/taskboard-refactor §4.3): when the Assistant opens a task on the conversation's board. What is on the board counts, never how a
@@ -292,7 +293,7 @@ const STUB_QUESTIONS = {
   ] as readonly EvaluationSampleInput[],
 };
 
-const SETS = [BOARD_QUESTIONS, REPORT_QUESTIONS, TOOL_QUESTIONS, PROOF_QUESTIONS, DOCUMENT_QUESTIONS, STUB_QUESTIONS];
+const SETS = [BOARD_QUESTIONS, REPORT_QUESTIONS, TOOL_QUESTIONS, PROOF_QUESTIONS, DOCUMENT_QUESTIONS, TIME_QUESTIONS, STUB_QUESTIONS];
 
 /**
  * The questions the platform ships (63-2a ③), in the one sample format every batch writes its questions in (decision 72 ⑤). The named sets run

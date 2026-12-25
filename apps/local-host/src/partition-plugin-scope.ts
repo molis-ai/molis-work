@@ -17,6 +17,7 @@ export interface PartitionReach {
   readonly reachable: ReadonlySet<string>;
   readonly disabled: ReadonlySet<string>;
   readonly recycled: boolean;
+  readonly name: string;
 }
 
 /** One read-only look at the catalog, without creating `catalog.db` or waking any plugin: `undefined` when there is none. One that cannot be read throws. */
@@ -35,6 +36,7 @@ function withCatalogReach<T>(home: string, read: (projects: ProjectsModule, reac
       reachable: new Set(projects.query.projectPluginMembership(partitionId).plugins),
       disabled: new Set(projects.query.disabledPartitionPlugins(partitionId)),
       recycled: projects.recycle.isRecycled(partitionId),
+      name: projects.query.getProject(partitionId).display_name,
     }));
   } finally {
     storage.close();

@@ -524,12 +524,7 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
         const reply = await ports.complete(prompt, { signal: caller.signal, ...(organizer ? { system: basic } : {}), output: { schema: TODO_ORGANIZE_REPLY_SCHEMA, name: "todo_organize" }, ...(text_materials ? { text_materials } : {}) });
         replyValidate = reply.validateResult;
         if (reply.json_invalid || reply.truncated) unread = { text: reply.text, ...replyFlags(reply) };
-        else {
-          const value = reply.value as TodoOrganizeReply;
-          const ids = value.candidates.map((c, i) => c.ref?.trim() || `c${i + 1}`);
-          if (new Set(ids).size !== ids.length) unread = { text: reply.text || JSON.stringify(value) };
-          else parsed = organizeCandidates(value, input.materials, byId, today);
-        }
+        else parsed = organizeCandidates(reply.value as TodoOrganizeReply, input.materials, byId, today);
       } catch (error) {
         caller.signal?.throwIfAborted();
         failure = error;

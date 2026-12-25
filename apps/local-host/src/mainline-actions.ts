@@ -12,15 +12,16 @@ import { isPresentationValuesReader, presentationFormFields } from "@molis-ai/mo
 import { pluginTextOwner, renderPresentationForm, stateRingFamily } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import {
-  completeItem, convertItem, createItem, decideBackgroundTask, editGroups,
+  completeItem, completeObject, convertItem, createItem, decideBackgroundTask, detachItem, editGroups,
   holdsBind, holdsCandidates, holdsCreate, holdsList, holdsRelease, moveItem, openObject, placeTask,
   readBackgroundTasks, readContents, readItemSubject, readItemTasks, readMainline, readWaiting, readWorkLine,
-  removeItem, renameItem, restoreItem, runBackgroundTaskCommand, switchItem, workLineContains,
+  removeItem, renameItem, restoreItem, runBackgroundTaskCommand, setFirst, switchItem, workLineContains,
   type ItemDeclaration, type MainlineItemPorts, type TaskReviewPorts, type WorkEventSliceReader,
 } from "@molis-ai/molis-work-service-mainline";
 import { readSurfaceValues, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import { resolveActionLibraryWords } from "./action-words.js";
 import { projectReviewForTask } from "./agent-review-http.js";
+import { attentionChanged } from "./attention-reader.js";
 import type { ComputerRoundHolder } from "@molis-ai/molis-work-service-computer";
 import { hasProtectedWebAction } from "./installed-stage-identity.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
@@ -47,6 +48,7 @@ export function mainlineItemPorts(host: MainlineHostPorts): MainlineItemPorts {
   return {
     homeDirectory: host.homeDirectory,
     declarations: caller => host.declarations(caller),
+    changed: attentionChanged,
   };
 }
 
@@ -71,6 +73,9 @@ export function mainlineProvider(clientFor: (caller: ActionCallContext) => Actio
     bindActionHandler(mainlineItemActions.subject, (input, caller) => readItemSubject(caller, clientFor(caller), items, input)),
     bindActionHandler(mainlineItemActions.create, (input, caller) => createItem(caller, clientFor(caller), items, input)),
     bindActionHandler(mainlineItemActions.convert, (input, caller) => convertItem(caller, clientFor(caller), items, input)),
+    bindActionHandler(mainlineItemActions.detach, (input, caller) => detachItem(caller, clientFor(caller), items, input)),
+    bindActionHandler(mainlineItemActions.first, (input, caller) => setFirst(caller, items, input)),
+    bindActionHandler(mainlineItemActions.completeObject, (input, caller) => completeObject(caller, clientFor(caller), items, input)),
     bindActionHandler(mainlineItemActions.rename, (input, caller) => renameItem(caller, items, input)),
     bindActionHandler(mainlineItemActions.move, (input, caller) => moveItem(caller, items, input)),
     bindActionHandler(mainlineItemActions.complete, (input, caller) => completeItem(caller, items, input)),

@@ -1,3 +1,4 @@
+import { readDiscussionPlace } from "@molis-ai/molis-work-contracts/services/im";
 import { composerKey, createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { markNoFiles, refuseFiles } from "../../no-files.js";
 import { createReading, type Reading } from "./reading.js";
@@ -345,6 +346,15 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
     openInSide: async (toNew = false) => {
       goRight();
       await show(toNew);
+    },
+    /** One message, from what it was put into: the discussion opens beside the page, at that message, with the way back it always has. */
+    openPlace: async (place: string) => {
+      const { thread_id, message_id } = readDiscussionPlace(place);
+      goRight();
+      document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "discussion" } }));
+      if (!(await ensureReady())) return paintAll();
+      if (message_id) trail.follow(thread_id, message_id, { message: "", act: "" });
+      else await selectTarget(thread_id);
     },
     closeEvents,
     // The bottom's box stays in use beside a step; what is sent from it is seen among the messages.

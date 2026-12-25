@@ -24,6 +24,7 @@ import { answeringTitles } from "./fixtures/background-calls.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { untilPasses } from "./fixtures/until-passes.js";
 
 type Dispatch = { system: Array<{ text: string }>; messages: unknown[]; tools: Array<{ name: string }> };
 const key = ({ owner_id, prompt_id }: typeof WORK_POLICIES[number]) => `${owner_id}/${prompt_id}`;
@@ -240,7 +241,7 @@ test("AEG-02 Coding replays optional expense, diagnosis, changed evidence and a 
     assert.equal(review.document.kind, "rewind");
     assert.equal(await readFile(join(root, target), "utf8"), "4\n");
     await queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: owner.actor_id });
-    await t.waitFor(() => assert.equal(checkpoints.busy!(session), false), { timeout: 10_000 });
+    await untilPasses(() => assert.equal(checkpoints.busy!(session), false), { timeout: 10_000 });
     assert.equal(queue.receipt(review.review_id)?.effect_settled, true);
     assert.equal(await readFile(join(root, target), "utf8"), "2\n");
     assert.equal(register.uses(rewind.use.key).length, 0, "a manual operation alone sends no model request");

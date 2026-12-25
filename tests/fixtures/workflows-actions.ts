@@ -1,12 +1,12 @@
 import { DatabaseSync } from "node:sqlite";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import type { PluginExecutionControl, PluginNotificationClient, PluginNotificationPost } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { characterRoleActions, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
+import type { PluginAgentRole, PluginAgentStartInput, PluginAgentWork, PluginExecutionControl, PluginNotificationClient, PluginNotificationPost } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionAvailability, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionReference, type BoundActionClient, type WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 import { unattendedWorkId } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { assistantHandedActions } from "@molis-ai/molis-work-contracts/services/assistant-handed";
 import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
-import { createWorkflowsActionHandlers, workflowsManifest, WorkflowsStore, WORKFLOWS_DATABASE, type WorkflowRun, type WorkflowsActionPorts } from "@molis-ai/molis-work-plugin-workflows";
+import { createWorkflowsActionHandlers, lent, workflowsManifest, WorkflowsStore, WORKFLOWS_DATABASE, type WorkflowRun, type WorkflowsActionPorts } from "@molis-ai/molis-work-plugin-workflows";
 
 export const noWorkflowModel = { available: false, code: "actions.model_required", reason: "No text model configured", text_key: "common.error.model-required" } as const;
 
@@ -28,6 +28,11 @@ export interface WorkflowsPortOptions {
 /** The person's grants, the times and the notices, as the platform keeps them for one project; the Host's own have their own tests. */
 export interface AutoPlatform { /** The platform would not have it done just now. */ refuses?: true; readonly grants: Map<string, { version: string; since: string }>; readonly times: Map<string, unknown>; readonly missed: { entry_key: string; due_at: string }[]; readonly notices: PluginNotificationPost[]; /** The workflows whose notices were taken down, each time. */ readonly settled: string[]; /** Says and takes down in place of the two lists above. */ notifications?: PluginNotificationClient }
 export const autoPlatform = (): AutoPlatform => ({ grants: new Map(), times: new Map(), missed: [], notices: [], settled: [] });
+
+/** The AI that steps hand work to, as a test has it answer (`agentsOf`). The Host's own, which lets only what the person pressed do so, has its own tests. */
+export interface WorkflowsAgents { start(work: PluginAgentStartInput, caller: ActionCallContext): Promise<{ id: string }>; read(id: string): Promise<Omit<PluginAgentWork, "open"> & Partial<Pick<PluginAgentWork, "open">>>; stop?(id: string): Promise<void>; /** Left out: everyone in the catalog takes work. */ roles?(): Promise<readonly PluginAgentRole[]> }
+const agents = new WeakMap<ActionClient, WorkflowsAgents>();
+export const agentsOf = (service: ActionClient, serve: WorkflowsAgents): void => { agents.set(service, serve); };
 
 /** A store over a library of its own, as the Runtime opens one for a partition. */
 export function memoryWorkflowsStore(db = new DatabaseSync(":memory:")): WorkflowsStore {
@@ -80,9 +85,15 @@ export function workflowsTestPorts(store: WorkflowsStore, service: ActionClient,
         if (!view) throw new ActionError("actions.dependency_missing", "这项动作不可用", { text_key: "" });
         assertActionInput(view.action.input_schema, input);
       },
+      hand: async work => {
+        const by = nested(control);
+        if (by.principal.kind !== "human") throw new ActionError("actions.person_required", "Only the person has work done outside the plugin", { text_key: "" });
+        return agents.get(service)!.start(work, by);
+      },
+      workers: async () => await agents.get(service)?.roles?.() ?? lent(await service.invoke(caller(), characterRoleActions.list, {}) as CharacterRoleCatalog),
     }),
     textModel: () => options.textModel ?? noWorkflowModel, moved: run => options.moved?.(run), report: async () => undefined,
-    release: work_id => service.invoke({ ...caller(), audience: "plugin", principal: { kind: "plugin", plugin_uuid: workflowsManifest.plugin_uuid } }, assistantHandedActions.stop, { work_id }),
+    agents: { read: async id => ({ open: null, ...await agents.get(service)!.read(id) }), stop: async id => { await agents.get(service)!.stop?.(id); } },
     ...(options.complete ? { complete: options.complete } : {}) };
   return { ports, /** Waits until nothing is carried on any more. */ settled: async () => { while (running.size) await Promise.allSettled([...running]); } };
 }

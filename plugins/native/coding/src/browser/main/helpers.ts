@@ -4,6 +4,7 @@ import { isAbort, pluginRequest } from "@molis-ai/molis-work-plugin-sdk/browser"
 import { type StatusMessage, showFailure, el, type Lifetime, type ShowReviews } from "../dom.js";
 import type { RunView, McpServer, SkillChoice } from "./shapes.js";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { CODING_PLUGIN_ID } from "../../contract.js";
 import { BUILTIN_METHOD_WORDS } from "../../words.js";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import type { InteractionClient, InteractionClientHost } from "@molis-ai/molis-work-plugin-sdk/page-globals";
@@ -125,6 +126,12 @@ export function api<Answer = unknown>(page: Page, path: string, method: HttpMeth
   return pluginRequest(requestHost, { scope: lifetime, readRefusal: true, fallback: () => uiText.text("coding.error.request") })<Answer>(
     method, path, method === "GET" ? undefined : (body ?? {}) as Record<string, unknown>, signal,
   );
+}
+
+/** The conversation's rounds after this one, as the page has them: those are read before any earlier one. */
+export function roundsAfter(page: Page, run: Pick<RunView, "ref">): readonly RunView[] {
+  const { allRuns } = page.s, at = allRuns.findIndex(one => one.ref.run_id === run.ref.run_id);
+  return at < 0 ? [] : allRuns.slice(at + 1);
 }
 
 /** The path of a session, or of one of its rounds. */
@@ -579,3 +586,13 @@ export type ClickRun = (page: Page, target: HTMLButtonElement, event: MouseEvent
 
 /** A control the page's markup marks by an attribute, and what pressing it does. */
 export type ClickRule = readonly [selector: string, run: ClickRun];
+
+/** What a session was given of the person's memories and noted: the platform's block beside it (「本次会话记忆」). */
+export const memoryOf = (host: Page["host"], id: string) => ({ view: "round", session: { kind: "coding", id, project_id: host.projectId(), plugin_id: CODING_PLUGIN_ID } });
+/** Another session is on show, or a round of this one has ended: the block goes along if it is open on one from here. */
+export function followMemory({ host, s }: Page): void {
+  const now = s.current + " " + (s.lastRun && isTerminalOrReconcilingAgentPhase(s.lastRun.phase) ? s.lastRun.ref.run_id : "");
+  if (now === s.memoryFollowed) return;
+  s.memoryFollowed = now;
+  host.messages.send({ type: "molis:side-open", tab: "memory", follow: true, target: s.current ? memoryOf(host, s.current) : { view: "round", none: CODING_PLUGIN_ID } });
+}

@@ -97,10 +97,10 @@ export { roleWorksInFolder, type AgentHostWorktree } from "./run-start.js";
 export { agentActions, capabilityDirectory, ROUND_CATALOGUE, roundCapabilities, roundRoles, roundDirectory, roundMethods, spaceText, unreadDirectory, subjectReaderDirectory, type RoundDirectoryId, type SpacePlugin, type SpacePlugins } from "./rounds/catalogue.js";
 import { ROUND_CATALOGUE, roundCatalogue, type SpacePlugins } from "./rounds/catalogue.js";
 import { type AgentDeclaration, completed, standingRole, withDefaults } from "./rounds/declaration.js";
-export { withDefaults, type AgentConversationRules, type AgentDeclaration } from "./rounds/declaration.js";
+export { mayGoOnAlone, withDefaults, type AgentConversationRules, type AgentDeclaration } from "./rounds/declaration.js";
 export type { SuppliedWords } from "./agent-actions.js";
 export { goOn, nextRound } from "./rounds/going-on.js";
-import { roundMemory } from "./rounds/memory.js";
+import { roundLookups, roundMemory } from "./rounds/memory.js";
 import { WORK_POLICIES } from "./run-prompts.js";
 export { WORK_POLICIES };
 export { ASSIGNMENT, TASKBOARD_PROMPT } from "./run-prompts.js";
@@ -164,7 +164,7 @@ export interface AgentStartAuthority {
   startedBy?: "person" | "job";
   /** Throws once the person does not let the plugin start rounds: asked beside `assertBeforeStart` for all that has it work, and never for a stop. */
   assertMayStart?(): void;
-  /** The round belongs to one call of the plugin's, which ends with its answer: it cannot wait past that call, and nothing goes on from it. */
+  /** The round answers one call of the plugin's (`services.agents`, a role that only reads or reports) and is all of it: it asks nobody, leaves nothing waiting, and nothing goes on from it. */
   one_call?: true;
   /** Whoever handed this round's work over tells the person these things of it itself (`frozen.caller_tells`). One that goes on from another round has that from there. */
   caller_tells?: readonly import("@molis-ai/molis-work-contracts/platform/actions").WorkExecutorTelling[];
@@ -174,8 +174,8 @@ export interface AgentStartAuthority {
   folder_for_round_only?: true;
   /** Told the conversation of a start that was checked, before the round is given anything: what the Host holds of it is so by then. Failing ends the start. */
   conversationOpened?(sessionId: string): void;
-  /** Told which memories the round's own look-up put into a tool's answer: the runtime cannot take those back out, as it does what it puts in itself. */
-  memoryTold?(round: { session_id: string; spaces: readonly string[] }, memoryIds: readonly string[]): void;
+  /** Throws once the person took one of these memories back from this round, which looked them up (`roundLookups`). */
+  assertMemories?(round: { session_id: string; spaces: readonly string[]; character?: { id: string; title: string } }, memoryIds: readonly string[]): void;
   /** Original text from the protected Host entry/current Action, never a plugin's start DTO. */
   original_input?: Omit<import("@molis-ai/molis-work-contracts/platform/actions").HostOfferedOriginalInput, "action">;
   /**
@@ -582,7 +582,8 @@ export class AgentHost implements AgentHostApi {
       title: "Earlier in this conversation", text: await conversationText(adapter, continues) }));
     const { delegation, childSlot } = sessionBinding(this, authority, session, role.role_id);
     const { character, hostTools: heldTools } = selectStartCharacter(role, request, authority);
-    const characterTools = authority.one_call ? heldTools.filter(tool => tool !== "board-wait") : heldTools;
+    // One of a single call of the plugin's ends with its answer: it leaves nothing waiting, and nobody opens it to answer a question there.
+    const characterTools = authority.one_call ? heldTools.filter(tool => tool !== "board-wait" && tool !== "ask-user") : heldTools;
     if (request.background_wait_id && (request.queued !== "leave" || request.queued_wait_id || request.resume_answer || request.original_input || request.continued_from))
       throw agentErrors.capability_unavailable("A background return cannot take personal input", { key: "common.error.invalid" });
     const checkReturn = request.background_wait_id ? await backgroundReturnGuard(adapter, session, request.background_wait_id, childSlot) : undefined;
@@ -672,10 +673,12 @@ export class AgentHost implements AgentHostApi {
     const catalogue = gateway && authority.space && resolve ? await roundCatalogue(gateway.client, { space: authority.space, connectedServices: () => authority.connectedServices?.() ?? new Set(), autoSkills: request.auto_skills !== false, operate: gateway.operate, roles: async () => handing?.roles?.(),
       known: [...authority.skillCatalog?.named ?? [], ...request.skills ?? []], instruction: resolve.inForce(ROUND_CATALOGUE.owner_id, ROUND_CATALOGUE.prompt_id, ROUND_CATALOGUE), tag: dispatch.tagMaterial }) : undefined;
     if (gateway && catalogue) {
-      const kept = memory ? await roundMemory(gateway.client, session.owner.project_id || null, ids => authority.memoryTold?.({ session_id: session.session.session_id, spaces: memory.spaces }, ids)) : undefined;
+      const kept = memory ? await roundMemory(gateway.client, session.owner.project_id || null) : undefined;
       gateway = { ...gateway, client: { ...withRoundSkillHandles(gateway.client, catalogue.handles), ...(kept ? { memory: kept } : {}) } };
       resolvedTextMaterials.unshift(...catalogue.materials);
     }
+    const lookups = roundLookups(memory ? ids => authority.assertMemories?.({ session_id: session.session.session_id, spaces: memory.spaces, ...(character ? { character: { id: character.character_id, title: character.title } } : {}) }, ids) : undefined);
+    if (gateway?.client.memory) gateway = { ...gateway, client: { ...gateway.client, memory: lookups.through(gateway.client.memory) } };
     const { mcp, sources } = await frozenMcp(request, execution, character, characterTools, () => this.mcpLibrary(runtimeId, authority));
     // What the plugin gives each round to read, asked under the round's own grant. A failure costs the round that and says so, as with its catalogue; it stops nothing.
     const { conversation: rules } = authority.manifest;
@@ -779,12 +782,12 @@ export class AgentHost implements AgentHostApi {
         dispatch.selectMaterial(null);
         for (const item of resolvedTextMaterials) if (!item.read_by_range) dispatch.selectMaterial(item.material_id);
       },
-    }), assertBeforeDispatch, disposeDispatch, ...(pieces_of_work.length ? { pieces_of_work } : {}), ...(authority.revocationSignal ? { revocationSignal: authority.revocationSignal } : {}), ...(authority.handing ? { handing: authority.handing } : {}),
+    }), assertBeforeDispatch: purpose => { assertBeforeDispatch(purpose); if (purpose !== "stop-record") lookups.assertCurrent(); }, disposeDispatch, ...(pieces_of_work.length ? { pieces_of_work } : {}), ...(authority.revocationSignal ? { revocationSignal: authority.revocationSignal } : {}), ...(authority.handing ? { handing: authority.handing } : {}),
       ...(authority.readHeldText ? { readHeldText: authority.readHeldText } : {}),
       goneSources: goneFor(authority),
       ...(heard.length ? { delivered_questions: heard } : {}),
       ...(gateway && subagents?.length ? { subagentGateway: subagentExecution(authority, runtimeId,
-        { role_id: role.role_id, execution, host_tools: hostTools, character, pieces_of_work }, request, context, memory).subagentGateway } : {}),
+        { role_id: role.role_id, execution, host_tools: hostTools, character, pieces_of_work }, request, context, memory, lookups).subagentGateway } : {}),
       ...(delegation ? { delegation: structuredClone(delegation) } : {}),
       ...(checkGoal ? { checkGoal } : {}),
       ...(callId ? { call_id: callId } : {}), ...(images.length ? { images } : {}) });
@@ -795,7 +798,7 @@ export class AgentHost implements AgentHostApi {
     kept?.follow(adapter, handle.ref, error => { this.#parts!.failed(handle.ref.session_id, error); });
     // Not kept, it is told once more: nothing is lost by it.
     await handing?.started().catch(() => undefined);
-    this.dispatches(session.owner)?.began(handle.ref);
+    this.dispatches(session.owner)?.began(handle);
     return handle;
     } catch (error) { kept?.release(); disposeDispatch(); throw error; }
   }

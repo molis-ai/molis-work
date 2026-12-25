@@ -17,7 +17,11 @@ import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-brows
 import { projectInstallation, sandboxTimeout } from "./fixtures/installed-package-host.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { createPackageProject, openTestHome, testProjectReference } from "./fixtures/test-home.js";
-import { PluginHostExecutor, standalonePartitionPluginScope, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { recordingTextModel } from "./fixtures/recording-text-model.js";
+import { cardStands } from "./fixtures/review-card.js";
+import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
+import { ensureSystemAgentService, PluginHostExecutor, standalonePartitionPluginScope, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { runWithLocale, runWithPluginText } from "@molis-ai/molis-work-host-base";
 import { registerPluginText } from "@molis-ai/molis-work-ui-host";
 import { createTextReader, escapeHtml, formatMessage, installTextForTest, listArg, pluginTextOwner, t as hostT, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -228,6 +232,73 @@ test("91B-0a the packed sample opens both side tools, follows its own notes and 
     await tool.waitFor("document.querySelectorAll('li').length === 2");
     await project.uninstall(plugin_id);
     await page.wait(gone);
+  } finally { await browser.close(); }
+});
+
+test("115-2A the packed sample's page has its helper work, answers what it asks there, shows the conversation and opens it again by its id", sandboxTimeout, async t => {
+  const h = await openTestHome(t, { host: { completeText: undefined } });
+  const bundle = await packPluginProject(fileURLToPath(new URL("../examples/plugin-sample/", import.meta.url)), join(h.home, "sample.bundle.json")), plugin_id = bundle.payload.manifest.plugin_uuid;
+  await recordingTextModel(t, h.home, body => {
+    if (!(body.tools as unknown[] | undefined)?.length) return "Title";
+    const said = JSON.stringify(body.messages);
+    if (!said.includes("ask-user\",\"type\":\"tool_use\"")) return cogniaScriptedResponse({ name: "ask-user", input: { purpose: "person", why: "To write the right day", questions: [{ id: "day", prompt: "Which day is it due?", options: [{ label: "Thursday" }, { label: "Friday" }] }] } });
+    if (!said.includes("change-capability\",\"type\":\"tool_use\"")) return cogniaScriptedResponse({ name: "change-capability", input: { capability_id: "com.example.notes.notes.write", provider_id: plugin_id, input: { title: said.includes("Friday") ? "The form is due on Friday" : "The form is due" } } });
+    return cogniaModelResponse("Due on Friday, then.");
+  }, h.withCatalog);
+  await ensureSystemAgentService(h.host, h.home).ready;
+  const project = await createPackageProject(h, "Helper's page");
+  await project.install(bundle);
+  const browser = await ChromeHarness.start(h.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page();
+    await page.viewport(1680, 960);
+    const driver = { sessionId: page.sessionId, command: browser.command.bind(browser), on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) };
+    const url = h.origin + "/projects/" + project.project_id + "/?openPlugin=" + plugin_id;
+    const shots = async (what: string) => {
+      if (!shouldSaveReviewScreenshots()) return;
+      mkdirSync(reviewEvidenceUrl("plugin-sample/"), { recursive: true });
+      for (const [name, theme, width, height] of [["light", "light", 1680, 960], ["dark", "dark", 1680, 960], ["phone", "light", 375, 812]] as const) {
+        await page.viewport(width, height);
+        await page.evaluate(`localStorage.setItem("molis-work:theme", "${theme}"); molisWorkPreferences.sync()`);
+        await page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))");
+        const { data } = await page.command("Page.captureScreenshot", { format: "png" }) as { data: string };
+        writeFileSync(reviewEvidenceUrl(`plugin-sample/${what}-${name}.png`), Buffer.from(data, "base64"));
+      }
+      await page.viewport(1680, 960);
+      await page.evaluate(`localStorage.setItem("molis-work:theme", "light"); molisWorkPreferences.sync()`);
+    };
+    await page.command("Page.navigate", { url });
+    const stage = await pluginFrameBrowser(t, driver, plugin_id), open = "[data-conversation]:not([hidden])";
+    await stage.waitFor("document.querySelector('[data-said]')?.textContent.trim()");
+    assert.equal(await stage.evaluate("document.querySelectorAll('[data-conversation-id]').length"), 0);
+    await stage.evaluate("document.querySelector('[data-ask] input').value = 'Note when the form is due'");
+    await stage.click("[data-ask] button");
+    await stage.waitFor(`document.querySelector('${open} [data-ix-option="1"]')`);
+    await shots("question");
+    await stage.click(`${open} [data-ix-option="1"]`);
+    await stage.click(`${open} [data-ix-action=answer]`);
+    // What it wants to write is approved on the platform's card, over the place the page keeps for it.
+    const approve = "[data-host-review-slot] [data-agent-review-approve]";
+    await page.wait(`document.querySelector('${approve}')?.checkVisibility({ visibilityProperty: true }) && !document.querySelector('${approve}').disabled`);
+    assert.equal(await stage.evaluate("document.querySelector('[data-agent-review-approve]')"), null, "the card is not the page's");
+    // A card is pressed where the person has it whole before them.
+    await stage.evaluate("document.querySelector('[data-subtask-detail=approvals]').scrollIntoView({ block: 'center' })");
+    await shots("approval");
+    await stage.evaluate("document.querySelector('[data-subtask-detail=approvals]').scrollIntoView({ block: 'center' })");
+    await cardStands(page, approve);
+    await page.click(approve);
+    await stage.waitFor(`document.querySelector('${open}')?.textContent.includes('Due on Friday, then.')`);
+    await stage.waitFor("document.querySelectorAll('[data-conversation-id]').length === 1");
+    await stage.waitFor("[...document.querySelectorAll('li label')].some(row => row.textContent.includes('The form is due on Friday'))");
+    await shots("done");
+    const session = await stage.evaluate<string>("document.querySelector('[data-conversation-id]').dataset.conversationId");
+    // From what the platform told the person: the page is opened with the conversation's id as the item.
+    await page.command("Page.navigate", { url: url + "&openItem=" + encodeURIComponent(session) });
+    await stage.waitFor(`document.querySelector('${open}')?.textContent.includes('Due on Friday, then.')`);
+    // Its tab is called what the conversation is called.
+    const row = await stage.evaluate<string>("document.querySelector('[data-conversation-id]').textContent");
+    await page.wait(`(name => name && ${JSON.stringify(row)}.startsWith(name))(document.querySelector('.tab-item-trigger[aria-selected=true]')?.textContent.trim())`);
   } finally { await browser.close(); }
 });
 
@@ -587,7 +658,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
 
     const repositorySample = join(directory, "repository-sample");
     mkdirSync(repositorySample);
-    for (const file of ["index.mjs", "client.mjs", "manifest.json", "package.json", "README.md", "locales/en.json", "locales/zh.json", "locales/ja.json", "prompts/notes-helper.md"]) {
+    for (const file of ["index.mjs", "client.mjs", "manifest.json", "package.json", "README.md", "locales/en.json", "locales/zh.json", "locales/ja.json", "prompts/notes-helper.md", "conversations.mjs", "skills/short-note/SKILL.md"]) {
       mkdirSync(dirname(join(repositorySample, file)), { recursive: true });
       writeFileSync(join(repositorySample, file), readFileSync(join(root, "examples/plugin-sample", file)));
     }

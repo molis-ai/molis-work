@@ -129,7 +129,7 @@
 | `apps/local-host/src/placement-http.ts` | 5 | ② | 放置的 `HOME` 标记 | 删 `HOME` 分支，改 `personal` | 110（已改） |
 | `apps/local-host/src/plugin-actions-client.ts` | 3 | ② | Home 插件实例的业务位置 | 随普通插件改分区作用域归零（新每分区装配已在本批落地） | 108～109 |
 | `apps/local-host/src/plugin-studio-agent.ts`（原 agent-surface.ts） | 1 | ① | Home 系统作用域 | 113 已移除旧 JSON 创作台；当前创作台使用插件草稿 | — |
-| `apps/local-host/src/plugin-studio-sandbox.ts`（原 studio-preview.ts） | 3 | ① | Home 系统作用域 | 113 已移除旧 JSON 创作台；当前创作台使用插件草稿 | — |
+| `apps/local-host/src/plugin-studio/sandbox.ts`（原 studio-preview.ts） | 3 | ① | Home 系统作用域 | 113 已移除旧 JSON 创作台；当前创作台使用插件草稿 | — |
 | `apps/local-host/src/plugin-callers.ts` | 1 | ① | Home 系统作用域 | 保留 `null` | — |
 | `apps/local-host/src/plugin-connection-slots-http.ts` | 1 | ① | Home 系统作用域 | 保留 `null` | — |
 | `apps/local-host/src/plugin-consent-settings-entry.ts` | 2 | ① | Home 系统作用域 | 保留 `null` | — |

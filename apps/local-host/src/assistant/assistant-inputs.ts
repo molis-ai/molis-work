@@ -62,6 +62,8 @@ export interface SendIntent { submission_id?: string; schedule_label?: string; r
   no_folder?: StoredRound["no_folder"];
   /** The round this one goes on with, when its words are not the person's: it works in the folder that one had. */
   goes_on_run?: string;
+  /** The rounds that waited for what the Host goes on with here. */
+  goes_on_from?: readonly string[];
   folderAnswerRun?: string;
   /** Host-only, from the same scoped read as the supplied role bodies. */
   roles?: readonly PromptMaterial[];

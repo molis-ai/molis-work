@@ -95,6 +95,7 @@ function memoryRefusal(error: ActionError, feedback: GatewayFeedback) {
     case "pending-full": return feedback("memoryPendingFull");
     case "formation-off": return feedback("memoryOff");
     case "suggestion-off": return feedback("memorySuggestionsOff");
+    case "incognito": return feedback("memoryIncognito");
     default: return feedback(error.code === "memory.off" ? "memoryOff" : "memoryDenied");
   }
 }
@@ -144,7 +145,9 @@ function memoryExecutors(reader: string, given: AgentActionClient["memory"], gua
         return JSON.stringify({ cards: page.items, ...(page.next_cursor ? { cards_in_all: cards.length } : {}), ...(request.cursor ? {} : { unfiled, places: places.slice(0, DIRECTORY_CARDS),
           ...(places.length > DIRECTORY_CARDS ? { places_in_all: places.length } : {}) }), next_cursor: page.next_cursor });
       }
-      return JSON.stringify(pageByKey(items, request, 40, memory => memory.memory_id, reader, ["memories", card_id ?? "", query ?? ""]));
+      const page = pageByKey(items, request, 40, memory => memory.memory_id, reader, ["memories", card_id ?? "", query ?? ""]);
+      available().shown?.(page.items.map(memory => memory.memory_id));
+      return JSON.stringify(page);
     }),
     [MEMORY_TOOLS.forget]: memoryTool(async (args, { signal, dispatchWrite }, operation_id) => {
       const forget = available().forget ?? without(MEMORY_TOOLS.forget);
@@ -532,7 +535,7 @@ export function prologueActionGateway(
     ...deliveryExecutors(gateway.client.deliver, guarded, feedback),
     ...memoryExecutors(reader, gateway.client.memory, guarded, feedback),
     [GATEWAY_TOOLS.change]: changeExecutor(gateway, feedback, runSignal, reviews ?? (args => current(args, true)), refused, results),
-    // A change that says how it is undone, which the person lets run without asking: it runs now and can be taken back.
+    // A change the round may make without asking the person: it runs now. Only one that says how it is undone is told it can be taken back.
     [GATEWAY_TOOLS.direct]: guarded(async (args, execution) => {
       if (!gateway.operate) throw toolFeedback(new ActionError("actions.forbidden", feedback("readOnly"), { text_key: "common.error.forbidden" }));
       const parsed = parseCapability(feedback, args);
@@ -542,7 +545,7 @@ export function prologueActionGateway(
       await held?.control.beforeEffect();
       held?.control.assertCurrent();
       const output = await invokeGatewayAction(feedback, gateway.client, parsed, view, execution, held);
-      return JSON.stringify({ result: JSON.parse(output), note: feedback("undo") });
+      return JSON.stringify({ result: JSON.parse(output), ...(view.action.undo ? { note: feedback("undo") } : {}) });
     }),
   };
   const tools: RoundTool[] = [...gatewayToolDefinitions(timeoutMs, declared.concurrentRead, gateway.client.delegate)];

@@ -106,7 +106,7 @@
   - `*.discard` 撤销新建动作必须只认一次性创建凭据（`C-08` `D1`），防误删既有正式对象。
 - **替本人往外发、代本人办事的命令（`C-08` / `C-11`）**：
   - 自己往下走的过程（后台接续、定时、场景）里不得直接对外发送：必须停在那一步，把将要发出的内容原样给本人看；命令声明 `trusted_send` 时，只能在平台自己的发送卡（`host.sendCard`）上点头：插件页面不得自己画确认再代提交，核对卡上读的是冻结的动作与输入、发出的就是那一份，且只放行一次。断在半路、结果不明的发送须标「待核对」，不得自动重发。
-  - 把活儿交给本人的角色去做（`assistant.handed.*`）时，核对外部工具、定时与场景发起的调用进不来，插件只能看和停自己交出去的那些。
+  - 插件让 AI 办一件活（`services.agents`，[S-agent-works](../../../docs/system/security-invariants/S-agent-works.md)）时，核对要出这个插件的活只有本人按下的才开得了，外部工具、定时、后台任务与场景发起的调用进不来；交给别的插件的，第一次要在平台的卡上问过本人；插件只能看和停自己开的那些；停用、卸载、收回 `agent:run` 后它不再继续，等着接着做的也算。
   - 真删除对象或项目必须连带清理全部版本、后台作业输入、关联授权记录与孤立 Blob GC；而**普通卸载/停用插件（或普通卸载应用）必须完整保留用户原分区库文件、账号绑定与 UPS `permanent` 长期授权**，重新启用/重装后即刻恢复（不写 `:memory:` schema diff 或整块重建）。
 - **预 1.0 零迁移铁律（决定 69）与 Postel 宽容度**：
   - 对照 `docs/system/CONTRACT-CHANGES.md`，严查是否残留 `1.0.0` 前的历史格式兼容读取、`legacy`/`compat`/`backfill` 命名（`pnpm lint:ci` `no-compat-name`）、非空 `upgrades` 数组、`ALTER TABLE` / `ensureSqliteColumn(`，或退役的 Manifest 字段（`version` / `capabilities.consumes` / `signature`，`A1` 要求直接硬拒；`artifacts.consumes` 与 `process_items.consumes` 仍为现行类型消费声明）。
@@ -119,6 +119,7 @@
 - **`C-09` 取消/撤权/停用零写铁律**：
   - 凡等待模型、网络或跨插件调用的动作必须声明 `scheduling: "concurrent"`，挂接 `UPS.revocationSignal` / `UPS.onRevoked`，并在真正落盘或产生副作用前复核当前有效性：异步写入的平台服务（`services.database`、`fixedVersions`、`ownerFiles`、`attention`、`notifications`）会自己等待当前调用的 `beforeEffect()`，插件紧挨着再写一遍就是多余；同步写入（`storage`、`events`、`outputs`、`judgments`）、调用别的插件的写动作、改内存里的草稿之前，仍要自己 `await caller.beforeEffect()`；只有平台看不到的授权（场景回调、投递、几个调用共用一次写入）才传 `{ before }`。
   - **关键竞态必查**：**撤权后立刻重新授权（revoke -> immediate re-grant）**时，撤权前已在途的旧后台运行必须依然被判定失效、绝不得借新授权落盘！
+  - **收回要走遍每一条还在跑的路**：本人撤回内容或权限后，除了主轮，再各走一遍派出去的子任务、活过主轮的后台任务、重试与续接，以及同一对话里新一轮已经开始时。为撤回记的状态若按会话存放、新一轮一开始就清，旧的那轮就失去保护：这类状态应跟着那一轮走。来源对象被删后，它身上的限制是否还管得住从它分出去的，也要查。
   - **全仓仅允许四条封闭例外**（任何第 5 条取消/撤权后写盘均属 P0 安全违规）：
     1. `S-35`：跨分区移动被拒时的回退恢复；
     2. `S-95`：共用 OAuth 令牌刷新写回；

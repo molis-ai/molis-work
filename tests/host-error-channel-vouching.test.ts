@@ -623,7 +623,7 @@ test("local-host non-connector unavailable paths throw actions.unavailable witho
     isUnavailableWithoutReconnect,
   );
 
-  // 2. composeAgentHost.preparePlugin when projectReference or caller.project_id is absent.
+  // 2. composeAgentHost.taking when projectReference or caller.project_id is absent.
   const pluginUuid = testPluginUuid("agent-unavailable");
   const agentRunAction: ActionDefinition<Record<string, never>, unknown> = {
     capability_id: `${pluginUuid}.run`,
@@ -659,10 +659,10 @@ test("local-host non-connector unavailable paths throw actions.unavailable witho
     signal: new AbortController().signal,
     assertActive() {},
   });
-  await assert.rejects(composition.preparePlugin(makeCaller("inst-agent", "p-1")), isUnavailableWithoutReconnect);
-  await assert.rejects(composition.preparePlugin(makeCaller("inst-agent", undefined)), isUnavailableWithoutReconnect);
+  const asked = { beforeEffect: async () => {}, assertCurrent: () => {} };
+  for (const project_id of ["p-1", undefined]) await assert.rejects(composition.taking(makeCaller("inst-agent", project_id), asked, async () => assert.fail("nothing is prepared")), isUnavailableWithoutReconnect);
 
-  // 3. pluginAgentsFor.run when the Home has no connected Agent runtime.
+  // 3. pluginAgentsFor when the Home has no connected Agent runtime.
   const unboundHomeDir = join(dir, "unbound-home");
   await mkdir(unboundHomeDir, { recursive: true });
   const unboundHome = {
@@ -688,12 +688,12 @@ test("local-host non-connector unavailable paths throw actions.unavailable witho
           grants: ["agent:run"],
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
-        }) as never)!;
+        }) as never, () => undefined)!;
         const vouched = platformClient(bound.client);
         return {
           actions: [{
             capability_id: agentRunAction.capability_id,
-            handle: () => vouched.run({ role_id: "helper", task: "Check status", title: "Status" }),
+            handle: () => vouched.start({ request_id: "status", role: "helper", task: "Check status", title: "Status" }),
           }],
         };
       },

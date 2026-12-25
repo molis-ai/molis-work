@@ -143,7 +143,7 @@ export function assertPluginReviewHeld(authority: ReviewAuthority, kind: string)
 export function assertOwned(request: AgentReviewRequest): void {
   const operation = request.operation;
   const manual = operation?.operation_id && (operation.kind === "checkpoint-rewind" && operation.session_id && request.kind === "rewind"
-    || isPluginOperationReview(request));
+    || operation.kind === "hand-work" && request.kind === "tool-operation" || isPluginOperationReview(request));
   if ((request.run === null) !== Boolean(operation) || operation && !manual) {
     throw agentErrors.review_unknown("Review requires a run or an explicit host operation", { key: "common.error.invalid" });
   }
@@ -372,7 +372,7 @@ export function assertRuleCurrent(permissions: UnifiedPermissionService, source:
 }
 
 export async function rememberRuleGrant(permissions: UnifiedPermissionService, permission: ReviewPermission, request: AgentReviewRequest, actor: string, at: string): Promise<void> {
-  if (!request.run || !permission.lasting) return;
+  if (!request.run && request.operation?.kind !== "hand-work" || !permission.lasting) return;
   await permissions.recordGrant(personPermissionCaller(actor, request.project_id, request.review_id), {
     scope: permission.scope, subjectKey: subjectKeyOf(permission.subject), capability: permission.capability,
     origin: "explicit_grant", source: "approval_card", subjectLabel: { literal: permission.lasting.label },

@@ -504,10 +504,10 @@ interface AgentFrozenStartFields {
   skills: AgentFrozenSkill[];
   /** The person asked for this round without Skills of the model's own choosing. */
   auto_skills?: false;
-  /** One call of its plugin's owned the round (`services.agents.run`): it could not wait past that call, and nothing goes on from it by itself. */
+  /** The round answers one call of its plugin's (`services.agents`, a role that only reads or reports) and is all of it: nothing goes on from it by itself, and it is no conversation the person opens. */
   one_call?: true;
   /**
-   * The platform took this round's work for the plugin (`agent.conversation.takes_work`), and whoever handed it over tells the person these things
+   * The platform has the plugin's conversation do this work (`agent.conversation.takes_work`, `services.agents`), and whoever asked for it tells the person these things
    * of it itself, and of what goes on from it (`continued_from`: that round has it from this one); the platform tells the rest. Absent on every other round.
    */
   caller_tells?: import("../platform/work-schedule-types.js").WorkExecutorTelling[];
@@ -714,6 +714,8 @@ export interface AgentMemoryTools {
     expires_at?: string }, control: AgentMemoryToolControl): Promise<{ memory_id: string; note?: "memoryCandidate" | "memoryIncognito" | "memoryWaits" | "memoryDuplicate" | "memoryDisabled" | "memoryExpired"; candidate_id?: string }>;
   /** What is kept and in effect, returned as the tool's own output; it is not admitted into the Run's memory Context and is not recorded as used. */
   list(control: AgentMemoryToolControl, asked?: { card_id?: string; query?: string }): Promise<AgentMemoryListing>;
+  /** Told which of those one answer had in it: a long list goes out a page at a time. */
+  shown?(memoryIds: readonly string[]): void;
   /** Switches one off (not a delete: the person can switch it on again or delete it in settings), as the Assistant's change. */
   forget?(memoryId: string, control: AgentMemoryToolControl): Promise<{ forgotten: boolean; note?: "memoryForgotten" }>;
   /**
@@ -779,8 +781,9 @@ export interface AgentActionClient {
   /** Pin the selected original registration and grant while forming a review, before waiting for a decision. */
   prepareReview?(view: ActionView, input: unknown, automaticPolicy?: "reversible"): Promise<AgentActionReviewAuthority>;
   /**
-   * Whether this change may run without the person's confirmation: it declares how it is undone, its undo is offered
-   * now, and the person has not set it to confirm each time. Absent: every change is confirmed.
+   * Whether this change may run without the person's confirmation. For the Assistant: it declares how it is undone, its undo is offered
+   * now, and the person has not set it to confirm each time. For a platform Agent's own workspace: it reaches nothing outside that. Absent:
+   * every change is confirmed.
    */
   direct?(view: ActionView): boolean;
   invoke(reference: ExactActionReference, input: unknown, signal?: AbortSignal,
@@ -812,7 +815,7 @@ export interface AgentFrozenRole {
    * switches; a round that may not operate only looks. Asked again before each look and act: false once the person took the permission back.
    */
   side_panel?: () => boolean;
-  /** The round belongs to one call of its plugin's (`frozen.one_call`). */
+  /** The round answers one call of its plugin's (`frozen.one_call`). */
   one_call?: true;
   /** Trusted Host composition only: `frozen.caller_tells`. */
   caller_tells?: import("../platform/work-schedule-types.js").WorkExecutorTelling[];

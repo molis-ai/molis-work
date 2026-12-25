@@ -1,19 +1,27 @@
 import { createHash } from "node:crypto";
-import { requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionErrorFromAvailability, requireSynchronous, type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
+import { isTerminalAgentPhase, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantContextSnapshot, AssistantMaterial, AssistantSendResult, AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
+import { homeBinding } from "@molis-ai/molis-work-host-base";
+import { assistantErrors, whenThere } from "./assistant-errors.js";
+import type { AssistantDelegations } from "./assistant-delegation.js";
 import type { SendIntent } from "./assistant-inputs.js";
 import { stateOf } from "./assistant-present.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
+import { PART_ENDED, type RoundsKeeper } from "./handed-conversation.js";
+import { cameAlone, cameOf } from "@molis-ai/molis-work-service-agent-host";
 
-/** Conversations the Host opens for something a plugin keeps: a time that came, a step of a workflow. One request opens one, and its first round is that request's, with those the Host goes on with. */
+/** Conversations the Host opens for something a plugin keeps: a time that came, a piece of its work. One request opens one, and its first round is that request's, with those the Host goes on with. */
 export interface HostedPorts {
   readonly actorId: string;
-  readonly store: Pick<AssistantStore, "create" | "discard" | "get" | "requests" | "rounds">;
+  readonly store: Pick<AssistantStore, "create" | "discard" | "get" | "list" | "requests" | "rounds" | "update">;
   projectTitle(projectId: string): Promise<string | null | undefined>;
   /** How the conversation stands now. */
   state(work: StoredWork): Promise<AssistantWorkState>;
+  /** Whether it goes on from the parts these rounds handed out, which its state leaves to them: by itself, or once the person says so. */
+  goesOnFromParts(work: StoredWork, rounds: readonly string[]): Promise<Extract<HostedState, "running" | "waiting"> | null>;
   round(work: StoredWork, runId: string): Promise<Pick<AgentRunView, "phase" | "turns">>;
   start(work: StoredWork, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, intent: SendIntent, caller: { beforeStart(): Promise<void>; assertBeforeStart(): void }): Promise<AssistantSendResult>;
 }
@@ -36,7 +44,7 @@ interface HostedRequest {
   readonly text: string;
   readonly materials?: AssistantMaterial[];
   readonly project: LocalHostProjectReference;
-  readonly mark: Pick<StoredWork, "scheduled_by" | "handed_by" | "handed_for" | "told_as">;
+  readonly mark: Pick<StoredWork, "scheduled_by" | "handed_for" | "caller_tells" | "told_as">;
   readonly context: AssistantContextSnapshot | null;
   readonly intent: SendIntent;
   /** The conversation before its first round: the role it runs as. */
@@ -44,7 +52,7 @@ interface HostedRequest {
 }
 
 /** Opens the conversation and starts its first round, once per request. Nothing is left when nothing reached the model. */
-export async function openHostedWork(ports: HostedPorts, request: HostedRequest, caller: ActionExecutionContext): Promise<{ work_id: string }> {
+export async function openHostedWork(ports: HostedPorts, request: HostedRequest, caller: Pick<ActionExecutionContext, "beforeEffect" | "signal" | "assert_authority_current">): Promise<{ work_id: string }> {
   const { store, actorId } = ports, { project, surface, title } = request;
   await caller.beforeEffect();
   // The plugin's own words for this request, within its project, as an identifier the Assistant keeps.
@@ -73,14 +81,143 @@ export async function openHostedWork(ports: HostedPorts, request: HostedRequest,
 
 /** A round nobody but the Host or the Assistant itself asked for. */
 export const goesOnWithIt = ({ written_by }: Pick<StoredRound, "written_by">): boolean => written_by === "host" || written_by === "assistant";
+/** The rounds as of this one; none when it is not among them. */
+export const upTo = <R extends Pick<StoredRound, "run_id">>(rounds: readonly R[], run: string | undefined): readonly R[] => rounds.slice(0, rounds.findIndex(round => round.run_id === run) + 1);
+/** Each round with what it goes on from: what waited then or, for one the Host or the Assistant asked for besides, the round before it. */
+const originsOf = (rounds: readonly StoredRound[]) => rounds.map((round, at) => {
+  const from = round.goes_on_from ?? (at > 0 && goesOnWithIt(round) ? { rounds: [rounds[at - 1]!.run_id] } : undefined);
+  return { run_id: round.run_id, ...(from ? { goes_on_from: from } : {}) };
+});
+/** Whether the conversation is at what it was opened for, now or as of its round `run`, and not at what somebody went on to say there. */
+export const stillHosted = (store: Pick<AssistantStore, "rounds">, workId: string, run?: string): boolean => {
+  const rounds = store.rounds(workId);
+  return rounds[0] !== undefined && cameAlone(originsOf(rounds), rounds[0].run_id, run);
+};
+/** What came of the request it was opened for (`cameOf`). */
+const hostedRounds = (rounds: readonly StoredRound[]) => rounds[0] ? cameOf(originsOf(rounds), rounds[0].run_id) : [];
 /**
- * How the request went: the round it was asked in, and those the Host went on with by itself, after a wait or a part handed back. It is over with the
- * last of them. What the person went on to say there changes neither how it went nor what it answered.
+ * How the request went: the round it was asked in, those the Host went on with by itself, after a wait or a part handed back, and one of the person's
+ * that took that up meanwhile. It is over with the last of them and what they handed out. What else they said there changes neither how it went nor
+ * what it answered.
  */
 export async function hostedOutcome(ports: HostedPorts, work: StoredWork, withReply: boolean): Promise<{ state: HostedState; reply: string | null }> {
-  const rounds = ports.store.rounds(work.work_id), at = rounds.findIndex((round, index) => index > 0 && !goesOnWithIt(round)), later = at > 0, own = (later ? rounds.slice(0, at) : rounds).at(-1);
-  const read = own && (later || withReply) ? await ports.round(work, own.run_id).catch(() => null) : null;
-  const state = HOSTED_STATE[!later ? await ports.state(work) : read ? stateOf(read.phase, false) : "unreadable"];
+  const rounds = ports.store.rounds(work.work_id), came = hostedRounds(rounds), last = came.at(-1)?.run_id, latest = last === rounds.at(-1)?.run_id;
+  const read = last !== undefined && (!latest || withReply) ? await ports.round(work, last).catch(() => null) : null;
+  const now = latest ? await ports.state(work) : read ? stateOf(read.phase, false) : "unreadable";
+  const state = now === "completed" && await ports.goesOnFromParts(work, came.map(round => round.run_id)) || HOSTED_STATE[now];
   const said = state === "running" ? undefined : read?.turns.filter(turn => turn.kind === "assistant" && turn.text?.trim()).at(-1);
   return { state, reply: withReply ? said?.text ?? null : null };
+}
+
+/**
+ * The work as a round of it acts: for whoever had it done in the round that does that, and as nobody's but the person's once they go on there. The Host
+ * goes on with it by itself, after an answer or a part handed back, and so does the Assistant in a part it handed out. `goes_on_from`: the rounds one
+ * about to start goes on from, where that is not the last.
+ */
+export function asHanded(store: Pick<AssistantStore, "rounds">, work: StoredWork, by: { readonly host: boolean; readonly goes_on_from?: readonly string[] | undefined }): StoredWork {
+  if (!work.handed_for || !store.rounds(work.work_id, 1).length) return work;
+  if (by.host && (by.goes_on_from ?? [undefined]).some(run => stillHosted(store, work.work_id, run))) return work;
+  const { handed_for: _theirs, ...own } = work;
+  return own;
+}
+
+/**
+ * Work that leaves a plugin, on behalf of the person: into the Assistant, or to another plugin. The Assistant's call, an external tool's, or one the
+ * Host makes for a time or a scene, would reach through it everything the person's Assistant may do (C-11), so it is refused.
+ */
+export const pressedByPerson = (caller: Pick<ActionCallContext, "principal" | "judgment_use">): boolean => caller.principal.kind === "human" && !caller.judgment_use;
+export const handing = { availability: (caller: ActionCallContext): ActionAvailability => caller.delegated_by && pressedByPerson(caller) ? { available: true }
+  : { available: false, code: "actions.forbidden", reason: "Only what the person started hands work over, through a plugin", text_key: "common.error.forbidden" } };
+/** The plugin that hands it over. */
+export function handingPlugin(caller: ActionExecutionContext, { availability }: { availability(caller: ActionCallContext): ActionAvailability } = handing): string {
+  const answer = availability(caller);
+  if (!answer.available) throw actionErrorFromAvailability(answer);
+  return caller.delegated_by!;
+}
+
+/** A piece of a plugin's work the Assistant, or one of the person's roles, is to do (`services.agents.start`). */
+export interface HostedWork {
+  readonly plugin_id: string;
+  readonly request_id: string;
+  readonly title: string;
+  readonly task: string;
+  readonly materials: readonly { readonly title: string; readonly text: string }[];
+  /** The role it was given to; none named, the default for new work. */
+  readonly role?: CharacterTaskSelection | undefined;
+  readonly pieces_of_work?: ActionCallContext["pieces_of_work"];
+  readonly caller_tells?: readonly WorkExecutorTelling[] | undefined;
+}
+
+/** The Assistant as a place where a plugin has work done (`agent-works.ts`), which keeps whose it is and asks only about its own. */
+export interface HostedPlace {
+  /**
+   * An ordinary conversation in that project, whose first round does the work with that role's own tools. The words are the person's; the round is still
+   * one the Host started, so what it wants to change or send is asked in the conversation, and nothing here answers for the person.
+   */
+  start(work: HostedWork, project: LocalHostProjectReference, caller: Pick<ActionExecutionContext, "beforeEffect" | "signal" | "assert_authority_current">): Promise<{ work_id: string; session_id: string; run_id: string }>;
+  /** Undefined once it was deleted. `last`: the round that says how it stands. `rounds`: those of what it was opened for, without what the person went on with there. */
+  look(workId: string): Promise<{ readonly state: HostedState; readonly reply: string | null; readonly last: AgentRunRef; readonly rounds: readonly AgentRunRef[] } | undefined>;
+  /** Whether the conversation is at what it was opened for, now or as of its round `runId`. */
+  stillAt(workId: string, runId?: string): boolean;
+  /** The round of this conversation that the part done in that session is at work for, now or as of its round `runId`; none for the person, and none when it is no part of it. */
+  worksFor(workId: string, sessionId: string, runId?: string): Promise<AgentRunRef | undefined>;
+  keeper(workId: string): RoundsKeeper;
+}
+export interface HostedPlacePorts extends HostedPorts {
+  /** The conversation as the role it is given to, checked against the roles the person may choose there now; none named, the default for new work. */
+  asRole(work: StoredWork, role: CharacterTaskSelection | undefined, assertCurrent: () => void): Promise<StoredWork>;
+  readonly handedOut: AssistantDelegations["handedOut"];
+  readonly worksFor: AssistantDelegations["worksFor"];
+  /** The rounds something still waits there for. */
+  waitedFor(work: StoredWork): Promise<readonly string[]>;
+  /** What its parts hand back waits for the person's next round. */
+  readonly hold: AssistantDelegations["hold"];
+  /** A part alone, as by the person's Stop there; nothing when it is at nothing. */
+  stop(work: StoredWork): Promise<void>;
+}
+
+/** Bound by the Assistant of each Home while it is served. */
+export const hostedPlaceOf = homeBinding<HostedPlace>("assistant-hosted");
+export function hostedPlace(ports: HostedPlacePorts, holdFolder: HoldFolder): HostedPlace {
+  const { store, actorId } = ports, there = (workId: string) => whenThere(() => store.get(actorId, workId));
+  return {
+    async start({ plugin_id, request_id, title, task, materials, role, pieces_of_work, caller_tells }, project, caller) {
+      const held = holdFolder(project.project_id);
+      const { work_id } = await openHostedWork(ports, { kind: "handed", surface: plugin_id, request_id, title: title.trim(), text: task, project, context: null,
+        mark: { ...(pieces_of_work?.length ? { handed_for: pieces_of_work } : {}), ...(caller_tells?.length ? { caller_tells } : {}) },
+        materials: materials.map((item, index) => ({ material_id: `handed-${index}`, kind: "text" as const, title: item.title, text: item.text, explicit: false })),
+        intent: { byHost: true, ...(held ? { folder: held } : { no_folder: { default: true } }) },
+        prepare: work => ports.asRole(work, role, () => { caller.signal?.throwIfAborted(); caller.assert_authority_current?.(); }) }, caller);
+      const session_id = there(work_id)?.session_id, run_id = store.rounds(work_id)[0]?.run_id;
+      if (!session_id || !run_id) throw assistantErrors.state("The conversation has no round", { key: "common.error.conflict" });
+      return { work_id, session_id, run_id };
+    },
+    async look(workId) {
+      const work = there(workId);
+      if (!work) return undefined;
+      const came = hostedRounds(store.rounds(workId)), ref = ({ run_id }: Pick<StoredRound, "run_id">) => ({ session_id: work.session_id!, run_id });
+      return { ...await hostedOutcome(ports, work, true), last: ref(came.at(-1)!), rounds: came.filter(one => !one.said).map(ref) };
+    },
+    stillAt: (workId, runId) => stillHosted(store, workId, runId),
+    async worksFor(workId, sessionId, runId) { const work = there(workId); return work ? ports.worksFor(work, sessionId, runId) : undefined; },
+    keeper: workId => ({
+      async parts() { const work = there(workId); return work ? ports.handedOut(work) : []; },
+      async stopping(rounds) {
+        const work = there(workId), last = store.rounds(workId).at(-1)?.run_id, ended = (run: string | undefined) => rounds.some(({ run_id }) => run_id === run);
+        // A round of the person's that is on, or that something there still waits for, goes on, and is told of when it is done.
+        if (!work || last === undefined || !ended(last) && !isTerminalAgentPhase((await ports.round(work, last)).phase)) return;
+        if (!(await ports.waitedFor(work)).every(ended) || !(await ports.handedOut(work)).every(({ works_for, state }) => ended(works_for) || PART_ENDED.includes(state))) return;
+        // Asked again as it is written: what the person said meanwhile, on its way or a round already, is theirs.
+        if (there(workId)?.continuation_hold !== "input" && store.rounds(workId).at(-1)?.run_id === last)
+          store.update(actorId, workId, null, { continuation_hold: "stopped" }, false);
+      },
+      async end(_session, control, rounds) {
+        const work = there(workId);
+        if (!work) return;
+        const all = await ports.handedOut(work), theirs = all.filter(({ works_for }) => rounds.some(round => round.run_id === works_for));
+        if (theirs.length && theirs.length === all.length) await ports.hold(work, control);
+        for (const { part, state } of theirs) if (!PART_ENDED.includes(state)) await ports.stop(store.get(actorId, part.id));
+      },
+    }),
+  };
 }

@@ -80,7 +80,11 @@ function handleSideTransferMessage(
   if (type === "molis:side-transfer-register") {
     if (frame) state.register(frame, source, data.frameId);
   } else if (type === "molis:side-transfer-unregister") {
-    if (frame && typeof data.frameId === "number") state.removeEntry(frame, data.frameId, source);
+    // A frame taken off the page still says goodbye, but no frame has its window any more: what is kept for it is found by the window.
+    const from =
+      frame ??
+      [...state.sideFrames].find(([, held]) => [...held.values()].some((entry) => entry.sourceWindow === source))?.[0];
+    if (from && typeof data.frameId === "number") state.removeEntry(from, data.frameId, source);
   } else if (type === "molis:side-transfer-touched") {
     const shell = globalThis.molisSpatialTransfer;
     const entry = frame ? state.entryFor(frame, source, data.frameId) : null;
@@ -347,12 +351,13 @@ export function bindSideMessages(side: {
     } else if (type === "molis:side-open") {
       // Only a visible, active side frame may open a side block, and never with `close` (S-30).
       if (!sideVisible(frame)) return;
-      const { tab, view, target, focus } = data;
+      const { tab, view, target, focus, follow } = data;
       side.request({
         ...(typeof tab === "string" || tab === null ? { tab } : {}),
         ...(typeof view === "string" ? { view } : {}),
         ...(target !== undefined ? { target } : {}),
         ...(typeof focus === "boolean" ? { focus } : {}),
+        ...(follow === true ? { follow } : {}),
       });
     } else if (type === "molis:side-close" && frame) side.request({ tab: sideKeyOf(frame), close: true });
     else if (type === "molis:side-place?" && frame)

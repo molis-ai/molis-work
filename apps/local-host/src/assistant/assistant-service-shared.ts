@@ -67,7 +67,7 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   /** `namedSkills` and `autoSkills` are the round's own (`skill_round`): the Skills the person named, and false for 「这次不用技能」. */
   /** `sent`: what the person sent with the turn this is for, and the files of it a tool may send on. Absent for anything that is no turn (a job looked up, a report read): nothing of the person's work is read then. */
   /** `origin`: a card the person pressed, or a round the Host started itself (`byHost`), which is not the person asking for anything. */
-  authority(work: StoredWork, origin?: { source: "card" | "host" }, locale?: WebLocale, namedSkills?: readonly SkillSelection[], autoSkills?: boolean, categories?: ReadonlySet<string>, sent?: SentWithTurn & { readonly files?: readonly MaterialRef[] }): Promise<AgentStartAuthority>;
+  authority(work: StoredWork, origin?: { source: "card" | "host"; /** `SendIntent.goes_on_from`. */ goes_on_from?: readonly string[] }, locale?: WebLocale, namedSkills?: readonly SkillSelection[], autoSkills?: boolean, categories?: ReadonlySet<string>, sent?: SentWithTurn & { readonly files?: readonly MaterialRef[] }): Promise<AgentStartAuthority>;
   /** How the person names a project, for the round's own description of where it runs. */
   projectTitle?(projectId: string): Promise<string | null>;
   /** The personal space, where a personal work runs (spec R15); the catalog creates it when it opens. */
@@ -118,8 +118,6 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   memory?(...execution: [] | [control: AgentMemoryExecutionControl, bindChangeTarget: NonNullable<MemoryServicePorts["bindChangeTarget"]>, editor?: ActionCallContext]): MemoryService | undefined;
   /** Reads which projects there are, before a work in the personal space is given memories used in them. */
   memoryProjects?(): Promise<void>;
-  /** A round begins in this conversation: what it looks up of the person's memories is asked about before each of its model requests. */
-  memoryRound?(sessionId: string): () => void;
   memorySources?: Pick<ReturnType<typeof memorySources>, "check">;
   /** A round of a work finished: the platform memory may draw out what is worth keeping from the person's own words. */
   learnFromRound?(input: { work: StoredWork; said: string[]; run_id: string; sources: AssistantMemorySourceRef[] }): void;

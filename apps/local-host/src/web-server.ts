@@ -23,7 +23,7 @@ import type { RuntimeIntegrationService, MolisWorkWebServiceManager } from "@mol
 import { hostInstaller } from "./host-installer.js";
 import { platformPartUrl } from "./platform-sync-catalog.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
-import { handlePluginStudioSandboxPreviewHttp } from "./plugin-studio-sandbox-http.js";
+import { handlePluginStudioSandboxPreviewHttp } from "./plugin-studio/preview.js";
 import { bindTerminalHost } from "./terminal-launch.js";
 import { appearanceForHome, resolveConfiguredHome } from "./product-home.js";
 import { ProjectDeletionService, webProjectDeletionPorts } from "./project-deletion-service.js";

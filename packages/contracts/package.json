@@ -258,10 +258,6 @@
       "types": "./dist/services/assistant-budgets.d.ts",
       "import": "./dist/services/assistant-budgets.js"
     },
-    "./services/assistant-handed": {
-      "types": "./dist/services/assistant-handed.d.ts",
-      "import": "./dist/services/assistant-handed.js"
-    },
     "./services/executor-handed": {
       "types": "./dist/services/executor-handed.d.ts",
       "import": "./dist/services/executor-handed.js"
@@ -381,6 +377,10 @@
     "./services/memory": {
       "types": "./dist/services/memory.d.ts",
       "import": "./dist/services/memory.js"
+    },
+    "./services/memory-erase": {
+      "types": "./dist/services/memory-erase.d.ts",
+      "import": "./dist/services/memory-erase.js"
     },
     "./services/skills": {
       "types": "./dist/services/skills.d.ts",

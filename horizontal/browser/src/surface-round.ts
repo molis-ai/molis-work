@@ -11,6 +11,14 @@ const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest(
 export const OBSERVATION_ID_PREFIX = "browser-";
 const unavailable = () => browserErrors.load_failed("Browser observation expired", { key: "workbench.computer.error.observation-expired" });
 
+/** How a round reads its page. */
+export interface SurfaceReading {
+  /** The page only frames another document, which is what the round looks at and acts on (`contentFrame`). */
+  readonly framed?: true;
+  /** Whoever asks takes the whole text: it has no way to read the rest of a partial one. */
+  readonly whole?: true;
+}
+
 /** The retained observation, screenshot allowlist and activity timer belong to this context, never a session name. */
 export class BrowserSurfaceRound {
   readonly nodes: BrowserSurfaceNodes;
@@ -23,8 +31,8 @@ export class BrowserSurfaceRound {
   private observation?: { id: string; text?: string; assertCurrent(): void };
 
   constructor(readonly page: BrowserPage, readonly context: HostSurfaceContext,
-    private readonly enabled: () => boolean, private readonly blocked: (origin: string) => boolean) {
-    this.nodes = new BrowserSurfaceNodes(page, this.assertCurrent);
+    private readonly enabled: () => boolean, private readonly blocked: (origin: string) => boolean, private readonly reading: SurfaceReading = {}) {
+    this.nodes = new BrowserSurfaceNodes(page, this.assertCurrent, reading.framed === true);
   }
 
   assertCurrent = (): void => {
@@ -62,7 +70,7 @@ export class BrowserSurfaceRound {
       original(); session.assertCurrent();
       if (this.page.snapshot().url !== url || this.page.takeoverCount !== takeovers) throw browserErrors.load_failed("Page URL or takeover count changed", { key: "workbench.prologue.error.surface-changed" });
     };
-    return { ...session, assertCurrent,
+    return { ...session, assertCurrent, framed: this.reading.framed === true,
       send: (method: string, params: Record<string, unknown> = {}, beforeSend?: () => void) => session.send(method, params, () => { assertCurrent(); requireSynchronous(beforeSend?.()); }),
       cleanup: session.send,
     };
@@ -85,7 +93,7 @@ export class BrowserSurfaceRound {
     const observation: NonNullable<BrowserSurfaceRound["observation"]> = { id: OBSERVATION_ID_PREFIX + randomUUID(), assertCurrent };
     this.observation = observation;
     return {
-      id: observation.id,
+      id: observation.id, whole: this.reading.whole === true,
       retain: (text: string) => {
         assertCurrent();
         if (this.observation !== observation) throw unavailable();

@@ -26,6 +26,12 @@ interface BrowserHostOptions {
   readonly locate?: () => LocatedBrowser | null;
   /** Origins the pages may never load: the local Host itself serves its control token to whoever loads it. */
   readonly forbiddenOrigins?: () => readonly string[];
+  /**
+   * For a browser that shows the platform's own pages to an Agent: the only origins anything in it may load, read as it starts. The browser
+   * process itself holds it, for every page, frame, worker and request of its own; all else is sent to a proxy that is not there. Its pages'
+   * sandboxed frames are drawn in the page's own process, so a look at the page reaches them.
+   */
+  readonly onlyOrigins?: () => readonly string[];
   readonly launchTimeoutMs?: number;
 }
 
@@ -65,6 +71,13 @@ export class BrowserHost {
   }
 
   existingPage(projectId: string): BrowserPage | undefined { return this.pages.get(projectId); }
+
+  /** Closes a page nobody needs any more. The browser goes on for the others; asked for again, it is a new page. */
+  async closePage(projectId: string): Promise<void> {
+    const page = this.pages.get(projectId);
+    this.pages.delete(projectId);
+    await page?.close();
+  }
 
   get engineName(): string | null { return this.engine; }
   get hostProblem(): BrowserPageProblem | null { return this.problem; }
@@ -146,7 +159,8 @@ export class BrowserHost {
       "--disable-background-timer-throttling",
       "--disable-backgrounding-occluded-windows",
       "--disable-renderer-backgrounding",
-      "--disable-features=Translate,MediaRouter",
+      `--disable-features=${["Translate", "MediaRouter", ...(this.options.onlyOrigins ? ["IsolateSandboxedIframes"] : [])].join(",")}`,
+      ...(this.options.onlyOrigins ? confinedTo(this.options.onlyOrigins()) : []),
       "--window-size=1280,800",
       // Headless screencast frames follow the process's scale, not the emulated one: without this a Retina panel gets
       // 1x frames stretched to 2x. Each page still reports the viewer's own ratio (setDeviceMetricsOverride).
@@ -277,6 +291,13 @@ export class BrowserHost {
   }
 }
 
+/**
+ * What keeps a browser to these origins. Loopback is named with the rest: left out, Chrome reaches every loopback port past the proxy. Port 1
+ * answers nobody, so what is not named fails where it starts. WebRTC would go around a proxy, and is held to it.
+ */
+const confinedTo = (origins: readonly string[]): string[] => ["--proxy-server=http://127.0.0.1:1", `--proxy-bypass-list=${["<-loopback>", ...origins.map(origin => new URL(origin).host)].join(";")}`,
+  "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-background-networking", "--disable-component-update", "--disable-sync"];
+
 /** Removes entries of one of the browser's own temporary directories. A link in it goes, never what it points to; a directory that is itself a link is left alone. */
 function removeOwnEntries(directory: string, names: readonly string[]): void {
   if (!fs.lstatSync(directory, { throwIfNoEntry: false })?.isDirectory()) return;
@@ -330,9 +351,9 @@ async function exited(pid: number, ms: number): Promise<boolean> {
 
 /** A browser host started on first use, forbidding the loopback origin the installation's listener answers on. Its getter also
  * exposes the started instance (or null) so a shutdown can close it without starting one. */
-export function lazyBrowserHost(homeDirectory: string, listening: () => unknown): (() => BrowserHost) & { current(): BrowserHost | null } {
+export function lazyBrowserHost(homeDirectory: string, listening: () => unknown, locate?: () => LocatedBrowser | null): (() => BrowserHost) & { current(): BrowserHost | null } {
   let instance: BrowserHost | null = null;
-  const getter = () => instance ??= new BrowserHost({ homeDirectory, forbiddenOrigins: () => {
+  const getter = () => instance ??= new BrowserHost({ homeDirectory, ...(locate ? { locate } : {}), forbiddenOrigins: () => {
     const address = listening();
     const port = address && typeof address === "object" ? (address as { port?: number }).port ?? 0 : 0;
     return port ? LOOPBACK_HOSTNAMES.map(hostname => loopbackOrigin(port, { hostname })) : [];

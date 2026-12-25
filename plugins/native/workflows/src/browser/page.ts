@@ -1,24 +1,22 @@
 import { createFailureToast, pluginRequest, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { RecurrenceEditor } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
 import { icon, mountPluginStage, t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { CharacterRoleCatalog, CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Page as Paged } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { RunView } from "../actions.js";
 import type { StepGaps } from "../uses.js";
 import type { AutoLook, AutoView } from "../auto-actions.js";
-import type { Ability, JudgeRule, ObjectSource } from "../catalog.js";
+import type { Ability, JudgeRule, ObjectSource, StepRoles } from "../catalog.js";
 import type { RunItem, Workflow } from "../run.js";
 import type { WorkflowStep } from "../shape.js";
 import type { RunSummary, WorkflowSummary } from "../store.js";
 
-export interface WorkflowsHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "route" | "pluginRoute" | "pluginId" | "readRefusal" | "scope" | "onRefresh" | "showToast" | "openItem" | "recordSelected" | "sendCard" | "grantCard" | "returns" | "invokeAction" | "actionAvailability"> {}
+export interface WorkflowsHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "route" | "pluginRoute" | "pluginId" | "readRefusal" | "scope" | "onRefresh" | "showToast" | "openItem" | "openBeside" | "recordSelected" | "sendCard" | "grantCard" | "returns" | "reviews" | "invokeAction" | "actionAvailability"> {}
 
 /** One object a person can pick, with whose it is and what its owner calls that kind. */
 export interface PickedObject { readonly owner: string; readonly group: string; readonly kind: string; readonly id: string; readonly title: string }
 
-export interface PickedRole { readonly ref: CharacterTaskSelection; readonly title: string; readonly note: string; readonly off?: true }
 
 /** What an open menu is about: adding a step after another, or one word of a step's sentence. */
 export type Menu =
@@ -58,8 +56,8 @@ export interface Ui {
   /** More is being read just now. */
   seeking: boolean;
   rules: readonly JudgeRule[] | null;
-  /** The person's roles, as an AI step can work as one. */
-  roles: readonly PickedRole[];
+  /** Whom an AI step can be given to; none until they are read, or where the person may not read them. */
+  roles: StepRoles | null;
   menu: Menu | null;
   query: string;
   /** In the picker: the plugin or the object whose abilities are listed, or the page of what is not a plugin of this project. */
@@ -78,6 +76,8 @@ export interface WorkflowsPage {
   readonly host: WorkflowsHost;
   readonly root: HTMLElement;
   readonly listEl: HTMLElement;
+  /** Where the platform puts its card for work that waits for the person's yes; the list and an open workflow share it. */
+  readonly yes: HTMLElement;
   readonly space: HTMLElement;
   readonly view: HTMLElement;
   readonly pop: HTMLElement;
@@ -105,9 +105,9 @@ export const required = requiredQuery(selector => `Workflows page: ${selector} i
 
 export function createPage(host: WorkflowsHost, root: HTMLElement): WorkflowsPage {
   const request = pluginRequest(host, { readRefusal: true, fallback: () => t.text("workflows.error.request") });
-  return { host, root, listEl: required(root, "[data-wf-list]"), space: required(root, "[data-wf-workspace]"), view: required(root, "[data-wf-view]"), pop: required(root, "[data-wf-pop]"),
+  return { host, root, listEl: required(root, "[data-wf-list]"), yes: required(root, "[data-wf-yes]"), space: required(root, "[data-wf-workspace]"), view: required(root, "[data-wf-view]"), pop: required(root, "[data-wf-pop]"),
     api: (path, body) => request(body === undefined ? "GET" : "POST", "/workflows" + path, body), failure: createFailureToast(root, host.scope),
-    ui: { list: [], listCursor: null, loaded: false, flow: null, gaps: {}, auto: null, asking: null, timing: false, ai: false, run: null, past: false, runs: [], runsCursor: null, abilities: null, sources: [], objects: null, rest: [], seeking: false, rules: null, roles: [],
+    ui: { list: [], listCursor: null, loaded: false, flow: null, gaps: {}, auto: null, asking: null, timing: false, ai: false, run: null, past: false, runs: [], runsCursor: null, abilities: null, sources: [], objects: null, rest: [], seeking: false, rules: null, roles: null,
       menu: null, query: "", within: null, undo: null, asked: false, folds: {}, opened: null, busy: false },
     nav: 0, asks: null, saving: Promise.resolve(), typed: null };
 }
@@ -116,6 +116,7 @@ export function mountWorkflows(root: HTMLElement): void {
   mountPluginStage(root, { label: t.text("workflows.directory.name"), dataset: "workflows", body: `
     <div class="plugin-stage-list mw-stage-list mw-stage-tree wf-list" data-wf-list-pane>
       <header class="plugin-stage-chrome"><button class="mw-btn mw-btn--ghost tree-create" type="button" data-wf="new">${icon("plus")}<span>${t("workflows.page.new")}</span></button></header>
+      <div class="wf-yes" data-wf-yes hidden></div>
       <div data-wf-list aria-live="polite"><p class="wf-low mw-loading">${t("workflows.page.loading")}</p></div>
     </div>
     <div class="plugin-stage-workspace wf-space" data-wf-workspace hidden><div class="wf-page" data-wf-view></div></div>
@@ -137,8 +138,8 @@ export async function everyPage<T, A extends Paged<T>>(page: WorkflowsPage, path
 export async function loadAbilities(page: WorkflowsPage, again = false): Promise<void> {
   const { ui } = page;
   if (ui.abilities && !again) return;
-  const [{ items, last }, rules] = await Promise.all([everyPage<Ability, Paged<Ability> & { objects: readonly ObjectSource[]; roles: CharacterRoleCatalog | null }>(page, "/abilities"), readRules(page)]);
-  ui.abilities = items; ui.sources = last.objects; ui.rules = rules; ui.roles = rolesOf(last.roles);
+  const [{ items, last }, rules] = await Promise.all([everyPage<Ability, Paged<Ability> & { objects: readonly ObjectSource[]; roles: StepRoles | null }>(page, "/abilities"), readRules(page)]);
+  ui.abilities = items; ui.sources = last.objects; ui.rules = rules; ui.roles = last.roles;
 }
 const readRules = async (page: WorkflowsPage) => (await everyPage<JudgeRule, Paged<JudgeRule>>(page, "/judgments")).items;
 /** The judgment rules read again: what one can answer may be changed while this page is open. Answers whether anything did change. */
@@ -146,15 +147,6 @@ export async function loadRules(page: WorkflowsPage): Promise<boolean> {
   const rules = await readRules(page), changed = JSON.stringify(rules) !== JSON.stringify(page.ui.rules);
   page.ui.rules = rules;
   return changed;
-}
-
-/** The roles of this project first, those its plugins bring with their plugin's name, then the person's own that are not in it. */
-function rolesOf(catalog: CharacterRoleCatalog | null): PickedRole[] {
-  if (!catalog) return [];
-  const members = catalog.members.map((entry): PickedRole => ({ ref: { kind: "project", member_id: entry.role.current.member_id }, title: entry.title, note: t.text("workflows.ai.in-project"), ...(entry.availability.available ? {} : { off: true }) }));
-  const here = new Set(catalog.members.map(entry => entry.role.current.original.character_id));
-  const brought = catalog.plugin_roles.map((entry): PickedRole => ({ ref: entry.ref, title: entry.title, note: entry.plugin_title, ...(entry.availability.available ? {} : { off: true }) }));
-  return [...members, ...brought, ...catalog.originals.filter(entry => !here.has(entry.ref.character_id)).map((entry): PickedRole => ({ ref: { kind: "personal", character_id: entry.ref.character_id }, title: entry.title, note: "", ...(entry.availability.available ? {} : { off: true }) }))];
 }
 
 /** The things of this project that can be picked. A plugin that cannot list its own just now leaves the others there. */

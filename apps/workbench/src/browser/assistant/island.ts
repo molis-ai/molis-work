@@ -1,7 +1,7 @@
 import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_WORK_STATE_TRAITS, type AssistantSendInput, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { openSide as openMemory } from "../memory/open.js";
+import { followSide as followMemory, openSide as openMemory } from "../memory/open.js";
 import { createNotifications } from "../notifications/state.js";
 import { createAttentionObjects } from "./attention-objects.js";
 import { watchAutomationOffers } from "./automation-offers.js";
@@ -49,18 +49,18 @@ const STATE_LABELS: Record<string, string> = {
   idle: "workbench.assistant-island.not-started", running: "workbench.assistant-island.progress",
   "waiting-input": "workbench.assistant-island.needs-answer", "waiting-review": "workbench.assistant-island.needs-approval",
   paused: "workbench.assistant-island.paused", pausing: "workbench.assistant-island.pausing", stopping: "workbench.assistant-island.stopping",
-  completed: "workbench.subtask-conversation.phase.completed", failed: "workbench.assistant-island.not-finished",
+  completed: "common.conversation.phase.completed", failed: "workbench.assistant-island.not-finished",
   stopped: "workbench.assistant-island.stopped", "needs-check": "workbench.assistant-island.needs-checking",
   queued: "workbench.assistant-line.state-queued", unreadable: "workbench.assistant-island.unreadable",
 };
 const SUB_RING: Record<string, string> = { completed: "round-ended", "reconcile-required": "verify", cancelled: "stopped", "awaiting-input": "answer", "awaiting-review": "approval", compacting: "running", pausing: "paused" };
 const SUBTASK_PHASE: Record<string, string> = {
-  "awaiting-input": "workbench.subtask-conversation.phase.awaiting-input", "awaiting-review": "workbench.subtask-conversation.phase.awaiting-review",
-  cancelled: "workbench.subtask-conversation.phase.stopped", compacting: "workbench.subtask-conversation.phase.compacting",
-  completed: "workbench.subtask-conversation.phase.completed", failed: "workbench.subtask-conversation.phase.failed",
-  paused: "workbench.subtask-conversation.phase.paused", pausing: "workbench.subtask-conversation.phase.pausing",
-  "reconcile-required": "workbench.subtask-conversation.phase.reconcile-required", running: "workbench.subtask-conversation.phase.running",
-  starting: "workbench.subtask-conversation.phase.starting", stopped: "workbench.subtask-conversation.phase.stopped",
+  "awaiting-input": "common.conversation.phase.awaiting-input", "awaiting-review": "common.conversation.phase.awaiting-review",
+  cancelled: "common.conversation.phase.stopped", compacting: "common.conversation.phase.compacting",
+  completed: "common.conversation.phase.completed", failed: "common.conversation.phase.failed",
+  paused: "common.conversation.phase.paused", pausing: "common.conversation.phase.pausing",
+  "reconcile-required": "common.conversation.phase.reconcile-required", running: "common.conversation.phase.running",
+  starting: "common.conversation.phase.starting", stopped: "common.conversation.phase.stopped",
 };
 const ringState = (state: string) => ({ "waiting-input": "answer", "waiting-review": "approval", "needs-check": "verify", unreadable: "unavailable", completed: "round-ended" } as Record<string, string>)[state] || state;
 const isLive = (state: string) => state === "queued" || state === "running" || state === "waiting-input" || state === "waiting-review" || state === "paused";
@@ -169,7 +169,11 @@ function createViewLifecycle(
   const adoptView = (workId: string, next: View, surfaceProblem = false) => {
     if (session.curId !== workId || session.signal.aborted || next.work.work_id !== workId) return false;
     if (callbacks.streaming()) {
-      if (surfaceProblem && next.problem && (!session.view || (session.view.work.work_id === workId && session.view.work.revision <= next.work.revision && session.view.rounds.length <= next.rounds.length && (session.view.problem || session.view.rounds.at(-1)?.awaiting_input.some(q => q.parked))))) {
+      const shown = session.view, parked = shown?.rounds.at(-1)?.awaiting_input.some(q => q.parked);
+      // The stream can be ahead of the answer to the person's own press. It only says that the next round has not begun; why comes with
+      // that answer, and holds until one begins.
+      const waits = shown && (shown.work.revision <= next.work.revision ? shown.problem || parked : shown.problem && !parked);
+      if (surfaceProblem && next.problem && (!shown || (shown.work.work_id === workId && shown.rounds.length <= next.rounds.length && waits))) {
         const problem = viewProblem(next.problem); transientProblem = { work: workId, rounds: next.rounds.length, problem }; session.problem = problem; callbacks.render();
       }
       return true;
@@ -256,7 +260,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const showWork = async (id: string | null, about: string | null = null) => {
     if (id && !about) about = session.eventTabs.find((one) => heading.aboutEvent(one.subject)?.work_id === id)?.key || null;
     recipients.closeSendTo(false); choices.closeRolePicker(); renderer.resetPages(); records.reset(); cardRoom.leave(); reading.leave(); conversation.reset();
-    session.curEvent = about; session.curId = id; remember(); session.problem = null; lifecycle.clearTransient(); session.view = null; targeting.pendingChar = undefined;
+    session.curEvent = about; session.curId = id; followMemory(id ? { view: "round", work_id: id } : { view: "round", none: "assistant" }); remember(); session.problem = null; lifecycle.clearTransient(); session.view = null; targeting.pendingChar = undefined;
     follower.stop(); if (!layout.spacious()) display.drawerOpen = false;
     thread.querySelectorAll<HTMLElement>(":scope > [data-round], :scope > [data-withdrawn], :scope > .assistant-problem").forEach((node) => node.remove());
     thread.querySelectorAll<HTMLElement>(":scope > [data-review]").forEach(conversation.removeReview);

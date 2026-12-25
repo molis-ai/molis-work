@@ -25,7 +25,7 @@ import { assertSendCurrent, assertStoredCharacter, type AssistantServicePorts, c
 import { randomUUID } from "node:crypto";
 import type { MemoryService } from "@molis-ai/molis-work-service-memory";
 import type { ExecutorHanded } from "./assistant-action-policy.js";
-import { asHanded } from "./assistant-handed.js";
+import { asHanded } from "./assistant-hosted.js";
 import { AssistantInputs, addressesRound, assertRoundToAddress, inputEvent, inputsOf, type SendIntent } from "./assistant-inputs.js";
 import { assertAssistantSessionSettled, assistantEndControl, assistantWorkEnding, assistantWorkPermission, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-permissions.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
@@ -58,7 +58,7 @@ function opening(intent: SendIntent | undefined, title: string): StoredRound["op
   if (intent?.reask) return { kind: "reask" };
 }
 
-export type AssistantDispatchLinks = Pick<AssistantWorkReads, "assistantPart" | "workObjects" | "stateSafely" | "executorGone" | "summary"> & Pick<AssistantRoundMaterials, "roundMaterials"> & Pick<AssistantMemoryBridge, "memoryForRound" | "setRemembering" | "remembering" | "openedIn"> & Pick<AssistantNotices, "notice"> & { read(workId: string): Promise<AssistantWorkView>; continuations: Pick<AssistantContinuations, "withdraw" | "watch">; delegations: Pick<AssistantDelegations, "dispatches" | "slots"> };
+export type AssistantDispatchLinks = Pick<AssistantWorkReads, "assistantPart" | "workObjects" | "stateSafely" | "executorGone" | "summary"> & Pick<AssistantRoundMaterials, "roundMaterials"> & Pick<AssistantMemoryBridge, "memoryForRound" | "keepRemembering" | "rememberingState" | "openedIn"> & Pick<AssistantNotices, "notice"> & { read(workId: string): Promise<AssistantWorkView>; continuations: Pick<AssistantContinuations, "waiting" | "withdraw" | "watch">; delegations: Pick<AssistantDelegations, "dispatches" | "slots"> };
 
 /** Stop a round and wait (a bounded while) until it has ended. */
 async function stopAndWait(adapter: { control(ref: AgentRunRef, control: { kind: "stop" }): Promise<unknown>; observe(ref: AgentRunRef, listener: (view: { phase: AgentRunView["phase"] }) => void): () => void }, ref: AgentRunRef): Promise<void> {
@@ -150,10 +150,10 @@ export class AssistantDispatch {
       else {
         if (work.executor.kind !== "plugin") throw assistantErrors.invalid("Assistant already owns this work", { key: "workbench.assistant.error.already-assistant" });
         await control.beforeEffect(); control.assertCurrent();
-        const remembering = this.link.remembering(work);
+        const remembering = this.link.rememberingState(work);
         this.store.update(this.actorId, workId, null, { executor: { kind: "assistant" }, pending_handover: undefined });
         // It is one work to the person: what they chose for it there holds here.
-        if (remembering) this.link.setRemembering(workId, remembering);
+        if (remembering) this.link.keepRemembering(workId, remembering);
       }
       return await this.link.read(workId);
     } finally { release(); }
@@ -162,7 +162,7 @@ export class AssistantDispatch {
   private async handoverToPlugin(work: StoredWork, pluginId: string, mode: string | undefined, control: AgentActionReviewControl): Promise<void> {
     if (work.executor.kind === "plugin") throw assistantErrors.invalid("Handover between executors requires returning to the assistant", { key: "workbench.assistant.error.return-first" });
     const executor = await this.executorOf(work, pluginId, { control: { beforeEffect: async () => { await control.beforeEffect(); }, assert_authority_current: control.assertCurrent } });
-    const { provider } = executor, remembering = this.link.remembering(work);
+    const { provider } = executor, remembering = this.link.rememberingState(work);
     const host = await this.ports.host();
     assertAssistantSessionSettled(host, work);
     const ending = assistantWorkEnding(host, work);
@@ -176,7 +176,7 @@ export class AssistantDispatch {
     await change?.finish();
     await control.beforeEffect(); control.assertCurrent();
     this.store.update(this.actorId, work.work_id, null, { executor: { kind: "plugin", plugin_id: provider.plugin_id, title: provider.title, session_id: sessionId, ...(runtime ? { runtime_session_id: runtime } : {}) }, pending_handover: true });
-    if (remembering) this.link.setRemembering(work.work_id, remembering);
+    if (remembering) this.link.keepRemembering(work.work_id, remembering);
   }
 
   /** What the executor is told when the Assistant hands it a work: the person's requests, where it got to, and its objects. */
@@ -286,7 +286,7 @@ export class AssistantDispatch {
       const file = chosenFile(item);
       return file ? [structuredClone(file)] : [];
     });
-    const roundAuthority = async () => { const authority = await this.ports.authority(work, intent?.byHost ? { source: "host" } : undefined, replyLocale, namedSkills, autoSkills, intent?.connector_categories, { files, materials, context }); return intent?.report_only ? reportOnlyAuthority(authority) : authority; };
+    const roundAuthority = async () => { const authority = await this.ports.authority(work, intent?.byHost ? { source: "host", ...(intent.goes_on_from ? { goes_on_from: intent.goes_on_from } : {}) } : undefined, replyLocale, namedSkills, autoSkills, intent?.connector_categories, { files, materials, context }); return intent?.report_only ? reportOnlyAuthority(authority) : authority; };
     let base = await roundAuthority();
     const original_input = !intent?.byHost ? intent?.original_input : undefined;
     const stillHeld = (current: StoredWork) => !current.archived && !current.delegated_by?.taken_back_at && current.executor.kind === "assistant" && ownerOf(current) === ownerOf(work);
@@ -312,8 +312,7 @@ export class AssistantDispatch {
       requireSynchronous(base.assertBeforeStart?.(), "Final authority check must be synchronous");
       requireSynchronous(assertBeforeStart?.(), "Final authority check must be synchronous"); assertSendCurrent(stillCurrent); handoff.assertCurrent();
     };
-    let memoryStands: (() => void) | undefined;
-    const startAuthority = () => ({ ...base, conversationOpened: (id: string) => { memoryStands = this.ports.memoryRound?.(id); },
+    const startAuthority = () => ({ ...base,
       childSlot: (session: string) => this.link.delegations.dispatches.helperSlot(conversationOf(work), session, assertDispatchCurrent),
       ...(work.delegated_by ? { beforeDispatch: async () => {
         await this.link.delegations.slots.enter(work.work_id);
@@ -322,7 +321,7 @@ export class AssistantDispatch {
       } } : {}),
       beforeStart: async () => {
       await base.beforeStart?.(); await beforeStart?.(); assertStartCurrent();
-    }, assertBeforeStart: assertStartCurrent, assertBeforeDispatch: (purpose?: "stop-record") => { assertDispatchCurrent(purpose); if (purpose !== "stop-record") memoryStands?.(); }, original_input, ...(replyLocale ? { reply_language: replyLanguage(replyLocale) } : {}) });
+    }, assertBeforeStart: assertStartCurrent, assertBeforeDispatch: assertDispatchCurrent, original_input, ...(replyLocale ? { reply_language: replyLanguage(replyLocale) } : {}) });
     let authority = startAuthority();
     const inputEffect = {
       beforeEffect: async () => { await authority.beforeStart?.(); },
@@ -336,7 +335,7 @@ export class AssistantDispatch {
     }
     if (this.store.get(this.actorId, work.work_id).ask_each_step) await this.setAskEachStep(work.work_id, true);
     const quiet = this.store.get(this.actorId, work.work_id).remembering;
-    if (quiet) this.link.setRemembering(work.work_id, quiet);
+    if (quiet) this.link.keepRemembering(work.work_id, quiet);
     assertSendCurrent(stillCurrent);
     const snapshot = await adapter.readSession(sessionRef(work));
     assertFreshReport(Boolean(snapshot.latest_run));
@@ -535,7 +534,7 @@ async function dispatchToExecutor(deps: DispatchBaseDeps & {
   const own_words = work.delegated_by?.taken && intent?.byHost && !resume && text.trim() ? text : undefined;
   const executor = await deps.executorOf(work, undefined, { original: !intent?.byHost ? intent?.original_input : undefined, own_words, relayed, skills,
     roles: intent?.roles?.length ? { start: () => openingTask().delivery, uses: intent.roles.map(item => item.use) } : undefined,
-    ...(intent?.schedule_label ? { scheduled: true as const } : {}), pieces_of_work: asHanded(deps.store, work, intent?.byHost === true).handed_for,
+    ...(intent?.schedule_label ? { scheduled: true as const } : {}), pieces_of_work: asHanded(deps.store, work, { host: intent?.byHost === true }).handed_for,
     opened: conversationId => deps.link.openedIn(work.work_id, conversationId),
     control: { beforeEffect: async () => { await beforeStart?.(); assertCurrent(); },
       assert_authority_current: assertCurrent, ...(locale ? { locale } : {}) } });
@@ -611,6 +610,8 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
 }, work: StoredWork, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, writtenBy?: StoredRound["written_by"], stillCurrent?: () => boolean, intent?: SendIntent): Promise<AssistantSendResult> {
   const { store, actorId, now, starting, chosenMemory, link, host, adapter, role, autoSkills, original_input, inputEffect, handoff } = deps;
   const clearPending = () => { chosenMemory.delete(work.work_id); starting.delete(work.work_id); };
+  // Before the wait is withdrawn: what the person says now may take up what it was for.
+  const waiting = intent?.byHost ? intent.goes_on_from ?? [] : await link.continuations.waiting(work);
   const previousWaitWithdrawn = !intent?.byHost && await link.continuations.withdraw(work, "用户更新了任务，接下来按最新要求处理", inputEffect);
   if (writtenBy) starting.delete(work.work_id); else starting.set(work.work_id, text);
   chosenMemory.delete(work.work_id);
@@ -684,7 +685,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
   const persisted = stripExternalSessionPersistence(materials, context);
   store.markTold(actorId, prepared.told);
   store.addRound(work.work_id, { ...(intent?.submission_id ? { submission_id: intent.submission_id } : {}), run_id: handle.ref.run_id, ...(intent?.folder ? { folder: intent.folder.folder } : intent?.no_folder ? { no_folder: intent.no_folder } : {}), ...(prepared.deliveredJobs?.length ? { delivered_jobs: prepared.deliveredJobs } : {}),
-    text, materials: persisted.materials, context: persisted.context, started_at: startedAt, ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent, work.title), ...(intent?.report_only ? { report_only: true as const } : {}), ...(work.character ? { character: { ...work.character } } : {}) });
+    text, materials: persisted.materials, context: persisted.context, started_at: startedAt, ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent, work.title), ...(intent?.report_only ? { report_only: true as const } : {}), ...(waiting.length ? { goes_on_from: { rounds: waiting, ...(intent?.byHost ? {} : { said: true as const }) } } : {}), ...(work.character ? { character: { ...work.character } } : {}) });
   // Told only once the round is the work's: until then what came back is still to be handed over.
   try { if (prepared.handedBack && work.session_id) await adapter.collaboration?.boards?.handouts.tell(work.session_id, { delivered: prepared.handedBack.delivered, unread: prepared.handedBack.unread }); }
   finally { clearPending(); link.continuations.watch(work, handle.ref); }

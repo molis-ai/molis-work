@@ -2,7 +2,7 @@ import type { GoalsInputBinding, GoalsDocumentView, GoalsDocumentView as WebGoal
 import type { GoalsDecisionEvent } from "../decision-ui.js";
 import { type GoalPresentationState, sortGoalTreeItems } from "../tree-ui.js";
 import type { BoardSnapshot } from "../contract/goals.js";
-import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
+import { UI_ITEM_TITLE_LIMIT, type UiStageArtifactLink } from "@molis-ai/molis-work-contracts/platform/ui";
 import { WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { GOALS_PLUGIN_ID } from "../identity.js";
 import { GOAL_INPUT_REVIEW_CHANGE, GOAL_MATERIAL_SNAPSHOT_SOURCE } from "../contract/goal-event-state.js";
@@ -67,9 +67,8 @@ interface GoalInputsItem {
   readonly goal: { readonly goal_id: string };
   readonly input_bindings: ReadonlyArray<{ readonly binding_id: string; readonly source_type: string; readonly source_ref: string; readonly input_name: string;
     readonly state: string; readonly reason: string; readonly snapshot_digest?: string | null }>;
-  /** Versions in the 成果库 this Goal takes as input (`goal.input`). */
-  readonly artifact_inputs?: ReadonlyArray<{ readonly version_uuid: string; readonly version: number | null; readonly title: string | null;
-    readonly state: "available" | "unavailable" | "archived" | "missing"; readonly reason: string | null }>;
+  /** Versions in the 成果库 this Goal takes as input (`goal.input`), and those only proposed as one. */
+  readonly artifact_inputs?: readonly UiStageArtifactLink[];
 }
 
 interface GoalInputsPrimitives {
@@ -86,21 +85,39 @@ export interface GoalInputsCreatableKind {
   readonly plugin_id: string;
 }
 
+/** The rows a Goal's inputs and the deliverables proposed for it share: what waits for the person says so and carries the answer. */
+function goalLinkRows(goal_id: string, escapeHtml: GoalInputsPrimitives["escapeHtml"]) {
+  const goalRoute = escapeHtml(`/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goal_id)}`);
+  // The buttons carry what they ask of the Goal's own route and what to say when it fails; one client handler serves them (placement.ts).
+  const button = (action: "accept" | "remove", post: string, body: unknown, label: string, fail: string, done = "") => `<button type="button" class="mw-btn mw-btn--${action === "accept" ? "secondary" : "ghost"} mw-btn--sm" data-placement-input-${action === "accept" ? "accept" : "release"} data-placement-input-post="${goalRoute}/${post}" data-placement-input-body="${escapeHtml(JSON.stringify(body))}" data-placement-input-fail="${escapeHtml(fail)}"${done ? ` data-placement-input-done="${escapeHtml(done)}"` : ""}>${escapeHtml(label)}</button>`;
+  const remove = (post: string, body: unknown) => button("remove", post, body, uiText.text("goals.inputs.remove"), uiText.text("goals.inputs.couldn-t-remove"));
+  const accept = (post: string, body: unknown, label = uiText.text("goals.inputs.accept-input")) => `<span class="goal-input-answer">${button("accept", post, body, label, uiText.text("goals.inputs.couldn-t-accept"), uiText.text("goals.inputs.confirmed"))}</span>`;
+  const pending = `<span class="goal-input-mode" data-placement-input-state="proposed">${uiText("goals.inputs.pending-confirmation")}</span>`;
+  /** One exact version in the 成果库. `answer` is drawn only while it waits. */
+  const version = (input: UiStageArtifactLink, answer: string, actions: string) => {
+    const path = `/artifacts/versions/${encodeURIComponent(input.version_uuid)}`, title = input.title ?? uiText.text("goals.inputs.fixed-this-version");
+    const pinned = input.version == null ? uiText.text("goals.inputs.fixed-this-version") : uiText.text("goals.inputs.fixed-version-version", { version: input.version });
+    // The reference stays when the version cannot be read; it is never swapped for a later one.
+    const note = { available: "", unavailable: uiText.text("goals.inputs.version-unavailable"), archived: uiText.text("goals.inputs.version-archived"), missing: uiText.text("goals.inputs.version-can-t-be-found") }[input.state];
+    return `<article class="placement-linked-material goal-input-fixed${input.proposed ? " goal-input-waiting" : ""}" data-version-uuid="${escapeHtml(input.version_uuid)}" data-placement-input-fixed><div><a href="#" data-workbench-item-plugin="artifacts" data-workbench-item-id="${escapeHtml(path)}" data-workbench-item-title="${escapeHtml(title.length <= UI_ITEM_TITLE_LIMIT ? title : pinned)}"><strong>${escapeHtml(title)}</strong></a><span class="goal-input-mode" data-placement-input-mode="fixed">${escapeHtml(pinned)}</span>${input.proposed ? pending : ""}${note ? `<small>${escapeHtml([note, input.reason].filter(Boolean).join(" · "))}</small>` : ""}</div>${input.proposed ? answer : ""}<span class="placement-linked-material-actions">${actions}</span></article>`;
+  };
+  return { accept, remove, pending, version };
+}
+
 export function renderGoalInputsHtml(item: GoalInputsItem, { escapeHtml }: GoalInputsPrimitives, creatable: readonly GoalInputsCreatableKind[]): string {
   const goalId = escapeHtml(item.goal.goal_id);
-  const goalRoute = escapeHtml(`/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(item.goal.goal_id)}`);
+  const { accept, remove, pending, version } = goalLinkRows(item.goal.goal_id, escapeHtml);
   const follows = `<span class="goal-input-mode" data-placement-input-mode="live">${uiText("goals.inputs.follow-original")}</span>`;
   const live = item.input_bindings.filter((binding) => binding.state !== "inactive").map((binding) => {
-    // The buttons carry what they ask of the Goal's own route and what to say when it fails; one client handler serves them (placement.ts).
-    const decide = (action: "accept" | "remove", label: string, fail: string, done = "") => `<button type="button" class="mw-btn mw-btn--${action === "accept" ? "secondary" : "ghost"} mw-btn--sm" data-placement-input-${action === "accept" ? "accept" : "release"} data-placement-input-post="${goalRoute}/inputs" data-placement-input-body="${escapeHtml(JSON.stringify({ binding_id: binding.binding_id, action }))}" data-placement-input-fail="${escapeHtml(fail)}"${done ? ` data-placement-input-done="${escapeHtml(done)}"` : ""}>${escapeHtml(label)}</button>`;
+    const answered = (action: "accept" | "remove") => ({ binding_id: binding.binding_id, action });
     // What only waits for the person says so in place of how it is followed; accepting it is Goals' own button, opening and removing it are the row's as ever.
     const waits = binding.state === "proposed";
-    const mode = (settled: string) => waits ? `<span class="goal-input-mode" data-placement-input-state="proposed">${uiText("goals.inputs.pending-confirmation")}</span>` : settled;
-    const answer = waits ? `<span class="goal-input-answer">${decide("accept", uiText.text("goals.inputs.accept-input"), uiText.text("goals.inputs.couldn-t-accept"), uiText.text("goals.inputs.confirmed"))}</span>` : "";
+    const mode = (settled: string) => waits ? pending : settled;
+    const answer = waits ? accept("inputs", answered("accept")) : "";
     // A version of a project-folder file the platform's materials service fixed: the Goal keeps only its version; the placement client asks
     // whether the person can still read it, and nothing of its path is on the page.
     if (binding.source_type === GOAL_MATERIAL_SNAPSHOT_SOURCE) {
-      return `<article class="placement-linked-material goal-input-fixed${waits ? " goal-input-waiting" : ""}" data-placement-snapshot="${escapeHtml(binding.source_ref)}"><div><strong>${escapeHtml(binding.input_name)}</strong>${mode(`<span class="goal-input-mode" data-placement-input-mode="fixed">${uiText("goals.inputs.fixed-this-version")}</span>`)}<small data-placement-snapshot-state></small></div>${answer}<span class="placement-linked-material-actions">${decide("remove", uiText.text("goals.inputs.remove"), uiText.text("goals.inputs.couldn-t-remove"))}</span></article>`;
+      return `<article class="placement-linked-material goal-input-fixed${waits ? " goal-input-waiting" : ""}" data-placement-snapshot="${escapeHtml(binding.source_ref)}"><div><strong>${escapeHtml(binding.input_name)}</strong>${mode(`<span class="goal-input-mode" data-placement-input-mode="fixed">${uiText("goals.inputs.fixed-this-version")}</span>`)}<small data-placement-snapshot-state></small></div>${answer}<span class="placement-linked-material-actions">${remove("inputs", answered("remove"))}</span></article>`;
     }
     if (binding.source_type === "plugin_object") {
       let subject: [string, string] | null = null;
@@ -113,11 +130,8 @@ export function renderGoalInputsHtml(item: GoalInputsItem, { escapeHtml }: GoalI
     return "";
   });
   const fixed = (item.artifact_inputs ?? []).map((input) => {
-    const path = `/artifacts/versions/${encodeURIComponent(input.version_uuid)}`, title = input.title ?? uiText.text("goals.inputs.fixed-this-version");
-    const version = input.version == null ? uiText.text("goals.inputs.fixed-this-version") : uiText.text("goals.inputs.fixed-version-version", { version: input.version });
-    // The reference stays when the version cannot be read; it is never swapped for a later one.
-    const note = { available: "", unavailable: uiText.text("goals.inputs.version-unavailable"), archived: uiText.text("goals.inputs.version-archived"), missing: uiText.text("goals.inputs.version-can-t-be-found") }[input.state];
-    return `<article class="placement-linked-material goal-input-fixed" data-placement-input-fixed><div><a href="#" data-workbench-item-plugin="artifacts" data-workbench-item-id="${escapeHtml(path)}" data-workbench-item-title="${escapeHtml(title.length <= UI_ITEM_TITLE_LIMIT ? title : version)}"><strong>${escapeHtml(title)}</strong></a><span class="goal-input-mode" data-placement-input-mode="fixed">${escapeHtml(version)}</span>${note ? `<small>${escapeHtml([note, input.reason].filter(Boolean).join(" · "))}</small>` : ""}</div><span class="placement-linked-material-actions"><button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-placement-input-remove data-placement-input-post="${goalRoute}/artifact-inputs" data-placement-input-body="${escapeHtml(JSON.stringify({ reference: { version_uuid: input.version_uuid }, used: false }))}" data-placement-input-fail="${escapeHtml(uiText.text("goals.inputs.couldn-t-remove"))}">${uiText("goals.inputs.remove")}</button></span></article>`;
+    const reference = { version_uuid: input.version_uuid };
+    return version(input, accept("artifact-inputs", { reference, used: true }), remove("artifact-inputs", { reference, used: false }));
   });
   const rows = [...live, ...fixed].join("");
   // The button carries the declared title; the placement client names a new object and its card from it, so no table by plugin lives there.
@@ -126,6 +140,22 @@ export function renderGoalInputsHtml(item: GoalInputsItem, { escapeHtml }: GoalI
     <div class="placement-linked-create"><button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-placement-input-add data-placement-target-kind="goal" data-placement-target-id="${goalId}">${uiText("goals.inputs.add-input")}</button><span>${uiText("goals.inputs.create-goal")}</span>${create}</div>
     ${rows ? `<div class="bound-list">${rows}</div>` : `<p class="empty-row">${uiText("goals.inputs.no-inputs-yet")}</p>`}
     <p class="placement-linked-hint">${uiText("goals.inputs.follow-original-goal-sees-now-fix-version-goal")}</p></section>`;
+}
+
+/**
+ * What the Goal hands in: the versions still waiting for the person, answered like a waiting input, then the ones handed in. The page
+ * counts from this section as the answers change it; `data-handed-in` is how many `handedInHtml` draws.
+ */
+function renderGoalDeliverablesHtml(item: { readonly goal: { readonly goal_id: string }; readonly artifact_embed_html?: string; readonly artifact_outputs?: number;
+  readonly artifact_proposed_outputs?: readonly UiStageArtifactLink[] }, escapeHtml: GoalInputsPrimitives["escapeHtml"]): string {
+  const proposed = item.artifact_proposed_outputs ?? [], handedInHtml = item.artifact_embed_html ?? "";
+  if (!proposed.length && !handedInHtml) return "";
+  const { accept, remove, version } = goalLinkRows(item.goal.goal_id, escapeHtml);
+  const rows = proposed.map((output) => {
+    const reference = { version_uuid: output.version_uuid };
+    return version(output, accept("deliverables", { reference, delivered: true }, uiText.text("goals.documents.accept-deliverable")), remove("deliverables", { reference, delivered: false }));
+  }).join("");
+  return `<section data-goal-deliverables data-handed-in="${item.artifact_outputs ?? 0}"><h3>${uiText("goals.documents.deliverable")}</h3>${rows ? `<div class="bound-list">${rows}</div>` : ""}${handedInHtml}</section>`;
 }
 
 export interface FocusSectionCardOptions {
@@ -360,9 +390,7 @@ export function createGoalsDocuments<TView extends GoalsPageView>(
       activeGoalId: view.snapshot.board.active_goal_id,
       decisionCount: countGoalDecisions(view, item.goal.goal_id),
       relatedWorkHtml: renderGoalFactors(item, view),
-      artifactHtml: item.artifact_embed_html
-        ? `<h3>${uiText("goals.documents.deliverable")}</h3>${item.artifact_embed_html}`
-        : "",
+      artifactHtml: renderGoalDeliverablesHtml(item, escapeHtml),
       coverageHtml: `${renderInputBindingsHtml(item, view)}${renderContractCoverage(item, view)}${renderChildProgress(item, view)}`,
       decisionHtml: renderGoalDecisionHtml(item, view),
       eventDocument: item.event_document ?? null,

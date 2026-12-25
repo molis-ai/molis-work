@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, bindActionHandler, bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { assistantHandedActions, type AssistantHandedRunInput, type AssistantHandedWork } from "@molis-ai/molis-work-contracts/services/assistant-handed";
+import type { PluginAgentStartInput, PluginAgentWork } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { withTrustedDecision } from "@molis-ai/molis-work-kernel";
 import { createActionDefinition, objectSchema as object, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { parseSteps, workflowsActions as w, WORKFLOWS_PLUGIN_ID, type RunView, type WorkflowsActionPorts } from "@molis-ai/molis-work-plugin-workflows";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
-import { memoryWorkflowsStore, workflowsTestService } from "./fixtures/workflows-actions.js";
+import { agentsOf, memoryWorkflowsStore, workflowsTestService } from "./fixtures/workflows-actions.js";
 
 test.after(installTextForTest({ locale: "zh", packs: [shippedPagePack("workflows", "zh"), shippedPagePack("workbench", "zh")] }));
 
@@ -262,11 +262,9 @@ const add = (step_id: string, name: object) => ({ step_id, type: "ability", titl
 const letter = (step_id: string, to: object) => ({ step_id, type: "ability", title: "发信", group: "信箱", action: { capability_id: "letters.send", provider_id: POST }, input: { to, text: { text: ["你好"] } } });
 /** Conversations handed to the Assistant: the first, or the first few, wait for the person, any other is done at once. */
 function assistant(s: ReturnType<typeof world>, waiting = 1) {
-  const works: { id: string; input: AssistantHandedRunInput; state: AssistantHandedWork["state"]; reply: string | null }[] = [], stopped: string[] = [];
-  s.service.registerProvider({ provider: { provider_id: "system.assistant.rules", title: "助理", kind: "system" }, definitions: Object.values(assistantHandedActions), handlers: [
-    bindActionHandler(assistantHandedActions.run, async input => { const first = works.length < waiting; works.push({ id: `work-${works.length + 1}`, input, state: first ? "waiting" : "succeeded", reply: first ? null : "办好了" }); return { work_id: works.at(-1)!.id }; }),
-    bindActionHandler(assistantHandedActions.read, async input => { const { state, reply } = works.find(one => one.id === input.work_id)!; return { state, reply }; }),
-    bindActionHandler(assistantHandedActions.stop, async ({ work_id }) => { stopped.push(work_id); return { stopped: true as const }; })] });
+  const works: { id: string; input: PluginAgentStartInput; state: PluginAgentWork["state"]; reply: string | null }[] = [], stopped: string[] = [];
+  agentsOf(s.service, { start: async input => { const first = works.length < waiting; works.push({ id: `work-${works.length + 1}`, input, state: first ? "waiting" : "succeeded", reply: first ? null : "办好了" }); return { id: works.at(-1)!.id }; },
+    read: async id => { const { state, reply } = works.find(one => one.id === id)!; return { state, reply }; }, stop: async id => { stopped.push(id); } });
   return { works, stopped };
 }
 /** A plugin that takes things in, by the platform's own definition: the same request is the same delivery, and other words under it are refused. */

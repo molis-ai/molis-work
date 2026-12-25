@@ -59,6 +59,8 @@ export interface BrowserPage {
   reload(): Promise<void>;
   stop(): Promise<void>;
   closePopup(): Promise<void>;
+  /** Closes the page and every window it opened. It is not used again (`BrowserHost.closePage`). */
+  close(): Promise<void>;
   input(message: Extract<BrowserClientMessage, { type: "mouse" | "key" | "text" | "compose" }>): Promise<void>;
   selectedText(): Promise<string>;
   /** The words selected on the page, or the link that has its focus; null when there is neither. */
@@ -223,6 +225,10 @@ async function syncScreencast(page: PageState): Promise<void> {
   }, top!.sessionId).catch(() => { page.screencasting = null; });
 }
 
+/**
+ * Chrome refuses a start in the moment a navigation puts the new page in place ("Not attached to an active page"). Nothing is casting
+ * then, and the panel would keep the last picture of the page before under the new address: it is asked again once the page is there.
+ */
 const refreshScreencast = (page: PageState) => screencastStep(page, () => syncScreencast(page));
 const stopScreencast = (page: PageState) => screencastStep(page, () => endScreencast(page));
 
@@ -298,7 +304,8 @@ function listenToCdp(page: PageState, cdp: CdpConnection): void {
     }),
     cdp.on("Input.dragIntercepted", (params, sessionId) => { if (mine(sessionId)) dragBegan(page, params.data as CdpParams, sessionId!); }),
     cdp.on("Page.frameStartedLoading", (params, sessionId) => { if (isTop(sessionId) && params.frameId === topLayer(page)?.targetId) { page.loading = true; emitPageState(page); } }),
-    cdp.on("Page.frameStoppedLoading", (params, sessionId) => { if (isTop(sessionId) && params.frameId === topLayer(page)?.targetId) { page.loading = false; void readHistory(page); } }),
+    cdp.on("Page.frameStoppedLoading", (params, sessionId) => { if (isTop(sessionId) && params.frameId === topLayer(page)?.targetId) { page.loading = false; void readHistory(page); void refreshScreencast(page); } }),
+    cdp.on("Page.domContentEventFired", (_params, sessionId) => { if (isTop(sessionId)) void refreshScreencast(page); }),
     cdp.on("Page.frameNavigated", (params, sessionId) => {
       const frame = params.frame as { id: string; parentId?: string; url: string; urlFragment?: string; unreachableUrl?: string };
       if (!isTop(sessionId) || frame.parentId) return;
@@ -678,6 +685,13 @@ export function createBrowserPage(projectId: string, host: BrowserHost): Browser
     },
     async stop() { const top = topLayer(state); if (top) await state.connection!.send("Page.stopLoading", {}, top.sessionId).catch(() => undefined); },
     async closePopup() { if (state.stack.length >= 2) await state.connection!.send("Target.closeTarget", { targetId: topLayer(state)!.targetId }).catch(() => undefined); },
+    async close() {
+      const { connection, stack } = state;
+      for (const off of state.unsubscribe.splice(0)) off();
+      removeGivenFiles(state, state.given.keys());
+      state.stack = [];
+      await Promise.all(stack.map(({ targetId }) => connection?.send("Target.closeTarget", { targetId }).catch(() => undefined)));
+    },
     input: message => dispatchPageInput(state, message),
     async selectedText() { const value = await evaluatePage(state, "String(getSelection?.() ?? '')"); return typeof value === "string" ? value : ""; },
     async inHand() {

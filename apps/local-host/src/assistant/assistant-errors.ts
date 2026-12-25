@@ -24,7 +24,7 @@ export const reaskBusy = () => assistantErrors.state("An input or round is in pr
 
 /** The control was handed to the owner. Only the original receipt can settle the request. */
 export function pendingSubtaskReceipt(cause: unknown, message = "Check the original subtask request before continuing."): ActionError {
-  const failure = assistantErrors.pending_request(message, { key: "workbench.subtask-conversation.unknown" });
+  const failure = assistantErrors.pending_request(message, { key: "common.conversation.unknown" });
   failure.cause = cause;
   return failure;
 }

@@ -50,9 +50,11 @@ Return the shared contribution once in the `views` array from `start`. Add a sur
 
 Use `slot: "side"` for a tool with its own tab. A moved main tab keeps its original `host.placeKey`. See [position and selection](ui.md#position-and-selection) for restoring a view and [side view lifecycle](ui.md#side-view-lifecycle) for opening a tool and following an object.
 
-## Conversations with a goal
+## Your plugin and AI
 
-An Agent in your plugin can work until something is really done. Pass the person's own words as `goal` to `services.agents.run`, or set it on a conversation you keep with `agentConversationActions.setGoal`. The platform checks the goal's tasks at every reply.
+You declare roles, Skills, actions open to `agent`, a conversation and whether it takes work; the platform runs it all. [One table](../../docs/platform/PLUGIN-DEVELOPMENT.md#your-plugin-and-ai) says which of the six ways fits. To have an AI do something, call `services.agents.start` and keep the id: `read` says how it goes, `stop` ends it, and it needs your call no longer once it has answered.
+
+It works until something is really done when it has a goal. Pass the person's own words as `goal` to `services.agents.start`, or set it on a conversation you keep with `agentConversationActions.setGoal`. The platform checks the goal's tasks at every reply.
 
 Add your own check only when your data can tell more than the tasks do:
 
@@ -62,7 +64,7 @@ const goalCheck = defineGoalCheckAction("notes.helper.check", ["storage:private"
 bindActionHandler(goalCheck, () => ({ status: notes().length ? "met" : "continue" }));
 ```
 
-Files that must be written or commands that must pass need no action of yours: `done: { changed_files: { paths: ["report.md"] }, checks_passed: [{ command: "npm", args: ["test"] }] }`. `park` lets the turn end while the goal waits. `stalled` counts as a reply that changed nothing. Answer from what you keep, never from the model's wording. The same `agentConversationActions` set the pause before each step, continue in a fresh session, branch off after a turn (`forked_from` says where from) and answer a side question. Write no loop, ending check or step gate of your own: what your plugin may tune is `agent.conversation`, [one table of optional fields](../../docs/platform/PLUGIN-DEVELOPMENT.md#agent-conversation), and a field it does not have refuses the package. See [the AI handbook](../../docs/platform/PROLOGUE-AI.md#conversation-goal) and the `helper.*` actions of [the sample](../../examples/plugin-sample/README.md).
+Files that must be written or commands that must pass need no action of yours: `done: { changed_files: { paths: ["report.md"] }, checks_passed: [{ command: "npm", args: ["test"] }] }`. `park` lets the turn end while the goal waits. `stalled` counts as a reply that changed nothing. Answer from what you keep, never from the model's wording. The same `agentConversationActions` set the pause before each step, continue in a fresh session, branch off after a turn (`forked_from` says where from) and answer a side question. Write no loop, ending check or step gate of your own: what your plugin may tune is `agent.conversation`, [one table of optional fields](../../docs/platform/PLUGIN-DEVELOPMENT.md#agent-conversation), and a field it does not have refuses the package. See [the AI handbook](../../docs/platform/PROLOGUE-AI.md#conversation-goal) and the helper of [the sample](../../examples/plugin-sample/README.md).
 
 ## Work records
 

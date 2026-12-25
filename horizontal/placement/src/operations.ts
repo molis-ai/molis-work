@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { CONTEXT_RELATION_TYPES, type ContextAccess, type ContextEdge, type ContextLedgerApi, type ObjectRef } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import {
-  ActionError, defineErrorCodes, isObjectCopier, isObjectExporter, isObjectMover, isObjectPutter, isObjectRemover, isPlacementRelationPart, isSharedRefusalTextKey, isSubjectReader,
+  ActionError, defineErrorCodes, isObjectCopier, isObjectExporter, isObjectMover, isObjectPutter, isObjectRemover, isPlacementRelationPart, isSharedRefusalTextKey, isSubjectReader, receivesText,
   type ActionCallContext, type ActionClient, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView,
   type PlacementExport, type PlacementRelationCandidates, type PlacementRelationRole, type PlacementRelationResult, type PlacementResult, type WorkflowItemRef,
 } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -513,7 +513,8 @@ export async function convertPlacement(ports: PlacementPorts, access: PlacementI
     noun = relation.noun;
   } else {
     const station = request.to.station;
-    const receive = views.find(view => view.action.workflow_content?.id === station && view.action.workflow_content.role === "receive" && view.availability.available);
+    // What a reader gives is text. Only a caller that hands over the content itself can have a table for a station that takes nothing else.
+    const receive = views.find(view => view.action.workflow_content?.id === station && view.action.workflow_content.role === "receive" && (request.payload || receivesText(view.action.workflow_content)) && view.availability.available);
     if (!receive) throw new ActionError("placement.target_unavailable", "No receiver for this content at the target", { text_key: "workbench.index.no-plugin-here-can-receive-content" });
     let url = request.payload?.url;
     // Only a source verified by its owner can supply a binding in the reserved namespace (S-placement-conversion-source).
@@ -527,9 +528,11 @@ export async function convertPlacement(ports: PlacementPorts, access: PlacementI
     if (!receive.action.subject_kinds.includes(item.subject.kind)) throw new ActionError("placement.result_mismatch", "Receiver returned an undeclared subject kind", { text_key: "workbench.placement.error.result-mismatch" });
     created = { kind: item.subject.kind, id: item.subject.id, project_id: request.to_project_id };
   }
+  const unconfirmed = (cause?: unknown) => new ActionError("actions.outcome_unknown", "Cannot confirm the created object at the destination", { cause, text_key: "workbench.placement.error.check-created" });
   const actual = ports.surfaceSource ? await access.read(created) : undefined;
-  if (actual && actual.state !== "ok") throw new ActionError("actions.outcome_unknown", "Cannot confirm the created object at the destination", { text_key: "workbench.placement.error.check-created" });
-  await ports.beforeEffect?.();
+  if (actual && actual.state !== "ok") throw unconfirmed();
+  // Stopped after the receiver answered: its origin is not recorded any more (C-09), and the person is told to look for it there.
+  try { await ports.beforeEffect?.(); } catch (error) { throw scope.caller.signal?.aborted ? unconfirmed(error) : error; }
   if (!read.context) ports.titles.set(source.kind, source.id, sourceTitle);
   access.remember(source);
   access.remember(created);
@@ -541,7 +544,7 @@ export async function convertPlacement(ports: PlacementPorts, access: PlacementI
 }
 
 /**
- * Discovers convert destinations from an already-authorized catalog view list: available `workflow_content` receivers
+ * Discovers convert destinations from an already-authorized catalog view list: available `workflow_content` receivers of text
  * (deduplicated by station id) followed by unambiguous `placement_relation` target kinds that offer both `list` and `create` in the shape
  * placement calls (a background task's own relation is not one). `words` names each as its owner does in the reader's language.
  */
@@ -550,7 +553,7 @@ export function discoverConvertTargets(views: readonly ActionView[], words: { st
   const seenStations = new Set<string>();
   for (const view of views) {
     const station = view.action.workflow_content;
-    if (station?.role === "receive" && view.availability.available && !seenStations.has(station.id)) {
+    if (station && receivesText(station) && view.availability.available && !seenStations.has(station.id)) {
       seenStations.add(station.id);
       targets.push({ kind: "station", id: station.id, title: words.station?.(view) ?? station.title, icon: station.icon });
     }

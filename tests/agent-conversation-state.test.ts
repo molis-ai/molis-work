@@ -262,19 +262,23 @@ test("tasks that wait for the person let the round end while the goal stays open
 });
 
 test("a plugin's own check is asked only once the goal's tasks are finished, and its answer decides", { timeout: 60_000 }, async t => {
-  const asked: Array<{ reference: unknown; input: { goal: unknown; board: { tasks: unknown[] } } }> = [], answers = ["continue", "met"];
+  const asked: Array<{ reference: unknown; input: { goal: { description: string; set_at: string }; board: { tasks: unknown[] } } }> = [], answers = ["continue", "met"];
   const manifest = { ...codingAgentManifest, conversation: { done: { done_action: "fixture.verify-goal" } } };
   const c = await conversation(t, [
     () => openTask("draft", "写提醒"), () => "写完了。", finish("draft"), () => "好了。", () => "补上了电话。",
   ], manifest);
+  const before = new Date().toISOString();
   await c.at.adapter.conversation!.setGoal(c.session, { description: "写好提醒，要有电话" });
+  const after = new Date().toISOString();
   const actions = async () => ({ discover: async () => [], discoverOne: async () => undefined,
     invoke: async (reference: unknown, input: never) => { asked.push({ reference, input }); return { status: answers.shift() }; } });
   const done = await ended(c.at.adapter, await c.start("开始吧", c.session, {}, { actions }));
   assert.equal(done.phase, "completed", done.stop_reason);
   assert.equal(asked.length, 2, "not asked while the task was open");
   assert.deepEqual(asked[0]!.reference, { capability_id: "fixture.verify-goal", provider_id: c.owner.plugin_id });
-  assert.deepEqual(asked[0]!.input.goal, { description: "写好提醒，要有电话" });
+  const { set_at, ...goal } = asked[0]!.input.goal;
+  assert.deepEqual(goal, { description: "写好提醒，要有电话" });
+  assert.ok(before <= set_at && set_at <= after, "what was there before it was set does not reach it");
   assert.equal(asked[0]!.input.board.tasks.length, 1);
   assert.deepEqual(done.turns.filter(turn => turn.kind === "assistant").map(turn => turn.text), ["写完了。", "好了。", "补上了电话。"], "each reply stands by itself");
   assert.equal((await c.at.adapter.conversation!.read(c.session)).goal?.state, "met");

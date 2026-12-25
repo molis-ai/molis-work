@@ -18,11 +18,11 @@ export interface AgentConversationSourcePorts extends Pick<AgentSubtaskSourcePor
    */
   start?(session_id: string, input: { readonly request_id: string; readonly text: string }, latest: AgentRunView | null, signal: AbortSignal): Promise<void>;
   /** What the page shows of a round beside its words: its questions, its approvals. */
-  details?(session_id: string, round: AgentRunView): MwSubtaskDetail[];
+  details?(session_id: string, round: AgentRunView): MwSubtaskDetail[] | Promise<MwSubtaskDetail[]>;
 }
 
 /** What is known of a conversation on show: its rounds that ended never change, and the one that is on is followed. */
-interface Shown { readonly invalidate: () => void; readonly ended: Map<string, AgentRunView>; session?: AgentSessionView; live?: AgentRunView; following?: { readonly run_id: string; stop(): void } }
+interface Shown { readonly invalidate: () => void; readonly ended: Map<string, AgentRunView>; session?: AgentSessionView; live?: AgentRunView; /** What the round that is on asks, read whole. */ asked?: { readonly key: string; readonly questions: Promise<AgentRunView["awaiting_input"]> }; following?: { readonly run_id: string; stop(): void } }
 
 /**
  * One of a plugin's own conversations, for `createSubtaskConversation`: read, followed and controlled through the page's own client, with nothing
@@ -39,12 +39,26 @@ export function createAgentConversationSource({ host, start, details, ...ports }
       return { state: "not-applied", reason: typeof message === "string" && message ? message : ports.text("action-failed") };
     }
   };
+  /**
+   * The stream only says that a round asks. What it asks, and among what the person may choose, is read where the round is kept: once for each question,
+   * and again only while one that is asked is not there yet or cannot be answered.
+   */
+  const asking = async (id: string, at: Shown, live: AgentRunView): Promise<AgentRunView> => {
+    const asks = live.awaiting_input;
+    if (!asks.some(({ unavailable_code }) => unavailable_code === "loading")) return live;
+    const key = JSON.stringify(asks.map(({ pending_id, pending_revision }) => [pending_id, pending_revision]));
+    if (at.asked?.key !== key) {
+      const asked = at.asked = { key, questions: invoke<AgentRunView>("round", [session(id), live.ref]).then(round => round.awaiting_input) }, again = () => { if (at.asked === asked) delete at.asked; };
+      asked.questions.then(found => { if (!asks.every(({ pending_id }) => found.some(one => one.pending_id === pending_id && !one.unavailable_code))) again(); }, again);
+    }
+    return { ...live, awaiting_input: await at.asked.questions };
+  };
   /** The rounds, oldest first. While one is on it comes from the stream, and nothing is asked again for each word of it. */
   const rounds = async (id: string): Promise<{ session: AgentSessionView; rounds: AgentRunView[] }> => {
     const at = shown.get(id), known = at?.live && at.session, view = known || await invoke<AgentSessionView>("session", [session(id)]), ended = at?.ended ?? new Map<string, AgentRunView>();
     const read = await Promise.all(view.runs.map(async run => {
       const latest = run.run_id === view.latest_run?.ref.run_id;
-      if (latest) return at?.live ?? view.latest_run!;
+      if (latest) return at?.live ? asking(id, at, at.live) : view.latest_run!;
       const round = ended.get(run.run_id) ?? await invoke<AgentRunView>("round", [session(id), run]);
       ended.set(run.run_id, round);
       return round;
@@ -75,7 +89,7 @@ export function createAgentConversationSource({ host, start, details, ...ports }
       return close;
     },
     async read(id): Promise<AgentSubtaskRead> {
-      const { session: view, rounds: all } = await rounds(id), latest = all.at(-1), on = latest !== undefined && !isTerminalAgentPhase(latest.phase), more = latest && details?.(id, latest);
+      const { session: view, rounds: all } = await rounds(id), latest = all.at(-1), on = latest !== undefined && !isTerminalAgentPhase(latest.phase), more = latest && await details?.(id, latest);
       const open = latest && !on ? await waits(id) : [];
       // An answer that was kept and that nobody had taken up: the page closed in between, or the platform refused it then.
       const kept = view.queued_inputs?.find(({ key, left_by }) => latest && left_by?.run_id === latest.ref.run_id && !left_by.applied && key?.startsWith("answer."));

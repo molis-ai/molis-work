@@ -17,6 +17,8 @@ export const WORKFLOWS_STYLES = `
 
   /* The page: the column of the list and of the message box */
   ${W} .wf-space { overflow: auto; container-type: inline-size; }
+  ${W} .wf-yes { flex: none; width: min(100% - 48px, 680px); margin: 0 auto; }
+  ${W} .wf-list .wf-yes { width: 100%; }
   ${W} .wf-page { box-sizing: border-box; width: 100%; max-width: 728px; margin: 0 auto; padding: 40px 24px 120px; }
   ${W} .wf-head { display: flex; align-items: flex-start; gap: 16px; }
   ${W} .wf-title { flex: 1 1 auto; min-width: 0; margin: 0; outline: none; color: var(--ink); font-size: 24px; font-weight: var(--weight-title, 600); line-height: 1.35; overflow-wrap: anywhere; }

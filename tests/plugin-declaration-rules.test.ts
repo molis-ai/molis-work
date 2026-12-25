@@ -132,6 +132,8 @@ const ACTION_RULES: ReadonlyArray<{ rule: string; actions: unknown; uses?: unkno
   { rule: "a workflow content declaration that is not one", actions: [defined({ workflow_content: {} })], expected: [`Action ${KEY} workflow_content declaration is invalid`] },
   { rule: "a workflow content protocol other than 1", actions: [defined({ workflow_content: { ...workflowShape, protocol: 2 } })], expected: [`Action ${KEY} workflow_content declaration is invalid`] },
   { rule: "workflow content that receives while it is the receiver", actions: [defined({ workflow_content: { ...workflowShape, role: "receive", receives: false } })], expected: [`Action ${KEY} workflow_content declaration is invalid`] },
+  { rule: "workflow content that takes only tables", actions: [defined({ ...receiveNow, workflow_content: { ...workflowShape, role: "receive", receives: "table" } }, { operation: "command" })], expected: [] },
+  { rule: "workflow content that takes something the platform does not know", actions: [defined({ workflow_content: { ...workflowShape, role: "receive", receives: "pictures" } })], expected: [`Action ${KEY} workflow_content declaration is invalid`] },
   { rule: "workflow content without the station contract", actions: [defined({ workflow_content: workflowShape })], expected: [`Action ${KEY} does not satisfy workflow content protocol list v1 input/output contract`] },
   { rule: "W4-6-01 a receive at the current version", actions: [defined(receiveNow, { operation: "command", version: 1 })], expected: [] },
   { rule: "W4-6-01 a receive whose version moved up on its own", actions: [defined(receiveNow, { operation: "command", version: 3 })], expected: [] },

@@ -133,16 +133,24 @@ export interface UiStageArtifact {
   };
 }
 
+/** A version linked to the object, as one row of a list shows it. */
+export interface UiStageArtifactLink {
+  readonly version_uuid: string;
+  /** Someone else linked it and the person has yet to confirm it. */
+  readonly proposed: boolean;
+  readonly version: number | null;
+  readonly title: string | null;
+  readonly state: "available" | "unavailable" | "archived" | "missing";
+  readonly reason: string | null;
+}
+
 export interface UiStageArtifactContext {
   readonly subject_id: string;
+  /** How many versions are handed in; `items` draws them. Neither holds one that is only proposed. */
   readonly outputs: number;
-  readonly inputs: readonly {
-    readonly version_uuid: string;
-    readonly version: number | null;
-    readonly title: string | null;
-    readonly state: "available" | "unavailable" | "archived" | "missing";
-    readonly reason: string | null;
-  }[];
+  /** Versions someone else proposed to hand in, which the person has yet to confirm. */
+  readonly proposed_outputs: readonly UiStageArtifactLink[];
+  readonly inputs: readonly UiStageArtifactLink[];
   readonly items: readonly UiStageArtifact[];
   readonly unavailable?: string;
 }
@@ -226,6 +234,8 @@ export interface UiPageReviewQuery {
   readonly sessionId?: string | null;
   readonly workspaceId?: string | null;
   readonly runSession?: string;
+  /** What this plugin's own work for another one waits for the person's yes on (`services.agents`), as it comes and goes; nothing else is looked for. */
+  readonly handing?: true;
   /** At most this many that are settled, the newest first, beside every one that still waits; `0`: only what waits. */
   readonly limit?: number;
 }
@@ -820,6 +830,8 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
   readonly runs: UiRunFollower;
   /** Follow the task board of one of this plugin's own conversations as it changes (91-2T). */
   readonly boards: UiBoardFollower;
+  /** The platform's approval cards, drawn over a place the page keeps: what a round of the plugin's wants to do, and work it hands to another plugin. */
+  readonly reviews: UiPageReviews<Element>;
   readonly drafts: UiPageDrafts;
   /** Settings for what a step needs, and the way back to this page with the step named (specs/draft-and-return §2.4). */
   readonly returns: UiPageReturns;

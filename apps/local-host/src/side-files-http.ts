@@ -12,7 +12,7 @@ import { COMPOSER_PICK_INPUT_TYPE, COMPOSER_PICK_OUTPUT_TYPE, composerErrors, ty
 import { isUiSubjectContextKind, SUBJECT_CONTEXT_PATH, type SubjectContextAnswer, type UiSubjectContextKind } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { materialsActions, materialsFileSource } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import type { UiStageArtifact, UiStageArtifactContext } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiStageArtifact, UiStageArtifactContext, UiStageArtifactLink } from "@molis-ai/molis-work-contracts/platform/ui";
 import { kitCatalogActions } from "@molis-ai/molis-work-contracts/services/kit";
 import { COMPOSER_SWEEP_LIMIT, composerDraftInner, parseComposerDraftKey } from "@molis-ai/molis-work-design-system";
 import { localizeActionErrorResponse, localizeWebErrorMessage, logPreviewFailure, pluginRefusalWords, readErrorWord, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
@@ -624,6 +624,18 @@ export function stageArtifact(view: SubjectArtifactEmbed["view"], typeTitle?: st
   };
 }
 
+function stageArtifactLink({ view, proposal }: SubjectArtifactEmbed): UiStageArtifactLink {
+  const selected = view.selected;
+  return {
+    version_uuid: view.requested!.version_uuid,
+    proposed: proposal,
+    version: selected?.version ?? null,
+    title: selected?.title ?? null,
+    state: !selected ? "missing" : selected.availability !== "available" ? "unavailable" : selected.lifecycle_state === "archived" ? "archived" : "available",
+    reason: selected?.unavailable_reason ?? null,
+  };
+}
+
 /** The bound action is read as the requesting stage. Only linked versions are exposed, never the result library. */
 export async function stageArtifacts(
   subject_id: string,
@@ -635,22 +647,14 @@ export async function stageArtifacts(
   try {
     const supported_types = declaredArtifactTypes(artifactProducerSources(projectId, home));
     const { embeds } = await lookingForArea(() => actions.invoke(artifactsActions.subjectEmbeds, { subject_id, supported_types }));
-    const delivered = embeds.filter(entry => entry.relationship === "output" && entry.view.requested);
+    const linked = embeds.filter(entry => entry.view.requested), outputs = linked.filter(entry => entry.relationship === "output");
+    const delivered = outputs.filter(entry => !entry.proposal);
     const labels = await readDisplay(delivered.flatMap(({ view }) => view.selected ? [view.selected] : []));
     const items = delivered.map(({ view }) => stageArtifact(view, view.selected ? labels(view.selected)?.title : undefined));
-    const inputs: UiStageArtifactContext["inputs"] = embeds.filter(entry => entry.relationship === "input" && entry.view.requested).map(({ view }) => {
-      const selected = view.selected;
-      return {
-        version_uuid: view.requested!.version_uuid,
-        version: selected?.version ?? null,
-        title: selected?.title ?? null,
-        state: !selected ? "missing" : selected.availability !== "available" ? "unavailable" : selected.lifecycle_state === "archived" ? "archived" : "available",
-        reason: selected?.unavailable_reason ?? null,
-      };
-    });
-    return { subject_id, outputs: items.length, items, inputs };
+    return { subject_id, outputs: items.length, items, proposed_outputs: outputs.filter(entry => entry.proposal).map(stageArtifactLink),
+      inputs: linked.filter(entry => entry.relationship === "input").map(stageArtifactLink) };
   } catch (error) {
     if (!(error instanceof ActionError) || !["actions.plugin_disabled", "actions.forbidden", "actions.missing"].includes(error.code)) throw error;
-    return { subject_id, outputs: 0, items: [], inputs: [], unavailable: localizeWebErrorMessage(error, "common.error.unavailable") };
+    return { subject_id, outputs: 0, items: [], proposed_outputs: [], inputs: [], unavailable: localizeWebErrorMessage(error, "common.error.unavailable") };
   }
 }

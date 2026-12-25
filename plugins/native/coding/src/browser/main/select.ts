@@ -3,7 +3,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sessionTitle, el, planKey } from "../dom.js";
 import { renderArtifacts, renderGoalFace } from "./goals.js";
 import { noteCreatedSession, refreshState, drawEnvironmentReadiness } from "./configuration.js";
-import { controls, resetWindow, showReviews, api, sessionPath, status, following, holdPlace } from "./helpers.js";
+import { controls, followMemory, resetWindow, showReviews, api, sessionPath, status, following, holdPlace } from "./helpers.js";
 import { renderDirectory, renderChanged, readChangeTally } from "./workspace.js";
 import { stopLive, readCurrent } from "./read.js";
 import { stopBoard } from "./board.js";
@@ -86,6 +86,7 @@ export async function select(page: Page, id: string) {
   s.checkpointLoading = false;
   s.checkpointKey = "";
   s.statusKey = "";
+  followMemory(page);
   q("[data-coding-checkpoints-list]").replaceChildren();
   q("[data-coding-checkpoints-status]").textContent = uiText.text("coding.checkpoints.loading");
   q("[data-coding-commands]").querySelectorAll(":scope > .coding-command").forEach(node => node.remove());

@@ -135,8 +135,10 @@ export const worksFor = ({ parent_run, handed_from }: Pick<SessionIndex, "parent
 export function answersTo(index: Pick<SessionIndexStore, "peek">, conversationOf: (board: string) => string | null | undefined, sessionId: string): string[][] {
   const found: string[][] = [];
   for (let at: string | null | undefined = sessionId; at; ) {
-    const held = index.peek(at), up = held ? worksFor(held, conversationOf) : null;
-    if (!up || held!.handed_from?.taken_as) found.push([held?.conversation ?? at, ...held?.branch_of ?? []]);
+    const held = index.peek(at), up = held ? worksFor(held, conversationOf) : null, from = held?.handed_from, gone = from?.answers_to ?? [];
+    if (!up || from?.taken_as) found.push([held?.conversation ?? at, ...held?.branch_of ?? [], ...up === null ? gone : []]);
+    // There, and not to be told of now: by what it answered to as this was handed over.
+    if (up === undefined && gone.length) found.push([...gone]);
     at = up;
   }
   return found;

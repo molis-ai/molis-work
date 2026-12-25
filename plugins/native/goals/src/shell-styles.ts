@@ -251,7 +251,7 @@ export const GOALS_BASE_STYLES = `
   .archive-empty h1 { margin: 0 0 4px; color: var(--ink); font-size: 20px; }
   .archive-empty p { margin: 0 0 16px; }
   .archive-empty a { color: var(--blue); text-decoration: none; }
-  .placement-linked-material.goal-input-waiting { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .placement-linked-material.goal-input-waiting:has(> .goal-input-answer) { grid-template-columns: minmax(0, 1fr) auto auto; }
   .goal-input-mode { display: inline-block; margin-left: 8px; padding: 0 6px; border-radius: var(--r-tag); background: var(--surface-soft); color: var(--muted); font-size: 11px; }
   .goal-status--clarifying, .goal-status--executing, .goal-status--reviewing, .goal-status--revalidating,
   .goal-canvas-shell [data-object-status="clarifying"], .goal-canvas-shell [data-object-status="executing"], .goal-canvas-shell [data-object-status="reviewing"], .goal-canvas-shell [data-object-status="revalidating"] { color: var(--tone-progress, var(--blue)); --mw-object-status-tone: var(--tone-progress); }
@@ -451,8 +451,9 @@ export const GOALS_OVERLAY_STYLES = `
   body.immersive-workbench .goal-event-document .event-form :is(.form-lead,.form-note,small) { font-size: 13px; line-height: 1.65; }
   body.immersive-workbench .goal-event-document .event-form button[type=submit] { align-self: flex-start; width: auto; min-height: 36px; background: var(--action); color: var(--action-ink); padding-inline: 16px; border-radius: 7px; }
   @container plugin-stage (max-width: 640px) {
-    .placement-linked-material.goal-input-waiting { grid-template-columns: auto minmax(0, 1fr); }
+    .placement-linked-material.goal-input-waiting, .placement-linked-material.goal-input-waiting:has(> .goal-input-answer) { grid-template-columns: minmax(0, 1fr) auto; }
     .goal-input-waiting > div:first-child { grid-column: 1 / -1; }
+    .goal-input-waiting > .placement-linked-material-actions { grid-column: 2; }
     body.immersive-workbench .goal-event-document .event-form { padding: 0; }
     body.immersive-workbench .goal-event-document .event-form button[type=submit] { min-height: 44px; }
   }

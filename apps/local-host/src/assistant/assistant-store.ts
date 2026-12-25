@@ -10,7 +10,7 @@ import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { DispatchSlots } from "@molis-ai/molis-work-service-agent-host";
 import { AssistantSettingRecords } from "./assistant-setting-records.js";
 import { AssistantActionPolicies, AssistantPermissionTransitions, AssistantRequests, AssistantObservedStates } from "./assistant-requests.js";
-import type { ActionCallContext, ActionResultPresentation, ActionView, DeclaredChangeView, EffectClass, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionCallContext, ActionResultPresentation, ActionView, DeclaredChangeView, EffectClass, ExactActionReference, WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantThreadRound } from "./assistant-threads.js";
 import { randomUUID } from "node:crypto";
 import { AssistantFollowUpRecords } from "./assistant-followups.js";
@@ -20,7 +20,7 @@ import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-
 import { AssistantRelations } from "./assistant-relations.js";
 import { AssistantUsageLedger } from "./assistant-usage-ledger.js";
 import type { AssistantCardChoice, AssistantRoundResult, AssistantCharacter, AssistantContextSnapshot, AssistantHandoffFact, AssistantHandoffPreview, AssistantUnsettledChange, AssistantExecutor, AssistantMaterial, AssistantSurfaceRef, AssistantWork, AssistantUndoable } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { MemoryConversation } from "@molis-ai/molis-work-contracts/services/memory";
+import type { MemoryConversationState } from "@molis-ai/molis-work-service-memory";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
@@ -57,9 +57,9 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "pending_contr
   scheduled_by?: string;
   /** That plugin's own kinds for how the round it asked for ends: the first. What the person starts there afterwards is told as in any conversation. */
   told_as?: Pick<NoticeSource, "plugin_id" | "install_id"> & Readonly<Record<"done" | "stuck", NoticeChannel>>;
-  /** The plugin that handed this conversation its work (`assistant.handed.run`): only that plugin may ask how it went, or stop it. */
-  handed_by?: string;
-  /** Whose work that is, as the plugin's call said it (`ActionCallContext.pieces_of_work`): what this conversation changes for it was changed for that work. */
+  /** What the plugin that had this done tells the person of it itself (`services.agents.start`), until they go on there. */
+  caller_tells?: readonly WorkExecutorTelling[];
+  /** Whose piece of work it is, as the plugin's call said it (`ActionCallContext.pieces_of_work`): what this conversation changes for it was changed for that work. */
   handed_for?: ActionCallContext["pieces_of_work"];
   /** The Host binds executable works to the destination partition when it creates them. */
   project_ref: LocalHostProjectReference;
@@ -89,7 +89,7 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "pending_contr
   /** 「每步先问我」 turned on before the work had a conversation: its next round puts it on that one, which keeps it from then on (`step_pause_mode`). */
   ask_each_step?: true;
   /** 无痕 (116-3) of a work with no conversation of its own to keep it on: not started yet, or carried in a plugin's. */
-  remembering?: MemoryConversation;
+  remembering?: MemoryConversationState;
 }
 
 /** Preserve the original action separately from both its display label and the command that undoes it. */
@@ -138,6 +138,8 @@ export interface StoredRound {
   materials: AssistantMaterial[];
   context: AssistantContextSnapshot | null;
   started_at: string;
+  /** What was still open of the conversation as it began, by which it came of the rounds before it (`AgentRoundOrigin`); kept for one the Host goes on with, and for one begun while something waited. */
+  goes_on_from?: import("@molis-ai/molis-work-contracts/services/agent-collaboration").AgentRoundOrigin;
   /** The Host started it only to report a task no conversation started (`reportOnlyAuthority`): the work did not go on in it. Rounds stored before the mark (2026-11-19) have none and count as they did. */
   report_only?: true;
   /** What it created or changed, as each change succeeded (`AssistantRound.made`). */
@@ -419,7 +421,7 @@ export class AssistantStore extends AssistantStoreEntries {
   }
 
   create(input: { title_is_words?: true; handoff?: StoredWork["handoff"]; character?: AssistantCharacter; actor_id: string; title: string; scope: PartitionId; scope_title?: string; origin: AssistantSurfaceRef | null; project_ref: LocalHostProjectReference; executor?: AssistantExecutor;
-    report?: StoredWork["report"]; delegated_by?: StoredWork["delegated_by"]; work_item_id?: string; serves?: StoredWork["serves"]; line_event?: true; scheduled_by?: string; told_as?: StoredWork["told_as"]; arrangement?: StoredWork["arrangement"]; handed_by?: string; handed_for?: StoredWork["handed_for"] }): StoredWork {
+    report?: StoredWork["report"]; delegated_by?: StoredWork["delegated_by"]; work_item_id?: string; serves?: StoredWork["serves"]; line_event?: true; scheduled_by?: string; told_as?: StoredWork["told_as"]; arrangement?: StoredWork["arrangement"]; caller_tells?: StoredWork["caller_tells"]; handed_for?: StoredWork["handed_for"] }): StoredWork {
     const at = this.now().toISOString();
     if (input.project_ref.project_id !== input.scope) throw assistantErrors.scope("Work partition does not match project", { key: "common.error.forbidden" });
     const work: StoredWork = { work_id: `work-${randomUUID()}`, revision: 1, title: input.title, ...(input.title_is_words ? { title_is_words: true as const } : {}), scope: { kind: "project", project_id: input.scope }, origin: input.origin ? structuredClone(input.origin) : null,
@@ -430,7 +432,7 @@ export class AssistantStore extends AssistantStoreEntries {
       session_id: input.handoff?.session_id ?? null, ...(input.handoff ? { handoff: input.handoff } : {}), draft: "", draft_revision: 1, created_at: at, updated_at: at, archived: false, actor_id: input.actor_id,
       project_ref: structuredClone(input.project_ref),
       ...(input.delegated_by ? { delegated_by: { ...input.delegated_by } } : {}), ...(input.work_item_id ? { work_item_id: input.work_item_id } : {}), ...(input.serves?.length ? { serves: input.serves.map(one => ({ ...one })) } : {}), ...(input.line_event ? { line_event: true as const } : {}),
-      ...(input.arrangement ? { arrangement: { id: input.arrangement.id } } : {}), ...(input.scheduled_by ? { scheduled_by: input.scheduled_by } : {}), ...(input.told_as ? { told_as: structuredClone(input.told_as) } : {}), ...(input.handed_by ? { handed_by: input.handed_by } : {}), ...(input.handed_for?.length ? { handed_for: structuredClone(input.handed_for) } : {}) };
+      ...(input.arrangement ? { arrangement: { id: input.arrangement.id } } : {}), ...(input.scheduled_by ? { scheduled_by: input.scheduled_by } : {}), ...(input.told_as ? { told_as: structuredClone(input.told_as) } : {}), ...(input.caller_tells?.length ? { caller_tells: [...input.caller_tells] } : {}), ...(input.handed_for?.length ? { handed_for: structuredClone(input.handed_for) } : {}) };
     this.db.prepare("INSERT INTO assistant_works(work_id,actor_id,revision,updated_at,archived,predecessor_id,body) VALUES (?,?,?,?,0,?,?)")
       .run(work.work_id, work.actor_id, work.revision, work.updated_at, work.handoff?.source ?? null, JSON.stringify(work));
     this.emitChange(work.work_id);
@@ -666,6 +668,12 @@ export function assistantWorkForSession(db: DatabaseSync, actorId: string, sessi
   return rows.length === 1 ? store.get(actorId, String(rows[0]!.work_id)) : undefined;
 }
 
+/** The work a plugin's conversation carries, by the Runtime conversation its rounds run in. */
+export function assistantWorkCarriedIn(db: DatabaseSync, actorId: string, conversationId: string): StoredWork | undefined {
+  const row = db.prepare("SELECT work_id FROM assistant_works WHERE actor_id=? AND json_extract(body,'$.executor.runtime_session_id')=? LIMIT 1").get(actorId, conversationId);
+  return row && new AssistantStore(db).get(actorId, String(row.work_id));
+}
+
 /**
  * Half-written answers, kept with the work they belong to (not a table of their own: the work's record already travels
  * with it, and a question's draft ends with its work). Every one is kept (decision 91); an answered question's goes.
@@ -679,7 +687,7 @@ export class AssistantQuestionDrafts {
 
   save(workId: string, pendingId: string, values: unknown): void {
     if (!/^[\w:.-]{1,200}$/.test(pendingId) || !values || typeof values !== "object" || Array.isArray(values)) {
-      throw assistantErrors.invalid("Invalid question draft.", { key: "workbench.subtask-conversation.draft-unsaved" });
+      throw assistantErrors.invalid("Invalid question draft.", { key: "common.conversation.draft-unsaved" });
     }
     const work = this.ports.store.get(this.ports.actorId, workId);
     const kept = Object.entries(work.question_drafts ?? {}).filter(([id]) => id !== pendingId);

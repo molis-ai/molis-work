@@ -79,7 +79,7 @@ export const GATEWAY_GUIDES = {
   },
   [GATEWAY_TOOLS.direct]: {
     description: internalPrompt("system:agent-host", "tool.direct",
-      "Use only for an entry marked change-reversible when the person requested that exact effect. The Host enforces permission and supports undo from the work. Use change-capability for other changes."),
+      "Run an entry marked change-reversible, without asking the person, when it is part of what they asked for. The Host enforces permission, and the result says when the change can be undone. Use change-capability for other changes."),
     ...CAPABILITY_FIELDS,
   },
   [GATEWAY_TOOLS.suggest]: {
@@ -525,7 +525,7 @@ export const GATEWAY_FEEDBACK = {
   memoryOff: internalPrompt("system:agent-host", "tool.feedback.memory-off",
     "Forming memories is switched off here; tell the person you did not keep it."),
   memoryIncognito: internalPrompt("system:agent-host", "tool.feedback.memory-incognito",
-    "Nothing was saved: the person made this conversation incognito, so nothing said in it is remembered. If they asked you to remember this, tell them in one sentence, and that they can turn incognito off for this conversation. Do not save it anywhere else instead."),
+    "Nothing was saved: the person made this conversation incognito, and what is said while it is so is not remembered, not even after they turn it off. If they asked you to remember this, tell them in one sentence, and that with incognito off they can say it again. Do not save it anywhere else instead."),
   memoryCandidate: internalPrompt("system:agent-host", "tool.feedback.memory-candidate",
     "This was not saved directly. A suggestion on the work panel is waiting for the person's approval. Saving memories is on here. The card details explain why it was held."),
   memoryWaits: internalPrompt("system:agent-host", "tool.feedback.memory-waits",

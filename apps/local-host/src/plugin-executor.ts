@@ -14,10 +14,11 @@ import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { activeLocale, hostLog, runDevelopmentText, runWithPluginText } from "@molis-ai/molis-work-host-base";
 import { reconcileSkillSettings } from "./agent-definitions/instructions.js";
+import { forgetAgentWorks } from "./agent-works-store.js";
 import { closeInstallationMcpSessions, uninstallConnectionServices } from "@molis-ai/molis-work-service-connectors";
 import { declaredActivationSync } from "./declared-plugin-sync.js";
 import { pluginChanged, type PluginManifestView } from "./effective-plugin-manifests.js";
-import { pluginHomeFor, type PluginPlatformHome } from "./home-side.js";
+import { pluginAgentRuntime, pluginHomeFor, type PluginPlatformHome } from "./home-side.js";
 import { HOST_CODE_OWNERS } from "./host-code-owners.js";
 import { awaitPluginStopHook, type HostPluginDefinition, type PluginStopExecution } from "./installed-code-definition.js";
 import { forgetInstallationAttachments } from "@molis-ai/molis-work-service-materials";
@@ -234,6 +235,10 @@ export class PluginHostExecutor implements PluginExecutor {
     // One read of who still has it installed, for every decision this uninstall makes: what it kept, it said, and nothing later takes it (B27-UN-02).
     const holders = this.holders(record.install_id);
     forgetPluginAgentDefinitions(this.options.home, record.install_id);
+    if (this.options.home) {
+      const open = forgetAgentWorks(this.options.home.directory, record.plugin_id, this.options.project_id ?? null);
+      pluginAgentRuntime(this.options.home)?.works.uninstalled(open);
+    }
     // Local directory grants live in UPS keyed by `plugin_uuid` and survive uninstall/reinstall (Decision 70).
     // The installation owns its files by UUID across partitions. A data-discarding uninstall clears those roots (S-64).
     if (!record.retain_private_data) {

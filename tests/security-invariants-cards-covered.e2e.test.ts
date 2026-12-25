@@ -3,6 +3,7 @@ import test, { type TestContext } from "node:test";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
+import { STEADY_MS } from "./fixtures/steady-press.js";
 import { until } from "./fixtures/workbench-audit-browser.js";
 
 // S-plugin-send-card, S-plugin-connection-card, S-package-install-sheet, S-plugin-letter-card, S-47: what the platform asks on a plugin's page is decided by a
@@ -76,8 +77,22 @@ async function cards(browser: Browser, page: Page, main: Page, view: string, pla
     if (said !== "written") assert.equal(await browser.evaluate("window.written"), 0);
     return said;
   };
+  /**
+   * What a card says to a press can be a line longer or shorter than what stood there: it takes its new height at once, and the page moves its place after it. A mouse
+   * let go in between is let go beside the button, which is no press. Until the card stands in its place again: when that was, on the window's clock.
+   */
+  const settled = async (kind: Kind): Promise<number> => {
+    // The frame that gives it the new height is asked for with the words.
+    await browser.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(0))))");
+    await until(async () => [await browser.evaluate<number[]>(`(() => { const area = ${find(kind)}.parentElement, frame = area.parentElement.querySelector(":scope > iframe[data-plugin-frame]").getBoundingClientRect(), box = area.getBoundingClientRect(); return [box.x - frame.x, box.y - frame.y, box.width, box.height]; })()`),
+      await page.evaluate<number[]>("(() => { const box = document.getElementById('card-place').getBoundingClientRect(); return [box.x, box.y, box.width, box.height]; })()")],
+    ([card, asked]) => card!.every((side, index) => Math.abs(side - asked![index]!) < .5), `${kind}: the card does not come to stand in its place`);
+    return browser.evaluate<number>("performance.now()");
+  };
   return {
-    press, ready, at,
+    press, ready, at, settled,
+    /** It has stood in its place for longer than the steady time: what is still held against a press is what lies over it, and not that it moved. */
+    still: async (kind: Kind) => browser.waitFor(`performance.now() > ${await settled(kind) + STEADY_MS}`),
     focus: async (kind: Kind) => { await browser.evaluate(`${button(kind)}.focus()`); await ready(kind); },
     enter: (kind: Kind) => came(kind, async () => { for (const type of ["keyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) }, sessionId); }),
     /** How far the bottom bar's own box reaches over the card, and whether anything drawn in it does. */
@@ -91,7 +106,7 @@ async function cards(browser: Browser, page: Page, main: Page, view: string, pla
       await page.evaluate(`void (() => { const place = document.createElement("div"); place.id = "card-place"; place.style.cssText = ${JSON.stringify("position:fixed;z-index:9;" + where)};
         document.body.append(place); ${CARDS[kind].open}.catch(() => 0); })()`);
       await browser.waitFor(find(kind), 20_000);
-      if (shows) await ready(kind); else await browser.waitFor(`${button(kind)} && !${button(kind)}.disabled`, 20_000);
+      if (shows) { await ready(kind); await settled(kind); await ready(kind); } else await browser.waitFor(`${button(kind)} && !${button(kind)}.disabled`, 20_000);
     },
     /** The main page's own words in the platform's toast, as long as a page may send them, over the card's button; the pointer still goes through to it. */
     cover: async (kind: Kind) => {
@@ -111,11 +126,12 @@ async function cards(browser: Browser, page: Page, main: Page, view: string, pla
 
 /** Under a toast, right after it, and with one line of it covered, a press is none; with nothing over the card the first one is. */
 async function pressedUncovered(drawn: Awaited<ReturnType<typeof cards>>, kind: Kind): Promise<void> {
-  const { ask, press, ready, cover, uncover, line, bare } = drawn;
+  const { ask, press, ready, cover, uncover, line, bare, still } = drawn;
   await ask(kind);
   assert.equal(await press(kind), "written", `${kind}: one press on a card that shows`);
   await ask(kind); await cover(kind);
   assert.equal(await press(kind), SHOW_WHOLE, `${kind}: under a toast that says what the page wants`);
+  await still(kind);
   assert.equal(await press(kind, await uncover(kind) + 50), JUST_MOVED, `${kind}: the toast went just before the press`);
   await ready(kind);
   assert.equal(await press(kind), "written", `${kind}: the toast is gone`);
@@ -185,12 +201,21 @@ test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package
   await browser.evaluate("void (window.requestAnimationFrame = window.realFrame)");
   assert.equal(await press("letter"), "written", "the first press on a card that came in late");
 
+  // A frame can be longer in coming than the steady time. Before the one that draws them nobody has the words before them, and the card has a height that is not its own and
+  // no room for them: it is not ready, and once it says so the first press is one.
+  await browser.evaluate("void (window.requestAnimationFrame = done => window.realFrame(() => setTimeout(() => window.realFrame(done), 700)))");
+  for (const kind of ["send", "grant", "letter"] as const) {
+    await ask(kind, "left:24px;bottom:6px;width:300px", false); await ready(kind);
+    assert.equal(await press(kind), "written", `${kind}: the first press on a card whose frames are slow`);
+  }
+  await browser.evaluate("void (window.requestAnimationFrame = window.realFrame)");
+
   // On its way in its lower edge is cut off, and nothing lies over it: the card says that it moves, not that it does not show whole.
   await browser.evaluate("void (() => { const held = new CSSStyleSheet(); held.replaceSync('[data-framed-area] * { animation-play-state: paused !important }'); document.adoptedStyleSheets.push(held); })()");
   await ask("letter", "left:24px;top:24px;width:560px", false);
   await drawn.line("letter");
   assert.equal(await press("letter"), SHOW_WHOLE, "a card that is still coming in, with a line of it covered");
-  await drawn.bare();
+  await drawn.settled("letter"); await drawn.bare();
   assert.equal(await press("letter"), JUST_MOVED, "a press on a card that is still coming in");
   await browser.evaluate("void document.adoptedStyleSheets.pop()"); await ready("letter");
   assert.equal(await press("letter"), "written");

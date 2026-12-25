@@ -43,6 +43,8 @@ interface AreaEntry {
   dom: MountedArea | null; box: PlaceBox | null; shown: Rect | null; movedAt: number; height: number; step: number; crossed: boolean;
   focus: { name: string; at: number } | null; redrawing: boolean; press: { at: number; shown: Rect; control: Element } | null;
   reported: boolean; cramped: boolean; looked: number; options: FramedAreaOptions;
+  /** Its words, height or place are new, and no frame has drawn them yet. However long that frame takes, nobody has had them to read, and it is not steady. */
+  undrawn: boolean;
 }
 
 function isAreaCramped(entry: AreaEntry, surface: HTMLElement, own: Rect): boolean {
@@ -118,8 +120,9 @@ function createAreaEntryApi(
       if (!entry.box || !entry.box.inView) ctx.unmount(entry);
       if (entry.box && (!previous || previous.pending === "motion" || entry.box.inView !== previous.inView
         || entry.box.x !== previous.x || entry.box.y !== previous.y || entry.box.width !== previous.width
-        || entry.box.height !== previous.height || entry.box.room !== previous.room)) {
-        entry.movedAt = performance.now();
+        || entry.box.height !== previous.height || entry.box.room !== previous.room
+        || entry.dom && entry.step !== options.heights.narrow && entry.step !== options.heights.wide)) {
+        entry.movedAt = performance.now(); entry.undrawn = true;
         ctx.markUnplaced();
       }
       if (entry.box?.pending) entry.press = null;
@@ -139,7 +142,7 @@ function createAreaEntryApi(
       } finally { entry.redrawing = false; }
       ctx.schedule();
     },
-    unread() { entry.movedAt = performance.now(); entry.press = null; if (entry.focus) entry.focus.at = entry.movedAt; ctx.readiness(); ctx.schedule(); },
+    unread() { entry.movedAt = performance.now(); entry.undrawn = true; entry.press = null; if (entry.focus) entry.focus.at = entry.movedAt; ctx.readiness(); ctx.schedule(); },
     gate(event, control) {
       if (!event.isTrusted || closed) return { reason: "silent" };
       const press = entry.press; entry.press = null;
@@ -182,9 +185,9 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
       const { surface } = entry.dom;
       const steadyAt = entry.movedAt + FRAMED_AREA_STEADY_MS;
       const focusAt = entry.focus ? entry.focus.at + FRAMED_AREA_STEADY_MS : 0;
-      const settling = moving || Boolean(entry.box?.pending) || now < steadyAt;
+      const settling = moving || entry.undrawn || Boolean(entry.box?.pending) || now < steadyAt;
       const focused = now < focusAt ? entry.focus?.name : null;
-      if (!moving && !entry.box?.pending && now < steadyAt) next = Math.min(next, steadyAt);
+      if (!moving && !entry.undrawn && !entry.box?.pending && now < steadyAt) next = Math.min(next, steadyAt);
       if (!settling && focused) next = Math.min(next, focusAt);
       surface.toggleAttribute("data-unready", settling);
       for (const control of surface.querySelectorAll<HTMLElement>("[data-framed-control]")) {
@@ -222,7 +225,8 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
     const { surface, holder } = dom;
     const now = performance.now();
     const shown = rect(surface.getBoundingClientRect());
-    updateCrampedState(entry, dom, shown, now);
+    // Before its frame it has a height that is not its own yet: a press then is one on what has only just come.
+    if (!entry.undrawn) updateCrampedState(entry, dom, shown, now);
     if (entry.cramped) return { reason: "cramped" };
     const geometry = geom.measureFrame();
     // On its way in it hangs a little out of the place it comes to stand in, which cuts that edge off. If nothing else is wrong it is refused because it moves.
@@ -237,7 +241,7 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
     entry.looked = performance.now();
     if (over) { entry.movedAt = entry.looked; readiness(); return arriving() ? { reason: "moved" } : { reason: "covered" }; }
     if (!same(shown, entry.shown) || !same(rect(geometry.owner), lastOwner)) { entry.movedAt = now; schedule(); return { reason: "moved" }; }
-    return moving || unplaced || entry.box?.pending ? { reason: "moved" } : shown;
+    return moving || unplaced || entry.undrawn || entry.box?.pending ? { reason: "moved" } : shown;
   };
   const mount = (entry: AreaEntry): MountedArea => {
     const holder = root.ownerDocument.createElement("div"), surface = root.ownerDocument.createElement("section"), notice = root.ownerDocument.createElement("p");
@@ -260,7 +264,7 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
     });
     surface.addEventListener("focusout", () => { if (!entry.redrawing) { entry.focus = null; readiness(); } });
     const dom: MountedArea = { holder, surface, notice };
-    entry.dom = dom; entry.movedAt = entry.looked = performance.now();
+    entry.dom = dom; entry.movedAt = entry.looked = performance.now(); entry.undrawn = true;
     if (!looking) looking = view.setInterval(lookOver, LOOK_MS);
     dom.cleanup = entry.options.mount(surface);
     // It is measured in this very frame, where it may still be coming in, and nobody was watching yet to see that start: it is measured again in the next.
@@ -289,12 +293,15 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
       unplaced = false; lastOwner = rect(geometry.owner);
       const mounted: AreaEntry[] = [];
       for (const entry of areas) {
+        const { undrawn } = entry;
+        entry.undrawn = false;
         place(entry, geometry);
         if (!entry.dom) continue;
         mounted.push(entry);
         const shown = rect(entry.dom.surface.getBoundingClientRect());
-        updateCrampedState(entry, entry.dom, shown, now);
-        if (moving || inMotion || !same(shown, entry.shown)) { entry.shown = shown; entry.movedAt = now; }
+        // One mounted just now takes the height of its words in the next frame.
+        if (!entry.undrawn) updateCrampedState(entry, entry.dom, shown, now);
+        if (undrawn || moving || inMotion || !same(shown, entry.shown)) { entry.shown = shown; entry.movedAt = now; }
       }
       moving = inMotion;
       for (const entry of mounted) {
@@ -312,7 +319,7 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
   return {
     open(options: FramedAreaOptions): FramedArea {
       const entry: AreaEntry = { dom: null, box: null, shown: null, movedAt: 0, height: -1, step: 0, crossed: false,
-        focus: null, redrawing: false, press: null, reported: false, cramped: false, looked: 0, options };
+        focus: null, redrawing: false, press: null, reported: false, cramped: false, looked: 0, undrawn: false, options };
       return createAreaEntryApi(entry, options, { scope, root, areas, unmount, schedule, readiness, check, markUnplaced: () => { unplaced = true; } });
     },
   };

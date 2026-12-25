@@ -389,6 +389,8 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   /* The memories an answer was given, folded under it like its steps. */
   ${ASSIST} .assistant-memory { display: flex; align-items: baseline; gap: 6px; }
   ${ASSIST} .assistant-memory-scope { flex: none; padding: 0 5px; border-radius: 5px; box-shadow: 0 0 0 1px var(--line); color: var(--muted); font-size: 11px; line-height: 17px; }
+  ${ASSIST} .assistant-memory-open { min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+  ${ASSIST} .assistant-memory-open:hover { text-decoration: underline; text-underline-offset: 3px; }
   ${ASSIST} .assistant-memory-omitted { margin: 6px 0 0 12px; color: var(--faint); font-size: 11px; }
   ${ASSIST} .assistant-subtask:is(:hover, :focus-within) .assistant-side-action.is-quiet { opacity: 1; }
   /* 材料: the next Send's things in a zone files can be dropped on; what was used, as tiles two to a row. */

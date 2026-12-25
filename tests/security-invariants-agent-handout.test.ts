@@ -111,6 +111,16 @@ test("S-agent-handout a role's own tools narrow the part, and the round's narrow
   assert.deepEqual(run!.frozen.host_tools, ["ask-user", "read-file"], "run-command is the role's but not the round's");
 });
 
+for (const chosen of [undefined, "chosen-by-the-person"]) test(`S-agent-handout a part works on ${chosen ? "the model the person chose for its role" : "the model of the round that handed it out"}, first and called back`, { timeout: 60_000 }, async t => {
+  const w = await world(t, { parent: [() => step, () => handOut(), () => "Handed out.", body => ({ name: "follow-up-delegated-work", input: { work_id: /work_id\\*":\s*\\*"([^"\\]+)/u.exec(said(body))![1], text: "Check the last one again." } }), () => "Ready."],
+    part: [() => "All right.", () => "Still right."] }, chosen ? { chosenFor: () => ({ model_selection: { provider_id: "p", model_id: chosen } }) } : {});
+  w.asks({ model_selection: { provider_id: "p", model_id: "of-the-round" } });
+  await w.ended((await w.start("WRITE_THE_REPORT")).ref);
+  await until(() => w.seen.part.length === 2);
+  assert.deepEqual(w.seen.part.map(body => body.model), Array(2).fill(chosen ?? "of-the-round"));
+  assert.ok(w.seen.parent.every(body => body.model === "of-the-round"));
+});
+
 test("a part goes on by itself when what it waited for is back, and only then is its step over", { timeout: 60_000 }, async t => {
   const held = Promise.withResolvers<void>();
   const w = await world(t, { parent: [() => step, () => handOut(), () => "Handed out.", body => { assert.match(said(body), /Every source was found/u); return "Ready."; }],

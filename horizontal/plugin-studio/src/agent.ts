@@ -42,13 +42,12 @@ export const PLUGIN_STUDIO_PROMPTS: readonly PromptDefinition[] = [
   prompt("plugin-studio-compaction", { reply_language: "none", purpose: { key: "plugin-builder.agent-prompt.plugin-studio-compaction.purpose" } }),
 ];
 
-/** One draft as the Host's Agent service works on it. Read as it is now each time: the draft may be deleted and its settings changed meanwhile. */
+/** One draft as the Host's Agent service works on it, until `end` says it is over. Its settings are read as they are now each time. */
 export interface StudioDraftWork {
   readonly build_uuid: string;
   readonly title: string;
   /** The draft's real folder: the only one its rounds work in. */
   readonly directory: string;
-  exists(): boolean;
   /** The Advanced Settings one role works with. */
   settings(role_id: string): EffectiveStudioSettings;
 }

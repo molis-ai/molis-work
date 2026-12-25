@@ -5,12 +5,10 @@ import test from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
-import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { ownerFilesRoot } from "../apps/local-host/dist/plugin-owner-files.js";
 import { PLUGIN_STUDIO_PROVIDER_ID, StudioDrafts, type StudioDraft, type StudioQaState } from "@molis-ai/molis-work-plugin-studio";
 import { person, sandboxTimeout } from "./fixtures/home-sandbox.js";
-import { openTestHome } from "./fixtures/test-home.js";
+import { openTestHome, testProjectReference } from "./fixtures/test-home.js";
 
 test("114-1 one package of a draft goes into a project and into the personal space, each with data of its own", sandboxTimeout, async t => {
   const home = await openTestHome(t), project = await home.createProject("读书");
@@ -41,10 +39,8 @@ test("114-1 one package of a draft goes into a project and into the personal spa
     const { plugins } = await home.web.get<{ plugins: ProjectPluginInstalledView[] }>(`${base}/overview`);
     assert.equal(plugins.find(item => item.plugin_id === draft.plugin_uuid)?.state, "running", space);
   }
-  const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home.home });
-  t.after(() => catalog.close());
-  const referenceOf = (space: string) => space === project.project_id ? project.reference : molisWorkHostProjectReference({ projectId: space, databasePath: catalog.getProject(space).database_path });
-  const own = (space: string, name: string, input: object) => home.host.actionClient(referenceOf(space)).invoke(person(space), { provider_id: draft.plugin_uuid, capability_id: name }, input);
+  const referenceOf = testProjectReference(home.host, home.home);
+  const own = async (space: string, name: string, input: object) => home.host.actionClient(await referenceOf(space)).invoke(person(space), { provider_id: draft.plugin_uuid, capability_id: name }, input);
   for (const space of spaces) await own(space, "books.add", { title: space });
   for (const space of spaces) assert.deepEqual(await own(space, "books.list", {}), { titles: [space] });
 });

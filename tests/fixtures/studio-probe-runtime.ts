@@ -1,11 +1,13 @@
 import { frozenCompactionOf } from "./compaction.js";
-import { homePrompts, PluginStudioRounds } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, PluginStudioRounds, type PluginStudioAgentPorts } from "@molis-ai/molis-work-app-local-host";
 import type { ActionService } from "@molis-ai/molis-work-kernel";
 import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/skills";
 import { createActionDefinition, defineAction } from "@molis-ai/molis-work-plugin-sdk";
-import type { AgentRunControl, AgentSessionRef, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentRunControl, AgentSessionRef, AgentStartExecution, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentHost, type DispatchSlots } from "@molis-ai/molis-work-service-agent-host";
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
+import { PLUGIN_STUDIO_HOME_TABLES } from "@molis-ai/molis-work-plugin-studio";
+import { homeTransaction, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { testPermissionService } from "./test-permissions.js";
 
 /**
@@ -27,7 +29,9 @@ export function studioProbeRuntime(home: string) {
       return { session, owner: { project_id: input.project_id, plugin_id: input.plugin_id, install_id: input.install_id, actor_id: input.actor_id },
         title: input.title, runs: [], latest_run: runs.length ? { ref: { session_id: session.session_id, run_id: `run-${starts.indexOf(runs.at(-1)!) + 1}` } } : null };
     },
-    async start(request: AgentStartRequest) {
+    async start(request: AgentStartRequest, execution: AgentStartExecution) {
+      // Asked where the real runtime asks it: inside the Home transaction that saves what the round may do, where no table can be read.
+      withHomeDatabase(home, PLUGIN_STUDIO_HOME_TABLES, ({ writer }) => { homeTransaction(writer, () => { execution.assertBeforeStart?.(); }); });
       starts.push(request);
       return { ref: { session_id: request.session.session_id, run_id: `run-${starts.length}` }, frozen: {
         role_id: request.role!.role_id, execution: request.role!.execution, model_id: "m",
@@ -54,7 +58,7 @@ export function registerEmptySkillCatalog(service: ActionService): void {
 }
 
 /** The Studio's rounds on it. It keeps no task graph, so the creation assistant works alone and nothing is ever handed out. */
-export function studioProbeRounds(home: string, agentHost: AgentHost, service: () => ActionService): PluginStudioRounds {
+export function studioProbeRounds(home: string, agentHost: AgentHost, service: PluginStudioAgentPorts["homeActionClient"]): PluginStudioRounds {
   const alone = (): DispatchSlots => { throw new Error("nothing is handed out here"); };
   return new PluginStudioRounds({ homeDirectory: home, agentHost, ready: async () => {}, homeActionClient: service, lifecycle: () => "running", continuations: { serve: () => () => {} },
     hands: { slots: alone, limits: () => ({ materials: 0, followUps: 0 }) }, memberOver: async () => {} });

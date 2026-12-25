@@ -6,7 +6,7 @@ import { roleDisplayKeys } from "@molis-ai/molis-work-contracts/platform/plugin-
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { type AgentActionClient, type AgentFrozenCharacter, type AgentRunControl, type AgentSessionOwner, type AgentSessionRef, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
-import { currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
+import { assertActionInput, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
 import {
   builderManifest, PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_MEMBER_AGENT, PLUGIN_STUDIO_PROMPTS, PLUGIN_STUDIO_PROVIDER_ID, PLUGIN_STUDIO_ROLE_ID, PLUGIN_STUDIO_STANDARDS,
   STUDIO_LEAD, STUDIO_MEMBERS, type StudioAgentPort, type StudioCall, type StudioDraftWork, studioDraftInstallId, studioErrors, studioMember, type StudioMember, type StudioRound, type StudioSandboxRef,
@@ -63,7 +63,7 @@ const gone = (build_uuid: string) => studioErrors.draft_missing("The draft was d
 const refOf = ({ role_id }: StudioMember): PluginCharacterRef => ({ kind: "plugin", plugin_id: PLUGIN_STUDIO_AGENT_OWNER, role_id });
 const memberOf = (part: Pick<DispatchConversation, "role">): StudioMember | undefined => STUDIO_MEMBERS.find(member => characterIdOf(refOf(member)) === part.role?.character_id);
 const OVER: ReadonlySet<string> = new Set(["completed", "failed", "stopped", "cancelled"]);
-const SKILL_READS: ReadonlySet<string> = new Set([skillCatalogActions.list, skillCatalogActions.readBodies, skillCatalogActions.readResource].map(action => action.capability_id));
+const SKILL_READS: ReadonlySet<string> = new Set([skillCatalogActions.readBodies, skillCatalogActions.readResource].map(action => action.capability_id));
 
 /** The development handbook comes with the platform as Skills: a chapter is found by its name in whichever of the platform's packs carries it. */
 let found: ReadonlyMap<string, SkillRef> | undefined;
@@ -182,9 +182,10 @@ export class PluginStudioRounds implements StudioAgentPort {
     return { identity: bound.owner.install_id, assertCurrent, beforeEffect: async () => { assertCurrent(); } };
   }
 
+  /** Asked inside the Home's transactions as well, so it reads no table: deleting a draft ends its work first (`end`). */
   #assertActive({ draft, revoked }: Pick<Bound, "draft" | "revoked">): void {
     if (this.ports.lifecycle() !== "running") throw closed();
-    if (revoked.signal.aborted || !draft.exists()) throw gone(draft.build_uuid);
+    if (revoked.signal.aborted) throw gone(draft.build_uuid);
   }
 
   /** From here on what the draft's team has waiting goes on by itself. Asked again, it is the same one. */
@@ -300,16 +301,25 @@ export class PluginStudioRounds implements StudioAgentPort {
     let auto_chars: number | undefined;
     const studio = (reference: ActionReference) => reference.provider_id === PLUGIN_STUDIO_PROVIDER_ID && named.includes(reference.capability_id);
     const skill = (reference: ActionReference) => reference.provider_id === SKILLS_PROVIDER_ID && SKILL_READS.has(reference.capability_id);
+    // The Agent Host's own look at what the round could take up by itself. The round is told its role's chapters and is offered no list.
+    const lists = (reference: ActionReference) => reference.provider_id === SKILLS_PROVIDER_ID && reference.capability_id === skillCatalogActions.list.capability_id;
+    const chapter = ({ source, skill_id }: SkillRef) => skills.some(one => one.skill_id === skill_id && one.source.plugin_id === source.plugin_id);
     // What the Agent Host asks for the round itself names the plugin as provider; the Studio's actions are offered by the platform's one for it.
     const own = (reference: ActionReference) => reference.provider_id === PLUGIN_STUDIO_AGENT_OWNER && (reference.capability_id === done?.done_action || reference.capability_id === materials_action);
     const calling = (reference: ActionReference, signal?: AbortSignal): ActionCallContext => ({ ...context, ...(signal ? { signal } : {}),
-      // The catalog reads this role's Skills and no other: nothing the model sends can add one.
-      ...(skill(reference) ? { permissions: [SKILLS_READ_PERMISSION], skill_round: { ...structuredClone(skillRound ?? { consumer: "agent", named: [] }), auto: false as const, assembled: structuredClone([...skills]), ...(auto_chars === undefined ? {} : { auto_chars }) } } : {}) });
+      ...(skill(reference) || lists(reference) ? { permissions: [SKILLS_READ_PERMISSION], skill_round: { ...structuredClone(skillRound ?? { consumer: "agent", named: [] }), assembled: structuredClone([...skills]), ...(auto_chars === undefined ? {} : { auto_chars }) } } : {}) });
     const viewed = (view: ActionView) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
+    const offered = (reference: ActionReference) => {
+      if (!studio(reference) && !skill(reference) && !lists(reference) && !own(reference)) throw new ActionError("actions.missing", "Action not available to this Studio round", { kind: "not_found", text_key: "common.error.not-found" });
+    };
     const permitted = (reference: ActionReference, input: unknown) => {
-      if (!studio(reference) && !skill(reference) && !own(reference)) throw new ActionError("actions.missing", "Action not available to this Studio round", { kind: "not_found", text_key: "common.error.not-found" });
+      offered(reference);
       if (studio(reference) && (input as { build_uuid?: unknown } | null | undefined)?.build_uuid !== build_uuid) {
         throw new ActionError("plugin_builder.draft_missing", "Studio round cannot access another draft", { kind: "not_found", text_key: "workbench.plugin-studio.error.round-draft" });
+      }
+      if (skill(reference)) {
+        const { refs, ref } = input as { refs?: readonly SkillRef[]; ref?: SkillRef };
+        if (![...refs ?? [], ...ref ? [ref] : []].every(chapter)) throw new ActionError("actions.forbidden", "A Studio round reads the Skills of its own role and no other", { kind: "forbidden", text_key: "common.error.forbidden" });
       }
     };
     const current = async () => { await validate?.(); this.#assertActive(bound); };
@@ -322,12 +332,20 @@ export class PluginStudioRounds implements StudioAgentPort {
       budgetSkills: chars => { auto_chars = chars; },
       discover: async () => { await current(); return (await client.discover(calling({ capability_id: skillCatalogActions.list.capability_id, provider_id: SKILLS_PROVIDER_ID }))).filter(view => studio(viewed(view)) || skill(viewed(view))); },
       discoverOne,
-      check: async (reference, input) => { permitted(reference, input); await current(); },
+      check: async (reference, input) => {
+        offered(reference);
+        // Its shape first: a call that names no draft at all is shown what the action takes, not told that its draft is missing.
+        const view = await discoverOne(reference);
+        if (view) assertActionInput(view.action.input_schema, input);
+        permitted(reference, input);
+        await current();
+      },
       direct: view => studio(viewed(view)),
       invoke: async (reference: ExactActionReference, input, signal) => {
         permitted(reference, input);
         await current();
-        return client.invoke(calling(reference, signal), own(reference) ? { ...reference, provider_id: PLUGIN_STUDIO_PROVIDER_ID } : reference, input);
+        const answer = await client.invoke(calling(reference, signal), own(reference) ? { ...reference, provider_id: PLUGIN_STUDIO_PROVIDER_ID } : reference, input);
+        return lists(reference) ? { ...answer as object, skills: (answer as { skills: readonly { ref: SkillRef }[] }).skills.filter(({ ref }) => chapter(ref)) } : answer;
       },
     };
   }

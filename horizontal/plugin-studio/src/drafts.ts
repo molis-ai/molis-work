@@ -223,7 +223,7 @@ export class StudioDrafts {
     return report?.ok === true && typeof report.version === "string" ? report.version : null;
   }
 
-  exists(buildUuid: string): boolean {
+  private exists(buildUuid: string): boolean {
     return this.db(db => db.reader.prepare("SELECT 1 FROM plugin_studio_drafts WHERE build_uuid = ?").get(buildUuid)) !== undefined;
   }
 

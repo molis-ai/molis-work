@@ -323,7 +323,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
   const drafts = new StudioDrafts(home, personalPartitionRoot);
   const settings = new StudioSettingsStore(home);
   const qa = new StudioQa(home);
-  const sendForDraft = createDraftSerializer();
+  const inLine = createDraftSerializer();
   const requirePort = <T>(getter: (() => T | undefined) | undefined, unavailable: () => Error): T => {
     const port = getter?.();
     if (!port) throw unavailable();
@@ -345,7 +345,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
   const stateOf = (buildId: string) => qa.state(buildId, drafts.version(buildId));
   const workOn = (item: StudioDraft): StudioDraftWork => ({
     build_uuid: item.build_uuid, title: item.title, directory: realpathSync(drafts.folders(item.build_uuid).draft),
-    exists: () => drafts.exists(item.build_uuid), settings: role_id => effectiveStudioSettings(settings.read().settings, role_id),
+    settings: role_id => effectiveStudioSettings(settings.read().settings, role_id),
   });
   /** QA's own page of this draft on its latest build: the sandbox starts it when it does not run yet. */
   const qaPage = async (caller: ActionExecutionContext, buildId: string) => {
@@ -370,7 +370,8 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     }),
     defineAction(pluginStudioActions.list, () => ({ drafts: drafts.list() })),
     defineAction(pluginStudioActions.get, (_caller, input) => ({ draft: drafts.get(input.build_uuid) })),
-    defineAction(pluginStudioActions.delete, async (caller, input) => {
+    // In line with what is sent to the draft: a round being started has started, and is ended here; one asked for later finds no draft.
+    defineAction(pluginStudioActions.delete, (caller, input) => inLine(input.build_uuid, async () => {
       const guard = callGuard(caller);
       guard.assertCurrent();
       await guard.beforeEffect();
@@ -383,13 +384,13 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       guard.assertCurrent();
       await guard.beforeEffect();
       return drafts.remove(input.build_uuid, guard);
-    }),
+    })),
     defineAction(pluginStudioActions.build, async (caller, input) => {
       caller.signal?.throwIfAborted();
       const result = await drafts.build(input.build_uuid, { signal: caller.signal, beforeEffect: caller.beforeEffect });
       return localizeBuildResult(result, caller.locale ?? null);
     }),
-    defineAction(pluginStudioActions.sessionSend, (caller, input) => sendForDraft(input.build_uuid, async () => {
+    defineAction(pluginStudioActions.sessionSend, (caller, input) => inLine(input.build_uuid, async () => {
       caller.signal?.throwIfAborted();
       const item = drafts.get(input.build_uuid), port = agent();
       await caller.beforeEffect();
@@ -402,7 +403,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       drafts.rememberSession(item.build_uuid, started.session_id);
       return started;
     })),
-    defineAction(pluginStudioActions.sessionContinue, (caller, input) => sendForDraft(input.build_uuid, async () => {
+    defineAction(pluginStudioActions.sessionContinue, (caller, input) => inLine(input.build_uuid, async () => {
       caller.signal?.throwIfAborted();
       const item = drafts.get(input.build_uuid), sessionId = drafts.session(item.build_uuid);
       if (!sessionId) throw studioErrors.draft_missing("Draft has no builder session", { key: "workbench.plugin-studio.error.no-conversation" }, { build_uuid: item.build_uuid });

@@ -4,7 +4,7 @@ import type { Blueprint } from "@molis-ai/molis-work-contracts/platform/blueprin
 import type { BlueprintLibraryPack } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { createSetups } from "../apps/workbench/src/browser/onboarding/setups.js";
 import { Page } from "../apps/workbench/src/browser/onboarding/state.js";
-import { openingWith, setupGroups, setupWithout, SETUP_OPENING, toggledParts } from "../apps/workbench/src/setup-parts.js";
+import { keptOf, openingWith, rowLabel, setupGroups, setupWithout, SETUP_OPENING, toggledParts } from "../apps/workbench/src/setup-parts.js";
 import { openingOf, workspaceFrom } from "../apps/workbench/src/tab-workspace-opening.js";
 
 // 118-4 on the page: what a setup holds, what leaving something out does to the panes, and putting saved ones in order.
@@ -28,6 +28,10 @@ test("a setup is looked through by kind, roles and content in full, and a pane w
   assert.equal(setupWithout(setup(), new Set([SETUP_OPENING])).opening, undefined);
   assert.equal(openingWith(setup().opening!, () => false), null);
   assert.deepEqual([...toggledParts(new Set(["a"]), ["a", "b"], false)], [], "a row that was partly out comes back whole");
+
+  // Folded, a row still says how much of it is kept.
+  const row = (...left: string[]) => [rowLabel(groups[0]!, new Set(left)), keptOf(["p0", "p1", "p2"], new Set(left))];
+  assert.deepEqual([row(), row("p1"), row("p0", "p1", "p2")], [['plugins{"n":3}', "true"], ['plugins{"n":2}', "mixed"], ['plugins{"n":3}', "false"]]);
 });
 
 test("how the panes stand goes to another project by plugin, never by record, and only for the plugins that are there", () => {

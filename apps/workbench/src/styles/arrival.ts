@@ -114,8 +114,8 @@ export const ONBOARDING_PART_STYLES = String.raw`
   .ob-layer__row > svg, .ob-layer__check svg { width: 15px; height: 15px; margin-top: 2px; }
   .ob-layer__check { display: grid; place-items: center; width: 16px; height: 16px; margin-top: 2px; border-radius: 5px; box-shadow: inset 0 0 0 1.5px var(--line-strong); }
   .ob-layer__row[aria-checked="true"] .ob-layer__check { background: var(--action); color: var(--action-ink); box-shadow: none; }
-  .ob-layer__check svg { width: 11px; height: 11px; margin: 0; }
-  .ob-layer small { display: block; color: var(--muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+  .ob-layer__check svg { width: 11px; height: 11px; margin: 0; color: inherit; }
+  .ob-layer small { display: block; white-space: pre-line; color: var(--muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
   .ob-layer__text { padding: 8px 10px; font-size: 13px; overflow-wrap: anywhere; } .ob-layer__text strong { font-weight: var(--weight-control, 500); }
   .mw-steps li.is-skipped > span { width: 7px; }
   /* The workbench in miniature fills in as things are set up. */

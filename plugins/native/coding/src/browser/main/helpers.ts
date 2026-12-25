@@ -1,7 +1,7 @@
 import type { Page } from "./page.js";
 import { t as uiText, escapeHtml, fileKindExtension, format, icon, renderAlert, renderBadge, type MwButtonOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isAbort, pluginRequest } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { type StatusMessage, showFailure, el, type Lifetime, type ReceiptLinks, type ShowReviews } from "../dom.js";
+import { type StatusMessage, showFailure, el, type Lifetime, type ShowReviews } from "../dom.js";
 import type { RunView, McpServer, SkillChoice } from "./shapes.js";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { BUILTIN_METHOD_WORDS } from "../../words.js";
@@ -444,11 +444,14 @@ export function openMethods(page: Page) {
 
 // Merged from browser/main/host.ts
 /** What the workbench's shared receipt draws (`host.receipts`, the same as the Assistant's). */
-export interface HostReceipts extends ReceiptLinks {
+export interface HostReceipts {
   line(owner: Element, turn: unknown, round?: unknown, act?: ReceiptActions): HTMLElement | null;
   tray(owner: Element, queued: readonly unknown[] | undefined, round?: unknown, act?: Pick<ReceiptActions, "withdraw">): HTMLElement | null;
   /** The words for a plan step's state, the same everywhere a step is shown. */
   step(state: string): string;
+  /** The person's words that one reply of a round was made on reading, as the conversation shows them. */
+  source(owner: Element, runId: string, readBy: string): { readonly text: string; open(): void } | undefined;
+  redraw(owner: Element): void;
 }
 
 /** A card made interactive by the Host (the shared question card): what it holds, and how to close it. */

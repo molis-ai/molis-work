@@ -318,6 +318,7 @@
     "todo.work.continue": "继续推进",
     "todo.work.failed": "没有完成",
     "todo.work.idle": "还没开始",
+    "todo.work.unnamed": "未命名的对话",
     "todo.work.moved-to": "已移到「{place}」",
     "todo.work.needs-check": "需要核对",
     "todo.work.unreadable": "读不到状态",

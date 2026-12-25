@@ -19,6 +19,11 @@ import type { Api, Card, Host, Put, Question, ReadText, RecordElement, Review, R
 const HISTORY_HEIGHT = 300;
 /** How long a name may be in an address, as it is written there: Node takes 16 KB for the whole request's head. */
 const ADDRESS_NAME_LIMIT = 8_000;
+/** What a finished round's record says became of a material it was given. */
+const USE_WORDS: Readonly<Record<NonNullable<AssistantMaterial["use"]>, string>> = {
+  cited: "workbench.assistant-source.use-cited", opened: "workbench.assistant-source.use-opened", unopened: "workbench.assistant-source.use-unopened",
+  clipped: "workbench.assistant-source.use-clipped", given: "workbench.assistant-source.use-given",
+};
 const EXPIRED_IMAGE = "workbench.assistant-conversation.image-no-longer-kept-add-again";
 const FILE_GLYPH: [RegExp, string][] = [[/\.(png|jpe?g|gif|webp|heic|svg)$/i, "image"], [/\.(csv|tsv|xlsx?)$/i, "database"], [/\.(md|markdown|txt|log)$/i, "note"],
   [/\.(js|mjs|ts|tsx|py|json|ya?ml|html?|css|sh|go|rs|java|c|cpp|sql)$/i, "code"]];
@@ -185,6 +190,8 @@ interface Options {
   reading: (reports: ReadonlyMap<string, readonly string[]>) => ReadingContext;
   /** A thing that came with a message: looked at or opened, as the person chose for this project. */
   openGiven: (subject: Subject, trigger: HTMLElement) => Promise<void> | void;
+  /** Sends a new message that asks for this material to be opened. */
+  readAgain: (material: AssistantMaterial, title: string) => void;
   when: (iso: string) => string;
   getWork: () => AssistantWork | null;
   host: Host;
@@ -319,7 +326,7 @@ function renderRoundHeader(
   node: HTMLElement, round: Round, view: View | null,
   opts: Pick<Options, "when" | "getWork" | "readText">,
   pending: ReturnType<typeof pendingMessages>,
-  attachmentChip: (material: AssistantMaterial, round: Round) => HTMLElement,
+  attachmentChip: (material: AssistantMaterial, round: Round) => HTMLElement, sayUse: (place: HTMLElement, material: AssistantMaterial) => void,
   update: boolean, opening: Round["turns"][number] | undefined, put: Put,
 ) {
   const { when, getWork, readText } = opts;
@@ -340,6 +347,9 @@ function renderRoundHeader(
       carried.replaceChildren(...shown.map(material => attachmentChip(material, round)));
       if (chosen) carried.prepend(folderReceipt(chosen, readText));
     }
+    // What became of each comes as the round ends, while the person may be reading one of them: it is said on the thing itself.
+    const places = [...carried.children].slice(chosen ? 1 : 0) as HTMLElement[];
+    shown.forEach((material, index) => sayUse(places[index]!, material));
   }
   if (update || !round.text) { if (carried) { put(carried); carried = null; } }
   else if (!round.turns.some(turn => turn.kind === "user")) {
@@ -356,6 +366,7 @@ function renderRoundHeader(
 function createAttachmentChips(
   kit: ReturnType<typeof createSideKit>, readText: ReadText,
   sources: ReturnType<typeof answerSources>, openGiven: (material: AssistantMaterial, trigger: HTMLElement) => void,
+  readAgain: (material: AssistantMaterial, title: string) => void, canAsk: () => boolean,
 ) {
   const materialGlyph = (material: Pick<AssistantMaterial, "kind" | "title" | "object">) => material.kind === "image" ? "image" : material.kind === "method" || material.kind === "capability" ? "zap" : material.kind === "selection" || material.kind === "text" ? "text"
     : material.object ? kit.objectGlyph({ subject: { kind: material.object.kind } }) : FILE_GLYPH.find(([pattern]) => pattern.test(material.title))?.[1] ?? "file";
@@ -373,9 +384,29 @@ function createAttachmentChips(
     const kindLabel = materialKindLabel(material.kind);
     if (kindLabel && !readable) chip.title = kindLabel;
     if (material.expired) { chip.classList.add("is-expired"); chip.title = globalThis.t.text(EXPIRED_IMAGE); }
-    return chip;
+    if (!mayAsk(material)) return chip;
+    const pair = el("span", "assistant-attachment-pair"); pair.append(chip);
+    return pair;
   };
-  return { materialTitle, materialGlyph, attachmentChip };
+  // Only what its owner or the platform can read again goes with a new message; pasted words are the person's to send again.
+  const mayAsk = (material: AssistantMaterial) => !material.draft && Boolean(material.reference || material.file_attachment);
+  const sayUse = (place: HTMLElement, material: AssistantMaterial) => {
+    const title = materialTitle(material), asked = place.querySelector(".assistant-attachment-again"), offer = material.use === "unopened" && mayAsk(material) && canAsk();
+    if (!offer) asked?.remove();
+    else if (!asked) {
+      const key = el("button", "assistant-attachment-again mw-btn mw-btn--link mw-btn--sm", readText("workbench.assistant-source.read-this")) as HTMLButtonElement;
+      key.type = "button"; key.setAttribute("aria-label", globalThis.t.text("workbench.assistant-source.read-this-named", { title }));
+      key.addEventListener("click", () => readAgain(material, title));
+      place.append(key);
+    }
+    const chip = place.classList.contains("assistant-attachment") ? place : place.querySelector<HTMLElement>(".assistant-attachment")!;
+    if (!material.use || chip.dataset.use === material.use) return;
+    chip.dataset.use = material.use;
+    const use = keyed(chip, "data-part", "use", () => el("span", "assistant-attachment-use")), label = chip.dataset.label ??= chip.getAttribute("aria-label") ?? "";
+    setText(use, readText(USE_WORDS[material.use]));
+    if (label) chip.setAttribute("aria-label", globalThis.t.text("workbench.assistant-source.marker", { name: label, where: use.textContent! }));
+  };
+  return { materialTitle, materialGlyph, attachmentChip, sayUse };
 }
 
 function createReplyBindings(options: Pick<Options, "terminal" | "session" | "host" | "thread" | "kit" | "getWork" | "redoWithSkills">, sources: ReturnType<typeof answerSources>, showObject: (object: Pick<AssistantWorkObject, "subject" | "title" | "open">) => void) {
@@ -463,7 +494,7 @@ export function createConversation(options: Options) {
     else if (object.open) openOnItsPage(object.open, object.title, session.view?.work.scope.project_id || "personal");
   };
   const { copyFrom, bindReviewCode, bindText, drawReply, appendReply, clearBubble } = createReplyBindings(options, sources, showObject);
-  const { materialTitle, materialGlyph, attachmentChip } = createAttachmentChips(kit, readText, sources, ({ object }, trigger) => { if (object) void options.openGiven({ kind: object.kind, id: object.id }, trigger); });
+  const { materialTitle, materialGlyph, attachmentChip, sayUse } = createAttachmentChips(kit, readText, sources, ({ object }, trigger) => { if (object) void options.openGiven({ kind: object.kind, id: object.id }, trigger); }, options.readAgain, () => !options.getWork()?.archived);
   const drawn = (node: RecordElement, html: string, handlers: InteractionClientHost, key = html) => {
     if (node.ixKey === key) return node.ix!;
     node.ix?.destroy(); node.innerHTML = html || ""; node.ixKey = key;
@@ -493,7 +524,7 @@ export function createConversation(options: Options) {
   const renderRound = (work: AssistantWork, round: Round, live = false) => {
     const node = keyed(thread, "data-round", round.run_id, () => el("section", "assistant-round")), put = placer(node);
     const { update, opening, entries, reports } = collectRoundEntries(node, round, session.view);
-    let { carried, sourcesChanged } = renderRoundHeader(node, round, session.view, options, pending, attachmentChip, update, opening, put);
+    let { carried, sourcesChanged } = renderRoundHeader(node, round, session.view, options, pending, attachmentChip, sayUse, update, opening, put);
     const run = entries.flatMap(entry => entry.turn ? [] : [entry.item]);
     let terminalPut = false;
     const parts = drawRound(round, run, options.reading(reports));

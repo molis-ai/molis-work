@@ -501,7 +501,7 @@ export const assistantRelatedAction: ActionDefinition<InferActionInput<typeof re
     output_schema: { type: "object", required: ["works"], properties: { works: { type: "array", items: { type: "object",
       required: ["work_id", "title", "state", "relation", "updated_at", "results"], properties: {
         work_id: { type: "string" }, title: { type: "string" }, state: { type: "string" }, relation: { type: "string" },
-        updated_at: { type: "string" }, results: { type: "array", items: { type: "object" } } } } } } } },
+        updated_at: { type: "string" }, acted_in: { type: "string" }, unnamed: { const: true }, results: { type: "array", items: { type: "object" } } } } } } } },
 };
 
 /** The related works with each one's results (other than the object itself); a work that cannot be read shows no results. */
@@ -526,7 +526,8 @@ export function assistantRelatedRegistration(service: () => RelatedWorksSource):
         throw new ActionError("actions.forbidden", "Plugin requested another owner’s related work", { text_key: "common.error.forbidden" });
     }
     if (caller.project_id === null) throw new ActionError("actions.project_required", "Object must be opened in its work partition", { text_key: "workbench.assistant.error.object-scope" });
-    return relatedWorks(service(), caller.project_id, object);
+    const { works } = await relatedWorks(service(), caller.project_id, object);
+    return caller.audience === "user" ? { works } : { works: works.map(work => work.unnamed ? { ...work, title: "" } : work) };
   })] };
 }
 

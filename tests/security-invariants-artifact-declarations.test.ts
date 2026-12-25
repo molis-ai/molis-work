@@ -364,8 +364,9 @@ test("RAC-415 a built-in Plugin that is not in effect declares nothing, and Goal
   const sources = () => artifactProducerSources(p.projectId, p.home);
   // Goals' declarations (its link kinds, its actions) with the pages and routes it serves left out, so a bare start redeems all it declares.
   // Its presentation goes too (batch 15): its overview opens a stage view, and with no views the Runtime rightly refuses that declaration.
+  // So does the event it hears only to read those views again: with no page to refresh, nothing would answer it.
   // Goals is the Host's own build, so the Host registers it as its own, as the Host starts it, with the prompt bodies its Manifest declares.
-  const { presentation: _shown, databases: _databases, sync: _sync, ...declared } = structuredClone(goalsManifest);
+  const { presentation: _shown, databases: _databases, sync: _sync, events: _events, ...declared } = structuredClone(goalsManifest);
   const manifest = { ...declared, ui: { locales: goalsManifest.ui.locales, contributions: [], views: [] }, routes: [] } as typeof goalsManifest;
   const report = await p.platform.start([preinstalledEntry(p.platform, { manifest, prompt_bodies: createGoalsPlugin().prompt_bodies, async start() { return { views: [], actions: (manifest.actions ?? []).map(action => ({ ...action, async handle() { return {}; } })) }; } } as PluginDefinition)]);
   assert.deepEqual(report.failed, []);

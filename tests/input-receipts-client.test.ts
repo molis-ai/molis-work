@@ -16,6 +16,7 @@ class Node {
   fire(type: string, event: object = {}) { for (const listener of this.listeners.get(type) ?? []) listener({ preventDefault() {}, stopPropagation() {}, ...event }); }
   click() { this.fire("click"); }
   focus() { this.focused++; focus.on = this; }
+  closest(selector: string): Node | null { return this.className.split(" ").includes(selector.slice(1)) ? this : this.parent?.closest(selector) ?? null; }
   contains(node: unknown): boolean { return node === this || this.children.some(child => child.contains(node)); }
   querySelectorAll(selector: string): Node[] { return selector === "button" ? this.buttons() : []; }
   scrollIntoView() { this.revealed++; }
@@ -59,14 +60,18 @@ function receipts(locale = "zh") {
   let keys = 0;
   // Observe every callback in order, including two identical announcements.
   const announcements: string[] = [];
-  const window = { molisAnnounce: (text: string) => { announcements.push(text); } };
+  const pointer = new Map<string, Array<(event: object) => void>>();
+  const window = { molisAnnounce: (text: string) => { announcements.push(text); }, setTimeout,
+    addEventListener: (type: string, listener: (event: object) => void) => { pointer.set(type, [...pointer.get(type) ?? [], listener]); } };
+  const point = (type: string, target: Node) => { for (const listener of pointer.get(type) ?? []) listener({ type, target, pointerType: "mouse" }); };
   const program = vm.runInNewContext(`(${INPUT_RECEIPTS_CLIENT_SCRIPT})`, {
-    document: { createElement: (tag: string) => new Node(tag), body, get activeElement() { return focus.on; } }, window, queueMicrotask, crypto: { randomUUID: () => `key-${++keys}` },
+    document: { createElement: (tag: string) => new Node(tag), body, get activeElement() { return focus.on; } }, window, Node, clearTimeout, queueMicrotask, crypto: { randomUUID: () => `key-${++keys}` },
   }) as (read: Translate) => { release(owner: object): void; line(owner: object, turn: Turn, round?: object, act?: Actions): Node | null; tray(owner: object, queued: object[] | undefined, round?: object, act?: Pick<Actions, "withdraw">): Node | null;
-    link(owner: object, inputId: string, first?: () => void, kind?: "about" | "origin"): Node | null; step(state: string): string };
+    link(owner: object, inputId: string): Node | null; step(state: string): string; added(owner: object, inputId: string): string;
+    source(owner: object, run_id: string, read_by: string): { text: string; open(): void } | undefined; redraw(owner: object): void };
   const ui = program(pageText(locale));
   const said = () => new Promise<string[]>(resolve => setTimeout(() => resolve(announcements.splice(0)), 0));
-  return { ui, body, said };
+  return { ui, body, said, point };
 }
 const supplement = (steer: Record<string, unknown>): Turn => ({ turn_id: "t1", kind: "user", text: "顺便把注册接口也覆盖一下", steer: { id: "steer-1", ...steer } });
 
@@ -76,7 +81,7 @@ test("RCPT-311, RC-12: the fact line says only the ledger's state", () => {
   assert.deepEqual(facts, ["已送达", "AI 已收到，等它回应", "AI 已读到", "这一轮结束时 AI 没读到，留给下一轮", "已撤回"]);
   const root = ui.line(here, supplement({ state: "read" }))!;
   assert.equal(root.all("mw-receipt__fact")[0]!.text, "AI 已读到");
-  assert.equal(root.all("mw-receipt__claimed").length, 0, "no step report names it: nothing is drawn as the AI's own words");
+  assert.equal(root.all("mw-receipt__added").length, 0, "nothing was added on reading it: the ledger's state is all there is to say");
   assert.match(root.all("mw-receipt__note")[0]!.text, /读到不代表已遵循/u, "the caveat is text, not a tooltip");
 });
 
@@ -411,98 +416,120 @@ test("RCPT-337, 3b-2c: one tray per surface that draws it, so the Assistant and 
   assert.deepEqual(await said(), [], "RCPT-337 the other surface's paint is no change in this one's count, so nothing is said twice");
 });
 
-// Stage 3d-2 (§4.5): a step's report that names a supplement, seen from both ends; the report is the AI's words.
-const board = (inputId: string) => ({ nodes: [
-  { reports: [{ note: "建好 fixture", inputs: [] }] },
-  { reports: [{ note: "已按补充改用新 fixture", inputs: [{ session_id: "s", input_id: inputId }] }] },
-  { inserted: { acceptance: "测试通过", author: { kind: "person", actor_id: "user" } }, reports: [{ note: "补了注册接口的用例", inputs: [{ session_id: "s", input_id: inputId }] }] },
-] });
-
-test("RCPT-344, 3d-2: the receipt quotes each step report that names it, under the AI's own heading, keyed as on the plan card", () => {
-  const { ui } = receipts();
-  const root = ui.line(here, supplement({ state: "read" }), { run_id: "run-1", step_board: board("steer-1") })!;
-  const claimed = root.all("mw-receipt__claimed")[0]!;
-  assert.match(claimed.text, /^AI 自己说的，Molis 没有核对步骤报告提到它S2 「已按补充改用新 fixture」插入 「补了注册接口的用例」$/u, "RCPT-344 quoted next to the AI's note heading, S2 and 插入 as the plan card keys them");
-  assert.doesNotMatch(root.text, /建好 fixture|已生效/u, "a report that does not name it is not shown, and nothing is said to have taken effect (D21)");
-  assert.equal(root.all("mw-receipt__fact")[0]!.text, "AI 已读到", "RCPT-344 a report moves no fact");
-  assert.equal(ui.line(here, supplement({ state: "read" }), { run_id: "run-1", step_board: board("steer-1") }), root);
-  assert.equal(ui.line(here, { ...supplement({ state: "read" }), turn_id: "t2", steer: { id: "steer-2", state: "read" } }, { run_id: "run-1", step_board: board("steer-1") })!.all("mw-receipt__claimed").length, 0, "no report names it: no AI heading at all");
-  const unread = ui.line(here, { ...supplement({ state: "read" }), turn_id: "t3", steer: { id: "steer-3", state: "read" } }, { run_id: "run-2" })!;
-  assert.equal(unread.all("mw-receipt__claimed").length, 0, "RCPT-344 a board not read this time is not a board with no reports: nothing is drawn");
-  const later = ui.line(here, supplement({ state: "read" }), { run_id: "run-1", step_board: { nodes: [...board("steer-1").nodes, { reports: [{ note: "又跑了一遍", inputs: [{ session_id: "s", input_id: "steer-1" }] }] }] } })!;
-  assert.equal(later, root, "the same element");
-  assert.match(later.all("mw-receipt__claimed")[0]!.text, /S4 「又跑了一遍」$/u, "RCPT-344 a new report redraws it");
-});
-
-test("RCPT-345, 3d-2: link opens a receipt this page drew, after the caller's own step, and is null when it drew none", () => {
+test("RCPT-345: link opens a receipt this page drew, and is null when it drew none", () => {
   const { ui } = receipts();
   const root = ui.line(here, supplement({ state: "read" }), { run_id: "run-1" })!;
   assert.equal(ui.link(here, "steer-9"), null, "RCPT-345 not drawn on this page (an earlier round): no button that does nothing");
-  const order: string[] = [];
-  const link = ui.link(here, "steer-1", () => order.push(`first, focus ${focus.on === root.find(node => node.tag === "summary") ? "there" : "elsewhere"}`))!;
+  const link = ui.link(here, "steer-1")!;
   assert.equal(link.text, "关于补充「顺便把注册接口也覆盖一下」");
   focus.on = null;
   link.click();
-  assert.deepEqual(order, ["first, focus elsewhere"], "the caller's step runs before the receipt opens (a dialog closes first)");
   assert.equal(root.open, true, "RCPT-345 the receipt opens");
   assert.equal(focus.on, root.find(node => node.tag === "summary"), "RCPT-345 focus lands on its summary");
-  assert.ok(ui.link(here, "steer-1"), "without a step of its own it still opens");
-  assert.equal(ui.link(here, "steer-1", undefined, "origin")!.text, "来自补充「顺便把注册接口也覆盖一下」", "RCPT-353, 3d-3: a step added for it says where it came from");
   focus.on = null;
 });
 
-// Stage 3d-4 (§4.3, D21): what the board records about the step added for a supplement, apart from what the AI says.
-const added = (state: string, extra: Record<string, unknown> = {}) => ({ nodes: [
-  { state: "succeeded", reports: [{ note: "建好 fixture", at_ms: 1, by: { kind: "session", label: "本会话" } }] },
-  { state, title: "注册接口失败路径测试", inserted: { acceptance: "测试通过", author: { kind: "person", actor_id: "user" } }, origins: [{ session_id: "s", input_id: "steer-1" }], reports: [{ note: "显示说明可以随时改写", at_ms: 2, by: { kind: "person", label: "用户" } }], ...extra },
-] });
+// 120-3: the one effect the records prove, a step the AI added to its list in the very reply that read these words.
+const listed = (steps: Record<string, Array<{ id: string; title: string; state: string }>>, opened: string[] = []) =>
+  ({ run_id: "run-1", added: (read_by: string) => steps[read_by] ?? [], openStep: (id: string) => { opened.push(id); } });
+const priced = { id: "s4", title: "写上票价 60 元", state: "进行中" };
+const other = (id: string, read_by: string) => ({ turn_id: id, kind: "user", text: "标题也短一点", steer: { id, state: "read", read_by } });
 
-// The same board with the first step's report naming the supplement, so the AI's own words sit beside the records.
-const cited = (state: string) => { const board = added(state); return { nodes: [{ ...board.nodes[0]!, reports: [{ ...board.nodes[0]!.reports[0]!, inputs: [{ input_id: "steer-1" }] }] }, board.nodes[1]!] }; };
+test("120-3: a supplement whose reply added a step names it with its state now, and opens it from the detail, never from inside the summary", async () => {
+  const { ui, said } = receipts(), opened: string[] = [];
+  const mine = supplement({ state: "read", read_by: "call-3" });
+  const root = ui.line(here, mine, listed({ "call-3": [priced] }, opened))!;
+  assert.equal(root.all("mw-receipt__added")[0]!.text, "加了一步「写上票价 60 元」 · 进行中");
+  assert.equal(root.all("mw-receipt__fact")[0]!.text, "AI 已读到", "what was read stays its own fact");
+  const summary = root.find(node => node.tag === "summary")!;
+  assert.equal(summary.buttons().length, 0, "a disclosure's summary holds no button");
+  root.button("写上票价 60 元").click();
+  assert.deepEqual(opened, ["s4"]);
+  assert.equal(ui.added(here, "steer-1"), "加了一步「写上票价 60 元」 · 进行中", "the delivery note is given the same words");
+  assert.equal(ui.added(here, "steer-9"), "", "and none for a receipt this page did not draw");
 
-test("RCPT-354, 3d-4: the step the board says was added for it is a fact of the records, said apart from what the AI says", () => {
-  const { ui } = receipts();
-  const root = ui.line(here, supplement({ state: "read" }), { run_id: "run-1", step_board: cited("not-started") })!;
-  const facts = root.all("mw-receipt__facts")[0]!;
-  assert.match(facts.text, /为它加的步骤插入「注册接口失败路径测试」 · 你加的 · 现在：等待前一步$/u, "RCPT-354 its key and title as on the plan card, that a person added it, and its state now");
-  const body = root.all("mw-receipt__body")[0]!.text;
-  assert.ok(body.indexOf("记录里的") < body.indexOf("为它加的步骤") && body.indexOf("为它加的步骤") < body.indexOf("AI 自己说的，Molis 没有核对"), "RCPT-354 the records' side is named, and the AI's side stays under its own heading");
-  assert.doesNotMatch(root.all("mw-receipt__claimed")[0]!.text, /为它加的步骤/u, "the step is not among what the AI says");
-  assert.equal(root.all("mw-receipt__fact")[0]!.text, "AI 已读到", "a step moves no fact line");
-  const later = ui.line(here, supplement({ state: "read" }), { run_id: "run-1", step_board: cited("succeeded") })!;
-  assert.equal(later, root, "the same element");
-  assert.match(later.all("mw-receipt__facts")[0]!.text, /现在：模型报告完成$/u, "RCPT-354 the state is read again; done is the model's report, not a check");
-  const alone = ui.line(here, { ...supplement({ state: "read" }), turn_id: "t2" }, { run_id: "run-2", step_board: added("running") })!;
-  assert.doesNotMatch(alone.text, /记录里的/u, "with nothing the AI said beside it, the facts need no heading");
-  assert.match(alone.all("mw-receipt__facts")[0]!.text, /现在：进行中$/u);
-  assert.equal(ui.step("blocked"), "受阻，等你决定", "RCPT-356 the same words are handed to the plan card, so one state is never named two ways");
+  assert.deepEqual(await said(), [], "the first paint says nothing");
+  assert.equal(ui.line(here, mine, listed({ "call-3": [{ ...priced, title: "写上票价 80 元", state: "已完成" }] })), root, "the same element");
+  assert.equal(root.all("mw-receipt__added")[0]!.text, "加了一步「写上票价 80 元」 · 已完成", "a step renamed or moved on reads as it is now");
+  assert.deepEqual(await said(), [], "a step moving on is not news about the supplement");
 });
 
-test("RCPT-355, 3d-4: only what the board records is shown; nothing is worked out from report times or order", () => {
-  const { ui } = receipts();
-  const root = ui.line(here, supplement({ state: "read" }), { run_id: "run-1", step_board: added("running", { inserted: undefined, title: undefined }) })!;
-  assert.match(root.all("mw-receipt__facts")[0]!.text, /为它加的步骤S2 · 现在：进行中$/u, "RCPT-355 no title, not marked as a person's: neither is said");
-  assert.doesNotMatch(root.text, /版|14:|加入|已生效/u, "RCPT-355 no board version, no time it was added, and nothing said to have taken effect");
-  const other = ui.line(here, { ...supplement({ state: "read" }), turn_id: "t2", steer: { id: "steer-2", state: "read" } }, { run_id: "run-1", step_board: added("running") })!;
-  assert.doesNotMatch(other.text, /为它加的步骤/u, "a step added for another supplement is not this one's");
-  const unread = ui.line(here, { ...supplement({ state: "read" }), turn_id: "t3" }, { run_id: "run-3" })!;
-  assert.doesNotMatch(unread.text, /为它加的步骤/u, "a board not read this time shows no step");
+test("120-3: a step added is said once when it appears; what was not read, or read by a reply that added nothing, names none", async () => {
+  const { ui, body, said } = receipts(), steps: Record<string, Array<typeof priced>> = {};
+  const round = listed(steps), root = ui.line(here, supplement({ state: "read", read_by: "call-3" }), round)!;
+  body.append(root);
+  assert.equal(root.all("mw-receipt__added").length, 0);
+  steps["call-3"] = [priced];
+  ui.redraw(here);
+  assert.equal(root.all("mw-receipt__added")[0]!.text, "加了一步「写上票价 60 元」 · 进行中", "the board moved: what is drawn is read again");
+  assert.equal((await said()).filter(text => /加了一步/u.test(text)).length, 1);
+  ui.redraw(here);
+  assert.deepEqual(await said(), [], "drawn again, it is not said again");
+  for (const state of ["received", "applied", "unread", "withdrawn"]) {
+    const line = ui.line(here, { ...supplement({ state, read_by: "call-3" }), turn_id: state, steer: { id: state, state, read_by: "call-3" } }, round)!;
+    assert.equal(line.all("mw-receipt__added").length, 0, `${state}: nobody read it, so no step came of reading it`);
+  }
+  assert.equal(ui.line(here, other("late", "call-9"), round)!.all("mw-receipt__added").length, 0, "another reply's steps are not this one's");
+  assert.equal(ui.line(beside, supplement({ state: "read", read_by: "call-3" }), { run_id: "run-1" })!.all("mw-receipt__added").length, 0, "a page that shows no list names no step");
 });
 
-test("RCPT-366, 3d-4: a step a person holds is said as their own mark, never as the model's report", () => {
-  const { ui } = receipts();
-  const now = (turn: string, state: string, owner?: object) => ui.line(here, { ...supplement({ state: "read" }), turn_id: turn }, { run_id: turn, step_board: added(state, owner ? { owner } : {}) })!
-    .all("mw-receipt__facts")[0]!.text.split(" · 现在：").at(-1);
-  assert.deepEqual([now("model-done", "succeeded", { kind: "session" }), now("model-failed", "failed"), now("mine-done", "succeeded", { kind: "person" }), now("mine-failed", "failed", { kind: "person" })],
-    ["模型报告完成", "模型报告失败", "你标记完成", "你标记失败"], "RCPT-366 the model's report and the person's mark read apart, as on Coding's plan card");
-  assert.equal(now("mine-running", "running", { kind: "person" }), "进行中", "a step the person holds but has not ended reads as any running step");
-  const root = ui.line(here, supplement({ state: "read" }), { run_id: "run-1", step_board: added("succeeded") })!;
-  ui.line(here, supplement({ state: "read" }), { run_id: "run-1", step_board: added("succeeded", { owner: { kind: "person" } }) });
-  assert.match(root.all("mw-receipt__facts")[0]!.text, /现在：你标记完成$/u, "RCPT-366 who ended it is part of what is redrawn");
-  // The word is picked by a dynamic key (`L(mine && MARK[state] || STEP[state])`), so the translation gate cannot see a missing English entry: draw each mark.
-  const english = (state: string) => receipts("en").ui.line(here, supplement({ state: "read" }), { run_id: "run-1", step_board: added(state, { owner: { kind: "person" } }) })!.all("mw-receipt__facts")[0]!.text;
-  assert.match(english("succeeded"), / · now: You marked it done$/u, "RCPT-366 the person's mark of done has its English");
-  assert.match(english("failed"), / · now: You marked it failed$/u, "RCPT-366 the person's mark of failed has its English");
+test("120-3: several steps are counted after the first and all listed; words read together say so, since either may be why", () => {
+  const { ui, body } = receipts(), round = listed({ "call-3": [priced, { id: "s5", title: "通知志愿者", state: "未开始" }] });
+  const root = ui.line(here, supplement({ state: "read", read_by: "call-3" }), round)!;
+  assert.equal(root.all("mw-receipt__added")[0]!.text, "加了「写上票价 60 元」等 2 步");
+  root.button("通知志愿者");
+  assert.doesNotMatch(root.text, /一起读到/u);
+  assert.equal(ui.source(here, "run-1", "call-3")!.text, "来自补充「顺便把注册接口也覆盖一下」");
+  const second = ui.line(here, other("steer-2", "call-3"), round)!;
+  body.append(root, second);
+  ui.redraw(here);
+  for (const one of [root, second]) assert.match(one.text, /和另外 1 条是一起读到的，步骤不一定都因为这一条。/u);
+  assert.equal(ui.source(here, "run-1", "call-3")!.text, "来自补充「顺便把注册接口也覆盖一下」等 2 条", "the step's own place does not pin it on the first");
+  assert.deepEqual([ui.source(here, "run-2", "call-3"), ui.source(here, "run-1", "call-9"), ui.source(beside, "run-1", "call-3")], [undefined, undefined, undefined], "another round, another reply and another surface have none");
+  focus.on = null;
+  ui.source(here, "run-1", "call-3")!.open();
+  assert.equal(root.open, true);
+  assert.equal(focus.on, root.find(node => node.tag === "summary"));
+  focus.on = null;
+});
+
+test("120-3: what a list already held when it was first read is no news, nor is a conversation shown again", async () => {
+  const { ui, body, said } = receipts();
+  let steps: Array<typeof priced> | undefined;
+  const round = { run_id: "run-1", added: () => steps }, mine = supplement({ state: "read", read_by: "call-3" });
+  const root = ui.line(here, mine, round)!; body.append(root);
+  steps = [priced]; ui.redraw(here);
+  assert.equal(root.all("mw-receipt__added").length, 1);
+  assert.deepEqual(await said(), [], "an old conversation opened: its board came after its words, and nothing just happened");
+  // Another conversation takes the surface: its board says nothing of the words put away, and they come back unsaid.
+  root.remove(); steps = []; ui.redraw(here);
+  assert.equal(root.all("mw-receipt__added").length, 1, "one that is not on show keeps what it said");
+  steps = [priced]; body.append(ui.line(here, mine, round)!);
+  assert.deepEqual(await said(), []);
+});
+
+// The browser sends a click only when a press and its release reach the same element, and a round under way moves its steps at any time.
+test("120-3: a receipt pressed as its step moves on is drawn again only once the press is over, and then as things stand", async () => {
+  const { ui, body, point } = receipts();
+  let state = "未开始";
+  const round = { run_id: "run-1", added: () => [{ id: "s1", title: "改失败提示", state }], openStep() {} };
+  const root = ui.line(here, supplement({ state: "read", read_by: "call-3" }), round)!; body.append(root);
+  const summary = root.children[0], pressed = root.all("mw-receipt__added")[0]!;
+  const reads = () => root.all("mw-receipt__added")[0]!.text, over = () => new Promise(resolve => setTimeout(resolve, 5));
+  point("pointerdown", pressed);
+  for (state of ["正在做", "已完成"]) ui.redraw(here);
+  assert.equal(root.children[0], summary, "what is pressed is still there for the release");
+  point("pointerup", pressed); point("click", pressed); await over();
+  assert.equal(reads(), "加了一步「改失败提示」 · 已完成");
+  assert.equal(root.children.filter(child => child.tag === "summary").length, 1);
+  // A press anywhere else holds nothing back.
+  point("pointerdown", body); state = "失败"; ui.redraw(here);
+  assert.equal(reads(), "加了一步「改失败提示」 · 失败");
+});
+
+test("RCPT-356: a plan step's state is worded once for the receipt and the plan card, in every language", () => {
+  assert.equal(receipts().ui.step("blocked"), "受阻，等你决定");
+  for (const locale of ["zh", "en", "ja"]) assert.doesNotMatch(["not-started", "ready", "running", "waiting", "succeeded", "failed", "cancelled", "blocked", "needs-reconciliation"].map(receipts(locale).ui.step).join(), /common\./u);
 });
 
 // The receipt is kept per surface, like the tray: the Assistant showing a round Coding runs, beside the Coding page.

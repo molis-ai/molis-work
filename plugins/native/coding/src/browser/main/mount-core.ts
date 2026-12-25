@@ -47,7 +47,7 @@ function emptyState(readText: Page["readText"]): Omit<State, "ports" | "follow" 
     choiceDialogs: ["workspace", "goal", "writer-directories", "method", "mcp", "character", "delegate"], composerDrawn: "", composerSending: false, composerSendingSessions: new Set(),
     configurations: new Map(), creating: false, creatingCharacterSession: false, current: "", dialogueOffset: 0,
     directoryClaimed: false, directoryGroups: new Map(), directoryRows: new Map(), earlierFingerprint: "", earlierRuns: [],
-    freshRuns: new Set(), freshSentText: new Set(),
+    freshRuns: new Set(), memoryFollowed: "", freshSentText: new Set(),
     generation: 0, goalChoice: null, goalCursor: null, goalReading: 0, goalRows: [], goalSaving: false, goalTicket: 0,
     indexSignature: "", intent: "discuss", intents: [], indexed: [], itemTicket: 0, lastData: null, lastRun: null, live: null, liveCuts: 0, loading: false, readAgain: false, reading: Promise.resolve("gone"),
     materialSelections: new Map(), materialTicket: 0, mcpSourceChoices: [], mcpSourceSelections: new Map(),

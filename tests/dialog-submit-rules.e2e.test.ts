@@ -9,6 +9,7 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { EDITOR_POPOVER, walkLayers } from "./fixtures/layer-walk.js";
 import { OVERLAY_BEFORE, OVERLAY_OPEN } from "./fixtures/overlay-audit.js";
 import { TITLES, seedLongChinese, writeLongChinese } from "./fixtures/chinese-walk.js";
+import { untilPasses } from "./fixtures/until-passes.js";
 
 // specs/visual-ui-experience §adaptive-focus (VUX-29), the part that is about dialogs. Every dialog the project page and the
 // plugins open is reached the way a person reaches it (tests/fixtures/layer-walk: a create, rename or delete button, a menu's
@@ -150,7 +151,12 @@ async function readDirect({ command, sessionId, navigate, origin, waitFor: shell
     if (index === 0) {
       const back = '[data-expanded="true"] .plugin-stage-back';
       await waitFor(`${visible} || document.querySelector(${JSON.stringify(back)})?.checkVisibility() === true`, 15_000);
-      if (!await evaluate(visible)) await view.click(back);
+      // The list can stand there for a moment before the record that was open comes back over it.
+      await untilPasses(async () => {
+        if (!await evaluate(visible)) await view.click(back);
+        await waitFor(visible, 2_000);
+        assert.ok(await view.point(selector));
+      }, { timeout: 45_000 });
     }
     await waitFor(visible, 15_000);
     const point = await view.point(selector).catch(() => null);

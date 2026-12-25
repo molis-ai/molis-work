@@ -142,7 +142,8 @@ function judgeMemoryOperation(caller: AgentMemoryCaller, request: Request, state
   // An entry accepted for forgetting takes no new change, and no read may return it while its cleanup is pending; the person's
   // management reads and the delete itself still reach it. A read naming nothing goes on for all the others: what it finds is
   // checked one by one (`MemorySelection.readable`, the memory service's own listing).
-  if (operation !== "delete" && !(operation === "manage-read" && managing || erasingRead) && request.refs?.length) {
+  // A deleted project is taken off one that may still be taken back.
+  if (operation !== "delete" && !(operation === "manage-read" && managing || erasingRead || state.deletion && operation === "save") && request.refs?.length) {
     const phase = state.owner.forgettingPhase();
     if (request.refs.some(ref => reading ? phase.cleanupPending(ref.id) : (["memory", "memory-candidate"] as const).some(kind => phase.isForgotten(kind, ref.id)))) return operation === "read" ? withheld : deny;
   }

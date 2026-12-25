@@ -1,5 +1,5 @@
 import { ROUND_CLICKS } from "./click-round.js";
-import { controls, status, api, shut, confirmRules, sessionPath, type ClickRule } from "./helpers.js";
+import { controls, status, api, shut, confirmRules, memoryOf, sessionPath, type ClickRule } from "./helpers.js";
 import type { Page } from "./page.js";
 import { showFailure, sessionTitle } from "../dom.js";
 import { loadGoals, openGoals, renderGoalPreview, loadArtifacts, renderGoalFace, readCheckpoints, readRecovery, renderArtifacts, closeProgress, openProgress } from "./goals.js";
@@ -167,7 +167,7 @@ export const NAVIGATION_CLICKS: readonly ClickRule[] = [
   }],
   // What this session was given and noted is the platform's block beside it.
   ["[data-coding-memory-open]", ({ host, s }) => { if (s.current) host.messages.send({ type: "molis:side-open", tab: "memory", focus: true,
-    target: { view: "round", session: { kind: "coding", id: s.current, project_id: host.projectId(), plugin_id: CODING_PLUGIN_ID } } }); }],
+    target: memoryOf(host, s.current) }); }],
   ["[data-coding-face]", openFace],
   ["[data-tasks-glance]", showBoard],
   ["[data-coding-record-path] [data-record-tab]", page => backToTalk(page)],

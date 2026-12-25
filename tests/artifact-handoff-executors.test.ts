@@ -425,7 +425,6 @@ test("BL-1034 observedOffers negative cache invalidates on model, directory, con
 
 test("BL-1034 real isolated Home: opening artifact detail does not eagerly start a deferred external executor, excludes broken state readers, and reflects mid-session removal", { timeout: 90_000 }, async t => {
   const homeDir = await mkdtemp(join(tmpdir(), "molis-bl1034-home-"));
-  t.after(() => rm(homeDir, { recursive: true, force: true }));
 
   let projectId = "";
   let versionUuid = "";
@@ -457,6 +456,8 @@ test("BL-1034 real isolated Home: opening artifact detail does not eagerly start
 
   // Phase 2: Reopen the same Home cleanly so deferred plugins register via startOnFirstUse (129-1) without loading workers.
   const reopened = await openTestHome(t, { homeDirectory: homeDir });
+  // After the Host's own cleanup, which was registered first.
+  t.after(() => rm(homeDir, { recursive: true, force: true }));
   const detailUrl = `${reopened.origin}/projects/${projectId}/artifacts/versions/${versionUuid}`;
   const firstDetail = await fetch(detailUrl, { headers: { "accept-language": "en", "x-molis-work-fragment": "artifact-workbench" } });
   assert.equal(firstDetail.status, 200);

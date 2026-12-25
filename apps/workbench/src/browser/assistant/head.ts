@@ -11,11 +11,10 @@ import type { createLayout, createStrip } from "./strip.js";
 import type {
   Api, Display, Host, LineEvent, Put, ReadText, Round, Selection, Session, Starter, Store, Subject, View, WaitingRow,
 } from "./types.js";
+import { WORK_HASH, workHash } from "./work-hash.js";
 import { represented } from "./work-stream.js";
 
-// Keep the destination in the fragment, out of request logs and referrers.
 // Only a work found in the receiving page's own authorized list may open.
-const WORK_HASH = "#assistant-work=";
 export function requestedWork() {
   if (!location.hash.startsWith(WORK_HASH)) return;
   const id = new URLSearchParams(location.hash.slice(1)).get("assistant-work");
@@ -25,7 +24,7 @@ export function requestedWork() {
 
 export function workLink(id: string, styles: string, pick: () => void) {
   const link = el("a", styles);
-  link.href = location.pathname + WORK_HASH + encodeURIComponent(id);
+  link.href = location.pathname + workHash(id);
   link.rel = "noopener";
   link.addEventListener("click", event => {
     if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;

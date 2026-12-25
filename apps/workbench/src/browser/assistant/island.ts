@@ -1,7 +1,7 @@
 import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_WORK_STATE_TRAITS, type AssistantSendInput, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { openSide as openMemory } from "../memory/open.js";
+import { followSide as followMemory, openSide as openMemory } from "../memory/open.js";
 import { createNotifications } from "../notifications/state.js";
 import { createAttentionObjects } from "./attention-objects.js";
 import { watchAutomationOffers } from "./automation-offers.js";
@@ -168,7 +168,11 @@ function createViewLifecycle(
   const adoptView = (workId: string, next: View, surfaceProblem = false) => {
     if (session.curId !== workId || session.signal.aborted || next.work.work_id !== workId) return false;
     if (callbacks.streaming()) {
-      if (surfaceProblem && next.problem && (!session.view || (session.view.work.work_id === workId && session.view.work.revision <= next.work.revision && session.view.rounds.length <= next.rounds.length && (session.view.problem || session.view.rounds.at(-1)?.awaiting_input.some(q => q.parked))))) {
+      const shown = session.view, parked = shown?.rounds.at(-1)?.awaiting_input.some(q => q.parked);
+      // The stream can be ahead of the answer to the person's own press. It only says that the next round has not begun; why comes with
+      // that answer, and holds until one begins.
+      const waits = shown && (shown.work.revision <= next.work.revision ? shown.problem || parked : shown.problem && !parked);
+      if (surfaceProblem && next.problem && (!shown || (shown.work.work_id === workId && shown.rounds.length <= next.rounds.length && waits))) {
         const problem = viewProblem(next.problem); transientProblem = { work: workId, rounds: next.rounds.length, problem }; session.problem = problem; callbacks.render();
       }
       return true;
@@ -255,7 +259,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const showWork = async (id: string | null, about: string | null = null) => {
     if (id && !about) about = session.eventTabs.find((one) => heading.aboutEvent(one.subject)?.work_id === id)?.key || null;
     recipients.closeSendTo(false); choices.closeRolePicker(); renderer.resetPages(); records.reset(); reading.leave(); conversation.reset();
-    session.curEvent = about; session.curId = id; remember(); session.problem = null; lifecycle.clearTransient(); session.view = null; targeting.pendingChar = undefined;
+    session.curEvent = about; session.curId = id; followMemory(id ? { view: "round", work_id: id } : { view: "round", none: "assistant" }); remember(); session.problem = null; lifecycle.clearTransient(); session.view = null; targeting.pendingChar = undefined;
     follower.stop(); if (!layout.spacious()) display.drawerOpen = false;
     thread.querySelectorAll<HTMLElement>(":scope > [data-round], :scope > [data-withdrawn], :scope > .assistant-problem").forEach((node) => node.remove());
     thread.querySelectorAll<HTMLElement>(":scope > [data-review]").forEach(conversation.removeReview);

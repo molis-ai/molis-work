@@ -270,6 +270,8 @@ export interface SideRequest {
   target?: unknown;
   focus?: boolean;
   close?: boolean;
+  /** What the work in front is now about: told to the block when it is in sight, which goes along if it stood beside that work. Opens nothing. */
+  follow?: boolean;
 }
 export interface MenuEntry {
   key: string;

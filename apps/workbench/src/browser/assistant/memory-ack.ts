@@ -22,7 +22,7 @@ export function memoryAck(activity: readonly AssistantActivity[], view: Pick<Vie
     if (back || change.state === "undone" || change.now === null) return [`<div class="memory-ack"><span>${escapeHtml(say("workbench.memory-page.ack-undone"))}</span>${back ? button(say("workbench.memory-page.ack-again"), "again", change.change_id, "ghost") : ""}</div>`];
     const { now = change.spaces, change_id } = change, everywhere = now.includes(MEMORY_EVERYWHERE);
     const where = everywhere ? say("workbench.memory-page.ack-everywhere") : now.includes(PERSONAL_SPACE_PROJECT_ID) ? say("workbench.memory-page.ack-personal")
-      : now.length === 1 && project ? say("workbench.memory-page.ack-project", { project }) : say("workbench.memory-page.ack-projects", { count: now.length });
+      : project && now.length === 1 && now[0] === view?.work.scope.project_id ? say("workbench.memory-page.ack-project", { project }) : say("workbench.memory-page.ack-projects", { count: now.length });
     return [`<div class="memory-ack"><span>${escapeHtml(where)}</span>${button(say("workbench.memory-page.ack-show"), "show", change_id)}${everywhere ? "" : button(say("workbench.memory-page.ack-everywhere-do"), "everywhere", change_id)}${KEPT.has(change.kind) || change.undoable ? button(say("common.control.undo"), "undo", change_id, "ghost") : ""}</div>`];
   }).join("");
 }
@@ -48,6 +48,8 @@ export function memoryAnswers({ session, host, reload: reread }: Ports) {
     await reload();
   };
   return { takeBack, keepAfterAll, listen(root: HTMLElement, signal: AbortSignal): void {
+    // Changed on the memory page or in the block beside the conversation, the line under the answer says what is so now.
+    document.addEventListener("molis-work:memory-changed", event => { if ((event as CustomEvent<{ from?: string }>).detail?.from === "memory" && session.view?.memory_changes?.length) void reread(); }, { signal });
     root.addEventListener("click", event => {
       const pressed = (event.target as Element).closest<HTMLButtonElement>("[data-memory-ack]"), change = pressed && session.view?.memory_changes?.find(one => one.change_id === pressed.dataset.memoryChange);
       if (!pressed || !change?.memory_id) return;

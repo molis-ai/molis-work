@@ -1,6 +1,6 @@
 {
   "revision": "d233ba1eec50317ebaf5cd56f9b99e72e3ef4d4e",
-  "generatedAt": "2026-12-25T04:39:48Z",
+  "generatedAt": "2026-12-25T04:45:11Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -10151,6 +10151,10 @@
     {
       "number": 4034,
       "title": "124-6 审查修正：认可来源不冲掉没存的字，转换的名字按界面语言"
+    },
+    {
+      "number": 4035,
+      "title": "网关工具的参数只声明对象和数组，MiniMax-M4 能一次传对嵌套参数"
     }
   ]
 }

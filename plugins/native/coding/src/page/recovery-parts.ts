@@ -16,7 +16,7 @@ import {
   type MwEnvCheckRowOptions,
   t as uiText,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { CodingEnvironmentFacts, CodingEnvironmentReadiness } from "../executor.js";
+import type { CodingEnvironmentFacts, CodingEnvironmentReadiness } from "../git-actions.js";
 
 export type CodingBoardProgressSummary = AgentStepProgressSummary;
 

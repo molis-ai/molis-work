@@ -4,7 +4,9 @@ import { join } from "node:path";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunRef, AgentRunView, AgentSubagentConversation, AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import { finishSteps } from "./fixtures/board-report.js";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openCharacters } from "./fixtures/characters-store.js";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
@@ -37,6 +39,7 @@ test("a role Coding's AI chose works in a conversation of its own, asks the pers
   people.close();
   await writeFile(join(f.directory, "NOTES.md"), "2.5\n");
   const { session } = (await f.call<{ session: { session_id: string } }>(projectId, sessions, {})).body, at = `${sessions}/${session.session_id}`;
+  assert.equal((await f.call(projectId, at, { title: "Release 2.5" }, "zh", "PATCH")).status, 200);
   const started = await f.call<{ run: { ref: AgentRunRef } }>(projectId, `${at}/runs`, { task: "PREPARE_THE_RELEASE", intent: "execute", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
   assert.equal(started.status, 200, JSON.stringify(started.body));
   const { ref } = started.body.run;
@@ -50,6 +53,12 @@ test("a role Coding's AI chose works in a conversation of its own, asks the pers
   const conversation = `${at}/runs/${ref.run_id}/subagents/${child.subagent_id}/conversation`;
   const asked = await until(async () => { const { body } = await f.call<AgentSubagentConversation>(projectId, conversation); return body.questions?.length ? body : undefined; });
   assert.deepEqual(part[0]!.tools!.map(tool => tool.name).filter(name => ["read", "write", "edit", "run-command", "delegate-work", "check-delegated-work"].includes(name)), ["read"], "the role's tools that the round has too, and none to hand on with");
+  // The person is told of it where they look for what waits on them, in Coding's name, and it opens the conversation that handed it out.
+  const waiting = async () => (await f.call<{ notifications: PersonNotifications }>(projectId, "/api/attention")).body.notifications.items.filter(one => one.waits);
+  const [notice] = await until(async () => { const items = await waiting(); return items.length ? items : undefined; });
+  assert.deepEqual([notice!.from, notice!.open?.surface, notice!.open?.id, notice!.work_id], ["Coding", builtinPluginUuid("coding"), session.session_id, undefined]);
+  assert.equal((await f.call(projectId, `${sessions}/${notice!.open!.id}`)).status, 200, "Coding's page knows it by that");
+  assert.deepEqual([notice!.open!.title, "args" in notice!.text && notice!.text.args], ["Release 2.5", textArgs({ title: "Release 2.5" })], "by the name the person gave it");
   const [question] = asked.questions;
   const answered = await f.call<AgentSubagentRequestResult>(projectId, conversation, { kind: "answer", request_id: "says-25", child_run: child.child_run, pending_id: question!.pending_id, pending_revision: question!.pending_revision, text: "2.5, please" });
   assert.equal(answered.status, 200, JSON.stringify(answered.body));
@@ -58,6 +67,7 @@ test("a role Coding's AI chose works in a conversation of its own, asks the pers
   const next = await until(async () => { const { runs } = await read(); return runs.length === 2 && runs[1]!.ended_at ? runs[1] : undefined; });
   assert.equal(next.phase, "completed", next.stop_reason);
   assert.ok(back.length, "what the role found opens the round that goes on");
+  assert.deepEqual(await waiting(), [], "answered, it waits no more");
 });
 
 test("a Coding conversation is not put away while a role still works for it; the part stopped, it is, and no round of it starts", { timeout: 180_000 }, async t => {

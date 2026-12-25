@@ -80,6 +80,8 @@ export interface SendIntent { submission_id?: string; schedule_label?: string; r
    * checks), words sent to a running round, or a plugin executor's call. From then on its effect may stand even if the answer is lost.
    */
   handed?(): void;
+  /** It came back refused with nothing started: it never left after all. */
+  unsent?(): void;
   /** An existing round acknowledged the input. A closing page can no longer change this outcome. */
   delivered?(runId: string, outcome: RoundInputOutcome): void;
   /**

@@ -21,8 +21,8 @@ export type AutoNote =
   | { readonly kind: "cut"; readonly at: string }
   /** What it watched was deleted. */
   | { readonly kind: "gone"; readonly at: string }
-  /** It and the named workflow set each other off. */
-  | { readonly kind: "loop"; readonly at: string; readonly workflow_id: string; readonly title: string };
+  /** It and the named workflow set each other off; none is named when it was another plugin that changed what this one watches because of what this one did. */
+  | { readonly kind: "loop"; readonly at: string; readonly workflow_id?: string; readonly title?: string };
 
 /** One thing the person agreed to: what it is, and on which way it is done. `says` is for showing what was added since. */
 export interface Agreed { readonly line: string; readonly step_id?: string }

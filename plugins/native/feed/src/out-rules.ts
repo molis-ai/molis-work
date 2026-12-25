@@ -142,7 +142,9 @@ export function feedOutRuleMatches(rule: FeedOutRuleRecord, item: FeedItemRecord
   if (source_id && item.source_id !== source_id) return false;
   if (source_kind && item.source_kind !== source_kind) return false;
   if (!contains) return true;
-  const haystack = [item.title, item.summary, item.body ?? "", ...item.tags, ...item.attachments.map(attachment => attachment.name)]
+  // The person writes what they read: a mail's body is kept as Markdown, with a backslash before a mark that is only a character (`\[OPS-12]`).
+  const body = item.body ?? "", read = body.replace(/\\([!-/:-@[-`{-~])/gu, "$1");
+  const haystack = [item.title, item.summary, body, ...(read === body ? [] : [read]), ...item.tags, ...item.attachments.map(attachment => attachment.name)]
     .join("\n")
     .toLocaleLowerCase();
   return haystack.includes(contains.toLocaleLowerCase());

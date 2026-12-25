@@ -1,10 +1,12 @@
-import { showFailure, el } from "../dom.js";
+import { CODING_PLUGIN_ID } from "../../contract.js";
+import { showFailure, el, sessionTitle } from "../dom.js";
 import { t as uiText, citedLineRange, sourceList, sourcePreviews } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { reportHtml } from "../rich-text.js";
 import { enrichCode } from "./results-index.js";
+import { renderGoalFace, returnFromChange } from "./goals.js";
 import type { Page } from "./page.js";
-import { api, sessionPath, phaseRing, toInput } from "./helpers.js";
+import { api, drawComposer, following, onShow, sessionPath, phaseRing, toInput } from "./helpers.js";
 import type { ReportOutput, ReportRead, RunView, CommandReceipt, CommandRef } from "./shapes.js";
 import type { RichTextOptions } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { materialLabels } from "../../words.js";
@@ -19,8 +21,35 @@ export function closeReport(page: Page, restoreFocus = false) {
   s.reportSaving = false;
   q("[data-coding-report-reader]").hidden = true;
   turns.hidden = false;
-  if (wasOpen) s.follow.restore(s.dialogueOffset);
-  if (restoreFocus && s.reportTrigger?.isConnected) s.reportTrigger.focus({ preventScroll: true });
+  if (wasOpen && s.dialogueOffset === null) { s.follow.resume(); s.follow.pin(); }
+  else if (wasOpen) s.follow.restore(s.dialogueOffset!);
+  // Opened from the results panel where that had to make way, the report gives the keyboard to the panel's own button.
+  if (restoreFocus && s.reportTrigger?.isConnected) (s.reportTrigger.checkVisibility() ? s.reportTrigger : q("[data-coding-results-open]")).focus({ preventScroll: true });
+}
+
+/**
+ * Puts away the change reader and the results panel where the page has no room for them beside the conversation (the styles say when).
+ * Nothing written in them is lost: remarks are stored as they are typed, the panel's fields only go out of view.
+ */
+function makeRoom(page: Page) {
+  const { q, root } = page, { changeReview } = page.refs, covered = () => getComputedStyle(q("[data-coding-dialogue]")).display === "none";
+  if (changeReview.active() && covered()) { changeReview.close(); returnFromChange(page); }
+  if (root.dataset.codingResults === "true" && covered()) root.dataset.codingResults = "false";
+}
+
+/**
+ * Puts away what hides the conversation a press leads into: the session directory where only one of the two fits, the panels, then a
+ * report, which always stands over it. In this order: the conversation's place can only be put back once it is laid out. Where its own tab
+ * is not the one in front (closed, or a saved report's), that tab is brought back too.
+ */
+export function uncoverConversation(page: Page) {
+  const { host, root, s } = page, closed = !onShow(page), fromArtifact = s.reportItem;
+  root.dataset.codingDetail = "true";
+  makeRoom(page);
+  if (s.reportRun) closeReport(page);
+  s.reportItem = "";
+  if (closed) { s.sessionOnShow = true; drawComposer(page); renderGoalFace(page); }
+  if (closed || fromArtifact) host.openItem(CODING_PLUGIN_ID, s.current, sessionTitle(s.state.sessions.find(item => item.session_id === s.current)));
 }
 
 /** Whether the saved report is the session's output, and the way to make it so. */
@@ -52,7 +81,7 @@ export async function loadReportOutput(page: Page, id: string, runId: string, ti
 /** The report reader's buttons before its text is read. */
 function openReader(page: Page, save: boolean) {
   const { q, turns } = page, { s } = page;
-  if (!s.reportRun) s.dialogueOffset = turns.scrollTop;
+  if (!s.reportRun) s.dialogueOffset = following(page) ? null : turns.scrollTop;
   turns.hidden = true;
   q("[data-coding-report-reader]").hidden = false;
   q("[data-coding-latest]").hidden = true;
@@ -87,6 +116,8 @@ function drawReport(page: Page, result: ReportRead, save: boolean, id: string, r
 export async function showReport(page: Page, runId: string, save = false) {
   const { lifetime, q } = page, { changeReview } = page.refs, { s } = page;
   if (changeReview.active()) changeReview.close();
+  // The report is read where the conversation is, and the place there can only be kept while it is laid out.
+  makeRoom(page);
   const id = s.current, generationAtStart = s.generation, ticket = ++s.reportTicket;
   openReader(page, save);
   s.reportRun = runId;

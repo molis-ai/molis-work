@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
-import { advanceReadCheckGeneration } from "./action-scope.js";
+import { isSubjectReader, type PieceOfWork } from "@molis-ai/molis-work-contracts/platform/actions";
+import { advanceReadCheckGeneration, currentPluginInvocation, ledBy, outsidePluginAction, workBehind } from "./action-scope.js";
 
 import {
   eventTypeKey,
@@ -16,7 +16,6 @@ import {
 
 import type { PluginHostLifecycle } from "./lifecycle.js";
 import { eventDeliveryFailure } from "./events.js";
-import { outsidePluginAction } from "./action-scope.js";
 
 /** The installation a host event is addressed to: the one that asked for what the event reports. */
 export interface HostEventRecipient {
@@ -43,6 +42,8 @@ interface Delivery {
   revocation: number;
   /** What a broadcast's recipient must hold, declared and held in the permission service, from the type table. */
   permission: string | undefined;
+  /** The work that was going on when it was sent, and what had set that off: it goes on with what the recipient does about it, which is not told. */
+  behind: readonly PieceOfWork[];
   record: PluginEventRecord;
 }
 
@@ -184,6 +185,7 @@ export class PluginHostEvents {
       contribution,
       revocation: this.#revocations.get(pluginId) ?? 0,
       permission: type.permission,
+      behind: workBehind(currentPluginInvocation()?.caller).pieces_of_work ?? [],
       record: {
         event_id: this.#createId(),
         project_id: this.#projectId,
@@ -253,7 +255,7 @@ export class PluginHostEvents {
     try {
       const aborted = new Promise<never>((_, reject) => { abort = () => reject(pluginEventErrors.event_delivery_revoked("Host event delivery stopped", { key: "common.error.invalid" })); controller.signal.addEventListener("abort", abort, { once: true }); });
       // Checked again at the moment of dispatch, not only when queued (S-54): a recipient stopped since then gets nothing.
-      const run = Promise.resolve().then(() => { beforeEffect(); dispatched = true; return onEvent.call(contribution, structuredClone(record), context); }).then(() => undefined);
+      const run = Promise.resolve().then(() => { beforeEffect(); dispatched = true; return ledBy(delivery.behind, () => onEvent.call(contribution, structuredClone(record), context)); }).then(() => undefined);
       // Keep the real handler promise until it settles so close()/drain() never return while onEvent still runs.
       const settled = run.then(() => undefined, () => undefined);
       this.#settling.add(settled);

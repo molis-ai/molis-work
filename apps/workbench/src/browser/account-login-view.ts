@@ -169,14 +169,13 @@ export function rememberControl(form: HTMLFormElement) {
   label.append(check, document.createTextNode(readText("workbench.account.remember")));
   form.append(label);
 }
-export function markInvalid(form: HTMLFormElement, message: HTMLElement) {
+export function markInvalid(form: HTMLFormElement) {
   const input =
     form.querySelector<HTMLInputElement>("input[name=code],input[name=password]") ?? form.querySelector("input");
   if (input) {
     input.setAttribute("aria-invalid", "true");
     input.focus();
   }
-  if (message.textContent) message.prepend(mark("circle-alert"));
 }
 export function loading(form: HTMLFormElement, label: string) {
   const submit = form.querySelector<HTMLButtonElement>("button[type=submit]");

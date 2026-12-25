@@ -330,7 +330,7 @@ const MCP_TRUST_ANNOTATIONS = "mcp:trust-read-only-hint";
  * so a Manifest never grants itself one. `review:`, `surface:browser`, `vcs:run`, `workspace:read` and the like stay permissions a plugin may declare.
  */
 export const RESERVED_CAPABILITY_PREFIXES = [
-  "dir:", "local:", "asset:edit:", "asset:read:", "space:", "tool:", "action:", "mcp-tool:", MCP_TRUST_ANNOTATIONS, "exec:", "trust:", "sessions:", "operate:", "service:", "client:", "plugin:", "run:",
+  "dir:", "local:", "asset:edit:", "asset:read:", "space:", "tool:", "action:", "mcp-tool:", MCP_TRUST_ANNOTATIONS, "exec:", "trust:", "sessions:", "operate:", "service:", "client:", "plugin:", "run:", "hand:",
 ] as const;
 
 export function isReservedCapability(name: string): boolean {
@@ -432,11 +432,17 @@ export const capability = {
    */
   clientUse: "client:use",
   /**
-   * A workflow the person let run with nobody there (decision 119): a lasting allow in its project under `workflow:<id>`, recorded by the Host from
+   * A workflow the person let run with nobody there (decision 119): a lasting allow in its project under `workflow:<plugin_uuid>:<id>`, recorded by the Host from
    * the platform's own card and by nothing else. Its coverage is what that card listed (`UnattendedCoverage`): the work reaches those actions, each
    * as it was then, and never a deletion or a send. Without it nothing is asked: the workflow does not run by itself.
    */
   runsByItself: "run:by-itself",
+  /**
+   * The AI of one plugin (or the Assistant) may hand parts of its work to another plugin (115-2A 2A-3): the person's 「以后都行」 on the card that
+   * asks, a lasting allow in that project under the plugin that hands out. It is looked at right before each hand-out; withdrawn, the next one
+   * asks again and what was handed over goes on. Without it every hand-out asks (S-agent-handover).
+   */
+  handWork: (pluginUuid: string) => `hand:${pluginUuid}` as const,
   spaceUse: (partitionId: string | "all") => `space:use:${partitionId}` as const,
   /**
    * The person's switch for the Assistant to publish from the personal space into one project (batch 111-1 §4): a lasting allow under
@@ -456,13 +462,12 @@ export const capability = {
   readPredecessor: (pluginUuid: PluginUuid) => `plugin:read-predecessor:${pluginUuid}` as const,
 } as const;
 
-/** What lets AI use the side panel is asked for again before each look and act: taking it back refuses the next one and stops no turn. */
-export const isSidePanelGrant = (name: string): boolean => name === capability.sidePanel || name === capability.operateBrowser || name === capability.operateComputer;
 /**
- * What is asked for again at every use, so that taking it back refuses the next one (C-09) and stops no turn or call: the side panel, and
- * who may use the person's memories (`capability.memoryUse`, asked before each memory is handed over).
+ * What is asked for again before each use, so taking it back refuses the next one and stops no turn: using the side panel (each look and act),
+ * handing work to another plugin, and who may use the person's memories (`capability.memoryUse`, before each memory is handed over).
  */
-export const askedAtEachUse = (name: string): boolean => isSidePanelGrant(name) || name === capability.memoryUse;
+export const isAskedEachUse = (name: string): boolean => name === capability.sidePanel || name === capability.operateBrowser || name === capability.operateComputer
+  || name === capability.memoryUse || name.startsWith(capability.handWork(""));
 
 /** D-22. Require the actual switch grant, never a scope default or the settings reader's human authority. */
 export function mcpReadTrust(service: Pick<UnifiedPermissionService, "check">, scope: PermissionScope, serverId: string, identity: string) {
@@ -484,11 +489,18 @@ export function mcpActionReference(key: string): ExactActionReference | undefine
   } catch { /* A malformed grant names no action. */ }
 }
 
+/**
+ * The full name of work a plugin lets run with nobody there: `id` is the plugin's own name for it (`services.unattended`), and two plugins may use
+ * the same one. Its grant is kept, and its calls are made (`principal.workflow_id`), under this name.
+ */
+export const unattendedWorkId = (pluginUuid: PluginUuid, id: string): string => `${pluginUuid}:${id}`;
+
 /** Who is calling, as the Host signs it into the call context (C-05). Never read from input. A subagent calls as its parent. */
 export type CallPrincipal =
   | { readonly kind: "human"; readonly entry: "workbench" | "desktop" | "cli" }
   | { readonly kind: "assistant" }
   | { readonly kind: "scheduled_task"; readonly task_id: string }
+  /** Work of a plugin that the person let run with nobody there, by its full name (`unattendedWorkId`). */
   | { readonly kind: "workflow"; readonly workflow_id: string }
   | { readonly kind: "plugin"; readonly plugin_uuid: PluginUuid }
   | { readonly kind: "mcp_client"; readonly client_id: string }

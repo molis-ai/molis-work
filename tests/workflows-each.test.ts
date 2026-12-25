@@ -67,6 +67,19 @@ const who = (id: string, asks = false): Signup => ({ id, name: `人${id}`, note:
 const states = (view: RunView) => Object.fromEntries(view.items[EACH]!.map(one => [one.id, one.state]));
 const main = (view: RunView) => [view.run.state, view.run.steps.map(step => step.state)];
 
+test("a result the reader has is not sent again: only that very one, and everything else as it is", async () => {
+  const s = world(); s.people(who("1"), who("2"));
+  const { workflow } = await s.call(w.create, { title: "", steps: flow({ all: true }) as never }), { run } = await s.start(workflow.workflow_id), whole = await s.now(run.run_id);
+  const [list, , after] = whole.run.steps, named = (step: typeof list) => `${step!.step_id}@${step!.ended_at}`, read = (...have: string[]) => s.call(w.run, { id: run.run_id, have });
+  assert.deepEqual([(list!.output as { items: unknown[] }).items.length, whole.same], [2, undefined]);
+  const less = await read(named(list));
+  assert.deepEqual([less.same, "output" in less.run.steps[0]!, less.run.steps[2]!.output], [[READ], false, after!.output]);
+  assert.deepEqual({ ...less, same: undefined, run: { ...less.run, steps: less.run.steps.map((step, at) => at ? step : { ...step, output: list!.output }) } }, { ...whole, same: undefined }, "nothing else is left out");
+  assert.deepEqual(await read(`${READ}@2020-01-01T00:00:00.000Z`, "step-gone@"), whole, "another result than the reader has is sent whole");
+  // What says how many went which way changes when one of them is done again, and is always sent.
+  assert.deepEqual((await read(named(whole.run.steps[1]))).same, undefined);
+});
+
 test("the first run by hand asks what becomes of what was there before; counted as done, later runs do only what is new", async () => {
   const s = world(); s.people(who("1"), who("2", true), who("3"));
   const { workflow } = await s.call(w.create, { title: "", steps: flow() as never }), asked = await s.start(workflow.workflow_id);

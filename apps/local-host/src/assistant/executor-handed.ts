@@ -5,9 +5,10 @@ import { AGENT_ROUNDS_ALONE, queuedByPerson, type AgentContinuationStartAnswer, 
 import { isTerminalAgentPhase, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentTurnChanges } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { executorHandedActions, type ExecutorHandedRunInput, type ExecutorHandedWork, type ExecutorTaker } from "@molis-ai/molis-work-contracts/services/executor-handed";
 import { homeBinding, hostLog } from "@molis-ai/molis-work-host-base";
+import { takenFor } from "@molis-ai/molis-work-service-agent-host";
 import { withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 import { assistantErrors, assistantFailureWords } from "./assistant-errors.js";
-import { executorProviders, WorkExecutor, type ExecutorControl } from "./assistant-executor.js";
+import { executorProviders, WorkExecutor, type ExecutorControl } from "../work-executor.js";
 import { handing, handingPlugin } from "./assistant-handed.js";
 import { HOSTED_STATE } from "./assistant-hosted.js";
 import { stateOf } from "./assistant-present.js";
@@ -56,16 +57,17 @@ export interface ExecutorHandedPorts {
   readonly homeDirectory: string;
   project(id: string): Promise<LocalHostProjectReference>;
   /**
-   * The person's own client in the project, bound anew for each piece of work (S-51). `alone`: the plugin that is to begin a round on it with nobody there,
-   * which the platform tells it with that start: such a round gets nothing that is only for one the person can watch (S-surface-round).
+   * The person's own client in the project, bound anew for each piece of work (S-51). `starts`: the plugin that is to begin a round on it, and what the
+   * platform tells it with that start: whose work it is, and that nobody is there, for such a round gets nothing that is only for one the person can watch
+   * (S-surface-round).
    */
-  person(project: LocalHostProjectReference, alone?: string): BoundActionClient;
+  person(project: LocalHostProjectReference, starts?: { readonly plugin_id: string; readonly alone?: true; readonly behind?: ActionCallContext["pieces_of_work"] }): BoundActionClient;
   /** Keeps that plugin running in the project until released, starting it when it is asleep: nobody has the project open while work goes on by itself. */
   awake(project: LocalHostProjectReference, pluginId: string): Promise<{ release(): void } | undefined>;
-  /** Aborts once what the person let run with nobody there under this id is taken back (S-unattended-work); `ended` lets go of the watch. */
-  takenBack(project: LocalHostProjectReference, id: string, ended: AbortSignal): AbortSignal;
+  /** Aborts once what the person let run with nobody there under this full name (`unattendedWorkId`) is taken back (S-unattended-work); `ended` lets go of the watch. */
+  takenBack(project: LocalHostProjectReference, workId: string, ended: AbortSignal): AbortSignal;
   /** Since when they let that plugin's work run; null when they do not now. */
-  standing(project: LocalHostProjectReference, pluginId: string, id: string): string | null;
+  standing(project: LocalHostProjectReference, pluginId: string, workId: string): string | null;
   /** That plugin's conversation, in which it began `runId`, as the platform holds it; none when its rounds are not run by the platform. */
   conversation(project: LocalHostProjectReference, pluginId: string, sessionId: string, runId: string): Promise<HandedConversation | undefined>;
 }
@@ -115,12 +117,12 @@ export class ExecutorHandedWorks {
       const before = this.#find(request);
       if (before?.run_id) return { session_id: before.session_id, run_id: before.run_id };
       if (ties) up = await this.ports.awake(project, input.plugin_id);
-      const executor = await WorkExecutor.bind(this.ports.person(project, work === undefined ? undefined : input.plugin_id), input.plugin_id, controlOf(caller));
+      const executor = await WorkExecutor.bind(this.ports.person(project, { plugin_id: input.plugin_id, ...(work === undefined ? {} : { alone: true }), ...(caller.pieces_of_work ? { behind: caller.pieces_of_work } : {}) }), input.plugin_id, controlOf(caller));
       if ((await executor.state()).workspace_id !== input.workspace_id) throw assistantErrors.stale("The executor works in another folder", { key: "workbench.assistant-executor.other-folder", args: { executor: executor.provider.title } });
       await caller.beforeEffect();
       // A start that was refused leaves its empty conversation, which the next try goes on in; the person may have written in it since, or deleted it.
       const left = before?.executor === input.plugin_id ? await executor.read(before.session_id, READ_ROUNDS).catch(() => null) : null, theirs = new Set(left?.runs.map(run => run.ref.run_id));
-      const session_id = left?.session_id ?? await executor.createSession(input.title.trim());
+      const session_id = left?.session_id ?? (await executor.open(input.title.trim())).session_id;
       this.#keep(request, { executor: input.plugin_id, session_id, run_id: null }, work);
       const { material } = input;
       const run_id = await executor.start(session_id, { text: input.text }, [], undefined, material && { material_id: "handed-over", title: material.title, ...fencedMaterialText([material]) }, input.caller_tells)
@@ -307,6 +309,9 @@ const requestOf = (home: string, project_id: string, pluginId: string, runId: st
 interface Going { readonly works: ExecutorHandedWorks; readonly project: LocalHostProjectReference; readonly request: Request }
 /** What was handed over that a conversation is at work for, as of that round of it or now. Throws while the Host is only starting, or closing: nobody can say then whether it may go on. */
 async function handedIn(home: string, runtime: Pick<AgentRuntimeAdapter, "collaboration">, project_id: string, pluginId: string, { session_id, run_id }: { readonly session_id: string; readonly run_id?: string }): Promise<Going | undefined> {
+  // One another plugin took works for the round it was handed out for: the question is that one's.
+  const boards = runtime.collaboration?.boards, from = boards && await takenFor(boards, session_id, run_id);
+  if (from) return from.round && handedIn(home, runtime, project_id, from.plugin_id, from.round);
   const rounds = await runtime.collaboration?.lastStarted(session_id, run_id), request = rounds && requestOf(home, project_id, pluginId, rounds.started), works = handedWorksOf.get(home);
   if (!request) return undefined;
   if (!works) throw assistantErrors.executor_unavailable("Handed work is not served", { key: "common.error.unavailable" });

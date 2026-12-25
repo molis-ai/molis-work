@@ -45,7 +45,7 @@ export { bindObjectCopyHandler, bindObjectMoveHandler, defineObjectCopyAction, d
 export { PERSONAL_SPACE_PROJECT_ID } from "./partition-scope.js";
 export { defineItemCreateAction, defineItemNextAction, defineItemRelatedAction, isItemPartAction, parseItemPartReference, WORK_ITEM_CREATE_INPUT_SCHEMA, WORK_ITEM_CREATE_OUTPUT_SCHEMA, WORK_ITEM_NEXT_INPUT_SCHEMA, WORK_ITEM_NEXT_OUTPUT_SCHEMA, WORK_ITEM_NEXT_STEP_SCHEMA, WORK_ITEM_PARTS, WORK_ITEM_RELATED_INPUT_SCHEMA, WORK_ITEM_RELATED_OUTPUT_SCHEMA, type WorkItemCreateInput, type WorkItemCreateResult, type WorkItemNextInput, type WorkItemNextResult, type WorkItemNextStep, type WorkItemPart, type WorkItemRelatedInput, type WorkItemRelatedResult } from "./work-schedule-types.js";
 export { protocolSchemaFits } from "./search-workflow-types.js";
-export { defineWorkExecutorAction, defineWorkExecutorActions, WORK_EXECUTOR_PROTOCOL, WORK_EXECUTOR_ROLES, WORK_EXECUTOR_TELLINGS, type WorkExecutorActionOptions, type WorkExecutorCalls, type WorkExecutorMode, type WorkExecutorNews, type WorkExecutorRole, type WorkExecutorRoleContract, workExecutorRoleOf, type WorkExecutorRunControl, type WorkExecutorRunControlResult, type WorkExecutorRunStart, type WorkExecutorRunStarted, type WorkExecutorSession, type WorkExecutorSessionOpen, type WorkExecutorSessionReadInput, type WorkExecutorSessionRef, type WorkExecutorSessionUpdate, type WorkExecutorState, type WorkExecutorTelling, type WorkExecutorWorkspace } from "./work-schedule-types.js";
+export { defineWorkExecutorAction, defineWorkExecutorActions, WORK_EXECUTOR_PROTOCOL, WORK_EXECUTOR_ROLES, WORK_EXECUTOR_TELLINGS, type WorkExecutorActionOptions, type WorkExecutorCalls, type WorkExecutorMode, type WorkExecutorNews, type WorkExecutorRole, type WorkExecutorRoleContract, workExecutorRoleOf, type WorkExecutorRunControl, type WorkExecutorRunControlResult, type WorkExecutorRunStart, type WorkExecutorRunStarted, type WorkExecutorSession, type WorkExecutorSessionOpen, type WorkExecutorSessionOpened, type WorkExecutorSessionReadInput, type WorkExecutorSessionState, type WorkExecutorSessionUpdate, type WorkExecutorState, type WorkExecutorTelling, type WorkExecutorWorkspace } from "./work-schedule-types.js";
 export { ARTIFACT_DOCUMENT_INPUT_TYPE, ARTIFACT_DOCUMENT_OUTPUT_TYPE, DOCUMENT_GENERATION_MODE, DOCUMENT_GENERATION_PROTOCOL, DOCUMENT_GENERATION_REQUIREMENTS, DOCUMENT_GENERATION_ROLES, type DocumentGenerationMode, type DocumentGenerationRole, documentGenerationRoleOf, FILE_COPY_INTAKE_INPUT_TYPE, FILE_COPY_INTAKE_OUTPUT_TYPE, IMAGE_GENERATION_PROTOCOL, IMAGE_GENERATION_ROLES, type ImageGenerationRole, isArtifactDocumentAction, isFileCopyIntakeAction, WORK_ITEM_PROMOTION_PROTOCOL, WORK_ITEM_PROMOTION_ROLES, WORK_PROGRESS_CONTINUITY_PROTOCOL, WORK_PROGRESS_CONTINUITY_ROLES, type WorkItemPromotionRole, workItemPromotionRoleOf, type WorkProgressContinuityRole } from "./plugin-role-state-specs.js";
 export { actionSchemaForModel, type ActionSchema } from "./action-types-meta.js";
 
@@ -107,6 +107,9 @@ export interface ActionUserAction {
   readonly prompted_subject_id?: string;
 }
 
+/** A piece of a plugin's own work, by the plugin's name for it. `led`: not the work something is done for, but what set that work off. */
+export interface PieceOfWork { readonly plugin_uuid: string; readonly work: string; readonly led?: true }
+
 /** Supplied by the authenticated host, never taken from model/tool arguments. */
 export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSource {
   /** Host-only capture for one exact subject-state call; never business input. */
@@ -119,8 +122,11 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    * Host never reads it back from there.
    */
   readonly principal: CallPrincipal;
-  /** The pieces of work of the plugins this call came through (`PluginExecutionControl.work`), each under the plugin the Host knows it from. It grants nothing. */
-  readonly pieces_of_work?: readonly { readonly plugin_uuid: string; readonly work: string }[];
+  /**
+   * The pieces of work of the plugins this call came through (`PluginExecutionControl.work`), each under the plugin the Host knows it from, and with
+   * `led` those whose change set off the work it is for (`services.due.watch`). It grants nothing.
+   */
+  readonly pieces_of_work?: readonly PieceOfWork[];
   /** Memory read intent fixed by a protected Host entry; never copied from business/model input. Absent means task. */
   readonly memory_read_mode?: "explicit" | "task";
   /** Validated Memory HTTP command identity, separate from this request's call_id. Grants nothing; never a model argument. */

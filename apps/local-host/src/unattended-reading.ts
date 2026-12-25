@@ -41,7 +41,7 @@ export function projectContent<View extends Offered>(offered: readonly View[], p
   return { reads, apart: [...apart.values()] };
 }
 
-const unread = () => new ActionError("actions.forbidden", "Something to read in the project was not there when this work was turned on", { text_key: "workbench.unattended.error.unread" });
+const unread = () => new ActionError("actions.forbidden", "Something to read in the project was not there when this work was turned on", { text_key: "workbench.unattended.error.unread", recovery: "ask_person" });
 const missing = (plugin: PluginManifest) => new ActionError("actions.unavailable", `${plugin.name}, which this work reads from, is not available`, { text_key: "workbench.unattended.error.missing-read", text_args: { plugin: pluginDisplayName(plugin, null) } });
 
 /**

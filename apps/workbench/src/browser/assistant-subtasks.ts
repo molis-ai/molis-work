@@ -115,7 +115,7 @@ export function assistantSubtaskReviews(ports: AssistantSubtaskReviewFactories &
     };
     let update: () => void;
     if (review && record) {
-      content.className = "assistant-card assistant-review";
+      content.className = "assistant-card assistant-review"; content.dataset.followHead = "";
       const mounted = ports.work.mount(content, review, { current: () => lifetime.alive && lifetime.visible,
         decide: (decision, version) => ports.api("/works/" + encodeURIComponent(record.workId) + "/reviews/" + encodeURIComponent(review.review_id),
           { decision, version, subtask: record.binding }, lifetime.signal), refresh: () => ports.refresh(), error,
@@ -132,13 +132,8 @@ export function assistantSubtaskReviews(ports: AssistantSubtaskReviewFactories &
         permission: (trigger, reviewId, version) => openReviewPermission(trigger, reviewId, version, lifetime, route, () => ({})),
         decide: (input, signal) => ports.api(ports.sdkPath(view.target) + "/reviews/" + encodeURIComponent(input.review_id), { ...input, child_run: childRun }, signal),
         onDecision: () => { if (lifetime.alive && lifetime.visible) ports.refresh(); } });
-      update = () => {
-        if (!lifetime.alive) return;
-        // A card that waits stands alone: what was decided before is listed under it, and would push its head out of view. It is listed again once nothing waits.
-        const limit = children.get(key(view.target, view.binding))?.conversation.phase === "awaiting-review" ? 0 : 20;
-        // The list is read after the conversation was drawn and brought to its end.
-        void show(content, [{ run_id: childRun.run_id }], null, null, { limit }, { lifetime, signal: lifetime.signal }).then(() => keepLatest(content)).catch(error);
-      };
+      // The list is read after the conversation was drawn and brought to its end.
+      update = () => { if (lifetime.alive) void show(content, [{ run_id: childRun.run_id }], null, null, { limit: 20 }, { lifetime, signal: lifetime.signal }).then(() => keepLatest(content)).catch(error); };
     }
     return { update, destroy: () => lifetime.dispose() };
   };

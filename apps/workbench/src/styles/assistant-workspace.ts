@@ -351,6 +351,8 @@ export const ASSISTANT_BOARD_STYLES = /* @__PURE__ */ (() => {
   .assistant-task-record .mw-subtask__context { padding:0 18px; border:0; background:none; justify-content:flex-end }
   .assistant-task-record .mw-subtask__context:not(:has(button[data-subtask-action])) { display:none }
   .assistant-task-record .mw-subtask__thread { padding:8px 20px 16px }
+  /* The list comes newest first; a conversation ends with the newest. The card that waits stands last, in view, and what was decided before is above it. */
+  .assistant-task-record [data-subtask-detail=sdk-reviews] :is(.mw-subtask__detail-body > div:not([hidden]),.agent-review) { display:flex; flex-direction:column-reverse; reading-flow:flex-visual }
   .assistant-task-input .mw-subtask__composer { padding:0; background:none; border:0 }
   @media(max-width:760px),(pointer:coarse) {
     .assistant-board .mw-task-line:is(button),.assistant-board-glance .mw-task-glance,.assistant-board-ring { min-height:44px }

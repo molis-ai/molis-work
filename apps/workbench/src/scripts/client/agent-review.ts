@@ -512,7 +512,7 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
     if(!refs.length && !sessionId && !workspaceId && !scope?.runSession) {container.hidden=true;return;}
     try {
       const query=new URLSearchParams();if(sessionId)query.set('session_id',sessionId);if(workspaceId)query.set('workspace_id',workspaceId);refs.forEach(ref=>query.append('run_id',ref.run_id));
-      if(scope?.runSession)query.set('run_session_id',scope.runSession);if(scope?.limit!==undefined)query.set('limit',String(scope.limit && scope.limit+state.more));
+      if(scope?.runSession)query.set('run_session_id',scope.runSession);if(scope?.limit!==undefined)query.set('limit',String(scope.limit+state.more));
       const data=await read('/api/agent/reviews?'+query,undefined,control);
       if(!current(state,control) || ticket!==state.ticket || key!==state.key) return;
       container.hidden=data.reviews.length===0;

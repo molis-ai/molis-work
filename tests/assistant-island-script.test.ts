@@ -457,9 +457,7 @@ test("the subtask record submits Work and SDK decisions against the original chi
     sdkPath: (target: string) => "/sdk/" + target,
     reviews: (host: { route(path: string): string; decide(input: unknown, signal: AbortSignal): Promise<void> }) => {
       assert.equal(host.route("/read"), "/projects/p/read");
-      return async (_card: unknown, _runs: unknown, _session: unknown, _workspace: unknown, query: { limit: number }) => {
-        if (steps.push(query.limit) === 1) await host.decide({ review_id: "sdk-review", decision: "reject", version: "v2" }, lifetime.signal);
-      };
+      return async () => { await host.decide({ review_id: "sdk-review", decision: "reject", version: "v2" }, lifetime.signal); steps.push("read"); };
     },
   });
   const root = { replaceChildren: noop }, binding = { run: { run_id: "work-run" } };
@@ -478,13 +476,10 @@ test("the subtask record submits Work and SDK decisions against the original chi
   await entry.openSubtask("parent", "parent-run", "agent");
   assert.deepEqual([opened!.work_id, opened!.parent_run_id, opened!.child_id], ["parent", "parent-run", "agent"]);
   const childRun = { run_id: "agent-run", session_id: "original" };
-  const read = (phase: string) => panel.rememberSdk(opened!.child_id, { project_id: "p" }, { phase, child: { child_run: childRun } }, true);
-  const [sdkDetail] = read("awaiting-review"), sdk = panel.mount(root, { target: "agent", binding: JSON.stringify(childRun) }, sdkDetail);
-  sdk.update();
+  const [sdkDetail] = panel.rememberSdk(opened!.child_id, { project_id: "p" }, { child: { child_run: childRun } }, true);
+  panel.mount(root, { target: "agent", binding: JSON.stringify(childRun) }, sdkDetail).update();
   await new Promise<void>(resolve => setImmediate(resolve));
-  read("running"); sdk.update();
-  await new Promise<void>(resolve => setImmediate(resolve));
-  assert.deepEqual(steps, [0, "latest", 20, "latest"], "a card that waits is listed alone, and each list comes into view once it has been read");
+  assert.deepEqual(steps, ["read", "latest"], "the conversation follows its card once the card has been read");
   assert.deepEqual(decisions, [
     ["/works/child-work/reviews/work-review", { decision: "approve", version: "v1", subtask: binding }],
     ["/sdk/agent/reviews/sdk-review", { review_id: "sdk-review", decision: "reject", version: "v2", child_run: childRun }],

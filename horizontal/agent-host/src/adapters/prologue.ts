@@ -132,6 +132,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     }),
   };
   readonly sessionLifecycle?: AgentRuntimeAdapter["sessionLifecycle"];
+  readonly sessionsOf?: AgentRuntimeAdapter["sessionsOf"];
   readonly conversation?: AgentRuntimeAdapter["conversation"];
   readonly descriptor: AgentRuntimeDescriptor;
   readonly mcpLibrary?: AgentMcpLibrary;
@@ -154,6 +155,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     this.#memoryUsage = createPrologueMemoryUsage(options.memoryUsage);
     this.#store = new PrologueRunStore(runtime, options.now ?? (() => new Date()), options.approvals, this.#memoryUsage);
     if (runtime.sessions.lifecycle) this.sessionLifecycle = runtime.sessions.lifecycle;
+    if (runtime.sessions.listOf) this.sessionsOf = runtime.sessions.listOf;
     if (runtime.projectBoard) this.projectBoard = runtime.projectBoard;
     if (runtime.messages) this.messages = runtime.messages;
     if (runtime.collaboration) this.collaboration = runtime.collaboration;

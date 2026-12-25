@@ -37,6 +37,7 @@ import { AssistantHandedWorks } from "./assistant-handed.js";
 import type { HostedPorts } from "./assistant-hosted.js";
 import { AssistantScheduledWorks } from "./assistant-scheduled.js";
 import { recoveryView, stateOf } from "./assistant-present.js";
+import { TO_CONTROL } from "../work-executor.js";
 import { AssistantDispatch } from "./assistant-dispatch.js";
 import { AssistantOutcomes } from "./assistant-outcomes.js";
 import { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
@@ -192,7 +193,7 @@ export class AssistantService {
         beforeEffect, assertCurrent: access.assertCurrent,
         executor: () => this.dispatcher.executorOf(work, undefined, { control: {
           beforeEffect, assert_authority_current: access.assertCurrent,
-        } }),
+        } }, TO_CONTROL),
         runtime: async () => inputsOf((await this.ports.host()).adapter(RUNTIME)),
         cancelMemoryUse: (session_id, input_id) => {
           const source = memoryInputSource({ actor_id: this.actorId, session_id, input_id, kind: "supplement" });
@@ -215,7 +216,7 @@ export class AssistantService {
   private controlPorts(): Parameters<typeof controlAssistantWork>[2] {
     return { store: this.store, actorId: this.actorId, continuations: this.continuations, delegations: this.delegations,
       onDelayedStop: id => this.subtaskReports.kick(id),
-      host: () => this.ports.host(), executor: (work, control) => this.dispatcher.executorOf(work, undefined, { control }), latest: (host, work) => this.reads.latestRun(host, work), cancelSetups: this.ports.cancelSetups };
+      host: () => this.ports.host(), executor: (work, control) => this.dispatcher.executorOf(work, undefined, { control }, TO_CONTROL), latest: (host, work) => this.reads.latestRun(host, work), cancelSetups: this.ports.cancelSetups };
   }
 
   /** Only the committed project deletion owner calls this, including for idle and never-started works. */
@@ -352,7 +353,7 @@ export class AssistantService {
     const parent = this.delegations.parentOf(this.store.get(this.actorId, childId));
     if (!parent || parent.work_id !== binding.parent_work_id) throw assistantErrors.stale("The original delegation is no longer current", { key: "workbench.assistant-board.stale" });
     return this.workSubtasks.control(binding, input.request_id, "taken-back", caller, guarded =>
-      this.delegations.takeBack(binding, (work, control) => this.dispatcher.executorOf(work, undefined, { control }), guarded));
+      this.delegations.takeBack(binding, (work, control) => this.dispatcher.executorOf(work, undefined, { control }, TO_CONTROL), guarded));
   }
 
   /**

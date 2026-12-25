@@ -389,6 +389,11 @@ export interface AgentRuntimeAdapter {
   readOriginalInput?(ref: AgentOriginalInputRef): Promise<{ original: AgentOriginalInput; accepted_run: AgentRunRef } | undefined>;
   /** The session's standing without copying its rounds; a Runtime without it is read through readSession. */
   readSessionStatus?(session: AgentSessionRef): Promise<{ owner: AgentSessionView["owner"]; status: AgentSessionStatus }>;
+  /**
+   * The conversations this installation began for this person in this project, newest change first, by the record kept of each and not by its rounds:
+   * neither a sub-task's nor a part handed to a role nor a single call of the plugin's is among them. `damaged`: how many records could not be read well enough to say whose they are.
+   */
+  sessionsOf?(owner: AgentSessionOwner): Promise<{ sessions: ReadonlyArray<{ session_id: string; title: string; changed_at: string; archived?: true } | { session_id: string; changed_at: string; unreadable: unknown }>; damaged: number }>;
   /** True while the original start, recovery or publication still owns this session's transition. */
   sessionTransitionPending?(session: AgentSessionRef): boolean;
   /** The project's work under way, when this Runtime keeps it. */

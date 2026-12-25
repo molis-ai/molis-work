@@ -20,8 +20,11 @@ const chrome = sharedGoalChrome();
 type Browser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
 type Frame = Awaited<ReturnType<typeof pluginFrameBrowser>>;
 
-/** Resolves once the plugin's page has read something and then asked for nothing for a while: what it read is drawn by then, or waits. */
-function pageRead(t: TestContext, browser: Browser, plugin: string): () => Promise<void> {
+/**
+ * Resolves once the plugin's page has read something and then asked for nothing for a while: what it read is drawn by then, or waits.
+ * `some` false: it may also have read nothing, as when an earlier read already waits for the release and the next one for that.
+ */
+function pageRead(t: TestContext, browser: Browser, plugin: string, some = true): () => Promise<void> {
   let reads = 0, open = 0, last = Date.now();
   const watch: Parameters<typeof browser.server.on>[1] = (request: { method?: string; url?: string }, response: { on(event: "close", listener: () => void): void }) => {
     if (request.method !== "GET" || !["plugins", "stage"].some(kind => request.url?.includes(`/api/${kind}/${plugin}`))) return;
@@ -32,7 +35,7 @@ function pageRead(t: TestContext, browser: Browser, plugin: string): () => Promi
   t.after(() => { browser.server.off("request", watch); });
   return async () => {
     const end = Date.now() + 20_000;
-    while (!reads || open || Date.now() - last < 500) {
+    while (some && !reads || open || Date.now() - last < 500) {
       assert.ok(Date.now() < end, `the page reads its list again: ${reads} read, ${open} open`);
       await new Promise(resolve => setTimeout(resolve, 40));
     }
@@ -180,13 +183,11 @@ test("a button of the open mail pressed while the mail is read again does what i
   new FeedAttachments({ feed, projectId: project, sql: fromProjectConnection(feedDatabaseOf(db, project)), files: undefined, connector: undefined, materials: undefined }).views(feed.getFeedItem(project, first));
   const frame = await page.enter();
   await frame.waitFor(`document.querySelector('${entry}')?.checkVisibility()`, 30_000);
-  const settled = pageRead(t, browser, plugin);
   await frame.click(entry);
   await frame.waitFor(`document.querySelector('${ask}')?.checkVisibility()`);
-  // Opening a mail marks it read, and the page is read once more for that. One still under way would hold what comes next until the release.
-  await settled();
   const listed = `[...document.querySelectorAll('[data-feed-entry-id]')].some(row => row.textContent.includes(${JSON.stringify(SECOND)}))`;
-  const release = await hold(browser, frame, ask), read = pageRead(t, browser, plugin);
+  // Opening a mail marks it read, and the page is read again for that: this one may still be waiting for the release.
+  const release = await hold(browser, frame, ask), read = pageRead(t, browser, plugin, false);
   arrive("two", SECOND);
   notifyPluginPage(browser, plugin);
   await read();

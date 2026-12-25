@@ -398,8 +398,12 @@ export function mergeLineSlice(
 /** What the page is told of a read. The read itself is kept as it came, so that a part read of one source goes into the whole of it. */
 export function told<Read extends Partial<AttentionRead>>(read: Read): Read {
   if (!read.line) return read;
-  const { tasks, events } = toldOnce({ tasks: read.line.table.tasks, events: read.line.events }), table = { ...read.line.table, tasks };
-  return { ...read, line: { ...read.line, events, table }, ...(read.tasks ? { tasks: table } : {}) };
+  const { tasks, events } = toldOnce({ tasks: read.line.table.tasks, events: read.line.events });
+  return {
+    ...read,
+    line: { ...read.line, events, table: { ...read.line.table, tasks } },
+    ...(read.tasks ? { tasks: { ...read.tasks, tasks: toldOnce({ tasks: read.tasks.tasks, events: [] }).tasks } } : {}),
+  };
 }
 
 interface LinePatcher {

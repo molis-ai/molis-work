@@ -383,7 +383,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   const runtime: PluginRuntime = new PluginRuntime(records, executor,
     { registerIntegrations, installationChanged: changed, inProcess: options.inProcess, owners: HOST_CODE_OWNERS, ...options.home ? { notice: pluginStartNotices(options.home.directory, options.project_id) } : {}, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home?.directory)), ...consents ? { consents } : {},
       assertPresentation: manifest => assertSurfacePresentation(manifest, { db: installDb, home: options.home?.directory, projectId: options.project_id, registry: options.actions.registry }),
-      actions: options.actions, ...options.servicePermits ? { servicePermits: options.servicePermits } : {} });
+      actions: { ...options.actions, answers: (_manifest, { install_id }) => executor.answers(install_id) }, ...options.servicePermits ? { servicePermits: options.servicePermits } : {} });
   const supervisor = new PluginSupervisor(runtime, { changed,
     offered: (capabilityId, pluginId) => capabilityOffered(options.project_id, directoryHome, capabilityId, pluginId,
       reference => options.dependencyCheck?.(reference).available === true) });

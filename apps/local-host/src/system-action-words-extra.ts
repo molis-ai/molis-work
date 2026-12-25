@@ -307,6 +307,7 @@ export const SYSTEM_LIBRARY_WORDS_EXTRA: Readonly<Record<string, { readonly titl
   "platform/agent.session.recover": { title: { key: "workbench.capability-library.platform--agent-session-recover.title" } },
   "platform/agent.session.recovery": { title: { key: "workbench.capability-library.platform--agent-session-recovery.title" } },
   "platform/agent.session.unarchive": { title: { key: "workbench.capability-library.platform--agent-session-unarchive.title" } },
+  "platform/agent.sessions.list": { title: { key: "workbench.capability-library.platform--agent-sessions-list.title" } },
   "platform/agent.sessions.status": { title: { key: "workbench.capability-library.platform--agent-sessions-status.title" } },
   "platform/agent.subagents.command": { title: { key: "workbench.capability-library.platform--agent-subagents-command.title" } },
   "platform/agent.subagents.conversation": { title: { key: "workbench.capability-library.platform--agent-subagents-conversation.title" } },

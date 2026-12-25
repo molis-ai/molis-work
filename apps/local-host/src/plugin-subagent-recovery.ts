@@ -6,21 +6,27 @@ import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import { isPlatformAgent } from "./agent-definitions/builtin-agents.js";
 import type { SharedAssistantStore } from "./assistant/assistant-store.js";
 import { onwardHanded } from "./assistant/executor-handed.js";
-import { tellPart } from "./notifications/parts.js";
+import { ownAsksOver, tellPart } from "./notifications/parts.js";
 import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { onPluginChanged } from "./partition-plugin-scope.js";
+import { pluginPagesFor } from "./plugin-page-authority.js";
 import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 
 const recovery = repeatingFailure("agent-host", "plugin_subagent_recovery_failed");
 
 const dispatching = repeatingFailure("agent-host", "plugin_dispatch_failed");
 
+/** The plugin's own pages in the project read its conversations again: something of them changed that no page of its did. */
+export const conversationsChanged = (homeDirectory: string, { plugin_id, project_id }: { readonly plugin_id: string; readonly project_id: string }): void =>
+  pluginPagesFor(homeDirectory).events.invalidate({ plugin_uuid: plugin_id, provider_id: plugin_id, partition_id: project_id, current: () => true }, { topics: ["self"] });
+
 /** What the Agent of a running installation hands to roles in this project, on the Home's one budget of what runs at once (dispatch/plugin-scene.ts). `takers`: the other plugins there that take work. */
 export function bindPluginDispatches(caller: HostPluginCaller, project_id: string, homeDirectory: string, host: AgentHost, store: SharedAssistantStore, assertMayStart: () => void, authorize: () => Promise<AgentStartAuthority>, takers?: DispatchTakers): void {
   const owner = { project_id, plugin_id: caller.plugin_id, install_id: caller.install_id, actor_id: caller.actor_id }, home = store();
   if (host.dispatches(owner) || caller.signal?.aborted) return;
   host.bindDispatches(owner, new PluginDispatches(host, { owner, slots: home.dispatchSlots(LOCAL_PERSON_ACTOR_ID), failures: dispatching, assertActive: () => caller.assertActive(), assertMayStart, authorize, ...(takers ? { takers } : {}),
-    tell: (of, part, news) => tellPart(homeDirectory, owner, of, part, news),
+    tell: (of, part, news, since) => tellPart(homeDirectory, owner, of, part, news, since),
+    ...(caller.declaration.manifest.agent?.conversation?.takes_work ? { answered: { changed: () => conversationsChanged(homeDirectory, owner) } } : {}),
     onward: (round, start) => onwardHanded(homeDirectory, host.adapter("prologue"), project_id, caller.plugin_id, round, start),
     limits: () => { const { materialsPerSend, followUps } = home.preferences.budgets(LOCAL_PERSON_ACTOR_ID); return { materials: materialsPerSend, followUps }; } }, caller.signal), caller.signal);
 }
@@ -47,9 +53,10 @@ export function endPartsOfTurnedOff(home: string, host: AgentHost, takers: Dispa
   };
   const look = async (): Promise<void> => {
     try {
-      const plugins = existingPartitionPluginHost(home);
+      const plugins = existingPartitionPluginHost(home), isOff = (plugin_id: string, project_id: string) => !isPlatformAgent(plugin_id) && !plugins!.isOn(plugin_id, project_id);
+      if (plugins) ownAsksOver(home, isOff);
       if (plugins) await Promise.all((await boards.handouts.givers()).map(async owner => {
-        const off = () => !isPlatformAgent(owner.plugin_id) && !plugins.isOn(owner.plugin_id, owner.project_id);
+        const off = () => isOff(owner.plugin_id, owner.project_id);
         if (!ended.aborted && off()) await lookAt(owner, off);
       }));
       dispatching.worked("turned-off");
@@ -103,7 +110,7 @@ export function recoverPluginSubagents(caller: HostPluginCaller, host: AgentHost
         // One that works for what another plugin handed over begins only while that may still go on (S-executor-handed).
         const begun = await host.dispatches(owner)?.onward(parent_run, async () => { await port.resumeQueued!(parent_run, subagent_id, child_run, { actor_id, execution: {
           ...execution, childSlot: async () => slot,
-          assertBeforeStart: () => { execution.assertBeforeStart?.(); check(); fence(); },
+          assertBeforeStart: () => { execution.assertBeforeStart?.(); authority.assertMayStart?.(); check(); fence(); },
         } }); return true; });
         if (!begun) throw new Error("The work this sub-task is for was stopped or taken back");
         recovery.worked(key);

@@ -113,6 +113,7 @@ test("AC-22: Coding answers a typed questionnaire through the shared question ca
   // The card the Host drew is itself the element the page marks as Coding's question.
   const card = `${coding} [data-coding-question][data-ix-question]`;
   await waitFor(`Boolean(document.querySelector(${JSON.stringify(card)}))`, 60_000);
+  assert.ok(await evaluate<boolean>(`(()=>{const page=document.querySelector('[data-coding-workbench]');return page.scrollHeight<=page.clientHeight+1})()`), "the card's hidden words scroll with it: the page around the conversation is no longer for it");
   assert.equal(bodies[0]?.tools?.find(tool => tool.name === "ask-user")?.input_schema.properties.questions.items.properties.options.items.type, "object",
     "the Runtime offers the typed choice contract both surfaces draw");
   const shown = await evaluate<{ title: string; tag: string; descriptions: string[]; optional: boolean }>(`(() => { const node = document.querySelector(${JSON.stringify(card)});

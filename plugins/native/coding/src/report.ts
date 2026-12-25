@@ -3,6 +3,7 @@ import { listArg, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isRoundDirectory, materialLabels, methodLabel, explainCodingFailure, codingUsageSummary, codingGoalVersionLabel, childStepLabel, codingErrors, codingText } from "./words.js";
 import { capabilityStepName, isTerminalAgentPhase, type AgentCommandOutput, type AgentRunView, type AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { roundRequest, type CodingRunView, personalSupplement } from "./rounds.js";
+import { checkWords, roundChecks, writeCheckWords, type WriteCheck } from "./round-checks.js";
 import { activeLeafSteps } from "./active-steps.js";
 import type { ArtifactReference, ArtifactVersionRecord, FixedVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError, bindArtifactPreview, defineArtifactPreviewAction, type KeptVersionReader, bindActionHandler, defineErrorCodes, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -93,7 +94,7 @@ function literal(value: string): string {
 }
 
 export function createCodingExecutionReport(input: {
-  session_id: string; runtime_id: string; title: string; run: CodingRunView;
+  session_id: string; runtime_id: string; title: string; run: CodingRunView & { readonly write_checks?: readonly WriteCheck[] };
   commands: CodingExecutionReport["commands"];
   steps?: CodingReportSteps;
   goal?: CodingExecutionReport["goal"];
@@ -122,17 +123,14 @@ export function createCodingExecutionReport(input: {
     : `${item.name} · ${capabilityStepName(item) ?? (item.name === "compaction" ? item.target || codingText("common.agent.compaction.target") : item.target)} · ${
     codingText(item.state === "completed" ? "coding.report.doc.activity-returned" : item.ended_by === "person-declined" ? "coding.timeline.declined" : item.state === "failed" ? "coding.report.doc.activity-failed" : "coding.report.doc.activity-unknown")
   }`).join("\n");
-  const changedFiles = [...new Set(run.activity.filter(item => item.activity_kind === "file-change" && item.state === "completed" && item.target).map(item => item.target))];
-  let lastEditAt = -1, lastPassAt = -1;
-  const cmdMap = new Map(input.commands.map(entry => [entry.call_id, entry.output]));
-  run.activity.forEach((item, idx) => {
-    if (item.activity_kind === "file-change" && item.state === "completed") lastEditAt = idx;
-    if (item.activity_kind === "command") {
-      const out = cmdMap.get(item.call_id);
-      if (out && !out.timed_out && !out.cancelled && out.exit_code === 0) lastPassAt = idx;
-    }
-  });
-  const staleCheck = lastEditAt >= 0 && lastPassAt >= 0 && lastEditAt > lastPassAt;
+  const outputs = new Map(input.commands.map(entry => [entry.call_id, entry.output]));
+  // Judged as the conversation judges it, from the same receipts: what ran since the round's first change, each command by its newest run.
+  const checks = roundChecks({ ...run, activity: run.activity.map(item => {
+    const output = outputs.get(item.call_id), end = !output ? undefined : output.timed_out ? "timed-out" as const : output.cancelled ? "cancelled" as const : output.exit_code;
+    return end === undefined || end === null ? item : { ...item, command_end: end };
+  }) });
+  const changedFiles = checks.edited;
+  const checkLines = [...checks.failed, ...(checks.passed ? [checks.passed] : [])].map(check => `${check.command || codingText("coding.round.command")} · ${checkWords(check)}`).concat(writeCheckWords(checks.writes).map(one => one.text));
   const unknownCmdCount = input.commands.filter(({ output }) => !output || (!output.timed_out && !output.cancelled && output.exit_code === null)).length;
   const cancelledCmdCount = input.commands.filter(({ output }) => Boolean(output && !output.timed_out && output.cancelled)).length;
   const failedCmdCount = input.commands.filter(({ output }) => Boolean(output && (output.timed_out || (!output.cancelled && output.exit_code !== null && output.exit_code !== 0)))).length;
@@ -147,9 +145,9 @@ export function createCodingExecutionReport(input: {
     : [
         codingText("coding.report.doc.verified-counts", { count: input.commands.length, passed: passedCmdCount, failed: failedCmdCount,
           cancelled: cancelledCmdCount > 0 ? codingText("coding.report.doc.verified-cancelled", { count: cancelledCmdCount }) : "", unknown: unknownCmdCount }),
-        staleCheck ? codingText("coding.report.doc.verified-stale") : "",
         unknownCmdCount > 0 ? codingText("coding.report.doc.verified-unknown") : "",
-      ].filter(Boolean).join(" ");
+        checks.none ? codingText("coding.report.doc.verified-none-after") : "",
+      ].filter(Boolean).join(" ") + (checkLines.length ? `\n${codingText("coding.report.doc.verified-after")}\n${literal(checkLines.join("\n"))}` : "");
   const remainingSummary = [
     openSteps.length ? codingText("coding.report.doc.remaining-steps", { count: openSteps.length, steps: listArg(openSteps.slice(0, 6).map(n => n.title ?? n.id)) }) : "",
     run.awaiting_input.length ? codingText("coding.report.doc.remaining-questions", { count: run.awaiting_input.length }) : "",

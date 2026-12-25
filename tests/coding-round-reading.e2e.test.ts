@@ -1,0 +1,220 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import test, { type TestContext } from "node:test";
+import { promisify } from "node:util";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { openConversation } from "./fixtures/coding-conversation.js";
+import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+
+/**
+ * 134-5 (specs/conversation-execution-ui, CUI-25 to CUI-29): a Coding round read on the real page, from a real Host, workspace and repository. Only the
+ * model's answers are scripted; what the conversation says of a round comes from the round's own records.
+ */
+const exec = promisify(execFile), EVIDENCE = process.env.MOLIS_TURN_SHOTS;
+type Conversation = Awaited<ReturnType<typeof openConversation>>;
+async function shot({ page }: Pick<Conversation, "page">, name: string) {
+  if (!EVIDENCE) return;
+  await mkdir(EVIDENCE, { recursive: true });
+  const image = await page.command<{ data: string }>("Page.captureScreenshot", { format: "png" });
+  await writeFile(join(EVIDENCE, name + ".png"), Buffer.from(image.data, "base64"));
+}
+const node = (code: string) => ({ name: "run-command", input: { executable: "node", argv: ["-e", code] } });
+const run = (executable: string, ...argv: string[]) => ({ name: "run-command", input: { executable, argv } });
+
+/** The person answers each review as it comes: anything that names `refuse` is declined, the rest goes ahead. */
+function decide(t: TestContext, { home }: Pick<Conversation, "home">, refuse = "\0") {
+  const reviews = ensureSystemAgentService(home.host, home.home).agentHost.reviews, decided = new Set<string>();
+  const answering = setInterval(() => { for (const review of reviews.list(home.project.project_id, "pending")) if (!decided.has(review.review_id)) {
+    decided.add(review.review_id);
+    void reviews.respond({ review_id: review.review_id, version: review.reference.version, decision: JSON.stringify(review).includes(refuse) ? "reject" : "approve", actor_id: "web-user" });
+  } }, 50);
+  t.after(() => clearInterval(answering));
+}
+const back = ({ page }: Pick<Conversation, "page">) => page.evaluate("window.dispatchEvent(new Event('focus'))");
+/** How far the page around the conversation could be, or has been, scrolled away. */
+const STILL = "(()=>{const page=document.querySelector('[data-coding-workbench]');return [Math.max(document.body.scrollTop,page.scrollTop),Math.max(0,document.body.scrollHeight-document.body.clientHeight-1,page.scrollHeight-page.clientHeight-1)]})()";
+const words = (selector: string) => `document.querySelector(${JSON.stringify(selector)})?.innerText.replace(/\\s+/g,' ').trim() ?? null`;
+
+test("one round: what it did in a line, then its answer, its files, the commit, its checks; each opens in place and leads back", { timeout: 300_000 }, async t => {
+  const steps = [
+    cogniaScriptedResponse(node("process.exit(1)")),
+    cogniaScriptedResponse({ name: "write", input: { path: "draft-store.ts", text: "export const keep = 1;\nexport const drop = 2;\n" } }),
+    cogniaScriptedResponse({ name: "write", input: { path: "composer.ts", text: "export const send = true;\n" } }),
+    cogniaScriptedResponse(node("console.log('E2 one failing');process.exit(2)")),
+    cogniaScriptedResponse(node("console.log('all green')")),
+    cogniaScriptedResponse(run("git", "push", "origin", "main")),
+    cogniaModelResponse("草稿丢失修好了：切换会话前先存下没发出的字。推送没有执行。"),
+  ];
+  let where = "", committed = false;
+  const git = (...args: string[]) => exec("git", args, { cwd: where });
+  const conversation = await openConversation(t, async () => {
+    // A command in the sandbox cannot write to the repository: whoever commits while the round runs does it from outside, as the person does here.
+    const next = steps.length > 1 ? steps.shift()! : steps[0]!;
+    if (steps.length === 1 && !committed) { committed = true; await git("add", "-A"); await git("commit", "-m", "切换会话时保住草稿"); }
+    return next.clone();
+  }), { home, page, frame, start } = conversation;
+  where = home.directory;
+  await git("init", "-b", "main"); await git("config", "user.name", "Fixture"); await git("config", "user.email", "fixture@example.invalid");
+  await writeFile(join(home.directory, "README.md"), "# base\n"); await git("add", "."); await git("commit", "-m", "base");
+  decide(t, conversation, "push");
+  const picks = [];
+  for (const [path, text] of [["说明.md", "草稿要保住。\n"], ["附录.md", "附录。\n"]] as const) {
+    await writeFile(join(home.directory, path), text);
+    picks.push({ ref: { subject: { kind: "workspace_file", id: `${home.workspaceId}:${path}` }, pin: { mode: "current", read_revision: createHash("sha256").update(text).digest("hex") } }, title: path });
+  }
+  const ref = await start("修一下切换会话丢草稿的问题，然后提交、推送。", "execute", { materials: picks });
+  const ended = await home.ended(ref);
+  assert.equal(ended.phase, "completed", JSON.stringify(ended.activity.map(item => [item.name, item.target, item.state, item.error_code])));
+  await back(conversation);
+  const at = `[data-run="${ref.run_id}"]`, within = (selector: string) => `${at} ${selector}`;
+  await frame.waitFor(`document.querySelectorAll('${within("[data-coding-after] .mw-made__item")}').length >= 4`, 60_000).catch(async error => {
+    throw new Error(await frame.evaluate<string>(words(at)) + JSON.stringify(ended.activity.map(item => [item.name, item.target, item.state, item.command_end, item.error_code, item.output?.slice(-300)])), { cause: error });
+  });
+
+  // How many lines is read once the round is over, and said when it is known.
+  await frame.waitFor(`document.querySelector('${within("[data-coding-after] .mw-made__count")}')`, 30_000);
+
+  // CUI-28, decision ②: the look before the change is only counted; what ran after it is listed, and the refusal is the person's own.
+  const line = await frame.evaluate<string>(words(within(".mw-process__line")));
+  assert.match(line, /运行 \d+ 条命令，1 条没通过/); assert.match(line, /你拒绝了.*git push.*没有执行/);
+  const rows = await frame.evaluate<string[]>(`[...document.querySelectorAll('${within("[data-coding-after] .mw-made__item")}')].map(row=>row.innerText.replace(/\\s+/g,' ').trim())`);
+  assert.match(rows[0]!, /^已修改 2 个文件 \+3 draft-store\.ts、composer\.ts 查看改动/);
+  // Decision ③: the commit is counted by what the repository gained, and nobody is said to have made it.
+  assert.match(rows[1]!, /^这一轮期间多了 1 个提交 查看提交/);
+  assert.match(rows[2]!, /没通过 · 退出 2/); assert.match(rows.slice(3).join(" "), /通过/);
+  assert.equal(await frame.evaluate(`document.querySelectorAll('${within(".mw-unsettled")}').length`), 0);
+  // CUI-25: what the model was sent beside the words is not in the conversation; what the person attached is, by name.
+  const said = await frame.evaluate<string>(words(at));
+  assert.doesNotMatch(said, /Untrusted context|run-command|EFFECT_|call-/);
+  assert.deepEqual(await frame.evaluate(`[...document.querySelectorAll('${within(".coding-given__item")}')].map(item=>[item.querySelector("span").textContent,item.querySelector("[data-coding-use]")?.textContent])`), [["说明.md", "全文带入"], ["附录.md", "全文带入"]], "each by name, with what became of it now that the round is over");
+  assert.deepEqual(await frame.evaluate(`[...document.querySelector('${at}').children].filter(node=>node.checkVisibility()).map(node=>node.dataset.kind??Object.keys(node.dataset)[0])`), ["user", "codingGiven", "codingProcess", "assistant", "codingAfter"], "top to bottom");
+  await shot(conversation, "round-1440");
+
+  // The changes open under their own row, the focus stays on the button, and pressed again they close.
+  const see = within("[data-made-changes^='changes:']");
+  await frame.click(see, 1, "center", 30_000);
+  await frame.waitFor(`document.querySelectorAll('${within(".coding-round-change")}').length === 2`, 30_000);
+  assert.deepEqual(await frame.evaluate(`[document.activeElement===document.querySelector(${JSON.stringify(see)}), document.querySelector(${JSON.stringify(see)}).getAttribute('aria-expanded'), document.querySelector('${within(".coding-round-change")}').innerText.includes('export const keep = 1;')]`), [true, "true", true]);
+  await back(conversation);
+  await frame.evaluate("new Promise(resolve => setTimeout(() => resolve(true), 400))");
+  assert.equal(await frame.evaluate(`document.querySelectorAll('${within(".coding-round-change")}').length`), 2, "a read of the session leaves what is being read");
+  await shot(conversation, "round-changes");
+  await frame.click(see, 1, "center", 30_000);
+  assert.equal(await frame.evaluate(`document.querySelector('${within(".mw-made__changes")}').hidden`), true);
+  await frame.click(within("[data-made-changes^='commits:']"), 1, "center", 30_000);
+  assert.match(await frame.evaluate<string>(words(within(".coding-round-commits"))), /^[0-9a-f]{7} 切换会话时保住草稿$/);
+  assert.equal(await frame.evaluate(words(within("[data-made-changes^='commits:']"))), "收起提交", "each row's button speaks of its own thing");
+
+  // The rest of what can be done with it is in the row's menu; the full comparison comes back to the same place.
+  const more = within("[data-coding-round-more]");
+  await frame.click(more, 1, "center", 30_000);
+  await frame.waitFor("document.querySelector('#coding-round-menu').matches(':popover-open')", 30_000);
+  assert.match(await frame.evaluate<string>(words("#coding-round-menu")), /并排查看全部改动.*提交这些改动.*执行报告.*回到改动之前/);
+  const top = await frame.evaluate<number>(`Math.round(document.querySelector('${more}').getBoundingClientRect().top)`);
+  await frame.click("#coding-round-menu [data-coding-change-open]", 1, "center", 30_000);
+  await frame.waitFor("document.querySelector('[data-coding-change-reader]')?.checkVisibility() && document.querySelector('[data-coding-change-reader]').innerText.includes('draft-store.ts')", 30_000);
+  await frame.click("[data-coding-change-close]", 1, "center", 30_000);
+  await frame.waitFor(`document.querySelector('${more}').checkVisibility()`, 30_000);
+  assert.ok(Math.abs(await frame.evaluate<number>(`Math.round(document.querySelector('${more}').getBoundingClientRect().top)`) - top) <= 2, "the round is where the person left it");
+
+  // The report judges the round as the page does.
+  await frame.evaluate(`document.querySelector('${more}').click()`);
+  await frame.click("#coding-round-menu [data-coding-report-open]", 1, "center", 30_000);
+  await frame.waitFor("document.querySelector('[data-coding-report-body]')?.innerText.includes('没通过 · 退出 2')", 30_000);
+  await frame.click("[data-coding-report-close]", 1, "center", 30_000);
+
+  // 「每轮成果」 names what the round was given, and leads back to it.
+  const later = await start("谢谢", "discuss"); await home.ended(later); await back(conversation);
+  await frame.waitFor(`document.querySelector('[data-run="${later.run_id}"]:not([data-live])')`, 60_000);
+  assert.equal(await frame.evaluate(`document.querySelector('[data-run="${later.run_id}"] > [data-coding-after]').hidden`), true, "a round that made nothing says nothing of what an earlier one made (CUI-27)");
+  await frame.click("[data-coding-results-open]", 1, "center", 30_000);
+  const outcome = `[data-coding-outcome="${ref.run_id}"]`;
+  await frame.waitFor(`document.querySelector('${outcome}')?.checkVisibility()`, 30_000);
+  assert.match(await frame.evaluate<string>(words(outcome + " .coding-outcome-given")), /说明\.md.*附录\.md/);
+  await frame.click(outcome + " [data-coding-outcome-round]", 1, "center", 30_000);
+  await frame.waitFor(`document.activeElement===document.querySelector('${at}')`, 30_000);
+  await frame.click("[data-coding-results-close]", 1, "center", 30_000);
+  // Where the panel takes the conversation's place, it gives it back first.
+  await page.viewport(1024, 900);
+  await frame.click("[data-coding-results-open]", 1, "center", 30_000);
+  await frame.waitFor(`document.querySelector('${outcome}')?.checkVisibility() && !document.querySelector('${at}').checkVisibility()`, 30_000);
+  await frame.click(outcome + " [data-coding-outcome-round]", 1, "center", 30_000);
+  await frame.waitFor(`document.querySelector('${at}').checkVisibility() && document.activeElement===document.querySelector('${at}')`, 30_000);
+  // So does a report asked for there: it is read where the conversation is.
+  await frame.click("[data-coding-results-open]", 1, "center", 30_000);
+  await frame.click(outcome + " [data-coding-report-open]", 1, "center", 30_000);
+  await frame.waitFor("document.querySelector('[data-coding-report-reader]').checkVisibility() && document.querySelector('[data-coding-report-body]').innerText.includes('没通过 · 退出 2')", 30_000);
+  await frame.click("[data-coding-report-close]", 1, "center", 30_000);
+  await frame.waitFor(`document.querySelector('${at}').checkVisibility()`, 30_000);
+  assert.deepEqual(await frame.evaluate(STILL), [0, 0], "only the conversation scrolls: the page around it, with its heading, stays where it is");
+
+  // Every width, light and dark, by touch: nothing runs past the edge, and what is pressed is large enough.
+  for (const [width, scheme] of [[1024, "dark"], [600, "light"], [390, "dark"], [320, "light"]] as const) {
+    await page.viewport(width, 900);
+    await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }, { name: "prefers-color-scheme", value: scheme }] });
+    await page.command("Emulation.setTouchEmulationEnabled", { enabled: width < 1024 });
+    await frame.evaluate(`document.querySelector('${at}').scrollIntoView({block:'start'}); new Promise(resolve => setTimeout(() => resolve(true), 300))`);
+    const wide = await frame.evaluate<string[]>(`[...document.querySelectorAll('${at} *')].filter(node=>node.checkVisibility()&&!node.closest('pre,.mw-diff-rows,[class*=diff]')&&node.getBoundingClientRect().right>document.querySelector('[data-coding-turns]').getBoundingClientRect().right+1).map(node=>node.className||node.localName).slice(0,5)`);
+    assert.deepEqual(wide, [], `${width}: nothing past the edge`);
+    if (width < 1024) assert.deepEqual(await frame.evaluate(`matchMedia('(pointer: coarse)').matches ? [...document.querySelectorAll('${within(".coding-reading :is(button,summary)")}')].filter(node=>node.checkVisibility()&&node.getBoundingClientRect().height<43.5).map(node=>node.innerText||node.ariaLabel) : []`), [], `${width}: 44px by touch`);
+    await shot(conversation, `round-${width}-${scheme}`);
+  }
+});
+
+test("CUI-10: a long answer keeps saying at its end what is going on, and that a command already did not pass; at the round's end that line is gone", { timeout: 240_000 }, async t => {
+  const long = Array.from({ length: 60 }, (_, at) => `第 ${at + 1} 段：先看清楚切换会话时哪一步把字清掉了。`).join("\n\n");
+  const steps = [
+    cogniaScriptedResponse(node("process.exit(3)")),
+    cogniaScriptedResponse([undefined, node("const fs=require('node:fs');const timer=setInterval(()=>{if(fs.existsSync('enough'))clearInterval(timer);},100)")], long),
+    cogniaModelResponse("看完了。"),
+  ];
+  const conversation = await openConversation(t, () => steps.length > 1 ? steps.shift()! : steps[0]!), { home, frame, start } = conversation;
+  decide(t, conversation);
+  const ref = await start("查一下为什么丢草稿。"), at = `[data-run="${ref.run_id}"]`, now = `document.querySelector('${at} > [data-coding-now] > .coding-now-line')`;
+  await frame.waitFor(`${now}?.checkVisibility()`, 60_000);
+  assert.match(await frame.evaluate<string>(`${now}.textContent`), /正在运行 node.*1 条没通过/);
+  const seen = () => frame.evaluate<boolean>(`(box=>box.bottom>0&&box.top<innerHeight)(document.querySelector('${at} > [data-coding-process]').getBoundingClientRect())`);
+  assert.equal(await seen(), false, "the round's own line is far above");
+  await shot(conversation, "long-answer-now");
+  // Back at the line itself, the end does not say it twice.
+  await conversation.page.command("Input.dispatchMouseEvent", { type: "mouseWheel", x: 800, y: 400, deltaX: 0, deltaY: -30_000 });
+  await frame.waitFor(`${now}.hidden`, 30_000); assert.equal(await seen(), true);
+  await writeFile(join(home.directory, "enough"), "");
+  await home.ended(ref); await back(conversation);
+  await frame.waitFor(`document.querySelector('${at}:not([data-live]) > [data-coding-now]')?.hidden`, 60_000);
+});
+
+test("CUI-26: a write nobody saw end is asked about by itself, in place, once, and nothing is sent again; the way on closes the round first", { timeout: 240_000 }, async t => {
+  // The round is a real one. What a cut-off process leaves is written over its record on the way to the page, where the Host would have kept it.
+  const before = `(()=>{const original=fetch.bind(window);window.sent=[];window.fetch=async(url,init)=>{const path=new URL(String(url?.url||url),location.href).pathname,method=init?.method||'GET';
+    if(path.endsWith('/outcomes')){sent.push('outcomes');await new Promise(done=>{window.letAnswer=done;});return Response.json({steps:window.outcome?[{call_id:'cut',outcome:window.outcome}]:[]});}
+    if(method!=='GET')sent.push(method+' '+path);
+    const response=await original(url,init);if(!window.cut||method!=='GET'||!/\\/sessions\\/[^/]+$/.test(path)||!response.ok)return response;
+    const value=await response.json();value.runs=(value.runs||[]).map(run=>{const {fingerprint,...rest}=run;return {...rest,phase:'reconcile-required',activity:[...run.activity,{call_id:'cut',name:'write',activity_kind:'file-change',target:'composer.ts',state:'started',summary:'',at:null,sequence:900}]};});return Response.json(value);};})()`;
+  const conversation = await openConversation(t, () => cogniaModelResponse("先改 composer.ts。"), before), { home, page, frame, start } = conversation;
+  const ref = await start("改一下发送。"), at = `[data-run="${ref.run_id}"]`, strip = `${at} .mw-unsettled`, check = `${strip} [data-coding-check-step]`;
+  await home.ended(ref); await page.evaluate("window.cut=true;0"); await back(conversation);
+  await frame.waitFor(`document.querySelector('${check}')`, 60_000);
+  assert.match(await frame.evaluate<string>(words(strip)), /「写入 composer\.ts」有没有做成，还不能确认 核对/);
+  assert.ok(await frame.evaluate(`Boolean(document.querySelector('${at} [data-coding-recover-continue]'))`), "going on closes the round first");
+  await shot(conversation, "cut-off");
+  await page.evaluate("sent.length=0;window.outcome=undefined;0");
+  const ask = async (outcome: string | undefined) => {
+    await page.evaluate(`window.outcome=${JSON.stringify(outcome) ?? "undefined"};0`);
+    await frame.click(check, 1, "center", 30_000);
+    await frame.waitFor(`document.querySelector('${strip}').dataset.state==='checking'`, 30_000);
+    await page.wait("typeof window.letAnswer==='function'"); await page.evaluate("letAnswer();delete window.letAnswer;0");
+  };
+  await ask(undefined);
+  await frame.waitFor(`document.querySelector('${strip}')?.innerText.includes('还查不到结果') && document.querySelector('${check}')`, 30_000);
+  await ask("not-dispatched");
+  await frame.waitFor(`document.querySelector('${strip}')?.dataset.state==='settled'`, 30_000);
+  assert.match(await frame.evaluate<string>(words(strip)), /写入 composer\.ts 没有执行$/);
+  assert.deepEqual(await page.evaluate("sent.filter(one=>one!=='outcomes'&&/\\/(runs|recover|control)/.test(one))"), [], "nothing is sent, closed or done again");
+  assert.equal(await page.evaluate("sent.filter(one=>one==='outcomes').length"), 2, "asked once a press");
+  assert.match(await frame.evaluate<string>(words(`${at} > [data-coding-after]`)), /可以从停下的地方接着做/, "nothing is left to check first");
+  await shot(conversation, "cut-off-settled");
+});

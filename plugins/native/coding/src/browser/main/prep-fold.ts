@@ -115,36 +115,48 @@ export function roundPrepLine(run: RunView, shown: Readiness | null): { readonly
   return { text: uiText.text("coding.prep.title", { details: [...had, ...limits].join(" · ") }), limited: limits.length > 0 };
 }
 
-/**
- * A round's fold: the environment (the newest round only: it is the session's environment now), which languages it could understand, the
- * materials it took in and the Skills it used, under its one line. Something to handle opens the newest round's. Null when the round has
- * none of them.
- */
-export function runPrep(page: Page, block: HTMLElement, run: RunView, last: boolean): HTMLDetailsElement | null {
-  const readiness = page.s.state.environment_readiness, shown = last && readinessMatchesRun(run, readiness) ? readiness : null, understood = run.frozen?.code_intelligence;
-  const cards: Card[] = [["codingEnvChecklist", "coding-env-checklist", shown ? buildEnvironmentChecklistHtml(shown, { languages: !understood }) : ""],
-    ["codingCodeIntel", "coding-code-intel", buildCodeIntelligenceHtml(understood)],
+/** What a round was prepared with, for its line: in words, its cards behind them, and whether it is worth a line on its own. `asks`: something in it waits on the person. */
+export interface RoundPrep { readonly words: string; readonly detail: string; readonly alone: boolean; readonly asks: boolean }
+
+/** The environment (the newest round only: it is the session's environment now), the languages it could understand, its materials and Skills. */
+function prepCards(run: RunView, shown: Readiness | null): Card[] {
+  const understood = run.frozen?.code_intelligence;
+  return [["codingEnvChecklist", "coding-env-checklist", shown ? buildEnvironmentChecklistHtml(shown, { languages: !understood }) : ""], ["codingCodeIntel", "coding-code-intel", buildCodeIntelligenceHtml(understood)],
     ["codingRoundMaterials", "coding-round-materials", buildRoundMaterialsHtml(run)], ["codingSkills", "coding-round-skills", skillLine(run.ref.run_id, run.skill_picks)]];
-  if (cards.every(([, , html]) => !html)) { block.querySelector(":scope > [data-coding-prep]")?.remove(); return null; }
+}
+const shownReadiness = (page: Page, run: RunView, last: boolean): Readiness | null => { const readiness = page.s.state.environment_readiness; return last && readinessMatchesRun(run, readiness) ? readiness : null; };
+/** How many things in it wait on the person: the environment's, and settings the newest round could not read. */
+const waits = (run: RunView, shown: Readiness | null, last: boolean) => (shown ? environmentAttention(shown) : 0) + (last && run.frozen?.code_intelligence?.problem !== undefined ? 1 : 0);
+
+/** What each round's block was last drawn with, so a read of the environment that says nothing new draws nothing. */
+const drawnWith = new WeakMap<Element, string>();
+export const notePrep = (block: Element, prep: RoundPrep | undefined): void => { drawnWith.set(block, JSON.stringify(prep ?? null)); };
+
+export function prepOf(page: Page, run: RunView, last: boolean): RoundPrep | undefined {
+  const shown = shownReadiness(page, run, last), cards = prepCards(run, shown).filter(([, , html]) => html);
+  if (!cards.length) return undefined;
+  return { words: roundPrepLine(run, shown).text, detail: `<div class="coding-prep-cards">${cards.map(([, name, html]) => `<div class="${name}">${html}</div>`).join("")}</div>`,
+    alone: Boolean(run.skill_picks?.length) || roundMaterialTally(run).clipped > 0, asks: waits(run, shown, last) > 0 };
+}
+
+/** The fold of a round with something in its preparation to handle, open under the task; null otherwise, when it is a step of the round's line. */
+export function runPrep(page: Page, block: HTMLElement, run: RunView, last: boolean): HTMLDetailsElement | null {
+  const shown = shownReadiness(page, run, last), attention = waits(run, shown, last);
+  if (!attention) { block.querySelector(":scope > [data-coding-prep]")?.remove(); return null; }
   const fold = foldOf(block), line = roundPrepLine(run, shown);
-  draw(fold, line.text, (shown ? environmentAttention(shown) : 0) + (last && understood?.problem !== undefined ? 1 : 0), line.limited, cards);
+  draw(fold, line.text, attention, line.limited, prepCards(run, shown));
   return fold;
 }
 
 /**
- * The environment was read again. The newest round's fold says what it says now, and is made right under the task when the
- * round had nothing to fold until this read; a round that is no longer the newest gives the environment up (it is the
- * session's environment now, not that round's). `drawn` are the rounds this same pass has just drawn, fold included.
+ * The environment was read again: the newest round says what it says now, and the one that held it before gives it up (it is the session's
+ * environment now, not that round's). `drawn` are the rounds this same pass has just drawn.
  */
 export function refreshRunPrep(page: Page, drawn: ReadonlySet<string> = new Set()): void {
   const { s, turns } = page, newest = s.lastRun?.ref.run_id;
-  for (const block of turns.querySelectorAll<HTMLElement>(":scope > [data-run]")) {
-    const last = block.dataset.run === newest, had = block.querySelector(":scope > [data-coding-prep]");
-    if (drawn.has(block.dataset.run ?? "") || (!last && !had?.querySelector(":scope > [data-coding-env-checklist]"))) continue;
-    const run = last ? s.lastRun : s.allRuns.find(one => one.ref.run_id === block.dataset.run);
-    const fold = run ? runPrep(page, block, run, last) : null;
-    if (!fold || had) continue;
-    const task = block.querySelector(":scope > [data-kind=user]");
-    if (task) task.after(fold); else block.prepend(fold);
-  }
+  const stale = [...turns.querySelectorAll<HTMLElement>(":scope > [data-run]")].flatMap(block => {
+    const id = block.dataset.run ?? "", run = id === newest ? s.lastRun : s.allRuns.find(one => one.ref.run_id === id);
+    return run && !run.light && !drawn.has(id) && drawnWith.get(block) !== JSON.stringify(prepOf(page, run, id === newest) ?? null) ? [run] : [];
+  });
+  if (stale.length) page.refs.hooks.drawRounds(page, stale);
 }

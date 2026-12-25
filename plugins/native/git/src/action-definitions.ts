@@ -92,12 +92,14 @@ const pushesFollowInput = objectSchema({ operation: objectSchema({ kind: sId, op
 const sObj = { type: "object" } as const;
 /**
  * A repository read, scoped by a folder of the project the call names, never by a path. `summary` is branch, upstream, remotes and what is
- * staged; `conflict` the current text of a file a merge or pull left conflicted, with its markers.
+ * staged; `conflict` the current text of a file a merge or pull left conflicted, with its markers; `commits` which branch the folder is on, or a
+ * local `branch` named, what it is at, and with `since` what it gained after that commit.
  */
 const gitQueryInput = { type: "object", oneOf: [
   { ...sObj, properties: { workspace_id: sId, kind: { enum: ["status", "summary"] } }, required: ["workspace_id", "kind"] },
   { ...sObj, properties: { workspace_id: sId, kind: { const: "diff" }, path: sPath, side: { enum: ["index", "worktree"] } }, required: ["workspace_id", "kind", "path", "side"] },
   { ...sObj, properties: { workspace_id: sId, kind: { const: "conflict" }, path: { type: "string", minLength: 1, maxLength: 1000 } }, required: ["workspace_id", "kind", "path"] },
+  { ...sObj, properties: { workspace_id: sId, kind: { const: "commits" }, branch: { type: "string", minLength: 1, maxLength: 1000 }, since: { type: "string", pattern: "^[0-9a-f]{40,64}$" } }, required: ["workspace_id", "kind"] },
 ] } as const;
 const reconcileInput = { ...sObj, properties: { review_id: sId, operation_id: sId, workspace_id: sId }, required: ["review_id", "operation_id", "workspace_id"] } as const;
 const writersListInput = { ...sObj, properties: { workspace_id: sId }, required: ["workspace_id"] } as const;
@@ -129,6 +131,7 @@ export type IntegrationPrepareInput = InferActionInput<typeof integrationPrepare
 export type WorkspaceGitResult =
   | { outcome: "status"; porcelain: string; head_commit: string | null }
   | WorkspaceGitSummary
+  | WorkspaceGitCommits
   | { outcome: "conflict-file"; path: string; text: string; conflicts: number; ours: string; theirs: string; revision: string }
   | { outcome: "diff"; path: readonly string[]; previous_path?: readonly string[]; side: "index" | "worktree";
       before_exists: boolean; after_exists: boolean; before: string; after: string;
@@ -136,6 +139,16 @@ export type WorkspaceGitResult =
   /** A folder that is not a repository, not made yet, or where the platform's executor does not run: a calm answer, never an error. */
   | { outcome: "not-a-repository"; message: string; reason?: "directory_not_created" }
   | { outcome: "denied" | "unavailable" | "changed" | "unsupported" | "binary" | "too-large" | "conflict" | "missing" | "error"; message: string };
+
+export interface WorkspaceGitCommits {
+  outcome: "commits";
+  /** The local branch this speaks of: the one named, or the one the folder is on. Null on a detached HEAD. */
+  branch: string | null;
+  /** Null on a branch with no commit yet. */
+  head_commit: string | null;
+  /** What came after the commit asked about: how many, and the newest of them. Absent when that cannot be said: another line of commits, a history written anew. */
+  gained?: { count: number; commits: readonly { commit: string; subject: string }[] };
+}
 
 export interface WorkspaceGitSummary {
   outcome: "summary";
@@ -495,7 +508,7 @@ const gitActionDefinitions = {
   pushesFollow: concurrent(readingRepository(define<{ followed: true }>()("git.pushes.follow", "跟进推送结果", "Tell the person that a push they approved did not go through, and take that down once the branch was pushed or is gone. What happened is what Git itself recorded; the caller only names the operation that ended.", "operation", ["storage:private", "notifications:write"], pushesFollowInput, object({ followed: { const: true } }), pluginOnly))),
   saveResult: define<GitSaved>()("git.save-result", "归档 Git 暂存或取消暂存结果", "Archive a settled staging or unstaging review result as a fixed version. Saving it again reuses that version without repeating the Git operation.", "operation", write, saveResultInput, saved),
   // The repository read every caller shares: the person, the built-in Agent, workflows, MCP clients and plugins (was projects.workspace.git.inspect).
-  inspect: define<WorkspaceGitResult>()("git.inspect", "读取项目仓库状态", "Use the required workspace_id of a linked project folder to read Git status, summary, a diff or a conflict file. Report a non-repository without changing the folder.", "query", ["workspace:read"], gitQueryInput, { type: "object" }),
+  inspect: define<WorkspaceGitResult>()("git.inspect", "读取项目仓库状态", "Use the required workspace_id of a linked project folder to read Git status, summary, a diff, a conflict file, or the commits since an earlier one. Report a non-repository without changing the folder.", "query", ["workspace:read"], gitQueryInput, { type: "object" }),
   // What an uncertain staging review left in the index now: the `git-index` kind's reconcile action, offered on the platform's recovery view.
   reconcileIndex: define<GitIndexObservation>()("git.reconcile-index", "核对暂存审查结果", "Read the current index for files in a staging or unstaging review. Report whether it matches the before or after state without running the operation again.", "query", ["workspace:read"], reconcileInput, observation, ["user", "plugin"]),
   // How the folder, and the remote a push went to, stand after any other operation of Git's whose outcome is not known.

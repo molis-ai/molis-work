@@ -32,7 +32,7 @@ let failing = 0;
 export const failNext = () => { failing++; };
 bindReadingChanges(thread, {
   read: async id => { reads.push(id); await Promise.resolve(); if (failing) { failing--; throw new Error("gone"); } return id.endsWith("empty") ? "" : `<p id="change-${id}">${id}: ten to nine</p>`; },
-  words: { open: "查看改动", close: "收起改动", loading: "正在读…", failed: () => "没读到，再点一次", empty: "没有可看的改动" },
+  words: { loading: "正在读…", failed: () => "没读到，再点一次", empty: "没有可看的改动" },
   opening: () => follow.release(),
 });
 

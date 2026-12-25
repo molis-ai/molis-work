@@ -23,10 +23,14 @@ export interface MwProcessLineOptions {
   /** `live`: going on, the words change in place. `waiting`: held for the person. `paused`: the person paused it. `ended`: over, whatever it came to. */
   readonly state: "live" | "waiting" | "paused" | "ended";
   readonly text: string;
+  /** While it goes on, what already did not come out: beside the words, and never cut with them. */
+  readonly amiss?: string;
   /** What the person refused, said beside the line so it is read without opening it. */
   readonly declined?: string;
   /** How long it took; only an ended turn says it. */
   readonly time?: string;
+  /** When a turn that goes on began: the page writes how long that is and moves it on. */
+  readonly since?: string;
   readonly steps: readonly MwProcessStep[];
   readonly open?: boolean;
   /** The last lines a running command printed, shown while the line is closed. */
@@ -51,8 +55,9 @@ export function renderProcessTail(lines: readonly string[]): string {
 export function renderProcessLine(options: MwProcessLineOptions): string {
   const mark = options.state === "ended" ? icon("chevron-right") : renderStateRing({ state: PROCESS_MARK[options.state], size: 16 });
   const line = `<i>${mark}</i><span class="mw-process__words"><span class="mw-process__text">${escapeHtml(options.text)}</span>`
+    + (options.amiss ? `<span class="mw-process__amiss">${escapeHtml(options.amiss)}</span>` : "")
     + (options.declined ? `<span class="mw-process__declined">${escapeHtml(options.declined)}</span>` : "")
-    + (options.time && options.state === "ended" ? `<time>${escapeHtml(options.time)}</time>` : "") + "</span>";
+    + (options.time && options.state === "ended" ? `<time>${escapeHtml(options.time)}</time>` : options.since && options.state === "live" ? `<time data-reading-since="${escapeHtml(options.since)}"></time>` : "") + "</span>";
   const attrs = ` data-state="${options.state}"${renderAttrs(options.attrs ?? {})}`, tail = options.tail?.length ? renderProcessTail(options.tail) : "";
   // Nothing behind the line yet: words only, not a control that opens on nothing.
   if (!options.steps.length) return `<div class="mw-process"${attrs}><div class="mw-process__line">${line}</div>${tail}</div>`;
@@ -90,7 +95,7 @@ function renderChangeCounts({ added, removed }: { readonly added: number; readon
 function madeRow(row: MwMadeRow): string {
   const name = `${row.icon ? icon(row.icon) : ""}<span>${escapeHtml(row.name)}</span>`, changes = row.changes, counts = row.counts ? renderChangeCounts(row.counts) : "";
   const acts = [...changes ? [renderButton({ variant: "ghost", label: changes.open ? changes.closeLabel : changes.label,
-    attrs: { "data-made-changes": changes.id, "aria-expanded": String(Boolean(changes.open)), "aria-controls": changes.id, ...changes.attrs } })] : [],
+    attrs: { "data-made-changes": changes.id, "data-open-label": changes.label, "data-close-label": changes.closeLabel, "aria-expanded": String(Boolean(changes.open)), "aria-controls": changes.id, ...changes.attrs } })] : [],
     ...(row.actions ?? []).map(action => renderButton(action)),
     ...row.more ? [renderButton({ variant: "ghost", icon: "more", iconOnly: true, size: "icon", label: row.more.label, attrs: { title: row.more.label, "aria-haspopup": "menu", "aria-expanded": "false", ...row.more.attrs } })] : []].join("");
   return `<li class="mw-made__item"${row.attention ? " data-attention" : ""}${renderAttrs(row.attrs ?? {})}><div class="${cx("mw-made__row", counts && "mw-made__row--counted")}">`

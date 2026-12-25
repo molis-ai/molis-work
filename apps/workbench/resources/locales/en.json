@@ -52,6 +52,8 @@
         "other": "{n} items could not be read"
       }
     },
+    "common.reading.not-done": "{n} not done",
+    "common.reading.unpassed": "{n} did not pass",
     "common.reading.step-declined": "You declined. It did not run",
     "common.reading.step-not-run": "The turn ended first. It did not run",
     "common.reading.step-stopped": "Stopped",
@@ -13410,6 +13412,7 @@
     "workbench.capability-library.platform--agent-runs-finished.title": "View finished turns",
     "workbench.capability-library.platform--agent-runtimes.title": "View available runtimes",
     "workbench.capability-library.platform--agent-session-archive.title": "Archive a session",
+    "workbench.capability-library.platform--agent-session-check-steps.title": "Check steps without a known result",
     "workbench.capability-library.platform--agent-session-create.title": "Create a session",
     "workbench.capability-library.platform--agent-session-end-work.title": "End permissions for this work",
     "workbench.capability-library.platform--agent-session-lifecycle-read.title": "Check if a session is archived",

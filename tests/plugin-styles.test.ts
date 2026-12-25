@@ -377,11 +377,11 @@ test("91B-0a plugin frames, the workbench and the catalog each get one pair of d
   assert.ok(!RESTING_STATE_STYLES.includes("--amber"), "resting-state rules must preserve --amber strength");
 });
 
-test("Ruling A4 P1-12 opt-in notices, charts, composition, and resting-state style_features serve identical CSS to external & builtin frames while plugin-base stays <82 KB and free of .mw-catalog*", async () => {
+test("Ruling A4 P1-12 opt-in notices, charts, composition, and resting-state style_features serve identical CSS to external & builtin frames while plugin-base stays <84 KB and free of .mw-catalog*", async () => {
   const optIn = ["notices", "charts", "composition", "resting-state"] as const;
   assert.deepEqual(sanitizePluginFrameStyleFeatures([...optIn, "notices"]), [...optIn]);
 
-  // 1. Base plugin iframe CSS stays free of dev .mw-catalog* rules (as do PRIMITIVE_STYLES / PRIMITIVE_PLUGIN_STYLES) and <82 KB minified when served.
+  // 1. Base plugin iframe CSS stays free of dev .mw-catalog* rules (as do PRIMITIVE_STYLES / PRIMITIVE_PLUGIN_STYLES) and <84 KB minified when served.
   const baseRaw = renderMolisWorkPluginBaseStylesheet();
   assert.doesNotMatch(baseRaw, /\.mw-catalog/u, "plugin-base must never ship dev .mw-catalog* CSS");
   assert.doesNotMatch(PRIMITIVE_STYLES, /\.mw-catalog/u, "PRIMITIVE_STYLES must not ship dev .mw-catalog* CSS");
@@ -410,8 +410,9 @@ test("Ruling A4 P1-12 opt-in notices, charts, composition, and resting-state sty
     const servedBaseRes = await fetch(`${origin}/assets/molis-work-plugin-base.css`);
     assert.equal(servedBaseRes.status, 200);
     const servedBase = await servedBaseRes.text();
-    // 82 KB since 91B-1: decision 63's scroll seam under a list page's bar is served to every plugin page (about 0.8 KB).
-    assert.ok(Buffer.byteLength(servedBase, "utf8") < 82_000, `served minified plugin-base must stay <82 KB (got ${Buffer.byteLength(servedBase, "utf8")} bytes)`);
+    // 82 KB since 91B-1: decision 63's scroll seam under a list page's bar is served to every plugin page (about 0.8 KB). 84 KB since 134-5: so are the styles of the tooltip whose client every frame runs (about 0.9 KB).
+    assert.match(servedBase, /\.craft-tip\{position:fixed/, "the tooltip every frame's client draws is styled in it: unstyled, its words make the page longer");
+    assert.ok(Buffer.byteLength(servedBase, "utf8") < 84_000, `served minified plugin-base must stay <84 KB (got ${Buffer.byteLength(servedBase, "utf8")} bytes)`);
     assert.doesNotMatch(servedBase, /\.mw-catalog/u, "served plugin-base has zero .mw-catalog* rules");
 
     // 2. Every new opt-in feature sheet is served at /assets/molis-work-plugins/feature-<name>.css with zero undefined CSS custom properties.

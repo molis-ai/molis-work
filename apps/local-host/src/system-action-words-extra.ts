@@ -308,6 +308,7 @@ export const SYSTEM_LIBRARY_WORDS_EXTRA: Readonly<Record<string, { readonly titl
   "platform/agent.runs.finished": { title: { key: "workbench.capability-library.platform--agent-runs-finished.title" } },
   "platform/agent.runtimes": { title: { key: "workbench.capability-library.platform--agent-runtimes.title" } },
   "platform/agent.session.archive": { title: { key: "workbench.capability-library.platform--agent-session-archive.title" } },
+  "platform/agent.session.check-steps": { title: { key: "workbench.capability-library.platform--agent-session-check-steps.title" } },
   "platform/agent.session.create": { title: { key: "workbench.capability-library.platform--agent-session-create.title" } },
   "platform/agent.session.end-work": { title: { key: "workbench.capability-library.platform--agent-session-end-work.title" } },
   "platform/agent.session.lifecycle.read": { title: { key: "workbench.capability-library.platform--agent-session-lifecycle-read.title" } },

@@ -301,7 +301,7 @@ function wasMaterialContinuedRead(
 }
 
 /** Of a round that is over: the materials its replies cite, and what became of each. A round still going has said nothing final of any. */
-function materialUses(run: CodingRoundMaterialsRunInput): (item: Partial<Pick<AgentMaterialChecklistItem, "material_id" | "delivery" | "subject"> & { readonly material_ref?: { readonly subject?: { readonly kind: string; readonly id: string } } }>) => AgentMaterialUse | undefined {
+export function materialUses(run: CodingRoundMaterialsRunInput): (item: Partial<Pick<AgentMaterialChecklistItem, "material_id" | "delivery" | "subject"> & { readonly material_ref?: { readonly subject?: { readonly kind: string; readonly id: string } } }>) => AgentMaterialUse | undefined {
   if (!run.phase || !isTerminalAgentPhase(run.phase)) return () => undefined;
   const materials = run.frozen?.text_materials ?? [], positions = citedPositions(run.turns?.flatMap(turn => turn.kind === "assistant" ? [turn.text] : []) ?? [], materials.map(item => item.cite));
   const cited = new Set([...positions].map(at => materials[at]!.material_id));

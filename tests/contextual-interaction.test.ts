@@ -198,6 +198,15 @@ test("119-4: a press on words just selected says them first, so a drag begun at 
   assert.equal(page.requests.length, 2, "and they are not read again while the drag goes on");
 });
 
+test("119-2: a creation entry only the row before held is not listed under 全部操作; a proposal waiting for its card is", async t => {
+  const page = selectionPage(t);
+  page.report("a");
+  await page.tick(350);
+  page.requests[1]!.reply("Jev", undefined, [{ key: "held", title: "记成待办", origin: "intake" }, { key: "asks", title: "拆成步骤", origin: "intake", always_card: true }, { key: "act", title: "解释" }]);
+  await page.tick(0);
+  assert.deepEqual(page.shown!.more.at(-1)!.items.map(item => item.label), ["Jev", "拆成步骤", "解释"]);
+});
+
 test("119-4: an answer that comes after the words were let go somewhere does not bring their bar back; put back, it does", async t => {
   const page = selectionPage(t);
   const step = (detail: object) => page.document.dispatchEvent(new CustomEvent("molis:context-carry", { detail }));
@@ -213,15 +222,6 @@ test("119-4: an answer that comes after the words were let go somewhere does not
     await page.tick(0);
     assert.equal(Boolean(page.shown), stands, phase);
   }
-});
-
-test("119-2: a creation entry only the row before held is not listed under 全部操作; a proposal waiting for its card is", async t => {
-  const page = selectionPage(t);
-  page.report("a");
-  await page.tick(350);
-  page.requests[1]!.reply("Jev", undefined, [{ key: "held", title: "记成待办", origin: "intake" }, { key: "asks", title: "拆成步骤", origin: "intake", always_card: true }, { key: "act", title: "解释" }]);
-  await page.tick(0);
-  assert.deepEqual(page.shown!.more.at(-1)!.items.map(item => item.label), ["Jev", "拆成步骤", "解释"]);
 });
 
 test("119-4: a drag out of a side tool's page reaches the workbench from the tool that began it, to its end, whatever is in hand by then", async t => {

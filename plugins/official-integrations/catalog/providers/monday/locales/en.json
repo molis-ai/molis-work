@@ -6,11 +6,11 @@
     "monday.task.create": "monday · Create an item",
     "monday.task.create.help": "Add an item to the specified monday board.",
     "monday.task.update": "monday · Edit an item",
-    "monday.task.update.help": "Set the name, status, person or date column on a monday item using its text value.",
+    "monday.task.update.help": "Set one column on a monday item using its text value. The column is name or an ID from the board's column list.",
     "monday.task.comment": "monday · Comment on an item",
     "monday.task.comment.help": "Post an update on the specified monday item.",
     "monday.connection.auth-help": "Use a monday.com personal API token. Send it directly in the Authorization header without the Bearer prefix.",
-    "monday.connection.inbound": "Feed retrieves boards and workflows",
+    "monday.connection.inbound": "Feed reads the board list",
     "monday.connection.summary": "Boards and workflows.",
     "monday.connection.token-label": "monday.com API Token",
     "monday.guide.mcp-link": "View the official monday MCP",
@@ -27,6 +27,8 @@
     "monday.task.read.help": "Read a monday item and its updates by item ID.",
     "monday.does.things": "tasks",
     "monday.does.writes": "creating, changing or commenting",
-    "monday.does.watches": "task updates"
+    "monday.does.watches": "the board list",
+    "monday.board.columns": "monday · List a board's columns",
+    "monday.board.columns.help": "List the columns of a monday board with the IDs an item is edited by."
   }
 }

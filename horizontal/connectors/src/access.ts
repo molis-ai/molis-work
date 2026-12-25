@@ -1,6 +1,6 @@
 import { ActionError, LOCAL_PERSON_ACTOR_ID, defineErrorCodes, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type AccountIdentity, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PluginConnectionDescription, PluginConnectionRequest } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
+import type { PluginConnectionDescription, PluginConnectionRequest, PluginConnectionResponse } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { type PluginConnectionServiceDeclaration, connectorRequestServiceFrom } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { type ConnectorCallControl, type ConnectorConnectionRecord, type ConnectorRequestService, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { type PluginConnectionTarget, type PluginConnectionsPort, type SourceAccountPort, currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
@@ -9,7 +9,7 @@ import { overviewReaderKind } from "@molis-ai/molis-work-service-search";
 import { DOCUMENT_RESPONSE_BYTES, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { assertProviderEvents, bindingOf } from "./access-sources.js";
 import {
-  type AccountAction, attachTokenPartsHeader, checkAccountRead, createDeclaredSourceAccountClient, exchangeCredential, followWithin,
+  type AccountAction, attachTokenPartsHeader, checkAccountRead, createDeclaredSourceAccountClient, exchangeCredential, exchangedTokenRefused, followWithin,
   type PluginConnectionsPortOptions, pluginRequestErrors, queryCredential, reachable, type ReaderTarget, refuseCredentialHeaders,
   requireAccountGrant, resolveApiConnection, sendOnce, sendThrough, type SourceAccountCall, targetScope, type UsableConnection, usableConnection,
 } from "./access-transport.js";
@@ -197,12 +197,13 @@ export async function withAccount<T>(home: string, declaration: PluginConnection
         if (Buffer.byteLength(body) > DOCUMENT_RESPONSE_BYTES) throw pluginRequestErrors.too_large("Document exceeds the import limit", { key: "workbench.connectors.error.document-limit", args: { limit: DOCUMENT_RESPONSE_BYTES / 1024 / 1024 } });
         return { status: response.status, body, headers: {}, authenticated: true };
       }
-      const sendWith = async ({ token, authExtras }: { token: string; authExtras?: Record<string, string> }) => {
+      const sendWith = async (account: { token: string; authExtras?: Record<string, string> }): Promise<PluginConnectionResponse> => {
+        const { token, authExtras } = account;
         current();
-        const url = service.tenant?.gateway && method === "oauth" ? gatewayUrl(service.tenant, id, dispatch.url, origin, authExtras) : dispatch.url;
+        const url = service.tenant?.gateway && method === "oauth" ? gatewayUrl(service.tenant, id, dispatch.url, origin, authExtras) : new URL(dispatch.url);
         if (!url) throw pluginRequestErrors.origin_refused("Account request origin mismatch", { key: "workbench.connectors.error.site-mismatch" });
         const parts = method === "token" ? tokenParts(id, token, home) : { token };
-        let exchanged: string | undefined;
+        let exchanged: string | undefined, kept = false;
         if (method === "token" && exchange) {
           const result = await exchangeCredential(home, connection?.connection_id, dispatch, exchange, parts.username!, parts.token, reader);
           if ("status" in result) {
@@ -211,6 +212,7 @@ export async function withAccount<T>(home: string, declaration: PluginConnection
           }
           if (identity && !exchange.as_query) return { status: 200, body: JSON.stringify({ login: parts.username }), headers: {}, authenticated: true };
           exchanged = result.token;
+          kept = result.kept === true;
           current();
         }
         const headers = exchanged && exchange?.as_query
@@ -223,6 +225,8 @@ export async function withAccount<T>(home: string, declaration: PluginConnection
         const redirect = action && readOnly ? followWithin(service, pinned, url, "Service action", checkRead) : undefined;
         action?.onDelivery?.();
         const reply = await sendOnce({ ...dispatch, url, signal }, headers, redirect, {}, secrets, reader, action);
+        // A send goes out once whatever its answer. A read that went out with a kept token is asked again with a new one.
+        if (exchanged && exchangedTokenRefused(home, connection?.connection_id, exchange!, exchanged, reply) && kept && !action?.onDelivery) return sendWith(account);
         if (identity && exchange?.as_query && reply.status === 200) {
           let result;
           try { result = JSON.parse(reply.body); } catch { return { ...reply, status: 502, body: "" }; }

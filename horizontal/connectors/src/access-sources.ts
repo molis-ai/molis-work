@@ -450,9 +450,10 @@ function connectionViews(homeDirectory: string, rows: (store: ConnectorConnectio
     const endpoint = agentMcpEndpoint(protocol);
     const custom = protocol?.protocol === "mcp" && protocol.transport !== "stdio" && protocol.serviceId === CUSTOM_MCP_SERVICE && row.service_id === CUSTOM_MCP_SERVICE ? protocol : undefined;
     const granted = readProtocol(row.connection_id)?.grantedScopes;
-    const service = row.auth_method === "oauth" ? connectorHost().integrations.known(homeDirectory)?.connectionService(row.service_id)?.declaration : undefined;
-    const missing = row.auth_method === "token" && !granted ? undefined : service?.additional_scopes?.filter(scope => !granted?.includes(scope));
-    const view = { ...store.view(row), ...(missing?.length ? { missing_scopes: missing, scope_upgrade: service?.scope_upgrade } : {}), state: shownState(homeDirectory, row, store.state(row), observations.read(row.connection_id).check ?? null), ...(protocol?.protocol === "mcp" && protocol.transport === "stdio" ? { local_program: { isolated: protocol.launch.isolation !== "off" } } : {}),
+    const service = row.auth_method === "oauth" ? connectorHost().integrations.known(homeDirectory)?.connectionService(row.service_id) : undefined;
+    // A permission only actions for a pasted key need is of no use to a signed-in account, and the service would not give it.
+    const missing = service?.declaration.additional_scopes?.filter(scope => !granted?.includes(scope) && service.actionScopes[scope]?.includes("oauth") !== false);
+    const view = { ...store.view(row), ...(missing?.length ? { missing_scopes: missing, scope_upgrade: service?.declaration.scope_upgrade } : {}), state: shownState(homeDirectory, row, store.state(row), observations.read(row.connection_id).check ?? null), ...(protocol?.protocol === "mcp" && protocol.transport === "stdio" ? { local_program: { isolated: protocol.launch.isolation !== "off" } } : {}),
       ...(row.auth_method === "mcp" ? { agent_available: Boolean(endpoint), ...(endpoint ? { mcp_endpoint: endpoint } : {}) } : {}),
       ...(custom ? { mcp_authentication: custom.mode, mcp_endpoint: custom.endpoint,
         ...(custom.signInHeader ? { mcp_sign_in_header: custom.signInHeader } : {}), ...(custom.waits ? { mcp_waits: custom.waits } : {}) } : {}),

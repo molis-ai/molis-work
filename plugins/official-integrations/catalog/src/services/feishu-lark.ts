@@ -56,7 +56,8 @@ export function chatAndDocs(service_id: "feishu" | "lark", createScope: string,
     ...words.history, account, effect: "read", result_items: { list: "items", id: "message_id" },
     input: objectSchema({ chat_id: str, cursor }, ["chat_id"]), output: objectSchema({ items: arraySchema(message), next_cursor: cursor }),
   }, ({ chat_id }, call) => list("/open-apis/im/v1/messages",
-    new URLSearchParams({ container_id_type: "chat", container_id: chat_id }), message, call));
+    // Newest first, as every chat here is read. The service answers oldest first unless asked.
+    new URLSearchParams({ container_id_type: "chat", container_id: chat_id, sort_type: "ByCreateTimeDesc", page_size: "50" }), message, call));
 
   const read = serviceAction(service_id + ".document.read", {
     ...words.read, account, effect: "read",

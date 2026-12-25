@@ -52,7 +52,7 @@ export const CATALOG_OAUTH_METHODS: Readonly<Record<string, Method>> = {
       label: ["identity:/email", "identity:/name/display_name"] },
   }),
   box: code("https://account.box.com/api/oauth2/authorize", "https://api.box.com/oauth2/token", {
-    scopes: [], note: { key: "box.oauth.note" },
+    scopes: ["root_readonly"], note: { key: "box.oauth.note" },
     identity: { url: "https://api.box.com/2.0/users/me", account_id: id("identity:/id"), label: ["identity:/login", "identity:/name"] },
   }),
   notion: code("https://api.notion.com/v1/oauth/authorize", "https://api.notion.com/v1/oauth/token", {
@@ -179,7 +179,7 @@ export const CATALOG_OAUTH_METHODS: Readonly<Record<string, Method>> = {
       label: ["identity:/preferred_username", "identity:/name"] },
   }),
   hubspot: code("https://app.hubspot.com/oauth/authorize", "https://api.hubapi.com/oauth/2026-03/token", {
-    scopes: ["oauth", "crm.objects.contacts.read"],
+    scopes: ["oauth", "crm.objects.contacts.read"], granted_scopes: "/scopes",
     identity: { url: "{service}/integrations/v1/me", account_id: id("identity:/portalId"), label: ["identity:/hub_domain", "identity:/hub_id", "identity:/portalId"] },
   }),
   intercom: code("https://app.intercom.com/oauth", "https://api.intercom.io/auth/eagle/token", {

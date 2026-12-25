@@ -261,6 +261,15 @@ function plainMessage(fields: Record<string, unknown>, id: string) {
   return JSON.stringify({ ...envelope, raw });
 }
 
+/** The reviewed content as the service must receive it, with its own markup characters escaped in the one text field that has them. */
+function escapedContent(content: Record<string, unknown>, { field, prefix, characters, before_word = "" }: NonNullable<NonNullable<ActionAccount["send"]>["escape"]>) {
+  const value = content[field];
+  if (typeof value !== "string") return JSON.stringify(content);
+  const letters = [...value];
+  return JSON.stringify({ ...content, [field]: letters.map((letter, index) => characters.includes(letter)
+    || before_word.includes(letter) && !/^[\p{L}\p{N}]$/u.test(letters[index + 1] ?? "") ? prefix + letter : letter).join("") });
+}
+
 function jsonHeader(name: string, json: string) {
   // HTTP field values carry ASCII. Escape both halves of a surrogate pair as JSON code units.
   return { [name]: json.replace(/[^\x20-\x7e]/g, char => "\\u" + char.charCodeAt(0).toString(16).padStart(4, "0")) };
@@ -313,7 +322,7 @@ function validateActionRequest(
     if (message) {
       headers = { "content-type": "application/json" };
       body = message;
-    }
+    } else if (send.escape) body = escapedContent(target!.content, send.escape);
   } else if (post) {
     if (method !== "POST" || !isDeepStrictEqual(headers, { "content-type": "application/json" }) ||
       path !== (nextPath ?? post.path) ||

@@ -204,12 +204,12 @@ function holdTenantToken(home: string, id: string, url: string, token: string, u
 
 /** An application credential proves the application id. Neither the exchange reply nor its temporary key belongs to the reader. */
 export async function exchangeCredential(home: string, connectionId: string | undefined, dispatch: PluginConnectionDispatch, exchange: NonNullable<PluginConnectionCredentialDeclaration["exchange"]>,
-  username: string, secret: string, reader?: ReaderTarget["kind"]): Promise<PluginConnectionResponse | { token: string }> {
+  username: string, secret: string, reader?: ReaderTarget["kind"]): Promise<PluginConnectionResponse | { token: string; kept?: true }> {
   const url = new URL(exchange.url);
   if (url.origin !== dispatch.url.origin) throw pluginRequestErrors.origin_refused("Credential exchange origin mismatch", { key: "workbench.connectors.error.site-mismatch" });
   const stored = connectionId ? existingHomeTable(home, tenantTokens)?.get(connectionId) : undefined;
   const start = Date.now();
-  if (stored && stored.url === exchange.url && stored.until > start) return { token: stored.token };
+  if (stored && stored.url === exchange.url && stored.until > start) return { token: stored.token, kept: true };
   const fields = { [exchange.username]: username, [exchange.secret]: secret };
   if (exchange.as_query) url.search = new URLSearchParams(fields).toString();
   const response = await sendOnce({ ...dispatch, url, headers: exchange.as_query ? {} : { "content-type": "application/json" },
@@ -233,6 +233,21 @@ export async function exchangeCredential(home: string, connectionId: string | un
     holdTenantToken(home, connectionId, exchange.url, token, start + (seconds - 60) * 1000);
   }
   return { token };
+}
+
+/**
+ * Whether an answer refuses the exchanged token itself. A service may end one before its time (WeCom says so), and the application credential is
+ * still good then: the token kept for the connection is let go, so the next request exchanges again.
+ */
+export function exchangedTokenRefused(home: string, connectionId: string | undefined, exchange: NonNullable<PluginConnectionCredentialDeclaration["exchange"]>,
+  token: string, response: PluginConnectionResponse): boolean {
+  if (!exchange.expired) return false;
+  let code: unknown;
+  try { code = JSON.parse(response.body)?.[exchange.expired.field]; } catch { return false; }
+  if (typeof code !== "number" || !exchange.expired.codes.includes(code)) return false;
+  const kept = connectionId ? existingHomeTable(home, tenantTokens)?.get(connectionId) : undefined;
+  if (kept?.token === token) kept.drop();
+  return true;
 }
 
 /** One source call's account as the Host read it when the call began (`connector-source-pull.ts`), and the registry's scope for it. */
@@ -440,7 +455,8 @@ export async function sendThrough(home: string, reader: AccountReader, service: 
       }
     };
     // An OAuth connection to a gateway service goes to the gateway of the site it was authorized for; the credential as its scheme writes it.
-    const sendWith = async ({ token, authExtras }: { token: string; authExtras?: Record<string, string> }) => {
+    const sendWith = async (access: { token: string; authExtras?: Record<string, string> }): Promise<PluginConnectionResponse> => {
+      const { token, authExtras } = access;
       const url = tenant?.gateway && auth_method === "oauth" ? gatewayUrl(tenant, service_id, dispatch.url, origin, authExtras) : dispatch.url;
       if (exchange) {
         const parts = tokenParts(service_id, token, home);
@@ -450,7 +466,11 @@ export async function sendThrough(home: string, reader: AccountReader, service: 
         const header = exchange.as_query ? queryCredential(target, exchange.as_query, result.token) : credentialHeader(scheme, { token: result.token });
         attachTokenPartsHeader(dispatch.headers, target, header, parts);
         const sent = { ...dispatch, ...control, url: target }, secrets = [parts.token, result.token, ...(parts.header ? [parts.header.value] : [])];
-        return sent.receive ? receiveOnce(sent, sent.receive, header, undefined, options, secrets) : sendOnce(sent, header, undefined, options, secrets);
+        if (sent.receive) return receiveOnce(sent, sent.receive, header, undefined, options, secrets);
+        const reply = await sendOnce(sent, header, undefined, options, secrets);
+        // Only a read is asked again, and only when it went out with a kept token: a new one the service refuses is the person's to look at.
+        const again = exchangedTokenRefused(home, connection_id, exchange, result.token, reply) && result.kept && (dispatch.method === "GET" || dispatch.method === "HEAD");
+        return again ? sendWith(access) : reply;
       }
       let header: Record<string, string>, parts: ReturnType<typeof tokenParts>, target: URL;
       try {

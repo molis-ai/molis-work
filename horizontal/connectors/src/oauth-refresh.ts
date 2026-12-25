@@ -12,9 +12,9 @@ import { untilAborted } from "@molis-ai/molis-work-host-base";
 import { connectorHost, type OAuthReturn, type OAuthServiceOwner } from "./connector-host.js";
 import { assertConnectorAuthorizationPending, connectionAuthorization, type OAuthCallback, submitConnectorActivation } from "./oauth-authorization.js";
 import {
-  oauthAccount, oauthAccountRequest, oauthAuthorizationContext, oauthContextValue, oauthEndpointFingerprint, oauthExpiry, oauthKept,
+  oauthAccount, oauthAccountRequest, oauthAuthorizationContext, oauthContextValue, oauthEndpointFingerprint, oauthExpiry, oauthGrantedScopes, oauthKept,
   type OAuthNetwork, type OAuthRequestDescription, type OAuthRequestScope, type OAuthResolvedSettings, type OAuthSendChecks, oauthTokenRequest,
-  publicOAuthFetch, resolveOAuthSettings, scopeNames,
+  oauthScope, publicOAuthFetch, requestedMethod, resolveOAuthSettings, scopeNames,
 } from "./oauth-declarations.js";
 import type { ConnectorProtocolConfiguration } from "./store-connections.js";
 import { connectorProtocolSecrets, createSerializedQueue, withConnectorConnections, withConnectorProtocols, withConnectorRequest } from "./store-lifecycle.js";
@@ -346,7 +346,9 @@ export async function commitApiOAuth(home: string, state: string, config: OAuthC
   const clientSecret = text(object(JSON.parse(staged.get("client") || "{}")).clientSecret);
   const credentialsToHide = [token, text(tokens.refresh_token), clientSecret].filter(Boolean);
   const declaredScopes = new Set([...scopeNames(method.scopes.join(" ")), ...owner.additionalScopes ?? []]);
-  const grantedScopes = scopeNames(text(tokens.scope)).filter(scope => declaredScopes.has(scope));
+  const answered = oauthGrantedScopes(method, tokens)
+    ?? scopeNames(oauthScope(requestedMethod(method, config.requestedScopes ?? []), settingsOf(config.serviceId, method, config.settings, owner)));
+  const grantedScopes = answered.filter(scope => declaredScopes.has(scope));
   if (grantedScopes.some(scope => credentialsToHide.some(secret => scope.includes(secret))) ||
       config.requestedScopes?.some(scope => !owner.additionalScopes?.includes(scope) || !grantedScopes.includes(scope)))
     throw new ApiOAuthError("OAuth service did not confirm required scopes", { key: "workbench.connectors.error.scope-missing" }, config.serviceId);
@@ -479,8 +481,9 @@ async function renewed(home: string, id: string, read: { config: OAuthConfigurat
   const nextExpiry = oauthExpiry(method, json, Date.now());
   if (nextExpiry) secrets.put("expires", String(nextExpiry)); else secrets.delete("expires");
   if (outcome === "deliver") {
+    const answered = oauthGrantedScopes(method, json);
     const saved: OAuthConfiguration = { ...config, context: { ...config.context, ...kept },
-      ...(typeof json.scope === "string" ? { grantedScopes: scopeNames(json.scope).filter(scope => config.grantedScopes?.includes(scope)) } : {}) };
+      ...(answered ? { grantedScopes: answered.filter(scope => config.grantedScopes?.includes(scope)) } : {}) };
     withConnectorProtocols(home, store => store.save(saved));
   }
   return next;

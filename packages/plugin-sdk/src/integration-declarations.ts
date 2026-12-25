@@ -95,6 +95,15 @@ function validPost(post: NonNullable<ActionAccount["post"]>, query: unknown) {
     [...Object.keys(post.fixed), ...post.parameters].every(key => !["operationName", "extensions", "_method"].includes(key));
 }
 
+/** One text field of the input, a mark to put in front, and the marks it is put in front of, each named once. */
+function validEscape(escape: unknown, properties: Record<string, unknown>) {
+  if (!isRecord(escape) || Object.keys(escape).some(key => !["field", "prefix", "characters", "before_word"].includes(key))) return false;
+  const field = typeof escape.field === "string" && Object.hasOwn(properties, escape.field) ? properties[escape.field] : undefined;
+  const marks = (value: unknown) => typeof value === "string" && value !== "" && !/[\p{L}\p{N}\s\p{Cc}]/u.test(value) && new Set(value).size === [...value].length;
+  return isRecord(field) && field.type === "string" && marks(escape.prefix) && marks(escape.characters) &&
+    (escape.before_word === undefined || marks(escape.before_word) && marks(escape.characters as string + escape.before_word));
+}
+
 /** Only a service's own plugin can provide its account actions. Writes identify the reviewed request up front. */
 export function validServiceAction(definition: ActionDefinition, services: readonly PluginConnectionServiceDeclaration[] | undefined) {
   const { account, input_schema: input, permissions, effect, scheduling, delegation } = definition.action;
@@ -146,7 +155,9 @@ export function validServiceAction(definition: ActionDefinition, services: reado
   if (send.encoding !== undefined && (send.encoding !== "rfc5322" || send.upload !== undefined ||
     !["to", "subject", "text"].every(field) || Object.hasOwn(properties, "raw") ||
     Object.values(properties).some(schema => !isRecord(schema) || schema.type !== "string"))) return false;
-  if (Object.keys(send).some(key => !["method", "path", "origin", "encoding", "graphql", "upload", "definite_failures"].includes(key))) return false;
+  if (Object.keys(send).some(key => !["method", "path", "origin", "encoding", "escape", "graphql", "upload", "definite_failures"].includes(key))) return false;
+  if (send.escape !== undefined && !validEscape(send.escape, properties)) return false;
+  if (send.escape !== undefined && (send.encoding !== undefined || send.graphql !== undefined || send.upload !== undefined || parts.includes("{" + send.escape.field + "}"))) return false;
   if (send.graphql !== undefined && (send.method !== "POST" || send.encoding !== undefined || send.upload !== undefined || typeof send.graphql !== "string" || !/^mutation\b/u.test(send.graphql))) return false;
   const file = send.upload;
   if (file !== undefined && (!isRecord(file) || typeof file.field !== "string" || !field(file.field) || typeof file.content_type !== "string" ||
@@ -329,8 +340,11 @@ function cardProblems(id: string, value: unknown, auth: unknown, word: WordCheck
       if (!["site,username,secret", "site,secret", "username,secret", "header,secret"].includes(roles.join())) problems.push(`Invalid credential roles for ${id}`);
       if (credential.exchange !== undefined) {
         const exchange = credential.exchange;
-        if (!isRecord(exchange) || roles.join() !== "username,secret" || Object.keys(exchange).some(key => !["url", "username", "secret", "result", "expires_in", "as_query"].includes(key))
+        if (!isRecord(exchange) || roles.join() !== "username,secret" || Object.keys(exchange).some(key => !["url", "username", "secret", "result", "expires_in", "as_query", "expired"].includes(key))
           || ![exchange.username, exchange.secret, exchange.result, exchange.expires_in, exchange.as_query === undefined ? "token" : exchange.as_query].every(key => typeof key === "string" && /^[a-z][a-z0-9_]*$/u.test(key))
+          || exchange.expired !== undefined && (!isRecord(exchange.expired) || Object.keys(exchange.expired).sort().join() !== "codes,field"
+            || typeof exchange.expired.field !== "string" || !/^[a-z][a-z0-9_]*$/u.test(exchange.expired.field)
+            || !Array.isArray(exchange.expired.codes) || !exchange.expired.codes.length || !exchange.expired.codes.every(Number.isSafeInteger))
           || exchange.username === exchange.secret || typeof exchange.url !== "string" || !/^https:\/\/[^/]+\/[A-Za-z0-9_/-]+$/u.test(exchange.url))
           problems.push(`Invalid credential exchange for ${id}`);
       }

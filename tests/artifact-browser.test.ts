@@ -417,6 +417,19 @@ test("Goal context embeds explicit exact Artifact relations and refreshes owner 
   const removed = await readGoalDocument(origin, "", "V1");
   assert.doesNotMatch(removed, /data-placement-input-fixed|Source disconnected/);
   assert.match(removed, /第 2 版 · 交付物</);
+  // What someone else proposed is listed as waiting, in each language; a deliverable only proposed is not shown as handed in.
+  for (const [key, type, id] of [["asked", "goal.input.proposal", first.version_uuid], ["offered", "goal.output.proposal", unrelated]] as const) {
+    ledger.commands.put(access, { key, type, cause: "An assistant's reason",
+      source: { module: "plugins", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", object_type: "goal", id: "V1", version: null, scope },
+      target: { module: "artifacts", id, version: null, scope } });
+  }
+  for (const [locale, version, waits, accept] of [["zh", "固定的第 1 版", "待确认", "认可这条输入"], ["en", "Fixed version 1", "Pending confirmation", "Accept this input"],
+    ["ja", "固定版 v1", "確認待ち", "この入力を承認"]] as const) {
+    const waiting = await readGoalDocument(origin, "", "V1", locale);
+    assert.match(waiting, new RegExp(`data-placement-input-mode="fixed">${version}</span><span class="goal-input-mode" data-placement-input-state="proposed">${waits}</span>`), locale);
+    assert.match(waiting, new RegExp(`data-placement-input-accept[^>]*>${accept}</button>`), locale);
+    assert.equal(waiting.includes(unrelated), false);
+  }
   const unknown = await get("/goals/missing");
   assert.equal(unknown.status, 404);
   assert.doesNotMatch(await unknown.text(), /artifact-embed|report/);

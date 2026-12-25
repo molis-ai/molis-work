@@ -48,12 +48,14 @@ export function readArtifactSelection(
 
 export interface SubjectArtifactEmbed {
   readonly relationship: "input" | "output";
+  /** Only proposed: the person has yet to confirm the link. */
+  readonly proposal: boolean;
   readonly view: ArtifactBrowserView;
 }
 
 /**
- * The 成果 versions an owner's object links to as input or output (`artifacts.links` kinds), for that object's page (M3):
- * read from owner-authored relations only; locators, private sessions and object status are not Artifact facts.
+ * The 成果 versions an owner's object links to as input or output (`artifacts.links` kinds), for that object's page (M3), those
+ * still waiting for the person included and marked: read from owner-authored relations only; locators, private sessions and object status are not Artifact facts.
  */
 export function readSubjectArtifactEmbeds(input: {
   projectId: string;
@@ -64,13 +66,13 @@ export function readSubjectArtifactEmbeds(input: {
   linkKinds?: ArtifactLinkKinds;
 }): SubjectArtifactEmbed[] {
   const scope = { kind: "personal" as const, id: input.projectId };
-  const edges = [...input.linkKinds?.values() ?? []].filter(kind => !kind.proposal).flatMap(kind =>
+  const edges = [...input.linkKinds?.values() ?? []].flatMap(kind =>
     input.ledger.list({ actor_id: "plugin:artifacts", scope }, { type: kind.kind })
       .filter(edge => edge.source.module === "plugins" && edge.source.plugin_id === kind.plugin_id && edge.source.id === input.subjectId));
   return edges.flatMap((edge): SubjectArtifactEmbed[] => {
     const kind = linkKindOf(input.linkKinds, edge);
-    if (!kind || kind.proposal || edge.target.module !== "artifacts" || (edge.target.project_id != null && edge.target.project_id !== input.projectId)) return [];
-    return [{ relationship: kind.role, view: { versions: [], ...readArtifactSelection(input.artifacts, input.projectId, { version_uuid: edge.target.id }, input.supportedTypes) } }];
+    if (!kind || edge.target.module !== "artifacts" || (edge.target.project_id != null && edge.target.project_id !== input.projectId)) return [];
+    return [{ relationship: kind.role, proposal: kind.proposal, view: { versions: [], ...readArtifactSelection(input.artifacts, input.projectId, { version_uuid: edge.target.id }, input.supportedTypes) } }];
   });
 }
 

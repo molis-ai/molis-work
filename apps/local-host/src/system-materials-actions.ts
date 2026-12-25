@@ -6,7 +6,7 @@ import { ActionError, bindActionHandler, fileContentOf, retainActionAuthority, t
   type FileEntry, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { isDirectHuman, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
-import type { ArtifactJsonValue, ArtifactMetadata, ArtifactReference, ArtifactsApplicationApi, FixedVersionRecord, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { PERSON_ONLY_ITEM, type ArtifactJsonValue, type ArtifactMetadata, type ArtifactReference, type ArtifactsApplicationApi, type FixedVersionRecord, type ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { projectDirectoryActions, type ProjectDirectories, type ProjectDirectory } from "@molis-ai/molis-work-contracts/modules/projects";
 import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE, FILE_TEXT_SELECTION_SCHEMA_VERSION, FILE_TEXT_SELECTION_TYPE, FILES_COLLECTION_SCHEMA_VERSION, FILES_COLLECTION_TYPE,
   fileSnapshotFitsInline, parseFilePath, parseFileSnapshot, parseFileTextSelection, parseTextSelectionRange, resolveWorkspaceFileSubject, resolveWorkspaceId, workspaceFileSubjectId,
@@ -200,8 +200,8 @@ function materialsCapture({ projectId, ports, cursors, folderOf, read, handOn, s
     const graph = port ? await ports.wiring() : null;
     if (port && !graph) throw new ActionError("actions.service_unavailable", "Project plugins not running for snapshot", { text_key: "workbench.materials-stage.error.project-not-ready" });
     const payload = JSON.parse(JSON.stringify(content)) as ArtifactJsonValue;
-    // Said on the snapshot itself: once the folder leaves the project, nothing here can tell where the file was.
-    const metadata: ArtifactMetadata = { [CREDENTIAL_MARK]: isCredentialPath(join(folder.canonical_path, ...path)) };
+    // C-03, said on the snapshot itself: once the folder leaves the project, nothing here can tell where the file was.
+    const metadata: ArtifactMetadata = { [PERSON_ONLY_ITEM]: isCredentialPath(join(folder.canonical_path, ...path)) };
     await caller.beforeEffect();
     const saved = commit(caller, () => {
       if (!graph || !port) {
@@ -220,9 +220,6 @@ function materialsCapture({ projectId, ports, cursors, folderOf, read, handOn, s
   return capture;
 }
 
-/** On a snapshot: whether the file it was taken from is on the credential list (C-03), its folder's own place on the disk included. */
-const CREDENTIAL_MARK = "credential";
-
 /**
  * A pinned version read back exactly. A snapshot must be one this service wrote under its current signature; a fixed version is the
  * 成果库's, under its own rules. Either must be available, the caller's own, and name the same file as the reference. What a credential file
@@ -239,7 +236,7 @@ export function pinnedFile(caller: Pick<ActionExecutionContext, "actor_id"> & Pe
   const selection = record.artifact_type_id === FILE_TEXT_SELECTION_TYPE;
   const content = selection ? parseFileTextSelection(record.payload) : parseFileSnapshot(record.payload);
   if (subjectId !== null && workspaceFileSubjectId(content.workspace.workspace_id, content.path) !== subjectId) throw new ActionError("actions.subject_mismatch", "Snapshot does not match the referenced file", { text_key: "common.error.invalid" });
-  if ((record.metadata[CREDENTIAL_MARK] === true || isCredentialPath(content.path.join("/"))) && !isDirectHuman(caller)) throw credentialPathForbidden();
+  if ((record.metadata[PERSON_ONLY_ITEM] === true || isCredentialPath(content.path.join("/"))) && !isDirectHuman(caller)) throw credentialPathForbidden();
   return { record, content, selection: selection ? { start: (content as FileTextSelection).start, end: (content as FileTextSelection).end } : undefined };
 }
 

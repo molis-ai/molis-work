@@ -177,6 +177,11 @@ export interface ArtifactVersionRecord extends FixedVersionRecord {
 
 /** Exchange data plugins hand to each other (A2): the same immutable versions, without a place in the 成果库. */
 export type ProcessItemRecord = FixedVersionRecord;
+/**
+ * In a process item's metadata, `true`: its content is read back by the person acting directly (`isDirectHuman`) and by no one else. Its
+ * producer says so as it records it: the materials service, of a snapshot of a credential file (C-03).
+ */
+export const PERSON_ONLY_ITEM = "person_only";
 
 /** The fields every version is written with, in either store. */
 export interface RecordFixedVersionInput {

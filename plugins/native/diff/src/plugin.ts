@@ -68,12 +68,19 @@ function pinnedOn(context: PluginStartContext, port: string): FixedVersionRecord
   const reference = context.services?.inputs?.reference(port);
   return reference ? context.services?.artifacts?.read(reference) ?? null : null;
 }
+/** What a port offers this caller: a version kept to the person (a credential file's snapshot, C-03) is no source for an AI. */
+function offeredOn(context: PluginStartContext, port: string): FixedVersionRecord | null {
+  try { return pinnedOn(context, port); } catch (error) {
+    if (isActionError(error) && error.details?.floor === "C-03") return null;
+    throw error;
+  }
+}
 /** Whether a group can show this version: the same condition `readState` puts on it. */
 const shows = (group: DiffInputGroup, record: FixedVersionRecord | null): record is FixedVersionRecord =>
   record?.availability === "available" && (group !== "git-change-set" || record.lifecycle_state === "active");
 function sourcesOf(context: PluginStartContext): DiffSource[] {
   return (Object.keys(GROUP_PORTS) as DiffInputGroup[]).map(group => {
-    const held = GROUP_PORTS[group].flatMap(port => { const record = pinnedOn(context, port); return shows(group, record) ? [{ port, at: record.created_at }] : []; });
+    const held = GROUP_PORTS[group].flatMap(port => { const record = offeredOn(context, port); return shows(group, record) ? [{ port, at: record.created_at }] : []; });
     return { group, ready: held.length === GROUP_PORTS[group].length, pinned: held.map(({ port }) => port),
       ...(held.length ? { pinned_at: held.map(({ at }) => at).sort().at(-1)! } : {}) };
   });

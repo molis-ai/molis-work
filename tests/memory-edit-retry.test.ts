@@ -4,7 +4,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import type { MemoryChangeRequest, MemoryLedgerPort } from "@molis-ai/molis-work-contracts/services/memory";
 import type { MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { MemoryService } from "@molis-ai/molis-work-service-memory";
-import { memoryServiceHome, observeMemoryBackend } from "./fixtures/memory-service-home.js";
+import { memoryServiceHome, observeMemoryBackend, openAccess } from "./fixtures/memory-service-home.js";
 import { operationStep, saveOperationStep } from "./fixtures/memory-operation-steps.js";
 
 const START = Date.parse("2026-11-05T08:00:00.000Z"), DAY = 86_400_000;
@@ -17,7 +17,7 @@ const stepOf = (args: Parameters<MemoryLedgerPort["saveTask"]>, key: string) => 
 
 for (const action of ["update", "restore"] as const) test(`${action} retry refuses a successor after the original child marker could not be saved`, { timeout: 60_000 }, async t => {
   const f = await memoryServiceHome(t, { projects: ["project-a"], now: () => new Date(START) }); let service = await f.open();
-  const first = (await service.write(caller("seed"), { scope: "project", text: "第一版原始偏好", kind: "preference", applies: { task: "初次说明" } })).memory!;
+  const first = (await service.write(caller("seed"), { text: "第一版原始偏好", kind: "preference", applies: { task: "初次说明" } })).memory!;
   const observed = action === "restore" ? (await service.change(caller("prepare-second-version"), {
     action: "update", memory_id: first.memory_id, expected_version: first.version, text: "第二版待恢复约定", kind: "convention",
     applies: { task: "第二次说明" }, expires_at: new Date(START + 2 * DAY).toISOString(),
@@ -43,7 +43,7 @@ for (const action of ["update", "restore"] as const) test(`${action} retry refus
     assert.partialDeepStrictEqual(parent.body, { kind: action, memory_id: observed.memory_id, expected_version: observed.version, phase: "pending" });
   }
   assert.equal(operationStep(ledger, who.actor_id, childKey), null, "the interrupted child was not saved");
-  const unmodified = (await f.raw().list("project", "project-a")).find(one => one.memory_id === observed.memory_id)!;
+  const unmodified = (await f.raw().list()).find(one => one.memory_id === observed.memory_id)!;
   assert.equal(unmodified.version, observed.version); assert.equal(unmodified.text, observed.text);
   const successor = (await service.change(caller("later-person-decision"), { action: "reclassify", memory_id: observed.memory_id,
     expected_version: observed.version, text: "后继本人修订必须保留", kind: "habit", applies: { task: "后继发布复核" },
@@ -52,10 +52,10 @@ for (const action of ["update", "restore"] as const) test(`${action} retry refus
   assert.equal(successor.version, observed.version + 1);
   await f.close(); service = await f.open();
   const snapshot = async () => ({
-    canonical: (await f.raw().list("project", "project-a")).find(one => one.memory_id === observed.memory_id),
-    visible: (await service.page(caller("read-current"), { scope: "project" })).items.find(one => one.memory_id === observed.memory_id),
+    canonical: (await f.raw().list()).find(one => one.memory_id === observed.memory_id),
+    visible: (await service.page(caller("read-current"), { spaces: ["project-a"] })).items.find(one => one.memory_id === observed.memory_id),
     history: await service.history(caller("read-history"), observed.memory_id),
-    changes: await service.changes(caller("read-changes"), { scope: "project", limit: 50 }),
+    changes: await service.changes(caller("read-changes"), { limit: 50 }),
   });
   const before = await snapshot();
   let retryError: unknown;
@@ -70,9 +70,9 @@ for (const action of ["update", "restore"] as const) test(`${action} retry refus
 
 for (const action of ["update", "restore"] as const) test(`${action} retries its original unsaved child after reopening when no successor exists`, { timeout: 60_000 }, async t => {
   const f = await memoryServiceHome(t, { projects: ["project-a"], now: () => new Date(START) }); let service = await f.open();
-  const first = (await service.write(caller("seed"), { scope: "project", text: "原请求没有后继时可以完成", kind: "preference",
+  const first = (await service.write(caller("seed"), { text: "原请求没有后继时可以完成", kind: "preference",
     expires_at: new Date(START + DAY).toISOString() })).memory!;
-  const initial = (await f.raw().list("project", "project-a"))[0]!;
+  const initial = (await f.raw().list())[0]!;
   const current = action === "restore" ? (await service.change(caller("prepare"), { action: "update", memory_id: first.memory_id,
     expected_version: first.version, text: "恢复前的当前正文", kind: "convention", expires_at: new Date(START + 2 * DAY).toISOString() })).memory! : first;
   const who = caller(`retryable-${action}`), request: MemoryChangeRequest = action === "restore"
@@ -90,28 +90,28 @@ for (const action of ["update", "restore"] as const) test(`${action} retries its
   const result = (await service.change(who, request)).memory!;
   assert.equal(result.version, current.version + 1); assert.equal(result.text, action === "restore" ? first.text : request.text);
   assert.equal(result.expires_at, first.expires_at);
-  const completed = (await f.raw().list("project", "project-a"))[0]!;
+  const completed = (await f.raw().list())[0]!;
   if (action === "restore") { assert.deepEqual(completed.meta, initial.meta); assert.equal(completed.origin, initial.origin); }
-  const history = await service.history(caller("history"), first.memory_id), changes = await service.changes(caller("changes"), { scope: "project" });
+  const history = await service.history(caller("history"), first.memory_id), changes = await service.changes(caller("changes"), { spaces: ["project-a"] });
   await service.change(who, request);
-  assert.deepEqual((await f.raw().list("project", "project-a"))[0], completed);
+  assert.deepEqual((await f.raw().list())[0], completed);
   assert.deepEqual(await service.history(caller("history"), first.memory_id), history);
-  assert.deepEqual(await service.changes(caller("changes"), { scope: "project" }), changes);
+  assert.deepEqual(await service.changes(caller("changes"), { spaces: ["project-a"] }), changes);
 });
 
 test("restore binds the selected revision even when history text and metadata match, and repairs its committed SDK result once after reopen", { timeout: 60_000 }, async t => {
   const f = await memoryServiceHome(t, { projects: ["project-a"], now: () => new Date(START) }); let service = await f.open();
-  const first = (await service.write(caller("seed"), { scope: "project", text: "两版同文也不能换恢复来源", kind: "convention" })).memory!;
+  const first = (await service.write(caller("seed"), { text: "两版同文也不能换恢复来源", kind: "convention" })).memory!;
   const second = (await service.change(caller("same-content-edit"), { action: "update", memory_id: first.memory_id,
     expected_version: first.version, text: first.text })).memory!;
-  const revisions = (await f.raw().history({ scope: "project", owner: "project-a", memory_id: first.memory_id })).revisions;
+  const revisions = (await f.raw().history({ memory_id: first.memory_id })).revisions;
   assert.equal(revisions[0]!.text, revisions[1]!.text);
   assert.deepEqual({ origin: revisions[0]!.origin, meta: revisions[0]!.meta }, { origin: revisions[1]!.origin, meta: revisions[1]!.meta });
   const changed = (await service.change(caller("current-edit"), { action: "reclassify", memory_id: first.memory_id,
     expected_version: second.version, text: "恢复前的后继正文", kind: "habit", classification: { scenes: ["assistant"], lifecycle: "short-term" },
     expires_at: new Date(START + 4 * DAY).toISOString() })).memory!;
   const disabled = (await service.change(caller("disable"), { action: "disable", memory_id: first.memory_id, expected_version: changed.version })).memory!;
-  const before = (await f.raw().list("project", "project-a"))[0]!;
+  const before = (await f.raw().list())[0]!;
   const who = caller("fixed-selection"), request: MemoryChangeRequest = { action: "restore", memory_id: first.memory_id,
     expected_version: disabled.version, version: first.version };
   const addRevision = f.ledger().addRevision.bind(f.ledger()); let failed = false;
@@ -120,34 +120,35 @@ test("restore binds the selected revision even when history text and metadata ma
     return addRevision(...args);
   });
   await assert.rejects(service.change(who, request), /Restore history projection interrupted/); fault.mock.restore(); assert.ok(failed);
-  const committed = (await f.raw().list("project", "project-a"))[0]!;
+  const committed = (await f.raw().list())[0]!;
   assert.equal(committed.version, disabled.version + 1); assert.equal(committed.text, first.text);
   assert.deepEqual(committed.meta, revisions[0]!.meta); assert.equal(committed.origin, revisions[0]!.origin);
   assert.deepEqual(committed.disabled, before.disabled, "full restore preserves the SDK's current disabled state");
-  const partialHistory = f.ledger().revisions(first.memory_id), partialChanges = await service.changes(caller("changes"), { scope: "project" });
+  const partialHistory = f.ledger().revisions(first.memory_id), partialChanges = await service.changes(caller("changes"), { spaces: ["project-a"] });
   const marker = operationStep(f.ledger(), who.actor_id, `${who.operation_id}:change-request`); assert.ok(marker);
   assert.partialDeepStrictEqual(marker.body, { restore_version: first.version, expected_version: disabled.version });
   await assert.rejects(service.change(who, { ...request, version: second.version }), { code: "memory.conflict" });
-  assert.deepEqual((await f.raw().list("project", "project-a"))[0], committed);
+  assert.deepEqual((await f.raw().list())[0], committed);
   assert.deepEqual(f.ledger().revisions(first.memory_id), partialHistory);
-  assert.deepEqual(await service.changes(caller("changes"), { scope: "project" }), partialChanges);
+  assert.deepEqual(await service.changes(caller("changes"), { spaces: ["project-a"] }), partialChanges);
   await f.close(); service = await f.open();
   await assert.rejects(service.change(who, { ...request, version: second.version }), { code: "memory.conflict" });
   const repaired = (await service.change(who, request)).memory!;
-  assert.equal(repaired.version, committed.version); assert.deepEqual((await f.raw().list("project", "project-a"))[0], committed);
+  assert.equal(repaired.version, committed.version); assert.deepEqual((await f.raw().list())[0], committed);
   assert.equal(f.ledger().revisions(first.memory_id).filter(one => one.version === committed.version).length, 1);
-  assert.equal((await service.changes(caller("changes"), { scope: "project" })).filter(one => one.kind === "restored").length, 1);
-  const history = await service.history(caller("history"), first.memory_id), changes = await service.changes(caller("changes"), { scope: "project" });
+  assert.equal((await service.changes(caller("changes"), { spaces: ["project-a"] })).filter(one => one.kind === "restored").length, 1);
+  const history = await service.history(caller("history"), first.memory_id), changes = await service.changes(caller("changes"), { spaces: ["project-a"] });
   await service.change(who, request);
   assert.deepEqual(await service.history(caller("history"), first.memory_id), history);
-  assert.deepEqual(await service.changes(caller("changes"), { scope: "project" }), changes);
+  assert.deepEqual(await service.changes(caller("changes"), { spaces: ["project-a"] }), changes);
 });
 
 test("missing original edit facts and incomplete history snapshots refuse writes through the existing ledger boundary", { timeout: 60_000 }, async t => {
   const f = await memoryServiceHome(t, { projects: ["project-a"], now: () => new Date(START) }), baseService = await f.open();
-  const saved = (await baseService.write(caller("seed"), { scope: "project", text: "不完整事实不能恢复或覆盖当前值" })).memory!;
+  const saved = (await baseService.write(caller("seed"), { text: "不完整事实不能恢复或覆盖当前值" })).memory!;
   const revision = f.ledger().revisions(saved.memory_id)[0]!;
   const service = new MemoryService({
+    access: openAccess,
     ledger: f.ledger(),
     now: () => new Date(START),
     backend: observeMemoryBackend(f.raw(), bound => ({
@@ -166,29 +167,29 @@ test("missing original edit facts and incomplete history snapshots refuse writes
       },
     })),
   });
-  const original = await f.raw().list("project", "project-a"), history = f.ledger().revisions(saved.memory_id);
-  const changes = await service.changes(caller("changes"), { scope: "project" });
+  const original = await f.raw().list(), history = f.ledger().revisions(saved.memory_id);
+  const changes = await service.changes(caller("changes"), { spaces: ["project-a"] });
   for (const version of [90, 91]) await assert.rejects(service.change(caller(`incomplete-${version}`), {
     action: "restore", memory_id: saved.memory_id, expected_version: saved.version, version,
   }), { code: "memory.invalid" });
   const old = caller("missing-history-selection"), at = new Date(START).toISOString();
-  saveOperationStep(f.ledger(), old.actor_id, old.operation_id!, "change-request", { kind: "restore", scope: "project", owner: "project-a",
+  saveOperationStep(f.ledger(), old.actor_id, old.operation_id!, "change-request", { kind: "restore",
     memory_id: saved.memory_id, expected_version: saved.version, phase: "pending", at });
   await assert.rejects(service.change(old, { action: "restore", memory_id: saved.memory_id, expected_version: saved.version, version: revision.version }), { code: "memory.conflict" });
   const missing = caller("missing-original-version");
-  saveOperationStep(f.ledger(), missing.actor_id, missing.operation_id!, `change:${saved.memory_id}`, { kind: "update", scope: "project", owner: "project-a",
+  saveOperationStep(f.ledger(), missing.actor_id, missing.operation_id!, `change:${saved.memory_id}`, { kind: "update",
     memory_id: saved.memory_id, phase: "pending", at });
   await assert.rejects(service.change(missing, { action: "update", memory_id: saved.memory_id, text: "不得凭当前版本补猜" }), { code: "memory.conflict" });
-  assert.deepEqual(await f.raw().list("project", "project-a"), original);
+  assert.deepEqual(await f.raw().list(), original);
   assert.deepEqual(f.ledger().revisions(saved.memory_id), history);
-  assert.deepEqual(await service.changes(caller("changes"), { scope: "project" }), changes);
+  assert.deepEqual(await service.changes(caller("changes"), { spaces: ["project-a"] }), changes);
 });
 
 test("MEM-10 MEM-19 bounded 20-revision history window prunes older versions, allows restoring retained versions while preserving state, and rejects pruned versions", { timeout: 60_000 }, async t => {
   let step = 0;
   const f = await memoryServiceHome(t, { projects: ["project-a"], now: () => new Date(START + (++step) * 1000) });
   const service = await f.open();
-  const created = (await service.write(caller("seed-v1"), { scope: "project", text: "第 1 版正文", kind: "convention" })).memory!;
+  const created = (await service.write(caller("seed-v1"), { text: "第 1 版正文", kind: "convention" })).memory!;
   for (let v = 2; v <= 22; v++) {
     await service.change(caller(`edit-v${v}`), { action: "update", memory_id: created.memory_id, expected_version: v - 1, text: `第 ${v} 版正文` });
   }
@@ -214,13 +215,13 @@ test("MEM-10 MEM-19 bounded 20-revision history window prunes older versions, al
     service.change(caller("restore-pruned-v2"), { action: "restore", memory_id: created.memory_id, expected_version: 24, version: 2 }),
     { code: "memory.conflict", text_key: "workbench.memory.error.revision-expired" },
   );
-  const current = (await service.list(caller("list-after-pruned"), { scope: "project" })).items.find(item => item.memory_id === created.memory_id)!;
+  const current = (await service.list(caller("list-after-pruned"), { spaces: ["project-a"] })).items.find(item => item.memory_id === created.memory_id)!;
   assert.equal(current.version, 24);
   assert.equal(current.text, "第 4 版正文");
 
   // 22+ state-only transitions (disable/enable) advance version without SDK content revisions:
   // history() must still return a non-empty bounded page and prune stale ledger rows through pruned_through_version.
-  const stateHeavy = (await service.write(caller("seed-state-heavy"), { scope: "project", text: "状态切换不清空历史页", kind: "preference" })).memory!;
+  const stateHeavy = (await service.write(caller("seed-state-heavy"), { text: "状态切换不清空历史页", kind: "preference" })).memory!;
   for (let i = 0; i < 22; i++) {
     const action = i % 2 === 0 ? "disable" : "enable";
     await service.change(caller(`toggle-${i}`), { action, memory_id: stateHeavy.memory_id, expected_version: 1 + i });
@@ -236,12 +237,12 @@ test("MEM-10 MEM-19 bounded 20-revision history window prunes older versions, al
 test("MEM-10 the public history page honors before_version and a tail limit", { timeout: 60_000 }, async t => {
   const f = await memoryServiceHome(t, { projects: ["project-a"], now: () => new Date(START) });
   const service = await f.open();
-  const created = (await service.write(caller("seed-page"), { scope: "project", text: "第 1 版", kind: "convention" })).memory!;
+  const created = (await service.write(caller("seed-page"), { text: "第 1 版", kind: "convention" })).memory!;
   for (let version = 2; version <= 6; version++) {
     await service.change(caller(`edit-page-${version}`), { action: "update", memory_id: created.memory_id, expected_version: version - 1, text: `第 ${version} 版` });
   }
   // RT-3: exact pagination boundaries at the public adapter, including invalid numeric inputs.
-  const history = (options: { limit?: number; before_version?: number }) => f.raw().history({ scope: "project", owner: "project-a", memory_id: created.memory_id, ...options });
+  const history = (options: { limit?: number; before_version?: number }) => f.raw().history({ memory_id: created.memory_id, ...options });
   assert.deepEqual((await history({ limit: 2 })).revisions.map(row => row.version), [5, 6]);
   assert.deepEqual((await history({ before_version: 4 })).revisions.map(row => row.version), [1, 2, 3]);
   for (const bad of [-1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
@@ -249,10 +250,10 @@ test("MEM-10 the public history page honors before_version and a tail limit", { 
     await assert.rejects(history({ before_version: bad }), { code: "agent.history_invalid" });
   }
   await assert.rejects(history({ before_version: 0 }), { code: "agent.history_invalid" });
-  const bounded = await f.raw().history({ scope: "project", owner: "project-a", memory_id: created.memory_id, before_version: 6, limit: 2 });
+  const bounded = await f.raw().history({ memory_id: created.memory_id, before_version: 6, limit: 2 });
   assert.deepEqual(bounded.revisions.map(revision => revision.version), [4, 5]);
-  const none = await f.raw().history({ scope: "project", owner: "project-a", memory_id: created.memory_id, limit: 0 });
+  const none = await f.raw().history({ memory_id: created.memory_id, limit: 0 });
   assert.deepEqual(none.revisions, []);
-  const all = await f.raw().history({ scope: "project", owner: "project-a", memory_id: created.memory_id });
+  const all = await f.raw().history({ memory_id: created.memory_id });
   assert.deepEqual(all.revisions.map(revision => revision.version), [1, 2, 3, 4, 5, 6]);
 });

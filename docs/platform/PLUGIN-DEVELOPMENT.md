@@ -397,6 +397,39 @@ await services.notifications.send({
 
 For its own dynamic features, a plugin may set `local_id` in an action declaration so a scheduling consumer can resolve it under the same provider; the actual call still pins the full capability/version/provider. `dependencies.discover({ plugin_id })` answers that plugin's actions only and starts it first when it is asleep in this project, and `dependencies.invoke` keeps it running until the call ends, so something that falls due works whether or not anybody has the project open; a plugin that is not enabled here is refused, never started. Use `services.due` for a time of your own. Use Schedule's `schedules.add/cancel` actions when the person should see the timed action, be able to turn it off and be told when it fails; both take `at` or `repeat`. The existing generated API of the installed-version sandbox still consumes public actions through the capability bridge; this section does not add a synchronous transaction interface to the generated API.
 
+### Cards for the person's memory (`memory`)
+
+What the AI remembers about the person is filed on cards, and cards sit in categories. Bring a category when people working with your plugin develop habits worth remembering there; a plugin without one declares nothing, and what is noted there goes to “Unfiled”:
+
+```json
+"memory": {
+  "categories": [{
+    "category_id": "reports",
+    "name": "Reports", "name_text": { "key": "reports.memory.name" },
+    "keeps": "How this person wants reports written.", "keeps_text": { "key": "reports.memory.keeps" },
+    "open_when": "Before drafting or revising a report.", "open_when_text": { "key": "reports.memory.open-when" },
+    "cards": [{
+      "card_id": "tone",
+      "name": "Tone", "name_text": { "key": "reports.memory.tone.name" },
+      "keeps": "Wording, length and what to put first.", "keeps_text": { "key": "reports.memory.tone.keeps" },
+      "open_when": "When writing for readers outside the team.", "open_when_text": { "key": "reports.memory.tone.open-when" }
+    }]
+  }],
+  "reads": [{
+    "provider_id": "system.assistant", "category_id": "conversation",
+    "reason": "So a report reads the way you already asked the Assistant to write", "reason_text": { "key": "reports.memory.reads-conversation" }
+  }]
+}
+```
+
+- **`keeps` and `open_when` are read by the model**, in English, and by the person, in their language (`_text`). The AI files a new memory by `keeps`, and decides by `open_when` whether to open the card. It is given the card's name as the person sees it (`name_text`, or the name they gave it), since it may say it back to them. Say the subject and the moment. Never write a memory's content there, and never name another plugin.
+- **It is only a starting point.** The person can rename, reword, extend or delete all of it. Keep `category_id` and `card_id` stable: what they filed is kept under them.
+- **`suggested_scope: "everywhere"`** suggests that what is filed there apply in every project. It is shown as your suggestion; until the person chooses it, a memory applies only where it was noted.
+- **`reads`** names a category of another plugin, or of a platform part (`system.assistant`), that your own AI wants to read, each with the reason. Your own categories need no entry. The person can close each one at any time, so your AI must work without it. A plugin without code has no AI of its own and may only bring categories.
+- **What the person agrees to when they install you**: the categories you bring and each `reads` with its reason are on the install sheet. Accepting it opens those categories to your AI in full, and nothing else does: enabling your plugin in one more project opens nothing new. Where a card is not open to it in full, your AI gets what any plugin's AI gets, preferences, conventions and this project's facts; where the person closed a card, nothing on it.
+- **Your AI finds its way by the directory.** `list-memories` first answers with the cards that hold something it may read here (name, `open_when`, how many), and gives the memories of the one it opens. What is on no card is counted as unfiled and opened the same way.
+- **When your plugin is uninstalled** its categories that hold something stay, as the person's own, with the memories on them. Installed again, it finds them where they were.
+
 ### Missed and upcoming runs (the menu bar's running panel)
 
 A plugin that runs things on a schedule itself (scheduled tasks, reminders, pulls, follow-ups) declares a pair of actions. The Host's running panel in the menu bar and the home page's missed-run notice find you by type; the Host keeps no list:
@@ -585,7 +618,7 @@ Build the actions' schemas with `contentAdoptionInputSchema(schema)`, `contentAd
 - `read` answers every query in the order asked. Tell "not there" (`missing`) apart from "could not be read" (`unavailable`).
 - `revert` is optional. Compare `expected_revision` in the same transaction and refuse with a `conflict` when the content has changed since. Without `revert`, undoing the scene leaves the content and says so.
 - `offer` is optional, and is how your content goes along when the person saves a project as a setup of their own. It is a read-only query that lists what this space has as the same `body` your `adopt` takes, so the setup can be used in another space.
-  - Leave behind whatever belongs to this space alone: an object the person picked, an account, a key, and anything that starts by itself. Name a role by its title and look for that title in the space the content comes to; when it is not there, say so where the person works with it, and never put something else in its place.
+  - Leave behind whatever belongs to this space alone: an object the person picked, an account, a key, and anything that starts by itself. Name a role by its title and look for that title in the space the content comes to. Take it only when exactly one role there has that title and is turned on; otherwise say so where the person works with it, and never pick one or put something else in its place.
   - `lines` holds everything in it a person wrote, whole and in the reader's language. The person reads it before they save, and can leave one item out.
   - Two copies of the same content must give the same `body` (no ids or times of their own), so using a setup twice finds what is already there.
   - Without `offer`, your content stays where it is and the save page does not mention it. When `offer` fails, the page says your content could not be read and saves the rest.

@@ -2,7 +2,7 @@ import type { ActionErrorKind } from "../platform/action-errors-and-client.js";
 import type { ActionChangeText, ActionResultPresentation } from "../platform/action-types-meta.js";
 import type { OwnedTextRef } from "../platform/ui-surface-types.js";
 import type { EffectClass } from "../platform/permissions.js";
-import type { MemoryScope } from "./memory.js";
+import type { MemorySpaces } from "./memory.js";
 import type { ReviewReference } from "../platform/placement-review-types.js";
 import type { AgentReviewDocument, AgentReviewDecisions, AgentToolOperationReviewDocument } from "./agent-host-reviews.js";
 import type { AgentConversationBoardFrame, AgentRunListTail, AgentTurnView, AgentRunRef } from "./agent-host.js";
@@ -23,6 +23,8 @@ export interface AssistantActivity {
   skill?: import("./agent-host.js").AgentToolActivity["skill"];
   /** Successful read of one of this round's frozen inputs. */
   read_material_id?: string;
+  /** The memory it kept, for the line under the answer that says where it is used and takes it back. */
+  memory_id?: string;
   /** Original child attempt, independent of the end of the parent round. */
   child_run?: import("./agent-host-runtime.js").AgentRunRef;
   call_id: string;
@@ -167,35 +169,19 @@ export interface AssistantCard {
 
 // ── assistant-memory.ts ──
 
-export interface AssistantRoundMemory { memory_id: string; scope: MemoryScope; text: string; origin: string; version?: number; content_changed?: true }
+export interface AssistantRoundMemory { memory_id: string; spaces: MemorySpaces; text: string; version?: number; content_changed?: true }
 
-/** Something the person asked the Assistant to keep: personal (all their work) or one project's. */
+/** Something the person asked the Assistant to keep. */
 export interface AssistantMemory {
   memory_id: string;
   /** The formal version read by the caller; management changes must name this version. */
   version: number;
-  scope: "personal" | "project" | "character";
-  /** For a project memory: which project. */
-  project_id?: string;
+  spaces: MemorySpaces;
   text: string;
   /** Where it came from: the work, the date and the person's own words. */
   origin: string;
   /** Kept, but not used in work until switched on again (different from deleting it). */
   disabled: boolean;
-}
-
-/** What the Assistant may do with memory, set by the person; applied exactly as written. */
-export interface AssistantMemoryPrefs {
-  /** May keep what the person explicitly asks it to remember. It never keeps anything the person did not ask for or accept. */
-  form: boolean;
-  /** Personal memories are used in work. */
-  use_personal: boolean;
-  /** A project's memories are used in that project's work. */
-  use_project: boolean;
-  /** May propose, from work, a personal preference or lesson worth keeping — only as a candidate the person accepts. */
-  learn_personal: boolean;
-  /** May propose, from a project's work, a convention or lesson for that project — only as a candidate. */
-  learn_project: boolean;
 }
 
 /**
@@ -206,8 +192,7 @@ export interface AssistantMemoryCandidate {
   candidate_id: string;
   work_id: string;
   work_title: string;
-  scope: "personal" | "project" | "character";
-  project_id?: string;
+  spaces: MemorySpaces;
   text: string;
   /** What in the work it rests on. */
   why: string;

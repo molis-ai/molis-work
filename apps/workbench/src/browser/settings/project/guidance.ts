@@ -123,20 +123,20 @@ function loadGuidanceDraft(ctx: GuidanceCtx, container: HTMLElement | null, sear
     body: { purpose: "project-guidance", reference },
   })
     .then(async (draft) => {
-      const [id, version] = JSON.parse(draft.text);
-      type MemoryPageRow = { memory_id: string; scope: string; version: number; text: string };
+      const [id, version] = JSON.parse(draft.text), project = decodeURIComponent(ctx.routePrefix.slice("/projects/".length));
+      type MemoryPageRow = { memory_id: string; spaces: string[]; version: number; text: string };
       type MemoryPagePayload = { items: MemoryPageRow[]; exhausted?: boolean; cursor?: string };
       let memory: MemoryPageRow | undefined;
       let cursor: string | undefined;
       const seen = new Set<string>();
       while (ctx.editor.isConnected) {
-        const input = { scope: "project", ...(cursor ? { cursor } : {}) };
+        const input = { spaces: [project], ...(cursor ? { cursor } : {}) };
         const data = await molisWorkRequest<MemoryPagePayload>(
           ctx.routePrefix + "/api/memory/page?input=" + encodeURIComponent(JSON.stringify(input)),
         );
         if (!ctx.editor.isConnected) return;
         memory = data.items.find(
-          (item) => item.memory_id === id && item.scope === "project" && item.version === version,
+          (item) => item.memory_id === id && item.spaces.includes(project) && item.version === version,
         );
         if (memory || data.exhausted || !data.cursor || seen.has(data.cursor)) break;
         seen.add(data.cursor);

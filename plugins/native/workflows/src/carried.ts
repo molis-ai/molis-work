@@ -65,17 +65,17 @@ function parseCarried(body: CarriedWorkflow): CarriedWorkflow {
 
 const same = (left: unknown, right: unknown): boolean => canonicalJsonText(JSON.parse(JSON.stringify(left))) === canonicalJsonText(JSON.parse(JSON.stringify(right)));
 
-/** The roles of the space it comes to, by name. One that is not there keeps its name, and the step says so until the person picks one. */
+/** The roles of the space it comes to, by name, where exactly one is called that. Otherwise the step keeps the name alone and says so until the person picks one: which of two is meant is theirs to say. */
 function withRoles(steps: readonly WorkflowStep[], catalog: CharacterRoleCatalog | null): WorkflowStep[] {
   const here = !catalog ? [] : [
-    ...catalog.members.map(({ role, title }) => ({ title, ref: { kind: "project" as const, member_id: role.current.member_id }, live: role.state === "active" })),
+    ...catalog.members.flatMap(({ role, title }) => role.state === "active" ? [{ title, ref: { kind: "project" as const, member_id: role.current.member_id } }] : []),
     // Outside a project there are no members, only the person's own roles.
-    ...catalog.in_project ? [] : catalog.originals.map(({ ref, title }) => ({ title, ref: { kind: "personal" as const, character_id: ref.character_id }, live: true })),
+    ...catalog.in_project ? [] : catalog.originals.flatMap(({ ref, title, state }) => state === "active" ? [{ title, ref: { kind: "personal" as const, character_id: ref.character_id } }] : []),
   ];
   return everyStep(steps, step => {
     if (step.type !== "ai" || !step.role || step.role.ref) return step;
-    const { title } = step.role, found = here.find(one => one.live && one.title.trim() === title.trim());
-    return found ? { ...step, role: { title, ref: found.ref } } : step;
+    const { title } = step.role, [found, another] = here.filter(one => one.title.trim() === title.trim());
+    return found && !another ? { ...step, role: { title, ref: found.ref } } : step;
   });
 }
 

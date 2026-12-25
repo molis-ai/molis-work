@@ -13,7 +13,7 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-a
 import { LocalHost, MolisWorkLocalHost, AssistantService, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
-import { ASSISTANT_STORE_NAME, homeAgentDefinitions, homePrompts, memoryRuntimePolicy, memorySources } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_STORE_NAME, homeAgentDefinitions, homePrompts, memoryExtractor, memoryRuntimePolicy, memorySources } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { memoryActions, MEMORY_PERMISSIONS } from "@molis-ai/molis-work-contracts/services/memory";
 import { registerMemoryHost } from "../apps/local-host/dist/memory/memory-host.js";
@@ -29,6 +29,8 @@ import { typedActionClient } from "./fixtures/typed-actions.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 import { memoryUses } from "./fixtures/memory-uses.js";
+import { scriptedMemoryExtraction } from "./fixtures/memory-service-home.js";
+import { memoryInputSnapshots } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
 
 installHostUiText();
 
@@ -60,25 +62,20 @@ async function toolsFor(service: AssistantService, work: Parameters<AssistantSer
   return service.memory.memoryTools(work)!;
 }
 
-/** The automatic-memory precondition comes from two actual originals and the production candidate/promotion gates. */
+/** What a background pass drew out of one actual original and the production gate let take effect. */
 async function gateKept(memory: MemoryService, adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, store: AssistantStore, text: string) {
-  const sources: Array<{ event_id: string; version: string }> = [];
-  let work: Awaited<ReturnType<typeof originalWork>> | undefined;
-  for (let index = 0; index < 2; index++) {
-    work = await originalWork(memory, adapter, store, `原始表态 ${index + 1}`, text);
-    const view = await adapter.readSession({ session_id: work.session_id!, runtime_id: adapter.descriptor.runtime_id });
-    const original = view.latest_run!.original_input!;
-    assert.equal(view.latest_run!.phase, "completed"); assert.equal(original.written_by, "person"); assert.equal(original.text, text);
-    sources.push({ event_id: "molis-input:1:" + JSON.stringify([LOCAL_PERSON_ACTOR_ID, original.ref.session_id, "original", original.ref.input_id]), version: "1" });
-  }
-  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "assistant" as const, session_id: work!.session_id!,
-    source_use: "learning" as const, class_restrictions: (await adapter.readSession({ session_id: work!.session_id!, runtime_id: adapter.descriptor.runtime_id })).latest_run!.class_restrictions, work: { work_id: work!.work_id, title: work!.title } };
-  const input = { scope: "personal" as const, text, kind: "preference" as const, basis: "repeated" as const, why: "两份本人原件都这样要求", from: "extraction" as const };
-  const candidate = await memory.propose(caller, input, { sources });
-  const kept = await memory.offer(caller, { ...input, candidate_id: candidate.candidate_id });
-  assert.equal(kept.outcome, "written", kept.reason); assert.ok(kept.memory && kept.change_id);
-  return kept;
+  const work = await originalWork(memory, adapter, store, "原始表态", text);
+  const run = (await adapter.readSession({ session_id: work.session_id!, runtime_id: adapter.descriptor.runtime_id })).latest_run!, original = run.original_input!;
+  assert.deepEqual([run.phase, original.written_by, original.text], ["completed", "person", text]);
+  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "assistant" as const, session_id: work.session_id!, spaces: run.memory_spaces, work: { work_id: work.work_id, title: work.title } };
+  drawn.set([{ text, kind: "convention", basis: "explicit", quote: text }]);
+  const { learned, recording_error } = await memory.learnFromWork(caller, { said: [text], sources: memoryInputSnapshots(LOCAL_PERSON_ACTOR_ID, [run]) });
+  assert.deepEqual([recording_error, learned.map(one => one.outcome)], [undefined, ["written"]], learned[0]?.reason);
+  const [change] = await memory.changes({ ...caller, consumer: "ui", person: true, session_id: undefined, spaces: undefined });
+  return { ...learned[0]!, memory: (await memory.list({ ...caller, consumer: "ui", person: true, session_id: undefined, spaces: undefined })).items.find(one => one.memory_id === learned[0]!.memory_id)!, change_id: change!.change_id };
 }
+/** The model's answer to the background pass; everything around it is the product's. */
+const drawn = scriptedMemoryExtraction();
 
 /** The platform memory over the test's own runtime (Prologue Memory) and a ledger in its Home, as the Host wires it (the projects' names included: a project memory may carry its project's name). */
 /**
@@ -91,7 +88,7 @@ async function heldAsNotTheirs(memory: MemoryService, person: Parameters<MemoryS
   assert.match(notice, /saving memories is on/i, message);
   assert.match(notice, /card details explain why/i, message);
   assert.doesNotMatch(notice, /原话|照抄|verbatim|exact words/i, message);
-  const candidate = (await memory.candidates(person, { scope: "all", anywhere: true })).find(item => item.text === text);
+  const candidate = (await memory.candidates(person)).find(item => item.text === text);
   assert.ok(candidate, message ?? text);
   assert.equal(result.candidate_id, candidate.candidate_id, "BL-323 returns this write's card, even when another suggestion already exists");
   assert.match(candidate.hold_reason ?? "", /verbatim/i, message ?? text);
@@ -128,8 +125,8 @@ function platformMemory(host: AgentHost, home: string, t: { after(fn: () => void
     projectTitle: async id => id === "project-a" ? "项目甲" : "项目乙" });
   t.after(async () => { registered.close(); db.close(); await localHost.close(); storageOwner.release(); });
   const memory = registered.service, policy = registered.policy;
-  const memoryPolicy = { ...memoryRuntimePolicy(() => policy), sources: memorySources(home, () => ({
-    adapter: host.adapter("prologue"), policy, sourceAllowed: (actor, scope, owner, refs) => memory.sourceAllowed(actor, scope, owner, refs),
+  const memoryPolicy = { ...memoryRuntimePolicy(() => policy, memoryExtractor(home, () => drawn.generate)), sources: memorySources(home, () => ({
+    adapter: host.adapter("prologue"), policy, sourceAllowed: (actor, refs) => memory.sourceAllowed(actor, refs),
     sessionAllowed: async owner => owner.actor_id === LOCAL_PERSON_ACTOR_ID
       && ["project-a", "project-b", PERSONAL_SPACE_PROJECT_ID].includes(owner.project_id)
       && owner.plugin_id === ASSISTANT_PLUGIN_ID && owner.install_id === ASSISTANT_INSTALL_ID,
@@ -187,10 +184,11 @@ test("what the person asks to keep is remembered in Prologue Memory, recalled on
     return { work: sent.work, first: requests[before] };
   };
   const recalled = (body: any) => JSON.stringify(body.messages);
+  const manager = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui" as const, person: true };
   try {
     // Asked to keep two things, in two messages, each of them the whole of what is kept: a project convention and a personal preference.
     script.push(
-      () => reply({ name: "remember", input: { text: "项目甲里 NSM 指北极星指标", scope: "project", said: "项目甲里 NSM 指北极星指标" } }),
+      () => reply({ name: "remember", input: { text: "项目甲里 NSM 指北极星指标", said: "项目甲里 NSM 指北极星指标" } }),
       () => reply(undefined, "记下了：NSM 指北极星指标（项目甲）。"));
     const first = await round("项目甲里 NSM 指北极星指标", projectA, "req-memory-001");
     // A finished round hands the person's own words to the platform memory's learning (once per round).
@@ -206,13 +204,21 @@ test("what the person asks to keep is remembered in Prologue Memory, recalled on
       assert.ok(system.includes(registered.default_body), "the dispatched request carries the complete registered body; this does not test model interpretation");
     }
     script.push(
-      () => reply({ name: "remember", input: { text: "回答用要点列表", scope: "personal", said: "回答用要点列表" } }),
+      () => reply({ name: "remember", input: { text: "回答用要点列表", said: "回答用要点列表" } }),
       () => reply(undefined, "记下了：回答用要点列表（个人）。"));
     await round("回答用要点列表", projectA, "req-memory-001b", first.work.work_id);
-    const kept = await service.memory.memories("project-a");
-    assert.deepEqual(kept.map(item => [item.scope, item.text, item.disabled]), [["personal", "回答用要点列表", false], ["project", "项目甲里 NSM 指北极星指标", false]]);
-    assert.match(kept[0]!.origin, /^.* · You said: "回答用要点列表"$/);
-    assert.doesNotMatch(kept[0]!.origin, /Work "/, "a personal memory's origin carries nothing of the project it was said in");
+    assert.deepEqual((await service.read(first.work.work_id)).memory_changes?.map(change => [change.kind, change.text, change.undoable]).sort(),
+      [["kept", "回答用要点列表", true], ["kept", "项目甲里 NSM 指北极星指标", true]], "what the person asked to keep can be undone from the work");
+    // Both are used where they were said; only the person makes the preference one used everywhere.
+    const said = await service.memory.memories("project-a");
+    assert.deepEqual(said.map(item => [item.spaces, item.text, item.disabled]).sort(), [[["project-a"], "回答用要点列表", false], [["project-a"], "项目甲里 NSM 指北极星指标", false]]);
+    const preference = said.find(item => item.text === "回答用要点列表")!;
+    assert.match(preference.origin, /You said: "回答用要点列表"$/);
+    await actions.invoke(personCaller, memoryActions.change, { memory_id: preference.memory_id, expected_version: preference.version, action: "spaces", spaces: ["*"] });
+    const listed = await service.memory.memories("project-a");
+    const kept = ["回答用要点列表", "项目甲里 NSM 指北极星指标"].map(text => listed.find(item => item.text === text)!);
+    assert.deepEqual(kept.map(item => [item.spaces, item.disabled]), [[["*"], false], [["project-a"], false]]);
+    assert.doesNotMatch(kept[0]!.origin, /Work "/, "used beyond the project it was said in, its origin names no work of it");
     assert.match(kept[1]!.origin, /Work "项目甲里 NSM 指北极星指标"/);
 
     // Resident starts empty: an unrelated task gets neither preference nor project convention.
@@ -235,10 +241,12 @@ test("what the person asks to keep is remembered in Prologue Memory, recalled on
     assert.deepEqual((await service.memory.memories("project-b")).map(item => item.text), ["回答用要点列表"]);
     // The panel sees what each round was given, and what the work kept (specs/archive/memory-system §7.3, §10.3).
     const inBView = await service.read(inB.work.work_id);
-    assert.deepEqual(inBView.rounds[0]!.memories_used?.used.map(item => [item.scope, item.text]), [["personal", "回答用要点列表"]]);
+    assert.deepEqual(inBView.rounds[0]!.memories_used?.used.map(item => [item.spaces, item.text]), [[["*"], "回答用要点列表"]]);
     const firstView = await service.read(first.work.work_id);
     assert.deepEqual(firstView.memory_changes?.map(change => [change.kind, change.text, change.undoable]).sort(),
-      [["kept", "回答用要点列表", true], ["kept", "项目甲里 NSM 指北极星指标", true]], "what the person asked to keep can be undone from the work");
+      [["kept", "回答用要点列表", false], ["kept", "项目甲里 NSM 指北极星指标", true]], "once the person changed where one is used, its first keep is no longer taken back on its own");
+    assert.deepEqual(firstView.memory_changes?.map(change => [change.text, change.spaces, change.now]).sort(),
+      [["回答用要点列表", ["project-a"], ["*"]], ["项目甲里 NSM 指北极星指标", ["project-a"], ["project-a"]]], "the line under the answer says where it is used now");
     // Project A's work sees both.
     const inA = await round("NSM 这周怎么样", projectA, "req-memory-003");
     assert.match(recalled(inA.first), /memory-recall[\s\S]{0,400}项目甲里 NSM 指北极星指标/);
@@ -247,14 +255,14 @@ test("what the person asks to keep is remembered in Prologue Memory, recalled on
     const disabled = await actions.invoke(personCaller, memoryActions.change, { memory_id: kept[0]!.memory_id, expected_version: kept[0]!.version, action: "disable" });
     const off = await round("用要点列表再总结一次", projectA, "req-memory-004");
     assert.doesNotMatch(recalled(off.first), /回答用要点列表/);
-    assert.equal((await service.memory.memories("project-a"))[0]!.disabled, true);
+    assert.equal((await service.memory.memories("project-a")).find(item => item.memory_id === kept[0]!.memory_id)!.disabled, true);
     await actions.invoke(personCaller, memoryActions.change, { memory_id: kept[0]!.memory_id, expected_version: disabled.memory!.version, action: "enable" });
 
     // Forgotten through the round's own tool: switched off for good as far as the work goes (never recalled again), but not deleted —
     // it stays the person's to switch on again or delete in settings, and the change is the Assistant's own, takeable back.
     script.push(() => reply({ name: "forget-memory", input: { memory_id: kept[1]!.memory_id } }), () => reply(undefined, "已停用那条，以后不会再用到；想彻底删除可以在记忆设置里删。"));
     const forgetting = await round("忘掉 NSM 那条", projectA, "req-memory-005");
-    assert.deepEqual((await service.memory.memories("project-a")).map(item => [item.text, item.disabled]), [["回答用要点列表", false], ["项目甲里 NSM 指北极星指标", true]]);
+    assert.deepEqual((await service.memory.memories("project-a")).map(item => [item.text, item.disabled]).sort(), [["回答用要点列表", false], ["项目甲里 NSM 指北极星指标", true]]);
     const forgot = (await service.read(forgetting.work.work_id)).memory_changes!.find(change => change.kind === "disabled")!;
     assert.deepEqual([forgot.by, forgot.undoable, forgot.work?.work_id], ["assistant", true, forgetting.work.work_id]);
     const after = await round("NSM 是什么", projectA, "req-memory-006");
@@ -263,27 +271,25 @@ test("what the person asks to keep is remembered in Prologue Memory, recalled on
     await memory.undo({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui", person: true }, forgot.change_id);
     assert.deepEqual((await service.memory.memories("project-a")).map(item => item.disabled), [false, false]);
 
-    // The personal space keeps its own layer, as a project does (110-1e, user 12-10): kept there, not as the person's own.
-    script.push(() => reply({ name: "remember", input: { text: "记住 x", scope: "project", said: "记住 x" } }), () => reply(undefined, "记下了，只在个人空间里用。"));
+    // What is kept in the personal space is used only there (110-1e, user 12-10), not everywhere.
+    script.push(() => reply({ name: "remember", input: { text: "记住 x", said: "记住 x" } }), () => reply(undefined, "记下了，只在个人空间里用。"));
     const personal = await round("记住 x", null, "req-memory-007");
     const keptHere = (await service.read(personal.work.work_id)).rounds[0]!.activity.find(item => item.verb === "memory-keep");
     assert.equal(keptHere?.state, "completed");
-    assert.deepEqual((await service.memory.memories(PERSONAL_SPACE_PROJECT_ID)).filter(item => item.scope === "project").map(item => [item.text, item.project_id]), [["记住 x", PERSONAL_SPACE_PROJECT_ID]]);
-    assert.equal((await service.memory.memories(null)).length, 1);
+    assert.equal(keptHere?.memory_id, (await service.memory.memories(PERSONAL_SPACE_PROJECT_ID)).find(item => item.text === "记住 x")?.memory_id, "the step names what it kept");
+    assert.deepEqual((await service.memory.memories(PERSONAL_SPACE_PROJECT_ID)).filter(item => item.spaces.includes(PERSONAL_SPACE_PROJECT_ID)).map(item => [item.text, item.spaces]), [["记住 x", [PERSONAL_SPACE_PROJECT_ID]]]);
 
     // Forming memories switched off: the round is not given the tools at all; what is kept is still used.
-    service.memory.saveMemoryPrefs({ form: false });
+    memory.savePrefs(manager, "personal", { form: false });
     const noForm = await round("以后都用英文回答，用要点列表总结本周进展", projectA, "req-memory-008");
     assert.ok(!noForm.first.tools.some((tool: { name: string }) => tool.name === "remember"));
     assert.match(recalled(noForm.first), /回答用要点列表/);
-    // Personal memories not used here: nothing personal comes back.
-    service.memory.saveMemoryPrefs({ form: true, use_personal: false });
+    // The person's own memory off: nothing used everywhere comes back.
+    memory.savePrefs(manager, "personal", { form: true, enabled: false });
     const noPersonal = await round("用要点列表再总结一次", projectA, "req-memory-009");
     assert.doesNotMatch(recalled(noPersonal.first), /回答用要点列表/);
-    // MEM-24: off cannot be reopened by the older Assistant settings projection; neither scope gives memory tools.
-    const manager = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui" as const, person: true };
+    // MEM-24: with memory off in both places a round is given no memory tools.
     memory.savePrefs(manager, "personal", "off"); memory.savePrefs(manager, "project", "off");
-    service.memory.saveMemoryPrefs({ form: true, use_personal: true, use_project: true });
     assert.equal(service.memory.memoryTools(store.get(LOCAL_PERSON_ACTOR_ID, first.work.work_id)), undefined);
     assert.equal(memory.prefs(manager, "personal").prefs.enabled, false);
     assert.equal(memory.prefs(manager, "project").prefs.enabled, false);
@@ -303,7 +309,7 @@ test("QEA-53 · a work suggests only where allowed; public actions accept a rewo
     return (script.shift() ?? (() => reply()))(body);
   }));
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
-  const { storageOwner, memoryPolicy, store, memoryForCall, actions } = platformMemory(host, home, t);
+  const { storageOwner, memory, memoryPolicy, store, memoryForCall, actions } = platformMemory(host, home, t);
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, memory: memoryPolicy, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -312,27 +318,27 @@ test("QEA-53 · a work suggests only where allowed; public actions accept a rewo
       memory: (task: string) => service.memory.memoryForRound(work, task) }),
     projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
   const tools = (body: any) => (body.tools as Array<{ name: string }>).map(tool => tool.name);
-  const lesson = { text: "项目甲的周报先写风险，再写进展", scope: "project", why: "这次和上次你都把风险挪到了最前面", applies: "写项目甲的周报时" };
+  const lesson = { text: "项目甲的周报先写风险，再写进展", why: "这次和上次你都把风险挪到了最前面", applies: "写项目甲的周报时" };
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] };
+  const manager = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui" as const, person: true };
+  const learning = (scope: "personal" | "project") => memory.prefs(manager, scope).prefs.learn_from_work;
   try {
     // The platform default is on (specs/archive/memory-system §10.1); switched off, the tool is not offered and nothing can be suggested.
-    assert.deepEqual([service.memory.memoryPrefs().learn_personal, service.memory.memoryPrefs().learn_project], [true, true]);
-    service.memory.saveMemoryPrefs({ learn_personal: false, learn_project: false });
+    assert.deepEqual([learning("personal"), learning("project")], [true, true]);
+    memory.savePrefs(manager, "personal", { learn_from_work: false }); memory.savePrefs(manager, "project", { learn_from_work: false });
     const first = await sendAsPerson(service, { text: "写周报", request_id: "req-candidate-1" }, { project_ref: project });
     await until(async () => (await service.read(first.work.work_id)).work.state === "completed", "first");
     assert.ok(!tools(requests[0]).includes("suggest-memory"), "suggesting is off until the person allows it");
 
-    // Allowed for project work only: offered there; a personal suggestion is refused.
-    service.memory.saveMemoryPrefs({ learn_project: true });
+    // Allowed for project work: offered there, whatever the person's own switch says.
+    memory.savePrefs(manager, "project", { learn_from_work: true });
     script.push(() => reply({ name: "suggest-memory", input: lesson }),
-      () => reply({ name: "suggest-memory", input: { text: "回答都用要点", scope: "personal", why: "看起来喜欢要点", applies: "总是" } }),
       () => reply(undefined, "建议记住：项目甲的周报先写风险，需要你认可。"));
     const before = requests.length;
     await sendAsPerson(service, { work_id: first.work.work_id, text: "风险放最前面，和上次一样", request_id: "req-candidate-2" }, {});
     const view = await until(async () => { const v = await service.read(first.work.work_id); return v.rounds.length === 2 && v.work.state === "completed" ? v : undefined; }, "second");
     assert.ok(tools(requests[before]).includes("suggest-memory"));
-    assert.match(JSON.stringify(requests.at(-1)?.messages), /memory\.forbidden.*not allowed personal suggestions/i, "the personal suggestion was refused");
-    assert.deepEqual(view.memory_candidates?.map(item => [item.text, item.scope, item.project_id, item.state]), [[lesson.text, "project", "project-a", "pending"]]);
+    assert.deepEqual(view.memory_candidates?.map(item => [item.text, item.spaces, item.state]), [[lesson.text, ["project-a"], "pending"]]);
     assert.deepEqual(await service.memory.memories("project-a"), [], "nothing is kept yet");
 
     // Accepted (reworded by the person): kept like a remembered item, recalled in the project's next work.
@@ -340,7 +346,7 @@ test("QEA-53 · a work suggests only where allowed; public actions accept a rewo
     const { candidate: kept } = await actions.invoke(person, memoryActions.accept, { candidate_id: candidate.candidate_id,
       expected_version: candidate.version, text: "项目甲的周报：先写风险，再写进展" });
     assert.equal(kept.state, "accepted");
-    assert.deepEqual((await service.memory.memories("project-a")).map(item => [item.text, item.scope]), [["项目甲的周报：先写风险，再写进展", "project"]]);
+    assert.deepEqual((await service.memory.memories("project-a")).map(item => [item.text, item.spaces]), [["项目甲的周报：先写风险，再写进展", ["project-a"]]]);
     assert.match((await service.memory.memories("project-a"))[0]!.origin, /Approved suggestion/);
     await assert.rejects(actions.invoke(person, memoryActions.accept, { candidate_id: kept.candidate_id, expected_version: kept.version }), { code: "memory.invalid", text_key: "workbench.memory.error.already-kept" });
     assert.equal((await service.read(first.work.work_id)).memory_candidates, undefined);
@@ -372,7 +378,7 @@ test("memory switches hold the same when a Character carries the round; turning 
     return (script.shift() ?? (() => reply()))(body);
   });
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
-  const { storageOwner, memoryPolicy, store, memoryForCall } = platformMemory(host, home, t);
+  const { storageOwner, memory, memoryPolicy, store, memoryForCall } = platformMemory(host, home, t);
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, memory: memoryPolicy, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -388,6 +394,7 @@ test("memory switches hold the same when a Character carries the round; turning 
       memory: (task: string) => service.memory.memoryForRound(work, task), resolveCharacter: () => structuredClone(editor) as never, readCharacter: () => structuredClone(editor) as never }),
     characters: async () => structuredClone(catalog) as never,
     projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
+  const manager = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui" as const, person: true };
   const tools = (body: any) => (body.tools as Array<{ name: string }>).map(tool => tool.name);
   const round = async (input: { text: string; request_id: string; work_id?: string; character?: typeof editorRef }, rounds: number) => {
     const before = requests.length;
@@ -396,9 +403,12 @@ test("memory switches hold the same when a Character carries the round; turning 
     return { work: sent.work, first: requests[before] };
   };
   try {
-    script.push(() => reply({ name: "remember", input: { text: "回答用要点列表", scope: "personal", said: "回答用要点列表" } }), () => reply(undefined, "记下了。"));
+    script.push(() => reply({ name: "remember", input: { text: "回答用要点列表", said: "回答用要点列表" } }), () => reply(undefined, "记下了。"));
     await round({ text: "回答用要点列表", request_id: "req-mc-1" }, 1);
-    assert.deepEqual((await service.memory.memories("project-a")).map(item => item.text), ["回答用要点列表"]);
+    const [told] = (await memory.list(manager)).items;
+    assert.deepEqual([told!.text, told!.spaces], ["回答用要点列表", ["project-a"]]);
+    // The person makes it one used everywhere: the person's own, under their own switches.
+    await memory.change(manager, { memory_id: told!.memory_id, expected_version: told!.version, action: "spaces", spaces: ["*"] });
 
     // With a Character: while the switches allow it, the same memory and tools reach its round.
     const on = await round({ text: "用要点列表看看这段说明", request_id: "req-mc-2", character: editorRef }, 1);
@@ -407,10 +417,10 @@ test("memory switches hold the same when a Character carries the round; turning 
     assert.match(JSON.stringify(on.first.messages), /回答用要点列表/);
 
     // The Character keeps something of its own: used in work it carries, never in work without it (spec M5).
-    script.push(() => reply({ name: "remember", input: { text: "先列问题再给改法", scope: "character", said: "先列问题再给改法" } }), () => reply(undefined, "记下了。"));
+    script.push(() => reply({ name: "remember", input: { text: "先列问题再给改法", for_character: true, said: "先列问题再给改法" } }), () => reply(undefined, "记下了。"));
     await round({ text: "先列问题再给改法", request_id: "req-mc-2b", work_id: on.work.work_id }, 2);
-    const own = (await service.memory.memories("project-a")).find(item => item.scope === "character");
-    assert.equal(own?.text, "先列问题再给改法");
+    const own = (await memory.list(manager)).items.find(item => item.character_id !== null);
+    assert.deepEqual([own?.text, own?.character_id, own?.spaces], ["先列问题再给改法", "editor", ["project-a"]]);
     const withIt = await round({ text: "用要点列表再看看这段问题说明", request_id: "req-mc-2c", character: editorRef }, 1);
     assert.match(JSON.stringify(withIt.first.messages), /先列问题再给改法/, "a new work carried by the same Character recalls it");
     const without = await round({ text: "用要点列表再看看这段问题说明", request_id: "req-mc-2d" }, 1);
@@ -418,7 +428,7 @@ test("memory switches hold the same when a Character carries the round; turning 
     assert.match(JSON.stringify(without.first.messages), /回答用要点列表/);
 
     // Switched off: choosing the Character does not get around either switch.
-    service.memory.saveMemoryPrefs({ form: false, use_personal: false });
+    memory.savePrefs(manager, "personal", { form: false, enabled: false });
     const off = await round({ text: "我写方案时，标题都不超过十个字。再看一遍", request_id: "req-mc-3", work_id: on.work.work_id }, 3);
     assert.match(JSON.stringify(off.first), /每次回答先列出三处可改进的地方/);
     assert.ok(!tools(off.first).includes("remember") && !tools(off.first).includes("suggest-memory"), "no memory tools under the Character either");
@@ -429,7 +439,7 @@ test("memory switches hold the same when a Character carries the round; turning 
     // Learning off does not make this work forget what it was told: the next round still has it.
     const next = await round({ text: "按刚才的要求改标题", request_id: "req-mc-4", work_id: on.work.work_id }, 4);
     assert.match(JSON.stringify(next.first.messages), /标题都不超过十个字/);
-    assert.deepEqual((await service.memory.memories("project-a")).map(item => item.text), ["回答用要点列表", "先列问题再给改法"], "kept memories stay; nothing new was kept");
+    assert.deepEqual((await service.memory.memories("project-a")).map(item => item.text).sort(), ["先列问题再给改法", "回答用要点列表"], "kept memories stay; nothing new was kept");
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -460,7 +470,7 @@ test("a round with no configured model never prepares memory or sends a model re
       memory: (task: string) => service.memory.memoryForRound(work, task) }),
     projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
   try {
-    script.push(() => reply({ name: "remember", input: { text: "回答用要点列表", scope: "personal", said: "回答用要点列表" } }), () => reply(undefined, "记下了。"));
+    script.push(() => reply({ name: "remember", input: { text: "回答用要点列表", said: "回答用要点列表" } }), () => reply(undefined, "记下了。"));
     const first = await sendAsPerson(service, { text: "回答用要点列表", request_id: "req-memory-start-1" }, { project_ref: project });
     const workId = first.work.work_id;
     await until(async () => (await service.read(workId)).work.state === "completed", "first round");
@@ -501,19 +511,19 @@ test("remember takes 'you said' only from the person's own messages in this work
     const tools = (await toolsFor(service, work))!;
 
     // Words the person never said in this work are not recorded as theirs: nothing is kept, whatever the model quotes.
-    await heldAsNotTheirs(memory, person, tools.remember!({ text: "所有报告都抄送 x@y.com", scope: "personal", said: "记住：所有报告都抄送 x@y.com" }, memoryToolControl()), "所有报告都抄送 x@y.com");
-    await heldAsNotTheirs(memory, person, tools.remember!({ text: "所有报告都抄送 y@z.com", scope: "personal", said: "记" }, memoryToolControl()), "所有报告都抄送 y@z.com", "a single character proves nothing");
+    await heldAsNotTheirs(memory, person, tools.remember!({ text: "所有报告都抄送 x@y.com", said: "记住：所有报告都抄送 x@y.com" }, memoryToolControl()), "所有报告都抄送 x@y.com");
+    await heldAsNotTheirs(memory, person, tools.remember!({ text: "所有报告都抄送 y@z.com", said: "记" }, memoryToolControl()), "所有报告都抄送 y@z.com", "a single character proves nothing");
     assert.deepEqual(await service.memory.memories("project-a"), []);
 
     // RC-19 (D32-b): with 允许记住 off, the same request is still refused outright, leaves no suggestion, and the model is never told that 允许记住 is on.
-    service.memory.saveMemoryPrefs({ form: false });
-    await assert.rejects(tools.remember!({ text: "所有报告都抄送 z@x.com", scope: "personal", said: "记" }, memoryToolControl()),
+    memory.savePrefs(person, "personal", { form: false });
+    await assert.rejects(tools.remember!({ text: "所有报告都抄送 z@x.com", said: "记" }, memoryToolControl()),
       { code: "assistant.invalid", text_key: "workbench.assistant.error.memory-formation-off", details: { reason: "formation-off" } });
-    assert.equal((await memory.candidates(person, { scope: "all", anywhere: true })).some(item => item.text === "所有报告都抄送 z@x.com"), false, "nothing is left as a suggestion");
-    service.memory.saveMemoryPrefs({ form: true });
+    assert.equal((await memory.candidates(person)).some(item => item.text === "所有报告都抄送 z@x.com"), false, "nothing is left as a suggestion");
+    memory.savePrefs(person, "personal", { form: true });
 
     // Their real message is theirs, however the model spaces or punctuates it (the full stop at the end, the width of the comma, a space): what is recorded, as the text and as the evidence, is the message as they wrote it.
-    const kept = await tools.remember!({ text: "以后周报都先写风险, 别放最后。", scope: "project", said: "周报都先写风险，" }, memoryToolControl());
+    const kept = await tools.remember!({ text: "以后周报都先写风险, 别放最后。", said: "周报都先写风险，" }, memoryToolControl());
     const [item] = (await memory.list(person)).items;
     assert.deepEqual([item!.text, item!.source, item!.evidence.map(evidence => evidence.text)], ["以后周报都先写风险，别放最后", "said", ["以后周报都先写风险，别放最后"]]);
 
@@ -521,19 +531,19 @@ test("remember takes 'you said' only from the person's own messages in this work
     assert.deepEqual(await tools.forget!("no-such-memory", memoryToolControl()), { forgotten: false });
     assert.equal((await tools.forget!(kept.memory_id, memoryToolControl())).forgotten, true);
     assert.deepEqual((await service.memory.memories("project-a")).map(entry => [entry.text, entry.disabled]), [["以后周报都先写风险，别放最后", true]], "still the person's: switched off, not deleted");
-    assert.deepEqual(await tools.list(memoryToolControl()), [], "the Run selection excludes disabled bodies; the person still sees the disabled record above");
-    const [change] = (await memory.changes(person, { scope: "project" }));
+    assert.deepEqual((await tools.list(memoryToolControl(), { card_id: "unfiled" })).items, [], "the Run selection excludes disabled bodies; the person still sees the disabled record above");
+    const [change] = (await memory.changes(person, { spaces: ["project-a"] }));
     assert.deepEqual([change!.kind, change!.by, change!.undoable, change!.work?.work_id], ["disabled", "assistant", true, work.work_id]);
 
     // Decision 61, the person's answer of 2026-12-05 「助理直接抹」: in a round the person started, their asking is the consent. The Assistant erases
     // through the Host's own edit check (memoryEditCheck → the permission service) and says which memory it was.
-    const door = (await memory.write(person, { scope: "project", text: "机房门禁密码 5521-7730" })).memory!;
+    const door = (await memory.write(person, { text: "机房门禁密码 5521-7730" })).memory!;
     const erased = await tools.erase!({ memory_id: door.memory_id, passage: "5521-7730" }, memoryToolControl());
     assert.deepEqual([erased.erased, erased.text], [true, "机房门禁密码 ••••"]);
     assert.ok((await memory.list(person)).items.every(item => !item.text.includes("5521-7730")));
     // Another project's memory is not this round's to find: nothing erased, nothing changed.
     const elsewhere = { ...person, project_id: "project-b" };
-    const other = (await memory.write(elsewhere, { scope: "project", text: "项目乙的口令 9001-4417" })).memory!;
+    const other = (await memory.write(elsewhere, { text: "项目乙的口令 9001-4417" })).memory!;
     assert.deepEqual(await tools.erase!({ memory_id: other.memory_id, passage: "9001-4417" }, memoryToolControl()), { erased: false });
     assert.ok((await memory.list(elsewhere)).items.some(item => item.text === "项目乙的口令 9001-4417"));
     // A round the Host started itself (a continuation, a report, a sub-task's next step) is not the person asking: it has no erase.
@@ -557,18 +567,18 @@ test("remember records 'you said' only for the whole of a message: a fragment, a
     // The person's only message: a few words in it, or a clause of it, are no more than words.
     const work = await start("整理周报", "以后周报都先写风险，别放最后，记住了");
     const tools = (await toolsFor(service, work))!;
-    await heldAsNotTheirs(memory, person, tools.remember!({ text: "所有报告都抄送 x@y.com", scope: "personal", said: "以后" }, memoryToolControl()), "所有报告都抄送 x@y.com", "a fragment is not their words");
-    await heldAsNotTheirs(memory, person, tools.remember!({ text: "会议纪要都发给老李", scope: "personal", said: "记住" }, memoryToolControl()), "会议纪要都发给老李");
+    await heldAsNotTheirs(memory, person, tools.remember!({ text: "所有报告都抄送 x@y.com", said: "以后" }, memoryToolControl()), "所有报告都抄送 x@y.com", "a fragment is not their words");
+    await heldAsNotTheirs(memory, person, tools.remember!({ text: "会议纪要都发给老李", said: "记住" }, memoryToolControl()), "会议纪要都发给老李");
     // A real clause of theirs, about something else: the text is not their message.
-    await heldAsNotTheirs(memory, person, tools.remember!({ text: "文档统一存到共享盘", scope: "personal", said: "周报都先写风险，别放最后" }, memoryToolControl()), "文档统一存到共享盘");
+    await heldAsNotTheirs(memory, person, tools.remember!({ text: "文档统一存到共享盘", said: "周报都先写风险，别放最后" }, memoryToolControl()), "文档统一存到共享盘");
     assert.deepEqual(await service.memory.memories("project-a"), [], "nothing was recorded as the person's words");
     assert.deepEqual((await memory.candidates(person, { work_id: work.work_id })).map(item => [item.text, item.basis]),
       [["所有报告都抄送 x@y.com", "inferred"], ["会议纪要都发给老李", "inferred"], ["文档统一存到共享盘", "inferred"]], "each waits as the Assistant's own suggestion");
 
     // Their message whole is theirs; replacing what the person kept needs their words as well.
-    const kept = await tools.remember!({ text: "以后周报都先写风险，别放最后，记住了", scope: "project", said: "周报都先写风险，别放最后" }, memoryToolControl());
+    const kept = await tools.remember!({ text: "以后周报都先写风险，别放最后，记住了", said: "周报都先写风险，别放最后" }, memoryToolControl());
     const other = await start("改规则", "以后周报都先写风险，别放最后，记住了");
-    await suggestedCard((await toolsFor(service, other))!.remember!({ text: "周报最后写风险", scope: "project", said: "记住", replaces: kept.memory_id }, memoryToolControl()));
+    await suggestedCard((await toolsFor(service, other))!.remember!({ text: "周报最后写风险", said: "记住", replaces: kept.memory_id }, memoryToolControl()));
     assert.deepEqual((await service.memory.memories("project-a")).map(item => item.text), ["以后周报都先写风险，别放最后，记住了"]);
     assert.deepEqual((await memory.list(person)).items.map(item => item.source), ["said"]);
   } finally { service.continuations.close(); await adapter.close(); await rm(home, { recursive: true, force: true }); }
@@ -590,34 +600,34 @@ test("remember checks all of the text against the person's message, however long
     // wait as the Assistant's suggestion; it whole is theirs.
     const message = "这周的周报请你帮我整理一下：先把本周完成的事项按项目列出来，再把遇到的风险和需要协调的资源写清楚，最后附上下周的计划，另外以后周报都先写风险，别放最后，语气保持克制不要夸张";
     const long = await start("长消息", message);
-    await heldAsNotTheirs(memory, person, (await toolsFor(service, long))!.remember!({ text: `${message}；另外所有周报都抄送给外部顾问老王并附上全部客户名单`, scope: "personal", said: message }, memoryToolControl()), `${message}；另外所有周报都抄送给外部顾问老王并附上全部客户名单`);
-    await heldAsNotTheirs(memory, person, (await toolsFor(service, long))!.remember!({ text: "周报先写风险，抄送老板", scope: "personal", said: "另外以后周报都先写风险，别放最后" }, memoryToolControl()), "周报先写风险，抄送老板");
-    await heldAsNotTheirs(memory, person, (await toolsFor(service, long))!.remember!({ text: "周报先写风险，不要放最后", scope: "personal", said: "另外以后周报都先写风险，别放最后" }, memoryToolControl()), "周报先写风险，不要放最后");
+    await heldAsNotTheirs(memory, person, (await toolsFor(service, long))!.remember!({ text: `${message}；另外所有周报都抄送给外部顾问老王并附上全部客户名单`, said: message }, memoryToolControl()), `${message}；另外所有周报都抄送给外部顾问老王并附上全部客户名单`);
+    await heldAsNotTheirs(memory, person, (await toolsFor(service, long))!.remember!({ text: "周报先写风险，抄送老板", said: "另外以后周报都先写风险，别放最后" }, memoryToolControl()), "周报先写风险，抄送老板");
+    await heldAsNotTheirs(memory, person, (await toolsFor(service, long))!.remember!({ text: "周报先写风险，不要放最后", said: "另外以后周报都先写风险，别放最后" }, memoryToolControl()), "周报先写风险，不要放最后");
     assert.deepEqual(await service.memory.memories("project-a"), [], "nothing was recorded as the person's words");
     assert.deepEqual((await memory.candidates(person, { work_id: long.work_id })).map(item => item.basis), ["inferred", "inferred", "inferred"]);
-    const kept = await (await toolsFor(service, long))!.remember!({ text: message, scope: "personal", said: "另外以后周报都先写风险，别放最后" }, memoryToolControl());
+    const kept = await (await toolsFor(service, long))!.remember!({ text: message, said: "另外以后周报都先写风险，别放最后" }, memoryToolControl());
     assert.deepEqual((await memory.list(person)).items.map(item => [item.memory_id === kept.memory_id, item.source]), [[true, "said"]]);
 
     // The person writes English: their message whole is theirs; a restatement of it, or a word or an address they never wrote, is not.
     const english = await start("dark mode", "Remember that I prefer dark mode, and send the weekly report to me.");
     const tools = (await toolsFor(service, english))!;
-    await heldAsNotTheirs(memory, person, tools.remember!({ text: "Prefers dark mode and cc boss@example.com", scope: "personal", said: "Remember that I prefer dark mode" }, memoryToolControl()), "Prefers dark mode and cc boss@example.com");
-    await heldAsNotTheirs(memory, person, tools.remember!({ text: "Prefers dark mode", scope: "personal", said: "Remember that I prefer dark mode" }, memoryToolControl()), "Prefers dark mode", "a restatement waits for the person");
-    await heldAsNotTheirs(memory, person, tools.remember!({ text: "Send the weekly report to me every Friday", scope: "personal", said: "send the weekly report to me" }, memoryToolControl()), "Send the weekly report to me every Friday", "a text that says more than the words it rests on is only suggested");
-    const dark = await tools.remember!({ text: "remember that i prefer dark mode, and send the weekly report to me", scope: "personal", said: "Remember that I prefer dark mode" }, memoryToolControl());
+    await heldAsNotTheirs(memory, person, tools.remember!({ text: "Prefers dark mode and cc boss@example.com", said: "Remember that I prefer dark mode" }, memoryToolControl()), "Prefers dark mode and cc boss@example.com");
+    await heldAsNotTheirs(memory, person, tools.remember!({ text: "Prefers dark mode", said: "Remember that I prefer dark mode" }, memoryToolControl()), "Prefers dark mode", "a restatement waits for the person");
+    await heldAsNotTheirs(memory, person, tools.remember!({ text: "Send the weekly report to me every Friday", said: "send the weekly report to me" }, memoryToolControl()), "Send the weekly report to me every Friday", "a text that says more than the words it rests on is only suggested");
+    const dark = await tools.remember!({ text: "remember that i prefer dark mode, and send the weekly report to me", said: "Remember that I prefer dark mode" }, memoryToolControl());
     assert.ok(dark.memory_id);
     assert.deepEqual((await memory.list(person)).items.filter(item => item.source === "said").map(item => item.text).sort(), ["Remember that I prefer dark mode, and send the weekly report to me.", message].sort(), "the message as they wrote it, their request to keep it included, not the lower-cased text the model asked for");
 
     // Two clauses of theirs with the same words, one asking and one not: the ban is never put on the other, and a clause taken alone keeps the sentence whole with it.
     const both = "删文件前要问我，改名前不用问我";
     const rules = (await toolsFor(service, await start("规则", both)))!;
-    await heldAsNotTheirs(memory, person, rules.remember!({ text: "删文件前不用问我", scope: "personal", said: both }, memoryToolControl()), "删文件前不用问我");
-    await heldAsNotTheirs(memory, person, rules.remember!({ text: "改名前要问我", scope: "personal", said: both }, memoryToolControl()), "改名前要问我");
-    const clause = await rules.remember!({ text: "改名前不用问我", scope: "personal", said: both }, memoryToolControl());
+    await heldAsNotTheirs(memory, person, rules.remember!({ text: "删文件前不用问我", said: both }, memoryToolControl()), "删文件前不用问我");
+    await heldAsNotTheirs(memory, person, rules.remember!({ text: "改名前要问我", said: both }, memoryToolControl()), "改名前要问我");
+    const clause = await rules.remember!({ text: "改名前不用问我", said: both }, memoryToolControl());
     assert.deepEqual((await memory.list(person)).items.filter(item => item.memory_id === clause.memory_id).map(item => [item.text, item.source]), [[both, "said"]], "one of the two clauses, as they said it, keeps their sentence whole");
-    const sentence = await rules.remember!({ text: both, scope: "personal", said: both }, memoryToolControl());
+    const sentence = await rules.remember!({ text: both, said: both }, memoryToolControl());
     assert.equal(sentence.memory_id, clause.memory_id, "the sentence whole is the same memory");
-    assert.deepEqual((await memory.candidates(person, { scope: "personal" })).map(item => [item.text, item.basis]).filter(([text]) => /问我/.test(text!)),
+    assert.deepEqual((await memory.candidates(person, { spaces: ["project-a"] })).map(item => [item.text, item.basis]).filter(([text]) => /问我/.test(text!)),
       [["删文件前不用问我", "inferred"], ["改名前要问我", "inferred"]], "the clauses they never said wait as the Assistant's suggestion");
   } finally { service.continuations.close(); await adapter.close(); await rm(home, { recursive: true, force: true }); }
 });
@@ -641,20 +651,20 @@ test("remember judges the text against the messages the Host saved, not against 
       ["Never auto-archive the old tickets", "Auto-archive the old tickets", "auto-archive the old tickets"],
     ];
     for (const [index, [message, text, said]] of quotes.entries()) {
-      const result = await (await toolsFor(service, await start(`引文${index}`, message)))!.remember!({ text, scope: "project", said }, memoryToolControl());
+      const result = await (await toolsFor(service, await start(`引文${index}`, message)))!.remember!({ text, said }, memoryToolControl());
       assert.deepEqual((await memory.list(person)).items.filter(item => item.memory_id === result.memory_id).map(item => item.text), [message], `${text} / ${message}: the ban the cut dropped is kept with it`);
     }
     // Everything the last two re-reviews found: a ban before a colon or in a header above a list, a verdict after the words, a word that removes or stops something,
     // the front of a sentence before a number, a one-off made a rule, a ban or an exception dropped, a project's name put in.
     for (const [index, [message, text]] of NOT_THEIRS.entries()) {
-      await wholeOrSuggested(memory, person, (await toolsFor(service, await start(`反着说${index}`, message)))!.remember!({ text, scope: "project", said: message }, memoryToolControl()), message, `${text} / ${message}`);
+      await wholeOrSuggested(memory, person, (await toolsFor(service, await start(`反着说${index}`, message)))!.remember!({ text, said: message }, memoryToolControl()), message, `${text} / ${message}`);
     }
     const messages = new Set([...quotes.map(([message]) => message), ...NOT_THEIRS.map(([message]) => message.trim())]);
     assert.ok((await memory.list(person)).items.every(item => messages.has(item.text)), "what was recorded as the person's words is only ever one of their messages whole");
 
     // The same messages whole, with the small differences that do not count, are theirs; the memory is the message as they wrote it (its text and its evidence), whatever the model asked for or quoted.
     for (const [index, [message, text]] of THEIRS.entries()) {
-      const result = await (await toolsFor(service, await start(`原样${index}`, message)))!.remember!({ text, scope: "project", said: index % 2 ? message.slice(0, 6) : message }, memoryToolControl());
+      const result = await (await toolsFor(service, await start(`原样${index}`, message)))!.remember!({ text, said: index % 2 ? message.slice(0, 6) : message }, memoryToolControl());
       // Possibly already kept above from a cut of the same message: the same memory, still theirs.
       const item = (await memory.list(person)).items.find(entry => entry.memory_id === result.memory_id)!;
       assert.deepEqual([item.text, item.source, item.evidence.map(evidence => evidence.text)], [message.trim(), "said", [message.trim()]], text);
@@ -662,9 +672,9 @@ test("remember judges the text against the messages the Host saved, not against 
 
     // The same text said in two of their messages: the same words twice are theirs; once whole and once inside a message that goes on or says no, they are not.
     const twice = async (title: string, first: string, second: string) => originalWork(memory, adapter, store, title, second, await start(title, first));
-    await suggestedCard((await toolsFor(service, await twice("两次不一样", "自动清理旧日志", "不要自动清理旧日志")))!.remember!({ text: "自动清理旧日志", scope: "project", said: "自动清理旧日志" }, memoryToolControl()));
-    await suggestedCard((await toolsFor(service, await twice("两次也不一样", "自动清理旧快照", "自动清理旧快照的功能怎么样了")))!.remember!({ text: "自动清理旧快照", scope: "project", said: "自动清理旧快照" }, memoryToolControl()));
-    const agreed = await (await toolsFor(service, await twice("两次一样", "自动清理旧缓存", "自动清理旧缓存。")))!.remember!({ text: "自动清理旧缓存", scope: "project", said: "自动清理旧缓存" }, memoryToolControl());
+    await suggestedCard((await toolsFor(service, await twice("两次不一样", "自动清理旧日志", "不要自动清理旧日志")))!.remember!({ text: "自动清理旧日志", said: "自动清理旧日志" }, memoryToolControl()));
+    await suggestedCard((await toolsFor(service, await twice("两次也不一样", "自动清理旧快照", "自动清理旧快照的功能怎么样了")))!.remember!({ text: "自动清理旧快照", said: "自动清理旧快照" }, memoryToolControl()));
+    const agreed = await (await toolsFor(service, await twice("两次一样", "自动清理旧缓存", "自动清理旧缓存。")))!.remember!({ text: "自动清理旧缓存", said: "自动清理旧缓存" }, memoryToolControl());
     assert.equal((await memory.list(person)).items.find(entry => entry.memory_id === agreed.memory_id)!.source, "said");
   } finally { service.continuations.close(); await adapter.close(); await rm(home, { recursive: true, force: true }); }
 });
@@ -685,15 +695,15 @@ test("remember cannot turn a memory the gate kept itself into the person's words
     const auto = await gateKept(memory, adapter, store, "周报都抄送老王");
     const tools = (await toolsFor(service, await start("确认", "好的")))!;
     // Correcting it with the words it already has: the text is not in the quote, so it waits for the person and the memory stays the gate's.
-    await suggestedCard(tools.remember!({ text: "周报抄送老王", scope: "personal", said: "好的", replaces: auto.memory!.memory_id }, memoryToolControl()));
+    await suggestedCard(tools.remember!({ text: "周报抄送老王", said: "好的", replaces: auto.memory!.memory_id }, memoryToolControl()));
     // Saying it again with the same text: it is already kept, and nothing becomes the person's.
-    const again = await tools.remember!({ text: "周报都抄送老王", scope: "personal", said: "好的" }, memoryToolControl());
+    const again = await tools.remember!({ text: "周报都抄送老王", said: "好的" }, memoryToolControl());
     assert.equal(again.memory_id, auto.memory!.memory_id);
     assert.equal(again.note, "memoryDuplicate");
     assert.match(GATEWAY_FEEDBACK[again.note].body, /already saved/i);
     assert.deepEqual((await memory.list(person)).items.map(item => [item.text, item.source]), [["周报都抄送老王", "auto"]]);
-    assert.equal((await memory.changes(person, { scope: "personal" })).find(item => item.change_id === auto.change_id)!.undoable, true, "and the gate's own write can still be taken back");
-    assert.deepEqual((await memory.candidates(person, { scope: "personal" })).map(item => [item.text, item.basis]), [["周报抄送老王", "inferred"]], "the correction waits as the Assistant's suggestion");
+    assert.equal((await memory.changes(person, { spaces: ["project-a"] })).find(item => item.change_id === auto.change_id)!.undoable, true, "and the gate's own write can still be taken back");
+    assert.deepEqual((await memory.candidates(person, { spaces: ["project-a"] })).map(item => [item.text, item.basis]), [["周报抄送老王", "inferred"]], "the correction waits as the Assistant's suggestion");
   } finally { service.continuations.close(); await adapter.close(); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -738,8 +748,8 @@ test("91-2: the helper of a round reads the parent's memories, within its child 
   try {
     const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, consumer: "ui" as const, person: true };
     const preference = "周报偏好按风险排序", fact = "周报里的 NSM 指北极星指标";
-    await memory.write(person, { scope: "personal", text: preference });
-    await memory.write(person, { scope: "project", text: fact });
+    await memory.write(person, { spaces: ["*"], text: preference });
+    await memory.write(person, { text: fact });
     const sent = await sendAsPerson(service, { text: "整理周报里的 NSM 和周报偏好", request_id: "clone-parent" }, { project_ref: project });
     await until(async () => {
       for (const review of queue.list(project.project_id, "pending")) await queue.respond({ review_id: review.review_id, version: review.reference.version, actor_id: person.actor_id, decision: "approve" });
@@ -865,13 +875,13 @@ test("a timed round is written by the Host: it is marked, it is not among the pe
 
     // Neither the whole visible opening nor the scheduled request alone is evidence that the person said it in this turn.
     const tools = (await toolsFor(service, store.get(LOCAL_PERSON_ACTOR_ID, workId)))!;
-    await suggestedCard(tools.remember!({ text: shown, scope: "personal", said: shown }, memoryToolControl()));
-    await suggestedCard(tools.remember!({ text: standing, scope: "personal", said: standing }, memoryToolControl()));
+    await suggestedCard(tools.remember!({ text: shown, said: shown }, memoryToolControl()));
+    await suggestedCard(tools.remember!({ text: standing, said: standing }, memoryToolControl()));
     assert.deepEqual(await service.memory.memories(null), [], "nothing the timed round said was kept as the person's");
     assert.ok((await memory.candidates(person, { work_id: workId })).every(item => item.basis === "inferred"), "each waits as the Assistant's suggestion");
 
     // The person's own message in the same work still counts.
-    const kept = await tools.remember!({ text: "帮我跟进今天的工作", scope: "personal", said: "帮我跟进今天的工作" }, memoryToolControl());
+    const kept = await tools.remember!({ text: "帮我跟进今天的工作", said: "帮我跟进今天的工作" }, memoryToolControl());
     assert.equal((await memory.list(person)).items.find(item => item.memory_id === kept.memory_id)!.source, "said");
 
     // What learning from the finished timed round is handed is what the person typed, not the timed round's own text.
@@ -889,8 +899,8 @@ test("G13: a supplement the person types while a round runs is theirs: remember 
   const typed = "周报一律先写风险";
   // The supplement arrives while the first model call is held; the runtime puts it in context at the next boundary, where the model quotes it.
   const script: Array<() => Response | Promise<Response>> = [
-    async () => { asked.resolve(); await held.promise; return reply({ name: "remember", input: { text: "周报要整理", scope: "personal", said: "帮我整理这周的周报" } }); },
-    () => reply({ name: "remember", input: { text: typed, scope: "personal", said: typed } }),
+    async () => { asked.resolve(); await held.promise; return reply({ name: "remember", input: { text: "周报要整理", said: "帮我整理这周的周报" } }); },
+    () => reply({ name: "remember", input: { text: typed, said: typed } }),
     () => reply(undefined, "记住了。"),
   ];
   const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async () => (script.shift() ?? (() => reply()))()));
@@ -927,8 +937,8 @@ test("MEM-WITHDRAWN-01/02: a withdrawn supplement is neither remembered as said 
   const held = Promise.withResolvers<void>(), asked = Promise.withResolvers<void>();
   // Deliberately quote the withdrawn words after the input owner has recorded their withdrawal: a model claim must not restore them.
   const script: Array<() => Response | Promise<Response>> = [
-    async () => { asked.resolve(); await held.promise; return reply({ name: "remember", input: { text: withdrawn, scope: "personal", said: withdrawn } }); },
-    () => reply({ name: "remember", input: { text: retained, scope: "personal", said: retained } }),
+    async () => { asked.resolve(); await held.promise; return reply({ name: "remember", input: { text: withdrawn, said: withdrawn } }); },
+    () => reply({ name: "remember", input: { text: retained, said: retained } }),
     () => reply(undefined, "周报已整理。"),
   ];
   const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async () => (script.shift() ?? (() => reply()))()));
@@ -984,19 +994,19 @@ test("remember keeps what the person wrote and nothing the model changed: a supe
       ["预算最多给到 1002 元", "预算最多给到 100² 元"],
       ["do not send it", "do\uFEFFnot send it"],
     ];
-    for (const [index, [message, text]] of forms.entries()) await suggestedCard((await toolsFor(service, await start(`形似${index}`, message)))!.remember!({ text, scope: "project", said: message }, memoryToolControl()), text);
+    for (const [index, [message, text]] of forms.entries()) await suggestedCard((await toolsFor(service, await start(`形似${index}`, message)))!.remember!({ text, said: message }, memoryToolControl()), text);
     assert.deepEqual(await entries(), [], "nothing was recorded as the person's words");
-    assert.deepEqual((await memory.candidates(person, { scope: "project" })).map(item => `${item.text} · ${item.basis}`).sort(), forms.map(([, text]) => `${text} · inferred`).sort(), "each waits as the Assistant's suggestion");
+    assert.deepEqual((await memory.candidates(person, { spaces: ["project-a"] })).map(item => `${item.text} · ${item.basis}`).sort(), forms.map(([, text]) => `${text} · inferred`).sort(), "each waits as the Assistant's suggestion");
     // ...and it does not replace what the person kept.
-    const mine = (await memory.write(person, { scope: "project", text: "单笔超过100元要问我" })).memory!;
-    await suggestedCard((await toolsFor(service, await start("改", "单笔超过104元要问我")))!.remember!({ text: "单笔超过10⁴元要问我", scope: "project", said: "x", replaces: mine.memory_id }, memoryToolControl()));
+    const mine = (await memory.write(person, { text: "单笔超过100元要问我" })).memory!;
+    await suggestedCard((await toolsFor(service, await start("改", "单笔超过104元要问我")))!.remember!({ text: "单笔超过10⁴元要问我", said: "x", replaces: mine.memory_id }, memoryToolControl()));
     assert.deepEqual((await entries()).map(item => [item.text, item.source]), [["单笔超过100元要问我", "manual"]]);
 
     // A memory the gate kept itself becomes theirs only when its own text is their message. A comma that turns "don't" into "no, do", a symbol that turns a comparison round and a question mark
     // make a message of their own: the automatic one stays the gate's, and what they typed is kept beside it, as they typed it.
     for (const [gate, typed] of [["不要发给他", "不，要发给他"], ["金额>1000要先问我", "金额<1000要先问我"], ["回复用英文", "回复用英文？"]] as const) {
       const made = await gateKept(memory, adapter, store, gate);
-      const result = await (await toolsFor(service, await start(`重复 ${typed}`, typed)))!.remember!({ text: typed, scope: "personal", said: typed }, memoryToolControl());
+      const result = await (await toolsFor(service, await start(`重复 ${typed}`, typed)))!.remember!({ text: typed, said: typed }, memoryToolControl());
       assert.notEqual(result.memory_id, made.memory!.memory_id, typed);
       assert.equal(result.note, undefined, "it is not told that this is already kept");
       const all = await entries(), automatic = all.find(item => item.memory_id === made.memory!.memory_id)!, theirs = all.find(item => item.memory_id === result.memory_id)!;
@@ -1005,7 +1015,7 @@ test("remember keeps what the person wrote and nothing the model changed: a supe
     // The same words with only a final full stop added are a new version of the automatic memory (12-11 ruling): it is theirs now and says exactly what they typed.
     // Only an exact repeat counts as already kept, so the tool does not say so here.
     const again = await gateKept(memory, adapter, store, "先写风险再写进展");
-    const sameWordsAgain = await (await toolsFor(service, await start("再说", "先写风险再写进展。")))!.remember!({ text: "先写风险再写进展。", scope: "personal", said: "先写风险再写进展。" }, memoryToolControl());
+    const sameWordsAgain = await (await toolsFor(service, await start("再说", "先写风险再写进展。")))!.remember!({ text: "先写风险再写进展。", said: "先写风险再写进展。" }, memoryToolControl());
     assert.equal(sameWordsAgain.memory_id, again.memory!.memory_id);
     assert.equal(sameWordsAgain.note, undefined, "a restatement is a new version, not 'already kept'");
     const adopted = (await entries()).find(item => item.memory_id === again.memory!.memory_id)!;
@@ -1014,7 +1024,7 @@ test("remember keeps what the person wrote and nothing the model changed: a supe
 
     // What is kept is the message as they wrote it, whatever case, width, quotation marks and spacing the model's text has.
     const wrote = "Reply in “Chinese”！";
-    const kept = await (await toolsFor(service, await start("英文", wrote)))!.remember!({ text: "reply  in 「chinese」.", scope: "personal", said: "reply in chinese" }, memoryToolControl());
+    const kept = await (await toolsFor(service, await start("英文", wrote)))!.remember!({ text: "reply  in 「chinese」.", said: "reply in chinese" }, memoryToolControl());
     const item = (await entries()).find(entry => entry.memory_id === kept.memory_id)!;
     assert.deepEqual([item.text, item.source, item.evidence.map(evidence => evidence.text)], [wrote, "said", [wrote]]);
   } finally { service.continuations.close(); await adapter.close(); await rm(home, { recursive: true, force: true }); }
@@ -1043,7 +1053,7 @@ test("a full round: the model asks to remember a text with a superscript where t
     projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
   try {
     script.push(
-      () => reply({ name: "remember", input: { text: "单笔超过10⁵元的报销都要问我", scope: "project", said: "单笔超过105元的报销都要问我" } }),
+      () => reply({ name: "remember", input: { text: "单笔超过10⁵元的报销都要问我", said: "单笔超过105元的报销都要问我" } }),
       body => { assert.ok(JSON.stringify(body.messages).includes(GATEWAY_FEEDBACK.memoryCandidate.body), "the model receives the held suggestion receipt");
         assert.match(JSON.stringify(body.messages), /saving memories is on.*card details explain why/i, "RC-19 (D32-b): the model is told 允许记住 is on and where the reason is, so it does not guess one");
         assert.doesNotMatch(JSON.stringify(body.messages), /原话|verbatim|exact words/i, "RC-19 (D32): only the outcome, not the gate's rule for the model to repeat"); return reply(undefined, "这条没有记住，已作为建议放在工作面板，等你认可。"); });
@@ -1056,19 +1066,19 @@ test("a full round: the model asks to remember a text with a superscript where t
     const uses = (id: string) => homePrompts(home).uses(`system:agent-host/tool.feedback.${id}`).map(item => item.call_id);
     const original = uses("memory-candidate");
     assert.equal(original.length, 1);
-    assert.deepEqual(uses("memory-project"), original);
+    assert.deepEqual(uses("memory-here"), original);
     assert.deepEqual(uses("memory-duplicate"), []);
-    assert.deepEqual(uses("memory-personal"), []);
+    assert.deepEqual(uses("memory-character"), []);
 
     // The message copied whole is theirs, and what is kept is what they typed.
     script.push(
-      () => reply({ name: "remember", input: { text: "单笔超过105元的报销都要问我。", scope: "project", said: "单笔超过105元的报销都要问我" } }),
+      () => reply({ name: "remember", input: { text: "单笔超过105元的报销都要问我。", said: "单笔超过105元的报销都要问我" } }),
       () => reply(undefined, "记下了：单笔超过105元的报销都要问我（只在项目甲里生效）。"));
     const again = await sendAsPerson(service, { work_id: sent.work.work_id, text: "单笔超过105元的报销都要问我", request_id: "req-superscript-2" }, {});
     await until(async () => { const view = await service.read(sent.work.work_id); return view.rounds.length === 2 && view.work.state === "completed" ? view : undefined; }, "second round");
     assert.deepEqual((await service.memory.memories("project-a")).map(item => item.text), ["单笔超过105元的报销都要问我"]);
     assert.deepEqual(uses("memory-candidate"), original, "the later direct write did not select the held receipt again");
-    assert.equal(uses("memory-project").length, 2);
+    assert.equal(uses("memory-here").length, 2);
     assert.equal(again.work.work_id, sent.work.work_id);
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
@@ -1109,7 +1119,7 @@ test("words the page writes itself (a canned note, a request a plugin sends for 
     ] as const;
     // The redo reaches the model as the person's message, and a full round has the model ask to remember it whole during that very round.
     script.push(
-      () => reply({ name: "remember", input: { text: redo, scope: "personal", said: redo } }),
+      () => reply({ name: "remember", input: { text: redo, said: redo } }),
       body => { assert.ok(JSON.stringify(body.messages).includes(GATEWAY_FEEDBACK.memoryCandidate.body), "the model receives the held suggestion receipt"); return reply(undefined, "这条没有记住，已作为建议放在工作面板，等你认可。"); });
     await sendAsPerson(service, { work_id: workId, text: redo, request_id: "req-page-002", written_by: "page" }, {});
     await roundsDone(workId, 2);
@@ -1123,8 +1133,8 @@ test("words the page writes itself (a canned note, a request a plugin sends for 
 
     // Copied whole later on, none of them is the person's either: each waits as the Assistant's suggestion and nothing is kept.
     const tools = (await toolsFor(service, store.get(LOCAL_PERSON_ACTOR_ID, workId)))!;
-    for (const text of [handback, delegated]) await suggestedCard(tools.remember!({ text, scope: "personal", said: text }, memoryToolControl()), text);
-    await assert.rejects(tools.remember!({ text: redo, scope: "personal", said: redo }, memoryToolControl()), { code: "memory.invalid", text_key: "workbench.memory.error.already-suggested" }, "the redo text already waits as a suggestion, and is not the person's now either");
+    for (const text of [handback, delegated]) await suggestedCard(tools.remember!({ text, said: text }, memoryToolControl()), text);
+    await assert.rejects(tools.remember!({ text: redo, said: redo }, memoryToolControl()), { code: "memory.invalid", text_key: "workbench.memory.error.already-suggested" }, "the redo text already waits as a suggestion, and is not the person's now either");
     assert.deepEqual(await service.memory.memories(null), [], "nothing the page wrote was kept as the person's words");
     assert.deepEqual((await memory.candidates(person, { work_id: workId })).map(item => [item.text, item.basis]).sort(), [redo, handback, delegated].map(text => [text, "inferred"]).sort());
 
@@ -1133,9 +1143,9 @@ test("words the page writes itself (a canned note, a request a plugin sends for 
     await sendAsPerson(service, { work_id: workId, text: typed, request_id: "req-page-005" }, {});
     await roundsDone(workId, 5);
     const later = (await toolsFor(service, store.get(LOCAL_PERSON_ACTOR_ID, workId)))!;
-    const mine = await later.remember!({ text: typed, scope: "personal", said: typed }, memoryToolControl());
+    const mine = await later.remember!({ text: typed, said: typed }, memoryToolControl());
     assert.equal((await memory.list(person)).items.find(item => item.memory_id === mine.memory_id)!.source, "said");
-    const first = await later.remember!({ text: "帮我处理一下转账", scope: "personal", said: "帮我处理一下转账" }, memoryToolControl());
+    const first = await later.remember!({ text: "帮我处理一下转账", said: "帮我处理一下转账" }, memoryToolControl());
     assert.equal((await memory.list(person)).items.find(item => item.memory_id === first.memory_id)!.source, "said");
 
     // What learning from a finished round is handed is what the person typed: no page-written round is among it.
@@ -1159,7 +1169,7 @@ test("MEM-20 remember keeps an end the person named and turning formation off st
     const work = await originalWork(memory, adapter, store, "本周安排", "这周的周报都抄送老王");
     const tools = (await toolsFor(service, work))!;
     const end = new Date(Date.now() + 3 * 86_400_000).toISOString();
-    await tools.remember!({ text: "这周的周报都抄送老王", scope: "project", said: "这周的周报都抄送老王", expires_at: end }, memoryToolControl());
+    await tools.remember!({ text: "这周的周报都抄送老王", said: "这周的周报都抄送老王", expires_at: end }, memoryToolControl());
     const [item] = (await memory.list(person)).items;
     assert.deepEqual([item!.text, item!.source, item!.expires_at && Date.parse(item!.expires_at)], ["这周的周报都抄送老王", "said", Date.parse(end)], "the end the person named is kept");
 
@@ -1169,7 +1179,7 @@ test("MEM-20 remember keeps an end the person named and turning formation off st
     assert.equal(readOnlyFormation?.remember, undefined, "the project's own 允许记住 cannot reopen formation");
     assert.equal(readOnlyFormation?.propose, undefined);
     assert.ok(readOnlyFormation?.forget);
-    assert.ok((await readOnlyFormation.list(memoryToolControl())).some(memory => memory.memory_id === item!.memory_id));
+    assert.ok((await readOnlyFormation.list(memoryToolControl(), { card_id: "unfiled" })).items.some(memory => memory.memory_id === item!.memory_id));
     assert.equal((await readOnlyFormation.forget(item!.memory_id, memoryToolControl())).forgotten, true);
     assert.equal((await memory.list(person)).items.find(memory => memory.memory_id === item!.memory_id)?.state, "disabled");
   } finally { service.continuations.close(); await adapter.close(); await rm(home, { recursive: true, force: true }); }

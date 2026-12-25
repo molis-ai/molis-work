@@ -1,6 +1,7 @@
 // The whole-Home hot backup and its restore (D-57; user decision 2026-12-01: a restore is the snapshot, nothing after it stays in force):
 // what a snapshot holds, what a restore refuses (C-02 keys, C-03 paths, C-11 another Home or space, C-12 a held Home, an interrupted swap,
 // a runtime caught mid-write, another build's storage), and that memories, candidates and grants are exactly as they were at the snapshot.
+import { STORE } from "./fixtures/memory-service-home.js";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -411,7 +412,7 @@ async function serve(home: string) {
   const agent = host.ensureAgentService(home, () => { throw new Error("the served Host already owns its Agent service"); });
   return { host, agent, web: new LocalHostHttpClient({ origin, controlToken: token }),
     client: bindActionClient(host.homeActionClient(), () => person(MEMORY_PERMISSIONS)),
-    page: () => fetch(origin + "/api/memory/page?input=" + encodeURIComponent(JSON.stringify({ scope: "personal" })), {
+    page: () => fetch(origin + "/api/memory/page?input=" + encodeURIComponent(JSON.stringify({ spaces: ["*", "personal"] })), {
       headers: { origin, "x-molis-work-control-token": token, "x-molis-work-idempotency-key": randomUUID() } }),
     async raw() { await agent.ready; return agent.agentHost.adapter("prologue").memory!.withCaller({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null,
       consumer: "ui", person: true, current_scene: "common", purpose: "management" }); },
@@ -423,18 +424,17 @@ test("HB-08 a restore takes memories, candidates and grants back to the snapshot
   t.after(() => rm(area, { recursive: true, force: true }));
   await mkdir(home, { mode: 0o700 });
   const texts = { removed: "备份之后删掉的周报习惯", disabled: "备份之后停用的周报习惯", kept: "一直都在的周报习惯" };
-  const user = { scope: "user" as const, owner: LOCAL_PERSON_ACTOR_ID };
   let memories: Record<keyof typeof texts, MemoryItem>, candidateId: string;
   { // Before the snapshot: three memories, a candidate, and a folder grant.
     const s = await serve(home);
     try {
       const written = {} as Record<keyof typeof texts, MemoryItem>;
       for (const [key, text] of Object.entries(texts) as [keyof typeof texts, string][])
-        written[key] = (await s.client.invoke(memoryActions.write, { scope: "personal", text, kind: "convention" })).memory!;
+        written[key] = (await s.client.invoke(memoryActions.write, { spaces: ["*"], text, kind: "convention" })).memory!;
       memories = written;
       const raw = await s.raw();
-      candidateId = (await raw.candidates.propose({ ...user, text: "备份之后清掉的周报候选", origin: "person",
-        meta: { kind: "convention", source: "manual", classification: { scenes: ["common"], lifecycle: "long-term" } }, expected_version: 0, operation_id: randomUUID() })).candidate_id;
+      candidateId = (await raw.candidates.propose({ ...STORE, text: "备份之后清掉的周报候选", origin: "person",
+        meta: { kind: "convention", source: "manual", applies_when: { spaces: ["*"] }, classification: { scenes: ["common"], lifecycle: "long-term" } }, expected_version: 0, operation_id: randomUUID() })).candidate_id;
     } finally { await s.close(); }
   }
   await mkdir(join(home, "directory-access"), { recursive: true, mode: 0o700 });
@@ -447,11 +447,11 @@ test("HB-08 a restore takes memories, candidates and grants back to the snapshot
     try {
       await s.client.invoke(memoryActions.remove, { memory_id: memories.removed.memory_id, expected_version: memories.removed.version });
       await s.client.invoke(memoryActions.change, { memory_id: memories.disabled.memory_id, expected_version: memories.disabled.version, action: "disable" });
-      const raw = await s.raw(), candidate = (await raw.candidates.get({ ...user, candidate_id: candidateId }))!;
+      const raw = await s.raw(), candidate = (await raw.candidates.get({ ...STORE, candidate_id: candidateId }))!;
       // One table: a suggestion is cleared for good like a memory, a bodiless tombstone and then the removal of its id.
-      const tombstone = await raw.tombstone({ ...user, memory_id: candidateId, expected_version: candidate.version, operation_id: randomUUID() });
-      await raw.remove({ ...user, memory_id: candidateId, expected_version: tombstone.version, operation_id: randomUUID() });
-      added = (await s.client.invoke(memoryActions.write, { scope: "personal", text: "备份之后才记下的周报习惯", kind: "convention" })).memory!;
+      const tombstone = await raw.tombstone({ ...STORE, memory_id: candidateId, expected_version: candidate.version, operation_id: randomUUID() });
+      await raw.remove({ ...STORE, memory_id: candidateId, expected_version: tombstone.version, operation_id: randomUUID() });
+      added = (await s.client.invoke(memoryActions.write, { spaces: ["*"], text: "备份之后才记下的周报习惯", kind: "convention" })).memory!;
     } finally { await s.close(); }
   }
   writeFileSync(join(home, "directory-access", "bookmarks.json"), "{\"bookmarks\":[]}", { mode: 0o600 });
@@ -471,7 +471,7 @@ test("HB-08 a restore takes memories, candidates and grants back to the snapshot
     assert.equal(state.get(memories.disabled.memory_id), "active", "a memory switched off after the snapshot is on again");
     assert.equal(state.get(memories.kept.memory_id), "active");
     assert.equal(state.has(added.memory_id), false, "a memory written after the snapshot is gone");
-    const offered = await (await s.raw()).candidates.list("user", LOCAL_PERSON_ACTOR_ID);
+    const offered = await (await s.raw()).candidates.list(STORE.scope, STORE.owner);
     assert.ok(offered.some(item => item.text === "备份之后清掉的周报候选"), "a candidate cleared after the snapshot is pending again");
   } finally { await s.close(); }
   assert.ok(existsSync(restored.originals_directory), "the replaced contents stay until the person removes them");

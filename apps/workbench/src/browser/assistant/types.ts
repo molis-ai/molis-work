@@ -5,6 +5,7 @@ import type {
 import type {
   InteractionClient, InteractionClientHost,
 } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import type { MemoryConversation } from "@molis-ai/molis-work-contracts/services/memory";
 import type { InputReceipts } from "@molis-ai/molis-work-design-system";
 import type { BarReceiver } from "../plugin-frame/composer-bridge.js";
 import type { subscribeShellEvents } from "../shell-event-stream.js";
@@ -103,6 +104,8 @@ export interface Session {
 export interface Selection {
   nextScope: "personal" | "project"; nextExec: string; nextMode: string;
   nextChar?: AssistantCharacter | null; pendingChar?: AssistantCharacter | null; talkDraft: string;
+  /** 无痕 for the conversation the next message starts: from its first word on. */
+  nextRemembering?: MemoryConversation;
 }
 export interface Starter { label: string; prompt?: string; key?: string; kind?: string; hint?: string; object_key?: string }
 export interface RecordElement extends HTMLElement {

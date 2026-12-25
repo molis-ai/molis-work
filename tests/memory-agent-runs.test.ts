@@ -1,4 +1,5 @@
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
+import { STORE } from "./fixtures/memory-service-home.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -65,18 +66,20 @@ test("an Agent run receives the Host memory recipe frozen into its role; no reci
   assert.equal(captured.at(-1), null);
 });
 
-test("MEM-14 Assistant and Agent recipes retain their own switches without claiming use before a real recall", { timeout: 60_000 }, async t => {
+const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+
+test("MEM-14 Assistant and plugin Agent recipes retain their own switches without claiming use before a real recall", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-memory-agent-runs-"));
   const local = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   t.after(async () => { await local.close(); await rm(home, { recursive: true, force: true }); });
   const asPerson = bindActionClient(local.homeActionClient(), () => person);
-  const kept = await asPerson.invoke(memoryActions.write, { scope: "personal", text: "代码评审意见先写结论，再列问题", kind: "preference" });
+  const kept = await asPerson.invoke(memoryActions.write, { spaces: ["*"], text: "代码评审意见先写结论，再列问题", kind: "preference" });
   const service = memoryHostFor(local)!.service;
-  const forAgent = await memoryForAgentRun(local, { project_id: null, task: "帮我评审这次改动", used_for: "Coding · 评审" });
+  const forAgent = await memoryForAgentRun(local, { project_id: null, session_id: "session-1", task: "帮我评审这次改动", used_for: "Coding · 评审", plugin_id: CODING });
   assert.deepEqual(forAgent?.pinned, []); assert.equal(forAgent?.task, true); assert.equal(forAgent?.skip, false);
-  assert.deepEqual(forAgent?.scopes, [{ scope: "user", owner: LOCAL_PERSON_ACTOR_ID }]);
+  assert.deepEqual(forAgent?.scopes, [STORE]);
   assert.equal((await asPerson.invoke(memoryActions.list, {})).items[0]!.last_used, null, "preparing a recipe is not memory use");
-  const agentCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "agent" as const };
+  const agentCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "agent" as const, plugin_id: CODING, current_scene: forAgent!.current_scene };
   assert.deepEqual((await service.recall(agentCaller, { query: "帮我评审这次改动" })).items.map(item => item.memory_id), [kept.memory!.memory_id]);
   const forAssistant = await service.forRun({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "assistant", work: { work_id: "w-1", title: "评审" } }, { query: "帮我评审这次改动" });
   assert.deepEqual(forAssistant?.pinned, []); assert.equal(forAssistant?.task, true);
@@ -85,9 +88,8 @@ test("MEM-14 Assistant and Agent recipes retain their own switches without claim
     { query: "帮我评审这次改动" })).items.map(item => item.memory_id), [kept.memory!.memory_id]);
   assert.equal((await asPerson.invoke(memoryActions.list, {})).items[0]!.last_used, null, "MEM-30 an explicit recall is returned data, not a confirmed model dispatch");
 
-  const prefs = service.prefs({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "ui", person: true }, "personal").prefs;
-  await asPerson.invoke(memoryActions.savePrefs, { scope: "personal", prefs: { consumers: { ...prefs.consumers, agent: false } } });
-  assert.equal((await memoryForAgentRun(local, { project_id: null, task: "帮我评审这次改动", used_for: "Coding · 评审" }))?.skip, true, "Agent work switched off: no automatic read");
+  await asPerson.invoke(memoryActions.saveReader, { scope: "personal", reader: "plugins", allowed: false });
+  assert.equal((await memoryForAgentRun(local, { project_id: null, session_id: "session-1", task: "帮我评审这次改动", used_for: "Coding · 评审", plugin_id: CODING }))?.skip, true, "Agent work switched off: no automatic read");
   assert.equal((await service.recall(agentCaller, { query: "帮我评审这次改动" })).state, "off");
   assert.ok(await service.forRun({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "assistant" }, { query: "帮我评审这次改动" }), "the Assistant still has it");
   const current = (await asPerson.invoke(memoryActions.list, {})).items.find(item => item.memory_id === kept.memory!.memory_id)!;
@@ -150,13 +152,13 @@ test("SystemAgentService drains late SDK memory usage on its original ledger aft
   memory.policy.projectExists = async id => { if (hold) { entered(); await gate; } return lookup(id); };
   const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID };
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, consumer: "ui", current_scene: "assistant", person: true } as const;
-  const saved = await memory.service.write(caller, { scope: "project", text: "Release checklist: keep the change summary concise", kind: "convention" });
-  const forgotten = await memory.service.write(caller, { scope: "project", text: "Release checklist: retain the review checklist", kind: "convention" });
+  const saved = await memory.service.write(caller, { text: "Release checklist: keep the change summary concise", kind: "convention" });
+  const forgotten = await memory.service.write(caller, { text: "Release checklist: retain the review checklist", kind: "convention" });
   assert.ok(saved.memory && forgotten.memory);
   const adapter = system.agentHost.adapter("prologue");
   assert.ok(adapter instanceof PrologueAgentAdapter); tracked = adapter;
   const session = await adapter.createSession({ ...owner, role_id: "reader", title: "Usage drain" });
-  const recipe = await memory.service.forRun({ ...caller, consumer: "assistant", person: false, plugin_id: ASSISTANT_PLUGIN_ID,
+  const recipe = await memory.service.forRun({ ...caller, consumer: "assistant", person: false,
     work: { work_id: "drain-work", title: "Release checklist" } }, { query: "Release checklist" });
   assert.ok(recipe);
   const handle = await adapter.start({ ...owner, session, role_id: "reader", task: "Release checklist",
@@ -177,7 +179,7 @@ test("SystemAgentService drains late SDK memory usage on its original ledger aft
   assert.equal(memoryHostFor(local), memory);
   assert.equal(memory.policy.alive(), false);
   assert.throws(() => new MolisWorkLocalHost({ homeDirectory: home, completeText: null }), { code: "storage.owner.busy" });
-  await assert.rejects(memory.service.write(caller, { scope: "project", text: "must not be written" }), { code: "memory.unavailable" });
+  await assert.rejects(memory.service.write(caller, { text: "must not be written" }), { code: "memory.unavailable" });
   assert.throws(() => memory.service.savePrefs(caller, "project", { enabled: false }), { code: "memory.unavailable" });
   const closing = local.close(); assert.equal(local.close(), closing);
   assert.equal(memoryHostFor(local), memory, "retry drains the original owner and ledger");
@@ -269,8 +271,8 @@ test("a damaged pending record does not stop closing, and a memory request cut o
   const question = await until(async () => (await adapter.read(asked.ref)).awaiting_input.find(item => item.answerable && item.kind === "questionnaire"), "A did not reach its real pending question");
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, consumer: "ui", current_scene: "assistant", person: true } as const;
   const text = "Release checklist: keep the change summary concise";
-  const saved = await memory.service.write(caller, { scope: "project", text, kind: "convention" }); assert.ok(saved.memory);
-  const recipe = await memory.service.forRun({ ...caller, consumer: "assistant", person: false, plugin_id: ASSISTANT_PLUGIN_ID,
+  const saved = await memory.service.write(caller, { text, kind: "convention" }); assert.ok(saved.memory);
+  const recipe = await memory.service.forRun({ ...caller, consumer: "assistant", person: false,
     work: { work_id: "pending-close-work", title: "Release checklist" } }, { query: "Release checklist" }); assert.ok(recipe);
   const session = await adapter.createSession({ ...owner, role_id: "reader", title: "Late memory response" });
   const handle = await adapter.start({ ...owner, session, role_id: "reader", task: "Release checklist",
@@ -310,7 +312,7 @@ test("the original Host usage sink rejects foreign actors, skips a deleted proje
   const system = ensureSystemAgentService(local, home, withHostCatalog); await system.ready;
   const memory = memoryHostFor(local)!;
   const saved = await memory.service.write({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, consumer: "ui", person: true },
-    { scope: "project", text: "Late usage must not restore a deleted project's memory" });
+    { text: "Late usage must not restore a deleted project's memory" });
   assert.ok(saved.memory);
   const receipt: AgentMemoryUseReceipt = { run: { session_id: "prior-session", run_id: "prior-run" },
     owner: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID },

@@ -47,7 +47,7 @@ function htmlLangFor(lang: WebLocale): string {
 
 const SURFACE_NAMES = {
   home: "workbench.catalog-board.core.surface-home", characters: "workbench.catalog-board.core.surface-characters",
-  market: "workbench.catalog-board.core.surface-market", artifacts: "workbench.catalog-board.core.surface-artifacts", sessions: "workbench.catalog-board.core.surface-sessions",
+  market: "workbench.catalog-board.core.surface-market", artifacts: "workbench.catalog-board.core.surface-artifacts", sessions: "workbench.catalog-board.core.surface-sessions", memory: "workbench.memory-page.title",
 } as const satisfies Readonly<Record<PlatformSurfaceId | "home" | "market", string>>;
 
 /** The board draws the same tab icons as the shell, plus the Characters settings page. */

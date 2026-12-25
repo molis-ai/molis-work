@@ -95,7 +95,7 @@ export function refuseDeclarations(problems: ReadonlyArray<string | PluginDeclar
 const ALLOWED_KEYS: ReadonlySet<string> = new Set([
   "plugin_uuid", "name", "name_text", "summary", "summary_text", "publisher",
   "entrypoints", "permissions", "capabilities", "artifacts", "ui",
-  "methods", "blueprint", "requires", "runtime", "market",
+  "methods", "blueprint", "requires", "runtime", "market", "memory",
 ] satisfies (keyof PluginManifest)[]);
 
 /** The `ui` keys it may write: the empty contribution list and the language file declaration. */
@@ -123,6 +123,8 @@ export function inspectDeclarationsOnly(manifest: Readonly<Record<string, unknow
     for (const field of Object.keys(value)) if (!fields.includes(field) && key !== "ui") problems.push({ reason: `没有代码入口的插件不能写 ${key} 下的 ${quoted(field)}` });
     for (const field of fields) if (!Array.isArray(value[field]) || (value[field] as unknown[]).length) problems.push({ reason: `没有代码入口的插件的 ${key}.${field} 必须是空列表` });
   }
+  // The cards of a content package are filed and read by the AI already there; it brings none of its own to read with.
+  if (isRecord(manifest.memory) && manifest.memory.reads !== undefined) problems.push({ reason: "A plugin without code has no AI of its own, so it cannot declare memory.reads" });
   const methods = manifest.methods;
   if ((!Array.isArray(methods) || !methods.length) && manifest.blueprint === undefined) {
     problems.push({ reason: "没有代码入口的插件至少要声明一个方法（methods）或场景包（blueprint）" });

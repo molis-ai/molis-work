@@ -2,7 +2,7 @@
 
 打开 [index.html](index.html)，点「按批次看」。每一批是一排屏，能前后翻；网址后面加 `#屏名` 直接到那一屏，例如 `index.html#mem-one`。
 
-**已定稿（用户 2026-12-14，[决定 101](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-101)）**：工作台骨架，包括上下分工、选插件、左边的目录、右边的一块块、分区的光影；以及 121-1 的「下一步建议放输入框里」。91-2T 任务板也已定稿（用户 2026-12-15），111-3a 空间、发布与引用已定稿（用户 2026-12-17），116-1 记忆已定稿（用户 2026-12-20），124-1 资料与连接已定稿（用户 2026-12-21），117-10 助理里的终端已定稿（用户 2026-12-22），124-3 工作流与判断已定稿（用户 2026-12-22）。其余各批以表中标出的确认情况为准，未定稿的在第 ① 步细化后交用户确认。
+**已定稿（用户 2026-12-14，[决定 101](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-101)）**：工作台骨架，包括上下分工、选插件、左边的目录、右边的一块块、分区的光影；以及 121-1 的「下一步建议放输入框里」。91-2T 任务板也已定稿（用户 2026-12-15），111-3a 空间、发布与引用已定稿（用户 2026-12-17），116-1 记忆已定稿（用户 2026-12-20，2026-12-24 改过再定），124-1 资料与连接已定稿（用户 2026-12-21），117-10 助理里的终端已定稿（用户 2026-12-22），124-3 工作流与判断已定稿（用户 2026-12-22）。其余各批以表中标出的确认情况为准，未定稿的在第 ① 步细化后交用户确认。
 
 **怎么接着用**：各批开工时从这里对应的一组接着细化，不另起一版。对照实码，补全状态、键盘和三语；要改这里的做法可以改，在该批写清改了什么、为什么。
 
@@ -84,7 +84,7 @@
 | 115-1 Coding 日常（**已确认**，2026-12-21，[体检](../../../specs/post-anticorruption-roadmap/reference/batches/115.md#batch-115-review)） | 四个入口为标准／Goal、联网、旁问和分叉。点任务看回执，暂停时可收结果，恢复后再返修。项目和任务分别断网。比较仅本次、精确命令和同类测试并撤销。项目外写入逐条决定，缺少沙箱先知情再审命令。外发结果不明先核对，不自动补发。接管、交接和回执均为模拟。 | `coding` `goal` `recover` `net` `coding-rule` `approve-out` `approve-box` `hooks` `coding-hooks-change` `browser` `browser-ai` `computer-ask` `computer` `fork` `btw` `outside` `handoff` `coding-no-ack` `coding-readonly` `coding-empty` `coding-load` `coding-error` `coding-denied` |
 | 115-6 外部会话的真实状态（**已确认**，用户 2026-12-21，[说明](../../../specs/post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-6-sample)，[源码](b-sessions-115.js)） | 接着 115-1 的外部会话、交接和只读来源细化。状态和「恢复、停止、交接」固定在页头。输入框默认给助理，恢复后才改成发给外部工具，随时能切回。没回执先对原记录，不重发。停不了的不放「停止」。交接写一句接着做什么，每一条能回看原话，「并行交接」和「停止并交接」各写清后果，两边的结果分开写。全部是模拟数据 | `ses-idle` `ses-linked` `ses-run` `ses-ask` `ses-lost` `ses-unsent` `ses-stuck` `ses-away` `ses-unknown` `ses-view` `ses-fail` `hand-prep` `hand-pick` `hand-nomodel` `hand-stop` `hand-stuck` `hand-failed` `hand-par` `hand-away` `hand-paste` `hand-took` |
 | 115-10 Coding 第二波 | 计划页把主张、代码、要你定的放一起，能批注后送回；老代码一片一片换，对不上只停那一片；深查前先说开几路、花多少 | `plan` `modern` `modern-diff` `review` `ci` `deep` |
-| 116-1 记忆（**已定稿**，用户 2026-12-20；[体检结论](../../../specs/post-anticorruption-roadmap/reference/batches/116.md#batch-116-review)；卡片顶上那段摘要已定改成几条规律，[决定 113](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-113)，原型在 116-3 动手前改） | 分类、卡片、一条条三层；一条只有一份，范围是「到处 / 只在个人空间 / 指定项目（多选）」三选一，多勾一个项目不复制；会过期的单列在「当前例外」并写日期，会变的写「用前先查」，14 天没用的收起来、能放回；归纳出来的挂着依据、一键否掉；改你写的、升成每次都带着、扩到所有项目，都在「整理过的」里一次问一句；同一种改名改了 4 次才来问，记下后起名照做；资料里的话只当资料，要记你点一下；卡和分类同样四样能改，「怎么想起来」是三行单选；键盘：上下走、回车开、X 勾上（动作收进输入框）、/ 找、⌫ 忘掉能撤销；补上正在读、还没有、没读到、翻不了四种状态和「设置 › 记忆」；日文写全 | `knows` `mem-short` `mem-one` `mem-rule` `mem-card` `mem-cat` `mem-dream` `mem-habit` `mem-name` `mem-past` `mem-find` `mem-many` `mem-used` `mem-said` `mem-outside` `mem-inc` `mem-set` `mem-none` `mem-load` `mem-bad` `mem-off` |
+| 116-1 记忆（**已定稿**，用户 2026-12-20；[体检结论](../../../specs/post-anticorruption-roadmap/reference/batches/116.md#batch-116-review)；2026-12-24 按[决定 122](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-122) 改过一版，用户当天**定稿**，[改了什么](#memory-116-3)） | 分类、卡片、一条条三层；一条只有一份，范围是「到处 / 只在个人空间 / 指定项目（多选）」三选一，多勾一个项目不复制；只给某个角色用的另写一行；新记的默认只在当时的项目用，点「到处都用」才放开；会过期的单列在「当前例外」并写日期，会变的写「用前先查」，AI 推断的写「AI 推断」；14 天没用的收起来、能放回；归纳出来的挂着依据、一键否掉；改你写的、升成每次都带着、扩到所有项目，都在「整理过的」里一次问一句；同一种改名改了 4 次才来问，记下后起名照做；资料里的话只当资料，要记你点一下；忘掉后原地留一行，1 分钟内能撤销；抹掉几个字立刻生效、没有撤销；卡和分类同样三样能改；键盘：上下走、回车开、X 勾上（动作收进输入框）、/ 找、⌫ 忘掉；正在读、还没有、没读到、翻不了四种状态和「设置 › 记忆」；日文写全 | `knows` `mem-short` `mem-one` `mem-guess` `mem-role` `mem-undo` `mem-erase` `mem-rule` `mem-card` `mem-cat` `mem-dream` `mem-habit` `mem-name` `mem-past` `mem-find` `mem-many` `mem-used` `mem-said` `mem-outside` `mem-inc` `mem-inc-ask` `mem-inc-old` `mem-set` `mem-none` `mem-load` `mem-bad` `mem-off` |
 | 117-1 助理（**已确认**，用户 2026-12-20；[怎么做](#assistant-117)，[源码](b-assistant-117.js)） | 自己拆活派人，也能直接 @；「每步先问我」是一张普通的待确认卡；「一直办到完」先写清什么算完，在等别人不算卡住，办到了问收不收；在别处继续分打开、办一部分、整件交出三种；设置三块：认识你、定时简报、主动帮手，都有上限、能先停；安静准备只有一行虚线 | `team` `team-at` `ask-step` `ask-held` `goal-set` `as-goal` `goal-wait` `goal-done` `cont` `cont-ok` `cont-fail` `dock` `intro` `intro-done` `briefing` `brief-me` `brief-page` `brief-quiet` `helper` `helper-pause` `helper-full` `offers` `offer-start` |
 | 117-10 助理里的终端（**已确认**，用户 2026-12-22，[决定 111](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-111)；[怎么做](#terminal-117)，[源码](b-terminal-117.js)） | 对话右上角唤起一个普通终端，开在「任务」「信息」旁边，只有终端本身；你说话时助理才读，读了哪几行写在回话上；只有你能做的一步，助理给命令，你贴过去、按回车 | `term-from` `terminal` `term-ask` `term-pw` `term-done` `term-err` `term-hide` `term-busy` `term-split` `term-narrow` `term-nodir` |
 | 118-1 引导（用户 2026-12-21 确认，[做法](#onboarding-118)） | 七步都在，用不上的自己跳过；右上角随时跳过；最多补两句，一屏看完就用，示例默认不放；摆好后第一件事在输入框里 | `ob-hello` `ob-lang` `ob-look` `welcome` `ob-think` `ob-ask` `ob-fail` `ob-read` `ob-source` `ob-model` `ob-preview` `ob-todos` `ob-feed` `ob-code` `ob-adopt` `ob-partial` `ob-resume` `ob-skipped` `ob-new` `ob-empty` `ob-open` `ob-noperm` `ob-tidy` `ob-tidy-diff` `ob-tidy-chat` `prep` `ob-save` |
@@ -217,7 +217,7 @@
 | 让助理存 | 助理只给一个按钮，按了工作台退后，本人看过再存 | `save-ask` |
 | 挑一套 | 只剩几个名字，不套框、不放图标；指到哪个才说里面有什么，别的先淡下去。「打开一个文件夹」挪到输入框下面 | `saved` |
 | 整理我存的 | 名字原地变成能改的，动作（去掉几样、复制、删除）只跟着眼前这一个，页面别的部分先暗下去。都能撤销。Esc 或「好了」结束 | `saved-edit` `saved-trim` |
-| 用它开新项目 | 点名字，名字长到右边那张小工作台的标题上，接着就是和官方场景包一样的预览。多说两件：角色用库里已有的；哪些要重新选、什么是关着的 | `saved-plan` |
+| 用它开新项目 | 点名字，名字长到右边那张小工作台的标题上，接着就是和官方场景包一样的预览。多说两件：角色用库里已有的；哪些要重新选、什么是关着的。产品里写成一句总的话，每个工作流要重选什么、是不是先关着，点「这些是什么」看，也能在那里去掉一个 | `saved-plan` |
 
 - **不放首页和第一件事**：自己存的一套没有这两样，预览里不写，输入框空着。
 - **第一次打开那一页一起变**：挑一套用的是同一个部件，118-1 的第一问也改成只剩名字。
@@ -334,6 +334,25 @@
 - 浮条最后一格「✦助理」换成「问一句」（旁问，复用 `/btw`）；交给助理挪进「⋯」的「带到输入框」。
 - 推荐等模型回来，1.5 秒没回来就按规则排，不再等；浮条在选区停稳 350 毫秒后出现，这一点不变。
 - 「⋯」不再重复浮条上已有的推荐。
+
+<a id="memory-116-3"></a>
+
+## 116-3 开工前，记忆改了什么（已定稿，用户 2026-12-24）
+
+按[决定 122](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-122) 改的，都在 [b-memory.js](b-memory.js) 里。「抹掉几个字」现在的产品就有，原来的原型漏了，这次补上。
+
+| 改动 | 为什么 | 屏 |
+| --- | --- | --- |
+| 卡片顶上不再有摘要，只有一条条 | [决定 113](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-113)：不另写摘要。首屏要你点头的那张卡，改成动你写的一条 | `knows` |
+| 去掉「怎么想起来」，卡和分类只剩三样能改 | 翻不翻由 AI 看卡片目录自己定，不用逐张设 | `mem-card` `mem-cat` |
+| 忘掉后原地留一行，写着「1 分钟内能撤销」 | 别的行不挪位，不用去找提示条；从右边打开的那条里忘掉，就在右边撤销。中途退出，下次打开照样是忘掉的 | `mem-undo` |
+| 「抹掉几个字」先看抹完的样子再点，没有撤销 | 密码这类要立刻删，连旧版本一起 | `mem-erase` |
+| AI 推断的直接记，标「AI 推断」，写出从哪句话来的 | 不每次都问，但一眼看得出可能猜错 | `mem-guess` |
+| 只给某个角色用的，另写一行「谁能用」 | 它限定谁用，和在哪里用是两件事 | `mem-role` |
+| 新记的只在当时的项目用，回话下面有「到处都用」 | 扩到所有项目要你点头，点一下就算。插件给卡写的默认范围只当建议 | `mem-said` `mem-card` |
+| 无痕里说「记住」不记，当场说明；开了无痕才出现「这次也别用以前的记忆」 | 说到做到；第二个开关平时用不着，不占地方 | `mem-inc-ask` `mem-inc-old` |
+
+标了「116-4」的 4 屏（归纳出来的、改了几次的格式、下次就照做、翻以前的对话）116-3 不做。注意力和认知负担：每张卡少一段摘要、少一个状态词，忘掉不再弹提示条；右侧那条多了一行「谁能用」。
 
 <a id="sources-124"></a>
 

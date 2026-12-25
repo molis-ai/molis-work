@@ -13,7 +13,7 @@ const catalogRouteIds = CATALOG_ROUTES.map(route => route.id);
 // after the search, the other address its menus call. The runtime overview answers one address of its own, just before the project index.
 test("the catalog's addresses are tried in the order they always were, each entry under its own name", () => {
   assert.deepEqual(catalogRouteIds, [
-    "settings-address", "project-arrival", "search", "sessions", "composer-sources", "composer-drafts", "placement", "observation-ui", "observation-api", "evaluation-api", "functions", "blueprints", "onboarding",
+    "settings-address", "project-arrival", "search", "sessions", "memory", "composer-sources", "composer-drafts", "placement", "observation-ui", "observation-api", "evaluation-api", "functions", "blueprints", "onboarding",
     "component-board", "settings-home", "model-preferences", "model-settings", "settings-page", "plugin-settings-page", "connector-connections",
     "web-search-settings", "connector-methods", "connectors-settings", "mcp-action-settings", "mcp-personal-access", "runtime-settings", "storage-use", "project-settings", "pty-client", "health", "runtime-overview", "project-index",
   ]);

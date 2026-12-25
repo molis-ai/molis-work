@@ -89,7 +89,7 @@ test("two Home pages sharing a browser session each receive their own late proje
     if (frame.kind === "home_recent" && frame.provider_id === MEMORY_PROVIDER_ID) otherSessionFrames++;
   }, new AbortController().signal));
   t.mock.method(MemoryService.prototype, "list", async function (this: MemoryService, ...args: Parameters<typeof list>) {
-    if (args[0].project_id === project && args[1]?.scope === "project" && args[1].states?.includes("active")) {
+    if (args[0].project_id === project && args[1]?.spaces?.includes(project) && args[1].states?.includes("active")) {
       reads++; entered.resolve(); await gate.promise;
     }
     return list.apply(this, args);

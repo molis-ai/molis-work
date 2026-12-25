@@ -1,12 +1,13 @@
-import type { AgentMemoryClassPolicy, AgentMemoryMeta } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentMemoryMeta } from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
-  isMemoryScene, MEMORY_FORMAL_KINDS, MEMORY_LIFECYCLES, memorySceneOfCaller,
-  type MemoryBasis, type MemoryChangeRequest, type MemoryClassRestriction, type MemoryEvidenceInput,
-  type MemoryKind, type MemoryPrefs, type MemoryScope,
+  isMemoryScene, MEMORY_FORMAL_KINDS, memorySceneOfCaller,
+  type MemoryBasis, type MemoryChangeRequest, type MemoryEvidenceInput,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { isIsoTimestamp } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { quotedFrom } from "./spoken.js";
 import { memoryErrors, type MemoryBackendCandidate, type MemoryCaller } from "./support.js";
+import { looksLikeInstruction } from "./text.js";
 
 /** New automatic changes record this rule; an existing entry keeps the version that approved it. */
 export const MEMORY_GATE_POLICY = "memory.write-gate";
@@ -30,14 +31,21 @@ export function assertFormationFacts(basis: MemoryBasis, evidence: readonly Memo
     throw memoryErrors.invalid("Invalid basis or missing evidence type or timestamp", { key: "common.error.invalid" });
 }
 
-/** Product approval only. Source verification, permissions and candidate persistence stay with the Service. */
-export function automaticMemoryHold(kind: MemoryKind, basis: MemoryBasis | null, enabled: boolean): string | null {
-  if (basis !== "repeated") return tryUiText("workbench.memory.hold.inferred") ?? "Inferred from work, so it needs your approval before taking effect";
-  if (kind !== "preference" && kind !== "convention") return kind === "fact"
-    ? tryUiText("workbench.memory.hold.fact") ?? "Background facts follow their original source and go stale easily, so please review first"
-    : tryUiText("workbench.memory.hold.experience") ?? "Please review whether this experience applies to future work";
-  if (!enabled) return tryUiText("workbench.memory.hold.auto-off") ?? "Auto-remember is turned off, so please review first";
-  return null;
+/** The person's words a suggestion drawn out of their work rests on, each found in one of their messages by the runtime before it took it. */
+export const quotesOf = (meta: AgentMemoryMeta): string[] => (meta.evidence ?? []).flatMap(one => one.kind === "source-quote" && one.text ? [one.text] : []);
+/** Why something is not kept by itself while the person has that off. */
+export const autoOffText = (): string => tryUiText("workbench.memory.hold.auto-off") ?? "Auto-remember is turned off, so please review first";
+
+/**
+ * Why what was drawn out of the person's own words waits for them; null when it takes effect by itself (decision 122 ①, ⑤). It rests on
+ * words they really sent, checked here and not taken from the model, and it reads like no instruction to an AI. `originals` are only
+ * messages the person wrote: what a page, a mail, a tool or the AI said is never among them.
+ */
+export function automaticMemoryHold({ text, quotes, originals, enabled }: { text: string; quotes: readonly string[]; originals: readonly string[]; enabled: boolean }): string | null {
+  for (const words of [text, ...quotes]) { const instruction = looksLikeInstruction(words); if (instruction) return instruction; }
+  if (!quotes.length || !quotes.every(quote => quotedFrom(quote, originals)))
+    return tryUiText("workbench.memory.hold.unquoted") ?? "It does not rest on words you sent, so it needs your approval before taking effect";
+  return enabled ? null : autoOffText();
 }
 
 // R8 product preset MEM-21 (inventory A2 #42): an unaccepted candidate expires after 14 days.
@@ -46,75 +54,6 @@ export const CANDIDATE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 /** Formation already bounds this SDK deadline; reads never recreate it from the ledger's timestamp. */
 export const candidateExpired = (candidate: MemoryBackendCandidate, now: number): boolean =>
   candidate.meta.expires_at_ms !== undefined && candidate.meta.expires_at_ms <= now;
-
-/* ---- Class restrictions ---- */
-
-/** Trusted caller and canonical classification only; no permission or default classification is inferred. */
-export interface MemoryClassContext { consumer: string; current_scene: string }
-export interface MemoryClassTarget {
-  kind?: string;
-  classification?: { scenes: readonly string[]; lifecycle: string } | null;
-}
-
-function matchesRestriction(row: MemoryClassRestriction, context: MemoryClassContext, target: MemoryClassTarget): boolean {
-  const selector = row.selector;
-  return selector.consumer === context.consumer && selector.current_scene === context.current_scene
-    && (selector.kind === undefined || selector.kind === target.kind)
-    && (selector.lifecycle === undefined || selector.lifecycle === target.classification?.lifecycle)
-    && (selector.scene === undefined || (selector.scene === context.current_scene || selector.scene === "common")
-      && target.classification?.scenes.includes(selector.scene) === true);
-}
-
-/** Only the new read restriction; callers still intersect old authorization and any frozen Run restrictions. */
-export function memoryClassReadAllowed(restrictions: readonly MemoryClassRestriction[], context: MemoryClassContext,
-  target: MemoryClassTarget, mode: "explicit" | "task" | "resident"): boolean {
-  return restrictions.every(row => !matchesRestriction(row, context, target)
-    || row.read === "inherit" || row.read === "explicit-only" && mode === "explicit");
-}
-
-/** Automatic formation is independent of read. This does not authorize human or plugin explicit saves. */
-export function memoryClassFormationAllowed(restrictions: readonly MemoryClassRestriction[], context: MemoryClassContext,
-  target: MemoryClassTarget): boolean {
-  return restrictions.every(row => !matchesRestriction(row, context, target) || row.form === "inherit");
-}
-
-/** Conservative existence check before an automatic read; unknown classification never becomes common. */
-export function memoryClassReadPossible(restrictions: readonly MemoryClassRestriction[], context: MemoryClassContext,
-  mode: "explicit" | "task" | "resident", filter: { kinds?: readonly string[]; scenes?: readonly string[]; lifecycles?: readonly string[] } = {}): boolean {
-  const kinds = filter.kinds ?? MEMORY_FORMAL_KINDS;
-  const scenes = [context.current_scene, "common"].filter(scene => !filter.scenes || filter.scenes.includes(scene));
-  const lifecycles = filter.lifecycles ?? MEMORY_LIFECYCLES;
-  const readable = (target: MemoryClassTarget) => memoryClassReadAllowed(restrictions, context, target, mode);
-  if (!filter.scenes && !filter.lifecycles && (filter.kinds ? kinds.some(kind => readable({ kind })) : readable({}))) return true;
-  return kinds.some(kind => scenes.some(scene => lifecycles.some(lifecycle => readable({ kind, classification: { scenes: [scene], lifecycle } }))));
-}
-
-type ClassCaller = {
-  consumer: string; current_scene?: string; plugin_id?: string | null; session_id?: string;
-  purpose?: "management" | "task"; person?: boolean; class_restrictions?: AgentMemoryClassPolicy;
-};
-
-/** Intersect current settings with this invocation's original Run recipe; neither side grants authority. */
-export function callerClassAllowed(prefs: MemoryPrefs, caller: ClassCaller, scope: MemoryScope,
-  target: MemoryClassTarget, mode: "explicit" | "task" | "resident" | "formation"): boolean {
-  if (caller.person && caller.purpose !== "task") return true;
-  if (caller.session_id && !caller.class_restrictions) return false;
-  const context = { consumer: caller.consumer, current_scene: memorySceneOfCaller(caller) }, policy = caller.class_restrictions;
-  const allowed = (rows: readonly MemoryClassRestriction[]) => mode === "formation"
-    ? memoryClassFormationAllowed(rows, context, target) : memoryClassReadAllowed(rows, context, target, mode);
-  return allowed(prefs.class_restrictions) && (!policy || policy.policy_version === 1 && policy.taxonomy_version === 1
-    && allowed(policy[scope === "personal" ? "personal" : "project"]));
-}
-
-/** Avoid a body scan when neither the original Run nor current rules allow any visible class. */
-export function callerClassReadPossible(prefs: MemoryPrefs, caller: ClassCaller, scope: MemoryScope,
-  mode: "explicit" | "task" | "resident"): boolean {
-  if (caller.person && caller.purpose !== "task") return true;
-  if (caller.session_id && !caller.class_restrictions) return false;
-  const context = { consumer: caller.consumer, current_scene: memorySceneOfCaller(caller) };
-  const frozen = caller.class_restrictions?.[scope === "personal" ? "personal" : "project"] ?? [];
-  return memoryClassReadPossible([...prefs.class_restrictions, ...frozen], context, mode);
-}
 
 /* ---- Classification & session binding ---- */
 
@@ -166,6 +105,23 @@ export function requestedMemoryClassification(caller: MemoryCaller, expiresAt: s
   if (target.lifecycle === "session" && (!caller.person || !caller.memory_session)) throw memoryErrors.forbidden("Session memory requires the original human binding", { key: "workbench.memory.error.session-only" });
   return { classification: { scenes: [...target.scenes], lifecycle: target.lifecycle },
     ...(target.lifecycle === "session" ? { session_ref: { kind: "session" as const, id: caller.memory_session!.session.session_id, revision: 1 } } : {}) };
+}
+
+/** Kept until a day is short-term and kept for good is long-term, however that was chosen; a session's own memory stays the session's. */
+export function keptUntil(meta: AgentMemoryMeta, expiresAt: string | null | undefined): AgentMemoryMeta {
+  const { classification } = meta;
+  if (expiresAt === undefined || !classification || classification.lifecycle === "session") return meta;
+  return { ...meta, classification: { ...classification, lifecycle: expiresAt === null ? "long-term" : "short-term" } };
+}
+
+const MAY_CHANGE = "check", FIRST = "first";
+/** The classification key saying a memory may have changed since: whoever uses it looks first at how things are now (用前先查). */
+export const MEMORY_MAY_CHANGE = { id: MAY_CHANGE, label: "May have changed", cardinality: "many" as const, values: [{ id: FIRST, label: "Check first" }] };
+export const checkFirst = (meta: AgentMemoryMeta): boolean => !!meta.classification?.extra?.[MAY_CHANGE]?.includes(FIRST);
+/** How long something drawn out of work holds, and whether it may have changed by the time it is used. */
+export function drawnMeta(meta: AgentMemoryMeta, drawn: { expires_at: string | null; check_first?: boolean }): AgentMemoryMeta {
+  const kept = keptUntil(meta, drawn.expires_at), { classification } = kept;
+  return !drawn.check_first || !classification ? kept : { ...kept, classification: { ...classification, extra: { ...classification.extra, [MAY_CHANGE]: [FIRST] } } };
 }
 
 /** An explicit correction never supplies new-input defaults or changes hidden canonical constraints. */

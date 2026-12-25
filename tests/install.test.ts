@@ -260,7 +260,7 @@ async function verifyInstalledHome(homeDirectory: string) {
   const ledger = openMemoryLedger({ homeDirectory });
   try {
     for (const scope of ["personal", "project-default"] as const) {
-      assert.equal(ledger.prefs(LOCAL_PERSON_ACTOR_ID, scope)?.auto, false);
+      assert.equal(ledger.prefs(LOCAL_PERSON_ACTOR_ID, scope)?.auto, true);
     }
   } finally { ledger.close(); }
   const host = new MolisWorkLocalHost({ homeDirectory, completeText: null });
@@ -475,7 +475,7 @@ test("the embedded Web launcher finishes a program-only install without reinstal
         if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
         await closed;
       }
-      const edited = { ...defaultPrefs("personal", "reviewed"), form: false };
+      const edited = { ...defaultPrefs("reviewed"), auto: true, form: false };
       const saved = openMemoryLedger({ homeDirectory: home });
       try {
         assert.equal(saved.prefs(LOCAL_PERSON_ACTOR_ID, "personal")?.form, true);
@@ -528,7 +528,7 @@ test("embedded install can finish its own uninitialized first start, but never r
   });
 });
 
-test("new Home installation records reviewed prefs, and an interrupted install preserves them for retry", async () => {
+test("a new Home notes by itself from the start, and an interrupted install preserves them for retry", async () => {
   await withTemporaryDirectory(async directory => {
     const source = await fixtureSource(directory, "1.0.0");
     for (const interrupted of [false, true]) {
@@ -549,14 +549,14 @@ test("new Home installation records reviewed prefs, and an interrupted install p
       assert.equal(installed.next_steps.message.split("\n").includes(zh("workbench.cli.install-next-memory")), !interrupted);
       const ledger = openMemoryLedger({ homeDirectory: home });
       try {
-        assert.equal(ledger.prefs(LOCAL_PERSON_ACTOR_ID, "project-default")?.auto, false);
+        assert.equal(ledger.prefs(LOCAL_PERSON_ACTOR_ID, "project-default")?.auto, true);
       } finally { ledger.close(); }
       const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
       try {
         await ensureSystemAgentService(host, home).ready;
         const actions = bindActionClient(host.homeActionClient(), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID,
           project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
-        assert.equal((await actions.invoke(memoryActions.prefs, { scope: "personal" })).prefs.auto, false);
+        assert.equal((await actions.invoke(memoryActions.prefs, { scope: "personal" })).prefs.auto, true);
       } finally { await host.close(); }
     }
   });

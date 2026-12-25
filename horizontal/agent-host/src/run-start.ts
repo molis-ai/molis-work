@@ -582,12 +582,12 @@ export async function backgroundReturnGuard(adapter: AgentRuntimeAdapter, sessio
 
 /** A child of an earlier round goes on under what that round was given, its memory recipe included. */
 export function sessionSubagentExecution(host: AgentHost, authority: AgentStartAuthority, session: AgentSessionView,
-  { frozen, memory_scene, class_restrictions }: Pick<AgentRunView, "frozen" | "memory_scene" | "class_restrictions">): AgentStartExecution {
+  { frozen, memory_scene, memory_spaces }: Pick<AgentRunView, "frozen" | "memory_scene" | "memory_spaces">): AgentStartExecution {
   // One another plugin took works by that plugin's own rules, as any conversation of it.
   const from = host.adapter(session.session.runtime_id).collaboration?.boards?.handouts.session(session.session.session_id)?.handed_from, handed = from !== undefined && !from.taken_as;
   return {
     ...subagentExecution(authority, session.session.runtime_id, { ...frozen, handed }, session.owner, undefined,
-      memory_scene && class_restrictions ? { current_scene: memory_scene, class_restrictions } : undefined),
+      memory_scene && memory_spaces ? { current_scene: memory_scene, spaces: [...memory_spaces] } : undefined),
     ...sessionBinding(host, authority, session, frozen.role_id),
     revocationSignal: authority.revocationSignal,
   };
@@ -645,7 +645,7 @@ export function subagentExecution(given: AgentStartAuthority, runtimeId: string,
       const { discover, invoke, check, offer, direct, prepareReview, budgetSkills } = granted;
       // It looks up what is kept as its parent does and keeps nothing: the Assistant gives its own look-up, a plugin's is the memory action under
       // the parent's recipe. A child that goes on after that is gone still has the tool, which then refuses.
-      const kept = granted.memory ?? (authority.space && memory ? await roundMemory(withinCharacter(await authority.actions(runtimeId, { session, memory, context }), parent.character)) : undefined);
+      const kept = granted.memory ?? (authority.space && memory ? await roundMemory(withinCharacter(await authority.actions(runtimeId, { session, memory, context }), parent.character), owner.project_id || null) : undefined);
       // A child's gateway requests changes only where both it and its parent may (C-11: narrowing only, its own folder notwithstanding).
       return { operate: role.execution === "operate" && parent.execution === "operate", client: {
         discover: () => discover.call(granted), invoke: (...args) => invoke.call(granted, ...args),
@@ -654,9 +654,9 @@ export function subagentExecution(given: AgentStartAuthority, runtimeId: string,
         ...(prepareReview ? { prepareReview: (...args: Parameters<NonNullable<typeof prepareReview>>) => prepareReview.call(granted, ...args) } : {}),
         ...(direct ? { direct: (...args: Parameters<NonNullable<typeof direct>>) => direct.call(granted, ...args) } : {}),
         ...(budgetSkills ? { budgetSkills: (autoChars: number) => budgetSkills.call(granted, autoChars) } : {}),
-        memory: { list: async call => {
+        memory: { list: async (call, asked) => {
           if (!kept) throw new ActionError("memory.unavailable", "The look-up of this child's parent is gone", { text_key: "common.error.unavailable" });
-          return kept.list(call);
+          return kept.list(call, asked);
         } },
       } };
     },

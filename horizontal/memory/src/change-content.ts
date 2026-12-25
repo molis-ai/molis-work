@@ -24,10 +24,10 @@ export const mergedReason = (text: string | undefined): string => text === undef
 export async function readChangeContent(ports: { backend: MemoryBackendPort; forgetting: Pick<MemoryForgettingApi, "readPhase"> },
   changes: readonly MemoryChangeRecord[], signal?: AbortSignal): Promise<MemoryChangeRecord[]> {
   const kept = new Map<string, readonly Version[]>(), unreadable = new Set<string>();
-  for (const { content, memory_id, merged, scope, owner } of changes) for (const id of content ? [memory_id, merged?.memory_id] : []) {
+  for (const { content, memory_id, merged } of changes) for (const id of content ? [memory_id, merged?.memory_id] : []) {
     if (!id || kept.has(id)) continue;
     // Removed since the log was read: nothing is left to read back. One damaged memory leaves the other changes as they are. Any other failure stands.
-    kept.set(id, await refusedAsNothing(ports.backend.history({ scope, owner, memory_id: id, ...optSignal(signal) }).then(page => page.revisions,
+    kept.set(id, await refusedAsNothing(ports.backend.history({ memory_id: id, ...optSignal(signal) }).then(page => page.revisions,
       error => {
         if (isUnreadableRow(error)) unreadable.add(id);
         else if (!isErrorCode(error, "agent.memory_missing")) throw error;
@@ -39,11 +39,11 @@ export async function readChangeContent(ports: { backend: MemoryBackendPort; for
   return changes.map(change => {
     const { content, memory_id, merged } = change;
     if (!content || !memory_id) return change;
-    const gone = (id: string) => forgetting.hidden(change, "memory", id);
+    const gone = (id: string) => forgetting.hidden("memory", id);
     if (gone(memory_id)) return withoutContent(change);
     const at = (id: string, version: number | undefined) => gone(id) ? undefined : kept.get(id)?.find(one => one.version === version);
     const own = at(memory_id, change.applied_version);
-    const evidence = own && fromEntryMeta({ memory_id, scope: change.scope, owner: change.owner, meta: own.meta, created_at_ms: 0, updated_at_ms: 0 })?.evidence || [];
+    const evidence = own && fromEntryMeta({ memory_id, meta: own.meta, created_at_ms: 0, updated_at_ms: 0 })?.evidence || [];
     const quoted = evidence.filter(item => item.kind === (content.reason === "said" ? "said" : "work")).at(-1)?.text;
     return { ...change, ...(own ? { text: own.text } : kept.get(memory_id)?.length ? { text_expired: true as const } : unreadable.has(memory_id) ? { text_unreadable: true as const, undoable: false } : {}),
       ...(content.evidence && evidence.length ? { trigger_evidence: evidence } : {}),

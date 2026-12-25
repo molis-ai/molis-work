@@ -194,8 +194,8 @@ test("a Host whose runtime has already started clears the memory step itself, wh
   try {
     await ensureSystemAgentService(seedHost, home, withCatalog).ready;
     const actions = await client(seedHost);
-    assert.equal((await actions.invoke(memoryActions.write, { scope: "project", text: "本项目周报先写风险" })).outcome, "written");
-    assert.equal((await actions.invoke(memoryActions.write, { scope: "personal", text: "个人回答使用短段落" })).outcome, "written");
+    assert.equal((await actions.invoke(memoryActions.write, { text: "本项目周报先写风险" })).outcome, "written");
+    assert.equal((await actions.invoke(memoryActions.write, { spaces: ["*"], text: "个人回答使用短段落" })).outcome, "written");
   } finally { await seedHost.close(); withCatalog = withMolisWorkProjectCatalog; }
   const host = new MolisWorkLocalHost({ homeDirectory: home });
   withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
@@ -207,16 +207,16 @@ test("a Host whose runtime has already started clears the memory step itself, wh
 
     assert.equal(result.deletion.cleanup_state, "complete", "waiting for another process could never help: this one holds the runtime");
     assert.deepEqual(result.deletion.owner_steps.filter(step => step.owner_id === "memory" || step.owner_id === "agent-sessions").map(step => [step.owner_id, step.state, step.error]), [["memory", "complete", null], ["agent-sessions", "complete", null]]);
-    // Reuse the public fixed project identity only after cleanup, so current-authority reads can inspect the old scope.
+    // Reuse the public fixed project identity only after cleanup, so current-authority reads can inspect what was kept for it.
     (await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ project_id: gone, display_name: "重新建立的项目", actor_id: "test-user" })));
     ensureSystemAgentService(host, home, withCatalog);
-    assert.deepEqual((await (await client(host)).invoke(memoryActions.list, { scope: "project" })).items, []);
-    assert.deepEqual((await (await client(host)).invoke(memoryActions.list, { scope: "personal" })).items.map(item => item.text), ["个人回答使用短段落"]);
+    assert.deepEqual((await (await client(host)).invoke(memoryActions.list, { spaces: [gone] })).items, []);
+    assert.deepEqual((await (await client(host)).invoke(memoryActions.list, { spaces: ["*"] })).items.map(item => item.text), ["个人回答使用短段落"]);
   } finally { await host.close(); }
 });
 
-/** What the last upkeep saw in a project's own space. */
-const tidyId = (project: string) => JSON.stringify(["project", project]);
+/** What the last upkeep saw among what is used in this project alone. */
+const tidyId = (project: string) => JSON.stringify({ spaces: [project], character_id: null });
 
 for (const adopted of [false, true]) test(`RAC-105-A-07: a Host clears ledger-only project notes without starting an SDK (${adopted ? "adopted Agent" : "no Agent service"})`, { timeout: 60_000 }, async t => {
   const { home } = await scratchHome(t);

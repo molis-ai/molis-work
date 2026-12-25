@@ -14,6 +14,7 @@ import { installedPageRelease, pluginPagesFor } from "./plugin-page-authority.js
 import { pluginPageActions } from "./plugin-actions-client.js";
 import { ActionError, type ActionInvokeTransport, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import { declaresOnly, pluginErrors, type PluginActionClient, type PluginActionDirectory, type PluginContextLedgerClient, type PluginContinuation, type PluginDatabase, type PluginDefinition, type PluginExecutionControl, type PluginJobControl, type PluginManifest, type PluginModelClient, type PluginOwnerFilesClient, type PluginOwnerFilesReader, type PluginOwnerFilesWriter, type PluginPredecessorClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSourcePullClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
@@ -160,6 +161,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       project_id: options.project_id, actor_id: options.actor_id, assertCallerCurrent: () => assertPluginActionCurrent(context),
       // A version pinned inside one of this installation's actions is the caller's (an Agent, a workflow, an MCP client, the person).
       author: () => fixedVersionAuthor(context),
+      personActs: () => { const scope = currentPluginInvocation(); return inPluginInstance(scope, context) && isDirectHuman(scope!.caller); },
       ...(options.home && options.project_id ? { keptContent: pluginKeptContentFor({ homeDirectory: options.home.directory, partitionId: options.project_id, manifest, context,
         permissions: () => homePermissionServiceNow(options.home!.directory), assertActive, record: () => options.record?.(context.install_id) ?? null }) } : {}) });
     disposeArtifacts = artifactService.dispose;

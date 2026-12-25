@@ -9,7 +9,7 @@ import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { modelMemorySelection } from "../apps/local-host/dist/memory/memory-upkeep.js";
 import { runUpkeep } from "../apps/local-host/dist/memory/memory-upkeep.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
-import { memoryServiceHome, originalMemorySources } from "./fixtures/memory-service-home.js";
+import { memoryServiceHome, originalMemorySources, STORE } from "./fixtures/memory-service-home.js";
 import { observed } from "./fixtures/observation-block.js";
 
 test("recall, formation and tidy use submitted answers and keep invalid replies with their runs", async t => {
@@ -30,15 +30,15 @@ test("recall, formation and tidy use submitted answers and keep invalid replies 
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project, consumer: "ui", person: true, purpose: "management" } as const;
   const quote = "以后周报都先列风险。";
   const request: AgentMemoryExtractionRequest = { operation_id: "formation", trigger: "run-end", sources: [sources.add("weekly", quote)],
-    slots: [{ id: "project-rule", scope: "project", owner: project, origin: "molis", meta: { kind: "convention" } }],
+    slots: [{ id: "project-rule", ...STORE, origin: "molis", meta: { kind: "convention" } }],
     signal: new AbortController().signal, before_dispatch: async () => {},
     limits: { max_sources: 3, max_slots: 3, max_drafts: 3, max_source_chars: 2000, max_draft_chars: 200, timeout_ms: 15000 } };
   const extractor = memoryExtractor(env.home, () => track);
   const formation = { drafts: [{ slot_id: "d0", text: quote, suggested_basis: "explicit", evidence: [{ source_id: "s0", quote }] }] };
-  const a = await memory.write(person, { scope: "project", text: "周报每周五交付" });
-  const b = await memory.write(person, { scope: "project", text: "改成每月最后一天汇报" });
+  const a = await memory.write(person, { text: "周报每周五交付" });
+  const b = await memory.write(person, { text: "改成每月最后一天汇报" });
   const pairs = { duplicates: [], conflicts: [{ a: a.memory!.memory_id, b: b.memory!.memory_id, why: "提交频率不同" }] };
-  const tidy = () => runUpkeep(memory, { homeDirectory: env.home, localHost: host, caller: { ...person, project_id: null }, projects: [project], generate: track });
+  const tidy = () => runUpkeep(memory, { homeDirectory: env.home, localHost: host, caller: { ...person, project_id: null }, generate: track });
 
   async function invalidAnswers(prompt: string, answer: object, check: () => Promise<void>) {
     const json = JSON.stringify(answer);

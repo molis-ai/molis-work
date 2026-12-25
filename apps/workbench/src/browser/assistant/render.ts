@@ -1,6 +1,6 @@
 import { ARTIFACT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ACTION_RECOVERY_SETTINGS } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AssistantRecovery, AssistantWork, AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantMemoryChange, AssistantRecovery, AssistantWork, AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import { recurrenceText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderAssistantSavedText as savedAssistantText } from "../../assistant-text-html.js";
 import type { createConversation } from "./conversation.js";
@@ -9,10 +9,11 @@ import { withdrawnCard, type createHandoff } from "./handoff.js";
 import type { createHead } from "./head.js";
 import type { createInfo } from "./head.js";
 import type { createReceipts } from "./receipts.js";
-import { requestTransfer } from "../shell/spatial-transfer.js";
 import type { createSideKit } from "./side-kit.js";
 import { el, keyed, placer, workApiPath } from "./stage.js";
-import { memoryScope } from "./process.js";
+import { openSide as openMemory } from "../memory/open.js";
+import { mayComeBack } from "./memory-ack.js";
+import { memoryPlace } from "./process.js";
 import type { createSubtaskEntry } from "./subtask-entry.js";
 import type { createTurnActs } from "./turn-acts.js";
 import type { TerminalPane } from "./terminal.js";
@@ -32,8 +33,9 @@ export function problemAction(box: HTMLElement, shown: Pick<Problem, "action">) 
 interface SummaryOptions {
   pickable: (node: HTMLElement, object: AssistantWorkObject, title: string) => HTMLElement;
   api: Api; adoptView: (id: string, view: View) => boolean;
-  confirmMemoryRemoval: (title: string, body: string, confirmLabel: string) => Promise<boolean>;
-  host: Host; reload: () => Promise<void>; session: Session; setPanel: (open: boolean) => void;
+  takeBackMemory: (change: AssistantMemoryChange) => Promise<void>;
+  keepMemoryAfterAll: (change: AssistantMemoryChange) => Promise<void>;
+  session: Session;
   kit: ReturnType<typeof createSideKit>; blocks: Record<string, HTMLElement>; readText: ReadText;
 }
 
@@ -46,7 +48,7 @@ const UNDONE_WORD: Record<string, string> = { auto_replaced: "workbench.assistan
 const FOLLOW_LAST = { failed: "workbench.assistant-followup.last-failed", missed: "workbench.assistant-followup.last-missed", skipped: "workbench.assistant-followup.last-skipped", started: "workbench.assistant-followup.last-started" };
 const RECOVERY_OUTCOME = { completed: "workbench.assistant-island.happened", failed: "workbench.assistant-island.failed-did-not-happen", "not-dispatched": "workbench.assistant-island.not-executed", unknown: "workbench.assistant-island.outcome-unknown-check-where-would-have-happened" };
 
-export function createSummary({ pickable, api, adoptView, confirmMemoryRemoval, host, reload, session, setPanel, kit, blocks, readText }: SummaryOptions) {
+export function createSummary({ pickable, api, adoptView, takeBackMemory, keepMemoryAfterAll, session, kit, blocks, readText }: SummaryOptions) {
   const renderResults = (work: AssistantWork | null) => {
     const node = blocks.results;
     if (!node) return;
@@ -56,7 +58,7 @@ export function createSummary({ pickable, api, adoptView, confirmMemoryRemoval, 
     const unsettled = work && session.view!.unsettled ? session.view!.unsettled : [];
     const kept = work && session.view!.memory_changes ? session.view!.memory_changes : [];
     const signature = JSON.stringify([work?.work_id, results.map((o) => [o.subject.id, o.state, o.title, o.current_revision]), undoable.map((u) => [u.undo_id, u.state, u.detail]),
-      jobs.map((j) => [j.node_id, j.state]), unsettled.map((u) => [u.change_id, u.state, u.detail]), kept.map((m) => [m.change_id, m.state, m.undoable, m.text])]);
+      jobs.map((j) => [j.node_id, j.state]), unsettled.map((u) => [u.change_id, u.state, u.detail]), kept.map((m) => [m.change_id, m.state, m.undoable, m.text, mayComeBack(m)])]);
     if (node.dataset.signature === signature) return;
     node.dataset.signature = signature;
     const memorySignature = JSON.stringify([work?.work_id, kept.map((m) => [m.change_id, m.state])]);
@@ -82,25 +84,17 @@ export function createSummary({ pickable, api, adoptView, confirmMemoryRemoval, 
         sub: change.detail ? readText("workbench.assistant-island.change-named", { label: readText(SETTLED_WORD[change.state] ? SETTLED_WORD[change.state] : "common.text.unavailable"), detail: change.detail }) : readText(SETTLED_WORD[change.state] ? SETTLED_WORD[change.state] : "common.text.unavailable") }));
       const remembered = kept.map((change) => {
         const undone = change.state === "undone", actions = [];
-        if (change.undoable && !undone) actions.push(kit.sideAct(readText("workbench.assistant-island.undo"), change.text, async () => {
-          if ((change.kind === "auto_kept" || change.kind === "kept") && !await confirmMemoryRemoval(readText("workbench.settings-memory.delete-memory"),
-            globalThis.t.text("workbench.settings-memory.nothing-will-use-text-anywhere-once-deleted-its", { text: change.text }), readText("workbench.settings-memory.delete"))) return;
-          await molisWorkRequest(host.route("/api/memory/changes/" + encodeURIComponent(change.change_id) + "/undo"), { method: "POST", fallback: readText("workbench.assistant-island.could-not-undo") });
-          await reload();
+        if (change.undoable && !undone && !mayComeBack(change)) actions.push(kit.sideAct(readText("workbench.assistant-island.undo"), change.text, async () => {
+          await takeBackMemory(change);
         }, false, "secondary", "undo"));
-        if (!undone) actions.push(kit.sideAct(readText("workbench.assistant-island.see-settings"), change.text, async () => {
-          const scoped = change.scope === "project" ? change.project_id || session.project?.id : "";
-          const href = scoped ? "/projects/" + encodeURIComponent(scoped) + "/settings/memory" : "/settings/memory";
-          const handled = scoped
-            ? !document.dispatchEvent(new CustomEvent("molis-work:open-settings-path", { detail: { href: new URL(href, location.origin).href }, cancelable: true }))
-            : !document.dispatchEvent(new CustomEvent("molis-work:open-settings-section", { detail: { section: "memory" }, cancelable: true }));
-          if (handled) setPanel(false); else location.assign(href);
+        if (mayComeBack(change)) actions.push(kit.sideAct(readText("workbench.memory-page.ack-again"), change.text, () => keepMemoryAfterAll(change)));
+        else if (!undone && change.memory_id) actions.push(kit.sideAct(readText("workbench.assistant-island.see-memory"), change.text, async () => {
+          if (change.memory_id) openMemory({ view: "one", id: change.memory_id });
         }, true));
-        const scope = memoryScope(change.scope);
+        const scope = memoryPlace(change.spaces);
         if (undone && (!UNDONE_WORD[change.kind] || !change.text && !change.text_expired && !change.text_unreadable)) return kit.card({ icon: "sparkles", title: readText("workbench.assistant-island.undone-deleted-memory"), done: true, sub: scope, actions });
         return kit.card({ icon: "sparkles", tone: undone ? "" : "suggest", done: undone,
-          title: change.text || readText(change.moved_to === "personal" ? "workbench.settings-memory.moved-to-personal" : change.moved_to ? "workbench.settings-memory.moved-to-project"
-            : change.text_expired ? "workbench.settings-memory.changed-since-its-text-not-kept" : change.text_unreadable ? "common.text.unavailable" : "workbench.settings-memory.since-deleted-its-text-not-kept"),
+          title: change.text || readText(change.text_expired ? "workbench.settings-memory.changed-since-its-text-not-kept" : change.text_unreadable ? "common.text.unavailable" : "workbench.settings-memory.since-deleted-its-text-not-kept"),
           sub: [scope, undone ? readText(UNDONE_WORD[change.kind]) : KEPT_WORD[change.kind] ? readText(KEPT_WORD[change.kind]) : ""].filter(Boolean).join(" · "), actions });
       });
       const list = (block: string, ...parts: [string, HTMLElement[]][]) => { const box = el("div", "assistant-group-list"); parts.forEach(([label, cards]) => cards.length && box.append(kit.group(label, kit.stack(cards, work!.work_id + ":" + block + ":" + label)))); return box.children.length ? box : null; };
@@ -203,8 +197,8 @@ export function createSidePath(options: SidePathOptions) {
       });
       if (suggestionsUnavailable) cards.push(kit.card({ icon: "alert", tone: "attention", title: readText("workbench.assistant-island.memory-candidates-unavailable"), actions: [kit.sideAct(readText("common.control.retry"), readText("workbench.assistant-island.memory-candidates-unavailable"), () => reload(), false, "secondary")] }));
       suggestions.forEach((candidate) => {
-        const settle = (path: string) => async () => { await api("/memory-candidates/" + encodeURIComponent(candidate.candidate_id) + path, "POST", { expected_version: candidate.version }); if (path === "/accept") requestTransfer({ to: { kind: "settings-entry", section: "memory" } }); await reload(); };
-        cards.push(kit.card({ icon: "sparkles", tone: "suggest", ask: true, title: readText(candidate.held ? "workbench.assistant-island.asked-me-remember-named" : "workbench.assistant-island.remember-named", { text: candidate.text }), detail: candidate.held, sub: (candidate.held ? "" : candidate.why + " · ") + memoryScope(candidate.scope), actions: [kit.sideAct(readText("workbench.assistant-island.keep"), candidate.text, settle("/accept"), false, "primary"), kit.sideAct(readText("workbench.assistant-island.no-thanks"), candidate.text, settle("/discard"), false, "secondary")] }));
+        const settle = (path: string) => async () => { await api("/memory-candidates/" + encodeURIComponent(candidate.candidate_id) + path, "POST", { expected_version: candidate.version }); await reload(); if (path === "/accept") host.showToast?.(readText("workbench.memory-page.kept-now")); };
+        cards.push(kit.card({ icon: "sparkles", tone: "suggest", ask: true, title: readText(candidate.held ? "workbench.assistant-island.not-kept-as-yours" : "workbench.assistant-island.remember-named", { text: candidate.text }), detail: candidate.held, sub: (candidate.held ? "" : candidate.why + " · ") + memoryPlace(candidate.spaces), actions: [kit.sideAct(readText("workbench.assistant-island.keep"), candidate.text, settle("/accept"), false, "primary"), kit.sideAct(readText("workbench.assistant-island.no-thanks"), candidate.text, settle("/discard"), false, "secondary")] }));
       });
       kit.paintBlock(node, readText("workbench.assistant-island.still-waiting"), "bell", cards.length ? kit.stack(cards) : null, suggestionsUnavailable ? "" : String(cards.length), true, true);
     });
@@ -386,12 +380,8 @@ export function createRender(options: Options) {
       if (index >= 0) session.works[index] = Object.assign({}, session.works[index], work, { draft: session.works[index].draft, draft_revision: session.works[index].draft_revision });
       else session.works.unshift(work);
     }
-    const memoryButton = island.querySelector<HTMLAnchorElement>("[data-assistant-memory]");
-    if (memoryButton) {
-      memoryButton.hidden = !work;
-      if (work) memoryButton.href = "/projects/" + encodeURIComponent(work.scope.project_id) + "/settings/memory?memory_session_kind=assistant&memory_session_id=" + encodeURIComponent(work.work_id);
-      else memoryButton.removeAttribute("href");
-    }
+    const memoryButton = island.querySelector<HTMLElement>("[data-assistant-memory]");
+    if (memoryButton) memoryButton.hidden = !work;
     pathPanel.renderAttention(work); pathPanel.renderPath(work); surroundings.paint(work); sideContext.paint(); results.renderResults(work); usagePane.paint(work);
     if (empty) { empty.hidden = Boolean(session.curId || session.curEvent); empty.textContent = readText("workbench.assistant-dock.empty-line", { name: session.project ? session.project.title || readText("workbench.assistant-island.project") : readText("workbench.assistant-island.personal") }); }
     heading.paintEmpty();

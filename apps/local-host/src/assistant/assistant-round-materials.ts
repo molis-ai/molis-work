@@ -153,7 +153,7 @@ function dayOfWeek(now: Date, zone: string, locale: WebLocale | undefined): { we
   return { weekday: WEEKDAYS[today - 1]!, ...(locale ? { week_starts_on: WEEKDAYS[firstDayOfWeek(webLanguage(locale)?.intl ?? locale) - 1]! } : {}) };
 }
 
-type AssistantRoundMaterialsLinks = Pick<AssistantWorkReads, "workObjects" | "related" | "methods" | "readRole" | "readSkills"> & Pick<AssistantMemoryBridge, "memoryTools"> & { jobs: Pick<AssistantJobs, "material">; delegations: Pick<AssistantDelegations, "dispatches"> };
+type AssistantRoundMaterialsLinks = Pick<AssistantWorkReads, "workObjects" | "related" | "methods" | "readRole" | "readSkills"> & Pick<AssistantMemoryBridge, "memoryTools" | "remembering"> & { jobs: Pick<AssistantJobs, "material">; delegations: Pick<AssistantDelegations, "dispatches"> };
 
 /**
  * What a round is given and what the person brings: the round's situation as marked data, objects read again from
@@ -250,7 +250,8 @@ export class AssistantRoundMaterials {
       text: JSON.stringify(selected.map(card => ({ source: card.from!.title ?? card.from!.surface, card: card.title,
         materials: card.materials!.map(({ title, text }) => ({ title, text })) }))) }, budgets.untrustedChars));
     if (!work.delegated_by && !work.arrangement && this.ports.memory?.() && !this.link.memoryTools(work)?.remember) {
-      dynamic.push(planTextMaterial({ material_id: "memory-off", title: "Memory settings", text: JSON.stringify({ formation: false, suggestions: false }) }, budgets.untrustedChars));
+      const quiet = this.link.remembering(work);
+      dynamic.push(planTextMaterial({ material_id: "memory-off", title: "Memory settings", text: JSON.stringify({ formation: false, suggestions: false, ...(quiet?.incognito ? quiet : {}) }) }, budgets.untrustedChars));
     }
     // Changes a stopped round left running, and how each ended (the base says not to submit an unsettled one again blindly).
     const unsettled = this.store.unsettled(this.actorId, work.work_id, true);

@@ -119,9 +119,9 @@ fn skipped_file(name: &str) -> bool {
     file_skip_reason(name).is_some()
 }
 /// Whether an open folder or file lies at a C-03 credential path. A name alone cannot tell for an entry of several segments, such as
-/// `credentials` in a granted `~/.config/git`.
+/// `credentials` in a granted `~/.config/git`, so an entry whose folder has no known path counts as one.
 fn at_credential_path(folder: Option<&Path>, name: &str) -> bool {
-    folder.is_some_and(|folder| {
+    folder.is_none_or(|folder| {
         crate::sensitive_path::is_credential_path(&folder.join(name).to_string_lossy())
     })
 }
@@ -483,6 +483,14 @@ fn scan(directory: &File, prefix: &str, depth: usize, output: &mut Scan<'_>) -> 
                     .blocked_homes
                     .matches_stat(info.st_dev as u64, info.st_ino)
                 {
+                    if !skipping_prior {
+                        output.skipped += 1;
+                        output.reasons.secret += 1;
+                    }
+                    continue;
+                }
+                // C-03: a credential folder is left out whole; nothing in it is opened or counted.
+                if at_credential_path(folder.as_deref(), name) {
                     if !skipping_prior {
                         output.skipped += 1;
                         output.reasons.secret += 1;
@@ -1363,6 +1371,61 @@ mod tests {
             Err(StreamFailure::File(_))
         ));
         assert!(sent.is_empty());
+    }
+
+    #[test]
+    fn c03_at_credential_path_fails_closed_when_parent_path_unavailable() {
+        assert!(at_credential_path(None, "notes.txt"));
+        assert!(at_credential_path(None, "attributes"));
+        assert!(!at_credential_path(
+            Some(Path::new("/tmp/workspace")),
+            "notes.txt"
+        ));
+        assert!(at_credential_path(
+            Some(Path::new("/tmp/.config")),
+            "gcloud"
+        ));
+        assert!(at_credential_path(
+            Some(Path::new("/tmp/.config/git")),
+            "credentials"
+        ));
+        assert!(!at_credential_path(
+            Some(Path::new("/tmp/.config/git")),
+            "attributes"
+        ));
+    }
+
+    #[test]
+    fn c03_scan_leaves_out_a_credential_folder_without_walking_it() {
+        let fixture = Fixture::new();
+        // On the list by two adjacent segments (`.config/gcloud`), and by its own name (`tls.key`).
+        for (granted, credential, kept) in [
+            (".config", "gcloud", "safe/visible.md"),
+            ("project", "tls.key", "notes/today.md"),
+        ] {
+            let granted = fixture.0.join(granted);
+            let credential = granted.join(credential);
+            let kept_file = granted.join(kept);
+            std::fs::create_dir_all(credential.join("legacy")).unwrap();
+            std::fs::create_dir_all(kept_file.parent().unwrap()).unwrap();
+            for index in 0..5 {
+                std::fs::write(credential.join(format!("item-{index}.txt")), "token").unwrap();
+            }
+            std::fs::write(credential.join("legacy/nested.txt"), "token").unwrap();
+            std::fs::write(&kept_file, "kept").unwrap();
+            let directory = OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+                .open(&granted)
+                .unwrap();
+            let listed = preview(&directory, 0).unwrap();
+            let paths: Vec<&str> = listed.files.iter().map(|file| file.path.as_str()).collect();
+            assert_eq!(paths, [kept]);
+            // One entry left out as a secret; the folder kept, its file and that entry are all that was looked at.
+            assert_eq!(listed.skipped, 1);
+            assert_eq!(listed.skipped_reasons.unwrap().secret, 1);
+            assert_eq!(listed.total_entries, 3);
+        }
     }
 
     #[test]

@@ -10,8 +10,8 @@ import { typedActionClient } from "./fixtures/typed-actions.js";
 // S-memory-pair-query: a read grant cannot settle a person's pending decision.
 async function pairedHome(t: TestContext, expires_at?: string) {
   const home = await openTestHome(t);
-  const write = (text: string) => home.web.post<MemoryWriteResult>("/api/memory/items", { scope: "personal", text });
-  const a = (await home.web.post<MemoryWriteResult>("/api/memory/items", { scope: "personal", text: "周报使用表格", ...(expires_at ? { expires_at } : {}) })).memory!,
+  const write = (text: string) => home.web.post<MemoryWriteResult>("/api/memory/items", { spaces: ["*"], text });
+  const a = (await home.web.post<MemoryWriteResult>("/api/memory/items", { spaces: ["*"], text: "周报使用表格", ...(expires_at ? { expires_at } : {}) })).memory!,
     b = (await write("周报使用要点列表")).memory!;
   // Only the tidy model's classification is controlled; the normal HTTP, owner upkeep and pair write run unchanged.
   const upkeep = MemoryService.prototype.upkeep;
@@ -20,7 +20,7 @@ async function pairedHome(t: TestContext, expires_at?: string) {
   });
   try { await home.web.post("/api/memory/upkeep", {}); } finally { classify.mock.restore(); }
   const client = typedActionClient(home.host.homeActionClient()), reader = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["memory:read"] };
-  const query = () => client.invoke(reader, memoryActions.pairs, { scope: "personal" });
+  const query = () => client.invoke(reader, memoryActions.pairs, { spaces: ["*"] });
   const initial = await query(); assert.equal(initial.pairs.length, 1);
   const ledger = openMemoryLedger({ homeDirectory: home.home }); t.after(() => ledger.close());
   const recall = () => home.web.post<MemoryRecallResponse>("/api/memory/recall", { query: "周报", limit: 10 });
@@ -68,12 +68,12 @@ test("QEA-59 · failed and cancelled actual owner reads preserve pair decisions;
   assert.deepEqual(ledger.pairs(LOCAL_PERSON_ACTOR_ID), original);
   mode = "hold";
   const controller = new AbortController();
-  const pending = client.invoke({ ...reader, signal: controller.signal }, memoryActions.pairs, { scope: "personal" });
+  const pending = client.invoke({ ...reader, signal: controller.signal }, memoryActions.pairs, { spaces: ["*"] });
   const cancelled = assert.rejects(pending, { name: "AbortError" });
   await entered.promise; controller.abort(); release.resolve(); await cancelled;
   assert.deepEqual(ledger.pairs(LOCAL_PERSON_ACTOR_ID), original);
   mode = "ok";
-  assert.deepEqual(await home.web.get("/api/memory/pairs?scope=personal"), initial);
+  assert.deepEqual(await query(), initial);
   await home.web.post("/api/memory/change", { memory_id: a.memory_id, expected_version: a.version, action: "remove" });
   assert.deepEqual((await query()).pairs, []);
   assert.deepEqual(ledger.pairs(LOCAL_PERSON_ACTOR_ID), [], "existing forgetting cleanup removes the pair, without a query write");

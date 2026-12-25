@@ -277,7 +277,8 @@ export function runtimeStopCategory(code: string, safeMessage = "", budgetKind?:
     // What this Home is handling at once has filled the pool: not the model, and not this round's own limit.
     case "RESOURCE_CAPACITY_FULL": return "room-full";
     case "MEMORY_SCOPE_DENIED": return "memory-permission";
-    case "RUN_INTERRUPTED": return "interrupted";
+    // A round ends with the second when the Host's own check refused its next model request: nothing was sent, and no model is to blame.
+    case "RUN_INTERRUPTED": case "EFFECT_NOT_AUTHORIZED": return "interrupted";
     case "GUARDRAIL_FAILED": return "guardrail-error";
     case "CANCELLED": return "cancelled";
     case "SESSION_OBJECTIVE_STALLED": return "no-progress";

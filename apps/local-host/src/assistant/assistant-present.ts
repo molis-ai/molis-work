@@ -172,7 +172,7 @@ export function stopInWords(stop: Pick<AgentRunView, "stop_category" | "model_fa
 }
 
 /** A returned Memory tool can mean a pending candidate or no change; only its whole receipt says which, so a cut one is not read. */
-function memoryActivityResult(item: AgentToolActivity): Partial<Pick<AssistantActivity, "verb" | "target" | "state" | "detail">> {
+function memoryActivityResult(item: AgentToolActivity): Partial<Pick<AssistantActivity, "verb" | "target" | "state" | "detail" | "memory_id">> {
   if (item.state !== "completed" || !["remember", "suggest-memory", "forget-memory", "erase-from-memory"].includes(item.name)) return {};
   if (!item.output || item.output_truncated) return { state: "unknown" };
   let result: unknown;
@@ -190,10 +190,9 @@ function memoryActivityResult(item: AgentToolActivity): Partial<Pick<AssistantAc
   }
   const candidate = "candidate_id" in result && typeof result.candidate_id === "string" && result.candidate_id.length > 0;
   if (item.name === "suggest-memory") return candidate ? { verb: "memory-suggest", target: "" } : { state: "unknown" };
-  if (!("scope" in result) || typeof result.scope !== "string" || !["personal", "project", "character"].includes(result.scope)
-    || !("applies" in result) || typeof result.applies !== "string" || !("memory_id" in result)) return { state: "unknown" };
+  if (!("applies" in result) || typeof result.applies !== "string" || !("memory_id" in result)) return { state: "unknown" };
   if (result.memory_id === "" && candidate) return { verb: "memory-suggest", target: "" };
-  return typeof result.memory_id === "string" && result.memory_id.length > 0 && !candidate ? {} : { state: "unknown" };
+  return typeof result.memory_id === "string" && result.memory_id.length > 0 && !candidate ? { memory_id: result.memory_id } : { state: "unknown" };
 }
 
 /**

@@ -9,6 +9,7 @@ import type { MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/
 import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
 import { testProjectReference, openTestHome, serveTestHost } from "./fixtures/test-home.js";
 import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assistant-model.js";
+import { STORE } from "./fixtures/memory-service-home.js";
 
 // MEM-20/31: only hold an existing real Host boundary, after its asynchronous
 // check. Every mutation and permission decision still runs the production code.
@@ -23,13 +24,12 @@ test(`forget ${scope} final commit: ${permission}`, { timeout: 60_000 }, async t
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, consumer: "ui" as const, person: true,
     current_scene: "common", purpose: "management" as const };
   const projectBase = `/projects/${project.project_id}`;
-  const saved = await home.web.post<MemoryWriteResult>(`${scope === "personal" ? "" : projectBase}/api/memory/items`, { operation_id: randomUUID(), scope, text: "回答用要点列表", kind: "preference" });
+  const saved = await home.web.post<MemoryWriteResult>(`${scope === "personal" ? "" : projectBase}/api/memory/items`, { operation_id: randomUUID(), ...(scope === "personal" ? { spaces: ["*"] } : {}), text: "回答用要点列表", kind: "preference" });
   assert.ok(saved.memory);
   const targetId = saved.memory.memory_id;
-  const sdkScope = scope === "personal" ? "user" : "project", targetOwner = scope === "personal" ? LOCAL_PERSON_ACTOR_ID : project.project_id;
-  const formal = () => capability.withCaller(caller).list(sdkScope, targetOwner);
+  const formal = () => capability.withCaller(caller).list(STORE.scope, STORE.owner);
   const before = (await formal()).find(entry => entry.memory_id === targetId)!;
-  assert.equal(before.scope, sdkScope); assert.equal(before.owner, targetOwner); assert.equal(before.disabled, undefined);
+  assert.deepEqual(before.meta.applies_when?.spaces, scope === "personal" ? ["*"] : [project.project_id]); assert.equal(before.disabled, undefined);
   const history = () => { const ledger = openMemoryLedger({ homeDirectory: home.home }); try { return ledger.changes(LOCAL_PERSON_ACTOR_ID, 100); } finally { ledger.close(); } };
   const historyBefore = history();
   let reached = false, changing = false;
@@ -57,9 +57,11 @@ test(`forget ${scope} final commit: ${permission}`, { timeout: 60_000 }, async t
   assert.deepEqual(await formal(), [before], "the gate precedes the first formal commit");
   assert.deepEqual(history(), historyBefore);
   if (permission !== "none") {
-    const changedScope = permission === "unrelated" ? scope === "personal" ? "project" : "personal" : scope;
-    await home.web.post(`${changedScope === "personal" ? "" : projectBase}/api/memory/prefs`, { scope: changedScope,
-      prefs: permission === "form-off" ? { form: false } : { consumers: { assistant: false } } });
+    const base = scope === "personal" ? "" : projectBase;
+    // 谁能用 is the permission service's; forming is one of the space's switches.
+    if (permission === "form-off") await home.web.post(`${base}/api/memory/prefs`, { scope, prefs: { form: false } });
+    // Unrelated: another reader of the same space. (Closing any space the Run bound ends the whole round's reads.)
+    else await home.web.post(`${base}/api/memory/readers`, { scope, reader: permission === "unrelated" ? "plugins" : "assistant", allowed: false });
   }
   gate.resolve();
   const result = await completedChange.promise;
@@ -77,7 +79,7 @@ test(`forget ${scope} final commit: ${permission}`, { timeout: 60_000 }, async t
     // The web entry installs the existing project catalog owner; a bare Host cannot authorize this project caller.
     reopenedWeb = await serveTestHost(null, { home: home.home, host: reopened });
     const again = ensureSystemAgentService(reopened, home.home); await again.ready;
-    restored = (await again.agentHost.adapter("prologue").memory!.withCaller(caller).list(sdkScope, targetOwner)).find(entry => entry.memory_id === targetId);
+    restored = (await again.agentHost.adapter("prologue").memory!.withCaller(caller).list(STORE.scope, STORE.owner)).find(entry => entry.memory_id === targetId);
     restoredHistory = history();
   } finally { await reopenedWeb?.close(); await reopened.close(); }
   t.diagnostic(JSON.stringify({ scope, permission, result, versions: [before.version, after.version, restored?.version],

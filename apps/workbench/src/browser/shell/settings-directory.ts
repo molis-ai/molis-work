@@ -734,14 +734,9 @@ function resolveProjectSettingsRequest(
   if (!section) return null;
   const extra = keptAddress(url, PROJECT_DEFAULTS, PROJECT_QUERY_EXTRAS, section);
   const linkedItem = section === "kit" && new URLSearchParams(extra).has("install");
-  const memoryTarget =
-    section === "memory" &&
-    ["memory_session_kind", "memory_session_id", "memory_session_plugin", "memory_session_provider"].some((name) =>
-      url.searchParams.has(name),
-    );
   const guidanceTarget = section === "guidance" && url.searchParams.has("draft_ref");
   const fetchPath =
-    linkedItem || memoryTarget || guidanceTarget
+    linkedItem || guidanceTarget
       ? url.pathname + (linkedItem || fromPage === true ? extra : url.search)
       : undefined;
   return { section, fetchPath };

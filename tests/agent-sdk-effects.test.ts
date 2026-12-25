@@ -17,7 +17,7 @@ import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/a
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { actionErrorBody, actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
-import { memoryServiceHome } from "./fixtures/memory-service-home.js";
+import { memoryServiceHome, STORE } from "./fixtures/memory-service-home.js";
 import { callAs, callerPlugin, issuedCaller, registerProbe, startPlugin } from "./fixtures/plugin-callers.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -129,17 +129,17 @@ test("an SDK effect queued by an invocation cannot lose its guard just because t
   const fixture = await memoryServiceHome(t, { projects: [] }); await fixture.open();
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "ui", person: true, current_scene: "common", purpose: "management" as const };
   const memory = () => fixture.memory().withCaller(caller);
-  assert.deepEqual(await memory().list("user", caller.actor_id), [], "the production authority admits this isolated personal scope");
+  assert.deepEqual(await memory().list(STORE.scope, STORE.owner), [], "the production authority admits this isolated personal scope");
   const release = Promise.withResolvers<void>(), committed = Promise.withResolvers<unknown>(); let current = true;
   t.after(() => { release.resolve(); });
   await fixture.adapter().withEffect({ beforeEffect: async () => {}, assert_current: () => { if (!current) throw new Error("queued effect lost its original authority"); } }, async () => {
-    void release.promise.then(() => memory().write({ scope: "user", owner: caller.actor_id, text: "A queued SDK write", origin: "fixture", operation_id: "queued-original",
-      meta: { kind: "convention", source: "manual", approved_by: { by: "person" }, classification: { scenes: ["common"], lifecycle: "long-term" } } })).then(committed.resolve, committed.reject);
+    void release.promise.then(() => memory().write({ ...STORE, text: "A queued SDK write", origin: "fixture", operation_id: "queued-original",
+      meta: { kind: "convention", source: "manual", approved_by: { by: "person" }, classification: { scenes: ["common"], lifecycle: "long-term" }, applies_when: { spaces: ["*"] } } })).then(committed.resolve, committed.reject);
   });
   current = false; const rejected = assert.rejects(committed.promise, /queued effect lost its original authority/); release.resolve(); await rejected;
-  assert.deepEqual(await memory().list("user", caller.actor_id), []);
+  assert.deepEqual(await memory().list(STORE.scope, STORE.owner), []);
   await fixture.close(); await fixture.open();
-  assert.deepEqual(await memory().list("user", caller.actor_id), [], "the rejected queued write left no persistent memory after restart");
+  assert.deepEqual(await memory().list(STORE.scope, STORE.owner), [], "the rejected queued write left no persistent memory after restart");
 });
 
 // W2-18-CODING-EFFECT-02: the final SDK commit fence and the Host action gateway, including an independent peer.

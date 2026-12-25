@@ -90,6 +90,8 @@ export interface Composer {
   paint(controls?: boolean): void;
   /** Closes the open menu (composer-menus.ts). */
   close(refocus?: boolean): void;
+  /** Draws an open ＋ menu's rows again, for the controls the page has now. */
+  redrawAdd(): void;
 }
 
 export const mac = /Mac|iP(hone|ad|od)/.test(navigator.platform);
@@ -115,7 +117,7 @@ export function composerState(basics: ComposerBasics, root: HTMLElement, signal:
     signal, queries: composerGenerations(),
     delivery: "next-boundary", running: false, phase: "", failure: "", check: null, requestId: "", heldDrafts: [], items: [], note: undefined, unsaved: false, restored: "", stopping: false, pausing: false, held: "",
     sources: undefined, picking: null, mention: null, typed: "", open: null, painted: "",
-    paint: () => undefined, close: () => undefined,
+    paint: () => undefined, close: () => undefined, redrawAdd: () => undefined,
   };
 }
 

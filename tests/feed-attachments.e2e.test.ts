@@ -75,11 +75,12 @@ test("124-5 a mail's files: listed with their size, opened beside the page, put 
   await shot("wide-open-again");
   assert.deepEqual(await b.evaluate("window.opened"), []);
   await b.evaluate("window.answersAfter = 0; true");
-  // On a computer so busy that the answer takes that long by itself, the person is told again and presses again.
+  // On a computer so busy that the answer takes that long by itself, the person is told again and presses again. What each press led to
+  // is waited for: the row is drawn again after the first download, so a button that can be pressed does not say that a press is over.
   for (let press = 0; press < 5 && !await b.evaluate("window.opened.length"); press++) {
     await view.waitFor(`document.querySelector('${file("6")} [data-feed-attachment-action=open]')?.disabled === false`, 30_000);
     await view.click(`${file("6")} [data-feed-attachment-action=open]`);
-    await view.waitFor(`document.querySelector('${file("6")} [data-feed-attachment-action=open]')?.disabled === false`, 30_000);
+    await b.waitFor("window.opened.length > 0", 15_000).catch(() => undefined);
   }
   assert.deepEqual(await b.evaluate("window.opened"), [["files_open", files[5]!.file]]);
 

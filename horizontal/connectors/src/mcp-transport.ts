@@ -96,10 +96,10 @@ function checkedConnectionChoices(input: StartMcpConnectionInput): Pick<McpConfi
 
 /**
  * The person's connect wait over one whole attempt: finding the sign-in, the handshake and reading what the server offers. Silence at any
- * of them ends the attempt; without a wait only the caller's own signal does.
+ * of them ends the attempt; without a wait only the caller's own signal does. It is over as a timeout is: nobody's authority went with it.
  */
 const connectWait = (waits: McpWaits | undefined, signal?: AbortSignal) => mcpConnectWait(waits?.connect_timeout_ms,
-  () => connectorErrors["connector.mcp.provider"]("MCP server did not answer while connecting", { key: "workbench.connectors.error.mcp-no-answer", args: { seconds: (waits?.connect_timeout_ms ?? 0) / 1000 } }), signal);
+  () => new ActionError("connector.mcp.provider", "MCP server did not answer while connecting", { kind: "timeout", text_key: "workbench.connectors.error.mcp-no-answer", text_args: { seconds: (waits?.connect_timeout_ms ?? 0) / 1000 } }), signal);
 type ConnectWait = ReturnType<typeof connectWait>;
 
 /**

@@ -65,7 +65,8 @@ export function startSharedRefresh<T>(first: ConnectorCallControl, run: (refresh
   const control: ConnectorCallControl = {
     signal: new AbortController().signal,
     async beforeEffect() {
-      for (const participant of [...participants]) if (await checked(participant)) return;
+      // Whoever joins while one is being asked is asked too: the set itself is walked, not a copy of it.
+      for (const participant of participants) if (await checked(participant)) return;
       throw new ActionError("actions.cancelled", "No caller is waiting for this refresh", { text_key: "common.error.cancelled" });
     },
     current() {

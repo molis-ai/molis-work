@@ -384,30 +384,34 @@ test("RAC2884 MCP OAuth DCR and PKCE survive a new host instance; refresh and 40
   } finally { await remote.close(); rmSync(temp, { recursive: true, force: true }); }
 });
 
-for (const how of ["stopped", "timed out", "withdrawn", "disconnected"] as const) test(`S-95 an MCP call ${how} while its sign-in is being renewed ${how === "stopped" || how === "timed out" ? "ends at once, and the connection keeps the new tokens" : "keeps nothing of the answer"}`, { timeout: 30_000 }, async () => {
+/** An MCP call whose sign-in is being renewed, and what became of the connection's tokens when it ended that way. */
+async function renewalEnds(how: "stopped" | "timed out" | "withdrawn" | "disconnected", refused: Parameters<typeof assert.rejects>[1]) {
   const temp = await home(), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   let paused = false, clock = Date.now(), withdrawn = false;
   const remote = await fixture({ oauth: true, beforeToken: async () => { if (paused) { entered.resolve(); await release.promise; } } });
   const host = createConnectorMcpHost({ testServers: { notion: { endpoint: remote.endpoint, auth: "oauth" as const } }, now: () => clock });
   try {
-    const started = await host.startMcpConnection(temp, { serviceId: "notion", displayName: "Workspace", origin: callbackOrigin });
+    // A server that takes longer than the connection's own wait ends the call by that; the rest are the caller's doing, or the person's.
+    const started = await host.startMcpConnection(temp, how === "timed out"
+      ? { serviceId: "mcp-bearer", endpoint: remote.endpoint, authentication: "oauth", displayName: "Workspace", origin: callbackOrigin, waits: { connect_timeout_ms: 1_000, idle_timeout_ms: 60_000 } }
+      : { serviceId: "notion", displayName: "Workspace", origin: callbackOrigin });
     const { connectionId } = await host.completeMcpAuthorization(temp, { state: remote.authorize(started.authorizationUrl!), code: "valid-code", origin: callbackOrigin });
     const secrets = connectorProtocolSecrets(temp, connectionId), kept = () => ["oauth", "access", "expires"].map(name => secrets.get(name)), before = kept();
     clock += 3_700_000; paused = true;
     const caller = new AbortController();
     const held = host.callMcpConnectionTool(temp, connectionId, "echo", { message: "never dispatched" }, { signal: caller.signal,
       assertCurrent: () => { if (withdrawn) throw new ActionError("actions.authority_revoked", "Authority withdrawn", { text_key: "common.error.forbidden" }); } });
-    const ended = assert.rejects(held);
+    const ended = assert.rejects(held, refused);
     await entered.promise;
     if (how === "stopped") caller.abort();
-    else if (how === "timed out") caller.abort(new DOMException("The operation timed out", "TimeoutError"));
     else if (how === "withdrawn") withdrawn = true;
-    else withConnectorConnections(temp, store => store.disconnect(connectionId));
+    else if (how === "disconnected") withConnectorConnections(temp, store => store.disconnect(connectionId));
     // Whoever stopped is let go before the sign-in service has answered.
-    if (caller.signal.aborted) await ended;
+    const letGo = how === "stopped" || how === "timed out";
+    if (letGo) await ended;
     release.resolve(); await ended; paused = false;
     assert.equal(remote.stats().callCount, 0);
-    if (caller.signal.aborted) {
+    if (letGo) {
       for (let left = 200; secrets.get("access") === before[1] && left; left--) await new Promise(resolve => setTimeout(resolve, 10));
       assert.equal(secrets.get("access"), "oauth-access-1");
       const sent = remote.stats().tokenRequestCount;
@@ -415,7 +419,11 @@ for (const how of ["stopped", "timed out", "withdrawn", "disconnected"] as const
       assert.equal(remote.stats().tokenRequestCount, sent, "the next call signs in with what was kept");
     } else assert.deepEqual(kept(), how === "disconnected" ? [null, null, null] : before);
   } finally { release.resolve(); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
-});
+}
+test("S-95 an MCP call stopped while its sign-in is being renewed ends at once, and the connection keeps the new tokens", { timeout: 30_000 }, () => renewalEnds("stopped", { code: "connector.mcp.provider" }));
+test("S-95 an MCP call whose connect wait ends while its sign-in is being renewed ends at once, and the connection keeps the new tokens", { timeout: 30_000 }, () => renewalEnds("timed out", { code: "connector.mcp.provider", kind: "timeout" }));
+test("S-95 an MCP call withdrawn while its sign-in is being renewed keeps nothing of the answer", { timeout: 30_000 }, () => renewalEnds("withdrawn", { code: "actions.authority_revoked" }));
+test("S-95 an MCP call disconnected while its sign-in is being renewed keeps nothing of the answer", { timeout: 30_000 }, () => renewalEnds("disconnected", { code: "connector.mcp.disconnected" }));
 
 test("S-95 calls of different projects over one MCP connection renew its sign-in once", { timeout: 30_000 }, async () => {
   const temp = await home(), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
@@ -429,7 +437,7 @@ test("S-95 calls of different projects over one MCP connection renew its sign-in
     clock += 3_700_000; paused = true;
     const call = (project: string, signal?: AbortSignal) => host.callMcpConnectionTool(temp, connectionId, "echo", { message: project }, { ...(signal ? { signal } : {}), session: { project, subject: "person" } });
     // The one that started it stops; the other still gets its answer from the same renewal.
-    const stopped = assert.rejects(call("one", first.signal));
+    const stopped = assert.rejects(call("one", first.signal), { code: "connector.mcp.provider" });
     await entered.promise;
     const other = call("two");
     await new Promise(resolve => setTimeout(resolve, 50));

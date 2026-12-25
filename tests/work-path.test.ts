@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { placedWorkLineEvent, waitingMark, workPathOf, type WorkPathInput } from "@molis-ai/molis-work-contracts/services/work-line";
+import { placedWorkLineEvent, toldOnce, waitingMark, workPathOf, type WorkPathInput } from "@molis-ai/molis-work-contracts/services/work-line";
+import { type AttentionRead, mergeLineSlice, told } from "../apps/workbench/src/browser/shell/attention.js";
 import type { BackgroundTaskRow, WorkLineEvent } from "@molis-ai/molis-work-contracts/services/mainline";
 
 /*
@@ -73,4 +74,39 @@ test("a matter nothing on the line belongs to has not started; one behind a task
     mainline: { first: null, groups: [{ group_id: "now", items: [{ item_id: "A", pinned: false }, { item_id: "B", pinned: false }] }] } });
   assert.equal(path.now[0]!.item_id, "A");
   assert.deepEqual(path.idle, ["B"]);
+});
+
+test("MLN-33 what a plugin does for whoever handed it over is told once, by the one who did, and nothing it alone says is lost", () => {
+  const carried = { ...subject("there", "session"), plugin_id: "coder" }, there = subject("there", "session");
+  const theirs = (more: Partial<BackgroundTaskRow> = {}) => task("their-row", { subject: there, serves: [there], ...more }), ours = (more: Partial<BackgroundTaskRow> = {}) => task("handed", { carried_in: carried, ...more });
+  const event_ = (more: Partial<WorkLineEvent> = {}) => event("their-event", { subject: there, ...more }), waits = { state: "approval", waiting: true } as const;
+  const left = (tasks: BackgroundTaskRow[], events: WorkLineEvent[] = []) => { const told = toldOnce({ tasks, events }); return [...told.tasks.map(one => one.id), ...told.events.map(one => one.id)]; };
+
+  assert.deepEqual(left([ours(waits), theirs(waits)], [event("handed"), event_({ line_state: "answer" })]), ["handed", "handed"], "one question, one row and one event");
+  assert.deepEqual(left([ours(), theirs()], [event_()]), ["handed"], "what only runs is one thing as well");
+  assert.deepEqual(left([ours(), theirs(waits)], [event_({ line_state: "answer" })]), ["handed", "their-row", "their-event"], "it asks what the other does not know of yet");
+  assert.deepEqual(left([ours()], [event_({ line_state: "approval" })]), ["handed", "their-event"], "also when its own row could not be read");
+  const stop = { role: "stop", action: { capability_id: "x.stop", provider_id: "x" }, input: {}, summary: "停下" } as const;
+  assert.deepEqual(left([ours(), theirs({ commands: [stop] })], [event_()]), ["handed", "their-row", "their-event"], "a command of its own can still be stopped");
+  assert.deepEqual(left([ours(waits), theirs({ ...waits, commands: [stop] })]), ["handed"]);
+  assert.deepEqual(left([theirs(waits)], [event_()]), ["their-row", "their-event"], "nobody else says it: the person began it there, or whoever handed it over is through");
+  assert.deepEqual(left([ours()], [event_({ wing: "done" })]), ["handed", "their-event"], "what is behind now stays");
+
+  const path = read({ tasks: [ours(waits), theirs(waits)], events: [event("handed"), event_({ line_state: "answer" })], itemOf: one => one.kind === "session" ? "M" : undefined });
+  assert.deepEqual([now(path), path.now[0]!.item_id], [[["handed", "asked"]], "M"], "and it is in the matter the other object was put into");
+});
+
+test("MLN-33 a part read of one source goes into the read as it came: Coding's own row is back once the Assistant's is gone, and folded again beside it", () => {
+  const carried = { ...subject("there", "session"), plugin_id: "coder" }, there = subject("there", "session");
+  const ours = task("handed", { source: { capability_id: "ours", provider_id: "a" }, carried_in: carried, state: "approval", waiting: true }), theirs = task("their-row", { source: { capability_id: "theirs", provider_id: "b" }, subject: there, serves: [there], state: "approval", waiting: true });
+  const read = (tasks: BackgroundTaskRow[]): AttentionRead => ({ line: { events: [], issues: [], table: { tasks, issues: [] }, slices: [] } });
+  const from = (one: BackgroundTaskRow, tasks: BackgroundTaskRow[]): [AttentionRead, { plugin_uuid: string; partition_id: null }, AttentionRead["line"]["slices"]] =>
+    [read(tasks), { plugin_uuid: "one", partition_id: null }, [{ ...one.source, plugin_uuid: "one", partition_id: null }]];
+  const rows = (whole: AttentionRead) => told(whole).line.table.tasks.map(row => row.id);
+  const base = read([ours, theirs]);
+  assert.deepEqual(rows(base), ["handed"]);
+  const without = { ...base, ...mergeLineSlice(base, ...from(ours, [])) };
+  assert.deepEqual(rows(without), ["their-row"], "the Assistant is through, and what runs there is Coding's to say");
+  assert.deepEqual(rows({ ...without, ...mergeLineSlice(without, ...from(ours, [ours])) }), ["handed"]);
+  assert.deepEqual(rows({ ...base, ...mergeLineSlice(base, ...from(theirs, [theirs])) }), ["handed"]);
 });

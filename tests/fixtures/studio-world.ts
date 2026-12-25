@@ -19,6 +19,7 @@ import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { type AgentContinuationStarts, agentContinuationStarts } from "../../apps/local-host/dist/agent-continuation-starts.js";
 import { recoverPluginSubagents } from "../../apps/local-host/dist/plugin-subagent-recovery.js";
 import { HostAuthorization } from "../../apps/local-host/dist/project-host-authorization.js";
+import { finishSteps } from "./board-report.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./cognia-model-response.js";
 import { simulatedPrincipal } from "./principals.js";
 import { registerEmptySkillCatalog } from "./studio-probe-runtime.js";
@@ -37,6 +38,13 @@ export const handTo = (role: Exclude<StudioWho, "lead">, title: string, brief = 
 export const openStep = (id: string, title = id): Call => ({ name: "board-open", input: { id, title, onFailure: "block-for-human" } });
 export const saidIn = (body: StudioBody): string => JSON.stringify(body.messages);
 
+/** A file is read before it is changed, as the runtime asks of every round. */
+export const look = () => ({ name: "read", input: { path: "src/index.ts" } });
+export const file = (path: string, text: string) => ({ name: "write", input: { path, text } });
+/** A server side that builds and starts, with one error of its own. */
+export const STUDIO_SERVER = `import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";\nexport const refuse = () => new ActionError("x.y", "Not found");\nexport default { async start() { return {}; } };\n`;
+/** Ends its open steps, then its turn. */
+export const finish: StudioTurn = body => finishSteps(body.messages as never) ?? "The plugin is ready.";
 /** Waits for what several rounds in a row come to. */
 export async function until<T>(read: () => T | Promise<T>, ms = 20_000): Promise<NonNullable<T>> {
   for (const end = Date.now() + ms; ;) {

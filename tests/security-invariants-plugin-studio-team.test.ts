@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { AGENT_ROUNDS_ALONE } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { BUILDER_PLUGIN_ID, PLUGIN_STUDIO_AGENT, STUDIO_LEAD, STUDIO_MEMBERS } from "@molis-ai/molis-work-plugin-studio";
 import { simulatedPrincipal } from "./fixtures/principals.js";
-import { act, handTo, openStep, studioWorld, type StudioTurn } from "./fixtures/studio-world.js";
+import { act, file, finish, handTo, look, openStep, STUDIO_SERVER, studioWorld, type StudioTurn } from "./fixtures/studio-world.js";
 
 // S-studio-sandbox-contained: what the Studio's team may do without being asked reaches one draft and nothing else of the person's.
 
@@ -99,4 +102,63 @@ test("S-studio-sandbox-contained: a call that only names a round's session is ta
   await assert.rejects(world.call("requirements.save", { build_uuid: draft, requirements: [{ statement: "B", expected: "b" }] }, naming("agent")), { code: "plugin_builder.requirements_locked" });
   await assert.rejects(world.call("requirements.save", { build_uuid: draft, requirements: [{ statement: "B", expected: "b" }] }), { code: "actions.forbidden" });
   assert.deepEqual((await world.qa(draft)).requirements, []);
+});
+
+test("S-studio-sandbox-contained: after a restart nothing of a draft runs until the person goes on with it, and then only that draft", { timeout: 120_000 }, async t => {
+  const ids: Record<string, string> = {};
+  const world = await studioWorld(t, Object.fromEntries(["One", "Two"].flatMap(title => [
+    [`${title}/lead`, [() => openStep("server"), () => handTo("backend", `Write it for ${ids[title]}`), () => "Handed out.", finish, finish] as StudioTurn[]],
+    [`${title}/backend`, [look, () => file("src/index.ts", STUDIO_SERVER), () => "Written."] as StudioTurn[]]])));
+  world.allow(0);
+  for (const title of ["One", "Two"]) {
+    ids[title] = (await world.draft(title)).build_uuid;
+    await world.send(ids[title]!, `Make ${title}`);
+    await world.until(async () => (await world.session(ids[title]!)).latest_run?.ended_at);
+  }
+  assert.ok(world.calls.every(call => call.who === "lead"), "no room, so neither part has started");
+  await world.restart();
+  world.allow(3);
+  const before = world.calls.length;
+  // Longer than the platform takes to hand a waiting part its turn, which the draft that is taken up below shows.
+  await new Promise(resolve => setTimeout(resolve, 400));
+  assert.equal(world.calls.length, before, "no model call by itself");
+  await world.call("session.continue", { build_uuid: ids.One });
+  await world.until(() => world.calls.slice(before).some(call => call.who === "lead"), 30_000);
+  assert.deepEqual([...new Set(world.calls.slice(before).map(call => call.draft))], ["One"]);
+  assert.match(readFileSync(join(world.drafts.folders(ids.One!).draft, "src/index.ts"), "utf8"), /Not found/u);
+  assert.doesNotMatch(readFileSync(join(world.drafts.folders(ids.Two!).draft, "src/index.ts"), "utf8"), /Not found/u);
+  assert.deepEqual(world.failures, []);
+});
+
+test("S-studio-sandbox-contained: deleting a draft while its team works stops every member and leaves nothing behind", { timeout: 90_000 }, async t => {
+  let draft = "", release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const world = await studioWorld(t, {
+    lead: [() => openStep("server"), () => handTo("backend", "Write it"), () => "Handed out."],
+    backend: [() => act("plugin_builder.build", { build_uuid: draft }), () => act("plugin_builder.sandbox.test", { build_uuid: draft }), async () => { await held; return file("late.txt", "written late"); }],
+  });
+  t.after(() => release());
+  draft = (await world.draft("Gone")).build_uuid;
+  await world.send(draft, "Make it");
+  await world.until(() => world.calls.filter(call => call.who === "backend").length === 3, 30_000);
+  const [part] = await world.parts(draft), lead = world.drafts.session(draft)!, folders = world.drafts.folders(draft);
+  assert.deepEqual([...world.sandboxes.keys()], [`${draft}/${part!.part_id}`], "the member tests in a sandbox of its own");
+  assert.deepEqual(await world.call("drafts.delete", { build_uuid: draft }), { removed: true });
+  release();
+  await world.until(async () => (await world.phases(part!.part_id)).every(phase => ["stopped", "cancelled", "failed"].includes(phase)));
+  assert.ok(!(await world.phases(lead)).includes("running"));
+  for (const folder of [folders.draft, folders.build]) assert.equal(existsSync(folder), false);
+  assert.deepEqual([...world.sandboxes.keys()], []);
+  assert.equal(world.rounds.holdFolder(folders.draft), undefined);
+  assert.equal(world.slots.reserved(part!.part_id), false, "its place is the next one's");
+});
+
+test("S-studio-sandbox-contained: a team goes on by itself only so far, and not at all once the person stopped it", { timeout: 60_000 }, async t => {
+  const world = await studioWorld(t, { lead: [() => "Nothing to do yet."] });
+  const { build_uuid } = await world.draft("Endless"), { session_id } = await world.send(build_uuid, "Wait");
+  await world.until(async () => (await world.session(build_uuid)).latest_run?.ended_at);
+  const goOn = [...world.starters.values()][0]!, request = { runtime_id: "prologue", project_id: "personal", session_id, owner: { plugin_id: "", install_id: "" }, request_key: "k", wait_id: "w", taskboard_id: "b", node_id: "n" };
+  assert.deepEqual(await goOn({ ...request, rounds_alone: AGENT_ROUNDS_ALONE }), { refused: { code: "agent.auto_round_cap" } });
+  assert.deepEqual(await goOn({ ...request, rounds_alone: 0, stopped: true }), { refused: { code: "agent.stopped_by_person" } });
+  assert.equal(world.calls.length, 1, "no model call");
 });

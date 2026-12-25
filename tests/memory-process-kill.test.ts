@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MemoryService } from "@molis-ai/molis-work-service-memory";
 import { FIRST, killedRequests, person, request, SECOND, TWIN, type KilledRequest } from "./fixtures/memory-killed-process.js";
 import { memoryServiceHome } from "./fixtures/memory-service-home.js";
@@ -25,26 +24,26 @@ async function seededHome(t: TestContext): Promise<{ home: string; seeded: Seede
   const f = await memoryServiceHome(t, { projects: ["project-a"] }), service = await f.open();
   // Upkeep merges only what was remembered automatically.
   const keep = async (text: string, name: string) => {
-    const entry = await f.raw().write({ scope: "project", owner: "project-a", operation_id: `seed-${name}`, text, origin: `Seen: ${text}`, meta: { kind: "convention", source: "auto", basis: "repeated",
-      approved_by: { by: "person" }, classification: { scenes: ["common"], lifecycle: "long-term" }, evidence: [{ kind: "said", text, at_ms: Date.now() }] } });
+    const entry = await f.raw().write({ operation_id: `seed-${name}`, text, origin: `Seen: ${text}`, meta: { kind: "convention", source: "auto", basis: "repeated",
+      approved_by: { by: "person" }, classification: { scenes: ["common"], lifecycle: "long-term" }, evidence: [{ kind: "said", text, at_ms: Date.now() }], applies_when: { spaces: ["project-a"] } } });
     await service.change(person(`confirm-${name}`), { action: "update", memory_id: entry.memory_id, expected_version: entry.version, text });
     return entry.memory_id;
   };
   const first = await keep(FIRST, "first"), twin = await keep(TWIN, "twin"), paused = await keep(SECOND, "paused");
   await service.change(person("pause"), { action: "disable", memory_id: paused });
-  const seeded = { first, twin, pack: await service.exportScope(person(), "project") };
+  const seeded = { first, twin, pack: await service.exportPackage(person(), ["project-a"]) };
   await f.close();
   return { home: f.home, seeded };
 }
 
 /** What a person can see of it: every memory with its state, once, and what recent changes says. */
 async function shown(f: Home, service: MemoryService) {
-  const items = (await Promise.all((["project", "personal"] as const).map(scope => service.list(person(), { scope, states: ["active", "disabled"] })))).flatMap(page => page.items);
-  return { memories: items.map(item => `${item.scope} ${item.state} ${item.text}`).sort(),
-    changes: (await service.changes(person(), { scope: "all", limit: 100 })).map(change => `${change.scope} ${change.kind} ${change.by} ${change.state}`).sort(),
-    unfinished: (await service.listOperations(person(), { scope: "project" })).items.length,
+  const items = (await service.list(person(), { states: ["active", "disabled"] })).items;
+  return { memories: items.map(item => `${item.spaces.join(",")} ${item.state} ${item.text}`).sort(),
+    changes: (await service.changes(person(), { limit: 100 })).map(change => `${change.spaces.join(",")} ${change.kind} ${change.by} ${change.state}`).sort(),
+    unfinished: (await service.listOperations(person(), {})).items.length,
     // Everything the store still holds, merged and hidden ones included.
-    stored: [...await f.raw().list("project", "project-a"), ...await f.raw().list("personal", LOCAL_PERSON_ACTOR_ID)].map(entry => entry.text).sort() };
+    stored: (await f.raw().list()).map(entry => entry.text).sort() };
 }
 
 for (const what of killedRequests) test(`a process killed anywhere in a ${what} leaves it whole after the next start`, { timeout: 240_000 }, async t => {
@@ -57,7 +56,7 @@ for (const what of killedRequests) test(`a process killed anywhere in a ${what} 
   };
   const before = await opened(home, shown), whole = await copy("whole"), finished = await run(whole, what, 0, seeded);
   assert.equal(finished.signal, null, finished.stderr);
-  const savedCopy = { move: `personal active ${FIRST}`, erase: "project active Deploys wait for the ••••" }[what as string];
+  const savedCopy = what === "erase" ? "project-a active Deploys wait for the ••••" : undefined;
   const { moments } = JSON.parse(finished.stdout) as { moments: number }, after = await opened(whole, shown);
   assert.ok(moments >= 3, `${moments} moments`);
   assert.notDeepEqual(after.memories, before.memories);
@@ -68,11 +67,11 @@ for (const what of killedRequests) test(`a process killed anywhere in a ${what} 
     assert.equal(killed.signal, "SIGKILL", `${where}: ${killed.stderr}`);
     await opened(place, async (f, service) => {
       const decided = f.ledger().forgetting.read().decisions.length > 0;
-      assert.deepEqual((await service.resumeUnfinished(person(), ["project-a"])).failures, [], where);
+      assert.deepEqual((await service.resumeUnfinished(person())).failures, [], where);
       const next = await shown(f, service);
       assert.equal(new Set(next.memories).size, next.memories.length, `${where}: nothing twice`);
       // An import is many saves: each of them is there whole or not at all, a paused one until it is imported again not paused yet. Everything else is one thing.
-      if (what === "import") for (const one of next.memories) assert.ok(before.memories.includes(one) || after.memories.includes(one) || one === `personal active ${SECOND}`, `${where}: ${one}`);
+      if (what === "import") for (const one of next.memories) assert.ok(before.memories.includes(one) || after.memories.includes(one) || one === `* active ${SECOND}`, `${where}: ${one}`);
       // Until the original is given up nothing is finished without the person, who may have cancelled: the saved copy waits beside it.
       else if (savedCopy && !decided && next.memories.length > before.memories.length) assert.deepEqual(next.memories, [...before.memories, savedCopy].sort(), where);
       else assert.ok([before, after].some(state => JSON.stringify(state.memories) === JSON.stringify(next.memories)), `${where}: ${next.memories.join(" | ")}`);

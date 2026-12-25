@@ -3,7 +3,7 @@ import { assistantWords, reportedTask, scheduledMessage, assistantErrors, whenTh
 import { readWorkbenchRef, readWorkbenchText, repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { type AssistantServicePorts, characterSelectionView, conversationOf, ownerOf, pendingAssistantControl, readWorkSubject, type RelatedInput, RUNTIME, sessionProblem, sessionRef, storedCharacter, whereNow, workPartition } from "./assistant-service-shared.js";
 import { textArgs, t as uiText, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { type AssistantMethodSelection, type AssistantMethod, type AssistantPendingReview, type AssistantRound, type AssistantWork, type AssistantWorkState, type AssistantWorkView, type AssistantRelatedWork, type AssistantWorkObject, type AssistantDiagnostics, type AssistantRoundDiagnostics, type AssistantActivity, type AssistantChanges, type AssistantRoundResult, type AssistantUnsettledChange, assistantChildActivity } from "@molis-ai/molis-work-contracts/services/assistant";
+import { type AssistantMemoryChange, type AssistantMethodSelection, type AssistantMethod, type AssistantPendingReview, type AssistantRound, type AssistantWork, type AssistantWorkState, type AssistantWorkView, type AssistantRelatedWork, type AssistantWorkObject, type AssistantDiagnostics, type AssistantRoundDiagnostics, type AssistantActivity, type AssistantChanges, type AssistantRoundResult, type AssistantUnsettledChange, assistantChildActivity } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillCatalogEntry, SkillPick, SkillBodyReadResult, SkillReadRefusal } from "@molis-ai/molis-work-contracts/services/skills";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
@@ -26,7 +26,6 @@ import { queuedInputs, readAssistantInputs } from "./assistant-inputs.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
 import type { CapabilityStepReader } from "../action-words.js";
 import type { AssistantMaterialAccess } from "./assistant-attachments.js";
-import type { MemoryChange } from "@molis-ai/molis-work-contracts/services/memory";
 import { assistantWorkEnding, assistantSessionLifecycleProblem } from "./assistant-work-permissions.js";
 import { handoffChecks } from "./assistant-handoff.js";
 import { cardView } from "./assistant-view-html.js";
@@ -699,7 +698,7 @@ type WorkViewLinks = {
   sdkSubtasks: Pick<AssistantSdkSubtasks, "list">;
   followUps: Pick<AssistantFollowUps<StoredWork>, "list">;
   jobs: Pick<AssistantJobs, "views">;
-  memory: Pick<AssistantMemoryBridge, "memoryCandidates" | "memoryTrail">;
+  memory: Pick<AssistantMemoryBridge, "memoryCandidates" | "memoryTrail" | "remembering">;
   usage: Pick<AssistantUsageStats, "forWork">;
   offers: Pick<AssistantOffers, "sweep">;
 };
@@ -757,7 +756,7 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
     const undoable = store.undos(actorId, work.work_id).map(({ work_id: _work, action: _action, reference, input: _input, told: _told, failure, ...view }) =>
       ({ ...view, capability_id: reference.capability_id, ...(failure ? { detail: readWorkbenchRef(failure) } : {}) }));
     const memory_candidates = await link.memory.memoryCandidates(work.work_id).catch(() => null);
-    const { changes: memory_changes } = await link.memory.memoryTrail(work, rounds, assistant?.memory ?? new Map()).catch(() => ({ changes: [] as MemoryChange[] }));
+    const { changes: memory_changes } = await link.memory.memoryTrail(work, rounds, assistant?.memory ?? new Map()).catch(() => ({ changes: [] as AssistantMemoryChange[] }));
     const usage = work.executor.kind === "plugin" ? null : await link.usage.forWork(work).catch(() => null);
     const sweepFailed = await swept;
     if (sweepFailed) throw sweepFailed.error;
@@ -768,8 +767,8 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
     const owner = !work.archived && work.executor.kind === "assistant" && !work.reply_target && !work.delegated_by?.taken_back_at
       ? (work.session_id ? await ports.host() : await ports.hostForDraftPermissions?.()) : undefined;
     const grant = owner ? await assistantWorkEnding(owner, work)?.read().catch(() => null) : null;
-    const terminal = ports.terminals?.view(work), ask_each_step = await link.dispatcher.asksEachStep(work);
-    return { ...(terminal ? { terminal } : {}), ...(ask_each_step === undefined ? {} : { ask_each_step }), ...(grant?.lifecycle === "ended" && grant.ended_reason === "archived" ? { archived_permission_ended: true } : {}),
+    const terminal = ports.terminals?.view(work), remembering = link.memory.remembering(work), ask_each_step = await link.dispatcher.asksEachStep(work);
+    return { ...(terminal ? { terminal } : {}), ...(ask_each_step === undefined ? {} : { ask_each_step }), ...(remembering ? { remembering } : {}), ...(grant?.lifecycle === "ended" && grant.ended_reason === "archived" ? { archived_permission_ended: true } : {}),
       ...(assistant?.withdrawn_reviews ? { withdrawn_reviews: assistant.withdrawn_reviews } : {}),
       ...(shown.handoff ? { handoff: shown.handoff.facts,
         ...(shown.handoff.checks.length ? { handoff_checks: await handoffChecks(shown, await ports.host()) } : {}),

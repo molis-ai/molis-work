@@ -433,7 +433,7 @@ test("RAC-105-S-11 S-07: successful purge leaves exactly the original empty lock
     const ledger = openMemoryLedger({ homeDirectory: f.home });
     try {
       const prefs = ledger.prefs(LOCAL_PERSON_ACTOR_ID, "personal");
-      assert.ok(isCompletePrefs(prefs)); assert.equal(prefs.auto, false);
+      assert.ok(isCompletePrefs(prefs)); assert.equal(prefs.auto, true);
       assert.ok(isCompletePrefs(ledger.prefs(LOCAL_PERSON_ACTOR_ID, "project-default")));
     }
     finally { ledger.close(); }

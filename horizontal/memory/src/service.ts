@@ -1,40 +1,44 @@
 import { randomUUID } from "node:crypto";
 import type { AgentMemorySourceRef, AgentMemorySourceSnapshot, AgentMemoryUseReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type {
-  MemoryApplies, MemoryBasis, MemoryBatchRequest, MemoryCandidate, MemoryChange, MemoryChangeKind,
-  MemoryChangeRecord, MemoryChangeRequest, MemoryChangeResult, MemoryEvidence, MemoryEvidenceInput,
+  MemoryApplies, MemoryBasis, MemoryBatchRequest, MemoryCandidate, MemoryCardAccess, MemoryCardChange, MemoryCardChangeResult, MemoryCategory, MemoryChange, MemoryChangeKind,
+  MemoryChangeRecord, MemoryChangeRequest, MemoryChangeResult, MemoryConversation, MemoryEvidence, MemoryEvidenceInput, MemoryForgetting, MemoryFormalKind,
   MemoryHistoryResponse, MemoryItem, MemoryKind, MemoryListRequest, MemoryListResponse,
   MemoryOperationsQuery, MemoryPageRequest, MemoryPageResponse, MemoryPair, MemoryPrefs,
   MemoryPrefsChange, MemoryPrefsView, MemoryPreset, MemoryRecallRequest, MemoryRecallResponse,
-  MemoryScope, MemorySignalReport, MemorySignalResult, MemoryUndoPlan, MemoryUpkeepReport,
+  MemoryScope, MemorySignalReport, MemorySignalResult, MemorySpaces, MemoryUndoPlan, MemoryUpkeepReport,
   MemoryWriteRequest, MemoryWriteResult,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createMemoryCards, type MemoryCardsApi } from "./cards.js";
 import { createMemoryCandidates, type MemoryCandidatesApi, type ProposalInput, type ProposalOptions } from "./candidates.js";
-import { memoryActor, memoryUses } from "./facts.js";
-import { createMemoryForgetting, createMemoryPromotion, type MemoryForgettingApi, type MemoryForgettingPhase, type MemoryPromotionApi } from "./forgetting.js";
+import { toldStands } from "./told.js";
+import { createMemoryConversations, type MemoryConversationsApi } from "./conversations.js";
+import { memoryActor, memoryUses, sessionWork } from "./facts.js";
+import { createMemoryForgetting, createMemoryPromotion, createSpaceClear, type MemoryForgettingApi, type MemoryForgettingPhase, type MemoryPromotionApi } from "./forgetting.js";
 import { createMemoryLearning } from "./formation.js";
 import { createMemoryOperations, recordingBackend, type MemoryOperations } from "./operations.js";
-import { createMemoryPreferences, type AssistantMemoryPrefs, type MemoryPreferencesApi } from "./preferences.js";
+import { createMemoryPreferences, type MemoryPreferencesApi } from "./preferences.js";
+import { createMemoryForgetSoon, type MemoryForgetSoonApi } from "./forget-soon.js";
 import { createMemoryResume, type MemoryResumeResult } from "./resume.js";
 import { createMemoryScopeCommands, type MemoryRunRecipe, type MemoryScopeCommandsApi } from "./scope-commands.js";
 import { createMemoryBatch, createMemorySessionClear, type MemorySessionClearApi } from "./session-clear.js";
-import { formatMemoryDate, memoryErrors, personOnly, projectOf, type MemoryCaller, type MemoryServicePorts } from "./support.js";
+import { bindableSpaces } from "./spaces.js";
+import { formatMemoryDate, memoryErrors, personOnly, type MemoryCaller, type MemoryServicePorts } from "./support.js";
 import { createMemoryUpkeep, type MemoryUpkeepOptions } from "./upkeep.js";
 import { createMemoryWrites } from "./writes.js";
 
 export { applies } from "./facts.js";
-export { characterOwner, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemoryCandidatePort, type MemoryServicePorts } from "./support.js";
+export { type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemoryCandidatePort, type MemoryServicePorts } from "./support.js";
 export { type MemoryLearned, type MemoryLearningResult, type MemoryProposal } from "./formation.js";
 export { SIGNAL_THRESHOLD } from "./writes.js";
-
-/** What a memory was last used for names a piece of work, which may be another project's: only the person is told. */
-const shownTo = (caller: MemoryCaller, item: MemoryItem): MemoryItem => caller.person ? item : { ...item, last_used: null };
 
 /** Platform memory service facade over the cohesive domain modules. */
 export class MemoryService {
   private readonly preferences: MemoryPreferencesApi;
+  private readonly conversations: MemoryConversationsApi;
   private readonly operations: MemoryOperations;
+  private readonly filing: MemoryCardsApi;
   private readonly scopeCommands: MemoryScopeCommandsApi;
   private readonly learning: ReturnType<typeof createMemoryLearning>;
   private readonly promotions: MemoryPromotionApi;
@@ -44,8 +48,10 @@ export class MemoryService {
   private readonly writes: ReturnType<typeof createMemoryWrites>;
   private readonly batch: ReturnType<typeof createMemoryBatch>;
   readonly sessionClear: MemorySessionClearApi;
-  /** Carries on with accepted deletions that a stop cut short (at start, and before each upkeep). */
-  readonly resumeUnfinished: (caller: MemoryCaller, projects: readonly string[]) => Promise<MemoryResumeResult>;
+  /** Forgetting that can be taken back for a minute; what is left of it is removed by `resumeUnfinished`. */
+  private readonly soon: MemoryForgetSoonApi;
+  /** Carries on with accepted deletions that a stop cut short, and with those whose minute is over (at start, then, and before each upkeep). */
+  readonly resumeUnfinished: (caller: MemoryCaller) => Promise<MemoryResumeResult>;
 
   constructor(private readonly ports: MemoryServicePorts) {
     const now = ports.now ?? (() => new Date());
@@ -53,14 +59,15 @@ export class MemoryService {
     this.operations = createMemoryOperations(ports.ledger, newId, now);
     ports = { ...ports, backend: recordingBackend(ports.backend, this.operations.flush) };
     const date = (at?: string) => formatMemoryDate(ports.locale, ports.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone, at ?? now());
-    const recordChange = (caller: MemoryCaller, input: { kind: MemoryChangeKind; scope: MemoryScope; owner: string; project_id?: string | null; memory_id: string | null; text: string;
+    const recordChange = (caller: MemoryCaller, input: { kind: MemoryChangeKind; spaces: MemorySpaces; memory_id: string | null; text: string;
       by: MemoryChange["by"]; rule: string | null; policy?: MemoryChange["policy"]; trigger_evidence?: MemoryEvidence[]; reason: string | null; undo: MemoryUndoPlan | null; applied_version?: number;
-      content?: MemoryChangeRecord["content"] }): MemoryChangeRecord => {
+      content?: MemoryChangeRecord["content"]; memory_kind?: MemoryChangeRecord["memory_kind"] }): MemoryChangeRecord => {
+      // What a change does not touch is as it was last noted.
+      const memory_kind = input.memory_kind ?? (input.memory_id ? this.lastKnown(input.memory_id).kind : undefined);
       const record: MemoryChangeRecord = {
-        change_id: caller.operation_id ? `change-${caller.operation_id}:${input.kind}:${input.memory_id ?? input.scope}` : `change-${newId()}`,
+        change_id: caller.operation_id ? `change-${caller.operation_id}:${input.kind}:${input.memory_id ?? "all"}` : `change-${newId()}`,
         ...(caller.operation_id ? { operation_id: caller.operation_id } : {}), ...(input.applied_version !== undefined ? { applied_version: input.applied_version } : {}),
-        actor_id: caller.actor_id, owner: input.owner, kind: input.kind, memory_id: input.memory_id,
-        scope: input.scope, project_id: projectOf(input.scope, input.owner, input.project_id ?? caller.project_id),
+        actor_id: caller.actor_id, kind: input.kind, memory_id: input.memory_id, spaces: input.spaces, ...(memory_kind ? { memory_kind } : {}),
         text: input.text, by: input.by, rule: input.rule,
         ...(input.policy ? { policy: input.policy } : {}), ...(input.trigger_evidence?.length ? { trigger_evidence: input.trigger_evidence } : {}),
         reason: input.reason, work: caller.work ?? null, at: now().toISOString(), undoable: !!input.undo, state: "active", undo: input.undo,
@@ -79,36 +86,40 @@ export class MemoryService {
       });
       return record;
     };
-    const isForgotten = (scope: MemoryScope, owner: string, kind: "memory" | "memory-candidate", id: string) =>
-      this.forgetting.hidden({ scope, owner }, kind, id);
-
-    const recordClear = (caller: MemoryCaller, scope: MemoryScope, owner: string, removed: number, complete: boolean): void => {
-      recordChange(caller, { kind: "cleared", scope, owner, project_id: scope === "character" ? caller.project_id : null, memory_id: null,
-        text: "", by: "person", rule: null, undo: null,
-        reason: complete
-          ? tryUiText("workbench.memory.change.cleared", { count: removed }) ?? `Cleared ${removed} memories`
-          : tryUiText("workbench.memory.change.partially-cleared", { count: removed }) ?? `Partially cleared ${removed} memories` });
+    const isForgotten = (kind: "memory" | "memory-candidate", id: string) => this.forgetting.hidden(kind, id);
+    const recordClear = (caller: MemoryCaller, spaces: MemorySpaces, removed: number): void => {
+      recordChange(caller, { kind: "cleared", spaces, memory_id: null, text: "", by: "person", rule: null, undo: null,
+        reason: tryUiText("workbench.memory.change.cleared", { count: removed }) ?? `Cleared ${removed} memories` });
+    };
+    const lastSpaces = (memoryId: string): MemorySpaces => [...this.lastKnown(memoryId).spaces];
+    const recordRemoved = (caller: MemoryCaller, memory_id: string): void => {
+      recordChange(caller, { kind: "removed", spaces: lastSpaces(memory_id), memory_id, text: "", by: "person", rule: null, reason: null, undo: null });
     };
 
     this.preferences = createMemoryPreferences(ports.ledger);
-    this.promotions = createMemoryPromotion({ ledger: ports.ledger, now, prefs: this.preferences.prefsFor });
+    this.conversations = createMemoryConversations(ports.ledger, () => ports.now?.() ?? new Date(), ports.answersTo);
+    this.filing = createMemoryCards({ ledger: ports.ledger, ...(ports.cards ? { cards: ports.cards } : {}), now, newId });
+    const cards = this.filing;
+    this.promotions = createMemoryPromotion({ ledger: ports.ledger, now, prefsIn: this.preferences.prefsIn,
+      cardEverywhere: (actor_id, cardId) => cards.chosen({ actor_id, project_id: null, consumer: "ui", person: true }, cardId)?.everywhere === true });
     this.forgetting = createMemoryForgetting({ ...ports, operations: this.operations });
     this.scopeCommands = createMemoryScopeCommands({
       beforeEffect: ports.beforeEffect, assertCurrent: ports.assertCurrent, backend: ports.backend, ledger: ports.ledger,
-      preferences: this.preferences, operations: this.operations, forgetting: this.forgetting, now, newId,
+      preferences: this.preferences, conversations: this.conversations, access: ports.access, cards, operations: this.operations, forgetting: this.forgetting, now, newId,
       timeZone: ports.timeZone, locale: ports.locale, limits: ports.managementPages, sourceSession: ports.sourceSession,
-      importEntry: (caller, scope, item, origin) => this.writes.commit(caller, { scope, text: item.text, kind: item.kind, applies: item.applies,
-        expires_at: item.expires_at, source: "imported", basis: item.basis, evidence: [], approved_by: null, origin,
+      importEntry: (caller, spaces, item, origin) => this.writes.commit(caller, { spaces, character: item.character ?? null, text: item.text, kind: item.kind, applies: item.applies,
+        expires_at: item.expires_at, source: "imported", ...(item.source === "auto" ? { noted: true as const } : {}), basis: item.basis, evidence: [], approved_by: null, origin,
         retainedMeta: { classification: item.classification, session_ref: item.session_ref, namespace: item.namespace } }),
+      clear: createSpaceClear({ ledger: ports.ledger, backend: ports.backend, operations: this.operations, forgetting: this.forgetting, now, beforeEffect: ports.beforeEffect, assertCurrent: ports.assertCurrent }),
       recordClear,
-      countPending: async (caller, scope) => (await this.candidateFacts.list(caller, { scope })).length,
+      countPending: async (caller, spaces) => (await this.candidateFacts.list(caller, spaces ? { spaces } : {})).length,
     });
     this.candidateFacts = createMemoryCandidates({
-      ...ports, operations: this.operations, scopes: this.scopeCommands, preferences: this.preferences,
+      ...ports, cards, operations: this.operations, scopes: this.scopeCommands, preferences: this.preferences,
       promotions: this.promotions, now, date, isForgotten, recordChange,
     });
     this.writes = createMemoryWrites({
-      ...ports, operations: this.operations, scopes: this.scopeCommands, preferences: this.preferences,
+      ...ports, cards, operations: this.operations, scopes: this.scopeCommands, preferences: this.preferences,
       promotions: this.promotions, forgetting: this.forgetting, candidates: this.candidateFacts,
       now, date, isForgotten, recordChange,
     });
@@ -119,10 +130,6 @@ export class MemoryService {
       timeZone: ports.timeZone, startedAt: ports.startedAt, now, newId, recordChange, projectExists: ports.projectExists,
       disableMemory: (caller, memoryId) => this.writes.change(caller, { memory_id: memoryId, action: "disable" }),
     });
-    const recordRemoved = (caller: MemoryCaller, target: { scope: MemoryScope; owner: string; id: string }): void => {
-      recordChange(caller, { kind: "removed", scope: target.scope, owner: target.owner, project_id: target.scope === "character" ? caller.project_id : null,
-        memory_id: target.id, text: "", by: "person", rule: null, reason: null, undo: null });
-    };
     this.sessionClear = createMemorySessionClear({
       ...ports, scopes: this.scopeCommands, forgetting: this.forgetting, newId, now, recordRemoval: recordRemoved,
     });
@@ -133,90 +140,137 @@ export class MemoryService {
         if (item.action === "disable" && item.version !== undefined)
           ports.ledger.addRevision(item.memory_id, { version: item.version, change: "edited", by, at: now().toISOString() });
         const change = recordChange(caller, {
-          kind: item.action === "remove" ? "removed" : "disabled", scope: item.scope, owner: item.owner,
-          project_id: item.scope === "character" ? caller.project_id : null, memory_id: item.memory_id,
+          kind: item.action === "remove" ? "removed" : "disabled", spaces: item.spaces ?? lastSpaces(item.memory_id), memory_id: item.memory_id,
           text: item.text, ...(item.version === undefined ? {} : { applied_version: item.version }), by, rule: null, reason: null,
           undo: item.action === "disable" && item.undoable ? { action: "enable" } : null,
         });
         return change.undoable ? change.change_id : undefined;
       },
     });
+    this.soon = createMemoryForgetSoon({ ledger: ports.ledger, operations: this.operations, scopes: this.scopeCommands, now, startedAt: ports.startedAt ?? now().toISOString(),
+      bindEditTargets: ports.bindEditTargets, beforeEffect: ports.beforeEffect, assertCurrent: ports.assertCurrent,
+      remove: (caller, memory_id) => this.writes.change(caller, { action: "remove", memory_id }) });
     this.resumeUnfinished = createMemoryResume({
-      ledger: ports.ledger, operations: this.operations, change: this.writes.change, replaceAgain: this.writes.replaceAgain, undo: this.writes.undo,
-      recordMissed: this.maintenance.recordMissed, clearScope: this.scopeCommands.clearScope, recordPaused: this.batch.recordPaused,
-      finishDecision: this.forgetting.finish, recordRemoved, recordClear, projectExists: ports.projectExists,
+      soon: this.soon,
+      ledger: ports.ledger, operations: this.operations, change: this.writes.change, eraseAgain: this.writes.eraseAgain, undo: this.writes.undo,
+      recordMissed: this.maintenance.recordMissed, clear: this.scopeCommands.clear, recordPaused: this.batch.recordPaused,
+      finishDecision: this.forgetting.finish, recordRemoved, projectExists: ports.projectExists,
     });
     this.learning = createMemoryLearning({
-      backend: ports.backend, ledger: ports.ledger, scopes: this.scopeCommands, operations: this.operations,
-      now, beforeEffect: ports.beforeEffect, bindFormationSources: ports.bindFormationSources,
+      backend: ports.backend, ledger: ports.ledger, scopes: this.scopeCommands, cards, preferences: this.preferences, conversations: this.conversations, access: ports.access, operations: this.operations,
+      now, beforeEffect: ports.beforeEffect, bindFormationSources: ports.bindFormationSources, sourceAllowed: this.promotions.sourceAllowed,
       isForgotten, offer: (caller, input) => this.writes.offer(caller, input),
     });
   }
 
   get promotion() { return this.promotions.capability; }
-  isForgotten(scope: MemoryScope, owner: string, kind: "memory" | "memory-candidate", id: string): boolean { return this.forgetting.hidden({ scope, owner }, kind, id); }
+  isForgotten(kind: "memory" | "memory-candidate", id: string): boolean { return this.forgetting.hidden(kind, id); }
   /** One synchronous read for one operation's decision. Never hold it across a wait. */
   forgettingPhase(): MemoryForgettingPhase {
     const phase = this.forgetting.readPhase();
-    return { isForgotten: (scope, owner, kind, id) => phase.hidden({ scope, owner }, kind, id), cleanupPending: (scope, owner, id) => phase.pending({ scope, owner }, id) };
+    return { isForgotten: phase.hidden, cleanupPending: phase.pending };
   }
-  sourceAllowed(actor: string, scope: MemoryScope, owner: string, refs: readonly AgentMemorySourceRef[]): boolean { return this.promotions.sourceAllowed(actor, scope, owner, refs); }
+  sourceAllowed(actor: string, refs: readonly AgentMemorySourceRef[]): boolean { return this.promotions.sourceAllowed(actor, refs); }
+  /** Which spaces this reader may bind now: the one rule every read is asked by, when it starts and again before it answers. */
+  bindableSpaces(caller: Pick<MemoryCaller, "actor_id" | "project_id" | "consumer" | "plugin_id" | "session_id"> & { person?: boolean }, automatic = false): string[] {
+    return bindableSpaces(caller, { prefsFor: this.preferences.prefsFor, access: this.ports.access, gives: this.conversations.gives }, automatic);
+  }
+
+  /** Where a memory is used, as the log last recorded it; none for one it does not know. */
+  lastKnown(memoryId: string): { spaces: MemorySpaces; kind?: MemoryFormalKind } {
+    const last = this.ports.ledger.changesOf(memoryId)[0];
+    return { spaces: last?.spaces ?? [], ...(last?.memory_kind ? { kind: last.memory_kind } : {}) };
+  }
 
   prefsFor(actorId: string, scope: MemoryScope, projectId: string | null): MemoryPrefs { return this.preferences.prefsFor(actorId, scope, projectId); }
   prefs(caller: MemoryCaller, scope?: MemoryScope): MemoryPrefsView { return this.preferences.prefs(caller, scope); }
   savePrefs(caller: MemoryCaller, scope: MemoryScope | undefined, input: MemoryPrefsChange | MemoryPreset): MemoryPrefsView { return this.preferences.savePrefs(caller, scope, input); }
-  assistantPrefs(actorId: string): AssistantMemoryPrefs { return this.preferences.assistantPrefs(actorId); }
-  saveAssistantPrefs(actorId: string, input: Partial<AssistantMemoryPrefs>): AssistantMemoryPrefs { return this.preferences.saveAssistantPrefs(actorId, input); }
-
   page(caller: MemoryCaller, request: MemoryPageRequest = {}): Promise<MemoryPageResponse> { return this.scopeCommands.page(caller, request); }
-  async list(caller: MemoryCaller, request: MemoryListRequest = {}): Promise<MemoryListResponse> {
-    const found = await this.scopeCommands.list(caller, request);
-    return { ...found, items: found.items.map(item => shownTo(caller, item)) };
+  list(caller: MemoryCaller, request: MemoryListRequest = {}): Promise<MemoryListResponse> { return this.scopeCommands.list(caller, request); }
+  roundBegins(sessionId: string): void { this.ports.told?.begins(sessionId); }
+  /** These were put into a tool's answer in the caller's round. */
+  tell(caller: MemoryCaller, memoryIds: readonly string[]): void { this.ports.told?.note(caller, memoryIds); }
+  /** Asked before each model request of a round: refuses it once the person took back something a look-up told it (`toldStands`). */
+  assertTold(sessionId: string): void {
+    const told = this.ports.told?.of(sessionId);
+    if (!told) return;
+    const phase = this.forgettingPhase(), { access } = this.cardsFor(told.caller);
+    if (!toldStands(told, { isForgotten: id => phase.isForgotten("memory", id), bindable: this.bindableSpaces(told.caller), opens: id => access(id) !== "none", spacesOf: id => this.lastKnown(id).spaces }))
+      throw memoryErrors.forbidden("A memory this round looked up was taken back", { key: "common.error.forbidden" });
   }
   history(caller: MemoryCaller, memoryId: string): Promise<MemoryHistoryResponse> { return this.scopeCommands.history(caller, memoryId); }
   recall(caller: MemoryCaller, request: MemoryRecallRequest = {}, options: { beforeEffect?: () => void | Promise<void>; readMode?: "explicit" | "task" } = {}): Promise<MemoryRecallResponse> { return this.scopeCommands.recall(caller, request, options); }
   settleUses(receipt: AgentMemoryUseReceipt): void { this.ports.ledger.noteUses(memoryUses(receipt)); }
+  /** What an answer in this conversation was given. Whoever asks has shown the conversation is theirs (`bindMemorySession`). */
+  usedInSession(session: { session_id: string }): string[] { return this.ports.ledger.usedIn(sessionWork(session)); }
   async forRun(caller: MemoryCaller, request: MemoryRecallRequest, options: { skip?: boolean; budgetTokens?: number } = {}): Promise<MemoryRunRecipe | null> { return this.scopeCommands.forRun(caller, request, options); }
 
-  async write(caller: MemoryCaller, request: MemoryWriteRequest, options: { originals?: readonly string[]; sources?: readonly AgentMemorySourceRef[] } = {}): Promise<MemoryWriteResult> {
-    const result = await this.writes.write(caller, request, options);
-    return result.memory ? { ...result, memory: shownTo(caller, result.memory) } : result;
-  }
-  offer(caller: MemoryCaller, input: { scope: MemoryScope; text: string; kind: MemoryKind; applies?: MemoryApplies; basis: MemoryBasis; why: string; evidence?: MemoryEvidenceInput[]; from: MemoryCandidate["from"]; supersedes?: string | null; candidate_id?: string; candidate_version?: number }): Promise<MemoryWriteResult> { return this.writes.offer(caller, input); }
-  async change(caller: MemoryCaller, request: MemoryChangeRequest, undoing = false): Promise<MemoryChangeResult> {
-    const result = await this.writes.change(caller, request, undoing);
-    return result.memory ? { ...result, memory: shownTo(caller, result.memory) } : result;
+  /** What a conversation leaves in the person's memory and is given of it (无痕). */
+  conversation(actorId: string, sessionId: string): MemoryConversation { return this.conversations.read(actorId, sessionId); }
+  saveConversation(caller: MemoryCaller, sessionId: string, choice: MemoryConversation): MemoryConversation { return this.conversations.save(caller, sessionId, choice); }
+  /** Nothing an AI hears in 无痕 is kept, however it is asked for. */
+  private assertKept(caller: MemoryCaller): void {
+    if (!this.conversations.keeps(caller)) throw memoryErrors.off("This conversation is incognito: nothing said in it is kept", { key: "workbench.memory.error.incognito" }, { reason: "incognito" });
   }
 
-  candidates(caller: MemoryCaller, filter: { scope?: MemoryScope | "all"; work_id?: string; anywhere?: boolean } = {}): Promise<MemoryCandidate[]> { return this.candidateFacts.list(caller, filter); }
-  propose(caller: MemoryCaller, input: ProposalInput, options: ProposalOptions = {}): Promise<MemoryCandidate> { return this.candidateFacts.propose(caller, input, options); }
+  async write(caller: MemoryCaller, request: MemoryWriteRequest, options: { originals?: readonly string[]; sources?: readonly AgentMemorySourceRef[] } = {}): Promise<MemoryWriteResult> {
+    if (!this.conversations.keeps(caller)) return { outcome: "refused", incognito: true, reason: tryUiText("workbench.memory.error.incognito") ?? "This conversation is incognito: nothing said in it is kept",
+      applies_text: "", memory: null, candidate: null, change_id: null };
+    const result = await this.writes.write(caller, request, options);
+    return result.memory ? { ...result, memory: this.scopeCommands.shown(caller, result.memory) } : result;
+  }
+  async offer(caller: MemoryCaller, input: { text: string; kind: MemoryKind; applies?: MemoryApplies; basis: MemoryBasis; why: string; evidence?: MemoryEvidenceInput[]; from: MemoryCandidate["from"]; supersedes?: string | null; candidate_id?: string; candidate_version?: number }): Promise<MemoryWriteResult> { this.assertKept(caller); return this.writes.offer(caller, input); }
+  async change(caller: MemoryCaller, request: MemoryChangeRequest, undoing = false): Promise<MemoryChangeResult> {
+    if (request.action !== "disable" && request.action !== "remove" && request.action !== "erase") this.assertKept(caller);
+    const result = await this.writes.change(caller, request, undoing);
+    this.ports.told?.settle(caller, request.memory_id);
+    return result.memory ? { ...result, memory: this.scopeCommands.shown(caller, result.memory) } : result;
+  }
+
+  forget(caller: MemoryCaller, memoryIds: readonly string[]): Promise<MemoryForgetting> { return this.soon.forget(caller, memoryIds); }
+  takeBack(caller: MemoryCaller, forgetId: string): { memory_ids: string[] } { return this.soon.takeBack(caller, forgetId); }
+
+  candidates(caller: MemoryCaller, filter: { spaces?: MemorySpaces; work_id?: string } = {}): Promise<MemoryCandidate[]> { return this.candidateFacts.list(caller, filter); }
+  async propose(caller: MemoryCaller, input: ProposalInput, options: ProposalOptions = {}): Promise<MemoryCandidate> { this.assertKept(caller); return this.candidateFacts.propose(caller, input, options); }
   accept(caller: MemoryCaller, candidateId: string, input: { text?: string; expected_version?: number } = {}): Promise<{ candidate: MemoryCandidate; memory: MemoryItem | null }> { return this.candidateFacts.accept(caller, candidateId, input); }
   discard(caller: MemoryCaller, candidateId: string, expectedVersion?: number): Promise<{ candidate: MemoryCandidate }> { return this.candidateFacts.discard(caller, candidateId, expectedVersion); }
 
-  changes(caller: MemoryCaller, filter: { scope?: MemoryScope | "all"; work_id?: string; limit?: number } = {}): Promise<MemoryChange[]> { return this.scopeCommands.changes(caller, filter); }
+  changes(caller: MemoryCaller, filter: { spaces?: MemorySpaces; work_id?: string; limit?: number } = {}): Promise<MemoryChange[]> { return this.scopeCommands.changes(caller, filter); }
   undo(caller: MemoryCaller, changeId: string): Promise<{ change: MemoryChange }> { return this.writes.undo(caller, changeId); }
 
   worthLearning(caller: MemoryCaller, said: readonly string[]): boolean { return this.learning.worthLearning(caller, said); }
   learningContext(caller: MemoryCaller) { return this.learning.context(caller); }
-  learnFromWork(caller: MemoryCaller, input: { said: readonly string[]; sources?: readonly AgentMemorySourceSnapshot[] }) { return this.learning.learn(caller, input); }
+  learnFromWork(caller: MemoryCaller, input: { said: readonly string[]; sources?: readonly AgentMemorySourceSnapshot[]; earlier?: readonly AgentMemorySourceSnapshot[] }) { return this.learning.learn(caller, input); }
 
   signal(caller: MemoryCaller, report: MemorySignalReport): Promise<MemorySignalResult> { return this.writes.signal(caller, report); }
   async upkeep(caller: MemoryCaller, options: MemoryUpkeepOptions): Promise<MemoryUpkeepReport> {
-    for (const error of (await this.resumeUnfinished(caller, options.projects)).failures) options.onUnfinished?.(error);
+    for (const error of (await this.resumeUnfinished(caller)).failures) options.onUnfinished?.(error);
     return this.maintenance.upkeep(caller, options);
   }
   lastUpkeep(actorId: string): MemoryUpkeepReport | null { return this.maintenance.lastUpkeep(actorId); }
-  pairs(caller: MemoryCaller, filter: { scope?: MemoryScope | "all" } = {}): Promise<MemoryPair[]> { return this.maintenance.pairs(caller, filter); }
+  pairs(caller: MemoryCaller, filter: { spaces?: MemorySpaces } = {}): Promise<MemoryPair[]> { return this.maintenance.pairs(caller, filter); }
   resolvePair(caller: MemoryCaller, pairId: string, keep: "a" | "b" | "both"): Promise<{ resolved: boolean }> { return this.maintenance.resolvePair(caller, pairId, keep); }
+
+  cards(caller: MemoryCaller): MemoryCategory[] { personOnly(caller, "Only the person sees every category of memories"); return this.filing.view(caller); }
+  /** 谁会翻: how far the cards of each memory let this reader at it, asked before an AI is handed one, and whether any card is open to it in full. */
+  cardsFor(caller: Pick<MemoryCaller, "actor_id" | "consumer" | "plugin_id">): { access(memoryId: string): MemoryCardAccess; inFull: boolean } {
+    return { access: this.filing.access(caller), inFull: this.filing.inFull(caller) };
+  }
+  /** Puts memories on a card or takes them off only where the person's page reaches them. */
+  async changeCards(caller: MemoryCaller, request: MemoryCardChange): Promise<MemoryCardChangeResult> {
+    const there = request.action === "file" || request.action === "unfile" ? new Set((await this.scopeCommands.list(caller)).items.map(one => one.memory_id)) : undefined;
+    return this.filing.change(caller, request, ids => {
+      if (ids.some(id => !there!.has(id))) throw memoryErrors.not_found("Memory not found in the current scope", { key: "workbench.memory.error.not-found" });
+    });
+  }
 
   changeBatch(caller: MemoryCaller, request: MemoryBatchRequest) { return this.batch.change(caller, request); }
   listOperations(caller: MemoryCaller, query: MemoryOperationsQuery) {
     personOnly(caller, "Only the person can list pending memory operations");
     caller.signal?.throwIfAborted();
-    if (query.scope === undefined && !caller.memory_session) throw memoryErrors.invalid("Global operation listing requires a memory scope", { key: "common.error.invalid" });
-    return this.operations.list(caller, query, this.scopeCommands.scopesFor(caller, query.scope === undefined ? undefined : query.scope === "project" ? ["project", "character"] : [query.scope]));
+    return this.operations.list(caller, query);
   }
-  clearScope(caller: MemoryCaller, scope: MemoryScope) { return this.scopeCommands.clearScope(caller, scope); }
-  exportScope(caller: MemoryCaller, scope: MemoryScope) { return this.scopeCommands.exportScope(caller, scope); }
-  importScope(caller: MemoryCaller, scope: MemoryScope, pack: unknown) { return this.scopeCommands.importScope(caller, scope, pack); }
+  clear(caller: MemoryCaller, spaces: MemorySpaces) { return this.scopeCommands.clear(caller, spaces); }
+  exportPackage(caller: MemoryCaller, spaces?: MemorySpaces) { return this.scopeCommands.exportPackage(caller, spaces); }
+  importPackage(caller: MemoryCaller, spaces: MemorySpaces, pack: unknown) { return this.scopeCommands.importPackage(caller, spaces, pack); }
 }

@@ -98,7 +98,7 @@ test("the personal space is a place settings pages name and show, but not a row 
   assert.match(projects.text, /data-project-pane="create" aria-labelledby/, "with no project of their own, creating one is what the page shows");
   assert.doesNotMatch(projects.text, /data-demo-action="create"/);
 
-  // Batch 110-1e: the personal space is a plain partition with its own layer, so authorizations and memory list it as a space;
+  // Batch 110-1e: the personal space is a plain partition with its own layer, so authorizations lists it as a space;
   // "home" stays the person-level layer that follows the person.
   const authEmpty = await open("/settings/authorizations", {});
   assert.equal(authEmpty.status, 200);
@@ -113,10 +113,10 @@ test("the personal space is a place settings pages name and show, but not a row 
   assert.match(rulesEmpty.text, new RegExp(`<option value="${PERSONAL_SPACE_PROJECT_ID}" selected>`), "with no project of their own, project rules shows the personal space");
   const memoryEmpty = await open("/settings/memory", {});
   assert.equal(memoryEmpty.status, 200);
-  assert.deepEqual(memoryTargets(memoryEmpty.text), [PERSONAL_SPACE_PROJECT_ID], "person-level memory can move into the personal space's own layer");
+  assert.deepEqual(memoryProjects(memoryEmpty.text), [], "there is no project to pick from yet, and the personal space is a choice of its own");
 });
 
-test("authorizations, project rules and person-level memory move targets list every space, the personal space included", async t => {
+test("authorizations and project rules list every space, the personal space included, and memory the projects to pick from", async t => {
   const { projects: [first], open } = await server(t, 1);
   const auth = await open("/settings/authorizations", {});
   assert.equal(auth.status, 200);
@@ -130,11 +130,11 @@ test("authorizations, project rules and person-level memory move targets list ev
 
   const memory = await open("/settings/memory", {});
   assert.equal(memory.status, 200);
-  assert.deepEqual(memoryTargets(memory.text).sort(), [first!.project_id, PERSONAL_SPACE_PROJECT_ID].sort(), "move targets are every space");
+  assert.deepEqual(memoryProjects(memory.text), [first!.project_id], "the projects to pick from; the personal space is a choice of its own");
 });
 
-function memoryTargets(html: string): string[] {
+function memoryProjects(html: string): string[] {
   const matched = /data-memory-projects="([^"]*)"/u.exec(html);
-  assert.ok(matched, "person-level memory lists the spaces it can move into");
+  assert.ok(matched, "the memory page lists the projects a memory can be used in");
   return (JSON.parse(matched[1]!.replaceAll("&quot;", '"').replaceAll("&amp;", "&")) as Array<{ project_id: string }>).map(item => item.project_id);
 }

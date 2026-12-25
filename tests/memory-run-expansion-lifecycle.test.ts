@@ -8,6 +8,7 @@ import { MemoryService, openMemoryLedger } from "@molis-ai/molis-work-service-me
 import { grantMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { STORE } from "./fixtures/memory-service-home.js";
 import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 
 type Request = CodingProviderRequest & { tools?: Array<{ name: string; description?: string }> };
@@ -16,10 +17,6 @@ type MemorySearchAction = typeof memoryActions.list | typeof memoryActions.recal
 const actionRef = (definition: MemorySearchAction = memoryActions.list) => ({ capability_id: definition.capability_id, provider_id: MEMORY_PROVIDER_ID });
 const person = (f: Fixture) => bindActionClient(f.host.actionClient(molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: f.project.project_id })),
   () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
-async function allowFacts(manager: ReturnType<typeof person>) {
-  for (const scope of ["personal", "project"] as const) await manager.invoke(memoryActions.savePrefs, { scope,
-    prefs: { plugins: { "4195638c-0ef3-4d89-9f95-e97baad5e8c8": { allowed: true, kinds: ["fact", "convention"] } } } });
-}
 const receipts = (request: Request): Array<{ outcome: string; tokens: number; remainingTokens: number; receiptId: string; basis: string }> => request.messages.flatMap(message =>
   Array.isArray(message.content) ? message.content.filter(block => block.type === "tool_result").map(block => JSON.parse((block as unknown as { content: string }).content)) : []);
 async function start(f: Fixture, task: string, definition: MemorySearchAction = memoryActions.list) {
@@ -41,20 +38,17 @@ function scripted(seen: Request[], definition: MemorySearchAction = memoryAction
     if (seen.length === 1) await beforeFirst?.();
     if (seen.length <= count) {
       return cogniaScriptedResponse({ name: "read-capability", input: { ...actionRef(definition), input: definition.capability_id === memoryActions.list.capability_id
-        ? { scope: "project", query: "EXPLICIT_PAYLOAD" } : { scopes: ["project"], query: "EXPLICIT_PAYLOAD" } } });
+        ? { query: "EXPLICIT_PAYLOAD" } : { query: "EXPLICIT_PAYLOAD" } } });
     }
     return cogniaScriptedResponse(undefined, "已核对完成。");
   };
 }
 
-for (const definition of [memoryActions.list, memoryActions.recall]) test(`C1 ${definition.capability_id}: explicit-only classification selects through the actual SDK and only Context records use`, { timeout: 40_000 }, async t => {
+for (const definition of [memoryActions.list, memoryActions.recall]) test(`C1 ${definition.capability_id}: what is kept from coming up by itself is selected through the actual SDK and only Context records use`, { timeout: 40_000 }, async t => {
   const seen: Request[] = [], f = await codingProductHost(t, scripted(seen, definition)), manager = person(f);
-  await allowFacts(manager);
-  const kept = await manager.invoke(memoryActions.write, { scope: "project", kind: "fact", text: "EXPLICIT_PAYLOAD: BODY_ONLY_FROM_CONTEXT" });
+  const kept = await manager.invoke(memoryActions.write, { kind: "fact", text: "EXPLICIT_PAYLOAD: BODY_ONLY_FROM_CONTEXT" });
   assert.ok(kept.memory);
-  await manager.invoke(memoryActions.savePrefs, { scope: "project", prefs: { class_restrictions: [{
-    selector: { consumer: "agent", current_scene: "coding", kind: "fact" }, read: "explicit-only", form: "inherit",
-  }] } });
+  await manager.invoke(memoryActions.savePrefs, { scope: "project", prefs: { task_recall: false } });
   const handle = await start(f, "核对这个项目的所选能力", definition), view = await f.ended(handle.ref);
   assert.equal(view.phase, "completed", view.stop_reason ?? ""); assert.equal(seen.length, 2);
   assert.doesNotMatch(JSON.stringify(seen[0]), /BODY_ONLY_FROM_CONTEXT/);
@@ -65,24 +59,24 @@ for (const definition of [memoryActions.list, memoryActions.recall]) test(`C1 ${
   try {
     assert.equal(ledger.lastUse(kept.memory.memory_id)?.at, view.started_at, "the answer that had it is its last use");
   } finally { ledger.close(); }
-  const read = await manager.invoke(memoryActions.list, { scope: "project" }); assert.match(read.items[0]!.text, /BODY_ONLY_FROM_CONTEXT/);
+  const read = await manager.invoke(memoryActions.list, {}); assert.match(read.items[0]!.text, /BODY_ONLY_FROM_CONTEXT/);
 });
 
 test("C1 actual task + test-selected resident + expansion share one budget and repeated refs spend zero again", { timeout: 40_000 }, async t => {
   const reached = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); t.after(() => release.resolve());
   const seen: Request[] = [], f = await codingProductHost(t, scripted(seen, memoryActions.list, 2, async () => { reached.resolve(); await release.promise; }));
-  const manager = person(f); await allowFacts(manager);
-  const task = await manager.invoke(memoryActions.write, { scope: "personal", kind: "fact", text: "发布 检查 共享 预算：TASK_SHARED_ALLOWANCE" });
-  const resident = await manager.invoke(memoryActions.write, { scope: "personal", kind: "fact", text: "RESIDENT_SHARED_ALLOWANCE" }); assert.ok(resident.memory && task.memory);
+  const manager = person(f);
+  const task = await manager.invoke(memoryActions.write, { spaces: ["*"], kind: "convention", text: "发布 检查 共享 预算：TASK_SHARED_ALLOWANCE" });
+  const resident = await manager.invoke(memoryActions.write, { spaces: ["*"], kind: "convention", text: "RESIDENT_SHARED_ALLOWANCE" }); assert.ok(resident.memory && task.memory);
   const forRun = MemoryService.prototype.forRun;
   t.mock.method(MemoryService.prototype, "forRun", async function(this: MemoryService, ...args: Parameters<typeof forRun>) {
     const recipe = await forRun.apply(this, args); if (!recipe) return recipe;
-    return { ...recipe, budget_tokens: 800, pinned: [{ scope: "user", owner: LOCAL_PERSON_ACTOR_ID, memory_id: resident.memory!.memory_id, version: resident.memory!.version }] };
+    return { ...recipe, budget_tokens: 800, pinned: [{ ...STORE, memory_id: resident.memory!.memory_id, version: resident.memory!.version }] };
   });
   const starting = start(f, "发布 检查 共享 预算"); await reached.promise;
   assert.match(JSON.stringify(seen[0]), /TASK_SHARED_ALLOWANCE/); assert.match(JSON.stringify(seen[0]), /RESIDENT_SHARED_ALLOWANCE/);
   for (const text of ["EXPLICIT_PAYLOAD short", ...["A", "B", "C", "D", "E", "F", "G", "H"].map(key => "EXPLICIT_PAYLOAD large" + key + " " + key.repeat(310))])
-    await manager.invoke(memoryActions.write, { scope: "project", kind: "fact", text });
+    await manager.invoke(memoryActions.write, { kind: "fact", text });
   release.resolve(); const handle = await starting, view = await f.ended(handle.ref);
   assert.equal(view.phase, "completed", view.stop_reason ?? ""); assert.equal(seen.length, 3);
   const first = receipts(seen[1]!)[0]!, second = receipts(seen[2]!).at(-1)!;
@@ -110,13 +104,10 @@ for (const change of ["disable", "remove", "expire", "revoke", "cancel"] as cons
       return result;
     } };
   });
-  await allowFacts(manager);
   const expires = Date.now() + 3000;
-  const kept = await manager.invoke(memoryActions.write, { scope: "project", kind: "fact", text: "EXPLICIT_PAYLOAD: STALE_BODY_NEVER_SENT", ...(change === "expire" ? { expires_at: new Date(expires).toISOString() } : {}) }); assert.ok(kept.memory);
+  const kept = await manager.invoke(memoryActions.write, { kind: "fact", text: "EXPLICIT_PAYLOAD: STALE_BODY_NEVER_SENT", ...(change === "expire" ? { expires_at: new Date(expires).toISOString() } : {}) }); assert.ok(kept.memory);
   const handle = await start(f, "核对这个项目的所选能力"); await Promise.race([selected.promise, f.ended(handle.ref).then(view => { throw new Error("Run ended before selection: " + JSON.stringify(view.activity)); })]);
-  if (change === "revoke") await manager.invoke(memoryActions.savePrefs, { scope: "project", prefs: { class_restrictions: [{
-    selector: { consumer: "agent", current_scene: "coding", kind: "fact" }, read: "off", form: "inherit",
-  }] } });
+  if (change === "revoke") await manager.invoke(memoryActions.saveReader, { scope: "project", reader: "plugins", allowed: false });
   else if (change === "expire") await new Promise(resolve => setTimeout(resolve, Math.max(0, expires - Date.now() + 30)));
   else if (change === "cancel") await ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue").control(handle.ref, { kind: "cancel" });
   else if (change === "remove") await manager.invoke(memoryActions.remove, { memory_id: kept.memory.memory_id, expected_version: kept.memory.version });

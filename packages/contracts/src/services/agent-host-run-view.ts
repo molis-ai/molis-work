@@ -500,8 +500,8 @@ export interface AgentRunSkillRead {
 export interface AgentRunView {
   /** Accepted arguments of this round's latest result submission. A later failed submission clears it. */
   submitted_result?: Record<string, unknown>;
-  /** Original trusted Run policy; absent means it cannot authorize a memory operation. */
-  readonly class_restrictions?: import("./agent-host-memory.js").AgentMemoryClassPolicy;
+  /** The spaces this Run's memory reads were bound to; absent means it reads no memory. */
+  readonly memory_spaces?: readonly string[];
   readonly memory_scene?: string;
   /** Canonical original input read from its existing Session attempt; absent when no source was recorded. */
   original_input?: import("./agent-inputs.js").AgentOriginalInput;

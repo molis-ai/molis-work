@@ -12,10 +12,10 @@ const KEY = ["sk-proj-", "abcdefghijklmnopqrstu12345"].join("");
 const person = (operation_id: string): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui", person: true, purpose: "management", operation_id });
 
 test("a provider's key is refused in a memory, an edit, a suggestion and its reason, and nothing of it is stored", async t => {
-  const f = await memoryServiceHome(t, { projects: ["project-a"] }), service = await f.open(), project = { scope: "project", kind: "convention" } as const;
+  const f = await memoryServiceHome(t, { projects: ["project-a"] }), service = await f.open(), project = { kind: "convention" } as const;
   const kept = (await service.write(person("kept"), { ...project, text: "Deploys wait for the smoke test" })).memory!;
   const waiting = await service.propose(person("waiting"), { ...project, text: "Releases need two reviews", basis: "explicit", why: "Said twice this week", from: "work" });
-  const stored = async () => ({ memories: await f.raw().list("project", "project-a"), suggestions: await f.raw().candidates.list("project", "project-a"),
+  const stored = async () => ({ memories: await f.raw().list(), suggestions: await f.raw().candidates.list(),
     notes: f.ledger().candidates(LOCAL_PERSON_ACTOR_ID), changes: f.ledger().changes(LOCAL_PERSON_ACTOR_ID, 100) }), before = await stored();
 
   assert.equal((await service.write(person("write"), { ...project, text: `The key is ${KEY}` })).outcome, "refused");

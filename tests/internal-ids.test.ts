@@ -47,7 +47,7 @@ test("a tool result issues only what the Host itself names: error codes, offered
   answered("find-capabilities", { next_cursor: "page-2", capabilities: [{ capability_id: "todo.items.create", provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", title: "新建待办", input_schema: { properties: { due_date: {}, title: {} } } }] });
   answered("delegate-work", { delegated: { work_id: "work-7f0c", title: "写稿", reply: "order_id 是 A-1001" }, note: "started" });
   answered("check-delegated-work", { works: [{ work_id: "work-81aa", results: [] }] });
-  answered("list-memories", { memories: [{ memory_id: "memory-19", scope: "personal", text: "unit_price 含税" }] });
+  answered("list-memories", { memories: [{ memory_id: "memory-19", used_in: "everywhere", text: "unit_price 含税" }] });
   answered("suggest-action", { offered: "offer-3", note: "shown" });
   noteResultIds(ids, { type: "tool-result", outcome: "failed", name: "change-capability", errorCode: "actions.review_rejected", text: "rejected" });
   const issued = ["actions.review_rejected", "e09bb1cc-e709-492a-a1f8-b27ed89514c8", "memory-19", "offer-3", "todo.items.create", "work-7f0c", "work-81aa"];

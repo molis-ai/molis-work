@@ -10,6 +10,7 @@ import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/service
 import { MemoryService, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { openTestHome } from "./fixtures/test-home.js";
 import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assistant-model.js";
+import { STORE } from "./fixtures/memory-service-home.js";
 
 // S-memory-candidate-expiry: the read query has no business effects; only live maintenance can settle expiry.
 for (const stop of ["cancel", "revoke"] as const) {
@@ -25,14 +26,14 @@ test(`QEA-51/QEA-52 · read-only actions and abandoned Assistant reads never set
     person: true, current_scene: "common", purpose: "management" as const };
   const read = async () => {
     const memory = capability.withCaller(manager), ledger = openMemoryLedger({ homeDirectory: home.home });
-    try { return { canonical: await memory.candidates.list("user", LOCAL_PERSON_ACTOR_ID),
-      formal: await memory.list("user", LOCAL_PERSON_ACTOR_ID), notes: ledger.candidates(LOCAL_PERSON_ACTOR_ID),
+    try { return { canonical: await memory.candidates.list(STORE.scope, STORE.owner),
+      formal: await memory.list(STORE.scope, STORE.owner), notes: ledger.candidates(LOCAL_PERSON_ACTOR_ID),
       changes: ledger.changes(LOCAL_PERSON_ACTOR_ID, 100), markers: [ledger.tasks("operation", LOCAL_PERSON_ACTOR_ID), ledger.tasks("upkeep-step", LOCAL_PERSON_ACTOR_ID)] }; }
     finally { ledger.close(); }
   };
   const text = "交付时先说明已经验证的结果";
   await connectorAssistantModel(t, home.home, (_body, turn) => turn === 1
-    ? { name: "suggest-memory", input: { text, scope: "personal", why: "交付习惯", applies: "交付时" } }
+    ? { name: "suggest-memory", input: { text, why: "交付习惯", applies: "交付时" } }
     : "建议等待你决定。", home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
   const sent = await home.web.post<AssistantSendResult>("/api/assistant/send", { text, request_id: randomUUID() });
   await untilSetup(async () => {
@@ -53,7 +54,7 @@ test(`QEA-51/QEA-52 · read-only actions and abandoned Assistant reads never set
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 15 * 86_400_000 });
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] };
   const client = home.host.homeActionClient();
-  assert.deepEqual(await client.invoke({ ...person, permissions: [MEMORY_READ_PERMISSION] }, memoryActions.candidates, { scope: "personal" }), { candidates: [] });
+  assert.deepEqual(await client.invoke({ ...person, permissions: [MEMORY_READ_PERMISSION] }, memoryActions.candidates, {}), { candidates: [] });
   assert.deepEqual(await read(), before, "a caller with only read permission causes no SDK or business ledger writes");
 
   const readFinished = Promise.withResolvers<void>();

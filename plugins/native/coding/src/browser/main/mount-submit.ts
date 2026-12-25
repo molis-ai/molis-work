@@ -133,7 +133,7 @@ function choiceCommands(page: Page): CommandItem[] {
     { slash: "delegate", label: readText("coding.delegate.title"), hint: readText("coding.palette.delegate-hint"), keywords: ["委派", "delegate"], adds: "share", enabled: open, run: () => refs.cooperationUi.openDialog() },
     // This session's memory: what it has learned and can clear, one press away rather than under 工作区与目标.
     { slash: "memory", label: readText("coding.memory.session"), hint: readText("coding.palette.memory-hint"), keywords: ["记忆", "memory", "清除"], adds: "sparkles", enabled: Boolean(s.current),
-      run: () => q<HTMLAnchorElement>("[data-coding-memory-open]").click() },
+      run: () => q<HTMLButtonElement>("[data-coding-memory-open]").click() },
     { slash: "context", label: readText("coding.attach.context"), hint: context.hidden ? readText("coding.context.show") : readText("coding.context.hide"), keywords: ["workspace", "goal", "目录", "目标"], adds: "tune",
       run: () => { context.hidden = !context.hidden; } },
   ];

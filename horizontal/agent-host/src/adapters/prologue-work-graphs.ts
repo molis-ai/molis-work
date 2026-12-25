@@ -8,6 +8,7 @@ import { readSdkRunEvents } from "./prologue-refusals.js";
 import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ACTION_QUERY_CHECKER, jobQueryRef, jobQueryTool, FILE_PRESENT_CHECKER, matchedState } from "./prologue-checkers.js";
 import type { ConversationBoards } from "./prologue-conversation-board.js";
+import { answersTo } from "./prologue-network.js";
 import { goingOnFrom, type ContinuationKinds, type ContinuationStarts, type DueContinuation } from "./prologue-collaboration.js";
 import type { RoundState } from "./prologue-node-kit.js";
 import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
@@ -622,6 +623,7 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
     handouts: { ...index.handouts,
       session: id => { const held = index.handouts.session(id), board = held && boards.boardOf(id); return held && { ...held, ...(board ? { board } : {}) }; },
       conversationOf: boards.conversationOf,
+      answersTo: id => answersTo(index, boards.conversationOf, id),
       async parents(owner) {
         const found: string[] = [];
         for await (const [session, whose] of handing(owner.project_id)) {

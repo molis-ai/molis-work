@@ -462,6 +462,8 @@ export interface PluginManifest {
    * for none of its own. Memory and Skills use the name; plugins that declare the same one share it (BL-b44-coding-scene-enum).
    */
   memory_scene?: string;
+  /** The categories and cards it brings for the person's memory, and the categories of others its AI asks to read (`plugin-memory.ts`). */
+  memory?: import("./plugin-memory.js").PluginMemoryDeclaration;
   /**
    * The plugin's own default budgets for the platform services it calls (R2: the caller sets limits). A request's own value wins over
    * these; a value set in neither is no limit of the platform's, only the physical floors (C-01..C-12, L5) remain.

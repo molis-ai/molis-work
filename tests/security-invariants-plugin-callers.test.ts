@@ -496,8 +496,7 @@ test("PG110-17 S-15 plugin callbacks cannot acquire an upstream Host-issued call
     action: { ...peek.action, title: "接受调用", kind: "operation", effect: "local_write", scheduling: "concurrent" } };
   const sender = callerPlugin("callersender", { [WRITE]: true });
   const runtimeMemory: NonNullable<ActionCallContext["runtime_memory"]> = { plugin_id: sender.id, current_scene: "common",
-    class_restrictions: { policy_version: 1, taxonomy_version: 1, personal: [],
-      project: [{ selector: { consumer: "agent", current_scene: "common", kind: "convention" }, read: "off", form: "off" }] } };
+    spaces: ["*"] };
   const originalPolicy = structuredClone(runtimeMemory), protectedCallbacks = new Set<string>();
   let checkingPolicy = false;
   const check = (name: string, caller: ActionCallContext) => {
@@ -510,7 +509,7 @@ test("PG110-17 S-15 plugin callbacks cannot acquire an upstream Host-issued call
     assert.equal(Object.hasOwn(caller, "assert_memory_sources_current"), false, `${name}: the Host source control never reaches a mutable callback view`);
     // A plugin can edit its callback view, including adding a lookalike field, but cannot alter the Host's policy.
     const replacement = structuredClone(runtimeMemory);
-    replacement.class_restrictions.project[0]!.read = "inherit";
+    (replacement.spaces as string[]).push("another-project");
     Reflect.set(caller, "runtime_memory", replacement);
     Reflect.set(caller, "memory_context_selection", { assert_current: () => {} });
     assert.deepEqual(runtimeMemory, originalPolicy, `${name}: editing the plugin view cannot change the original restriction`);

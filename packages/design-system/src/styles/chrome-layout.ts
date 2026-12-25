@@ -254,6 +254,8 @@ export const CAPSULE_COMPOSER_STYLES = `
   ${DOCK} { --capsule-state: 0px; --capsule-key: 0px; position: relative; min-width: 0; --capsule-shadow: var(--bar-input-shadow); --capsule-corner: 22px; border-radius: var(--capsule-corner); background: var(--paper); box-shadow: var(--capsule-shadow); transition: box-shadow var(--dur-hover) var(--ease-quint); }
   ${DOCK}:not([data-child-record]):has(> .assistant-composer > .mw-composer[data-rest]):not(:has(> ${ROWS}:not([hidden]))) { --capsule-corner: calc(var(--capsule-radius) + var(--capsule-pad)); }
   ${DOCK}:has(${BOX}:focus-within) { --capsule-shadow: 0 0 0 1.35px color-mix(in srgb, var(--accent) 50%, transparent), 0 5px 24px -7px color-mix(in srgb, var(--accent) 18%, transparent); }
+  /* 无痕: what is said here is not kept, and the bar looks it for as long as that is so. */
+  ${DOCK}[data-incognito] { outline: 1.5px dashed var(--line-strong); outline-offset: -1.5px; }
   ${DOCK}:has(${BOX}[data-dropping]) { --capsule-shadow: 0 0 0 2px var(--accent), var(--lift-2); }
   ${DOCK}:has(${IN}[data-state="failed"]) { --capsule-shadow: 0 0 0 1.35px color-mix(in srgb, var(--red) 55%, transparent), var(--lift-2); }
   /* What stands above is outside the editor. Draw this capsule's paper and focus on the editor alone. */

@@ -696,7 +696,7 @@ test("WLN-43: the column opens by itself only for a conversation that came with 
   await waitFor(`one('[data-assistant-head]').dataset.about === '${first}' && !${started} && shown('[data-round]')`);
   assert.equal(await evaluate("shown('.assistant-side')"), false);
   // What waits for the person is marked on the key, and is there when the column opens.
-  await evaluate(`sample.memory_candidates = [{ candidate_id: "remember", version: 1, text: "周五验收", why: "这段对话里说的", scope: "project", held: null }]; snapshot()`);
+  await evaluate(`sample.memory_candidates = [{ candidate_id: "remember", version: 1, text: "周五验收", why: "这段对话里说的", spaces: ["*"], held: null }]; snapshot()`);
   await waitFor("document.body.hasAttribute('data-assistant-attention')");
   assert.notEqual(await evaluate("getComputedStyle(one('[data-assistant-info-toggle]'), '::after').content"), "none");
   await click("[data-assistant-info-toggle]");

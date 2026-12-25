@@ -1,5 +1,7 @@
 /** The reserved identity of the personal partition. */
 export const PERSONAL_SPACE_PROJECT_ID = "personal";
+/** Every partition at once, where something of the person's may be used everywhere (`MemorySpaces`). No project has this id. */
+export const MEMORY_EVERYWHERE = "*";
 
 /**
  * Where a fact belongs once the `project_id: null` double track is gone (batch 110-1, specs/unified-partition-plugins §5.1, §6.2, R15).

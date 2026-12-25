@@ -1,3 +1,4 @@
+import { pluginMemoryPreview, type PluginMemoryPreview } from "./memory/memory-cards.js";
 import { randomUUID } from "node:crypto";
 import { ActionError, type ActionExecutionContext, asActionError, PERSONAL_SPACE_PROJECT_ID, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { declaresOnly, pluginErrors, type PluginInstanceRecord, type PluginManifest, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -140,6 +141,8 @@ export interface PluginInstallPreviewResult {
   origins?: Array<{ service_id: string; title: string; origins: string[]; added?: string[] }>;
   auth_pins?: Array<{ title: string; method: string; addresses: string[]; added?: string[] }>;
   local_access?: { files: boolean; network: boolean; reason: string };
+  /** The categories of the person's memories it brings, and those of others its AI asks to read (Manifest `memory`). */
+  memory?: PluginMemoryPreview;
   predecessor?: { plugin_id: string; name: string | null; can_inherit_grants: boolean };
   /** Among what the package asks for, what the person had turned off for this plugin: the sheet marks each, and only then may agreeing turn it on again. */
   closed_permissions?: readonly ClosedPluginPermission[];
@@ -329,6 +332,7 @@ async function buildInstallPreview(ports: PluginInstallPorts, input: PluginInsta
   const { origins, auth_pins } = previewConnectorDetails(manifest, installed?.manifest ?? here?.manifest, pkg.localePacks);
   const local = manifest.local_access, local_access = local && (local.files || local.network)
     ? { files: local.files === true, network: local.network === true, reason: resolveManifestText(pluginTextOwner(manifest), "", local.reason_text, resolve) } : undefined;
+  const memory = pluginMemoryPreview(manifest, resolve);
   let predecessor: PluginInstallPreviewResult["predecessor"];
   if (manifest.supersedes) {
     const info = await ports.predecessorInfo?.(manifest, who.project_id);
@@ -352,7 +356,7 @@ async function buildInstallPreview(ports: PluginInstallPorts, input: PluginInsta
     already_installed: prior?.package_digest === digest, already_installed_here: here?.record.package_digest === digest,
     ...(skills.length ? { skills } : {}), ...(agent_prompts.length ? { agent_prompts } : {}), ...(skill_scenes ? { skill_scenes } : {}),
     ...(requires.length ? { requires } : {}), ...(origins.length ? { origins } : {}), ...(auth_pins.length ? { auth_pins } : {}),
-    ...(local_access ? { local_access } : {}), ...(predecessor ? { predecessor } : {}), ...(closed_permissions.length ? { closed_permissions } : {}),
+    ...(local_access ? { local_access } : {}), ...(memory ? { memory } : {}), ...(predecessor ? { predecessor } : {}), ...(closed_permissions.length ? { closed_permissions } : {}),
     publisher: { publisher_id: manifest.publisher?.publisher_id ?? "" },
     preview: { plugin_id: manifest.plugin_uuid, permissions: permissionViews(manifest, resolve), artifact_reads: artifactReadViews(manifest), declarations: declarationsNeedingConsent(manifest), jobs: jobViews(manifest) },
   };

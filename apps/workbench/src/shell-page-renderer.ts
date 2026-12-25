@@ -18,6 +18,7 @@ import { renderDeclaredStages, type RenderedStagePage } from "./declared-stages.
 import { homePluginSideTabs } from "./side-view-document.js";
 import { renderPersonalMenuItems, renderProjectSettingsDirectorySection, renderProjectSettingsWorkSurface, renderSettingsDirectorySection, renderSettingsWorkSurface } from "./settings-navigation.js";
 import { appearanceHead, renderAppearanceNotice, renderRuntimePlanDialog, type WorkbenchAppearancePorts } from "./settings-appearance.js";
+import { renderMemoryStage } from "./memory/ui.js";
 import { renderSessionsOverlays, renderSessionsStage } from "./sessions/ui.js";
 import { knowledgeClientTag } from "./settings-capability-tabs.js";
 import { renderInlinePageText } from "./language-resource.js";
@@ -216,7 +217,7 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
             ${renderProjectHome(view.project?.display_name || title, primitives, view.project?.project_id, view.first_run)}
             ${page?.html ? describe(page.html) : ""}
             <section class="desktop-work-surface immersive-artifact-surface plugin-stage-shell" data-work-surface="artifacts" data-work-surface-label="${uiText("workbench.artifacts.navigation-name")}" data-artifact-stage-shell data-expanded="false" hidden><div class="plugin-stage-list mw-stage-tree" data-artifact-directory></div><div class="plugin-stage-workspace" data-artifact-stage-workspace hidden><div data-artifact-detail></div></div>${renderHelpDeclarationScript(workbenchSurfaceHelpDeclaration("artifacts"))}</section>
-            ${view.project ? renderMaterialsStage() : ""}${renderSessionsStage(view.project?.project_id)}
+            ${view.project ? renderMaterialsStage() : ""}${renderSessionsStage(view.project?.project_id)}${renderMemoryStage()}
             <section class="desktop-work-surface immersive-market" data-work-surface="market" data-work-surface-label="${uiText("workbench.shell-page-renderer.plugin-market")}" hidden>${renderPluginMarket(primitives, directory)}</section>
             ${settingsSurfaces}
             ${(view.unavailable_plugin_stages ?? []).map(stage => renderUnavailablePluginStage(stage, readText)).join("")}${(view.plugin_stages ?? []).map(describe).join("")}

@@ -688,6 +688,7 @@ test("P2-5 Todo completeRow/stepOut guard host.scope.alive across pause/waitForM
       openDetail: async () => { detailOpens += 1; },
       showNote: (text: string) => { notes.push(text); },
       showFailure: (err: unknown) => { failures.push(err); },
+      settled: (draw: () => void) => { draw(); },
       paintListChrome: () => {},
       paintPicks: () => {},
       renderBatch: () => { batchBar.hidden = (page.state as { picked: Set<string> }).picked.size === 0; },

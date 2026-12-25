@@ -2,7 +2,7 @@ import { treeSubmitInputSchema, treeSubmitResultSchema, treeReadInputSchema, tre
 export * from "./goal-action-schemas.js";
 import type { InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { createActionDefinition, type ActionShape, nullableSchema as nullable, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
-import { type ActionAudience, type ActionDefinition, type ActionIntake, type ActionSchema, type InferActionInput, WORK_ITEM_PROMOTION_PROTOCOL, type ActionResultView, type WorkItemPromotionRole, WORK_PROGRESS_CONTINUITY_PROTOCOL, type WorkProgressContinuityRole } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionAudience, type ActionDefinition, type ActionIntake, type ActionSchema, type InferActionInput, type ActionResultView, WORK_PROGRESS_CONTINUITY_PROTOCOL, type WorkProgressContinuityRole } from "@molis-ai/molis-work-contracts/platform/actions";
 import { GOAL_INPUT_REVIEW_CHANGE } from "./goal-action-schemas.js";
 import { GOALS_PLUGIN_ID } from "../identity.js";
 import { MATERIALS_PROVIDER_ID, materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
@@ -11,7 +11,7 @@ import { TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, type TrustedReviewOffer } from
 import type { BoardSnapshot, CreateGoalIntentResult, GoalEventDecisionResult, GoalEventDirectoryItem, GoalsCommandApi, GoalEventDirectoryPage, GoalContractView, GoalEventStateView, GoalEventProgressResult } from "./goals.js";
 import type { GoalTreeProposalCheckResult, GoalTreeProposalDecisionResult, GoalTreeProposalListResult, GoalTreeProposalRecord } from "./governance-collaboration.js";
 import { activeInput, createInput, decideInput, goalIdField, initializeInput, splitInput, goalInput, listInput, progressInput, receiptInput } from "../action-schema.js";
-import { text, identifier, count, boolean, object, enumeration, decision, goalDirectoryItemSchema, goalStateSchema } from "./goal-action-schemas.js";
+import { text, identifier, count, boolean, object, decision, goalDirectoryItemSchema, goalStateSchema } from "./goal-action-schemas.js";
 import { boardSnapshotSchema, goalContractSchema } from "./goal-action-schemas.js";
 import { goalProgressResultSchema } from "./goal-action-schemas.js";
 
@@ -40,24 +40,8 @@ const creating = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I,
 export type InitializeBoardOutput = { project_id: string; replayed: boolean; observed_event_cursor: number };
 export type { GoalCreateActionInput, GoalDecisionActionInput, GoalSplitInput } from "../action-schema.js";
 
-/** A source taken as an input of a Goal as it was then: the receipt holds the digest of what was confirmed, not a live link. Only the person's
- * call records it `confirmed`; every other caller (assistant, agent, workflow, MCP client) records it `proposed`, and it stays so until the person
- * accepts it (`goals.inputs.accept`) or removes it (`goals.inputs.release`). */
-export interface GoalConfirmedInput {
-  binding_id: string;
-  goal_id: string;
-  source: { kind: "feed_item"; id: string };
-  name: string;
-  snapshot_digest: string | null;
-  state: "proposed" | "confirmed" | "inactive";
-  created_at: string;
-}
-const confirmedSource = object({ kind: enumeration(["feed_item"]), id: { ...identifier, maxLength: 200 } });
-/** What the owner of a source computes of it: `sha256:` and 64 lower-case hex digits; the reason is one bounded sentence like a deliverable's. */
+/** What the owner of a source computes of it: `sha256:` and 64 lower-case hex digits. */
 const snapshotDigest = { type: "string", pattern: "^sha256:[0-9a-f]{64}$" } as const;
-export const goalConfirmedInputSchema = object({ binding_id: text, goal_id: text, source: confirmedSource, name: text, snapshot_digest: { type: ["string", "null"] },
-  state: enumeration(["proposed", "confirmed", "inactive"]), created_at: text });
-
 /**
  * Where a plan in hand becomes proposed goal steps (context-program §21.10). `goals.submit` only files a proposal that the person
  * approves in Goals, so the entry is `proposes`: the surface always shows a card first, there is nothing to undo (withdrawing a proposal is
@@ -176,24 +160,16 @@ export const goalEntryActions = {
     "Read all goals, relationships and structure proposals in this project. Use goals.events.list or goals.history.list for full records.", "query", object({}), boardSnapshotSchema),
   decide: affectsGoalSlices(protectedDecision(decide, eventReview), "home", "search", "mainline"),
   eventReview,
-  create: creating(affectsGoalSlices(withPromotionRole(goalAction<CreateGoalIntentResult>()("goals.create", "创建目标", "Create a goal with its original intent, requirements and links. Creation does not complete the goal. Reuse idempotency_key on retry.", "local_write",
+  create: creating(affectsGoalSlices(goalAction<CreateGoalIntentResult>()("goals.create", "创建目标", "Create a goal with its original intent, requirements and links. Creation does not complete the goal. Reuse idempotency_key on retry.", "local_write",
     createInput,
     object({ goal: object({ goal_id: text, project_id: text, title: text, outcome: text }), replayed: boolean, observed_event_cursor: count,
-      recorded: { const: true }, completion_effect: { const: false } }), false, GOALS_START_INTAKE), "create"), "home", "search", "mainline")),
-  directoryItem: withPromotionRole(goalAction<GoalEventDirectoryItem | null>()("goals.directory.read", "读取目标目录项", "Read a goal directory summary by ID. Return null for missing, archived or trashed goals.", "query",
-    object({ goal_id: goalIdField }), nullable(goalDirectoryItemSchema)), "directory.read"),
+      recorded: { const: true }, completion_effect: { const: false } }), false, GOALS_START_INTAKE), "home", "search", "mainline")),
+  directoryItem: goalAction<GoalEventDirectoryItem | null>()("goals.directory.read", "读取目标目录项", "Read a goal directory summary by ID. Return null for missing, archived or trashed goals.", "query",
+    object({ goal_id: goalIdField }), nullable(goalDirectoryItemSchema)),
   inputsReviewSource: { ...inputSourceReview, action: { ...inputSourceReview.action, scheduling: "concurrent" as const,
     required_actions: [{ capability_id: materialsActions.read.capability_id, provider_id: MATERIALS_PROVIDER_ID }] } },
   inputsReviewChange: affectsGoalSlices({ ...protectedInputReview, action: { ...protectedInputReview.action, scheduling: "concurrent" } }, "search"),
-  inputsConfirm: withPromotionRole(goalAction<{ binding: GoalConfirmedInput; replayed: boolean }>()("goals.inputs.confirm", "确认来源材料为目标的输入", "Record a Feed item and its snapshot digest as a goal input without modifying the source. Only a person can confirm directly. Other callers propose it for review. Repeats return the original record. A person must accept an existing pending proposal through goals.inputs.accept.", "local_write",
-    object({ goal_id: goalIdField, source: confirmedSource, name: identifier, snapshot_digest: snapshotDigest, reason: text }, ["goal_id", "source", "name", "snapshot_digest"]),
-    object({ binding: goalConfirmedInputSchema, replayed: boolean })), "inputs.confirm"),
 } as const;
-
-function withPromotionRole<I, O>(definition: ActionDefinition<I, O>, role: WorkItemPromotionRole): ActionDefinition<I, O> {
-  return { ...definition, action: { ...definition.action, ...WORK_ITEM_PROMOTION_PROTOCOL[role] } };
-}
-
 
 export type { GoalReadActionInput } from "../action-schema.js";
 

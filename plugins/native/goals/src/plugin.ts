@@ -115,7 +115,7 @@ export function createGoalsPlugin(): PluginDefinition {
     const journal = journalOver(sqlite, projectId), attentionPort = attentionOver(sqlite, attention, projectId, goalsManifest.attention), ledgerApi = ledgerOver(sqlite, ledger, projectId);
 
     const governanceModule = projectGovernance(sqlite, projectId, journal, approvalHistory);
-    const inputs = new GoalInputBindings(sqlite, ledgerApi);
+    const inputs = new GoalInputBindings(sqlite);
     const goals: GoalsModule = new GoalsModule(sqlite, journal, { validateRelationGraph: (project, input) => goals.planning.validateRelationAddition(project, input) },
       { now: clock, deliverables: (project, goalId) => confirmedGoalDeliverables(ledgerApi, project, goalId),
         approvalRules: (project, history) => {

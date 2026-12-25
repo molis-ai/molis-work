@@ -68,13 +68,18 @@ function validatedGraph(value: unknown): KnowledgeGraph {
     exact(syncObject(entry), ["draft", "archived"]);
     const d = syncObject(entry.draft);
     const flags = ["uncited", "json_invalid", "truncated"].filter(key => d[key] !== undefined);
-    exact(d, ["id", "title", "body", "domain_id", "references", "mode", "saved_id", "created_at", ...(d.earlier_ids === undefined ? [] : ["earlier_ids"]), ...flags]);
+    exact(d, ["id", "title", "body", "domain_id", "references", "mode", "saved_id", "created_at", ...["earlier_ids", "question", "replaces", "saved_revision", "checked"].filter(key => d[key] !== undefined), ...flags]);
+    requireCognia((d.question === undefined || typeof d.question === "string") && (d.replaces === undefined || id(d.replaces))
+      && (d.saved_revision === undefined || Number.isSafeInteger(d.saved_revision) && Number(d.saved_revision) > 1) && (d.checked === undefined || Array.isArray(d.checked)), "Invalid synced draft record", { key: "common.error.invalid" });
+    for (const checked of entry.draft.checked ?? []) {
+      exact(syncObject(checked), ["material_id", "hash"]);
+      requireCognia(id(checked.material_id) && typeof checked.hash === "string", "Invalid synced draft record", { key: "common.error.invalid" });
+    }
     requireCognia([0, 1].includes(entry.archived) && id(d.id) && typeof d.title === "string" && typeof d.body === "string" && stamp(d.created_at) && ["synthesize", "query"].includes(String(d.mode)) && (d.domain_id === null || domains.has(String(d.domain_id))) && (d.saved_id === null || id(d.saved_id)) && (d.earlier_ids === undefined || Array.isArray(d.earlier_ids) && d.earlier_ids.every(id)) && flags.every(key => d[key] === true) && Array.isArray(d.references), "Invalid synced draft", { key: "common.error.invalid" });
     unique(entry.draft.references, r => r.label);
     for (const reference of entry.draft.references) {
-      exact(syncObject(reference), ["label", "material_id", "revision", "title", "path", "body"]);
-      const fixed = versions.get(JSON.stringify([reference.material_id, reference.revision]));
-      requireCognia(typeof reference.label === "string" && /^S[1-9][0-9]*$/.test(reference.label) && fixed && reference.title === fixed.title && reference.path === fixed.path && reference.body === fixed.body, "Draft citation does not match a fixed version", { key: "common.error.invalid" });
+      exact(syncObject(reference), ["label", "material_id", "revision"]);
+      requireCognia(typeof reference.label === "string" && /^S[1-9][0-9]*$/.test(reference.label) && versions.has(JSON.stringify([reference.material_id, reference.revision])), "Draft citation does not match a fixed version", { key: "common.error.invalid" });
     }
   }
   return g;

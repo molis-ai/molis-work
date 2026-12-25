@@ -64,7 +64,7 @@ const source = (file: string) => readFileSync(fileURLToPath(new URL(`../${file}`
 const CONTRACT_RUNTIME_EXPORTS = ["GOALS_TREE_INTAKE", "GOALS_TREE_SUBMIT_RESULT",
   "GOAL_MATERIAL_SNAPSHOT_SOURCE", "GOAL_PLUGIN_OBJECT_SOURCE", "agreement", "artifactSource", "binding", "boardSnapshotSchema", "boolean", "change",
   "citedSubjects", "closure", "concern", "count", "decision", "decisionRequest", "effect", "enumeration", "eventType", "goalAcceptanceCriterionSchema",
-  "goalAction", "goalAgreementMissingParts", "goalArchiveResultSchema", "goalConfigSchema", "goalConfirmedInputSchema", "goalContractSchema", "goalDecisionMethods",
+  "goalAction", "goalAgreementMissingParts", "goalArchiveResultSchema", "goalConfigSchema", "goalContractSchema", "goalDecisionMethods",
   "goalDecompositionReviewSchema", "goalDecompositionReviewStatuses", "goalDirectoryItemSchema", "goalEntryActions", "goalEventAcknowledgementCategories",
   "goalEventAcknowledgementTreatments", "goalEventClosureKinds", "goalEventConcernActions", "goalEventConcernStatuses", "goalEventDecisionEffectKinds",
   "goalEventDecisionPurposes", "goalEventDecisionRequestStatuses", "goalEventFieldFormats", "goalEventHeadingCodes",
@@ -85,8 +85,7 @@ const ENTRY_ACTIONS = { fragmentSplit: ["goals.fragment.split", "command"], init
   active: ["goals.active.set", "command"], snapshot: ["goals.snapshot.read", "query"], decide: ["goals.decisions.record", "command"],
   eventReview: ["goals.decisions.review", "query"],
   create: ["goals.create", "command"], directoryItem: ["goals.directory.read", "query"],
-  inputsReviewSource: ["goals.inputs.review_source", "query"], inputsReviewChange: ["goals.inputs.review_change", "command"],
-  inputsConfirm: ["goals.inputs.confirm", "command"] };
+  inputsReviewSource: ["goals.inputs.review_source", "query"], inputsReviewChange: ["goals.inputs.review_change", "command"] };
 
 test("RAC-1770: the Goals plugin's ./contract exports the contract with its old values, and the platform contracts' three Goals subpaths are gone", async () => {
   assert.deepEqual(Object.keys(contract).sort(), CONTRACT_RUNTIME_EXPORTS);
@@ -95,7 +94,7 @@ test("RAC-1770: the Goals plugin's ./contract exports the contract with its old 
   assert.deepEqual(idOf(contract.goalPluginActions), PLUGIN_ACTIONS);
   assert.deepEqual(idOf(contract.goalEntryActions), ENTRY_ACTIONS);
   assert.deepEqual([contract.goalEventWorkStatuses, contract.goalIntentSourceKinds, contract.goalRelationTypes], [["open", "completed", "cancelled"],
-    ["web", "onboarding", "feed", "runtime", "tree"], ["part_of", "depends_on", "conflicts_with", "mitigates", "extends", "replaces", "corrects", "invalidates", "migrates_from"]]);
+    ["web", "onboarding", "runtime", "tree"], ["part_of", "depends_on", "conflicts_with", "mitigates", "extends", "replaces", "corrects", "invalidates", "migrates_from"]]);
   const published = (file: string) => (JSON.parse(source(file)) as { exports: Record<string, unknown> }).exports;
   assert.ok("./contract" in published("plugins/native/goals/package.json"));
   const platform = published("packages/contracts/package.json");
@@ -141,12 +140,6 @@ interface RegisteredAction { capability_id: string; operation: string;
 const registered = (table: "goalEntryActions" | "goalPluginActions", key: string): RegisteredAction => (contract[table] as unknown as Record<string, RegisteredAction>)[key]!;
 
 test("RAC-1773 PEQ-15: the MCP, Feed and Coding tables hold the ids, versions and kinds of the actions Goals registers, and the management tools name none", () => {
-  // Feed (Audit #10) discovers the work-item promotion provider by role, so the actions it finds carry the promotion types.
-  for (const name of ["create", "directoryItem", "inputsConfirm"] as const) {
-    const entry = registered("goalEntryActions", name) as RegisteredAction & { action: { input_type?: string; output_type?: string } };
-    assert.ok(entry.action.input_type?.startsWith("molis.work.promote."), `Goals ${name} tags its work-item promotion input_type`);
-    assert.ok(entry.action.output_type?.startsWith("molis.work.promote."), `Goals ${name} tags its work-item promotion output_type`);
-  }
   // MCP (44B): no plugin declares management tools; the platform names no Goals action and publishes only its review and connection tools.
   // Coding: the five plugin actions, with the kind, scope and the one permission its Manifest declares for them.
   const coding = referencesIn("plugins/native/coding/src/goals-actions.ts", "GOALS_ACTIONS");

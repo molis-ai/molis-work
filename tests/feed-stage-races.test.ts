@@ -108,6 +108,7 @@ interface StageTestPage {
     placeKey: string;
     showToast(message: string, opts?: boolean | { undo?: () => void }): void;
     openItem(): void;
+    surfaceFor(kind: string): string | null;
   };
   selection: string;
   panel: string;
@@ -246,6 +247,7 @@ async function createStageHarness(t: TestContext, options: StageHarnessOptions =
         toasts.push({ message, undo: typeof opts === "object" ? opts?.undo : undefined });
       },
       openItem: () => {},
+      surfaceFor: () => null,
     },
     selection: "source-1",
     panel: "messages",
@@ -577,20 +579,23 @@ test("save answered after the person moved on draws nothing over the new view, s
   assert.equal(h.errorCalls.length, 0);
 });
 
-test("a promotion answered after the person moved on does not open the Goal over what they are reading", async (t) => {
+test("a promotion answered after the person moved on opens nothing over what they are reading, and a new goal is still told on the workbench's card", async (t) => {
   const promote = deferred<Record<string, unknown>>();
   const opened: unknown[] = [];
   const h = await createStageHarness(t, { apiImpl: async () => await promote.promise });
   h.page.host.openItem = (() => { opened.push(true); }) as () => void;
+  h.page.host.surfaceFor = () => "goals";
+  const told: unknown[] = [];
+  Object.assign(window, { dispatchEvent: (event: Event) => { told.push([event.type, (event as CustomEvent).detail]); return true; } });
   const button = createArchiveAction("item-1");
   button.dataset.feedAction = "promote";
   const promoting = h.stage.click(button, { preventDefault: () => {} });
   await flushMicrotasks();
   h.page.change();
-  promote.resolve({ goal_id: "goal-1" });
+  promote.resolve({ goal_id: "goal-1", created: true });
   await promoting;
-  assert.equal(opened.length, 0);
-  assert.deepEqual(h.toasts.map(toast => toast.message), ["feed.ui.promoted"]);
+  assert.deepEqual(told, [["molis:placement-result", { verb: "converted", object: { kind: "goal", id: "goal-1" } }]]);
+  assert.deepEqual([opened, h.toasts], [[], []]);
 });
 
 test("undo pressed on the toast while the person is on another plugin still takes the message out of ignored", async (t) => {

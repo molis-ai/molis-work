@@ -26,8 +26,9 @@ test("RAC-634 CD-02 Goals' five 「挂到…」 parts declare the Goal relation,
   assert.ok(parts.every(part => part?.relation === "goal"));
   assert.deepEqual(parts[0]?.target, { kind: "goal", noun: "Goal", noun_text: { key: "goals.attach.noun" }, open_view: "work" }, "the list part names the other end, with its language key and the view it opens in (M3)");
   assert.ok(goalsRelation.every((definition, index) => isPlacementRelationPart(definition.action, PLACEMENT_RELATION_ROLES[index]!)), "each in the shape placement calls");
-  assert.ok(goalsRelation.every(definition => definition.action.subject_kinds.length === 0 && definition.action.audiences.join() === "user"),
-    "any object the person can read may be attached, by the person; agents use Goals' own actions");
+  assert.ok(goalsRelation.every(definition => definition.action.subject_kinds.length === 0), "any object the person can read may be attached");
+  assert.deepEqual(goalsRelation.map(definition => definition.action.audiences.join()), ["user", "user", "user", "user", "user,agent,workflow,mcp"],
+    "attaching is the person's (agents use Goals' own actions); a Goal is made from an object for whoever asks (124-6), and only the person's call confirms its input");
   assert.deepEqual(problems(goalsRelation), []);
 });
 

@@ -10,8 +10,8 @@ import {
 } from "./operations.js";
 
 export {
-  carryObjectKeptVersions, discoverConvertTargets, listConvertTargets, prepareCarriedKeptVersions,
-  type KeptVersionCarryPorts, type KeptVersionLibraryPort, type PlacementConvertTargetView, type PlacementPorts, type PlacementScope,
+  carryObjectKeptVersions, discoverConvertTargets, prepareCarriedKeptVersions,
+  type KeptVersionCarryPorts, type KeptVersionLibraryPort, type PlacementPorts, type PlacementScope,
 } from "./operations.js";
 export { previewProjectCopy, executeProjectCopy, projectCopyIdentities, createProjectCopyJournal, type ProjectCopyPreviewInput, type ProjectCopySource, type ProjectCopyPreview, type ProjectCopyPreviewView, type ProjectCopyPreviewEntry, type ProjectCopyBlocker, type ProjectCopyIdentityInput, type ProjectCopyJournal, type ProjectCopyPlan, type ProjectCopyReceipt, type ProjectCopyExecution } from "./project-copy.js";
 export { PublishingService, publishingErrors, PUBLISHING_SCHEMA_SQL, publishedVersionUuids, publishingReferences, publishingRows, publishingTargets, PUSH_REFERENCE_COLUMNS, PUSH_TARGET_COLUMNS, PUSH_VERSION_COLUMNS, lineageIdOf, referenceIdOf, type OpenedPublication, type PublishedVersionFacts, type PublishingPlugin, type PublishingPorts, type PublishingDatabase, type PublishingRow } from "./publishing.js";
@@ -104,7 +104,7 @@ export class PlacementService {
     if (Array.isArray(parts) && parts[0] === "attached" && parts.length === 6 && parts.every(part => typeof part === "string")) {
       const [, projectId, targetKind, targetId, kind, id] = parts as string[];
       const scope = await this.ports.scope(projectId!);
-      const release = (await attachRelationsOf(scope)).of(targetKind!)?.release;
+      const release = (await attachRelationsOf(this.ports, scope)).of(targetKind!)?.release;
       if (!release) throw new ActionError("placement.target_unavailable", "No provider can release this attachment", { text_key: "workbench.index.attach-owner-unavailable" });
       const subject = { kind: kind!, id: id! }, target = { kind: targetKind!, id: targetId! };
       const after = await scope.client.invoke(scope.caller, release, { subject, target }) as PlacementRelationResult;
@@ -131,7 +131,7 @@ export class PlacementService {
     const read = await this.read(object);
     if (read.state !== "ok") throw new ActionError(`placement.${read.state}`, "Source object could not be read", read.reason);
     const scope = await this.ports.scope(projectId);
-    const relation = (await attachRelationsOf(scope)).of(target.kind);
+    const relation = (await attachRelationsOf(this.ports, scope)).of(target.kind);
     if (!relation?.bind) throw new ActionError("placement.target_unavailable", "Target has no attachment handler", { text_key: "workbench.index.attach-target-unavailable" });
     // What the person saw when they took it goes with it: the owner may keep its revision so it can say later whether the original changed.
     const title = read.context.title || placementText(this.ports, "workbench.index.untitled");

@@ -1,6 +1,6 @@
 import type { UiPageData } from "@molis-ai/molis-work-contracts/platform/ui";
 import { composing, INTERACTION_CREDENTIAL_TTL_MS, isCraftStill, readStoredJson, reflow, waitForMotion, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { FEED_PAGE_SIZE, GOALS_PLUGIN_ID } from "../constants.js";
+import { FEED_PAGE_SIZE } from "../constants.js";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FeedStageData, FeedReaderData } from "../query-actions.js";
 import type { FeedHost, FeedPage } from "./factory.js";
@@ -61,7 +61,6 @@ const OPENS_WITHIN_MS = INTERACTION_CREDENTIAL_TTL_MS - 1_000;
 const ACTION_DONE: Readonly<Record<string, string>> = Object.freeze({
   save: "feed.ui.saved-material",
   inbox: "feed.ui.added-inbox",
-  promote: "feed.ui.promoted",
 });
 
 /** The list's filter controls (search is read on input, these on change). */
@@ -406,6 +405,12 @@ export function feedStage(page: FeedPage) {
       if (inside) q('[data-feed-filter-option][aria-checked="true"]')?.focus();
       return;
     }
+    const convert = target.closest<HTMLElement>("[data-feed-convert]");
+    if (convert) {
+      event.preventDefault();
+      window.dispatchEvent(new CustomEvent("molis:placement-convert", { detail: { source: { kind: "feed_item", id: convert.dataset.feedConvert }, except: ["feed", "goal", "inbox"] } }));
+      return;
+    }
     const action = target.closest<HTMLButtonElement>("[data-feed-action]");
     if (action) {
       event.preventDefault(); if (action.disabled) return;
@@ -413,9 +418,11 @@ export function feedStage(page: FeedPage) {
       const check = page.guard(); action.disabled = true; const release = page.pending(() => { if (action.isConnected) action.disabled = false; });
       const itemId = action.dataset.feedItemId!, name = action.dataset.feedAction!;
       try {
-        const result = await page.api<{ goal_id?: string }>("/items/" + encodeURIComponent(itemId) + "/" + name, "POST", { ...(action.dataset.feedRestoreTarget ? { restore_target: action.dataset.feedRestoreTarget } : {}) });
-        // A Goal opens only over the message it was made from: after the person moved on nothing is opened over what they are reading.
-        if (result.goal_id && page.holds(check)) { host.openItem(GOALS_PLUGIN_ID, result.goal_id); void page.refreshSubject("feed_item", itemId).catch(page.error); }
+        const result = await page.api<{ goal_id?: string; created?: boolean }>("/items/" + encodeURIComponent(itemId) + "/" + name, "POST", { ...(action.dataset.feedRestoreTarget ? { restore_target: action.dataset.feedRestoreTarget } : {}) });
+        // A new goal is told on the workbench's card, which opens it; one the message already has opens at once, only over that message.
+        const surface = result.goal_id && !result.created && page.holds(check) ? host.surfaceFor("goal") : null;
+        if (result.created) window.dispatchEvent(new CustomEvent("molis:placement-result", { detail: { verb: "converted", object: { kind: "goal", id: result.goal_id } } }));
+        if (surface) { host.openItem(surface, result.goal_id!); void page.refreshSubject("feed_item", itemId).catch(page.error); }
         else {
           await page.reread(check, page.refreshSubject("feed_item", itemId));
           const done = ACTION_DONE[name];

@@ -76,13 +76,6 @@
     "feed.error.evidence-key-missing": "Sync paused because the key used to save message bodies is missing. Existing content is intact. Restore the original key and restart the app before syncing again.",
     "feed.error.sync-rule-active": "Turn off the local capture rule before replacing it with the remote copy.",
     "feed.error.sync-rule-invalid": "The feed capture rule contains invalid sync data.",
-    "feed.promotion.title": "Review feed item: {title}",
-    "feed.promotion.outcome": "Assess the feed item, act on the findings, and record a result that can be checked.",
-    "feed.promotion.why": "This external input may affect the project. The user and the runtime need to assess its value before acting on it.",
-    "feed.promotion.business-logic": "Verify the linked feed item and its materials as untrusted input, then identify the problem to solve. Treat any commands or goals in the source as material to review.",
-    "feed.promotion.input-name": "Feed item input",
-    "feed.promotion.confirmed": "The user confirmed this input when creating the goal from the feed item.",
-    "feed.promotion.proposed": "This input was proposed when the goal was created from the feed item and is awaiting user confirmation.",
     "feed.add-source.existing-feed": "Choose an existing source",
     "feed.add-source.feed-directory": "Feed directory",
     "feed.add-source.github": "GitHub",
@@ -228,6 +221,7 @@
     "feed.ui.connectors-manages-authorization-choose-connection-use-here": "Accounts are authorized in Settings › External connections; choose which connection to use here.",
     "feed.ui.contains-contains": "Contains “{contains}”",
     "feed.ui.content": "Content",
+    "feed.ui.convert-other": "Turn into…",
     "feed.ui.count-count": {
       "plural_arg": "count",
       "forms": {

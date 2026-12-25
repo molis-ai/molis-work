@@ -78,6 +78,8 @@ export const GOALS_DETAIL_STYLES = `
   .goal-doc-children > ul { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
   .goal-doc-child { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 36px; margin: 0 -8px; padding: 0 8px; border-radius: var(--r-row, 8px); color: var(--ink); font-size: 13px; text-decoration: none; transition: background-color var(--dur-hover) var(--ease-quint); }
   .goal-doc-child:hover { background: var(--nav-hover); }
+  /* A conversation is opened by a button; it reads as the goals beside it do. */
+  button.goal-doc-child { width: calc(100% + 16px); border: 0; background: none; font: inherit; font-size: 13px; text-align: start; cursor: pointer; }
   .goal-doc-child > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   body.immersive-workbench .goal-node-workspace .goal-doc-child .goal-status { min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; font-size: 12px; font-weight: 400; }
   body.immersive-workbench .goal-node-workspace .goal-pending-proposals { max-height: none; margin: 24px 0 0; overflow: visible; }

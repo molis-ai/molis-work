@@ -437,7 +437,7 @@ export function createRender(options: Options) {
     if (!work || work.work_id !== session.curId) return;
     shownRound = round;
     if (!textOnly || !conversation.appendReply(work, round, stable)) conversation.renderRound(work, round, true);
-    if (!textOnly) { heardReply(work); info.paintSum(); }
+    if (!textOnly) { receipts.settle(thread, session.view); heardReply(work); info.paintSum(); }
     if (conversation.nearBottom()) conversation.scrollOwner()?.pin();
     else if (!session.unseen) { session.unseen = true; heading.paintJump(); }
   };

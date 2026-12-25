@@ -3,7 +3,7 @@ import { escapeHtml } from "../ui/html.js";
 import { BLOCK_TAG_PATTERN, HELD_CR } from "../rich-text/reading.js";
 import { mailHref, safeExternalHref } from "../ui/html.js";
 import { frameReading } from "../rich-text/reading.js";
-import { citationHtml, citationOf, type Citation } from "../ui/citations.js";
+import { citationHtml, citationOf, citedPositionsBy, type Citation } from "../ui/citations.js";
 import type { RichTextOptions } from "../rich-text.js";
 import type { UiFrameBlock } from "@molis-ai/molis-work-contracts/platform/ui";
 
@@ -110,3 +110,6 @@ export function richPlainText(value: string | null | undefined, maximumLength = 
 export function renderFrameReading(block: UiFrameBlock): string {
   return frameReading(block, renderRichText);
 }
+
+/** Which of `sources` these replies cite, by position: exactly the links `renderRichText` draws as markers. */
+export const citedPositions = citedPositionsBy(renderRichText);

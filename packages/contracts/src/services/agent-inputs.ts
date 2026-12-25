@@ -171,6 +171,8 @@ export interface AgentTurnSteer {
   original?: AgentInputOriginalText;
   /** received: taken, not yet in the context; applied: in the context; read: a kept reply was made with it (not compliance); unread: the round ended before that. */
   state: "received" | "applied" | "read" | "unread" | "withdrawn";
+  /** The model call whose kept reply was made with it, in the round that read it. A step that reply added carries the same id (`AgentBoardTask.added_in`). */
+  read_by?: string;
   /** The key it was sent under (`AGENT_INPUT_KEY_PATTERN`), so the page that sent it knows it here even when its answer was lost. */
   key?: string;
   /** The earlier input it is about (`AgentInputSend.about`), as the ledger keeps it. */

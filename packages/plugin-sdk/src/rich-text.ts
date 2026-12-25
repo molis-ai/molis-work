@@ -5,7 +5,7 @@ import { parseEvents, TangledMarkdownError, type MarkdownEvents } from "./rich-t
 import { settledHtml } from "./rich-text/raw-html.js";
 import type { UiFrameBlock } from "@molis-ai/molis-work-contracts/platform/ui";
 import { escapeHtml, mailHref, safeExternalHref } from "./ui/html.js";
-import { citationHtml, citationOf, type CitationSource } from "./ui/citations.js";
+import { citationHtml, citationOf, citedPositionsBy, type CitationSource } from "./ui/citations.js";
 import sanitizeHtml from "sanitize-html";
 import { CONTENT_TAGS as ALLOWED_TAGS, NON_TEXT_TAGS } from "./browser.js";
 
@@ -280,3 +280,6 @@ export function richPlainText(
 export function renderFrameReading(block: UiFrameBlock): string {
   return frameReading(block, renderRichText);
 }
+
+/** Which of `sources` these replies cite, by position: exactly the links `renderRichText` draws as markers. */
+export const citedPositions = citedPositionsBy(renderRichText);

@@ -10,7 +10,9 @@ import {
   withPluginGroups,
   withSidePane,
 } from "../../tab-workspace-ops.js";
+import { workspaceFrom } from "../../tab-workspace-opening.js";
 import { UNAVAILABLE_STAGE } from "../../unavailable-plugin-stage.js";
+import { takeOpening } from "../first-task.js";
 import { filesOf } from "../contextual/carry-source.js";
 import { createClones, createPluginGroups } from "./pane-clones.js";
 import { openedPluginRecord } from "./pane-messages.js";
@@ -82,6 +84,13 @@ function restoreWorkspaceLayout(
       workspace.state = ops.create();
       workspace.tabHistory.clear();
       sessionStorage.removeItem(historyKey);
+    }
+    // A project just made from a saved setup stands as that one did, once; from then on it is the person's own layout (118-4).
+    const opening = saved || workspace.currentWorkItemId ? null : takeOpening(workspace.host.getProjectId());
+    const stands = opening && workspaceFrom(opening, offeredPlugin, (plugin) => ops.pluginTitle(plugin));
+    if (stands) {
+      workspace.state = ops.normalizeLayout({ ...ops.create(), ...stands });
+      workspace.pluginRequestedOnLoad = true;
     }
   } catch {
     /* Ignore unavailable or corrupt persisted tab layout. */

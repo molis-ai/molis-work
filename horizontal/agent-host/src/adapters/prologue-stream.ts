@@ -1,6 +1,6 @@
 import { commandLine } from "./prologue-common.js";
 import { DELEGATION_TOOLS } from "../gateway-prompts.js";
-import { answeredWords } from "./prologue-questions.js";
+import { answeredWords, takenUpAnswer } from "./prologue-questions.js";
 import { roundMaterialReads, applyMemoryContext, applyMemoryRecalled, askedOf, closeAwaitingApproval, closeInterruptedPrologueStream, closeReasoning, closeSleep, closeStreaming, closeStreamingText, failureOf, noteSkill, rememberOffer, replaceActivity, runtimeStopCategory, updateUsage, USAGE_HANDLERS, waitForApproval, type ApprovalCallReader } from "./prologue-stream-helpers.js";
 import type { CapabilityWords, StepSubjects } from "./prologue-stream-helpers.js";
 import type { AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -484,14 +484,16 @@ function applyPrompt(state: PrologueStreamState, event: PrologueEvent, at: strin
   // An input of the Host's is kept as what people may see of it, never the wording the model read. An event that did not come through
   // the Host's projection (a record read without its session's index) shows no more than the event itself proves.
   const host = prompt.role === "user" && prompt.source === "app" ? prompt.shown ?? shownHostInput(prompt) : undefined;
-  if (prompt.text === "" && !(prompt.source === "peer" && prompt.notice) && !host) return false;
+  // So is an answer kept for this round, which the runtime hands the model with its question: it stands as it was given, and one the person did not give is nobody's word here.
+  const answer = prompt.role === "user" ? takenUpAnswer(prompt) : undefined;
+  if (answer === null || prompt.text === "" && !(prompt.source === "peer" && prompt.notice) && !host) return false;
   closeStreaming(state);
   const report = prompt.source === "peer" && prompt.reportedChild && childCallId(prompt.reportedChild);
   state.turns.push({
     ...(report && state.activity.some(item => item.name === "subagent" && item.call_id === report) ? { report_for: report } : {}),
     turn_id: `${prompt.role}-${state.turns.length + 1}`,
     kind: prompt.role === "system" ? "system" : prompt.source === "app" || prompt.source === "peer" ? "notice" : "user",
-    text: prompt.text,
+    text: answer ?? prompt.text,
     ...host,
     ...(prompt.source === "peer" && !prompt.text && prompt.notice ? { notice: prompt.notice, ...(prompt.selfUpdate ? { self_update: true as const } : {}) } : {}),
     at,

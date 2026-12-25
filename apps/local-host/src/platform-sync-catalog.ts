@@ -118,7 +118,7 @@ export const PLATFORM_SYNC_COLLECTIONS: readonly PlatformSyncCollection[] = [
   personalConfiguration("surfaces", "surfaces", "Surface compositions and layouts", "workbench.settings-sync.collection.surfaces"),
   personalConfiguration("home-layouts", "home_layouts", "My home layout", "workbench.settings-sync.collection.home-layouts"),
   personalConfiguration("prompt-overrides", "prompt_overrides", "My prompt overrides", "workbench.settings-sync.collection.prompt-overrides"),
-  personalConfiguration("blueprints", "blueprints", "Personal blueprint drafts", "workbench.settings-sync.collection.blueprints"),
+  personalConfiguration("blueprints", "blueprints", "My saved setups and scene drafts", "workbench.settings-sync.collection.blueprints"),
   personalConfiguration("judgment-rules", "judgment_rules", "Personal judgment rules", "workbench.settings-sync.collection.judgment-rules"),
   personalConfiguration("person-settings", "person_settings", "Portable plugin preferences", "workbench.settings-sync.collection.person-settings"),
   { owner: "attention", store: "attention", title: "Attention items and history", title_key: "workbench.settings-sync.collection.attention", selection: attentionSyncSelection },

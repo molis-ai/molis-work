@@ -8,7 +8,7 @@ import { homeBinding, hostLog } from "@molis-ai/molis-work-host-base";
 import { takenFor } from "@molis-ai/molis-work-service-agent-host";
 import { withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 import { assistantErrors, assistantFailureWords } from "./assistant-errors.js";
-import { executorProviders, WorkExecutor, type ExecutorControl } from "../work-executor.js";
+import { executorProviders, TO_CONTROL, WorkExecutor, type ExecutorControl } from "../work-executor.js";
 import { handing, handingPlugin } from "./assistant-handed.js";
 import { HOSTED_STATE } from "./assistant-hosted.js";
 import { stateOf } from "./assistant-present.js";
@@ -236,7 +236,7 @@ export class ExecutorHandedWorks {
   }
 
   async #look(project: LocalHostProjectReference, handed: Kept, control?: ExecutorControl): Promise<Found> {
-    const executor = await WorkExecutor.bind(this.ports.person(project), handed.executor, control);
+    const executor = await WorkExecutor.bind(this.ports.person(project), handed.executor, control, TO_CONTROL);
     const { runs, recovery } = await executor.read(handed.session_id, READ_ROUNDS).catch(deleted), from = runs.findIndex(run => run.ref.run_id === handed.run_id), last = runs.at(-1);
     const conversation = last && await this.ports.conversation(project, handed.executor, last.ref.session_id, handed.run_id!), own = conversation ? conversation.started === handed.run_id : from === runs.length - 1;
     // It can be further back than is read, with nothing but what came of it since.

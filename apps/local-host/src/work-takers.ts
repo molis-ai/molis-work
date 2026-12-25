@@ -1,5 +1,5 @@
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { bindActionClient, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, requireSynchronous, type ActionCallContext, type WorkExecutorRole } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { currentPluginInvocation, outsidePluginAction, workBehind } from "@molis-ai/molis-work-plugin-runtime";
 import type { DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
@@ -7,7 +7,7 @@ import { homeAgentDefinitions } from "./agent-definitions/instructions.js";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
 import { startPartitionPeer } from "./partition-plugin-hosts.js";
 import type { HostPersonEntry } from "./project-host-ports.js";
-import { knownExecutors, WorkExecutor } from "./work-executor.js";
+import { knownExecutors, TO_CONTROL, WorkExecutor } from "./work-executor.js";
 
 /** The Host as the takers of its projects are reached: the person's own entry, and which project a space is. */
 export interface WorkTakerPorts {
@@ -30,9 +30,9 @@ export function workTakers({ localHost, homeDirectory, project }: WorkTakerPorts
   };
   const awake = (space: string, plugin_id: string) => outsidePluginAction(() => startPartitionPeer(homeDirectory, space, plugin_id));
   /** That plugin found again, and up for the call: with the project closed it may be asleep. Why it cannot be had is said by looking for it. */
-  const there = async <T>(space: string, plugin_id: string, ask: (executor: WorkExecutor, as: Awaited<ReturnType<typeof person>>) => Promise<T>): Promise<T> => {
+  const there = async <T>(space: string, plugin_id: string, ask: (executor: WorkExecutor, as: Awaited<ReturnType<typeof person>>) => Promise<T>, needs?: readonly WorkExecutorRole[]): Promise<T> => {
     const up = await awake(space, plugin_id).catch(() => undefined);
-    try { const as = await person(space); return await ask(await WorkExecutor.bind(as.client(), plugin_id), as); } finally { up?.release(); }
+    try { const as = await person(space); return await ask(await WorkExecutor.bind(as.client(), plugin_id, undefined, needs), as); } finally { up?.release(); }
   };
   const during = (check: () => void) => ({ beforeEffect: async () => check(), assert_authority_current: check });
   return {
@@ -62,7 +62,7 @@ export function workTakers({ localHost, homeDirectory, project }: WorkTakerPorts
       return { run_id: await new WorkExecutor(client(as), taker, during(check)).start(session_id, { text: task }, [], resume_answer,
         brought && { material_id: "handed-over", title: only!.title, ...fencedMaterialText(brought) }, caller_tells) };
     }),
-    read: (space, { plugin_id, session_id }) => there(space, plugin_id, executor => executor.read(session_id, 1)),
-    control: (space, { plugin_id, session_id }, run_id, control, check) => there(space, plugin_id, async ({ provider }, { client }) => { await new WorkExecutor(client(), provider, during(check)).control(session_id, run_id, control); }),
+    read: (space, { plugin_id, session_id }) => there(space, plugin_id, executor => executor.read(session_id, 1), TO_CONTROL),
+    control: (space, { plugin_id, session_id }, run_id, control, check) => there(space, plugin_id, async ({ provider }, { client }) => { await new WorkExecutor(client(), provider, during(check)).control(session_id, run_id, control); }, TO_CONTROL),
   };
 }

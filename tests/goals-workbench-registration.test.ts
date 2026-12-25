@@ -4,6 +4,7 @@ import { compactClientScript } from "../scripts/client-literals.mjs";
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { HOST_ASSISTANT_WORK_CHANGED_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { readFileSync } from "node:fs";
 import { registration, workbench } from "@molis-ai/molis-work-plugin-goals/registration";
 import { workbenchClientSource,
@@ -47,10 +48,10 @@ test("RAC-2091 and APR-19 project rule settings use the shared authorization sty
 });
 
 test("RAC-2092 PCL-01 SLIM-06 Goals runs in an opaque srcdoc frame via clientFactory with zero shell pageClient", () => {
-  // SLIM-20: both mounted views refresh on return and receive changes through the shell's push subscription.
-  for (const id of ["stage", "tree"]) {
-    assert.deepEqual(registration.manifest.ui?.views?.find(view => view.view_id === id)?.refresh, { revalidate_on_visible: true });
-  }
+  // SLIM-20: both mounted views refresh on return and receive changes through the shell's push subscription. The open Goal also says how the
+  // conversations that worked on it stand (120-3), so its view hears when one of them moves on.
+  const refreshOf = (id: string) => registration.manifest.ui?.views?.find(view => view.view_id === id)?.refresh;
+  assert.deepEqual([refreshOf("stage"), refreshOf("tree")], [{ revalidate_on_visible: true, triggers: [HOST_ASSISTANT_WORK_CHANGED_EVENT] }, { revalidate_on_visible: true }]);
   const script = workbenchClientSource(), client = goals.clientFactory!;
   assert.ok(client instanceof URL);
   const [entry] = goals.contributions!;

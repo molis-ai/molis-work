@@ -44,7 +44,7 @@ import {
 } from "./runtime-rules.js";
 import { NativePluginExecutor } from "./services.js";
 
-export { registerPluginOffHere } from "./action-provider.js";
+export { registerPluginOffHere, type PluginHostAnswers } from "./action-provider.js";
 export type { PluginServicePermits, PluginServiceUse } from "./activation-jobs.js";
 export { pluginHoldsNow, requirePluginReadGrant } from "./activation-jobs.js";
 export { holdsInstalledEdition, UNINSTALL_PENDING, type UninstallOptions } from "./install-rules.js";

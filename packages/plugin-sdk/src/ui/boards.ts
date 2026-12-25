@@ -168,6 +168,14 @@ export function conversationTaskProgress(tasks: readonly AgentBoardTask[]) {
 }
 
 /**
+ * The steps the AI added to its list in the very reply that first read these words: the round that read them, and their receipt's
+ * `read_by`. Nothing else is said to come of them. The model works on while it reads, so what it changed in the same reply is as often as
+ * not what it was already doing (120-3, measured).
+ */
+export const stepsAddedOn = (run_id: string | undefined, read_by: string | undefined, tasks: readonly AgentBoardTask[]): readonly AgentBoardTask[] =>
+  run_id && read_by ? tasks.filter(({ added_in }) => added_in?.run_id === run_id && added_in.model_call_id === read_by) : [];
+
+/**
  * The board's lines, in the board's order with each task under its parent. A part that nobody but this conversation holds is a
  * stage: while something in it is under way it says how many of its tasks are done out of those still to be done (a skipped
  * one is neither), and only there. A task under way says how long it has run; one that waits, failed, is held, is being
@@ -182,6 +190,8 @@ export function conversationTaskLines(view: AgentConversationBoardView, options:
   readonly current?: string;
   /** The person's hand, where the page takes changes: a step nobody has begun then opens its changes under it. */
   readonly hand?: BoardHand;
+  /** The words a step was added on, said whole (「来自补充『…』」), where the page has them: with the step's name, and under it while it is open. */
+  readonly source?: (task: AgentBoardTask) => string | undefined;
 }): TaskLine[] {
   const below = new Map<string | undefined, AgentBoardTask[]>();
   const known = new Set(view.tasks.map(task => task.id));
@@ -201,11 +211,15 @@ export function conversationTaskLines(view: AgentConversationBoardView, options:
       if (total && children.some(taskIsLive)) note = `${counts.done}/${total}`;
     } else if (task.state === "running" && task.started_at_ms !== undefined) note = options.words.elapsed(Math.max(0, options.now - task.started_at_ms));
     else if (SPOKEN.has(task.state)) note = options.words.states[task.state];
+    const source = options.source?.(task), current = task.id === options.current;
+    const under = (depth: number) => (source ? `<button type="button" class="mw-task-source" data-task="${escapeHtml(task.id)}/source" data-task-source="${escapeHtml(task.id)}"${depth ? ` style="--depth:${depth}"` : ""} title="${escapeHtml(source)}"><span>${escapeHtml(source)}</span></button>` : "")
+      + (open ? renderStepChange(task, view.tasks, depth, options.hand!.words) : "");
+    const attrs = { ...(changes ? { "data-step-change": task.attempt || task.returned_by ? "also" : "", "aria-expanded": String(open) } : {}), ...(source ? { title: `${task.title}\n${source}` } : {}) };
     return {
       id: task.id, name: task.title, state: task.state, stateLabel: options.words.states[task.state],
       ...(worker ? { worker } : {}), ...(note ? { note } : {}), ...(stage ? { phase: true } : {}),
-      ...(task.id === options.current ? { current: true } : {}),
-      ...(changes ? { attrs: { "data-step-change": task.attempt || task.returned_by ? "also" : "", "aria-expanded": String(open) } } : {}), ...(open ? { below: (depth: number) => renderStepChange(task, view.tasks, depth, options.hand!.words) } : {}),
+      ...(current ? { current: true } : {}),
+      ...(Object.keys(attrs).length ? { attrs } : {}), ...(open || current && source ? { below: under } : {}),
       opens: changes || !stage && (task.attempt !== undefined || task.returned_by !== undefined || task.state === "waiting" || task.holder?.kind === "external" || task.holder?.kind === "job" && task.holder.open !== undefined),
       ...(children.length ? { children } : {}),
     };
@@ -462,7 +476,8 @@ export interface MwSubtaskConversationView {
   /** Exact execution reference / expected generation, opaque to the component. The owner rejects stale writes. */
   readonly binding: string;
   readonly title: string;
-  readonly parent: MwSubtaskLink;
+  /** Whose sub-task it is. Absent for a conversation of its own: there is nothing above it to go back to. */
+  readonly parent?: MwSubtaskLink;
   readonly status: { readonly state: StateRingState; readonly label: string };
   readonly summary?: string;
   readonly messages: readonly MwSubtaskMessage[];
@@ -498,13 +513,13 @@ export function subtaskAction(action: MwSubtaskAction): string {
 }
 
 export function subtaskHeader(view: MwSubtaskConversationView | undefined, labels: MwSubtaskConversationLabels): string {
-  return `${renderButton({ label: labels.back, icon: "chevron-left", iconOnly: true, variant: "ghost", size: "sm", attrs: { "data-subtask-back": true } })}`
+  return (view && !view.parent ? "" : renderButton({ label: labels.back, icon: "chevron-left", iconOnly: true, variant: "ghost", size: "sm", attrs: { "data-subtask-back": true } }))
     + `<strong title="${escapeHtml(view?.title ?? labels.loading)}">${escapeHtml(view?.title ?? labels.loading)}</strong>`
     + renderButton({ label: labels.close, icon: "x", iconOnly: true, variant: "ghost", size: "sm", attrs: { "data-subtask-close": true } });
 }
 
 export function subtaskContext(view: MwSubtaskConversationView): string {
-  return `<span class="mw-subtask__parent">${renderButton({ label: view.parent.title, variant: "link", size: "sm", attrs: { "data-subtask-back": true, title: view.parent.title } })}</span>`
+  return (view.parent ? `<span class="mw-subtask__parent">${renderButton({ label: view.parent.title, variant: "link", size: "sm", attrs: { "data-subtask-back": true, title: view.parent.title } })}</span>` : "")
     + `<span class="mw-subtask__controls">${(view.actions ?? []).map(subtaskAction).join("")}</span>`;
 }
 

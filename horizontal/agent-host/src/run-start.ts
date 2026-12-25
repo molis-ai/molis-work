@@ -648,7 +648,7 @@ export function subagentExecution(given: AgentStartAuthority, runtimeId: string,
       // It looks up what is kept as its parent does and keeps nothing: the Assistant gives its own look-up, a plugin's is the memory action under
       // the parent's recipe. A child that goes on after that is gone still has the tool, which then refuses.
       const tools = granted.memory ?? (authority.space && memory ? await roundMemory(withinCharacter(await authority.actions(runtimeId, { session, memory, context, ...forWork }), parent.character), owner.project_id || null) : undefined);
-      const kept = tools && (lookups?.through(tools) ?? tools);
+      const kept = tools && (lookups?.through(tools, "sub-task") ?? tools);
       // A child's gateway requests changes only where both it and its parent may (C-11: narrowing only, its own folder notwithstanding).
       return { operate: role.execution === "operate" && parent.execution === "operate", client: {
         discover: () => discover.call(granted), invoke: (...args) => invoke.call(granted, ...args),

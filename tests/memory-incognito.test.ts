@@ -89,6 +89,34 @@ test("it goes on where the conversation does: in a new session of it, in a branc
   assert.deepEqual([quiet(), await kept("later"), await kept("helper")], [["there", "helper"], "written", "refused"], "and one another plugin took may be kept out alone");
 });
 
+test("the conversation it was taken from deleted, that one's choice holds here until this one is chosen for again; a branch takes what both had", { timeout: 60_000 }, async t => {
+  // "there" was taken from "first", and that from "zero"; "branch" is one of "there".
+  const at: Record<string, string[][]> = { zero: [["zero"]], first: [["first"], ["zero"]], there: [["there"], ["first"], ["zero"]], branch: [["branch", "there", "first", "zero"]] };
+  const env = await memoryServiceHome(t, { projects: [PROJECT], projectTitle: async () => "Q4 plan", answersTo: id => at[id] }), service = await env.open();
+  const set = (id: string, incognito: boolean, no_earlier = false) => service.saveConversation(person, id, { incognito, no_earlier }), of = (id: string) => service.conversation(person.actor_id, id);
+  const during = () => new Date(Date.now() - 1).toISOString(), wait = () => new Promise(resolve => setTimeout(resolve, 5));
+  set("there", true); set("there", false); await wait();
+  set("first", true, true); set("zero", true);
+  const quiet = { incognito: true, no_earlier: true };
+  assert.deepEqual([of("there"), of("branch")], [quiet, quiet]);
+  at.there = [["there", "first", "zero"]];
+  assert.deepEqual(of("there"), quiet, "an older choice here takes the place of neither");
+  await wait(); const said_at = during(); set("there", false);
+  assert.deepEqual([of("there").incognito, service.keeps(talking("there", { said_at })), service.keeps(talking("there", { said_at: new Date(Date.now() + 1).toISOString() }))], [false, false, true]);
+  assert.deepEqual(of("branch").incognito, false, "a branch goes by what it came from");
+});
+
+test("moved to another conversation, when it was turned off goes along: what was said before is not kept there either", { timeout: 60_000 }, async t => {
+  const { service } = await home(t), later = () => new Date(Date.now() + 1000).toISOString(), state = (id: string) => service.conversationState(person.actor_id, id);
+  service.saveConversation(person, "talk", { incognito: true, no_earlier: false });
+  service.saveConversation(person, "talk", { incognito: false, no_earlier: false });
+  const { ended_at } = state("talk"); assert.ok(ended_at);
+  service.saveConversation(person, "moved", state("talk"));
+  assert.deepEqual([state("moved").ended_at, service.keeps(talking("moved")), service.keeps(talking("moved", { said_at: later() }))], [ended_at, false, true]);
+  service.saveConversation(person, "fresh", state("nothing-chosen"));
+  assert.equal(service.keeps(talking("fresh")), true, "with nothing ever chosen nothing goes along");
+});
+
 test("turned off, what an AI asks to keep says when the person said it: from before, or with no saying when, it is not kept", { timeout: 60_000 }, async t => {
   const { service } = await home(t), text = "我在面试别的公司", said = { text, said: text }, quiet = talking("quiet"), options = { originals: [text] };
   service.saveConversation(person, "quiet", { incognito: true, no_earlier: false });
@@ -200,6 +228,38 @@ test("what it hands out, and the new chat it goes on in, are in it too", { timeo
   assert.deepEqual((await f.call<AssistantWorkView>(project, `/api/assistant/works/${next.body.work_id}`)).body.remembering, choice);
 });
 
+// The brief is the AI's: what the person said in 无痕 may be in it, and that is no message of theirs from afterwards.
+test("a part handed out once it is off keeps nothing its brief repeats from before; what the person said since is kept as they said it", { timeout: 180_000 }, async t => {
+  const SAID = "我在面试别的公司", SINCE = "周报先写风险", told: string[] = []; let member = "", looks = 0;
+  const f = await codingProductHost(t, request => {
+    if (!request.tools?.length) return cogniaModelResponse("{}");
+    const messages = JSON.stringify(request.messages);
+    if (messages.includes("CHECK_THE_NOTICE") && !messages.includes("HAND_IT_OUT")) {
+      if (messages.includes('"tool_result"')) told.push(JSON.stringify(request.messages.at(-1)));
+      const text = [SAID, SINCE][looks++];
+      return text ? cogniaScriptedResponse({ name: "remember", input: { text, said: text } }) : cogniaModelResponse("看过了。");
+    }
+    if (!messages.includes("HAND_IT_OUT")) return cogniaModelResponse("好的。");
+    const step = messages.split('"tool_use"').length;
+    if (step === 1) return cogniaScriptedResponse({ name: "board-open", input: { id: "notice", title: "看通知", onFailure: "block-for-human" } });
+    if (step === 2) return cogniaScriptedResponse({ name: "delegate-work", input: { title: "通知", brief: `CHECK_THE_NOTICE：${SAID}；${SINCE}`, acceptance: "看过", role: member } });
+    return cogniaModelResponse("在看了。");
+  }, { memoryExtractAside: true }), project = f.project.project_id, people = openCharacters(f.home, LOCAL_PERSON_ACTOR_ID);
+  member = `project:${people.service.roles.addMember(project, people.service.create({ title: "校对", instructions: "逐行看。", host_tools: ["read-file"] }).character_id).current.member_id}`; people.close();
+  const { session } = (await f.call<{ session: { session_id: string } }>(project, `/api/plugins/${CODING}/sessions`, {})).body, at = `/api/memory/sessions/coding/${CODING}/${session.session_id}`;
+  const choose = async (incognito: boolean) => { const { status, body } = await f.call(project, at + "/conversation", { incognito }); assert.equal(status, 200, JSON.stringify(body)); };
+  const say = async (task: string) => {
+    const started = await f.call<{ run: { ref: AgentRunRef } }>(project, `/api/plugins/${CODING}/sessions/${session.session_id}/runs`, { task, intent: "execute", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model",
+      original_input: { input_id: randomUUID(), text: task } });
+    assert.equal(started.status, 200, JSON.stringify(started.body)); assert.equal((await f.ended(started.body.run.ref)).phase, "completed");
+  };
+  await say("先看看"); await choose(true); await say(SAID); await choose(false);
+  await say(`HAND_IT_OUT ${SINCE}`);
+  for (const end = Date.now() + 60_000; told.length < 2 && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(told.length, 2); assert.match(told[0]!, /made this conversation incognito/); assert.doesNotMatch(told[1]!, /made this conversation incognito/);
+  assert.deepEqual((await memoryHostFor(f.host)!.service.candidates({ ...person, project_id: project })).map(one => one.text), [SINCE]);
+});
+
 test("a part Coding hands to a role is in it with the conversation: nothing kept from it, nothing from before given to it, also when chosen while the part works", { timeout: 180_000 }, async t => {
   const told: string[] = [], turns: string[][] = []; let member = "", quiet = async () => {};
   const f = await codingProductHost(t, async request => {
@@ -226,7 +286,7 @@ test("a part Coding hands to a role is in it with the conversation: nothing kept
   assert.deepEqual([(await f.web.get<MemoryBoard>("/api/memory/board")).rows.map(row => row.text), await memoryHostFor(f.host)!.service.candidates({ ...person, project_id: project })], [["回答先给结论"], []]);
 });
 
-for (const carrier of ["assistant", "coding"] as const) test(`said to ${carrier} while it was on, it is not kept when asked for afterwards; said again, it is`, { timeout: 150_000 }, async t => {
+for (const carrier of ["assistant", "coding", "the assistant, then Coding took over,"] as const) test(`said to ${carrier} while it was on, it is not kept when asked for afterwards; said again, it is`, { timeout: 150_000 }, async t => {
   const SAID = "我在面试别的公司", AGAIN = "记住：周报先写风险", told: string[] = []; let ask: { text: string; said: string } | undefined, offered: string[] = [];
   const f = await codingProductHost(t, request => {
     const names = (request.tools ?? []).map(tool => tool.name);
@@ -240,6 +300,8 @@ for (const carrier of ["assistant", "coding"] as const) test(`said to ${carrier}
   const send = async (body: object) => { const sent = await f.call<AssistantSendResult>(project, "/api/assistant/send", { request_id: randomUUID(), scope: project, ...body }); assert.equal(sent.status, 200, JSON.stringify(sent.body)); await finished(f, sent.body.work.work_id); return sent.body.work.work_id; };
   const work_id = await send({ text: SAID, remembering: { incognito: true }, ...(carrier === "coding" ? { executor: { kind: "plugin", plugin_id: CODING }, mode: "discuss" } : {}) });
   assert.equal((await f.call(project, `/api/assistant/works/${work_id}/remembering`, { incognito: false })).status, 200);
+  // What goes over to Coding has the earlier words in it.
+  if (carrier.includes("took over")) assert.equal((await f.call(project, `/api/assistant/works/${work_id}/handover`, { to: { kind: "plugin", plugin_id: CODING }, mode: "discuss" })).status, 200);
   const waiting = async () => (await memoryHostFor(f.host)!.service.candidates({ ...person, project_id: project })).map(one => one.text), kept = async () => (await f.web.get<MemoryBoard>("/api/memory/board")).rows.map(row => row.text);
   ask = { text: SAID, said: SAID };
   await send({ work_id, text: "帮我看看今天的安排" });

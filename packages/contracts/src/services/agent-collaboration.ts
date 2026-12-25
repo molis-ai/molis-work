@@ -296,7 +296,7 @@ export interface AgentHandedFrom {
   taken_as?: string;
   /**
    * What that conversation answered to then, by the ids of `AgentHandoutsPort.answersTo`: once it is deleted, what was chosen for it holds here
-   * until this one is chosen for, and while it cannot be told of it holds beside this one's.
+   * until this one is chosen for again, and while it cannot be told of it holds beside this one's.
    */
   answers_to?: readonly string[];
 }

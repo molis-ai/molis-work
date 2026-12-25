@@ -217,7 +217,8 @@ export function createMemoryErase(ports: {
   record(caller: MemoryCaller, target: Located | null, original: MemoryPurgeTarget): MemoryChangeRecord;
 }) {
   const facts = (original: Located, rewrite: (text: string) => string): MemoryMetaRecord =>
-    ({ ...original.meta, evidence: original.meta.evidence.map(item => item.text === undefined ? item : { ...item, text: rewrite(item.text) }) });
+    ({ ...original.meta, applies: { ...original.meta.applies, ...(original.meta.applies.task === undefined ? {} : { task: rewrite(original.meta.applies.task) }) },
+      evidence: original.meta.evidence.map(item => item.text === undefined ? item : { ...item, text: rewrite(item.text) }) });
   /** The copy an earlier erase of this memory saved before it stopped: asked for anew, it is taken instead of a second one. */
   const savedBefore = async (caller: MemoryCaller, original: Located, rewrite: (text: string) => string): Promise<Located | undefined> =>
     (await ports.scopes.located(caller, { deciding: true })).find(item => item.entry.memory_id !== original.entry.memory_id && item.entry.text === rewrite(original.entry.text)

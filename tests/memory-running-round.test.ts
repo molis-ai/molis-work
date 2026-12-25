@@ -10,6 +10,7 @@ import { grantMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { memoryServiceHome } from "./fixtures/memory-service-home.js";
+import { roundLookups } from "../horizontal/agent-host/dist/rounds/memory.js";
 import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 
 // MR-20, MR-24: what the person closes or forgets while a round runs is out of its next model request, and the round goes on to its answer.
@@ -107,6 +108,16 @@ test("a helper that outlives its round is held to what it looked up, also once t
   }
   // What the look-up answered, not what a round is given as it starts.
   assert.deepEqual(child.map(one => looked(one)), [false, true], "nothing was sent after it was forgotten");
+});
+
+test("words taken out in the round itself do not stop it, and what is left of them is asked for from then on; a sub-task that looked them up has them still", async () => {
+  const asked: (readonly string[])[] = [], call = {} as never, tools = { list: async () => ({ items: [] }), erase: async () => ({ erased: true, memory_id: "copy", text: "口令 ••••" }) };
+  const lookups = roundLookups(ids => { asked.push([...ids].sort()); }), own = lookups.through(tools), child = lookups.through(tools, "sub-task");
+  lookups.assertCurrent(); assert.deepEqual(asked, []);
+  own.shown!(["password", "other"]); await own.erase!({ memory_id: "password", passage: "2580" }, call); lookups.assertCurrent();
+  child.shown!(["password"]); lookups.assertCurrent();
+  await own.erase!({ memory_id: "password", passage: "2580" }, call); lookups.assertCurrent();
+  assert.deepEqual(asked, [["copy", "other"], ["copy", "other", "password"], ["copy", "other", "password"]]);
 });
 
 test("what a round looked up stands until the person takes it back from this reader; words they changed, and what the AI switched off, do not stop it", async t => {

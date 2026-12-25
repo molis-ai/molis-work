@@ -1,9 +1,11 @@
 import { memoryStorePlace, type AgentMemoryTools, type AgentMemoryExecutionControl, type AgentMemorySourceSnapshot, type AgentMemoryRecallFact, type AgentRuntimeAdapter, type AgentRunView, type AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { findSubjectReader, ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type AssistantMemory, type AssistantMemoryCandidate, type AssistantContextSnapshot, type AssistantMemoryChange, type AssistantRound, type AssistantRoundMemory, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import { AssistantStore, type StoredWork, ASSISTANT_STORE_NAME, assistantWorkForSession } from "./assistant-store.js";
+import { setTimeout } from "node:timers/promises";
+import { AssistantStore, type StoredWork, ASSISTANT_STORE_NAME, assistantWorkCarriedIn, assistantWorkForSession } from "./assistant-store.js";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { assistantActionContext } from "./assistant-round-actions.js";
+import type { MemoryConversationState } from "@molis-ai/molis-work-service-memory";
 import { MEMORY_EVERYWHERE, memoryLine, type MemoryConversation, type MemoryItem, type MemoryCandidate } from "@molis-ai/molis-work-contracts/services/memory";
 import { type MemoryCaller, type MemoryService, formationAllowed, memoryDuplicateState, memoryErrors, spaceOf, switchesOf, theirMessage, usedIn, type MemoryServicePorts } from "@molis-ai/molis-work-service-memory";
 import { lastSaid, memoryInputSnapshots, memoryInputSource } from "../memory/memory-plugin-scene.js";
@@ -86,8 +88,14 @@ export class AssistantMemoryBridge {
 
   /** 无痕 of a work, as its conversation has it, and before there is one as it will. */
   remembering(work: StoredWork): MemoryConversation | undefined {
+    const state = this.rememberingState(work);
+    return state && { incognito: state.incognito, no_earlier: state.no_earlier };
+  }
+
+  /** As it goes along when another conversation carries the work on: with when 无痕 was last turned off, since what was said before goes along too. */
+  rememberingState(work: StoredWork): MemoryConversationState | undefined {
     const memory = work.reply_target ? undefined : this.ports.memory?.(), id = this.conversationOf(work);
-    return memory && (work.remembering ?? (id ? memory.conversation(this.actorId, id) : { incognito: false, no_earlier: false }));
+    return memory && (work.remembering ?? (id ? memory.conversationState(this.actorId, id) : { incognito: false, no_earlier: false }));
   }
 
   /** The person's choice, kept on the conversation that carries the work, and until there is one with the work. */
@@ -95,7 +103,12 @@ export class AssistantMemoryBridge {
     const work = this.store.get(this.actorId, workId), choice = asked as Partial<MemoryConversation> | null;
     if (!choice || typeof choice.incognito !== "boolean" || choice.no_earlier !== undefined && typeof choice.no_earlier !== "boolean" || !this.remembering(work))
       throw assistantErrors.invalid("This work has no such choice", { key: "common.error.invalid" });
-    const next: MemoryConversation = { incognito: choice.incognito, no_earlier: choice.incognito && choice.no_earlier === true }, id = this.conversationOf(work);
+    const { incognito } = choice, before = work.remembering, ended_at = incognito ? undefined : before?.incognito ? new Date().toISOString() : before?.ended_at;
+    this.keepRemembering(workId, { incognito, no_earlier: incognito && choice.no_earlier === true, ...(ended_at ? { ended_at } : {}) });
+  }
+
+  keepRemembering(workId: string, next: MemoryConversationState): void {
+    const id = this.conversationOf(this.store.get(this.actorId, workId));
     if (id) this.memory().saveConversation({ actor_id: this.actorId, project_id: null, consumer: "ui", person: true }, id, next);
     this.store.update(this.actorId, workId, null, { remembering: id ? undefined : next }, false);
   }
@@ -105,7 +118,7 @@ export class AssistantMemoryBridge {
     const { executor, remembering } = this.store.get(this.actorId, workId);
     if (executor.kind !== "plugin") return;
     if (!executor.runtime_session_id) this.store.update(this.actorId, workId, null, { executor: { ...executor, runtime_session_id: conversationId } }, false);
-    if (remembering) this.setRemembering(workId, remembering);
+    if (remembering) this.keepRemembering(workId, remembering);
   }
 
   /** The round's memory tools (see assistant-memory-tools.ts), or none when forming memories is off. */
@@ -439,7 +452,21 @@ export function assistantMemorySourceWork(home: string, actorId: string, session
   } finally { db.close(); }
 }
 
-const sessionGone = (error: unknown) => (error as { code?: unknown } | null)?.code === "agent.session_unknown";
+export const sessionGone = (error: unknown) => (error as { code?: unknown } | null)?.code === "agent.session_unknown";
+
+/**
+ * What the person typed to the Assistant in the work a plugin's conversation carries, and when. That conversation's rounds only open with it, as
+ * they do with a handover or another AI's words. `latest`: its latest round, whose model may be quicker than the note of its start here.
+ */
+export async function assistantWordsFor(home: string, actorId: string, conversationId: string, latest: string | undefined): Promise<{ text: string; occurred_at_ms: number }[]> {
+  const db = openReadOnlyHomeSqlite(home, ASSISTANT_STORE_NAME);
+  try {
+    const store = new AssistantStore(db), work = assistantWorkCarriedIn(db, actorId, conversationId);
+    if (!work) return [];
+    for (let tries = 0; latest && tries < 40 && !store.rounds(work.work_id).some(round => round.run_id === latest); tries++) await setTimeout(50);
+    return store.rounds(work.work_id).flatMap(({ written_by, opening, text, started_at }) => written_by || opening ? [] : [{ text, occurred_at_ms: Date.parse(started_at) }]);
+  } finally { db.close(); }
+}
 
 /** Re-read one work's originals, including current withdrawal receipts; absence never authorizes learning. */
 async function readSources(home: string, adapter: AgentRuntimeAdapter, task: LearningTask): Promise<{ source: AssistantMemoryLearningRequest; request: MemoryLearningRequest } | null> {

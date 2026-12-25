@@ -45,6 +45,12 @@ test("who opens a card is shown with why, and closing one is asked at the next r
   const again = await f.web.post<{ readers: MemoryCardReader[] }>("/api/memory/card-readers", { card_id: notices, reader: CODING, opens: true });
   assert.deepEqual([again.readers.find(one => one.reader === CODING)!.opens, again.readers.find(one => one.reader === CODING)!.because, await given()], [true, "asked", ["通知先写时间"]]);
 
+  // Nor does a card switched on by itself, in a category closed to it as a whole, give more than any card.
+  await f.host.permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: null }, { scope: { kind: "home" }, subjectKey: pluginSubjectKey(CODING as PluginUuid), capability: capability.memoryCard(TALK), enabled: false });
+  assert.deepEqual(await given(), []);
+  await f.web.post("/api/memory/card-readers", { card_id: notices, reader: CODING, opens: true });
+  assert.deepEqual(await given(), ["通知先写时间"]);
+
   // What a page suggests is the platform's own AI reading, under the Assistant's switch: what is closed to the Assistant is closed to it.
   const suggested = async () => (await own.invoke(memoryActions.recall, { query: "通知" })).items.map(item => item.text);
   assert.ok((await suggested()).includes("通知先写时间"));

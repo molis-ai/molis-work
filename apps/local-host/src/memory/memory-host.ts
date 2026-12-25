@@ -20,7 +20,7 @@ import {
 } from "@molis-ai/molis-work-service-memory";
 import type { StorageOwner } from "@molis-ai/molis-work-storage";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { assistantMemorySources, assistantMemorySourceWork, type AssistantMemoryLearningRequest } from "../assistant/assistant-memory-bridge.js";
+import { assistantMemorySources, assistantMemorySourceWork, assistantWordsFor, sessionGone, type AssistantMemoryLearningRequest } from "../assistant/assistant-memory-bridge.js";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "../local-web-actions.js";
 import { dispatchNativePluginJsonHttp } from "../native-plugin-http.js";
 import { existingPartitionPluginHost } from "../partition-plugin-hosts.js";
@@ -325,13 +325,17 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
   /** Once 无痕 was on in a conversation, what its AI asks to keep says when the person said it, by their own messages there. */
   const dated = async (who: MemoryCaller, { text, said }: { text: string; said?: string }): Promise<MemoryCaller> => {
     if (who.person || !who.session_id || service.keeps(who) || service.conversation(who.actor_id, who.session_id).incognito) return who;
-    const adapter = ports.agentHost.adapter(RUNTIME), { runs } = await adapter.readSession({ runtime_id: RUNTIME, session_id: who.session_id });
-    const rounds = await Promise.all(runs.map(run => adapter.read(run)));
-    // Words another conversation carried here are on record there; here they are what the round opened with. What rests on them waits for the person.
-    const carried = rounds.flatMap(round => round.original_input ? [] : round.turns.filter(turn => turn.kind === "user" && !turn.steer).slice(0, 1)
-      .map(({ text }) => ({ text, occurred_at_ms: Date.parse(round.started_at) })));
-    const heard = [...memoryInputSnapshots(who.actor_id, rounds), ...carried], said_at = lastSaid(text, heard) ?? (said ? lastSaid(said, heard) : undefined);
-    return said_at ? { ...who, said_at } : who;
+    const adapter = ports.agentHost.adapter(RUNTIME);
+    // Here, and in what this conversation works for or was taken from. What a round merely opened with is nobody's message: a handover or another AI may repeat there what was said in 无痕.
+    for (const session_id of new Set([who.session_id, ...(answersTo(who.session_id) ?? []).flat()])) {
+      const runs = await adapter.readSession({ runtime_id: RUNTIME, session_id }).then(one => one.runs, error => { if (sessionGone(error)) return []; throw error; });
+      const typed = memoryInputSnapshots(who.actor_id, await Promise.all(runs.map(run => adapter.read(run))));
+      for (const read of [() => typed, () => assistantWordsFor(ports.homeDirectory, who.actor_id, session_id, runs.at(-1)?.run_id)]) {
+        const heard = await read(), said_at = lastSaid(text, heard) ?? (said ? lastSaid(said, heard) : undefined), dated = { ...who, ...(said_at ? { said_at } : {}) };
+        if (service.keeps(dated)) return dated;
+      }
+    }
+    return who;
   };
   // Only words known to carry a provider's key: the store's code also stands for a changed retry and a damaged row, whose outcome is not known.
   const vendorKeyInWords = (error: unknown): never => {

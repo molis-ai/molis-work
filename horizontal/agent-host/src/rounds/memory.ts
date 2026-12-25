@@ -35,8 +35,8 @@ export async function roundMemory(client: AgentActionClient, here: string | null
 
 /** What a round and its sub-tasks were shown of the person's memories by looking them up. */
 export interface RoundLookups {
-  /** The round's memory tools, noting what each look-up answered with. */
-  through(tools: AgentMemoryTools): AgentMemoryTools;
+  /** The memory tools of the round, or of one of its sub-tasks, noting what each look-up answered with. */
+  through(tools: AgentMemoryTools, of?: "sub-task"): AgentMemoryTools;
   /** Throws once the person took one of them back from this round. */
   assertCurrent(): void;
 }
@@ -47,14 +47,15 @@ export interface RoundLookups {
  * next round of that conversation answers only for what it looks up itself.
  */
 export function roundLookups(assertCurrent: ((memoryIds: readonly string[]) => void) | undefined): RoundLookups {
-  const held = new Set<string>();
+  const own = new Set<string>(), handed = new Set<string>();
   return {
-    through: tools => {
-      const { erase } = tools;
+    through: (tools, of) => {
+      const { erase } = tools, held = of ? handed : own;
       return { ...tools, shown: ids => { for (const id of ids) held.add(id); },
-        // Taken out on the person's asking in this very round, which goes on to say so.
-        ...(erase ? { erase: async (...asked: Parameters<typeof erase>) => { const result = await erase(...asked); if (result.erased) held.delete(asked[0].memory_id); return result; } } : {}) };
+        // Taken out on the person's asking in this very round, which goes on to say so with what is left; a sub-task that looked it up has the words still.
+        ...(erase ? { erase: async (...asked: Parameters<typeof erase>) => { const result = await erase(...asked);
+          if (result.erased) { held.delete(asked[0].memory_id); if (result.memory_id) held.add(result.memory_id); } return result; } } : {}) };
     },
-    assertCurrent: () => { if (held.size) assertCurrent?.([...held]); },
+    assertCurrent: () => { if (own.size || handed.size) assertCurrent?.([...new Set([...own, ...handed])]); },
   };
 }

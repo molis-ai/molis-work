@@ -88,8 +88,8 @@ const keyOf = (reader: { plugin_id?: string | null; consumer?: string }): string
   reader.plugin_id ? isPluginUuid(reader.plugin_id) ? pluginSubjectKey(reader.plugin_id) : undefined : reader.consumer === "mcp" ? undefined : ASSISTANT_KEY;
 
 /**
- * How far a card opens. The person's choice for the card, then for its category (which an install that asked for it recorded): off is nothing,
- * and on lets a plugin's AI at everything there. Without a choice a reader is given what it would be without any card.
+ * The person's choice for the card, then for its category (which an install that asked for it recorded). Without a choice a reader is given
+ * what it would be without any card.
  */
 function accessOf(permissions: Pick<UnifiedPermissionService, "memoryCard">, at: { card_id: string; category_id: string }, key: string | undefined) {
   if (!key) return undefined;
@@ -100,7 +100,8 @@ export function memoryCardsPort(home: string, permissions: Pick<UnifiedPermissio
   const declared = declaredMemory(home);
   return {
     brought: () => { const { assistant, plugins } = declared(); return [assistant, ...plugins.filter(one => one.categories.length)]; },
-    opens: (at, reader) => { const chosen = accessOf(permissions, at, keyOf(reader)); return chosen === "deny" ? "none" : chosen === "allow" && reader.plugin_id ? "full" : "usual"; },
+    // Only the category is agreed to at an install: a card switched on by itself, in a category closed since, gives what any card gives.
+    opens: (at, reader) => { const key = keyOf(reader); return accessOf(permissions, at, key) === "deny" ? "none" : key && reader.plugin_id && permissions.memoryCard(at.category_id, [key]) === "allow" ? "full" : "usual"; },
   };
 }
 

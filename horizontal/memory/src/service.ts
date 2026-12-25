@@ -12,7 +12,7 @@ import type {
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createMemoryCards, type MemoryCardsApi } from "./cards.js";
 import { createMemoryCandidates, type MemoryCandidatesApi, type ProposalInput, type ProposalOptions } from "./candidates.js";
-import { createMemoryConversations, type MemoryConversationsApi } from "./conversations.js";
+import { createMemoryConversations, type MemoryConversationsApi, type MemoryConversationState } from "./conversations.js";
 import { memoryActor, memoryUses, sessionWork } from "./facts.js";
 import { createMemoryForgetting, createMemoryPromotion, createSpaceClear, type MemoryForgettingApi, type MemoryForgettingPhase, type MemoryPromotionApi } from "./forgetting.js";
 import { createMemoryLearning } from "./formation.js";
@@ -214,7 +214,9 @@ export class MemoryService {
 
   /** What a conversation leaves in the person's memory and is given of it (无痕). */
   conversation(actorId: string, sessionId: string): MemoryConversation { return this.conversations.read(actorId, sessionId); }
-  saveConversation(caller: MemoryCaller, sessionId: string, choice: MemoryConversation): MemoryConversation { return this.conversations.save(caller, sessionId, choice); }
+  /** As it goes along when the work moves to another conversation. */
+  conversationState(actorId: string, sessionId: string): MemoryConversationState { return this.conversations.state(actorId, sessionId); }
+  saveConversation(caller: MemoryCaller, sessionId: string, choice: MemoryConversationState): MemoryConversation { return this.conversations.save(caller, sessionId, choice); }
   /** Whether what an AI heard here may be kept: `said_at` says when, and once 无痕 was on nothing is kept without it. */
   keeps(caller: MemoryCaller): boolean { return this.conversations.keeps(caller); }
   /** Nothing an AI hears in 无痕 is kept, however it is asked for. */

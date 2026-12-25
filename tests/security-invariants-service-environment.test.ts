@@ -79,9 +79,10 @@ test("the way out is taken whole from the first who names one, however they spel
   const login = { https_proxy: "http://login:1", no_proxy: "login.corp" };
   assert.deepEqual(await way({ HTTPS_PROXY: "http://mine:1" }, login), { HTTPS_PROXY: "http://mine:1" });
   assert.deepEqual(await way({ ALL_PROXY: "http://mine:1" }, login), { ALL_PROXY: "http://mine:1" });
-  assert.deepEqual(await way({ NO_PROXY: "*" }, login, SCUTIL), { NO_PROXY: "*" }, "that there be none is an answer too");
-  assert.deepEqual(await way({ NO_PROXY: "mine.corp" }, login), { https_proxy: "http://login:1", NO_PROXY: "mine.corp" });
-  assert.deepEqual(await way({}, { NO_PROXY: "login.corp" }, SCUTIL), { HTTP_PROXY: "http://proxy.corp:8080", HTTPS_PROXY: "http://proxy.corp:8443", NO_PROXY: "login.corp" });
+  assert.deepEqual(await way({ NO_PROXY: "*" }, login, SCUTIL), { NO_PROXY: "*", no_proxy: "*" }, "that there be none is an answer too");
+  assert.deepEqual(await way({ NO_PROXY: "mine.corp" }, login), { https_proxy: "http://login:1", NO_PROXY: "mine.corp", no_proxy: "mine.corp" });
+  assert.deepEqual(await way({ NO_PROXY: "mine.corp" }, { ...login, no_proxy: "*" }), { https_proxy: "http://login:1", NO_PROXY: "*", no_proxy: "*" });
+  assert.deepEqual(await way({}, { NO_PROXY: "login.corp" }, SCUTIL), { HTTP_PROXY: "http://proxy.corp:8080", HTTPS_PROXY: "http://proxy.corp:8443", NO_PROXY: "login.corp", no_proxy: "login.corp" });
 });
 
 test("a login shell that answers late is taken in when it does, in place of the system's proxy", { timeout: 20_000 }, async () => {

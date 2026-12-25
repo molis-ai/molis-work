@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { X509Certificate } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import tls from "node:tls";
@@ -72,18 +73,18 @@ function wayOut(sources: readonly Settings[]): Record<string, string> {
   const exempt = (source: Settings) => source.no_proxy ?? source.NO_PROXY;
   const at = given.findIndex(source => Object.keys(source).some(name => !/^no_proxy$/iu.test(name)) || exemptsAll(exempt(source)));
   const alone = given.slice(0, at < 0 ? given.length : at).map(exempt).find(value => value !== undefined), { NO_PROXY, no_proxy, ...proxies } = given[at] ?? {};
-  const direct = alone ?? no_proxy ?? NO_PROXY;
-  return { ...proxies, ...(direct ? { NO_PROXY: direct } : {}) };
+  const own = no_proxy ?? NO_PROXY, direct = exemptsAll(own) ? own : alone ?? own;
+  // Both spellings: some programs the service starts read only the one.
+  return { ...proxies, ...(direct ? { NO_PROXY: direct, no_proxy: direct } : {}) };
 }
 
 /** Node reads `NODE_EXTRA_CA_CERTS` only as it starts. One that comes later is added to what this process trusts, as Node would have: one it cannot read is passed over. */
 async function trustExtraCertificates(file: string): Promise<void> {
   const text = await readFile(file, "utf8").catch(() => "");
-  const trust = (certificates: readonly string[]) => tls.setDefaultCACertificates([...tls.getCACertificates("default"), ...certificates]);
-  const extra = text.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/gu) ?? [];
-  if (!extra.length) return;
-  try { trust(extra); }
-  catch { for (const one of extra) try { trust([one]); } catch (error) { hostLog.warn("web", "extra_certificate_unreadable", error); } }
+  const extra = (text.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/gu) ?? []).filter(one => {
+    try { new X509Certificate(one); return true; } catch (error) { hostLog.warn("web", "extra_certificate_unreadable", error); return false; }
+  });
+  if (extra.length) tls.setDefaultCACertificates([...tls.getCACertificates("default"), ...extra]);
 }
 
 /**
@@ -104,7 +105,7 @@ export async function completeServiceEnvironment(env: NodeJS.ProcessEnv = proces
     }
     const own = (started.PATH ?? "").split(path.delimiter).filter(directory => !SYSTEM_DIRECTORIES.has(directory));
     env.PATH = absoluteSearchPath([...new Set([...own, ...(buildPtyEnvironment({}, login).PATH ?? "").split(path.delimiter), ...(started.PATH ?? "").split(path.delimiter)])].join(path.delimiter), LOCAL_SEARCH_PATH_SYNTAX);
-    const shell = [started, login], system = Object.keys(wayOut(shell)).some(name => name !== "NO_PROXY") || shell.some(source => exemptsAll(source.no_proxy ?? source.NO_PROXY))
+    const shell = [started, login], system = Object.keys(wayOut(shell)).some(name => !/^no_proxy$/iu.test(name)) || shell.some(source => exemptsAll(source.no_proxy ?? source.NO_PROXY))
       ? {} : systemProxyEnvironment(await machine.systemProxy());
     const way = wayOut([...shell, system]);
     for (const name of PROXY_NAMES) delete env[name];
@@ -117,6 +118,8 @@ export async function completeServiceEnvironment(env: NodeJS.ProcessEnv = proces
   const login = machine.login();
   const soon = await Promise.race([login, new Promise<undefined>(resolve => { waiting = setTimeout(() => resolve(undefined), START_WAIT_MS); })]);
   clearTimeout(waiting);
-  if (soon === undefined) login.then(late => late && apply(late)).catch((error: unknown) => hostLog.warn("web", "login_environment_not_taken", error));
-  await Promise.all([apply(soon ?? {}), agent]);
+  const first = apply(soon ?? {});
+  // After the first, whatever that still waits for: the later answer is the one that stays.
+  if (soon === undefined) login.then(async late => { await first; if (late) await apply(late); }).catch((error: unknown) => hostLog.warn("web", "login_environment_not_taken", error));
+  await Promise.all([first, agent]);
 }

@@ -26,12 +26,12 @@ export function sourceUrl(address: string): URL {
 
 /** Consume a single fixed-address HTTPS response before releasing its request and agent. */
 function readPinnedResponse(input: {
-  url: URL; address: string; headers: Record<string, string>; signal: AbortSignal; limit: number; current(): void;
+  url: URL; addresses: readonly string[]; headers: Record<string, string>; signal: AbortSignal; limit: number; current(): void;
   consume(response: Response): Promise<string>;
 }): Promise<{ response: Response; body: string }> {
   input.signal.throwIfAborted();
   let route: RequestOptions;
-  try { route = pinnedHttpOptions(input.url, input.address); }
+  try { route = pinnedHttpOptions(input.url, input.addresses); }
   catch { throw new SourceError("provider_not_configured", "The system proxy cannot be used"); }
   const tunnel = holdProxyTunnel(route);
   return new Promise((resolve, reject) => {
@@ -105,9 +105,9 @@ export async function readSource(address: URL, route: "typed" | "preset" | "temp
   const { signal } = call;
   for (let hop = 0; ; hop++) {
     await call.beforeEffect();
-    const checked = ports.fetch && !ports.lookup ? undefined : await checkedAddress(url.hostname, signal, ports.lookup);
+    const checked = ports.fetch && !ports.lookup ? undefined : await checkedAddresses(url.hostname, signal, ports.lookup);
     call.current();
-    const result = checked && await readPinnedResponse({ url, address: checked.address, headers, signal, limit: MAX_BYTES, current: () => call.current(), consume: response => readBoundedResponse(response, MAX_BYTES) });
+    const result = checked && await readPinnedResponse({ url, addresses: checked, headers, signal, limit: MAX_BYTES, current: () => call.current(), consume: response => readBoundedResponse(response, MAX_BYTES) });
     const response = result?.response ?? await ports.fetch!(url.href, { method: "GET", redirect: "manual", headers, signal });
     const { status } = response;
     if (!response.ok) await response.body?.cancel();
@@ -130,11 +130,18 @@ async function lookupPublicAddresses(hostname: string): Promise<readonly string[
   return (await dns.lookup(hostname, { all: true, verbatim: true })).map((record) => record.address);
 }
 
-export async function checkedAddress(
+/** The first of them, for a program that is told one (Git). */
+export async function checkedAddress(hostname: string, signal: AbortSignal): Promise<{ address: string; family: 4 | 6 }> {
+  const [address] = await checkedAddresses(hostname, signal);
+  return { address: address!, family: isIP(address!) as 4 | 6 };
+}
+
+/** Every address of the name, each of them public; one that is not refuses the name. */
+async function checkedAddresses(
   hostname: string,
   signal: AbortSignal,
   lookup = lookupPublicAddresses,
-): Promise<{ address: string; family: 4 | 6 }> {
+): Promise<readonly string[]> {
   signal.throwIfAborted();
   let addresses: readonly string[];
   try {
@@ -157,9 +164,8 @@ export async function checkedAddress(
   if (addresses.length === 0 || addresses.some(address => !isPublicAddress(address, { fakeIpProxy: true }))) {
     throw refusal();
   }
-  const address = addresses[0]!, family = isIP(address);
-  if (family !== 4 && family !== 6) throw refusal();
-  return { address, family };
+  if (!addresses.every(address => isIP(address))) throw refusal();
+  return addresses;
 }
 
 async function readBoundedResponse(response: Response, limit: number): Promise<string> {

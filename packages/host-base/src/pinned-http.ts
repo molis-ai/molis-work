@@ -109,6 +109,8 @@ export function systemProxyAgent(url: URL): HttpAgent | undefined {
 /** Node 24.14 and later; its published types do not name it yet. */
 const nodeHttp = http as typeof http & { setGlobalProxyFromEnv(env: Record<string, string>): () => void };
 
+/** Takes back what `followSystemProxy` had Node do before. */
+let unfollow: (() => void) | undefined;
 /**
  * Has Node's own `fetch` and default agents follow the same proxies. Loopback never goes through one, whether the person said so or not; a
  * proxy Node cannot use is left out, so those requests go directly.
@@ -119,9 +121,11 @@ export function followSystemProxy(env: NodeJS.ProcessEnv = process.env): void {
     return choice.kind === "proxy" ? choice.url.href : undefined;
   };
   const plain = through("http"), secure = through("https"), exempt = env.no_proxy ?? env.NO_PROXY ?? "";
-  if (plain || secure) nodeHttp.setGlobalProxyFromEnv({ ...(plain ? { HTTP_PROXY: plain } : {}), ...(secure ? { HTTPS_PROXY: secure } : {}),
+  // The setting may be another one than before, or none: nothing of the last stays.
+  unfollow?.();
+  unfollow = plain || secure ? nodeHttp.setGlobalProxyFromEnv({ ...(plain ? { HTTP_PROXY: plain } : {}), ...(secure ? { HTTPS_PROXY: secure } : {}),
     // Node takes `*` only on its own.
-    NO_PROXY: exempt.split(/[\s,]+/u).includes("*") ? "*" : ["localhost", "127.0.0.1", "[::1]", "::1", exempt].filter(Boolean).join(",") });
+    NO_PROXY: exempt.split(/[\s,]+/u).includes("*") ? "*" : ["localhost", "127.0.0.1", "[::1]", "::1", exempt].filter(Boolean).join(",") }) : undefined;
 }
 
 /**

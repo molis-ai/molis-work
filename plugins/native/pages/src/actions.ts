@@ -11,7 +11,7 @@ import type { ActionAvailability, ActionChangeText, ActionCallContext, ArtifactP
 import { IMPORTED_DOCUMENT_READ_TYPES, IMPORTED_DOCUMENT_TYPE, importedDocumentFile } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { createPagesCommentHandlers, createPagesLandingHandlers, definePagesLandingActions, pagesCommentActions } from "./comment-actions.js";
 import { assertPagesBodySize, pagesErrors } from "./document.js";
-import { documentMarkdown } from "./markdown.js";
+import { documentMarkdown, documentText } from "./markdown.js";
 import { blocksFromMarkdown } from "./written-markdown.js";
 import { cutHead, exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { PAGES_ARTIFACT_SCHEMA_VERSION, PAGES_ARTIFACT_TYPE_ID, PAGES_PLUGIN_ID } from "./contract.js";
@@ -327,7 +327,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bindPresentationOverviewHandler(pagesActions.overview, 50, () => ports.read(store => store.presentationOverview())),
     // The whole document (整篇) is prepared from its stored text; preparing never writes.
     bind(pagesActions.fragmentOffers, (input) => ({ offers: preparePagesFragmentOffers(input, PAGES_SUBJECT_KIND, undefined, id => ports.read(store => {
-      try { return documentMarkdown(store.get(id).body); } catch { return null; }
+      try { return documentText(store.get(id).body); } catch { return null; }
     })) })),
     bind(pagesActions.intakeOffers, input => ({ offers: preparePagesIntakeOffers(input) })),
     bind(pagesActions.fileOffers, async (input, caller) => ({ offers: await preparePagesFromFile(input, file => ports.prepareImport([file], caller)) })),
@@ -336,7 +336,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       try { document = store.get(input.subject_id); }
       catch (error) { throw (error as { code?: string }).code === "pages.not_found" ? pagesErrors.not_found("Document not found", { key: "pages.error.not-found" }) : error; }
       return subjectContextPage({ subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, revision: String(document.version), title: pagesDisplayTitle(document),
-        content: documentMarkdown(document.body), attached_to: document.goal_id ? [{ kind: "goal", id: document.goal_id }] : [], open: { surface: PAGES_PLUGIN_ID, id: document.id } }, input, caller);
+        content: documentText(document.body), attached_to: document.goal_id ? [{ kind: "goal", id: document.goal_id }] : [], open: { surface: PAGES_PLUGIN_ID, id: document.id } }, input, caller);
     })),
     bind(pagesActions.folderSubject, (input, caller) => ports.read(store => {
       const folder = store.getFolder(input.subject_id);

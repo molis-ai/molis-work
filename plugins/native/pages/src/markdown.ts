@@ -4,9 +4,13 @@ import { nodeFromUnknown, pagesSchema, safePagesHeadingLevel } from "./schema.js
 import { EditorState, NodeSelection, TextSelection } from "prosemirror-state";
 import { blocksFromMarkdown } from "./written-markdown.js";
 
-function inlineToMarkdown(node: Node): string {
+/** `localImages` writes the bytes of a picture kept in the document; `asSeen` leaves out the marks inside a line. */
+interface Writing { readonly localImages?: boolean; readonly asSeen?: boolean }
+
+function inlineToMarkdown(node: Node, writing: Writing): string {
   if (node.isText) {
     let text = node.text ?? "";
+    if (writing.asSeen) return text;
     const names = new Set(node.marks.map((mark) => mark.type.name));
     if (names.has("code")) return `\`${text.replaceAll("`", "\\`")}\``;
     if (names.has("strike")) text = `~~${text}~~`;
@@ -23,7 +27,7 @@ function inlineToMarkdown(node: Node): string {
   if (node.type.name === "page_mention") return "@" + String(node.attrs.title || localized("pages.media.mention-fallback", "Document reference"));
   let out = "";
   node.forEach((child) => {
-    out += inlineToMarkdown(child);
+    out += inlineToMarkdown(child, writing);
   });
   return out;
 }
@@ -33,7 +37,7 @@ function indentLines(text: string, indent: number): string {
   return text.split("\n").map((line) => (line ? pad + line : line)).join("\n");
 }
 
-function listToMarkdown(node: Node, indent: number, localImages: boolean): string {
+function listToMarkdown(node: Node, indent: number, writing: Writing): string {
   const lines: string[] = [];
   node.forEach((item, _offset, index) => {
     const marker = node.type.name === "ordered_list"
@@ -41,25 +45,25 @@ function listToMarkdown(node: Node, indent: number, localImages: boolean): strin
       : node.type.name === "task_list"
         ? `- [${item.attrs.checked ? "x" : " "}] `
         : "- ";
-    const first = item.firstChild ? inlineToMarkdown(item.firstChild) : "";
+    const first = item.firstChild ? inlineToMarkdown(item.firstChild, writing) : "";
     lines.push(`${"  ".repeat(indent)}${marker}${first}`);
     for (let child = 1; child < item.childCount; child += 1) {
-      const nested = blockToMarkdown(item.child(child), indent + 1, localImages);
+      const nested = blockToMarkdown(item.child(child), indent + 1, writing);
       if (nested) lines.push(nested);
     }
   });
   return lines.join("\n");
 }
 
-function blockToMarkdown(node: Node, indent: number, localImages: boolean): string {
+function blockToMarkdown(node: Node, indent: number, writing: Writing): string {
   const name = node.type.name;
   const card = cardText(node);
   if (card.length) return indentLines(card.join("\n"), indent);
-  if (name === "heading") return indentLines(`${"#".repeat(safePagesHeadingLevel(node.attrs.level))} ${inlineToMarkdown(node)}`, indent);
-  if (name === "paragraph") return indentLines(inlineToMarkdown(node), indent);
-  if (name === "bullet_list" || name === "ordered_list" || name === "task_list") return listToMarkdown(node, indent, localImages);
+  if (name === "heading") return indentLines(`${"#".repeat(safePagesHeadingLevel(node.attrs.level))} ${inlineToMarkdown(node, writing)}`, indent);
+  if (name === "paragraph") return indentLines(inlineToMarkdown(node, writing), indent);
+  if (name === "bullet_list" || name === "ordered_list" || name === "task_list") return listToMarkdown(node, indent, writing);
   if (name === "blockquote" || name === "callout") {
-    const inner = nodesToMarkdown(childrenOf(node), { localImages });
+    const inner = nodesToMarkdown(childrenOf(node), writing);
     return inner.split("\n").map((line) => `${"  ".repeat(indent)}> ${line}`).join("\n");
   }
   if (name === "code_block") {
@@ -70,15 +74,15 @@ function blockToMarkdown(node: Node, indent: number, localImages: boolean): stri
   if (name === "image") {
     const src = safePagesImageSrc(node.attrs.src);
     const alt = String(node.attrs.alt || localized("pages.media.image", "Image"));
-    return indentLines(!src || src.startsWith("picture:") || (src.startsWith("data:") && !localImages) ? `![${alt}]` : `![${alt}](${src})`, indent);
+    return indentLines(!src || src.startsWith("picture:") || (src.startsWith("data:") && !writing.localImages) ? `![${alt}]` : `![${alt}](${src})`, indent);
   }
   if (name === "bookmark") {
     const href = safePagesHref(node.attrs.href);
     const title = safePagesBookmarkTitle(node.attrs.title) || bookmarkLabel(href) || href || localized("pages.media.link", "Link");
     return indentLines(href ? `[${title}](${href})` : title, indent);
   }
-  if (name === "table") return indentLines(tableToMarkdown(node), indent);
-  if (name === "column_list" || name === "column" || name === "toggle") return nodesToMarkdown(childrenOf(node), { localImages });
+  if (name === "table") return indentLines(tableToMarkdown(node, writing), indent);
+  if (name === "column_list" || name === "column" || name === "toggle") return nodesToMarkdown(childrenOf(node), writing);
   return indentLines(node.textContent, indent);
 }
 
@@ -88,13 +92,13 @@ function childrenOf(node: Node): Node[] {
   return children;
 }
 
-function tableToMarkdown(node: Node): string {
+function tableToMarkdown(node: Node, writing: Writing): string {
   if (!node.childCount || !node.child(0).childCount) return "";
   const rows: string[] = [];
   node.forEach((row) => {
     const cells: string[] = [];
     row.forEach((cell) => {
-      const text = childrenOf(cell).map(inlineToMarkdown).join("<br>");
+      const text = childrenOf(cell).map(child => inlineToMarkdown(child, writing)).join("<br>");
       cells.push(text.replaceAll("|", "\\|").replaceAll("\n", " "));
     });
     rows.push(`| ${cells.join(" | ")} |`);
@@ -107,8 +111,8 @@ function tableToMarkdown(node: Node): string {
  * Text for a model, the clipboard or a file. Headings, lists, tasks, and code keep their markers. A picture kept inside the document
  * is only named, because its bytes are of no use to a reader of text; `localImages` writes them, for the file a person takes away.
  */
-export function nodesToMarkdown(nodes: readonly Node[], { localImages = false }: { readonly localImages?: boolean } = {}): string {
-  return nodes.map((node) => blockToMarkdown(node, 0, localImages)).filter((text) => text.trim()).join("\n\n");
+export function nodesToMarkdown(nodes: readonly Node[], writing: Writing = {}): string {
+  return nodes.map((node) => blockToMarkdown(node, 0, writing)).filter((text) => text.trim()).join("\n\n");
 }
 
 /** A tag from pasted HTML, without the browser document. */
@@ -444,5 +448,11 @@ export function pastePlain(state: EditorState, raw: string) {
   return tr.setStoredMarks(marks);
 }
 
-/** A document's own text wherever somebody reads it as text: a model, a search, another plugin, a download. Its headings, lists and tables stay what they are. */
+/** A document as the Markdown file a person, a workflow or another plugin takes away. */
 export const documentMarkdown = (body: unknown): string => nodesToMarkdown(nodeFromUnknown(body).content.content).trim();
+
+/**
+ * A document as it is read, searched and quoted: its headings, lists and tables stay what they are, and a line holds the words a person sees
+ * in it. A mark in the middle of a sentence would hide the sentence from whoever looks for it.
+ */
+export const documentText = (body: unknown): string => nodesToMarkdown(nodeFromUnknown(body).content.content, { asSeen: true }).trim();

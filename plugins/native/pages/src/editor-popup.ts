@@ -290,14 +290,8 @@ function replaceSelectionText(view: EditorView, text: string): void {
   view.focus();
 }
 
-function docPlainText(doc: Node): string {
-  const lines: string[] = [];
-  doc.forEach((node) => {
-    const text = node.textContent.trim();
-    if (text) lines.push(text);
-  });
-  return lines.join("\n\n");
-}
+/** The whole document for a writing command: each paragraph, list item and table cell on its own. */
+const docPlainText = (doc: Node): string => doc.textBetween(0, doc.content.size, "\n\n").trim();
 
 /** A writing request and the candidate it brings back, shown in the editor's popup. */
 export function createEditorAi(popup: EditorPopup, options: PagesEditorMountOptions) {

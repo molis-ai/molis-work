@@ -1,6 +1,6 @@
 {
-  "revision": "07b35e83a09191f0d67737f343890259bfbb2389",
-  "generatedAt": "2026-12-25T19:41:31Z",
+  "revision": "13eec168502e361e2914aa1601c0fbb7554458f6",
+  "generatedAt": "2026-12-25T19:43:04Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -8934,7 +8934,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/07b35e83a09191f0d67737f343890259bfbb2389/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/13eec168502e361e2914aa1601c0fbb7554458f6/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10102,10 +10102,6 @@
     {
       "number": 4061,
       "title": "115-2 后续 · 断网的对话删掉后，交出去的活不会又连上网"
-    },
-    {
-      "number": 4063,
-      "title": "用例里的假模型：等的东西到了先接过来，整件活那一步不去汇报"
     },
     {
       "number": 4064,

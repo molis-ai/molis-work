@@ -1,0 +1,9 @@
+[[permission]]
+identifier = "allow-system-notices"
+description = "Allow the main window to ask whether the system shows this app's banners, show the fixed sample, open the app's notification settings, and take the notification the person pressed."
+commands.allow = [
+  "system_notices",
+  "system_notices_try",
+  "system_notices_open_settings",
+  "system_notice_pressed",
+]

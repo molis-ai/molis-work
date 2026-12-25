@@ -28,7 +28,7 @@ import {
   type PluginEventTypeDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { assertPluginActionCurrent, outsidePluginAction } from "./action-scope.js";
+import { assertPluginActionCurrent, currentPluginInvocation, ledBy, outsidePluginAction, workBehind } from "./action-scope.js";
 import type { PluginActiveInstance, PluginHostLifecycle } from "./lifecycle.js";
 
 // ── Event contract (formerly event-contract.ts) ────────────────────────────
@@ -400,7 +400,7 @@ async function deliverEnvelope(state: BusState, envelope: Envelope): Promise<voi
       abort = () => reject(pluginEventErrors.event_delivery_revoked("Delivery stopped before the outcome was confirmed", { key: "workbench.plugin-event-recovery.outcome-could-not-be-confirmed-refresh-review-before" }));
       controller.signal.addEventListener("abort", abort, { once: true });
     });
-    const delivery = Promise.resolve().then(() => { beforeEffect(); dispatched = true; return onEvent.call(subscriber.contribution, structuredClone(record), context); }).then(() => undefined);
+    const delivery = Promise.resolve().then(() => { beforeEffect(); dispatched = true; return ledBy(state.repository.behind(record.event_id), () => onEvent.call(subscriber.contribution, structuredClone(record), context)); }).then(() => undefined);
     // Keep the real handler promise until it settles so close()/drain() never return while onEvent still runs.
     const settled = delivery.then(() => undefined, () => undefined);
     state.settling.add(settled);
@@ -476,7 +476,7 @@ export class PluginEventBus implements PluginEventBusApi {
       event_id: s.createId(), project_id: s.projectId, event_type_id: input.event_type_id, type_version: input.type_version,
       source_plugin_id: identity.plugin_id, source_install_id: identity.install_id, payload: isolatePayload(validated),
       correlation_id: input.correlation_id ?? null, occurred_at: s.now().toISOString(),
-    });
+    }, workBehind(currentPluginInvocation()?.caller).pieces_of_work);
     wakeSubscribers(s, record);
     // Then the other buses over this same log (the partition's other instances) hear it; a listener's failure is not the publisher's.
     for (const listener of s.acceptedListeners) {

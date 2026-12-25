@@ -239,6 +239,13 @@ function renderInteractionExample(say: CatalogSay = resolveCatalogSay()): string
   // Every question comes with an answer: one line each, pressed to change it in place.
   const settled = renderInteractionQuestion({ id: 'ix-q-answers', layout: 'answers', kicker: say('workbench.catalog-board.ex.ix-q-kicker-open'), title: say('workbench.catalog-board.ex.ix-q-title'),
     fields: fields().filter(field => ['format', 'topics', 'minutes', 'when'].includes(field.id)).map(({ hint: _hint, ...field }) => field), footer: footer(say('workbench.catalog-board.ex.ix-note-draft-local')) });
+  // An Agent writes its questions itself: a whole sentence takes the full line above its control, a short name stays beside it.
+  const sentences = renderInteractionQuestion({ id: 'ix-q-long', kicker: say('workbench.catalog-board.ex.ix-ql-kicker'), title: say('workbench.catalog-board.ex.ix-ql-title'), badge: { label: say('workbench.catalog-board.ex.ix-badge-waiting'), tone: 'waiting' },
+    fields: [
+      { id: 'origin', label: say('workbench.catalog-board.ex.ix-ql-origin'), control: { kind: 'text', value: '' } },
+      { id: 'push', label: say('workbench.catalog-board.ex.ix-ql-push'), control: { kind: 'choice', options: [{ value: 'now', label: say('workbench.catalog-board.ex.ix-ql-push-now') }, { value: 'later', label: say('workbench.catalog-board.ex.ix-ql-push-later') }] } },
+      { id: 'date', label: say('workbench.catalog-board.ex.ix-f-date'), control: { kind: 'date', value: '2026-10-15', weekday: say('workbench.catalog-board.ex.ix-wd-thu') } },
+    ], footer: { note: '', actions: [{ id: 'submit', label: say('workbench.catalog-board.ex.ix-act-submit'), variant: 'primary', type: 'submit' }] } });
   const answered = renderInteractionQuestion({ id: 'ix-q-done', kicker: say('workbench.catalog-board.ex.ix-q-kicker-done'), title: say('workbench.catalog-board.ex.ix-q-title'), badge: { label: say('workbench.catalog-board.ex.ix-badge-submitted'), tone: 'done' }, fields: [],
     answered: { rows: answeredRows, actions: [{ id: 'revise', label: say('workbench.catalog-board.ex.ix-act-revise'), variant: 'ghost' }] }, footer: footer('') });
   const expired = renderInteractionQuestion({ id: 'ix-q-expired', kicker: say('workbench.catalog-board.ex.ix-q-kicker-open'), title: say('workbench.catalog-board.ex.ix-q-title'), badge: { label: say('workbench.catalog-board.ex.ix-badge-expired'), tone: 'quiet', state: 'stale' },
@@ -300,6 +307,7 @@ function renderInteractionExample(say: CatalogSay = resolveCatalogSay()): string
   <div class="mw-catalog__specimens">
     ${card(say('workbench.catalog-board.ex.ix-cap-q-open'), question, true)}
     ${card(say('workbench.catalog-board.ex.ix-cap-q-answers'), settled)}
+    ${card(say('workbench.catalog-board.ex.ix-cap-q-long'), sentences)}
     ${card(say('workbench.catalog-board.ex.ix-cap-q-done'), answered)}
     ${card(say('workbench.catalog-board.ex.ix-cap-q-expired'), expired)}
     ${card(say('workbench.catalog-board.ex.ix-cap-opt-rich'), renderInteractionOptions([{ value: 'a', label: say('workbench.catalog-board.ex.ix-opt-together'), description: say('workbench.catalog-board.ex.ix-opt-together-desc'), recommended: true, selected: true }, { value: 'b', label: say('workbench.catalog-board.ex.ix-opt-async'), description: say('workbench.catalog-board.ex.ix-opt-async-desc') }], { id: 'ix-options-demo' }))}

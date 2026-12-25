@@ -12,7 +12,7 @@ import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent
 import { AssistantService, AssistantStore, assistantServiceFor, ensureSystemAgentService, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { toldNow } from "./fixtures/told-now.js";
-import { EXECUTOR_MODES, roleDefinitions, roleOfCapability, roleViews } from "./fixtures/work-executor-fake.js";
+import { EXECUTOR_MODES, standingOf, roleDefinitions, roleOfCapability, roleViews } from "./fixtures/work-executor-fake.js";
 
 import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { testProjectReference, openTestHome } from "./fixtures/test-home.js";
@@ -47,8 +47,8 @@ function fakeExecutor(pluginId = PLUGIN, kind = KIND, onStart?: () => Promise<vo
     if (role !== "state" && role !== "session.open" && !session) throw new Error("样例 Agent：没有这个会话");
     switch (role) {
       case "state": return { modes: MODES, default_mode: "execute", images: false, workspace_id: "workspace", workspaces: [{ workspace_id: "workspace", name: "项目目录", path: "/work" }] };
-      case "session.open": { if (mode) refuse(mode); const id = `session-${sessions.size + 1}`; sessions.set(id, { mode, runs: [] }); return { session_id: id }; }
-      case "session.read": return { session_id: sessionId, title: "会话", mode: session!.mode, runs: session!.runs, queued_inputs: session!.queued_inputs, runtime_session_id: null, recovery: null, for_caller: session!.for_caller ?? null };
+      case "session.open": { if (mode) refuse(mode); const id = `session-${sessions.size + 1}`; sessions.set(id, { mode, runs: [] }); return { session_id: id, runtime_session_id: `runtime-${id}` }; }
+      case "session.read": return { session_id: sessionId, title: "会话", state: standingOf(session!.runs), mode: session!.mode, runs: session!.runs, queued_inputs: session!.queued_inputs, runtime_session_id: null, recovery: null, for_caller: session!.for_caller ?? null };
       case "session.update": refuse(mode!); session!.mode = mode; return { session_id: sessionId, mode };
       case "run.start": {
         await onStart?.();
@@ -70,7 +70,8 @@ function fakeExecutor(pluginId = PLUGIN, kind = KIND, onStart?: () => Promise<vo
 function fixture(executors: Array<ReturnType<typeof fakeExecutor>> = [fakeExecutor()], ports: Partial<ConstructorParameters<typeof AssistantService>[1]> = {}) {
   const exec = executors[0]!;
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const host = { adapter: () => ({ readSession: async () => ({}), read: async () => null }), reviews: { list: () => [] } };
+  // The rounds of that plugin's sessions run in the one runtime, which says itself whether one is still open.
+  const host = { adapter: () => ({ readSession: async ({ session_id }: { session_id: string }): Promise<object> => { const run = exec.sessions.get(session_id.replace("runtime-", ""))?.runs.at(-1); return run ? { latest_run: run } : {}; }, read: async () => null }), reviews: { list: () => [] } };
   // The project's whole directory and a call routed to the provider it names, as the person's bound client does.
   const actions: BoundActionClient = fakeBoundActionClient({ discover: async () => (await Promise.all(executors.map(row => row.actions.discover()))).flat(),
     invoke: async <In, Out>(definition: ActionDefinition<In, Out>, input: In, control?: unknown) => {
@@ -116,7 +117,7 @@ test("RAC-430 the executors on offer are the providers that publish all six prot
   const { service, caller } = fixture([whole, partial]);
   const offers = await service.dispatcher.executors(caller.project_ref);
   assert.deepEqual(offers.map(offer => offer.plugin_id), [PLUGIN]);
-  assert.deepEqual(offers[0], { plugin_id: PLUGIN, title: "样例 Agent", session_kind: KIND, modes: MODES, default_mode: "execute",
+  assert.deepEqual(offers[0], { plugin_id: PLUGIN, title: "样例 Agent", session_kind: KIND, modes: MODES.map(({ id, title }) => ({ id, title })), default_mode: "execute",
     capability_ids: { "session.update": `${PLUGIN}.session.update`, "run.start": `${PLUGIN}.run.start` } });
   assert.deepEqual(await service.dispatcher.executors(await service.partitionOf(undefined)), offers, "the same provider is enabled in this fixture’s personal space");
 });
@@ -911,6 +912,16 @@ test("SAI-06: an executor's explicit answer refusal cannot become an answered re
   assert.equal(accepted, 0);
   assert.equal(exec.controls().at(-1)!.input.continue_after_answer, false);
   assert.equal(exec.started.length, 1, "an answer-only refusal starts no next round");
+});
+
+test("what a work asks of a part begins a round of its own: it is refused, not steered in, when the person has one going on there by then", async t => {
+  const { service, exec, store, caller, plugin, project } = fixture();
+  t.after(() => service.continuations.close());
+  const { work: { work_id } } = await service.send({ executor: plugin, scope: project, text: "改标题", request_id: randomUUID() }, caller);
+  [...exec.sessions.values()][0]!.runs[0]!.phase = "running";
+  await assert.rejects(service.dispatcher.dispatch(store.get("web-user", work_id), "再深一点", [], null, undefined, "assistant", undefined, undefined, undefined, { byHost: true, event: { source: "delegation", brief: "再深一点" } }),
+    { text_key: "workbench.agent-host.error.handout-running" });
+  assert.deepEqual([exec.controls().length, exec.started.length], [0, 1]);
 });
 
 test("a plugin's explicit refusal never confirms stopping, pausing, resuming or withdrawing", async t => {

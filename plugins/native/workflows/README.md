@@ -17,7 +17,8 @@ A workflow is an ordered list of steps. The person starts it once and it goes on
 - `tree.ts`: steps inside steps. Walking, finding and changing them, which steps surely ran before one, and how one is named by number (`3.1`, counted on from path to path).
 - `catalog.ts`: abilities, their blanks and what they hand on, the objects a person can pick, judgment rules. Everything is read from the caller's own directory.
 - `run.ts`: a run and how a step changes it. `execute.ts`: carries a run on, one step after another.
-- `actions.ts`, `store.ts`, `search.ts`, `replication.ts`: the actions, one library per partition, search and sync.
+- `runs.ts`: which runs are being carried on here just now, how each really stands, and going on with and stopping them, for whoever pressed or as the workflow itself. `uses.ts`: what a workflow's steps use as it is now, and what keeps one from running.
+- `actions.ts`, `store.ts`, `search.ts`, `replication.ts`: what a caller may ask for, one library per partition, search and sync.
 - `auto.ts`: what the person agreed to when they let a workflow start by itself, as one line for each thing it does and on which way. `auto-actions.ts`: turning that on and off, its times, and what comes of them.
 - `carried.ts`: a workflow as another project takes it with a saved setup, and how one comes in (`adopts`).
 - `browser/`: the page. `start.ts` is its first line: when the workflow starts, and whether it may do so by itself. `words.ts` is how a step reads as a sentence, `picker.ts` what opens under a word, `draw.ts` the page, `client.ts` what a press does.

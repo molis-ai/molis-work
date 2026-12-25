@@ -29,7 +29,7 @@ import {
   notePartitionStore, openPluginInstance, type PartitionHostState, type PartitionOpener, type PartitionPeer,
   PartitionPeers, type PartitionPluginInstance, partitionMembersOf, partitionPluginFailure, reconcile,
   releasePartition, runningPlatform, runningPlatforms, type StartInstance, startPartitionPlugin,
-  startPartitionServices, stopPartitionPlugin, syncInstalledEntries,
+  startPartitionServices, stopPartitionPlugin, syncInstalledEntries, switchedOnIn,
 } from "./partition-plugin-runtime.js";
 import { inPluginChangeRound } from "./partition-plugin-scope.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
@@ -225,6 +225,11 @@ export class PartitionPluginHost {
   }
 
   /** The plugins run as their own (plugin, partition) instance (every available installation and the fixtures, in one table). */
+  /** Whether this plugin is on in that partition, whether or not it runs: installed, a member of it, and not switched off. One being installed there is not told of as off. */
+  isOn(pluginId: string, partitionId: string): boolean {
+    return this.state.installing.has(JSON.stringify([pluginId, partitionId])) || this.plugins().includes(pluginId) && switchedOnIn(this.state, pluginId, partitionId);
+  }
+
   plugins(): readonly string[] {
     syncInstalledEntries(this.state);
     return [...this.state.entries.keys()];

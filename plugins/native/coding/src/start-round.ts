@@ -5,7 +5,7 @@ import { sessionState } from "./projection.js";
 import { memoryLearningActions, type MemoryLearningOwnedSource } from "@molis-ai/molis-work-contracts/services/memory";
 import { ActionError, type ExactActionReference, defineErrorCodes, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginJobControl, PluginStartContext, PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { GIT_ACTIONS, gitAnswers } from "./executor.js";
+import { GIT_ACTIONS, gitAnswers } from "./git-actions.js";
 import { codingDraft } from "./drafts.js";
 import { projectFolders, codingActions, codingActionControl, codingJobWrite, type CodingBeforeWrite, skillSelection, mcpSources } from "./route-entry.js";
 import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, agentHostCapabilities as agent, type AgentRunView, type AgentSessionView, type AgentStartRequest, type AgentSubagentWorkspace, type AgentTextMaterial, type AgentRunRef, planTextMaterial, unreadMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -110,10 +110,10 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
   };
 };
 
-/** A protected entry's exact raw words, before mentions; derived modes never create personal input. */
+/** A protected entry's exact raw words, before mentions; derived modes never create personal input. What the Host says it wrote itself stands however the task was put together from it, with materials say: it is nobody's personal input. */
 function originalForStart(body: Record<string, unknown>, beforeWrite: CodingBeforeWrite) {
   const original = beforeWrite.original_input;
-  if (!original || original.text !== body.task || body.material_notice_offsets !== undefined || body.repeat_run_id !== undefined || body.plan_revision !== undefined || body.plan_version_uuid !== undefined || body.reask !== undefined
+  if (!original || original.written_by === "person" && (original.text !== body.task || body.material_notice_offsets !== undefined) || body.repeat_run_id !== undefined || body.plan_revision !== undefined || body.plan_version_uuid !== undefined || body.reask !== undefined
     || body.continued_from !== undefined || body.continue_plan_of !== undefined || body.origin_task !== undefined || body.wait_for !== undefined || body.board_go_on !== undefined) return undefined;
   const { input_id, text, written_by, occurred_at } = original;
   return { input_id, text, written_by, occurred_at };
@@ -308,6 +308,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const text_materials: AgentTextMaterial[] = [];
   if (plan) text_materials.push(planMaterial(plan));
   if (goal) text_materials.push(goal.material);
+  if (typeof body.done_when === "string") text_materials.push(planTextMaterial({ material_id: "done-when", title: "What counts as done", text: body.done_when }));
   // The person's picks go as they are: the Host reads each as the round starts and puts them here, after the plan and the Goal. A live
   // file changed since it was picked is refused, as the person picked that revision (C13); one named with @ says it is read as it is now.
   // Each one that travels with its text gets the address this send's answer cites it by (CUI-11), recorded with the round's frozen material.
@@ -343,7 +344,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     ...(background ? { background_wait_id: background } : {}),
     ...(typeof body.queued_wait_id === "string" ? { queued_wait_id: body.queued_wait_id } : {}),
     // Listed in the project's work by the name the person sees (a new session is named from its first task).
-    session_title: record.title,
+    session_title: record.title, session_item: record.session_id,
     queued, ...(answer ? { resume_answer: answer } : {}),
     // What the space has reaches the round through the platform's gateway; the role and its Character narrow it (decision 118).
     action_gateway: true,
@@ -381,6 +382,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
       ...(chosenMcpSources.length ? { mcp_sources: chosenMcpSources } : {}),
       ...(body.auto_skills === false ? { auto_skills: false } : {}),
       ...(body.caller_tells === undefined ? {} : { caller_tells: body.caller_tells }),
+      ...(body.done_when === undefined ? {} : { done_when: body.done_when }),
       ...savedOrigin, origin_run_id: run.ref.run_id });
     receipted = true;
     return { run, ...(cleared_input_revision===undefined?{}:{cleared_input_revision}) };

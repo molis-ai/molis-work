@@ -2,12 +2,12 @@ import { createHash } from "node:crypto";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { AgentBoardCell, AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentDelegatedWork, type AgentDelegation, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentDelegatedWork, type AgentDelegation, type AgentHandoutInput, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
-import { boardsOf, checked, followUps, handoutChanged, handoutOf, handoutRequest, inHandoutEffect, lastEnded, newPartStep, openSteps, partSteps, personStep, unstartedOf } from "./parts.js";
+import { boardsOf, checked, endedAs, followUps, handoutChanged, handoutOf, handoutRequest, inHandoutEffect, lastEnded, newPartStep, openSteps, partSteps, permissionOf, personStep, theirOwn, unstartedOf } from "./parts.js";
 import type { DispatchConversation, DispatchScene } from "./port.js";
+import { holdPermit, openThere, permitAgain, permitFor, placeOf, roleNamed } from "./hand-over.js";
 import { DispatchReturns, partReply, type MayGoOn } from "./returns.js";
-import { dispatchRole } from "./roles.js";
 import { DispatchStarts } from "./starts.js";
 
 /** `check-delegated-work` waits at most this long: waiting for a result must never hold the very caller that can unblock the part. */
@@ -25,6 +25,7 @@ const refusal = {
   running: () => agentErrors.handout_state("Subtask still running", { key: "workbench.agent-host.error.handout-running" }, { reason: "delegateRunning" }),
   followUps: (limit: number) => agentErrors.handout_limit("Delegation follow-up limit reached", { key: "workbench.agent-host.error.handout-follow-ups", args: { limit } }, { reason: "delegateFollowUps", limit }),
   gone: () => agentErrors.handout_changed("Helper can no longer be sent on", { key: "workbench.prologue.error.subtask-changed" }, { reason: "delegateGone" }),
+  leave: () => agentErrors.handout_scope("Nobody let this work go to another plugin", { key: "workbench.agent-host.error.handout-declined" }, { reason: "delegateDeclined" }),
   step: () => agentErrors.handout_state("No step to hand out from", { key: "workbench.agent-host.error.handout-no-step" }, { reason: "delegateStep" }),
   materials: (limit: number) => agentErrors.handout_limit("Too many delegated materials", { key: "workbench.agent-host.error.handout-materials", args: { limit } }, { reason: "delegateMaterials", limit }),
 };
@@ -101,6 +102,15 @@ export class Dispatches {
     }, of.id);
   }
 
+  /** How a part in another plugin stands while the last there is the person's own business: as it ended itself. None where it is still at something, or the last there is its own. */
+  async aside(part: DispatchConversation): Promise<ReturnType<typeof endedAs>> {
+    const parent = this.scene.parentOf(part), handout = part.taken && part.session_id ? await this.handout(part) : undefined;
+    if (!parent?.board || !handout) return undefined;
+    const { boards } = await boardsOf(this.scene);
+    await boards.handouts.load(part.session_id!);
+    return theirOwn(boards, part.session_id!) ? endedAs(partSteps(await boards.read(parent.board), handout.node_id)) : undefined;
+  }
+
   /** What a part was handed out as, if it was: its input still waiting for its turn, its acceptance, its step. Loaded with its parent's record. */
   async handout(part: DispatchConversation) {
     const parent = this.scene.parentOf(part);
@@ -166,6 +176,8 @@ export class Dispatches {
     const { scene, starts, returns } = this;
     // Its board is opened just before its first round, after these tools were given to it.
     const now = () => scene.conversation(parent.id) ?? parent;
+    // As many texts as one send carries: more is said, never dropped.
+    const fits = ({ materials = [] }: Partial<Pick<AgentHandoutInput, "materials">>) => { const { materials: most } = scene.limits(); if (materials.length > most) throw refusal.materials(most); };
     const open = async () => {
       const at = await boardsOf(scene), { board, session_id } = now();
       if (!board || !session_id) throw agentErrors.capability_unavailable("No task graph for delegation", { key: "common.error.invalid" }, { reason: "delegateBoard" });
@@ -190,22 +202,40 @@ export class Dispatches {
     };
     return {
       ...(scene.facts ? { itemized: true as const } : {}),
+      ...(scene.takers ? { permit: async (input, signal) => {
+        if ("work_id" in input) {
+          if (!scene.conversation(input.work_id)) return undefined;
+          const { part, handout } = await own(input.work_id);
+          // One that will not be sent on anyway is refused without asking them.
+          return part.taken && !part.gone && !part.taken_back && part.held !== "stopped" ? permitAgain(scene, now(), { ...part, taken: part.taken }, handout, input.text, signal) : undefined;
+        }
+        fits(input);
+        const from = now(), { ref, title, works } = await roleNamed(scene, from, input.role);
+        // Without a step to wait on, nothing would be handed out: the person is not asked first.
+        const { boards, board, session_id } = await open();
+        if (!boards.standing(board, session_id)) throw refusal.step();
+        if (!works || ref.kind !== "plugin") return undefined;
+        const { role: _role, ...given } = input;
+        return permitFor(scene, from, works, given, { id: ref.role_id, title }, signal);
+      } } : {}),
       start: async (input, signal) => {
-        // As many texts as one send carries: more is said, never dropped.
-        const { materials: most } = scene.limits();
-        if ((input.materials?.length ?? 0) > most) throw refusal.materials(most);
-        const { adapter, boards, board, session_id } = await open(), from = now(), assertCurrent = await scene.holdParent(from, signal);
+        fits(input);
+        const { adapter, boards, board, session_id } = await open(), from = now(), holdParent = await scene.holdParent(from, signal);
         // A professional role, when asked for: exactly one that can be chosen here now, never a stand-in.
-        const role = input.role ? dispatchRole(await scene.roles?.(from) ?? null, input.role) : undefined;
+        const role = input.role ? await roleNamed(scene, from, input.role) : undefined;
+        // One that works in another plugin goes there with the person's yes and nowhere without it, checked once more right before anything is opened there (C-09).
+        const { permit } = input, there = role?.works && role.ref.kind === "plugin" ? permit && placeOf(role.works, role.ref.role_id, permit) : undefined;
+        if (role?.works && !there) throw refusal.leave();
+        const holds = there && permit ? await holdPermit(scene, from, permit) : undefined, assertCurrent = () => { holdParent(); holds?.(); };
         // A board nobody can read, or no step of the round to wait for it on, takes no part: nothing is opened for one.
         await boards.read(board);
         assertCurrent();
         const under = boards.standing(board, session_id);
         if (!under) throw refusal.step();
-        const node_id = newPartStep(), { part, instruction_run, scene: kept } = await scene.open(from, { ...input, node_id, as: role }, assertCurrent, signal);
+        const node_id = newPartStep(), { part, instruction_run, scene: kept } = await scene.open(from, { ...input, node_id, as: role, ...(there ? { there } : {}) }, assertCurrent, signal);
         try {
           assertCurrent();
-          await starts.assign(from, part, { node_id, part_id: part.id, title: input.title, acceptance: input.acceptance, role: part.role?.id ?? null, ...(instruction_run ? { instruction_run, instruction_session: session_id } : {}) },
+          await starts.assign(from, part, { node_id, part_id: part.id, title: input.title, acceptance: input.acceptance, role: part.role?.id ?? null, ...(instruction_run ? { instruction_run, instruction_session: session_id } : {}), ...(there && permit?.once ? { let_once: true as const } : {}) },
             { node_id, title: part.title, under }, { brief: input.brief, acceptance: input.acceptance, materials: input.materials ?? [], ...(kept ? { scene: kept } : {}) }, assertCurrent);
         } catch (error) {
           // A part that never started leaves nothing behind.
@@ -260,19 +290,22 @@ export class Dispatches {
         const { part } = await own(id);
         return returns.supply(from, part, pending, facts, await starts.guard(from, part, assertParent));
       },
-      follow_up: async (id, text, signal) => {
+      follow_up: async (id, text, signal, permit) => {
         if (!scene.conversation(id)) return this.#callBack(now(), id, text, await scene.holdParent(now(), signal));
-        const { adapter, boards, board, session_id, part, handout } = await own(id), from = now(), assertParent = await scene.holdParent(from, signal);
+        const { adapter, boards, board, session_id, part, handout } = await own(id), from = now(), holdParent = await scene.holdParent(from, signal);
         if (part.taken_back) throw refusal.takenBack();
         if (part.gone) throw part.gone === "archived" ? refusal.archived() : refusal.elsewhere();
         const steps = partSteps(await boards.read(board), handout.node_id), used = followUps(steps), unstarted = unstartedOf(handout, steps);
         if (unstarted && !unstarted.before) throw refusal[unstarted.state]();
         if (part.held === "stopped") throw refusal.stopped();
-        const permission = await scene.permission(part, assertParent);
+        // What the person let go there this once they let for as long as it takes; what they let for good, only while they do.
+        const leave = part.taken && (permit ?? { plugin_id: part.taken.plugin_id, once: handout.let_once === true }), holds = leave && await holdPermit(scene, from, leave);
+        const assertParent = () => { holdParent(); holds?.(); }, permission = await permissionOf(scene, part, assertParent);
         const assertCurrent = () => { assertParent(); permission.assertCurrent(); permission.assertSettled?.(); if (scene.conversation(id)?.taken_back) throw refusal.takenBack(); };
         const under = boards.standing(board, session_id);
         if (openSteps(steps).some(step => step.session_id !== part.session_id)) throw refusal.elsewhere();
-        if (openSteps(steps).length || !part.session_id) throw refusal.running();
+        // One another plugin took may be at something of the person's own there: that is not steered, and nothing begins beside it.
+        if (openSteps(steps).length || !part.session_id || part.taken && await openThere(adapter, part.space, part.session_id)) throw refusal.running();
         const { followUps: most } = scene.limits();
         if (used >= most) throw refusal.followUps(most);
         if (!under) throw refusal.step();
@@ -280,7 +313,7 @@ export class Dispatches {
         const node_id = steps.length ? `${handout.node_id}.f${used + 1}` : handout.node_id;
         try {
           const called = scene.latestRun(from);
-          await starts.assign(from, part, { ...handout, ...(called ? { called_by: { session_id, run_id: called } } : {}) }, { node_id, under, title: steps.length ? `Follow-up: ${cutHead(text.split("\n")[0]!, 60)}` : part.title }, { brief: text, materials: [] }, assertCurrent);
+          await starts.assign(from, part, { ...handout, ...(leave?.once ? { let_once: true as const } : {}), ...(called ? { called_by: { session_id, run_id: called } } : {}) }, { node_id, under, title: steps.length ? `Follow-up: ${cutHead(text.split("\n")[0]!, 60)}` : part.title }, { brief: text, materials: [] }, assertCurrent);
         } catch (error) {
           if (scene.startOf(part, handoutRequest(node_id)) === "none") {
             const check = await starts.guard(from, part, assertCurrent);

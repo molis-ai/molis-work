@@ -957,6 +957,7 @@
     "workbench.catalog-board.ex.ix-cap-q-answers": "Questionnaire · Every question answered, one line each, changed in place",
     "workbench.catalog-board.ex.ix-cap-q-done": "Questionnaire · Submitted",
     "workbench.catalog-board.ex.ix-cap-q-expired": "Questionnaire · Expired, draft kept",
+    "workbench.catalog-board.ex.ix-cap-q-long": "Questionnaire · Questions written as sentences",
     "workbench.catalog-board.ex.ix-cap-q-open": "Questionnaire · Open with errors and conflict check",
     "workbench.catalog-board.ex.ix-composer-continue": "Keep talking…",
     "workbench.catalog-board.ex.ix-composer-target": "Add to questionnaire",
@@ -1014,6 +1015,12 @@
     "workbench.catalog-board.ex.ix-q-kicker-done": "Submitted · 7 answers",
     "workbench.catalog-board.ex.ix-q-kicker-open": "Needs your input · 7 items",
     "workbench.catalog-board.ex.ix-q-title": "Set up this review session",
+    "workbench.catalog-board.ex.ix-ql-kicker": "Needs your input · 3 items",
+    "workbench.catalog-board.ex.ix-ql-origin": "This repository has no remote configured (`git config --list` has no remote.origin.url, and no repository address was found in the workspace). What is the address of origin?",
+    "workbench.catalog-board.ex.ix-ql-push": "Once the address is set, should the current branch be pushed right away and a draft PR opened after the push?",
+    "workbench.catalog-board.ex.ix-ql-push-later": "Only set the address",
+    "workbench.catalog-board.ex.ix-ql-push-now": "Push and open a draft PR",
+    "workbench.catalog-board.ex.ix-ql-title": "A few things to confirm before committing",
     "workbench.catalog-board.ex.ix-refreshed": "Updated from latest materials",
     "workbench.catalog-board.ex.ix-src-followup-q": "From questionnaire “Who should receive the follow-up?”",
     "workbench.catalog-board.ex.ix-src-op-card": "From review scheduling card",
@@ -3102,6 +3109,7 @@
     "workbench.catalog.notifications.menu": "A row’s menu",
     "workbench.catalog.notifications.banner": "Banner",
     "workbench.catalog.notifications.later": "Put off with Later",
+    "workbench.catalog.notifications.system": "Desktop app: off in the system; follows Do Not Disturb",
     "workbench.catalog.notifications.settings": "Settings › Notifications"
   }
 }

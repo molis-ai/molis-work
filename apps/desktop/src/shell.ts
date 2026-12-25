@@ -23,6 +23,11 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
     return globalThis.molisWorkPersonalAccountFetch(url.pathname+url.search,options);
   };
   globalThis.molisWorkOpenExternalUrl=(url)=>globalThis.__TAURI__.core.invoke("open_external_url",{url});
+  // What the system shows of the person's notifications (system_notices.rs): whether it does, its sample, its settings, and the one they pressed there.
+  // Each is async: a part of the bridge that is not there is a refusal its caller handles, not an error that stops the page.
+  const notices=async name=>globalThis.__TAURI__.core.invoke(name);
+  globalThis.molisWorkSystemNotices={state:()=>notices("system_notices"),sample:()=>notices("system_notices_try"),openSettings:()=>notices("system_notices_open_settings"),
+    pressed:()=>notices("system_notice_pressed"),onPressed:async listener=>globalThis.__TAURI__.event.listen("molis:notice-pressed",()=>listener())};
   globalThis.molisWorkOpenShelf=()=>globalThis.molisWorkOpenPlugin?.(${JSON.stringify(PLATFORM_RECEIVE_STATION)});
   const relayShelfEvent=(name,detail)=>{
     if(typeof CustomEvent==="function"&&typeof window!=="undefined"&&typeof window.dispatchEvent==="function"){

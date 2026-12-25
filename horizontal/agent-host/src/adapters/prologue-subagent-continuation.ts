@@ -480,7 +480,12 @@ export function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePo
       const stopSdk = deps.runtime.subagents.subscribe(event => {
         if (event.handle.parentRun.id === run.run_id) changed();
       });
-      return () => { deps.state.subagentListeners.delete(listen); stopSdk(); };
+      // A decision is no event of the child's: what it allowed may run for long before the next one.
+      const asked = () => deps.runtime.subagents.list().filter(child => child.parentSession.id === run.session_id && child.parentRun.id === run.run_id)
+        .flatMap(child => deps.runtime.effects.pendings.openOf(child.session.id).map(one => one.ref.id)).sort().join();
+      let before = asked();
+      const stopPendings = deps.runtime.effects.pendings.subscribe(() => { const now = asked(); if (now !== before) { before = now; changed(); } });
+      return () => { deps.state.subagentListeners.delete(listen); stopSdk(); stopPendings(); };
     },
     command: async (run, id, input, control) => {
       const child = deps.runtime.subagents.list().find(one => one.ref.id === id && one.parentRun.id === run.run_id && one.parentSession.id === run.session_id);

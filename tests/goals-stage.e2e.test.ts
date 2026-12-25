@@ -565,8 +565,14 @@ test("library versions an agent proposes as a Goal's deliverables wait for the p
   assert.equal(await goals.evaluate("document.querySelector('.artifact-embed')"), null, "a proposal is not drawn as handed in");
 
   const press = (version_uuid: string, button: "accept" | "release") => goals.click(`[data-goal-deliverables] article[data-version-uuid="${version_uuid}"] [data-placement-input-${button}]`);
+  // On a narrow page the buttons stand under the name; the one beside the answer stays where it was there too.
+  await b.command("Emulation.setDeviceMetricsOverride", { width: 390, height: 860, deviceScaleFactor: 1, mobile: false }, b.sessionId);
+  const removeEdge = () => goals.evaluate<number>(`${row(wanted)}.querySelector("[data-placement-input-release]").getBoundingClientRect().right`);
+  await goals.waitFor(`${row(wanted)}.querySelector("[data-placement-input-accept]").getBoundingClientRect().top >= ${row(wanted)}.querySelector("div").getBoundingClientRect().bottom`);
+  const edge = await removeEdge();
   await press(wanted, "accept");
   await closedRow("交付物已交付 1 份，1 份待确认");
+  assert.equal(await removeEdge(), edge);
   assert.deepEqual(await tags(wanted), ["固定的第 1 版", "已确认", "移除"]);
   assert.deepEqual(await links(), ([[wanted, false], [unwanted, true]] as const).toSorted());
 

@@ -242,6 +242,7 @@ export const WORKSPACE_PACKAGES = [
       "plugin.recovery.v1"
     ],
     extraWorkspaceDependencies: [
+      "@molis-ai/molis-work-kernel",
       "@molis-ai/molis-work-plugin-sdk"
     ]
   }),

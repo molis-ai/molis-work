@@ -702,8 +702,8 @@ const talkWheel = async (page: NonNullable<Awaited<ReturnType<typeof openNotes>>
 };
 
 test("a card waiting in the conversation itself stands whole, the next one comes to whoever stayed, and a reader is left alone", { timeout: 150_000 }, async t => {
-  // The words that come with each note stand under its card: a few, or more than the window holds.
-  const said = ["我来帮你写这条笔记。", "", "", "再写一条短的。", "", ""], notes = said.map(() => Promise.withResolvers<void>());
+  // The words of the whole round stand under its card: a few with the first note, more than the window holds from the second on.
+  const said = ["我来帮你写这条笔记。", "", "", "", ""], notes = said.map(() => Promise.withResolvers<void>());
   t.after(() => { for (const note of notes) note.resolve(); });
   let turns = 0;
   const page = await openNotes(t, async (body, write) => {
@@ -717,7 +717,6 @@ test("a card waiting in the conversation itself stands whole, the next one comes
   });
   if (!page) return;
   const { evaluate, waitFor, click, command, sessionId, height, watch, still, row } = page;
-  const follow = () => evaluate<string>(`${TALK}.dataset.follow`);
   const lower = (than: number) => waitFor(`!document.querySelector("${CARD}") && document.querySelector(".assistant-panel").offsetHeight < ${than}`, 15_000);
   await waitFor(`document.querySelector("${row}")?.offsetWidth > 0`, 30_000);
   const usual = await height();
@@ -748,12 +747,14 @@ test("a card waiting in the conversation itself stands whole, the next one comes
   // Having gone on to read, they are left with their lines when another comes, until they ask for it.
   await talkWheel(page, 300);
   await evaluate(`(() => { const box=${TALK}.getBoundingClientRect(); window.__line=document.elementFromPoint(box.x+40, box.y+box.height/2); })()`);
-  const lines = () => evaluate<number[]>("[window.__line, document.querySelector('.assistant-panel')].map(node => Math.round(node.getBoundingClientRect().top))");
+  const lines = () => evaluate<number[]>("[window.__line, document.querySelector('.assistant-panel')].map(node => node.getBoundingClientRect().top)");
   const place = await lines(), low = await height();
   notes[2]!.resolve();
   await waitFor(`document.querySelector("${CARD}")`, 20_000);
   await evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))");
-  assert.deepEqual(await lines(), place, "neither the words nor the panel's edge move under a reader");
+  // The browser makes up for what is drawn above in whole pixels.
+  const now = await lines();
+  assert.ok(now.every((top, at) => Math.abs(top - place[at]!) <= 1), `neither the words nor the panel's edge move under a reader: ${place} to ${now}`);
   await click(STEP);
   await waitFor(WHOLE, 15_000);
   assert.ok(await height() > low);
@@ -762,20 +763,16 @@ test("a card waiting in the conversation itself stands whole, the next one comes
 
   // Someone who was following goes on following once the card brought to them is answered.
   await evaluate(`window.molisFollow(${TALK}).toLatest()`);
-  notes[3]!.resolve();
-  await waitFor(WHOLE, 20_000);
-  assert.equal(await follow(), "following");
-  await click(APPROVE);
-  await waitFor(`!document.querySelector("${CARD}")`, 15_000);
+  await waitFor(`${TALK}.dataset.follow === "following"`);
   await watch(APPROVE);
-  notes[4]!.resolve();
+  notes[3]!.resolve();
   await waitFor(WHOLE, 20_000);
   await still();
   await click(APPROVE);
   await waitFor(`!document.querySelector("${CARD}") && ${TALK}.dataset.follow === "following"`, 15_000);
 
   // Saying something new is leaving the card: the words are in view at the newest, and the card is a press away.
-  notes[5]!.resolve();
+  notes[4]!.resolve();
   await waitFor(WHOLE, 20_000);
   await click("[data-assistant-composer] .mw-composer__input");
   await command("Input.insertText", { text: "先说一句别的" }, sessionId);

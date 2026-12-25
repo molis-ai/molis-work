@@ -227,6 +227,22 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await web.post(api("switch"), { item_id: null });
   });
 
+  await t.test("a press lands though something new is read between pressing and letting go", async () => {
+    const button = await evaluate<{ x: number; y: number }>("(({ left, top, width, height }) => ({ x: left + width / 2, y: top + height / 2 }))(document.querySelector('[data-mt-arrange]').getBoundingClientRect())");
+    const mouse = (type: string) => browser.command("Input.dispatchMouseEvent", { type, ...button, button: "left", clickCount: 1 }, browser.sessionId);
+    const reads = "performance.getEntriesByType('resource').filter(one => one.name.includes('/api/mainline/')).length", before = await evaluate<number>(reads);
+    const shown = "[...document.querySelectorAll('.mt-group .mt-item-name > span:first-child')].some(one => one.textContent === 'Hang the signs')";
+    await mouse("mousePressed");
+    await item({ name: "Hang the signs" });
+    await waitFor(`${reads} > ${before}`);
+    await evaluate("new Promise(resolve => setTimeout(resolve, 200))");
+    await mouse("mouseReleased");
+    await waitFor("!!document.querySelector('[data-choice]')");
+    await waitFor(shown);
+    await evaluate("document.querySelector('[data-choice]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+    await waitFor("!document.querySelector('[data-choice]')");
+  });
+
   await t.test("a message of the discussion goes into a matter, leads there, and is found again from it; taking it out leaves the message", async () => {
     await openSideTool(browser, "discussion");
     // Nobody spoke here yet, so it asks for a name once it has been read; before that the box is only drawn, and what is sent from it waits for the name.

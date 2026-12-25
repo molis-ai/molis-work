@@ -1,5 +1,6 @@
 import { keepNote } from "../decision-note.js";
 import { addLocalDays, format, localDate, renderButton, t, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { WorkPath, WorkPathNow } from "@molis-ai/molis-work-contracts/services/mainline";
 import {
   type MatterThingView, type PathNowView, type PathView, renderMatterDay, renderMatterJot, renderMatterList, renderMatterRename, renderMatterStart, renderMatterThings,
@@ -150,6 +151,8 @@ export function createMatters(host: MattersHost) {
     lent();
   };
   const draw = (focus?: string) => { drawPage(focus); drawBeside(); };
+  /** What comes by itself waits for a press under way: a button drawn anew between its press and its release gets no click. */
+  const unpressed = afterPress(target => [page, rail, strip].some(part => part?.contains(target)));
 
   /* ---- what was before the person is answered: it stands a moment with what it set going, then the next one comes up ---- */
   const withLine = () => { const at = document.activeElement; return !at || at === document.body || Boolean(page?.contains(at) && !holds() || rail?.contains(at) || strip?.contains(at)); };
@@ -163,7 +166,7 @@ export function createMatters(host: MattersHost) {
     if (here) page?.querySelector<HTMLElement>('[data-stop="now"] .mw-btn--primary, [data-stop="clear"] .mt-title')?.focus({ preventScroll: true });
     if (beside && stood && !isHere(stood)) goTo(stood, here);
   };
-  const showJust = (step: WorkPathNow, title: string, undo?: () => void) => { clearTimeout(beat); just = { step, title, ...(undo ? { undo } : {}) }; starting = ""; draw(); beat = window.setTimeout(settle, still() ? 900 : SETTLES_MS); };
+  const showJust = (step: WorkPathNow, title: string, undo?: () => void) => { clearTimeout(beat); just = { step, title, ...(undo ? { undo } : {}) }; starting = ""; draw(); beat = window.setTimeout(() => unpressed(settle), still() ? 900 : SETTLES_MS); };
   /** Something changed in what was read. When the step before the person went because they answered it, here or where it stands, it says so. */
   const changed = () => {
     const now = path().now, was = stood;
@@ -187,8 +190,8 @@ export function createMatters(host: MattersHost) {
     void host.call("/api/mainline/first", { subject: null }).then(() => host.view.refresh(), () => { /* it is tried again after the next change */ });
   };
   const change = async (to: string, body: Record<string, unknown>, focus?: string): Promise<boolean> => {
-    try { await host.call(to, body); await host.view.refresh(); draw(focus); return true; }
-    catch (error) { host.toast(error, true); draw(focus); return false; }
+    try { await host.call(to, body); await host.view.refresh(); unpressed(() => draw(focus)); return true; }
+    catch (error) { host.toast(error, true); unpressed(() => draw(focus)); return false; }
   };
   const ports = (): ListPorts => ({ host, state: list, draw, change, inside: id => { open = ""; void unfold(id, id); } });
 
@@ -207,7 +210,7 @@ export function createMatters(host: MattersHost) {
   const wide = () => { const from = marksOf(rail); leave(); face = "line"; host.openPage(); requestAnimationFrame(() => { draw(); park(); if (page) fly(from, page, 720); }); };
 
   /* ---- a matter and what is in it ---- */
-  const load = async (id: string) => { try { const read = await host.call<{ entries: MainlineContentEntryView[] }>("/api/mainline/items/contents/view", { item_id: id }); things.set(id, read.entries); } catch (error) { host.toast(error, true); things.set(id, things.get(id) ?? []); } draw(); };
+  const load = async (id: string) => { try { const read = await host.call<{ entries: MainlineContentEntryView[] }>("/api/mainline/items/contents/view", { item_id: id }); things.set(id, read.entries); } catch (error) { host.toast(error, true); things.set(id, things.get(id) ?? []); } unpressed(draw); };
   const openThing = (id: string, entry: MainlineContentEntryView) => {
     const step = path().now.find(one => one.item_id === id && placeOf(one)?.id === entry.open?.id);
     if (step) goTo(step); else if (entry.open) host.openPlace({ kind: "item", ...entry.open }); else void host.openObject(entry.subject);
@@ -340,7 +343,7 @@ export function createMatters(host: MattersHost) {
     else if (event.key === "Escape" && !event.isComposing && (list.adding || list.editing || list.renaming || list.asking || list.selected || askingDay)) { event.preventDefault(); event.stopPropagation(); list.adding = false; list.editing = list.renaming = ""; list.asking = askingDay = undefined; delete list.selected; (document.activeElement as HTMLElement | null)?.blur(); draw(); }
   };
 
-  host.line.changed(changed); host.view.changed(changed);
+  host.line.changed(() => unpressed(changed)); host.view.changed(() => unpressed(changed));
   document.addEventListener("molis-work:place-changed", () => { if (beside) requestAnimationFrame(drawBeside); });
   addEventListener("resize", () => { if (beside) drawBeside(); });
   host.column.changed(() => { if (beside) drawBeside(); });

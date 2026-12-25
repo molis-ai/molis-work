@@ -74,17 +74,25 @@ function typedField(item: AgentQuestion, say: Say, draft: InteractionValues): { 
   return undefined;
 }
 
+/**
+ * Whether every question comes with an answer to go by (118-4): then the card is one line per question, and the person changes only what
+ * is wrong. A recommendation is not one: the person still picks, so those options stay in sight.
+ */
+const allAnswered = (questions: readonly AgentQuestion[] | undefined): boolean => Boolean(questions?.length)
+  && questions!.every(item => Array.isArray(item.default) ? item.default.length > 0 : item.default !== undefined && String(item.default).trim() !== "");
+
 /** The card, with what the person already wrote back in place. */
 export function agentQuestionView(question: AgentPendingQuestion, say: Say, draft: InteractionValues = {},
   /** What answering leads to, in the asker's words; an Agent's run goes on by default. */
-  note = say("workbench.agent-question-card.answering-lets-this-turn-go-on"),
+  note = say(allAnswered(question.questions) ? "workbench.agent-question-card.for-this-time-only" : "workbench.agent-question-card.answering-lets-this-turn-go-on"),
   /** A closed card offers to ask again with this draft (D5); only where the surface starts that round. */
   reask = false): InteractionQuestionView {
+  const closed = question.answerable === false, answered = allAnswered(question.questions);
   const fields: InteractionField[] = question.questions?.length
     ? question.questions.map(item => ({ label: item.prompt, optional: !item.required, ...(item.help ? { hint: item.help } : {}),
       ...typedField(item, say, draft) ?? { id: `q${item.index}`, control: { kind: "choice" as const, multiple: item.multiple, recommendedLabel: say("workbench.agent-question-card.suggested"), options: item.options.map(option => ({ value: String(option.index), label: option.label,
         selected: (draft[`q${item.index}`] === undefined ? [item.default ?? []].flat().map(String) : picked(draft[`q${item.index}`])).includes(String(option.index)), ...(option.description ? { description: option.description } : {}), ...(option.recommended ? { recommended: true } : {}) })),
-      ...(item.allow_other ? { other: { label: say("workbench.agent-question-card.other"), value: otherOf(draft[`q${item.index}`]), placeholder: say("workbench.agent-question-card.other-optional") } } : {}) } } }))
+      ...(item.allow_other ? { other: { label: say("workbench.agent-question-card.other"), value: otherOf(draft[`q${item.index}`]), placeholder: say(answered ? "workbench.agent-question-card.your-own-words" : "workbench.agent-question-card.other-optional") } } : {}) } } }))
     : [
       ...(question.options.length ? [{ id: "pick", label: say("workbench.agent-question-card.pick-one"), optional: question.allows_free_text,
         control: { kind: "choice" as const, options: question.options.map(option => ({ value: option.value || option.label, label: option.label,
@@ -92,11 +100,11 @@ export function agentQuestionView(question: AgentPendingQuestion, say: Say, draf
       ...(question.allows_free_text || !question.options.length ? [{ id: "text", label: question.options.length ? say("workbench.agent-question-card.or-write-an-answer") : say("workbench.agent-question-card.write-your-answer"), optional: question.options.length > 0,
         control: { kind: "text" as const, value: typeof draft.text === "string" ? draft.text : "", multiline: true } }] : []),
     ];
-  const closed = question.answerable === false;
   return {
+    ...(answered ? { layout: "answers" as const } : {}),
     id: `q-${question.pending_id}`, kicker: say("workbench.agent-question-card.needs-your-answer"), state: closed ? "unavailable" : "answer", title: question.prompt, fields, optionalLabel: say("workbench.agent-question-card.optional"), clearLabel: say("workbench.agent-question-card.clear-choice"),
     ...(closed ? { banner: { text: question.unavailable_code ? say(AGENT_QUESTION_UNAVAILABLE_KEYS[question.unavailable_code]) : question.unavailable_reason || say("workbench.agent-question-card.this-question-cannot-be-answered-right-now"), tone: "quiet" as const, actions: reask ? [{ id: "reask", label: say("workbench.agent-question-card.ask-again") }] : [] } } : {}),
-    footer: { note, keys: "⌘↵", actions: closed ? [] : [{ id: "answer", label: say("workbench.agent-question-card.submit-answer"), variant: "primary", type: "submit" }] },
+    footer: { note, keys: "⌘↵", actions: closed ? [] : [{ id: "answer", label: say(answered ? "workbench.agent-question-card.go-ahead" : "workbench.agent-question-card.submit-answer"), variant: "primary", type: "submit" }] },
   };
 }
 

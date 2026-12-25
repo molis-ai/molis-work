@@ -32,8 +32,8 @@ export const contextOnboardingErrors = defineErrorCodes("onboarding.context", {
   disk_full: "unavailable",
 });
 
-/** A ready-made scene and what the person answered to the one thing it asks: null once they left it, absent while it is still to be asked. */
-export interface ScenePick { plugin_id: string; answer?: AgentQuestionAnswer | null }
+/** A ready-made scene or a saved setup (`sceneIdOf`), and what the person answered to the one thing it asks: null once they left it, absent while it is still to be asked. */
+export interface ScenePick { scene_id: string; answer?: AgentQuestionAnswer | null }
 
 /** Only structured facts go into a journey. Its reader supplies the language, even when resuming after a restart. */
 export interface ContextFailure {

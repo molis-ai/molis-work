@@ -60,10 +60,11 @@ export interface ArrangementState {
 export interface ArrangementScene {
   source: BlueprintSource;
   title: string;
-  work: string;
+  /** What it is for and the first thing to do in it. A setup the person saved says neither. */
+  work?: string;
   plugins: string[];
   roles: string[];
-  first_task: string;
+  first_task?: string;
   /** The space already holds this scene. */
   in_use?: true;
 }
@@ -75,7 +76,7 @@ export interface ArrangementMaterialReadResult { label: string; title: string; t
 export interface ArrangementProposeInput {
   understanding: string;
   title: string;
-  /** A ready-made scene as it is, by its package. What it opens and sets up is the package's own, so nothing else is listed beside it. */
+  /** A ready-made scene or one the person saved, as it is, by its id. What it opens and sets up is its own, so nothing else is listed beside it. */
   scene?: string;
   plugins?: string[];
   put_away?: string[];
@@ -104,7 +105,7 @@ const state = objectSchema({
 });
 const scenes = objectSchema({ scenes: { type: "array", items: objectSchema({
   source: BLUEPRINT_SOURCE_SCHEMA, title: token, work: token, plugins: tokens, roles: tokens, first_task: { type: "string" }, in_use: { const: true },
-}, ["source", "title", "work", "plugins", "roles", "first_task"]) } });
+}, ["source", "title", "plugins", "roles"]) } });
 const materialInput = inputSchemaFor<ArrangementMaterialReadInput>()(objectSchema({
   label: token, offset: { type: "integer", minimum: 0 }, length: { type: "integer", minimum: 1 },
 }, ["label"]));
@@ -114,7 +115,7 @@ const materialOutput = objectSchema({
 const proposeInput = inputSchemaFor<ArrangementProposeInput>()(objectSchema({
   understanding: { ...token, description: "One sentence naming what this looks like, for the person to confirm or correct." },
   title: { ...token, description: "A short name for the space." },
-  scene: { ...token, description: "The source.plugin_id of a scene from arrangement.scenes.list, to propose that scene exactly as it is. Leave out plugins, put_away and roles." },
+  scene: { ...token, description: "The source.plugin_id or source.setup_id of a scene from arrangement.scenes.list, to propose that scene exactly as it is. Leave out plugins, put_away and roles." },
   plugins: { ...tokens, uniqueItems: true, description: "plugin_uuid values from available_plugins, most useful first. Required unless scene is given." },
   put_away: { ...tokens, uniqueItems: true, description: "For a space that already exists: plugin_uuid values from space.plugins to take out of its directory. What they keep stays." },
   roles: { type: "array", items: objectSchema({ title: token, instructions: token }) },
@@ -149,4 +150,9 @@ export const arrangementActions = {
     "Open the page where the person tidies up this project: what is open now, a list of changes to look over, and one undo for all of it. When they ask to tidy, reorganize or slim down the project's plugins, roles or setup, offer this with suggest-action instead of changing those yourself.",
     "query", none, objectSchema({ opened: { const: true } }), { audiences: ["agent", "user"], agent_session: undefined,
       result_view: { summary: "整理页已打开", link: { label: "打开整理", href_template: "/onboarding?mode=new-project&project={project_id}&tidy" } } }),
+  /** The other way out of an ordinary conversation: nothing is saved here, the person looks at what would be and saves it themselves. */
+  setup: arrangementAction<Record<string, never>, { opened: true }>("arrangement.setup.open", "Look at this project as a setup to keep",
+    "Open the view where the person looks over how this project is set up (open plugins, roles, workflows, how the panes stand) and keeps it as a setup to start other projects from. Documents, chosen objects and accounts stay behind. When they ask to keep, save or reuse this arrangement, offer this with suggest-action; you cannot save it for them.",
+    "query", none, objectSchema({ opened: { const: true } }), { audiences: ["agent", "user"], agent_session: undefined,
+      result_view: { summary: "可以看一眼再存", link: { label: "看一眼再存", href_template: "/projects/{project_id}?save-setup" } } }),
 };

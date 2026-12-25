@@ -104,6 +104,22 @@ test("AC-21: a questionnaire is drawn as the shared question card, escaped, with
   assert.match(html, /data-ix-action="answer"[^>]*type="submit"|type="submit"[^>]*data-ix-action="answer"/);
 });
 
+test("118-4: only a questionnaire whose every question is prefilled becomes one line per question; a recommendation is not an answer", () => {
+  const choice = (index: number, extra: object = {}) => ({ index, prompt: `第 ${index} 题`, type: "choice" as const, required: true, multiple: false, allow_other: true,
+    options: [{ index: 0, label: "东门", recommended: true }, { index: 1, label: "放映厅" }], ...extra });
+  const ask = (...questions: ReturnType<typeof choice>[]): AgentPendingQuestion => ({ pending_id: "p3", kind: "questionnaire", prompt: "先对一下", options: [], allows_free_text: false, questions });
+  const settled = agentQuestionHtml(ask(choice(0, { default: [0] }), choice(1, { default: [1] })), say);
+  assert.equal(settled.match(/data-ix-ask /g)?.length, 2);
+  assert.match(settled, /就这样做/);
+  assert.match(settled, /只用在这一次，不改你的设置。/);
+  assert.match(agentQuestionHtml(ask(choice(0, { default: [0] }), choice(1, { default: [1] })), say, { q0: { picked: ["1"], other: "" } }), /data-ix-answer[^>]*>放映厅</, "the person's draft is what the line says");
+  for (const open of [ask(choice(0, { default: [0] }), choice(1)), ask(choice(0)), ask(choice(0, { default: [] }))]) {
+    const html = agentQuestionHtml(open, say);
+    assert.doesNotMatch(html, /data-ix-ask /, "one question without an answer keeps every control in sight");
+    assert.match(html, /提交回答/);
+  }
+});
+
 test("AC-21: a plain question offers its options and words; a question that can no longer be answered says why and offers no answer", () => {
   const plain: AgentPendingQuestion = { pending_id: "p2", kind: "clarify", prompt: "要发给谁？", options: [{ value: "team", label: "团队" }], allows_free_text: true };
   const html = agentQuestionHtml(plain, say, { text: "只发给我" });

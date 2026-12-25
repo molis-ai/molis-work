@@ -1,6 +1,7 @@
 import type { BlueprintLibraryResult } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { bar, btn, chip, errorLine, esc, glyph, layer, layerHead, layerRow, opens, pick, picks, primary, say, sideCard, size, spoken, token, type Step } from "./parts.js";
 import { directories, directory, sourceIcons, sourceName, type Sources } from "./selection.js";
+import { packList } from "./setups.js";
 import { failureText, native, type Page, type Progress, type Selection, type Source, type Space } from "./state.js";
 
 export type Pack = BlueprintLibraryResult["packs"][number];
@@ -92,18 +93,11 @@ export function askView(host: AskHost, pausedFolder: Source | null): Step {
   const resume = selection.config.resume && selection.config.resume.id !== journey.id && !wish && !brought.length ? `<p class="ob-resume">${glyph("history")}<span>${esc(selection.config.resume.title
     ? say("workbench.arrange.resume-named", { title: selection.config.resume.title }) : say("workbench.arrange.resume"))}</span>${btn({ variant: "link", size: "sm", label: say("workbench.arrange.resume-go"), attrs: { "data-action": "resume" } })}</p>` : "";
   const quick = tidy ? picks(heading, [say("workbench.arrange.tidy.finish"), say("workbench.arrange.tidy.next"), say("workbench.arrange.tidy.slim")].map(words => pick({ label: words, on: false, small: true, start: true, attrs: { "data-wish": words } }))) : "";
-  const left = spoken(esc(heading), tidy ? say("workbench.arrange.ask.tidy-sub") : "", compose + quick + side + counting(host, pausedFolder) + pending + errorLine(page.error ? failureText(page.error) : "") + resume)
+  // A folder opened as the project is another way to begin, so it stands with the sentence and not among the scenes.
+  const folder = tidy || existing || document.body.dataset.onboardingMode === "first_run" ? "" : `<button type="button" class="su-folder" data-open-folder ${native ? 'data-bring="custom"' : 'data-choose="directory"'}>${glyph("folder")}<span>${esc(say("workbench.arrange.or-folder"))}</span></button>`;
+  const left = spoken(esc(heading), tidy ? say("workbench.arrange.ask.tidy-sub") : "", compose + folder + quick + side + counting(host, pausedFolder) + pending + errorLine(page.error ? failureText(page.error) : "") + resume)
     + (tidy ? "" : sourceMenu(host) + (native ? "" : picker("directory")) + picker("files") + picker("chat"));
-  return { id: "ask", view: tidy ? "tidy" : "ask", left, right: tidy ? stateCard(host.space()) : packList(host), back: document.body.dataset.onboardingMode === "first_run" && !existing };
-}
-
-function packList({ packs, words, selection }: AskHost): string {
-  const row = (icon: string, title: string, note: string, data: string) => `<button type="button" class="ob-pack" ${data}><span class="ob-pack__mark">${glyph(icon)}</span><span><strong>${esc(title)}</strong><small>${esc(note)}</small></span>${glyph("chevron-right")}</button>`;
-  const rows = packs().map(pack => row("grid", words(pack.title), words(pack.work), `data-pack="${esc(pack.source.plugin_id)}"`));
-  if (!selection.existing() && document.body.dataset.onboardingMode !== "first_run") {
-    rows.push(row("folder", say("workbench.arrange.open-folder"), say("workbench.arrange.open-folder-note"), native ? 'data-bring="custom" data-open-folder' : 'data-choose="directory" data-open-folder'));
-  }
-  return rows.length ? sideCard(say("workbench.arrange.packs"), `<div class="ob-packs">${rows.join("")}</div>`, "is-open") : "";
+  return { id: "ask", view: tidy ? "tidy" : "ask", left, still: Boolean(page.sorting), right: tidy ? stateCard(host.space()) : packList(host), back: document.body.dataset.onboardingMode === "first_run" && !existing };
 }
 
 /** The project as it is now, said the way the person would look at it: what is open, who helps, nothing else. */

@@ -738,7 +738,8 @@ export function restoreShellSession(page: Shell, refs: ShellRestoreRefs, uiStora
     tw.openItem(addressItem.plugin, addressItem.itemId, addressItem.title, addressItem.view);
   } else if (pageOwnsAddress && pageOwner && !restoredNavigation && tw) {
     tw.openPlugin(pageOwner);
-  } else if (tw && !pageOwnsAddress && navigationType !== "reload" && navigationType !== "back_forward") {
+  } else if (tw && !pageOwnsAddress && navigationType !== "reload" && navigationType !== "back_forward"
+    && !new URLSearchParams(location.search).has("save-setup")) { // whoever comes to keep the arrangement finds it as it stood
     tw.landAtProjectRoot?.();
   }
   // The restored tab selects the plugin whose notices the shared attention read should include.

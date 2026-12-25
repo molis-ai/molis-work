@@ -1,3 +1,4 @@
+import type { Blueprint } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import type { OnboardingDraftBatch, OnboardingDocumentsResult } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import type { AgentPendingQuestion, AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { ArrangementPlugin, ArrangementProposal, ArrangementTargetKind } from "@molis-ai/molis-work-contracts/services/arrangement";
@@ -82,7 +83,7 @@ export interface Journey {
   /** What the person wrote before the conversation, and the ready-made scene they picked instead. */
   wish?: string;
   /** `answer`: what they said to the one thing the scene asks; null once they left it, absent while it is still to be asked. */
-  pick?: { plugin_id: string; answer?: AgentQuestionAnswer | null };
+  pick?: { scene_id: string; answer?: AgentQuestionAnswer | null };
   arrangement?: { target: ArrangementTargetKind; work_id?: string; proposal: ArrangementProposal | null; replaced?: { change_id: string } };
   /** The folder the person chose for the code. */
   code_folder?: string;
@@ -240,6 +241,8 @@ export class Page {
   folder: { state: "empty" | "closed"; name: string; kind: SourceKind } | null = null;
   /** The person would rather see the plan than answer: a question that arrives is left to the Assistant. */
   decide = false;
+  /** The person puts their own saved setups in order: whose name the actions stand beside, and the one that is trimmed now. */
+  sorting: { at: string; trim: { id: string; whole: Blueprint; left: Set<string>; open: string; shown: boolean } | null } | null = null;
 }
 
 export const contextPath = "/api/onboarding/context";

@@ -150,16 +150,17 @@ export class CloudImCache {
     if (cursor !== undefined)
       this.db.prepare("UPDATE cloud_im_links SET cursor=MAX(cursor,?) WHERE room=? AND revoked=0").run(cursor, room);
   }
+  /** What waits, and what the server could not take as written (400). One the team's policy refused (403) was decided there and stays there. */
   private preserveRecoverable(where: string, param: string): void {
     this.db.prepare(`INSERT INTO cloud_im_recovery(tenant,project,remote,room,client,own_body)
       SELECT l.tenant,l.project,l.remote,l.room,q.client,q.own_body FROM cloud_im_links l
       JOIN cloud_im_outbox q ON q.room=l.room
-      WHERE ${where} AND q.held<>1 AND q.own_body<>'' AND q.operation IN ('messages','threads')
+      WHERE ${where} AND q.held IN (0,400) AND q.own_body<>'' AND q.operation IN ('messages','threads')
         AND json_extract(q.payload,'$.clientId')=q.client AND json_extract(q.payload,'$.body')=q.own_body
       ON CONFLICT(tenant,room,client) DO NOTHING`).run(param);
   }
   revoke(room: string) {
-    // Save verified own drafts, waiting or refused by the server, before clearing payload so a subsequent isolateTenant() never loses them (Decision 91 / D6).
+    // Save verified own drafts before clearing payload so a subsequent isolateTenant() never loses them (Decision 91 / D6).
     this.preserveRecoverable("l.room=?", room);
     this.db.prepare("DELETE FROM cloud_im_messages WHERE room=?").run(room);
     this.db.prepare("DELETE FROM cloud_im_threads WHERE room=?").run(room);

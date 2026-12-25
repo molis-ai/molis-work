@@ -228,9 +228,9 @@ test("P0-07 (Decision 91 / D6): Cloud IM revoke(room) running before isolateTena
     cache.bind(projectId, room);
     cache.enqueue(room.id, "msg-1", "messages", { body: ownMessage, clientId: "msg-1" }, ownMessage);
     cache.enqueue(room.id, "thr-1", "threads", { body: ownThread, clientId: "thr-1" }, ownThread);
-    // One the server refused is still the person's own words.
+    // One the server could not take as written is still the person's own words.
     cache.enqueue(room.id, "refused", "messages", { body: "服务器没收的那句", clientId: "refused" }, "服务器没收的那句");
-    cache.refuse(room.id, "refused", 413);
+    cache.refuse(room.id, "refused", 400);
     // Unverified/mismatched payload must never leak into recovery drafts.
     cache.enqueue(room.id, "tampered", "messages", { body: "other", clientId: "tampered" }, "forged");
     cache.revoke(room.id);

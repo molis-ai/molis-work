@@ -6,6 +6,7 @@ import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui"
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { molisWorkHostProjectReference, openProjectVersionStores, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
 import { GOALS_PLUGIN_ID, goalsActions } from "@molis-ai/molis-work-plugin-goals";
+import { GOAL_PLUGIN_OBJECT_SOURCE, goalPluginObjectRef } from "@molis-ai/molis-work-plugin-goals/contract";
 import { boardSnapshot, goalApplicationFor, seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { keepLibraryVersion } from "./fixtures/library-versions.js";
@@ -402,6 +403,9 @@ test("long titles on a Goal keep the original progress link and the fixed versio
     source: { module: "plugins", plugin_id: GOALS_PLUGIN_ID, object_type: "goal", id: "ORDER", version: null, scope },
     target: { module: "artifacts", id: version_uuid, version: null, scope },
   });
+  goalApplicationFor(store, projectId).goalInputs.register({ binding_id: "waiting", project_id: projectId, goal_id: "ORDER", input_name: "客户来信",
+    source_type: GOAL_PLUGIN_OBJECT_SOURCE, source_ref: goalPluginObjectRef({ kind: "note", id: "letter" }), snapshot_digest: null, state: "proposed", reason: "fixture",
+    created_by: "runtime:maker:session", created_at: "2026-12-24T00:00:00.000Z" });
 
   const open = async () => {
     await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + projectId + "/goals/ORDER" }, b.sessionId));
@@ -420,6 +424,15 @@ test("long titles on a Goal keep the original progress link and the fixed versio
   const link = "[data-event-reader-root] [data-placement-input-fixed] a";
   await goals.waitFor(`document.querySelector('${link}')?.checkVisibility()`);
   assert.equal(await goals.evaluate(`document.querySelector('${link}').textContent`), title);
+  // One an assistant linked waits for the person. Accepting it here also settles the count on the Goal's closed row.
+  const closedRow = (words: string) => goals.waitFor(`document.querySelector('[data-goal-materials-entry]')?.textContent === ${JSON.stringify(words)}`, 15_000);
+  await closedRow("输入2 份，1 份待确认");
+  const place = () => goals.evaluate<number>("document.querySelector('[data-reader-content]').scrollTop");
+  await goals.click("[data-event-reader-root] [data-placement-input-accept]");
+  const before = await place();
+  await closedRow("输入2 份");
+  assert.ok(before > 0 && Math.abs(await place() - before) < 80, "the list stays where the person pressed");
+  await goals.waitFor(`!document.querySelector('[data-placement-input-accept]') && document.querySelector('${link}')?.checkVisibility()`);
   await goals.click(link);
   const detail = "document.querySelector('[data-artifact-detail] [data-artifact-id]')";
   await b.waitFor(`document.body.dataset.desktopSurface === 'artifacts' && ${detail}?.checkVisibility() && ${detail}.querySelector('h1')`, 15_000);

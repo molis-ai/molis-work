@@ -18,7 +18,7 @@ import { CONTEXT_LEDGER_HOME_TABLES, createContextLedger } from "@molis-ai/molis
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
-  CarrySettling, PLACEMENT_LEDGER_ACCESS, PlacementService, carryObjectKeptVersions, listConvertTargets, placementRelationsFor,
+  CarrySettling, PLACEMENT_LEDGER_ACCESS, PlacementService, carryObjectKeptVersions, discoverConvertTargets, placementRelationsFor,
   publishedVersionUuids as readPublishedVersionUuids,
   type KeptVersionLibraryPort, type PlacementPorts, type PublishingService,
 } from "@molis-ai/molis-work-service-placement";
@@ -37,6 +37,7 @@ import { assertOwnPartitionFile, partitionPluginScope } from "./partition-plugin
 import { isPersonalSpace } from "./personal-space.js";
 import { pluginRouteControl } from "./plugin-actions-client.js";
 import { pluginPageRequest, pluginPagesFor } from "./plugin-page-authority.js";
+import { receiverTitle, resolveActionLibraryWords } from "./action-words.js";
 import { keptVersionsChanged } from "./plugin-route-operations.js";
 import { createPublishing, publishingHandlers, type PublishingHostPorts } from "./publishing-host.js";
 import { hasPersonalLibrary, onPublishingArrived, publisherOf, withPartitionLibrary } from "./publishing-record.js";
@@ -295,6 +296,7 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
       },
     },
     text: (zh, vars) => uiText.text(zh, vars),
+    noun: list => resolveActionLibraryWords([list], { homeDirectory: ports.homeDirectory }).nouns.get(list),
     publishes: kind => publisherOf(effectivePluginManifests(undefined, ports.homeDirectory), kind) !== null,
     carryKeptVersions: async (object, ownerPluginId, from, to) => {
       assertOpen();
@@ -382,7 +384,10 @@ export async function handlePlacementHttp(request: IncomingMessage, response: Se
     const client = actions();
     if (route === "spaces") sendJson(response, 200, await client.invoke(placementActions.spaces, {}));
     else if (route === "related") sendJson(response, 200, await client.invoke(placementActions.related, { project_id: url.searchParams.get("project_id") ?? "" }));
-    else if (route === "convert-targets") sendJson(response, 200, await listConvertTargets(client));
+    else if (route === "convert-targets") {
+      const views = await client.discover(), words = resolveActionLibraryWords(views);
+      sendJson(response, 200, { targets: discoverConvertTargets(views, { station: view => receiverTitle(words, view), noun: view => words.nouns.get(view) }) });
+    }
     else {
       const body = await readBody(request) as Record<string, unknown>;
       const page = pluginPageRequest(request);

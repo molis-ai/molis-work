@@ -36,6 +36,10 @@ export interface Host {
   openBeside?(surface: string, id: string, title: string): void;
   pluginTitle?(surface: string): string;
   placeholder?(project: Project | null): string;
+  /** Where no one project is open (the project list): the spaces a new conversation can be about, and the one the input speaks to now. */
+  spaces?(): { id: string; label: string; current: boolean }[];
+  /** Turns the input to another of those spaces (`setProject`). */
+  moveTo?(id: string): void;
   onExecutors?(id: string, offers: AssistantExecutorOffer[] | null): void;
   lineEvent?(subject: Subject): LineEvent | null;
   lineEvents?(): LineEvent[];

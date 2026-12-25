@@ -1,0 +1,264 @@
+import { capabilityStepName, isMiswrittenCall, isTerminalOrReconcilingAgentPhase, type AgentRunView, type AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { readTurn, renderTurn, type ReadingOutcome, type ReadingParts, type ReadingStep, type ReadingTurn } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
+import { dateArg, escapeHtml, format, listArg, renderMenuItem, t as uiText, type MwMadeRow, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { childStepLabel, materialLabel, type FailureFacts } from "../words.js";
+import type { RoundCommits } from "../rounds.js";
+import { checkWords, commandEnd, didNotPass, endWords, leftRunning, namesItsObject, roundChecks, writeCheckWords, type CommandCheck, type WriteCheck } from "../round-checks.js";
+import type { codingTimelineWords } from "./timeline-words.js";
+
+/**
+ * One round of Coding as both ends read one (decision 120): what it did in one line, and under its answer what it changed, what its checks came
+ * to and what is not known. Coding hands over its records in its own words; the shared reading settles what is folded away. Only the run
+ * projection is read: nothing here infers a success it does not state.
+ */
+
+/** One tool call, sub-agent or thought of a round, as the run projection records it. */
+export interface RoundStep extends Pick<AgentToolActivity, "call_id" | "name" | "target" | "activity_kind" | "capability" | "surface" | "read_material_id" | "output" | "output_truncated" | "output_hidden_lines"
+  | "compaction" | "error_code" | "failure_reason" | "ended_by" | "command_end" | "sequence"> { readonly state: string; readonly at?: string | null }
+
+export interface ReadRun extends FailureFacts, Partial<Pick<AgentRunView, "tool_previews" | "command_preview" | "retry_wait">> {
+  readonly ref: { readonly run_id: string };
+  readonly phase: string;
+  readonly started_at?: string | null;
+  readonly ended_at?: string | null;
+  readonly activity: readonly RoundStep[];
+  readonly turns?: readonly { readonly kind: string; readonly at?: string | null }[];
+  readonly frozen?: { readonly text_materials?: readonly { readonly material_id: string; readonly title?: string }[] };
+  readonly step_board?: { readonly terminal: boolean; readonly nodes: readonly { readonly id?: string; readonly parent_id?: string; readonly state: string; readonly skipped?: boolean; readonly scope_removed?: boolean; readonly unknown_outcome?: boolean }[] };
+  /** The after-write checks whose receipts the round holds; absent when the reader did not look. */
+  readonly write_checks?: readonly WriteCheck[];
+  /** The commits the repository gained while the round ran, by whoever made them; absent when that cannot be said. */
+  readonly commits?: RoundCommits;
+}
+
+/** What became of a step nobody saw end, once its receipt was asked for (`no-word`: it has none). */
+export type StepAnswer = "checking" | "no-word" | "completed" | "failed" | "not-dispatched";
+
+export interface ReadContext {
+  /** The session's newest round, with nothing of the session waiting to be checked or undone: only that one can be gone on from. */
+  readonly goesOn: boolean;
+  /** An earlier round whose unfinished plan is still the session's latest: only the plan can be gone on with. */
+  readonly planOpen: boolean;
+  /** The model is writing its answer. */
+  readonly writing: boolean;
+  /** What the round was prepared with, as one step; `alone`: it is worth a line though the round did nothing else. */
+  readonly prep?: { readonly words: string; readonly detail: string; readonly alone: boolean } | undefined;
+  /** The subtask each of its steps started, by the step's call id. */
+  readonly children: ReadonlyMap<string, string>;
+  readonly answers: ReadonlyMap<string, StepAnswer>;
+  readonly lines: { readonly added: number; readonly removed: number } | null;
+  /** A saved copy of another device's round: it is only read. */
+  readonly passive?: true;
+}
+
+/** What `draw` gives the page: the line before the answer, what goes under it, and for the end of a long answer what is under way and what already did not come out. */
+export interface DrawnRound { readonly process: string; readonly after: string; readonly now: string; readonly amiss: string }
+
+/** Steps that change something wherever they reach, a file or a command aside. */
+const ACTS = new Set(["dispatch-subagent", "delegate-work", "follow-up-delegated-work", "steer-subagent", "change-capability", "surface-act", "session-send", "command-stop"]);
+/** So does the AI's memory of the person, which asks nobody first. */
+const CHANGES = new Set([...ACTS, "remember", "forget-memory", "erase-from-memory", "suggest-memory"]);
+/** Only these go through review; a read started beside one is merely held until the round resumes. */
+const REVIEWED = new Set([...ACTS, "edit", "write", "run-command", "start-command"]);
+/** What came back is worth reading on its own. The rest answers with data for the model. */
+const READABLE = new Set(["run", "start-command", "command-output", "await-commands", "read", "search", "list", "glob", "find-symbol", "read-text", "mcp-read", "compact"]);
+/** Said whole in the line: which action it was, and to whom, matters more than how many. */
+const NAMED = new Set(["change-capability", "session-send"]);
+const PHASE: Readonly<Record<string, ReadingTurn["phase"]>> = { "awaiting-review": "waiting", "awaiting-input": "waiting", paused: "paused", completed: "ended", stopped: "stopped", cancelled: "stopped", failed: "broken", "reconcile-required": "broken" };
+const SHOWN_LINES = 24;
+
+/** A wait the round sleeps in names its end as its object, said in this machine's time. */
+const sleepsUntil = (item: Pick<RoundStep, "name" | "target">) => item.name === "sleep-wait" && Number.isFinite(Date.parse(item.target)) ? item.target : "";
+const waitingUntil = (at: string) => uiText.text("coding.timeline.until", { time: dateArg(at, "time-with-seconds") });
+const baseName = (path: string) => path.split("/").at(-1)!;
+
+/** What a step worked on, in the person's terms: a material of the round by its label, a capability by its title and whose it is (never by its id), anything else as the step names it. */
+function stepTarget(item: RoundStep, run: Pick<ReadRun, "frozen">): string {
+  const until = sleepsUntil(item), material = item.read_material_id === undefined ? undefined : run.frozen?.text_materials?.find(one => one.material_id === item.read_material_id);
+  return until ? waitingUntil(until) : material && materialLabel(material) || (capabilityStepName(item) ?? (item.name === "compaction" ? "" : item.target));
+}
+
+function compactionWords({ compaction, output }: Pick<RoundStep, "compaction" | "output">): string {
+  if (!compaction) return output ?? "";
+  const { outcome, replaced } = compaction;
+  if (outcome === "updated") return Number.isSafeInteger(replaced) ? uiText.text("common.agent.compaction.replaced", { count: replaced! }) : uiText.text("common.agent.compaction.updated");
+  return outcome === "started" ? uiText.text("common.agent.compaction.working") : outcome === "skipped" ? uiText.text("common.agent.compaction.skipped")
+    : outcome === "cancelled" ? uiText.text("common.agent.compaction.cancelled") : uiText.text("common.agent.compaction.failed");
+}
+
+/** A call that was not in its tool's form, and the same tool, or the same capability, called properly after it: on the same object, where the first one named any. */
+const writtenAgain = (item: RoundStep, activity: readonly RoundStep[]) => isMiswrittenCall(item) && capabilityStepName(item) !== "" && activity.slice(activity.indexOf(item) + 1).some(later => later.name === item.name && (!item.target || later.target === item.target) && capabilityStepName(later) === capabilityStepName(item) && !isMiswrittenCall(later));
+
+/** A round's unfinished plan steps: the leaves that neither succeeded nor were taken out. */
+function planLeft(run: ReadRun): number {
+  const { step_board: board } = run;
+  if (!board || board.terminal) return 0;
+  const parents = new Set(board.nodes.flatMap(node => node.parent_id ? [node.parent_id] : []));
+  return board.nodes.filter(node => (!node.id || !parents.has(node.id)) && !node.skipped && !node.scope_removed && (node.unknown_outcome || !["succeeded", "cancelled"].includes(node.state))).length;
+}
+
+/** When the round stopped. One cut off by a restart has no end time: its last recorded moment is when, and one that kept none after its start says no duration. */
+function stoppedAt(run: ReadRun): string | undefined {
+  return run.ended_at ?? [...run.activity.map(item => item.at), ...(run.turns ?? []).map(turn => turn.at)].filter((at): at is string => typeof at === "string" && (!run.started_at || at > run.started_at)).sort().at(-1);
+}
+
+export function createRoundReading(words: ReturnType<typeof codingTimelineWords>) {
+  const { kindOf, toolHint, tally } = words;
+  const RETRY = { "rate-limited": "coding.live.retry-limited", unavailable: "coding.live.retry-unavailable", "not-sent": "coding.live.retry-not-sent" } as const;
+  const BETWEEN: Readonly<Record<string, string>> = { starting: "coding.phase.starting", compacting: "coding.phase.compacting", pausing: "coding.live.pausing" };
+  const REASON = { "not-authorized": "coding.reading.not-authorized", interrupted: "coding.reading.interrupted", unavailable: "coding.reading.unavailable" } as const;
+  const WRITE_MARK = { failed: { mark: "failed", attention: true }, unknown: { mark: "verify", attention: true }, unchecked: { mark: "idle" }, passed: { mark: "done" } } as const;
+  const CHECKED = { completed: "coding.reading.checked-done", failed: "coding.reading.checked-failed", "not-dispatched": "coding.reading.checked-not-run" } as const;
+
+  const outcomeOf = (item: RoundStep, waiting: boolean, over: boolean): ReadingOutcome => {
+    if (item.state === "started") return waiting && REVIEWED.has(item.name) ? "waiting" : "running";
+    if (item.state === "queued" || item.state === "running") return "running";
+    if (item.state === "failed") return item.ended_by === "person-declined" ? "declined" : item.name === "subagent" && item.error_code === "CANCELLED" || item.compaction?.outcome === "cancelled" ? "stopped" : "failed";
+    const end = item.state === "completed" ? commandEnd(item) : "unknown";
+    // While the round goes on, a command that just finished has its receipt still on the way: that is not a result in doubt.
+    return end === "cancelled" ? "stopped" : end === "unknown" && (over || item.state !== "completed") ? "unknown" : "done";
+  };
+
+  /** What came back of a step, as far as it is for people: a command's lines, what a read found. Never the runtime's own wording of a refusal. */
+  const detailOf = (item: RoundStep, key: string, run: ReadRun, child: string | undefined): string => {
+    if (child !== undefined) return `<button class="mw-btn mw-btn--link" type="button" data-coding-child-conversation="${escapeHtml(child)}">${escapeHtml(uiText.text("coding.subtask.open-result"))}</button>`;
+    const check = item.activity_kind === "file-change" ? run.write_checks?.find(one => one.call_id === item.call_id) : undefined;
+    if (check) return `<p data-coding-write-check>${escapeHtml(check.unreadable ? uiText.text("coding.timeline.check.unreadable") : uiText.text("coding.timeline.check.ran", { checker: check.checker || uiText.text("coding.timeline.check.unnamed"),
+      result: check.timed_out ? uiText.text("coding.commands.timed-out") : check.cancelled ? uiText.text("coding.state.cancelled") : typeof check.exit_code === "number" ? endWords(check.exit_code) : uiText.text("coding.commands.exit-unknown") }))}</p>`;
+    const text = !READABLE.has(key) || item.state === "failed" ? "" : (item.name === "compaction" ? compactionWords(item) : item.output ?? "").trim();
+    if (!text) return "";
+    const all = text.split("\n"), hidden = Math.max(0, all.length - SHOWN_LINES) + (item.output_hidden_lines ?? 0);
+    return `<pre class="mw-process__tail coding-step-output" translate="no" tabindex="0">${escapeHtml([all.slice(0, SHOWN_LINES).join("\n"), ...(hidden ? [uiText.text("coding.timeline.more-lines", { count: hidden })] : []), ...(item.output_truncated ? [uiText.text("coding.timeline.truncated")] : [])].join("\n"))}</pre>`;
+  };
+
+  const stepOf = (item: RoundStep, run: ReadRun, context: ReadContext, over: boolean, said: ReadonlySet<string>): ReadingStep => {
+    const command = item.activity_kind === "command", kind = kindOf(item), on = stepTarget(item, run), label = command && !on ? uiText.text("coding.round.command") : [kind.verb, on].filter(Boolean).join(" "), outcome = outcomeOf(item, run.phase === "awaiting-review", over), end = commandEnd(item);
+    // Tidying its context is the platform's, not a thing it was to read or do; a call it wrote wrong and then wrote again never reached anything.
+    const aside = kind.tally === "aside" || item.name === "compaction" || writtenAgain(item, run.activity), child = context.children.get(item.call_id), subtask = item.name === "subagent", change = item.activity_kind === "file-change";
+    // In a round that is over, one nobody saw end is as much in doubt as one that says so; only a subtask may go on by itself.
+    const doubtful = outcome === "unknown" || over && outcome === "running" && !subtask;
+    const matters = !aside && (change || CHANGES.has(item.name) || (command || subtask) && outcome !== "done");
+    const answer = context.answers.get(item.call_id), settled = answer !== undefined && answer in CHECKED ? { happened: answer === "completed", text: uiText.text(CHECKED[answer as keyof typeof CHECKED], { what: label }) } : undefined;
+    const reason = outcome !== "failed" ? undefined : item.compaction ? compactionWords(item) : toolHint(item.error_code) || (item.failure_reason && item.failure_reason !== "declined" ? uiText.text(REASON[item.failure_reason]) : subtask ? childStepLabel(item) : undefined);
+    const detail = detailOf(item, kind.key, run, child);
+    return { id: `${item.sequence ?? ""}:${item.call_id}`, icon: kind.icon as PluginIconName, outcome,
+      words: { name: label, doing: [kind.doing, on, ...(item.state === "queued" ? [uiText.text("coding.timeline.queued")] : [])].filter(Boolean).join(" "), done: label },
+      ...(kind.tally === "targets" || kind.tally === "calls" ? NAMED.has(kind.key) ? {} : { tally: { key: kind.key === "other" ? `other:${item.name}` : kind.key, ...(kind.tally === "targets" && item.target ? { thing: item.target } : {}), ...(command ? { ran: true as const } : {}), say: (count: number) => tally(kind, count) } } : {}),
+      ...(end !== null && didNotPass(end) ? { unpassed: endWords(end) } : {}), ...(aside ? { aside: true as const } : {}), ...(matters ? { matters: true } : {}),
+      ...(change && outcome === "done" || said.has(item.call_id) ? { shown: true } : {}), ...(subtask ? { outlives: true as const } : {}),
+      // One command line is one command, in the background or not; one still running there speaks for none that ended.
+      // Its task board is the AI's to put right: a report that met a newer board and then went through is one thing done.
+      ...(item.name === "board-report" ? { same: item.name } : command ? namesItsObject(item.target) ? { same: JSON.stringify([leftRunning(item) ? item.name : "command", item.target]) } : {} : namesItsObject(item.target) && kind.tally === "targets" ? { same: JSON.stringify([item.name, item.target]) } : {}),
+      ...(reason ? { reason } : {}), ...(detail ? { detail } : {}),
+      ...(doubtful && matters && !context.passive ? settled ? { checked: settled } : answer === "checking" ? { checked: answer }
+        : { ...(answer === "no-word" ? { checked: answer } : {}), action: { label: uiText.text("coding.reading.check"), attrs: { "data-coding-check-step": item.call_id } } } : {}) };
+  };
+
+  /** What is behind a step and longer than the steps themselves: it opens on its own, so an opened line shows what was done first. */
+  const folded = (html: string) => `<details class="mw-disclosure coding-step-more"><summary>${escapeHtml(uiText.text("coding.reading.show-detail"))}</summary>${html}</details>`;
+
+  /** The model's thinking as one step, apart from what it did: while it thinks its latest sentence, afterwards how long it took. */
+  const thinkingStep = (run: ReadRun, over: boolean, alone: boolean): ReadingStep | undefined => {
+    const thoughts = run.activity.filter(item => item.name === "reasoning");
+    if (!thoughts.length) return undefined;
+    const moments = [run.started_at, ...run.activity.map(item => item.at), ...(run.turns ?? []).map(turn => turn.at)].flatMap(at => at ? [Date.parse(at)] : []);
+    // The seconds are counted from the moment before each thought to its last word, as the round recorded them.
+    const spent = thoughts.reduce((sum, item) => { const end = item.at ? Date.parse(item.at) : NaN, from = Math.max(...moments.filter(at => at < end)); return Number.isFinite(from) ? sum + end - from : sum; }, 0);
+    const live = over ? undefined : thoughts.find(item => item.state === "started");
+    // Past what the Host keeps of a thought nothing newer is here to show: better no sentence than one that stands still.
+    const latest = live?.output_truncated ? "" : live?.output?.trim().split(/\n+/u).at(-1) ?? "", name = spent >= 1000 ? uiText.text("coding.thinking.took", { duration: spell(spent) }) : uiText.text("coding.thinking.done");
+    const body = thoughts.map(item => [item.output_hidden_lines ? uiText.text("coding.timeline.earlier-lines", { count: item.output_hidden_lines }) : "", (item.output ?? "").trim(), item.output_truncated ? uiText.text("coding.timeline.truncated") : ""].filter(Boolean).join("\n")).filter(Boolean).join("\n\n"), thought = `<div class="coding-thinking-body">${escapeHtml(body)}</div>`;
+    return { id: "thinking", icon: "sparkles", outcome: live ? "running" : "done", words: { name, doing: latest || kindOf(thoughts[0]!).doing, done: name },
+      ...(body ? { detail: over && alone ? thought : folded(thought) } : {}), ...(alone ? { tally: { key: "thinking", say: () => name } } : {}) };
+  };
+
+  /** What it does between its steps: waiting to try the model again, writing out its next call, or what its phase says. */
+  const between = (run: ReadRun): string | undefined => {
+    if (run.retry_wait) return uiText.text(RETRY[run.retry_wait.reason], { time: dateArg(run.retry_wait.until, "time-with-seconds") });
+    const draft = run.phase === "running" ? run.tool_previews?.at(-1) : undefined;
+    return draft ? [kindOf(draft).doing, draft.target].filter(Boolean).join(" ") : BETWEEN[run.phase] ? uiText.text(BETWEEN[run.phase]!) : undefined;
+  };
+
+  const rowKey = (run: ReadRun, part: string) => ({ attrs: { "data-reading-key": `${part}:${run.ref.run_id}` } });
+
+  /** What the round changed: its files, and the commits the repository gained meanwhile. */
+  const madeRows = (run: ReadRun, context: ReadContext, edited: readonly string[]): MwMadeRow[] => {
+    const id = run.ref.run_id, acts = !context.passive, writes = run.activity.filter(item => item.activity_kind === "file-change" && item.state === "completed").length, names = edited.map(baseName);
+    return [...(edited.length ? [{ verb: uiText.text("coding.reading.changed"), icon: "code" as const, name: edited.length === 1 ? names[0]! : uiText.text("coding.reading.files", { count: edited.length }),
+      ...(edited.length > 1 ? { meta: names.length > 3 ? uiText.text("coding.reading.and-more", { names: listArg(names.slice(0, 3)), count: names.length }) : format.list.text(names) } : {}),
+      ...(context.lines ? { counts: context.lines } : {}),
+      ...(acts ? { changes: { id: `changes:${id}@${writes}`, label: uiText.text("coding.reading.see-changes"), closeLabel: uiText.text("coding.reading.hide-changes") }, more: { label: uiText.text("coding.reading.more"), attrs: { "data-coding-round-more": id } } } : {}), ...rowKey(run, "made") }] : []),
+    ...(run.commits ? [{ icon: "git-branch" as const, name: uiText.text("coding.reading.commits", { count: run.commits.count }),
+      ...(acts ? { changes: { id: `commits:${id}@${run.commits.to}`, label: uiText.text("coding.reading.see-commits"), closeLabel: uiText.text("coding.reading.hide-commits"), html: commitsHtml(run.commits) } } : {}), ...rowKey(run, "commits") }] : [])];
+  };
+
+  const checkRows = (run: ReadRun, context: ReadContext, checks: ReturnType<typeof roundChecks>): MwMadeRow[] => {
+    const { failed, passed, rerun, writes, none } = checks, row = (check: CommandCheck, more: Partial<MwMadeRow>): MwMadeRow => ({ name: check.command || uiText.text("coding.round.command"), meta: checkWords(check), ...more, ...rowKey(run, `check:${check.call_id}`) });
+    const files = (kinds: readonly string[]) => writeCheckWords(writes).filter(({ kind }) => kinds.includes(kind)).map(({ kind, text }): MwMadeRow => ({ name: text, ...WRITE_MARK[kind], ...rowKey(run, `write-check:${kind}`) }));
+    return [...failed.map(check => row(check, { mark: check.stale ? "stale" : "failed", attention: true })), ...files(["failed", "unknown"]),
+      ...(passed ? [row(passed, { mark: passed.stale ? "stale" : "done", ...(passed.stale ? { attention: true } : {}), ...(rerun && !context.passive ? { actions: [{ variant: "secondary", label: uiText.text("coding.round.card.rerun-check"), attrs: { "data-coding-rerun-checks": run.ref.run_id, "data-coding-check-call": rerun } }] } : {}) })] : []), ...files(["unchecked", "passed"]),
+      ...(none ? [{ name: uiText.text("coding.round.no-check"), mark: "idle" as const, ...rowKey(run, "write-check:none") }] : [])];
+  };
+
+  /** Why it did not come to its end, and the way on. Only the newest round can be gone on from; one that was cut off is closed first. */
+  const wayOn = (run: ReadRun, context: ReadContext, steps: readonly ReadingStep[]): MwMadeRow | undefined => {
+    const left = planLeft(run), id = run.ref.run_id, cut = run.phase === "reconcile-required", explained = run.phase === "completed" ? null : explainFailure(run), open = ["failed", "stopped", "cancelled"].includes(run.phase);
+    const attrs = context.passive ? undefined : context.goesOn ? cut ? { "data-coding-recover-continue": id } : open || left ? { "data-coding-continue": id } : undefined : context.planOpen && left ? { "data-coding-continue": id } : undefined;
+    if (!attrs && !explained && !left) return undefined;
+    // Only while a step's end is still not known is there something to check first.
+    const doubt = cut && steps.some(step => step.action || step.checked === "checking");
+    const name = explained?.title ?? (left ? uiText.text("coding.reading.plan-left", { count: left }) : uiText.text(doubt ? "coding.reading.cut-off" : "coding.reading.can-go-on"));
+    return { mark: explained || doubt ? "failed" : left ? "partial" : "stopped", name, meta: [explained?.hint, explained && left ? uiText.text("coding.reading.plan-left", { count: left }) : ""].filter(Boolean).join(" "), ...(explained || doubt ? { attention: true } : {}),
+      ...(attrs ? { actions: [{ variant: "secondary", label: uiText.text(left && !cut ? "coding.round.continue-plan" : "coding.reading.go-on"), attrs }] } : {}), ...rowKey(run, "way-on") };
+  };
+
+  const turnOf = (run: ReadRun, context: ReadContext, checks: ReturnType<typeof roundChecks>): ReadingTurn => {
+    const over = isTerminalOrReconcilingAgentPhase(run.phase), phase = PHASE[run.phase] ?? "live", tools = run.activity.filter(item => item.name !== "reasoning");
+    const said = new Set([...checks.failed, ...(checks.passed ? [checks.passed] : [])].map(check => check.call_id)), thinking = thinkingStep(run, over, !tools.length);
+    const prep = context.prep && (context.prep.alone || tools.length || thinking) ? context.prep : undefined, end = over ? stoppedAt(run) : undefined;
+    const steps = [...(prep ? [{ id: "prep", icon: "folder" as const, outcome: "done" as const, words: { name: prep.words, doing: prep.words, done: prep.words }, detail: folded(prep.detail) }] : []), ...(thinking ? [thinking] : []), ...tools.map(item => stepOf(item, run, context, over, said))];
+    const now = over ? undefined : between(run);
+    return { id: run.ref.run_id, phase, steps, writing: context.writing, ...(end && run.started_at ? { seconds: (Date.parse(end) - Date.parse(run.started_at)) / 1000 } : {}),
+      ...(!over && run.started_at ? { since: run.started_at } : {}), ...(now ? { now } : {}), ...(run.command_preview?.tail.length ? { tail: run.command_preview.tail } : {}),
+      made: madeRows(run, context, checks.edited), checks: checkRows(run, context, checks) };
+  };
+
+  /** A failure explained in the person's words from its structured fields, with what to do next. */
+  function explainFailure(input: FailureFacts) {
+    const matched = words.explainFailure(input);
+    return matched ? { title: matched.title, hint: matched.hint } : null;
+  }
+
+  /** The round's parts, before they are markup: its line, what it changed, what its checks and failures came to, and what is not known. */
+  function read(run: ReadRun, context: ReadContext): ReadingParts {
+    const turn = turnOf(run, context, roundChecks(run)), parts = readTurn(turn), on = isTerminalOrReconcilingAgentPhase(run.phase) ? wayOn(run, context, turn.steps) : undefined;
+    return on ? { ...parts, results: [...parts.results, on] } : parts;
+  }
+  function draw(run: ReadRun, context: ReadContext): DrawnRound {
+    const parts = read(run, context);
+    return { ...renderTurn(parts), now: parts.process?.state === "live" ? parts.process.text : "", amiss: parts.process?.amiss ?? "" };
+  }
+  return { read, draw, explainFailure };
+}
+
+/** What else can be done with what a round changed. `git`: the page has somewhere to hand a commit's message to; without it the item says why it cannot. */
+export function roundMenuHtml(run: { readonly ref: { readonly run_id: string }; readonly phase: string; readonly turn_changes?: readonly unknown[] }, git: boolean): string {
+  const id = run.ref.run_id;
+  return [renderMenuItem({ label: uiText.text("coding.reading.compare"), iconName: "columns", attrs: { "data-coding-change-open": id } }),
+    ...(run.phase === "completed" ? [renderMenuItem({ label: uiText.text("coding.round.commit"), iconName: "git-branch", disabled: !git, ...(git ? {} : { description: uiText.text("coding.commit.git-unavailable") }), attrs: { "data-coding-commit-round": id } })] : []),
+    renderMenuItem({ label: uiText.text("coding.report.label"), iconName: "file", attrs: { "data-coding-report-open": id } }),
+    ...(run.turn_changes?.length ? [renderMenuItem({ label: uiText.text("coding.reading.rewind"), iconName: "history", attrs: { "data-coding-round-rewind": id } })] : [])].join("");
+}
+
+/** The commits by name, newest first; the ones too many to name are counted. */
+function commitsHtml({ commits, count }: RoundCommits): string {
+  const left = count - commits.length;
+  return `<ul class="coding-round-commits">${commits.map(one => `<li><code title="${escapeHtml(one.commit)}">${escapeHtml(one.commit.slice(0, 7))}</code><span>${escapeHtml(one.subject)}</span></li>`).join("")}</ul>`
+    + (left > 0 ? `<p>${escapeHtml(uiText.text("coding.reading.commits-others", { count: left }))}</p>` : "");
+}
+
+/** A length of time as people say it. */
+export function spell(ms: number): string {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  return seconds < 60 ? uiText.text("coding.timeline.seconds", { seconds }) : seconds < 3600 ? uiText.text("coding.timeline.minutes", { minutes: Math.floor(seconds / 60), seconds: seconds % 60 }) : uiText.text("coding.timeline.hours", { hours: Math.floor(seconds / 3600), minutes: Math.floor(seconds / 60) % 60 });
+}

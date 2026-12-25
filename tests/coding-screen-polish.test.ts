@@ -10,17 +10,14 @@ import {
   type CodingSessionEntry,
   codingRouteActions,
 } from "@molis-ai/molis-work-plugin-coding";
-import { codingTimelineWords } from "../plugins/native/coding/dist/page/timeline-words.js";
-import { createCodingTimeline } from "../plugins/native/coding/dist/page/timeline.js";
 import { type CodingUiPrimitives } from "../plugins/native/coding/dist/page/session-rows.js";
 import type { PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { pageText, withPageText } from "./fixtures/page-text.js";
-import { chinesePagePacks, pageTextForPacks, withPagePacks } from "./fixtures/page-text-packs.js";
 
-// Screen polish, first round, P4 (specs/screen-polish/p4-coding.md; both halves): the page content and what an ended
-// round's line says. What the page does with it in a browser is in coding-screen-polish.e2e.test.ts.
+// Screen polish, first round, P4 (specs/screen-polish/p4-coding.md; both halves): the page content. What an ended round says is in
+// coding-round-results.test.ts.
 
 const renderCodingDirectory: typeof drawCodingDirectory = (...args) => withPageText("zh", ["coding"], () => drawCodingDirectory(...args));
 const renderCodingWorkbench: typeof drawCodingWorkbench = (...args) => withPageText("zh", ["coding"], () => drawCodingWorkbench(...args));
@@ -40,185 +37,7 @@ function model(overrides: Partial<CodingUiModel> = {}): CodingUiModel {
   };
 }
 
-interface FakeNode {
-  className: string; innerHTML: string; hidden: boolean; dataset: Record<string, string>; children: FakeNode[];
-  readonly lastElementChild: FakeNode | null;
-  append(child: FakeNode): void; querySelector(selector: string): FakeNode | null; querySelectorAll(): FakeNode[]; setAttribute(): void;
-}
-
-/** The little of a round's block that `renderFooter` touches: it finds or makes the footer and writes its HTML. */
-function fakeBlock(): FakeNode {
-  const make = (): FakeNode => {
-    const children: FakeNode[] = [];
-    return {
-      className: "", innerHTML: "", hidden: false, dataset: {}, children,
-      get lastElementChild() { return children.at(-1) ?? null; },
-      append(child) { children.push(child); },
-      querySelector(selector) { return selector === ":scope > .coding-run-footer" ? children.find(item => item.className === "coding-run-footer") ?? null : null; },
-      querySelectorAll() { return []; },
-      setAttribute() {},
-    };
-  };
-  (globalThis as Record<string, unknown>).document ??= { createElement: () => make() };
-  return make();
-}
-
-type FooterRun = Parameters<ReturnType<typeof createCodingTimeline>["renderFooter"]>[1];
-const edited: FooterRun = {
-  ref: { run_id: "r-edit" }, phase: "completed", started_at: "2026-11-18T10:00:00.000Z", ended_at: "2026-11-18T10:00:12.000Z",
-  activity: [
-    { call_id: "e1", name: "edit", activity_kind: "file-change", target: "src/app.ts", state: "completed" },
-    { call_id: "e2", name: "write", activity_kind: "file-change", target: "src/new.ts", state: "completed" },
-    { call_id: "e3", name: "edit", activity_kind: "file-change", target: "README.md", state: "completed" },
-  ],
-} as FooterRun;
-
-function footer(run: FooterRun, tally: Parameters<typeof createCodingTimeline>[1] = undefined): string {
-  const packs = chinesePagePacks("coding");
-  return withPagePacks("zh", packs, () => {
-    const block = fakeBlock();
-    createCodingTimeline(codingTimelineWords(pageTextForPacks("zh", packs)), tally).renderFooter(block as never, run, 0, true, false);
-    return block.lastElementChild!.innerHTML;
-  });
-}
-
-const headerOf = (html: string) => /<header>([\s\S]*?)<\/header>/.exec(html)?.[1] ?? "";
 const plain = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-
-test("command timeline completion follows verified fields and ignores misleading printed exit lines", () => {
-  const command = { call_id: "receipt", name: "run-command", activity_kind: "command" as const, target: "test", state: "completed", output: "exit 0\nlooks successful" };
-  const missing = footer({ ...edited, activity: [command] } as FooterRun);
-  assert.match(missing, /data-tone="partial"/);
-  const failed = footer({ ...edited, activity: [{ ...command, command_end: 7 }] } as FooterRun);
-  assert.match(failed, /退出 7/); assert.match(failed, /data-tone="partial"/, "a failing command is not marked as a round where all went well");
-  const verified = footer({ ...edited, activity: [{ ...command, output: "different display text", command_end: 0 }] } as FooterRun);
-  assert.match(verified, /data-tone="done"/);
-});
-
-test("POLISH-24 回合结束卡是一行：怎么结束、改了什么和「看改动」都在卡头里", () => {
-  const html = footer(edited, runId => runId === "r-edit" ? { added: 24, removed: 6 } : null), head = headerOf(html);
-  assert.match(plain(head), /^本轮结束 第 1 轮 用时 12 秒 · 修改 app\.ts、new\.ts、README\.md \+24 −6 · 没跑检查/, "卡头一行说完结束、用时、改了哪些文件、增减行，以及改了却没跑检查");
-  assert.match(head, /<span class="coding-change-counts"><ins>\+24<\/ins><del>−6<\/del><\/span>/, "增减行用变更列表同一种写法");
-  assert.match(head, /class="mw-btn mw-btn--primary"[^>]*data-coding-change-open="r-edit"[^>]*>.*看改动<\/button>/s, "改了文件时主操作是「看改动」，就在这一行");
-  assert.match(head, /data-coding-report-open="r-edit"/, "「执行报告」也在这一行");
-  assert.equal((html.match(/mw-btn--primary/g) ?? []).length, 1, "一张卡只有一个实心主键");
-  assert.match(head, /data-coding-run-more aria-expanded="false" aria-controls="coding-run-more-r-edit" aria-label="明细"/, "卡头末尾的小箭头打开明细，并指明它开的是哪一块");
-  assert.match(html, /<div class="coding-run-more" id="coding-run-more-r-edit" hidden="until-found">/, "干净结束的一轮，文件清单和核对明细收在卡头下面，默认不占行");
-  assert.doesNotMatch(head, /coding-run-files/, "文件清单不在卡头里");
-});
-
-test("POLISH-24 增减行还没读到时只写改了几个文件；没改文件的一轮不给「看改动」", () => {
-  const unread = headerOf(footer(edited));
-  assert.match(plain(unread), /修改 app\.ts、new\.ts、README\.md/);
-  const many = Array.from({ length: 5 }, (_, index) => ({ call_id: "m" + index, name: "write", activity_kind: "file-change" as const, target: `src/${index}.ts`, state: "completed" }));
-  assert.match(plain(headerOf(footer({ ...edited, activity: many } as FooterRun))), /修改 5 个文件/, "多到一行放不下时只说几个");
-  assert.doesNotMatch(plain(headerOf(footer({ ...edited, activity: [], frozen: { execution: "read-only" } } as FooterRun))), /修改文件/, "本来就不能改文件的一轮，不说没有修改文件");
-  assert.doesNotMatch(unread, /coding-change-counts/, "没读到增减行就不写，不写 +0 −0");
-  const bare = footer({ ref: { run_id: "r-bare" }, phase: "completed", started_at: "2026-11-18T10:00:00.000Z", ended_at: "2026-11-18T10:00:01.000Z", activity: [] } as FooterRun);
-  assert.match(plain(headerOf(bare)), /^本轮结束 第 1 轮 用时 1 秒 · 没有修改文件/);
-  assert.doesNotMatch(bare, /data-coding-change-open/);
-  assert.match(headerOf(bare), /data-coding-report-open="r-bare"/, "没改文件也能看执行报告");
-  assert.doesNotMatch(bare, /mw-btn--primary/, "没有下一步要做的事，就没有实心主键");
-});
-
-test("决定 90：停止原因按类别显示，不看原因里的措辞", () => {
-  const base = { ref: { run_id: "r-stop" }, phase: "completed", started_at: "2026-11-18T10:00:00.000Z", ended_at: "2026-11-18T10:00:02.000Z", activity: [] };
-  // A plain stop's reason restates the title whatever its words; the category says so, not the text.
-  const stopped = footer({ ...base, phase: "stopped", stop_category: "stopped", stop_reason: "Stopped by the person" } as FooterRun);
-  assert.doesNotMatch(stopped, /coding-run-reason/);
-  const failed = footer({ ...base, phase: "failed", stop_category: "model-error", stop_reason: "已停止" } as FooterRun);
-  assert.match(failed, /coding-run-reason/, "a failure's reason shows even when its words look like a stop");
-});
-
-test("POLISH-26 「开始前已红」是普通说明，用灰色徽标；要重跑的检查在卡头这一行说出来，并能直接重跑", () => {
-  const baseline = { call_id: "c0", name: "run-command", activity_kind: "command" as const, target: "pnpm test:baseline", state: "completed", command_end: 1, output: "exit 1\nbaseline red" };
-  const unit = { call_id: "c1", name: "run-command", activity_kind: "command" as const, target: "pnpm test:unit", state: "completed", command_end: 0, output: "exit 0\npass" };
-  const wrote = { call_id: "c2", name: "edit", activity_kind: "file-change" as const, target: "src/app.ts", state: "completed" };
-  const round = (id: string, activity: unknown[]) => footer({
-    ...edited, ref: { run_id: id }, code_revision: "e8b410c", activity,
-    turn_changes: [{ turn: 1, sequence: 1, files: [{ path: "src/app.ts", byte_length: 42, digest: "d1", checkpoint_id: "cp-1" }] }],
-  } as FooterRun);
-  // Red before the round touched anything, green after its edit: a fact about where it started, not something to handle.
-  const checked = round("r-checked", [baseline, wrote, unit]);
-  const badge = /<span class="mw-badge[^"]*"[^>]*>开始前已红<\/span>/.exec(checked)?.[0] ?? "";
-  assert.match(badge, /mw-badge--neutral/, "灰色徽标");
-  assert.doesNotMatch(badge, /warning|attention/, "不用琥珀");
-  // The checks ran before the edit and not after: the line says so and offers the rerun, so the digest need not be laid open to see it
-  // (91-4: each fact once).
-  const stale = round("r-stale", [baseline, unit, wrote]), line = headerOf(stale);
-  assert.match(line, /data-coding-rerun-checks="r-stale"/);
-  assert.match(plain(line), /改之前 pnpm test:unit → 成功，没有重跑/);
-  assert.match(stale, /id="coding-run-more-r-stale" hidden="until-found">/);
-});
-
-test("CUI-25: a command that never ran is not a failure from before the edit; one that ran and failed still is", () => {
-  const command = { call_id: "c", name: "run-command", activity_kind: "command" as const, target: "pnpm test", state: "failed" }, wrote = { call_id: "w", name: "write", activity_kind: "file-change" as const, target: "a.ts", state: "completed" };
-  const card = (more: object, ...then: object[]) => footer({ ...edited, activity: [{ ...command, ...more }, ...then, wrote] } as FooterRun);
-  const declined = card({ error_code: "EFFECT_NOT_AUTHORIZED", ended_by: "person-declined" });
-  assert.doesNotMatch(declined, /开始前已红/, "the person declined it: it says nothing about the files before the edit");
-  assert.match(plain(headerOf(declined)), /没跑检查/, "nor is it a check of the edit");
-  assert.doesNotMatch(card({ ended_by: "round-ended" }), /开始前已红/, "still waiting for approval when the round ended");
-  assert.doesNotMatch(card({ error_code: "EFFECT_NOT_AUTHORIZED" }), /开始前已红/, "blocked by policy");
-  assert.doesNotMatch(card({ error_code: "COMMAND_DENIED" }, { ...command, call_id: "again", state: "completed", command_end: 0 }), /开始前已红/, "refused as written, then run well: it was green");
-  for (const command_end of [1, "timed-out"]) assert.match(card({ state: "completed", command_end }), /开始前已红/, `ran and ended with ${command_end}`);
-});
-
-test("91-4: the round's one line never leaves out what went wrong or was not checked", () => {
-  const command = (id: string, target: string, command_end?: number) => ({ call_id: id, name: "run-command", activity_kind: "command" as const, target, state: "completed", ...(command_end === undefined ? {} : { command_end }) });
-  const write = (id: string, target: string) => ({ call_id: id, name: "write", activity_kind: "file-change" as const, target, state: "completed" });
-  const line = (activity: unknown[], more: object = {}) => plain(headerOf(footer({ ...edited, activity, ...more } as FooterRun)));
-  assert.match(line([write("w", "a.ts"), command("c", "pnpm test", 1)]), /pnpm test → 退出 1/);
-  assert.doesNotMatch(line([write("w", "a.ts"), command("c", "pnpm test", 0)]), /没跑检查|未重跑/);
-  // A failure and a result in doubt are both said; one does not stand in for the other.
-  const both = line([write("w", "a.ts"), command("u", "pnpm deploy"), command("c", "pnpm test", 1)]);
-  assert.match(both, /退出 1/); assert.match(both, /1 条命令结果未知/);
-  // A file written twice is judged by its newest check.
-  const checks = (first: number, second: number) => line([write("w1", "a.ts"), write("w2", "a.ts")], { write_checks: [{ call_id: "w1", exit_code: first }, { call_id: "w2", exit_code: second }] });
-  assert.match(checks(0, 1), /1 个文件的写后检查没过/);
-  assert.doesNotMatch(checks(1, 0), /没过|没跑检查/);
-  // Nothing that went as it should is reported.
-  assert.doesNotMatch(footer({ ...edited, activity: [command("c", "pnpm test", 0)] } as FooterRun), /没有未结阻塞|检查命令已结束/);
-});
-
-test("91-4: what failed or was not run again since the last change is said, by the command it is true of", () => {
-  const command = (id: string, target: string, command_end: number | "cancelled" | "signal") => ({ call_id: id, name: "run-command", activity_kind: "command" as const, target, state: "completed", command_end }), write = (id: string, target = "a.ts") => ({ call_id: id, name: "write", activity_kind: "file-change" as const, target, state: "completed" });
-  const all = (activity: unknown[], more: object = {}) => footer({ ...edited, activity, ...more } as FooterRun), line = (activity: unknown[], more: object = {}) => plain(headerOf(all(activity, more)));
-  const old = (name: string, end: string) => new RegExp(`改之前 ${name} → ${end}，没有重跑`);
-  // Failed, then changed, then nothing: the failure is old, and the change was not looked at.
-  assert.match(line([write("w1"), command("t", "pnpm test", 1), write("w2")]), old("pnpm test", "退出 1"));
-  const two = line([write("w1"), command("t", "pnpm test", 0), command("l", "pnpm lint", 2), write("w2")]);
-  assert.match(two, old("pnpm lint", "退出 2")); assert.match(two, old("pnpm test", "成功"));
-  // Any command may have run before a change; its success is never called a check that passed.
-  assert.match(line([command("s", "git status", 0), write("w")]), old("git status", "成功"));
-  // Run after the change, the new result is said, beside the old failure it does not cover.
-  const narrowed = line([command("a", "pnpm test -- src/a", 1), write("w"), command("t", "pnpm test", 0)]);
-  assert.match(narrowed, old("pnpm test -- src/a", "退出 1")); assert.match(narrowed, /最后一条 pnpm test → 成功/);
-  const both = all([command("l", "pnpm lint", 2), write("w"), command("t", "pnpm test", 1)]);
-  assert.match(plain(headerOf(both)), /· pnpm test → 退出 1 · 另有 1 条命令没成功/); assert.doesNotMatch(plain(headerOf(both)), /没有重跑/);
-  assert.doesNotMatch(/pnpm test → 退出 1[\s\S]*?<\/div>/.exec(both.slice(both.indexOf("data-coding-round-digest")))![0], /开始前已红/, "what broke after the change was not red before it");
-  const covered = line([write("w"), command("t", "pnpm test", 1), command("d", "git diff", 0)]);
-  assert.match(covered, /· pnpm test → 退出 1/); assert.match(covered, /git diff → 成功/);
-  // Run again with success, it is no longer failing; a rerun that was cancelled settles nothing.
-  assert.doesNotMatch(line([write("w1"), command("t1", "pnpm test", 1), write("w2"), command("t2", "pnpm test", 0)]), /退出 1|没有重跑/);
-  assert.match(line([write("w"), command("t1", "pnpm test", 1), command("t2", "pnpm test", "cancelled")]), /pnpm test → 退出 1/);
-  assert.match(line([command("t", "pnpm test", "cancelled"), write("w")]), /没跑检查/);
-  // A check that ran after the change and came to nothing is named with how it ended; one in doubt is counted. Neither is "no check".
-  const stopped = line([write("w"), command("t", "pnpm test", "cancelled")]); assert.match(stopped, /pnpm test → 已取消/); assert.doesNotMatch(stopped, /没跑检查/);
-  const doubtful = line([write("w"), command("t", "pnpm test", "signal")]); assert.match(doubtful, /1 条命令结果未知/); assert.doesNotMatch(doubtful, /没跑检查/);
-  // The same command run again after the change without a result: both are said, and it is never "not run again".
-  const again = line([write("w1"), command("t1", "pnpm test", 1), write("w2"), command("t2", "pnpm test", "cancelled")]);
-  assert.match(again, /改之前 pnpm test → 退出 1，改后重跑 → 已取消/); assert.doesNotMatch(again, /没有重跑/);
-  assert.match(line([command("t1", "pnpm test", 0), write("w"), command("t2", "pnpm test", "signal")]), /改之前 pnpm test → 成功，改后重跑 → 被系统结束/);
-  const broke = line([command("t1", "pnpm test", 0), write("w"), command("t2", "pnpm test", 1)]);
-  assert.match(broke, /pnpm test → 退出 1/); assert.doesNotMatch(broke, /改之前/, "what it came to is said once");
-  // Two command lines cut at the same place are two commands.
-  assert.match(line([write("w"), command("a", "node build …", 1), command("b", "node build …", 0)]), /node build … → 退出 1/);
-  // After-write checks speak of each file's newest write, and the card says the same as the line.
-  const some = all([write("w1", "a.ts"), write("w2", "b.ts"), write("w3", "c.ts"), write("w4", "a.ts")], { write_checks: [{ call_id: "w1", exit_code: 0 }, { call_id: "w2", exit_code: 0 }] });
-  assert.match(plain(headerOf(some)), /2 个文件没检查/); assert.equal(some.match(/2 个文件没检查/g)!.length, 2);
-  const bad = all([write("w1")], { write_checks: [{ call_id: "w1", exit_code: 1 }] });
-  assert.match(bad, /1 个文件的写后检查没过/); assert.doesNotMatch(bad, /没跑检查/, "the card never says the opposite of the line");
-});
 
 test("POLISH-23 目录行：常态的状态词只留给读屏，等你和失败才出字；列头一个 ＋，「已归档」在列底", () => {
   const sessions: CodingSessionEntry[] = [
@@ -310,13 +129,6 @@ test("POLISH-24 方案乙：coding.changesets.read 可以只要行数（stats）
   assert.equal((asked as { stats?: unknown }).stats, true, "页面路由带上 stats");
   assert.deepEqual(read.toRequest(asked).query, { stats: "1" }, "动作调用把它带回路由");
   assert.deepEqual(read.toRequest(read.toInput(request({}))).query, {}, "不传时和原来一样读全量");
-});
-
-test("sweep-20 回合结束卡的事实行按 HTML 转义：中文原样，标记字符被转义，不变成百分号编码", () => {
-  const command = { call_id: "c-zh", name: "run-command", activity_kind: "command" as const, target: "运行 <测试> & 构建", state: "completed", command_end: 0, output: "exit 0\n通过" };
-  const html = footer({ ...edited, ref: { run_id: "r-zh" }, activity: [command] } as FooterRun);
-  assert.match(html, /运行 &lt;测试&gt; &amp; 构建/, "命令原文里的中文照写，< > & 被转义");
-  assert.doesNotMatch(html, /%u[0-9A-F]{4}|运行 <测试>/u, "既不是 escape() 的百分号编码，也没有未转义的标记");
 });
 
 test("M26: untitled sessions render localized titles from Coding's trilingual dictionary across zh, en, and ja", () => {

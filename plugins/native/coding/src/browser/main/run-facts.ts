@@ -13,6 +13,7 @@ type Fact = readonly [label: string, value: string, path?: boolean];
 /** What a round was set up with: each part it used is a line, and what it did not use is named once. */
 function factsOf(page: Page, run: RunView): { values: Fact[]; unused: string[] } {
   const { readText } = page, f: FrozenSetup = run.frozen, values: Fact[] = [[readText("coding.facts.model"), f.model_id], [readText("coding.facts.usage"), codingUsageSummary(run.usage, readText)], [readText("coding.facts.scope"), f.directory?.canonical_path || readText("coding.facts.no-directory"), true]], unused: string[] = [];
+  if (run.code_revision) values.push([uiText.text("coding.facts.revision"), run.code_revision, true]);
   if (f.subagent_workspaces?.length) values.push([readText("coding.facts.subagent-dirs"), format.list.text(f.subagent_workspaces.map(item => item.directory.canonical_path)), true]);
   values.push([readText("coding.facts.role"), f.role_id]);
   if (f.skills.length) {
@@ -80,11 +81,11 @@ export function renderFacts(page: Page, all: readonly RunView[]) {
     result.dataset.content = key;
   }
   const next = run.ref.run_id + ":" + run.phase + ":" + run.stop_reason;
-  // The round's own footer shows its live state and outcome; this line only carries a failure worth reading twice, in words read from
+  // The round's own line and what is under its answer show its state and outcome; this line only carries a failure worth reading twice, in words read from
   // the run's structured facts (its `stop_reason` is for developers).
   if (s.statusKey !== next) {
     s.statusKey = next;
-    const explained = run.phase === "failed" ? page.refs.timeline.explainFailure(run) : null;
+    const explained = run.phase === "failed" ? page.refs.roundView.explainFailure(run) : null;
     status(page, run.phase === "failed" ? explained?.title || s.phases.failed || "" : "", run.phase === "failed");
   }
 }

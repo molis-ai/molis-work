@@ -16,7 +16,7 @@ import {
 } from "@molis-ai/molis-work-service-agent-host/testing";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 
-const { buildExport } = await import(createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url)).resolve("@prologue/sdk")) as { buildExport(input: object): object };
+const { buildExport } = await import(createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url)).resolve("@prologue/sdk")) as { buildExport(input: object): { runs: object[] } };
 const AT = "2026-09-19T00:00:00.000Z";
 
 test("SAI-03/07: peer results remain notices while person input remains a user message", () => {
@@ -166,17 +166,49 @@ test("推理作为活动出现，按原顺序与正文、工具调用分开，�
   assert.equal(long.output!.length, 16_384); assert.equal(long.output_truncated, true); assert.equal(long.state, "completed", "结束时推理随之收尾");
 });
 
+/** A round as its device exports it: the events, and beside them what the events cannot say. */
+const savedRound = (events: object[], round: object = {}) => {
+  const portable = buildExport({ sessionId: "s", runs: [{ runId: "r", events }] });
+  return savedAgentHistoryView(JSON.stringify({ ...portable, runs: portable.runs.map(run => ({ ...run, round: { started_at: AT, materials: [], ...round } })) })).runs[0]!;
+};
+
 test("CUI-25: the history another device reads keeps what the model thought apart from what it answered, in order", () => {
-  const events = [
-    { type: "prompt", role: "user", source: "person", text: "修一下登录", atMs: 1 },
+  const run = savedRound([
+    { type: "prompt", role: "user", source: "person", text: "修一下登录\n<envelope>内部载荷</envelope>", atMs: 1 }, { type: "prompt", role: "system", text: "SYSTEM RULES", atMs: 1 },
     { type: "reasoning-delta", text: "先确认登录入口，" }, { type: "reasoning-delta", text: "再看会话校验。" },
     { type: "text-delta", text: "我先读" }, { type: "reasoning-delta", text: "" }, { type: "text-delta", text: "登录文件。" },
     { type: "reasoning-delta", text: "入口在 src/login.ts。" }, { type: "text-delta", text: "已修好。" }, { type: "completed" },
-  ];
-  const { runs } = savedAgentHistoryView(JSON.stringify(buildExport({ sessionId: "s", runs: [{ runId: "r", events }] })));
-  assert.deepEqual(runs[0]!.messages.map(message => [message.role, message.text]), [
-    ["user", "修一下登录"], ["reasoning", "先确认登录入口，再看会话校验。"], ["assistant", "我先读登录文件。"], ["reasoning", "入口在 src/login.ts。"], ["assistant", "已修好。"],
-  ]);
+  ], { request: "修一下登录" });
+  const order = [...run.turns.map(turn => [turn.sequence, turn.kind, turn.text]), ...run.activity.map(item => [item.sequence, item.name, item.output])].sort((a, b) => Number(a[0]) - Number(b[0])).map(entry => entry.slice(1));
+  assert.deepEqual(order, [["user", "修一下登录"], ["reasoning", "先确认登录入口，再看会话校验。"], ["assistant", "我先读登录文件。"], ["reasoning", "入口在 src/login.ts。"], ["assistant", "已修好。"]],
+    "the person's own words, not the message the model was sent");
+  assert.doesNotMatch(JSON.stringify(run), /内部载荷|SYSTEM RULES/);
+  assert.deepEqual([run.phase, run.requested], ["completed", true]);
+});
+
+test("CUI-25: a saved round reads by the same facts as one of this device: names, ends, refusals, attachments and supplements", () => {
+  const run = savedRound([
+    { type: "prompt", role: "user", source: "person", text: "envelope", atMs: 1 },
+    { type: "tool-call", call: { id: "t", name: "run-command", input: { command: "pnpm test" } } }, { type: "command-receipt", callId: "t", commandId: "cmd", effectRef: { kind: "effect", id: "e1", revision: 1 }, receiptRef: { kind: "resource", id: "r1", revision: 1 } },
+    { type: "tool-result", callId: "t", name: "run-command", text: "1 failing", outcome: "returned" },
+    { type: "prompt", role: "user", source: "person", steerId: "steer-1", text: "顺便看看标题", atMs: 2 }, { type: "prompt", role: "user", source: "peer", steerId: "steer-2", text: "别的会话说的", atMs: 3 },
+    { type: "tool-call", call: { id: "w", name: "write", input: { path: "a.ts" } } }, { type: "tool-result", callId: "w", name: "write", text: "The person declined this action", outcome: "failed", deniedBy: "person" },
+    { type: "tool-call", call: { id: "b", name: "run-command", input: { command: "rm -rf /" } } }, { type: "tool-result", callId: "b", name: "run-command", text: "COMMAND_DENIED", outcome: "failed" },
+    { type: "text-delta", text: "改不了。" }, { type: "completed" },
+  ], { request: "修好用例", materials: [{ material_id: "m1", title: "说明.md" }], ends: { t: 1 }, failures: { b: { code: "COMMAND_DENIED", reason: "not-authorized" } } });
+  assert.deepEqual(run.activity.map(item => [item.name, item.state, item.command_end ?? item.ended_by ?? item.failure_reason]), [["run-command", "completed", 1], ["write", "failed", "person-declined"], ["run-command", "failed", "not-authorized"]]);
+  assert.deepEqual([run.activity[0]!.target, run.activity[1]!.target], ["pnpm test", "a.ts"]);
+  assert.deepEqual(run.materials, [{ material_id: "m1", title: "说明.md" }]);
+  assert.deepEqual(run.turns.map(turn => [turn.kind, Boolean(turn.steer), turn.text]), [["user", false, "修好用例"], ["user", true, "顺便看看标题"], ["assistant", false, "改不了。"]], "another session's report has a sender only a live record can check");
+  // A round no words of the person's opened says so, instead of an empty message of theirs.
+  assert.equal(savedRound([{ type: "prompt", role: "user", source: "app", text: "Continue", atMs: 1 }, { type: "text-delta", text: "接着做。" }, { type: "completed" }]).requested, false);
+  // The check after a write travels with it; one whose receipt could not be read says so, and a round without any says that there was none.
+  const receipt = (callId: string) => ({ type: "command-receipt", callId, commandId: "cmd-" + callId, effectRef: { kind: "effect", id: "e-" + callId, revision: 1 }, receiptRef: { kind: "resource", id: "r-" + callId, revision: 1 } });
+  assert.deepEqual(savedRound([receipt("w1:diagnostics"), receipt("w2:diagnostics"), receipt("w3:diagnostics"), receipt("t"), { type: "completed" }], { ends: { "w1:diagnostics": 0, "w2:diagnostics": "timed-out", t: 0 } }).write_checks,
+    [{ call_id: "w1", exit_code: 0, timed_out: false, cancelled: false }, { call_id: "w2", exit_code: null, timed_out: true, cancelled: false }, { call_id: "w3", unreadable: true }]);
+  assert.deepEqual(run.write_checks, []);
+  for (const broken of [{ started_at: 1 }, { materials: [{ title: "no id" }] }, { request: 7 }, { timing: {} }, { failures: { b: null } }, { failures: { b: { fields: [{ path: 1 }] } } }, { ends: { t: "well" } }, { ends: [] },
+    { capability_words: { c: { title: "x" } } }, { stop_category: "whatever" }, { stop_intent: "gone" }, { acts: false }]) assert.throws(() => savedRound([{ type: "completed" }], broken), { code: "agent.history_invalid" });
 });
 
 test("a tool result completes exactly its own call", () => {

@@ -676,7 +676,6 @@ CREATE TABLE input_bindings (
     input_name TEXT NOT NULL,
     source_type TEXT NOT NULL,
     source_ref TEXT NOT NULL,
-    source_edge_key TEXT,
     snapshot_digest TEXT,
     state TEXT NOT NULL CHECK (state IN ('proposed', 'confirmed', 'inactive')),
     reason TEXT NOT NULL,

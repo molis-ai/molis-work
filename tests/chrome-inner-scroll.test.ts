@@ -14,14 +14,11 @@ test("chooser, settings, and workbench keep titles pinned and scroll only the co
   // Shelf brings its own sheet (PG-070); its rules are read where the page with its frame has them.
   const withPlugins = renderMolisWorkWorkbenchWithPluginStylesheets();
 
-  // The way in is one fixed frame: titlebar, stage, bar. The page never scrolls; the directory and the sheet do.
+  // The way in is one fixed frame: titlebar, stage, bar. The page never scrolls; the names and the sheets do.
   assert.match(arrival, /html:has\(> body\.arrival-page\), body\.arrival-page \{[^}]*overflow: hidden;/);
   assert.match(arrival, /\.arrival-stage \{[^}]*min-height: 0;[^}]*overflow: hidden;/);
-  assert.match(arrival, /\.stage-side \{[^}]*min-height: 0;[^}]*overflow: hidden;/);
-  assert.match(arrival, /\.chooser-dir \{ flex: 1; min-height: 0; overflow: auto;/);
+  assert.match(arrival, /\.credits \{ flex: 1 1 auto; min-height: 0; overflow: auto;/);
   assert.match(arrival, /\.stage-sheet \{[^}]*min-height: 0;[^}]*overflow: auto;/);
-  // On a phone the directory is capped so the brief keeps the larger part of the stage. The two-row bar also covers narrow desktop windows.
-  assert.match(arrival, /\.stage-split > \.stage-side \{ max-height: 36vh; overflow: auto; \}/);
   assert.match(arrival, /@media \(prefers-reduced-motion: reduce\)/);
   assert.doesNotMatch(arrival, /project-index-page|\.project-card\b|\.project-index-body/);
 

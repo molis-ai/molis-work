@@ -1,5 +1,6 @@
 import { ASSISTANT_STAGE_STYLES, DROPDOWN, MOTION_STYLES, TOUCH_TARGET_STYLES, renderMenuMotion } from "./motion-finish.js";
 import { BAR_ZONE_STYLES } from "./bar-zones.js";
+import { TIP_STYLES } from "./micro-interactions.js";
 
 /** Pure Studio finish: the last layer of every Molis Work page (module name kept from the craft pass).
  *
@@ -693,21 +694,7 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
   }
   html[data-resolved-theme="dark"] .project-monogram { background: color-mix(in srgb, var(--accent) 62%, var(--desk)); }
 
-  /* Rail tooltip, drawn once in the page so scrolling columns cannot clip it. */
-  .craft-tip {
-    position: fixed; z-index: 2147483000; left: 0; top: 0; pointer-events: none;
-    padding: 4px 8px; border-radius: 6px; background: var(--tip-bg); color: var(--tip-ink);
-    font-size: 11px; font-weight: 500; line-height: 16px; white-space: nowrap; letter-spacing: 0;
-    box-shadow: var(--lift-1);
-    opacity: 0; transform: translate(var(--tip-x, 0), var(--tip-y, 0)) translateY(4px); transform-origin: bottom center;
-    transition: opacity var(--dur-press) var(--ease-quint), transform var(--dur-press) var(--ease-quint);
-  }
-  .craft-tip[data-shown] { opacity: 1; transform: translate(var(--tip-x, 0), var(--tip-y, 0)); }
-  .craft-tip[data-cut] { width: max-content; max-width: min(420px, calc(100vw - 12px)); white-space: pre-wrap; overflow-wrap: anywhere;
-    /* A name is read whole here; a page of text is read where it is opened. Padding would show the tops of the line after the last. */
-    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 12; overflow: hidden;
-    padding-bottom: 0; border-bottom: 4px solid var(--tip-bg); }
-  .craft-tip kbd { margin-left: 8px; padding: 0 4px; border-radius: 4px; background: color-mix(in srgb, var(--tip-ink) 16%, transparent); color: inherit; font: inherit; font-size: 11px; opacity: .8; }
+  ${TIP_STYLES}
   ${SHELL} .tree-resizer::after { transition: opacity var(--dur-hover) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint); }
   ${SHELL} .tree-resizer:is(:hover, :focus-visible, .is-dragging, [data-dragging])::after { background: var(--focus); opacity: .7; }
 
@@ -1046,7 +1033,7 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
     ${PAGES} :is(.mw-btn, .mw-toggle, .tree-create, .tab-item, .tab-view-chip, .home-day, [data-kanban-card], .mw-check, .mw-radio):is(:active, :hover) { transform: none !important; }
     ${PAGES} :is(.mw-btn, .tab-item, [data-kanban-card], .plugin-market-body .mw-card, .plugin-market-installed-row > *):hover { transform: none !important; }
     ${PAGES} :is(.assistant-side-action, .assistant-segment, .assistant-head .dock-window-action, .info-tab, .assistant-control, .assistant-start, .assistant-copy, .assistant-jump):active { transform: none !important; }
-    .craft-burst, .craft-tip { transition: none; }
+    .craft-burst { transition: none; }
     .craft-burst { display: none; }
   }
 `;

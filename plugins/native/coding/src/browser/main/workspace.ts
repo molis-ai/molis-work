@@ -10,7 +10,7 @@ import type { SessionRecord, RunView } from "./shapes.js";
 import type { Page as ListPage } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingRoundTally, type ChangeTally, type RoundNet, type RoundWrite } from "../../net-change.js";
-import { editedPaths } from "../../page/timeline.js";
+import { editedPaths } from "../../round-checks.js";
 
 interface WorkspaceSyncState {
   seq: number;

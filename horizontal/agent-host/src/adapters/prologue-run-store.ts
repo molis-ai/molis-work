@@ -37,8 +37,10 @@ function restoredSessionRecords(restored: PrologueRestoredSession, readCall?: Pr
   return { session, records };
 }
 
-/** One interpretation of persisted progress for both the directory and full history. */
-export function restorePrologueRun(saved: PrologueRestoredSession["runs"][number], readCall?: Parameters<typeof closeInterruptedPrologueStream>[1], actions = false) {
+type SavedRun = PrologueRestoredSession["runs"][number];
+
+/** One interpretation of persisted progress for the directory, the full history, and a history read on another device (which has no setup of the round). */
+export function restorePrologueRun(saved: Omit<SavedRun, "frozen"> & { frozen: Pick<SavedRun["frozen"], "model_context" | "skills" | "text_materials" | "action_tools"> }, readCall?: Parameters<typeof closeInterruptedPrologueStream>[1], actions = false) {
   const state = runStreamState(saved.frozen.model_context?.prompt_includes_cache ?? false, saved, saved.frozen);
   state.turns.push({ turn_id: "user-1", kind: "user", text: saved.task, at: saved.started_at, sequence: 0 });
   const isSubmitted = submittedOpening(saved.task_opening ?? saved.task);
@@ -596,6 +598,7 @@ function isAwaitingApproval(event: PrologueEvent): event is AwaitingApproval {
     && typeof candidate.effectRef?.id === "string";
 }
 
+export type CommandEnd = ReturnType<typeof commandEndOf>;
 interface CommandReceiptMatch { event: CommandEvent; root: ExactRef<"authorized-root">; check?: AgentWriteCheckNote }
 
 /** Resolve the requested receipt identities in one pass through the original round. */
@@ -618,6 +621,16 @@ export async function matchCommandReceipts({ runtime, index, state }: Pick<RunDe
     found.set(event.callId, found.has(event.callId) ? null : { event, root: attempt.root_ref, check: checks.get(event.callId) });
   }
   return found;
+}
+
+/** How each of these commands ended, by its own receipt; one whose receipt cannot be read is left out, never taken for a success. */
+export async function readCommandEnds(deps: Pick<RunDeps, "runtime" | "index" | "state">, run: AgentRunRef, ids: Set<string>): Promise<Record<string, CommandEnd>> {
+  const ends: Record<string, CommandEnd> = {}, receipts = ids.size ? await matchCommandReceipts(deps, run.session_id, run.run_id, ids).catch(() => undefined) : undefined;
+  for (const [id, match] of receipts ?? []) {
+    const receipt = match && await readCommandReceipt(deps.runtime, run.run_id, match).catch(() => undefined);
+    if (receipt) ends[id] = commandEndOf(receipt);
+  }
+  return ends;
 }
 
 /** A single read and a batch verify exactly the same resource, authorized root, command and effect. */

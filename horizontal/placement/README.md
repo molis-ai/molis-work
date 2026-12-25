@@ -15,7 +15,7 @@ The public entry is [src/index.ts](src/index.ts). Production calls use the packa
 | File | Purpose |
 | --- | --- |
 | [src/index.ts](src/index.ts) | `PlacementService`, carry/move settlement (`CarrySettling`, `CARRY_RETRY_MS`), and `placementRelationsFor` |
-| [src/operations.ts](src/operations.ts) | `PlacementScope` / `PlacementPorts`, `readPlacementIn`, attachment relations, `describePlacement`, `copyPlacement`, `convertPlacement`, `discoverConvertTargets`, `listConvertTargets`, `prepareCarriedKeptVersions`, `carryObjectKeptVersions`, and location display helpers |
+| [src/operations.ts](src/operations.ts) | `PlacementScope` / `PlacementPorts`, `readPlacementIn`, attachment relations, `describePlacement`, `copyPlacement`, `convertPlacement`, `discoverConvertTargets`, `prepareCarriedKeptVersions`, `carryObjectKeptVersions`, and location display helpers |
 | [src/publishing.ts](src/publishing.ts) | `PublishingService` (batch 111) and the four publishing tables (`PUBLISHING_SCHEMA_SQL`, `publishingTargets`, `publishingReferences`, `publishingRows`, `publishedVersionUuids`) |
 | [src/project-copy.ts](src/project-copy.ts) | `projectCopyIdentities`, `createProjectCopyJournal`, `previewProjectCopy`, and `executeProjectCopy` |
 

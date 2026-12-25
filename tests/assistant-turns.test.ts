@@ -6,8 +6,7 @@ import { applyRunEvent, emptyPrologueStreamState } from "@molis-ai/molis-work-se
 import { UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { compactionActivityWords, presentActivity, roundDiagnostics, spokenTurns } from "../apps/local-host/src/assistant/assistant-present.js";
 import { runDevelopmentText, runWithLocale, textScope } from "@molis-ai/molis-work-host-base";
-import { createCodingTimeline, type TimelineElement } from "../plugins/native/coding/src/page/timeline.js";
-import { codingTimelineWords } from "../plugins/native/coding/src/page/timeline-words.js";
+import { drawRound } from "./fixtures/coding-round.js";
 import { createCodingExecutionReport } from "../plugins/native/coding/src/report.js";
 import { pageTextForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 
@@ -55,96 +54,6 @@ test("the Assistant keeps the Host's recovery and held-back history notices, and
   const opening = turn("user", "task");
   assert.deepEqual(spokenTurns([opening, recovered, repeat, history], {}, opening.text), [opening, recovered, history]);
 });
-
-function fakeTimelineNode(tagName: string): TimelineElement & {
-  readonly childNodes: Array<ReturnType<typeof fakeTimelineNode>>;
-  readonly attrs: Map<string, string>;
-} {
-  const childNodes: Array<ReturnType<typeof fakeTimelineNode>> = [];
-  const dataset: Record<string, string | undefined> = {};
-  const attrs = new Map<string, string>();
-  const all = (node: ReturnType<typeof fakeTimelineNode>): Array<ReturnType<typeof fakeTimelineNode>> =>
-    node.childNodes.flatMap(child => [child, ...all(child)]);
-  const matches = (node: ReturnType<typeof fakeTimelineNode>, selector: string): boolean => {
-    const clean = selector.replace(/^:scope\s*>\s*/, "");
-    if (clean === "summary") return node.tagName === "SUMMARY";
-    if (clean.startsWith(".")) return (node.className ?? "").split(/\s+/).includes(clean.slice(1));
-    const part = /^\[data-part=([a-z-]+)\]$/.exec(clean);
-    if (part) return node.attrs.get("data-part") === part[1];
-    return false;
-  };
-  let html = "";
-  const node: TimelineElement & {
-    readonly childNodes: Array<ReturnType<typeof fakeTimelineNode>>;
-    readonly attrs: Map<string, string>;
-  } = {
-    tagName: tagName.toUpperCase(),
-    className: "",
-    textContent: "",
-    dataset,
-    attrs,
-    isConnected: true,
-    childNodes,
-    get firstChild() { return childNodes[0] ?? null; },
-    get firstElementChild() { return childNodes[0] ?? null; },
-    get lastElementChild() { return childNodes.at(-1) ?? null; },
-    get children() { return childNodes; },
-    get innerHTML() { return html; },
-    set innerHTML(value: string) {
-      html = value;
-      childNodes.length = 0;
-      if (value.includes("<summary></summary>")) {
-        const summary = fakeTimelineNode("summary");
-        const body = fakeTimelineNode("div"); body.className = "coding-tool-body";
-        const hint = fakeTimelineNode("p"); hint.className = "coding-tool-hint";
-        const pre = fakeTimelineNode("pre"); pre.className = "coding-tool-output";
-        body.append!(hint, pre);
-        childNodes.push(summary, body);
-      } else if (value.includes("coding-tool-head")) {
-        const head = fakeTimelineNode("div"); head.className = "coding-tool-head";
-        const tail = fakeTimelineNode("pre"); tail.className = "coding-tool-tail";
-        childNodes.push(head, tail);
-      } else if (value.includes("coding-process-line")) {
-        const line = fakeTimelineNode("span"); line.className = "coding-process-line";
-        const mark = fakeTimelineNode("span"); mark.className = "coding-process-mark";
-        line.append!(mark);
-        for (const name of ["text", "failed", "unknown", "again", "steps"]) {
-          const span = fakeTimelineNode("span");
-          span.setAttribute("data-part", name);
-          line.append!(span);
-        }
-        childNodes.push(line);
-      }
-    },
-    setAttribute(name: string, value: string) { attrs.set(name, value); },
-    append(...nodes: unknown[]) {
-      for (const child of nodes as Array<ReturnType<typeof fakeTimelineNode>>) childNodes.push(child);
-    },
-    insertBefore(child: unknown, before: unknown) {
-      const next = child as ReturnType<typeof fakeTimelineNode>;
-      const existing = childNodes.indexOf(next);
-      if (existing >= 0) childNodes.splice(existing, 1);
-      const index = before ? childNodes.indexOf(before as ReturnType<typeof fakeTimelineNode>) : -1;
-      if (index < 0) childNodes.push(next);
-      else childNodes.splice(index, 0, next);
-      return next;
-    },
-    replaceWith(...nodes: unknown[]) {
-      const replacement = nodes[0] as ReturnType<typeof fakeTimelineNode> | undefined;
-      if (replacement) Object.assign(node, replacement);
-    },
-    querySelector(selector: string) {
-      const scope = selector.startsWith(":scope > ") ? childNodes : all(node);
-      return scope.find(candidate => matches(candidate, selector)) ?? null;
-    },
-    querySelectorAll(selector: string) {
-      const scope = selector.startsWith(":scope > ") ? childNodes : all(node);
-      const found = scope.filter(candidate => matches(candidate, selector));
-      return { forEach(callback) { found.forEach(callback); } };
-    },
-  };
-  return node;
-}
 
 // Decision 97: background runs emit compaction events without a request locale (`textScope().locale === null`).
 // The run view must store structured facts (never "…" or a frozen locale) and render in zh/en/ja at presentation time.
@@ -229,52 +138,19 @@ test("compaction events recorded with locale === null store structured facts and
     });
   }
 
-  // Coding timeline & report localize the exact same frozen activity across zh -> en -> ja (including in-place DOM re-render).
-  const previousDocument = (globalThis as { document?: unknown }).document;
-  (globalThis as { document: { createElement(tag: string): TimelineElement } }).document = { createElement: tag => fakeTimelineNode(tag) };
-  try {
-    const detail = fakeTimelineNode("details");
-    detail.dataset!.codingActivity = "r1:codingActivity";
-    const timeline = createCodingTimeline(codingTimelineWords((key, values) =>
-      pageTextForPacks(activeLocaleForCoding, ["workbench", "coding"].map(owner => shippedPagePack(owner, activeLocaleForCoding)))(key, values)));
-    let activeLocaleForCoding: "zh" | "en" | "ja" = "zh";
-    const liveRun = { ...runView, phase: "compacting" };
-    for (const locale of ["zh", "en", "ja"] as const) {
-      activeLocaleForCoding = locale;
-      const packs = ["workbench", "coding"].map(owner => shippedPagePack(owner, locale));
-      const read = pageTextForPacks(locale, packs);
-      const targetWord = read("common.agent.compaction.target");
-      withPagePacks(locale, packs, () => {
-        const live = timeline.liveLine(liveRun);
-        assert.ok(live.text.includes(targetWord) && !live.text.includes(UI_TEXT_UNAVAILABLE), `${locale} liveLine: ${live.text}`);
-        const single = timeline.processLine([frozenActivity[0]!], runView);
-        assert.ok(single.text.includes(targetWord) && !single.text.includes(UI_TEXT_UNAVAILABLE), `${locale} processLine: ${single.text}`);
-
-        timeline.renderProcess(detail, [...frozenActivity], runView, true);
-        const list = detail.querySelector(":scope > .coding-tool-list")!;
-        assert.equal(list.children!.length, 6, locale);
-        const outputs = Array.from(list.children!, row => row.querySelector(".coding-tool-output")?.textContent ?? "");
-        const heads = Array.from(list.children!, row => row.firstElementChild?.innerHTML ?? "");
-        assert.ok(heads.every(head => head.includes(targetWord) && !head.includes(UI_TEXT_UNAVAILABLE)), locale);
-        assert.deepEqual(outputs, [
-          read("common.agent.compaction.replaced", { count: 5 }),
-          read("common.agent.compaction.updated"),
-          read("common.agent.compaction.skipped"),
-          read("common.agent.compaction.cancelled"),
-          read("common.agent.compaction.failed"),
-          read("common.agent.compaction.working"),
-        ], locale);
-
-        const report = createCodingExecutionReport({
-          session_id: "s1", runtime_id: "prologue", title: "Session",
-          run: { ...runView, activity: [...frozenActivity] }, commands: [],
-        });
-        assert.ok(report.body_markdown.includes(`compaction · ${targetWord} ·`), locale);
-        assert.ok(!report.body_markdown.includes(`compaction · ${UI_TEXT_UNAVAILABLE}`), locale);
-      });
-    }
-  } finally {
-    if (previousDocument === undefined) Reflect.deleteProperty(globalThis, "document");
-    else (globalThis as { document?: unknown }).document = previousDocument;
+  // Coding's line, steps and report say the exact same frozen activity in the language on show.
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const packs = ["workbench", "coding"].map(owner => shippedPagePack(owner, locale)), read = pageTextForPacks(locale, packs), targetWord = read("common.agent.compaction.target");
+    const run = { ...runView, activity: [...frozenActivity] }, live = drawRound({ ...run, phase: "compacting", activity: [frozenActivity.at(-1)!] } as never, {}, locale), over = drawRound(run as never, {}, locale);
+    assert.equal(live.now, read("coding.call.compact.doing"), locale);
+    const outputs = [...over.process.matchAll(/<pre class="mw-process__tail coding-step-output"[^>]*>([^<]*)<\/pre>/g)].map(match => match[1]);
+    for (const [word, values] of [["replaced", { count: 5 }], ["updated"], ["skipped"]] as const) assert.ok(outputs.includes(read(`common.agent.compaction.${word}`, values)), `${locale} ${word}`);
+    assert.ok(over.process.includes(read("common.agent.compaction.failed")), `${locale} failed`);
+    assert.ok(!(over.process + over.after + live.process).includes(UI_TEXT_UNAVAILABLE), locale);
+    withPagePacks(locale, packs, () => {
+      const report = createCodingExecutionReport({ session_id: "s1", runtime_id: "prologue", title: "Session", run, commands: [] });
+      assert.ok(report.body_markdown.includes(`compaction · ${targetWord} ·`), locale);
+      assert.ok(!report.body_markdown.includes(`compaction · ${UI_TEXT_UNAVAILABLE}`), locale);
+    });
   }
 });

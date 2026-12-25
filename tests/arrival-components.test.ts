@@ -7,16 +7,11 @@ import {
   ARRIVAL_CAPTION_PHRASES,
   ARRIVAL_COMPONENT_STYLES,
   ARRIVAL_MOTION_CLIENT_SCRIPT,
-  renderBarContext,
   renderBarStatus,
-  renderBrief,
-  renderBriefFocus,
-  renderBriefSection,
   renderCaption,
   renderFileGroup,
   renderFileKind,
   renderFileRow,
-  renderProgressTrack,
   renderSteps,
   renderWordmark,
 } from "@molis-ai/molis-work-design-system";
@@ -56,19 +51,7 @@ test("short-line progress marks what is done and the one step in view", () => {
   assert.match(html, /aria-label="引导进度"/);
 });
 
-test("the goal track draws one segment per goal and thins its labels when crowded", () => {
-  const goals = ["a", "b", "c"].map((title, index) => ({ title, state: (["done", "doing", "todo"] as const)[index]! }));
-  const html = renderProgressTrack({ items: goals, label: "1 / 3 项完成" });
-  assert.deepEqual([...html.matchAll(/data-s="(\w+)"/g)].map((match) => match[1]), ["done", "doing", "todo"]);
-  assert.match(html, /role="img" aria-label="1 \/ 3 项完成"/);
-  assert.doesNotMatch(html, /is-dense/);
-  const crowded = renderProgressTrack({ items: Array.from({ length: 8 }, (_, index) => ({ title: `g${index}`, state: "todo" as const })), label: "0 / 8" });
-  assert.match(crowded, /is-dense/);
-});
-
-test("the bar's context and status blocks name the thing and keep the spinner the shared one", () => {
-  const context = renderBarContext({ mark: "<i></i>", title: "FlyLeaf", caption: "预览中 · 回车进入" });
-  assert.match(context, /<strong>FlyLeaf<\/strong><small>预览中 · 回车进入<\/small>/);
+test("the bar's status block names the thing and keeps the spinner the shared one", () => {
   const busy = renderBarStatus({ spin: true, title: "正在整理", caption: "可以离开" });
   assert.match(busy, /role="status" aria-live="polite"/);
   assert.match(busy, /class="mw-spinner"/, "the loading indicator is the shared spinner, not a second one");
@@ -100,21 +83,6 @@ test("a file group shows its mixed state and its rows", () => {
   assert.match(html, /<ul class="mw-file-list"><li class="mw-file-row"/);
   assert.match(html, /mw-file-group__note">另有 2 项未列入。/);
   assert.match(ARRIVAL_COMPONENT_STYLES, /\.mw-check:indeterminate, \.mw-check\[data-mixed\]/, "mixed shows without script");
-});
-
-test("the brief reads title, description, focus and sections in one article", () => {
-  const html = renderBrief({
-    kicker: "<span>进行中</span>", title: "FlyLeaf", description: "一句话。",
-    focus: renderBriefFocus({ label: "当前目标", count: "<b>4</b> / 6 完成", title: "打磨首次使用", track: "<ol></ol>" }),
-    sections: [renderBriefSection({ title: "接下来", body: "<p>x</p>" })],
-  });
-  assert.match(html, /<article class="mw-brief" data-slot="brief" aria-labelledby="brief-title">/);
-  assert.match(html, /<h1 class="mw-brief__title" id="brief-title">FlyLeaf<\/h1>/);
-  assert.match(html, /mw-brief__desc">一句话。/);
-  assert.match(html, /mw-brief__cols"><section class="mw-brief__sec"><h2>接下来<\/h2>/);
-  const missing = renderBrief({ kicker: "", title: "新项目", descriptionMissing: "还没有项目描述。" });
-  assert.match(missing, /mw-brief__desc is-missing/);
-  assert.match(renderBriefFocus({ label: "", title: "还没有目标", body: "x", empty: {} }), /mw-brief__focus is-empty/);
 });
 
 test("a primary button can name the key it answers to, and an icon-only one never does", () => {
@@ -176,7 +144,7 @@ test("a replay owns the wordmark until it finishes, even after the old animation
 test("the component board lists the arrival components, each with a specimen", () => {
   const html = withPageText("zh", [], renderPrimitiveCatalog);
   assert.match(html, /<section class="mw-catalog__section" id="arrival" data-primitive="arrival"><h2>到达<\/h2>/);
-  for (const id of ["wordmark", "caption", "steps", "bar-context", "bar-status", "progress-track", "file-list", "brief"]) {
+  for (const id of ["wordmark", "caption", "steps", "bar-status", "file-list"]) {
     assert.match(html, new RegExp(`data-primitive="${id}"`), id);
   }
 });

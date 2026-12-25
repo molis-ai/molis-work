@@ -297,8 +297,8 @@ function asAcknowledgementBy(value: unknown): GoalEventAcknowledgementBy {
   return { channel, runtime_id: nullable(raw.runtime_id), session_id: nullable(raw.session_id) };
 }
 
-function asSourceKind(value: unknown): "web" | "onboarding" | "feed" | "runtime" | "tree" {
-  if (value === "web" || value === "onboarding" || value === "feed" || value === "runtime" || value === "tree") {
+function asSourceKind(value: unknown): "web" | "onboarding" | "runtime" | "tree" {
+  if (value === "web" || value === "onboarding" || value === "runtime" || value === "tree") {
     return value;
   }
   return "web";

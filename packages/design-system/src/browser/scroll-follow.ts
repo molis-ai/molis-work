@@ -14,6 +14,7 @@ import { FOLLOW_COOLDOWN_MS, FOLLOW_INPUT_WINDOW_MS, FOLLOW_NEAR_PX, followDista
  *   when a fresh conversation opens (the next pin lands), `restore(top)` when it puts back a saved place (judged by where
  *   that is), `release()` before it scrolls to something to look at.
  * - `pin()` puts the end in view at most once a frame, directly, outside the person's scroll and while no control is pressed.
+ *   What waits for the person there and is taller than the view (`data-follow-head`) is shown from its head, not from its foot.
  * - While following, the browser's own scroll anchoring is off (the pin owns that shift); while detached it is on, so an
  *   image decoding or a block opening above keeps the paragraph being read where it is. One mechanism per shift.
  * - `dispose()` lets go of every listener, observer and frame, for a view that unmounts.
@@ -100,12 +101,18 @@ function molisFollow(scroller: HTMLElement, options: { onChange?: (state: State)
     const selection = getSelection();
     if (selection && !selection.isCollapsed && selection.anchorNode && scroller.contains(selection.anchorNode)) leave();
   }, { signal });
+  /** Where the newest line is brought: the end, or the head of what waits there when the end would show only its foot. */
+  const landing = () => {
+    const end = scroller.scrollHeight - scroller.clientHeight;
+    const head = [...scroller.querySelectorAll("[data-follow-head]")].find(one => one.getClientRects().length > 0);
+    return head ? Math.min(end, Math.floor(scroller.scrollTop + head.getBoundingClientRect().top - scroller.getBoundingClientRect().top)) : end;
+  };
   // Under the person's input, reaching the end follows and moving away from it (a touch or scrollbar drag upwards) detaches;
   // moving towards the end, as on the way back to latest, changes nothing until it gets there. Away means upwards: content
   // growing while the person scrolls down also leaves the end further away, and that is not them leaving.
   scroller.addEventListener("scroll", () => {
     const distance = followDistance(scroller), theirs = holdingScrollbar || performance.now() - lastInput <= FOLLOW_INPUT_WINDOW_MS;
-    if (theirs && distance <= FOLLOW_NEAR_PX) set(FOLLOWING);
+    if (theirs && landing() - scroller.scrollTop <= FOLLOW_NEAR_PX) set(FOLLOWING);
     else if (theirs && distance > before + 1 && scroller.scrollTop < top) set(DETACHED);
     before = distance; top = scroller.scrollTop;
   }, passive);
@@ -147,13 +154,15 @@ function molisFollow(scroller: HTMLElement, options: { onChange?: (state: State)
           }
           return;
         }
-        const gap = followDistance(scroller);
+        const to = landing(), gap = to - scroller.scrollTop;
+        // Already past the head, the person is reading on down to the foot.
+        if (gap < 0) return;
         if (gap <= 2 || gap > 420 || instant()) {
-          scroller.scrollTop = scroller.scrollHeight;
+          scroller.scrollTop = to;
           return;
         }
-        scroller.scrollTop += Math.max(2, Math.ceil(gap * 0.32));
-        if (followDistance(scroller) > 1) {
+        scroller.scrollTop += Math.min(gap, Math.max(2, Math.ceil(gap * 0.32)));
+        if (landing() - scroller.scrollTop > 1) {
           frame = requestAnimationFrame(land);
         }
       };
@@ -165,7 +174,7 @@ function molisFollow(scroller: HTMLElement, options: { onChange?: (state: State)
         || Boolean(navigator.webdriver);
       const animate = state === DETACHED && !still;
       follower.resume();
-      scroller.scrollTo({ top: scroller.scrollHeight, behavior: animate ? "smooth" : "instant" });
+      scroller.scrollTo({ top: landing(), behavior: animate ? "smooth" : "instant" });
     },
     resume() { lastInput = -Infinity; set(FOLLOWING); },
     restore(place) {

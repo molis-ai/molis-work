@@ -208,7 +208,7 @@ function record(value: unknown): Record<string, unknown> | undefined {
 }
 
 /** Project only a completed content read of an exact frozen material. Never put general tool arguments in activity. */
-export function roundMaterialReads(frozen: AgentFrozenStart) {
+export function roundMaterialReads(frozen: Pick<AgentFrozenStart, "text_materials" | "action_tools">) {
   const materials = frozen.text_materials.flatMap(item => [item, ...(item.overflow_materials ?? [])]);
   const tools = frozen.action_tools?.length ? actionToolRefs(frozen.action_tools) : undefined;
   type Receipt = Record<string, unknown>;

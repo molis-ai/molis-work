@@ -73,32 +73,7 @@ export function documentGenerationRoleOf(action: TypedActionShape): DocumentGene
     && DOCUMENT_GENERATION_PROTOCOL[role].output_type === action.output_type) ?? null;
 }
 
-/** Role 4: Work-item promotion target (3 roles discovered together on one provider). */
-export const WORK_ITEM_PROMOTION_ROLES = ["directory.read", "create", "inputs.confirm"] as const;
-export type WorkItemPromotionRole = (typeof WORK_ITEM_PROMOTION_ROLES)[number];
-
-export const WORK_ITEM_PROMOTION_PROTOCOL: Record<WorkItemPromotionRole, { readonly input_type: string; readonly output_type: string }> = {
-  "directory.read": {
-    input_type: "molis.work.promote.read.input.v1",
-    output_type: "molis.work.promote.read.output.v1",
-  },
-  "create": {
-    input_type: "molis.work.promote.create.input.v1",
-    output_type: "molis.work.promote.create.output.v1",
-  },
-  "inputs.confirm": {
-    input_type: "molis.work.promote.confirm.input.v1",
-    output_type: "molis.work.promote.confirm.output.v1",
-  },
-};
-
-export function workItemPromotionRoleOf(action: TypedActionShape): WorkItemPromotionRole | null {
-  return WORK_ITEM_PROMOTION_ROLES.find(role =>
-    WORK_ITEM_PROMOTION_PROTOCOL[role].input_type === action.input_type
-    && WORK_ITEM_PROMOTION_PROTOCOL[role].output_type === action.output_type) ?? null;
-}
-
-/** Role 5: Cross-device work-progress continuity (3 roles discovered on one provider; viewer callers only need read roles). */
+/** Role 4: Cross-device work-progress continuity (3 roles discovered on one provider; viewer callers only need read roles). */
 export const WORK_PROGRESS_CONTINUITY_ROLES = ["states.read", "progress.record", "progress.receipt"] as const;
 export type WorkProgressContinuityRole = (typeof WORK_PROGRESS_CONTINUITY_ROLES)[number];
 

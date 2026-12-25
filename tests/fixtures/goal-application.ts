@@ -1,11 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { listProjectRoots, partitionOfDatabasePath, writeProjectRoot } from "@molis-ai/molis-work-module-projects";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
-import type { ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import type { GovernanceApplicationApi } from "@molis-ai/molis-work-plugin-goals/contract";
 import type { GoalEventAcknowledgementsApi, GoalInputBindingsApi, GoalsApplicationApi } from "@molis-ai/molis-work-plugin-goals/contract";
 import type { GoalEventTrustedAuthority, GoalTreeProposalDecisionAuthority, RecordGoalUserDecisionInput } from "@molis-ai/molis-work-plugin-goals/contract";
@@ -180,7 +178,7 @@ export class GoalProjectApplication {
   constructor(
     readonly store: LocalProjectDatabase,
     private readonly clock: () => Date = () => new Date(),
-    /** Writes the way the plugin does (events, receipts and ledger edges under Goals' own names), so a Host that runs the plugin over this library reads them. */
+    /** Writes the way the plugin does (events and receipts under Goals' own names), so a Host that runs the plugin over this library reads them. */
     readonly owned = true,
     readonly goalsStore: LocalSqliteStorage = partitionGoalsStoreFor(store) ?? store,
   ) {
@@ -194,8 +192,7 @@ export class GoalProjectApplication {
     this.governanceQuery = governanceModule.query;
     this.governance = { provenance: governanceModule.provenance, query: governanceModule.query, records: governanceModule.records,
       decisions: governanceModule.decisions, eventDecisions: governanceModule.eventDecisions };
-    const ledger = createContextLedger(this.goalsStore.db, { authorize: access => access.scope.kind === "personal", now: () => this.clock() });
-    this.goalInputs = new GoalInputBindings(withLibraryPartition(this.goalsStore.db, this.store.db), owned ? ownedLedger(ledger) : ledger);
+    this.goalInputs = new GoalInputBindings(withLibraryPartition(this.goalsStore.db, this.store.db));
     let goalsModule!: GoalsModule;
     goalsModule = new GoalsModule(withLibraryPartition(goalsSqlite(this.goalsStore.db), this.store.db), journal,
       { validateRelationGraph: (projectId, input) => goalsModule.planning.validateRelationAddition(projectId, input) },
@@ -397,25 +394,6 @@ function ownedJournal(store: LocalSqliteStorage) {
     appendEvent: (input: Parameters<LocalSqliteStorage["appendEvent"]>[0]) => store.appendEvent({ ...input, type: namespace + input.type, objectType: namespace + input.objectType }),
     getIdempotency: (projectId: string, actorId: string, operation: string, key: string) => store.getIdempotency(projectId, actorId, namespace + operation, key),
     putIdempotency: (input: Parameters<LocalSqliteStorage["putIdempotency"]>[0]) => store.putIdempotency({ ...input, operation: namespace + input.operation }),
-  };
-}
-
-/** The Context Ledger as Goals reaches it in a plugin: its edges are stored as `<plugin id>:<key>` and a list shows its own edges only (`pluginContextLedgerFor`). */
-function ownedLedger(ledger: ContextLedgerApi): ContextLedgerApi {
-  const prefix = `${GOALS_PLUGIN_ID}:`;
-  const named = (key: string) => key === "" ? key : prefix + key;
-  const bare = <T extends { key: string }>(edge: T): T => ({ ...edge, key: edge.key.slice(prefix.length) });
-  const bareOrNull = <T extends { key: string }>(edge: T | null): T | null => edge === null ? null : bare(edge);
-  return {
-    query: {
-      get: (access, key) => bareOrNull(ledger.query.get(access, named(key))),
-      list: (access, query) => ledger.query.list(access, query).filter(edge => edge.key.startsWith(prefix)).map(bare),
-      history: (access, key) => ledger.query.history(access, named(key)).map(bare),
-    },
-    commands: {
-      put: (access, input) => bare(ledger.commands.put(access, { ...input, key: named(input.key) })),
-      remove: (access, key, cause, recordedAt) => bareOrNull(ledger.commands.remove(access, named(key), cause, recordedAt)),
-    },
   };
 }
 

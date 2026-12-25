@@ -18,7 +18,7 @@ import { SHELF_ADMIT_ACTION } from "@molis-ai/molis-work-module-shelf/contract";
 import { readPages } from "@molis-ai/molis-work-plugin-sdk";
 import { isWorkEventSource } from "@molis-ai/molis-work-service-mainline";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { resolveActionLibraryWords } from "./action-words.js";
+import { receiverTitle, resolveActionLibraryWords } from "./action-words.js";
 import { shippedOwnerManifest } from "./host-surfaces.js";
 import { LOCAL_OWNER_PERMISSIONS, bindLocalWebActions } from "./local-web-actions.js";
 import { LOCAL_JSON_CONTROL_BYTES, dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
@@ -345,9 +345,7 @@ async function handleReceiveRoutes(request: IncomingMessage, response: ServerRes
         for (const view of views) {
           const station = view.action.workflow_content;
           if (station?.role === "receive" && station.id !== PLATFORM_RECEIVE_STATION && view.availability.available && !stations.has(station.id)) {
-            const localizedProvider = words.providers.get(view);
-            const title = localizedProvider && station.title === view.provider.title ? localizedProvider : station.title;
-            stations.set(station.id, { station: station.id, title, icon: station.icon });
+            stations.set(station.id, { station: station.id, title: receiverTitle(words, view), icon: station.icon });
           }
         }
         const shelfManifest = shippedOwnerManifest(PLATFORM_RECEIVE_STATION);

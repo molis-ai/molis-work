@@ -76,3 +76,14 @@ export function drawIntegration(file: { path: readonly string[]; before_text?: s
     created: file.before_text === null, removed: file.after_text === null });
   return renderDiff({ view, fold_context: 3, sides: false, labels: LABELS, primitives: primitives() });
 }
+
+/** What a round changed, file by file, each once: from what it was before the round to what the round left. Where that cannot be put together, write by write. */
+export function roundChangesHtml(body: ChangeData): string {
+  // Only what reached the disk: one that was refused or failed changed nothing, and one nobody saw end is said under the answer.
+  const files = body.change.files.filter(file => file.review.execution === "applied"), made = { ...body, change: { ...body.change, files } }, paths = [...new Set(files.map(file => file.path))];
+  return paths.map(path => {
+    const writes = files.flatMap((file, index) => file.path === path ? [index] : []), last = writes.at(-1)!, net = drawChange(made, last, true, "unified");
+    const whole = writes.length === 1 || net.view_mode === "net", before = files[writes[0]!]!.review.before_text, after = files[last]!.kind === "deleted" ? "" : files[last]!.review.after_text, lines = whole ? codingChangedLines(before, after) : undefined;
+    return `<section class="coding-round-change"><h4 title="${escapeHtml(path)}"><code>${escapeHtml(path)}</code>${lines ? `<span class="mw-made__count">${lines.added_lines ? `<b data-added>+${lines.added_lines}</b>` : ""}${lines.removed_lines ? `<b data-removed>−${lines.removed_lines}</b>` : ""}</span>` : ""}</h4>${whole ? net.html : writes.map(index => drawChange(made, index, false, "unified").html).join("")}</section>`;
+  }).join("");
+}

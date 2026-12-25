@@ -55,6 +55,11 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     "browser-act": "coding.call.browser-act",
     "computer-look": "coding.call.computer-look",
     "computer-act": "coding.call.computer-act",
+    "memory-keep": "coding.call.memory-keep",
+    "memory-list": "coding.call.memory-list",
+    "memory-forget": "coding.call.memory-forget",
+    "memory-erase": "coding.call.memory-erase",
+    "memory-suggest": "coding.call.memory-suggest",
   } as const;
   const DOING = {
     ask: "coding.call.ask.doing",
@@ -100,6 +105,11 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     "browser-act": "coding.call.browser-act.doing",
     "computer-look": "coding.call.computer-look.doing",
     "computer-act": "coding.call.computer-act.doing",
+    "memory-keep": "coding.call.memory-keep.doing",
+    "memory-list": "coding.call.memory-list.doing",
+    "memory-forget": "coding.call.memory-forget.doing",
+    "memory-erase": "coding.call.memory-erase.doing",
+    "memory-suggest": "coding.call.memory-suggest.doing",
   } as const;
   const COUNT: Partial<Record<keyof typeof VERB | "other", string>> = {
     ask: "coding.call.ask.count",
@@ -182,6 +192,11 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     "command-stop": kind("command-stop", "terminal"),
     "await-commands": kind("await-commands", "clock", ""),
     "session-send": kind("session-send", "share"),
+    remember: kind("memory-keep", "sparkles", ""),
+    "list-memories": kind("memory-list", "sparkles", "aside"),
+    "forget-memory": kind("memory-forget", "sparkles", ""),
+    "erase-from-memory": kind("memory-erase", "sparkles", ""),
+    "suggest-memory": kind("memory-suggest", "sparkles", ""),
     // The Host's own activities, by the ids it gives them; the words come from the keys.
     compaction: kind("compact", "clock"),
     "continue-writing": kind("continue", "sparkles", ""),

@@ -229,8 +229,8 @@ test("CCR-06 actual repository build measures all served workbench, plugin and /
   const result = run(repoRoot, "--report", "--json"); assert.equal(result.code, 0, result.out);
   const report = JSON.parse(result.out); assert.deepEqual(report.discoveryMisses, []);
   for (const asset of ["/assets/molis-work-workbench.css", "/assets/molis-work-plugin-base.css", "/assets/molis-work-workbench.js", "/assets/molis-work-arrival.css", "/assets/molis-work-settings.css", `/assets/molis-work-plugins/${builtinPluginUuid("pages")}.js`, "/desktop/pty-client.js"]) assert.ok(report.measured[asset] > 0, asset);
-  // 82 KB since 91B-1: decision 63's scroll seam under a list page's bar is served to every plugin page (about 0.8 KB).
-  assert.ok(report.measured["/assets/molis-work-plugin-base.css"] < 82_000, `102-1: plugin base stylesheet must stay <82 KB minified (got ${report.measured["/assets/molis-work-plugin-base.css"]} B)`);
+  // 82 KB since 91B-1: decision 63's scroll seam under a list page's bar is served to every plugin page (about 0.8 KB). 84 KB since 134-5: so are the styles of the tooltip whose client every frame runs (about 0.9 KB).
+  assert.ok(report.measured["/assets/molis-work-plugin-base.css"] < 84_000, `102-1: plugin base stylesheet must stay <84 KB minified (got ${report.measured["/assets/molis-work-plugin-base.css"]} B)`);
   assert.ok(report.measured["/assets/molis-work-plugin-frame.js"] > 0);
   const probe = path.join(work, "installed.json");
   // An installation's page script and sheet are its package's, at their keyed addresses (`/plugins/<id>/client.mjs`, `client.css`): neither is a shared asset.

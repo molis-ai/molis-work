@@ -458,7 +458,8 @@ function renderItemActions(item: FeedUiItem, inboxActive: boolean, promoteAvaila
     : visibleFeedDispositionIds(item.suggested_behavior_ids, true)).filter((id) => promoteAvailable || id !== FEED_PROMOTE_OPTION_ID);
   const manualAdmission = !inboxActive && !shown.includes(INBOX_ADMIT_OPTION_ID)
     ? `<button class="mw-btn mw-btn--secondary" type="button" data-feed-action="inbox" data-feed-item-id="${p.escape(item.item_id)}" data-feed-revision="${item.revision}">${uiText("feed.ui.add-inbox-manually")}</button>` : "";
-  return shown.map((id, index) => dispositionButton(item, id, index === 0, inboxActive, p)).join("") + manualAdmission;
+  const convert = `<button class="mw-btn mw-btn--ghost" type="button" data-feed-convert="${p.escape(item.item_id)}">${uiText("feed.ui.convert-other")}</button>`;
+  return shown.map((id, index) => dispositionButton(item, id, index === 0, inboxActive, p)).join("") + manualAdmission + convert;
 }
 
 function dispositionButton(

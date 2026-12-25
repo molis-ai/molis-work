@@ -139,6 +139,10 @@ test("recovery receipt lists cross the formal HTTP surface without being rendere
     can_close: true, blockers: [], operations: [{ effect_id: "effect", kind: "edit", summary: "cart.mjs", outcome: "not-dispatched" }] }] };
   const agentHost = {
     async invoke<Input, Output>(definition: { capability_id: string }, args: Input): Promise<Output> {
+      if (definition.capability_id === agentHostCapabilities.checkSteps.capability_id) {
+        assert.deepEqual(args, [{ runtime_id: "prologue", session_id: "sdk" }, "run"]);
+        return [{ call_id: "w1", outcome: "not-dispatched" }] as Output;
+      }
       assert.equal(definition.capability_id, agentHostCapabilities.inspectRecovery.capability_id);
       assert.deepEqual(args, [{ runtime_id: "prologue", session_id: "sdk" }]);
       return structuredClone(report) as Output;
@@ -157,6 +161,10 @@ test("recovery receipt lists cross the formal HTTP surface without being rendere
     const response = await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/app/recovery`);
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), report);
+    // 134-5: what became of a round's own steps, asked of the round's session alone.
+    const outcomes = await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/app/runs/run/outcomes`);
+    assert.equal(outcomes.status, 200);
+    assert.deepEqual(await outcomes.json(), { steps: [{ call_id: "w1", outcome: "not-dispatched" }] });
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
     await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(directory, { recursive: true, force: true });

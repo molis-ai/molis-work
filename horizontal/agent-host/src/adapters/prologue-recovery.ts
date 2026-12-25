@@ -1,16 +1,18 @@
-import { type EnvelopeAttachment, type ExactRef, type Runtime, type QueuedInput, buildExport, readExport, type SessionExport, type ModelEvent, type PurgePreview, type Effect, type UnknownForHandoff } from "@prologue/sdk";
+import { type EnvelopeAttachment, type ExactRef, type Runtime, type QueuedInput, buildExport, readExport, redactText, type SessionExport, type ModelEvent, type PurgePreview, type Effect, type UnknownForHandoff } from "@prologue/sdk";
 import type { PrologueEvent } from "./prologue-stream.js";
 import { originalInputOf } from "./prologue-model-switch.js";
 import { withoutQueuedReminders } from "./prologue-execution-reminders.js";
 import { projectHostInput, shownHostInput } from "./prologue-inputs.js";
 import { readSdkRunEvents, savedRefusal } from "./prologue-refusals.js";
-import type { AgentRecoveryReport, AgentRunRef, AgentStepOutcome, AgentSavedHistoryView, AgentSavedHistoryMessage, AgentHandoffWrite, AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_STOP_CATEGORIES, type AgentCapabilityWords, type AgentRecoveryReport, type AgentRunRef, type AgentStepOutcome, type AgentSavedHistoryRun, type AgentSavedHistoryView, type AgentHandoffWrite, type AgentSessionRef, type AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentQueuedInput } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { PrologueRestoredSession, PrologueRuntimePort } from "./prologue.js";
 import type { PrologueAdapterPorts, RoundState } from "./prologue-node-kit.js";
 import { recordRecoveredRun } from "./prologue-effects.js";
+import { restorePrologueRun, type CommandEnd } from "./prologue-run-store.js";
+import { applyToolFailures, nameCapabilitySteps, replaceActivity, type ToolFailureRecords } from "./prologue-stream-helpers.js";
 import { type createPrologueCheckpoints, inspectReviewEffect, readReviewEffect } from "./prologue-checkpoints.js";
-import { claimsRun, type SessionIndex, type SessionIndexStore, latestPlan, SESSION_INDEX_SCHEMA } from "./prologue-session-index.js";
+import { claimsRun, type SessionIndex, type SessionIndexStore, latestPlan, SESSION_INDEX_SCHEMA, validRunTiming } from "./prologue-session-index.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import { createHash } from "node:crypto";
@@ -272,37 +274,88 @@ interface SavedHistoryOwner {project_id:string;plugin_id:string;actor_id:string}
 
 export interface PrologueSavedHistoryPort {read(sessionId:string,owner:SavedHistoryOwner,authorize:()=>void):Promise<string>}
 
+/**
+ * What this device's own record says of a round beside its events: whose words opened it, what it was sent with, and what the Host decided
+ * while it ran. It travels with the events, so another device reads the round as this one does. No folder, setup, binding or grant is in it.
+ */
+type SavedRoundRecord = { request?: string; materials: AgentSavedHistoryRun["materials"][number][]; started_at: string; /** The round acted through actions: internal ids are kept out of its answer. */ acts?: true;
+  /** What the round's events cannot say of its steps: who refused one and why, and how a command ended by its receipt. */
+  failures?: ToolFailureRecords; ends?: Record<string, CommandEnd> } & Pick<SessionIndex["attempts"][number], "stop_intent" | "stop_reason" | "stop_category" | "capability_words" | "timing">;
+
+/** The two readings of a round's steps the Host does beside its events, as every view of the round gets them. */
+interface SavedRoundReads { failures(run: AgentRunRef): Promise<ToolFailureRecords>; ends(run: AgentRunRef, ids: Set<string>): Promise<Record<string, CommandEnd>> }
+
+type SavedHistory = Omit<SessionExport, "runs"> & { runs: Array<SessionExport["runs"][number] & { round: SavedRoundRecord }> };
+
+async function savedRoundRecord(index: SessionIndex, attempt: SessionIndex["attempts"][number], events: readonly ModelEvent[], reads: SavedRoundReads): Promise<SavedRoundRecord> {
+  const run = { session_id: index.ref.id, run_id: attempt.run_id! }, failures = await reads.failures(run), ends = await reads.ends(run, new Set(events.flatMap(event => event.type === "command-receipt" ? [event.callId] : [])));
+  const original = originalInputOf(index, attempt.original_input?.ref ?? attempt.original_input_ref), { stop_intent, stop_reason, stop_category, capability_words, timing, frozen } = attempt;
+  // C-02: this copy leaves the device, so a key someone wrote is taken out of every text in it as the SDK takes it out of the events. The words here stay as written.
+  const words = Object.fromEntries(Object.entries(capability_words ?? {}).map(([id, one]) => [id, { ...one, title: redactText(one.title), provider: { ...one.provider, title: redactText(one.provider.title) } }]));
+  const refused = Object.fromEntries(Object.entries(failures).map(([id, one]) => [id, one.fields ? { ...one, fields: one.fields.map(({ path, rule }) => ({ path: redactText(path), rule })) } : one]));
+  // What the person chose, by the same mark the page tells it by (a citation address or a reference); the rest was added for the model.
+  const chosen = frozen.text_materials.flatMap(({ material_id, title, cite, material_ref, overflow_materials }) => overflow_materials ? overflow_materials.map(one => ({ material_id: one.material_id ?? "", title: one.title })) : cite || material_ref ? [{ material_id, title }] : []);
+  return { ...(original?.written_by === "person" ? { request: redactText(original.text) } : {}), started_at: attempt.started_at,
+    materials: chosen.map(({ material_id, title }) => ({ material_id, ...(title ? { title: redactText(title) } : {}) })),
+    ...(frozen.action_gateway || frozen.action_tools?.length ? { acts: true as const } : {}),
+    ...(stop_intent ? { stop_intent } : {}), ...(stop_reason ? { stop_reason: redactText(stop_reason) } : {}), ...(stop_category ? { stop_category } : {}),
+    ...(Object.keys(refused).length ? { failures: refused } : {}), ...(Object.keys(ends).length ? { ends } : {}), ...(capability_words ? { capability_words: words } : {}), ...(timing ? { timing } : {}) };
+}
+
+const optional = (value: unknown, holds: (value: never) => boolean) => value === undefined || holds(value as never), text = (value: unknown): value is string => typeof value === "string";
+/** A record of entries by call id, each as `holds` says. */
+const entries = (holds: (value: never) => boolean) => (value: unknown) => typeof value === "object" && value !== null && !Array.isArray(value) && Object.values(value).every(one => holds(one as never));
+const isFailure = (one: ToolFailureRecords[string] | null) => typeof one === "object" && one !== null && (one.reason === null || optional(one.reason, text)) && optional(one.code, text) && optional(one.kind, text)
+  && optional(one.fields, (fields: NonNullable<ToolFailureRecords[string]["fields"]>) => Array.isArray(fields) && fields.every(field => text(field?.path) && text(field.rule)));
+const isSavedRoundRecord = (value: unknown): value is SavedRoundRecord => {
+  const round = value as SavedRoundRecord | undefined;
+  return typeof round === "object" && round !== null && text(round.started_at) && optional(round.request, text) && optional(round.acts, (acts: unknown) => acts === true)
+    && optional(round.stop_intent, (intent: string) => intent === "stopped" || intent === "cancelled") && optional(round.stop_reason, text) && optional(round.stop_category, (category: AgentStopCategory) => AGENT_STOP_CATEGORIES.includes(category))
+    && optional(round.timing, validRunTiming) && optional(round.failures, entries(isFailure)) && optional(round.ends, entries((end: CommandEnd) => Number.isInteger(end) || ["cancelled", "timed-out", "signal"].includes(end as string)))
+    && optional(round.capability_words, entries((one: AgentCapabilityWords | null) => text(one?.title) && text(one.provider?.title)))
+    && Array.isArray(round.materials) && round.materials.every(item => typeof item?.material_id === "string" && (item.title === undefined || typeof item.title === "string"));
+};
+
 /** The SDK's canonical export reader (shape, one terminal event per run) is shared by source, SQL validation and passive display. */
-export function readSavedAgentHistory(json:string):SessionExport {
+export function readSavedAgentHistory(json:string):SavedHistory {
  if(typeof json!=='string')throw agentErrors.history_invalid("History payload must be a string", { key: "common.error.invalid" });
- try {const input:unknown=JSON.parse(json),value=readExport(input),ids=new Set<string>();
+ try {const input:unknown=JSON.parse(json),value=readExport(input) as SavedHistory,ids=new Set<string>();
   for(const run of value.runs){if(typeof run.runId!=='string'||!run.runId||run.runId.length>500||ids.has(run.runId))throw agentErrors.history_invalid("Invalid or duplicate history run reference", { key: "common.error.invalid" });ids.add(run.runId);
-   if(run.events.some(event=>!event||typeof event.type!=='string'))throw agentErrors.history_invalid("Invalid history event", { key: "common.error.invalid" });}
+   if(run.events.some(event=>!event||typeof event.type!=='string'))throw agentErrors.history_invalid("Invalid history event", { key: "common.error.invalid" });
+   if(!isSavedRoundRecord(run.round))throw agentErrors.history_invalid("History lacks the original round record", { key: "common.error.invalid" });}
   if(JSON.stringify(value)!==json)throw agentErrors.history_invalid("Noncanonical history export", { key: "common.error.invalid" });return value;
  }catch {throw agentErrors.history_invalid("Corrupt or unsupported history export", { key: "workbench.prologue.error.history-damaged" });}
 }
 
+/** The check after a write is a command of its own, by the write's call id. */
+const AFTER_WRITE = ":diagnostics";
+function savedWriteChecks(events: readonly ModelEvent[], ends: Record<string, CommandEnd> = {}): AgentSavedHistoryRun["write_checks"] {
+  const ids = new Set(events.flatMap(event => event.type === "command-receipt" && event.callId.endsWith(AFTER_WRITE) ? [event.callId] : []));
+  return [...ids].map(id => {
+    const call_id = id.slice(0, -AFTER_WRITE.length), end = Object.hasOwn(ends, id) ? ends[id] : undefined;
+    return end === undefined ? { call_id, unreadable: true as const } : { call_id, exit_code: typeof end === "number" ? end : null, timed_out: end === "timed-out", cancelled: end === "cancelled" };
+  });
+}
+
+/** What was said during the round. The prompts it opened with are said by its record; another session's report has a sender only a live record can check. */
+const saidWhileRunning = (event: ModelEvent) => event.type !== "prompt" || event.role === "user" && event.steerId !== undefined && event.source !== "peer";
+
 export function savedAgentHistoryView(json:string):AgentSavedHistoryView {
- const value=readSavedAgentHistory(json);
- return {runs:value.runs.map(run=>{
-  const messages:AgentSavedHistoryMessage[]=[];
-  for(const event of run.events){const row:Record<string,unknown>={...event},type=String(row.type);
-   // A transcript is what was said and done. The runtime's own events and what was only for the model (system parts, the Host's notes,
-   // other sessions' reports, whose sender only a live record can check) are not in it.
-   // What the model thought has a role of its own, so nobody reads it as its answer; an empty piece of either says nothing and splits nothing.
-   const role=type==='prompt'?'user':type==='text-delta'?'assistant':type==='reasoning-delta'?'reasoning':type==='tool-call'||type==='tool-result'?'tool':undefined;
-   const said=event.type==='prompt'?(event.role!=='user'||event.source==='peer'?'':event.source==='app'?shownHostInput(event).text:event.text)
-    :event.type==='text-delta'||event.type==='reasoning-delta'?event.text:undefined;
-   if(!role||said==='')continue;
-   const text=said??(typeof row.text==='string'?row.text:JSON.stringify(row));
-   const prior=messages.at(-1);if((type==='text-delta'||type==='reasoning-delta')&&prior?.role===role)prior.text+=text;else messages.push({role,text});
-  }
-  return {run_id:run.runId,outcome:String(run.events.at(-1)!.type),messages};
- })};
+  const value = readSavedAgentHistory(json);
+  return { runs: value.runs.map(({ runId, events, round }) => {
+    const { request, materials, started_at, acts, failures, ends, ...record } = round, ref = { session_id: value.sessionId, run_id: runId };
+    const { state, phase, endedAt } = restorePrologueRun({ ...record, ref, started_at, task: request ?? "", frozen: { skills: [], text_materials: [] }, events: events.filter(saidWhileRunning) as PrologueEvent[] }, undefined, acts);
+    nameCapabilitySteps(state);
+    if (failures) applyToolFailures(state.activity, failures);
+    for (const item of [...state.activity]) if (item.activity_kind === "command" && item.state === "completed" && ends && Object.hasOwn(ends, item.call_id)) replaceActivity(state.activity, item, { command_end: ends[item.call_id] });
+    return { ref, phase, started_at, ended_at: endedAt, requested: request !== undefined, materials, write_checks: savedWriteChecks(events, ends), turns: state.turns, activity: state.activity,
+      ...(state.error_code ? { error_code: state.error_code } : {}), ...(state.stop_reason ? { stop_reason: state.stop_reason } : {}), ...(state.stop_category ? { stop_category: state.stop_category } : {}),
+      ...(state.model_failure ? { model_failure: state.model_failure } : {}), ...(state.turn_changes.length ? { turn_changes: state.turn_changes } : {}) };
+  }) };
 }
 
 /** Reuses the existing Runtime owner; never imports a session, resumes work or reads a second SDK store. */
-export function createPrologueSavedHistory(runtime:Runtime,index:SessionIndexStore):PrologueSavedHistoryPort {
+export function createPrologueSavedHistory(runtime:Runtime,index:SessionIndexStore,reads:SavedRoundReads):PrologueSavedHistoryPort {
  return {async read(sessionId,owner,authorize){
   authorize();const saved=await index.read(sessionId);authorize();
   if(!saved||Object.entries(owner).some(([key,value])=>saved.owner[key as keyof typeof owner]!==value))throw agentErrors.history_scope("Session history owner mismatch", { key: "common.error.forbidden" });
@@ -313,11 +366,13 @@ export function createPrologueSavedHistory(runtime:Runtime,index:SessionIndexSto
    if(!saved.attempts.some(attempt=>attempt.run_id===run.runId))throw agentErrors.history_invalid("History lacks the original start record", { key: "common.error.invalid" });
    const events=await session.replay({kind:'run',id:run.runId,revision:1});authorize();
    // Preserve non-enumerable Error facts before the SDK's own export redaction.
-   const portable=JSON.parse(JSON.stringify(events,(_key,value)=>value instanceof Error?{name:value.name,...savedRefusal(value)}:value)) as ModelEvent[];
-   runs.push({runId:run.runId,events:portable});
+   const kept=JSON.parse(JSON.stringify(events,(_key,value)=>value instanceof Error?{name:value.name,...savedRefusal(value)}:value)) as ModelEvent[];
+   runs.push({runId:run.runId,events:kept});
   }
   await settled();const current=await session.terminalRuns();authorize();if(JSON.stringify(current.map(ref=>ref.id))!==JSON.stringify(exported.runs.map(run=>run.runId)))throw agentErrors.history_waiting("Session history changed during export", { key: "workbench.prologue.error.history-changed" }, {sync_waiting:true});
-  const result=JSON.stringify(buildExport({sessionId:exported.sessionId,runs,...(exported.entries?{entries:exported.entries}:{})}));
+  const portable=buildExport({sessionId:exported.sessionId,runs,...(exported.entries?{entries:exported.entries}:{})});
+  const rounds=[];for(const run of portable.runs){rounds.push({...run,round:await savedRoundRecord(saved,saved.attempts.find(attempt=>attempt.run_id===run.runId)!,run.events,reads)});authorize();}
+  const result=JSON.stringify({...portable,runs:rounds});
   readSavedAgentHistory(result);authorize();return result;
  }};
 }

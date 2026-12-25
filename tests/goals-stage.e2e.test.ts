@@ -446,6 +446,69 @@ test("long titles on a Goal keep the original progress link and the fixed versio
   assert.deepEqual(await b.evaluate(`[${detail}.querySelector("h1").textContent, JSON.parse(${detail}.querySelector(".artifact-reference-label input").value).version_uuid]`), [title, version_uuid]);
 });
 
+test("library versions an agent proposes as a Goal's inputs wait beside the others; accepting one and declining another changes the list in place", { timeout: 90_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals", "pages"], chrome, requireChrome: true });
+  assert.ok(b, "A dedicated Chrome is required");
+  const { store, goals, projectId, localHost } = b;
+  assert.ok(localHost && projectId);
+  const project = molisWorkHostProjectReference({ projectId, databasePath: b.databasePath });
+  const caller = await localHost.localPersonContext(project);
+  const client = localHost.actionClient(project), person = bindActionClient(client, () => caller);
+  const agent = bindActionClient(client, () => ({ ...caller, actor_id: "runtime:maker", audience: "agent" as const, principal: { kind: "assistant" as const } }));
+  goalApplicationFor(store, projectId).goalEvents.createIntent({ project_id: projectId, goal_id: "ORDER", actor_kind: "user", actor_id: "web-user", title: "签订合同", outcome: "确认订单", idempotency_key: "order" });
+  const pin = async (title: string) => {
+    const { document } = await person.invoke(pagesActions.create, { title, markdown: title });
+    return (await person.invoke(pagesActions.artifactPin, { subject_id: document.id })).artifact.version_uuid as string;
+  };
+  const kept = await pin("报价说明"), wanted = await pin("客户条款"), unwanted = await pin("旧版草稿"), handedIn = await pin("合同定稿");
+  await person.invoke(goalsActions.artifactInputsAdd, { goal_id: "ORDER", reference: { version_uuid: kept } });
+  for (const version_uuid of [wanted, unwanted]) {
+    const { input } = await agent.invoke(goalsActions.artifactInputsAdd, { goal_id: "ORDER", reference: { version_uuid }, reason: "合同要引用它" });
+    assert.equal(input.proposed, true);
+  }
+  await agent.invoke(goalsActions.deliverablesAdd, { goal_id: "ORDER", reference: { version_uuid: handedIn } });
+  const links = async () => (await person.invoke(goalsActions.artifactInputsList, { goal_id: "ORDER" })).items.map(item => [item.reference.version_uuid, item.proposed] as const).sort();
+
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + projectId + "/goals/ORDER" }, b.sessionId));
+  await b.openGoalWork();
+  if (await goals.evaluate("!document.querySelector('[data-goal-info]').open")) await goals.click("[data-goal-info] > summary");
+  const closedRow = (words: string) => goals.waitFor(`document.querySelector('[data-goal-materials-entry]')?.textContent === ${JSON.stringify(words)}`, 15_000);
+  await closedRow("输入3 份，2 份待确认");
+  assert.equal(await goals.evaluate("document.querySelector('[data-goal-deliverables-entry]')"), null, "a deliverable only proposed is not counted as handed in");
+  // A note left half-written, and the article it stands in: neither answer may draw the document again.
+  await goals.click("[data-record-menu] > summary");
+  await goals.click("[data-event-form-open=note]");
+  await goals.waitFor("document.activeElement?.name === 'note'");
+  await goals.frameCommand("Input.insertText", { text: "还没写完的一段" });
+  await goals.click("[data-event-form=note] [data-event-back]");
+  await goals.evaluate("document.querySelector('[data-goal-event-document]').dataset.sameArticle = 'yes'");
+  await goals.click("[data-goal-materials-entry]");
+  const link = (version_uuid: string) => `[data-event-reader-root] [data-workbench-item-id="/artifacts/versions/${version_uuid}"]`;
+  const row = (version_uuid: string) => `document.querySelector('${link(version_uuid)}')?.closest("article")`;
+  await goals.waitFor(`${row(wanted)}?.checkVisibility()`);
+  const tags = (version_uuid: string) => goals.evaluate<string[]>(`[...${row(version_uuid)}.querySelectorAll(".goal-input-mode, button")].map(node => node.textContent)`);
+  assert.deepEqual(await tags(kept), ["固定的第 1 版", "移除"]);
+  assert.deepEqual(await tags(wanted), ["固定的第 1 版", "待确认", "认可这条输入", "移除"]);
+  assert.deepEqual(await tags(unwanted), ["固定的第 1 版", "待确认", "认可这条输入", "移除"]);
+  assert.equal(await goals.evaluate(`document.querySelector('${link(handedIn)}')`), null);
+
+  await goals.click(`[data-event-reader-root] article:has([data-workbench-item-id="/artifacts/versions/${wanted}"]) [data-placement-input-accept]`);
+  await closedRow("输入3 份，1 份待确认");
+  assert.deepEqual(await tags(wanted), ["固定的第 1 版", "已确认", "移除"]);
+  assert.deepEqual(await links(), ([[kept, false], [wanted, false], [unwanted, true]] as const).toSorted());
+
+  await goals.click(`[data-event-reader-root] article:has([data-workbench-item-id="/artifacts/versions/${unwanted}"]) [data-placement-input-release]`);
+  await closedRow("输入2 份");
+  assert.ok(await goals.evaluate(`!${row(unwanted)}`));
+  assert.deepEqual(await links(), ([[kept, false], [wanted, false]] as const).toSorted());
+  assert.deepEqual(await goals.evaluate("[document.querySelector('[data-goal-event-document]').dataset.sameArticle, document.querySelector('[data-event-form=note] [name=note]').value]"), ["yes", "还没写完的一段"]);
+
+  // What the page changed in place is what a fresh page reads.
+  await b.navigate(() => b.command("Page.reload", {}, b.sessionId));
+  await b.openGoalWork();
+  await closedRow("输入2 份");
+});
+
 for (const retryRead of [false, true]) test("the Goals frame confirms a tree and records a separate event decision through the project review port" +
   (retryRead ? " with a failed document read and retry" : ""), { timeout: 120_000 }, async t => {
   const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals"], chrome, requireChrome: true });

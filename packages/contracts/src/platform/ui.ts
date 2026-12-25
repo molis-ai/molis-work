@@ -138,6 +138,8 @@ export interface UiStageArtifactContext {
   readonly outputs: number;
   readonly inputs: readonly {
     readonly version_uuid: string;
+    /** Someone else linked it and the person has yet to confirm it. */
+    readonly proposed: boolean;
     readonly version: number | null;
     readonly title: string | null;
     readonly state: "available" | "unavailable" | "archived" | "missing";

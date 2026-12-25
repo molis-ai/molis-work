@@ -485,7 +485,8 @@ export function inlineInstructions(path: string, text: string, manifest?: Plugin
         for (const key of ["text", "content"]) check(key, fieldValue(node, key));
       }
       if (fieldValue(node, "prompt") || fieldValue(node, "messages") || fieldValue(node, "prepared")) check("system", fieldValue(node, "system"));
-      if (fieldValue(node, "role_id")) {
+      // A round, or a piece of work an AI is to do (`services.agents.start`).
+      if (fieldValue(node, "role_id") || fieldValue(node, "request_id")) {
         const task = fieldValue(node, "task");
         check(task && ts.isCallExpression(task) ? `task from ${task.expression.getText()}` : "task", task);
       }

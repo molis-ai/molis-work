@@ -162,6 +162,12 @@ export interface BackgroundTask {
   held_reviews?: { session_id: string; ids: string[] };
   open: OpenTarget | null;
   /**
+   * Another plugin does this task for whoever handed it over, in this object of its own. Both report it, and the person is told once: while this row
+   * stands, that object's own row and what it has under way are left out beside it (`toldOnce`, services/work-line). Only the platform's own
+   * providers are heard here: a plugin cannot fold another one's row away.
+   */
+  carried_in?: ActionSubject & { plugin_id: string };
+  /**
    * A task no conversation started (a plugin's own, a schedule's, an outside Agent's through MCP) that the scope's Assistant should
    * report on once it ends (specs/work-line contract-design §9; user decision 2026-11-15): when the table shows it ended — a done
    * or failed state — the Assistant opens a conversation there and runs one round in it that only reports and advises (there is no main conversation, user decision 2026-12-01). That round
@@ -203,7 +209,8 @@ export const BACKGROUND_TASK_SCHEMA = { type: "object", properties: {
   commands: { type: "array", items: command(["stop", "pause", "resume"]) }, decisions: { type: "array", items: BACKGROUND_TASK_DECISION_SCHEMA },
   held_reviews: { type: "object", properties: { session_id: { ...bgId, maxLength: 500 }, ids: { type: "array", minItems: 1, items: bgId } },
     required: ["session_id", "ids"] },
-  open: { anyOf: [{ type: "null" }, OPEN_TARGET_SCHEMA] }, reports_to: { enum: ["assistant"] } },
+  open: { anyOf: [{ type: "null" }, OPEN_TARGET_SCHEMA] }, reports_to: { enum: ["assistant"] },
+  carried_in: { type: "object", properties: { kind: bgId, id: bgId, plugin_id: bgId }, required: ["kind", "id", "plugin_id"] } },
   required: ["subject", "title", "state", "details", "waiting", "updated_at", "executor", "serves", "scope", "commands", "decisions", "open"] };
 export const BACKGROUND_TASK_COLLECTION_SCHEMA = { type: "object", properties: { source: WORK_EVENT_SOURCE_SCHEMA, tasks: { type: "array", items: BACKGROUND_TASK_SCHEMA } }, required: ["source", "tasks"] };
 

@@ -1,7 +1,7 @@
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { pendingAssistantControl, RUNTIME, sessionRef, workPartition } from "./assistant-service-shared.js";
 import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AgentCollaborationSessionView, AgentCollaborationWait, AgentCollaborationWaitState, AgentContinuationStartAnswer, AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { heldForPerson, openWaits, waitingRounds, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentCollaborationWaitState, type AgentContinuationStartAnswer, type AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantWorkState, assistantStateResumes } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { reaskBusy, whenThere, handoffBlocked, roundLimit, savedFailure } from "./assistant-errors.js";
@@ -26,7 +26,7 @@ const SETTLED: readonly AgentCollaborationWaitState[] = ["satisfied", "failed", 
 type Ports = {
   store: AssistantStore; actorId: string; host(): Promise<AgentHost>;
   /** Start the round the work goes on in: from a wait of its own rounds, or from what its parts handed back. */
-  start(work: StoredWork, from: { wait: AgentCollaborationWait; continued_from?: AgentRunRef } | { event: HandBackEvent }, current: () => boolean): Promise<{ run_id?: string } | unknown>;
+  start(work: StoredWork, from: { readonly rounds: readonly string[] } & ({ wait: AgentCollaborationWait; continued_from?: AgentRunRef } | { event: HandBackEvent }), current: () => boolean): Promise<{ run_id?: string } | unknown>;
   handedBack?: AssistantDelegations["handedBack"];
   sdkReturn?: import("./assistant-work-subtasks.js").AssistantSdkSubtasks["returnGuard"];
   delegation?: (work: StoredWork, run: string, phase: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunPhase) => void;
@@ -34,6 +34,8 @@ type Ports = {
   queued?: (id: string) => boolean;
   /** An accepted part whose input nobody has taken up yet. */
   waitsForTurn?: (work: StoredWork) => Promise<boolean>;
+  /** A part that one of these rounds handed out has not ended yet. */
+  partsUnderWay?: (work: StoredWork, rounds: readonly string[]) => Promise<boolean>;
   changed(work: StoredWork, current: () => boolean): Promise<void>;
   /** A live run, subagent, or board changed: signal the Home's `/api/events` SSE stream. */
   onProgress?(): void;
@@ -98,6 +100,13 @@ export class AssistantContinuations {
     const view = await this.#read(work, wait_id);
     return wait_id === undefined && view?.wait?.by === "app" ? undefined : view;
   }
+  /** Whether it goes on from the parts these rounds handed out (`HostedPorts`). */
+  async fromParts(work: StoredWork, rounds: readonly string[]): Promise<"running" | "waiting" | null> {
+    const open = openWaits(await this.#read(work)).find(({ wait }) => wait.by === "app" && wait.for_rounds.some(run => rounds.includes(run)));
+    return open ? heldForPerson(open) ? "waiting" : "running" : await this.ports.partsUnderWay?.(work, rounds) ? "running" : null;
+  }
+  /** The rounds something still waits there for, as another is about to begin. */
+  async waiting(work: StoredWork): Promise<readonly string[]> { return waitingRounds(await this.#read(work)); }
   async #read(work: StoredWork, wait_id?: string): Promise<AgentCollaborationSessionView | undefined> {
     if (!work.session_id || work.executor.kind !== "assistant" || work.reply_target) return undefined;
     const adapter = (await this.ports.host()).adapter(RUNTIME);
@@ -212,7 +221,7 @@ export class AssistantContinuations {
     this.enter(work.work_id);
     entered = true;
     try {
-      const started = await this.ports.start(live, back ? { event: back.event } : { wait: wait!, continued_from: session.latest_run?.ref }, current);
+      const started = await this.ports.start(live, { rounds: seen?.for_rounds ?? [], ...(back ? { event: back.event } : { wait: wait!, continued_from: session.latest_run?.ref }) }, current);
       const runId = (started as { run_id?: unknown } | undefined)?.run_id;
       return typeof runId === "string" ? { run: { run_id: runId, session_id: request.session_id } } : laterAnswer("assistant.not_started");
     } catch (error) {

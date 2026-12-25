@@ -9,7 +9,9 @@
     "client.mjs",
     "manifest.json",
     "locales",
+    "conversations.mjs",
     "prompts",
+    "skills",
     "README.md"
   ],
   "scripts": {

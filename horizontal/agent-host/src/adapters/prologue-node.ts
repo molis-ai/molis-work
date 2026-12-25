@@ -38,6 +38,7 @@ import { prologueEffects } from "./prologue-effects.js";
 import type { ProloguePluginOperationPort } from "./prologue-plugin-operations.js";
 import type { PrologueInferenceClient } from "../inference.js";
 import { createPrologueMcpLibrary } from "./prologue-mcp.js";
+import { calledBy } from "../dispatch/parts.js";
 import { createMcpRequestGuard } from "./prologue-mcp-dispatch.js";
 import { createPrologueMemory } from "./prologue-memory.js";
 import { createPrologueMemoryAuthority } from "./prologue-memory-authority.js";
@@ -129,6 +130,10 @@ function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, stat
     async projectTitle(boardId, sessionId) {
       const owner = boards.owner(boardId);
       return owner?.kind === "project" ? boards.project.title(owner.project, sessionId) : undefined;
+    },
+    async handedBy(sessionId, node) {
+      const handout = (await index.read(sessionId))?.handed_out?.find(({ node_id }) => node === node_id || node.startsWith(`${node_id}.`));
+      return handout && calledBy(handout)?.run_id;
     },
     lastStarted: async (sessionId, upTo) => lastStarted((await index.read(sessionId))?.attempts ?? [], upTo),
     async givenUp(sessionId, at) {

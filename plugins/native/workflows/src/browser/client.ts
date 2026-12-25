@@ -1,4 +1,4 @@
-import { composing, isAbort, placeOverlay, readStoredJson, statusOf, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { composing, isAbort, openAgentWork, placeOverlay, readStoredJson, statusOf, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withItemBack } from "@molis-ai/molis-work-plugin-sdk/merge";
 import type { Page as Paged, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -55,6 +55,9 @@ function tell({ root, host, ui }: WorkflowsPage): void {
 function show(page: WorkflowsPage, open: boolean): void {
   page.space.hidden = !open;
   page.root.dataset.expanded = String(open);
+  // What waits for the person's yes stands at the top of whichever of the two is shown.
+  const under = open ? page.view : page.listEl;
+  if (page.yes.nextElementSibling !== under) under.before(page.yes);
 }
 
 // ── Reading ──
@@ -476,7 +479,7 @@ function pressed(page: WorkflowsPage, button: HTMLElement): unknown {
     case "read": return run(answer(page, { ...about, answer: "read", text: page.view.querySelector<HTMLTextAreaElement>(`[data-wf-read="${CSS.escape(step)}"]${item === undefined ? "" : `[data-item="${CSS.escape(item)}"]`}`)?.value ?? "" }));
     case "undo-step": case "undo-step-again": return run(act(page, () => page.api<RunView>(`/runs/${encodeURIComponent(ui.run!.run.run_id)}/undo-step`, { ...about, ...(wf === "undo-step-again" ? { again: true } : {}) })));
     case "open-made": { const made = place?.steps.find(one => one.step_id === step)?.subject; if (made) page.host.openItem(made.owner, made.id); return; }
-    case "talk": { const work_id = place?.steps.find(one => one.step_id === step)?.conversation; if (work_id) document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id } })); return; }
+    case "talk": { const open = place?.steps.find(one => one.step_id === step)?.open; if (open) openAgentWork(page.host, open); return; }
     // The conversation starts with this workflow in hand; what to build is the person's to say.
     case "ask-assistant": { const flow = ui.flow!; document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { new: true, source: { surface: page.host.pluginId, title: t.text("workflows.directory.name") },
       object: { kind: "workflow", id: flow.workflow_id, title: flow.title || t.text("workflows.page.untitled"), version: String(flow.revision) } } })); return; }
@@ -560,8 +563,11 @@ function chosen(page: WorkflowsPage, menu: Exclude<Menu, { kind: "add" | "start"
   if (data.wf === "only") return changeStep(page, menu.step, step => { if (step.type !== "each") return step; const { all: _all, ...rest } = step; return data.only === "all" ? { ...rest, all: true } : rest; });
   if (data.wf === "otherwise") return changeJudge(page, menu.step, ({ otherwise: _otherwise, ...judge }) => data.then === "show" ? { ...judge, otherwise: "show" } : judge);
   if (data.wf === "role") {
-    const role = data.role === "" ? undefined : ui.roles[Number(data.role)];
-    return changeStep(page, menu.step, step => { if (step.type !== "ai") return step; const { role: _role, ...rest } = step; return role ? { ...rest, role: { ref: role.ref, title: role.title } } : rest; });
+    return changeStep(page, menu.step, step => {
+      if (step.type !== "ai") return step;
+      const { role: _role, ...rest } = step, chosen = data.role === "" ? undefined : ui.roles?.[step.how][Number(data.role)];
+      return chosen ? { ...rest, role: { ref: chosen.role, title: chosen.title } } : rest;
+    });
   }
   if (data.wf === "doing") return changeStep(page, menu.step, step => step.type === "ai" ? { ...step, how: data.how === "work" ? "work" : "write" } : step);
   if (data.wf === "part-off") return changeStep(page, menu.step, step => step.type === "ai" ? { ...step, parts: step.parts?.filter(part => part.id !== data.part) ?? [] } : step);
@@ -740,6 +746,8 @@ export function workflowsClient(host: WorkflowsHost): void {
   mountWorkflows(root);
   const page = createPage(host, root);
   wire(page); follow(page); tell(page);
+  // A step done in another plugin asks the person the first time; the run stands still until they answer.
+  void host.reviews.show(page.yes, { runIds: [], handing: true, limit: 0 }).catch(page.failure);
   let begun: Promise<void> | undefined, wanted: string | null | undefined;
   const select = async (id: string | null, quiet = false) => {
     if (!id) { closeFlow(page); return; }

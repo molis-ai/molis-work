@@ -1,4 +1,5 @@
 import { markManagedCredentialRef } from "./prologue-managed-metadata.js";
+import type { AgentRoundOrigin } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { prepareToolClauses, type ActionLabels } from "./prologue-round-setup.js";
 import { modelReceipts } from "./prologue-round-setup.js";
@@ -306,6 +307,12 @@ export function pluginRevocationSignal(
   return controller.signal;
 }
 
+/** What of its conversation is still open as a round begins: it goes on from that, by itself or with an answer that was kept, or somebody began it meanwhile. */
+async function openBefore({ waitsPort }: RunDeps, { session_id, queued_wait_id, answers }: PrologueStartInput, goingOn: ReturnType<typeof goingOnFrom>): Promise<AgentRoundOrigin | undefined> {
+  const itself = goingOn && !queued_wait_id, rounds = answers ? [answers] : await waitsPort.waitedFor(session_id, itself ? goingOn.wait_id : undefined);
+  return rounds.length ? { rounds, ...(itself || answers ? {} : { said: true as const }) } : undefined;
+}
+
 async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, reach: RoundReach, work?: PrologueWorkDelegation, callerOwn?: () => void): ReturnType<PrologueRuntimePort["startAgentRun"]> {
   const { runtime, state } = deps;
   const modelIdleMs = modelIdleMsOf(input.provenance.frozen.budget?.max_duration_ms === undefined
@@ -540,11 +547,12 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     }
     // For what a plugin's job starts: the Assistant has its own word on a stop, and a part it handed out still comes back after one.
     if (goingOn && input.started_by === "job" && await heldByStop(runtime, goingOn)) throw agentErrors.queue_given_up("The person stopped the session while this round was prepared", { key: "workbench.agent-host.error.wait-given-up" });
+    const goes_on_from = await openBefore(deps, input, goingOn);
     assertStillThere();
     const { attemptIndex, abandon, recordMaterials } = await recordAttempt(deps, input, { ...input.provenance, task: input.task, ...(root ? { root_ref: root.ref } : {}),
       ...(input.model_selection ? { model_selection: structuredClone(input.model_selection) } : {}),
       frozen_model: structuredClone(input.model), told: [...openings.told],
-      ...(materials.stepBoard ? { plan_revision: materials.stepBoard.revision } : {}), ...(goingOn && !input.queued_wait_id ? { by_itself: true as const } : {}), ...(panel ? { side_panel: true as const } : {}), ...(childRoles.size ? { subagent_roles: [...childRoles], subagent_roots: childRoots } : {}),
+      ...(materials.stepBoard ? { plan_revision: materials.stepBoard.revision } : {}), ...(goingOn && !input.queued_wait_id ? { by_itself: true as const } : {}), ...(goes_on_from ? { goes_on_from } : {}), ...(panel ? { side_panel: true as const } : {}), ...(childRoles.size ? { subagent_roles: [...childRoles], subagent_roots: childRoots } : {}),
       ...(input.delivered_questions?.length ? { delivered_questions: [...input.delivered_questions] } : {}),
       ...(surface.desktop_target ? { desktop_target: surface.desktop_target } : {}) }, openings);
     const dispatchCompaction = <T>(send: () => Promise<T>) =>

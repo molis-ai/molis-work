@@ -1,7 +1,7 @@
 import { textArgs, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText, repeatingFailure } from "@molis-ai/molis-work-host-base";
-import { Dispatches, eachRound, openPart, replyIn, stopThere, theirOwn, type AgentHost, type DispatchConversation, type DispatchPlace, type DispatchRole, type DispatchScene, type DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
-import type { AgentConversationBoardPort } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { Dispatches, eachRound, openPart, replyIn, stopThere, theirOwn, worksFor, type AgentHost, type DispatchConversation, type DispatchPlace, type DispatchRole, type DispatchScene, type DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
+import type { AgentConversationBoardPort, AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentDelivery, type AgentDelegatedAcceptance, type AgentDelegation, type AgentHandoutInput, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError, pinProvider, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -14,7 +14,8 @@ import { assistantErrors, delegationError, handoffBlocked, savedFailure, whenThe
 import type { DelegationEvent, HandBackEvent } from "./assistant-inputs.js";
 import { acceptanceSubjectOf, eventBehind } from "./assistant-line-actions.js";
 import { carriedIn } from "./assistant-executor.js";
-import { asHanded } from "./assistant-handed.js";
+import { asHanded, upTo } from "./assistant-hosted.js";
+import { PART_ENDED } from "./handed-conversation.js";
 import { identity } from "./assistant-relations.js";
 import { conversationOf, roleKey, RUNTIME, workReference } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
@@ -131,7 +132,7 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
         ...(there ? { executor: { kind: "plugin" as const, plugin_id: there.plugin_id, title: there.title, session_id: null } } : {}),
         // Done for the event the round named; else, unless it is registered as an event of its own, for the event this work is (or is done for).
         ...(input.for_event ? { serves: [{ kind: input.for_event.kind, id: input.for_event.id }] } : input.track ? {} : { serves: eventBehind(parent) }),
-        ...(input.track ? { line_event: true as const } : {}), handed_for: asHanded(store, parent, true).handed_for });
+        ...(input.track ? { line_event: true as const } : {}), handed_for: asHanded(store, parent, { host: true }).handed_for });
       try {
         // Decision 107 (3C #22, resolving work-line/spec.md:639): subtasks dispatched from a Character conversation belong to
         // the project/partition work line with only a Character origin label; only an explicit `role` assigns one.
@@ -139,7 +140,7 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
           : input.as ? await ports.chooseCharacter(child, input.as.ref, assertCurrent) : child;
         // Written as the sub-task itself, before its first round: what it is measured against stands before it starts.
         if (listed.length) await hangRequirements(ports, child, listed, assertCurrent, signal);
-        const instruction_run = store.rounds(parent.work_id).reverse().find(round => !round.written_by)?.run_id;
+        const instruction_run = store.rounds(parent.work_id, 1)[0]?.run_id;
         return { part: conversationOf(assigned), ...(instruction_run ? { instruction_run } : {}), ...(listed.length ? { scene: { requirements: listed } } : {}) };
       } catch (error) { assertCurrent(); store.discard(actorId, child.work_id); throw error; }
     },
@@ -194,7 +195,8 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
     // Data already entrusted to this part, and the original instruction. A model may choose a passage, but cannot introduce a new source,
     // an approval, or a reference to another project.
     words: (parent, handout) => [
-      ...store.rounds(parent.id).flatMap(round => !round.written_by && round.run_id === handout.instruction_run ? [{ key: "instruction/" + round.run_id, text: round.text }] : []),
+      // The person's own that the round which handed it out went by.
+      ...upTo(store.rounds(parent.id), handout.instruction_run).filter(round => !round.written_by).slice(-1).map(round => ({ key: "instruction/" + round.run_id, text: round.text })),
       ...store.rounds(handout.part_id).flatMap(round => round.written_by !== "assistant" ? [] : [{ key: "brief/" + round.run_id, text: round.text },
         ...round.materials.flatMap(item => item.kind === "text" && item.text ? [{ key: "material/" + round.run_id + "/" + item.material_id, text: item.text }] : [])])],
     answer: async (part, run, answer, assertBeforeStart, from) => { await ports.answer(part.id, { run_id: run.run_id, ...answer }, { assertBeforeStart }, undefined, from); },
@@ -295,6 +297,39 @@ export class AssistantDelegations {
         ...(steps.length ? { steps: steps.map(step => ({ task_id: step.node_id, session_id: step.session_id! })) } : {}), ...(part.taken_back ? { taken_back: true } : {}),
         ...(child.serves?.length ? { serves: child.serves.map(one => ({ ...one })) } : {}), ...(child.line_event ? { line_event: true as const } : {}) }];
     });
+  }
+
+  /** What `work` handed out, each as it stands now. `works_for`: the round it is at work for, if not for the person. */
+  async handedOut(work: StoredWork) {
+    return Promise.all((await this.dispatches.parts(conversationOf(work))).map(async one => ({ ...one, works_for: (await this.#worksFor(one))?.run_id })));
+  }
+
+  /** Whether a part that one of these rounds of `work` handed out, or last called back, has not ended yet. */
+  async underWay(work: StoredWork, rounds: readonly string[]): Promise<boolean> {
+    return (await this.handedOut(work)).some(({ works_for, state }) => works_for !== undefined && rounds.includes(works_for) && !PART_ENDED.includes(state));
+  }
+
+  /** The round of `work` that the part done in this session is at work for, now or as of its round `run`. */
+  async worksFor(work: StoredWork, session: string, run?: string): Promise<AgentRunRef | undefined> {
+    const { handouts } = await this.#boards(), parent = conversationOf(work);
+    if (!parent.session_id) return undefined;
+    await handouts.load(parent.session_id);
+    const found = handouts.of(parent.session_id).flatMap(handout => { const part = this.dispatches.scene.conversation(handout.part_id); return part?.session_id === session ? [{ part, handout }] : []; })[0];
+    return found && this.#worksFor(found, run);
+  }
+
+  /** Who spoke in a part the Assistant does itself, its own rounds say; in one another plugin does, the runtime. */
+  async #worksFor({ part, handout }: { readonly part: DispatchConversation; readonly handout: AgentHandout }, run?: string): Promise<AgentRunRef | undefined> {
+    if (part.taken_back || part.gone) return undefined;
+    if (!part.taken) return worksFor(this.ports.store.rounds(part.id).map(({ run_id, text, written_by }) => ({ run_id, ...(written_by === "host" ? {} : { given: { text, person: !written_by } }) })), handout, run);
+    const { handouts } = await this.#boards();
+    await handouts.load(part.session_id!);
+    return worksFor(handouts.session(part.session_id!)?.rounds, handout, run);
+  }
+  async #boards(): Promise<AgentConversationBoardPort> {
+    const boards = (await this.ports.host()).adapter(RUNTIME).collaboration?.boards;
+    if (!boards) throw delegationError("unsupported", "delegateBoard", "No task graph for delegation", { key: "common.error.invalid" });
+    return boards;
   }
 
   /** Whether an accepted part still waits for its turn to start, as the page shows it. */

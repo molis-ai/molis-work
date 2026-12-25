@@ -305,23 +305,28 @@ export function renderAgentReviewSurface(model: AgentReviewSurfaceModel): string
   }
   const sorted = [...model.rows].sort((a, b) => reviewPriority(a) - reviewPriority(b) || b.request.requested_at.localeCompare(a.request.requested_at));
   // 105-1b scheme D: what a round still asks of the person is decided one card at a time, the round's cards kept together.
-  const rounds = new Map<string, AgentReviewRow[]>();
-  for (const row of sorted) if (inDeck(row)) rounds.set(row.request.run!.run_id, [...rounds.get(row.request.run!.run_id) ?? [], row]);
+  const decks = new Map<string, AgentReviewRow[]>();
+  for (const row of sorted) { const deck = deckOf(row); if (deck) decks.set(deck, [...decks.get(deck) ?? [], row]); }
   const drawn = new Set<string>();
   return `<section class="agent-review" data-agent-review>
     ${sorted.map((row) => {
-      if (!inDeck(row)) return p.rowWords ? p.rowWords(row, () => renderRow(row, p)) : renderRow(row, p);
-      const run = row.request.run!.run_id;
-      if (drawn.has(run)) return "";
-      drawn.add(run);
-      return renderDeck(run, rounds.get(run)!, p);
+      const deck = deckOf(row);
+      if (!deck) return p.rowWords ? p.rowWords(row, () => renderRow(row, p)) : renderRow(row, p);
+      if (drawn.has(deck)) return "";
+      drawn.add(deck);
+      return renderDeck(deck, decks.get(deck)!, p);
     }).join("")}
   </section>`;
 }
 
-/** A round's own proposal the person can still decide. A Host operation with no round keeps its own card: there is no round to answer. */
-function inDeck(row: AgentReviewRow): boolean {
-  return row.request.run !== null && reviewPhase(row) === "pending" && isDecidable(row);
+/**
+ * The deck a proposal the person can still decide is in: its round's. Work a plugin hands to another one outside a round has one of its own, with the
+ * same answers as when a round hands it over. Any other Host operation with no round keeps its own card: there is no round to answer.
+ */
+function deckOf(row: AgentReviewRow): string | undefined {
+  if (reviewPhase(row) !== "pending" || !isDecidable(row)) return undefined;
+  const { run, operation, review_id } = row.request;
+  return run?.run_id ?? (operation?.kind === "hand-work" ? review_id : undefined);
 }
 
 /** One choice a round's card offers (105-1b scheme D). Nothing is chosen in advance; `later` and the note line are the client's. */
@@ -352,9 +357,9 @@ const DECK_RINGS: readonly StateRingState[] = ["idle", "done", "cancelled", "pau
  * in the page, so a refresh redraws the same deck and the client lays them back on (scripts/client/agent-review.ts). With more than one
  * card there is a pager with one mark per card and a summary that submits the chosen cards together; with one, a choice submits it.
  */
-function renderDeck(run: string, rows: readonly AgentReviewRow[], p: AgentReviewPrimitives): string {
+function renderDeck(deck: string, rows: readonly AgentReviewRow[], p: AgentReviewPrimitives): string {
   const items = [...rows].sort((a, b) => a.request.requested_at.localeCompare(b.request.requested_at) || a.request.review_id.localeCompare(b.request.review_id));
-  const many = items.length > 1, id = (part: string) => p.escape(`agent-review-${part}-${run}`);
+  const many = items.length > 1, id = (part: string) => p.escape(`agent-review-${part}-${deck}`);
   const word = (key: string, values?: Record<string, string | number>) => p.escape(uiText.text(key, values));
   const questions = new Map(items.map(row => [row.request.review_id, p.rowWords ? p.rowWords(row, () => deckQuestion(row, p)) : deckQuestion(row, p)]));
   const cards = items.map((row, index) => p.rowWords ? p.rowWords(row, () => renderDeckCard(row, questions.get(row.request.review_id)!, index > 0, p)) : renderDeckCard(row, questions.get(row.request.review_id)!, index > 0, p)).join("");
@@ -373,10 +378,10 @@ function renderDeck(run: string, rows: readonly AgentReviewRow[], p: AgentReview
       <p class="agent-review-sum__line" data-deck-line role="status" aria-live="polite"></p>
       <div class="agent-review-deck__foot">${renderButton({ variant: "ghost", icon: "chevron-left", label: uiText.text("workbench.agent-review.deck-back"), attrs: { "data-deck-page": "back", "data-deck-key": "back" } })}<span class="agent-review-deck__gap"></span>${renderButton({ variant: "primary", label: uiText.text("workbench.agent-review.deck-submit", { n: 0 }), key: "⌘↵", disabled: true, attrs: { "data-deck-submit": "", "data-deck-key": "submit", "aria-keyshortcuts": "Meta+Enter Control+Enter" } })}</div>
     </section>` : "";
-  return `<section class="agent-review-deck" data-agent-review-deck="${p.escape(run)}" aria-labelledby="${id("deck")}">
+  return `<section class="agent-review-deck" data-agent-review-deck="${p.escape(deck)}" aria-labelledby="${id("deck")}">
     <header class="agent-review-deck__head">
       <span class="agent-review-deck__mark">${renderStateRing({ state: "approval" })}</span>
-      <h3 class="agent-review-deck__title" id="${id("deck")}">${word("workbench.agent-review.deck-title", { n: items.length })}</h3>
+      <h3 class="agent-review-deck__title" id="${id("deck")}">${rows[0]!.request.run ? word("workbench.agent-review.deck-title", { n: items.length }) : word("workbench.assistant-review.hand-over-kind")}</h3>
       <span class="agent-review-deck__chosen" data-deck-chosen hidden></span>
       <span class="agent-review-deck__gap"></span>
       ${renderButton({ variant: "ghost", iconOnly: true, icon: "chevron-up", label: uiText.text("workbench.agent-review.deck-collapse"), attrs: { "data-deck-fold": "", "data-deck-key": "fold", "aria-expanded": "true", "aria-controls": id("body"), "aria-keyshortcuts": "Escape" } })}
@@ -437,7 +442,7 @@ function deckScope(row: AgentReviewRow, p: AgentReviewPrimitives): string {
 function deckOptions(row: AgentReviewRow, readable: boolean, p: AgentReviewPrimitives): { options: DeckOption[]; fallback: DeckChoice | null } {
   const document = row.request.document, word = (key: string, values?: Record<string, string | number>) => uiText.text(key, values);
   const id = p.escape(row.request.review_id), deletes = deletedFiles(document);
-  const canApprove = readable && row.decisions.approve.available, handing = handsOver(document);
+  const canApprove = readable && row.decisions.approve.available, handing = handsOver(document), of_plugin = !row.request.run;
   const fix = readable && document.kind === "text-edit" && row.request.run ? reviewChecks(document).note : undefined;
   const change = document.kind === "text-edit" ? reviewTextChange(document) : null;
   const approved = document.kind === "text-edit" && change
@@ -446,7 +451,7 @@ function deckOptions(row: AgentReviewRow, readable: boolean, p: AgentReviewPrimi
     : document.kind === "command" && (document.escalate || document.grants) ? word("workbench.agent-review.deck-approve-extra")
     : document.kind === "command" ? word("workbench.agent-review.deck-approve-command")
     : document.kind === "step-continuation" ? word("workbench.agent-review.step-continue-hint")
-    : handing ? word("workbench.agent-review.hand-once-desc")
+    : handing ? word(of_plugin ? "workbench.agent-review.hand-once-work-desc" : "workbench.agent-review.hand-once-desc")
     : word("workbench.agent-review.deck-approve-once");
   const errors = document.kind === "text-edit" && document.checks?.diagnostics.state === "errors" ? document.checks.diagnostics.errors.length + document.checks.diagnostics.more : 0;
   const options: DeckOption[] = [
@@ -455,13 +460,13 @@ function deckOptions(row: AgentReviewRow, readable: boolean, p: AgentReviewPrimi
     ...canApprove ? [{ value: "approve" as const, title: word(handing ? "workbench.agent-review.hand-once" : deletes ? "workbench.agent-review.deck-approve-delete" : "workbench.agent-review.deck-approve"), description: approved,
       recommended: !fix && !deletes, danger: deletes > 0, attrs: `data-agent-review-approve="${id}"` }] : [],
     ...canApprove && rememberable(row) ? [{ value: "always" as const, title: word(handing ? "workbench.agent-review.hand-always" : row.request.remember_tool ? "workbench.agent-review.deck-always-tool" : "workbench.agent-review.deck-always"),
-      description: word(handing ? "workbench.agent-review.hand-always-desc" : row.request.remember_tool ? "workbench.agent-review.deck-always-tool-desc" : "workbench.agent-review.deck-always-desc"),
+      description: word(handing ? of_plugin ? "workbench.agent-review.hand-always-work-desc" : "workbench.agent-review.hand-always-desc" : row.request.remember_tool ? "workbench.agent-review.deck-always-tool-desc" : "workbench.agent-review.deck-always-desc"),
       attrs: `data-agent-review-approve="${id}" data-agent-review-remember` }] : [],
     ...canApprove && rememberable(row) && document.kind === "command" && document.same_files ? [{ value: "files" as const, title: word("workbench.agent-review.deck-always-files"),
       description: word("workbench.agent-review.deck-always-files-desc", { directory: document.same_files.directory, suffix: document.same_files.suffix }),
       attrs: `data-agent-review-approve="${id}" data-agent-review-remember="files"` }] : [],
     ...row.decisions.reject.available ? [{ value: "skip" as const, title: word(handing ? "workbench.agent-review.hand-no" : "workbench.agent-review.deck-skip"),
-      description: word(handing ? "workbench.agent-review.hand-no-desc" : takesNote(row) ? "workbench.agent-review.deck-skip-desc" : "workbench.agent-review.deck-skip-plain"), attrs: `data-agent-review-reject="${id}"` }] : [],
+      description: word(handing ? of_plugin ? "workbench.agent-review.hand-no-work-desc" : "workbench.agent-review.hand-no-desc" : takesNote(row) ? "workbench.agent-review.deck-skip-desc" : "workbench.agent-review.deck-skip-plain"), attrs: `data-agent-review-reject="${id}"` }] : [],
   ];
   return { options, fallback: options.find(option => option.recommended)?.value ?? null };
 }

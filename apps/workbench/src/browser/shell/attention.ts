@@ -8,6 +8,7 @@ import type {
 import {
   placedWorkLineEvent,
   rankWorkLineEvents,
+  toldOnce,
   WORK_LINE_UNDER_WAY_STATES,
   workLineTasksBySubject,
 } from "@molis-ai/molis-work-contracts/services/work-line";
@@ -15,7 +16,7 @@ import { attentionStore, lineIsWhole } from "../attention-store.js";
 import { subscribeShellEvents } from "../shell-event-stream.js";
 import type { OpenItem, Route } from "./ports.js";
 
-interface AttentionRead {
+export interface AttentionRead {
   line: WorkLineReadResult & { read_at?: string; slices: NonNullable<WorkLineReadResult["slices"]> };
   background_tasks?: HomeBackgroundTasksReadResult;
   tasks?: WorkLineReadResult["table"];
@@ -357,7 +358,7 @@ function createBackgroundTasksView(opts: {
   };
 }
 
-function mergeLineSlice(
+export function mergeLineSlice(
   base: AttentionRead,
   reply: AttentionRead,
   frame: { plugin_uuid: string; partition_id?: string | null },
@@ -392,6 +393,17 @@ function mergeLineSlice(
     ],
   };
   return { line, table };
+}
+
+/** What the page is told of a read. The read itself is kept as it came, so that a part read of one source goes into the whole of it. */
+export function told<Read extends Partial<AttentionRead>>(read: Read): Read {
+  if (!read.line) return read;
+  const { tasks, events } = toldOnce({ tasks: read.line.table.tasks, events: read.line.events });
+  return {
+    ...read,
+    line: { ...read.line, events, table: { ...read.line.table, tasks } },
+    ...(read.tasks ? { tasks: { ...read.tasks, tasks: toldOnce({ tasks: read.tasks.tasks, events: [] }).tasks } } : {}),
+  };
 }
 
 interface LinePatcher {
@@ -503,8 +515,9 @@ function createLinePatcher(s: AttentionState) {
           sources: rows.map(({ provider_id, capability_id }) => ({ provider_id, capability_id })),
         };
         s.last = updated;
-        attentionStore().keep(updated);
-        document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: updated }));
+        const shown = told(updated);
+        attentionStore().keep(shown);
+        document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: shown }));
       }
     } catch {
       /* A closed or revoked slice leaves the other providers' display alone. */
@@ -548,21 +561,18 @@ async function runAttentionRead(s: AttentionState, immediate = false) {
   try {
     const data = await molisWorkRequest<AttentionRead>(addr, { signal: cur.ac.signal });
     if (s.req !== cur || addr !== attentionAddress(s)) return;
-    s.last = data;
+    s.last = Object.assign(data, {
+      started,
+      sequence,
+      lineRoute: s.route("/api/attention"),
+      lineItem: lineIsWhole() ? null : s.item,
+    });
     s.patcher.dirty.clear();
-    attentionStore().keep(data);
+    const shown = told(data);
+    attentionStore().keep(shown);
     s.tasks.showTasks(data.background_tasks, sequence);
     s.again ||= data.background_tasks?.updating === true;
-    document.dispatchEvent(
-      new CustomEvent("molis-work:attention", {
-        detail: Object.assign(data, {
-          started,
-          sequence,
-          lineRoute: s.route("/api/attention"),
-          lineItem: lineIsWhole() ? null : s.item,
-        }),
-      }),
-    );
+    document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: shown }));
     s.heard = new Date().toISOString();
   } catch (error) {
     if (s.req !== cur || addr !== attentionAddress(s)) return;

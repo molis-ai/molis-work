@@ -230,6 +230,11 @@ export class PartitionPluginHost {
     return this.state.installing.has(JSON.stringify([pluginId, partitionId])) || this.plugins().includes(pluginId) && switchedOnIn(this.state, pluginId, partitionId);
   }
 
+  /** Whether its Manifest, as it is installed now, asks for that permission. Undefined in the moment it is in no installation, as while it is updated. */
+  asksFor(pluginId: string, permission: string): boolean | undefined {
+    return entryOf(this.state, pluginId)?.definition.manifest.permissions.some(asked => asked.permission === permission);
+  }
+
   plugins(): readonly string[] {
     syncInstalledEntries(this.state);
     return [...this.state.entries.keys()];

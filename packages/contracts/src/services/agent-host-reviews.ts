@@ -206,6 +206,8 @@ export interface AgentReviewRequest {
   /** Null for a manual operation; never fabricate an Agent Run. */
   run: AgentRunRef | null;
   operation?: { operation_id: string; session_id: string; kind: "checkpoint-rewind"; workspace_id?: never }
+    /** A plugin hands a piece of its work to another one, outside any round: `operation_id` is what it knows that work by (S-agent-works). */
+    | { operation_id: string; kind: "hand-work"; session_id?: never; workspace_id?: never }
     | AgentPluginOperation;
   project_id: string;
   plugin_id: string;

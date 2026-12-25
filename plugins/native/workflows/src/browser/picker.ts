@@ -124,7 +124,8 @@ const sameRole = (left: unknown, right: unknown) => JSON.stringify(left) === JSO
 export function whoMenu(ui: Ui, step: WorkflowStep): string {
   if (step.type !== "ai") return "";
   return row(t.text("workflows.ai.assistant"), { wf: "role", role: "" }, { glyph: "sparkles", now: !step.role })
-    + ui.roles.map((role, index) => row(role.title, { wf: "role", role: String(index) }, { glyph: "user", note: role.note, now: sameRole(role.ref, step.role?.ref), ...(role.off ? { off: t.text("workflows.ai.role-off") } : {}) })).join("");
+    + (ui.roles?.[step.how] ?? []).map(({ role, title, plugin, available }, index) => row(title, { wf: "role", role: String(index) }, { glyph: "user", note: plugin ?? (role.kind === "project" ? t.text("workflows.ai.in-project") : ""),
+      now: sameRole(role, step.role?.ref), ...(available ? {} : { off: t.text("workflows.ai.role-off") }) })).join("");
 }
 
 export function doingMenu(step: WorkflowStep): string {

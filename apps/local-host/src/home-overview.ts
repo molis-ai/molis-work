@@ -5,6 +5,7 @@ import { STATE_RING_FAMILIES, type StateRingState } from "@molis-ai/molis-work-c
 import type { OverviewIndexRow, OverviewKind, OverviewOpen, OverviewReadResult, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { HomeBackgroundTaskRow, HomeBackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
+import { toldOnce } from "@molis-ai/molis-work-contracts/services/work-line";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginHomeFor, projectFixtureEntries } from "./home-side.js";
@@ -292,13 +293,20 @@ async function collectBackgroundTasks(host: MolisWorkLocalHost): Promise<Collect
     ...(overview.refreshing && { updating: true, refreshing: overview.refreshing }), issues: [...overview.issues, ...own.flatMap(part => part.issues)] };
 }
 
+/** What a plugin does for the Assistant is listed once here too. A plugin's overview row goes by the plugin and the row's own id. */
+export function homeTasksToldOnce(tasks: readonly HomeBackgroundTaskRow[]): HomeBackgroundTaskRow[] {
+  const told = new Set([...new Set(tasks.map(task => task.project_id))].flatMap(project => toldOnce({ events: [],
+    tasks: tasks.filter(task => task.project_id === project).map(row => ({ ...row, row, ...(row.carried_in ? { carried_in: { ...row.carried_in, kind: row.carried_in.plugin_id } } : {}) })) }).tasks.map(({ row }) => row)));
+  return tasks.filter(task => told.has(task));
+}
+
 /** Other attention sources can still be pending after the task providers answered. Apply live access at delivery. */
 function currentBackgroundTasks(host: HostAuthorizationAccess, result: CollectedBackgroundTasks): HomeBackgroundTasksReadResult {
   const { issues, refreshing = [] } = result, tasks = result.currentTasks?.() ?? result.tasks;
   const ids = new Set([...refreshing, ...[...tasks, ...issues].map(row => row.project_id)]);
   if (!ids.size) return { tasks, issues };
   const allowed = new Set(host.overviewReadable(overviewPerson, [...ids]));
-  return { tasks: tasks.filter(row => allowed.has(row.project_id)), issues: issues.filter(row => allowed.has(row.project_id)),
+  return { tasks: homeTasksToldOnce(tasks.filter(row => allowed.has(row.project_id))), issues: issues.filter(row => allowed.has(row.project_id)),
     ...(refreshing.some(id => allowed.has(id)) && { updating: true }) };
 }
 

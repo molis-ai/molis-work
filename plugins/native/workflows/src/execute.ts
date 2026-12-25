@@ -3,12 +3,11 @@ import {
   type ActionAvailability, type ActionReference, type ActionView, type ExactActionReference,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import type { PluginExecutionControl, PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginAgentClient, PluginAgentStartInput, PluginExecutionControl, PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_ERROR_TEXT_KEYS, isActionErrorKind, platformErrorKind, isPlatformTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
-import { assistantHandedActions, type AssistantHandedWork } from "@molis-ai/molis-work-contracts/services/assistant-handed";
 import { pluginTextOwner, textArgs, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { abilityGap, abilityOf, asksPerson, isAbility, ownerOf, unavailableReason, type Ability } from "./catalog.js";
 import { asCodedError, WORKFLOWS_PLUGIN_ID, workflowsErrors } from "./errors.js";
@@ -30,6 +29,10 @@ export interface ActionReach {
   /** One that names no provider is a platform action, answered by the platform's own. */
   invoke(reference: ActionReference, input: unknown): Promise<unknown>;
   check(reference: ExactActionReference, input: unknown): Promise<void>;
+  /** Has an AI do a piece of the run's work; the platform lets only what the person pressed do that. */
+  hand(work: PluginAgentStartInput): Promise<{ id: string }>;
+  /** Whom such a piece of work can be given to. */
+  workers(): ReturnType<PluginAgentClient["roles"]>;
 }
 
 export interface ExecutionPorts extends WorkflowsStores {
@@ -40,8 +43,8 @@ export interface ExecutionPorts extends WorkflowsStores {
   complete?(prompt: PromptCall, options: { output: PluginModelSchemaOutput; signal?: AbortSignal; beforeDispatch(): void | Promise<void> }): Promise<PluginModelResult>;
   /** Tells open pages, and whoever follows the run, that it moved. */
   moved(run: WorkflowRun): void;
-  /** Stops a conversation a step handed over, as the plugin itself: whoever stops the run, the work it waits on stops with it. */
-  release(workId: string): Promise<unknown>;
+  /** The conversations its steps are done in, by their id: whoever stops the run, the work it waits on stops with it. */
+  readonly agents: Pick<PluginAgentClient, "read" | "stop">;
   /** Reports what a step did to the work records; a report that is refused or lost never changes the step. */
   report(run: WorkflowRun, index: number, outcome: "succeeded" | "failed" | "refused"): Promise<void>;
   /** Whether this step of the run, or something of this thing, is being sent on the person's own press just now: the run leaves it alone. */
@@ -101,8 +104,8 @@ export function inputOf(step: AbilityStep, ability: Ability, run: Pick<WorkflowR
   }));
 }
 
-/** The gap of a step as a refusal the person can act on. `ability` is what an ability step runs, `answers` what the rule of a judge step can answer, both as they are now. */
-export function assertReady(steps: readonly WorkflowStep[], step: WorkflowStep, { ability, answers }: { readonly ability?: Ability | undefined; readonly answers?: readonly string[] | undefined } = {}): void {
+/** The gap of a step as a refusal the person can act on. `ability` is what an ability step runs, `answers` what the rule of a judge step can answer, `offered` whether the role of an AI step can be given it, all as they are now. */
+export function assertReady(steps: readonly WorkflowStep[], step: WorkflowStep, { ability, answers, offered }: { readonly ability?: Ability | undefined; readonly answers?: readonly string[] | undefined; readonly offered?: boolean } = {}): void {
   const broken = brokenValue(steps, step);
   if (broken?.why === "gone") say("workflows.ready.value-gone");
   if (broken?.why === "later") say("workflows.ready.value-later");
@@ -115,6 +118,7 @@ export function assertReady(steps: readonly WorkflowStep[], step: WorkflowStep, 
     if (gap?.why === "blank") say("workflows.error.action-field-required", { action: step.title, field: gap.title });
     if (gap?.why === "kind") say("workflows.error.action-field-type", { action: step.title, field: gap.title });
   }
+  if (step.type === "ai" && offered === false) say("workflows.ready.role-gone", { role: step.role!.title });
   if (step.type === "ai" && !step.instructions.trim()) say("workflows.ready.no-instructions");
   // Never the Assistant in its place: whose way of working it takes is the person's choice.
   if (step.type === "ai" && step.role && !step.role.ref) say("workflows.ready.role-missing", { role: step.role.title });
@@ -273,19 +277,21 @@ export function createExecutor(ports: ExecutionPorts) {
   const work = async (control: PluginExecutionControl, reach: ActionReach, given: WorkflowRun, index: number, step: AiStep): Promise<Moved> => {
     let run = given, id = run.steps[index]!.conversation;
     if (!id) {
-      // Conversations are opened for the person: a run their Assistant or an external tool started stops here until they press.
-      if (!(await reach.find(assistantHandedActions.run))?.availability.available) throw workflowsErrors.not_ready("Work with tools starts from the person's own press", { key: "workflows.work.press" }, undefined, "ask_person");
       const title = step.instructions.trim().split("\n")[0]!;
-      const opened = await reach.invoke(assistantHandedActions.run, { request_id: `${requestOf(run, run.steps[index]!)}:${run.steps[index]!.started_at ?? ""}`, title, text: step.instructions,
-        materials: materialsOf(run, step.uses, ports.titleOf).map(item => ({ title: item.from, text: item.content })), ...(step.role?.ref ? { character: step.role.ref } : {}) }) as { work_id: string };
-      id = opened.work_id;
+      try {
+        ({ id } = await reach.hand({ request_id: `${requestOf(run, run.steps[index]!)}:${run.steps[index]!.started_at ?? ""}`, title, task: step.instructions,
+          materials: materialsOf(run, step.uses, ports.titleOf).map(item => ({ title: item.from, text: item.content })), ...(step.role?.ref ? { role: step.role.ref } : {}) }));
+      } catch (error) {
+        // Conversations are opened for the person: a run their Assistant or an external tool started stops here until they press.
+        throw asCodedError(error)?.code === "actions.person_required" ? workflowsErrors.not_ready("Work with tools starts from the person's own press", { key: "workflows.work.press" }, undefined, "ask_person") : error;
+      }
       run = await save(control, run, withStep(run, index, { state: "running", conversation: id, changed: true }, ["problem"]));
     }
     for (let wait = 1_000; ; wait = Math.min(wait * 2, 15_000)) {
-      const { state, reply } = await reach.invoke(assistantHandedActions.read, { work_id: id }) as AssistantHandedWork;
-      if (state === "succeeded") return { run: await save(control, run, finish(run, index, { output: { text: reply ?? "" } })), go: true };
+      const { state, reply, open } = await ports.agents.read(id), opens = open && !run.steps[index]!.open ? { open } : undefined;
+      if (state === "succeeded") return { run: await save(control, run, finish(run, index, { output: { text: reply ?? "" }, ...opens })), go: true };
       if (state === "failed" || state === "gone") throw workflowsErrors.unavailable("Handed work did not finish", { key: state === "gone" ? "workflows.work.gone" : "workflows.work.failed" });
-      if (run.steps[index]!.state !== state) run = await save(control, run, withStep(run, index, { state }));
+      if (run.steps[index]!.state !== state || opens) run = await save(control, run, withStep(run, index, { state, ...opens }));
       if (state === "waiting") return { run, go: false };
       await pause(wait, control.signal);
     }
@@ -475,9 +481,9 @@ export function createExecutor(ports: ExecutionPorts) {
   };
 
   /** Whether the conversation this place waits in has moved on; the step then takes up what came of it. */
-  const heard = async (control: PluginExecutionControl, reach: ActionReach, stored: Stored, conversation: string): Promise<boolean> => {
+  const heard = async (control: PluginExecutionControl, stored: Stored, conversation: string): Promise<boolean> => {
     // What cannot be read here is asked for once more by its own step, which then says what is wrong with it.
-    const state = await reach.invoke(assistantHandedActions.read, { work_id: conversation }).then(work => (work as AssistantHandedWork).state, () => undefined);
+    const state = await ports.agents.read(conversation).then(work => work.state, () => undefined);
     if (state === "waiting") return false;
     // Unless they left it out here meanwhile.
     await update(control, stored, place => { const at = currentStep(place), stands = place.steps[at]; return stands?.state === "waiting" && stands.conversation === conversation ? withStep(place, at, { state: "running" }) : place; });
@@ -491,7 +497,7 @@ export function createExecutor(ports: ExecutionPorts) {
       const place = await follow(control, reach, stored, stepId), stands = place.steps[currentStep(place)];
       if (stands?.step_id !== stepId || stands.state !== "waiting" || !stands.conversation) return;
       await pause(wait, control.signal);
-      wait = await heard(control, reach, stored, stands.conversation) ? 1_000 : Math.min(wait * 2, 15_000);
+      wait = await heard(control, stored, stands.conversation) ? 1_000 : Math.min(wait * 2, 15_000);
     }
   };
 
@@ -511,7 +517,7 @@ export function createExecutor(ports: ExecutionPorts) {
       await pauseFor(runId, wait, control.signal); wait = Math.min(wait * 2, 15_000);
       for (const { outer, steps } of waiting) {
         const stored: Stored = store => { const now = store.run(runId); return outer ? runOf(now, outer.step, store.item(runId, outer.step.step_id, outer.item.id)) : now; };
-        if (await heard(control, reach, stored, steps[currentStep({ steps })]!.conversation!)) wait = 1_000;
+        if (await heard(control, stored, steps[currentStep({ steps })]!.conversation!)) wait = 1_000;
       }
     }
   };

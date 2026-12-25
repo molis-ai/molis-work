@@ -119,7 +119,7 @@ export interface PluginHostServices {
   readonly contextLedger?: import("./plugin-attention.js").PluginContextLedgerClient;
   /** The judgments of the uses this plugin's Manifest declares (`judgment_uses`); present with any `judgments:*` permission. Its ledger is not part of the plugin's project transaction (S-89, S-90). */
   readonly judgments?: import("./plugin-judgments.js").PluginJudgmentsClient;
-  /** Awaited, owner-bound Agent work through the Home's shared runtime. */
+  /** Pieces of work for an AI, started, read and stopped by their id. */
   readonly agents?: import("./plugin-capability-specs.js").PluginAgentClient;
   /** One finite continuation of an accepted action; business jobs and recovery remain plugin-owned. */
   readonly background?: import("./plugin-capability-specs.js").PluginBackgroundClient;

@@ -134,7 +134,7 @@ export function createRuns(ports: RunPorts, commands: OwnCommands) {
     for (const [key, going] of active) if (key.startsWith(runId + "\n")) going.abort(cut());
     hush(runId);
     // The role doing a step stops with the run. Its conversation stays, and a stop that does not reach it leaves the run stopped all the same.
-    for (const work of working) await ports.release(work).catch(() => undefined);
+    for (const work of working) await ports.agents.stop(work).catch(() => undefined);
   };
   const auto = createAuto({ ports, commands, executor, standing, isActive: runId => active.has(runId) || moving.has(runId) || pressed(runId), moves, carryOn, ends, stopIn, letGo });
   /** Turned off, or its permission taken back: nothing more is done (C-09). */

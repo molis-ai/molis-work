@@ -1,6 +1,6 @@
 {
-  "revision": "4914bd4cc89aa36c2dc4e3f65acfa9a8d284cb62",
-  "generatedAt": "2026-12-25T15:14:40Z",
+  "revision": "a03e30aac771d9368ba67d254d385aebc3ca789e",
+  "generatedAt": "2026-12-25T15:25:15Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -8934,7 +8934,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/4914bd4cc89aa36c2dc4e3f65acfa9a8d284cb62/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/a03e30aac771d9368ba67d254d385aebc3ca789e/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10070,10 +10070,6 @@
     {
       "number": 4037,
       "title": "有卡等你批时，助理面板长高到整张卡露出来"
-    },
-    {
-      "number": 4040,
-      "title": "样稿部件脚本恢复可用：换成现行部件，并加一条真跑脚本的用例"
     },
     {
       "number": 4043,

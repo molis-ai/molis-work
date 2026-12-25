@@ -492,8 +492,11 @@ test("library versions an agent proposes as a Goal's inputs wait beside the othe
   assert.deepEqual(await tags(unwanted), ["固定的第 1 版", "待确认", "认可这条输入", "移除"]);
   assert.equal(await goals.evaluate(`document.querySelector('${link(handedIn)}')`), null);
 
+  const removeEdge = () => goals.evaluate<number>(`${row(wanted)}.querySelector("[data-placement-input-release]").getBoundingClientRect().right`);
+  const edge = await removeEdge();
   await goals.click(`[data-event-reader-root] article:has([data-workbench-item-id="/artifacts/versions/${wanted}"]) [data-placement-input-accept]`);
   await closedRow("输入3 份，1 份待确认");
+  assert.equal(await removeEdge(), edge, "the button beside the one that went stays where it was");
   assert.deepEqual(await tags(wanted), ["固定的第 1 版", "已确认", "移除"]);
   assert.deepEqual(await links(), ([[kept, false], [wanted, false], [unwanted, true]] as const).toSorted());
 

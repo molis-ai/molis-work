@@ -136,3 +136,15 @@ test('S-11 the person\'s own retry sends what is there now, not the copy that wa
  f.edit('broken','short enough');await f.client.retryItem(syncNamespace(f.selection),'broken','upload');
  assert.deepEqual(f.events.map(event=>event.value),['short enough']);assert.equal(f.client.status().collections[0]!.failures.length,0);
 });
+test('S-33 what only the person can settle does not keep the short interval',async t=>{
+ const f=fixture(t);f.repair();f.refuse(value=>value==='too large');f.edit('broken','too large');await f.client.run();
+ t.mock.timers.enable({apis:['setTimeout','Date']});
+ // A round here answers itself, so it ends before the clock moves on.
+ const quiet=async(ms:number)=>{const before=f.rounds;t.mock.timers.tick(ms);for(let turn=0;turn<20;turn++)await new Promise(resolve=>setImmediate(resolve));return f.rounds-before;};
+ await f.client.setDevice(true);await f.client.run();
+ assert.equal(f.client.status().error?.[0]?.code,'sync.items_need_attention');
+ assert.equal(await quiet(14_000),0);
+ const seen:number[]=[];
+ for(let second=14;second<300;second+=1)if(await quiet(1_000))seen.push(second+1);
+ assert.ok(seen.length>=2&&seen.length<=6,`rounds at ${seen.join(', ')}`);
+});

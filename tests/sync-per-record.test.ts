@@ -9,6 +9,7 @@ import { CodingSessionStore, createCodingPlugin } from "@molis-ai/molis-work-plu
 import { createFeedPlugin, FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 import { FeedModule, fromProjectConnection, SignalsModule } from "@molis-ai/molis-work-plugin-feed/store";
 import { LocalSqliteStorage, personalStorageSpace } from "@molis-ai/molis-work-storage";
+import { clearSupersededMarks, crowdedChangeJournals, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
 import { noEffect } from "./fixtures/coding-sessions.js";
 import { feedLedgerPort } from "./fixtures/feed-ledger.js";
 import { partitionPluginSyncFixture } from "./fixtures/project-plugin-sync.js";
@@ -38,6 +39,8 @@ function feedDevice(t: TestContext, clock = at) {
     .map(item => `${item.title}:${item.disposition}${item.read_at ? ":read" : ""}`).sort();
   return { ...owner, db, feed, signals, pull, list, item: (title: string) => feed.query.list("project", { limit: 200, offset: 0 }).find(row => row.title === title)! };
 }
+
+const namespacedOwner = (db: unknown) => db as ReplicaDatabase;
 
 /** The server's part: every accepted change has the next revision and reaches the other device. */
 function cloud(...devices: { replica: ReturnType<typeof feedDevice>["replica"] }[]) {
@@ -117,6 +120,28 @@ test("S-09 a project with more messages than one copy could hold still syncs", {
   a.db.exec("COMMIT");
   for (let n = 0; n < 25; n++) { const change = a.replica.next()!; b.replica.receive({ ...change, revision: n + 1 }); a.replica.acknowledge(change.key, change.operationId, n + 1); }
   assert.equal(b.list().length, 25);
+});
+
+test("S-32 a library that is not synced keeps one mark a record, and what is there still goes out once", t => {
+  const a = feedDevice(t), b = feedDevice(t);
+  a.pull("1"); a.pull("2");
+  const db = namespacedOwner(a.db), item = a.item("Message 1").item_id;
+  const touch = a.db.prepare("UPDATE feed_items SET updated_at=? WHERE item_id=?");
+  for (let n = 0; n < 1_100; n++) touch.run(new Date(Date.parse(at) + n).toISOString(), item);
+  const [journal] = crowdedChangeJournals(db);
+  assert.ok(journal);
+  const marks = () => Number((a.db.prepare(`SELECT COUNT(*) AS n FROM ${journal}_replica_changes`).get() as { n: number }).n);
+  // A copy already on its way out, and a change after it.
+  const frozen = a.replica.next()!;
+  a.feed.commands.markRead("project", item);
+  clearSupersededMarks(db, journal);
+  assert.equal(marks(), 2);
+  assert.deepEqual(crowdedChangeJournals(db), []);
+  a.replica.acknowledge(frozen.key, frozen.operationId, 1);
+  b.replica.receive({ ...frozen, revision: 1 });
+  for (let change = a.replica.next(), revision = 2; change; change = a.replica.next(), revision++) { b.replica.receive({ ...change, revision }); a.replica.acknowledge(change.key, change.operationId, revision); }
+  assert.deepEqual(b.list(), a.list());
+  assert.equal(a.replica.counts().pending, 0);
 });
 
 test("S-01 a conversation worked on here and another one there are no conflict, and a running one holds back only itself", async t => {

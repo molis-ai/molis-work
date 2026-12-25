@@ -288,9 +288,9 @@ test("S-plugin-context PCX-11 an Assistant round joins what the Agent host and t
 
 test("S-plugin-context PCX-12 a subtask started in a turn works on that turn's context", async () => {
   const context: PluginContextReader = { ...context_reader }, given: unknown[] = [];
-  const authority = { manifest: { roles: [{ role_id: "lead", execution: "operate" }], subagents: { parent_role_ids: ["lead"], roles: [{ role_id: "helper", execution: "read-only" }] } },
+  const authority = { manifest: { roles: [{ role_id: "lead", execution: "operate" }], subagents: { parent_role_ids: ["lead"], roles: [{ role_id: "scout", execution: "read-only" }] } },
     actions: async (_runtime: string, round: { context?: unknown }) => { given.push(round.context); return { discover: async () => [], invoke: async () => ({}) }; } } as unknown as Parameters<typeof subagentExecution>[0];
-  const parent = { role_id: "lead", execution: "operate" as const, host_tools: [] }, helper = { role_id: "helper", execution: "read-only" as const, host_tools: [] };
+  const parent = { role_id: "lead", execution: "operate" as const, host_tools: [] }, helper = { role_id: "scout", execution: "read-only" as const, host_tools: [] };
   const session = { session_id: "child", runtime_id: "prologue" };
   for (const turn of [context, undefined]) await subagentExecution(authority, "prologue", parent, { actor_id: "person", project_id: "p1" }, turn).subagentGateway!(helper as never, session);
   assert.deepEqual(given.map(one => one === context), [true, false], "one taken up again later belongs to no turn of the person's");

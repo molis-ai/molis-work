@@ -15,7 +15,7 @@ export { actionReachesNetwork } from "./action-network.js";
 export { EFFECT_CLASSES, READ_ONLY_EFFECTS, isReadOnlyEffects, narrowAllowedEffects, type EffectClass } from "./shared-helpers.js";
 export * from "./judgment-uses.js";
 export { ACTION_RESULT_SUMMARY_KEYS, type ActionResultPresentation, type ActionResultSummaryKey, type ActionResultSummaryRef, type ActionResultView, presentActionResult, validActionResultSummaryRef, validActionResultView } from "./action-types-meta.js";
-export { actionDotPathValue, declaredUndo, type DeclaredUndo } from "./action-types-meta.js";
+export { ACTION_CHANGE_TEXT_SCHEMA, actionDotPathValue, type ActionChangeText, declaredChangeView, type DeclaredChangeView, declaredUndo, type DeclaredUndo } from "./action-types-meta.js";
 export { bindActionHandler, type DeepReadonly, type FlatUnion, type InferActionInput, inputSchemaFor } from "./action-types-meta.js";
 export { actionFieldChild, actionFieldChoiceKey, actionFieldChoiceTextRef, actionFieldChoiceWords, actionFieldInput, actionFieldItemsSchema, actionFieldLabel, actionFieldLabelKey, actionFieldLabelSource, actionFieldOptions, actionFieldValue, ACTION_FIELD_CHOICE_KEYS, COMMON_ACTION_FIELD_KEYS, type ActionFieldChoiceKey, type ActionFieldTextReader, type ActionFieldWords } from "./action-presentation.js";
 export { type ActionExecutionPolicy, validActionExecutionPolicy } from "./action-types-meta.js";
@@ -31,7 +31,7 @@ export { assertDueReminderWindow, defineDueRemindersAction, DUE_REMINDER_COLLECT
 export { assertRunsWindow, defineRunDecisionAction, defineRunsOverviewAction, MISSED_RUN_SCHEMA, type MissedRun, RUN_DECIDED_SCHEMA, RUN_DECISION_INPUT_TYPE, RUN_DECISION_OUTPUT_TYPE, RUN_DECISION_SCHEMA, RUN_MISSED_GRACE_MS, type RunDecided, type RunDecision, type RunDecisionChoice, runIsMissed, type RunNeed, RUNS_OVERVIEW_INPUT_TYPE, RUNS_OVERVIEW_OUTPUT_TYPE, RUNS_OVERVIEW_SCHEMA, RUNS_WINDOW_SCHEMA, type RunsOverview, type RunsOwnerScope, type RunsWindow, SCHEDULED_RUN_SCHEMA, type ScheduledRun, withinRunsWindow } from "./work-schedule-types.js";
 export { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, defineSubjectOffersAction, SUBJECT_OFFER_SCHEMA, SUBJECT_OFFERS_INPUT_SCHEMA, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_SCHEMA, SUBJECT_OFFERS_OUTPUT_TYPE, type SubjectActionOffer, type SubjectOfferChoice, type SubjectOffersInput } from "./action-types-meta.js";
 export { ACTION_USAGE_SCHEMA, ACTION_USAGES_INPUT_SCHEMA, ACTION_USAGES_INPUT_TYPE, ACTION_USAGES_OUTPUT_SCHEMA, ACTION_USAGES_OUTPUT_TYPE, type ActionUsage, type ActionUsagesInput, defineActionUsagesAction, referencesAction } from "./action-types-meta.js";
-export { actionInputRevision, actionResultSubject, type ActionSubject, type ActionSubjectContext, type ActionSubjectCurrentState, type ActionSubjectState, defineSubjectContextAction, ENTITY_REF_SCHEMA, type EntityRef, findSubjectReader, findSubjectReaders, isSubjectReader, type RetainedSubjectState, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, SUBJECT_STATE_TYPE, subjectContext, type SubjectContextRequest, type SubjectReaderLookup, type SubjectReaderOwnerFilter, type SubjectStateCapture } from "./action-presentation.js";
+export { actionInputRevision, actionInputSubject, actionResultSubject, type ActionSubject, type ActionSubjectContext, type ActionSubjectCurrentState, type ActionSubjectState, defineSubjectContextAction, ENTITY_REF_SCHEMA, type EntityRef, findSubjectReader, findSubjectReaders, isSubjectReader, type RetainedSubjectState, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, SUBJECT_STATE_TYPE, subjectContext, type SubjectContextRequest, type SubjectReaderLookup, type SubjectReaderOwnerFilter, type SubjectStateCapture } from "./action-presentation.js";
 export type { ActionNamedSkills, ActionSkillRound } from "./action-types-meta.js";
 export { bindWorkflowContentHandlers, defineWorkflowContentActions, isWorkflowQueryRole, WORKFLOW_CONTENT_OUTPUT_VERSIONS, WORKFLOW_CONTENT_SCHEMAS, WORKFLOW_CONTENT_VERSIONS, type WorkflowAppendColumn, type WorkflowAppendInput, type WorkflowAppendResult, type WorkflowSummary, type WorkflowSummaryColumn, type WorkflowSummaryInput, type WorkflowPicture, type WorkflowPictures, type WorkflowContentActions, type WorkflowContentBinding, type WorkflowContentHandlers, type WorkflowContentRole, type WorkflowContentStation, type WorkflowCreateInput, type WorkflowItemRef, type WorkflowPayload, type WorkflowReceiveInput, type WorkflowSourceContentActions, type WorkflowStartItem, type WorkflowStartPosition, type WorkflowStationCreate } from "./search-workflow-types.js";
 export { defineSearchEntriesAction, isSearchEntriesSource, SEARCH_ENTRIES_INPUT_SCHEMA, SEARCH_ENTRIES_INPUT_TYPE, SEARCH_ENTRIES_OUTPUT_SCHEMA, SEARCH_ENTRIES_OUTPUT_TYPE, SEARCH_ENTRY_SCHEMA, SEARCH_OPEN_TARGET_SCHEMA, SEARCH_SOURCE_AUDIENCES, SEARCH_SURFACE_SCHEMA, type SearchEntriesInput, type SearchEntriesPage, type SearchEntry, type SearchOpenTarget, searchRevisionOf, type SearchSourceDeclaration, type SearchSourceKind, searchText } from "./search-workflow-types.js";
@@ -45,7 +45,7 @@ export { bindObjectCopyHandler, bindObjectMoveHandler, defineObjectCopyAction, d
 export { PERSONAL_SPACE_PROJECT_ID } from "./partition-scope.js";
 export { defineItemCreateAction, defineItemNextAction, defineItemRelatedAction, isItemPartAction, parseItemPartReference, WORK_ITEM_CREATE_INPUT_SCHEMA, WORK_ITEM_CREATE_OUTPUT_SCHEMA, WORK_ITEM_NEXT_INPUT_SCHEMA, WORK_ITEM_NEXT_OUTPUT_SCHEMA, WORK_ITEM_NEXT_STEP_SCHEMA, WORK_ITEM_PARTS, WORK_ITEM_RELATED_INPUT_SCHEMA, WORK_ITEM_RELATED_OUTPUT_SCHEMA, type WorkItemCreateInput, type WorkItemCreateResult, type WorkItemNextInput, type WorkItemNextResult, type WorkItemNextStep, type WorkItemPart, type WorkItemRelatedInput, type WorkItemRelatedResult } from "./work-schedule-types.js";
 export { protocolSchemaFits } from "./search-workflow-types.js";
-export { defineWorkExecutorAction, defineWorkExecutorActions, WORK_EXECUTOR_PROTOCOL, WORK_EXECUTOR_ROLES, type WorkExecutorActionOptions, type WorkExecutorCalls, type WorkExecutorMode, type WorkExecutorRole, type WorkExecutorRoleContract, workExecutorRoleOf, type WorkExecutorRunControl, type WorkExecutorRunControlResult, type WorkExecutorRunStart, type WorkExecutorRunStarted, type WorkExecutorSession, type WorkExecutorSessionOpen, type WorkExecutorSessionReadInput, type WorkExecutorSessionRef, type WorkExecutorSessionUpdate, type WorkExecutorState, type WorkExecutorWorkspace } from "./work-schedule-types.js";
+export { defineWorkExecutorAction, defineWorkExecutorActions, TAKEN_WORK_ACTION_PREFIX, WORK_EXECUTOR_PROTOCOL, WORK_EXECUTOR_ROLES, WORK_EXECUTOR_TELLINGS, type WorkExecutorActionOptions, type WorkExecutorCalls, type WorkExecutorMode, type WorkExecutorNews, type WorkExecutorRole, type WorkExecutorRoleContract, workExecutorRoleOf, type WorkExecutorRunControl, type WorkExecutorRunControlResult, type WorkExecutorRunStart, type WorkExecutorRunStarted, type WorkExecutorSession, type WorkExecutorSessionOpen, type WorkExecutorSessionOpened, type WorkExecutorSessionReadInput, type WorkExecutorSessionState, type WorkExecutorSessionUpdate, type WorkExecutorState, type WorkExecutorTelling, type WorkExecutorWorkspace } from "./work-schedule-types.js";
 export { ARTIFACT_DOCUMENT_INPUT_TYPE, ARTIFACT_DOCUMENT_OUTPUT_TYPE, DOCUMENT_GENERATION_MODE, DOCUMENT_GENERATION_PROTOCOL, DOCUMENT_GENERATION_REQUIREMENTS, DOCUMENT_GENERATION_ROLES, type DocumentGenerationMode, type DocumentGenerationRole, documentGenerationRoleOf, FILE_COPY_INTAKE_INPUT_TYPE, FILE_COPY_INTAKE_OUTPUT_TYPE, IMAGE_GENERATION_PROTOCOL, IMAGE_GENERATION_ROLES, type ImageGenerationRole, isArtifactDocumentAction, isFileCopyIntakeAction, WORK_ITEM_PROMOTION_PROTOCOL, WORK_ITEM_PROMOTION_ROLES, WORK_PROGRESS_CONTINUITY_PROTOCOL, WORK_PROGRESS_CONTINUITY_ROLES, type WorkItemPromotionRole, workItemPromotionRoleOf, type WorkProgressContinuityRole } from "./plugin-role-state-specs.js";
 export { actionSchemaForModel, type ActionSchema } from "./action-types-meta.js";
 
@@ -107,6 +107,9 @@ export interface ActionUserAction {
   readonly prompted_subject_id?: string;
 }
 
+/** A piece of a plugin's own work, by the plugin's name for it. `led`: not the work something is done for, but what set that work off. */
+export interface PieceOfWork { readonly plugin_uuid: string; readonly work: string; readonly led?: true }
+
 /** Supplied by the authenticated host, never taken from model/tool arguments. */
 export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSource {
   /** Host-only capture for one exact subject-state call; never business input. */
@@ -119,8 +122,11 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    * Host never reads it back from there.
    */
   readonly principal: CallPrincipal;
-  /** The pieces of work of the plugins this call came through (`PluginExecutionControl.work`), each under the plugin the Host knows it from. It grants nothing. */
-  readonly pieces_of_work?: readonly { readonly plugin_uuid: string; readonly work: string }[];
+  /**
+   * The pieces of work of the plugins this call came through (`PluginExecutionControl.work`), each under the plugin the Host knows it from, and with
+   * `led` those whose change set off the work it is for (`services.due.watch`). It grants nothing.
+   */
+  readonly pieces_of_work?: readonly PieceOfWork[];
   /** Memory read intent fixed by a protected Host entry; never copied from business/model input. Absent means task. */
   readonly memory_read_mode?: "explicit" | "task";
   /** Validated Memory HTTP command identity, separate from this request's call_id. Grants nothing; never a model argument. */
@@ -552,9 +558,11 @@ export interface ActionMetadata {
    * Where a command's output names the object it created or changed: dot paths to its id and new revision, e.g.
    * `{ id: "document.id", revision: "document.version" }`. The object's kind is the action's single subject kind. Written, it is an object, and both paths must be
    * in this action's `output_schema` (checked at registration). Callers that keep relations to results (the Assistant's work) use it;
-   * undeclared, `actionResultSubject` reads the result by the rule written in its comment.
+   * undeclared, `actionResultSubject` reads the result by the rule written in its comment. `false`: what it answers with, and an `id` it is
+   * given, are of something else than its subject kind (a draft from a material, a conversation about an idea), so no caller keeps a relation
+   * or offers to open it.
    */
-  readonly result_subject?: { readonly id: string; readonly revision?: string };
+  readonly result_subject?: { readonly id: string; readonly revision?: string } | false;
   /**
    * A command that deletes the very object it is asked to: the one its `input_subject` names, or `id` in its input. Whatever waits for that
    * object (`services.due.watch`) is told that it is gone. One that deletes something of the object, such as a comment on it, leaves this out.
@@ -613,6 +621,16 @@ export interface ActionMetadata {
   readonly undo?: {
     readonly capability_id: string;
     readonly input: Readonly<Record<string, string | readonly [string]>>;
+  };
+  /**
+   * How a person sees what this change did, wherever it is listed (「查看改动」): a query declared in the same registration and scope that answers
+   * `ActionChangeText`, its input read from this command's output as `undo`'s is. `places` is where the output says how many places it changed.
+   * An output that names nothing to read has no change to show.
+   */
+  readonly change_view?: {
+    readonly capability_id: string;
+    readonly input: Readonly<Record<string, string>>;
+    readonly places?: string;
   };
 }
 

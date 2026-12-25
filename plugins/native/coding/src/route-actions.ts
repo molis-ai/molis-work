@@ -153,7 +153,8 @@ export const codingCreateSessionAction = { ...createSession, action: { ...create
     project_id: id, session_id: id, title: { type: "string" }, state: { const: "idle" }, archived: { const: false },
     goal_id: { type: "null" }, runtime_id: id, runtime_session_id: { type: "null" },
     created_at: { type: "string", format: "date-time" }, updated_at: { type: "string", format: "date-time" },
-  }) }), result_subject: { id: "session.session_id", revision: "session.updated_at" },
+  }) }), // No version: a session goes on, so what it says later is not somebody else's change to what was made.
+  result_subject: { id: "session.session_id" },
   // The overview's 「从哪开始」 (contract-design §2.4): a blank session, in the words the home showed for it.
   intake: { intake_id: "session", item_kind: "coding_session", title: "编码会话", title_text: { key: "coding.intake.session.title" }, verb: "新建编码会话", describe: "一个新的编码会话：在本机代码文件夹里分几轮完成编码任务",
     accepts: [], examples: [], start: { title: "新建编码会话", title_text: { key: "coding.action.sessions-create.title" }, hint: "新建一个编码会话；第一轮任务开始前不会调用模型", hint_text: { key: "coding.action.sessions-create.description" } } } } };
@@ -233,12 +234,12 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
     toInput: request => fromRequest(request, ["before", "history_before", "limit"]), toRequest: input => ({ method: "GET", params: params(input), query: query(input, ["before", "history_before", "limit"]), body: {} }) }),
   "coding.start-run": entry(define<unknown>()("runs.start", "开始一轮编码", "Start a turn in the chosen mode in an authorized workspace. The host checks permissions for each operation and requests review when required.",
       "local_write",
-      open({ ...session, task: { type: "string", description: "The work for this turn. Optional when starting a confirmed plan or replying to a question from the previous turn." }, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, command_prompt: { const: true }, intent: { enum: ["discuss", "plan", "edit", "execute", "review", "collaborate", "parallel"] }, workspace_id: id, worktree_id: id, provider_id: id, model_id: id }, ["session_id", "intent", "workspace_id", "provider_id", "model_id"]),
+      open({ ...session, task: { type: "string", description: "The work for this turn. Optional when starting a confirmed plan or replying to a question from the previous turn." }, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, command_prompt: { const: true }, intent: { enum: ["discuss", "plan", "edit", "execute", "review", "parallel"] }, workspace_id: id, worktree_id: id, provider_id: id, model_id: id }, ["session_id", "intent", "workspace_id", "provider_id", "model_id"]),
       ["artifact:read", "storage:private"], LOCAL, { cost: "metered" }, "concurrent"), {
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => {
-      // The WorkExecutor invokes the handler in-process. The page cannot claim its answer receipt, choose queue entries or pass its own turn off as handed over.
+      // The WorkExecutor invokes the handler in-process. The page cannot claim its answer receipt, choose queue entries or say that somebody else tells of its turn.
       const start = without(input, "session_id");
-      if (start.resume_answer !== undefined || start.queued !== undefined || start.handed_over !== undefined || start.asks_person !== undefined) throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
+      if (start.resume_answer !== undefined || start.queued !== undefined || start.caller_tells !== undefined) throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
       return { method: "POST", params: params(input), query: {}, body: start };
     } }),
   // A picture pasted into the composer, kept by the platform as this session's attachment (A3); the material service reads only inside an action.

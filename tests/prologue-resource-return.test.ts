@@ -12,7 +12,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createRoundResourceExpiry, createSessionIndexStore, parentsFirst, purgeConversations, ROUND_RESOURCE_WINDOW_MS, type SessionIndex } from "@molis-ai/molis-work-service-agent-host/testing";
+import { createRoundResourceExpiry, createSessionIndexStore, parentsFirst, purgeConversations, ROUND_RESOURCE_KEPT_BYTES, ROUND_RESOURCE_WINDOW_MS, type SessionIndex } from "@molis-ai/molis-work-service-agent-host/testing";
 
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
@@ -66,6 +66,22 @@ test("a round's large output stays readable through the window, then one collect
     assert.equal(runtime.resources.storedBytes, storedBase + 500);
     assert.throws(() => runtime.resources.read(output, 0), { code: "RESOURCE_NOT_PUBLISHED" });
     assert.equal((await runtime.resources.readChunk(receipt, 0, 10)).bytes.length, 10, "the stored receipt is still there after the window");
+    expiry.close();
+  } finally { await runtime.shutdown(); }
+});
+
+test("rounds' outputs together hold only so much of the runtime's memory: past it the oldest go back, the newest stay readable", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const host = createMemoryHost({ startWallTimeMs: 1_000_000 });
+  const runtime: TestRuntime = await createRuntime({ app, host, preset: "local-agent" });
+  try {
+    let collecting: Promise<unknown> | undefined;
+    const expiry = createRoundResourceExpiry({ resources: runtime.resources, readClock: () => runtime.readClock(), collectResources: () => (collecting = runtime.collectResources()) } as never);
+    const size = ROUND_RESOURCE_KEPT_BYTES * 3 / 8, refs = [inMemory(runtime, size), inMemory(runtime, size), inMemory(runtime, size)];
+    for (const ref of refs) { await expiry.expire([ref] as never); host.clock.advance(1); }
+    t.mock.timers.tick(1); await turns(); await collecting; await turns();
+    assert.throws(() => runtime.resources.read(refs[0]!, 0), { code: "RESOURCE_NOT_PUBLISHED" });
+    for (const ref of refs.slice(1)) assert.ok(runtime.resources.read(ref, 0));
     expiry.close();
   } finally { await runtime.shutdown(); }
 });
@@ -191,7 +207,7 @@ test("a session record that cannot be read holds a project's deletion unless it 
     assert.deepEqual(await createSessionIndexStore(host, app.appId).ownedBy("kept"), []);
 
     // One that names no project at all might be any project's.
-    await createSessionIndexStore(host, app.appId).save(unreadable("nameless", {}));
+    await createSessionIndexStore(host, app.appId).save(unreadable("nameless", { owner: owner("") }));
     await assert.rejects(createSessionIndexStore(host, app.appId).ownedBy("kept"), { code: "agent.history_invalid", text_key: "workbench.prologue.error.purge-unreadable" });
   } finally { await rm(storageRoot, { recursive: true, force: true }); }
 });

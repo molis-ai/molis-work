@@ -305,12 +305,12 @@ function publishActivation(s: RuntimeState, previous: PluginInstanceRecord | nul
 export async function redeemContribution(s: RuntimeState, definition: PluginDefinition, record: PluginInstanceRecord, contribution: PluginContribution, executorActorId?: string, onCleanup?: () => void): Promise<void> {
   try {
     assertContributionMatchesManifest(definition.manifest, contribution);
-    const manifest = offeredManifest(definition.manifest, contribution);
+    const actions = s.options.actions, activation = liveContext(s, record.install_id), answers = activation && actions?.answers?.(definition.manifest, activation);
+    const own = offeredManifest(definition.manifest, contribution), manifest = answers ? { ...own, actions: [...own.actions ?? [], ...answers.definitions] } : own;
     if ((manifest.actions?.length ?? 0) > 0 || (manifest.judgment_uses?.length ?? 0) > 0) {
-      const actions = s.options.actions, activation = liveContext(s, record.install_id);
       if (!actions || !activation) throw pluginErrors.contribution_unredeemed("Action registration requires a live activation and registry", { key: "common.error.invalid" });
       const ownerActorId = executorActorId ?? actions.actor_id ?? activation.actor_id;
-      const registration = pluginActionProvider(manifest, contribution, activation, resolveActionProviderId(record), actions.project_id,
+      const registration = pluginActionProvider(manifest, answers ? { ...contribution, actions: [...contribution.actions ?? [], ...answers.handlers] } : contribution, activation, resolveActionProviderId(record), actions.project_id,
         { record: () => s.repository.get(record.install_id), live: () => s.contexts.has(record.install_id), checkGrant: permission => { s.capturePermission(record.install_id, permission); }, ownerActorId });
       s.actionDisposers.set(record.install_id, actions.registry.registerProvider(registration));
     }

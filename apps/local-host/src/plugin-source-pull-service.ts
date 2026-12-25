@@ -13,6 +13,7 @@ import type { SnapshotGit } from "./configured-sources.js";
 import { accountSources, type ConnectorSourcePortOptions } from "@molis-ai/molis-work-service-connectors";
 import { pullWebQuery, webQueryFingerprint } from "./web-search-actions.js";
 import { homeIntegrationRegistry, type IntegrationRegistry } from "./integration-registry.js";
+import { receiveOwnerFile } from "./plugin-owner-files.js";
 import { withDeclaringPlugins } from "./partition-plugin-hosts.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 
@@ -72,6 +73,7 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions & 
     pullConfigured: (request, run) => from(request.integration_id, () => port.pullConfigured(request, run)),
     open: (serviceId, integrationId) => from(integrationId, () => port.open(serviceId, integrationId)),
     pull: (target, request, run) => from(request.integration_id, () => port.pull(target, request, run)),
+    saveAttachment: (target, request, run, receive) => from(request.integration_id, () => port.saveAttachment(target, request, run, receive)),
     adapt: (target, integrationId, event) => from(integrationId, () => port.adapt(target, integrationId, event)) };
 }
 
@@ -105,13 +107,15 @@ export function createSourcePullPort(options: SourcePullPortOptions): PluginSour
 }
 
 export function pluginSourcePullFor(definition: PluginDefinition, context: PluginStartContext, assertActive: () => void,
-  library: PluginDatabaseConnection | undefined, ports: Pick<SourcePullPortOptions, "fetch" | "home" | "git" | "integrations"> & { partitionId: string }): PluginSourcePullClient | undefined {
+  library: PluginDatabaseConnection | undefined, ports: Pick<SourcePullPortOptions, "fetch" | "home" | "git" | "integrations"> & { partitionId: string; /** The folder of this instance's declared files (`pluginOwnerFilesFor`). */ filesBase?: string }): PluginSourcePullClient | undefined {
   const { manifest } = definition;
   const db = library;
   if (!db || !isSqliteDatabase(db) || !manifest.permissions.some(item => SOURCE_PULL_PERMISSIONS.includes(item.permission))) return undefined;
   return createPluginSourcePullClient(manifest, createSourcePullPort(ports), {
     install_id: context.install_id, installation_generation: context.installation_generation, project_id: ports.partitionId, assertActive, requireGrant: permission => context.requireGrant(permission),
     requireRead: permission => requirePluginReadGrant(context, permission),
+    ...(manifest.owner_files && ports.filesBase ? { files: { write_permission: manifest.owner_files.write_permission,
+      receive: (relative, body, commit) => receiveOwnerFile(ports.filesBase!, manifest.owner_files!, relative, body, commit) } } : {}),
   });
 }
 

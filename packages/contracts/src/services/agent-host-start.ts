@@ -26,7 +26,7 @@ export interface AgentStartExecution extends ActionCallOrigin {
   /** Live owner authority beyond startup; an optional same-call synchronous fence only tightens this check at transport. */
   beforeDispatch?(): void | (() => void) | Promise<void | (() => void)>;
   /** Only the Host can bind the exact factual questions that woke this parent. Never plugin input. */
-  informChild?(sender: import("./agent-host-runtime.js").AgentRunRef, workId: string, pendingId: string, facts: readonly string[], signal: AbortSignal): Promise<{ basis: string[] }>;
+  informChild?(sender: import("./agent-host-runtime.js").AgentRunRef, workId: string, pendingId: string, facts: readonly string[], signal?: AbortSignal): Promise<{ basis: string[] }>;
   /** Local Host owns one background budget across sessions and installations. The SDK owns the child and its run. */
   childSlot?(session: string): Promise<{
     readonly reservation: string;
@@ -68,6 +68,13 @@ export interface AgentStartExecution extends ActionCallOrigin {
    * with the round, and never given to a child.
    */
   readHeldText?(id: string, signal: AbortSignal): Promise<string | undefined>;
+  /**
+   * Which of these sources the caller can no longer read: deleted, archived, kept from it now, or its owner is off. Asked as a round
+   * starts, of what earlier rounds of the conversation were told (`AgentTextMaterial.quotes`). Absent: none of them can be.
+   */
+  goneSources?(quotes: readonly MaterialRef[]): Promise<readonly MaterialRef[]>;
+  /** Host-delivered child question pending IDs included in this round's opening materials, for durable delivery receipts. */
+  delivered_questions?: readonly string[];
   /** The work owner's exact subject for this Run, supplied only by the trusted Host. */
   delegation?: {
     readonly subject: Extract<AgentDelegationSubject, { kind: "work" }>;
@@ -96,6 +103,12 @@ type AgentMaterialSource =
   | { source_version_uuid?: never };
 
 export type AgentMaterialDeliveryMode = "full" | "clipped" | "on-demand";
+
+/**
+ * What a finished round's own record says became of a material it was given: a reply cites it; the AI opened it; it went by reference and was
+ * never opened; only its beginning was given and the AI never read on; the whole of it was given, which says nothing of whether it helped.
+ */
+export type AgentMaterialUse = "cited" | "opened" | "unopened" | "clipped" | "given";
 
 export interface AgentMaterialChecklistItem {
   material_id?: string;
@@ -136,6 +149,26 @@ export type AgentTextMaterial = MaterialNotices & {
   text: string;
   /** Offer this immutable original by range for this run, outside the initial model context. */
   read_by_range?: true;
+  /**
+   * The sources whose content this text repeats, each as it is read again. What a round is told stays in the conversation, so once the
+   * caller can no longer read one of them the Host takes the text out of it, with the summaries made from it. A picked piece names itself.
+   */
+  quotes?: readonly MaterialRef[];
+  /**
+   * Told once and true for good: what the person sent with this message, a result, a letter. A later round does not give it again and it still
+   * stands. Any other material is how things are now: give it every round it holds, and the first round without it is told it no longer does.
+   */
+  told_once?: true;
+  /**
+   * Lent to this round alone: no later one is sent it, and it is taken back before the next one starts. Say it only of what may not stay, because
+   * the next round then reads the steps of this one at full price and what the model thought is dropped.
+   */
+  this_round_only?: true;
+  /**
+   * This text says that something could not be read for this round: what goes under this material id, all its parts with it. What the
+   * conversation was told under it stands as it was, for a failed read is no ending.
+   */
+  unread?: string;
   /**
    * Optional registered instruction prompt ID owned by the calling plugin (`request.plugin_id`). When set, the Agent
    * Host resolves the effective prompt (user override or declared default) at run start, prepends it whole ahead of `text`
@@ -253,6 +286,13 @@ const inlineMaterialHeader = (material: AgentTextMaterial) => JSON.stringify(mat
 export function onDemandTextMaterial(material: AgentTextMaterial): AgentTextMaterial {
   return { ...material, read_by_range: true, delivery: "on-demand", total_chars: material.text.length, delivered_chars: 0 };
 }
+
+/** Said of what could not be read for a round: a failed read is no ending. */
+export const UNREAD_NOW = { unavailable: true, told_before: "stands" } as const;
+
+/** What a round is told instead of something that could not be read for it: what goes under the material id `under` (`AgentTextMaterial.unread`). */
+export const unreadMaterial = (under: string, title: string): AgentTextMaterial =>
+  ({ material_id: `${under}:unread`, title, text: JSON.stringify(UNREAD_NOW), unread: under });
 
 /** Keep a material whole through the range reader when its header and verbatim body exceed the inline budget. */
 export function planTextMaterial(material: AgentTextMaterial, maxChars = AGENT_TEXT_MATERIAL_CHARS): AgentTextMaterial {
@@ -464,6 +504,11 @@ interface AgentFrozenStartFields {
   auto_skills?: false;
   /** One call of its plugin's owned the round (`services.agents.run`): it could not wait past that call, and nothing goes on from it by itself. */
   one_call?: true;
+  /**
+   * The platform took this round's work for the plugin (`agent.conversation.takes_work`), and whoever handed it over tells the person these things
+   * of it itself, and of what goes on from it (`continued_from`: that round has it from this one); the platform tells the rest. Absent on every other round.
+   */
+  caller_tells?: import("../platform/work-schedule-types.js").WorkExecutorTelling[];
   /** The language the round was told to reply in (`AgentStartAuthority.reply_language`); absent when it was told none. */
   reply_locale?: UiLanguageTag;
   /**
@@ -503,7 +548,18 @@ export interface AgentSessionOwner {
 export interface AgentCreateSessionInput { title: string; role_id?: string }
 
 /** The Host's request to a runtime: the plugin's input and who it is for, from the call. Host and adapters only. */
-export type AgentCreateSessionRequest = AgentCreateSessionInput & AgentSessionOwner;
+export type AgentCreateSessionRequest = AgentCreateSessionInput & AgentSessionOwner & {
+  /** The folder its first round works in, when that is said before there is a round. */
+  directory?: AgentWorkingDirectory;
+  /** What counts as done for the work it was opened for, in words: told to each of its rounds but one the person opens in their own words. */
+  done_when?: string;
+};
+
+/**
+ * How a conversation's next round starts, as long as `after` is the latest one somebody started (null: nobody did yet). Those it went on with by
+ * itself in between leave it standing: they are of the work before. The one somebody starts next uses it, and says it from then on.
+ */
+export interface AgentSessionNext { after: string | null; role_id?: string; directory?: AgentWorkingDirectory }
 
 /**
  * The role as the Host froze it, taken from the Plugin's own declarations.
@@ -513,9 +569,8 @@ export type AgentCreateSessionRequest = AgentCreateSessionInput & AgentSessionOw
  * the only place allowed to decide what a Run is permitted to do.
  */
 export interface AgentFrozenSubagentRole {
+  /** `HELPER_ROLE_ID` is the platform's own: the one a dispatch that names no Character gets, and the only one that reads memory as its parent does. */
   role_id: string; name: string; execution: AgentRoleExecution;
-  /** The Host also uses this grant for a dispatch with no Character. Only that dispatch inherits the parent's memory reads. */
-  allow_roleless?: true;
   prompts: Array<AgentPromptText & { position?: "after_character" | "round_tail" }>; host_tools: string[];
 }
 
@@ -594,20 +649,37 @@ export interface AgentReportRange {
   work_id: string; request_id: string; run_id: string; offset: number; length?: number;
 }
 
+/** What a part is handed: everything of it goes to whoever does it. `requirements`: what the result must satisfy, item by item. */
+export interface AgentHandoutInput {
+  title: string; brief: string; acceptance: string; materials?: Array<{ title: string; text: string }>;
+  requirements?: AgentDelegatedRequirement[];
+}
+
+/** The person's yes to a part going to another plugin: who takes it, in which folder, and whether it holds for this one alone. Made by `permit` and used by the call it was made for. */
+export interface AgentHandoutPermit { readonly role: string; readonly plugin_id: string; readonly workspace_id: string | null; readonly once: boolean }
+
 export interface AgentDelegation {
+  /** Its parts take requirements item by item and a place on the work line (`start`); absent, the tool does not offer them. */
+  readonly itemized?: true;
   inform?(workId: string, pendingId: string, facts: readonly string[], signal?: AbortSignal): Promise<{ basis: string[] }>;
   /**
-   * `character`: one of the professional roles offered this round (its id); the sub-task then runs as exactly that role.
+   * `role`: one of the roles offered this round (its id); the part is then done as exactly that role, else as the scene's own.
    * `for_event`: the event on the work line it is done for; `track`: it becomes an event of its own (specs/work-line §5). Neither: it belongs to no event.
    * `requirements`: what the result must satisfy, item by item; they are hung on the sub-task's own object and the person can go through them (specs/proactive-assistant §7.3.1).
    */
-  start(input: { title: string; brief: string; acceptance: string; materials?: Array<{ title: string; text: string }>; character?: string; for_event?: { kind: string; id: string }; track?: true; requirements?: AgentDelegatedRequirement[] }, signal?: AbortSignal): Promise<AgentDelegatedWork>;
+  start(input: AgentHandoutInput & { role?: string; permit?: AgentHandoutPermit; for_event?: { kind: string; id: string }; track?: true }, signal?: AbortSignal): Promise<AgentDelegatedWork>;
   /** The delegated works (all or selected). An explicit wait ends on the first return, queue, pause, question or review. */
   status(input: { work_ids?: string[]; wait_ms?: number }, signal?: AbortSignal): Promise<AgentDelegatedWork[]>;
   /** One page of a terminal report from a person's accepted request in this work's own child. */
   readReport?(range: AgentReportRange, signal?: AbortSignal): Promise<{ text: string; next: number | null }>;
   /** Tell a delegated work what to fix or add (its next round); bounded per work. */
-  follow_up(workId: string, text: string, signal?: AbortSignal): Promise<AgentDelegatedWork>;
+  follow_up(workId: string, text: string, signal?: AbortSignal, permit?: AgentHandoutPermit): Promise<AgentDelegatedWork>;
+  /**
+   * Whether this part may go where its role works. Undefined for one that is done here, which needs nobody's yes. For another plugin's, what the
+   * person lets for good, else what they say now: the round waits for them. Asked before anything is written, so a round stopped meanwhile left
+   * nothing half done. It is given all that `start` is, so the person reads what goes. `folder`: the one the person named, when they did. With `work_id`, a part that is asked to do more.
+   */
+  permit?(input: AgentHandoutInput & { role: string; folder?: string } | { work_id: string; text: string }, signal?: AbortSignal): Promise<AgentHandoutPermit | undefined>;
   stop(workId: string, signal?: AbortSignal): Promise<AgentDelegatedWork>;
 }
 
@@ -730,6 +802,8 @@ export interface AgentFrozenRole {
   side_panel?: () => boolean;
   /** The round belongs to one call of its plugin's (`frozen.one_call`). */
   one_call?: true;
+  /** Trusted Host composition only: `frozen.caller_tells`. */
+  caller_tells?: import("../platform/work-schedule-types.js").WorkExecutorTelling[];
   /** Who starts the round: the person, or a job of the plugin with nobody there: with `side_panel`, only as it goes on from a round that had it. */
   started_by?: "person" | "job";
   /** Trusted Host composition only: where the round works, frozen into its record (`directories`). */
@@ -801,6 +875,11 @@ interface AgentStartInputFields extends MaterialNotices {
   /** The supplements waiting in this session that the round takes (agent-inputs); none when absent, unless the session says `auto`. */ queued?: import("./agent-inputs.js").AgentQueuedInputs;
   /** The session's name as the person sees it, for the project's list of work under way. */
   session_title?: string;
+  /**
+   * The plugin's own id of what this conversation is on its page, where that is not the session's: what the platform tells the person of the conversation
+   * opens it there (`open.id` of a notification). It means nothing else to the platform, names nothing of another plugin's and lets nobody at anything.
+   */
+  session_item?: string;
   /** Selected child roots; the Host must independently verify every directory grant. */
   subagent_workspaces?: AgentSubagentWorkspace[];
   /**
@@ -830,11 +909,12 @@ interface AgentStartInputFields extends MaterialNotices {
   /** What the caller does with a live pick whose file changed since it was picked (absent: `refuse`), unless the pick says its own (`changed`). */
   materials_changed?: AgentPickChangedPolicy;
   /**
-   * This send's name for its picks' citation addresses (91-4 CUI-11), eight lowercase hex digits (SDK `citationPrefix`). Each pick that
-   * travels with its text is addressed `#ref-<materials_cite>-<n>`, n its place among `materials` from 1: its header gives the model its
+   * The answer cites the picks (91-4 CUI-11). Each pick that travels with its text is addressed `#ref-<name>-<n>`, n its place among
+   * `materials` from 1 and the name taken from the picks and the revisions read: the same texts keep their addresses in every round, and
+   * an address never names two texts. Its header gives the model its
    * first line's address and how many lines it has, and the round's frozen material records the address as `cite`. Absent: none is.
    */
-  materials_cite?: string;
+  materials_cite?: boolean;
   /** Images for the model to see in this Run; refused when the selected model is marked as not seeing images. */
   image_materials?: AgentImageMaterial[];
   /**

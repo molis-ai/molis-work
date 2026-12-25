@@ -247,8 +247,8 @@ test("the smaller floating menu opens the project workspace and Escape unwinds o
   await replayBoard(page);
   const source = "[data-assistant-block=references] button.assistant-item-title";
   await waitFor(`shown('${source}') && shown('[data-task=plan]') && one('[data-assistant-thread]').innerText.includes('这个排期合适吗')`);
-  await waitFor("shown('[data-card-ask][data-tone=done]')");
-  assert.ok(await evaluate("bounds('[data-task=plan]').bottom < bounds('[data-assistant-block=references]').top && bounds('[data-info-context]').bottom < bounds('[data-card-ask][data-tone=done]').top"));
+  assert.ok(await evaluate("bounds('[data-task=plan]').bottom < bounds('[data-assistant-block=references]').top"));
+  assert.equal(await evaluate("shown('[data-card-ask][data-tone=done]')"), false, "beside the conversation its own card says how it stands, never that the matter is finished (decision 120)");
   await shot(page, "project-board");
   await click(source);
   const back = "[data-side-files-preview][data-returnable] [data-side-files-action=back]";
@@ -733,40 +733,42 @@ test("handing a long conversation on works with the column closed, and what was 
   const page = await replayWork(t, "project");
   if (!page) return;
   const { evaluate, waitFor, click } = page;
+  /** Going on elsewhere is in the conversation's own menu; only one that is nearly full says so at its end. */
+  const handOn = async () => { await click("[data-assistant-more]"); await click("[data-assistant-handoff]"); };
   await evaluate(talkHelpers);
   await click("[data-assistant-expand]");
   await waitFor("shown('[data-assistant-retract]') && !shown('.assistant-side')");
   await evaluate(`(() => { const stream = molisWorkUiTransport;
     window.molisWorkUiTransport = (input, init) => new URL(input, location.href).pathname.endsWith("/handoff")
       ? Promise.resolve(Response.json({ revision: "one", busy: false, facts: [{ kind: "decision", text: "先改首次接入" }, { kind: "correction", text: "周五验收，不是周四" }] })) : stream(input, init); })()`);
-  await click(".assistant-handoff-end button");
+  await handOn();
   await waitFor("shown('.assistant-side .assistant-handoff') && one('.assistant-side .assistant-handoff').contains(document.activeElement)");
   await shot(page, "handoff");
   await click(".assistant-side .assistant-handoff .assistant-folder-actions button:first-child");
-  await waitFor("!shown('.assistant-side') && document.activeElement === one('.assistant-handoff-end button')");
+  await waitFor("!shown('.assistant-side') && document.activeElement === one('[data-assistant-more]')");
   // Leaving with the choice open does not wear the key out: it opens the column again next time.
   const work = await evaluate<string>("one('[data-assistant-head]').dataset.about");
-  await click(".assistant-handoff-end button");
+  await handOn();
   await waitFor("shown('.assistant-side .assistant-handoff')");
   await click(".conversation-tools button:first-child");
   await waitFor(started);
   await click(`.assistant-directory [data-work-id="${work}"]`);
-  await waitFor(`!${started} && shown('.assistant-handoff-end button') && !one('.assistant-side .assistant-handoff')`);
+  await waitFor(`!${started} && one('[data-assistant-handoff]').hidden === false && !one('.assistant-side .assistant-handoff')`);
   if (await evaluate("shown('.assistant-side')")) await click("[data-assistant-info-toggle]");
   await waitFor("!shown('.assistant-side')");
-  await click(".assistant-handoff-end button");
+  await handOn();
   await waitFor("shown('.assistant-side .assistant-handoff')");
   await click(".assistant-side .assistant-handoff .assistant-folder-actions button:first-child");
   await waitFor("!shown('.assistant-side')");
   // Maximizing in the middle of the choice keeps it in sight.
   await click("[data-assistant-retract]");
-  await waitFor("shown('.assistant-handoff-end button')");
-  await click(".assistant-handoff-end button");
+  await waitFor("one('[data-assistant-handoff]').hidden === false");
+  await handOn();
   await waitFor("shown('.assistant-side .assistant-handoff')");
   await click("[data-assistant-expand]");
   await waitFor("shown('[data-assistant-retract]') && shown('.assistant-side .assistant-handoff')");
   await click(".assistant-side .assistant-handoff .assistant-folder-actions button:first-child");
-  await waitFor("!shown('.assistant-side') && shown('.assistant-handoff-end button')");
+  await waitFor("!shown('.assistant-side') && one('[data-assistant-handoff]').hidden === false");
   // The same empty conversation is a beginning without anything handed on, and something to read with it.
   await evaluate("sample.rounds = []; sample.cards = []; sample.work.state = 'idle'; snapshot()");
   await waitFor(`${started} && shown('.talk-greeting')`);

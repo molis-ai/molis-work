@@ -29,6 +29,12 @@ interface Asking {
   client: HostInteraction | null;
 }
 
+/** The control of `card` that `held` was in the card before it: by what it stands for, since what is around it may have changed. */
+function sameControl(card: HTMLElement, held: Element): HTMLElement | null {
+  const field = held.closest<HTMLElement>("[data-ix-field]")?.dataset.ixField, name = ["data-ix-option", "data-ix-other", "data-ix-action"].find(attr => held.hasAttribute(attr));
+  const control = held.id ? "#" + CSS.escape(held.id) : name && `[${name}="${CSS.escape(held.getAttribute(name)!)}"]`;
+  return control ? card.querySelector<HTMLElement>((field === undefined ? "" : `[data-ix-field="${CSS.escape(field)}"] `) + control) : null;
+}
 const answerable = (card: HTMLElement) => card.dataset.answerable === "true";
 const lock = (card: HTMLElement, on: boolean) => card.querySelectorAll<HTMLButtonElement | HTMLFieldSetElement>("fieldset,button").forEach(node => {
   node.disabled = on;
@@ -119,11 +125,8 @@ function questionCard(page: Page, block: HTMLElement, run: QuestionRun, question
   const cards = [...block.querySelectorAll<QuestionCard>("[data-coding-question]")];
   let form = cards.find(node => node.dataset.questionKey === key) ?? null;
   const html = question.view && renderInteractionQuestion(question.view);
-  if (form && !form.dataset.busy && html && form.dataset.questionDefinition !== html) {
-    form.ix?.destroy();
-    form.remove();
-    form = null;
-  }
+  const old = form && !form.dataset.busy && html && form.dataset.questionDefinition !== html ? form : null;
+  if (old) form = null;
   if (form || !html) return form;
   const template = document.createElement("template");
   template.innerHTML = html;
@@ -132,8 +135,13 @@ function questionCard(page: Page, block: HTMLElement, run: QuestionRun, question
   made.dataset.codingQuestion = "";
   made.dataset.questionKey = key;
   made.dataset.questionDefinition = html;
-  block.append(made);
+  // A keyboard that is on a control stays on it; in the old card's place, the new one is not moved again, which would lose it. While the
+  // person writes elsewhere (the composer is outside this page) nothing here takes it from them.
+  const held = old && document.hasFocus() && old.contains(document.activeElement) ? document.activeElement : null;
+  old?.ix?.destroy();
+  if (old) old.replaceWith(made); else block.append(made);
   bind(page, made, key, run, question);
+  if (held) sameControl(made, held)?.focus({ preventScroll: true });
   return made;
 }
 

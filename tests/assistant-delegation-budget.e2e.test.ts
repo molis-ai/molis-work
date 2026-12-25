@@ -122,9 +122,8 @@ test("an SDK information request shares its draft with the original thread in bo
         return reply(undefined, JSON.stringify(body.messages).includes("上海市") ? "上海市可配送" : "缺城市");
       }
       if (!sent && first?.includes("查一下可配送范围")) {
-        const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f-]{36}/)?.[0];
-        assert.ok(character); sent = true;
-        return reply({ name: "delegate-work", input: { subagent: { instruction: "CHECK_DESTINATION", tools: ["ask-user"], character, background: true, idempotencyKey: "city" } } });
+        sent = true;
+        return reply({ name: "delegate-work", input: { subagent: { instruction: "CHECK_DESTINATION", tools: ["ask-user"], background: true, idempotencyKey: "city" } } });
       }
       return reply(undefined, "我会查配送范围。");
     });

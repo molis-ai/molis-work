@@ -4,16 +4,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ensureSystemAgentService, existingPartitionPluginHost } from "@molis-ai/molis-work-app-local-host";
-import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, WORK_EXECUTOR_ROLES, workExecutorRoleOf, type ActionCallContext, type ActionDefinition, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginCharacterRef } from "@molis-ai/molis-work-contracts/modules/characters";
-import type { PluginAgentRunResult, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { type AgentConversationDeclaration, type AgentManifest, CONVERSATION_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import type { PluginAgentRunResult, PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { type AgentConversationDeclaration, type AgentManifest, CONVERSATION_HOST_TOOLS, takenWorkKind } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { agentHostCapabilities, type AgentRunRef, type AgentRunView, type AgentSessionRef, type AgentStartInput } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentCollaborationWait } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentConversationActions } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import { AgentHost, AgentReviewQueue, type AgentStartAuthority, createPrologueNodeAdapter, goOn, nextRound, withDefaults } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { pluginWorkAnswers } from "../apps/local-host/dist/plugin-work-answers.js";
 import { agentPrompt, bodiesOf, declarationsOf, declaredPrompts } from "./fixtures/agent-prompts.js";
+import { roundMaterialText } from "./fixtures/round-parts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { codingToolResponse } from "./fixtures/coding-sdk-runtime.js";
@@ -80,6 +83,27 @@ test("a plugin that declares nothing of its conversation keeps going in the same
   assert.equal((await f.adapter.readSession(f.session)).runs.length, 1, "in the same round");
   assert.deepEqual([view.frozen.compaction?.prompt_id, view.frozen.compaction?.above_tokens], ["compaction", 108_000], "the platform's own words, at nine tenths");
   assert.deepEqual(await f.host.compactConversation(f.session, owner.plugin_id, f.authority), { status: "compacted" }, "compacting on request works too");
+});
+
+test("a plugin list that cannot be read for a round is said to be unreadable, and what was told of it stands: its connected services too", { timeout: 60_000 }, async t => {
+  const f = await plugin(t, { roles: [helper] }, () => cogniaModelResponse("Done."));
+  const mail: ActionView = { capability_id: "mail.read", operation: "query", provider: { provider_id: "outside-mail", kind: "plugin", title: "Mail" }, availability: { available: true },
+    action: { title: "Read mail", description: "Reads mail.", kind: "query", effect: "read", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: {} }, account: { service_id: "mail", methods: ["oauth"] } } };
+  let failing: "space" | "services" | undefined;
+  const unless = <Read>(what: typeof failing, read: Read): Read => { if (failing === what) throw new Error(`The ${what} cannot be read`); return read; };
+  Object.assign(f.authority, { actions: async () => ({ discover: async () => [mail], discoverOne: async () => undefined, invoke: async () => ({ skills: [] }) }),
+    space: () => unless("space", { in_use: [{ plugin_id: owner.plugin_id, name: "Notes", summary: "Short notes" }], can_be_added: [] }), connectedServices: () => unless("services", new Set(["mail"])) } as unknown as Partial<AgentStartAuthority>);
+  const told = async (what?: typeof failing) => {
+    failing = what;
+    assert.equal((await f.round("What is on here?", { action_gateway: true })).phase, "completed");
+    const text = roundMaterialText(JSON.stringify(f.requests.at(-1)), "round-catalogue")!;
+    return (JSON.parse(text.slice(text.lastIndexOf("\n\n") + 2)) as { space: { in_use?: { name: string }[]; also_here?: { name: string }[] } }).space;
+  };
+  const listed = await told();
+  assert.deepEqual([listed.in_use?.[0]?.name, listed.also_here?.[0]?.name], ["Notes", "Mail"]);
+  for (const what of ["space", "services"] as const) assert.deepEqual(await told(what), { unavailable: true, told_before: "stands" }, what);
+  assert.ok(JSON.stringify(f.requests.at(-1)).includes("Short notes"), "it is there still");
+  assert.deepEqual(await told(), listed);
 });
 
 test("a role that says nothing of its tools holds the conversation's, and one that says none holds none", { timeout: 60_000 }, async t => {
@@ -475,7 +499,7 @@ const FIELDS: Record<Field, { says: AgentConversationDeclaration; role?: object;
       await at.round("Go on.");
       return JSON.stringify(at.requests.at(-1)).match(/Answer \d/g);
     };
-    assert.deepEqual([await kept(f), await kept(await plugin(t, { roles: [helper] }, long))], [["Answer 2", "Answer 3"], ["Answer 3"]]);
+    assert.deepEqual([await kept(f), await kept(await plugin(t, { roles: [helper] }, long))], [["Answer 3"], null], "half of what was said holds one of the three, the default share none");
   } },
   "done.done_action": { says: { done: { done_action: "notes.check" } }, async sees(f) {
     const answers = ["continue", "met"], calls: unknown[] = [];
@@ -514,13 +538,16 @@ const FIELDS: Record<Field, { says: AgentConversationDeclaration; role?: object;
     assert.match(JSON.stringify(f.requests[0]), /12 tables, 3 empty\./);
     Object.assign(f.authority, asked(async () => { throw new Error("The notes cannot be read"); }));
     assert.equal((await f.round("Say hello again.")).phase, "completed", "the round goes on without them");
-    assert.match(JSON.stringify(f.requests[1]), /plugin-materials/, "and is told so");
+    // The first round's figures stand: a failed read is no ending.
+    assert.deepEqual([roundMaterialText(JSON.stringify(f.requests[1]), "plugin-today"), roundMaterialText(JSON.stringify(f.requests[1]), "plugin-:unread")], ["12 tables, 3 empty.", JSON.stringify({ unavailable: true, told_before: "stands" })], "and is told so");
+    Object.assign(f.authority, given);
+    assert.equal((await f.round("Say hello as before.")).phase, "completed");
     // One that never answers and heeds no signal holds nothing either.
     const timeout = AbortSignal.timeout.bind(AbortSignal);
     t.mock.method(AbortSignal, "timeout", (ms: number) => timeout(ms === 30_000 ? 50 : ms));
     Object.assign(f.authority, asked(() => new Promise(() => undefined)));
     assert.equal((await f.round("Say hello once more.")).phase, "completed");
-    assert.match(JSON.stringify(f.requests[2]!.messages.slice(-4)), /plugin-materials/);
+    assert.match(JSON.stringify(f.requests[3]!.messages.slice(-4)), /plugin-:unread/);
   } },
   effort: { says: { effort: "low" }, model: { reasoning_effort: true }, async sees(f, t) {
     assert.equal((await f.round("Say hello.")).frozen.reasoning_effort, "low");
@@ -548,6 +575,12 @@ const FIELDS: Record<Field, { says: AgentConversationDeclaration; role?: object;
     assert.deepEqual([home.rounds.length, (await home.session()).runs.length], [4, 1]);
     // What the person queued themselves is not a round alone.
     assert.ok("run" in await home.plugins().continueRound({ ...asks.calls[0]!.arguments[0], queued: true }));
+  } },
+  // How it is worked on is `security-invariants-takes-work`: here, what of it the platform publishes in the plugin's name.
+  takes_work: { says: { takes_work: { role_ids: ["keeper"] } }, async sees(f) {
+    const published = (agent: AgentManifest) => pluginWorkAnswers({ homeDirectory: f.root, manifest: { plugin_uuid: owner.plugin_id, agent } as PluginManifest, caller: {} as HostPluginCaller, actions: () => undefined, agents: () => undefined })?.definitions.map(one => [workExecutorRoleOf(one.action), one.action.subject_kinds]);
+    assert.deepEqual(published(f.authority.manifest), WORK_EXECUTOR_ROLES.map(role => [role, [takenWorkKind(owner.plugin_id)]]));
+    assert.equal(published({ ...f.authority.manifest, conversation: {} }), undefined);
   } },
 };
 

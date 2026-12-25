@@ -5,7 +5,7 @@ import { bindDirectoryListHandler, bindSearchEntriesHandler, createActionDefinit
 import { planPromptMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelRequest, PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AGENT_TEXT_MATERIAL_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { actionAvailabilityForCaller, ActionError, bindActionHandler, bindWorkflowContentHandlers, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineSearchEntriesAction, defineSubjectContextAction, defineWorkflowContentActions, FRAGMENT_ANY_OBJECT, searchText, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema, type BoundActionClient, type FragmentActionOffer, type FragmentOffersInput, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionAvailabilityForCaller, ActionError, bindActionHandler, bindWorkflowContentHandlers, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineSearchEntriesAction, defineSubjectContextAction, defineWorkflowContentActions, FRAGMENT_ANY_OBJECT, searchText, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema, type FragmentActionOffer, type FragmentOffersInput, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { LINGGUANG_PLUGIN_ID, type LingguangSpark, type LingguangSparkSummary } from "./contract.js";
 import { lingguangErrors, type LingguangConversationState, type LingguangStores } from "./store.js";
@@ -38,8 +38,8 @@ const lingguangSearchActions = {
   entries: { ...searchEntriesDef, action: { ...searchEntriesDef.action, search_source: { kinds: searchKinds, refresh: {} } } },
   subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
 };
-/** A spark's version as every reader, result and page names it: a change of text or of status is a new version. */
-const revisionOf = (spark: Pick<LingguangSpark, "updated_at" | "status">) => `${spark.updated_at}:${spark.status}`;
+/** A spark's version as every reader, result and page names it: a change of text or of status moves its time on. */
+const revisionOf = (spark: Pick<LingguangSpark, "updated_at">) => spark.updated_at;
 const sparkTitle = (title: string) => title || t.text("lingguang.untitled");
 const searchTitle = (title: string, raw: string) => title || searchText(raw, 80) || t.text("lingguang.untitled");
 
@@ -66,7 +66,9 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
   output: ActionSchema, permissions: readonly string[], execution?: ActionDefinition["action"]["execution"]) => {
   return createActionDefinition<InferActionInput<S>, O>(`lingguang.${name}`, operation, { title, description, ...(execution ? { execution } : {}),
     ...(operation === "query" ? {} : { invalidates: name.startsWith("conversation.") ? ["self"] : name === "material.read" || name === "source.read" ? [] : sparkTopics,
-      ...(name === "create" || name === "update" ? { result_subject: { id: "spark.id", revision: "spark.updated_at" } } : {}) }),
+      ...(name === "create" || name === "update" ? { result_subject: { id: "spark.id", revision: "spark.updated_at" } }
+        // It answers with a conversation about sparks, or with text read from elsewhere: neither is a spark.
+        : name.startsWith("conversation.") || name === "material.read" || name === "source.read" ? { result_subject: false as const } : {}) }),
     audiences: ["user", "workflow", "agent", "mcp"],
     permissions, subject_kinds: ["lingguang_spark"], input_schema: input, output_schema: output,
     // A reply waits on a model, and reading a file or page on its source: neither holds the project's queue.
@@ -244,43 +246,25 @@ export function createLingguangActionHandlers(ports: LingguangActionPorts): Acti
 const content = defineWorkflowContentActions({ id: "lingguang", title: "灵光", icon: "idea", create: true, subject_kind: "lingguang_spark",
   read_permissions: read, write_permissions: write });
 
-// The delegated spark creation announces the one committed write.
+const noted = { invalidates: sparkTopics, result_subject: { id: "subject.id" } } as const;
 export const lingguangContentActions = { ...content,
-  create: { ...content.create!, action: { ...content.create!.action, invalidates: [], result_subject: { id: "subject.id" } } },
-  receive: { ...content.receive, action: { ...content.receive.action, invalidates: [], result_subject: { id: "subject.id" } } },
+  create: { ...content.create!, action: { ...content.create!.action, ...noted } },
+  receive: { ...content.receive, action: { ...content.receive.action, ...noted } },
 };
 
-/** The content protocol translates to the same business actions as HTTP and MCP. */
-export function createLingguangContentHandlers(actions: BoundActionClient) {
-  const invoke = async <I, O>(definition: ActionDefinition<I, O>, input: I, caller: ActionExecutionContext): Promise<O> => {
-    const authority = caller.retainAuthority?.([definition]);
-    if (!authority) throw new ActionError("actions.unredeemed", "Lingguang cannot verify authority for the content handoff", { text_key: "common.error.unavailable" });
-    await authority();
-    return actions.invoke(definition, input, { ...caller,
-      beforeEffect: async () => { await caller.beforeEffect(); await authority(); },
-      assert_authority_current: () => { caller.assert_authority_current?.(); authority.assertCurrent(); },
-    });
-  };
+/** The content protocol over Lingguang's own library: whoever may ask one of these needs no other action of Lingguang for it (decision 119 ⑦). */
+export function createLingguangContentHandlers({ read, write }: Pick<LingguangStores, "read" | "write">) {
   const ref = (item: { id: string; title: string }) => ({ subject: { kind: "lingguang_spark", id: item.id }, title: sparkTitle(item.title) });
   return bindWorkflowContentHandlers(lingguangContentActions, {
-    // Read every kept spark through the business action, then page in the workflow station's own order and position.
-    list: async (request, caller) => {
-      const items = [];
-      let cursor: string | null = null;
-      do {
-        const page: Page<LingguangSparkSummary> = await invoke(lingguangActions.list, { cursor }, caller);
-        for (const item of page.items) items.push({ item_id: item.id, title: sparkTitle(item.title), caption: t.text("lingguang.directory.name"), at: item.updated_at });
-        cursor = page.next_cursor;
-      } while (cursor !== null);
-      return workflowStartPage(items, request, 100, caller);
-    },
-    read: async ({ item_id }, caller) => {
-      const { spark: item } = await invoke(lingguangActions.get, { id: item_id }, caller);
+    // Every kept spark, paged in the workflow station's own order and position.
+    list: (request, caller) => workflowStartPage(read(store => store.list()).map(item => ({ item_id: item.id, title: sparkTitle(item.title), caption: t.text("lingguang.directory.name"), at: item.updated_at })), request, 100, caller),
+    read: ({ item_id }) => {
+      const item = read(store => store.get(item_id));
       return { title: sparkTitle(item.title), body: item.body, source: t.text("lingguang.directory.name") };
     },
-    create: async ({ title, request_id }, caller) => ref((await invoke(lingguangActions.create, { title, body: "", ...(request_id ? { request_id } : {}) }, caller)).spark),
+    create: async ({ title, request_id }) => ref(await write(store => store.create({ title, body: "", ...(request_id ? { request_id } : {}) }))),
     // One delivery is one spark: a retried handoff returns the spark it created the first time.
-    receive: async ({ title, body, request_id }, caller) => ref((await invoke(lingguangActions.create, { title, body, request_id }, caller)).spark),
+    receive: async ({ title, body, request_id }) => ref(await write(store => store.create({ title, body, request_id }))),
   });
 }
 

@@ -5,8 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { pressReadLost } from "@molis-ai/molis-work-test-kit/browser";
 import { ARRANGEMENT_PROVIDER_ID, arrangementActions as tools } from "@molis-ai/molis-work-contracts/services/arrangement";
 import { withContextJourneys, type ContextJourney } from "../apps/local-host/dist/context-onboarding-store.js";
+import { addProjectPlugin, createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { packageAuthor } from "./fixtures/code-package.js";
 import { contentBundle } from "./fixtures/content-package.js";
@@ -91,6 +93,16 @@ async function openPage(t: TestContext, options: { mode?: true | "empty"; round?
 type JourneyPage = NonNullable<Awaited<ReturnType<typeof openPage>>>;
 const on = (view: string) => `!!document.querySelector('[data-ob-view=${JSON.stringify(view)}]') && document.querySelector('#cx-app').getAttribute('aria-busy') !== 'true'`;
 const text = (selector: string) => `document.querySelector(${JSON.stringify(selector)})?.textContent.trim()`;
+const waitSaved = async (page: JourneyPage, wish: string, timeoutMs = 10_000) => {
+  const journeyId = await page.id();
+  assert.ok(journeyId, "expected active onboarding journey id");
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (page.round(journeyId).wish === wish) return;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  assert.equal(page.round(journeyId).wish, wish, "timed out waiting for onboarding wish to persist");
+};
 const NEW = "/onboarding?mode=new-project";
 const toPlan = async ({ waitFor, press, write }: JourneyPage) => {
   await waitFor(on("ask")); await write("#ob-wish", WISH); await press("Enter");
@@ -205,7 +217,7 @@ test("118-2 what the person brings is told apart by kind, a password-like file i
   await setFiles("#ob-pick-directory", [folder]);
   await waitFor("document.querySelectorAll('.ob-chip').length === 2");
   await write("#ob-wish", WISH);
-  await waitFor("true"); await new Promise(resolve => setTimeout(resolve, 600));
+  await waitSaved(page, WISH);
   await navigate(() => command("Page.reload", {}, sessionId));
   await waitFor(`${on("ask")} && document.querySelectorAll('.ob-chip').length === 2 && document.querySelector('#ob-wish').value === ${JSON.stringify(WISH)}`);
   await press("Enter");
@@ -335,6 +347,9 @@ const defaultFolder = async ({ evaluate, web }: JourneyPage) => {
   return (await web.get<{ directories: { default: boolean; canonical_path: string }[] }>(`/projects/${at}/api/project-settings/directories`)).directories.find(one => one.default)!.canonical_path;
 };
 
+/** The box is the one of the page the person lands on: the Assistant's, there until that page is up, does not count, and has no copy. */
+const inTakersBox = (words: string) => `!sessionStorage.getItem('molis-work:first-task') && !Object.entries(localStorage).some(([key, value]) => key.includes('new-drafts') && value.includes(${JSON.stringify(words)})) && document.querySelector('[data-assistant-island]')?.dataset.receiver === 'page' && document.querySelector('[data-assistant-island] textarea').value === ${JSON.stringify(words)}`;
+
 test("118-3 the code of a scene goes in the default folder, or in the person's own once they choose it in the plan: any folder, read by nobody, and the work starts in it", { timeout: 180_000 }, async t => {
   const page = await openPage(t, { model: false });
   if (!page) return;
@@ -360,13 +375,13 @@ test("118-3 the code of a scene goes in the default folder, or in the person's o
   await press("Escape"); await waitFor("!document.querySelector('#ob-what').matches(':popover-open')");
   await evaluate("document.querySelector('[data-action=adopt]').click()"); await enter(page);
   assert.equal(await defaultFolder(page), await realpath(folder));
-  await waitFor("[...document.querySelectorAll('textarea')].some(field => field.value === '读一遍代码')", 20_000);
+  await waitFor(inTakersBox("读一遍代码"), 20_000);
 });
 
 test("118-3 in the personal space the person's own folder takes the place of its default one, and the plan says so before the yes", { timeout: 120_000 }, async t => {
   const page = await openPage(t, { model: false });
   if (!page) return;
-  const { go, waitFor, evaluate, click, chooses } = page, uuid = "6e1d3f4b-7a2c-4b66-8b1f-3a9a6b5c8d21";
+  const { go, waitFor, evaluate, click, chooses, navigate, command, sessionId } = page, uuid = "6e1d3f4b-7a2c-4b66-8b1f-3a9a6b5c8d21";
   await installScene(page, { uuid, name: "写程序", plugins: [builtinPluginUuid("coding")], first: "读一遍代码" });
   const dir = await mkdtemp(join(tmpdir(), "molis-own-space-")); t.after(() => rm(dir, { recursive: true, force: true }));
   chooses(dir);
@@ -375,7 +390,13 @@ test("118-3 in the personal space the person's own folder takes the place of its
   const said = `${PLAN_WORDS}.includes('它也会成为个人空间的默认文件夹')`;
   assert.equal(await evaluate(said), false);
   await click("[data-where]"); await waitFor(`${on("plan")} && ${said}`);
-  await evaluate("document.querySelector('[data-action=adopt]').click()"); await enter(page);
+  await evaluate("document.querySelector('[data-action=adopt]').click()"); await waitFor(`${on("adopting")} && !!document.querySelector('[data-action=land]')`, 20_000);
+  // Loaded again instead of going on with the button: it goes to the same place, and the first task is there once.
+  await navigate(() => command("Page.reload", {}, sessionId));
+  // The page loaded again goes on by itself, so it may be replaced while it is being read.
+  const arrived = () => evaluate<boolean>("location.pathname.startsWith('/projects/')").catch(error => { if (pressReadLost(error)) return false; throw error; });
+  for (const until = Date.now() + 20_000; !await arrived();) { assert.ok(Date.now() < until, "it stayed on the setup page"); await new Promise(resolve => setTimeout(resolve, 25)); }
+  await waitFor(inTakersBox("读一遍代码"), 20_000);
   assert.equal(await defaultFolder(page), await realpath(dir));
 });
 
@@ -395,7 +416,7 @@ test("118-3 a plan of the Assistant's own choice takes a code folder too, stays 
   await everyWidth("own-plan-folder");
   await evaluate("document.querySelector('[data-action=adopt]').click()"); await enter(page);
   assert.equal(await defaultFolder(page), await realpath(folder));
-  await waitFor("[...document.querySelectorAll('textarea')].some(field => field.value === '先读一遍，再搭好目录')", 20_000);
+  await waitFor(inTakersBox("先读一遍，再搭好目录"), 20_000);
 });
 
 test("118-3 a question of the Assistant's left open is not asked any more once the person went on with a ready-made scene", { timeout: 120_000 }, async t => {
@@ -446,7 +467,7 @@ test("118-2 every step can be passed over: a new project starts empty, one the p
   await evaluate("localStorage.setItem('molis-work:onboarding-intro', 'done')");
   await go("/onboarding"); await waitFor(on("ask"));
   if (await evaluate("document.body.dataset.onboardingMode") !== "first_run") return;
-  await write("#ob-wish", WISH); await new Promise(resolve => setTimeout(resolve, 600));
+  await write("#ob-wish", WISH); await waitSaved(page, WISH);
   await navigate(() => click("#cx-skip"));
   assert.equal(await evaluate("location.pathname"), `/projects/${PERSONAL_SPACE_PROJECT_ID}/`);
 });
@@ -648,6 +669,66 @@ test("RAC-2251 the name of a new project keeps a long paste of two-unit characte
   assert.equal(await evaluate("document.querySelector('#ob-title-word').textContent"), wide);
   // A name that runs over several lines of the sentence: the box around it holds the words that follow it on its last line.
   await page.everyWidth("plan-long-name", ({ kind, a, b }) => kind === "overlap" && !!a?.startsWith("span#ob-title-word") && !!b?.startsWith("button.ob-token"));
+});
+
+test("118-4 a project is kept as a setup where it stands, put in order in the list, and a new project starts from it with the same panes", { timeout: 240_000 }, async t => {
+  const page = await openPage(t);
+  if (!page) return;
+  const { go, waitFor, evaluate, click, press, write, web, command, sessionId, navigate } = page;
+  const project = await createProject(web, "河岸放映会"), home = `/projects/${project.project_id}/`;
+  for (const id of [pages, dataset]) await addProjectPlugin(web, project.project_id, id);
+  const kept = () => evaluate<string[]>("fetch('/api/blueprints/library').then(answer => answer.json()).then(({ packs }) => packs.filter(pack => pack.source.kind === 'saved').map(pack => pack.title.literal))");
+  const back = "!document.querySelector('.su-save') && !document.querySelector('.app').hasAttribute('data-setup-save') && !document.querySelector('.app > .immersive-workspace').inert";
+  const look = async () => { await go(home + "?save-setup"); await waitFor("!!document.querySelector('.su-save [data-setup-tick]') && document.activeElement?.id === 'su-save-name'", 20_000); };
+
+  // Two panes, so there is something to come back to.
+  await go(home);
+  await waitFor(`!!document.querySelector('.plugin-rail-item[data-plugin-id="${pages}"]')`);
+  await evaluate(`document.querySelector('.plugin-rail-item[data-plugin-id="${pages}"]').click()`);
+  await evaluate(`document.querySelector('[data-rail-beside="${dataset}"]').click()`);
+  await waitFor("document.querySelectorAll('[data-tab-pane]').length === 2");
+
+  await look();
+  assert.equal(await evaluate("document.querySelector('.app > .immersive-workspace').inert"), true, "the work stands back until this is decided");
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-tab-pane]')].map(pane => pane.dataset.setupShown)"), ["Pages", "Dataset"], "and is named as it stood, not as a project just entered");
+  await press("Escape");
+  await waitFor(back);
+
+  // Whoever leaves while it is still being kept is back at work, and it is kept all the same.
+  // Watched from before the page is there: a page just opened can still send one unseen.
+  const held: string[] = [], stop = page.on("Fetch.requestPaused", ({ requestId }) => { held.push(requestId as string); });
+  await command("Fetch.enable", { patterns: [{ urlPattern: "*/api/blueprints/save" }] }, sessionId);
+  await look();
+  await evaluate("document.querySelector('#su-save-name').select()"); await write("#su-save-name", "放映活动");
+  await press("Enter");
+  for (const end = Date.now() + 10_000; !held.length; await new Promise(done => setTimeout(done, 25))) assert.ok(Date.now() < end, "the setup was sent");
+  await press("Escape"); await waitFor(back);
+  await command("Fetch.continueRequest", { requestId: held[0] }, sessionId); await command("Fetch.disable", {}, sessionId); stop();
+  await waitFor("[...document.querySelectorAll('button')].some(button => button.checkVisibility() && button.textContent.trim() === '撤销')");
+  await waitFor(back);
+  assert.deepEqual(await kept(), ["放映活动"]);
+
+  // In the list a name is changed where it stands, and the very next press is not lost to it.
+  await go(NEW); await waitFor(on("ask"));
+  assert.equal(await evaluate(text(".su-pick strong")), "放映活动");
+  await page.everyWidth("setup-pick");
+  await click("#su-sort"); await waitFor("!!document.querySelector('[data-setup-name]')");
+  await page.everyWidth("setup-sort");
+  await evaluate("document.querySelector('[data-setup-name]').select()"); await write("[data-setup-name]", "放映活动 二");
+  await click("[data-setup-copy]");
+  for (const end = Date.now() + 10_000; (await kept()).length < 2; await new Promise(done => setTimeout(done, 50))) assert.ok(Date.now() < end, "the copy was made");
+  assert.ok((await kept()).every(name => name.startsWith("放映活动 二")), JSON.stringify(await kept()));
+  await click("#su-sort"); await waitFor("document.querySelectorAll('.su-pick').length > 2 && !document.querySelector('[data-setup-name]')");
+
+  await evaluate("[...document.querySelectorAll('.su-pick')].find(one => one.querySelector('strong').textContent === '放映活动 二').click()");
+  await waitFor(on("plan"), 20_000);
+  assert.equal(await evaluate("!document.querySelector('#ob-first-word')"), true, "it brought no first task, so none is made up");
+  await press("Enter"); await enter(page);
+  await waitFor("document.querySelectorAll('[data-tab-pane]').length === 2", 20_000);
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-tab-pane]')].map(pane => [...pane.querySelectorAll('.tab-item-name')].map(name => name.textContent.trim()).at(-1))"), ["Pages", "Dataset"]);
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-tab-pane]')].map(pane => pane.querySelector('.tab-item-trigger[aria-selected=\"true\"]')?.textContent.trim())"), ["Pages", "Dataset"], "and shows them");
+  await navigate(() => evaluate("setTimeout(() => location.reload())"));
+  await waitFor("document.querySelectorAll('[data-tab-pane]').length === 2", 20_000);
 });
 
 test("in English every step lays out cleanly too: longer words, the same room", { timeout: 120_000 }, async t => {

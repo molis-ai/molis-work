@@ -167,6 +167,7 @@ export { readKeptPackage } from "./plugin-package.js";
 export { PluginPackageStore } from "./plugin-package-store.js";
 export { HomeConsentLedger } from "./home-plugin-store.js";
 export { createConnectorSourcePort } from "./plugin-source-pull-service.js";
+export { receiveOwnerFile } from "./plugin-owner-files.js";
 export { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS, localOwnerPermissionsOver } from "./local-web-actions.js";
 export { artifactActionProvider, artifactLinkSubjectsPort } from "./artifact-actions.js";
 export { artifactPluginInputs, bindArtifactPluginInput } from "./artifact-actions.js";

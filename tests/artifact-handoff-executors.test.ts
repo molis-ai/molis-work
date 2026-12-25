@@ -20,7 +20,7 @@ import type { ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modul
 import { artifactsActions, libraryBodyUuid } from "@molis-ai/molis-work-module-artifacts";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createLocalArtifactHttp, installHostUiText, readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host";
-import { artifactHandoffExecutors, invalidateExecutorOffers, offerExecutors } from "../apps/local-host/dist/assistant/assistant-executor.js";
+import { artifactHandoffExecutors, invalidateExecutorOffers, knownExecutors, offerExecutors } from "../apps/local-host/dist/work-executor.js";
 import { consentsChanged } from "../apps/local-host/dist/entry-user-action.js";
 import { homePermissionServiceFor } from "../apps/local-host/dist/permission-host.js";
 import { platformChanged } from "../apps/local-host/dist/platform-sync-catalog.js";
@@ -181,18 +181,18 @@ export default {
           capability_id: ${JSON.stringify(`${pluginId}.state`)},
           version: 1,
           handle() {
-            ${options.failState ? `throw new Error(${JSON.stringify(options.stateError ?? "executor status unavailable")});` : `return { modes: [{ id: "plan", title: "Plan" }, { id: "run", title: "Run" }], default_mode: "run", images: false };`}
+            ${options.failState ? `throw new Error(${JSON.stringify(options.stateError ?? "executor status unavailable")});` : `return { modes: [{ id: "plan", title: "Plan", role_id: "planner" }, { id: "run", title: "Run", role_id: "builder" }], default_mode: "run", images: false };`}
           },
         },
         {
           capability_id: ${JSON.stringify(`${pluginId}.session.open`)},
           version: 1,
-          handle() { return { session_id: "ext-session-1" }; },
+          handle() { return { session_id: "ext-session-1", runtime_session_id: "ext-runtime-1" }; },
         },
         {
           capability_id: ${JSON.stringify(`${pluginId}.session.read`)},
           version: 1,
-          handle(_caller, input) { return { session_id: input.session_id, title: "External", mode: "run", runs: [], runtime_session_id: null, recovery: null }; },
+          handle(_caller, input) { return { session_id: input.session_id, title: "External", state: "idle", mode: "run", runs: [], runtime_session_id: null, recovery: null, for_caller: null }; },
         },
         {
           capability_id: ${JSON.stringify(`${pluginId}.session.update`)},
@@ -781,4 +781,15 @@ test("BL-1034 client handoff and assistant delegation align on status failures a
   assert.equal(startNewCalls, startCallsBefore + 1, "delegating to a plugin executor over an existing Assistant work must call startNew()");
   assert.equal(ctx.state().curId, null);
   assert.equal(ctx.state().nextExec, EXT_EXECUTOR_ID);
+});
+
+test("one look that fails does not take a plugin off the list of who takes work: it is asked again the next time, and what it then says is kept", async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-known-executors-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const id = "c2b0f5d8-1a57-4c39-9a41-6f5f0e9b7d10", state = { modes: [{ id: "make", title: "Maker", role_id: "maker" }], default_mode: "make", images: false };
+  let asked = 0;
+  const client = { discover: async () => roleViews(id, "Workshop", "made_thing"), invoke: async () => { if (++asked === 1) throw new Error("timed out once"); return state; } };
+  const seen: unknown[] = [];
+  for (let look = 0; look < 4; look++) seen.push((await knownExecutors(client as never, { homeDirectory: home, projectId: "p" }))[0]!.state ?? null);
+  assert.deepEqual([seen, asked], [[null, state, state, state], 2]);
 });

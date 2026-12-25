@@ -1,17 +1,27 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
+import { createServer, request as httpRequest } from "node:http";
 import { largePdf, pdf } from "./fixtures/material-pdf.js";
 import { pptx, withPicture, wordDocument } from "./fixtures/office-files.js";
 import { existsSync } from "node:fs";
-import { mkdtemp, readdir, readFile, rm, truncate, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, truncate, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import test from "node:test";
+import { deflateSync } from "node:zlib";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { attachConversationFile, conversationAttachmentFile, forgetInstallationAttachments, keepReceivedFile, receivingAttachment, holdsConversationAttachment, readConversationAttachment } from "@molis-ai/molis-work-service-materials";
+import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
+import { localizeActionErrorResponse, releaseHomeTables } from "@molis-ai/molis-work-host-base";
+import { attachConversationFile, conversationAttachmentFile, forgetInstallationAttachments, keepReceivedFile, receivingAttachment, holdsConversationAttachment, readConversationAttachment, runMaterialWorker } from "@molis-ai/molis-work-service-materials";
 import { homeProjectOwners } from "@molis-ai/molis-work-app-local-host";
 import { attachedImages } from "@molis-ai/molis-work-service-agent-host/testing";
+import { writeNativePluginJsonResponse } from "../apps/local-host/dist/native-plugin-http.js";
+import { receiveFile } from "../apps/local-host/dist/received-file.js";
+import { responseAbortSignal } from "../apps/local-host/dist/web-entry-actions.js";
+import { createLocalArtifactHttp, type ArtifactHttpContext } from "../apps/local-host/dist/artifact-library-http.js";
 
 const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=", "base64");
 const upload = (file_name: string, bytes: Buffer) => ({ file_name, data_base64: bytes.toString("base64") });
@@ -283,4 +293,208 @@ test("S-conversation-attachments Word parsing survives elapsed time and caller c
   assert.equal(existsSync(join(blobs(home), digest)), false);
   assert.equal(holdsConversationAttachment(home, coding, { subject: { kind: "conversation_attachment", id: "ca_" + digest },
     pin: { mode: "current", read_revision: digest } }), false);
+}));
+
+/** A real FlateDecode PDF whose compressed bytes stay tiny (<=25 MiB) while its extracted text exceeds 25 MiB. */
+function compressedPdf(pages: readonly (readonly string[])[]): Buffer {
+  const parts: Buffer[] = [Buffer.from("%PDF-1.4\n", "latin1")];
+  const offsets: number[] = [];
+  let cursor = parts[0]!.length;
+  const pushObj = (id: number, body: Buffer | string) => {
+    offsets.push(cursor);
+    const head = Buffer.from(`${id} 0 obj\n`, "latin1"), tail = Buffer.from("\nendobj\n", "latin1");
+    const payload = typeof body === "string" ? Buffer.from(body, "latin1") : body;
+    parts.push(head, payload, tail);
+    cursor += head.length + payload.length + tail.length;
+  };
+  pushObj(1, "<< /Type /Catalog /Pages 2 0 R >>");
+  pushObj(2, `<< /Type /Pages /Kids [${pages.map((_, i) => `${4 + i * 2} 0 R`).join(" ")}] /Count ${pages.length} >>`);
+  pushObj(3, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+  pages.forEach((lines, i) => {
+    const pageId = 4 + i * 2, streamId = pageId + 1;
+    pushObj(pageId, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 1000000 1000000] /Resources << /Font << /F1 3 0 R >> >> /Contents ${streamId} 0 R >>`);
+    const ops = `BT /F1 1 Tf 1 999900 Td 2 TL\n${lines.map(line => `(${line}) Tj T*`).join("\n")}\nET`;
+    const compressed = deflateSync(Buffer.from(ops, "latin1"));
+    pushObj(streamId, Buffer.concat([Buffer.from(`<< /Length ${compressed.length} /Filter /FlateDecode >>\nstream\n`, "latin1"), compressed, Buffer.from("\nendstream", "latin1")]));
+  });
+  const xrefOffset = cursor;
+  const xref = `xref\n0 ${offsets.length + 1}\n0000000000 65535 f \n`
+    + offsets.map(n => `${String(n).padStart(10, "0")} 00000 n \n`).join("")
+    + `trailer\n<< /Size ${offsets.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
+  parts.push(Buffer.from(xref, "latin1"));
+  return Buffer.concat(parts);
+}
+
+test("L5-16 documentText enforces the 25 MiB inline_bytes cap for <=25 MiB PDF and Office files and omits pages[].text duplication in PDF worker", { timeout: 60_000 }, async () => inHome(async home => {
+  const limit = CONVERSATION_ATTACHMENT_LIMITS.inline_bytes;
+  // 1. <=25 MiB FlateDecode PDF expanding to >25 MiB text (short Tj tokens avoid pdfjs single-string lexer cap)
+  const chunk = "A".repeat(4096);
+  const pageLines = Array.from({ length: 256 }, () => chunk); // ~1 MiB per page
+  const densePdf = compressedPdf(Array.from({ length: 26 }, () => pageLines));
+  assert.ok(densePdf.length < limit, "compressed PDF stays well under 25 MiB inline limit");
+  const savedPdf = await attachConversationFile(home, coding, upload("dense.pdf", densePdf));
+  assert.deepEqual([savedPdf.text?.truncated, savedPdf.text?.coverage, savedPdf.text?.pages], [true, "partial", 26]);
+  assert.ok((savedPdf.text?.issues.length ?? 0) >= 1, "truncation issue recorded");
+  const pdfText = (await readConversationAttachment(home, coding, savedPdf.ref, { as: "text" })).text!;
+  assert.ok(Buffer.byteLength(pdfText) <= limit && Buffer.byteLength(pdfText) > 24 * 1024 * 1024);
+
+  // 2. <=25 MiB Office (.pptx) expanding to >25 MiB text (moderate entropy stays under 200:1 compression ratio guard)
+  const blocks: string[] = [];
+  for (let i = 0; i < 500_000; i++) {
+    const h = ((i * 2654435761) >>> 0).toString(36).padStart(7, "0");
+    blocks.push(`row${i.toString(36).padStart(6, "0")}x${h}y${((i * 2246822519) >>> 0).toString(36).padStart(7, "0")}z${((i * 3266489917) >>> 0).toString(36).padStart(7, "0")}w${h}p${h}q${h} `);
+  }
+  const bigOfficeText = blocks.join("");
+  assert.ok(Buffer.byteLength(bigOfficeText) > limit);
+  const densePptx = Buffer.from(pptx(bigOfficeText));
+  assert.ok(densePptx.length < limit, "compressed pptx stays under 25 MiB inline limit");
+  const savedOffice = await attachConversationFile(home, coding, upload("dense.pptx", densePptx));
+  assert.deepEqual([savedOffice.text?.truncated, savedOffice.text?.coverage], [true, "partial"]);
+  assert.ok((savedOffice.text?.issues.length ?? 0) >= 1, "office truncation issue recorded");
+  const officeText = (await readConversationAttachment(home, coding, savedOffice.ref, { as: "text" })).text!;
+  assert.ok(Buffer.byteLength(officeText) <= limit && Buffer.byteLength(officeText) > 24 * 1024 * 1024);
+
+  // 3. PDF worker includePages: false omits pages[].text while tracking processed_pages and incremental textBytes accurately
+  const raw = await runMaterialWorker<{ text: string; pages: unknown[]; coverage: { processed_pages: number; total_pages: number; truncated?: boolean; issues: unknown[] } }>(
+    "material-pdf-worker.js",
+    { bytes: new Uint8Array(pdf(["Alpha", "Beta", "Gamma"])), limits: { maxBytes: 1e6, maxCharacters: 1e6, maxTextBytes: 12, maxPages: 10 }, includePages: false },
+    {}, "PDF",
+  );
+  assert.deepEqual(raw.pages, []);
+  assert.equal(raw.coverage.total_pages, 3);
+  assert.equal(raw.coverage.processed_pages, 3);
+  assert.equal(raw.coverage.truncated, true);
+  assert.ok(Buffer.byteLength(raw.text) <= 12);
+  assert.equal(raw.text, "Alpha\n\nBeta");
+}));
+
+test("P2-8c receivingAttachment tracks swept state per Home in homeSlot and re-sweeps after releaseHomeTables", async () => inHome(async home => {
+  const dir = blobs(home);
+  const oldTime = new Date(Date.now() - 48 * 60 * 60 * 1000);
+  const first = await receivingAttachment(home);
+  await rm(first, { force: true });
+  const staleA = join(dir, ".incoming-stale-a");
+  await writeFile(staleA, "old");
+  await utimes(staleA, oldTime, oldTime);
+  // Already swept in this Host lifetime: second call does not re-sweep yet.
+  const second = await receivingAttachment(home);
+  await rm(second, { force: true });
+  assert.equal(existsSync(staleA), true);
+  // Host closes and drops its Home slots: next receivingAttachment sweeps stale files again.
+  releaseHomeTables(home);
+  const third = await receivingAttachment(home);
+  await rm(third, { force: true });
+  assert.equal(existsSync(staleA), false);
+}));
+
+test("P2-3b receiveFile drains chunked uploads over max_bytes for a 413 JSON response without leftover files, and honours abort signal", async () => inHome(async home => {
+  const max_bytes = 16 * 1024;
+  const server = createServer(async (req, res) => {
+    let incoming: string | undefined;
+    try {
+      incoming = await receivingAttachment(home);
+      await receiveFile(req, incoming, {
+        signal: responseAbortSignal(res),
+        max_bytes,
+        too_large: () => new ActionError("actions.input_too_large", "Attachment exceeds size limits", { text_key: "common.error.too-large" }),
+      });
+      writeNativePluginJsonResponse(res, { status: 200, body: { ok: true } });
+    } catch (error) {
+      const refusal = localizeActionErrorResponse(error);
+      writeNativePluginJsonResponse(res, refusal);
+    } finally {
+      if (incoming) await rm(incoming, { force: true });
+    }
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", () => resolve()));
+  const { port } = server.address() as { port: number };
+  try {
+    // 1. Chunked upload via http.request (no Content-Length) exceeding max_bytes receives 413 JSON cleanly
+    const chunkedAnswer = await new Promise<{ status: number; body: Record<string, unknown> }>((resolve, reject) => {
+      const sending = httpRequest({ host: "127.0.0.1", port, method: "POST", headers: { "transfer-encoding": "chunked" } }, answer => {
+        const chunks: Buffer[] = [];
+        answer.on("data", chunk => chunks.push(chunk as Buffer));
+        answer.on("end", () => resolve({ status: answer.statusCode ?? 0, body: JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown> }));
+      });
+      sending.on("error", reject);
+      sending.write(Buffer.alloc(max_bytes + 8192, 0x61));
+      sending.end();
+    });
+    assert.equal(chunkedAnswer.status, 413);
+    assert.equal(chunkedAnswer.body.code, "actions.input_too_large");
+
+    // 2. Streaming chunked fetch (ReadableStream, no Content-Length) exceeding max_bytes receives 413 JSON cleanly
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (let i = 0; i < 8; i++) controller.enqueue(new Uint8Array(4096).fill(0x62));
+        controller.close();
+      },
+    });
+    const fetchAnswer = await fetch(`http://127.0.0.1:${port}/`, { method: "POST", body: stream, duplex: "half" } as RequestInit);
+    assert.equal(fetchAnswer.status, 413);
+    assert.equal(((await fetchAnswer.json()) as Record<string, unknown>).code, "actions.input_too_large");
+
+    // Verify no .incoming-* files remain
+    const remaining = (await readdir(blobs(home))).filter(name => name.startsWith("."));
+    assert.deepEqual(remaining, []);
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+
+  // 3. Direct signal abort cleans up target file and preserves pre-existing EEXIST file
+  const abortTarget = join(home, "aborted.bin");
+  const controller = new AbortController();
+  const hanging = new Readable({ read() {} });
+  const pending = receiveFile(hanging, abortTarget, { signal: controller.signal });
+  hanging.push(Buffer.from("partial"));
+  controller.abort();
+  await assert.rejects(pending, { name: "AbortError" });
+  assert.equal(existsSync(abortTarget), false);
+
+  const existingTarget = join(home, "existing.bin");
+  await writeFile(existingTarget, "keep-me");
+  await assert.rejects(receiveFile(Readable.from([Buffer.from("new")]), existingTarget), { code: "EEXIST" });
+  assert.equal(await readFile(existingTarget, "utf8"), "keep-me");
+
+  // 4. artifact-library-http passes { signal } to receiveFile so client disconnect aborts upload before invoking offeredActions
+  let invoked = false;
+  let routeFinished!: () => void;
+  const done = new Promise<void>(resolve => { routeFinished = resolve; });
+  const handleArtifact = createLocalArtifactHttp();
+  const artifactServer = createServer(async (req, res) => {
+    try {
+      await handleArtifact(req, res, "/api/artifacts/import/original", {
+        projectId: "project-a",
+        routePrefix: "/projects/project-a",
+        projectTitle: "Project A",
+        homeDirectory: home,
+        controlToken: "tok",
+        pageCsp: "",
+        actions: {} as ArtifactHttpContext["actions"],
+        offeredActions: () => { invoked = true; throw new Error("must not invoke after abort"); },
+        openOriginal: async () => { throw new Error("unused"); },
+        typeFor: () => undefined,
+        readArtifactDisplay: async () => () => undefined,
+      });
+    } finally { routeFinished(); }
+  });
+  await new Promise<void>(resolve => artifactServer.listen(0, "127.0.0.1", () => resolve()));
+  const { port: artifactPort } = artifactServer.address() as { port: number };
+  try {
+    await new Promise<void>(resolve => {
+      const sending = httpRequest({
+        host: "127.0.0.1", port: artifactPort, method: "POST", path: "/api/artifacts/import/original",
+        headers: { "x-molis-work-filename": "report.bin", "transfer-encoding": "chunked" },
+      });
+      sending.on("error", () => {});
+      sending.write(Buffer.from("incomplete-body"), () => {
+        sending.destroy();
+        resolve();
+      });
+    });
+    await done;
+    assert.equal(invoked, false, "aborted upload must not reach offeredActions");
+  } finally {
+    await new Promise<void>(resolve => artifactServer.close(() => resolve()));
+  }
 }));

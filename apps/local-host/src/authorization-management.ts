@@ -440,6 +440,17 @@ function unattendedAuthorization(ports: AuthorizationManagementPorts, grant: Per
   };
 }
 
+/** The AI of one plugin may hand work to another without being asked (S-agent-handover): shown with the one that hands it out. */
+function handoverAuthorization(grant: PermissionGrantRecord): AuthorizationEntry {
+  const { subjectKey, subjectLabel, coverage } = grant, plugin = subjectLabel && "literal" in subjectLabel && subjectLabel.literal ? subjectLabel.literal : String(coverage?.to ?? grant.capability);
+  return {
+    owner: "plugin-handover", id: grant.grantId, expected: grant.grantId, project_id: grant.scope.kind === "partition" ? grant.scope.partitionId : null,
+    title: t.text("workbench.authorization.plugin-handover-to", { plugin }), actor: subjectKey.startsWith(PLUGIN_PREFIX) ? subjectKey.slice(PLUGIN_PREFIX.length) : ASSISTANT_PLUGIN_ID, scope: [plugin],
+    mode: "automatic", lifetime: "ongoing", expires_at: null, status: "active", source: personSource(grant), recent_use_at: null, changes: ["revoke"],
+  };
+}
+
+const handoverQuery = { capabilityPrefix: capability.handWork(""), effect: "allow" as const };
 const unattendedQuery = { capabilityPrefix: capability.runsByItself, effect: "allow" as const };
 const voiceQuery = { scopeKey: "home" as const, capabilityPrefix: capability.voiceTranscription, effect: "allow" as const };
 const unsandboxedQuery = { scopeKey: "home" as const, capabilityPrefix: capability.commandsWithoutSandbox, effect: "allow" as const };
@@ -549,6 +560,7 @@ async function listAuthorizations(ports: AuthorizationManagementPorts, filter: A
       ? (await service.listGrants(caller, voiceQuery)).items.filter(row => row.capability === capability.voiceTranscription).map(voiceTranscriptionAuthorization)
       : [],
     "unattended-work": async () => service ? (await service.listGrants(caller, unattendedQuery)).items.map(row => unattendedAuthorization(ports, row)) : [],
+    "plugin-handover": async () => service ? (await service.listGrants(caller, handoverQuery)).items.map(handoverAuthorization) : [],
   };
   const owners = AUTHORIZATION_OWNERS.filter(owner => !filter.owners?.length || filter.owners.includes(owner));
   const results = await Promise.allSettled(owners.map(owner => reads[owner]()));
@@ -596,16 +608,17 @@ async function authorizationDetail(ports: AuthorizationManagementPorts, key: Aut
     case "command":
     case "unsandboxed-commands":
     case "voice-transcription":
-    case "unattended-work": {
+    case "unattended-work":
+    case "plugin-handover": {
       const service = ports.host.permissions?.service;
       if (!service) throw missing();
       const query = key.owner === "command" ? { capabilityPrefix: "exec:cmd:", effect: "allow" as const }
         : key.owner === "unsandboxed-commands" ? unsandboxedQuery : key.owner === "voice-transcription" ? voiceQuery
-          : key.owner === "unattended-work" ? unattendedQuery : { scopeKey: "home" as const, capabilityPrefix: capability.operateSurface };
+          : key.owner === "unattended-work" ? unattendedQuery : key.owner === "plugin-handover" ? handoverQuery : { scopeKey: "home" as const, capabilityPrefix: capability.operateSurface };
       const grant = (await service.listGrants(caller, query)).items.find(row =>
         row.grantId === key.id
         && (key.owner === "command" || key.owner === "unsandboxed-commands" && row.capability === capability.commandsWithoutSandbox
-          || key.owner === "voice-transcription" && row.capability === capability.voiceTranscription || key.owner === "unattended-work"
+          || key.owner === "voice-transcription" && row.capability === capability.voiceTranscription || key.owner === "unattended-work" || key.owner === "plugin-handover"
           || row.capability === capability.operateSurface && row.subjectKey.startsWith(key.owner === "desktop-app" ? "desktop_app:" : "browser:")));
       if (!grant) throw missing();
       const recent = key.owner !== "command" && key.owner !== "desktop-app" ? undefined
@@ -613,7 +626,7 @@ async function authorizationDetail(ports: AuthorizationManagementPorts, key: Aut
       const current = key.owner === "desktop-app" ? desktopAppAuthorization(grant, recent)
         : key.owner === "browser" ? browserSiteAuthorization(grant)
           : key.owner === "unsandboxed-commands" ? unsandboxedCommandsAuthorization(grant) : key.owner === "voice-transcription" ? voiceTranscriptionAuthorization(grant)
-            : key.owner === "unattended-work" ? unattendedAuthorization(ports, grant)
+            : key.owner === "unattended-work" ? unattendedAuthorization(ports, grant) : key.owner === "plugin-handover" ? handoverAuthorization(grant)
             : commandAuthorization(grant, recent);
       if (!canManage(ports, current.project_id)) throw missing();
       const actorTitle = SELF_NAMED.has(key.owner) ? current.actor

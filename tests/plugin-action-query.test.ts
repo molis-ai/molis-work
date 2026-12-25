@@ -4,7 +4,7 @@ import test, { type TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PAGES_PLUGIN_ID, pagesActions as pagesPluginActions, pagesContentActions as pagesPluginContentActions } from "@molis-ai/molis-work-plugin-pages";
 import { openTestHome } from "./fixtures/test-home.js";
-import { queryProbe } from "./fixtures/action-query.js";
+import { queryProbe, registerRelay, relay } from "./fixtures/action-query.js";
 import { grantPartitionFixture } from "./fixtures/home-runtime.js";
 import { switchServicesTo } from "./fixtures/runtime-grants.js";
 
@@ -71,10 +71,14 @@ for (const missing of Object.keys(QUERY_REFUSALS) as Array<keyof typeof QUERY_RE
   test(`AQD-01 ${missing} refuses query delegation without delivering or storing content`, async t => {
     const probe = queryProbe(`query-${missing}`, "project", missing !== "source-declaration");
     const s = await setup(t, probe, missing !== "source-grant");
-    const caller = { ...s.caller, permissions: missing === "caller-permission" ? ["storage:private"] : s.caller.permissions,
-      allowed_actions: [{ ...probe.action, provider_id: probe.id }, ...(missing === "direct-ref" ? [] : [pagesContentActions.read]), ...(missing === "nested-ref" ? [] : [pagesActions.get])] };
+    // What is asked for goes through `pages.get` in its turn: only a target that does can be let through and still be refused.
+    t.after(registerRelay(s.host, s.project));
+    probe.target.current = relay;
+    const allowed = [{ ...probe.action, provider_id: probe.id }, ...(missing === "direct-ref" ? [] : [relay])];
+    const caller = { ...s.caller, permissions: missing === "caller-permission" ? ["storage:private"] : s.caller.permissions, allowed_actions: [...allowed, ...(missing === "nested-ref" ? [] : [pagesActions.get])] };
     await assert.rejects(s.read(caller), { code: QUERY_REFUSALS[missing] });
     assert.equal(probe.contexts.at(-1)!.services!.storage!.get("delivered"), null);
+    if (missing === "nested-ref") assert.match(JSON.stringify(await s.read({ ...caller, allowed_actions: [...allowed, pagesActions.get] })), /Actual Pages body/, "with the one behind it let through too, it is read");
   });
 }
 

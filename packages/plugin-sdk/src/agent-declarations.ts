@@ -1,7 +1,8 @@
 import {
-  CONVERSATION_FULL_AT, SUBMIT_RESULT_TOOL, SUBAGENT_HOST_TOOLS,
-  type AgentConversationDeclaration, type AgentManifest, type AgentRoleDeclaration, type AgentSubagentRoleDeclaration, type AgentSubagentsDeclaration,
+  CONVERSATION_FULL_AT, HELPER_ROLE_ID, SUBMIT_RESULT_TOOL,
+  type AgentConversationDeclaration, type AgentManifest, type AgentTakesWork, type AgentRoleDeclaration, type AgentSubagentRoleDeclaration, type AgentSubagentsDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { TAKEN_WORK_ACTION_PREFIX, workExecutorRoleOf } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDeclarationProblem, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { promptDeclarationProblems, type PromptDeclaration } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { AGENT_ROUNDS_ALONE } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
@@ -100,8 +101,29 @@ function conversationProblems(conversation: unknown, roles: ReadonlySet<string>,
     max_output_tokens: tokens,
     rounds_alone: whole(0, AGENT_ROUNDS_ALONE, `a whole number from 0 to ${AGENT_ROUNDS_ALONE}`),
     max_total_tokens: tokens,
+    takes_work: block({
+      role_ids: rule(value => Array.isArray(value) && value.length > 0 && new Set(value).size === value.length && value.every(role), "a list of this plugin's main roles (agent.roles), each once"),
+    } satisfies Record<keyof AgentTakesWork, FieldRule>),
   } satisfies Record<keyof AgentConversationDeclaration, FieldRule>;
   return block(fields)(conversation, "agent.conversation");
+}
+
+/**
+ * `agent.conversation.takes_work`: the platform answers the work-executor protocol for this plugin, so nothing of it is written here a second
+ * time, and what is done there is done under a permission the person sees when they install it.
+ */
+export function takesWorkProblems({ agent, actions, runtime }: Pick<PluginManifest, "agent" | "actions" | "runtime">, permissions: ReadonlySet<string>): string[] {
+  const takes: unknown = isRecord(agent?.conversation) ? agent.conversation.takes_work : undefined, at = "agent.conversation.takes_work";
+  if (!isRecord(takes)) return [];
+  const written = (Array.isArray(actions) ? actions : []).filter(item => isRecord(item?.action) && (workExecutorRoleOf(item.action) !== null || String(item.capability_id).startsWith(TAKEN_WORK_ACTION_PREFIX)));
+  // The protocol names a way of working by its role's id, and takes one that begins with a letter.
+  const roles = Array.isArray(agent?.roles) ? agent.roles.map(role => role.role_id) : [], taken = Array.isArray(takes.role_ids) ? takes.role_ids : roles;
+  return [
+    ...written.map(({ capability_id }) => `${at} has the platform answer the work-executor protocol, so ${capability_id} cannot be declared beside it: leave one of the two out`),
+    ...taken.filter(id => typeof id === "string" && roles.includes(id) && !/^[a-z].{0,63}$/u.test(id)).map(id => `${at}: role ${id} cannot take work under that id; it must begin with a letter and have at most 64`),
+    ...(permissions.has("agent:run") ? [] : [`${at} requires agent:run permission`]),
+    ...(runtime?.scope === "home" ? [`${at} needs a plugin that runs in a project: leave out runtime.scope`] : []),
+  ];
 }
 
 /** A role may only name `agent` prompts the Manifest declares. */
@@ -157,7 +179,7 @@ function reviewRoles(agent: AgentManifest, promptIds: ReadonlySet<string>): Revi
       continue;
     }
     ids.add(role.role_id);
-    problems.push(...agentRoleProblems(agent, role, promptIds));
+    problems.push(...agentRoleProblems(role, promptIds));
     if (role.subagent_workspaces === "required") {
       if (role.execution !== undefined && role.execution !== "read-only") {
         problems.push(`Agent 角色 ${role.role_id} 要求独立子目录时必须是只读父角色`);
@@ -169,7 +191,7 @@ function reviewRoles(agent: AgentManifest, promptIds: ReadonlySet<string>): Revi
 }
 
 /** One role that passed the identity check: its execution, tools and prompts. */
-function agentRoleProblems(agent: AgentManifest, role: AgentRoleDeclaration, promptIds: ReadonlySet<string>): string[] {
+function agentRoleProblems(role: AgentRoleDeclaration, promptIds: ReadonlySet<string>): string[] {
   const problems: string[] = [];
   if (Boolean(role.host_tools?.includes(SUBMIT_RESULT_TOOL)) !== (role.result_schema !== undefined)
     || (role.result_schema !== undefined && role.result_schema?.type !== "object")) {
@@ -184,9 +206,6 @@ function agentRoleProblems(agent: AgentManifest, role: AgentRoleDeclaration, pro
   }
   if (role.execution !== undefined && role.execution !== "read-only" && role.execution !== "text-edit" && role.execution !== "operate") {
     problems.push(`Agent 角色 ${role.role_id} 的执行方式无效`);
-  }
-  if (role.host_tools?.some(tool => (SUBAGENT_HOST_TOOLS as readonly string[]).includes(tool)) && !agent.subagents?.parent_role_ids.includes(role.role_id)) {
-    problems.push(`Agent 角色 ${role.role_id} 没有声明子角色，不能持有分派子任务的工具`);
   }
   // A role must resolve to at least one prompt: either the ones it names, or
   // — for a role that names none — a prompt sharing its id. A role running
@@ -242,7 +261,8 @@ function agentSubagentProblems(
   }
   const childRoles = new Set<string>();
   for (const child of subagents.roles ?? []) {
-    if (!validToken(child.role_id)) {
+    // The platform's own helper has its name for good; a plugin's child cannot stand in for it.
+    if (!validToken(child.role_id) || child.role_id === HELPER_ROLE_ID) {
       problems.push("子 Agent 角色声明不合法");
       continue;
     }

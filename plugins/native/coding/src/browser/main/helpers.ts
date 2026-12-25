@@ -1,7 +1,7 @@
 import type { Page } from "./page.js";
 import { t as uiText, escapeHtml, fileKindExtension, format, icon, renderAlert, renderBadge, type MwButtonOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isAbort, pluginRequest } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { type StatusMessage, showFailure, el, type Lifetime, type ReceiptLinks, type ShowReviews } from "../dom.js";
+import { type StatusMessage, showFailure, el, type Lifetime, type ShowReviews } from "../dom.js";
 import type { RunView, McpServer, SkillChoice } from "./shapes.js";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { BUILTIN_METHOD_WORDS } from "../../words.js";
@@ -19,6 +19,26 @@ export function draftKey(page: Page, id: string): string {
 /** Puts the cursor in the composer (or in `node`, when one is given). */
 export function toInput(page: Page, node?: HTMLElement | null) {
   (node || page.input).focus({ preventScroll: true });
+}
+
+/** Over once there is a hand on this page: what the person does here next is theirs. A modifier alone (switching windows) does nothing here. */
+export function untilHand({ lifetime }: Page): AbortController {
+  const over = new AbortController(), options = { capture: true, signal: over.signal };
+  lifetime.listen(document, "pointerdown", () => over.abort(), options);
+  lifetime.listen(document, "keydown", event => { if (!["Alt", "Control", "Meta", "Shift"].includes((event as KeyboardEvent).key)) over.abort(); }, options);
+  return over;
+}
+
+/**
+ * Puts the keyboard on what `find` gives, once this page has it. A press in the right column is told here before the browser has brought
+ * the keyboard over, and that arrival clears whatever was focused before it. A hand on this page first keeps what it chose.
+ */
+export function focusWhenHere(page: Page, find: () => HTMLElement | null | undefined) {
+  const { lifetime, s } = page, place = () => find()?.focus({ preventScroll: true });
+  s.keyboardDue?.abort();
+  if (document.hasFocus()) { place(); return; }
+  const due = s.keyboardDue = untilHand(page);
+  lifetime.listen(window, "focus", () => { due.abort(); place(); }, { signal: due.signal });
 }
 
 /** A round's state as the ring of the state mark draws it. */
@@ -60,7 +80,7 @@ export function holdPlace(page: Page, change: () => void): void {
 }
 
 /** Draws the Host's review cards for some rounds in a container, for as long as the session stays on show. */
-export function showReviews(page: Page, container: Element, refs: readonly { readonly run_id: string }[], sessionId?: string | null, workspaceId?: string | null, scope?: { readonly runSession: string; readonly limit: number }) {
+export function showReviews(page: Page, container: Element, refs: readonly { readonly run_id: string }[], sessionId?: string | null, workspaceId?: string | null, scope?: { readonly runSession?: string; readonly limit: number }) {
   return page.host.showReviews?.(container, refs, sessionId, workspaceId, scope, { lifetime: page.lifetime, signal: page.s.viewSignal });
 }
 
@@ -254,7 +274,7 @@ const extension = (path: string): string => fileKindExtension(path);
 
 // Merged from browser/main/composer-state.ts
 /** The way of working a round's role came from; a parallel round's is left out, its assignments being chosen anew each time. */
-export const INTENT_BY_ROLE: Readonly<Record<string, string>> = { builder: "execute", writer: "edit", reader: "discuss", reviewer: "review", planner: "plan", coordinator: "collaborate" };
+export const INTENT_BY_ROLE: Readonly<Record<string, string>> = { builder: "execute", writer: "edit", reader: "discuss", reviewer: "review", planner: "plan" };
 
 /** The ways of working whose round changes nothing, with what the empty box then asks for; never inferred from the words sent. */
 const READ_ONLY_PROMPTS: Readonly<Record<string, string>> = {
@@ -424,11 +444,14 @@ export function openMethods(page: Page) {
 
 // Merged from browser/main/host.ts
 /** What the workbench's shared receipt draws (`host.receipts`, the same as the Assistant's). */
-export interface HostReceipts extends ReceiptLinks {
+export interface HostReceipts {
   line(owner: Element, turn: unknown, round?: unknown, act?: ReceiptActions): HTMLElement | null;
   tray(owner: Element, queued: readonly unknown[] | undefined, round?: unknown, act?: Pick<ReceiptActions, "withdraw">): HTMLElement | null;
   /** The words for a plan step's state, the same everywhere a step is shown. */
   step(state: string): string;
+  /** The person's words that one reply of a round was made on reading, as the conversation shows them. */
+  source(owner: Element, runId: string, readBy: string): { readonly text: string; open(): void } | undefined;
+  redraw(owner: Element): void;
 }
 
 /** A card made interactive by the Host (the shared question card): what it holds, and how to close it. */

@@ -172,6 +172,12 @@ export type AgentRunControl =
    */
   | AgentAnswerControl;
 
+/**
+ * What the caller of `agent.run.control` may ask beside: the answer it gave was kept, for the round that asked had ended with its question open. The
+ * platform starts the next round with it, as the one that asked was started, or as the role chosen since. Nobody else starts anything.
+ */
+export type AgentKeptAnswerControl = { kind: "take-up"; pending_id: string };
+
 export type AgentTurnKind = "user" | "assistant" | "system" | "notice";
 
 /** Notices another session's input or a subtask stood for: every page that shows a conversation words these. */
@@ -321,6 +327,8 @@ export interface AgentToolActivity {
   provider_id?: string;
   /** The capability of a capability step, for people. Absent when nothing by that identity was there to call. */
   capability?: AgentCapabilityWords;
+  /** The object a capability step was asked to act on (`actionInputSubject`), kept by the platform for one that was declined or failed too. */
+  subject?: { readonly kind: string; readonly id: string };
   /** Safe target summary (path, command, query). Never raw credentials. */
   target: string;
   /** The round used its desktop surface for this activity. */
@@ -597,6 +605,27 @@ export interface AgentSessionView {
   queued_inputs?: import("./agent-inputs.js").AgentQueuedInput[];
 }
 
+/**
+ * A conversation's rounds as one run of messages, oldest first. What the person told it is theirs, once, also when later rounds go on from those
+ * words. What a round was handed otherwise is said by nobody in it (`notice`), also where nothing says whose words they are: only the record of
+ * the person's own (`original_input`) makes words theirs. A round it went on with by itself opens with neither.
+ */
+export function agentRoundMessages(rounds: readonly AgentRunView[]): Array<AgentTurnView & { run: AgentRunRef }> {
+  const said = new Set<string>();
+  return rounds.flatMap(round => {
+    const opening = round.turns.find(turn => turn.kind === "user" && !turn.steer), { original_input: given, frozen } = round;
+    return round.turns.flatMap((turn): Array<AgentTurnView & { run: AgentRunRef }> => {
+      const at = { ...turn, turn_id: `${round.ref.run_id}:${turn.turn_id}`, run: round.ref };
+      if (turn.kind === "system") return [];
+      if (turn !== opening) return [turn.steer?.original ? { ...at, text: turn.steer.original.text } : at];
+      if (!given) return frozen.continued_from ? [] : [{ ...at, kind: "notice" }];
+      if (said.has(given.ref.input_id)) return [];
+      said.add(given.ref.input_id);
+      return [{ ...at, kind: given.written_by === "person" ? "user" : "notice", text: given.text }];
+    });
+  });
+}
+
 /** Where a session stands, without its rounds: enough for a directory of many sessions. */
 export interface AgentSessionStatus {
   session_id: string;
@@ -608,3 +637,18 @@ export interface AgentSessionStatus {
   /** Unfinished steps on the session's latest unfinished plan graph, by who holds them; absent when there are none. */
   steps?: { mine: number; subtasks: number; unowned: number };
 }
+
+/** One of a plugin's own conversations in the list of them. `state`: where the whole of it stands (`WORK_EXECUTOR_SESSION_STATES`), not only its latest round. */
+export interface AgentSessionListed {
+  session_id: string;
+  title: string;
+  /** Null when this one could not be read: `error` says why. It is there all the same. */
+  state: import("../platform/work-schedule-types.js").WorkExecutorSessionState | null;
+  error?: string;
+  /** When anything of it was last saved. */
+  changed_at: string;
+  /** The person put it away. */
+  archived?: true;
+}
+/** The newest change first. `incomplete`: records on this computer could not be read, and one of the caller's may be among them; never told as if there were none. */
+export interface AgentSessionList { sessions: AgentSessionListed[]; incomplete?: true }

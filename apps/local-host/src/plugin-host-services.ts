@@ -5,6 +5,7 @@ import { installHostUiText, pluginDisplayName } from "./ui-text-provider.js";
 import { savedHistoryFor } from "./configured-text-port.js";
 import { PROLOGUE_RUNTIME_ID, savedAgentHistoryView, readSavedAgentHistory } from "@molis-ai/molis-work-service-agent-host";
 import { pluginInteraction } from "./plugin-agent-service.js";
+import { pluginWorkAnswers } from "./plugin-work-answers.js";
 import { pluginNotificationsFor } from "./notifications/plugins.js";
 import { pluginInstallationsFor } from "./installed-stage-identity.js";
 import { pluginProjectsFor } from "./plugin-local-tools-service.js";
@@ -25,6 +26,7 @@ import {
   createPluginInputsClient,
   createPluginOutputsClient,
   currentPluginInvocation,
+  workBehind,
   inPluginInstance,
   isFrozenRegisteredManifest,
   type StoppedServiceCalls,
@@ -32,7 +34,7 @@ import {
 import { createPluginUiClient } from "@molis-ai/molis-work-ui-host";
 import { commandFromPluginPage, isRoutedControl, pluginHostActions } from "./plugin-actions-client.js";
 import { heldPermissions, issuePluginCaller } from "./plugin-callers.js";
-import { isPluginRaised, outsidePluginAction, platformClient, platformRefusal, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
+import { isPluginRaised, outsidePluginAction, platformClient, platformRefusal, type PluginHostAnswers, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { openPartitionPluginDatabase, type OpenedPluginDatabase } from "./plugin-home-database-client.js";
 import { pluginAttentionFor, pluginContextLedgerFor } from "./plugin-attention-service.js";
 import { homePermissionServiceNow, pluginAgentRuntime } from "./home-side.js";
@@ -75,6 +77,8 @@ export interface HostSession {
   runJob<T>(job: string, work: (control: PluginJobControl) => Promise<T>): Promise<T>;
   /** The platform's own start of a session's next round, for a plugin that brings no `onContinue`; called in the job `runJob` runs. */
   goOn(session: PluginContinuation, control: PluginJobControl): Promise<AgentContinuationStartAnswer>;
+  /** What the platform answers in this plugin's name (`plugin-work-answers.ts`); none for one that declares nothing of the kind. */
+  answers(): PluginHostAnswers | undefined;
   /** The plugin runs: what its Agent sessions left waiting for it goes on. */
   resumeAgents(): void;
   stopProjectJobs(projectId: string): Promise<void>;
@@ -111,7 +115,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
         const caller = currentPluginInvocation()?.caller;
         const { objects, ...target } = said ?? {};
         if (live) pages.events.invalidate(live.owner, target, commandFromPluginPage(caller ?? {}, context.plugin_id)?.origin_page);
-        if (options.project_id && target.subjects?.length && objects !== "same") partitionObjectsChanged(options.home.directory, options.project_id, context.plugin_id, target.subjects, caller, { gone: objects === "gone" });
+        if (options.project_id && target.subjects?.length && objects !== "same") partitionObjectsChanged(options.home.directory, options.project_id, context.plugin_id, target.subjects, workBehind(caller), { gone: objects === "gone" });
       }
     }, active: () => active });
   let disposeArtifacts = () => {};
@@ -214,6 +218,8 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
         if (!agents) throw new ActionError("actions.plugin_unavailable", "Plugin has no Agent to go on with", { text_key: "common.error.plugin-unavailable" });
         return agents.goOn(pluginCaller, session, control);
       },
+      answers: () => options.home && options.project_id ? pluginWorkAnswers({ homeDirectory: options.home.directory, manifest, caller: pluginCaller,
+        actions: () => hosted.services?.actions, agents: () => pluginAgentRuntime(options.home!) }) : undefined,
       resumeAgents: () => {
         if (options.home && manifest.agent && pluginCaller.project_id) pluginAgentRuntime(options.home)?.resumeAgents(pluginCaller);
       },
@@ -278,7 +284,7 @@ function buildSessionParts(input: {
     localTools: pluginLocalToolsFor(definition, context, assertActive),
     materials: pluginMaterialsFor(options.home, definition, context, assertActive, options.project_id), connections: pluginConnectionsFor(options.home, definition, context, assertActive),
     sourcePull: pluginSourcePullFor(definition, context, assertActive, options.projectLibrary?.db,
-      { partitionId: options.project_id, ...(options.sourcePullFetch ? { fetch: options.sourcePullFetch } : {}), ...(options.sourcePullGit ? { git: options.sourcePullGit } : {}), ...(options.sourcePullIntegrations ? { integrations: options.sourcePullIntegrations } : {}), ...(options.home ? { home: options.home.directory } : {}) }),
+      { partitionId: options.project_id, ...(ownerFiles ? { filesBase: ownerFiles.base } : {}), ...(options.sourcePullFetch ? { fetch: options.sourcePullFetch } : {}), ...(options.sourcePullGit ? { git: options.sourcePullGit } : {}), ...(options.sourcePullIntegrations ? { integrations: options.sourcePullIntegrations } : {}), ...(options.home ? { home: options.home.directory } : {}) }),
     evidence: pluginEvidenceFor(context, options.project_id, options.home?.directory, assertActive),
     background: hasPluginBackground(definition) ? background?.client : undefined, directory: directory?.client, terminal: terminal?.client, vcs: vcs?.client,
     // Person-reviewed operations of the plugin's own declared kinds (batch 109-2, S-50). An approved execution gets the writing executor

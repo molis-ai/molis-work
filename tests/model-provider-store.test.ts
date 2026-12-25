@@ -61,7 +61,7 @@ test("一家服务怎么读请求，只对试过的那个地址和格式算数�
       item.store.upsert({ provider_id: "one", display_name: "One", base_url, api_format, models: [{ model_id: "example", enabled: true }], credential_ref: REF });
       return item.store.resolveConfiguration({ provider_id: "one" })?.wire;
     };
-    const known = { late_instructions: true, replay_reasoning: true };
+    const known = { replay_reasoning: true };
     assert.deepEqual(wireOf("https://api.deepseek.com", "openai-chat-completions"), known);
     assert.deepEqual(wireOf("https://api.deepseek.com/", "openai-chat-completions"), known);
     assert.deepEqual(wireOf("https://api.deepseek.com/v1", "openai-chat-completions"), known);

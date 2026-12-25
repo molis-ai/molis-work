@@ -153,8 +153,8 @@ test("CUI-17: a free-text question never takes the chat draft, Enter sends a sup
     const round = view.rounds.at(-1)!, question = round.awaiting_input[0]!;
     assert.deepEqual(round.activity.map(item => [item.verb, item.state]), [["ask", "started"]]);
     await browser.waitFor("document.querySelector('[data-assistant-thread] [data-question]')?.checkVisibility()");
-    const steps = "document.querySelector('[data-assistant-thread] .assistant-steps[data-state]')";
-    assert.equal(await browser.evaluate(`${steps}?.checkVisibility()`), false, "the pending question is already on its card");
+    const line = "document.querySelector('[data-assistant-thread] .mw-process')", steps = line + ".querySelector('details')";
+    assert.deepEqual(await browser.evaluate(`[${line}.dataset.state, ${line}.querySelector(".mw-process__line").innerText.includes(${JSON.stringify("在工作台首页")})]`), ["waiting", false], "the line says who is waited for; what is asked is on its card");
     behavior.replyText = "已记录两名同事遇到的切换问题。";
     assert.equal(await browser.evaluate(field + ".value"), "补充，影响两名同事");
     assert.equal(await browser.evaluate("document.querySelector('[data-assistant-answer]')"), null);
@@ -182,13 +182,13 @@ test("CUI-17: a free-text question never takes the chat draft, Enter sends a sup
     const result = await waitWork(browser, id, v => v.work.state === "completed");
     assert.ok(result.queued_inputs?.some(item => item.key === "send." + posts[2]!.request_id && item.text === "下一轮再做回归测试"));
     assert.equal(result.rounds[0]!.activity.find(step => step.verb === "ask")?.answer, reply);
-    await browser.waitFor(`${steps}?.checkVisibility() && ${steps}.innerText.includes("在工作台首页切换标签时，编辑内容消失了")`);
+    await browser.waitFor(`${line}?.dataset.state === "ended" && ${line}.querySelector(".mw-process__line").innerText.includes("问了你 1 个问题")`);
     await browser.command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: false }, browser.sessionId);
     await browser.evaluate(`${steps}.querySelector("summary").focus()`);
     await key(browser, "Enter");
     await browser.waitFor(`${steps}.open`);
     const visible = await browser.evaluate<{ content: string; clipped: boolean }>(`(() => {
-      const node = ${steps}.querySelector(".assistant-step-slot > span");
+      const node = ${steps}.querySelector(".mw-process__step > span");
       return { content: node.innerText, clipped: node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight };
     })()`);
     assert.equal(visible.clipped, false);

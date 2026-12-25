@@ -1,10 +1,13 @@
 import { objectLinkAt } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
+import { sceneIdOf } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import type { BlueprintAdoptionApplyResult, BlueprintAdoptionPreviewResult, BlueprintAdoptionTarget, BlueprintAdoptionUndoResult, BlueprintApplyStep, BlueprintLibraryResult } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { readEventStream } from "../browser-utils.js";
-import { ONBOARDING_ADOPTING_PREFIX, keepFirstTask } from "../first-task.js";
+import { ONBOARDING_ADOPTING_PREFIX, forgetFirstTask, keepFirstTask, keepOpening, readFirstTask } from "../first-task.js";
 import type { AskHost, Pack } from "./ask.js";
+import { createSetups } from "./setups.js";
+import { openingWith } from "../../setup-parts.js";
 import { heldOf } from "./materials.js";
 import { say, type Render } from "./parts.js";
 import { chosenParts, documentsKeeper, folderTaker, keptDrafts, type Adopting, type PlanHost } from "./plan.js";
@@ -45,12 +48,12 @@ export function createFlow(host: FlowHost) {
   const running = () => { const round = lastRound(talk); return Boolean(round && !isTerminalAgentPhase(round.phase) && !questionOf(talk)); };
   const proposal = () => journeyOf().arrangement?.proposal ?? null;
   /** Each proposal is one of its own, also one that names the same scene again: the change that made it tells them apart. */
-  const proposalAt = () => { const at = proposal()?.source; return !at ? "" : [at.kind === "draft" ? at.draft_id + "@" + at.revision : at.plugin_id, journeyOf().arrangement?.replaced?.change_id].join("#"); };
+  const proposalAt = () => { const at = proposal()?.source; return !at ? "" : [at.kind === "draft" ? at.draft_id + "@" + at.revision : sceneIdOf(at), journeyOf().arrangement?.replaced?.change_id].join("#"); };
   /** Which plan it is: another one starts from what it says itself, the same one keeps what the person changed in it. */
-  const planAt = () => journeyOf().pick ? "pack:" + journeyOf().pick!.plugin_id : proposalAt();
-  const pack = () => packs.find(one => one.source.plugin_id === journeyOf().pick?.plugin_id);
+  const planAt = () => journeyOf().pick ? "pack:" + journeyOf().pick!.scene_id : proposalAt();
+  const pack = () => packs.find(one => sceneIdOf(one.source) === journeyOf().pick?.scene_id);
   /** The ready-made scene the plan is of: the one the person picked, or the one the Assistant proposed as it is. */
-  const scene = () => { const source = proposal()?.source; return journeyOf().pick ? pack() : source?.kind === "package" ? packs.find(one => one.source.plugin_id === source.plugin_id) : undefined; };
+  const scene = () => { const source = proposal()?.source; return journeyOf().pick ? pack() : source && source.kind !== "draft" ? packs.find(one => sceneIdOf(one.source) === sceneIdOf(source)) : undefined; };
   /** Where a new space goes: where the person said, naming a new project included, or where the scene in the plan says as long as they did not. */
   const personal = () => !selection.existing() && (choices.personal ?? (!page.title && scene()?.place === "personal"));
   /** The person took this plugin out of the plan. */
@@ -191,7 +194,7 @@ export function createFlow(host: FlowHost) {
   async function choosePack(id: string) {
     const open = await reopen();
     if (!open) return;
-    journeyOf().pick = { plugin_id: id }; page.error = ""; planned = ""; choices.personal = null; choices.left.clear(); replies.clear();
+    journeyOf().pick = { scene_id: id }; page.error = ""; planned = ""; choices.personal = null; choices.left.clear(); replies.clear();
     await saves.save();
     if (asking()) { page.at = "talk"; return; }
     if (selection.picked().length) await toMaterials(); else await openPlan();
@@ -314,13 +317,13 @@ export function createFlow(host: FlowHost) {
         await readPreview().catch(() => { /* The first refusal is the one that is said. */ });
         throw error;
       }
-      putFirstTask();
+      putFirstTask(); putOpening();
     }
     setting("materials", new Map(adopted.steps.map(step => [step.part_id, step]))); render();
     const planHost = { ...host, choices, preview: () => preview, packs: () => packs, space: () => space, words: wordsOf, adopting: () => adopting, firstTask, title, usesFolder, planAhead, personal } satisfies PlanHost, take = preview ? folderTaker(planHost) : "", keeper = documentsKeeper(planHost);
     if (leaving) void goOnceTaken();
     const done = await api<Journey>(requests.endpoint("adopt"), { adoption_id: adopted.adoption_id, keep: keptDrafts(planHost), ...(personal() ? { space: PERSONAL_SPACE_PROJECT_ID } : {}),
-      ...(keeper ? { documents_taker: keeper.plugin_id } : {}), ...(take ? { take } : {}) }).catch(error => { page.error = keepFailure(error); return null; });
+      ...(keeper ? { documents_taker: keeper.plugin_id } : {}), ...(take ? { take, first_task: firstTask().trim() } : {}) }).catch(error => { page.error = keepFailure(error); return null; });
     if (done) selection.journey = { ...done, project_title: journeyOf().project_title };
     setting(done?.phase === "complete" ? "done" : "failed");
     if (done?.phase !== "complete") return;
@@ -346,10 +349,26 @@ export function createFlow(host: FlowHost) {
   }
   /** The space this round set up: what the adoption answered, or the round's own once the Host has filed it there. */
   const landing = () => { const target = adopted?.target ?? made?.target; return !target ? journeyOf().project_id : target.kind === "project" ? target.project_id : PERSONAL_SPACE_PROJECT_ID; };
-  function putFirstTask() { const task = page.tidy ? "" : firstTask().trim(); if (task) keepFirstTask(landing(), task); }
+  /** Once a plugin has the code folder, it has the first task too, in its own box: that is the page the person lands on. */
+  const handedOver = () => { const { adoption, take_result: result } = journeyOf(); return Boolean(adoption?.take && result && !result.not_taken); };
+  /** How a saved setup stood, for a project made with it: the workbench lays its panes out so the first time it opens. */
+  function putOpening() {
+    const { opening } = scene() ?? {}, target = adopted?.target;
+    if (!opening || selection.existing() || target?.kind !== "project") return;
+    const stands = openingWith(opening, plugin => !leftOut(plugin));
+    if (stands) keepOpening(target.project_id, stands);
+  }
+  function putFirstTask() {
+    const task = page.tidy ? "" : firstTask().trim();
+    if (handedOver()) forgetFirstTask();
+    else if (task) keepFirstTask(landing(), task);
+  }
   function land() {
-    const journey = journeyOf(), home = inProject(landing()) + "/";
     if (adopting.state !== "undone") putFirstTask();
+    goIn();
+  }
+  function goIn() {
+    const journey = journeyOf(), home = inProject(landing()) + "/";
     const take = journey.adoption?.take, opened = journey.take_result?.open;
     location.assign(take && !journey.take_result?.not_taken ? objectLinkAt(home.slice(0, -1), opened ? { surface: take.surface, id: opened.item_id, title: opened.title } : { surface: take.surface }) : home);
   }
@@ -377,6 +396,9 @@ export function createFlow(host: FlowHost) {
     history.replaceState(null, "", url);
     page.error = ""; page.at = "ask";
   }
+  // A project the person has knows which scenes it already holds.
+  const readPacks = async () => { packs = (await api<BlueprintLibraryResult>((selection.existing() ? inProject(journeyOf().project_id) : "") + "/api/blueprints/library")).packs; };
+  const setups = createSetups({ page, render, packs: () => packs, readPacks, words: wordsOf });
   async function load() {
     const { params } = requests;
     page.tidy = params.has("tidy"); page.title = (params.get("name") ?? "").trim();
@@ -386,9 +408,9 @@ export function createFlow(host: FlowHost) {
       const id = params.get("journey");
       if (id) selection.journey = await requests.readJourney(id); else await start();
       const journey = journeyOf();
-      // A project the person has knows which scenes it already holds.
-      packs = (await api<BlueprintLibraryResult>((journey.existing ? inProject(journey.project_id) : "") + "/api/blueprints/library")).packs;
-      if (journey.phase === "complete") { location.assign(inProject(journey.project_id) + "/"); return; }
+      await readPacks();
+      // Loaded again once it was done: what was kept of the first task stands, with the person's own words, unless the plugin has it.
+      if (journey.phase === "complete") { if (handedOver() && readFirstTask(landing())) forgetFirstTask(); goIn(); return; }
       if (journey.requires_reselection) await start();
       if (journeyOf().phase === "selecting") {
         journeyOf().sources = sources.kinds.map(kind => journeyOf().sources.find(source => source.kind === kind) ?? { kind, selected: false, days: 30 });
@@ -498,7 +520,7 @@ export function createFlow(host: FlowHost) {
     decide: async () => { page.decide = true; await settle(journeyOf().phase); },
     where: async () => { choices.personal = !personal(); await showPlan(); },
     waiting: () => sending || awaited() || running(),
-    asking, usesFolder, planAhead, personal, packAsks: () => Boolean(packAsks()),
+    setups, asking, usesFolder, planAhead, personal, packAsks: () => Boolean(packAsks()),
     // One this space already holds is not offered again.
     packs: () => packs.filter(one => !one.in_use), space: () => space, talk: () => talk, preview: () => preview, adopting: () => adopting, replies, firstTask, title, words: wordsOf,
   };

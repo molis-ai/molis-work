@@ -320,7 +320,9 @@ export function deliveryNoteHtml(note: DeliveryNote, say: (text: string, values?
   };
   const recorded = note.supplements.map(one => line(supplement(one), esc(say(FACT[one.state])),
     ...one.about ? [esc(say("workbench.assistant-delivery.corrects", { target: one.about.text === null ? say("workbench.assistant-delivery.earlier-one") : quoted(one.about.text) }))] : [],
-    ...one.questions.map(question => esc(say("workbench.assistant-delivery.question-about", { state: say(QUESTION[question.state]) })))));
+    ...one.questions.map(question => esc(say("workbench.assistant-delivery.question-about", { state: say(QUESTION[question.state]) }))))
+    // The page says here what the receipt under the message says: which step it added (`InputReceipts.added`).
+    + `<span data-input-added="${esc(one.id)}"></span>`);
   const missing = [
     ...note.supplements.filter(one => one.state !== "read" && one.state !== "withdrawn").map(one => line(supplement(one), esc(say(FACT[one.state])))),
     ...note.supplements.flatMap(one => one.questions.filter(question => question.state === "open" || question.state === "unresolved")
@@ -382,12 +384,13 @@ function cardOutcome<Word>(view: AssistantWorkView, say: NextStepSay<Word>): Nex
   return cardOutcomeSteps(view.cards, last?.started_at ?? "", say);
 }
 
-/** Result edges belong to the work. A failed round offers a retry instead. */
+/** What the latest round made, by its own record: what an earlier one made stays under that one (decision 120). A failed round offers a retry instead. */
 function roundOutcome<Word>(view: AssistantWorkView, say: NextStepSay<Word>): NextStep<Word>[] {
   const last = view.rounds.at(-1);
   if (last?.phase === "failed") return [{ id: "retry", label: say("workbench.assistant-outcome.try-the-same-words-again"), source: last.text }];
   if (last?.phase !== "completed") return [];
-  return view.objects.filter(object => object.relation === "result" && isOpenable(object)).slice(0, OUTCOME_STEPS)
+  const made = new Set(last.made?.map(item => JSON.stringify([item.subject.kind, item.subject.id])));
+  return view.objects.filter(object => object.relation === "result" && isOpenable(object) && made.has(JSON.stringify([object.subject.kind, object.subject.id]))).slice(0, OUTCOME_STEPS)
     .map((object, index) => ({ id: `open:${object.subject.kind}:${object.subject.id}`, label: say("workbench.assistant-outcome.open-title", { title: object.title }), source: say("workbench.works-client.work-result"),
       ...(index ? { primary: false } : {}) }));
 }

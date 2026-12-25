@@ -954,8 +954,10 @@
     "workbench.catalog-board.ex.ix-cap-op-unknown": "操作卡 · 结果未知，只能核对",
     "workbench.catalog-board.ex.ix-cap-opt-multi": "选项组 · 短选项多选",
     "workbench.catalog-board.ex.ix-cap-opt-rich": "选项组 · 带说明与推荐",
+    "workbench.catalog-board.ex.ix-cap-q-answers": "问卷 · 每题都有答案，一题一行，点答案就地改",
     "workbench.catalog-board.ex.ix-cap-q-done": "问卷 · 已交回",
     "workbench.catalog-board.ex.ix-cap-q-expired": "问卷 · 已过期，草稿保留",
+    "workbench.catalog-board.ex.ix-cap-q-long": "问卷 · 题目是一整句话",
     "workbench.catalog-board.ex.ix-cap-q-open": "问卷 · 待答，带错误与冲突确认",
     "workbench.catalog-board.ex.ix-composer-continue": "继续说…",
     "workbench.catalog-board.ex.ix-composer-target": "补充到问卷",
@@ -1013,6 +1015,12 @@
     "workbench.catalog-board.ex.ix-q-kicker-done": "已交回 · 7 项回答",
     "workbench.catalog-board.ex.ix-q-kicker-open": "需要你补充 · 7 项",
     "workbench.catalog-board.ex.ix-q-title": "把这次复盘安排好",
+    "workbench.catalog-board.ex.ix-ql-kicker": "需要你补充 · 3 项",
+    "workbench.catalog-board.ex.ix-ql-origin": "这个仓库没有配置任何远程（`git config --list` 里没有 remote.origin.url，工作区里也搜不到任何仓库地址）。请给我 origin 的地址：",
+    "workbench.catalog-board.ex.ix-ql-push": "地址配好之后，要不要马上把当前分支推送到远程，并在推送完成后开一个草稿 PR？",
+    "workbench.catalog-board.ex.ix-ql-push-later": "先只配置地址",
+    "workbench.catalog-board.ex.ix-ql-push-now": "马上推送并开草稿 PR",
+    "workbench.catalog-board.ex.ix-ql-title": "提交之前，先确认几件事",
     "workbench.catalog-board.ex.ix-refreshed": "已按最新材料更新",
     "workbench.catalog-board.ex.ix-src-followup-q": "来自问卷「跟进发给谁？」",
     "workbench.catalog-board.ex.ix-src-op-card": "来自复盘安排操作卡",
@@ -3077,6 +3085,7 @@
     "workbench.catalog.notifications.menu": "一条的菜单",
     "workbench.catalog.notifications.banner": "横幅",
     "workbench.catalog.notifications.later": "用「稍后」拿开的",
+    "workbench.catalog.notifications.system": "桌面版：系统里关了；跟着系统勿扰",
     "workbench.catalog.notifications.settings": "设置 › 通知"
   }
 }

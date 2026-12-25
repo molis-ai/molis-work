@@ -37,7 +37,7 @@ test("129-2 Coding reopens a saved session and returns from its child conversati
   const sessionPath = api + "/sessions/" + session.session_id;
   const started = await home.call<{ run: { ref: AgentRunRef } }>(project, sessionPath + "/runs", {
     task: "Ask a read-only subtask to review a release checklist with build, test, and publish steps.",
-    intent: "collaborate", workspace_id: home.workspaceId, provider_id: "fixture", model_id: "fixture-model",
+    intent: "execute", workspace_id: home.workspaceId, provider_id: "fixture", model_id: "fixture-model",
   });
   assert.equal(started.status, 200, JSON.stringify(started.body));
   const ref = started.body.run.ref, ended = await home.ended(ref);

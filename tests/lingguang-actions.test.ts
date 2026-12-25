@@ -82,9 +82,14 @@ test("RAC-32 all Lingguang business actions register before UI, enforce identity
     const received = await bound.invoke(content.receive, delivery);
     assert.equal((await bound.invoke(content.receive, delivery)).subject.id, received.subject.id, "W4-6-02 the same request id returns the spark it made");
     assert.equal((await bound.invoke(actions.get, { id: received.subject.id })).spark.body, "Written via business action");
+    // Decision 119 ⑦: whoever was let take something in needs no other action for it, and still reaches no other.
     const receiver = (await bound.discover()).find(view => view.capability_id === content.receive.capability_id)!;
-    await assert.rejects(client.invoke({ ...caller, allowed_actions: [{ capability_id: receiver.capability_id, provider_id: receiver.provider.provider_id }] }, content.receive,
-      { title: "Bypass", body: "Must not write", request_id: "workflow:workflow-1:2" }), { code: "actions.forbidden" });
+    const only = { ...caller, allowed_actions: [{ capability_id: receiver.capability_id, provider_id: receiver.provider.provider_id }] };
+    const alone = await client.invoke(only, content.receive, { title: "Alone", body: "Taken in", request_id: "workflow:workflow-1:2" }) as { subject: { id: string } };
+    assert.equal((await bound.invoke(actions.get, { id: alone.subject.id })).spark.title, "Alone");
+    await bound.invoke(actions.discard, { ids: [alone.subject.id] });
+    await assert.rejects(client.invoke(only, actions.create, { title: "Beside" }), { code: "actions.forbidden" });
+    await assert.rejects(client.invoke({ ...only, permissions: ["lingguang:read"] }, content.receive, { title: "Denied", body: "No", request_id: "workflow:workflow-1:3" }), { code: "actions.forbidden" });
     assert.equal((await bound.invoke(actions.list, {})).items.length, 2);
     const edited = (await bound.invoke(actions.update, { id: spark.id, body: "Edited" })).spark;
     // D6: the last save stands and returns `previous` for undo.
@@ -606,9 +611,9 @@ test("a spark reads back by the shared subject protocol: what it says now, its r
   await fixture(async ({ bound }) => {
     const { spark } = await bound.invoke(actions.create, { title: "周会改到周三", body: "下午两点，线上" });
     const context = await bound.invoke(actions.subject, { subject_id: spark.id });
-    assert.deepEqual([context.subject, context.title, context.content, context.revision, context.open], [{ kind: "lingguang_spark", id: spark.id }, "周会改到周三", "下午两点，线上", `${spark.updated_at}:inbox`, { surface: LINGGUANG_PLUGIN_ID, id: spark.id }]);
+    assert.deepEqual([context.subject, context.title, context.content, context.revision, context.open], [{ kind: "lingguang_spark", id: spark.id }, "周会改到周三", "下午两点，线上", `${spark.updated_at}`, { surface: LINGGUANG_PLUGIN_ID, id: spark.id }]);
     const edited = await bound.invoke(actions.update, { id: spark.id, body: "下午三点" });
-    assert.equal((await bound.invoke(actions.subject, { subject_id: spark.id })).revision, `${edited.spark.updated_at}:inbox`, "an edit shows as a new revision");
+    assert.equal((await bound.invoke(actions.subject, { subject_id: spark.id })).revision, `${edited.spark.updated_at}`, "an edit shows as a new revision");
   });
 });
 

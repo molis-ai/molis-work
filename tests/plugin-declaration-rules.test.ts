@@ -1,5 +1,5 @@
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineWorkExecutorActions, WORK_EXECUTOR_ROLES } from "@molis-ai/molis-work-contracts/platform/actions";
 // Characterisation of the declaration rules a Manifest is held to (W3-03 PR-0). The rules moved out of the contracts
 // package into the plugin SDK and the two longest were split by declaration segment (B1, B2); what an author is told, word
 // for word and in the order the checks run, came out the same. Every expected value was read off the rule it describes,
@@ -7,7 +7,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 // dropped, reworded or reordered fails here, not somewhere downstream.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CONTENT_ADOPTION_RESULT_SCHEMA, CONTENT_ADOPTION_REVERT_INPUT_SCHEMA, CONTENT_ADOPTION_REVERT_RESULT_SCHEMA, contentAdoptionInputSchema, contentAdoptionReadInputSchema,
+import { CONTENT_ADOPTION_RESULT_SCHEMA, CONTENT_ADOPTION_REVERT_INPUT_SCHEMA, CONTENT_ADOPTION_REVERT_RESULT_SCHEMA, CONTENT_OFFER_INPUT_SCHEMA, contentOfferOutputSchema, contentAdoptionInputSchema, contentAdoptionReadInputSchema,
   contentAdoptionReadOutputSchema } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
 import {
@@ -427,7 +427,8 @@ const AGENT_RULES: ReadonlyArray<{ rule: string; agent: Part; expected: string }
   { rule: "an operating role may combine commands and conversation tools", agent: roleOf({ execution: "operate", host_tools: ["run-command", "ask-user"] }), expected: "" },
   { rule: "a text editor may combine file and conversation tools", agent: roleOf({ execution: "text-edit", host_tools: ["write", "ask-user"] }), expected: "" },
   { rule: "SAI-01: a role with declared children can dispatch", agent: withChild({}, { roles: [{ ...reader, host_tools: ["dispatch-subagent"] }] }), expected: "" },
-  { rule: "SAI-08: a role cannot dispatch without declared children", agent: roleOf({ host_tools: ["dispatch-subagent"] }), expected: "Agent 角色 reader 没有声明子角色，不能持有分派子任务的工具" },
+  { rule: "a role hands out without declaring anything but the tools: the helper is the platform's", agent: roleOf({ host_tools: ["dispatch-subagent"] }), expected: "" },
+  { rule: "a plugin's child role cannot take the platform helper's name", agent: withChild({ role_id: "helper" }), expected: "子 Agent 角色声明不合法" },
   { rule: "an operating role may hold only conversation tools", agent: roleOf({ execution: "operate", host_tools: ["ask-user"] }), expected: "" },
   { rule: "ASC-19: a role can declare persistent waiting", agent: roleOf({ execution: "operate", host_tools: ["board-wait"] }), expected: "" },
   { rule: "operate does not require a tool declaration", agent: roleOf({ execution: "operate" }), expected: "" },
@@ -443,7 +444,7 @@ const AGENT_RULES: ReadonlyArray<{ rule: string; agent: Part; expected: string }
     done: { changed_files: { paths: ["docs/report.md"] }, checks_passed: [{ command: "npm", args: ["test"] }, { command: "make" }], stuck_after: 5 }, effort: "high", max_output_tokens: 4_000, rounds_alone: 0, max_total_tokens: 200_000 } }), expected: "" },
   { rule: "a conversation that asks for any file", agent: agentOf({ conversation: { done: { changed_files: {} } } }), expected: "" },
   { rule: "a conversation field that does not exist", agent: agentOf({ conversation: { window_ratio: 0.8 } }),
-    expected: "agent.conversation.window_ratio is not a field of the conversation declaration; it has role_id, own_role_only, full, done, materials_action, effort, max_output_tokens, rounds_alone, max_total_tokens" },
+    expected: "agent.conversation.window_ratio is not a field of the conversation declaration; it has role_id, own_role_only, full, done, materials_action, effort, max_output_tokens, rounds_alone, max_total_tokens, takes_work" },
   { rule: "a field misspelt inside a part of the conversation", agent: agentOf({ conversation: { full: { window_ration: 0.8 }, done: { action: "x" } } }),
     expected: "agent.conversation.full.window_ration is not a field of the conversation declaration; it has prompt_id, window_ratio, keep_ratio；agent.conversation.done.action is not a field of the conversation declaration; it has done_action, changed_files, checks_passed, stuck_after" },
   { rule: "a conversation that is not a block", agent: agentOf({ conversation: ["reader"] }), expected: "agent.conversation must be an object" },
@@ -459,6 +460,9 @@ const AGENT_RULES: ReadonlyArray<{ rule: string; agent: Part; expected: string }
   { rule: "a check that is not a command", agent: agentOf({ conversation: { done: { checks_passed: [{ command: "npm", cwd: "/" }] } } }), expected: "agent.conversation.done.checks_passed must be a list of commands, each { command, args? }" },
   { rule: "a patience outside its range", agent: agentOf({ conversation: { done: { stuck_after: 0 } } }), expected: "agent.conversation.done.stuck_after must be a whole number from 1 to 10" },
   { rule: "materials from an action nobody declares", agent: agentOf({ conversation: { materials_action: "nowhere" } }), expected: "agent.conversation.materials_action must be one of this plugin's actions written with defineRoundMaterialsAction" },
+  { rule: "work taken without the permission to run the AI", agent: agentOf({ conversation: { takes_work: {} } }), expected: "agent.conversation.takes_work requires agent:run permission" },
+  { rule: "work taken as a role that is not a main role", agent: agentOf({ conversation: { takes_work: { role_ids: ["nowhere"] } } }), expected: "agent.conversation.takes_work.role_ids must be a list of this plugin's main roles (agent.roles), each once；agent.conversation.takes_work requires agent:run permission" },
+  { rule: "what one of its conversations is, which the platform says", agent: agentOf({ conversation: { takes_work: { kind: "notes_talk" } } }), expected: "agent.conversation.takes_work.kind is not a field of the conversation declaration; it has role_ids；agent.conversation.takes_work requires agent:run permission" },
   { rule: "an effort that does not exist", agent: agentOf({ conversation: { effort: "extreme" } }), expected: "agent.conversation.effort must be one of low, medium, high" },
   { rule: "more rounds alone than the platform lets any plugin have", agent: agentOf({ conversation: { rounds_alone: 51 } }), expected: "agent.conversation.rounds_alone must be a whole number from 0 to 50" },
   { rule: "limits that are not a number of tokens", agent: agentOf({ conversation: { max_output_tokens: 0, max_total_tokens: 1.5 } }),
@@ -482,6 +486,24 @@ for (const { rule, agent, expected } of AGENT_RULES) {
     assert.equal(manifestProblems(declarationManifest(agentParts(agent))), expected);
   });
 }
+
+/** The six actions of the work-executor protocol as a plugin that answers it itself writes them. */
+const written = Object.values(defineWorkExecutorActions(Object.fromEntries(WORK_EXECUTOR_ROLES.map(name =>
+  [name, { capability_id: `fixture.executor.${name}`, title: name, description: `Answers ${name}`, permissions: ["agent:run"], subject_kinds: ["notes_talk"] }])) as unknown as Parameters<typeof defineWorkExecutorActions>[0]));
+
+test("Agent declarations: a conversation takes work by saying so, and what the platform then answers is not written a second time", () => {
+  const takes = (takes_work: Part, over: Part = {}) => declarationManifest({ ...agentParts(agentOf({ conversation: { takes_work } })), permissions: [{ permission: "agent:run", reason: "Work on what it is handed" }], ...over });
+  assert.equal(manifestProblems(takes({})), "");
+  assert.equal(manifestProblems(takes({ role_ids: ["reader"] })), "");
+  // Each of them by name, one alone as well: whichever side is left out is the author's to say.
+  const beside = ({ capability_id }: { capability_id: string }) => `agent.conversation.takes_work has the platform answer the work-executor protocol, so ${capability_id} cannot be declared beside it: leave one of the two out`;
+  const found = manifestProblems(takes({}, { actions: written }));
+  for (const action of written) assert.ok(found.includes(beside(action)), action.capability_id);
+  assert.ok(manifestProblems(takes({}, { actions: [written[0]!] })).includes(beside(written[0]!)));
+  const taken = { ...written[0]!, capability_id: "agent.work.state", action: { ...written[0]!.action, input_type: undefined, output_type: undefined } };
+  assert.ok(manifestProblems(takes({}, { actions: [taken] })).includes(beside(taken)), "nor under a name the platform's answers have");
+  assert.equal(manifestProblems(takes({}, { runtime: { scope: "home" } })), "agent.conversation.takes_work needs a plugin that runs in a project: leave out runtime.scope");
+});
 
 // ---- (c) several violations at once, across the whole Manifest ---------------------------------------------------------
 
@@ -686,13 +708,16 @@ test("adopts: each content type names the plugin's own actions, in the platform'
     action("adopt", false, contentAdoptionInputSchema(body), CONTENT_ADOPTION_RESULT_SCHEMA, over.adopt),
     action("read", true, contentAdoptionReadInputSchema(body), contentAdoptionReadOutputSchema(), over.read),
     action("revert", false, CONTENT_ADOPTION_REVERT_INPUT_SCHEMA, CONTENT_ADOPTION_REVERT_RESULT_SCHEMA, over.revert),
+    action("offer", true, CONTENT_OFFER_INPUT_SCHEMA, contentOfferOutputSchema(body), over.offer),
   ];
+  const offering = { offer: { capability_id: "example.outline.offer" } };
   const declared = (over: Part = {}) => ({ type: "example.outline.v1", title: { key: "common.connect" }, schema: body, adopt: { capability_id: "example.outline.adopt" },
     read: { capability_id: "example.outline.read" }, revert: { capability_id: "example.outline.revert" }, ...over });
   const verdict = (adopts: unknown, over?: Record<string, Part>) => manifestProblems(declarationManifest({ actions: actions(over), adopts }));
   assert.equal(verdict([declared()]), "");
   const { revert: _revert, ...withoutUndo } = declared();
   assert.equal(verdict([withoutUndo]), "", "taking content back is optional");
+  assert.equal(verdict([declared(offering)]), "", "and so is letting it go along with a saved setup");
   for (const [adopts, over, expected] of [
     [{}, undefined, /adopts 必须是数组/],
     [[declared(), declared()], undefined, /同一种内容只能声明一次/],
@@ -703,5 +728,7 @@ test("adopts: each content type names the plugin's own actions, in the platform'
     [[declared()], { adopt: { effect: "external_send" } }, /只能写本机数据/],
     [[declared()], { read: { input_schema: { type: "object" } } }, /平台固定的采用 schema/],
     [[declared()], { revert: { scope: "home" } }, /同一个 scope/],
+    [[declared(offering)], { offer: { effect: "local_write" } }, /只读查询/],
+    [[declared(offering)], { offer: { output_schema: { type: "object" } } }, /平台固定的采用 schema/],
   ] as const) assert.match(verdict(adopts, over as Record<string, Part> | undefined), expected);
 });

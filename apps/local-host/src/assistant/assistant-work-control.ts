@@ -1,14 +1,14 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import { openThere, partSteps, stopThere, type AgentHost, type There } from "@molis-ai/molis-work-service-agent-host";
 import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentRunView, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantControl, AssistantSubtaskBinding } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { ExecutorControl, WorkExecutor } from "./assistant-executor.js";
+import type { ExecutorControl, ExecutorRunControl, WorkExecutor } from "../work-executor.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import { assistantErrors, pendingSubtaskReceipt } from "./assistant-errors.js";
 import { assertAssistantSessionSettled, assistantEndControl, assistantWorkEnding, beginAssistantWorkEnds, inAssistantWorkEffect, stopOriginalRun, stopOriginalRunWithSettlement } from "./assistant-work-permissions.js";
-import { RUNTIME } from "./assistant-service-shared.js";
+import { conversationOf, RUNTIME, workPartition } from "./assistant-service-shared.js";
 import type { AgentBoardCell } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 
 export type BoundExecutor = (work: StoredWork, control: ExecutorControl) => Promise<WorkExecutor>;
@@ -27,37 +27,56 @@ export async function takeBackAssistantWork(binding: AssistantSubtaskBinding, po
     await control.beforeEffect();
     assertAssistantSessionSettled(host, child);
     await assertSubtaskGraph(host.adapter(RUNTIME), child, store.get(actorId, binding.parent_work_id));
-    const executor = child.executor.kind === "plugin" ? await ports.executor(child, { beforeEffect: async () => control.beforeEffect(), assert_authority_current: control.assertCurrent }) : undefined;
-    const latest = executor ? (await executor.read(binding.executor_session_id!, 1)).runs.at(-1) : await ports.latestRun(host, child);
+    const elsewhere = child.executor.kind === "plugin", there = elsewhere ? await openElsewhere(host, child, ports, "part", control) : undefined;
+    const latest = elsewhere ? await latestElsewhere(host, child, ports, control) : await ports.latestRun(host, child);
     control.assertCurrent();
     assertSubtaskWork(store, actorId, binding);
     assertSubtaskRun(binding, latest);
     const takeBack = await ending?.begin("taken-back", control);
     // The plugin controls the exact run in its own business session. Never
     // substitute the last Assistant run for a later handover.
-    if (executor && latest && !isTerminalAgentPhase(latest.phase)) await executor.control(binding.executor_session_id!, latest.ref.run_id, { kind: "stop" });
+    await there?.stop();
     await ports.endOpen(child, control);
-    if (!executor && latest && !isTerminalAgentPhase(latest.phase)) {
+    if (!elsewhere && latest && !isTerminalAgentPhase(latest.phase)) {
       if (ending) await stopOriginalRun(host.adapter(RUNTIME), latest.ref, control);
       else await inAssistantWorkEffect(host.adapter(RUNTIME), control, () => host.adapter(RUNTIME).control(latest.ref, { kind: "stop" }));
       host.reviews.cancelPending(latest.ref.run_id, { code: "actions.cancelled", text_key: "workbench.assistant-review.child-taken-back" });
     }
     await control.beforeEffect(); control.assertCurrent();
     assertSubtaskWork(store, actorId, binding);
-    store.update(actorId, child.work_id, null, { pending_delegation: undefined, delegated_by: { ...child.delegated_by!, taken_back_at: new Date().toISOString() } }, false);
+    store.update(actorId, child.work_id, null, { delegated_by: { ...child.delegated_by!, taken_back_at: new Date().toISOString() } }, false);
     await takeBack?.finish();
   } finally { release(); }
 }
 
-/** The business session belongs to the current executor. The earlier
- * Assistant session can stay on the Work after a handover. */
-async function activePluginRun(work: StoredWork, ports: { store: AssistantStore; executor: BoundExecutor }, caller?: AgentActionReviewControl) {
-  if (work.executor.kind !== "plugin" || !work.executor.session_id) return;
-  const session = work.executor.session_id, effect = assistantEndControl(ports.store, work, caller);
-  const executor = await ports.executor(work, { beforeEffect: async () => { await effect.beforeEffect(); }, assert_authority_current: effect.assertCurrent });
-  const run = (await executor.read(session, 1)).runs.at(-1);
+/**
+ * What the plugin's conversation that carries a work is still at. The runtime that runs its rounds tells it, so one whose plugin was turned off
+ * long after it ended holds nothing up; that plugin is needed only to stop, pause or go on with a round that is there. The earlier Assistant
+ * session can stay on the Work after a handover. `what`: all of it where the person means that very conversation, else only what is at work for the
+ * one above, for what they have going on there themselves is not that one's to end.
+ */
+async function openElsewhere(host: AgentHost, work: StoredWork, ports: { store: AssistantStore; actorId: string; executor: BoundExecutor }, what: There, caller?: AgentActionReviewControl) {
+  const { executor } = work;
+  if (executor.kind !== "plugin" || !executor.session_id) return;
+  const session = executor.session_id, effect = assistantEndControl(ports.store, work, caller), adapter = host.adapter(RUNTIME);
+  const bound = () => ports.executor(work, { beforeEffect: async () => { await effect.beforeEffect(); }, assert_authority_current: effect.assertCurrent });
+  // One the person began on that plugin's own page and had not run yet is known by nobody else.
+  const held = executor.runtime_session_id ?? (await (await bound()).read(session, 1)).runtime_session_id, space = workPartition(work);
+  const open = held ? await openThere(adapter, space, held, what) : undefined;
   effect.assertCurrent();
-  if (run && !isTerminalAgentPhase(run.phase)) return { executor, session, runId: run.ref.run_id };
+  if (!held || !open) return;
+  const takers = { control: async (_space: string, _taken: unknown, run_id: string, control: ExecutorRunControl) => { await (await bound()).control(session, run_id, control); } };
+  return { run: open.run, waiting: open.wait !== undefined,
+    stop: () => stopThere(adapter, { takers, actor_id: ports.actorId }, { space, session_id: held }, effect, what),
+    control: (kind: "pause" | "resume") => takers.control(space, undefined, open.run.run_id, { kind }) };
+}
+
+/** The latest round of the plugin's conversation that carries a work, as the runtime has it. */
+async function latestElsewhere(host: AgentHost, work: StoredWork, ports: { executor: BoundExecutor }, control: AgentActionReviewControl): Promise<Pick<AgentRunView, "ref" | "phase"> | null | undefined> {
+  const { executor } = work;
+  if (executor.kind !== "plugin" || !executor.session_id) return undefined;
+  if (executor.runtime_session_id) return (await host.adapter(RUNTIME).readSession({ runtime_id: RUNTIME, session_id: executor.runtime_session_id })).latest_run;
+  return (await (await ports.executor(work, { beforeEffect: async () => { await control.beforeEffect(); }, assert_authority_current: control.assertCurrent })).read(executor.session_id, 1)).runs.at(-1);
 }
 
 type WorkControlPorts = {
@@ -86,9 +105,8 @@ async function stopBoundSubtask(work: StoredWork, control: Exclude<AssistantCont
     const beforeEffect = async () => {
       await caller?.beforeEffect(); current();
       await assertSubtaskGraph(host.adapter("prologue"), work, ports.store.get(ports.actorId, binding.parent_work_id));
-      const latest = work.executor.kind === "plugin" ? (await (await ports.executor(work, { beforeEffect: async () => { await caller?.beforeEffect(); current(); }, assert_authority_current: current })).read(work.executor.session_id!, 1)).runs.at(-1)
-        : await ports.latest(host, work);
-      current(); assertSubtaskRun(binding, latest, admitted ? undefined : "send");
+      const latest = work.executor.kind === "plugin" ? await latestElsewhere(host, work, ports, { beforeEffect: async () => { await caller?.beforeEffect(); current(); }, assertCurrent: current }) : await ports.latest(host, work);
+      current(); assertSubtaskRun(binding, latest, admitted || work.executor.kind === "plugin" ? undefined : "send");
     };
     await beforeEffect();
     assertAssistantSessionSettled(host, work);
@@ -97,9 +115,11 @@ async function stopBoundSubtask(work: StoredWork, control: Exclude<AssistantCont
     epoch = stopping?.epoch;
     admitted = true;
     if (work.executor.kind === "plugin") {
-      const executor = await ports.executor(work, { beforeEffect, assert_authority_current: current });
+      // Its round, or what it waits for after one: either is stopped by the same press.
+      const there = await openElsewhere(host, work, ports, "all", { beforeEffect, assertCurrent: current });
+      if (!there) throw assistantErrors.stale("Subtask run ended", { key: "workbench.assistant.error.subtask-ended" });
       issued = true;
-      await executor.control(work.executor.session_id!, binding.run.run_id, { kind: "stop" });
+      if (await there.stop() === "wait") await ports.delegations.stopped(work);
     } else {
       const adapter = host.adapter("prologue");
       if (!adapter.withEffect) throw assistantErrors.unsupported("Missing stop commit guard", { key: "common.error.invalid" });
@@ -160,15 +180,18 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
     return;
   }
   if (control.subtask) return stopBoundSubtask(work, { ...control, subtask: control.subtask }, ports, caller);
+  // A deleted project's own plugins end what they have there; one that cannot be reached any more has nothing left to stop.
+  const reached = <T>(asked: Promise<T>): Promise<T | undefined> => closeForDeletion ? asked.catch(error => { if (error instanceof ActionError && error.code === "assistant.executor_unavailable") return undefined; throw error; }) : asked;
   if (work.executor.kind === "plugin") {
     const release = ports.store.permissionTransitions.holdWorkPermissions([work.work_id], control.kind === "stop");
     try {
-      const active = await activePluginRun(work, ports, caller);
+      const active = await reached(openElsewhere(await ports.host(), work, ports, "all", caller));
       if (!active) {
         if (closeForDeletion) return;
         throw assistantErrors.state("Work has no active turn", { key: "workbench.assistant.error.no-round" });
       }
-      await active.executor.control(active.session, active.runId, { kind: control.kind });
+      if (control.kind !== "stop") await active.control(control.kind);
+      else if (await reached(active.stop()) === "wait") await ports.delegations.stopped(work);
     } finally { release(); }
     return;
   }
@@ -187,17 +210,17 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
     // permission/deletion cleanup without contacting its former executor.
     const assigned = children.filter(child => !child.archived && !child.delegated_by?.taken_back_at);
     const rounds = await Promise.all(assigned.map(async child => child.executor.kind === "plugin"
-      ? { child, plugin: await activePluginRun(child, ports, caller) }
-      : { child, run: await ports.latest(host, child), wait: await ports.continuations.view(child) }));
+      ? { child, queued: await ports.delegations.waitsForTurn(child), plugin: await reached(openElsewhere(host, child, ports, closeForDeletion ? "all" : "part", caller)) }
+      : { child, queued: await ports.delegations.waitsForTurn(child), run: await ports.latest(host, child), wait: await ports.continuations.view(child) }));
     for (const member of [work, ...children]) assertAssistantSessionSettled(host, member);
-    const running = latest && !isTerminalAgentPhase(latest.phase);
-    const activeChildren = rounds.filter(item => item.child.pending_delegation || item.plugin || item.wait?.wait || item.run && !isTerminalAgentPhase(item.run.phase));
+    const running = latest && !isTerminalAgentPhase(latest.phase), queued = await ports.delegations.waitsForTurn(work);
+    const activeChildren = rounds.filter(item => item.queued || item.plugin || item.wait?.wait || item.run && !isTerminalAgentPhase(item.run.phase));
     const ending = control.kind === "stop" ? assistantWorkEnding(host, work) : undefined;
     const retry = (await ending?.read())?.lifecycle === "ending";
     if (control.kind !== "stop") await assistantWorkEnding(host, work)?.read().then(state => {
       if (state?.lifecycle === "ending" || state?.lifecycle === "ended") throw assistantErrors.state("Stopped work requires new authorization", { key: "workbench.assistant.error.reauthorize" });
     });
-    if (!closeForDeletion && !running && !wait?.wait && !activeChildren.length && !retry && !(control.kind === "stop" && (work.pending_delegation || goingOn))) throw assistantErrors.state("No running or waiting work", { key: "workbench.assistant.error.nothing-to-stop" });
+    if (!closeForDeletion && !running && !wait?.wait && !activeChildren.length && !retry && !(control.kind === "stop" && (queued || goingOn))) throw assistantErrors.state("No running or waiting work", { key: "workbench.assistant.error.nothing-to-stop" });
     const finish = control.kind === "stop" ? await beginAssistantWorkEnds(host, ports.store, [work, ...children], closeForDeletion ? "deleted" : "stopped", caller) : undefined;
     const effect = assistantEndControl(ports.store, work, caller);
     await effect.beforeEffect(); effect.assertCurrent();
@@ -250,14 +273,14 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
       }
       if (control.kind === "stop") host.reviews.cancelPending(latest.ref.run_id, { code: "actions.cancelled", text_key: "workbench.assistant-stop.stopped" });
     }
-    for (const { child, plugin, run, wait: childWait } of activeChildren) {
+    for (const { child, queued, plugin, run, wait: childWait } of activeChildren) {
       if (plugin) {
-        await plugin.executor.control(plugin.session, plugin.runId, { kind: "stop" });
+        if (await reached(plugin.stop()) === "wait") await ports.delegations.stopped(child);
         continue;
       }
       const childControl = assistantEndControl(ports.store, child, caller);
       await childControl.beforeEffect(); childControl.assertCurrent();
-      if (child.pending_delegation) await ports.delegations.hold(child, childControl);
+      if (queued) await ports.delegations.hold(child, childControl);
       ports.store.update(ports.actorId, child.work_id, null, { continuation_hold: "stopped" }, false);
       if (child.session_id && !(control.kind === "stop" && control.keep_connections)) ports.cancelSetups?.(child.session_id);
       if (childWait?.wait) await ports.continuations.withdraw(child, "The delegating work stopped", childControl);
@@ -314,9 +337,6 @@ export async function assertSubtaskGraph(adapter: AgentRuntimeAdapter, work: Sto
   if (!sameAssignment(await graphs.read(own.taskboard_id), work, parent)) throw reassigned();
 }
 
-/** A part's steps on its delegating work's graph: the one it was handed out as, and those named after it (follow-ups, the person's rounds). */
-export const partSteps = (nodes: readonly AgentBoardCell[], child: StoredWork) => nodes.filter(node => node.node_id === child.delegated_by!.node_id || node.node_id.startsWith(`${child.delegated_by!.node_id}.`));
-
 /** Keep the same assignment through an asynchronous action, even if it
  * changes twice between two reads. Other tasks and state changes are fine. */
 export function watchSubtaskGraph(adapter: AgentRuntimeAdapter, work: StoredWork, parent: StoredWork) {
@@ -340,7 +360,7 @@ function sameAssignment(nodes: readonly AgentBoardCell[], work: StoredWork, pare
   if (!own) return false;
   const root = nodes.find(node => node.node_id === "work");
   if (!root || root.parent || root.session_id !== parent.session_id) return false;
-  const steps = partSteps(nodes, work);
+  const steps = partSteps(nodes, own.node_id);
   return steps.some(step => step.node_id === own.node_id)
-    && steps.every(step => step.parent === root.node_id && step.session_id === work.session_id);
+    && steps.every(step => step.parent === root.node_id && step.session_id === conversationOf(work).session_id);
 }

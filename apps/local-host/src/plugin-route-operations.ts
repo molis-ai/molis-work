@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { type ActionCallContext, type ActionSubject, ActionError, type ActionProgressEvent, actionDotPathValue, actionResultSubject, isActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
-import { contributionPolicies, type PluginContribution, type PluginExecutionControl, type PluginManifest, type PluginRouteResponse, type PluginRouteStreamLine, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { contributionPolicies, HOST_ASSISTANT_WORK_CHANGED_EVENT, type HostAssistantWorkChangedPayload, type PluginContribution, type PluginExecutionControl, type PluginManifest, type PluginRouteResponse, type PluginRouteStreamLine, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTarget, InvalidateTopic, PluginRefreshInput, PluginRefreshOutput, PluginRefreshPolicy } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { MATERIAL_PASTED_FIELD_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -77,10 +77,12 @@ export function keptVersionsChanged(pages: PluginPageAuthority, partitionId: str
   pages.events.invalidate({ plugin_uuid: ARTIFACTS_PLUGIN_ID, provider_id: ARTIFACTS_PROVIDER_ID, partition_id: partitionId, current: () => true }, { topics: ["search"] });
 }
 
-/** The existing delivery path already matched the subscriber, source, generation and grants. Never broadcast a publisher's subjects. */
+/**
+ * The existing delivery path already matched the subscriber, source, generation and grants. Never broadcast a publisher's subjects.
+ * A Host without a Home shows no pages: what a plugin hears only to read them again is still answered, and nothing is read.
+ */
 export function refreshOnDelivery(contribution: PluginContribution,
   manifest: PluginManifest, context: PluginStartContext, partition: string | null, pages?: PluginPageAuthority) {
-  if (!pages) return contribution;
   const bindings: { topic: InvalidateTopic; policy: PluginRefreshPolicy }[] = contributionPolicies(manifest)
     .flatMap(({ topic, refresh }) => refresh?.triggers?.length ? [{ topic, policy: refresh }] : []);
   if (!bindings.length) return contribution;
@@ -88,18 +90,20 @@ export function refreshOnDelivery(contribution: PluginContribution,
   return { ...contribution, async onEvent(event, delivery) {
     await original?.call(contribution, event, delivery);
     delivery.beforeEffect();
-    const live = pages.refreshOwner(manifest.plugin_uuid, partition);
-    if (!live) return;
+    const live = pages?.refreshOwner(manifest.plugin_uuid, partition);
+    if (!pages || !live) return;
     const byAction = new Map<string | undefined, Set<InvalidateTopic>>();
     for (const { topic, policy } of bindings) if (policy.triggers?.includes(event.event_type_id)) {
       const topics = byAction.get(policy.action) ?? new Set(); topics.add(topic); byAction.set(policy.action, topics);
     }
     for (const [capability, topics] of byAction) {
       delivery.beforeEffect();
-      if (capability === undefined) { pages.events.invalidate(live.owner, { topics: [...topics] }); continue; }
+      // This event is addressed: its subject is the receiver's own object, so only what shows that object is read again.
+      const subjects = event.event_type_id === HOST_ASSISTANT_WORK_CHANGED_EVENT ? [(event.payload as HostAssistantWorkChangedPayload).subject] : undefined;
+      if (capability === undefined) { pages.events.invalidate(live.owner, { topics: [...topics], ...(subjects ? { subjects } : {}) }); continue; }
       const definition = manifest.actions?.find(item => item.capability_id === capability), actions = context.services?.actions;
       if (!definition || !actions) continue;
-      const input = { trigger: "event" as const, topics: [...topics] };
+      const input = { trigger: "event" as const, topics: [...topics], ...(subjects ? { subjects } : {}) };
       // The subscriber invokes its own registered action, using its delivery authority, just as in its handler.
       try {
         await runRefreshAction(live.owner.lifetime.signal, { input, reference: definition, project_id: partition, signal: delivery.signal,

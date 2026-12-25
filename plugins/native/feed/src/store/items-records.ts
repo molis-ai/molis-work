@@ -8,6 +8,7 @@ import {
   type FeedItemRecord,
   type FeedMaterialRecord,
 } from "../contract/feed.js";
+import { listFeedAttachments } from "./attachments.js";
 import type { FeedSql } from "./sql.js";
 import {
   asText,
@@ -27,14 +28,14 @@ export function createFeedRecords(db: FeedSql, goalLinks: FeedGoalLinks, options
   const get = (projectId: string, itemId: string, page?: { cursor?: string | null; limit: number }): FeedItemRecord => {
     const row = db.get("SELECT * FROM feed_items WHERE item_id = ?", itemId) as Row | undefined;
     if (!row) throw feedErrors.item_not_found("Feed item not found", { key: "feed.error.item-not-found" });
-    if (page) return mapFeedItem(row, projectId, materials(projectId, itemId, page.cursor ?? null, page.limit), goalLinks.get(projectId, itemId));
+    if (page) return mapFeedItem(row, projectId, materials(projectId, itemId, page.cursor ?? null, page.limit), goalLinks.get(projectId, itemId), listFeedAttachments(db, itemId));
     const allMaterials: FeedMaterialRecord[] = [];
     for (let offset = 0;; offset += 200) {
       const batch = (db.all("SELECT * FROM feed_materials WHERE item_id = ? ORDER BY updated_at DESC, material_id LIMIT ? OFFSET ?", itemId, 200, offset) as Row[]).map(r => mapFeedMaterial(r, projectId));
       allMaterials.push(...batch);
       if (batch.length < 200) break;
     }
-    return mapFeedItem(row, projectId, allMaterials, goalLinks.get(projectId, itemId));
+    return mapFeedItem(row, projectId, allMaterials, goalLinks.get(projectId, itemId), listFeedAttachments(db, itemId));
   };
   return {
     db,
@@ -44,7 +45,7 @@ export function createFeedRecords(db: FeedSql, goalLinks: FeedGoalLinks, options
     materials,
     list: (projectId: string, page: FeedItemPage): FeedItemRecord[] => {
       const selected = feedPageSelection(page);
-      const columns = "item_id,source_id,signal_id,signal_revision,kind,title,summary,source_kind,source_label,provider,external_id,url,origin_status,priority,tags_json,author,disposition,read_at,revision,source_created_at,source_updated_at,imported_at,updated_at";
+      const columns = "item_id,source_id,signal_id,signal_revision,kind,title,summary,source_kind,source_label,provider,external_id,url,origin_status,priority,tags_json,author,disposition,body_omitted,read_at,revision,source_created_at,source_updated_at,imported_at,updated_at";
       const items = db.all(`SELECT ${columns} FROM feed_items${selected.where} ORDER BY ${selected.order} LIMIT ? OFFSET ?`, ...selected.values, Math.max(1, page.limit), Math.max(0, page.offset)) as Row[];
       if (!items.length) return [];
       const links = goalLinks.list(projectId, items.map(row => asText(row.item_id)));

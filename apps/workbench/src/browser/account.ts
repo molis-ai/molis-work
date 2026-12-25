@@ -34,9 +34,13 @@ document.addEventListener("click", (event) => {
     opened.focus();
     return;
   }
-  const local = document.body.hasAttribute("data-local-workbench") || trigger.hasAttribute("data-sync-login");
-  opened = mountAccount(local ? accountRequests(true) : client, trigger, () => {
+  opened = mountAccount(client, trigger, () => {
     opened = null;
   });
 });
+// Someone signed in from another tab: the form left open here has nothing more to ask for.
+if (directEntry && typeof BroadcastChannel === "function")
+  new BroadcastChannel("molis-work-account").addEventListener("message", (event) => {
+    if (event.data === "signed-in") location.replace("/");
+  });
 if (client.nonce || directEntry) document.querySelector<HTMLElement>("[data-unified-account-link]")?.click();

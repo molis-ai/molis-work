@@ -1,0 +1,166 @@
+import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import test from "node:test";
+import { materialOpening, roundOpenings, toldBefore, withdrawTold, type SessionIndex } from "@molis-ai/molis-work-service-agent-host/testing";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { at, conversation, finish, goesOn, holds, list, look, read } from "./fixtures/ai-conversation.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { roundOpening, roundSourceTexts } from "./fixtures/round-parts.js";
+
+/** What the conversation keeps of what its rounds opened with (handbook 13.6): `prologue-openings.ts` alone decides what a round tells, what it takes back and what stands. */
+
+const NONE = "Nothing is given now.";
+type Attempt = Pick<SessionIndex["attempts"][number], "run_id" | "refused" | "told">;
+
+/** Rounds over a runtime that only keeps texts. */
+function rounds() {
+  const kept = new Map<string, string>(), attempts: Attempt[] = [], index = { attempts } as unknown as SessionIndex;
+  const runtime = { resources: {
+    stage: () => { let text = ""; return { write: (bytes: Uint8Array) => { text = new TextDecoder().decode(bytes); }, discard() {}, publishDurable: async () => { const id = `r${kept.size}-${Math.random()}`; kept.set(id, text); return { ref: { kind: "resource", id, revision: 1 } }; } }; },
+    inspect: ({ id }: { id: string }) => kept.has(id) ? {} : undefined, revoke: async ({ id }: { id: string }) => { kept.delete(id); } } } as never;
+  let runs = 0;
+  return { index, runtime, texts: () => [...kept.values()],
+    /** What one start mounts, by name, and what is recorded of it. */
+    async start(texts: Array<{ name?: string; text: string; once?: true; quotes?: MaterialRef[]; unread?: string }>, { refused, gone = [], later = [] }: { refused?: true; gone?: string[]; later?: Array<{ name: string; text: string }> } = {}) {
+      const openings = roundOpenings(runtime, index), blocks = texts.map(one => ({ label: "t", ...one }));
+      await openings.withdraw(blocks, async quotes => quotes.filter(one => gone.includes(one.subject.id)));
+      const mounts = await openings.stage(blocks);
+      let ended = await openings.end(NONE);
+      if (later.length) { mounts.push(...await openings.stage(later.map(one => ({ label: "t", ...one })))); ended = await openings.end(NONE); }
+      for (const round of attempts) round.told = round.told?.filter(openings.needed);
+      attempts.push({ ...(refused ? { refused: { code: "CONTEXT_BUDGET_EXCEEDED", at: "" } } : { run_id: `run-${++runs}` }), told: structuredClone([...openings.told]) } as Attempt);
+      return [...mounts, ...ended].map(({ ref, stays }) => [stays, kept.get(ref.id)]);
+    } };
+}
+const source = (id: string): MaterialRef => ({ subject: { kind: "page", id }, pin: { mode: "current", read_revision: "1" } });
+const page = (text: string) => ({ name: "given:page", text });
+
+test("a refused start told nobody: what it did not give is still said to hold no longer, and nothing is said of what only it had brought", async () => {
+  const r = rounds();
+  await r.start([page("PAGE_A")]);
+  await r.start([{ name: "given:doc", text: "DOC" }, { text: "LENT" }], { refused: true });
+  assert.deepEqual(await r.start([]), [["given:page", NONE]]);
+  assert.deepEqual(r.texts(), ["PAGE_A", NONE], "and what it had brought is taken back");
+  assert.deepEqual(await r.start([]), [], "said once");
+});
+
+test("a text staged once the role is settled has not ended, whatever was found before that", async () => {
+  const r = rounds();
+  await r.start([{ name: "given:role", text: "ROLE" }, page("PAGE_A")]);
+  assert.deepEqual(await r.start([], { later: [{ name: "given:role", text: "ROLE" }] }), [["given:role", "ROLE"], ["given:page", NONE]]);
+  assert.deepEqual([toldBefore(r.index).map(one => one.name), r.texts()], [["given:role", "given:page", "given:page"], ["ROLE", "PAGE_A", NONE]], "the first answer is neither on record nor kept");
+});
+
+test("a failed read is no ending: what stands under those ids stands, and an empty answer later ends it", async () => {
+  const r = rounds();
+  await r.start([{ name: "given:knowledge", text: "CATALOG" }, { name: "given:knowledge.2", text: "MORE" }, page("PAGE_A")]);
+  assert.deepEqual(await r.start([{ name: "given:knowledge:unread", text: "UNREAD", unread: "knowledge" }]), [["given:knowledge:unread", "UNREAD"], ["given:page", NONE]]);
+  assert.deepEqual((await r.start([])).map(([name]) => name).sort(), ["given:knowledge", "given:knowledge.2", "given:knowledge:unread"]);
+  // Another thing whose id only starts the same is not what could not be read. What a plugin gives has many ids, which all start so.
+  const alike = rounds();
+  await alike.start([{ name: "given:object-report", text: "ONE" }, { name: "given:object-report-2", text: "TWO" }, { name: "given:plugin-prices", text: "PRICES" }]);
+  assert.deepEqual(await alike.start([{ name: "given:object-report:unread", text: "UNREAD", unread: "object-report" }, { name: "given:plugin-:unread", text: "UNREAD", unread: "plugin-" }]),
+    [["given:object-report:unread", "UNREAD"], ["given:plugin-:unread", "UNREAD"], ["given:object-report-2", NONE]]);
+  // An id the runtime takes for no name goes by its digest, its parts too: they are found by the id all the same.
+  const long = rounds(), id = `object-笔记/${"x".repeat(80)}`, [first, second] = [materialOpening(`${id}.1`), materialOpening(`${id}.2`)];
+  assert.ok(first !== second && [first, second].every(name => /^[\w.:-]{1,64}$/.test(name)));
+  await long.start([{ name: first, text: "ONE" }, { name: second, text: "TWO" }]);
+  assert.deepEqual(await long.start([{ name: materialOpening(`${id}:unread`), text: "UNREAD", unread: id }]), [[materialOpening(`${id}:unread`), "UNREAD"]]);
+});
+
+test("what is on record of earlier rounds is what is still asked for: how things were, and what goes with its source", async () => {
+  const r = rounds(), states = () => toldBefore(r.index).filter(one => one.name === "given:page").length;
+  for (let n = 0; n < 6; n++) await r.start([page(`PAGE_${n >> 1}`), { name: `record:${n}`, text: `LETTER_${n}`, once: true }, ...(n === 3 ? [{ name: "record:doc", text: "DOC", once: true as const, quotes: [source("doc")] }] : [])]);
+  assert.deepEqual([states(), toldBefore(r.index).filter(one => one.once).map(one => one.name)], [3, ["record:doc", "record:5"]], "a letter told once is on record for its own round");
+  await r.start([page("PAGE_2")], { gone: ["doc"] });
+  assert.ok(!r.texts().includes("DOC"), "found by its source however long ago it was told");
+  await r.start([page("PAGE_2")]);
+  assert.ok(!toldBefore(r.index).some(one => one.name === "record:doc"));
+});
+
+test("once the newest text of a name went with its source, the one before it is the last word, and is said to hold no longer too", async () => {
+  const r = rounds();
+  await r.start([{ name: "given:objects", text: "ONE", quotes: [source("a")] }]);
+  await r.start([{ name: "given:objects", text: "TWO", quotes: [source("b")] }]);
+  assert.deepEqual(await r.start([], { gone: ["b"] }), [["given:objects", NONE]]);
+  const older = rounds();
+  await older.start([{ name: "given:objects", text: "MINE" }]);
+  await older.start([{ name: "given:objects", text: "THEIRS", quotes: [source("b")] }]);
+  await older.start([{ name: "given:objects", text: "THEIRS", quotes: [source("b")] }]);
+  assert.deepEqual(await older.start([], { gone: ["b"] }), [["given:objects", NONE]], "nor is it forgotten while a newer one can still go");
+  const alone = rounds();
+  await alone.start([{ name: "given:objects", text: "ONE", quotes: [source("a")] }]);
+  assert.deepEqual(await alone.start([], { gone: ["a"] }), [], "nothing is said of what is not there");
+});
+
+test("what is taken back between two rounds is what the next one would take back", async () => {
+  const r = rounds();
+  await r.start([{ text: "LENT" }, page("PAGE_A"), { name: "record:doc", text: "DOC", once: true, quotes: [source("doc")] }]);
+  await withdrawTold(r.runtime, r.index, async quotes => quotes);
+  assert.deepEqual(r.texts(), ["PAGE_A"]);
+});
+
+test("a compaction the person asks for between two rounds is sent what stands, and nothing of what was kept from the AI meanwhile", { timeout: 120_000 }, async t => {
+  const { f, project, coding, requests, summaries, say, open, shelved } = await conversation(t, "Coding", [read("a.txt"), () => "Noted.", read("a.txt"), () => "Still here.", read("a.txt"), () => "Fine.", () => "Yes."], { thinking: true });
+  await writeFile(join(f.directory, "a.txt"), "NOTE_a\n".repeat(400));
+  const terms = await shelved("terms.md", "THE_TERMS are thirty days.", "Terms"), compact = async () => (await f.call(project, `${coding}/${await open()}/compact`, {})).body;
+  await say("Keep to these terms.", { materials: [terms.pick] }); await say("Do you still have them?");
+  assert.deepEqual(await compact(), { status: "compacted" });
+  const before = summaries.length;
+  assert.ok(before && summaries.every(one => holds(one, "THE_TERMS")), "a document that stands is there to sum up");
+  await say("Go on.");
+  assert.ok(holds(requests.at(-1)!, "THE_SNAPSHOT"));
+  await terms.exclude();
+  assert.deepEqual(await compact(), { status: "compacted" });
+  assert.ok(summaries.length > before);
+  for (const one of summaries.slice(before)) for (const text of ["THE_TERMS", "THE_SNAPSHOT", "THOUGHT_"]) assert.ok(!holds(one, text), `${text} is gone: the text, the summary made from it and what was thought with it in sight`);
+  await say("And now?");
+  assert.ok(!holds(requests.at(-1)!, "THE_TERMS"));
+});
+
+test("a compaction in the middle of a round of Coding leaves it what it works by: its goal, its plan, its board and the document", { timeout: 180_000 }, async t => {
+  let compact: () => Promise<unknown> = async () => undefined;
+  const c = await conversation(t, "Coding", [() => ({ name: "submit-result", input: { title: "Ship it", steps: [{ title: "READ_THE_NOTES", acceptance: "ALL_FOUR_READ" }], blockers: [], change_reason: "" } }), () => "Submitted.",
+    () => ({ name: "board-open", input: { node: "plan-1.step-1" } }), read("a.txt"), read("b.txt"), async () => { assert.deepEqual(await compact(), { status: "requested" }); return { name: "read", input: { path: "c.txt" } }; }, read("d.txt")], { plugins: ["coding", "goals"].map(builtinPluginUuid) });
+  const { f, project, coding, requests, summaries, script, ends, say, open, shelved, goal } = c;
+  script.push(finish(script, "Done."), () => "Yes.");
+  for (const name of ["a", "b", "c", "d"]) await writeFile(join(f.directory, `${name}.txt`), `NOTE_${name}\n`.repeat(1500));
+  await goal("printer", "PRINT_IN_BLUE");
+  const terms = await shelved("terms.md", "THE_TERMS are thirty days.", "Terms"), at = `${coding}/${await open()}`;
+  compact = async () => (await f.call(project, `${at}/compact`, {})).body;
+  const planned = await say("Plan it.", { intent: "plan" });
+  const saved = await f.call<{ plan: { revision: number } }>(project, `${at}/plan`, { expected_revision: 0, run_id: planned!.run_id });
+  const { body: { plan } } = await f.call<{ plan: { revision: number; confirmed: { version_uuid: string } } }>(project, `${at}/plan/confirm`, { expected_revision: saved.body.plan.revision });
+  await say("Carry it out by these terms.", { plan_revision: plan.revision, plan_version_uuid: plan.confirmed.version_uuid, materials: [terms.pick] });
+  assert.equal(summaries.length, 1);
+  const after = requests.slice(requests.findIndex(one => holds(one, "THE_SNAPSHOT")));
+  assert.ok(after.length && after.length < requests.length, "it was compacted on the way");
+  await say("Is all done?");
+  // Only a round that carries a confirmed plan out has the rules and the tools for doing so.
+  const said = (request: (typeof requests)[number]) => ({ ...request, system: [], tools: [] });
+  goesOn(said(requests[ends[1]! - 1]!), said(requests[ends[1]!]!), "the next round");
+  assert.equal(roundSourceTexts(JSON.stringify(requests.at(-1))).filter(text => text.includes("THE_TERMS")).length, 1, "nor is it said again");
+  assert.match(roundOpening(JSON.stringify(requests.at(-1)), "round:plan")!, /^Nothing is given under this name now\./, "and the plan it was not given again is not to be carried out any more");
+  for (const [n, one] of after.entries()) for (const text of ["PRINT_IN_BLUE", "THE_TERMS", "ALL_FOUR_READ", "Task board as the Host read it"]) assert.ok(holds(one, text), `${text} is there in request ${n + 1} after it`);
+});
+
+test("a compaction in the middle of a round of the Assistant leaves it its board and the document", { timeout: 180_000 }, async t => {
+  let compact: () => Promise<unknown> = async () => undefined;
+  const { f, project, requests, summaries, ends, say, shelved } = await conversation(t, "the Assistant", [look, list, at("one", "running"), at("one", "succeeded"), at("two", "running"), at("two", "blocked"), () => "Two waits for you.",
+    read("a.txt"), read("b.txt"), async () => { assert.deepEqual(await compact(), { status: "requested" }); return { name: "read", input: { path: "c.txt" } }; }, () => "Done.", () => "Yes."]);
+  for (const name of ["a", "b", "c"]) await writeFile(join(f.directory, `${name}.txt`), `NOTE_${name}\n`.repeat(1500));
+  const terms = await shelved("terms.md", "THE_TERMS are thirty days.", "Terms");
+  compact = async () => {
+    const [work] = (await f.call<{ items: Array<{ session_id: string }> }>(project, "/api/assistant/works")).body.items;
+    return ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue").conversation!.compact({ runtime_id: "prologue", session_id: work!.session_id }, { prompt: "", window_ratio: 0.8 });
+  };
+  await say("List the steps."); await say("Go on by these terms.", { materials: [terms.pick] });
+  assert.equal(summaries.length, 1);
+  const after = requests.slice(requests.findIndex(one => holds(one, "THE_SNAPSHOT")));
+  assert.ok(after.length && after.length < requests.length);
+  await say("Is all done?");
+  goesOn(requests[ends[1]! - 1]!, requests[ends[1]!]!, "the next round");
+  for (const [n, one] of after.entries()) for (const text of ["THE_TERMS", "Task board as the Host read it", "Send them", "Go on by these terms."]) assert.ok(holds(one, text), `${text} is there in request ${n + 1} after it`);
+});

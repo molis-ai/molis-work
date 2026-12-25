@@ -1,6 +1,22 @@
+import type { BlueprintOpening } from "@molis-ai/molis-work-contracts/platform/blueprints";
+
 export const FIRST_TASK_KEY = "molis-work:first-task";
 /** What an onboarding round is adopting, until it is done (`onboarding/flow.ts`). */
 export const ONBOARDING_ADOPTING_PREFIX = "molis-work:onboarding-adopting:";
+
+export const OPENING_KEY = "molis-work:opening";
+/** How a project just made from a saved setup stands (118-4), handed to its own page in this window: only there, only once. */
+export function keepOpening(project_id: string, opening: BlueprintOpening): void {
+  try { sessionStorage.setItem(OPENING_KEY, JSON.stringify({ project_id, opening })); } catch { /* Without it the project opens at its home. */ }
+}
+export function takeOpening(projectId: string | undefined): BlueprintOpening | null {
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(OPENING_KEY) ?? "null") as { project_id: string; opening: BlueprintOpening } | null;
+    if (kept?.project_id !== projectId) return null;
+    sessionStorage.removeItem(OPENING_KEY);
+    return kept!.opening;
+  } catch { return null; }
+}
 
 /** The first task of a space that was just set up, handed from the onboarding to the space's own page in this window: only there, only once. */
 export function keepFirstTask(project_id: string, text: string): void {

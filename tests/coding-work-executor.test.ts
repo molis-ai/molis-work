@@ -2,11 +2,12 @@ import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-a
 import { roundPointers } from "./fixtures/round-parts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ActionError, WORK_EXECUTOR_ROLES, workExecutorRoleOf, type ActionCallContext, type ActionDefinition, type WorkExecutorRole } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, WORK_EXECUTOR_ROLES, workExecutorRoleOf, type ActionCallContext, type ActionDefinition, type WorkExecutorRole, type WorkExecutorSessionState } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectDirectoryActions, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { inspectActionCrossReferences, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
@@ -44,8 +45,8 @@ async function setDefault(client: ReturnType<MolisWorkLocalHost["actionClient"]>
   const { revision } = await client.invoke(person, projectDirectoryActions.get, {}) as ProjectDirectories;
   return await client.invoke(person, projectDirectoryActions.setDefault, { workspace_path: path, expected_revision: revision }) as ProjectDirectories;
 }
-type Session = { session_id: string; title: string; mode: string | null; runs: AgentRunView[]; runtime_session_id: string | null;
-  recovery: { message: string } | null; workspace_id?: string | null };
+type Session = { session_id: string; title: string; state: WorkExecutorSessionState; mode: string | null; runs: AgentRunView[]; runtime_session_id: string | null;
+  recovery: { message: string } | null; for_caller: object | null; workspace_id?: string | null };
 
 test("W5-01-CODING-70 Coding publishes the protocol's six roles once each, for the person only, and the SDK's checks pass", () => {
   assert.deepEqual(Object.keys(roles).sort(), [...WORK_EXECUTOR_ROLES].sort());
@@ -95,8 +96,8 @@ test("W5-01-CODING-71..76 the roles open, read and set a Coding session the page
     await seedConfiguredModels(home, undefined, undefined, withCatalog);
 
     // W5-01-CODING-73: the state names Coding's ways, the directory new rounds run in, and the project's directories.
-    const state = await invoke<{ modes: { id: string }[]; default_mode: string; images: boolean; workspace_id: string | null; workspaces: unknown[]; mcp: unknown[] }>("state", {});
-    assert.deepEqual(state.modes.map(mode => mode.id), ["discuss", "plan", "edit", "execute", "review"]);
+    const state = await invoke<{ modes: { id: string; role_id: string }[]; default_mode: string; images: boolean; workspace_id: string | null; workspaces: unknown[]; mcp: unknown[] }>("state", {});
+    assert.deepEqual(state.modes.map(mode => [mode.id, mode.role_id]), [["discuss", "reader"], ["plan", "planner"], ["edit", "writer"], ["execute", "builder"], ["review", "reviewer"]], "each way is one of Coding's roles");
     assert.equal(state.default_mode, "execute");
     assert.equal(state.images, false);
     assert.equal(state.workspace_id, workspace.workspace_id);
@@ -104,13 +105,21 @@ test("W5-01-CODING-71..76 the roles open, read and set a Coding session the page
     assert.ok(Array.isArray(state.mcp));
 
     // W5-01-CODING-74: a session opened in a mode keeps the settings the page's own read shows; its next round runs with them.
-    const planned = await invoke<{ session_id: string }>("session.open", { title: "", mode: "plan" });
+    const planned = await invoke<{ session_id: string; runtime_session_id: string }>("session.open", { title: "", mode: "plan" });
+    assert.ok(planned.runtime_session_id, "the session its rounds will run in is there from the start");
     const page = await own(planned.session_id);
     assert.equal(page.session.title, "");
     assert.equal(page.session.untitled, true);
     assert.deepEqual(page.configuration, { intent: "plan", provider_id: "", model_id: "", workspace_id: workspace.workspace_id });
-    assert.deepEqual(await invoke<Session>("session.read", { session_id: planned.session_id }), { session_id: planned.session_id, title: "",
-      mode: "plan", runs: [], runtime_session_id: null, recovery: null, workspace_id: workspace.workspace_id });
+    assert.deepEqual(await invoke<Session>("session.read", { session_id: planned.session_id }), { session_id: planned.session_id, title: "", state: "idle",
+      mode: "plan", runs: [], runtime_session_id: planned.runtime_session_id, queued_inputs: [], recovery: null, for_caller: null, workspace_id: workspace.workspace_id });
+    // Opened as one of its roles and in one of its folders it keeps both; a role and a mode, a role it has not, or a place that is not there open nothing.
+    const built = await invoke<{ session_id: string }>("session.open", { title: "改按钮", role_id: "builder", workspace_id: workspace.workspace_id, done_when: "按钮是蓝色的" });
+    assert.deepEqual((await own(built.session_id)).configuration, { intent: "execute", provider_id: "", model_id: "", workspace_id: workspace.workspace_id });
+    const opened = await sessions();
+    for (const [input, code] of [[{ mode: "plan", role_id: "planner" }, "actions.input_invalid"], [{ role_id: "writers" }, "coding.executor_mode_unknown"], [{ role_id: "builder", workspace_id: "elsewhere" }, "coding.executor_unprepared"]] as const)
+      await assert.rejects(invoke("session.open", { title: "开不了", ...input }), { code });
+    assert.equal(await sessions(), opened, "a place or role it has not is refused before anything exists, never replaced");
     const plain = await invoke<{ session_id: string }>("session.open", { title: "修复登录" });
     assert.equal((await own(plain.session_id)).session.title, "修复登录");
     assert.equal((await own(plain.session_id)).configuration, null, "no mode, nothing chosen: the page asks as it always does");
@@ -127,10 +136,10 @@ test("W5-01-CODING-71..76 the roles open, read and set a Coding session the page
     const count = await sessions();
     await assert.rejects(invoke("session.open", { title: "并行", mode: "parallel" }), (error: { code?: string }) => error.code === "coding.executor_mode_unknown");
     assert.equal(await sessions(), count);
-    await assert.rejects(invoke("session.update", { session_id: plain.session_id, mode: "collaborate" }), (error: { code?: string }) => error.code === "coding.executor_mode_unknown");
+    await assert.rejects(invoke("session.update", { session_id: plain.session_id, mode: "together" }), (error: { code?: string }) => error.code === "coding.executor_mode_unknown");
     assert.equal((await invoke<Session>("session.read", { session_id: plain.session_id })).mode, "review");
     await assert.rejects(invoke("session.read", { session_id: "missing" }), { code: "coding.session_unknown", text_key: "coding.error.session-missing" });
-    await assert.rejects(invoke("run.control", { session_id: plain.session_id, run_id: "run-1", kind: "stop" }), { code: "coding.never_run", text_key: "coding.server.session-no-run" });
+    await assert.rejects(invoke("run.control", { session_id: plain.session_id, run_id: "run-1", kind: "stop" }), { code: "coding.run_not_found", text_key: "coding.server.run-not-found" }, "it is a conversation of the runtime from the start, and has no such round");
   } finally {
     await host.close();
     await rm(home, { recursive: true, force: true });
@@ -270,7 +279,7 @@ test("W5-01-CODING-77..81 a round the Assistant starts is the page's round: same
   for (const end = Date.now() + 15_000; read.runs[0]?.phase !== "stopped"; read = await invoke<Session>("session.read", { session_id })) {
     assert.ok(Date.now() < end, `the stopped round ends: ${read.runs[0]?.phase}`); await new Promise(resolve => setTimeout(resolve, 50));
   }
-  assert.equal(read.mode, "execute");
+  assert.deepEqual([read.mode, read.state], ["execute", "ended"]);
   assert.equal(read.runtime_session_id, shown.body.session.runtime_session_id);
   assert.deepEqual(read.runs.map(run => run.ref.run_id), [run_id]);
   assert.equal(read.recovery, null);
@@ -315,6 +324,40 @@ test("W5-01-CODING-77..81 a round the Assistant starts is the page's round: same
     assert.equal((await restored.inputs?.read?.(supplementRef))?.state, "queued");
     assert.deepEqual(restored.diagnostics?.().ledger_failures, []);
   } finally { await reopened.close(); }
+});
+
+test("the session says where the whole conversation stands: a turn that ended while its helper works is not its end, and it goes on by itself, by what counts as done for the work it was opened for; a round the person starts there goes by their words alone", { timeout: 180_000 }, async t => {
+  const held = Promise.withResolvers<void>(), told: string[] = [];
+  t.after(() => held.resolve());
+  const f = await codingProductHost(t, async request => {
+    const said = JSON.stringify(request.messages);
+    if (said.includes("FIND_THE_SOURCES") && !said.includes("PAINT_THE_BUTTON")) { await held.promise; return cogniaModelResponse("找到了。"); }
+    told.push(said);
+    if (told.length === 1) return cogniaScriptedResponse({ name: "board-open", input: { id: "button", title: "改按钮", onFailure: "block-for-human" } });
+    return told.length === 2 ? cogniaScriptedResponse({ name: "delegate-work", input: { subagent: { instruction: "FIND_THE_SOURCES", idempotencyKey: "sources", background: true } } }) : cogniaModelResponse("等它找完。");
+  }, { memoryExtractAside: true });
+  const { invoke, client, owner } = executorClient(f), { session_id } = await invoke<{ session_id: string }>("session.open", { title: "改按钮", role_id: "builder", workspace_id: f.workspaceId, done_when: "BLUE_IS_DONE" });
+  const read = () => invoke<Session>("session.read", { session_id }), state = async (wanted: WorkExecutorSessionState) => {
+    for (const end = Date.now() + 60_000; ; await new Promise(resolve => setTimeout(resolve, 50))) { const now = await read(); if (now.state === wanted) return now; assert.ok(Date.now() < end, `${now.state} becomes ${wanted}`); }
+  };
+  assert.equal((await read()).state, "idle");
+  const { run_id } = await invoke<{ run_id: string }>("run.start", { session_id, task: "PAINT_THE_BUTTON" });
+  const waiting = await state("waiting");
+  assert.deepEqual(waiting.runs.map(run => [run.ref.run_id, run.phase]), [[run_id, "completed"]]);
+  const OVER = /Nothing is given under this name now/u;
+  assert.match(told[0]!, /BLUE_IS_DONE/u, "each of its turns is told what counts as done");
+  held.resolve();
+  // Looked at without a pause: in no moment between its wait and the round it goes on in is it over.
+  let ended = await read();
+  for (const end = Date.now() + 60_000; ended.state !== "ended"; ended = await read()) assert.ok(Date.now() < end, ended.state);
+  assert.deepEqual([ended.runs.length, told.at(-1)!.split("BLUE_IS_DONE").length, OVER.test(told.at(-1)!)], [2, 2, false], "what goes on from it goes by the same, told once");
+  const input_id = randomUUID(), text = "PAINT_THE_BUTTON 标题也改", { plugin_install_id } = (await client.discover(owner)).find(view => view.capability_id === roles["run.start"].capability_id)!.provider;
+  await client.invoke({ ...owner, original_input: { input_id, text, written_by: "person", occurred_at: new Date().toISOString(), install_id: plugin_install_id!, action: roles["run.start"] } }, roles["run.start"], { session_id, task: text });
+  assert.equal((await state("ended")).runs.length, 3);
+  assert.ok(told.at(-1)!.search(OVER) > told.at(-1)!.lastIndexOf("BLUE_IS_DONE"), "the person's own is told that it holds no more");
+  await invoke("run.start", { session_id, task: "PAINT_THE_BUTTON 再深一点" });
+  assert.equal((await state("ended")).runs.length, 4);
+  assert.ok(told.at(-1)!.lastIndexOf("BLUE_IS_DONE") > told.at(-1)!.search(OVER), "called back, it holds again");
 });
 
 test("Coding receipts follow the delivered task, handover and queued supplement on the same role call", { timeout: 90_000 }, async t => {
@@ -387,7 +430,7 @@ test("Coding receipts follow the delivered task, handover and queued supplement 
   const refused = await open();
   await assert.rejects(invoke("run.start", { session_id: refused, task: selected.text, material_notice_offsets: [0] }), { code: "agent.capability_unavailable" });
   await assert.rejects(invoke("run.start", { session_id: refused, task: "plain", material: { ...material, material_notice_offsets: [1] } }), { code: "agent.capability_unavailable" });
-  assert.equal((await invoke<{ runtime_session_id: string | null }>("session.read", { session_id: refused })).runtime_session_id, null, "invalid evidence cannot create a runtime session");
+  assert.deepEqual((await invoke<Session>("session.read", { session_id: refused })).runs, [], "invalid evidence starts nothing");
   await assert.rejects(invoke("run.control", { kind: "steer", session_id, run_id: carried.run_id, source: "host", mode: "after-run", text: "plain", material_notice_offsets: [0] }), { code: "agent.capability_unavailable" });
   assert.equal((await invoke<{ queued_inputs?: unknown[] }>("session.read", { session_id })).queued_inputs?.length ?? 0, 0, "no invalid supplement is queued");
   assert.equal(f.requests.length, beforeRefusal);
@@ -481,7 +524,8 @@ test("Long Goal and earlier words reach the directory reader in full, counting a
     return user.map(turn => turn.text);
   };
   const beforeRestart = await opening();
-  assert.deepEqual((await f.call(project, path(history) + "/compact", {})).body, { status: "nothing" }, "the person's words alone are never compacted");
+  // What the round opened with is shortened; the person's words never are, and a later round still finds them (below).
+  assert.deepEqual((await f.call(project, path(history) + "/compact", {})).body, { status: "compacted" });
   const before = f.providerRequests.length;
   await assert.rejects(invoke("run.start", { session_id: history, task: "plain", material_notice_offsets: [0] }), { code: "agent.capability_unavailable" });
   assert.equal(f.providerRequests.length, before, "a rejected input costs nothing");

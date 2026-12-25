@@ -23,6 +23,11 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
     return globalThis.molisWorkPersonalAccountFetch(url.pathname+url.search,options);
   };
   globalThis.molisWorkOpenExternalUrl=(url)=>globalThis.__TAURI__.core.invoke("open_external_url",{url});
+  // What the system shows of the person's notifications (system_notices.rs): whether it does, its sample, its settings, and the one they pressed there.
+  // Each is async: a part of the bridge that is not there is a refusal its caller handles, not an error that stops the page.
+  const notices=async name=>globalThis.__TAURI__.core.invoke(name);
+  globalThis.molisWorkSystemNotices={state:()=>notices("system_notices"),sample:()=>notices("system_notices_try"),openSettings:()=>notices("system_notices_open_settings"),
+    pressed:()=>notices("system_notice_pressed"),onPressed:async listener=>globalThis.__TAURI__.event.listen("molis:notice-pressed",()=>listener())};
   globalThis.molisWorkOpenShelf=()=>globalThis.molisWorkOpenPlugin?.(${JSON.stringify(PLATFORM_RECEIVE_STATION)});
   const relayShelfEvent=(name,detail)=>{
     if(typeof CustomEvent==="function"&&typeof window!=="undefined"&&typeof window.dispatchEvent==="function"){
@@ -102,7 +107,7 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
     let reason;
     try{
       if(text){
-        if(given({materials:[{title:text.split("\\n",1)[0].slice(0,80),text}]}))return;
+        if(given({ask:true,materials:[{title:text.split("\\n",1)[0].slice(0,80),text}]}))return;
         await request(shelf+"/items",{method:"POST",body:{text}});
         reason=word("workbench.desktop-shelf.no-message-box");
       }else{
@@ -123,7 +128,7 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
           files.push(new File([blob],name?decodeURIComponent(name):entry.name,{type:blob.type==="application/octet-stream"?(entry.words?"text/plain":""):blob.type}));
           read.push(id);
         }
-        if(files.length&&!given({files}))reason=word("workbench.desktop-shelf.no-message-box");
+        if(files.length&&!given({ask:true,files}))reason=word("workbench.desktop-shelf.no-message-box");
         else if(transit)await Promise.allSettled(read.map(id=>request(item(id)+"/delete",{method:"POST",body:{}})));
       }
     }catch(error){reason=request.text(error);}

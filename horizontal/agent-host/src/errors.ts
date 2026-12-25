@@ -27,6 +27,14 @@ export const agentErrors = defineErrorCodes("agent", {
   delegation_changed: "conflict",
   delegation_ended: "forbidden",
   delegation_cancellation_pending: "conflict",
+  /** What was handed to another conversation is no longer this one's to start, ask or take from: withdrawn, reassigned, or under another permission. */
+  handout_changed: "conflict",
+  handout_unknown: "not_found",
+  handout_scope: "forbidden",
+  handout_limit: "invalid",
+  handout_state: "conflict",
+  handout_invalid: "invalid",
+  handout_withdrawn: "cancelled",
   input_applied: "conflict",
   /** The page sent a supplement again under a key that already carries another content. */
   input_key_reused: "invalid",

@@ -183,6 +183,8 @@ export interface AgentSubagentView {
   workspace_path: string | null;
   node_id?: string;
   budget?: AgentSubagentBudgetView;
+  /** It is done in another plugin, as a conversation of that plugin's: what the person opens it by (`UiPluginClientHost.surfaceFor(kind)`), and that plugin's name. */
+  works_in?: { title: string; session: { kind: string; id: string } };
 }
 
 /** The original child's history, including prior attempts; never a second message store. */
@@ -309,7 +311,11 @@ export interface AgentScheduleCapability {
   handle(kind: string, run: (task: AgentScheduledTask) => Promise<void>): () => void;
 }
 
+export interface AgentStepOutcome { call_id: string; outcome: "completed" | "failed" | "not-dispatched" | "unknown" }
+
 export interface AgentRecoveryCapability {
   inspect(session: AgentSessionRef): Promise<AgentRecoveryReport>;
+  /** What became of the steps of one round that ended without a known result, each by its own receipt. Reading only: nothing is sent again. */
+  checkSteps(run: AgentRunRef): Promise<AgentStepOutcome[]>;
   close(session: AgentSessionRef, runId: string, expectedVersion: number): Promise<AgentRecoveryReport>;
 }

@@ -335,9 +335,9 @@ function formatPdfIssue(issue: PdfWorkerIssue, locale?: string): string {
 /** Bytes in memory, or a file on the Host's disk its worker reads by itself. */
 type WorkerInput = Uint8Array | { path: string; size?: number };
 
-async function runPdfWorker(input: WorkerInput, limits: MaterialLimits, startPage: number | undefined, options: MaterialExtractionOptions, locale?: string): Promise<MaterialExtraction> {
+async function runPdfWorker(input: WorkerInput, limits: MaterialLimits, startPage: number | undefined, options: MaterialExtractionOptions, locale?: string, includePages = true): Promise<MaterialExtraction> {
   const raw = await runMaterialWorker<RawPdfExtraction>("material-pdf-worker.js",
-    { ...(input instanceof Uint8Array ? { bytes: input } : input), limits, ...(startPage === undefined ? {} : { startPage }) }, options, "PDF");
+    { ...(input instanceof Uint8Array ? { bytes: input } : input), limits, ...(startPage === undefined ? {} : { startPage }), includePages }, options, "PDF");
   return { ...raw, coverage: { ...raw.coverage, issues: raw.coverage.issues.map(issue => formatPdfIssue(issue, locale)) } };
 }
 
@@ -444,6 +444,20 @@ export async function readWholeMaterial(source: MaterialBytes, signal?: AbortSig
 }
 
 /**
+ * A document already in memory, bounded to `textBytes` of extracted text (L5-16 conversation attachment buffer): every page of a PDF's
+ * text layer is read without duplicating per-page text copies, HTML and plain text stay within the same cap, and coverage reports truncation.
+ */
+export async function readMaterialBytes(source: MaterialBytes, textBytes: number, options: { signal?: AbortSignal } = {}): Promise<MaterialExtraction> {
+  const format = materialFormatOf(source.file_name), type = format?.extractor;
+  if (!source.bytes.length) throw materialErrors.invalid_data("Empty file", { key: "common.error.empty-upload-data" });
+  const limits: MaterialLimits = { ...WHOLE, maxCharacters: textBytes, maxTextBytes: textBytes };
+  if (type === "html") return runHtmlWorker(new Uint8Array(source.bytes), format?.document, true, limits, options);
+  if (type === "pdf") return runPdfWorker(new Uint8Array(source.bytes), limits, undefined, options, activeLocale() ?? undefined, false);
+  if (format?.office) return extractOffice(source, format.office, options, limits);
+  return extractMaterialText(source.bytes, format?.document, true, limits);
+}
+
+/**
  * A large document read from the Host's own disk: a PDF by the parts it needs, an Office file inside its worker, a text by its first
  * `textBytes`. The text kept is bounded the same way, and what was left out is said (`coverage`).
  */
@@ -451,7 +465,7 @@ export async function readMaterialFile(source: { file_name: string; path: string
   const format = materialFormatOf(source.file_name), type = format?.extractor;
   const limits: MaterialLimits = { ...WHOLE, maxCharacters: textBytes, maxTextBytes: textBytes };
   if (format?.office) return extractOffice({ path: source.path }, format.office, options, limits);
-  if (type === "pdf") return runPdfWorker({ path: source.path, size: source.size }, limits, undefined, options, activeLocale() ?? undefined);
+  if (type === "pdf") return runPdfWorker({ path: source.path, size: source.size }, limits, undefined, options, activeLocale() ?? undefined, false);
   if (type === "image") {
     if (source.size > MATERIAL_FILE_MAX_BYTES) throw fileSizeRefused();
     const bytes = await readFile(source.path, options);
@@ -469,8 +483,8 @@ export async function readMaterialFile(source: { file_name: string; path: string
   } finally { await handle.close(); }
   const cut = length < source.size;
   const bytes = cut ? part.subarray(0, wholeCharacters(part.subarray(0, length))) : part.subarray(0, length);
-  const read = type === "html" ? await runHtmlWorker(new Uint8Array(bytes), format?.document, true, WHOLE, options) : extractMaterialText(bytes, format?.document, true, WHOLE);
-  return !cut ? read : { ...read, coverage: { ...read.coverage, status: read.text ? "partial" : "insufficient", truncated: true, issues: [...read.coverage.issues, readWorkbenchText("workbench.material.issue.text-limit")] } };
+  const read = type === "html" ? await runHtmlWorker(new Uint8Array(bytes), format?.document, true, limits, options) : extractMaterialText(bytes, format?.document, true, limits);
+  return !cut || read.coverage.truncated ? read : { ...read, coverage: { ...read.coverage, status: read.text ? "partial" : "insufficient", truncated: true, issues: [...read.coverage.issues, readWorkbenchText("workbench.material.issue.text-limit")] } };
 }
 
 /** How much of a cut UTF-8 text is whole characters: its last few bytes may be the start of one. */

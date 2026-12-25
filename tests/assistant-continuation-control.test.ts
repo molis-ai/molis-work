@@ -130,6 +130,8 @@ test("assistant close while reading delegated results prevents a hand-back reque
   const entered = Promise.withResolvers<void>(), result = Promise.withResolvers<AgentBoardCell[]>();
   t.mock.method(adapter, "readSession", async () => ({ latest_run: { ref: run, phase: "completed", activity: [] } }) as never);
   t.mock.method(boards, "returned", async () => []);
+  t.mock.method(boards.handouts, "load", async () => {});
+  t.mock.method(boards.handouts, "of", () => [{ node_id: "check", part_id: child.work_id, title: child.title, acceptance: "Findings", role: null, parent_version: "", child_version: "" }]);
   t.mock.method(boards, "read", () => { entered.resolve(); return result.promise; });
   const answer = service.continuations.startFor({ runtime_id: "prologue", project_id: PERSONAL_SPACE_PROJECT_ID, session_id: run.session_id, owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID },
     request_key: "review-check", wait_id: "wait", taskboard_id, node_id: "work", rounds_alone: 0 });

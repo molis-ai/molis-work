@@ -61,6 +61,9 @@ export function problemOf(error: unknown): OwnedTextRef {
   return kind ? { owner: WORKBENCH_TEXT_OWNER.owner, key: ACTION_ERROR_TEXT_KEYS[kind] } : { owner: WORKFLOWS_PLUGIN_ID, key: "workflows.run.step-failed" };
 }
 
+/** What stopped a step, and whether it only waits for the person: whoever refused it says so (`recovery`), and its words are not read for that. */
+const stoppedBy = (error: unknown): Pick<RunStep, "problem" | "press"> => ({ problem: problemOf(error), ...(asCodedError(error)?.recovery === "ask_person" ? { press: true as const } : {}) });
+
 /**
  * Whether a send that failed is known not to have gone out. Only an action that sends through the person's account tells the two apart: the
  * platform turns every answer that does not prove a refusal into `actions.outcome_unknown` (`ActionAccount.send.definite_failures`). Any other
@@ -113,6 +116,8 @@ export function assertReady(steps: readonly WorkflowStep[], step: WorkflowStep, 
     if (gap?.why === "kind") say("workflows.error.action-field-type", { action: step.title, field: gap.title });
   }
   if (step.type === "ai" && !step.instructions.trim()) say("workflows.ready.no-instructions");
+  // Never the Assistant in its place: whose way of working it takes is the person's choice.
+  if (step.type === "ai" && step.role && !step.role.ref) say("workflows.ready.role-missing", { role: step.role.title });
   if (step.type === "review" && !step.uses.length) say("workflows.ready.no-review");
   if (step.type === "judge" && !step.uses.length) say("workflows.ready.no-judged");
   if (step.type === "judge" && !step.rule && !step.test) say("workflows.ready.no-judgment");
@@ -213,7 +218,7 @@ export function createExecutor(ports: ExecutionPorts) {
   const ability = async (control: PluginExecutionControl, reach: ActionReach, run: WorkflowRun, index: number, step: AbilityStep): Promise<Moved> => {
     const view = await reach.find(step.action), known = view && isAbility(view) ? abilityOf(view) : undefined;
     // Offered to the person and not to work with nobody there (their roles, a list another plugin has to give): it is theirs to press.
-    if (!reach.person && goesByItself(run.outer?.run ?? run) && abilityGap(step, known)?.why === "off") say("workflows.error.action-absent", { action: step.title });
+    if (!reach.person && goesByItself(run.outer?.run ?? run) && abilityGap(step, known)?.why === "off") throw workflowsErrors.not_ready("Workflow step waits for the person", { key: "workflows.error.action-absent", args: { action: step.title } }, undefined, "ask_person");
     assertReady(wholeOf(run), step, { ability: known });
     const input = inputOf(step, known!, run);
     if (asksPerson(view!)) {
@@ -269,10 +274,10 @@ export function createExecutor(ports: ExecutionPorts) {
     let run = given, id = run.steps[index]!.conversation;
     if (!id) {
       // Conversations are opened for the person: a run their Assistant or an external tool started stops here until they press.
-      if (!(await reach.find(assistantHandedActions.run))?.availability.available) throw workflowsErrors.not_ready("Work with tools starts from the person's own press", { key: "workflows.work.press" });
+      if (!(await reach.find(assistantHandedActions.run))?.availability.available) throw workflowsErrors.not_ready("Work with tools starts from the person's own press", { key: "workflows.work.press" }, undefined, "ask_person");
       const title = step.instructions.trim().split("\n")[0]!;
       const opened = await reach.invoke(assistantHandedActions.run, { request_id: `${requestOf(run, run.steps[index]!)}:${run.steps[index]!.started_at ?? ""}`, title, text: step.instructions,
-        materials: materialsOf(run, step.uses, ports.titleOf).map(item => ({ title: item.from, text: item.content })), ...(step.role ? { character: step.role.ref } : {}) }) as { work_id: string };
+        materials: materialsOf(run, step.uses, ports.titleOf).map(item => ({ title: item.from, text: item.content })), ...(step.role?.ref ? { character: step.role.ref } : {}) }) as { work_id: string };
       id = opened.work_id;
       run = await save(control, run, withStep(run, index, { state: "running", conversation: id, changed: true }, ["problem"]));
     }
@@ -290,7 +295,7 @@ export function createExecutor(ports: ExecutionPorts) {
     const model = ports.textModel();
     if (!model.available || !ports.complete) throw workflowsErrors.unavailable("No text model for a workflow step", { key: "workflows.ready.no-model" });
     // A role lends its way of working. The person chose it, whoever wrote its words, so they go with the request, not with the material.
-    const role = step.role && step.role.ref.kind !== "assistant" ? { name: step.role.title, way_of_working: (await reach.invoke(characterRoleActions.content, { role: step.role.ref }) as { instructions: string }).instructions } : undefined;
+    const role = step.role?.ref && step.role.ref.kind !== "assistant" ? { name: step.role.title, way_of_working: (await reach.invoke(characterRoleActions.content, { role: step.role.ref }) as { instructions: string }).instructions } : undefined;
     const prompt: PromptCall = { prompt_id: "workflows.write", data: JSON.stringify({ instructions: step.instructions, ...(role ? { role } : {}) }), materials: materialsOf(run, step.uses, ports.titleOf) };
     const answer = await ports.complete(prompt, { output: writingOutput(step), ...(control.signal ? { signal: control.signal } : {}), beforeDispatch: () => control.beforeEffect?.() });
     // A paid answer outside the asked shape is kept whole, for the person to read.
@@ -434,7 +439,7 @@ export function createExecutor(ports: ExecutionPorts) {
         if (!moved.go && moved.run.state !== "running") return moved.run;
       } catch (error) {
         if (control.signal?.aborted) throw error;
-        const failed = await update(control, stored, run => OPEN_RUN_STATES.includes(run.state) ? withStep(run, index, { state: "failed", problem: problemOf(error) }, ["attempted_at"]) : run);
+        const failed = await update(control, stored, run => OPEN_RUN_STATES.includes(run.state) ? withStep(run, index, { state: "failed", ...stoppedBy(error) }, ["attempted_at"]) : run);
         await ports.report(failed, index, "failed");
         if (failed.state !== "running") return failed;
       }

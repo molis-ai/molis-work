@@ -10,6 +10,8 @@ import type { PluginDefinition, PluginRouteRequest } from "@molis-ai/molis-work-
 import { feedPresentationRecords } from "./store/presentation.js";
 import { SourcesModule } from "./store/sources.js";
 import { assembleFeedApplication, type FeedApplication } from "./application.js";
+import { FeedAttachments } from "./attachments.js";
+import { askForAttachments } from "./store/attachments.js";
 import { feedItemRecord } from "./application-support.js";
 import { feedArtifactPreviewHandler, createFeedContentHandlers } from "./content-actions.js";
 import { FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_CONTENT_LEDGER_BATCH, isFeedBodyRef, type FeedContentRelease } from "./constants.js";
@@ -69,7 +71,7 @@ export function createFeedPlugin(): PluginDefinition {
     const judgments = services?.judgments, directory = services?.actions?.directory;
     if (!judgments || !directory) throw new ActionError("actions.unredeemed", "Feed requires judgments and the action directory", { text_key: "common.error.unavailable" });
     const ports = createFeedRuntimePorts({ projectId, database, attention, contextLedger });
-    const evidenceBodies = services?.sourcePull?.evidence;
+    const evidenceBodies = services?.sourcePull?.evidence, ownerFiles = services?.ownerFiles;
     // A body that is gone, or that cannot be read, is unavailable and never makes the item unreadable; a call that is cancelled or no longer allowed fails.
     const hydrate: FeedHydrate = async item => {
       if (!item.materials.some(material => material.content_ref && isFeedBodyRef(material.content_ref))) return item;
@@ -148,9 +150,10 @@ export function createFeedPlugin(): PluginDefinition {
       } }, projectId);
     const connectorSync = (caller: ActionExecutionContext) => {
       if (!connections || !connector) throw new ActionError("actions.dependency_missing", "Account source services are unavailable to Feed", { text_key: "feed.error.account-source-permission" });
-      return createRuntimeConnectorSync({ feed, caller, projectId, sql: ports.sql, signals: signals.commands, services: { connections, connector }, commit: operation => commitSource(caller, operation),
+      return createRuntimeConnectorSync({ feed, caller, projectId, wantAttachments: itemId => { askForAttachments(ports.sql, itemId, new Date().toISOString()); attachments.wake(); }, sql: ports.sql, signals: signals.commands, services: { connections, connector }, commit: operation => commitSource(caller, operation),
         acquireSync: lease, appendEvent });
     };
+    const attachments = new FeedAttachments({ feed, projectId, sql: ports.sql, files: ownerFiles, connector, materials: services?.materials });
     const sourceHandlers = createFeedSourceHandlers(projectId, { feed: () => feed, sources: sourcesFor, connectorSync, accountSources: connector, afterWake: syncDue,
       tellNewMail: async (sourceId, from, caller) => newMail?.tell(sourceId, from, body => writer.commit(caller, body)) });
     // The Goal is read as the caller before its linked material is, so the material of a Goal the caller cannot read is not given.
@@ -183,7 +186,7 @@ export function createFeedPlugin(): PluginDefinition {
       ...createFeedPresentationHandlers(projectId, presentationRecords, new SourcesModule(ports.sql).query),
       feedArtifactPreviewHandler(versionUuid => fixedVersions.readJson(versionUuid, FEED_CAPTURE_ARTIFACT_TYPE_ID)),
       ...createFeedContentHandlers(feed, projectId, hydrate, subjects ? async (subject, caller) => (await resolveActionSubject(subjects, caller, subject)).context : undefined, sourceCategories),
-      ...createFeedRunsHandlers(projectId, { feed: () => feed }), ...createFeedQueryHandlers(feed, projectId, { hydrate, authStatus: connector ? () => runtimeConnectorStatus(connector) : later("connection status"), linkedContext, pulling: sourceId => lease.held(projectId, sourceId),
+      ...createFeedRunsHandlers(projectId, { feed: () => feed }), ...createFeedQueryHandlers(feed, projectId, { hydrate, attachments: item => attachments.views(item), authStatus: connector ? () => runtimeConnectorStatus(connector) : later("connection status"), linkedContext, pulling: sourceId => lease.held(projectId, sourceId),
         stage: { sourceCatalog: connector ? () => feedSourceCatalog(connector) : noVocabulary, recommendations: judging.selection.recommendations,
           sourcePresentations: async (sources, catalog) => Object.fromEntries(await Promise.all(sources.flatMap(source => {
             const id = feedSourcePresentationId(source, catalog);
@@ -193,6 +196,7 @@ export function createFeedPlugin(): PluginDefinition {
           inboxEntries: stageInboxEntries,
           promoteAvailable: async () => delegation ? promoteOffered(await delegation.discover()) : false,
         } }),
+      ...attachments.handlers((caller, body) => writer.commit(caller, body)),
       createFeedInformationPlanHandler(feed, projectId, { model: services.model, inboxEntries: stageInboxEntries,
         ...(delegation ? { checkTarget: (reference, input) => delegation.check(reference, input) } : {}) }),
       ...createFeedRuleHandlers(feed, projectId, hydrate, judging.selection, (caller, body) => writer.commit(caller, body)),
@@ -217,7 +221,7 @@ export function createFeedPlugin(): PluginDefinition {
         if (!definition || !connections) return binding;
         return bindActionHandler(definition, (input, caller) => {
           const source = feed.sources.get(projectId, input.source_id);
-          return Promise.resolve(binding.handle(caller, input)).then(async result => { if (connectorSlotOf(source) !== null) await releaseRuntimeAccount(connections, source); return result; });
+          return Promise.resolve(binding.handle(caller, input)).then(async result => { attachments.tidy(); if (connectorSlotOf(source) !== null) await releaseRuntimeAccount(connections, source); return result; });
         }, binding);
       }),
       ...createFeedItemHandlers(feed, projectId, { inboxActive: itemId => feed.listInboxEntries(projectId)
@@ -246,6 +250,7 @@ export function createFeedPlugin(): PluginDefinition {
       hold: evidence ? holdBodies : undefined,
       onSourceStateChanged: syncDue,
       settleNewMail: async control => newMail?.settleFinished(body => writer.commitAs(control, FEED_RECONCILE_ACTOR, body)) }, watch);
+    attachments.keep(services?.background, (control, body) => writer.commitAs(control, FEED_RECONCILE_ACTOR, body));
     // The page's requests only adapt HTTP to Feed's own actions, called as the person who made the request (their authority, not Feed's).
     const person = services?.actions;
     const routes = (feedManifest.routes ?? []).map(({ route_id }) => ({ route_id, async handle(request: PluginRouteRequest) {
@@ -260,7 +265,7 @@ export function createFeedPlugin(): PluginDefinition {
         ...(services?.background && evidence
           ? { holdSyncedBodies: (groups) => watch.enqueueHold(groups) }
           : {}),
-        onBodiesApplied: () => watch.bodiesChanged(),
+        onBodiesApplied: () => { watch.bodiesChanged(); attachments.tidy(); },
         onSourcesApplied: () => { syncDue(); watch.changed(); },
       }),
       views: [feedUiContribution],

@@ -35,7 +35,8 @@ export interface AiStep extends StepBase {
   readonly how: "write" | "work";
   readonly instructions: string;
   readonly uses: readonly StepValue[];
-  readonly role?: { readonly ref: CharacterTaskSelection; readonly title: string };
+  /** Without `ref` it is only a name: the workflow came from another space, and no role here is called that (118-4). */
+  readonly role?: { readonly ref?: CharacterTaskSelection; readonly title: string };
   readonly parts?: readonly { readonly id: string; readonly title: string }[];
 }
 export const TEST_OPERATORS = ["empty", "not_empty", "equals", "contains", "at_least", "at_most"] as const;
@@ -82,6 +83,10 @@ export const isStepValue = (source: ValueSource | string): source is StepValue =
 
 export const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
+/** C-05 floor: same-origin internal path only, matching `action-types-meta.ts` (never `//host`, `https:`, `javascript:`, backslashes or control chars). */
+export const isInternalHref = (value: unknown): value is string =>
+  typeof value === "string" && /^\/(?!\/)/u.test(value) && !/[\\\u0000-\u0020\u007f]/u.test(value);
+
 /** A value as words, where words are wanted: a list of plain values reads as one line of them, anything with parts as its JSON. */
 export function asText(value: unknown): string {
   if (value === undefined || value === null) return "";
@@ -101,12 +106,6 @@ export function valueAt(result: unknown, path: string): unknown {
   return rest.length ? found.map(item => valueAt(item, rest.join("."))).filter(item => item !== undefined && item !== null) : found;
 }
 
-/**
- * Why the platform or this plugin keeps a step from being done with nobody there: the words ask for the person's press, and nothing went wrong. Their
- * press does it as them (C-11).
- */
-export const asksForPress = ({ problem }: { readonly problem?: object }): boolean => !!problem && "key" in problem && PRESS_KEYS.includes(problem.key as string);
-const PRESS_KEYS: readonly string[] = ["workflows.work.press", "workflows.error.action-absent", "workbench.unattended.error.narrow", "workbench.unattended.error.unread", "workbench.unattended.error.apart", "workbench.unattended.error.beyond"];
 /** A field that only tells things apart, by how it is named: `id`, `form_id`. */
 export const namesOnly = (path: string): boolean => /(?:^|[._])id$/u.test(path.replaceAll("[]", ""));
 /** What tells one thing in a list from the others; nothing when a part of that is missing. */
@@ -134,3 +133,6 @@ export const OWN_VALUES: Record<Exclude<WorkflowStep["type"], "ability">, readon
 export const RUN_STATES = ["running", "waiting", "checking", "held", "done", "ended", "stopped"] as const;
 export type RunState = (typeof RUN_STATES)[number];
 export const OPEN_RUN_STATES: readonly RunState[] = ["running", "waiting", "checking", "held"];
+
+/** What an ability handed on, by a name that holds for as long as it is the same: whoever has that already need not be sent it again (`runs.get`, `have`). */
+export const resultName = ({ step_id, ended_at }: { readonly step_id: string; readonly ended_at?: string }): string => `${step_id}@${ended_at ?? ""}`;

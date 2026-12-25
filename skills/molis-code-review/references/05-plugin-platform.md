@@ -11,7 +11,7 @@
 - **只有一种插件 & 纯 UUID 身份（去 `kind`、去短名、去版本、去签名）**：
   - Manifest 不设顶层 `kind`。按需声明 `connection_services`、`integrations`、`actions`、`ui.views` 和 `settings_entries`。按实际能力核对 `permissions`，声明本身不授予权限。同一份插件随应用带与外装走同一条路对照验收，差异只减不增。
   - 所有插件（内置、创作台生成、外部安装）全仓唯一以小写 `plugin_uuid` 识别（`129-5` 已清零内置短名与对照表）；严查残留短 slug 路由、名称长度硬顶、运行期/安装期 Ed25519 签名校验、发布者公钥信任分级或吊销表。
-  - `1.0.0` 前必须按名硬拒 Manifest 顶层未知字段、安全块（`databases`/`owner_files`/`permissions`/`local_access`）未知键以及退役字段（`kind`、`version`、`capabilities.consumes`、`signature`、`upgrade_compatibility`；决定 88 `A1` / 决定 92 ③ / 决定 95；`artifacts.consumes` 与 `process_items.consumes` 仍为现行类型消费声明）。
+  - Manifest 顶层与安全块（`databases`/`owner_files`/`permissions`/`local_access`）未知键及退役字段硬拒均由 `parsePluginManifest` 与 `G2` 门禁持续阻断（见 [`tooling/gates/README.md#g1-g5`](../../../tooling/gates/README.md#g1-g5)）；评审聚焦门禁是否被放宽及动态装配路径是否绕过 `parsePluginManifest`。
 - **服务归平台、账号归用户、插件只声明（决定 95）**：
   - 插件只声明自带外部服务与所需账号能力，绝不把账号生命周期绑定到单一插件；卸载插件不删用户账号，卸载带来服务的插件时只要还有账号在用就保留服务；外装连接器声明的 OAuth / 远端 MCP 授权在安装确认时钉死方法、公网 HTTPS 源站与回调路径（升级变更须重问），凭据永留宿主密钥库。
   - **服务与账号**：按 `S-101`、`S-104` 核对服务登记、账号使用授权与地址确认。声明方分区休眠不撤销其他使用方的授权，卸载或换主须使在途授权失效。
@@ -44,6 +44,8 @@
 
 - **语音输入只有平台一条路**：对话输入框自带麦克风，其他文字框调 `window.molisDictate(field)`。要查的是：有没有别的入口能开麦（动作、后台、框内消息），录音有没有落盘或交给页面，选用的转写服务换地址或撤回后是否当场停发。插件自己画语音按钮、不接语音都不是缺陷。边界以 [S-voice-input](../../../docs/system/security-invariants/S-voice-input.md) 为准。
 
+- **动作写的是哪件东西，由声明说**：会写东西的动作用 `result_subject` 指到自己这类对象，版本写成对象读取器答的那种。答的是别的东西时写 `false`，不写就会被当成自己的对象，对话里显示成「不在了」。声明了 `change_view` 的，核对它只给本人用、调用时重查授权，前后两份正文取自那次改动的记录而不是对象现在的样子。没声明 `change_view` 不是缺陷。
+
 - **插件不重做平台的模型恢复**：插件调 `services.model` 只管任务、材料、结果与写入。插件里自己的重试、换模型、按报错原文判断原因或另做用量统计，都是重复平台能力；内置插件与外装包走同一合同。
 
 ## 3. `S01..S22` 统一 Opt-In Manifest 22 场景协议核查
@@ -52,7 +54,7 @@
 
 1. **首页聚合与总览（`S01`/`S03`）**：`presentation.overview` + `overview_projection`（插件维护的平台定格式只读总览表，零动态 SQL、同步 `dirty` 懒刷新；进展树与 `Work Brief` 开头均作为中性可选数据段接入，平台首页不认识任何具体插件名）。
 2. **全局搜索 `⌘K`（`S02`）**：统一走 `search.query`，严格按调用者当前可读范围返回（仅本人按 `⌘K` 可跨全部已打开项目 + 个人空间，并列名提示未打开未搜的项目；助理、工作流、MCP 与插件严禁使用该跨项目全搜特权）；点击命中结果先经原插件核对再打开定位。
-3. **主线/事项线、快捷新建、引用上下文（`S04`/`S05`/`S06`）**：事件登记、快捷新建/拖放吸纳（`intake`/`attach`、`promote_target`）、`@` 引用与终端对象上下文（`subject_context` / `composer_source`）均严格按 Manifest 角色发现。
+3. **主线/事项线、快捷新建、引用上下文（`S04`/`S05`/`S06`）**：事件登记、快捷新建/拖放吸纳（`intake`/`attach`）、`@` 引用与终端对象上下文（`subject_context` / `composer_source`）均严格按 Manifest 角色发现（保存固定版本统一走 `artifacts.pin`，禁设并行 `promote`）。
 4. **成果、文件处理器与导入导出（`S07`）**：核对 `113.1` 补齐的 `file_handlers`（扩展名/MIME 预览与导入导出声明）、二进制流式与 `BlobHandle` 旁路（严禁把大文件 base64 塞进同步 JSON 绕过 `L5-16` 256 KiB 门禁）。材料提取只收文件句柄：平台给的句柄（`fixedVersions.open`、`ownerFiles.open`）应原样交给 `materials.extract`，先整份读进内存再包一层、留到下一次调用再用都算问题；宿主侧读句柄须按实收字节计上限，不信 `info.size`，取消时不等对方应答。
 5. **到期提醒与通用通知渠道（`S08`/`S09`）**：到期唤醒统一走 `services.due.register` / `.repeat` 与 `PluginDefinition.onDue`；插件里出现 `setInterval` 轮询、自己登记下一次、自己推算重复日期或自己存「错过」都要拦。`Schedule` 只做后台定时，人用日历归 `Jelly`、待办归 `Todo`；通知走 `notifications.channels` Opt-In 声明与「设置 › 通知」用户自主勾选。
 6. **设置、多标签/标题栏动作/自定义图标（`S10`/`S11`）**：核对 `settings_entries` / `slot: "settings"` / `person_settings`；核对 `accepts_objects` + `recordRow`（及 `record-gone` 404 回传）、`ui.views[].toolbar_actions` 标题栏动作，以及 `ui.icon` 包内 SVG 的 `C-05` 严格消毒。

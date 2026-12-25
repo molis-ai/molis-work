@@ -1,0 +1,258 @@
+import { requireSynchronous, type WorkExecutorSession, type WorkExecutorSessionState } from "@molis-ai/molis-work-contracts/platform/actions";
+import { characterRefKey, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
+import { heldForPerson, openWaits, queuedByPerson, type AgentConversationBoardPort, type AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentHandoutInput, type AgentHandoutPermit, type AgentRunPhase, type AgentRunRef, type AgentRuntimeAdapter, type AgentToolOperationReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentErrors } from "../errors.js";
+import { DELEGATION_TOOLS } from "../gateway-prompts.js";
+import { mayHandWork, reviewField, reviewText } from "../review-decisions.js";
+import { boardsOf, handoutChanged, inHandoutEffect, theirOwn, worksFor } from "./parts.js";
+import type { DispatchConversation, DispatchPlace, DispatchScene, DispatchTaken, DispatchTaker, DispatchTakers } from "./port.js";
+import { dispatchRole, type DispatchRole, type RolePlaces } from "./roles.js";
+
+/**
+ * A part goes to another plugin (S-agent-handover): into which of its folders, and the person's yes, which is for this one part or, until they
+ * take it back, for every one this plugin's AI hands to that one in this project. Asked for before the part exists and looked at again right
+ * before it is opened and before it starts. What it does there is by that plugin's own settings and the person's permissions for it.
+ */
+
+const refusal = {
+  declined: () => agentErrors.handout_scope("The person did not let this work go to another plugin", { key: "workbench.agent-host.error.handout-declined" }, { reason: "delegateDeclined" }),
+  withdrawn: () => agentErrors.handout_scope("The person no longer lets work go to that plugin", { key: "workbench.agent-host.error.handout-let-withdrawn" }, { reason: "delegateDeclined" }),
+  folder: () => agentErrors.handout_invalid("The plugin does not work in that folder", { key: "workbench.agent-host.error.handout-folder" }, { reason: "delegateFolder" }),
+  gone: (title: string) => agentErrors.handout_invalid("The plugin takes no work now", { key: "workbench.agent-host.error.handout-role", args: { title } }, { reason: "delegateRoleUnavailable" }),
+};
+
+/** Who takes work where these conversations are. */
+const placesOf = async (scene: DispatchScene, of: DispatchConversation): Promise<RolePlaces> => ({ plugin_id: scene.plugin_id, takers: await scene.takers?.list(of.space) ?? [] });
+
+/**
+ * Read together for what a round may choose from, who takes work first: asking wakes a plugin, and its roles are there from then on. While it
+ * cannot be told, no role of another plugin is listed: it would be done in the wrong place.
+ */
+export async function rolesFor(scene: DispatchScene, of: DispatchConversation): Promise<{ catalog: CharacterRoleCatalog; places?: RolePlaces } | undefined> {
+  if (!scene.roles) return undefined;
+  const key = `takers:${of.space}`, places = await placesOf(scene, of).then(read => { scene.failures.worked(key); return read; }, error => { scene.failures.failed(key, error); return undefined; });
+  const catalog = await scene.roles(of);
+  return catalog ? places ? { catalog, places } : { catalog: { ...catalog, plugin_roles: catalog.plugin_roles.filter(({ ref }) => ref.plugin_id === scene.plugin_id) } } : undefined;
+}
+
+/** The role that was named, as it can be chosen now. Who takes work is read only for one another plugin brings. */
+export async function roleNamed(scene: DispatchScene, from: DispatchConversation, wanted: string): Promise<DispatchRole> {
+  const places = wanted.startsWith("plugin:") && !wanted.startsWith(`plugin:${scene.plugin_id}/`) ? await placesOf(scene, from) : undefined;
+  return dispatchRole(await scene.roles?.(from) ?? null, wanted, places);
+}
+
+/** What counts as done for whoever does it elsewhere, in words: what the result must satisfy item by item is part of it, as nobody there reports against it. */
+const doneWhen = ({ acceptance, requirements = [] }: Pick<AgentHandoutInput, "acceptance" | "requirements">): string =>
+  [acceptance, ...requirements.map(({ statement, expected }) => `- ${statement}${expected ? ` (${expected})` : ""}`)].join("\n");
+
+/** What the card says of it: `way`, how that plugin does it, in its own word for it. */
+type Asked = Pick<AgentHandoutInput, "title" | "brief"> & Partial<Pick<AgentHandoutInput, "materials">> & { readonly done?: string; readonly way?: string };
+
+/**
+ * Where it is to be done. Nobody has to say for one that works in one folder or none, nor when the folder that was named is the one the
+ * round that hands it out works in itself. Among several the person says (`asks`), beginning with the one that was named: a folder a model names is a guess.
+ */
+async function folderFor(scene: DispatchScene, from: DispatchConversation, { folders, folder }: DispatchTaker, named: string | undefined): Promise<{ readonly folder: string | null; readonly asks?: true }> {
+  const found = named === undefined ? undefined : folders.filter(one => one.workspace_id === named || one.name === named);
+  if (found && found.length !== 1) throw refusal.folder();
+  if (folders.length < 2) return { folder: folders[0]?.workspace_id ?? null };
+  const chosen = found?.[0]!.workspace_id ?? folders.find(one => one.workspace_id === folder)?.workspace_id ?? folders[0]!.workspace_id;
+  if (found && chosen === await ownFolder(scene, from)) return { folder: chosen };
+  return { folder: chosen, asks: true };
+}
+
+async function latestIn(scene: Pick<DispatchScene, "host">, { session_id }: DispatchConversation) {
+  const { adapter } = await boardsOf(scene);
+  return { adapter, run: (await adapter.readSession({ runtime_id: "prologue", session_id: session_id! })).latest_run?.ref };
+}
+/** The folder the round that hands out works in; for one in a worktree, that worktree's. */
+async function ownFolder(scene: DispatchScene, from: DispatchConversation): Promise<string | undefined> {
+  const { adapter, run } = await latestIn(scene, from), directories = run && (await adapter.read(run)).frozen.directories;
+  return directories?.execution.kind === "folder" ? directories.execution.workspace_id : directories?.default;
+}
+
+async function maySend(scene: DispatchScene, from: DispatchConversation, to: Pick<DispatchTaker, "plugin_id" | "title">): Promise<() => boolean> {
+  const { permissions } = (await scene.host()).reviews;
+  return () => mayHandWork(permissions, { project_id: from.space, plugin_id: scene.plugin_id }, to);
+}
+
+/** The person's own answer on the card, or a refusal. The card says everything that goes there. */
+async function ask(scene: DispatchScene, from: DispatchConversation, to: DispatchTaker, { title, brief, done, way, materials = [] }: Asked, { folder, asks }: Awaited<ReturnType<typeof folderFor>>, allowed: boolean, signal?: AbortSignal) {
+  const { adapter, run } = await latestIn(scene, from), put = adapter.collaboration?.askHandout;
+  signal?.throwIfAborted();
+  if (!run || !put) throw refusal.declined();
+  const place = asks ? undefined : to.folders.find(one => one.workspace_id === folder);
+  const document: AgentToolOperationReviewDocument = { kind: "tool-operation", tool: DELEGATION_TOOLS.start,
+    summary_text: [reviewText("workbench.assistant-review.hand-over", { title, plugin: to.title })],
+    fields: [reviewField("hand-to", { value: to.title }), ...(way ? [reviewField("hand-way", { value: way })] : []), ...(place ? [reviewField("hand-folder", { value: place.name })] : []),
+      reviewField("hand-task", { value: brief }), ...(done ? [reviewField("hand-done", { value: done })] : []),
+      ...materials.map(({ title: opens, text }) => reviewField("hand-material", { value: text, opens }))],
+    ...(asks ? { folders: { chosen: folder!, items: to.folders.map(({ workspace_id, name }) => ({ workspace_id, name })) } } : {}) };
+  const answer = await put(run, { title, document, hands_to: { plugin_id: to.plugin_id, title: to.title }, lasting: !allowed });
+  signal?.throwIfAborted();
+  if (!answer) throw refusal.declined();
+  return answer;
+}
+
+/** What the person lets happen with a part whose role works in `to`: nothing is asked that they already said. */
+export async function permitFor(scene: DispatchScene, from: DispatchConversation, to: DispatchTaker, { folder, ...given }: AgentHandoutInput & { readonly folder?: string }, role: { readonly id: string; readonly title: string }, signal?: AbortSignal): Promise<AgentHandoutPermit> {
+  const place = await folderFor(scene, from, to, folder), allowed = (await maySend(scene, from, to))(), permit = { role: role.id, plugin_id: to.plugin_id };
+  if (allowed && !place.asks) return { ...permit, workspace_id: place.folder, once: false };
+  const answer = await ask(scene, from, to, { ...given, done: doneWhen(given), way: role.title }, place, allowed, signal);
+  return { ...permit, workspace_id: answer.folder ?? place.folder, once: !allowed && !answer.lasting };
+}
+
+/** A part that is there already is asked to do more: the yes it went out with holds for it, a lasting one only as long as it stands. */
+export async function permitAgain(scene: DispatchScene, from: DispatchConversation, part: DispatchConversation & { readonly taken: DispatchTaken }, handout: AgentHandout, text: string, signal?: AbortSignal): Promise<AgentHandoutPermit> {
+  const { plugin_id } = part.taken, permit = { role: handout.role ?? "", plugin_id, workspace_id: null };
+  if (handout.let_once) return { ...permit, once: true };
+  const { takers } = await placesOf(scene, from), to = takers.find(taker => taker.plugin_id === plugin_id);
+  if (!to?.roles.length) throw refusal.gone(to?.title ?? handout.title);
+  if ((await maySend(scene, from, to))()) return { ...permit, once: false };
+  const answer = await ask(scene, from, to, { title: handout.title, brief: text }, { folder: null }, false, signal);
+  return { ...permit, once: !answer.lasting };
+}
+
+/** The yes still stands: in the tick it is asked in, right before the part is opened and right before each start of it (C-09). */
+export async function holdPermit(scene: DispatchScene, from: DispatchConversation, permit: Pick<AgentHandoutPermit, "plugin_id" | "once">): Promise<() => void> {
+  const standing = await scene.takers!.standing(from.space, permit.plugin_id), may = await maySend(scene, from, { plugin_id: permit.plugin_id, title: standing.title });
+  return () => { standing.assertCurrent(); if (!permit.once && !may()) throw refusal.withdrawn(); };
+}
+
+/** Where a part with this permit is done, as the plugin that takes it is now. */
+export function placeOf(to: DispatchTaker | undefined, role_id: string, permit: AgentHandoutPermit): DispatchPlace {
+  if (!to || to.plugin_id !== permit.plugin_id || !to.roles.some(role => role.role_id === role_id)) throw refusal.gone(to?.title ?? role_id);
+  if (permit.workspace_id !== null && !to.folders.some(folder => folder.workspace_id === permit.workspace_id)) throw refusal.folder();
+  return { plugin_id: to.plugin_id, title: to.title, role_id, workspace_id: permit.workspace_id };
+}
+
+/** How a conversation of another plugin's stands, in the words every part has, as that plugin says it. */
+export function takenState({ state, runs }: Pick<WorkExecutorSession, "state"> & { readonly runs: readonly { readonly phase: AgentRunPhase }[] }) {
+  const phase = runs.at(-1)?.phase;
+  switch (state) {
+    case "waiting-person": return phase === "awaiting-review" ? "waiting-review" : phase === "paused" ? "paused" : "waiting-input";
+    // It goes on by itself: nobody has to do anything, and it is not over.
+    case "waiting": return "running";
+    case "ended": return phase === "failed" ? "failed" : phase === "stopped" || phase === "cancelled" ? "stopped" : "completed";
+    default: return state;
+  }
+}
+
+/** What is open in a conversation: its latest round, or what it waits for after it (`held`: until the person says so; `decided`: they did, by stopping it; `run_id`: the round that waits; `settled_at`: when what it waited for was over). */
+export interface OpenThere { readonly run: AgentRunRef; readonly wait?: { readonly wait_id: string; readonly run_id?: string; readonly settled_at?: string; readonly held: boolean; readonly decided: boolean } }
+
+/** What of a conversation there is meant: all of it, or what is the part's and not the person's own business there (`theirOwn`). */
+export type There = "all" | "part";
+type Runtime = Pick<AgentRuntimeAdapter, "readSession" | "collaboration">;
+
+/**
+ * What is open in a conversation of another plugin's, by the runtime its rounds run in: that plugin may be off long after all of it ended.
+ * None when nothing goes on there any more. A round the person queued there is theirs, and keeps nothing open.
+ */
+export async function openThere(adapter: Runtime, space: string, session_id: string, what: There = "all"): Promise<OpenThere | undefined> {
+  const { latest_run, going, waits: [view] } = await lookThere(adapter, space, session_id, what);
+  if (going) return { run: going };
+  return latest_run && view ? { run: latest_run.ref, wait: { wait_id: view.wait.wait_id, ...(view.wait.run_id ? { run_id: view.wait.run_id } : {}), ...(view.wait.settled_at ? { settled_at: view.wait.settled_at } : {}), held: heldForPerson(view), decided: ["agent.stopped_by_person", "agent.continuation_stopped"].includes(view.continuation?.reason?.code ?? "") } } : undefined;
+}
+async function lookThere(adapter: Runtime, space: string, session_id: string, what: There) {
+  const boards = adapter.collaboration?.boards;
+  if (what === "part") await boards?.handouts.load(session_id);
+  const meant = (run_id: string | undefined) => what === "all" || !boards || run_id === undefined || !theirOwn(boards, session_id, run_id);
+  // In this order: a round that begins meanwhile has let go of the wait, and then is the latest.
+  const waits = openWaits((await adapter.collaboration?.read(space, session_id))?.[0]).filter(({ wait }) => !queuedByPerson(wait) && meant(wait.run_id));
+  const { latest_run, recovery } = await adapter.readSession({ runtime_id: "prologue", session_id });
+  return { waits, latest_run, recovery, going: latest_run && !isTerminalAgentPhase(latest_run.phase) && meant(latest_run.ref.run_id) ? latest_run.ref : undefined };
+}
+
+/** Where a whole conversation stands, by its latest round, whether it has to be checked, and what it waits for after that round. */
+export const standing = (phase: AgentRunPhase | null | undefined, recovery: boolean, wait: { readonly held: boolean } | undefined): WorkExecutorSessionState =>
+  !phase ? "idle" : phase === "awaiting-input" || phase === "awaiting-review" || phase === "paused" || isTerminalAgentPhase(phase) && wait?.held ? "waiting-person"
+    : recovery || phase === "reconcile-required" ? "needs-check" : !isTerminalAgentPhase(phase) ? "running" : wait ? "waiting" : "ended";
+
+/** The same of one conversation, by the runtime that keeps it, with its latest round's phase. */
+export async function standsAt(adapter: Runtime, space: string, session_id: string): Promise<{ readonly state: WorkExecutorSessionState; readonly phase?: AgentRunPhase }> {
+  const { waits: [wait], latest_run, recovery } = await lookThere(adapter, space, session_id, "all"), phase = latest_run?.phase;
+  return { state: standing(phase, Boolean(recovery), wait && { held: heldForPerson(wait) }), ...(phase ? { phase } : {}) };
+}
+
+/** How it stands by the same record, where its plugin cannot be asked. */
+export async function standingThere(adapter: Runtime, space: string, session_id: string) {
+  const { state, phase } = await standsAt(adapter, space, session_id);
+  return takenState({ state, runs: phase ? [{ phase }] : [] });
+}
+
+/**
+ * Stop it there: a round is its plugin's to stop, and all the conversation waits for is taken back by the runtime that keeps it, what is held for
+ * the person included, so nothing of it is left there to go on. `running`: hears of the round before it is stopped. Answers whether one was.
+ */
+export const stopThere = (adapter: AgentRuntimeAdapter, { takers, actor_id }: { readonly takers: Pick<DispatchTakers, "control">; readonly actor_id: string }, { space, session_id, taken }: Pick<DispatchConversation, "space" | "session_id" | "taken">,
+  control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">, what: There, running?: (run: AgentRunRef) => void): Promise<"round" | "wait" | undefined> =>
+  stopAll(adapter, { space, session_id, actor_id }, control, what, run => takers.control(space, taken!, run.run_id, { kind: "stop" }, () => { requireSynchronous(control.assertCurrent()); }), running);
+
+/** The same wherever its rounds are run: `stop` ends the one that is on. */
+export async function stopAll(adapter: AgentRuntimeAdapter, { space, session_id, actor_id }: Pick<DispatchConversation, "space" | "session_id"> & { readonly actor_id: string },
+  control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">, what: There, stop: (run: AgentRunRef) => Promise<void>, running: (run: AgentRunRef) => void = () => {}): Promise<"round" | "wait" | undefined> {
+  // What it waits for goes first, all of it: a round that is stopped would be an answer to it. A round that begins meanwhile is seen after it.
+  const { waits } = await lookThere(adapter, space, session_id!, what);
+  for (const { wait: { wait_id } } of waits) await inHandoutEffect(adapter, control, () => adapter.collaboration!.control(space, { kind: "cancel-wait", wait_id }, actor_id));
+  const { going } = await lookThere(adapter, space, session_id!, what);
+  if (!going) return waits.length ? "wait" : undefined;
+  running(going);
+  await stop(going);
+  return "round";
+}
+
+/**
+ * Open a part in the plugin that takes it, and keep whose part it is with the session its rounds will run in, before anything of it runs:
+ * its rounds stand on the step it was handed out as, and it hands nothing on.
+ */
+export async function openPart(scene: Pick<DispatchScene, "host" | "takers">, from: DispatchConversation, given: Pick<AgentHandoutInput, "title" | "acceptance" | "requirements">, as: DispatchRole, there: DispatchPlace,
+  assertCurrent: () => void): Promise<DispatchTaken & { readonly runtime_session_id: string }> {
+  const { boards } = await boardsOf(scene);
+  assertCurrent();
+  const { session_id, runtime_session_id } = await scene.takers!.open(from.space, there, { title: given.title, done_when: doneWhen(given) }, assertCurrent);
+  await boards.handouts.load(runtime_session_id);
+  await boards.handouts.adopt(runtime_session_id, { board: from.board!, role_id: there.role_id, as: { id: characterRefKey(as.ref), character_id: as.character_id, title: as.title }, taken_as: session_id });
+  return { plugin_id: there.plugin_id, session_id, runtime_session_id };
+}
+
+/**
+ * For a conversation another plugin took: whose part it is, and the round there it is at work for (as of its round `upTo`), if not for the
+ * person. None for any other conversation, and for one whose conversation was deleted: what is left there is the person's. Its own plugin
+ * goes on with it by itself, and what may still go on is asked where the work came from (S-executor-handed).
+ */
+export async function takenFor(boards: AgentConversationBoardPort, session: string, upTo?: string): Promise<{ readonly plugin_id: string; readonly round?: AgentRunRef } | undefined> {
+  const { handouts } = boards;
+  await handouts.load(session);
+  const from = handouts.session(session)?.handed_from, giver = from?.taken_as ? handouts.conversationOf(from.board) : null;
+  if (giver === null) return undefined;
+  if (giver) await handouts.load(giver);
+  const owner = giver && handouts.session(giver)?.owner;
+  if (!owner) throw handoutChanged("Whose part it is cannot be told");
+  const handout = handouts.of(giver).find(one => one.part_id === session), round = handout && worksFor(boards, session, handout, upTo);
+  return { plugin_id: owner.plugin_id, ...(round ? { round } : {}) };
+}
+
+/** How a round of a part ended or stands, and what it said last in its own words. */
+export async function replyIn(adapter: Pick<AgentRuntimeAdapter, "read">, run: AgentRunRef): Promise<{ readonly run_id: string; readonly phase: AgentRunPhase; readonly text?: string }> {
+  const { phase, turns } = await adapter.read(run), said = turns.filter(turn => turn.kind === "assistant" && turn.text.trim()).at(-1);
+  return { run_id: run.run_id, phase, ...(said ? { text: said.text } : {}) };
+}
+
+/**
+ * Hear each round of a part another plugin runs, whoever starts it there: it holds a step of the board it was handed out on, which changes
+ * whenever a round of it takes that up. The round it has now is told at once.
+ */
+export function eachRound({ adapter, boards }: { readonly adapter: Pick<AgentRuntimeAdapter, "readSession">; readonly boards: Pick<AgentConversationBoardPort, "watch"> },
+  { handed_on, session_id }: Pick<DispatchConversation, "handed_on" | "session_id">, began: (run: AgentRunRef) => void, failed: (error: unknown) => void): () => void {
+  let seen: string | undefined, over = false;
+  const look = () => void adapter.readSession({ runtime_id: "prologue", session_id: session_id! }).then(({ latest_run }) => {
+    if (over || !latest_run || latest_run.ref.run_id === seen) return;
+    seen = latest_run.ref.run_id;
+    began(latest_run.ref);
+  }).catch(error => { if (!over) failed(error); });
+  const off = boards.watch(handed_on!, look);
+  look();
+  return () => { over = true; off(); };
+}

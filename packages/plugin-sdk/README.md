@@ -16,7 +16,7 @@ Per Decision 102, manifest `hue` is retired from `UiViewDeclaration` and no long
 | --- | --- |
 | `.` | `definePlugin`, `pollingSource`, `parsePluginManifest`, `manifestAdvisories`, `defineAction`, `bindActionHandler`, `defineErrorCodes`, `pageByKey`, `redactSecrets`, `SECRET_TOKEN_PATTERNS`, `canonicalJsonText`, `objectLink` and more |
 | `/ui` | Mount a page on the root node the isolated frame already has, with `mountPluginStage(host.root, …)`. Parts (`icon`, `renderButton`, `renderAlert`, `renderComposer`, `renderPresentationForm` and more) return HTML. Text and appearance tools include `t`, `say`, `format`, `parseLocalePack`, `resolveManifestText`. |
-| `/browser` | Zero-import browser DOM tools (`placeFloating`, `followScroll`, `requiredQuery`, `pluginRequest`, `jsonComparisonText`), plus `stepOf` for read failures (the next step the failure names), `isAbort` and `createFailureToast`. A page hands every failure to the shared failure view: inline use `molisWorkRequest.show(el, error, fallback, steps)`, and for a notice bar use `createFailureToast`. They carry a diagnostic number and the next step the failure names. Do not read a failure as text (`error.message`) and draw it yourself. |
+| `/browser` | Zero-import browser DOM tools (`placeFloating`, `followScroll`, `afterPress`, `requiredQuery`, `pluginRequest`, `jsonComparisonText`), plus `stepOf` for read failures (the next step the failure names), `isAbort` and `createFailureToast`. A page hands every failure to the shared failure view: inline use `molisWorkRequest.show(el, error, fallback, steps)`, and for a notice bar use `createFailureToast`. They carry a diagnostic number and the next step the failure names. Do not read a failure as text (`error.message`) and draw it yourself. |
 | `/page-drafts` | `DraftStore`, `formDraft`, `saveOnDraftFlush`: bind the platform `host.drafts` and the `molis-work:draft-flush` save-before-leaving flow (10-second confirmation, saves text drafts only, never saves passwords or hidden fields) |
 | `/page-work` | `createPageWork`, `followSave`: an editor that stays open to typing while it writes, opens the last thing chosen, and the save line beside its title |
 | `/refresh` | `createRefreshHandlers`: bridges `host.onRefresh` and `host.invalidate` (merges refreshes by view visibility; revocation and uninstall abort the `AbortSignal` automatically) |
@@ -30,7 +30,7 @@ Per Decision 102, manifest `hue` is retired from `UiViewDeclaration` and no long
 | `/presentation` | Presentation declaration validation and text/form projection (`validatePresentationDeclaration`, `presentationFormFields`, `assertSurfaceDescription`) |
 | `/state-machine` | On-demand voluntary state machine declaration validation and transition helpers |
 | `/subtask-conversation` | Sub-task float controller (`createSubtaskConversation`, `createAgentSubtaskSource`) |
-| `/conversation-reading` | How one turn of a conversation is read (`readTurn`, `renderTurn`), its repaint (`paintReading`) and changes opened in place (`bindReadingChanges`) |
+| `/conversation-reading` | How one turn of a conversation is read (`readTurn`, `renderTurn`), what became of a material it was given (`materialUse`), its repaint (`paintReading`) and changes opened in place (`bindReadingChanges`) |
 | `/prompt-commands` | Slash prompt command parsing helpers |
 | `/skill-ref` | Stable keys for Skill references (`skillRefKey`, `skillSelectionKey`) |
 | `/execution` | Execution lifetime (`createExecutionLifetime`) and the stable entry for action declaration checks |
@@ -43,14 +43,31 @@ Inside your own frame, use `renderInteractionQuestion`, `renderInteractionOperat
 
 `renderSubtaskConversation` from `/ui` and `createSubtaskConversation(root, options)` from `/subtask-conversation` provide the unified sub-task float reads, parent-child navigation, named actions and unified input hookup. An unconfirmed command checks the persistent receipt along `source.check(target, requestId, signal)`; it does not guess success from cancellation or the current running state. When a sub-task opens in the conversation's own tab, pass `input: "bar"`: words are sent to it from the workbench's composer, and on leaving, the page mounts its own input again.
 
+### A conversation of the plugin's own, on its page
+
+`createAgentConversationSource({ host, drafts, labels, text })` from `/subtask-conversation` is a source for `createSubtaskConversation` that reads one of the plugin's own conversations. A target is its session id, as `agent.sessions.list` names it. Everything goes through the page's own client: nothing is written in the plugin for it, and it has no parent, so the way back is not drawn.
+
+```ts
+const source = createAgentConversationSource({ host, drafts: host.drafts, labels: composerLabels, text: word });
+const conversation = createSubtaskConversation(root, { labels, source, onBack() {}, onClose });
+await conversation.open(sessionId);
+```
+
+`labels` and `text` are your page's words, the same as for a sub-task. Three more say where it stands between its rounds: `phase.idle` (nothing has begun), `phase.waiting` (it waits for something of its own and goes on by itself) and `phase.held` (it goes on when the person says so). The round that is on is followed as a stream; its questions are answered, supplements are sent to it and it is stopped from there. Between rounds a stop ends what the conversation waits for. An answer to a question whose round had ended is kept, and the platform starts the round that takes it up (`agent.run.control` with `{ kind: "take-up", pending_id }`), as the one that asked was started: the page starts no round but the person's own. Pass `details(sessionId, round)` to show its questions with `createSubtaskQuestions`, or its approvals.
+
+Pass `start(sessionId, { request_id, text }, latest, signal)` for the person to begin a round, the first one too (`latest` is null then): send their words through a route of your own as `original_input`, so the platform knows them for the person's. Without it the page shows the conversation, and nothing is sent as the person's that the platform cannot tell is theirs. Words that opened a round without `original_input` are shown as a notice, not as the person's.
+
 ### Reading a turn of a conversation
 
 Declare `conversation-reading` in the Manifest's `ui.style_features`. Describe the turn with `ReadingTurn`: each step's recorded outcome, your own words for it, and what the turn made. `readTurn` decides what is folded into the line, what stays in the open and what is never called a failure. `renderTurn` gives the markup before and under the answer. The rules:
 
+- A turn in which nothing was done has no line from its first word on: only the answer.
 - A refusal is said beside the line and is never a failure. A step that changes or checks something (`matters`) and failed, or whose result is unknown, stays outside the line. Each step is judged on its own. A `running` step in a turn that is over is read as unknown, a `waiting` one as not run. Mark a subtask that may go on in the background `outlives` and `matters`: it stays running, and what the turn made is shown.
 - Mark a step `shown` only when a row says what that step did. From the Assistant's record (`AssistantRound.made`), that is a done step named in `call_ids` of an entry that has a `change`. A provider may repeat a call id: when two steps of the turn share one, mark neither. A step that deleted or published the same object is not named there. Give any other step that changed something a `tally`, or the line says its `done` words.
 - `stopped` is a step the person ended after it had begun: said as stopped, never as a failure. Give `same` only when both records name the object. The same action on two things is two steps.
 - `made` holds only what this turn's own record says it made. A result whose turn is not known goes to the materials list (`renderMaterialList`) without a turn. A result with no `change` whose object is gone by now is not a row; its step says what was done. If any of its `call_ids` is not a step of this turn, a subtask did that part and no step here can say so: keep the row.
+- `checked` says what became of a step in doubt: `"checking"` while its owner is asked, `"no-word"` when the owner has nothing on record for it (said in place, and it can be asked again), or what happened. Only an answer that names the step counts.
+- `materialUse({ delivery, cited, opened, unsure })` says what became of a material once the turn is over: a reply cites it, the AI opened it, it was never opened, only its beginning was given, or all of it was. Take `delivery` from the turn's frozen start, `opened` from its completed reads (`read_material_id`) and `cited` from `citedPositions(replies, sources)` in `/rich-text`; a page that draws replies with a renderer of its own makes that reader with `citedPositionsBy(render)` from `/ui`. Take `unsure` from `mayHaveRead(material, steps)`: where the AI could have read it by a step that does not name it, nothing is said. A material the start does not list gets no answer, and neither does the reason it was not used.
 - Draw with `paintReading(target, markup)`. A repaint changes only what differs, so an opened line, a change being read, the selection and the focus stay. Give every row a `data-reading-key` in `attrs`, the same each time. In another order the focus stays; a selection or an inner scroll in a row that moved does not. `changes.id` names one version on the whole page: with another `id` the row is closed again and read anew. Scrolling belongs to `molisFollow`, citations and attachments to `sourcePreviews`.
 
 ### One plugin with several capabilities

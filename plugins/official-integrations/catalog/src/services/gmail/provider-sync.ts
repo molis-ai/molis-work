@@ -1,8 +1,10 @@
 import { Buffer } from "node:buffer";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { IntegrationProviderItem, IntegrationProviderSyncResult } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { SourceAttachment, SourceAttachmentLocation } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { MailFile, RecentMailReader } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
-import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { htmlText, plainMarkdown } from "@molis-ai/molis-work-plugin-sdk/html-text";
 import {
   buildGmailLiveCursor, GMAIL_HISTORY_PAGE_LIMIT, initialGmailHistoryReduceState, isValidGmailHistoryId, reduceGmailHistoryPage,
   type GmailHistoryPageDecision, type GmailHistoryReduceState, type GmailLiveCursor,
@@ -15,25 +17,61 @@ import {
 
 // ── Message parsing & recent mail reader ────────────────────────────────────
 
-interface GmailPart { mimeType?: string; filename?: string; body?: { data?: string }; parts?: GmailPart[]; headers?: { name: string; value: string }[] }
+interface GmailPart { partId?: string; mimeType?: string; filename?: string; body?: { data?: string; size?: number; attachmentId?: string }; parts?: GmailPart[]; headers?: { name: string; value: string }[] }
 
-const HTML_ENTITIES: Readonly<Record<string, string>> = { "&nbsp;": " ", "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&apos;": "'" };
+/** A mail's parts nest a few levels; one made to nest without end is read this far. */
+const PART_DEPTH = 12;
 
+const partHeader = (part: GmailPart, name: string) => part.headers?.find(header => header.name.toLowerCase() === name)?.value ?? "";
+/** A file of the mail, not words in it: it has a name, or its sender says it is one. */
+const isFile = (part: GmailPart) => Boolean(part.filename) || /^\s*attachment\b/iu.test(partHeader(part, "content-disposition"));
+
+const isText = (part: GmailPart) => part.mimeType === "text/plain" || part.mimeType === "text/html";
+
+/** The mail as its reader sees it, in Markdown: the plain text when the sender wrote one, line for line, otherwise the HTML's visible words. */
 export function messageText(part: GmailPart, depth = 0): string {
-  if (depth > 12 || part.filename) return "";
+  if (depth > PART_DEPTH || isFile(part)) return "";
   if (part.parts?.length) {
-    const text = part.parts.map(p => messageText(p, depth + 1)).filter(Boolean);
+    const text = part.parts.map(p => messageText(p, depth + 1)).filter(one => one.trim());
     return part.mimeType === "multipart/alternative" ? text[0] ?? "" : text.join("\n\n");
   }
-  if (!part.body?.data || !["text/plain", "text/html"].includes(part.mimeType ?? "")) return "";
+  if (!part.body?.data || !isText(part)) return "";
   const decoded = Buffer.from(part.body.data, "base64url").toString("utf8");
-  return part.mimeType === "text/html"
-    ? decoded
-      .replace(/<!--[\s\S]*?-->/gu, " ")
-      .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/giu, "")
-      .replace(/<[^>]+>/gu, " ")
-      .replace(/&(?:nbsp|amp|lt|gt|quot|apos|#39);/gu, entity => HTML_ENTITIES[entity] ?? entity)
-    : decoded;
+  return part.mimeType === "text/html" ? htmlText(decoded, { markdown: true, links: true }).text : plainMarkdown(decoded);
+}
+
+/** The parts of the mail's text that are not in this answer: Google keeps a long one apart (`attachmentId`), and an outline says only its size. */
+function missingText(part: GmailPart, depth = 0): GmailPart[] {
+  if (depth > PART_DEPTH || isFile(part)) return [];
+  if (!part.parts?.length) return isText(part) && !part.body?.data && (part.body?.size ?? 0) > 0 ? [part] : [];
+  // Of the same text written twice, the first one that is here is the one read.
+  if (part.mimeType === "multipart/alternative" && messageText(part, depth)) return [];
+  return part.parts.flatMap(child => missingText(child, depth + 1));
+}
+
+/** A mail that is itself one file has no part to name: Google's id of the whole mail is empty. */
+const WHOLE_MAIL = "mail";
+
+/**
+ * The files a mail came with, by their `partId`: Google's own id of a part stays the same, while its `attachmentId` is another one on every
+ * read. A picture the text itself shows (`multipart/related` with a content id) is part of the text and is not listed.
+ */
+export function messageAttachments(part: GmailPart, depth = 0, related = false): SourceAttachment[] {
+  if (depth > PART_DEPTH) return [];
+  const media_type = /^[\w!#$&^.+-]+\/[\w!#$&^.+-]+$/u.test(part.mimeType ?? "") ? part.mimeType!.toLowerCase() : "application/octet-stream";
+  if (isFile(part)) {
+    const attachment_id = part.partId || (depth === 0 ? WHOLE_MAIL : "");
+    if (!attachment_id || related && media_type.startsWith("image/") && partHeader(part, "content-id")) return [];
+    return [{ attachment_id, name: part.filename || "noname", media_type, byte_length: Number.isSafeInteger(part.body?.size) ? part.body!.size! : null }];
+  }
+  return (part.parts ?? []).flatMap(child => messageAttachments(child, depth + 1, part.mimeType === "multipart/related"));
+}
+
+function partOf(part: GmailPart, id: string, depth = 0): GmailPart | null {
+  if (part.partId ? part.partId === id : depth === 0 && id === WHOLE_MAIL) return part;
+  if (depth > PART_DEPTH) return null;
+  for (const child of part.parts ?? []) { const found = partOf(child, id, depth + 1); if (found) return found; }
+  return null;
 }
 
 const RECENT_MAIL_API = "https://gmail.googleapis.com/gmail/v1/users/me/";
@@ -169,10 +207,12 @@ function gmailMessageOccurredAt(msgJson: Record<string, unknown>, headers: Array
   return nowIso(nowMs);
 }
 
+const EXTERNAL_ID = "gmail-msg-";
+
 function mapMessageDetailToItem(
   msgJson: Record<string, unknown>,
   fallbackId: string,
-  opts: { accountEmail: string; labelIds: string[]; nowMs?: number },
+  opts: { accountEmail: string; labelIds: string[]; nowMs?: number; outline?: boolean },
 ): IntegrationProviderItem | null {
   const payload = msgJson.payload;
   if (!isRecord(payload) || !Array.isArray(payload.headers)) return null;
@@ -189,10 +229,15 @@ function mapMessageDetailToItem(
   ];
   const snippet = typeof msgJson.snippet === "string" ? msgJson.snippet : "";
   const id = typeof msgJson.id === "string" && msgJson.id ? msgJson.id : fallbackId;
+  const body = messageText(payload as GmailPart).trim(), attachments = messageAttachments(payload as GmailPart);
   return {
-    externalId: `gmail-msg-${id}`,
+    externalId: `${EXTERNAL_ID}${id}`,
     title: subject,
     summary: snippet || subject,
+    ...(body ? { body } : {}),
+    // An outline goes a few levels down, so one without any text may have it deeper.
+    ...(missingText(payload as GmailPart).length || opts.outline && !body ? { body_omitted: "too_large" } : {}),
+    ...(attachments.length ? { attachments } : {}),
     url: `https://mail.google.com/mail/u/?authuser=${encodeURIComponent(opts.accountEmail)}#all/${encodeURIComponent(id)}`,
     occurredAt: gmailMessageOccurredAt(msgJson, headers, opts.nowMs),
     kind: "message",
@@ -229,10 +274,16 @@ const HISTORY_PATH = `${GMAIL_BASE_PATH}/history`;
 const MESSAGES_PATH = `${GMAIL_BASE_PATH}/messages`;
 const HISTORY_TYPES = ["messageAdded", "labelAdded"] as const;
 const HISTORY_PAGE_RESULTS = 100;
-const MESSAGE_DETAIL_HEADERS = ["Subject", "From", "To", "Cc", "Date", "Auto-Submitted", "Precedence", "List-Unsubscribe"];
+/** Mails of one batch of a full sync: each is held whole until the batch is stored, and the next batch goes on from its cursor. */
+const FULL_SYNC_BATCH = 50;
+/** A page Google refuses sooner than this after it listed it was not forgotten: beginning again would list and be refused the same way, without end. */
+const PAGE_KEPT_MS = 60 * 60 * 1_000;
+/** A message without its words: who, what and which files, however large the text is. */
+const PART_FIELDS = (depth: number): string => `partId,mimeType,filename,headers,body(size,attachmentId)${depth > 0 ? `,parts(${PART_FIELDS(depth - 1)})` : ""}`;
+const MESSAGE_OUTLINE_FIELDS = `id,labelIds,snippet,internalDate,payload(${PART_FIELDS(5)})`;
 
 function buildMessagesListUrl(opts: { pageToken?: string; query?: string }): string {
-  const params = new URLSearchParams();
+  const params = new URLSearchParams({ maxResults: String(FULL_SYNC_BATCH) });
   if (opts.pageToken) params.set("pageToken", opts.pageToken);
   if (opts.query) params.set("q", opts.query);
   return `${MESSAGES_PATH}?${params.toString()}`;
@@ -245,9 +296,8 @@ function buildHistoryListUrl(opts: { startHistoryId: string; pageToken?: string;
   return `${HISTORY_PATH}?${params.toString()}`;
 }
 
-function buildMessageDetailUrl(messageId: string): string {
-  const params = new URLSearchParams({ format: "metadata" });
-  for (const h of MESSAGE_DETAIL_HEADERS) params.append("metadataHeaders", h);
+function buildMessageDetailUrl(messageId: string, outline = false): string {
+  const params = new URLSearchParams({ format: "full", ...(outline ? { fields: MESSAGE_OUTLINE_FIELDS } : {}) });
   return `${MESSAGES_PATH}/${encodeURIComponent(messageId)}?${params.toString()}`;
 }
 
@@ -259,15 +309,17 @@ export interface GmailFetchContext {
   nowMs?: number;
 }
 
+type GmailAnswer = { ok: true; json: Record<string, unknown>; outline?: true } | { ok: true; skipped: true } | ConnectorSyncFailure;
+
 async function gmailGetJson(
   ctx: GmailFetchContext,
   url: string,
   stage: "profile" | "list" | "history" | "detail",
-  opts?: { checkRouteId?: string; skipStatuses?: readonly number[] },
-): Promise<{ ok: true; json: Record<string, unknown> } | { ok: true; skipped: true } | ConnectorSyncFailure> {
+  opts?: { checkRouteId?: string; skipStatuses?: readonly number[]; tooLarge?: () => Promise<GmailAnswer> },
+): Promise<GmailAnswer> {
   let res: Response;
   try { res = await ctx.fetchImpl(url, { headers: { Authorization: `Bearer ${ctx.token}` }, redirect: "error" }); }
-  catch { return networkFailure(stage); }
+  catch (error) { return opts?.tooLarge && actionErrorKind(error) === "too_large" ? opts.tooLarge() : networkFailure(stage); }
   if (opts?.checkRouteId !== undefined) {
     const route = classifyGmailPath(url);
     if (route.kind !== "messages_detail" || route.messageId !== opts.checkRouteId) return providerFailure(stage, { reason: "malformed" });
@@ -282,33 +334,32 @@ async function gmailGetJson(
   return { ok: true, json };
 }
 
-export async function runFullSync(ctx: GmailFetchContext): Promise<IntegrationProviderSyncResult> {
-  // Capture a real provider high-water mark BEFORE listing messages.
-  const profile = await fetchProfileHighWaterMark(ctx);
-  if (!profile.ok) return profile;
-
-  const items: IntegrationProviderItem[] = [];
-  const seen = new Set<string>();
-  const pages = new Set<string>();
-  let pageToken: string | undefined;
-  do {
-    const list = await fetchMessagesList(ctx, pageToken);
-    if (!list.ok) return list;
-    const ids = list.ids.filter(id => !seen.has(id));
-    const details = await fetchDetails({ ctx, ids, accountEmail: profile.emailAddress });
-    if (!details.ok) return details;
-    items.push(...details.byId.values());
-    for (const id of ids) seen.add(id);
-    pageToken = list.nextPageToken;
-    if (pageToken && pages.has(pageToken)) return providerFailure("list", { reason: "malformed" });
-    if (pageToken) pages.add(pageToken);
-  } while (pageToken);
-
+/**
+ * One batch of everything in the range, from the start or from where the last batch ended (`from`). History is followed from the position the
+ * mailbox had before the first page, so what changes while the batches are read is read after them.
+ */
+export async function runFullSync(ctx: GmailFetchContext, from?: GmailLiveCursor): Promise<IntegrationProviderSyncResult> {
+  let start: { historyId: string; emailAddress: string };
+  if (from?.account_email) start = { historyId: from.historyId, emailAddress: from.account_email };
+  else {
+    // Capture a real provider high-water mark BEFORE listing messages.
+    const profile = await fetchProfileHighWaterMark(ctx);
+    if (!profile.ok) return profile;
+    start = profile;
+  }
+  const pageToken = from?.account_email ? from.listing : undefined;
+  const list = await fetchMessagesList(ctx, pageToken);
+  if (!list.ok) return list;
+  // Google no longer knows the page (the app was closed for long): the range is read from its start again, and what is here already stays one.
+  if ("expired" in list) return Math.abs(Date.parse(nowIso(ctx.nowMs)) - Date.parse(from!.at)) < PAGE_KEPT_MS ? providerFailure("list", { httpStatus: 400, reason: "http" }) : runFullSync(ctx);
+  if (list.nextPageToken !== undefined && list.nextPageToken === pageToken) return providerFailure("list", { reason: "malformed" });
+  const details = await fetchDetails({ ctx, ids: list.ids, accountEmail: start.emailAddress });
+  if (!details.ok) return details;
   const cursor = buildGmailLiveCursor({
-    historyId: profile.historyId, at: nowIso(ctx.nowMs), provenance: "full_sync", scope: ctx.scope, accountEmail: profile.emailAddress,
+    historyId: start.historyId, at: nowIso(ctx.nowMs), provenance: "full_sync", scope: ctx.scope, accountEmail: start.emailAddress, listing: list.nextPageToken,
   });
   if (!cursor.ok) return providerFailure("profile", { reason: "malformed" });
-  return { ok: true, mode: "live", items, cursor: cursor.cursor };
+  return { ok: true, mode: "live", items: [...details.byId.values()], cursor: cursor.cursor, ...(list.nextPageToken ? { more: true } : {}) };
 }
 
 async function fetchProfileHighWaterMark(ctx: GmailFetchContext): Promise<{ ok: true; historyId: string; emailAddress: string } | ConnectorSyncFailure> {
@@ -323,10 +374,10 @@ async function fetchProfileHighWaterMark(ctx: GmailFetchContext): Promise<{ ok: 
   return { ok: true, historyId, emailAddress: emailAddress.trim().toLowerCase() };
 }
 
-async function fetchMessagesList(ctx: GmailFetchContext, pageToken?: string): Promise<{ ok: true; ids: string[]; nextPageToken?: string } | ConnectorSyncFailure> {
-  const result = await gmailGetJson(ctx, `https://${GMAIL_HOST}${buildMessagesListUrl({ pageToken, query: ctx.scope })}`, "list");
+async function fetchMessagesList(ctx: GmailFetchContext, pageToken?: string): Promise<{ ok: true; ids: string[]; nextPageToken?: string } | { ok: true; expired: true } | ConnectorSyncFailure> {
+  const result = await gmailGetJson(ctx, `https://${GMAIL_HOST}${buildMessagesListUrl({ pageToken, query: ctx.scope })}`, "list", pageToken ? { skipStatuses: [400] } : undefined);
   if (!result.ok) return result;
-  if ("skipped" in result) return providerFailure("list", { reason: "malformed" });
+  if ("skipped" in result) return { ok: true, expired: true };
   const messages = result.json.messages === undefined ? [] : result.json.messages;
   if (!Array.isArray(messages)) return providerFailure("list", { reason: "malformed" });
   const ids = new Set<string>();
@@ -380,15 +431,66 @@ async function fetchDetails(opts: { ctx: GmailFetchContext; ids: string[]; accou
   const byId = new Map<string, IntegrationProviderItem>();
   const raceSkipped = new Set<string>();
   for (const id of opts.ids) {
-    const result = await gmailGetJson(ctx, `https://${GMAIL_HOST}${buildMessageDetailUrl(id)}`, "detail", { checkRouteId: id, skipStatuses: [404, 410] });
+    const read = { checkRouteId: id, skipStatuses: [404, 410] };
+    // One mail larger than a read may hold keeps its summary and its files, and does not stop the ones after it.
+    const result = await gmailGetJson(ctx, `https://${GMAIL_HOST}${buildMessageDetailUrl(id)}`, "detail", { ...read, tooLarge: async () => {
+      const outline = await gmailGetJson(ctx, `https://${GMAIL_HOST}${buildMessageDetailUrl(id, true)}`, "detail", read);
+      return outline.ok && "json" in outline ? { ...outline, outline: true } : outline;
+    } });
     if (!result.ok) return result;
     if ("skipped" in result) { raceSkipped.add(id); continue; }
     const labelIds = getLabelIds(result.json);
     if (!labelIds) return providerFailure("detail", { reason: "malformed" });
     if (!gmailScopeMatchesLabels(ctx.scope, labelIds)) continue;
-    const item = mapMessageDetailToItem(result.json, id, { accountEmail: opts.accountEmail, labelIds, nowMs: ctx.nowMs });
+    const failed = await readMissingText(ctx, id, result.json.payload);
+    if (failed) return failed;
+    const item = mapMessageDetailToItem(result.json, id, { accountEmail: opts.accountEmail, labelIds, nowMs: ctx.nowMs, outline: result.outline === true });
     if (!item) return providerFailure("detail", { reason: "malformed" });
     byId.set(id, item);
   }
   return { ok: true, byId, raceSkipped };
+}
+
+/** Reads into the mail the parts of its text Google keeps apart. One that is itself too large stays missing, and the mail says so. */
+async function readMissingText(ctx: GmailFetchContext, id: string, payload: unknown): Promise<ConnectorSyncFailure | null> {
+  if (!isRecord(payload)) return null;
+  for (const { body } of missingText(payload as GmailPart)) {
+    if (!body?.attachmentId) continue;
+    const read = await gmailGetJson(ctx, `https://${GMAIL_HOST}${partUrl(id, body.attachmentId)}`, "detail", { skipStatuses: [404, 410], tooLarge: async () => ({ ok: true, skipped: true }) });
+    if (!read.ok) return read;
+    if ("json" in read && typeof read.json.data === "string") body.data = read.json.data;
+  }
+  return null;
+}
+
+const partUrl = (messageId: string, attachmentId: string) => `${MESSAGES_PATH}/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(attachmentId)}`;
+
+/** Where one file of a mail is now. `null` when the mail or the part is gone. */
+export async function locateAttachment(ctx: Pick<GmailFetchContext, "fetchImpl" | "token">, input: { item_id: string; attachment_id: string }): Promise<SourceAttachmentLocation | null> {
+  const id = input.item_id.startsWith(EXTERNAL_ID) ? input.item_id.slice(EXTERNAL_ID.length) : "";
+  if (!/^[a-zA-Z0-9_-]{1,128}$/u.test(id)) return null;
+  let refused = false;
+  const read = async (outline: boolean): Promise<{ part: GmailPart | null } | null> => {
+    const response = await ctx.fetchImpl(`https://${GMAIL_HOST}${buildMessageDetailUrl(id, outline)}`, { headers: { Authorization: `Bearer ${ctx.token}` }, redirect: "error" });
+    if (response.status === 404 || response.status === 410) return null;
+    if (!response.ok) {
+      refused = (await classifyGmailHttpBoundaryFailure(response, "detail"))?.failure === "needs_auth";
+      throw new Error(`Gmail message HTTP ${response.status}`);
+    }
+    const json: unknown = await response.json();
+    return isRecord(json) && isRecord(json.payload) ? { part: partOf(json.payload as GmailPart, input.attachment_id) } : null;
+  };
+  let outline: Awaited<ReturnType<typeof read>>;
+  try { outline = await read(true); }
+  catch (error) { if (refused) return { refused: "needs_auth" }; throw error; }
+  if (!outline) return null;
+  // The outline goes a few levels down. A file deeper than that is looked for in the whole mail.
+  const part = outline.part ?? (await read(false))?.part;
+  if (!part) return null;
+  if (part.body?.attachmentId) {
+    return { url: `https://${GMAIL_HOST}${partUrl(id, part.body.attachmentId)}`, json_field: { name: "data", encoding: "base64url" } };
+  }
+  // Google puts a very small file into the message itself.
+  const data = (await read(false))?.part?.body?.data;
+  return data === undefined ? null : { content_base64: Buffer.from(data, "base64url").toString("base64") };
 }

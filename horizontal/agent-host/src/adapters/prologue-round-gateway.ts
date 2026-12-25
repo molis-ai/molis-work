@@ -1,8 +1,8 @@
 import type { SessionIndex } from "./prologue-session-index.js";
-import type { CapabilityWords, ToolFailureRecords } from "./prologue-stream-helpers.js";
+import type { CapabilityWords, StepSubjects, ToolFailureRecords } from "./prologue-stream-helpers.js";
 import { feedbackFor } from "../gateway-prompts.js";
 import { modelActionFailure, roundReadResults } from "./prologue-action-invocation.js";
-import { ActionError, exactBoundActionView, requireSynchronous, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionInputSubject, exactBoundActionView, requireSynchronous, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type { AgentActionClient, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { EffectOrigin } from "@prologue/sdk";
@@ -78,11 +78,18 @@ export function roundGateway(
     const origin = callId ? callOrigins.get(callId) : undefined;
     if (origin) await recordRefusal(origin, refusal);
   };
-  // What people call each capability the round used, by its identity: read with its steps, kept once with the attempt.
+  // What people call each capability the round used, by its identity, and the object each call was asked to act on: read with its steps, kept once with the attempt.
   const capability_words: CapabilityWords = Object.create(null);
-  const note = async (view: ActionView, callId: string | undefined) => {
+  const step_subjects: StepSubjects = Object.create(null);
+  const note = async (view: ActionView, callId: string | undefined, args: unknown) => {
     const key = offeredKey(view), run = callId ? callOrigins.get(callId)?.run : undefined;
-    if (!run || Object.hasOwn(capability_words, key)) return;
+    if (!run) return;
+    const subject = actionInputSubject(view.action, args);
+    if (subject && !Object.hasOwn(step_subjects, callId!)) {
+      step_subjects[callId!] = subject;
+      await keepOnAttempt(run, attempt => { (attempt.step_subjects ??= {})[callId!] = subject; });
+    }
+    if (Object.hasOwn(capability_words, key)) return;
     const { action: { title, title_text }, provider: { provider_id, kind, title: named, title_text: named_text, title_args, text_prefix, plugin_id } } = view;
     const words = capability_words[key] = { title, ...(title_text && { title_text }), provider: { provider_id, kind, title: named,
       ...(named_text && { title_text: named_text }), ...(title_args && { title_args }), ...(text_prefix && { text_prefix }), ...(plugin_id && { plugin_id }) } };
@@ -105,13 +112,6 @@ export function roundGateway(
     const run_id = step && (parentRun ?? callOrigins.get(step.call_id)?.run);
     return client.invoke(reference, value, signal, memory, review, holdRead, step && run_id ? { ...step, run_id } : step);
   } });
-  /** The catalog action a tool call names: one tool per frozen action, or the gateway's tools with the identity in their input. */
-  const calledAction = async (toolName: string, args: unknown): Promise<ActionView | undefined> => {
-    const fixed = input.actions?.tools.find(view => agentActionToolName(actionRefOf(view)) === toolName);
-    if (fixed || !client || toolName !== GATEWAY_TOOLS.read && !isGatewayChange(toolName) || !isRecord(args)) return fixed;
-    const { capability_id, provider_id } = args;
-    return typeof capability_id === "string" && typeof provider_id === "string" ? exactBoundActionView(client, { capability_id, provider_id }) : undefined;
-  };
   const client = input.action_gateway && networked(input.action_gateway.client);
   const actions = input.actions && { ...input.actions, client: networked(input.actions.client) };
   const suggests = input.character.tools.includes(SUGGEST_HOST_TOOL);
@@ -141,6 +141,15 @@ export function roundGateway(
   const queries = input.actions?.tools.filter(accountPostQuery);
   const queryGateway = actions && queries?.length && execution === "operate"
     ? { operate: true, feedback, client: { ...actions.client, discover: async () => queries } } : undefined;
+  /** The catalog action a tool call names: one tool per frozen action, or the gateway's tools with the identity in their input. */
+  const calledAction = async (toolName: string, args: unknown): Promise<ActionView | undefined> => {
+    const fixed = input.actions?.tools.find(view => agentActionToolName(actionRefOf(view)) === toolName);
+    if (fixed) return fixed;
+    const lookup = client ?? (isGatewayChange(toolName) ? queryGateway?.client : undefined);
+    if (!lookup || toolName !== GATEWAY_TOOLS.read && !isGatewayChange(toolName) || !isRecord(args)) return undefined;
+    const { capability_id, provider_id } = args;
+    return typeof capability_id === "string" && typeof provider_id === "string" ? exactBoundActionView(lookup, { capability_id, provider_id }) : undefined;
+  };
   const actionTools = bare ? undefined : gatewayTools ? { ...gatewayTools, scope: "gateway" }
     : prologueActionTools(actions, runtime.tools.limits.maxTimeoutMs, actionController.signal, suggests,
       // Extension tools are part of this pack's identity (the catalog allows one registration per name and `prepare` compares content).
@@ -217,7 +226,7 @@ export function roundGateway(
       augmentedTools = { ...augmentedTools, tools, executors, names };
     }
     return {
-      actionController, results, capability_words,
+      actionController, results, capability_words, step_subjects,
       actionTools: augmentedTools,
       reviews,
       parameterBranches: gatewayTools?.parameterBranches,

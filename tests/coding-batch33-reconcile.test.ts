@@ -212,7 +212,7 @@ test("BL-182 (R2-M1): subagent retry preserves parent's frozen resolved model ev
       parentDispatched = true;
       const sysText = JSON.stringify((req as { system?: unknown }).system ?? "");
       const character = sysText.match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)?.[0];
-      assert.ok(character, `missing child character in coordinator prompt: ${sysText.slice(0, 300)}`);
+      assert.ok(character, `missing child character in the prompt: ${sysText.slice(0, 300)}`);
       return cogniaScriptedResponse({
         name: "dispatch-subagent",
         input: {
@@ -262,7 +262,7 @@ test("BL-182 (R2-M1): subagent retry preserves parent's frozen resolved model ev
       session: directSession,
       directory: directDir,
       task: "派发子任务验证无显式 model_selection 时的模型冻结",
-      role_id: "coordinator",
+      role_id: "builder",
       text_materials: [],
     } as never,
     { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [directDir.canonical_path] },
@@ -300,10 +300,10 @@ test("BL-182 (R2-M1): subagent retry preserves parent's frozen resolved model ev
   // Home's own background text calls (a knowledge card for a run's work record, on its kick timer) run on the Home's default
   // model by design and may land in this window on a loaded runner; their system prompt is empty, and a card may quote the
   // child's task, so the task alone would not tell them apart.
-  const reader = codingPrompts.find(prompt => prompt.prompt_id === "coding-reader");
-  assert.ok(reader?.body);
+  const reviewer = codingPrompts.find(prompt => prompt.prompt_id === "coding-reviewer");
+  assert.ok(reviewer?.body);
   const retryModels = providerRequests.slice(reqBefore).map(raw => JSON.parse(raw) as { model?: string; system?: unknown; messages?: unknown })
-    .filter(req => JSON.stringify(req.messages ?? "").includes("CHILD_FROZEN_MODEL") && systemTextOf(req).includes(reader.body.trim()))
+    .filter(req => JSON.stringify(req.messages ?? "").includes("CHILD_FROZEN_MODEL") && systemTextOf(req).includes(reviewer.body.trim()))
     .map(req => req.model);
   assert.ok(retryModels.length >= 1 && retryModels.every(m => m === "fixture-model"), `expected frozen_model fixture-model when model_selection omitted, got ${JSON.stringify(retryModels)}`);
 });

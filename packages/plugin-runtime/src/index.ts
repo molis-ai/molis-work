@@ -44,7 +44,7 @@ import {
 } from "./runtime-rules.js";
 import { NativePluginExecutor } from "./services.js";
 
-export { registerPluginOffHere } from "./action-provider.js";
+export { registerPluginOffHere, type PluginHostAnswers } from "./action-provider.js";
 export type { PluginServicePermits, PluginServiceUse } from "./activation-jobs.js";
 export { pluginHoldsNow, requirePluginReadGrant } from "./activation-jobs.js";
 export { holdsInstalledEdition, UNINSTALL_PENDING, type UninstallOptions } from "./install-rules.js";
@@ -69,7 +69,7 @@ export * from "./public-api.js";
 export { installIdentity } from "./runtime-rules.js";
 export { createPluginMaterialsClient, type PluginMaterialsPort, type PluginMaterialsDispatch, type PluginMaterialsGate, type PluginOriginalFileKey, type PluginAttachmentOwner } from "./materials-service.js";
 export { assertSourceAccountMethod, createPluginConnectionsClient, createSourceAccountClient, type SourceAccountPort, type PluginConnectionsPort, type PluginConnectionDispatch, type PluginConnectionTarget, type PluginConnectionsGate } from "./connections-service.js";
-export { createPluginSourcePullClient, createPluginConnectorSourceClient, type PluginConnectorPort, type PluginSourcePullPort, type PluginSourcePullRun, type PluginSourcePullGate } from "./source-pull-connector.js";
+export { createPluginSourcePullClient, createPluginConnectorSourceClient, type AttachmentReceiver, type PluginConnectorPort, type PluginSourcePullPort, type PluginSourcePullRun, type PluginSourcePullGate } from "./source-pull-connector.js";
 
 /** What an install is called with. */
 export interface PluginInstallInput {

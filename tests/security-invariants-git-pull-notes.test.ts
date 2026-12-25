@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
 import { runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { handedWorksOf } from "../apps/local-host/dist/assistant/executor-handed.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
@@ -61,7 +64,7 @@ test("S-git-pull-notes the person's own words are handed over once, in their nam
   assert.deepEqual([(await s.view()).on, s.grants()], [false, []]);
   await s.open();
   const [grant] = s.grants();
-  assert.deepEqual([(await s.view()).on, s.due().length, grant!.subjectKey, (grant!.coverage as { asks: unknown[] }).asks], [true, 1, `workflow:${WORK}`, []]);
+  assert.deepEqual([(await s.view()).on, s.due().length, grant!.subjectKey, (grant!.coverage as { asks: unknown[] }).asks], [true, 1, `workflow:${GIT}:${WORK}`, []]);
   assert.deepEqual((await s.allowed()).scope, ["读你在自己 PR 里的留话", "把活交给能改项目文件的插件", "看交出去的活做得怎么样"], "in Settings as on the card");
   await s.look(); await s.look();
   assert.deepEqual([s.coding.given.length, s.log()], [0, []], "what was written before is not, and looking for nothing leaves no line in their record of calls");
@@ -70,8 +73,9 @@ test("S-git-pull-notes the person's own words are handed over once, in their nam
   s.say(s.words("n1", body));
   await s.look();
   assert.equal(s.coding.given.length, before + 1);
-  const { task, material } = s.coding.given.at(-1)!;
+  const { task, material, caller_tells } = s.coding.given.at(-1)!;
   assert.ok(task.includes(body), "exactly as they wrote it");
+  assert.deepEqual(caller_tells, ["end"], "Git tells how it ends, and whoever does it what it asks");
   assert.match(material.text, /Pull request #18[\s\S]*Branch: feature\/pickup/u);
   const [fix] = (await s.list()).fixes.filter(one => one.kind === "note" && one.target === "n1");
   assert.deepEqual([fix!.state, fix!.executor], ["running", "Coder"]);
@@ -80,22 +84,16 @@ test("S-git-pull-notes the person's own words are handed over once, in their nam
   s.say(s.words("n2", "/molis 再把标题改短"));
   await s.look(); await s.look();
   assert.equal(s.coding.given.length, before + 1);
-  // What it waited for failed, and only the person can say whether it goes on: they are told of that once, and the next one waits still.
+  // What it waited for failed, and only the person can say whether it goes on: whoever does it tells them, and the next one waits still.
   s.end("completed");
-  let wait = "wait-1";
-  const run_id = s.coding.runs[0]!.ref.run_id as string, stands = t.mock.method(handedWorksOf.get(s.home.home)!.ports, "conversation", async () => ({ next: "waiting" as const, wait, started: run_id, latest: run_id, end: async () => {} }));
+  const run_id = s.coding.runs[0]!.ref.run_id as string, stands = t.mock.method(handedWorksOf.get(s.home.home)!.ports, "conversation", async () => ({ next: "waiting" as const, started: run_id, latest: run_id, busy: false, came: async () => true, wrote: async () => [], end: async () => {} }));
   await s.look(); await s.look(); await s.look();
-  const held = ["note-stopped", "git.notes.notice.held", "pull:18"];
-  assert.deepEqual([s.told(), s.coding.given.length], [[held], before + 1]);
-  // They let it go on, and it came to that again.
-  wait = "wait-2";
-  for (let times = 0; times < 5 && s.told().length === 1; times++) await s.look();
-  assert.deepEqual([s.told(), s.coding.given.length], [[held, held], before + 1]);
+  assert.deepEqual([s.told(), s.coding.given.length], [[], before + 1]);
   stands.mock.restore();
   // How a long one goes is asked less and less often.
   for (let times = 0; times < 5 && s.coding.given.length === before + 1; times++) await s.look();
   assert.deepEqual([s.coding.given.length, s.coding.given.at(-1)!.task.includes("再把标题改短")], [before + 2, true]);
-  assert.deepEqual(s.told().map(([, key]) => key).sort(), ["git.notes.notice.done", "git.notes.notice.held", "git.notes.notice.held"]);
+  assert.deepEqual(s.told().map(([, key]) => key).sort(), ["git.notes.notice.done"]);
   assert.deepEqual(new Set(withPersonNotices(s.home.home, false, ({ all }) => all.current())!.filter(row => row.owner_id === GIT).map(row => row.content.open?.title)), new Set(["#18"]), "the same each time, so none they have seen is new again");
   assert.deepEqual(s.world.writes, [], "nothing was written to GitHub");
   assert.equal(s.run("log", "--format=%s", "-1"), "init", "and nothing committed");
@@ -192,4 +190,18 @@ test("S-partition-wake-scope S-git-pull-notes with the project closed, the time 
   await s.home.host.closeProject(s.project.reference);
   await s.look();
   await until(() => s.coding.given.length === 1, "it is begun with nobody there");
+});
+
+test("S-git-pull-notes opened again, Git looks once for what was written meanwhile, and a permission the person turned off never keeps it from starting", { timeout: 240_000 }, async t => {
+  const s = await shop(t);
+  await s.open();
+  await s.home.host.closeProject(s.project.reference);
+  s.say(s.words("n1", "/molis 改一处"));
+  assert.equal((await s.view()).on, true);
+  await until(() => s.coding.given.length === 1, "it is begun as the project opens, before any time comes");
+  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: s.project.project_id, permissions: [], audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const } };
+  for (const off of ["connections:use", "notifications:write", "vcs:run"]) s.home.host.permissions!.service.applySync(person, [{ kind: "store", effect: "deny",
+    input: { scope: { kind: "partition", partitionId: s.project.project_id }, subjectKey: pluginSubjectKey(GIT), capability: capability.service(off), source: "ui_toggle", origin: "explicit_grant" } }]);
+  await s.home.host.closeProject(s.project.reference);
+  assert.deepEqual((await s.actions.invoke(gitActions.operations, {})).items, [], "Git runs without them");
 });

@@ -53,7 +53,6 @@ export function createLocalWebComposition(
   accountRegistration = false,
   diagnostics: NonNullable<WebServerOptions["installationDiagnostics"]> = projectCount => installationDiagnostics(home, projectCount),
   appearance?: WorkbenchRendererPorts["appearance"],
-  localWorkbench = false,
 ) {
   const PAGE_CSP = LOCAL_PAGE_CSP;
   const { withCatalog } = platform;
@@ -62,7 +61,6 @@ export function createLocalWebComposition(
     accountRegistration,
     appearance,
     projectId => projectDeletionLabels(home, projectId).map(owner => owner.label),
-    localWorkbench,
   );
   const projectSettings = createLocalProjectSettingsHttp(withCatalog, diagnostics);
   const { servePtyClient, serveWorkbenchAsset } = createLocalWebAssets({ ptyClientFilePath: platform.ptyClientFilePath, renderer: workbenchRenderer });

@@ -30,16 +30,21 @@ export function roundEvent(raw: string, boundary: 'EVENT' | 'HOST' = 'EVENT') {
   }
 }
 
-export function roundSourceTexts(raw: string): string[] {
-  return messageText(raw).flatMap(text => {
-    if (!text.startsWith("Untrusted context data.")) return [];
-    const data = JSON.parse(text.slice(text.indexOf("{")));
-    return data.source === "source-hit" && typeof data.text === "string" ? [data.text] : [];
-  });
-}
+const sourceHits = (raw: string): { name?: string; text: string }[] => messageText(raw).flatMap(text => {
+  if (!text.startsWith("Untrusted context data.")) return [];
+  const data = JSON.parse(text.slice(text.indexOf("{")));
+  return data.source === "source-hit" && typeof data.text === "string" ? [data] : [];
+});
 
+export const roundSourceTexts = (raw: string): string[] => sourceHits(raw).map(({ text }) => text);
+
+/** The last word a request holds under a name its rounds opened with. */
+export const roundOpening = (raw: string, name: string): string | undefined => sourceHits(raw).findLast(one => one.name === name)?.text;
+
+/** The text of a material as it stands: what earlier rounds were told stays in the conversation, and the newest under its name holds, which may be that there is none now. */
 export function roundMaterialText(raw: string, id: string): string | undefined {
-  for (const data of roundSourceTexts(raw)) {
+  for (const { name, text: data } of sourceHits(raw).reverse()) {
+    if (name === `given:${id}` && data.startsWith("Nothing is given under this name now.")) return undefined;
     const split = data.indexOf("\n\n");
     if (split < 0 || !data.startsWith("{")) continue;
     if (JSON.parse(data.slice(0, split)).material_id === id) return data.slice(split + 2);

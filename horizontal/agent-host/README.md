@@ -1,6 +1,6 @@
 # Agent Host
 
-`@molis-ai/molis-work-service-agent-host` is the **only package in Molis Work that depends on `@prologue/sdk`**. It owns Agent Runtime registration, the capability matrix, the frozen start authority (`AgentStartAuthority`), the Host review queue (`AgentReviewQueue`), the sub-task collaboration boundary, and the Prologue inference and memory adapters.
+`@molis-ai/molis-work-service-agent-host` is the **only package in Molis Work that depends on `@prologue/sdk`**. It owns Agent Runtime registration, the capability matrix, the frozen start authority (`AgentStartAuthority`), the Host review queue (`AgentReviewQueue`), the sub-task collaboration boundary, what conversations hand to each other (`src/dispatch/`), and the Prologue inference and memory adapters.
 
 ## Core duties and boundaries
 
@@ -21,7 +21,7 @@ The business meaning of Coding or the assistant, the content of a plugin's own r
 ### The sub-task reconciliation tree and inheritance for role-less stand-ins
 
 - **The whole session tree stops writes for reconciliation (`C-08`)**: when any sub-task has an external write side effect with an unknown result (`reconcile-required`), all non-read-only writes and new dispatches in the same session tree pause at once (reads continue). The root session's reconciliation card asks the person to rule "it happened / it did not happen", and then work resumes.
-- **A role-less sub-task inherits by default**: dispatching a sub-task without naming a role is allowed. It then acts as an assistant stand-in that inherits the person's memory, preferences and facts automatically, and its tools and permissions strictly do not exceed its parent's (the trimming of a child role's tools is decided in one place, [src/tool-catalog.ts](src/tool-catalog.ts)).
+- **A sub-task without a role is the platform's helper**: every role that holds the hand-out tools gets it, and no plugin declares it (`frozenSubagents` in [src/run-start.ts](src/run-start.ts)). It works in the round's folder with the round's own memory and tools, without handing out, waiting for what was handed out, or keeping a memory; what a child may hold is decided in one place, [src/tool-catalog.ts](src/tool-catalog.ts). A folder the person lent to one round alone is not passed on (`folder_for_round_only`), and a role whose children each write in a directory of their own names the child instead.
 
 ### Model-address key rebinding, same-origin reuse and the A2 `U-03` guard (`C-02`)
 
@@ -40,6 +40,10 @@ The business meaning of Coding or the assistant, the content of a plugin's own r
 - When the model needs a preview of a piece of material, call `truncateForModel(text, maxContentCharacters, readRef)`. The caller gives the number of code points of original text that can be shown, and the reference this turn may use to read the full text back. If it fits, it is returned as it is; if not, an English marker appended at the end of the preview states the number of omitted code points and the reference. The person's own input is delivered whole or read on demand under decision 91.
 - **Images have no business limit on count or on the total per turn**: PNG/JPEG/GIF/WebP are queued through the Host's private path and released after the run ends or is cancelled. There is no hardcoded per-turn image count, and only the physical memory guard on the Prologue/Work side stays (`RUN_MATERIAL_BYTES`, `L5`).
 - **No mechanical wall-clock kill and no repeated-call breaker**: commands and AI runs have no business wall-clock kill by default (a manual stop at any time and a long-run reminder stay). Repeated tool calls and consecutive failures do not abort a Run automatically; the objective counts are injected into the model's context for the model to judge, and the person may stop it with one click. A stream disconnect retries at most 2 times by default. Products saved to disk that can be looked back at do not take the 512 MiB runtime memory pool, and when a project is deleted they are cleared with the conversation through `removeProject` (`src/adapters/prologue-recovery.ts`).
+
+### A read refused for lack of access
+
+After a query is dispatched, a generic access denial carries the original error code and the registered `readDenied` feedback. The assistant should stop that lookup until access changes, explain the gap and leave dependent actions undone. It can keep working with independent sources. A refusal alone says nothing about a source's contents or configuration. Specific platform errors, requests for account review, explicit recovery steps and a provider's public explanation keep their own handling. No denial is cached. A later call still checks the current authority.
 
 ### The task board prompt, action suggestions and evidence checks
 

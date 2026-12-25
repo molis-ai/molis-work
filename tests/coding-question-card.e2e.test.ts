@@ -336,6 +336,54 @@ test("AC-10-1, AC-10-2, AC-10-7: Coding's card fits 1440, 1024 and 390 px, reads
   await theme("light");
 });
 
+// Questions as a real model writes them: whole sentences, one with a word no line can break, beside short names.
+const SENTENCE_QUESTIONS = { why: "提交之前，先确认几件事。", questions: [
+  { id: "origin", type: "text", prompt: "这个仓库没有配置任何远程（`git config --list` 里没有 remote.origin.url，工作区里也搜不到任何仓库地址）。请给我 origin 的地址：" },
+  { prompt: "地址配好之后，要不要马上把当前分支推送到远程，并在推送完成后开一个草稿 PR？", options: [{ label: "马上推送并开草稿 PR" }, { label: "先只配置地址" }] },
+  { id: "mirror", type: "text", prompt: "This repository also has no mirror configured (remote.upstream.pushurl.with.a.very.long.name.that.never.breaks.anywhere.at.all). Which address should it push to?" },
+  { id: "address", type: "text", prompt: "地址", required: false },
+  { id: "due", type: "date", prompt: "日期" },
+  { id: "deadline", type: "date", prompt: "Preparation deadline" },
+] };
+
+test("a question written as a sentence takes the line above its control, a short name stays beside it, and neither covers the control", { timeout: 240_000 }, async t => {
+  const opened = await openCoding(t, SENTENCE_QUESTIONS); if (!opened) return;
+  const { evaluate, waitFor, command, sessionId, coding, owner } = opened;
+  await owner.click(`${CODING_COMPOSER} [data-composer-send]`);
+  const card = `${coding} [data-coding-question][data-ix-question]`;
+  await waitFor(`Boolean(document.querySelector(${JSON.stringify(card)}))`, 60_000);
+  const settle = () => waitFor(`document.getAnimations().every(animation => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity)`, 5_000);
+  const theme = async (name: "light" | "dark") => {
+    await owner.evaluate(`localStorage.setItem('molis-work:theme','${name}');dispatchEvent(new StorageEvent('storage',{key:'molis-work:theme',newValue:'${name}'}))`);
+    await settle();
+  };
+  for (const pixels of [1440, 600, 390]) {
+    await command("Emulation.setDeviceMetricsOverride", { width: pixels, height: 900, deviceScaleFactor: 1, mobile: pixels < 768 }, sessionId);
+    await evaluate(`new Promise(resolve => { document.querySelector(${JSON.stringify(card)}).scrollIntoView({ block: 'start' }); requestAnimationFrame(() => requestAnimationFrame(resolve)); })`);
+    await settle();
+    // The words are measured as drawn (a range over the text), so a word sticking out of its column counts.
+    const rows = await evaluate<Array<{ field: string; covers: boolean; outside: boolean; place: "beside" | "above" }>>(`[...document.querySelector(${JSON.stringify(card)}).querySelectorAll('[data-ix-field]')].map(row => {
+      const label = row.querySelector('.mw-ix-label'), range = document.createRange(); range.selectNodeContents(label);
+      const words = range.getBoundingClientRect(), control = row.querySelector('.mw-ix-control').getBoundingClientRect(), line = row.getBoundingClientRect();
+      return { field: row.dataset.ixField, covers: words.right > control.left && words.left < control.right && words.bottom > control.top && words.top < control.bottom,
+        outside: words.right > line.right + 1 || control.right > line.right + 1, place: control.left >= words.right ? 'beside' : 'above' }; })`);
+    const wide = await evaluate<boolean>(`(() => { const node = document.querySelector(${JSON.stringify(card)}), style = getComputedStyle(node); return node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) >= 520; })()`);
+    if (pixels !== 600) assert.equal(wide, pixels === 1440, `the card at ${pixels} px`);
+    const expected = (field: string, place: "beside" | "above") => ({ field, covers: false, outside: false, place });
+    const short = wide ? "beside" : "above";
+    assert.deepEqual(rows, [expected("t0", "above"), expected("q1", "above"), expected("t2", "above"), expected("t3", short), expected("d4", short), expected("d5", short)], `at ${pixels} px`);
+    if (wide) {
+      assert.deepEqual(await evaluate<number[]>(`[...document.querySelector(${JSON.stringify(card)}).querySelectorAll('[data-ix-field="t3"], [data-ix-field="d4"], [data-ix-field="d5"]')].map(row => Math.round(row.querySelector('.mw-ix-control').getBoundingClientRect().left - row.getBoundingClientRect().left))`),
+        [98, 98, 98], "short names, also one of two lines, keep one 84 px column with the 14 px gap");
+    }
+    if (shouldSaveReviewScreenshots()) for (const scheme of ["light", "dark"] as const) {
+      await theme(scheme);
+      const evidence = reviewEvidenceUrl("ai-interaction/"); await mkdir(evidence, { recursive: true });
+      await writeFile(new URL(`coding-sentence-question-${pixels}-${scheme}.png`, evidence), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+    }
+  }
+});
+
 test("AC-10-3, AC-10-4, AC-10-5, AC-10-8: Coding's card by keyboard and input method, without motion, read out, and focus back in the composer", { timeout: 240_000 }, async t => {
   const opened = await openCoding(t, { why: "先确认要修哪一处。", questions: [
     { id: "fix", prompt: "先修哪一个？", options: [{ label: "登录", description: "影响所有人", recommended: true }, { label: "导出", description: "只影响报表" }] },

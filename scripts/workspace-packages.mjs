@@ -364,6 +364,7 @@ export const WORKSPACE_PACKAGES = [
       "shelf.actions.v1"
     ],
     extraWorkspaceDependencies: [
+      "@molis-ai/molis-work-host-base",
       "@molis-ai/molis-work-plugin-sdk"
     ]
   }),

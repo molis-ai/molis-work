@@ -12,7 +12,7 @@ function bootstrap(native: boolean, initialFullscreen = false) {
   const properties = new Map<string, string>();
   const warnings: unknown[] = [];
   const navigations: string[] = [];
-  const invocations: { command: string; url: string }[] = [];
+  const invocations: { command: string; url: string | undefined }[] = [];
   const accountCalls: unknown[] = [];
   const context = {
     URL,
@@ -27,9 +27,9 @@ function bootstrap(native: boolean, initialFullscreen = false) {
     },
     location: { href: "http://localhost:4173/projects/test", origin: "http://localhost:4173",
       replace: (url: string) => navigations.push(url) },
-    ...(native ? { molisWorkNativeDesktop: true, __TAURI__: { core: { invoke: async (command: string, args: { url: string }) => {
+    ...(native ? { molisWorkNativeDesktop: true, __TAURI__: { core: { invoke: async (command: string, args?: { url: string }) => {
       if(command === 'personal_account_request'){accountCalls.push(args);return {status:200,body:{identity:null}};}
-      invocations.push({ command, url: args.url });
+      invocations.push({ command, url: args?.url });
     } }, window: { getCurrentWindow: () => ({
       isFullscreen: async () => fullscreen,
       onResized: async (handler: () => Promise<void>) => { resized = handler; return () => {}; },
@@ -39,6 +39,7 @@ function bootstrap(native: boolean, initialFullscreen = false) {
   return { dataset, properties, warnings, navigations, invocations, accountCalls,
     measureTitlebar: (context as typeof context & { molisWorkMeasureTitlebar?: (zoom?: number) => [number, number] }).molisWorkMeasureTitlebar,
     accountFetch: (context as typeof context & { molisWorkPersonalAccountFetch?: (path: string, options?: unknown) => Promise<Response> }).molisWorkPersonalAccountFetch,
+    systemNotices: (context as typeof context & { molisWorkSystemNotices?: Record<"state" | "sample" | "openSettings" | "pressed" | "onPressed", () => Promise<unknown>> }).molisWorkSystemNotices,
     openExternal: (context as typeof context & { molisWorkOpenExternalUrl?: (url: string) => Promise<void> }).molisWorkOpenExternalUrl,
     resize: async (value: boolean) => { fullscreen = value; await resized(); } };
 }
@@ -242,7 +243,7 @@ test("119-3 words dropped on 说给助理 go into the message box as they are, a
   const text = "周六 18:00 起供电。\n请自备延长线";
   const page = wheelPage({ takes: true });
   await page.tell({ text });
-  assert.equal(JSON.stringify(page.events), JSON.stringify([{ type: "molis:assistant-open", detail: { materials: [{ title: "周六 18:00 起供电。", text }] } }]));
+  assert.equal(JSON.stringify(page.events), JSON.stringify([{ type: "molis:assistant-open", detail: { ask: true, materials: [{ title: "周六 18:00 起供电。", text }] } }]));
   assert.deepEqual([page.requests, page.toasts], [[], []]);
 
   const without = wheelPage({ takes: false });
@@ -256,6 +257,7 @@ test("119-3 a file dropped on 说给助理 leaves the Shelf only when the messag
   const taken = wheelPage({ takes: true, items: [plan] });
   await taken.tell({ item_ids: ["a"], transit: true });
   const [file] = taken.files();
+  assert.equal(taken.events.find(event => event.type === "molis:assistant-open")?.detail.ask, true);
   assert.deepEqual([file!.name, file!.type, await file!.text()], ["平面图 1.png", "image/png", "bytes"]);
   assert.deepEqual(taken.requests, ["", "items/a/file", "items/a/delete"]);
   assert.deepEqual(taken.toasts, []);
@@ -552,4 +554,14 @@ test("P2-12 cold-start failure log line matches selected language without mixing
       ja: "ログフォルダーを開く",
     },
   );
+});
+
+test("the system's banners are asked about only in the desktop's own window, and never with words of the page's", async () => {
+  const notices = (page: ReturnType<typeof bootstrap>) => page.systemNotices;
+  assert.equal(notices(bootstrap(false)), undefined, "a browser shows its own");
+  const page = bootstrap(true), calls = notices(page)!;
+  await calls.state(); await calls.sample(); await calls.openSettings(); await calls.pressed();
+  assert.deepEqual(page.invocations, ["system_notices", "system_notices_try", "system_notices_open_settings", "system_notice_pressed"].map(command => ({ command, url: undefined })));
+  // This bridge has no events: that is refused, and does not throw at the page that asks.
+  await assert.rejects(calls.onPressed(), { name: "TypeError" });
 });

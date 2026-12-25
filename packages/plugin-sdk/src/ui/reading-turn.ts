@@ -1,6 +1,10 @@
 import { renderMadeList, renderProcessLine, renderUnsettled, type MwMadeRow, type MwProcessLineOptions, type MwProcessStep, type MwUnsettledOptions } from "./reading.js";
 import type { MwButtonOptions, PluginIconName } from "./state-ring.js";
 import { t } from "./text.js";
+import type { AgentActivityKind, AgentMaterialDeliveryMode, AgentMaterialUse } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { MATERIALS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { KNOWLEDGE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/knowledge";
 
 /**
  * How one turn is read, decided once for the Assistant and Coding (decision 120; specs/conversation-execution-ui §8.4). Each end hands over
@@ -45,10 +49,14 @@ export interface ReadingStep {
   readonly reason?: string;
   /** Trusted markup: a command's output, a call's facts. */
   readonly detail?: string;
-  /** What is right to do now, from the owner of the step. Never offered for a refusal. */
+  /** What is right to do now, from the owner of the step. Never offered for a refusal. A read that failed and has one is said outside the line as well:
+   * it is the person's to do, and folded away nobody would. */
   readonly action?: MwButtonOptions;
-  /** Its owner is being asked, or has answered, what became of an unknown one. Only an answer that names this step counts: with an answer about the turn alone, leave it out. */
-  readonly checked?: "checking" | { readonly happened: boolean; readonly text: string };
+  /** With `action` on a failure, the other way on, such as going on without it. */
+  readonly alternative?: MwButtonOptions;
+  /** Its owner is being asked, or has answered, what became of an unknown one. Only an answer that names this step counts.
+   * `no-word`: it was asked and has nothing on record for this step, or answered about the turn alone. That is said in place, and it can be asked again. */
+  readonly checked?: "checking" | "no-word" | { readonly happened: boolean; readonly text: string };
 }
 
 export interface ReadingTurn {
@@ -116,7 +124,7 @@ function endedLine(turn: ReadingTurn, good: ReadonlySet<ReadingStep>): string {
     group.calls++; if (step.tally.thing) group.things.add(step.tally.thing);
     groups.set(step.tally.key, group);
   }
-  const missed = cut ? 0 : turn.steps.filter(step => (step.outcome === "failed" || step.outcome === "unknown") && !step.matters && step.checked === undefined && !good.has(step)).length;
+  const missed = cut ? 0 : turn.steps.filter(step => (step.outcome === "failed" && !step.action || step.outcome === "unknown") && !step.matters && step.checked === undefined && !good.has(step)).length;
   const said = [...[...groups.values()].map(group => group.say(group.things.size || group.calls)), ...(missed ? [t.text("common.reading.missed", { n: missed })] : [])];
   // A count is part of a sentence, a step's own words are a whole one.
   return [...(cut ? [cut] : []), ...(said.length ? [capital(joined(said))] : []), ...whole].join(" · ") || t.text("common.reading.how");
@@ -137,19 +145,20 @@ export function readTurn(given: ReadingTurn): ReadingParts {
   const text = turn.phase === "waiting" ? t.text("common.reading.waiting") : turn.phase === "paused" ? t.text("common.reading.paused") : over ? endedLine(turn, good)
     : running ? running.words.doing : t.text(turn.writing ? "common.reading.writing" : "common.reading.working");
   const declined = over ? refusal(turn.steps, good) : undefined;
-  // A turn that did nothing and ended in its answer has no line at all; one the person stopped, or that broke, says so.
-  const process: MwProcessLineOptions | null = over && turn.phase === "ended" && !turn.steps.length ? null
+  // A turn that did nothing has no line at all once its answer is there: the words arriving say enough, and the line going away at the end would
+  // move what is being read. One the person stopped, or that broke, says so.
+  const process: MwProcessLineOptions | null = !turn.steps.length && (turn.phase === "ended" || turn.phase === "live" && turn.writing) ? null
     : { state: turn.phase === "waiting" || turn.phase === "paused" || turn.phase === "live" ? turn.phase : "ended", text, ...(declined ? { declined } : {}), ...(over && turn.seconds !== undefined ? { time: readingTime(turn.seconds) } : {}),
       steps: turn.steps.map(step => stepLine(step, good.has(step))), ...(running && turn.tail?.length ? { tail: turn.tail } : {}), attrs: { "data-reading-key": `process:${turn.id}` } };
   if (!over) return { process, made: [], results: [], unsettled: [] };
-  const failed = turn.steps.filter(step => step.matters && step.outcome === "failed" && !step.shown && !good.has(step) && step.checked === undefined).map((step): MwMadeRow => ({
-    mark: "failed", name: step.words.name, meta: step.reason ?? t.text("common.reading.step-failed"), attention: true, ...(step.action ? { actions: [{ variant: "secondary", ...step.action }] } : {}), attrs: { "data-reading-key": step.id } }));
+  const failed = turn.steps.filter(step => (step.matters || step.action) && step.outcome === "failed" && !step.shown && !good.has(step) && step.checked === undefined).map((step): MwMadeRow => ({
+    mark: "failed", name: step.words.name, meta: step.reason ?? t.text("common.reading.step-failed"), attention: true, ...(step.action ? { actions: [{ variant: "secondary", ...step.action }, ...(step.alternative ? [{ variant: "ghost" as const, ...step.alternative }] : [])] } : {}), attrs: { "data-reading-key": step.id } }));
   // Once asked about, it stays where it was with the answer, even when the owner's record has caught up by then.
   const unsettled = turn.steps.filter(step => step.checked !== undefined || step.matters && step.outcome === "unknown").map((step): MwUnsettledOptions => {
     const at = { attrs: { "data-reading-key": step.id } }, what = step.words.short ?? step.words.name;
     if (typeof step.checked === "object") return { state: "settled", happened: step.checked.happened, text: step.checked.text, ...(step.action && !step.checked.happened ? { action: step.action } : {}), ...at };
     if (step.checked === "checking") return { state: "checking", text: t.text("common.reading.checking"), ...at };
-    return { state: "open", text: t.text("common.reading.unsure", { what }), ...(step.action ? { action: step.action } : {}), ...at };
+    return { state: "open", text: t.text(step.checked === "no-word" ? "common.reading.no-word" : "common.reading.unsure", { what }), ...(step.action ? { action: step.action } : {}), ...at };
   });
   return { process, made: turn.made ?? [], results: [...turn.checks ?? [], ...failed], unsettled };
 }
@@ -158,4 +167,38 @@ export function readTurn(given: ReadingTurn): ReadingParts {
 export function renderTurn(parts: ReadingParts): { readonly process: string; readonly after: string } {
   return { process: parts.process ? renderProcessLine(parts.process) : "",
     after: renderMadeList({ rows: parts.made, label: t.text("common.reading.made") }) + renderMadeList({ rows: parts.results, label: t.text("common.reading.results") }) + parts.unsettled.map(renderUnsettled).join("") };
+}
+
+const ON_DISK: ReadonlySet<string | undefined> = /* @__PURE__ */ new Set([WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND]);
+const FILE_STEPS: ReadonlySet<string | undefined> = /* @__PURE__ */ new Set<AgentActivityKind>(["file-read", "file-change", "command"]);
+
+/** What `mayHaveRead` asks of a step, as the round's record has it (`AgentToolActivity`). */
+export interface RecordedStep {
+  readonly state: string; readonly activity_kind?: string; readonly provider_id?: string; readonly read_material_id?: string;
+  readonly subject?: { readonly kind: string; readonly id: string };
+}
+
+/**
+ * Whether one of a round's steps may have read this material without its record saying it was this one: an object through its owner, an object or
+ * an added file (`file`) through the platform's readers, a file or folder of the workspace by any step that worked on files.
+ */
+export function mayHaveRead({ subject, file }: { readonly subject?: { readonly kind: string; readonly id: string }; readonly file?: boolean },
+  steps: readonly RecordedStep[]): boolean {
+  return steps.some(step => step.state === "completed" && !step.read_material_id && Boolean(
+    subject && step.activity_kind === "capability-read" && (!step.subject || step.subject.kind === subject.kind && step.subject.id === subject.id)
+    || (subject || file) && (step.provider_id === MATERIALS_PROVIDER_ID || step.provider_id === KNOWLEDGE_PROVIDER_ID)
+    || ON_DISK.has(subject?.kind) && FILE_STEPS.has(step.activity_kind)));
+}
+
+/**
+ * What became of a material a finished round was given, by the round's own record and nothing else. `delivery` is how it was given; without one the
+ * record does not follow this material, and nothing is said of it. `unsure` (`mayHaveRead`): it may have been read by a step that does not say so,
+ * and then it is not called unopened, nor read only at its beginning. Never why it was not used: no record holds that.
+ */
+export function materialUse({ delivery, cited, opened, unsure }: { readonly delivery?: AgentMaterialDeliveryMode; readonly cited: boolean; readonly opened: boolean; readonly unsure: boolean }): AgentMaterialUse | undefined {
+  if (!delivery) return undefined;
+  if (cited) return "cited";
+  if (opened) return "opened";
+  if (delivery === "full") return "given";
+  return unsure ? undefined : delivery === "clipped" ? "clipped" : "unopened";
 }

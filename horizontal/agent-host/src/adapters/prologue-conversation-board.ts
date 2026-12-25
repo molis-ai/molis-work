@@ -7,8 +7,7 @@ import { hostStarting } from "./prologue-collaboration.js";
 import { isWorkPart, isWorkRoot } from "./prologue-work-graphs.js";
 import { followedOf, followedRef } from "./prologue-followed-cell.js";
 import { planOfCell, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
-import { REJECTED_EDIT, hostNote } from "../run-prompts.js";
-import { reviewProposalVersion } from "../review-decisions.js";
+import { askPerson } from "./prologue-person-asks.js";
 import type { AgentReviewQueue } from "../reviews.js";
 import { DELEGATION_TOOLS, TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import type { RoundState } from "./prologue-node-kit.js";
@@ -103,6 +102,11 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
   /** Whether a conversation has a main round running now. */
   live: (session: string) => boolean) {
   const owners = new Map<string, BoardOwner>();
+  const conversationOf = (board: string): string | null | undefined => {
+    const owner = owners.get(board);
+    // A conversation's board goes with it. One that is there and nobody is known to have is not told of.
+    return owner ? owner.kind === "conversation" ? owner.session : undefined : runtime.boards.refs().some(ref => ref.id === board) ? undefined : null;
+  };
   const scopes = new Map<string, Record<string, ConversationScope>>();
   const writes = new Map<string, Promise<unknown>>();
   // One project's scopes change one after another.
@@ -200,6 +204,8 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
     }
   };
 
+  /** Handed out and done by the plugin itself: it is nobody's conversation but the one that handed it out. */
+  const isPart = ({ handed_from }: Pick<SessionIndex, "handed_from">) => handed_from !== undefined && !handed_from.taken_as;
   const project = {
     /** The title supplied by the conversation's round for this project. */
     async title(projectId: string, session: string): Promise<string | undefined> {
@@ -211,7 +217,10 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
      * AI that reads the project board can name that board, and another conversation can queue behind it.
      */
     async sync(projectId: string, session: string, reserveWait = false): Promise<void> {
-      const saved = await indexOf(session), mine = await conversation(session), board = runtime.boards.get(mine);
+      const saved = await indexOf(session);
+      // A part is on the board of the conversation that handed it out, and that one is the project's. One another plugin took is a conversation of that plugin's as well.
+      if (isPart(saved)) return;
+      const mine = await conversation(session), board = runtime.boards.get(mine);
       const ref = await projectBoard(projectId), cell = runtime.boards.get(ref).nodes.find(node => node.id === mine.id);
       await mirror(ref, board);
       const title = await project.title(projectId, session) ?? saved.title;
@@ -237,10 +246,12 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
      * a queued round's cell is unfinished, waiting for the person while other cells are; with what overlaps a given scope.
      */
     async read(projectId: string, probe?: { session_id?: string; directory: string; paths: string[] }): Promise<{ items: AgentProjectConversation[]; overlaps: AgentProjectConversationOverlap[] }> {
-      const held = await scopesOf(projectId), cells = runtime.boards.get(await projectBoard(projectId)).nodes, items: AgentProjectConversation[] = [];
+      const held = await scopesOf(projectId), cells = runtime.boards.get(await projectBoard(projectId)).nodes, items: AgentProjectConversation[] = [], parts: Array<{ of: string | undefined; scope: ConversationScope }> = [];
       for (const [session, scope] of Object.entries(held)) {
         const saved = await index.read(session).catch(() => undefined);
         if (!saved) continue;
+        // A part a conversation handed out is that conversation's work, and so are the files it works on.
+        if (isPart(saved)) { parts.push({ of: conversationOf(saved.handed_from!.board) ?? undefined, scope }); continue; }
         const mine = await conversation(session), cell = cells.find(node => node.id === mine.id);
         const { nodes } = runtime.boards.get(mine), queued = scope.queue && nodes.find(node => node.id === scope.queue!.cell && !ENDED_CELL.includes(node.state));
         // A session of another tool goes on by itself: only one that asks is the person's.
@@ -249,6 +260,10 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         items.push({ session_id: session, title: scope.title ?? saved.title, doing: scope.task, state, directory: scope.directory,
           paths: [...new Set([...scope.paths, ...scope.touched])], updated_at_ms: cell?.reports.at(-1)?.atMs ?? 0,
           ...(queued ? { waits_for: [scope.queue!.after], ...(scope.queue!.wait_id ? { wait_id: scope.queue!.wait_id } : {}) } : {}) });
+      }
+      for (const { of, scope } of parts) {
+        const item = items.find(one => one.session_id === of && one.directory === scope.directory);
+        if (item) item.paths = [...new Set([...item.paths, ...scope.paths, ...scope.touched])];
       }
       items.sort((a, b) => b.updated_at_ms - a.updated_at_ms);
       const overlaps = probe ? items.flatMap(conversation => {
@@ -263,7 +278,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       const found: SessionIndex[] = [];
       for (const session of Object.keys(await scopesOf(projectId))) {
         const saved = await index.read(session).catch(() => undefined);
-        if (saved && !saved.continued_by && plugins.includes(saved.owner.plugin_id)) found.push(saved);
+        if (saved && !saved.continued_by && !isPart(saved) && plugins.includes(saved.owner.plugin_id)) found.push(saved);
       }
       const startedAt = ({ attempts }: SessionIndex) => Date.parse(attempts.at(-1)?.started_at ?? "") || 0;
       for (const saved of found.sort((a, b) => startedAt(b) - startedAt(a))) {
@@ -385,6 +400,10 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
 
   return {
     owner: (board: string): BoardOwner | undefined => owners.get(board),
+    /** The conversation a board is of: null once that was deleted. */
+    conversationOf,
+    /** The board a conversation has, once one was opened for it. */
+    boardOf: (session: string): string | undefined => { for (const [board, owner] of owners) if (owner.kind === "conversation" && owner.session === session) return board; return undefined; },
     /** The conversation's board; the same key reopens it, and after a reset its first use makes it again. */
     open: (session: string) => conversation(session),
     /** The project's board. */
@@ -437,6 +456,22 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
     async ids(session: string): Promise<{ conversation: string; project: string }> {
       const saved = await indexOf(session);
       return { conversation: (await conversation(session)).id, project: (await projectBoard(saved.owner.project_id)).id };
+    },
+    /** Read-only board id this round stands on (its parent work's board when delegated, else its own conversation board). */
+    async boardFor(session: string, wait?: string): Promise<string> {
+      const saved = await indexOf(session), ref = await conversation(session);
+      const elsewhere = runtime.boards.assignedTo(saved.ref).filter(held => held.ref.id !== ref.id && owners.get(held.ref.id)?.kind === "conversation");
+      for (const board of [runtime.boards.get(ref), ...elsewhere.map(held => runtime.boards.get(held.ref))]) {
+        for (const node of board.nodes) {
+          const continuation = node.continuation;
+          const asked = continuation?.state === "claimed" && continuation.claim?.mode === "start" && hostStarting(runtime, continuation.requestKey);
+          if (!(continuation?.state === "eligible" || asked) || continuation!.target.session.id !== session || wait !== undefined && continuation!.wait.ref.id !== wait) continue;
+          if (!asked && await runtime.findAgentStart(continuation!.requestKey).then(found => found !== undefined, () => true)) continue;
+          return board.ref.id;
+        }
+      }
+      const handed = elsewhere.flatMap(held => held.nodes.filter(node => ["ready", "running", "waiting"].includes(node.state)).map(() => held.ref.id)).at(-1);
+      return handed ?? ref.id;
     },
     /**
      * A conversation ends (its last tab closed, archived or deleted): the caller's `stopRound` stops its running round (the
@@ -563,6 +598,12 @@ const personSpoke = (index: SessionIndex) => Date.parse([...index.attempts].reve
 const ownSessions = (index: SessionIndex) => new Set([index.ref.id,
   ...index.attempts.flatMap(attempt => [...(attempt.child_openings ?? []).map(opening => opening.session.id), ...Object.keys(attempt.subagent_nodes ?? {})])]);
 
+/** What a helper that is called back was handed, as its step says. */
+const helperStep = (runtime: Runtime, id: string) => {
+  const at = runtime.subagents.list().find(child => child.ref.id === id)?.authority;
+  return at && runtime.boards.get(at.board).nodes.find(node => node.id === at.node)?.title;
+};
+
 /**
  * The step this call would begin and the one finished before it, or undefined when it begins none or nothing was finished since the person
  * spoke. A dispatch names a step only when it hands over a ready one; otherwise its instruction says what the new step is. A work handed out
@@ -592,62 +633,29 @@ async function nextStep(runtime: Runtime, boards: ConversationBoards, index: Ses
  * a no, a stopped round or a closed queue does not, and the round takes up none.
  */
 export function registerStepPause(deps: { readonly runtime: Runtime; readonly index: Pick<SessionIndexStore, "read">; readonly conversationBoards: ConversationBoards;
-  readonly state: Pick<RoundState, "heldSteps" | "activeRuns" | "stepAsks" | "stepLets" | "gatewayRuns">; readonly queue: AgentReviewQueue }): void {
-  const { runtime, index, conversationBoards, state, queue } = deps;
+  readonly state: Pick<RoundState, "heldSteps" | "activeRuns" | "personAsks" | "stepLets" | "gatewayRuns">; readonly queue: AgentReviewQueue }): void {
+  const { runtime, index, conversationBoards, state } = deps;
   // Per round, the finished step the person said yes after: what the round takes up next under that yes is not asked again.
   const approved = new Map<string, string>();
   // In-flight review per (run, finished step) so concurrent calls share one card.
   const pending = new Map<string, Promise<boolean>>();
   const ask = async (saved: SessionIndex, run: AgentRunRef, document: AgentStepContinuationReviewDocument) => {
-    const active = state.activeRuns.get(run.run_id), signal = active?.signal;
-    if (!active || !signal || signal.aborted) return false;
-    try { active.assertAuthority(); } catch { return false; }
-    const review_id = `step:${randomUUID()}`, owner = { kind: "agent-review" as const, project_id: saved.owner.project_id, plugin_id: saved.owner.plugin_id, install_id: saved.owner.install_id };
-    let answer!: (yes: boolean) => void;
-    const answered = new Promise<boolean>(resolve => { answer = resolve; });
-    const takeBack = (begin: boolean) => { queue.cancel(review_id, { code: "agent.pending_not_open", text_key: "workbench.agent-review.no-waiter" }); answer(begin); };
-    const ended = () => takeBack(false), letBegin = () => takeBack(true);
-    const letsGo = () => { if (state.stepLets.get(run.session_id) === letBegin) state.stepLets.delete(run.session_id); };
-    queue.request({ review_id, reference: { owner, id: review_id, version: reviewProposalVersion({ owner, id: review_id, run, document }) }, run, project_id: owner.project_id, plugin_id: owner.plugin_id,
-      kind: document.kind, document, requested_at: new Date().toISOString() });
-    try {
-      queue.registerDecisionHandler(review_id, async (decision, commit) => {
-        const receipt = await commit(), yes = decision.decision === "approve";
-        // Answered: switching the pause off from here on changes nothing about this step.
-        letsGo();
-        if (yes) {
-          queue.consumeApproval(review_id);
-          answer(true);
-          return queue.settle(review_id, { ok: true });
-        }
-        try {
-          if (decision.note?.trim()) await active.steer(hostNote(REJECTED_EDIT, { source: "review-rejected", review_id, target: document.next.title, reason: decision.note }), REJECTED_EDIT, { note: { notice: "review-declined" } });
-        } finally {
-          answer(false);
-        }
-        return receipt;
-      }, { available: async () => () => !signal.aborted, assertApprovalCurrent: active.assertAuthority });
-    } catch (error) {
-      queue.cancel(review_id, { code: "agent.pending_not_open", text_key: "workbench.agent-review.no-waiter" });
-      throw error;
-    }
-    if (signal.aborted) { ended(); return false; }
-    signal.addEventListener("abort", ended, { once: true });
-    const tell = (asking: boolean) => { for (const hear of state.stepAsks) hear(run, review_id, asking); };
-    tell(true);
-    state.stepLets.set(run.session_id, letBegin);
-    try {
-      // Switched off while the question was being put: nobody would take it back.
-      if ((await index.read(run.session_id).catch(() => saved))?.step_pause_mode !== "ask_before_next_step") state.stepLets.get(run.session_id)?.();
-      return await answered;
-    } finally { signal.removeEventListener("abort", ended); letsGo(); tell(false); }
+    let letBegin: (() => void) | undefined;
+    return (await askPerson(deps, saved.owner, run, { about: "step", document, target: document.next.title,
+      standing: async takeBack => {
+        state.stepLets.set(run.session_id, letBegin = () => takeBack(true));
+        // Switched off while the question was being put: nobody would take it back.
+        if ((await index.read(run.session_id).catch(() => saved))?.step_pause_mode !== "ask_before_next_step") letBegin();
+      },
+      // Answered: switching the pause off from here on changes nothing about this step.
+      over: () => { if (letBegin && state.stepLets.get(run.session_id) === letBegin) state.stepLets.delete(run.session_id); } })).yes;
   };
   runtime.hooks.register({ id: "molis-step-pause", event: "tool-before", toolFilter: BEGINS_STEP, timeoutMs: Infinity, handler: async ({ toolName, origin, input }) => {
     const saved = origin?.session && origin.run ? await index.read(origin.session) : undefined;
     if (!saved || saved.parent_run || saved.step_pause_mode !== "ask_before_next_step") return { kind: "allow" };
     const run = { session_id: saved.ref.id, run_id: origin!.run! }, held = () => ({ kind: "deny" as const, why: toolReply(TOOL_PROMPTS.stepHeld, state.activeRuns.get(run.run_id)?.selectPrompt) });
     const step = await nextStep(runtime, conversationBoards, saved, run.run_id, toolName, input as Parameters<typeof nextStep>[5],
-      async id => (await state.gatewayRuns.get(saved.ref.id)?.client.delegate?.status({ work_ids: [id] }))?.[0]?.title), after = step?.finished?.cell_id;
+      async id => (await state.gatewayRuns.get(saved.ref.id)?.client.delegate?.status({ work_ids: [id] }))?.[0]?.title ?? helperStep(runtime, id)), after = step?.finished?.cell_id;
     if (!step || !after) return { kind: "allow" };
     if (state.heldSteps.has(run.run_id)) return held();
     if (approved.get(run.run_id) === after) return { kind: "allow" };

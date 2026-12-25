@@ -10,7 +10,7 @@ import { feedRules } from "./rule-authoring.js";
 const uiText = globalThis.t;
 type FeedField = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 
-export type FeedHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "scope" | "pluginRoute" | "route" | "mount" | "placeKey" | "search" | "view" | "openView" | "openItem" | "openPlugin" | "showToast" | "invalidate" | "onRefresh" | "onOpenRecord" | "recordSelected" | "connectionSlot" | "connectionNeed" | "invokeAction" | "actionAvailability" | "confirm">;
+export type FeedHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "scope" | "pluginRoute" | "route" | "mount" | "placeKey" | "search" | "view" | "openView" | "openItem" | "openPlugin" | "showToast" | "invalidate" | "onRefresh" | "onOpenRecord" | "recordSelected" | "connectionSlot" | "connectionNeed" | "invokeAction" | "actionAvailability" | "confirm" | "nativeFiles">;
 export interface FeedPage {
   host: FeedHost;
   q<T extends HTMLElement = HTMLElement>(selector: string, within?: ParentNode): T | null;

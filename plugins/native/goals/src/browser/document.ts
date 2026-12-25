@@ -10,7 +10,7 @@ export interface DocumentHost {
   readonly readGoalView: ReadGoalView;
   readonly recordGone?: (goalId: string) => void;
   readonly beforeReplace?: () => void;
-  readonly afterReplace: () => void;
+  readonly afterReplace: (goalId: string, html: unknown) => void;
   readonly isAbortError: (error: unknown) => boolean;
   readonly showError: (fallback: string, error?: unknown) => void;
 }
@@ -20,14 +20,14 @@ export function documentClient(host: DocumentHost) {
   const { documentPane, documentCollection, readGoalView, recordGone, beforeReplace, afterReplace, isAbortError, showError } = host;
   let goalDocumentRequest: AbortController | null = null;
 
-  const replaceGoalDocument = (html: unknown) => {
+  const replaceGoalDocument = (goalId: string, html: unknown) => {
     beforeReplace?.();
     const template = document.createElement("template");
     template.innerHTML = String(html || "").trim();
     const nextView = template.content.querySelector("[data-goal-view]");
     if (!nextView) throw new Error(globalThis.t.text("goals.document-client.incomplete-response"));
     (documentPane.querySelector('[data-goal-surface]') || documentPane).replaceChildren(nextView);
-    afterReplace();
+    afterReplace(goalId, html);
   };
 
   const setGoalDocumentBusy = (busy: boolean) => {
@@ -52,7 +52,7 @@ export function documentClient(host: DocumentHost) {
     try {
       const html = await readGoalView({ route_kind: "document", view: documentCollection, goal_id: goalId }, controller.signal);
       if (goalDocumentRequest !== controller) return null;
-      replaceGoalDocument(html);
+      replaceGoalDocument(goalId, html);
       return true;
     } catch (error) {
       if (isAbortError(error) || goalDocumentRequest !== controller) return null;

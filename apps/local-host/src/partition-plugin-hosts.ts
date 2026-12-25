@@ -1,5 +1,6 @@
 import type { PluginIntegrationDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
+import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentContinuationStartAnswer, AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { PartitionPluginHost } from "./partition-plugin-host.js";
 import { homeBinding, homeTablesKey, hostLog } from "@molis-ai/molis-work-host-base";
@@ -36,6 +37,12 @@ export async function startPartitionPeer(home: string | undefined, partitionId: 
   return host.assembly.acquire(pluginId, partitionId, "call");
 }
 
+/** Keeps a plugin running in this partition until released, starting one that only sleeps. Null for one that is turned off there, taken out of it or gone, which is never started. */
+export async function keepPluginUp(home: string, partitionId: string, pluginId: string): Promise<{ release(): void } | null> {
+  if (existingPartitionPluginHost(home)?.isOn(pluginId, partitionId) === false) return null;
+  return await outsidePluginAction(() => startPartitionPeer(home, partitionId, pluginId)) ?? { release() {} };
+}
+
 /**
  * Runs `work` with the plugins up that it goes through without calling them: the one a source, a web search, or the reader of a site or a document is
  * from. A plugin woken alone, and work that runs with the project closed, would find them asleep (S-partition-wake-scope). Only plugins enabled in this
@@ -59,6 +66,6 @@ export function keepPartitionPluginHost(host: PartitionPluginHost): void { hosts
 export function dropPartitionPluginHost(host: PartitionPluginHost): void { hosts.drop(host.home, host); }
 
 /** The start of a plugin's continuation in this Home (`agentContinuationStarts`): nothing runs its plugins, nothing starts now. */
-export function continuePluginRound(home: string, request: AgentContinuationStartRequest): Promise<AgentContinuationStartAnswer> {
-  return existingPartitionPluginHost(home)?.continueRound(request) ?? Promise.resolve({ later: { code: "agent.continuation_owner_not_running" } });
+export function continuePluginRound(home: string, request: AgentContinuationStartRequest, agents: Pick<AgentHost, "dispatches">): Promise<AgentContinuationStartAnswer> {
+  return existingPartitionPluginHost(home)?.continueRound(request, agents) ?? Promise.resolve({ later: { code: "agent.continuation_owner_not_running" } });
 }

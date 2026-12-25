@@ -9,8 +9,18 @@
     "node": ">=24"
   },
   "sideEffects": [
+    "./dist/agent-definitions/agent-definitions.js",
+    "./dist/assistant/assistant-executor.js",
+    "./dist/attention-reader.js",
     "./dist/connector-host.js",
+    "./dist/extension-host/host-adapters.js",
+    "./dist/home-stores.js",
+    "./dist/memory/memory-plugin-scene.js",
     "./dist/model-host.js",
+    "./dist/permission-host.js",
+    "./dist/plugin-home-database-client.js",
+    "./dist/plugin-page-install-http.js",
+    "./dist/product-home.js",
     "./dist/ui-text-provider.js"
   ],
   "exports": {

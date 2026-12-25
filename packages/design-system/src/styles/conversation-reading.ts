@@ -44,7 +44,7 @@ export const CONVERSATION_READING_STYLES = `
   .mw-process__step { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 0 8px; padding: 3px 0; }
   .mw-process__step > i { display: grid; place-items: center; height: 20px; color: var(--muted); }
   .mw-process__step > i > svg:not(.mw-state-ring) { width: 13px; height: 13px; }
-  .mw-process__step > span { min-width: 0; overflow-wrap: anywhere; }
+  .mw-process__step > span { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
   .mw-process__step small { display: block; color: var(--muted); font-size: 12px; line-height: 18px; }
   .mw-process__step:is([data-state="failed"], [data-state="verify"]) small { color: var(--ink); }
   .mw-process__detail { grid-column: 2; min-width: 0; margin: 4px 0 6px; }
@@ -83,7 +83,7 @@ export const CONVERSATION_READING_STYLES = `
   @container (max-width: 480px) {${STACKED("")}
   }
   /* A row with numbers of lines, which are never cut, runs out of room for its name sooner. */
-  @container (max-width: 560px) {${STACKED(":has(> .mw-made__count)")}
+  @container (max-width: 560px) {${STACKED(".mw-made__row--counted")}
   }
 
   /* Not known yet: it stays in the open until it is. */

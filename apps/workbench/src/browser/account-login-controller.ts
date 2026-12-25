@@ -32,8 +32,8 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
     retryAt = 0,
     timer: ReturnType<typeof setInterval> | undefined;
   let disposeManagement: (() => void) | undefined;
-  let confirmed = false;
-  let adopted = false;
+  let confirmed = false,
+    retried = false;
   let methods: LoginCapabilities["methods"] | null = null;
   let stopWatching: (() => void) | undefined,
     providerWindow: Window | null = null;
@@ -162,8 +162,10 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
         ).className = "mw-btn mw-btn--link account-recover";
       rememberControl(form);
     } else if (challenge || mode === "reset" || mode === "reset-ready")
-      button("workbench.account.back-to-login", () => switchMode("login")).className =
-        "mw-btn mw-btn--link account-back";
+      // From a sign-in code, back to where the number or address was typed; from a reset, to the password.
+      button("workbench.account.back-to-login", () =>
+        switchMode(mode === "phone" || mode === "email" ? mode : "login"),
+      ).className = "mw-btn mw-btn--link account-back";
     const submit = node(
       "button",
       readText(
@@ -181,16 +183,22 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
     submit.disabled = busy || !confirmed;
     form.append(submit);
 
-    if (!directEntry || challenge || document.activeElement !== document.body)
+    // The page itself does not take the focus as it opens; someone who pressed 重试 goes on in the form it brought back.
+    if (!directEntry || challenge || retried || document.activeElement !== document.body)
       form.querySelector("input")?.focus({ preventScroll: true });
   }
+  /** The one line under the form. What went wrong is marked as such: in red, behind the warning sign. */
+  const say = (text = "", error = false) => {
+    message.textContent = text;
+    message.toggleAttribute("data-error", error);
+    if (error) message.prepend(mark("circle-alert"));
+  };
   const fail = (error: unknown) => {
     const issue = loginError(error);
-    message.textContent = issue.text;
+    say(issue.text, true);
     if (issue.wait) retryAt = Date.now() + issue.wait * 1000;
     if (issue.code === "INVALID_CREDENTIALS" || issue.code === "INVALID_CODE" || issue.code === "CHALLENGE_EXPIRED")
-      markInvalid(form, message);
-    else message.prepend(mark("circle-alert"));
+      markInvalid(form);
   };
   async function perform(run: () => Promise<void>) {
     if (busy) return;
@@ -200,7 +208,7 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
     );
     for (const toggle of form.querySelectorAll<HTMLButtonElement>(".account-reveal[aria-pressed=true]")) toggle.click();
     busy = true;
-    message.textContent = "";
+    say();
     form.setAttribute("aria-busy", "true");
     dialog.querySelectorAll<HTMLButtonElement>("button").forEach((b) => {
       if (b !== close) b.disabled = true;
@@ -234,14 +242,14 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
     form.replaceChildren();
     form.hidden = false;
     if (client.nonce && account.state === "AUTHENTICATED") {
-      adopted = true;
-      if (client.installation) {
+      if (directEntry) {
         const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("molis-work-account") : null;
-        channel?.postMessage("changed");
+        // Workbench tabs read the account again on any message here; a sign-in page follows only this one.
+        channel?.postMessage("signed-in");
         channel?.close();
       }
       if (dialog instanceof HTMLDialogElement) dialog.close();
-      if (client.installation) {
+      if (directEntry) {
         const opening = node("p", readText("workbench.account.opening-workbench"), "account-opening");
         opening.setAttribute("role", "status");
         form.append(opening);
@@ -282,7 +290,7 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
       }
     }
     if (account.state === "OFFLINE_CACHED")
-      message.textContent = readText("workbench.account.offline-account-status-cannot-be-confirmed");
+      say(readText("workbench.account.offline-account-status-cannot-be-confirmed"));
     if (!client.nonce) {
       const currentExit = button("workbench.account.sign-out", () => dialog.close());
       currentExit.dataset.personalAction = "logout";
@@ -322,7 +330,7 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
     const popup = external ? null : window.open("about:blank", "_blank");
     if (popup) popup.opener = null;
     if (!external && !popup) {
-      message.textContent = readText("workbench.account.allow-sign-window-open-try-again");
+      say(readText("workbench.account.allow-sign-window-open-try-again"), true);
       return;
     }
     providerWindow = popup;
@@ -355,7 +363,7 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
             mode = "login";
             draw();
             if (error) fail(error);
-            else message.textContent = readText("workbench.account.sign-was-not-completed-please-start-again");
+            else say(readText("workbench.account.sign-was-not-completed-please-start-again"), true);
           },
         );
       } catch (error) {
@@ -384,8 +392,8 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
     void perform(async () => {
       const password = String(values.get("password") || "");
       if (values.has("confirm") && password !== values.get("confirm")) {
-        message.textContent = readText("workbench.account.passwords-do-not-match");
-        markInvalid(form, message);
+        say(readText("workbench.account.passwords-do-not-match"), true);
+        markInvalid(form);
         return;
       }
       if (mode === "reset-ready") {
@@ -393,7 +401,7 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
         transaction = null;
         mode = "login";
         draw();
-        message.textContent = readText("workbench.account.password-reset-please-sign-again");
+        say(readText("workbench.account.password-reset-please-sign-again"));
         return;
       }
       if (["login", "phone", "email"].includes(mode)) {
@@ -456,7 +464,7 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
     mode = next;
     address = "";
     retryAt = 0;
-    message.textContent = "";
+    say();
     draw();
   }
   const addModeButton = (next: string, modeButton: HTMLButtonElement) => {
@@ -481,7 +489,6 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
     clearInterval(timer);
     form.reset();
     dialog.remove();
-    if (!adopted) client.release();
     onClose();
     const back = trigger.closest("details:not([open])")?.querySelector<HTMLElement>(":scope > summary") || trigger;
     // Opened from the account menu, which has closed: the focus goes back to the avatar that opened that menu.
@@ -515,7 +522,7 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
     if (submit) submit.disabled = !ready;
   }
   async function open() {
-    if (!client.installation) {
+    if (!directEntry) {
       const account = await request<AccountView>("/session");
       if (!isOpen()) return;
       if (account.state === "AUTHENTICATED" || account.state === "OFFLINE_CACHED") {
@@ -525,11 +532,14 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
         return;
       }
       if (account.state === "EXPIRED")
-        message.textContent = readText("workbench.account.session-expired-please-sign-again");
+        say(readText("workbench.account.session-expired-please-sign-again"));
     } else if (!document.body.dataset.loginMethods) {
       showMethods(["ACCOUNT_PASSWORD", "EMAIL_CODE", "PHONE_OTP", "GOOGLE", "GITHUB"], false);
     }
     const available = await client.methods();
+    // No way to sign in is offered: said as such, with 重试, instead of a page with nothing on it.
+    if (!available.length)
+      throw Object.assign(new Error("No sign-in method is offered"), { code: "account.invalid_configuration" });
     if (isOpen()) showMethods(available, true);
   }
   const initialize = () =>
@@ -541,10 +551,11 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
       modes.hidden = social.hidden = true;
       fail(error);
       button("common.control.retry", () => {
-        message.textContent = "";
+        retried = true;
+        say();
         form.replaceChildren();
         initialize();
-      });
+      }).focus({ preventScroll: true });
     });
   initialize();
   return dialog;

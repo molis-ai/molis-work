@@ -235,9 +235,28 @@ where
     Ok(receipt)
 }
 
+/// C-03 / L5-09: finite traversal bounds for `holds_credential` so dropping a huge tree (e.g. `node_modules`)
+/// cannot stall the drop thread; exceeding either bound fails closed as `sensitive = true`.
+const MAX_CREDENTIAL_SCAN_ENTRIES: usize = 10_000;
+const MAX_CREDENTIAL_SCAN_DEPTH: usize = 64;
+
 /// C-03: whether a file, or anything in a folder at any depth, is a credential by its name. All of it is looked through and nothing opened,
 /// so the answer does not depend on what comes first. Molis Work Home, and a folder that holds it, is refused.
 fn holds_credential(real: &Path, molis_home: &Path) -> Result<bool, String> {
+    holds_credential_bounded(
+        real,
+        molis_home,
+        MAX_CREDENTIAL_SCAN_ENTRIES,
+        MAX_CREDENTIAL_SCAN_DEPTH,
+    )
+}
+
+fn holds_credential_bounded(
+    real: &Path,
+    molis_home: &Path,
+    max_entries: usize,
+    max_depth: usize,
+) -> Result<bool, String> {
     if fs::canonicalize(molis_home).is_ok_and(|home| home.starts_with(real)) {
         return Err(blocked_home_err());
     }
@@ -249,10 +268,21 @@ fn holds_credential(real: &Path, molis_home: &Path) -> Result<bool, String> {
     if judge(real)? {
         return Ok(true);
     }
-    let mut folders = vec![real.to_path_buf()];
-    while let Some(folder) = folders.pop() {
+    let mut visited: usize = 0;
+    let mut folders = vec![(real.to_path_buf(), 0usize)];
+    while let Some((folder, depth)) = folders.pop() {
         // One that cannot be listed was judged by its own name, with the folder it is in.
         for child in fs::read_dir(&folder).into_iter().flatten().flatten() {
+            let child_path = child.path();
+            // C-03: check the entry's own name before skipping symlinks so a symlink named `.env` or `id_rsa`
+            // is still flagged sensitive without ever following the link.
+            if judge(&child_path)? {
+                return Ok(true);
+            }
+            visited += 1;
+            if visited > max_entries {
+                return Ok(true);
+            }
             let Ok(kind) = child.file_type() else {
                 continue;
             };
@@ -260,11 +290,11 @@ fn holds_credential(real: &Path, molis_home: &Path) -> Result<bool, String> {
             if kind.is_symlink() {
                 continue;
             }
-            if judge(&child.path())? {
-                return Ok(true);
-            }
             if kind.is_dir() {
-                folders.push(child.path());
+                if depth >= max_depth {
+                    return Ok(true);
+                }
+                folders.push((child_path, depth + 1));
             }
         }
     }
@@ -1530,6 +1560,85 @@ mod tests {
         assert!(
             has_sensitive,
             "nested .gnupg folder must flag has_sensitive"
+        );
+    }
+
+    #[test]
+    fn holds_credential_fails_closed_when_entry_or_depth_cap_is_exceeded() {
+        let temp = TestDirectory::new();
+        let molis_home = temp.0.join("molis-home");
+        fs::create_dir(&molis_home).unwrap();
+
+        let many = temp.0.join("many");
+        fs::create_dir(&many).unwrap();
+        for index in 0..4 {
+            fs::write(many.join(format!("note-{index}.txt")), b"ok").unwrap();
+        }
+        assert_eq!(
+            super::holds_credential_bounded(&many, &molis_home, 4, 8),
+            Ok(false),
+            "at the exact entry cap, every entry was checked"
+        );
+        assert_eq!(
+            super::holds_credential_bounded(&many, &molis_home, 3, 8),
+            Ok(true),
+            "exceeding the entry cap fails closed as sensitive"
+        );
+
+        let deep = temp.0.join("deep");
+        fs::create_dir_all(deep.join("a/b/c")).unwrap();
+        fs::write(deep.join("a/b/clean.txt"), b"ok").unwrap();
+        assert_eq!(
+            super::holds_credential_bounded(&deep, &molis_home, 100, 3),
+            Ok(false),
+            "within the depth cap, clean folders are not sensitive"
+        );
+        assert_eq!(
+            super::holds_credential_bounded(&deep, &molis_home, 100, 2),
+            Ok(true),
+            "exceeding the depth cap fails closed as sensitive"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn holds_credential_checks_symlink_name_without_following_the_link() {
+        use std::os::unix::fs::symlink;
+        let temp = TestDirectory::new();
+        let molis_home = temp.0.join("molis-home");
+        fs::create_dir(&molis_home).unwrap();
+        let outside = temp.0.join("outside");
+        fs::create_dir(&outside).unwrap();
+        let harmless = outside.join("harmless.txt");
+        fs::write(&harmless, b"ok").unwrap();
+        fs::write(outside.join(".env"), b"SECRET=1").unwrap();
+
+        let named_secret = temp.0.join("named-secret");
+        fs::create_dir(&named_secret).unwrap();
+        symlink(&harmless, named_secret.join(".env")).unwrap();
+        assert_eq!(
+            super::holds_credential(&named_secret, &molis_home),
+            Ok(true),
+            "a symlink named .env must flag sensitive by its own name"
+        );
+
+        let named_key = temp.0.join("named-key");
+        fs::create_dir(&named_key).unwrap();
+        symlink(temp.0.join("missing-target"), named_key.join("id_rsa")).unwrap();
+        assert_eq!(
+            super::holds_credential(&named_key, &molis_home),
+            Ok(true),
+            "a dangling symlink named id_rsa must still flag sensitive by its own name"
+        );
+
+        let safe_links = temp.0.join("safe-links");
+        fs::create_dir(&safe_links).unwrap();
+        symlink(&outside, safe_links.join("linked-dir")).unwrap();
+        symlink(&safe_links, safe_links.join("cycle")).unwrap();
+        assert_eq!(
+            super::holds_credential(&safe_links, &molis_home),
+            Ok(false),
+            "harmlessly named symlinks are never followed into outside trees or cycles"
         );
     }
 }

@@ -2,8 +2,11 @@ import { requireSynchronous, type ActionDefinition, ActionError } from "@molis-a
 import type { HostCapabilityInvocation, HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AgentHost, AgentStartAuthority } from "./index.js";
 import { type AgentConversationAskResult, agentConversationActions as actions } from "@molis-ai/molis-work-contracts/services/agent-conversations";
-import { type AgentMcpLibrary, type AgentRunRef, type AgentRunView, type AgentSessionRef, type AgentSessionView, type AgentSkillOwner, agentHostCapabilities, type AgentProjectConversation, type AgentRuntimeAdapter, isTerminalAgentPhase, type AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AgentMcpLibrary, type AgentRunRef, type AgentRunView, type AgentSessionListed, type AgentSessionRef, type AgentSessionView, type AgentSkillOwner, agentHostCapabilities, type AgentProjectConversation, type AgentRuntimeAdapter, isTerminalAgentPhase, type AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { conversationText } from "./material-instructions.js";
+import { heldForPerson, openWaits, queuedByPerson } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { standing } from "./dispatch/hand-over.js";
+import { withParts } from "./dispatch/part-view.js";
 import { agentErrors } from "./errors.js";
 import { withDefaults } from "./rounds/declaration.js";
 import { placeOf, sessionSubagentExecution } from "./run-start.js";
@@ -91,14 +94,15 @@ function registerConversationActions<C extends Call>(register: Register<C>, port
     register(actions.fork, async (call, { session, run_id }) => (await own(call, session)).fork(session, run_id)),
     register(actions.compact, async (call, { session }) => {
       await own(call, session);
-      return ports.agentHost(call).compactConversation(session, ports.pluginFor(call)!.plugin_id, await ports.authority(call), call.invocation.signal);
+      return ports.agentHost(call).compactConversation(session, ports.pluginFor(call)!.plugin_id, working(await ports.authority(call)), call.invocation.signal);
     }),
     register(actions.ask, async (call, { session, question, earlier = [] }) => {
       const adapter = ports.agentHost(call).adapter(session.runtime_id);
       if (!ports.pluginFor(call)) throw ports.denied();
       await ports.readScopedSession(call, session);
-      const tasks = (await adapter.conversationBoard?.read(session))?.tasks.map(({ title, state }) => ({ title, state })) ?? [];
-      return ports.answerAside(call, { question, earlier, tasks, conversation: await conversationText(adapter, session) });
+      const tasks = (await adapter.conversationBoard?.read(session))?.tasks.map(({ title, state }) => ({ title, state })) ?? [], conversation = await conversationText(adapter, session);
+      (await ports.authority(call)).assertMayStart?.();
+      return ports.answerAside(call, { question, earlier, tasks, conversation });
     }),
   ];
 }
@@ -193,18 +197,23 @@ function projectBoardScope(adapter: AgentRuntimeAdapter, runtimeId: string, proj
   };
 }
 
+/** The sub-tasks of a session's rounds, with the parts they handed to roles among them (dispatch/part-view.ts). */
+const subtasksOf = (host: AgentHost, view: Pick<AgentSessionView, "owner">, runtimeId: string) => {
+  const adapter = host.adapter(runtimeId), parts = host.dispatches(view.owner);
+  return parts ? withParts(adapter.subagents, adapter, parts) : adapter.subagents;
+};
+
 /** Same public owner for installed plugins and the Assistant's trusted Host adapter. */
 function registerSubagentActions<C extends Call>(register: Register<C>, ports: AgentCallPorts<C>): Array<() => void> {
   return [
     register(agentHostCapabilities.readSubagentConversation, async (context, [session, run, id]) => {
-      await ports.requireRun(context, session, run);
-      const port = ports.agentHost(context).adapter(session.runtime_id).subagents;
+      const port = subtasksOf(ports.agentHost(context), await ports.requireRun(context, session, run), session.runtime_id);
       if (!port?.conversation) throw agentErrors.capability_unavailable("Runtime has no subtask conversation service", { key: "common.error.invalid" });
       return port.conversation(run, id);
     }),
     register(agentHostCapabilities.waitSubagentConversation, async (context, [session, run, id, since, timeoutMs]) => {
-      await ports.requireRun(context, session, run);
-      const caller = ports.pluginFor(context), port = ports.agentHost(context).adapter(session.runtime_id).subagents;
+      const view = await ports.requireRun(context, session, run);
+      const caller = ports.pluginFor(context), port = subtasksOf(ports.agentHost(context), view, session.runtime_id);
       if (!caller) throw ports.denied();
       if (!port) throw agentErrors.capability_unavailable("Subagent updates unavailable", { key: "common.error.invalid" });
       const answer = await waitForSubagentChange(port, run, id, since, timeoutMs, context.invocation.signal);
@@ -212,24 +221,24 @@ function registerSubagentActions<C extends Call>(register: Register<C>, ports: A
       return answer;
     }),
     register(agentHostCapabilities.checkSubagentRequest, async (context, [session, run, id, request]) => {
-      await ports.requireRun(context, session, run);
-      const caller = ports.pluginFor(context), port = ports.agentHost(context).adapter(session.runtime_id).subagents;
+      const view = await ports.requireRun(context, session, run);
+      const caller = ports.pluginFor(context), port = subtasksOf(ports.agentHost(context), view, session.runtime_id);
       if (!caller) throw ports.denied();
       if (!port?.checkRequest) throw agentErrors.capability_unavailable("Runtime cannot read original subtask requests", { key: "common.error.invalid" });
       return port.checkRequest(run, id, request, caller.actor_id);
     }),
     register(agentHostCapabilities.commandSubagent, async (context, [session, run, id, input]) => {
       const view = await ports.requireRun(context, session, run);
-      const caller = ports.pluginFor(context), adapter = ports.agentHost(context).adapter(session.runtime_id);
+      const caller = ports.pluginFor(context), adapter = ports.agentHost(context).adapter(session.runtime_id), port = subtasksOf(ports.agentHost(context), view, session.runtime_id);
       if (!caller) throw ports.denied();
-      if (!adapter.subagents?.command) throw agentErrors.capability_unavailable("Runtime cannot control subtasks", { key: "common.error.invalid" });
-      const authority = await ports.authority(context), parent = await adapter.read(run), original = authority.original_input;
+      if (!port?.command) throw agentErrors.capability_unavailable("Runtime cannot control subtasks", { key: "common.error.invalid" });
+      const given = await ports.authority(context), authority = input.kind === "stop" ? given : working(given), parent = await adapter.read(run), original = authority.original_input;
       if ((input.kind === "send" || input.kind === "continue") && (!original || original.install_id !== caller.install_id
         || original.written_by !== "person" || original.input_id !== input.request_id || original.text !== input.text)) {
         throw agentErrors.capability_unavailable("Missing proof of original subtask input", { key: "common.error.invalid" });
       }
       const execution = sessionSubagentExecution(ports.agentHost(context), authority, view, parent);
-      return adapter.subagents.command(run, id, input, { actor_id: caller.actor_id, original_text: original?.text,
+      return port.command(run, id, input, { actor_id: caller.actor_id, original_text: original?.text,
         execution: { ...execution, beforeStart: async () => { await context.invocation.beforeEffect(); await execution.beforeStart?.(); },
           assertBeforeStart: () => { context.invocation.assertAuthorityCurrent(); execution.assertBeforeStart?.(); } } });
     }),
@@ -260,8 +269,7 @@ function registerRunActions<C extends Call>(register: Register<C>, ports: AgentC
       return { version, view };
     }),
     register(agentHostCapabilities.listSubagents, async (context, [session, run]) => {
-      await requireRun(context, session, run);
-      const port = ports.agentHost(context).adapter(session.runtime_id).subagents;
+      const port = subtasksOf(ports.agentHost(context), await requireRun(context, session, run), session.runtime_id);
       if (!port) throw agentErrors.capability_unavailable("Runtime has no subagent service", { key: "common.error.invalid" });
       return port.list(run);
     }),
@@ -287,8 +295,14 @@ function registerRunActions<C extends Call>(register: Register<C>, ports: AgentC
       await adapter.projectBoard.release(ports.projectId(context), waitId, caller.actor_id, note);
     }),
     register(agentHostCapabilities.controlRun, async (context, [session, run, control]) => {
-      await requireRun(context, session, run);
+      const { owner } = await requireRun(context, session, run);
       const adapter = ports.agentHost(context).adapter(session.runtime_id);
+      if (control.kind === "take-up") {
+        const scene = ports.agentHost(context).dispatches(owner);
+        if (!scene) throw agentErrors.capability_unavailable("Conversations of this installation are not served", { key: "common.error.unavailable" });
+        await scene.takeUp(await scene.own(session.session_id), run.run_id, control.pending_id, working(await ports.authority(context)));
+        return;
+      }
       await context.invocation.beforeEffect(); context.invocation.assertAuthorityCurrent();
       if (control.kind === "switch-model" && !adapter.withEffect) throw agentErrors.capability_unavailable("Runtime cannot switch models under the original grant", { key: "common.error.invalid" });
       await adapter.control(run, control);
@@ -446,6 +460,8 @@ export function registerAgentHostCapabilities<Context>(
       caller: pluginFor, assertOwner: assertSessionOwner, denied,
       check: async (context: Call) => { await context.invocation.beforeEffect(); context.invocation.assertAuthorityCurrent(); },
       assertCurrent: (context: Call) => context.invocation.assertAuthorityCurrent(),
+      over: (context: Call, owner, session) => { ports.agentHost(context).dispatches(owner)?.over(session.session_id); },
+      endParts: async (context: Call, owner, session) => { await ports.agentHost(context).dispatches(owner)?.end(session.session_id, { beforeEffect: () => context.invocation.beforeEffect(), assertCurrent: () => context.invocation.assertAuthorityCurrent() }); },
     }),
     register(agentHostCapabilities.readFinishedRuns, async (context, [sessions]) => {
       const host = ports.agentHost(context), live = new Set(host.descriptors().map(runtime => runtime.runtime_id));
@@ -478,10 +494,9 @@ export function registerAgentHostCapabilities<Context>(
         }
       };
       await assertIdle();
-      const store = host.workDelegations(session.runtime_id);
-      if (!store) return;
       const control = { beforeEffect: assertIdle, assertCurrent: () => context.invocation.assertAuthorityCurrent() };
-      await store.endSessionWork(owner, session.session_id, control);
+      await host.dispatches(owner)?.end(session.session_id, control);
+      await host.workDelegations(session.runtime_id)?.endSessionWork(owner, session.session_id, control);
     }),
 
     register(agentHostCapabilities.readSessionStatuses, async (context, [runtimeId, sessionIds]) => {
@@ -509,11 +524,29 @@ export function registerAgentHostCapabilities<Context>(
       }));
     }),
 
+    register(agentHostCapabilities.listSessions, async (context, [runtimeId]) => {
+      const { owner } = ownerOf(context), adapter = ports.agentHost(context).adapter(runtimeId);
+      if (!adapter.sessionsOf) throw agentErrors.capability_unavailable("Runtime keeps no list of sessions", { key: "common.error.invalid" });
+      const { sessions, damaged } = await adapter.sessionsOf(owner), scene = ports.agentHost(context).dispatches(owner), waiting = new Map((await adapter.collaboration?.read(owner.project_id))?.map(view => [view.session_id, scene?.seen(view) ?? view]));
+      const unread = (error: unknown) => tryUiText(error instanceof ActionError && error.text_key ? error.text_key : "workbench.agent-host.error.session-unreadable", error instanceof ActionError ? error.text_args : undefined) ?? "Session cannot be read";
+      const listed = await Promise.all(sessions.map(async (one): Promise<AgentSessionListed> => {
+        if ("unreadable" in one) return { session_id: one.session_id, title: "", state: null, error: unread(one.unreadable), changed_at: one.changed_at };
+        const session = { runtime_id: runtimeId, session_id: one.session_id };
+        try {
+          const { status: { latest_phase, recovery } } = adapter.readSessionStatus ? await adapter.readSessionStatus(session) : await adapter.readSession(session).then(view => ({ status: { latest_phase: view.latest_run?.phase ?? null, recovery: Boolean(view.recovery) } }));
+          const wait = openWaits(waiting.get(one.session_id)).find(view => !queuedByPerson(view.wait));
+          return { ...one, state: standing(latest_phase, recovery, wait && { held: heldForPerson(wait) }) };
+        } catch (error) { return { ...one, state: null, error: unread(error) }; }
+      }));
+      await context.invocation.beforeEffect(); context.invocation.assertAuthorityCurrent();
+      return { sessions: listed, ...(damaged ? { incomplete: true as const } : {}) };
+    }),
+
     // The round is the caller's, in a session that is the caller's (readScopedSession), on the runtime that session is on.
     register(agentHostCapabilities.startRun, async (context, [runtimeId, input]) => {
       const { owner } = ownerOf(context);
       if (runtimeId !== input.session.runtime_id) throw agentErrors.session_unknown("Run and session runtimes differ", { key: "common.error.invalid" });
-      const authority = await ports.authority(context);
+      const authority = working(await ports.authority(context));
       await readScopedSession(context, input.session);
       return ports.agentHost(context).start(runtimeId, { ...input, ...owner }, authority);
     }),
@@ -530,7 +563,7 @@ export function registerAgentHostCapabilities<Context>(
     ...registerRunActions(register, calls),
     ...registerMessageActions(register, calls),
     // What this project's sessions wait for and how they go on, and what a plugin tells one of their rounds (session-actions), and the person's after-write checkers (write-checker-actions).
-    ...registerSessionActions(register, { pluginFor, originalInput: call => owners.originalInput?.(call.source, pluginFor(call)), relayedInput: call => owners.relayedInput?.(call.source, pluginFor(call)), adapter: (call, runtimeId) => ports.agentHost(call).adapter(runtimeId), projectId: ports.projectId, requireRun,
+    ...registerSessionActions(register, { pluginFor, seen: (call, view) => ports.agentHost(call).dispatches(ownerOf(call).owner)?.seen(view) ?? view, originalInput: call => owners.originalInput?.(call.source, pluginFor(call)), relayedInput: call => owners.relayedInput?.(call.source, pluginFor(call)), adapter: (call, runtimeId) => ports.agentHost(call).adapter(runtimeId), projectId: ports.projectId, requireRun,
       ownsSession: (call, session) => readScopedSession(call, session).then(() => true, () => false), actions: async (call, runtimeId, session) => { const authority = await ports.authority(call); return authority.actions ? authority.actions(runtimeId, { session }) : undefined; } }),
     ...registerWriteCheckerActions(register, { pluginFor, projectId: ports.projectId, writeCheckers: call => owners.writeCheckers?.(call.source) ?? Promise.reject(agentErrors.capability_unavailable("Write checker service is not connected", { key: "common.error.invalid" })) }),
     ...registerRecoveryActions(register, calls),
@@ -547,6 +580,10 @@ function registerLifecycleActions<Context>(register: <Input, Output>(definition:
   caller(context: Context): HostPluginCaller | undefined;
   assertOwner(context: Context, owner: AgentSessionView["owner"]): void;
   denied(): Error; check(context: Context): Promise<void>; assertCurrent(context: Context): void;
+  /** What the conversation handed out and is not done ends before it is put away, whichever plugin's it is. */
+  endParts(context: Context, owner: AgentSessionView["owner"], session: AgentSessionRef): Promise<void>;
+  /** It was put away: nothing of it is told as still standing. */
+  over(context: Context, owner: AgentSessionView["owner"], session: AgentSessionRef): void;
 }) {
   const operations = [["read", agentHostCapabilities.readSessionLifecycle], ["archive", agentHostCapabilities.archiveSession],
     ["unarchive", agentHostCapabilities.unarchiveSession]] as const;
@@ -556,7 +593,9 @@ function registerLifecycleActions<Context>(register: <Input, Output>(definition:
     if (!capability || !adapter.withEffect) throw agentErrors.capability_unavailable("Runtime does not support session lifecycle changes", { key: "common.error.invalid" });
     const current = await capability.read(session); ports.assertOwner(context, current.owner);
     await ports.check(context);
+    if (command === "archive") await ports.endParts(context, current.owner, session);
     if (command !== "read") await capability[command](session);
+    if (command === "archive") ports.over(context, current.owner, session);
     const result = await capability.read(session);
     ports.assertOwner(context, result.owner); ports.assertCurrent(context);
     return result.view;
@@ -567,15 +606,22 @@ function registerLifecycleActions<Context>(register: <Input, Output>(definition:
       if (!ports.caller(context)) throw ports.denied();
       const capability = ports.adapter(context, session.runtime_id).sessionLifecycle;
       if (!capability) throw agentErrors.capability_unavailable("Runtime has no conversation board", { key: "common.error.invalid" });
-      ports.assertOwner(context, (await capability.read(session)).owner);
+      const { owner } = await capability.read(session); ports.assertOwner(context, owner);
       await ports.check(context);
-      return capability[command](session);
+      await ports.endParts(context, owner, session);
+      const ended = await capability[command](session);
+      ports.over(context, owner, session);
+      return ended;
     }));
   return [...lifecycle, ...conversation];
 }
 
 /** A caller issued for a project, not the Home. */
 const inProject = (caller: HostPluginCaller): caller is HostPluginCaller & { readonly project_id: string } => caller.project_id !== null;
+
+/** The same for what has the plugin's AI work: the person lets it, asked in the step that hands it over. A stop is never refused for a right that was taken away. */
+const working = (authority: AgentStartAuthority): AgentStartAuthority => ({ ...authority,
+  assertBeforeStart: () => { requireSynchronous(authority.assertBeforeStart?.(), "Final authorization check must be synchronous"); authority.assertMayStart?.(); } });
 
 function invocationAuthority(authority: AgentStartAuthority, invocation: HostCapabilityInvocation, caller?: HostPluginCaller): AgentStartAuthority {
   // A Host whose authority carries a revocation signal decides how the caller's stop reaches the round (it already follows the caller);

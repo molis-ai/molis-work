@@ -26,7 +26,6 @@ test("从断点继续沿用原轮次的方式；未结束或已完成的轮次�
   assert.throws(() => codingContinuation({ number: 1, run: run({ frozen: { role_id: "unknown" } as never }) }), { code: "coding.invalid", text_key: "coding.server.continue-unsupported-mode" });
   assert.throws(() => codingContinuation({ number: 1, run: run({ original_input: undefined }) }), { code: "coding.invalid", text_key: "coding.server.continue-missing-task" });
   assert.equal(codingContinuation({ number: 1, run: run({ frozen: { role_id: "planner" } as never, phase: "failed" }) }).intent, "plan");
-  assert.equal(codingContinuation({ number: 1, run: run({ frozen: { role_id: "coordinator" } as never }) }).intent, "collaborate");
   assert.equal(codingContinuation({ number: 1, run: run({ frozen: { role_id: "writers" } as never }) }).intent, "parallel", "并行轮次按并行继续");
 });
 

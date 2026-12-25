@@ -32,8 +32,8 @@ export const contextOnboardingErrors = defineErrorCodes("onboarding.context", {
   disk_full: "unavailable",
 });
 
-/** A ready-made scene and what the person answered to the one thing it asks: null once they left it, absent while it is still to be asked. */
-export interface ScenePick { plugin_id: string; answer?: AgentQuestionAnswer | null }
+/** A ready-made scene or a saved setup (`sceneIdOf`), and what the person answered to the one thing it asks: null once they left it, absent while it is still to be asked. */
+export interface ScenePick { scene_id: string; answer?: AgentQuestionAnswer | null }
 
 /** Only structured facts go into a journey. Its reader supplies the language, even when resuming after a restart. */
 export interface ContextFailure {
@@ -180,7 +180,8 @@ export interface ContextJourney {
   secret_decisions?: Record<string, SecretSendDecision>;
   /**
    * `take`: the person's own code folder, made the project's output and handed to the plugin they picked among those that declare they
-   * take one (ONB-44, batch12-design §7); `code_root` is the folder this round was given or read (`codeRoot`), never a path from a request.
+   * take one (ONB-44, batch12-design §7); `code_root` is the folder this round was given or read (`codeRoot`), never a path from a request;
+   * `first_task` is what the person agreed to do first, for that plugin to put where they write.
    */
   adoption?: {
     title: string; body: string; blank: boolean;
@@ -190,7 +191,7 @@ export interface ContextJourney {
     keep?: string[];
     /** The plugin that keeps the materials and the summary as documents: installed in the new project. */
     documents?: { plugin_id: string };
-    take?: { plugin_id: string; surface: string; code_root: string; default_set?: true };
+    take?: { plugin_id: string; surface: string; code_root: string; first_task: string; default_set?: true };
   };
   /** What that plugin answered: where the person goes on, and how many of the round's materials went with the folder; `not_taken` when nothing was handed (the folder could not become the space's default one, the plugin gone, the output no longer the folder, or the plugin refused). */
   take_result?: { open: { item_id: string; title: string } | null; materials: number; of: number; not_taken?: "not_default" | "unavailable" | "moved" | "refused" };

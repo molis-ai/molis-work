@@ -89,7 +89,7 @@ function drawIntents(page: Page, result: StateRead) {
   const { readText, s } = page;
   const runtime = result.sessions.find(session => session.session_id === s.current)?.runtime_id || result.project_runtime_id;
   const roles = result.runtimes.find(item => item.runtime_id === runtime)?.roles || [];
-  const needs: Readonly<Record<string, string>> = { parallel: "writers", collaborate: "coordinator", execute: "builder", edit: "writer" };
+  const needs: Readonly<Record<string, string>> = { parallel: "writers", execute: "builder", edit: "writer" };
   s.intents = codingIntentOptions(readText, intent => !needs[intent] || Boolean(roles.find(role => role.role_id === needs[intent])?.available));
 }
 

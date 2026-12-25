@@ -32,6 +32,8 @@ type Ports = {
   delegation?: (work: StoredWork, run: string, phase: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunPhase) => void;
   unconfirmed?: (id: string) => boolean;
   queued?: (id: string) => boolean;
+  /** An accepted part whose input nobody has taken up yet. */
+  waitsForTurn?: (work: StoredWork) => Promise<boolean>;
   changed(work: StoredWork, current: () => boolean): Promise<void>;
   /** A live run, subagent, or board changed: signal the Home's `/api/events` SSE stream. */
   onProgress?(): void;
@@ -234,7 +236,8 @@ async function readContinuationState(
   stopReads: ReturnType<typeof repeatingFailure>,
 ): Promise<AssistantWorkState> {
   if (work.delegated_by && work.executor.kind === "assistant" && ports.store.requests.pendingStops(ports.actorId, work.work_id).some(stop => stop.accepted)) return "needs-check";
-  if (work.pending_delegation && ports.unconfirmed?.(work.work_id)) return "needs-check";
+  const waitsForTurn = await ports.waitsForTurn?.(work) ?? false;
+  if (waitsForTurn && ports.unconfirmed?.(work.work_id)) return "needs-check";
   const hold = !inspectActual && work.executor.kind === "assistant" && work.continuation_hold;
   if (hold && pendingAssistantControl(work, fallback)) return fallback;
   if (fallback === "needs-check" || fallback === "failed") {
@@ -248,7 +251,7 @@ async function readContinuationState(
       return fallback;
     }
   }
-  if (work.delegated_by && (work.pending_delegation || ports.queued?.(work.work_id)) && hold !== "stopped") return "queued";
+  if (work.delegated_by && (waitsForTurn || ports.queued?.(work.work_id)) && hold !== "stopped") return "queued";
   if (hold === "input" && fallback === "idle" && !ports.store.rounds(work.work_id, 1).length) return "idle";
   if (hold === "input") return "paused";
   if (hold === "stopped") return "stopped";

@@ -25,7 +25,7 @@ import { documentImports, readArtifactImportBody } from "./artifact-document-imp
 import { receiveFile } from "./received-file.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
 import { answerPluginRouteStream } from "./plugin-route-operations.js";
-import { artifactHandoffExecutors } from "./assistant/assistant-executor.js";
+import { artifactHandoffExecutors } from "./work-executor.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { PLACEMENT_PROVIDER_ID, placementActions as placementContract } from "@molis-ai/molis-work-contracts/services/placement";
 
@@ -198,7 +198,7 @@ async function importRawOriginal(request: IncomingMessage, response: ServerRespo
   const directory = await mkdtemp(join(tmpdir(), "molis-artifact-original-"));
   try {
     const path = join(directory, "original");
-    await receiveFile(request, path);
+    await receiveFile(request, path, { signal });
     const input: ArtifactFileImport = { source: "file", filename, original_file: { filename, mime } };
     const answer = async (on_progress?: (event: ActionProgressEvent) => void) => {
       const saved = await context.offeredActions({ path, install_id: ARTIFACTS_PLUGIN_ID }).invoke(artifactsActions.importFile, input, control, on_progress ? { on_progress } : undefined);

@@ -8,7 +8,7 @@ import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import {
-  dropHomeTable, existingHomeTable, homeSlot, homeTable, type PublicHttpsFailure, type PublicHttpsTestServer, type PublicLookup, sendPublicHttps,
+  dropHomeTable, existingHomeTable, homeSlot, homeTable, type PublicHttpsFailure, type PublicHttpsTestServer, type PublicLookup, sendPublicHttps, sendPublicHttpsResponse,
 } from "@molis-ai/molis-work-host-base";
 import { cliConnectionApi, credentialEcho, inspectCliConnection } from "./cli.js";
 import { connectorHost } from "./connector-host.js";
@@ -100,6 +100,8 @@ export async function resolveApiConnection(home: string, id: string, control: Co
 export const pluginRequestErrors = defineErrorCodes("connector.plugin_requests", {
   service_unknown: "invalid", origin_refused: "forbidden", connection_unavailable: "conflict",
   private_address: "forbidden", timeout: "timeout", too_large: "too_large", upstream: "upstream",
+  /** What arrived is not to be kept, and would not be the next time either: unlike `upstream`, it is not asked for again. */
+  content_refused: "upstream",
 });
 
 /**
@@ -137,7 +139,17 @@ const FAILURES: Record<PublicHttpsFailure, () => ActionError> = {
   connect: () => pluginRequestErrors.upstream("Account service connection failed", { key: "common.error.upstream" }),
 };
 
+/** A request whose 200 is a file: `receive` takes it as it arrives, from the start again when it is resent, with the secrets no file may repeat. */
+export interface AccountDispatch extends PluginConnectionDispatch {
+  receive?(body: AsyncIterable<Uint8Array>, secrets: readonly string[]): Promise<void>;
+}
+
+/** How long a download may bring nothing before it counts as a broken connection. Not a limit on the whole: one that keeps coming goes on. */
+const SILENT_MS = 60_000;
+
 export interface PluginConnectionsPortOptions {
+  /** Only for tests: `SILENT_MS`. */
+  readonly silentMs?: number;
   /** Only for tests: how names resolve, which addresses a connection may use (a local server) and that server. */
   readonly lookup?: PublicLookup;
   allowAddress?(address: string): boolean;
@@ -249,7 +261,8 @@ export function requireAccountGrant(scope: Pick<SourceAccountCall, "granted">): 
  * of another service or awaiting confirmation is refused. The integration's installation
  * must hold `connections:use`, asked on every use.
  */
-export function sourceAccountRequests(home: string, call: SourceAccountCall, options: PluginConnectionsPortOptions = {}): SourceAccountPort {
+export function sourceAccountRequests(home: string, call: SourceAccountCall, options: PluginConnectionsPortOptions = {}):
+  Pick<SourceAccountPort, "describe"> & { request(dispatch: AccountDispatch): Promise<PluginConnectionResponse> } {
   const service: ConnectorRequestService | undefined = options.resolveService
     ? options.resolveService(call.service_id)
     : call.requestService
@@ -271,7 +284,7 @@ export function sourceAccountRequests(home: string, call: SourceAccountCall, opt
       const connection = withConnectorConnections(home, store => usableConnection(home, store, call.connection_id, call.service_id, service, origin));
       // The integration stopping (its instance let go, its permission turned off) is the call losing its authority, asked again at every
       // check the request makes after this, so a refresh still out when it stops keeps nothing of the answer (RAC-2463).
-      const checked: PluginConnectionDispatch = { ...dispatch, current: () => { dispatch.current(); granted(); },
+      const checked: AccountDispatch = { ...dispatch, current: () => { dispatch.current(); granted(); },
         beforeEffect: async () => { await dispatch.beforeEffect(); granted(); } };
       const lifetime = createExecutionLifetime({ signal: checked.signal,
         watch: { check: granted, subscribe: changed => connectorHost().onPermissionRevoked(home, changed) } });
@@ -402,7 +415,7 @@ export function refuseCredentialHeaders(service: ConnectorRequestService, dispat
 
 /** Sends with the connection's credential (refreshed once on a 401 the Host can refresh), or as the plugin wrote it when there is none. */
 export async function sendThrough(home: string, reader: AccountReader, service: ConnectorRequestService, connection: UsableConnection | null,
-  dispatch: PluginConnectionDispatch, what: string, options: PluginConnectionsPortOptions): Promise<PluginConnectionResponse> {
+  dispatch: AccountDispatch, what: string, options: PluginConnectionsPortOptions): Promise<PluginConnectionResponse> {
   refuseCredentialHeaders(service, dispatch);
   const { service_id } = reader;
   const origin = dispatch.url.origin, tenant = service.tenant;
@@ -436,7 +449,8 @@ export async function sendThrough(home: string, reader: AccountReader, service: 
         const target = new URL(dispatch.url);
         const header = exchange.as_query ? queryCredential(target, exchange.as_query, result.token) : credentialHeader(scheme, { token: result.token });
         attachTokenPartsHeader(dispatch.headers, target, header, parts);
-        return sendOnce({ ...dispatch, ...control, url: target }, header, undefined, options, [parts.token, result.token, ...(parts.header ? [parts.header.value] : [])]);
+        const sent = { ...dispatch, ...control, url: target }, secrets = [parts.token, result.token, ...(parts.header ? [parts.header.value] : [])];
+        return sent.receive ? receiveOnce(sent, sent.receive, header, undefined, options, secrets) : sendOnce(sent, header, undefined, options, secrets);
       }
       let header: Record<string, string>, parts: ReturnType<typeof tokenParts>, target: URL;
       try {
@@ -514,13 +528,14 @@ const RESEND_AFTER_MS = [500, 2_000] as const;
 const TRANSIENT_STATUS = new Set([502, 503, 504]);
 const TRANSIENT_FAILURE = new Set(["connector.plugin_requests.timeout", "connector.plugin_requests.upstream", "actions.outcome_unknown"]);
 
-async function send(dispatch: PluginConnectionDispatch, credential: Record<string, string> | undefined, check: (next: URL) => void,
+async function send(dispatch: AccountDispatch, credential: Record<string, string> | undefined, check: (next: URL) => void,
   options: PluginConnectionsPortOptions, secrets: string[]): Promise<PluginConnectionResponse> {
   const resendable = dispatch.method === "GET" || dispatch.method === "HEAD";
   for (let attempt = 0; ; attempt++) {
     const wait = resendable ? RESEND_AFTER_MS[attempt] : undefined;
     try {
-      const response = await sendOnce(dispatch, credential, check, options, secrets);
+      const response = await (dispatch.receive ? receiveOnce(dispatch, dispatch.receive, credential, check, options, secrets)
+        : sendOnce(dispatch, credential, check, options, secrets));
       if (wait === undefined || !TRANSIENT_STATUS.has(response.status)) return response;
     } catch (error) {
       if (wait === undefined || !(error instanceof ActionError && TRANSIENT_FAILURE.has(error.code))) throw error;
@@ -570,6 +585,44 @@ export async function sendOnce(dispatch: PluginConnectionDispatch, credential: R
     }
   }
   return { status: response.status, headers: visible, body: result, authenticated: credential !== undefined };
+}
+
+/**
+ * One download of an account source's file (S-57): the same door as `sendOnce` with its answer streamed. A 200 goes to `receive` as it
+ * arrives; any other answer is a status and nothing more. It asks for no encoding, so what arrives is the file (or its declared JSON) itself.
+ */
+async function receiveOnce(dispatch: PluginConnectionDispatch, receive: NonNullable<AccountDispatch["receive"]>, credential: Record<string, string> | undefined,
+  check: ((next: URL) => void) | undefined, options: PluginConnectionsPortOptions, secrets: readonly string[]): Promise<PluginConnectionResponse> {
+  const response = await sendPublicHttpsResponse({ url: dispatch.url, method: dispatch.method,
+    headers: { "user-agent": "Molis-Work", ...dispatch.headers, "accept-encoding": "identity", ...credential },
+    signal: dispatch.signal, beforeEffect: dispatch.beforeEffect, current: dispatch.current, redirect: check ? { check, credentials: Object.keys(credential ?? {}) } : "manual",
+    timeoutMs: options.silentMs ?? SILENT_MS,
+    ...(options.lookup ? { lookup: options.lookup } : {}),
+    ...(options.allowAddress ? { allowAddress: options.allowAddress } : {}), ...(options.testServer ? { testServer: options.testServer } : {}),
+    failure: reason => FAILURES[reason]() });
+  const answer = { status: response.status, headers: {}, body: "", authenticated: credential !== undefined };
+  const { body } = response;
+  if (response.status !== 200 || !body) { await body?.cancel(); return answer; }
+  const encoding = response.headers.get("content-encoding")?.trim().toLowerCase();
+  if (encoding && encoding !== "identity") { await body.cancel(); throw FAILURES.read(); }
+  const sent = [...secrets, ...Object.values(credential ?? {}).map(value => value.replace(/^(?:Basic|Bearer|Bot) /u, ""))];
+  async function* arriving(): AsyncGenerator<Uint8Array> {
+    const parts = body!.getReader();
+    try {
+      for (;;) {
+        // A connection lost halfway reads as the service's failure, so a file that changes nothing is asked for again (`send`).
+        // So does one that says nothing any more: a computer that slept, or a network that changed, leaves it open with nobody at the other end.
+        let silent: NodeJS.Timeout | undefined;
+        const next = await Promise.race([parts.read(), new Promise<never>((_, reject) => { silent = setTimeout(() => reject(new Error("silent")), options.silentMs ?? SILENT_MS); })])
+          .catch(() => { throw dispatch.signal.aborted ? dispatch.signal.reason : FAILURES.read(); }).finally(() => clearTimeout(silent));
+        if (next.done) return;
+        dispatch.current();
+        yield next.value;
+      }
+    } finally { await parts.cancel().catch(() => {}); }
+  }
+  await receive(arriving(), sent);
+  return answer;
 }
 
 /** Source account client for integrations whose Manifest declares `read_methods` (e.g. GraphQL/RPC `POST`) or `tenant` origin. */

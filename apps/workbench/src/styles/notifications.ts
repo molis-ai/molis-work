@@ -36,7 +36,7 @@ export const NOTIFICATION_STYLES = `
 .notice-foot{flex:none;display:flex;align-items:center;gap:8px;min-height:38px;padding:2px 8px 4px 16px;color:var(--muted);font-size:12px}
 .notice-said:empty{display:none}
 .notice-foot .notice-said{flex:1;min-width:0;color:var(--ink)}
-.notice-foot:has(.notice-said:not(:empty)) small{display:none}
+.notice-said:not(:empty)~small{display:none}
 .notice-foot small{font-size:12px}
 .notice-menu{position:fixed;inset:auto;box-sizing:border-box;width:max-content;min-width:230px;max-width:calc(100vw - 20px);margin:0;font-size:13px;text-align:start}
 .notice-menu .mw-menu__item{${CHOICE_ROW};min-height:36px}
@@ -74,6 +74,8 @@ button.notice-banner__main{cursor:pointer}
 export const NOTIFICATION_SETTINGS_STYLES = `
 .notice-settings{container:notice-settings/inline-size}
 .notice-settings [hidden]{display:none}
+.notice-settings [data-system-off]{margin:0 0 20px}
+.notice-always{color:var(--muted);font-size:12px}
 .notice-levels{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px 20px;margin:0 0 18px}
 .notice-levels>div{min-width:0}
 .notice-levels dt{color:var(--ink);font-size:13px;font-weight:600}

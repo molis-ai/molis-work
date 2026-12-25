@@ -134,6 +134,23 @@ test("114-1 deleting a draft while its team works stops every member and leaves 
   assert.equal(world.slots.reserved(part!.part_id), false, "its place is the next one's");
 });
 
+test("114-1 a helper that waited for its turn when the Home closed starts once the person goes on with the draft", { timeout: 90_000 }, async t => {
+  const world = await studioWorld(t, {
+    lead: [() => ({ name: "delegate-work", input: { subagent: { instruction: "HELPER_LOOKS at the folder", background: true, tools: ["read", "list"], idempotencyKey: "look" } } }), () => "A helper looks."] });
+  const { build_uuid } = await world.draft("Helped");
+  world.allow(0);
+  await world.send(build_uuid, "Look around");
+  await world.until(async () => (await world.session(build_uuid)).latest_run?.ended_at);
+  assert.equal(world.others.length, 0, "it waits for a place");
+  await world.restart();
+  world.allow(3);
+  await new Promise(resolve => setTimeout(resolve, 200));
+  assert.equal(world.others.length, 0, "nothing by itself");
+  await world.call("session.continue", { build_uuid });
+  await world.until(() => world.others.some(body => JSON.stringify(body).includes("HELPER_LOOKS")), 30_000);
+  assert.deepEqual(world.failures, []);
+});
+
 test("114-1 a team goes on by itself only so far, and not at all once the person stopped it", { timeout: 60_000 }, async t => {
   const world = await studioWorld(t, { lead: [() => "Nothing to do yet."] });
   const { build_uuid } = await world.draft("Endless"), { session_id } = await world.send(build_uuid, "Wait");

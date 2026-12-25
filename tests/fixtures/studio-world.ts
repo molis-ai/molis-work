@@ -50,11 +50,11 @@ export async function until<T>(read: () => T | Promise<T>, ms = 20_000): Promise
 /** `script` answers each role's model calls in order, over every draft unless a draft's title is named: `"Title/qa"`. One that runs out ends its turn. */
 export async function studioWorld(t: TestContext, script: Partial<Record<string, StudioTurn[]>>) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "molis-studio-team-"))), partition = () => join(home, "projects", "personal");
-  const calls: Array<{ who: StudioWho; draft: string; body: StudioBody }> = [], failures: unknown[] = [], titles = new Map<string, string>();
+  const calls: Array<{ who: StudioWho; draft: string; body: StudioBody }> = [], others: StudioBody[] = [], failures: unknown[] = [], titles = new Map<string, string>();
   const endpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)) as StudioBody, all = JSON.stringify(body);
     const who = (Object.keys(WHO) as StudioWho[]).filter(key => all.includes(WHO[key]));
-    if (!who.length || !body.tools?.length) return cogniaModelResponse("Title");
+    if (!who.length || !body.tools?.length) { if (body.tools?.length) others.push(body); return cogniaModelResponse("Title"); }
     if (who.length > 1) throw new Error(`one round was given the prompts of ${who.join(" and ")}`);
     const draft = [...titles].find(([id]) => all.includes(id))?.[1] ?? "";
     calls.push({ who: who[0]!, draft, body });
@@ -102,7 +102,8 @@ export async function studioWorld(t: TestContext, script: Partial<Record<string,
   const call = <T>(capability_id: string, input: object, caller = person) => service.invoke(caller, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: `plugin_builder.${capability_id}` }, input) as Promise<T>;
   const session = (build_uuid: string) => adapter.readSession({ runtime_id: "prologue", session_id: drafts.session(build_uuid)! });
   return {
-    home, calls, starters, failures, asked, sandboxes, cleared, drafts, permissions, call, person,
+    /** `others`: the model calls of nobody in the team, which are its helpers'. */
+    home, calls, others, starters, failures, asked, sandboxes, cleared, drafts, permissions, call, person,
     get adapter() { return adapter; }, get rounds() { return rounds; }, get service() { return service; }, get host() { return host; }, get slots() { return slots; },
     allow(count: number) { limit = count; limitChanged(); },
     async draft(title: string): Promise<StudioDraft> { const { draft } = await call<{ draft: StudioDraft }>("drafts.create", { title }); titles.set(draft.build_uuid, title); return draft; },

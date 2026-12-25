@@ -323,3 +323,23 @@ test("an author's published kind compares kept content and only continues from t
   const otherProject = await continueHandler.handle(otherCaller, { artifact: artifact2, request_id: "copy" }) as { open: { id: string } };
   assert.notEqual(otherProject.open.id, (first as { open: { id: string } }).open.id);
 });
+
+test("a plugin reads its turn and the person's page through the SDK, also when the call it serves was pinned to one action", async () => {
+  const { readPluginContext, readPluginTurn } = await import("@molis-ai/molis-work-plugin-sdk");
+  const { createIsolatedPluginHarness } = await import("@molis-ai/molis-work-test-kit");
+  const pluginId = "7a1d5b92-1234-4abc-8def-111122223333";
+  const turn = { model_id: "a-model", reply_language: "en", time_zone: "America/Los_Angeles" }, selection = { text: "selected", truncated: false, unsaved: false };
+  const probe = {
+    capability_id: "probe.turn", operation: "query" as const,
+    provider: { provider_id: pluginId, title: "Probe", kind: "plugin" as const, plugin_id: pluginId },
+    action: { title: "Probe", description: "Read what the turn holds", kind: "query" as const, effect: "read" as const, scope: "project" as const,
+      audiences: ["user"] as const, permissions: [] as const, subject_kinds: [] as const, input_schema: { type: "object" as const, properties: {} } },
+    availability: { available: true as const },
+  };
+  const read = (context: Record<string, unknown>) => createIsolatedPluginHarness({ context,
+    plugins: [{ id: pluginId, actions: [probe], invoke: async (_ref, _input, _caller, { actions }) => [await readPluginTurn(actions), await readPluginContext(actions, "selection")] }],
+  }).actions.invoke({ actor_id: "someone", project_id: "isolated-test-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [],
+    allowed_actions: [{ capability_id: probe.capability_id, provider_id: pluginId }] }, probe, {});
+  assert.deepEqual(await read({ turn, selection }), [turn, selection]);
+  assert.deepEqual(await read({}), [null, null], "outside a turn there is nothing to read");
+});

@@ -307,6 +307,11 @@ export function capabilityStepName({ activity_kind, capability }: Pick<AgentTool
   return CAPABILITY_STEPS.has(activity_kind) ? capability ? `${capability.provider.title} · ${capability.title}` : "" : undefined;
 }
 
+const MISWRITTEN = /* @__PURE__ */ new Set<string | undefined>(["TOOL_ARGUMENTS_INVALID", "actions.input_invalid"]);
+/** A call turned away before its owner heard of it, because its input was not in the tool's or the action's form: nothing was done or refused, and the model writes it again.
+ * What an owner itself refuses is a failure, whatever kind it gives it. */
+export const isMiswrittenCall = ({ error_code }: Pick<AgentToolActivity, "error_code">): boolean => MISWRITTEN.has(error_code);
+
 export interface AgentToolActivity {
   /** A returned Skill invocation, on its original tool call. Reading a Skill is not an invocation. */
   skill?: {

@@ -13,7 +13,7 @@ interface Options {
   WORK_KIND: string; heading: ReturnType<typeof createHead>; switchTo: (id: string | null) => Promise<void>;
   setPanel: (open: boolean) => void; editorState: Editor; display: Display; session: Session;
   readText: ReadText; composer: ReturnType<typeof createComposer>; materials: ReturnType<typeof createMaterials>;
-  input: HTMLTextAreaElement;
+  input: HTMLTextAreaElement; carries: () => boolean; carryTo: (id: string) => void;
 }
 
 export const pageGlyph = (glyphSprite: HTMLTemplateElement | null, name?: string) => {
@@ -111,7 +111,16 @@ export function createRecipients(options: Options) {
   const paintSendTo = () => {
     const page = globalThis.molisBarReceivers?.front() || null, named = (page?.options as Extract<ComposerOptions, { kind: "ai" }> | undefined)?.receiver?.() || null;
     const line = session.project && host.lineEvents ? host.lineEvents() : null, discGroup = discussionSendToGroup();
-    if (!named && !line && !discGroup.length) return false;
+    // The project list: the tag that names the space the words are about leads to the other spaces and nothing else; from ＋ they follow who takes the words.
+    const folder = pageGlyph(glyphSprite, "folder"), spaces = host.spaces?.();
+    // What is attached was given to the space it was attached for, so words that would go along without it stay there too, and the menu says why.
+    const attached = Boolean(spaces) && options.carries() && composer.hasMaterials();
+    const spaceGroup = !spaces ? [] : [sendToGroup(readText("workbench.assistant-composer.which-space"), attached ? [el("p", "mw-menu__desc assistant-send-to__note", readText("workbench.assistant-composer.attached-stay", { name: spaces.find(one => one.current)?.label ?? "" }))] : spaces.map(one => {
+      const item = sendToItem(folder, one.label, "", one.current, () => { if (!one.current) options.carryTo(one.id); });
+      item.dataset.space = one.id; return item;
+    }))];
+    const bySpace = Boolean(spaces && receiverTag()) && !display.discussionMode && !session.curId && !session.curEvent;
+    if (bySpace || (!named && !line && !discGroup.length)) { sendTo.replaceChildren(...spaceGroup); return spaceGroup.length > 0; }
     const onPage = Boolean(named) && !display.discussionMode && editorState.boundPage === page, mark = named ? pageGlyph(glyphSprite, named.icon) : null, spark = glyphOf(sendToGlyphs.sparkles);
     const pageGroup = named ? [sendToGroup(readText("workbench.assistant-composer.this-page"), [sendToItem(mark, named.label, named.detail || "", onPage, () => { composer.leaveDiscussion(); editorState.declined = null; composer.syncComposer(); })])] : [];
     const othersGroup = named?.others?.length ? [sendToGroup(readText("workbench.assistant-composer.other-sessions"), named.others.map((one) => sendToItem(mark, one.label, one.detail || "", false, () => { composer.leaveDiscussion(); named.choose?.(one.id); })))] : [];
@@ -128,7 +137,7 @@ export function createRecipients(options: Options) {
     }
     const recent = session.works.filter((work) => !work.reply_target).sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || ""))).slice(0, 3);
     const assistant = (id: string | null) => () => { composer.leaveDiscussion(); editorState.declined = page; if (id && id === session.curId) composer.openConversation(); else { void switchTo(id); if (id) setPanel(true); } composer.syncComposer(); };
-    sendTo.replaceChildren(...pageGroup, sendToGroup(readText("workbench.common.assistant"), [sendToItem(spark, readText("workbench.assistant-composer.new-conversation"), readText("workbench.assistant-composer.ask-outside-session"), !onPage && !display.discussionMode && !session.curId, assistant(null)), ...recent.map((work) => sendToItem(spark, work.title, formatAgo(work.updated_at), !onPage && !display.discussionMode && session.curId === work.work_id, assistant(work.work_id)))]), ...discGroup, ...othersGroup);
+    sendTo.replaceChildren(...pageGroup, sendToGroup(readText("workbench.common.assistant"), [sendToItem(spark, readText("workbench.assistant-composer.new-conversation"), readText("workbench.assistant-composer.ask-outside-session"), !onPage && !display.discussionMode && !session.curId, assistant(null)), ...recent.map((work) => sendToItem(spark, work.title, formatAgo(work.updated_at), !onPage && !display.discussionMode && session.curId === work.work_id, assistant(work.work_id)))]), ...discGroup, ...othersGroup, ...spaceGroup);
     return true;
   };
   const openSendTo = () => {

@@ -226,7 +226,7 @@ test("the search palette groups the same plugin's results by the labels on the h
     ["[data-global-search-dialog]", Object.assign(new EventTarget(), { open: true, querySelector: () => null })],
     ["[data-global-search-form]", new EventTarget()], ["[data-global-search]", input], ["[data-global-search-results]", results],
   ]);
-  const document = Object.assign(new EventTarget(), { querySelector: (selector: string) => nodes.get(selector), body: { hasAttribute: () => false } });
+  const document = Object.assign(new EventTarget(), { querySelector: (selector: string) => nodes.get(selector), querySelectorAll: () => [], body: { hasAttribute: () => false } });
   const hit = (id: string, partition_label: PartitionLabel | null) => ({
     hit_id: id, subject: { kind: "note", id }, title: id, plugin_title: "Notes", project_id: partition_label?.partition_id ?? null, partition_label,
   });

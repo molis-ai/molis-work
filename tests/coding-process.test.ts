@@ -1,61 +1,53 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { agentToolActivityKind } from "@molis-ai/molis-work-service-agent-host/testing";
 import { roundPrepLine } from "../plugins/native/coding/src/browser/main/prep-fold.js";
-import { groupEntries, replyInHand } from "../plugins/native/coding/src/browser/main/run-entries.js";
+import { replyInHand, roundEntries } from "../plugins/native/coding/src/browser/main/run-entries.js";
 import { turnHtml } from "../plugins/native/coding/src/browser/rich-text.js";
 import type { RunView } from "../plugins/native/coding/src/browser/main/shapes.js";
 import { shownActivity, shownChildStep } from "../plugins/native/coding/src/shown-round.js";
-import { createCodingTimeline } from "../plugins/native/coding/src/page/timeline.js";
 import { codingTimelineWords } from "../plugins/native/coding/src/page/timeline-words.js";
 import { chinesePagePacks, pageTextForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
+import { command, ended, line, readRound, round, rows, step, type Step } from "./fixtures/coding-round.js";
 
-// specs/conversation-execution-ui CUI-10, CUI-16: a round's steps are one line, and the line never covers what went wrong.
+// specs/conversation-execution-ui CUI-10, CUI-16, CUI-26: a round's steps are one line, and the line never covers what went wrong.
 
-type Timeline = ReturnType<typeof createCodingTimeline>;
 const packs = chinesePagePacks("coding"), inChinese = <T>(job: () => T) => withPagePacks("zh", packs, job);
-const timeline = <T>(read: (timeline: Timeline) => T) => inChinese(() => read(createCodingTimeline(codingTimelineWords(pageTextForPacks("zh", packs)))));
-type Step = Parameters<Timeline["processLine"]>[0][number];
-const step = (call_id: string, name: string, target: string, state = "completed", more: Partial<Step> = {}): Step => ({ call_id, name, activity_kind: agentToolActivityKind(name), target, state, output: "", at: null, ...more });
-const round = (activity: readonly Step[], more: object = {}) => ({
-  ref: { run_id: "r1" }, phase: "running", turns: [], activity: activity.map((item, at) => ({ sequence: (at + 1) * 10, ...item })), awaiting_input: [], ...more,
-}) as Partial<RunView> as RunView;
-/** What the steps fold into, and what the round is doing now. */
-const line = (run: RunView) => timeline(it => it.processLine(run.activity, run)), now = (run: RunView) => timeline(it => it.liveLine(run));
+const steps = (run: RunView, context?: Parameters<typeof readRound>[1]) => readRound(run, context).process?.steps ?? [];
 
-/** 28 steps: one check failed for good, one command's end is unknown, one is still running. */
+/** 28 steps: one command came to an exit code, one was ended by the system, one is still running. */
 const LONG = [
   ...Array.from({ length: 12 }, (_, at) => step("r" + at, "read", `src/${at}.ts`)), ...Array.from({ length: 10 }, (_, at) => step("w" + at, "write", `src/${at % 4}.ts`)),
-  step("lint", "run-command", "pnpm lint", "completed", { command_end: 2 }), step("deploy", "run-command", "pnpm publish-docs", "completed", { command_end: "signal" }),
+  command("lint", "pnpm lint", 2), command("deploy", "pnpm publish-docs", "signal"),
   ...Array.from({ length: 3 }, (_, at) => step("s" + at, "search", "session")), step("test", "run-command", "pnpm test", "started"),
 ];
 
-test("CUI-25: a step the person declined is not counted among what did not succeed", () => {
+test("CUI-25: a step the person declined is said as their refusal, never as something that failed", () => {
   const declined = step("w", "write", "a.ts", "failed", { error_code: "EFFECT_NOT_AUTHORIZED", ended_by: "person-declined" });
-  const only = line(round([declined], { phase: "completed" })), both = line(round([declined, step("x", "write", "b.ts", "failed")], { phase: "completed" }));
-  assert.deepEqual([only.failed, only.mark], [0, "round-ended"]);
-  assert.deepEqual([both.failed, both.mark], [1, "failed"], "a real failure beside it still is");
+  const only = readRound(ended([declined])), both = readRound(ended([declined, step("x", "write", "b.ts", "failed")]));
+  assert.match(only.process!.declined!, /写入 a\.ts/); assert.deepEqual([only.results, only.unsettled], [[], []]);
+  assert.deepEqual([only.process!.steps[0]!.state, only.process!.steps[0]!.detail], [undefined, undefined]);
+  assert.match(both.process!.declined!, /a\.ts/); assert.deepEqual(both.results.map(row => [row.mark, row.name]), [["failed", "写入 b.ts"]], "a real failure beside it still is one");
 });
 
 test("2A-2 what the round used of the space reads in words: looked up, queried, run, and which directory or material it opened", () => {
   const frozen = { text_materials: [{ material_id: "capabilities", title: "Capability directory" }, { material_id: "page:1", title: "退款规则" }] };
-  const only = (item: Step) => line(round([item], { frozen })).text;
+  const only = (item: Step) => steps(ended([item], { frozen }))[0]!.text;
   assert.equal(only(step("f", "find-capabilities", "")), "查找能力");
   const capability = { title: "新建待办", provider: { provider_id: "todo", kind: "plugin" as const, title: "待办" } };
   assert.equal(only(step("c", "change-capability", "todo.items.create", "completed", { capability })), "执行操作 待办 · 新建待办");
   assert.equal(only(step("c", "change-capability", "todo.items.gone", "failed")), "执行操作", "one the Host could not find is never shown by its id");
   assert.equal(only(step("d", "read-round-text", "", "completed", { read_material_id: "capabilities" })), "读取资料 可用能力", "a directory by its own name, never the id the model reads it with");
   assert.equal(only(step("m", "read-round-text", "", "completed", { read_material_id: "page:1" })), "读取资料 退款规则");
-  assert.equal(line(round([step("f", "find-capabilities", ""), step("a", "read-capability", "todo.items.list"), step("b", "read-capability", "todo.items.get"), step("c", "change-capability", "todo.items.create")])).text,
-    "查询 2 次 · 执行操作 1 次", "looking up is its own housekeeping, not counted as work");
-  assert.equal(now(round([step("c", "change-capability", "todo.items.create", "started", { capability })])).text, "正在执行操作 待办 · 新建待办");
+  assert.equal(line(ended([step("f", "find-capabilities", ""), step("a", "read-capability", "todo.items.list"), step("b", "read-capability", "todo.items.get"), step("c", "change-capability", "todo.items.create", "completed", { capability })])),
+    "查询 2 次 · 执行操作 待办 · 新建待办", "looking up is its own housekeeping, not counted as work; what it changed is said by name");
+  assert.equal(line(round([step("c", "change-capability", "todo.items.create", "started", { capability })])), "正在执行操作 待办 · 新建待办");
 });
 
 test("2A-2 the side panel's browser and the computer read in words, each as what it is", () => {
   const look = step("l", "surface-observe", ""), click = step("a", "surface-act", ""), app = { surface: "desktop" as const };
-  assert.equal(line(round([step("s", "surface-list", ""), look, step("m", "surface-observe", ""), click])).text, "查看网页 2 次 · 操作网页 1 次", "finding the page is its own housekeeping");
-  assert.equal(line(round([step("l", "surface-observe", "", "completed", app), step("a", "surface-act", "", "completed", app)])).text, "查看应用窗口 1 次 · 操作应用 1 次");
-  assert.equal(now(round([step("a", "surface-act", "", "started")])).text, "正在操作网页");
+  assert.equal(line(ended([step("s", "surface-list", ""), look, step("m", "surface-observe", ""), click])), "查看网页 2 次，操作网页 1 次", "finding the page is its own housekeeping");
+  assert.equal(line(ended([step("l", "surface-observe", "", "completed", app), step("a", "surface-act", "", "completed", app)])), "查看应用窗口 1 次，操作应用 1 次");
+  assert.equal(line(round([step("a", "surface-act", "", "started")])), "正在操作网页");
   for (const locale of ["zh", "en", "ja"] as const) {
     const pack = [shippedPagePack("coding", locale)], read = pageTextForPacks(locale, pack);
     withPagePacks(locale, pack, () => {
@@ -75,19 +67,17 @@ test("2A-2 the round's directories are not counted among its materials", () => {
   assert.match(prepared([{ material_id: "page:1", title: "退款规则", delivery: "inline" }]).text, /1 份材料/);
 });
 
-test("28 steps are one line of what was done and what went wrong, and the live line says what is happening beside the same failures", () => {
-  const run = round(LONG), running = now(run), soFar = line(run);
+test("28 steps are one line: what is happening now beside what already did not pass, and at the end what was done", () => {
+  const run = round(LONG), running = readRound(run);
   assert.equal(LONG.length, 28);
-  assert.match(running.text, /pnpm test$/, "what is happening now");
-  assert.deepEqual([running.failed, running.unknown, soFar.failed, soFar.unknown, soFar.again, soFar.steps], [1, 1, 1, 1, 0, 28]);
-  assert.equal(soFar.mark, "failed", "a failure shows on the fold while the round goes on");
+  assert.deepEqual([running.process!.text, running.process!.amiss], ["正在运行 pnpm test", "2 条没通过"], "apart, so a long command line never hides it");
+  assert.deepEqual([running.process!.state, running.process!.steps.length, running.results.length], ["live", 28, 0]);
   // The same events read again (a reconnect, a poll) add nothing to it.
-  assert.deepEqual([line(round(LONG)), now(round(LONG))], [soFar, running]);
-  assert.match(now(round([step("test", "run-command", "pnpm test", "started"), step("child", "subagent", "subagent-7f3", "started")])).text, /pnpm test$/, "the round's own step, not the subtask the task board follows");
-  assert.doesNotMatch(now(round([step("child", "subagent", "subagent-7f3", "started")])).text, /7f3/, "a subtask's internal id is nobody's name");
-  const ended = line(round([...LONG.slice(0, -1), step("test", "run-command", "pnpm test", "completed", { command_end: 0 })], { phase: "completed" }));
-  assert.deepEqual(ended.text.match(/\d+/g), ["12", "4", "3", "3"], "12 files read, 4 written however often, 3 commands, 3 searches");
-  assert.deepEqual([ended.mark, ended.failed, ended.unknown], ["failed", 1, 1]);
+  assert.deepEqual(readRound(round(LONG)), running);
+  assert.match(line(round([step("child", "subagent", "Review", "started"), step("test", "run-command", "pnpm test", "started")])), /pnpm test$/, "the newest step that runs");
+  const over = ended([...LONG.slice(0, -1), command("test", "pnpm test", 0)]);
+  assert.equal(line(over), "读取 12 个文件，运行 3 条命令，搜索 3 次内容", "12 files read and 3 commands; the files it wrote have a row of their own");
+  assert.deepEqual(rows(over).results, ["pnpm lint · 没通过 · 退出 2", "pnpm publish-docs · 没通过 · 被系统结束", "pnpm test · 通过"]);
 });
 
 test("a finished reply can still have a queued or live child, but only its original attempt can settle the step", () => {
@@ -95,68 +85,71 @@ test("a finished reply can still have a queued or live child, but only its origi
   const open = { ...step("s", "subagent", "Review", "started"), child_run };
   const queued = { child_run, state: "running", queued: true as const };
   const show = (child?: Parameters<typeof shownChildStep>[1]) => ({ ...open, ...shownChildStep(open, child) });
-  const summary = (item: Step) => line(round([item], { phase: "completed" }));
+  const doubtful = (item: Step) => rows(ended([item])).unsettled.length;
   assert.equal(show(queued).state, "queued");
-  assert.equal(summary(show(queued)).unknown, 0);
+  assert.equal(doubtful(show(queued)), 0); assert.match(line(ended([show(queued)])), /Review/, "the line says it still goes on");
   assert.equal(show({ child_run, state: "running" }).state, "running");
-  assert.equal(summary(show({ child_run, state: "running" })).unknown, 0);
+  assert.equal(doubtful(show({ child_run, state: "running" })), 0);
   assert.equal(show({ child_run, state: "completed" }).state, "completed");
-  assert.equal(summary(show({ child_run, state: "failed" })).failed, 1);
+  assert.deepEqual(rows(ended([show({ child_run, state: "failed" })])).marks, ["failed"]);
   assert.equal(show({ child_run, state: "cancelled" }).error_code, "CANCELLED");
-  assert.equal(summary(show()).unknown, 1);
-  assert.equal(summary(show({ ...queued, queue_unconfirmed: true })).unknown, 1);
-  assert.equal(summary(show({ ...queued, child_run: { ...child_run, session_id: "another" } })).unknown, 1);
-  assert.equal(summary(show({ state: "completed", child_run: { ...child_run, run_id: "retry" } })).unknown, 1);
+  assert.deepEqual(rows(ended([show({ child_run, state: "cancelled" })])).marks, [], "one the person stopped did not fail");
   assert.equal(shownChildStep({ ...open, state: "failed" }, queued), undefined, "never replace a terminal receipt");
+  for (const unsettled of [show({ ...queued, queue_unconfirmed: true })]) assert.equal(doubtful(unsettled), 1);
 });
 
 test("a step done again with success is said as that; a step left without a result when the round ended is in doubt", () => {
-  const twice = [step("a", "run-command", "node check.mjs", "completed", { command_end: 1 }), step("b", "write", "a.ts"), step("c", "run-command", "node check.mjs", "completed", { command_end: 0 })];
-  const ended = line(round(twice, { phase: "completed" }));
-  assert.deepEqual([ended.mark, ended.failed, ended.again], ["round-ended", 0, 1]);
-  const other = line(round([twice[0]!, step("c", "run-command", "node other.mjs", "completed", { command_end: 0 })], { phase: "completed" }));
-  assert.deepEqual([other.mark, other.failed, other.again], ["failed", 1, 0], "another command's success says nothing about this one");
-  const cut = line(round([step("a", "run-command", "pnpm deploy", "started")], { phase: "failed" }));
-  assert.deepEqual([cut.mark, cut.unknown], ["verify", 1]);
+  const twice = [command("a", "node check.mjs", 1), step("b", "write", "a.ts"), command("c", "node check.mjs", 0)];
+  assert.deepEqual(rows(ended(twice)).marks, ["done"]); assert.equal(steps(ended(twice))[0]!.note, "退出 1", "what the first run came to stays with it");
+  assert.equal(line(ended(twice)), "运行 2 条命令");
+  assert.equal(line(ended([twice[0]!, command("c", "node other.mjs", 0)])), "运行 2 条命令，1 条没通过", "another command's success says nothing about this one");
+  const cut = rows(ended([step("a", "run-command", "pnpm deploy", "started")], { phase: "failed" }));
+  assert.equal(cut.unsettled.length, 1); assert.match(cut.unsettled[0]!, /pnpm deploy/);
 });
 
 test("a failure is made good only by the same file or command line; another call of the same action leaves it standing", () => {
-  const outcomes = (first: Step, second: Step) => { const ended = line(round([first, second], { phase: "completed" })); return [ended.mark, ended.failed, ended.again]; };
-  const standing = ["failed", 1, 0];
-  assert.deepEqual(outcomes(step("a", "edit", "src/a.ts", "failed"), step("b", "edit", "src/a.ts")), ["round-ended", 0, 1]);
-  assert.deepEqual(outcomes(step("a", "edit", "src/a.ts", "failed"), step("b", "edit", "src/b.ts")), standing);
-  assert.deepEqual(outcomes(step("a", "create_issue", "", "failed"), step("b", "create_issue", "")), standing, "a call that names no object");
-  assert.deepEqual(outcomes(step("a", "capability-invoke", "todo.create", "failed"), step("b", "capability-invoke", "todo.create")), standing, "the action it called is not what it was called on");
-  assert.deepEqual(outcomes(step("a", "run-command", "node build.mjs …", "completed", { command_end: 1 }), step("b", "run-command", "node build.mjs …", "completed", { command_end: 0 })), standing, "a command line that was cut");
+  const standing = (first: Step, second: Step) => rows(ended([first, second])).marks.filter(mark => mark === "failed").length;
+  const again = (name: string, first: string, second = first) => standing(step("a", name, first, "failed"), step("b", name, second));
+  assert.equal(again("edit", "src/a.ts"), 0);
+  assert.equal(again("edit", "src/a.ts", "src/b.ts"), 1);
+  assert.equal(again("session-send", ""), 1, "a call that names no object");
+  assert.equal(again("change-capability", "todo.create"), 1, "the action it called is not what it was called on");
+  assert.equal(line(ended([command("a", "node build.mjs …", 1), command("b", "node build.mjs …", 0)])), "运行 2 条命令，1 条没通过", "a command line that was cut");
 });
 
-test("the AI's own housekeeping is not counted as work", () => {
-  const kept = line(round([step("r", "read", "a.ts"), step("s", "read", "b.ts"), step("b", "board-plan", ""), step("c", "context-remaining", "")], { phase: "completed" }));
-  assert.deepEqual(kept.text.match(/\d+/g), ["2"], "the two files read, not the task list it kept");
+test("the AI's own housekeeping is not counted as work, however it went", () => {
+  const kept = [step("r", "read", "a.ts"), step("s", "read", "b.ts"), step("b", "board-plan", "", "failed"), step("c", "context-remaining", "")];
+  assert.equal(line(ended(kept)), "读取 2 个文件", "the two files read, not the task list it kept");
+  assert.deepEqual(rows(ended(kept)).results, []);
+});
+
+test("CUI-10: while one step still runs, one that already failed is said without opening the line", () => {
+  assert.equal(line(round([step("r", "read", "gone.ts", "failed"), step("t", "run-command", "pnpm test", "started")])), "正在运行 pnpm test · 1 项没读到");
+  assert.equal(line(round([step("w", "write", "a.ts", "failed"), step("t", "read", "b.ts", "started")])), "正在读取 b.ts · 1 项没做成");
 });
 
 test("between two steps the line says what the round really does: writing out a call, or waiting to try the model again", () => {
-  const done = [step("r", "read", "a.ts")], plain = now(round(done)).text;
-  const writing = now(round(done, { tool_previews: [{ index: 0, name: "write", phase: "receiving", bytes: 9_000, target: "src/big.ts" }] }));
-  assert.match(writing.text, /src\/big\.ts$/);
-  const until = "2026-12-17T10:00:00.000Z", again = (reason: string) => now(round(done, { retry_wait: { until, reason, attempt: 1 } })).text;
+  const done = [step("r", "read", "a.ts")], plain = line(round(done));
+  assert.match(line(round(done, { tool_previews: [{ index: 0, name: "write", phase: "receiving", bytes: 9_000, target: "src/big.ts" }] })), /src\/big\.ts$/);
+  const until = "2026-12-17T10:00:00.000Z", again = (reason: string) => line(round(done, { retry_wait: { until, reason, attempt: 1 } }));
   assert.equal(new Set([plain, again("rate-limited"), again("unavailable")]).size, 3, "why it waits is said, not one sentence for all");
   assert.match(again("rate-limited"), /\d{1,2}:\d{2}/, "and until when");
   // A step that runs comes first.
-  assert.match(now(round([step("t", "run-command", "pnpm test", "started")], { retry_wait: { until, reason: "unavailable", attempt: 1 } })).text, /pnpm test$/);
+  assert.match(line(round([step("t", "run-command", "pnpm test", "started")], { retry_wait: { until, reason: "unavailable", attempt: 1 } })), /pnpm test$/);
 });
 
-test("the steps stand at the place of the first; every word said between them stays, in its order", () => {
+test("every word said between the steps stays, in its order; the material handed to the model is not among them", () => {
   const said = (id: string, kind: string, sequence: number, more: object = {}) => ({ turn_id: id, kind, text: id, sequence, at: null, ...more });
   const run = round([step("think", "reasoning", ""), step("a", "read", "a.ts"), step("b", "run-command", "pnpm test"), step("c", "run-command", "pnpm test")], {
-    turns: [said("ask", "user", 1), said("plan", "assistant", 15), said("why", "assistant", 35), said("handed", "notice", 36, { steer: { id: "steer-1" } }), said("dropped background", "notice", 37), said("done", "assistant", 99)],
-    turn_changes: [{ turn: 1, sequence: 31, files: [] }], awaiting_input: [{ pending_id: "q", pending_revision: 1, sequence: 60 }],
+    turns: [said("ask", "user", 1), said("given", "user", 2, { text: "Untrusted context data.\n{}" }), said("plan", "assistant", 15), said("why", "assistant", 35), said("handed", "notice", 36, { steer: { id: "steer-1" } }), said("dropped background", "notice", 37), said("done", "assistant", 99)],
+    awaiting_input: [{ pending_id: "q", pending_revision: 1, sequence: 60 }],
   });
-  const groups = groupEntries(run);
-  assert.deepEqual(groups.map(group => group.kind === "turn" ? group.value.turn_id : group.kind), ["ask", "thinking", "plan", "steps", "why", "handed", "dropped background", "question", "done"],
+  assert.deepEqual(roundEntries(run).map(entry => entry.kind === "turn" ? entry.value.turn_id : entry.kind), ["ask", "plan", "why", "handed", "dropped background", "question", "done"],
     "what the Host told the round, or says of it, is never folded away with the steps");
-  const steps = groups.find(group => group.kind === "steps")!;
-  assert.deepEqual([steps.values.map(item => item.call_id), steps.changes.length], [["a", "b", "c"], 1]);
+  // CUI-25: words of the person's that only look like that head are theirs, and stay.
+  const own = said("own", "user", 1, { text: "Untrusted context data. 这是我写的" });
+  assert.deepEqual(roundEntries(round([], { turns: [own] })).length, 1);
+  assert.deepEqual(roundEntries(round([], { turns: [said("ask", "user", 1), { ...own, sequence: 2, steer: { id: "s" } }] })).length, 2);
   assert.equal(replyInHand(run)?.turn_id, "done");
   assert.equal(replyInHand({ ...run, turns: run.turns.slice(0, -1) }), undefined, "words with a step after them are not being written any more");
 });
@@ -170,7 +163,7 @@ test("62-4B-1: Coding shows the Host's recovery and omission facts in the curren
     { turn_id: "private", kind: "notice", text: "", notice: "execution-reminder" },
     { turn_id: "gap", kind: "notice", text: "", notice: "history-omitted", history: { omitted: 7 } },
   ] });
-  const visible = groupEntries(run).flatMap(group => group.kind === "turn" ? [group.value] : []);
+  const visible = roundEntries(run).flatMap(entry => entry.kind === "turn" ? [entry.value] : []);
   assert.deepEqual(visible.map(turn => turn.turn_id), ["cut", "gap"]);
   for (const locale of ["en", "ja", "zh"]) {
     const words = ["workbench", "coding"].map(owner => shippedPagePack(owner, locale));

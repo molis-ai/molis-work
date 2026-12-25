@@ -156,21 +156,16 @@ export const ARRIVAL_STYLES = String.raw`
   /* The right column stands between the titlebar and the bar, and the stage gives way to it; a phone has it over the stage's foot. */
   body.arrival-page[data-side-open="true"] .arrival-stage { margin-right: calc(var(--side-panel-width, 320px) + var(--frame-gap)); }
   @media (max-width: 760px) { body.arrival-page { --side-sheet-h: min(52dvh, 420px); --side-top: auto; } body.arrival-page[data-side-open="true"] .arrival-stage { margin-right: 0; } }
-  .stage-split { height: 100%; display: grid; grid-template-columns: var(--side-w, 320px) minmax(0, 1fr); padding-right: var(--sheet-inset, 14px); }
   .stage-single { height: 100%; padding: 0 var(--sheet-inset, 14px); }
   .stage-single > .stage-sheet { height: 100%; }
-  .stage-side { min-width: 0; min-height: 0; overflow: hidden; }
   .stage-sheet { position: relative; min-width: 0; min-height: 0; overflow: auto; border-radius: var(--r-sheet, 14px); background: var(--paper); box-shadow: var(--sheet-shadow); }
   /* A sheet or pane that scrolls takes the keyboard's focus when it has nothing to focus inside; its ring sits inside, where the stage's edge cannot cut it. */
-  body.arrival-page :is(.stage-sheet, .stage-side)[tabindex="0"]:focus-visible { outline-offset: -2px; }
+  body.arrival-page .stage-sheet[tabindex="0"]:focus-visible { outline-offset: -2px; }
 
   /* Titlebar */
   .arrival-brand { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); }
   .arrival-brand > svg { width: 20px; height: 20px; stroke-width: 1.6; }
   .arrival-spacer { flex: 1; min-width: 0; }
-  /* Only the chooser shows the caption. */
-  .arrival:not([data-screen="chooser"]) .arrival-titlebar .mw-caption { opacity: 0; visibility: hidden; pointer-events: none; }
-  .arrival[data-screen="chooser"] .arrival-titlebar .mw-caption { transition-delay: 0s; }
   .arrival-tools { display: flex; align-items: center; gap: 2px; min-width: 0; }
   /* One row with the right side's tabs at its end (07-S1): the strip is a flex row of its own. The tools have words, so they
      keep a compact group's 4px (DESIGN「Peers are one height, one line, one gap」); 2px is only for icon buttons. */
@@ -186,14 +181,14 @@ export const ARRIVAL_STYLES = String.raw`
   /* ───────── The bar: three blocks whose contents change, level with the input's foot ───────── */
   .arrival-bar { position: relative; z-index: 30; display: grid; grid-template-columns: minmax(150px, 1fr) minmax(200px, 680px) minmax(max-content, 1fr); align-items: end; gap: 24px; min-width: 0; padding: 10px var(--sheet-inset, 14px); }
   .arrival-bar :is(.bar-start, .bar-end) { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 56px; }
-  /* Match the project dock. Empty gutters pass through to the work behind it. */
+  /* Match the project dock. Empty gutters pass through to the names behind it. */
   .arrival-bar[data-bar="chooser"] { pointer-events: none; }
-  .arrival-bar[data-bar="chooser"] > :is(.bar-start, .bar-center, .bar-end) { pointer-events: auto; }
+  .arrival-bar[data-bar="chooser"] :is(.mw-bar-circles, .bar-center, .mw-bar-tools) { pointer-events: auto; }
   .arrival-bar .bar-start { grid-column: 1; }
   .arrival-bar .bar-center { grid-column: 2; position: relative; min-width: 0; }
   .arrival-bar .bar-end { grid-column: 3; justify-content: flex-end; }
   .arrival-bar :is(.bar-start, .bar-center, .bar-end):empty { visibility: hidden; }
-  /* Only the chooser's bar has the Assistant to keep room for. The journey's centre is a status: it gives way to the way back and the buttons (a longer language, a narrower window), and the steps go first. */
+  /* Only the project list's bar has the Assistant to keep room for. The journey's centre is a status: it gives way to the way back and the buttons (a longer language, a narrower window), and the steps go first. */
   @media (min-width: 601px) {
     html body.immersive-workbench.arrival-page .arrival-bar:not([data-bar="chooser"]) { grid-template-columns: auto minmax(0, 1fr) auto; }
   }
@@ -201,50 +196,75 @@ export const ARRIVAL_STYLES = String.raw`
   .arrival-bar .mw-btn--ghost.arrival-back { padding-inline: 12px 14px; color: var(--ink-soft); }
   .arrival-bar .mw-btn--ghost.arrival-back:hover:not(:disabled) { color: var(--ink); }
   .arrival-bar .bar-end .mw-btn--lg[hidden] { display: none; }
-  /* A link that cannot go (nothing matches the search) looks and acts like a disabled button. */
-  .arrival-bar .mw-btn[aria-disabled="true"] { opacity: .42; cursor: not-allowed; pointer-events: none; }
 
-  /* ───────── Chooser: the directory on the desk, the brief on the sheet ───────── */
-  .chooser { --side-w: clamp(296px, 24vw, 344px); }
-  .chooser-list { display: flex; flex-direction: column; gap: 12px; padding: 4px 8px 6px 14px; }
-  .chooser-head { padding: 2px 8px 0; }
-  /* What was missed while Molis Work was not running (resident-runtime-design §4): above the directory, each with 现在做 and 跳过. */
-  .chooser-list > .runtime-panel[hidden] { display: none; }
+  /* ───────── The project list: one plain ground, the names set like a film's credits (docs/design/whole-product, 项目入口) ─────────
+     Its frame is the workbench's: the same strip, the same ground, the bar over the foot of the stage, so going in moves none of them. */
+  html:has(> body.arrival-page[data-arrival="chooser"]), body.arrival-page[data-arrival="chooser"], .arrival[data-screen="chooser"] { background: var(--paper); }
+  body.arrival-page[data-arrival="chooser"] { --arrival-titlebar-h: 52px; --page: var(--paper); --credits-foot: 88px; --credits-line: 104px; }
+  .arrival[data-screen="chooser"] > .arrival-stage { grid-row: 2 / -1; }
+  .arrival[data-screen="chooser"] .arrival-tools { gap: 8px; }
+  .chooser { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; width: min(680px, 100% - 44px); margin: 0 auto; padding-bottom: max(var(--credits-foot), var(--dock-h, 0px) - var(--credits-line)); }
+  .credits { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; }
+  @media not (forced-colors: active) { .credits { scrollbar-width: none; } }
+  .credits > :first-child { margin-top: auto; }
+  .credits > :last-child { margin-bottom: auto; }
+  .credits[data-overflow-fade][data-more] { --mw-fd: to bottom; }
+  /* When, small, at the left of the gutter; the name at its right. The one shown is in full ink, the rest fall back the further they stand from it. */
+  .credit {
+    flex: none; display: grid; grid-template-columns: minmax(0, .72fr) minmax(0, 1fr); column-gap: 30px; align-items: baseline; padding: 9px 0; border-radius: var(--r-row, 10px);
+    color: color-mix(in srgb, var(--ink) calc(66% - var(--d, 0) * 6%), var(--paper)); text-decoration: none; transition: color var(--dur-arrive) var(--ease-quint);
+    &[aria-current] { color: var(--ink); .credit-when { color: var(--ink-soft); } .credit-tail > .mw-kbd { opacity: .45; } :is(.credit-letter, .credit-tail) { transform: translateX(calc(var(--i, 0) * .07em)); } }
+  }
+  .credit-when { justify-self: end; text-align: end; font-size: 13px; letter-spacing: .03em; color: var(--muted); transition: color var(--dur-arrive) var(--ease-quint); }
+  .credit-name { min-width: 0; font-size: 24px; font-weight: 460; line-height: 1.35; overflow-wrap: anywhere; }
+  .credit-word { display: inline-block; }
+  .credit-letter, .credit-tail { display: inline-block; font-style: normal; transition: transform 640ms var(--ease-quint); }
+  .credit-tail { white-space: nowrap; }
+  .credit-count { margin-left: 10px; vertical-align: .7em; font-size: 12px; font-weight: var(--weight-title, 600); line-height: 1; font-variant-numeric: tabular-nums; color: var(--amber); }
+  .credit-count[hidden] { display: none; }
+  .credit-tail > .mw-kbd { min-height: 0; margin-left: 12px; padding: 2px 5px; border-radius: 5px; background: none; color: inherit; font-size: 12px; font-weight: 400; line-height: 1.2; vertical-align: .28em; opacity: 0; transition: opacity var(--dur-arrive) var(--ease-quint); }
+  /* The subtitle: centred over the input, where it always is, however long the list. */
+  .credits-line { flex: none; min-height: var(--credits-line); box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 7px; padding: 12px 0 20px; text-align: center; transition: opacity var(--dur-move) var(--ease-quint), visibility var(--dur-move); }
+  .chooser .credits-say { display: flex; align-items: center; justify-content: center; gap: 10px; max-width: 44em; margin: 0; font-size: 15px; line-height: 1.6; letter-spacing: .02em; color: var(--ink-soft); overflow-wrap: anywhere; text-wrap: balance; .mw-btn { flex: none; } }
+  .chooser .credits-say[data-aside] { flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+  .credits-reading .mw-skeleton { display: block; width: 190px; height: 10px; margin: 7px 0; }
+  .credits-waits { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 6px; max-width: 100%; }
+  .credits-wait {
+    display: flex; align-items: baseline; gap: 8px; min-width: 0; max-width: 100%; min-height: 34px; box-sizing: border-box; padding: 0 11px; line-height: 34px; border-radius: 9px; color: var(--ink); text-decoration: none;
+    > i { flex: none; align-self: center; width: 7px; height: 7px; border-radius: 50%; background: color-mix(in srgb, var(--hue-orange-fill) 62%, var(--amber)); }
+    > :is(strong, small) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    > strong { font-size: 13px; font-weight: var(--weight-control, 500); letter-spacing: .01em; }
+    > small { font-size: 13px; color: var(--amber); }
+    &:is(:hover, :focus-visible) { background: var(--nav-hover); }
+  }
+  .chooser > .ob-error { justify-content: center; padding-bottom: 12px; }
+  /* What the person writes, and what the Assistant puts over the words, grow over the subtitle: it gives way. Once they are taller than its place, the names move up. */
+  .arrival:has(.mw-capsule > .assistant-composer > .mw-composer:not([data-rest]), .mw-capsule > .assistant-composer > .mw-composer > .mw-composer__context, .mw-capsule > :is(.assistant-context-strip, .assistant-next-row):not([hidden])) .credits-line { opacity: 0; visibility: hidden; }
+  /* What was missed while Molis Work was not running (resident-runtime-design §4): above the names, each with 现在做 and 跳过. */
+  .chooser > .runtime-panel { flex: none; width: min(460px, 100%); max-height: 40%; overflow: auto; margin: 0 auto; }
+  .chooser > .runtime-panel[hidden] { display: none; }
   .runtime-rows { display: grid; gap: 2px; margin-top: 8px; }
   .runtime-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px; padding-inline: 0; }
   .runtime-row .mw-dir-row__copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .runtime-row__actions { display: flex; gap: 6px; }
   .runtime-row .runtime-failed { grid-column: 1 / -1; color: var(--red); font-size: 11px; }
-  .chooser-greeting { display: grid; gap: 2px; }
-  .chooser-greeting strong { font-size: 15px; font-weight: var(--weight-title, 600); letter-spacing: -.02em; color: var(--ink); }
-  .chooser-greeting span { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .chooser-search { min-height: 36px; background: var(--paper); box-shadow: 0 0 0 1px var(--control-border); }
-  .chooser-search:hover { background: var(--paper); box-shadow: 0 0 0 1px var(--control-input); }
-  .chooser-search:focus-within { box-shadow: none; }
-  /* The group carries the focus ring; the field inside it adds none of its own (a second halo around the text). */
-  body.arrival-page .chooser-search .mw-input:focus-visible { box-shadow: none; border-color: transparent; outline: none; }
-  .chooser-search svg { width: 16px; height: 16px; }
-  .chooser-search__key { flex: none; display: inline-flex; }
-  .chooser-search__key .mw-kbd { min-height: 18px; padding: 0 6px; font-size: 11px; line-height: 18px; border-radius: 4px; border: 0; background: var(--control-fill); }
-  .chooser-personal-search { width: 100%; justify-content: flex-start; margin-top: -4px; }
-  .chooser-dir { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 1px; margin: 0 -8px; padding: 0 8px 8px; }
-  .chooser-dir > [data-slot="directory-heading"] { padding: 10px 8px 4px; }
-  .chooser-dir .mw-dir-row--meta { height: auto; min-height: 40px; padding-block: 6px; border-radius: var(--r-row, 10px); }
-  .chooser-none { padding: 20px 8px; color: var(--muted); font-size: 13px; }
-  .chooser-none[hidden] { display: none; }
-  .chooser-foot { display: flex; align-items: center; gap: 8px; padding: 0 8px; color: var(--faint); font-size: 12px; }
-  .chooser-foot svg { width: 14px; height: 14px; }
-  .chooser-detail { padding: 0; }
-  .chooser-error { padding: 24px 8px 8px; justify-items: start; text-align: left; }
-  .chooser-error > p { margin: 0 0 14px; }
-  .brief-none { align-self: center; min-height: 100%; justify-content: center; }
-  .brief-none .mw-empty { max-width: 30em; margin: 0 auto; text-align: left; justify-items: start; }
-  .brief-none__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
-  /* A button named for what the person typed gives way with an ellipsis rather than run past the sheet. */
-  .brief-none__actions .mw-btn { min-width: 0; max-width: 100%; }
-  .brief-none__actions .mw-btn [data-slot="button-label"] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .mw-brief--loading .mw-brief__focus { margin-top: 36px; }
-  .mw-brief--error .mw-empty { margin: 36px 0 0; justify-items: start; text-align: left; }
+  .assistant-send-to__note { margin: 0; padding: 4px 12px 6px; }
+  /* The search opens under its key at the top and grows down, so the field stays where the person is writing. */
+  html body.immersive-workbench.arrival-page[data-arrival="chooser"] dialog.global-search-dialog[open] { position: fixed; inset: min(15dvh, 132px) 0 auto 0; margin: 0 auto; width: min(600px, calc(100vw - 32px)); max-height: min(70dvh, 560px); }
+  .global-search-dialog [data-global-search-create] { display: inline-flex; max-width: calc(100% - 24px); margin: 0 12px 12px; [data-slot="button-label"] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
+  /* The opening waits for the page's program; if it never comes, the names come up on their own. */
+  html[data-arriving] .chooser > :is(.credits, .credits-line) { opacity: 0; }
+  @media (prefers-reduced-motion: no-preference) {
+    .chooser[data-leaving] :is(.credit:not([data-opening]), .credit[data-opening] > .credit-when, .credit[data-opening] .credit-tail), .chooser[data-leaving] > :is(.credits-line, .runtime-panel) { opacity: 0; transition: opacity var(--dur-move) var(--ease-quint); }
+  }
+  /* The bar, as the workbench has it: the circle at the input's left, the tools at the window's right, all level with the input's foot. */
+  html body.immersive-workbench.arrival-page .arrival-bar[data-bar="chooser"] {
+    --capsule-pad: 9px; --bar-circle-size: 38px;
+    position: absolute; inset: auto 0 0; grid-template-columns: minmax(0, 1fr) min(680px, 100vw - 432px) minmax(0, 1fr); gap: 0; padding: 12px 0 20px;
+    :is(.bar-start, .bar-end) { min-height: 0; }
+    .bar-start { justify-content: flex-end; margin: 0 13px var(--capsule-pad) 10px; }
+    .bar-end { padding: 0 10px 11px 8px; }
+  }
 
   /* ───────── Opening: the first screen a new person sees ───────── */
   .opening,.welcome{--ob-warm:var(--accent-soft);--ob-cool:var(--wash);--ob-glow:radial-gradient(ellipse 65% 74% at 0% 4%,var(--ob-warm),transparent 100%),radial-gradient(ellipse 65% 78% at 100% 100%,var(--ob-cool),transparent 100%)}
@@ -306,8 +326,8 @@ export const ARRIVAL_STYLES = String.raw`
   .ob-quiet { color: var(--muted); font-size: 13px; }
   /* A source is a choice with its explanation, like an option card: its words stay under its name. */
   @media (pointer: coarse) {
-    .chooser-dir .mw-dir-row--meta, .arrival .chooser-search, .arrival .chooser-search input,
-      .arrival .mw-choice, .arrival .arrival-tools .mw-btn { min-height: 44px; }
+    .arrival .mw-choice, .arrival .arrival-tools .mw-btn, .credits-wait, .credits-say .mw-btn { min-height: 44px; }
+    .credits-wait { line-height: 44px; }
     .arrival .arrival-bar .mw-btn { min-height: 44px; min-width: 44px; }
   }
   .ob-picks{display:grid;grid-template-columns:1fr;gap:8px}
@@ -361,36 +381,26 @@ export const ARRIVAL_STYLES = String.raw`
     .onboard .welcome-scene { display: block; padding: 0 2px 32px; }
     .onboard .welcome-scene.is-deco { display: none; }
     .ob-right { width: auto; max-height: none; }
-    .arrival-tools .mw-btn:not(.arrival-skip) [data-slot="button-label"] { display: none; }
+    .arrival:not([data-screen="chooser"]) .arrival-tools .mw-btn:not(.arrival-skip) [data-slot="button-label"] { display: none; }
     /* Without their words the tools are icon buttons, which pack at 2px (and a 320 phone needs the room). */
     .arrival-global { gap: 2px; }
   }
   @media (max-width: 760px) {
-    .stage-split { padding-right: 0; }
     .stage-sheet { border-radius: var(--r-sheet, 14px) var(--r-sheet, 14px) 0 0; }
     .stage-single { padding: 0; }
     .mw-caption { display: none; }
-  }
-  /* Narrow and tall (a phone upright): the directory stacks over the sheet and is capped, so the sheet keeps most of the stage; the directory keeps room for two rows and its footnote steps aside.
-     Narrow and short (a phone on its side): the two columns stay, each scrolling on its own. */
-  @media (max-width: 560px), (max-width: 760px) and (min-height: 521px) {
-    .stage-split { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-    .stage-split > .stage-side { max-height: 36vh; overflow: auto; }
-    .chooser-dir { min-height: 104px; }
-    .chooser-foot { display: none; }
-    .chooser-personal-search { min-height: 44px; }
   }
   @media (max-width: 900px) {
     /* Narrow windows, including landscape phones: keep the assistant above the actions instead of squeezing three columns. */
     html body.immersive-workbench.arrival-page .arrival { grid-template-rows: var(--arrival-titlebar-h) minmax(0, 1fr) auto; }
     html body.immersive-workbench.arrival-page .arrival > .arrival-bar { grid-row: 3; }
-    .mw-bar-context__text, .mw-btn__key { display: none; }
+    .mw-btn__key { display: none; }
     /* The three blocks never share a cell: the status on its own row, the way back and the actions below it (the actions wrap rather than run under it). */
-    html body.immersive-workbench.arrival-page .arrival-bar { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; gap: 4px 8px; padding-block: 8px max(8px, env(safe-area-inset-bottom)); }
+    html body.immersive-workbench.arrival-page .arrival-bar:not([data-bar="chooser"]) { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; gap: 4px 8px; padding-block: 8px max(8px, env(safe-area-inset-bottom)); }
     .arrival-bar :is(.bar-start, .bar-end) { min-height: 44px; }
-    html body.immersive-workbench.arrival-page .arrival-bar .bar-center { grid-column: 1 / -1; grid-row: 1; }
-    html body.immersive-workbench.arrival-page .arrival-bar .bar-start { grid-column: 1; grid-row: 2; }
-    html body.immersive-workbench.arrival-page .arrival-bar .bar-end { grid-column: 2; grid-row: 2; justify-self: stretch; flex-wrap: wrap; justify-content: flex-end; }
+    html body.immersive-workbench.arrival-page .arrival-bar:not([data-bar="chooser"]) .bar-center { grid-column: 1 / -1; grid-row: 1; }
+    html body.immersive-workbench.arrival-page .arrival-bar:not([data-bar="chooser"]) .bar-start { grid-column: 1; grid-row: 2; }
+    html body.immersive-workbench.arrival-page .arrival-bar:not([data-bar="chooser"]) .bar-end { grid-column: 2; grid-row: 2; justify-self: stretch; flex-wrap: wrap; justify-content: flex-end; }
     .arrival-bar .mw-steps { display: none; }
     .arrival-bar .bar-end .mw-btn--secondary:has(svg) [data-slot="button-label"] { display: none; }
     .arrival-bar .bar-end .mw-btn--secondary:has(svg) { min-width: 44px; padding-inline: 0; }
@@ -398,13 +408,35 @@ export const ARRIVAL_STYLES = String.raw`
     .arrival-bar .arrival-back:not(:has(svg)) [data-slot="button-label"] { display: inline; }
     .mw-bar-status__text small { display: none; }
   }
-  /* A short window wider than a phone (one on its side): the chooser's composer grows to rows, so it shares one row with the
-     project and the actions, level with its foot, instead of taking a row of its own that leaves the directory no room. */
-  @media (min-width: 601px) and (max-width: 900px) and (max-height: 560px) {
-    html body.immersive-workbench.arrival-page .arrival-bar[data-bar="chooser"] { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto; align-items: end; }
-    html body.immersive-workbench.arrival-page .arrival-bar[data-bar="chooser"] .bar-start { grid-column: 1; grid-row: 1; }
-    html body.immersive-workbench.arrival-page .arrival-bar[data-bar="chooser"] .bar-center { grid-column: 2; grid-row: 1; }
-    html body.immersive-workbench.arrival-page .arrival-bar[data-bar="chooser"] .bar-end { grid-column: 3; grid-row: 1; flex-wrap: nowrap; }
+  @media (max-width: 760px) {
+    body.arrival-page[data-arrival="chooser"] { --credits-foot: 126px; }
+    .chooser { width: calc(100% - 36px); }
+    .arrival[data-screen="chooser"] .arrival-tools .mw-btn :is([data-slot="button-label"], .mw-kbd) { display: none; }
+    .credit { grid-template-columns: 78px minmax(0, 1fr); column-gap: 18px; min-height: 46px; box-sizing: border-box; &[aria-current] :is(.credit-letter, .credit-tail) { transform: none; } }
+    .credit-when { font-size: 12px; letter-spacing: 0; line-height: 1.35; }
+    .credit-name { font-size: 20px; }
+    .credit-tail > .mw-kbd { display: none; }
+    .chooser .credits-say { flex-wrap: wrap; column-gap: 8px; }
+    .credits-waits { flex-direction: column; align-items: center; }
+    /* A phone upright: the circle and the tools over the input, which has the whole width. */
+    html body.immersive-workbench.arrival-page .arrival-bar[data-bar="chooser"] {
+      --capsule-pad: 6px; --bar-circle-size: 44px;
+      grid-template-columns: auto minmax(0, 1fr); padding: 6px 11px max(12px, env(safe-area-inset-bottom));
+      .bar-start { grid-column: 1; grid-row: 1; margin: 0 0 8px 4px; }
+      .bar-end { grid-column: 2; grid-row: 1; padding: 0 4px 8px; }
+      .bar-center { grid-column: 1 / -1; grid-row: 2; }
+    }
+  }
+  /* A window short of height and not wide (a phone on its side): one row for the bar, and the names keep the rest. */
+  @media (max-width: 900px) and (max-height: 560px) {
+    body.arrival-page[data-arrival="chooser"] { --credits-foot: 76px; --credits-line: 0px; }
+    .credits-line { padding-block: 6px 10px; }
+    html body.immersive-workbench.arrival-page .arrival-bar[data-bar="chooser"] {
+      grid-template-columns: auto minmax(0, 1fr) auto; padding-bottom: 10px;
+      .bar-start { grid-column: 1; grid-row: 1; margin: 0 10px var(--capsule-pad) 10px; }
+      .bar-center { grid-column: 2; grid-row: 1; }
+      .bar-end { grid-column: 3; grid-row: 1; padding: 0 10px 11px 8px; }
+    }
   }
   @media (max-width: 600px) {
     .arrival-titlebar { padding-left: 14px; }

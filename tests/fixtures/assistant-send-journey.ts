@@ -56,6 +56,18 @@ export async function openDetails(browser: Pick<SendBrowser, "evaluate" | "waitF
   await browser.evaluate(OPEN_DETAILS);
   await browser.waitFor("document.querySelector('[data-info-details]').checkVisibility()");
 }
+/** On the project list: turns the input to another space, from the tag that names its space once something is written, or from ＋ while nothing is. */
+export async function aimAt(browser: Pick<SendBrowser, "evaluate" | "click" | "waitFor">, id: string) {
+  const there = `document.querySelector('.chooser').dataset.selected === ${JSON.stringify(id)}`, tag = "[data-assistant-composer] [data-composer-receiver]";
+  if (await browser.evaluate(there)) return;
+  if (await browser.evaluate(`Boolean(document.querySelector('${tag}'))`)) await browser.click(tag);
+  else {
+    await browser.click("[data-assistant-composer] [data-composer-add]");
+    await browser.click("[data-assistant-composer] [data-composer-control=to]");
+  }
+  await browser.click(`[data-assistant-send-to]:popover-open [data-space="${id}"]`);
+  await browser.waitFor(there);
+}
 export async function putInput(browser: SendBrowser, text: string, material?: string) {
   await browser.evaluate(`(() => { const input = document.querySelector('[data-assistant-composer] .mw-composer__input'); input.value = ${JSON.stringify(text)}; input.dispatchEvent(new Event('input', { bubbles: true }));
     ${material ? `document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { materials: [{ title: ${JSON.stringify(material)}, text: ${JSON.stringify(material + "的正文")} }] } }));` : ""}

@@ -4,15 +4,13 @@ import { escapeHtml, format, icon, t as uiText } from "@molis-ai/molis-work-plug
 import { readStoredText, writeStoredJson, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { CODING_SESSION_MARKS, codingUsageSummary } from "../../words.js";
 import { roleNames, subagentGroups } from "../subagents.js";
-import { changeTally, useProjectWorkspace } from "./workspace.js";
+import { useProjectWorkspace } from "./workspace.js";
 import { codingHistoryFolds, mountResultsIndex, mountRoundHeights } from "./results-index.js";
 import { type CodingHost, api, status, controls, sessionPath, drawComposer, draftKey, roundActive, showReviews } from "./helpers.js";
 import type { Page, Refs, State } from "./page.js";
 import { readCurrent } from "./read.js";
 import { boardVerified, changeStep, goOnBoard, openChild, sourceOf, tasksOf } from "./board.js";
-import { createCodingTimeline, type CodingChangeTally } from "../../page/timeline.js";
-import { codingTimelineWords } from "../../page/timeline-words.js";
-import { createCodingTurnChanges } from "../../page/turn-changes-client.js";
+import { createRoundView } from "./round-view.js";
 import { part, showFailure } from "../dom.js";
 import { renderArtifacts, progressDraftKey, rememberProgressDraft, renderProgress } from "./goals.js";
 import { rememberConfiguration, refreshState, configurationChanged } from "./configuration.js";
@@ -109,19 +107,12 @@ export function createPage(host: CodingHost): Page | null {
   return page;
 }
 
-/** The first things the page sets up: the results index, the timeline pieces, the follow and the earlier-rounds watch. */
+/** The first things the page sets up: the results index, how a round reads, the follow and the earlier-rounds watch. */
 export function mountFoundations(page: Page) {
-  const { readText, lifetime, s, turns } = page;
+  const { lifetime, s } = page;
   s.viewSignal = undefined;
   mountResultsIndex(page);
-  const { timeline, turnChanges } = codingTranscript({
-    readText,
-    changeTally: runId => changeTally(page, runId),
-    canCommitDraft: typeof page.host.offerCommitDraft === "function",
-  });
-  page.refs.timeline = timeline;
-  page.refs.turnChanges = turnChanges;
-  lifetime.poll(() => page.refs.timeline.tick(turns), 1000);
+  page.refs.roundView = createRoundView(page);
   followConversation(page);
   page.refs.historyFolds = codingHistoryFolds(() => s.follow.release());
   lifetime.own(() => page.refs.historyFolds.reset());
@@ -134,14 +125,6 @@ function sessionStateWords(readText: Page["readText"]): Record<keyof typeof CODI
     "waiting-answer": readText("coding.state.waiting-answer"), "waiting-approval": readText("coding.state.waiting-approval"), failed: readText("coding.state.failed"),
     stopped: readText("coding.phase.stopped"), cancelled: readText("coding.state.cancelled"), "reconcile-required": readText("coding.session.reconcile"),
     queued: readText("coding.state.queued"), done: readText("coding.state.done") };
-}
-
-// Merged from browser/transcript.ts
-export function codingTranscript({ readText, changeTally, canCommitDraft }: {
-  readText: Parameters<typeof codingTimelineWords>[0]; changeTally?: CodingChangeTally; canCommitDraft?: boolean;
-}) {
-  const timeline = createCodingTimeline(codingTimelineWords(readText), changeTally, { canCommitDraft });
-  return { timeline, turnChanges: createCodingTurnChanges(readText) };
 }
 
 // Merged from browser/main/mount-forms.ts
@@ -408,7 +391,7 @@ function mountRoundParts(page: Page) {
     openConversation: (_session, run, child) => openChild(page, run, child),
     openThere: ({ session: { kind, id } }, title) => { const surface = host.surfaceFor?.(kind); if (surface) host.openItem(surface, id, title); },
     ...s.ports, roleName: id => s.ROLE_NAMES[id] || id || "Agent", openIntegration: refs.integrations.open, usageSummary: usage => codingUsageSummary(usage, readText),
-    explainFailure: child => refs.timeline.explainFailure(child),
+    explainFailure: child => refs.roundView.explainFailure(child),
     prepareRework: async (id, runId, child, notes) => {
       if (s.current !== id) return;
       const instruction = uiText.text("coding.rework.instruction", { subagent: child.subagent_id, run: runId, path: child.workspace_path ?? "", task: child.task, notes });

@@ -64,7 +64,6 @@ function mount() {
   // The page's language changes in place: every sentence here is drawn again in the new one.
   new MutationObserver(() => render()).observe(document.documentElement, { attributes: true, attributeFilter: ["data-ui-language-tag", "data-theme", "data-resolved-theme"] });
 
-  arrival.mountCaption(document.querySelector(".arrival-titlebar > [data-caption]"));
   const mark = document.querySelector(".arrival-titlebar [data-wordmark]");
   let arrived: string | null = null;
   try { arrived = sessionStorage.getItem("molis-work:arrived"); sessionStorage.setItem("molis-work:arrived", "1"); } catch { arrived = null; }

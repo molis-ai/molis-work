@@ -338,7 +338,23 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const control = async (kind: string, extra?: object) => { const id = session.curId; if (!id) return; try { adoptView(id, await api(workApiPath(id, "/control"), "POST", { kind, ...extra })); } catch (error) { showWorkError(id, error); } finally { if (session.curId === id) poll(); } };
   const composer = createComposer({ api, permissions, refreshDiscussion: () => recipients.refreshDiscussion(), look: () => notifications.look(), switchTo, scopeLabel, info, targeting, choices, openSendTo: (...args) => recipients.openSendTo(...args), newDraftKey, heading, paintAim, drafts, catalog, control, closeSendTo: (...args) => recipients.closeSendTo(...args), isLive, paintItemPill: () => workItem.paintItemPill(), sender, starters, showError, host, readText, getWork, reload, poll, session, editorState, compose, workNav, setWorks, worksToggle, materials, attention, layout, sideToggle, panel, display, island, setPanel, input });
   const workItem = createWorkItem({ display, readText, compose, choices, targeting, store, scoped, showWork, session, editorState, heading, input });
-  const recipients = createRecipients({ island, compose, host, choices, WORK_KIND, heading, switchTo, setPanel, editorState, display, session, readText, composer, materials, input });
+  /** What is in the box goes along to another space: a new conversation's words do; a conversation's own draft, a discussion's, and a message whose fate is not known yet stay where they are. */
+  const carries = () => !display.discussionMode && !session.curId && !drafts.draftFor(null).sending;
+  /** Turns the input to another space (the project list); words that go along come after what was already written there. */
+  const carryTo = async (id: string) => {
+    if (!carries()) { host.moveTo?.(id); input.focus({ preventScroll: true }); return; }
+    const words = await composer.unsent();
+    if (words === null) { host.showToast?.(readText("workbench.assistant-send.draft-unread"), true); return; }
+    if (!words.trim()) { host.moveTo?.(id); input.focus({ preventScroll: true }); return; }
+    starters.setWords("");
+    host.moveTo?.(id);
+    await switchTo(null);
+    const kept = await composer.unsent();
+    if (kept === null) host.showToast?.(readText("workbench.assistant-send.draft-unread"), true);
+    starters.setWords(kept?.trim() ? kept + "\n" + words : words);
+    input.focus({ preventScroll: true });
+  };
+  const recipients = createRecipients({ island, compose, host, choices, WORK_KIND, heading, switchTo, setPanel, editorState, display, session, readText, composer, materials, input, carries, carryTo: id => { void carryTo(id); } });
   const threadReply = createThreadReply({ api, listing, switchTo, setPanel, showError });
   const messages = createPageMessages({ threadReply, display, editorState, getWork, choices, readText, host, targeting, paintAim, composer, listing, switchTo, heading, setPanel, info, input, tray, materials, reload, refresh, poll, api, session, adoptView, showWorkError, showRound: reading.at });
   /** Asks the same again in the assistant's box, unless the person has something of their own waiting there. */

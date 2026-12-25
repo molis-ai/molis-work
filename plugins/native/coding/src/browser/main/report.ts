@@ -1,6 +1,6 @@
 import { CODING_PLUGIN_ID } from "../../contract.js";
 import { showFailure, el, sessionTitle } from "../dom.js";
-import { t as uiText, citedLineRange, sourceList, sourcePreviews } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, citedLineRange, listArg, sourceList, sourcePreviews } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { reportHtml } from "../rich-text.js";
 import { enrichCode } from "./results-index.js";
@@ -9,7 +9,8 @@ import type { Page } from "./page.js";
 import { api, drawComposer, following, onShow, sessionPath, phaseRing, toInput } from "./helpers.js";
 import type { ReportOutput, ReportRead, RunView, CommandReceipt, CommandRef } from "./shapes.js";
 import type { RichTextOptions } from "@molis-ai/molis-work-plugin-sdk/rich-text";
-import { materialLabels } from "../../words.js";
+import { isRoundDirectory, materialLabels } from "../../words.js";
+import { materialUses } from "../../page/recovery-parts.js";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { stepRow } from "../run-parts.js";
 
@@ -157,6 +158,17 @@ export function citedSources(run: RunView): readonly CitedSource[] {
   return materials.flatMap((item, at) => item.cite ? [{ material_id: item.material_id, anchor: item.cite.anchor, lines: item.cite.lines, name: names[at] ?? item.title ?? "" }] : []);
 }
 
+const USE_WORDS = { cited: "coding.material.status.cited", opened: "coding.material.status.opened", unopened: "coding.material.status.unopened", clipped: "coding.material.status.truncated", given: "coding.material.status.inline" } as const;
+
+/** What came with the round's words, by name: the pieces the person attached, not the plan, the goal or what the platform adds itself. `use`: once the round
+ * is over, what its record says became of each. */
+export function givenOf(run: Pick<RunView, "frozen" | "phase" | "turns" | "activity">): readonly { readonly name: string; readonly material_id: string; readonly readable: boolean; readonly use?: keyof typeof USE_WORDS; readonly said?: string }[] {
+  const materials = run.frozen.text_materials, names = materialLabels(materials), useOf = materialUses(run);
+  const used = (item: Parameters<typeof useOf>[0]) => { const use = useOf(item); return use ? { use, said: uiText.text(USE_WORDS[use]) } : {}; };
+  return materials.flatMap((item, at) => item.overflow_materials ? item.overflow_materials.map(one => ({ name: one.title, material_id: "", readable: false, ...used(one) }))
+    : isRoundDirectory(item) || !item.cite && !item.material_ref ? [] : [{ name: names[at] ?? uiText.text("coding.turn.material"), material_id: item.material_id, readable: Boolean(item.cite), ...used(item) }]);
+}
+
 /** How a round's answer is drawn so its links to cited lines become markers (SDK `renderRichText`). */
 export function citationOptions(page: Page, run: RunView): RichTextOptions {
   const sources = citedSources(run);
@@ -240,9 +252,14 @@ export function createCitations(page: Page) {
       { cited: readText("coding.citation.cited"), attached: readText("coding.citation.attached"), jump: (name, count) => readText("coding.citation.jump", { name, count }) });
     return box;
   }
+  /** A piece the person attached, on its own name: the same preview and the same way back as where the answer cites it. */
+  function given(trigger: HTMLElement, run: RunView, material: string) {
+    const source = citedSources(run).find(one => one.material_id === material);
+    if (source) bind(trigger, run, source);
+  }
   /** Leaving the conversation: its preview closes and its original goes out of the side panel. */
   function leave() { previews.dismiss(); endReading(); }
-  return { markers, list, leave, refresh: () => previews.refresh() };
+  return { markers, list, given, leave, refresh: () => previews.refresh() };
 }
 export type Citations = ReturnType<typeof createCitations>;
 
@@ -353,21 +370,27 @@ function outcomeIcon(name: string): SVGSVGElement {
   return svg;
 }
 
-/** One finished round's row: its changes and its report. */
-function outcomeRow(_page: Page, runId: string): HTMLElement {
-  const row = el("div", "", "coding-outcome"), change = el("button", "", "mw-btn mw-btn--ghost"), report = el("button", "", "mw-btn mw-btn--ghost");
+/** One finished round's row: the way back to it, its changes and its report, and what it was given. */
+function outcomeRow(runId: string): HTMLElement {
+  const row = el("div", "", "coding-outcome"), name = el("button", "", "coding-outcome-name"), change = el("button", "", "mw-btn mw-btn--ghost"), report = el("button", "", "mw-btn mw-btn--ghost");
   row.dataset.codingOutcome = runId;
-  change.type = "button";
+  for (const button of [name, change, report]) button.type = "button";
+  name.dataset.codingOutcomeRound = runId;
   change.dataset.codingChangeOpen = runId;
-  change.append(outcomeIcon("columns"), uiText.text("coding.short.change"));
-  report.type = "button";
   report.dataset.codingReportOpen = runId;
-  report.append(outcomeIcon("file"), uiText.text("coding.outcome.report"));
-  row.append(el("span", "", "coding-outcome-name"), el("span", "", "coding-outcome-phase"), change, report);
+  row.append(name, el("span", "", "coding-outcome-phase"), change, report);
   return row;
 }
 
-/** One row per finished round: its changes and its report, newest first. */
+/** What the round was given, by name, on a line of its own under it. */
+function outcomeGiven(row: HTMLElement, run: RunView) {
+  const names = givenOf(run).map(one => one.name), known = row.querySelector<HTMLElement>(".coding-outcome-given");
+  if (!names.length) { known?.remove(); return; }
+  const line = known ?? row.appendChild(el("small", "", "coding-outcome-given")), words = uiText.text("coding.outcome.given", { names: listArg(names) });
+  if (line.textContent !== words) line.textContent = line.title = words;
+}
+
+/** One row per finished round, newest first. */
 export function renderOutcomes(page: Page, all: readonly RunView[]) {
   const { q, s } = page, list = q("[data-coding-outcome-list]");
   const ended = all.filter(run => isTerminalAgentPhase(run.phase));
@@ -376,17 +399,15 @@ export function renderOutcomes(page: Page, all: readonly RunView[]) {
   for (const run of ended) {
     let row = rows.get(run.ref.run_id);
     if (!row) {
-      row = outcomeRow(page, run.ref.run_id);
+      row = outcomeRow(run.ref.run_id);
       list.prepend(row);
-    } else {
-      const change = row.querySelector<HTMLButtonElement>("[data-coding-change-open]");
-      if (change) change.replaceChildren(outcomeIcon("columns"), uiText.text("coding.short.change"));
-      const report = row.querySelector<HTMLButtonElement>("[data-coding-report-open]");
-      if (report) report.replaceChildren(outcomeIcon("file"), uiText.text("coding.outcome.report"));
     }
-    const phase = row.querySelector<HTMLElement>(".coding-outcome-phase");
-    if (!phase) continue;
-    row.querySelector(".coding-outcome-name")!.textContent = uiText.text("coding.turn.number", { number: all.indexOf(run) + 1 });
+    const part = (selector: string) => row.querySelector<HTMLElement>(selector)!, phase = part(".coding-outcome-phase"), name = part("[data-coding-outcome-round]");
+    part("[data-coding-change-open]").replaceChildren(outcomeIcon("columns"), uiText.text("coding.short.change"));
+    part("[data-coding-report-open]").replaceChildren(outcomeIcon("file"), uiText.text("coding.outcome.report"));
+    name.textContent = uiText.text("coding.turn.number", { number: all.indexOf(run) + 1 });
+    name.title = uiText.text("coding.outcome.back");
+    outcomeGiven(row, run);
     phase.textContent = s.phases[run.phase] || run.phase;
     phase.dataset.mwState = phaseRing(run.phase);
     phase.dataset.tone = run.phase === "completed" ? "done" : run.phase === "failed" ? "failed" : "idle";

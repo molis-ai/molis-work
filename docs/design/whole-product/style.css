@@ -559,6 +559,34 @@ table.tb{width:100%;border-collapse:collapse}.tb th{font-weight:450;color:var(--
 .tmpt{color:var(--ink)!important;box-shadow:0 0 0 2px var(--accent)}
 .tmg{margin-top:8px}
 
+/* ==== 项目入口（b-lobby.js）：一片单色底，片尾字幕的排法 ==== */
+.app.lobby .strip{padding:0 18px 0 22px;gap:8px}.lbo{display:flex;align-items:center;gap:9px;font-size:15px;letter-spacing:-.01em}.lbo svg.i{width:20px;height:20px}.lbo b{font-weight:600}
+.app.lobby .strip .kb{font-size:11.5px;opacity:.55;margin-left:2px}.app.lobby .win::after{display:none!important}
+.lb{display:flex;flex-direction:column;overflow:hidden}.app .main .pn .paper .ct>.sc.lb{padding-top:0;padding-bottom:calc(var(--ftb) + 14px)!important;mask-image:none!important}
+.lbx{flex:1 1 auto;min-height:0;overflow:auto;scrollbar-width:none;display:flex;flex-direction:column}.lbx::-webkit-scrollbar{display:none}.lbx>:first-child{margin-top:auto}.lbx>:last-child{margin-bottom:auto}
+.lbx.lots{mask-image:linear-gradient(transparent,#000 40px,#000 calc(100% - 56px),transparent)}.lbx.lots>:first-child{padding-top:34px}.lbx.lots>:last-child{padding-bottom:44px}
+.lbi{flex:none;display:grid;grid-template-columns:minmax(0,.72fr) minmax(0,1fr);column-gap:30px;align-items:baseline;width:100%;padding:9px 0;text-align:left;border-radius:10px;color:color-mix(in srgb,var(--ink) calc(66% - var(--d)*6%),var(--paper));transition:color .5s}
+.lbi .w{justify-self:end;text-align:right;font-size:13px;letter-spacing:.03em;color:var(--low);transition:color .5s}.lbi .nm{font-size:26px;font-weight:460;line-height:1.35;min-width:0;overflow-wrap:anywhere}.lbi.cur{color:var(--ink)}.lbi.cur .w{color:var(--soft)}
+.tx0{display:inline}.lbi .wd{display:inline-block}.lbi :is(.ch,.tl){display:inline-block;font-style:normal;transition:transform .8s cubic-bezier(.16,.7,.2,1)}.lbi.cur :is(.ch,.tl){transform:translateX(calc(var(--i)*.07em))}
+.lbi .tl{white-space:nowrap}.lbi .c{font-size:12.5px;font-weight:600;color:var(--wait);margin-left:10px;vertical-align:.7em;line-height:1;font-variant-numeric:tabular-nums}.lbi .st{display:inline-grid;margin-left:11px;vertical-align:.08em}.lbi .kb{font-size:11px;margin-left:12px;vertical-align:.28em;opacity:0;transition:opacity .4s}.lbi.cur .kb{opacity:.4}
+.app.lobby :is(.lbw,.lbi):focus-visible{outline:none;box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--accent) 45%,transparent)}
+/* 字幕：居中，贴着输入框上面，位置不动 */
+.lbsub{flex:none;min-height:104px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:7px;padding:12px 0 20px;text-align:center}
+.lbs{display:flex;align-items:center;justify-content:center;gap:10px;font-size:15px;line-height:1.6;letter-spacing:.02em;color:var(--soft);margin:0;max-width:44em;text-wrap:balance}.lbs .lk{margin-left:10px;white-space:nowrap}.lbs .lbsk{display:block;width:190px;height:10px;border-radius:5px;background:var(--hov2);margin:7px 0}
+.lbws{display:flex;flex-wrap:wrap;justify-content:center;gap:2px 6px;max-width:100%}.lbw{display:flex;align-items:center;gap:8px;min-height:34px;padding:0 11px;border-radius:9px;min-width:0;max-width:100%}.lbw .nm{font-size:14px;font-weight:500;letter-spacing:.01em}.lbw .d{font-size:13px;color:var(--wait)}.lbw:is(:hover,:focus-visible){background:var(--mist)}
+/* 本人开始写时，字幕让出来；输入框长高也不会压到它 */
+.lbsub{transition:opacity .3s,visibility .3s}.app.lobby:has(#cap.hh) .lbsub{opacity:0;visibility:hidden}
+@media (prefers-reduced-motion:reduce){.lbi,.lbi .w,.lbi :is(.ch,.tl,.kb),.lbsub{transition:none}}
+/* 进项目时：旧的名单原处隐去，名字单独走 */
+.lbgone{position:absolute;z-index:14;pointer-events:none}.lbgone .lb{height:100%}.lbtitle{position:absolute;z-index:16;pointer-events:none;font-weight:460;line-height:1.35;white-space:nowrap;letter-spacing:.07em;transform-origin:0 0;will-change:transform,opacity}
+/* 找 */
+.lbscrim{position:absolute;inset:0;z-index:60;background:color-mix(in srgb,var(--paper) 62%,transparent);display:flex;justify-content:center;align-items:flex-start;padding:min(15vh,132px) 16px 16px;animation:lbf .16s ease-out}.lbpal{width:min(600px,100%);max-height:min(520px,100%);display:flex;flex-direction:column;background:var(--float);border-radius:18px;box-shadow:var(--pop);overflow:hidden;animation:lbu .22s var(--ease)}
+.lbq{display:flex;align-items:center;gap:12px;padding:0 20px;min-height:60px;flex:none}.lbq svg.i{color:var(--low);width:19px;height:19px}.lbq input{flex:1;min-width:0;border:0;outline:none;background:none;font:inherit;font-size:18px;letter-spacing:-.01em;color:var(--ink)}.lbq input::placeholder{color:var(--low)}
+#lbr{overflow:auto;padding:0 8px 10px}#lbr .gh{margin:8px 12px 3px}#lbr .rw{margin:0;width:100%;padding:6px 12px;min-height:42px;border-radius:11px}#lbr .rw[aria-selected=true]{background:var(--hov)}.lbno{margin:6px 12px 10px;color:var(--low)}
+@keyframes lbf{from{opacity:0}}@keyframes lbu{from{opacity:0;transform:translateY(-8px) scale(.985)}}.still :is(.lbscrim,.lbpal){animation:none}@media (prefers-reduced-motion:reduce){.lbscrim,.lbpal{animation:none}}
+.chip.lbto{cursor:pointer}.chip.lbto svg.i:last-child{width:13px;height:13px;color:var(--low)}
+/* 窄 */
+.app.phone .lbo b,.app.phone.lobby .strip .hidn,.app.phone .lbi .kb{display:none}.app.phone .lbi{grid-template-columns:78px minmax(0,1fr);column-gap:18px;min-height:46px}.app.phone .lbi .w{font-size:12px;letter-spacing:0;line-height:1.35}.app.phone .lbi .nm{font-size:22px}.app.phone .lbi.cur :is(.ch,.tl){transform:none}.app.phone .lbws{flex-direction:column;align-items:center}.app.phone :is(.lbw,.lbfd){min-height:44px;min-width:44px}.app.phone .lbs{flex-wrap:wrap;column-gap:8px}.app.phone .lbs .lk{min-height:44px;margin-left:0}
 /* 118-4 原地滑开 */
 .s4x{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows .3s var(--ease),opacity .22s}.s4x>div{overflow:hidden;min-height:0}.s4.on>.s4x{grid-template-rows:1fr;opacity:1}.still .s4x{transition:none}@media (prefers-reduced-motion:reduce){.s4x{transition:none}}
 /* 118-4 动手前补问：一题一行，左边问题、右边答案是能点的 */

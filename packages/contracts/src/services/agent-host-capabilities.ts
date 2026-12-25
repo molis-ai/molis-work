@@ -17,7 +17,7 @@ import { CHARACTER_TASK_SELECTION_SCHEMA } from "../modules/characters.js";
 import { memoryClassRestrictionsSchema } from "./memory.js";
 import { MEMORY_SCENE_SCHEMA } from "./memory-parts.js";
 import { AGENT_STOP_CATEGORIES, type AgentConversationEnded, type AgentRunRef, type AgentRuntimeDescriptor, type AgentSessionLifecycleView, type AgentSessionRef, type AgentBackgroundTask, type AgentMessageAttachment, type AgentPeopleMessageAction, type AgentPeopleMessageInput, type AgentProjectConversation, type AgentProjectConversationOverlap, type AgentSessionMessage } from "./agent-host-runtime.js";
-import type { AgentSubagentCommand, AgentSubagentConversation, AgentSubagentRequestResult, AgentMcpServerInput, AgentMcpServerView, AgentCheckpoint, AgentRecoveryReport, AgentSubagentView } from "./agent-host-ports.js";
+import type { AgentSubagentCommand, AgentSubagentConversation, AgentSubagentRequestResult, AgentMcpServerInput, AgentMcpServerView, AgentCheckpoint, AgentStepOutcome, AgentRecoveryReport, AgentSubagentView } from "./agent-host-ports.js";
 import type { AgentReviewReceipt, AgentReviewRequest } from "./agent-host-reviews.js";
 import { AGENT_PICK_CHANGED_POLICIES, type AgentCreateSessionInput, type AgentMaterialsCheckRequest, type AgentMaterialsCheckResult, type AgentStartInput } from "./agent-host-start.js";
 
@@ -605,6 +605,12 @@ export const agentHostCapabilities = {
     action: { title: "Read interrupted session state", description: "For interrupted turns in the caller's own session, read pending waits, previous operations and whether the turn can be closed or answered.", kind: "query", effect: "read", ...pluginOnly,
       input_schema: inputSchemaFor<[session: AgentSessionRef]>()({ type: "array", minItems: 1, maxItems: 1, items: [sessionRef], additionalItems: false }), output_schema: recoveryOutput },
   } as ActionDefinition<[session: AgentSessionRef], AgentRecoveryReport>,
+  checkSteps: {
+    capability_id: "agent.session.check-steps", operation: "query",
+    action: { title: "Check steps without a known result", description: "Read what became of the steps of one turn in the caller's own session that ended without a known result, each by its own receipt. Never repeat an operation or close the turn.", kind: "query", effect: "read", ...pluginOnly,
+      input_schema: inputSchemaFor<[session: AgentSessionRef, runId: string]>()({ type: "array", minItems: 2, maxItems: 2, items: [sessionRef, entryId], additionalItems: false }),
+      output_schema: { type: "array", items: { type: "object", required: ["call_id", "outcome"], properties: { call_id: { type: "string" }, outcome: { enum: ["completed", "failed", "not-dispatched", "unknown"] } } } } },
+  } as ActionDefinition<[session: AgentSessionRef, runId: string], AgentStepOutcome[]>,
   recoverRun: {
     capability_id: "agent.session.recover", operation: "command",
     action: { title: "Close an interrupted turn", description: "Mark a turn in the caller's own session as interrupted and close it without repeating its operations.", kind: "operation", effect: "local_write", ...pluginOnly,

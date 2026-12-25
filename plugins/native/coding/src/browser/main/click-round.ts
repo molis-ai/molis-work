@@ -3,7 +3,6 @@ import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { roundRequest } from "../../rounds.js";
 import { sessionTitle } from "../dom.js";
-import { showRoundDetails } from "../../page/timeline.js";
 import { directoryStatus, loadArchivedDirectory, renderDirectory, commitRound } from "./workspace.js";
 import type { ClickRule } from "./helpers.js";
 import { continueRound, currentSelection, recoverAndContinue, startRound } from "./configuration.js";
@@ -14,6 +13,7 @@ import { renderGoalFace } from "./goals.js";
 import { renderMcp } from "./helpers.js";
 import type { Page } from "./page.js";
 import type { RoundSelection } from "./shapes.js";
+import { showRound } from "./board.js";
 import { readCurrent } from "./read.js";
 import { api, sessionPath, status } from "./helpers.js";
 import { leaveSession } from "./select.js";
@@ -175,6 +175,17 @@ async function handleEnvAction(page: Page, target: HTMLButtonElement) {
   }
 }
 
+/** Opens the results panel at the points the session can go back to, on the first of the round's own. */
+function openCheckpoints(page: Page, target: HTMLButtonElement) {
+  const run = page.s.allRuns.find(one => one.ref.run_id === target.dataset.codingRoundRewind), section = page.q("[data-coding-checkpoints]"), fold = section.querySelector("details");
+  if (page.root.dataset.codingResults !== "true") page.q("[data-coding-results-open]").click();
+  if (fold) fold.open = true;
+  section.scrollIntoView({ block: "start" });
+  const ids = new Set((run?.turn_changes ?? []).flatMap(change => change.files.map(file => file.checkpoint_id)));
+  const row = [...section.querySelectorAll<HTMLElement>("[data-coding-rewind]")].find(button => ids.has(button.dataset.codingRewind!));
+  (row ?? section.querySelector<HTMLElement>("summary"))?.focus({ preventScroll: Boolean(!row) });
+}
+
 export const ROUND_CLICKS: readonly ClickRule[] = [
   ["[data-coding-env-action]", handleEnvAction],
   ["[data-skill-pick]", openSkillPick],
@@ -195,11 +206,9 @@ export const ROUND_CLICKS: readonly ClickRule[] = [
     await recoverAndContinue(page, target.dataset.codingRecoverContinue || "");
     target.disabled = false;
   }],
-  // A round's own details open under its line; its footer remembers it, so the next draw of the round leaves them open.
-  ["[data-coding-run-more]", (_page, target) => {
-    const footer = target.closest<HTMLElement>(".coding-run-footer");
-    if (footer) showRoundDetails(footer, footer.dataset.more !== "open");
-  }],
+  // The files as they were before the round wrote them: the points to go back to are in the results panel, each previewed first.
+  ["[data-coding-round-rewind]", openCheckpoints],
+  ["[data-coding-outcome-round]", (page, target) => showRound(page, target.dataset.codingOutcomeRound || "")],
   ["[data-coding-archived]", async (page, target) => {
     target.disabled = true;
     try {

@@ -287,6 +287,7 @@ export const codingManifest: PluginManifest = {
     { route_id: "coding.report-progress", method: "GET", path: "/sessions/:sessionId/runs/:runId/report/progress" },
     { route_id: "coding.record-report-progress", method: "POST", path: "/sessions/:sessionId/runs/:runId/report/progress" },
     { route_id: "coding.recovery", method: "GET", path: "/sessions/:sessionId/recovery" },
+    { route_id: "coding.step-outcomes", method: "GET", path: "/sessions/:sessionId/runs/:runId/outcomes" },
     { route_id: "coding.recover-run", method: "POST", path: "/sessions/:sessionId/runs/:runId/recover" },
     { route_id: "coding.continuation", method: "GET", path: "/sessions/:sessionId/runs/:runId/continuation" },
     { route_id: "coding.change-step", method: "POST", path: "/sessions/:sessionId/steps" },
@@ -352,7 +353,7 @@ export const codingManifest: PluginManifest = {
       }],
     },
     record_row: { selector: "[data-coding-session]", id_dataset: "codingSession" },
-    style_features: ["composer", "subtask-conversation", "command-and-review", "companion-panels", "settings-document", "input-receipts", "interaction", "task-board"],
+    style_features: ["composer", "subtask-conversation", "command-and-review", "companion-panels", "settings-document", "input-receipts", "interaction", "task-board", "conversation-reading"],
     contributions: [CODING_UI_CONTRIBUTION_ID, CODING_SETTINGS_UI_CONTRIBUTION_ID],
     views: [
       // Session changes arrive as notices (the store tells them, plugin.ts). The page reads again itself each time it is shown; on focus

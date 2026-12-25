@@ -2,6 +2,8 @@
 
 状态：用户于 2026-11-10 选定 A；2026-11-11 已在第 27 批实现（`b27/ui-rest`，BCS-01～03 由 `tests/project-arrival.e2e.test.ts` 证明），待隔离实操与本人验收。负责：第 27 批 Codex 统筹，D／工作台搜索。[BL-041（已并入第 27 批验收）](../../../backlog/BL-batch27-acceptance.md) · [搜索原合同](../../../archive/system-search/spec.md#5-合同) · [设计认领](https://github.com/molis-ai/molis-work/issues/1743#issuecomment-6766272137)
 
+> 2026-12-24 起，项目列表按[片尾字幕的排法](../../../../docs/design/whole-product/README.md#project-entry)重做，这里的摆放和快捷键已不再适用：原来的「搜索项目」和「搜索全部内容」合成顶上一处「找」，⌘K 打开它，项目排在前面，里面的内容排在后面。下面的权限、打开和错误处理照旧（BCS-02、BCS-03 的焦点与迟到响应）。
+
 ## 定样与行为
 
 项目列表已有搜索项目和预览，但没有搜索个人内容的入口。预览项目会修改页面显示的项目 ID，这个 ID 只用于预览。无项目的 Home 入口已能查询和核对个人结果，可信作用域由宿主固定。

@@ -75,9 +75,8 @@ export const GALLERY_STYLES = `
   .mw-walkthrough .mw-arrival-demo button { position: absolute; right: 20px; top: 22px; color: var(--muted); background: transparent; border: 0; box-shadow: none; }
   .mw-walkthrough__actions .mw-btn--primary { flex-direction: row-reverse; gap: 12px; padding-inline: 25px; border-radius: 12px; min-height: 42px; }
   .mw-walkthrough .mw-arrival-bar-strip { background: transparent; padding: 0; }
-  .mw-walkthrough .mw-arrival-wide, .mw-walkthrough .mw-arrival-brief { width: min(100%,640px); background: var(--paper); box-shadow: var(--gallery-lift); border-radius: 16px; }
+  .mw-walkthrough .mw-arrival-wide { width: min(100%,640px); background: var(--paper); box-shadow: var(--gallery-lift); border-radius: 16px; }
   .mw-walkthrough .mw-arrival-wide { padding: 14px; }
-  .mw-walkthrough .mw-arrival-brief { max-height: min(540px,52vh); }
 
   /* A live sample occupies the canvas. The adjacent choices draw their own effects. */
   .mw-style-preview { display: grid; grid-template-columns: minmax(0,1fr) minmax(224px,28%); gap: clamp(24px,3.6vw,58px); align-items: center; container-type: inline-size; }
@@ -454,7 +453,7 @@ export function topicNav(chapter: CatalogChapterId, title: string, entries: read
 export function welcomeSteps(say: CatalogSay): string {
   const step = (key: string, i: number) => `<button type="button" data-welcome-step="${i}">${escapeHtml(key)}</button>`;
   return `<div class="mw-walkthrough" data-walkthrough>
-    <nav aria-label="${escapeHtml(say("workbench.catalog-board.gallery.topic-arrival"))}">${[say("workbench.catalog-board.gallery.start"), say("workbench.catalog-board.gallery.materials"), say("workbench.catalog-board.gallery.brief")].map(step).join("")}</nav>
+    <nav aria-label="${escapeHtml(say("workbench.catalog-board.gallery.topic-arrival"))}">${[say("workbench.catalog-board.gallery.start"), say("workbench.catalog-board.gallery.materials")].map(step).join("")}</nav>
     <div class="mw-walkthrough__scene"><p>${escapeHtml(say("workbench.catalog-board.gallery.intro"))}</p><h3>${escapeHtml(say("workbench.catalog-board.gallery.files"))}</h3></div>
     <div class="mw-walkthrough__actions">
       ${renderButton({ label: say("workbench.catalog-board.gallery.back"), variant: "ghost", icon: "chevron-left", attrs: { "data-welcome-back": true } })}

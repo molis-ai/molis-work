@@ -286,8 +286,8 @@ export function renderDirectoryPane(settings: string, references = false): strin
 export { renderProjectHome } from "./project-home.js";
 
 /**
- * The workbench search dialog. `home`: the project list's variant (BL-041), where no project is open, so there is no 「仅本项目」, and
- * ⌘K stays with the project filter, so the field does not offer it. 「全部」 is every open project and the person's own content (BLIND-21).
+ * The workbench search dialog. `home`: the project list's variant (BL-041), where no project is open, so there is no 「仅本项目」 and the
+ * projects themselves are found first. 「全部」 is every open project and the person's own content (BLIND-21).
  */
 export function renderGlobalSearchOverlay({ icon }: Pick<ImmersiveShellPrimitives, "icon">, options: { home?: boolean } = {}): string {
   const label = options.home ? uiText("workbench.immersive-shell.search-everywhere") : uiText("workbench.immersive-shell.search-project");
@@ -299,7 +299,7 @@ export function renderGlobalSearchOverlay({ icon }: Pick<ImmersiveShellPrimitive
   ] })}</div>`;
   return `<dialog class="global-search-dialog" data-global-search-dialog aria-label="${label}">
     <form class="global-search-shell" data-global-search-form>
-      <div class="global-search-field">${icon("search")}<input class="global-search-query" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="global-search-results" data-global-search placeholder="${uiText("workbench.immersive-shell.search")}" aria-label="${label}" autocomplete="off" enterkeyhint="search">${options.home ? "" : "<kbd>⌘K</kbd>"}<button type="button" class="mw-btn mw-btn--ghost mw-btn--icon-only" data-global-search-close aria-label="${uiText("common.control.close")}">${icon("x")}</button></div>
+      <div class="global-search-field">${icon("search")}<input class="global-search-query" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="global-search-results" data-global-search placeholder="${uiText("workbench.immersive-shell.search")}" aria-label="${label}" autocomplete="off" enterkeyhint="search"><kbd>⌘K</kbd><button type="button" class="mw-btn mw-btn--ghost mw-btn--icon-only" data-global-search-close aria-label="${uiText("common.control.close")}">${icon("x")}</button></div>
       ${scopes}
       <p class="global-search-scope" data-global-search-status role="status" aria-live="polite">${options.home ? label : uiText("workbench.immersive-shell.search-all-projects-personal-jump-tool-name")}</p>
       <div id="global-search-results" class="global-search-body" data-global-search-results role="listbox" aria-label="${uiText("workbench.immersive-shell.search-results")}"></div>

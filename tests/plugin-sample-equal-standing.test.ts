@@ -751,9 +751,8 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
   const kinds = await home.web.get<{ kinds: Record<string, string>; glyphs: Record<string, string> }>(`/projects/${project.project_id}/api/assistant/surface-kinds`);
   assert.equal(kinds.kinds[SIGNED_SANDBOX_ID], "sandbox_card");
   assert.equal(kinds.glyphs.sandbox_card, "bookmark");
-  const brief = await home.web.get<{ html: string; summary: { progress_total: number; progress_done: number } }>(`/api/projects/${project.project_id}/brief`);
-  assert.ok(brief.summary.progress_total >= 1);
-  assert.equal(brief.summary.progress_done, 0);
+  const brief = await home.web.get<{ html: string; summary: { partial: boolean } }>(`/api/projects/${project.project_id}/brief`);
+  assert.equal(brief.summary.partial, false);
   assert.match(brief.html, /Sandbox card/, "PSD-03 M2: the project brief renders the signed package's progress item");
 
   // 1. placement_relation: all 5 roles projected & live inside sandbox.

@@ -1,7 +1,7 @@
 import { hostErrors } from "@molis-ai/molis-work-host-base";
 import type { SessionBoardPort } from "@molis-ai/molis-work-service-sessions";
 import type { AgentHostComposition } from "./agent-host-composition.js";
-import { executorProviders } from "./assistant/assistant-executor.js";
+import { executorProviders } from "./work-executor.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { LOCAL_OWNER_PERMISSIONS, bindLocalWebActions } from "./local-web-actions.js";
 import type { HostPersonEntry } from "./project-host-ports.js";

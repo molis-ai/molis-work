@@ -49,6 +49,8 @@ function readable(document: AgentReviewDocument, change?: ReviewTextChange | nul
       && (document.grants === undefined || typeof document.grants.network === "boolean" && Array.isArray(document.grants.paths)
         && document.grants.paths.every(grant => typeof grant.path === "string" && (grant.access === "read" || grant.access === "write")));
     case "tool-operation": return isReviewWords(document.summary_text) && Array.isArray(document.fields) && document.fields.every(toolField)
+      && (document.folders === undefined || Array.isArray(document.folders?.items) && document.folders.items.every(item => item && typeof item.workspace_id === "string" && typeof item.name === "string")
+        && document.folders.items.some(item => item.workspace_id === document.folders!.chosen))
       && (document.plugin_review === undefined || Boolean(document.plugin_review && typeof document.plugin_review.kind === "string"
         && typeof document.plugin_review.title === "string" && Array.isArray(document.plugin_review.fields)
         && document.plugin_review.fields.every(field => field && typeof field.label === "string" && typeof field.value === "string")));

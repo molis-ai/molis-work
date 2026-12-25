@@ -14,7 +14,7 @@ import { advanceReadCheckGeneration } from "@molis-ai/molis-work-plugin-runtime"
 import { LocalSqliteStorage, assertStorageOwner, bindDatabaseSpace, ensureStorageSpace, releaseHeldHomeSqlite, retainStorageOwner, type SqliteDatabase, type StorageOwner } from "@molis-ai/molis-work-storage";
 import { withoutReplicaEcho } from "@molis-ai/molis-work-sync-journal";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
-import { invalidateExecutorOffers } from "./assistant/assistant-executor.js";
+import { invalidateExecutorOffers } from "./work-executor.js";
 import { catalogErrors, createCatalogCommit, type CatalogCommit, type CreateMolisWorkProjectInput } from "./catalog-lookup.js";
 import { assertCurrentCatalog, assertOwnedCatalog, initializeCatalog, preflightProjectCatalog, projectCatalogJournal, projectPluginRequirements } from "./catalog-schema.js";
 import { createModelSecretPort, ModelProviderStore, modelProvidersChanged } from "@molis-ai/molis-work-service-models";

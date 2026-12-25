@@ -15,7 +15,7 @@ import { sessionTitleFor, codingErrors, codingText } from "./words.js";
 import type { CodingSessionRecord } from "./store.js";
 import type { PluginRouteBinding, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, isTerminalAgentPhase, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { GIT_ACTIONS, gitAnswers, type WriterIntegrationResult } from "./executor.js";
+import { GIT_ACTIONS, gitAnswers, type WriterIntegrationResult } from "./git-actions.js";
 import type { CodingChangeSet } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { compareTexts } from "@molis-ai/molis-work-plugin-sdk";
 

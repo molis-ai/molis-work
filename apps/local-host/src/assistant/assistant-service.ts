@@ -19,7 +19,7 @@ import type { AgentBoardChange, AgentBoardChangeResult, AgentBoardStepWork, Agen
 import { ACCEPTANCE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { ACTION_ERROR_TEXT_KEYS, ActionError, PERSONAL_SPACE_PROJECT_ID, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { WebLocale } from "../web-locale.js";
-import { AssistantDelegations, conversationOf } from "./assistant-delegation.js";
+import { AssistantDelegations } from "./assistant-delegation.js";
 import { AssistantOffers } from "./assistant-offers.js";
 import type { AssistantChanges, AssistantCharacterRef, AssistantContextSnapshot, AssistantControl, AssistantHeldDraft, AssistantTakeBack, AssistantRecovery, AssistantRoundsPage, AssistantSendInput, AssistantSendResult, AssistantWork, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { adoptSession } from "./assistant-executor.js";
@@ -394,10 +394,7 @@ function wireAssistantCollaborators(
   };
   const sdkReturn: AssistantSdkSubtasks["returnGuard"] = (...args) => service.sdkSubtasks.returnGuard(...args);
   const continuations: AssistantContinuations = new AssistantContinuations({ store, actorId, sdkReturn,
-    delegation: (work, run, phase) => {
-      delegations.slots.phase(work.work_id, run, phase);
-      if (phase === "awaiting-input") delegations.dispatches.returns.asked(conversationOf(work));
-    },
+    delegation: (work, run, phase) => delegations.phase(work, run, phase),
     queued: id => delegations.slots.waiting(id), waitsForTurn: work => delegations.waitsForTurn(work),
     unconfirmed: id => !delegations.slots.waiting(id) && !delegations.slots.reserved(id),
     host: () => ports.host(),
@@ -431,6 +428,7 @@ function wireAssistantCollaborators(
     prepare: (work, current) => service.dispatcher.prepareDelegation(work, current),
     answer: (...args) => service.outcomes.answer(...args), remembering: work => service.memory.remembering(work),
     subtaskReports: { read: (...args) => service.subtaskReports.read(...args), kick: id => service.subtaskReports.kick(id), attach: () => service.subtaskReports.attach() }, host: () => ports.host(), ...(ports.characters ? { characters: project => ports.characters!(project) } : {}),
+    ...(ports.takers ? { takers: ports.takers } : {}), watch: (work, run) => continuations.watch(work, run),
     stateOf: (host, work, inspectActual) => service.reads.stateFor(host, work, inspectActual), latestRun: (host, work) => service.reads.latestRun(host, work), chooseCharacter: (work, choice, assertCurrent) => chooseCharacter(store, actorId, ports.characters, work, choice, assertCurrent),
     replyOf: async (work, attempt) => {
       const round = (await service.reads.assistantPart(work)).rounds.find(one => one.run_id === attempt);
@@ -455,7 +453,7 @@ function wireAssistantCollaborators(
       const release = () => { if (!handed) store.requests.releaseRequest(actorId, request); };
       signal.addEventListener("abort", release, { once: true });
       try {
-        const result = await hostStarted(() => service.dispatcher.dispatch(work, event.brief, materialsList, null, undefined, "assistant", stillCurrent, undefined, undefined, { byHost: true, event, handed: () => { handed = true; } }));
+        const result = await hostStarted(() => service.dispatcher.dispatch(work, event.brief, materialsList, null, undefined, "assistant", stillCurrent, undefined, undefined, { byHost: true, event, handed: () => { handed = true; }, unsent: () => { handed = false; } }));
         if (!signal.aborted) store.requests.finishRequest(actorId, request, result);
         return result;
       } catch (error) {

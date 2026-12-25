@@ -1,11 +1,11 @@
 {
-  "revision": "424380c9c2d96df8e98fa69d6a16094b7b2efd15",
-  "generatedAt": "2026-12-25T02:44:09Z",
+  "revision": "94470d8acfefae04dfb9ae81b60cedf4ab02b96c",
+  "generatedAt": "2026-12-25T02:59:31Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 6,
-    "next": 6,
-    "ready": 2,
+    "active": 5,
+    "next": 5,
+    "ready": 3,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -15,7 +15,6 @@
       "114-1",
       "116-3",
       "122-2",
-      "124-6",
       "125-5",
       "134-5"
     ],
@@ -23,13 +22,13 @@
       "114-2",
       "116-4",
       "121-2",
-      "124-7",
       "132-6",
       "134-6"
     ],
     "ready": [
       "115-2A",
-      "124-8"
+      "124-8",
+      "124-7"
     ],
     "design": [],
     "check": [],
@@ -7293,19 +7292,17 @@
       "batch": "124",
       "title": "资料变化后重看受影响的知识结论",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "待评审",
+      "status": "已合入",
+      "progressText": "已合入",
       "condition": "",
-      "group": "active",
+      "group": "merged",
       "prs": [
         "3982"
       ],
-      "openPrs": [
-        "3982"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#3982 lane/124-6-recheck-and-convert",
+      "who": "",
+      "note": "知识库「要重看」、信息流转目标走平台转换并加「转成别的…」、目标提案放宽。跨插件反查随 123-5。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7328,6 +7325,25 @@
       "parts": [],
       "who": "",
       "note": "只交 ① 分路；② 逐条做、③ 定时开始、④ 一变就跑还没做；交了 ① 分路、② 逐条做；③ 定时开始、④ 一变就跑还没做",
+      "waiting": [],
+      "partial": [],
+      "externalPrereqs": []
+    },
+    "124-7": {
+      "code": "124-7",
+      "anchor": "batch-124-item-7",
+      "batch": "124",
+      "title": "连接与资料整体验收",
+      "kind": "验收运维",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "可开始",
+      "group": "ready",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8335,27 +8351,6 @@
       "partial": [],
       "externalPrereqs": []
     },
-    "124-7": {
-      "code": "124-7",
-      "anchor": "batch-124-item-7",
-      "batch": "124",
-      "title": "连接与资料整体验收",
-      "kind": "验收运维",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 124-6",
-      "group": "next",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "124-6"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
     "132-6": {
       "code": "132-6",
       "anchor": "batch-132-item-6",
@@ -8986,7 +8981,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/424380c9c2d96df8e98fa69d6a16094b7b2efd15/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/94470d8acfefae04dfb9ae81b60cedf4ab02b96c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -9459,7 +9454,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、73-B 等 57 项",
+      "condition": "等 57、73-B 等 56 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9518,7 +9513,6 @@
         "122-2",
         "122-3",
         "122-4",
-        "124-6",
         "124-8",
         "124-7",
         "125-5",
@@ -10151,6 +10145,10 @@
     {
       "number": 4028,
       "title": "「＋」菜单不再自己关上；五份不稳的用例查清修好"
+    },
+    {
+      "number": 4029,
+      "title": "124-8 · 派出去的活一直算在交办的那件工作名下，排队的不再拿错"
     }
   ]
 }

@@ -542,32 +542,15 @@ test("CUI-21/22: a parked child can take its original answer after restarting, w
   assert.equal(called.child, 2);
 });
 
-// The card is read after the conversation has been drawn at its end. The person sees what is asked and the answer, both on opening the conversation and while following it.
-test("an SDK child's approval card is given the room to stand whole, under what was decided before, and leaves a reader who went back in place", { timeout: 120_000 }, async t => {
+/** A project page on the conversation that was sent NOTES_PARENT, where writing a note waits for approval. */
+async function openNotes(t: TestContext, answer: (body: ModelWire, write: (text: string) => { name: string; input: unknown }) => Response | Promise<Response>) {
   const providerId = "3f0c7a52-41f6-4d0b-9f3f-2b1f6f0f7c11";
   const saveNote: ActionDefinition = { capability_id: "fixture.notes.write", operation: "command", action: { title: "写笔记", description: "保存一条笔记", kind: "operation", effect: "local_write",
     scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { text: { type: "string", title: "内容" } }, required: ["text"] } } };
-  const story = (name: string) => Array.from({ length: 30 }, (_, line) => `${name}第 ${line + 1} 段核对说明。`).join("\n\n");
-  const steps = ["第一条", "第二条", "第三条"], third = Promise.withResolvers<void>();
-  let sent = false, asked = 0;
-  t.after(() => third.resolve());
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, prepareHome: async home => {
-    await recordingTextModel(t, home, async body => {
-      const words = userTexts(body).join("\n");
-      if (userTexts(body)[0]?.includes("SAVE_THE_NOTES")) {
-        const text = steps[asked++];
-        if (asked === 3) await third.promise;
-        return text ? reply([undefined, { name: "change-capability", input: { capability_id: saveNote.capability_id, provider_id: providerId, input: { text } } }], story(text)) : reply(undefined, "三条笔记都处理完了。");
-      }
-      if (!sent && words.includes("NOTES_PARENT")) {
-        sent = true;
-        return reply({ name: "delegate-work", input: { subagent: { instruction: "SAVE_THE_NOTES", background: true, idempotencyKey: "notes" } } });
-      }
-      return reply(undefined, "已安排记笔记。");
-    });
-  } });
+  const write = (text: string) => ({ name: "change-capability", input: { capability_id: saveNote.capability_id, provider_id: providerId, input: { text } } });
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, prepareHome: async home => { await recordingTextModel(t, home, async body => answer(body, write)); } });
   if (!browser) return;
-  const { evaluate, waitFor, click, command, sessionId, localHost, projectId, databasePath } = browser;
+  const { evaluate, waitFor, command, sessionId, localHost, projectId, databasePath } = browser;
   assert.ok(localHost && projectId);
   localHost.actionRegistry(molisWorkHostProjectReference({ projectId, databasePath })).registerProvider({ provider: { provider_id: providerId, kind: "plugin", title: "笔记" },
     definitions: [saveNote], handlers: [{ ...saveNote, handle: () => ({ saved: true }) }] });
@@ -579,7 +562,31 @@ test("an SDK child's approval card is given the room to stand whole, under what 
     text:"NOTES_PARENT",scope:${JSON.stringify(projectId)},request_id:crypto.randomUUID()})}).then(r=>r.json())`);
   assert.ok(work);
   await evaluate(`document.dispatchEvent(new CustomEvent("molis:assistant-open",{detail:{work_id:${JSON.stringify(work.work_id)}}}))`);
-  const queue = localHost.ensureAgentService(browser.homeDirectory, () => { throw new Error("The web composition owns the Agent service"); }).agentHost.reviews;
+  const height = () => evaluate<number>("document.querySelector('.assistant-panel').offsetHeight");
+  return { ...browser, localHost, projectId, work, height, row: ".assistant-board button.mw-task-line:not([data-board-group])" };
+}
+
+// The card is read after the conversation has been drawn at its end. The person sees what is asked and the answer, both on opening the conversation and while following it.
+test("an SDK child's approval card is given the room to stand whole, under what was decided before, and leaves a reader who went back in place", { timeout: 120_000 }, async t => {
+  const story = (name: string) => Array.from({ length: 30 }, (_, line) => `${name}第 ${line + 1} 段核对说明。`).join("\n\n");
+  const steps = ["第一条", "第二条", "第三条"], third = Promise.withResolvers<void>();
+  let sent = false, asked = 0;
+  t.after(() => third.resolve());
+  const page = await openNotes(t, async (body, write) => {
+    if (userTexts(body)[0]?.includes("SAVE_THE_NOTES")) {
+      const text = steps[asked++];
+      if (asked === 3) await third.promise;
+      return text ? reply([undefined, write(text)], story(text)) : reply(undefined, "三条笔记都处理完了。");
+    }
+    if (!sent && userTexts(body).join().includes("NOTES_PARENT")) {
+      sent = true;
+      return reply({ name: "delegate-work", input: { subagent: { instruction: "SAVE_THE_NOTES", background: true, idempotencyKey: "notes" } } });
+    }
+    return reply(undefined, "已安排记笔记。");
+  });
+  if (!page) return;
+  const { evaluate, waitFor, click, command, sessionId, localHost, projectId, work, height, row } = page;
+  const queue = localHost.ensureAgentService(page.homeDirectory, () => { throw new Error("The web composition owns the Agent service"); }).agentHost.reviews;
   const waiting = (count: number) => t.waitFor(() => {
     // The parent's own proposal to hand the notes over is not what this test is about.
     for (const review of queue.list(projectId, "pending")) if (review.run?.session_id === work.session_id) void queue.respond({ review_id: review.review_id, version: review.reference.version, actor_id: "web-user", decision: "approve" }).catch(() => undefined);
@@ -595,27 +602,46 @@ test("an SDK child's approval card is given the room to stand whole, under what 
     const card = `document.querySelector('${list}[data-agent-review-item="${id}"]')`;
     try {
       // The panel makes room for the whole of it. Where the window has none, it stands with its head at the top, never with only its foot in view.
-      await waitFor(`(() => { const card=${card}, approve=card?.querySelector("[data-deck-choice=approve]"), at=approve?.getBoundingClientRect(), own=${thread}?.getBoundingClientRect(), sheet=card?.closest("[data-deck-sheet]")?.getBoundingClientRect();
-        return Boolean(at) && sheet.top >= own.top - 1 && sheet.bottom <= own.bottom === ${whole} && approve.contains(document.elementFromPoint(at.x+at.width/2,at.y+at.height/2)); })()`, 15_000);
+      await waitFor(`(() => { const card=${card}, approve=card?.querySelector("[data-deck-choice=approve]"), at=approve?.getBoundingClientRect(), own=${thread}?.getBoundingClientRect(), all=card?.closest("${whole ? "[data-agent-review-deck]" : "[data-deck-sheet]"}")?.getBoundingClientRect();
+        return Boolean(at) && all.top >= own.top - 1 && all.bottom <= own.bottom === ${whole} && approve.contains(document.elementFromPoint(at.x+at.width/2,at.y+at.height/2)); })()`, 15_000);
     } catch (error) { t.diagnostic(JSON.stringify(await shown())); throw error; }
     assert.equal(await evaluate(`Math.max(...[...document.querySelectorAll("${list}")].map(card=>card.getBoundingClientRect().bottom)) === ${card}.getBoundingClientRect().bottom`), true, "nothing stands under the card that waits");
   };
   const decide = (review: { review_id: string; reference: { version: string } }) => queue.respond({ review_id: review.review_id, version: review.reference.version, actor_id: "web-user", decision: "approve" });
 
-  const height = () => evaluate<number>("document.querySelector('.assistant-panel').offsetHeight");
+  // Where the answer to a card stands on the screen, frame by frame from the first one it is drawn in: the room is there by then, and nothing moves under someone about to press.
+  const watch = (id: string) => evaluate(`(() => { const run=window.__watch={ tops:[] }; (function look() { if (window.__watch !== run) return;
+    const approve=document.querySelector('${list}[data-agent-review-item="${id}"] [data-deck-choice=approve]'); if (approve?.getClientRects().length) run.tops.push(Math.round(approve.getBoundingClientRect().top)); requestAnimationFrame(look); })(); })()`);
+  const still = async () => {
+    await waitFor("window.__watch.tops.length > 30", 15_000);
+    const tops = await evaluate<number[]>("window.__watch.tops");
+    // It is drawn, and brought into view in the next frame.
+    assert.ok(Math.max(...tops.slice(2)) - Math.min(...tops.slice(2)) <= 1, tops.join(" "));
+  };
 
   const first = await waiting(1);
-  const row = ".assistant-board button.mw-task-line:not([data-board-group])";
   await waitFor(`document.querySelector("${row}")?.offsetWidth > 0`, 15_000);
+  await watch(first.review_id);
   await click(row);
   await seen(first.review_id);
+  await still();
   const grown = await height();
   assert.equal(await evaluate(`${thread}.scrollTop > 0`), true, "the conversation is longer than its place");
-  const at = await evaluate<{ x: number; y: number }>(`(() => { const box=${thread}.getBoundingClientRect(); return {x:box.x+box.width/2,y:box.y+box.height/2}; })()`);
   // The wheel's own scroll has come to rest before the place is read.
   const rest = () => evaluate<number>(`new Promise(done => { const thread=${thread}; let last=-1, still=0;
     (function look() { still = thread.scrollTop === last ? still+1 : 0; last = thread.scrollTop; if (still > 10) done(last); else requestAnimationFrame(look); })(); })`);
-  const wheel = async (deltaY: number) => { await command("Input.dispatchMouseEvent", { type: "mouseWheel", ...at, deltaX: 0, deltaY }, sessionId); return rest(); };
+  const wheel = async (deltaY: number) => {
+    const at = await evaluate<{ x: number; y: number }>(`(() => { const box=${thread}.getBoundingClientRect(); return {x:box.x+box.width/2,y:box.y+box.height/2}; })()`);
+    await command("Input.dispatchMouseEvent", { type: "mouseWheel", ...at, deltaX: 0, deltaY }, sessionId);
+    return rest();
+  };
+  const windowHeight = (value: number) => command("Emulation.setDeviceMetricsOverride", { width: 1440, height: value, deviceScaleFactor: 1, mobile: false }, sessionId);
+
+  // A window with room for two thirds of the card gives what it has, and the card stands in it from its head.
+  await windowHeight(await evaluate(`(() => { const panel=document.querySelector(".assistant-panel");
+    return Math.round(innerHeight - parseFloat(getComputedStyle(panel).maxHeight) + panel.offsetHeight - ${thread}.clientHeight + document.querySelector("${list}").closest("[data-deck-sheet]").offsetHeight * 2 / 3); })()`));
+  await seen(first.review_id, false);
+  assert.equal(await evaluate("document.querySelector('.assistant-panel').getBoundingClientRect().top >= 0"), true);
   // A line above the card that goes takes the card with it only until the next thing drawn.
   const head = await rest();
   await evaluate(`(() => { const line=document.createElement("p"); line.id="line-above"; line.style.minHeight="40px"; ${thread}.prepend(line); window.molisFollow(${thread}).pin(); })()`);
@@ -627,6 +653,8 @@ test("an SDK child's approval card is given the room to stand whole, under what 
   assert.ok(foot > head);
   await evaluate(`window.molisFollow(${thread}).pin()`);
   assert.equal(await rest(), foot);
+  await windowHeight(960);
+  await seen(first.review_id);
   await decide(first);
   const second = await waiting(2);
   await seen(second.review_id);
@@ -651,8 +679,40 @@ test("an SDK child's approval card is given the room to stand whole, under what 
   assert.equal(await evaluate(`${thread}.dataset.follow`), "following");
   await seen(last.review_id);
   assert.ok(await height() > usual);
-  // A window too short for the whole card gives what it has.
-  await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 620, deviceScaleFactor: 1, mobile: false }, sessionId);
-  await seen(last.review_id, false);
-  assert.equal(await evaluate("document.querySelector('.assistant-panel').getBoundingClientRect().top >= 0"), true);
+});
+
+test("a card waiting in the conversation itself stands whole with the words under it, and its room goes with it", { timeout: 90_000 }, async t => {
+  let turns = 0; const ready = Promise.withResolvers<void>();
+  t.after(() => ready.resolve());
+  const page = await openNotes(t, async (body, write) => {
+    if (userTexts(body)[0]?.includes("LOOK_FIRST")) return reply(undefined, "都看过了。");
+    if (!userTexts(body).join().includes("NOTES_PARENT")) return reply(undefined, "好。");
+    if (++turns === 1) return reply({ name: "delegate-work", input: { subagent: { instruction: "LOOK_FIRST", background: true, idempotencyKey: "look" } } });
+    if (turns > 2) return reply(undefined, "写好了。");
+    await ready.promise;
+    return reply([undefined, write("要点一条，写得很长。".repeat(60))], "我来帮你写这条笔记。");
+  });
+  if (!page) return;
+  const { evaluate, waitFor, click, height, row } = page;
+  const talk = "document.querySelector('[data-assistant-thread]')", card = "[data-assistant-thread] .assistant-card--review[data-review]";
+  const whole = `(() => { const card=document.querySelector("${card}")?.getBoundingClientRect(), own=${talk}.getBoundingClientRect(); return card?.height > 0 && card.top >= own.top - 1 && card.bottom <= own.bottom; })()`;
+  await waitFor(`document.querySelector("${row}")?.offsetWidth > 0`, 30_000);
+  const usual = await height();
+  ready.resolve();
+  await waitFor(whole, 20_000);
+  const tall = await height();
+  assert.ok(tall > usual, `${tall} > ${usual}`);
+  assert.equal(await evaluate(`${talk}.innerText.includes("我来帮你写这条笔记。") && ${talk}.scrollHeight - ${talk}.clientHeight - ${talk}.scrollTop < 2`), true, "the words that came with it are in view too");
+  // Nothing waits in the task's own conversation: it is as high as ever, and the room is there again on the way back.
+  await click(row);
+  await waitFor(`document.querySelector(".assistant-task-record [data-subtask-thread]")?.innerText.includes("都看过了。")`, 15_000);
+  assert.ok(await height() < tall);
+  await click("[data-record-home]");
+  await waitFor(whole, 15_000);
+  // Taken to it by the step above the input, which is no longer following the newest, and answering it there.
+  await click("[data-ix-step-id^='review:']");
+  await waitFor(`${whole} && ${talk}.dataset.follow === "detached"`, 15_000);
+  await click(`${card} [data-assistant-decision=approve]`);
+  await waitFor(`!document.querySelector("${card}")`, 15_000);
+  await waitFor(`document.querySelector(".assistant-panel").offsetHeight < ${tall}`, 15_000);
 });

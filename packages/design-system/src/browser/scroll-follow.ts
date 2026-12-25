@@ -178,8 +178,8 @@ function molisFollow(scroller: HTMLElement, options: { onChange?: (state: State)
         || Boolean(navigator.webdriver);
       const animate = state === DETACHED && !still;
       follower.resume();
-      scroller.scrollTo({ top: landing(), behavior: animate ? "smooth" : "instant" });
-      landed = scroller.scrollTop;
+      landed = landing();
+      scroller.scrollTo({ top: landed, behavior: animate ? "smooth" : "instant" });
     },
     resume() { lastInput = -Infinity; set(FOLLOWING); },
     restore(place) {

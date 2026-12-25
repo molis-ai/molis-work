@@ -315,7 +315,8 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
     openSession(open, title, project) { if (host.openBeside && session.project?.id === project) { if (display.presentation?.on || !layout.spacious()) setPanel(false); host.openBeside(open.surface, open.id, title); } else conversation.openOnItsPage(open, title, project); } };
   page.root.hidden = true; thread.after(page.root); compose.after(page.input);
   const children = createSubtaskEntry({ readText, side, reviews, permissions, island, host, showError, page, base: () => { const work = getWork(); return work ? inPartition(work.scope.project_id, "/api/assistant") : host.route("/api/assistant"); } });
-  const stripPanel = createStrip({ handback, kit, readText, when, conversation, thread, island, getWork, display, session, isLive, panel, layout, WAITING, workLabel, ringState });
+  const cardRoom = roomForCard(panel, lifetime.signal);
+  const stripPanel = createStrip({ arrive: cardRoom.arrive, handback, kit, readText, when, conversation, thread, island, getWork, display, session, isLive, panel, layout, WAITING, workLabel, ringState });
   const records = taskRecords({ api, endTerminal: () => { void terminal.end(); }, island, panel, thread, say: readText, signal: lifetime.signal, session, host, workKind: WORK_KIND, subtasks: children, jump: stripPanel.jumpTo, release: reading.read, earlier: () => renderer.earlierPage(), paint: () => board.draw(), show: () => { setPanel(true); if (!layout.spacious()) { display.drawerOpen = false; layout.paintLayout(); } } });
   const board = taskBoard({ source: task => receipts.source(thread, task), api, terminal, island, panel, thread, side, host, session, layout, records, say: readText, retry: follower.refresh, signal: lifetime.signal });
   const subtasks = { ...children, openSubtask: records.openChild };
@@ -380,7 +381,6 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   island.querySelectorAll<HTMLButtonElement>("[data-assistant-control]").forEach((btnEl) => btnEl.addEventListener("click", async () => { btnEl.disabled = true; await control(btnEl.dataset.assistantControl!, btnEl.hasAttribute("data-keep-connections") ? { keep_connections: true } : {}); btnEl.disabled = false; }));
   nodes.newButton?.addEventListener("click", () => { heading.startNew(); input.focus(); });
   const observers = createIslandObservers(nodes, lifetime.signal, { layout: () => layout.paintLayout(), drawBoard: () => board.draw(), paintMats: () => materials.paintMats(), clearObjects: () => renderer.clearObjects(), setWorks, setDetails: open => info.setDetails(open), restoreList, showReading: () => reading.show(), ensureExecutors: () => { void choices.ensureExecutors(); }, updateEventCard: () => heading.updateEventCard(), drawHead: () => heading.drawHead(), paintJump: () => heading.paintJump(), isSpacious: () => layout.spacious(), isSideOpen: () => layout.sideOpen(), setSide: open => layout.setSide(open), setDrawer: open => { display.drawerOpen = open; }, isMax: () => Boolean(display.presentation?.on) });
-  roomForCard(panel, lifetime.signal);
   renderer.render(); layout.paintLayout(); observers.repaintMaterials(); void choices.ensureExecutors();
   const requested = requestedWork();
   queueMicrotask(() => {

@@ -224,6 +224,35 @@ test("UIC-07: changing a source query invalidates its answer before the next deb
   assert.deepEqual(result, { aborted: true, picks: 0 });
 });
 
+test("a source list that arrives while a row of ＋ is pressed waits for the press, which still opens the row it began on", { timeout: 120_000 }, async (t) => {
+  const c = await open(t);
+  if (!c) return;
+  await c.mountPlain();
+  await c.page.click("[data-composer-add]");
+  await c.page.wait("document.querySelector('[data-composer-source]')");
+  await c.page.click("[data-composer-add]");
+  await c.page.wait("!document.querySelector('[data-composer-source]')");
+  // The next opening shows the list read last, while its own read is held.
+  await c.page.evaluate(`(() => {
+    const request = window.molisWorkRequest;
+    window.molisWorkRequest = async (url, input) => {
+      const found = await request(url, input);
+      if (!url.endsWith("/api/composer/sources")) return found;
+      await new Promise(resolve => { globalThis.sourcesArrive = resolve; });
+      return { sources: [{ ...found.sources[0], title: "新来源" }, ...found.sources] };
+    };
+  })()`);
+  await c.page.click("[data-composer-add]");
+  await c.page.wait("document.querySelector('[data-composer-source]') && typeof globalThis.sourcesArrive === 'function'");
+  const at = await c.page.evaluate<{ x: number; y: number }>("(() => { const row = document.querySelector('[data-composer-source]').getBoundingClientRect(); return { x: row.x + row.width / 2, y: row.y + row.height / 2 }; })()");
+  const mouse = (type: string) => c.page.command("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
+  await mouse("mouseMoved"); await mouse("mousePressed");
+  await c.page.evaluate("(async () => { globalThis.sourcesArrive(); await new Promise(resolve => setTimeout(resolve, 100)); })()");
+  await mouse("mouseReleased");
+  await c.page.wait("document.querySelector('[data-composer-query]')", 5_000);
+  assert.doesNotMatch(await c.page.evaluate<string>("document.querySelector('[data-composer-query]').closest('[data-compose-menu]').textContent"), /新来源/);
+});
+
 test("UIV-15: unreadable indices identify the sent attachments after rows change while sending", { timeout: 120_000 }, async (t) => {
   const c = await open(t);
   if (!c) return;

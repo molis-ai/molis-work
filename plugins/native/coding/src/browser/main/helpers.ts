@@ -9,7 +9,6 @@ import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import type { InteractionClient, InteractionClientHost } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { UiPageDrafts, UiPageInstructionSettings, UiPageReturns, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ReceiptActions } from "../input-receipts.js";
-import type { createCodingTurnChanges } from "../../page/turn-changes-client.js";
 
 /** The name a session's unsent draft is kept under in this browser. */
 export function draftKey(page: Page, id: string): string {
@@ -491,17 +490,6 @@ export interface CodingHost extends Pick<UiPluginClientHost, "onRefresh" | "show
   readonly returns: UiPageReturns;
   /** The directory column's face was chosen; the embedded Git shows its changes under the files face. */
   onDirectoryFace?(face: string): void;
-}
-
-// Merged from browser/main/boundary.ts
-type ChangesNode = Parameters<ReturnType<typeof createCodingTurnChanges>["place"]>[0];
-
-export const changesBlock = (node: HTMLElement): ChangesNode => node as ChangesNode;
-
-/** The row the turn-changes script made: a real element, as it makes it with `document.createElement`. */
-export function changesRow(node: ChangesNode): HTMLElement {
-  if (!(node instanceof HTMLElement)) throw new Error("The turn changes row is not an element");
-  return node;
 }
 
 // Merged from browser/main/answered.ts

@@ -68,9 +68,9 @@ test("129-2 Coding reopens a saved session and returns from its child conversati
     assert.equal(await frame.evaluate(`window.firstSession === document.querySelector(${JSON.stringify(link)})`), true,
       "the first full directory refresh must preserve the row the person clicked");
     // The way to a subtask's conversation is among the round's steps, under its step.
-    const open = "[data-coding-handed] [data-coding-child-conversation]";
+    const open = "[data-coding-process] [data-coding-child-conversation]";
     await frame.waitFor(`Boolean(document.querySelector('${open}'))`, 30_000);
-    await frame.click("[data-coding-activity] > summary", 1, "center", 30_000);
+    await frame.click("[data-coding-process] summary", 1, "center", 30_000);
     await frame.waitFor(`document.querySelector('${open}').checkVisibility()`, 30_000);
     const id = await frame.evaluate<string>(`document.querySelector('${open}').dataset.codingChildConversation`);
     const child = await home.call<AgentSubagentConversation>(project, sessionPath + "/runs/" + ref.run_id + "/subagents/" + encodeURIComponent(id) + "/conversation");

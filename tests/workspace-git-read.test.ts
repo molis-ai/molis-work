@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 import { mkdtemp, mkdir, writeFile, readFile, rm, symlink, stat, realpath, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { readStatusOrDiff, type WorkspaceGitQuery } from "@molis-ai/molis-work-plugin-git";
+import { readCommits, readStatusOrDiff, type WorkspaceGitQuery } from "@molis-ai/molis-work-plugin-git";
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import { testReadContext, testVcs } from "./fixtures/test-vcs.js";
 const exec = promisify(execFile);
@@ -116,4 +116,45 @@ test("Git reads support unborn/detached heads and report merge conflicts without
     const detached = await readWorkspaceGit({ workspace_id: "w", kind: "status" }, workspaces);
     assert.equal(detached.outcome, "status"); if (detached.outcome === "status") { assert.match(detached.porcelain, /HEAD \(no branch\)/); assert.ok(detached.head_commit); }
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+// 134-5: what a round's branch gained while the round ran. A separate worktree's branch grows round by round, so the count starts at the commit
+// it stood at when the round began, never at the commit the worktree was made from.
+test("Git counts what a branch gained since a commit of its own, in the folder and in a separate worktree, and says nothing it cannot", async () => {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), "git-read-commits-"))), tree = root + "-tree", folders = { w: root };
+  const git = (cwd: string, ...args: string[]) => exec("git", args, { cwd }), at = async (cwd: string) => (await git(cwd, "rev-parse", "HEAD")).stdout.trim();
+  const commit = async (cwd: string, subject: string) => { await writeFile(path.join(cwd, "a.txt"), subject); await git(cwd, "add", "."); await git(cwd, "commit", "-m", subject); return at(cwd); };
+  const read = async (more: { branch?: string; since?: string } = {}) => { const vcs = testVcs({ folders }); try { return await readCommits(testReadContext(vcs, folders), { workspace_id: "w", kind: "commits", ...more }); } finally { vcs.close(); } };
+  try {
+    await git(root, "init", "-b", "main"); await git(root, "config", "user.name", "Fixture"); await git(root, "config", "user.email", "fixture@example.invalid");
+    assert.deepEqual(await read(), { outcome: "commits", branch: "main", head_commit: null }, "a branch with no commit yet");
+    const base = await commit(root, "base");
+    assert.deepEqual(await read({ since: base }), { outcome: "commits", branch: "main", head_commit: base, gained: { count: 0, commits: [] } });
+    // Two rounds in a separate worktree, one commit each: each gained one.
+    await git(root, "worktree", "add", "-b", "molis/tree", tree);
+    const first = await commit(tree, "第一轮: 修 <草稿>"), second = await commit(tree, "第二轮");
+    assert.deepEqual(await read({ branch: "molis/tree", since: first }), { outcome: "commits", branch: "molis/tree", head_commit: second, gained: { count: 1, commits: [{ commit: second, subject: "第二轮" }] } });
+    assert.deepEqual((await read({ branch: "molis/tree", since: base })).gained, { count: 2, commits: [{ commit: second, subject: "第二轮" }, { commit: first, subject: "第一轮: 修 <草稿>" }] });
+    assert.equal((await read()).head_commit, base, "the folder itself did not move");
+    // More than are named: all are counted, the newest are told.
+    for (let n = 0; n < 22; n++) await git(root, "commit", "--allow-empty", "-m", "n" + n);
+    const many = (await read({ since: base })).gained!;
+    assert.deepEqual([many.count, many.commits.length, many.commits[0]!.subject], [22, 20, "n21"]);
+    // A merge brings what the other side made, and none of what was there before the round, however the two lines meet.
+    const start = await at(root); await git(root, "checkout", "-b", "side", base);
+    const one = await commit(root, "side one"), two = await commit(root, "side two"); await git(root, "checkout", "main"); await git(root, "merge", "--no-ff", "-X", "ours", "-m", "merge side", "side");
+    const merged = await at(root), gained = (await read({ since: start })).gained!;
+    assert.deepEqual([gained.count, gained.commits.map(row => row.commit)], [3, [merged, two, one]]);
+    // Both sides moved since: which of them is new past the merge is not on record, so the rest is only counted.
+    const both = (await read({ since: base })).gained!;
+    assert.deepEqual([both.count, both.commits.map(row => row.commit)], [25, [merged]]);
+    // A history written anew, or a commit of another line, is not a number.
+    const before = await at(root); await git(root, "commit", "--amend", "--allow-empty", "-m", "rewritten");
+    assert.equal((await read({ since: before })).gained, undefined);
+    assert.equal((await read({ since: second })).gained, undefined);
+    assert.equal((await read({ since: "f".repeat(40) })).gained, undefined, "a commit that is gone");
+    await git(root, "checkout", "--detach");
+    assert.equal((await read()).branch, null);
+    assert.deepEqual(await read({ branch: "gone", since: base }), { outcome: "commits", branch: "gone", head_commit: null });
+  } finally { await rm(root, { recursive: true, force: true }); await rm(tree, { recursive: true, force: true }); }
 });

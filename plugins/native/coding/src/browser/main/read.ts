@@ -1,14 +1,18 @@
 import { isTerminalOrReconcilingAgentPhase, type AgentRunView, type AgentSavedHistoryRun } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { t as uiText, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { sessionTitle, showFailure, el } from "../dom.js";
-import { SESSION_WINDOW, SESSION_PAGE } from "../../words.js";
-import { jsonComparisonText } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isRoundDirectory, materialLabels, SESSION_WINDOW, SESSION_PAGE } from "../../words.js";
+import { jsonComparisonText, setContentHtml, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { controls, showReviews, api, sessionPath, status, holdPlace, roundActive } from "./helpers.js";
 import { renderDirectory, followWorkspace } from "./workspace.js";
 import type { Page } from "./page.js";
 import { readCheckpoints, readRecovery } from "./goals.js";
 import type { SessionData, RunView, QueuedRound } from "./shapes.js";
 import { liveRound } from "../live-round.js";
+import { turnHtml } from "../rich-text.js";
+import { enrichCode } from "./results-index.js";
+import { openingOf, roundEntries } from "./run-entries.js";
 import { shows } from "../input-receipts.js";
 
 /** Reads the open session: the newest rounds in full, unchanged ones by their fingerprint. Null when the page moved on meanwhile. */
@@ -119,9 +123,9 @@ function drawSession(page: Page, id: string, data: SessionData, fresh: boolean) 
   s.subagentGroups = [...s.olderSubagents, ...(data.subagents || [])];
   const loadHistory = async (before: number) => {
     const found = await api<{ saved_history: SavedHistory }>(page, sessionPath(id) + "/runs?history_before=" + before + "&limit=20");
-    if (id === s.current) showSavedHistory(page.turns, found.saved_history, loadHistory, true);
+    if (id === s.current) showSavedHistory(page, found.saved_history, loadHistory, true);
   };
-  showSavedHistory(page.turns, data.saved_history, loadHistory);
+  showSavedHistory(page, data.saved_history, loadHistory);
   if (data.saved_history?.total && !s.allRuns.length) s.follow.release();
   s.reviewsOf = "";
   s.lastData = data;
@@ -224,15 +228,41 @@ export interface SavedHistory {
   readonly offset: number;
   readonly runs: readonly AgentSavedHistoryRun[];
 }
-/** What the model thought, folded and worded as in a round of this device: there to open, never on show as its answer. */
-function savedThought(words: string): HTMLElement {
-  const fold = el("details", "", "coding-activity coding-thinking"), summary = el("summary");
-  summary.append(el("span", uiText.text("coding.thinking.done"), "coding-thinking-text"));
-  fold.append(summary, el("div", words, "coding-tool-list coding-thinking-body"));
-  return fold;
+/**
+ * One round of a saved copy, read as one of this device is: the words, how it went in one line, the answer, and what is known of what came of
+ * it. Nothing in it can be pressed but the folded parts: it is another device's record, and an approval in it is never live again.
+ */
+function savedRound(page: Page, saved: AgentSavedHistoryRun): HTMLElement {
+  const block = el("section", "", "coding-saved-round"), entries = roundEntries(saved), opening = openingOf(saved), materials = saved.materials.filter(item => !isRoundDirectory(item));
+  block.dataset.savedRun = saved.ref.run_id;
+  const { process, after } = page.refs.roundView.drawSaved(block, saved), nodes = entries.flatMap(entry => {
+    const html = entry.kind === "turn" ? turnHtml(entry.value, text => renderRichText(text)) : "";
+    if (entry.kind !== "turn" || !html) return [];
+    const node = el("article", "", "coding-turn");
+    node.dataset.kind = entry.value.kind;
+    setContentHtml(node, html);
+    return [node];
+  });
+  const first = nodes[0]?.dataset.kind === "user" && opening?.text ? 1 : 0, given = materials.length ? el("ul", "", "coding-given") : null;
+  if (given) {
+    const names = materialLabels(materials);
+    given.setAttribute("aria-label", uiText.text("coding.turn.given"));
+    given.append(...names.map(name => {
+      const item = el("li"), chip = el("span", "", "coding-given__item");
+      chip.innerHTML = svgIcon("file");
+      chip.append(el("span", name ?? uiText.text("coding.turn.material")));
+      item.append(chip);
+      return item;
+    }));
+  }
+  block.replaceChildren(...(first ? nodes.slice(0, 1) : [el("p", uiText.text("coding.saved-history.no-words"), "coding-round-line")]), ...(given ? [given] : []), process, ...nodes.slice(first), after);
+  for (const node of nodes) enrichCode(page, node);
+  return block;
 }
-/** Imported history is a transcript; original approval controls never become live. */
-export function showSavedHistory(turns: HTMLElement, history: SavedHistory | undefined, load: (before: number) => Promise<void>, force = false) {
+
+/** A conversation another device had, as far as it was synced: only read, an earlier page of it at a time. */
+export function showSavedHistory(page: Page, history: SavedHistory | undefined, load: (before: number) => Promise<void>, force = false) {
+  const { turns } = page;
   let section = turns.querySelector<HTMLElement>("[data-coding-saved-history]");
   if (!history?.total) {
     section?.remove();
@@ -260,7 +290,7 @@ export function showSavedHistory(turns: HTMLElement, history: SavedHistory | und
     earlier.textContent = uiText.text("coding.saved-history.earlier");
     earlier.onclick = async () => {
       earlier.disabled = true;
-      section?.querySelector("[role=status]")?.remove();
+      section?.querySelector(":scope > [role=status]")?.remove();
       try {
         await load(history.offset);
       } catch (error) {
@@ -274,25 +304,7 @@ export function showSavedHistory(turns: HTMLElement, history: SavedHistory | und
     };
     section.append(earlier);
   }
-  for (const run of history.runs) {
-    const item = document.createElement("details");
-    const label = document.createElement("summary");
-    label.textContent = `${run.run_id} · ${run.outcome}`;
-    item.append(label);
-    item.open = true;
-    for (const message of run.messages) {
-      if (message.role === "reasoning") {
-        item.append(savedThought(message.text));
-        continue;
-      }
-      const line = document.createElement("pre");
-      line.style.whiteSpace = "pre-wrap";
-      line.style.overflowWrap = "anywhere";
-      line.textContent = `${message.role} · ${message.text}`;
-      item.append(line);
-    }
-    section.append(item);
-  }
+  section.append(...history.runs.map(run => savedRound(page, run)));
 }
 
 // Merged from browser/main/live.ts

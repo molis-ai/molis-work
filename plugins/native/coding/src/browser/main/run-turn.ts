@@ -1,8 +1,8 @@
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { contentHtml, setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { contentHtml, setContentHtml, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { stepsAddedOn, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
-import { stepsAddedOn } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { citationOptions, citedSources } from "./report.js";
+import { citationOptions, citedSources, givenOf } from "./report.js";
 import { turnHtml, writtenHtml } from "../rich-text.js";
 import { el } from "../dom.js";
 import { enrichCode, linkedText } from "./results-index.js";
@@ -10,6 +10,7 @@ import { foldTurn } from "./run-folds.js";
 import type { Page } from "./page.js";
 import { showStep, listedOf } from "./board.js";
 import { stateWord } from "../task-lines.js";
+import { openingOf } from "./run-entries.js";
 import { api, sessionPath } from "./helpers.js";
 import type { RunView, TurnView } from "./shapes.js";
 
@@ -74,6 +75,38 @@ function roundPictures(page: Page, node: HTMLElement, run: RunView) {
   });
 }
 
+/** The row of them under the person's words. One that can be read back opens its preview where it stands, like a source of the answer. */
+export function roundGiven(page: Page, block: HTMLElement, run: RunView): HTMLElement | null {
+  const given = givenOf(run), known = block.querySelector<HTMLElement>(":scope > [data-coding-given]"), said = JSON.stringify(given.map(({ name, material_id, readable }) => [name, material_id, readable]));
+  if (!given.length) { known?.remove(); return null; }
+  if (known?.dataset.codingGiven === said) { sayUses(known, given); return known; }
+  const row = known ?? el("ul", "", "coding-given");
+  row.dataset.codingGiven = said;
+  row.setAttribute("aria-label", uiText.text("coding.turn.given"));
+  row.replaceChildren(...given.map(({ name, material_id, readable }) => {
+    const item = el("li"), chip = el(readable ? "button" : "span", "", "coding-given__item");
+    if (chip instanceof HTMLButtonElement) { chip.type = "button"; page.refs.citations.given(chip, run, material_id); }
+    chip.title = name;
+    chip.innerHTML = svgIcon("file");
+    chip.append(el("span", name));
+    item.append(chip);
+    return item;
+  }));
+  sayUses(row, given);
+  return row;
+}
+
+/** What became of each comes as the round ends, while the person may be reading one of them: it is said on the chip itself, which stays. */
+function sayUses(row: HTMLElement, given: ReturnType<typeof givenOf>) {
+  given.forEach(({ use, said }, at) => {
+    const chip = row.children[at]!.firstElementChild as HTMLElement, known = chip.querySelector<HTMLElement>("[data-coding-use]");
+    if (!said) { known?.remove(); return; }
+    const words = known ?? chip.appendChild(el("small", "", "coding-given__use"));
+    words.dataset.codingUse = use;
+    if (words.textContent !== said) words.textContent = said;
+  });
+}
+
 /** The node of one turn in a round's block: made once, drawn again only when its text changed. */
 export function turnNode(page: Page, block: HTMLElement, turn: TurnView, run: RunView, all: readonly RunView[]): HTMLElement {
   const { host, s, turns } = page, { inputReceipts } = page.refs;
@@ -103,7 +136,7 @@ export function turnNode(page: Page, block: HTMLElement, turn: TurnView, run: Ru
     if (!node.hasAttribute("data-fresh")) page.refs.historyFolds?.observe(node);
   }
   if (turn.kind === "assistant" && citedSources(run).length) page.refs.citations.markers(node, run);
-  if (turn.kind === "user" && run.frozen.image_materials?.length && run.turns.find(one => one.kind === "user") === turn) roundPictures(page, node, run);
+  if (turn.kind === "user" && run.frozen.image_materials?.length && openingOf(run) === turn) roundPictures(page, node, run);
   const receipt = host.receipts.line(turns, turn, { run_id: run.ref.run_id, awaiting_input: run.awaiting_input,
     added: (readBy: string) => { const tasks = listedOf(page); return tasks && stepsAddedOn(run.ref.run_id, readBy, tasks).map(({ id, title, state }) => ({ id, title, state: stateWord(state) })); },
     openStep: (id: string) => showStep(page, id) }, inputReceipts.act(s.current, run.ref.run_id));

@@ -174,7 +174,7 @@ const opened = await inPage<{ ms: number; session: number; sinceNavigation: numb
   const wait=(test)=>new Promise((resolve,reject)=>{const check=()=>{const value=test();if(value)return resolve(value);if(Date.now()>until)return reject(new Error('timeout: sessions='+document.querySelectorAll('[data-coding-session]').length+' sections='+document.querySelector('[data-coding-turns]')?.children.length));requestAnimationFrame(check);};check();});
   let clicked=0;await wait(()=>{const surface=document.querySelector('[data-work-surface="${CODING_PLUGIN_ID}"]');if(!surface||surface.hidden){if(performance.now()-clicked>1500){clicked=performance.now();document.querySelector('[data-plugin-strip] [data-plugin-id="${CODING_PLUGIN_ID}"]').click();}return false;}return document.querySelector('[data-coding-session]');});
   const listed=performance.now(),row=document.querySelector('[data-coding-session]');if(row.getAttribute('aria-current')!=='true')row.click();
-  await wait(()=>document.querySelector('[data-coding-turns] > [data-run]:last-of-type .coding-run-footer'));
+  await wait(()=>document.querySelector('[data-coding-turns] > [data-run]:last-of-type:not([data-live]) > .coding-reading'));
   return {ms:Math.round(performance.now()-at),session:Math.round(performance.now()-listed),sinceNavigation:Math.round(performance.now()),sections:document.querySelectorAll('[data-coding-turns] > [data-run]').length};}`);
 log(`first open: ${opened.session} ms from choosing the session to its last round on screen · ${opened.ms} ms from the Coding rail · ${opened.sections} rounds in the page`);
 await new Promise(r => setTimeout(r, 1500));

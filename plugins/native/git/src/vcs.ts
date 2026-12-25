@@ -6,7 +6,7 @@ import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform
 import type { PluginReviewsClient } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { PluginVcsClient, PluginVcsDirectory, PluginVcsPreset, PluginVcsRunInput, PluginVcsScratchIndex } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { GitFileMode, WorkspaceGitQuery, WorkspaceGitResult, WriterIntegrationSource } from "./action-definitions.js";
+import type { GitFileMode, WorkspaceGitCommits, WorkspaceGitQuery, WorkspaceGitResult, WriterIntegrationSource } from "./action-definitions.js";
 import { gitErrors, gitFailureText, gitRefusal, gitSays, type GitReadText } from "./errors.js";
 import { parsePorcelainStatus } from "./porcelain.js";
 
@@ -218,7 +218,7 @@ export type GitPlatform = ReturnType<typeof gitPlatform>;
 // --- Repository status and diff reads ---
 
 const TEXT_LIMIT = 256 * 1024;
-type ReadOutcome = Exclude<WorkspaceGitResult["outcome"], "status" | "diff" | "summary" | "conflict-file">;
+type ReadOutcome = Exclude<WorkspaceGitResult["outcome"], "status" | "diff" | "summary" | "conflict-file" | "commits">;
 
 /** A read that cannot be shown, in Git's words: `details.text` keeps the sentence's key, `details.outcome` what kind of read it was. */
 function failure(outcome: ReadOutcome, message: string, text: ActionErrorText): never {
@@ -258,6 +258,24 @@ export async function apartFrom(vcs: PluginVcsClient, workspaceId: string, head:
   catch (error) { if (runFailure(error)) return null; throw error; }
   const [, ahead, behind] = listed.split("\n").map(line => line.split(" ")).find(([at]) => at === head) ?? [];
   return ahead && behind ? { ahead: Number(ahead), behind: Number(behind) } : null;
+}
+/** How many of the newest commits a caller is told by name; the rest are counted. */
+const COMMITS_TOLD = 20;
+/** What the branch the folder is on, or a named local one (a worktree's), is at, and what it gained since an earlier commit of the same line. */
+export async function readCommits({ vcs }: GitReadContext, { workspace_id: id, branch, since }: Extract<WorkspaceGitQuery, { kind: "commits" }>): Promise<WorkspaceGitCommits> {
+  const at = branch === undefined ? await currentBranch(vcs, id) : `refs/heads/${branch}`, on = at.startsWith("refs/heads/") ? at.slice("refs/heads/".length) : null;
+  const head = on === null ? await headCommit(vcs, id) : (await optionalGit(vcs, folder(id), ["rev-parse", "--verify", "-q", ...ref(at)], 1))?.trim() || null, stands = { outcome: "commits" as const, branch: on, head_commit: head };
+  const apart = head && since ? await apartFrom(vcs, id, head, since) : null;
+  if (!apart || apart.behind) return stands;
+  const commits: { commit: string; subject: string }[] = [];
+  for (let next: string = head!; next && commits.length < Math.min(apart.ahead, COMMITS_TOLD);) {
+    const [commit, parents = "", subject = ""] = (await runGit(vcs, folder(id), ["log", "-1", "--format=%H%x00%P%x00%s", ...ref(next)])).trimEnd().split("\0");
+    commits.push({ commit: commit!, subject });
+    // Past a merge the record does not tell which side is new, unless the other one is where it began: then the rest is only counted.
+    const news = parents.split(" ").filter(one => one && one !== since);
+    next = news.length === 1 ? news[0]! : "";
+  }
+  return { ...stands, gained: { count: apart.ahead, commits } };
 }
 /** What a branch on a remote is at, as this folder noted it when it last pushed or fetched; `null` when it noted nothing. */
 export async function remoteBranch(vcs: PluginVcsClient, workspaceId: string, remote: string, branch: string): Promise<string | null> {

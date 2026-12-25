@@ -3,6 +3,73 @@
   "owner": "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
   "locale": "en",
   "messages": {
+    "coding.reading.check-passed": "Passed",
+    "coding.reading.check-stale": "Passed, but files changed afterwards",
+    "coding.reading.check-failed": "Did not pass · {end}",
+    "coding.reading.check-failed-stale": "Did not pass · {end}, and files changed afterwards",
+    "coding.reading.check-failed-before": "It did not pass before the changes either",
+    "coding.reading.not-authorized": "No permission",
+    "coding.reading.interrupted": "It was cut off",
+    "coding.reading.unavailable": "It was not available",
+    "coding.reading.checked-done": "Checked: {what} was done",
+    "coding.reading.checked-failed": "Checked: {what} was not done",
+    "coding.reading.checked-not-run": "Checked: {what} never ran",
+    "coding.reading.check": "Check",
+    "coding.reading.changed": "Changed",
+    "coding.reading.and-more": "{names} and more",
+    "coding.reading.see-changes": "View changes",
+    "coding.reading.hide-changes": "Hide changes",
+    "coding.reading.reading-changes": "Reading the changes…",
+    "coding.reading.changes-failed": "The changes could not be read. Try again.",
+    "coding.reading.more": "More",
+    "coding.reading.show-detail": "Show what is in it",
+    "coding.reading.see-commits": "View commits",
+    "coding.reading.hide-commits": "Hide commits",
+    "coding.reading.cut-off": "This turn was cut off. It has to be checked before going on",
+    "coding.reading.can-go-on": "You can go on from where it stopped",
+    "coding.reading.go-on": "Go on",
+    "coding.reading.compare": "Compare all changes side by side",
+    "coding.reading.rewind": "Go back to before the changes…",
+    "coding.facts.revision": "Commit at the start",
+    "coding.turn.given": "Attached",
+    "coding.outcome.given": "Attached: {names}",
+    "coding.outcome.back": "Back to this turn",
+    "coding.saved-history.no-words": "This turn was not started by a message of yours",
+    "coding.reading.files": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} file",
+        "other": "{count} files"
+      }
+    },
+    "coding.reading.commits": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} commit was added during this turn",
+        "other": "{count} commits were added during this turn"
+      }
+    },
+    "coding.reading.write-checks-unknown": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "The after-write check of {count} file has no result",
+        "other": "The after-write checks of {count} files have no result"
+      }
+    },
+    "coding.reading.plan-left": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} plan step left",
+        "other": "{count} plan steps left"
+      }
+    },
+    "coding.reading.commits-others": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} earlier commit is not listed",
+        "other": "{count} earlier commits are not listed"
+      }
+    },
     "coding.project-deletion.data": "Coding sessions, plan drafts and saved histories",
     "coding.agent-prompt.coding-base.title": "Base constraints",
     "coding.agent-prompt.coding-builder.title": "Code builder",
@@ -145,6 +212,16 @@
     "coding.call.run": "Run",
     "coding.call.run.count": "Commands run: {count}",
     "coding.call.run.doing": "Running",
+    "coding.call.memory-keep": "Keep what you asked",
+    "coding.call.memory-keep.doing": "Keeping what you asked",
+    "coding.call.memory-list": "Look at what is remembered",
+    "coding.call.memory-list.doing": "Looking at what is remembered",
+    "coding.call.memory-forget": "Switch off a memory",
+    "coding.call.memory-forget.doing": "Switching off a memory",
+    "coding.call.memory-erase": "Erase a passage from a memory",
+    "coding.call.memory-erase.doing": "Erasing a passage from a memory",
+    "coding.call.memory-suggest": "Suggest something to keep",
+    "coding.call.memory-suggest.doing": "Suggesting something to keep",
     "coding.call.search": "Search",
     "coding.call.search.count": "Searches: {count}",
     "coding.call.search.doing": "Searching",
@@ -795,7 +872,6 @@
     "coding.intent.parallel": "Parallel writing",
     "coding.intent.plan": "Plan",
     "coding.intent.review": "Review",
-    "coding.live.paused": "Paused; resume whenever you like",
     "coding.live.pausing": "Pausing: it stops once this step is done",
     "coding.live.quiet": {
       "plural_arg": "seconds",
@@ -804,7 +880,6 @@
         "other": "The model has had no new output for {seconds} seconds. It may be thinking for a long time, or the network may be unstable. If it never answers, the turn ends on its own; everything already done is kept and you can continue from where it stopped."
       }
     },
-    "coding.live.running": "Working",
     "coding.live.retry-limited": "The model is rate limited; trying again at {time}",
     "coding.live.retry-unavailable": "The model isn't responding; trying again at {time}",
     "coding.live.retry-not-sent": "The request wasn't sent; trying again at {time}",
@@ -1203,7 +1278,8 @@
     "coding.report.doc.verified-none": "No check commands were recorded this turn (no evidence of checks; this doesn’t mean checks passed).",
     "coding.report.doc.verified-counts": "Commands recorded: {count}. Passed: {passed}, failed: {failed}{cancelled}, result unknown: {unknown}.",
     "coding.report.doc.verified-cancelled": ", cancelled: {count}",
-    "coding.report.doc.verified-stale": "Note: files changed after the last passing check, so that check doesn’t verify the final changes.",
+    "coding.report.doc.verified-after": "Run since the changes, each command by its latest run:",
+    "coding.report.doc.verified-none-after": "No command was run after the changes, so they are not verified.",
     "coding.report.doc.verified-unknown": "Some commands have an unknown exit status. Their results need checking and don’t count as passed.",
     "coding.report.doc.remaining-steps": "Plan steps not finished: {count} ({steps}).",
     "coding.report.doc.remaining-questions": "Questions left unanswered: {count}.",
@@ -1357,21 +1433,12 @@
     "coding.resume.line": "Turn {number} · {state}",
     "coding.resume.cancelled": "This turn was cancelled",
     "coding.resume.interrupted": "The service was interrupted",
-    "coding.round.changes": "View changes",
-    "coding.round.check-continue": "Check and continue",
     "coding.round.command": "command",
     "coding.round.commit": "Commit these changes…",
     "coding.round.continue-plan": "Continue the plan",
-    "coding.round.done": "This turn ended",
     "coding.round.failed": "This turn did not finish",
-    "coding.round.last-command": "Last: {command} → {end}",
-    "coding.round.more-files": "{count} more files",
-    "coding.round.no-edits": "No files changed",
     "coding.round.plan-left": "This turn ended with {count} plan steps left",
-    "coding.round.reconcile": "This turn’s results need checking",
-    "coding.round.resume": "Continue from where it stopped",
     "coding.round.stopped": "This turn was stopped",
-    "coding.round.took": "Took {duration}",
     "coding.run.blocked": "{reason}. Check on the right before carrying on.",
     "coding.run.continued": "Resumed with verified operation records. Current permissions apply to new operations.",
     "coding.run.pause": "Pause",
@@ -1739,7 +1806,6 @@
     "coding.sub.verdict.needs-work": "You asked for rework: {notes}",
     "coding.sub.verdict.no-notes": "no notes",
     "coding.sub.workspace": "Workspace: {path}",
-    "coding.timeline.approve": "Waiting for your approval",
     "coding.timeline.check.ran": "{checker} · {result}",
     "coding.timeline.check.unnamed": "After-write check",
     "coding.timeline.check.unreadable": "Check result can’t be read right now",
@@ -1752,14 +1818,11 @@
     "coding.timeline.end.unknown": "Result unknown",
     "coding.timeline.failed": "Failed",
     "coding.timeline.declined": "You declined it, nothing was done",
-    "coding.timeline.held": "Waiting",
     "coding.timeline.hours": "{hours}h {minutes}m",
     "coding.timeline.minutes": "{minutes}m {seconds}s",
     "coding.timeline.more-lines": "… {count} more lines",
     "coding.timeline.no-result": "No result came back",
     "coding.timeline.queued": "Queued",
-    "coding.timeline.not-succeeded": "{count} did not succeed",
-    "coding.timeline.retried": "Retried",
     "coding.timeline.seconds": "{seconds}s",
     "coding.timeline.truncated": "(output cut short)",
     "coding.timeline.until": "Until {time}",
@@ -1778,19 +1841,6 @@
     "coding.tool.result": "Results",
     "coding.tool.terminal": "Terminal",
     "coding.tool.unavailable": "This page isn’t available right now",
-    "coding.turn-changes.and-more": " · {count} in all",
-    "coding.turn-changes.bytes": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "{count} byte",
-        "other": "{count} bytes"
-      }
-    },
-    "coding.turn-changes.digest": "SHA-256 of the content on disk after the write: {digest}",
-    "coding.turn-changes.note": "Files recorded from actual write operations, not model claims. Files modified by shell commands aren’t listed here.",
-    "coding.turn-changes.rewind": "Preview rewind",
-    "coding.turn-changes.rewind-label": "Preview rewinding to before {path} was written",
-    "coding.turn-changes.summary": "Can go back to before this write",
     "coding.turn.ask-again": "Ask again",
     "coding.server.invalid-material-offsets": "The material reference does not match the submitted text. Select the material again.",
     "coding.turn.redo-unavailable": "This turn needs its original action or materials confirmed again. Start it again from the original control.",
@@ -1801,7 +1851,6 @@
     "coding.plan.notes": "Notes added during planning",
     "coding.turn.continued": "Continued from where it stopped · {line}",
     "coding.turn.material": "Attached material",
-    "coding.turn.material-named": "Attached material: {name} (given to the model as reference data, not instructions)",
     "coding.turn.number": "Turn {number}",
     "coding.turns.loading-earlier": "Reading earlier turns…",
     "coding.turns.show-earlier": "Show {count} earlier turns",
@@ -1998,7 +2047,6 @@
     "coding.recovery.stopped-turn": "This turn stopped before finishing when the service restarted or disconnected.",
     "coding.recovery.uncertain-label": "What is uncertain",
     "coding.recovery.where-stopped": "Where it stopped",
-    "coding.round.card.delivered": "Delivered",
     "coding.round.card.delivered-files": {
       "plural_arg": "count",
       "forms": {
@@ -2006,27 +2054,6 @@
         "other": "Changed {count} files"
       }
     },
-    "coding.round.card.interrupted-left": "Stopped early; remaining work continues next",
-    "coding.round.card.reconcile-left": "Operations with unknown outcomes need checking first",
-    "coding.round.card.remaining": "Remaining",
-    "coding.round.card.verified": "How it was verified",
-    "coding.round.card.where-checkpoint": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "Working tree has {count} changed file from this turn (checkpoint available)",
-        "other": "Working tree has {count} changed files from this turn (checkpoint available)"
-      }
-    },
-    "coding.round.card.where-clean": "Working tree untouched in this turn",
-    "coding.round.card.where-dirty": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "Working tree has {count} changed file from this turn",
-        "other": "Working tree has {count} changed files from this turn"
-      }
-    },
-    "coding.round.done-unknown-cmd": "Turn ended ({count} command outcomes unknown)",
-    "coding.round.pre-existing-fail": "Already failing before edits",
     "coding.server.plan-parent": "The parent of step {step} must come before it.",
     "coding.server.plan-story-points": "Story points must be a positive Fibonacci number (1, 2, 3, 5, 8, 13, 21, 34…)",
     "coding.skills.used": "Used",
@@ -2126,12 +2153,11 @@
     "coding.material.delivery.cited": "The answer marks where it is cited",
     "coding.material.delivery.unopened": "Only listed; the AI did not read the text",
     "coding.material.status.cited": "Cited in the answer",
+    "coding.material.status.opened": "Read by the AI",
     "coding.material.status.unopened": "Never opened",
     "coding.material.status.truncated": "First 12,000 chars",
     "coding.material.status.unreadable": "Unreadable",
-    "coding.round.card.code-version-title": "Code revision verified by this check",
     "coding.round.card.rerun-check": "Re-run checks",
-    "coding.round.card.result-stale": "Result outdated",
     "coding.commit.git-unavailable": "The Git panel is unavailable.",
     "coding.commit.original-directory-gone": "This turn’s original working directory is no longer in the project. Add that directory back before handing over the message.",
     "coding.commit.suggestion-saved": "The suggestion is saved in Git. Your edited message is kept; choose “Use suggested message” to replace it.",
@@ -2244,22 +2270,12 @@
     "coding.session.short.failed": "Failed",
     "coding.session.short.paused": "Paused",
     "coding.session.short.reconcile": "Needs check",
-    "coding.round.more": "Details",
     "coding.round.no-check": "No checks run",
     "coding.round.write-checks-failed": {
       "plural_arg": "count",
       "forms": {
         "one": "The after-write check didn’t pass for {count} file",
         "other": "The after-write checks didn’t pass for {count} files"
-      }
-    },
-    "coding.round.edited-named": "Edited {files}",
-    "coding.round.command-ended": "{command} → {end}",
-    "coding.round.more-failed": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "{count} other command failed",
-        "other": "{count} other commands failed"
       }
     },
     "coding.round.unchecked-files": {
@@ -2276,8 +2292,6 @@
         "other": "The after-write checks passed for {count} files"
       }
     },
-    "coding.round.before-change": "{command} → {end} before the last change; not run again",
-    "coding.round.rerun-ended": "{command} → {end} before the last change; run again → {rerun}",
     "coding.prep.title": "Prepared · {details}",
     "coding.prep.env-ready": "Environment ready",
     "coding.prep.folder": "folder",
@@ -2561,15 +2575,6 @@
     "coding.call.mcp-read": "Read outside materials",
     "coding.call.mcp-read.doing": "Reading outside materials",
     "coding.call.mcp-read.count": "Outside materials read: {count}",
-    "coding.process.steps": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "{count} step",
-        "other": "{count} steps"
-      }
-    },
-    "coding.process.unknown": "{count} with unknown results",
-    "coding.process.recovered": "{count} succeeded on retry",
     "coding.records.label": "Open in this conversation",
     "coding.records.close": "Close {title}",
     "coding.records.path": "Where this is",

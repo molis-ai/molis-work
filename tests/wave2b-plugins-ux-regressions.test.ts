@@ -13,10 +13,9 @@ import {
   CODING_PLUGIN_ID,
   createCodingPlugin,
 } from "@molis-ai/molis-work-plugin-coding";
-import { codingTimelineWords } from "../plugins/native/coding/dist/page/timeline-words.js";
-import { createCodingTimeline } from "../plugins/native/coding/dist/page/timeline.js";
+import { roundMenuHtml } from "../plugins/native/coding/dist/page/round-reading.js";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import { chinesePagePacks, installPageClientText, pageTextForPacks, withPagePacks } from "./fixtures/page-text-packs.js";
+import { chinesePagePacks, withPagePacks } from "./fixtures/page-text-packs.js";
 
 function openSqlitePort(schema: string) {
   const db = openTestSqlite(":memory:");
@@ -39,43 +38,20 @@ function openSqlitePort(schema: string) {
   };
 }
 
-test("Coding P1-20: timeline disables commit draft button when Git handoff is unavailable and workbench bundle has no always-rejecting stub", () => {
-  const packs = chinesePagePacks("coding");
-  const restore = installPageClientText("zh", packs);
-  try {
-    const timeline = createCodingTimeline(codingTimelineWords(pageTextForPacks("zh", packs)), () => null, { canCommitDraft: false });
-    const footer = {
-      className: "coding-run-footer",
-      dataset: {} as Record<string, string>,
-      innerHTML: "",
-      firstElementChild: null,
-      querySelector() { return null; },
-    };
-    const block = {
-      lastElementChild: footer,
-      querySelector: () => footer,
-      append() {},
-    };
-    withPagePacks("zh", packs, () => {
-      timeline.renderFooter(block as never, {
-        ref: { runtime_id: "prologue", session_id: "rt-1", run_id: "r-1" },
-        phase: "completed",
-        started_at: "2026-12-13T00:00:00.000Z",
-        ended_at: "2026-12-13T00:00:05.000Z",
-        activity: [{ name: "write", activity_kind: "file-change", state: "completed", target: "src/app.ts", at: "2026-12-13T00:00:02.000Z" }],
-        turns: [],
-      } as never, 0, true, false);
-    });
-    assert.match(footer.innerHTML, /data-coding-commit-round="r-1"[^>]*disabled[^>]*aria-disabled="true"/, "commit button is disabled upfront when offerCommitDraft is unavailable");
-    assert.match(footer.innerHTML, /Git 面板暂不可用/, "disabled commit button explains why Git handoff is unavailable");
-    assert.doesNotMatch(
-      readFileSync("plugins/native/coding/dist/client.mjs", "utf8"),
-      /offerCommitDraft\s*:\s*\(\)\s*=>\s*Promise\.reject/,
-      "production coding workbench bundle must not pass a guaranteed-reject offerCommitDraft stub",
-    );
-  } finally {
-    restore();
-  }
+test("Coding P1-20: 「提交这些改动」 is disabled and says why when Git handoff is unavailable, and the workbench bundle has no always-rejecting stub", () => {
+  const packs = chinesePagePacks("coding"), run = { ref: { run_id: "r-1" }, phase: "completed", turn_changes: [{}] };
+  const [off, on, failed] = withPagePacks("zh", packs, () => [roundMenuHtml(run, false), roundMenuHtml(run, true), roundMenuHtml({ ...run, phase: "failed" }, true)]);
+  const item = (html: string) => /<button[^>]*data-coding-commit-round="r-1"[\s\S]*?<\/button>/.exec(html)?.[0] ?? "";
+  assert.match(item(off!), /disabled/, "commit is disabled upfront when offerCommitDraft is unavailable");
+  assert.match(item(off!), /Git 面板暂不可用/, "and explains why");
+  assert.ok(item(on!)); assert.doesNotMatch(item(on!), / disabled|aria-disabled="true"/);
+  assert.equal(item(failed!), "", "a round that did not end well offers no commit");
+  for (const action of ["data-coding-change-open", "data-coding-report-open", "data-coding-round-rewind"]) assert.ok(on!.includes(`${action}="r-1"`), action);
+  assert.doesNotMatch(
+    readFileSync("plugins/native/coding/dist/client.mjs", "utf8"),
+    /offerCommitDraft\s*:\s*\(\)\s*=>\s*Promise\.reject/,
+    "production coding workbench bundle must not pass a guaranteed-reject offerCommitDraft stub",
+  );
 });
 
 test("Coding P0-10 & P1-26: coding.files has zero 30s TTL, isolates concurrent abort/revocation, and coding.select-goal checks C-09 before storage delete", async t => {

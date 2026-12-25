@@ -64,7 +64,7 @@ export function conversationReadingSection(say: CatalogSay): string {
     { title: say("workbench.catalog-reading.group-linked"), rows: [{ icon: "note", name: say("workbench.catalog-reading.guide"), meta: say("workbench.catalog-reading.guide-unused"), open }, { icon: "note", name: say("workbench.catalog-reading.doc-long"), meta: say("workbench.catalog-reading.turn-unknown") }] },
   ], foot: renderButton({ variant: "ghost", icon: "tune", label: say("workbench.catalog-reading.display-settings") }) });
   const turns = (end: ReadingEnd) => { const scenes = readingTurns(say, end); return wholeTurn(scenes.declined) + wholeTurn(scenes.made) + wholeTurn(scenes.mixed, [readingChecked(say, end, "checking"), readingChecked(say, end, "settled")]) + wholeTurn(scenes.plain); };
-  return section("conversation-reading", say, `<div class="mw-catalog__specimens" data-reading-words="${escapeHtml(JSON.stringify({ open: say("workbench.catalog-reading.see-changes"), close: say("workbench.catalog-reading.hide-changes") }))}">
+  return section("conversation-reading", say, `<div class="mw-catalog__specimens" data-reading-specimens>
     ${mark("reading-turns", specimen(escapeHtml(say("workbench.catalog-reading.specimen-assistant")), turns("assistant")))}
     ${mark("reading-turns-coding", specimen(escapeHtml(say("workbench.catalog-reading.specimen-coding")), turns("coding")))}
     <template data-reading-changes>${sampleDiff(say, "unified")}</template>

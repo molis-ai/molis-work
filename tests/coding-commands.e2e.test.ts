@@ -168,7 +168,7 @@ test("Coding A1 A2 B35-R7 the / menu sends the exact prompt and /init writes onl
   // A1 /init: a built-in prompt command. It takes the first way of working that writes, so its draft reaches the repository only
   // through the review card; the round's task is the drafting prompt, shown under the words before it goes.
   // The first round has ended (its closing card stands): /init is not offered while one runs.
-  await waitFor(`Boolean(document.querySelector('[data-coding-turns] > [data-run]:last-of-type .coding-run-card'))`, 60_000);
+  await waitFor(`Boolean(document.querySelector('[data-coding-turns] > [data-run]:last-of-type:not([data-live])'))`, 60_000);
   await type("");
   await keys("/init");
   await owner.waitFor(`[...document.querySelectorAll(${JSON.stringify(`${MENU} [data-composer-command] .mw-menu__shortcut`)})].some(n=>n.textContent==='/init')`, 10_000);

@@ -92,61 +92,6 @@ export function renderTaskAttemptBudget(options: MwTaskAttemptBudgetOptions): st
   return `<div class="mw-attempt" data-slot="task-attempt-budget"${renderAttrs(options.attrs)}><div class="mw-attempt__line"><span class="mw-rec-grow">${escapeHtml(options.headerText)}</span>${options.retryReasonLabel ? renderBadge({ label: options.retryReasonLabel, tone: options.retryReasonTone ?? "warning" }) : ""}</div><div class="mw-attempt__meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"${meterAttr}><i class="${cx(hot && "is-hot")}" style="transform:scaleX(${pct / 100})"></i></div>${why}${past}${acts}</div>`;
 }
 
-export interface MwRoundReportCheck {
-  readonly state: StateRingState;
-  readonly text: string;
-  readonly quiet?: boolean;
-  readonly codeRevision?: string;
-  readonly badge?: { readonly label: string; readonly tone?: MwBadgeTone };
-  readonly status?: { readonly label: string; readonly tone: MwStatusTone; readonly icon?: PluginIconName };
-  readonly action?: MwButtonOptions;
-}
-
-export interface MwRoundReportCardOptions {
-  readonly statusLabel: string;
-  readonly statusTone: MwStatusTone;
-  readonly statusIcon?: PluginIconName;
-  readonly finishedAtLabel: string;
-  readonly accepted?: boolean;
-  readonly headings: {
-    readonly delivered: string;
-    readonly verified: string;
-    readonly remaining: string;
-    readonly cleanup?: string;
-  };
-  readonly codeRevisionTitle?: string;
-  readonly delivered: readonly MwRoundReportCheck[];
-  readonly verified: readonly MwRoundReportCheck[];
-  readonly remaining: readonly MwRoundReportCheck[];
-  readonly cleanup?: readonly MwRoundReportCheck[];
-  readonly actions?: readonly MwButtonOptions[];
-  readonly attrs?: Record<string, AttrValue>;
-}
-
-export function renderRoundReportCard(options: MwRoundReportCardOptions): string {
-  const renderRow = (row: MwRoundReportCheck) => {
-    const revTitle = options.codeRevisionTitle ?? row.codeRevision ?? "";
-    const rev = row.codeRevision
-      ? `<span class="mw-report-card__ver"${revTitle ? ` title="${escapeHtml(revTitle)}"` : ""}>${icon("hash")}${escapeHtml(row.codeRevision)}</span>`
-      : "";
-    const end = row.badge
-      ? renderBadge({ label: row.badge.label, tone: row.badge.tone ?? "neutral" })
-      : row.status
-        ? renderStatusMark({ label: row.status.label, tone: row.status.tone, icon: row.status.icon, plain: true })
-        : "";
-    const act = row.action ? renderButton({ ...row.action, size: row.action.size ?? "sm" }) : "";
-    return `<div class="${cx("mw-report-card__chk", row.quiet && "is-quiet")}">${renderStateRing({ state: row.state })}<span class="mw-rec-grow">${escapeHtml(row.text)}</span>${rev}${end}${act}</div>`;
-  };
-  const remainingSec = options.remaining.length ? `<section><h3>${escapeHtml(options.headings.remaining)}</h3>${options.remaining.map(renderRow).join("")}</section>` : "";
-  const cleanupSec = options.cleanup?.length && options.headings.cleanup
-    ? `<section><h3>${escapeHtml(options.headings.cleanup)}</h3>${options.cleanup.map(renderRow).join("")}</section>`
-    : "";
-  const acts = options.actions?.length
-    ? `<div class="mw-report-card__acts">${options.actions.map((act) => renderButton(act)).join("")}</div>`
-    : "";
-  return `<div class="${cx("mw-report-card", options.accepted && "is-accepted")}" data-slot="round-report-card"${renderAttrs(options.attrs)}><div class="mw-report-card__head"><span class="mw-rec-grow">${renderStatusMark({ label: options.statusLabel, tone: options.statusTone, icon: options.statusIcon })}</span><span>${escapeHtml(options.finishedAtLabel)}</span></div><section><h3>${escapeHtml(options.headings.delivered)}</h3>${options.delivered.map(renderRow).join("")}</section><section><h3>${escapeHtml(options.headings.verified)}</h3>${options.verified.map(renderRow).join("")}</section>${remainingSec}${cleanupSec}${acts}</div>`;
-}
-
 export function renderMaterialsFunnel(
   counts: ReadonlyArray<{ readonly label: string; readonly value: number | string }>,
   ariaLabel: string,

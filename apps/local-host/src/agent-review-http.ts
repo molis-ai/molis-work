@@ -336,13 +336,15 @@ async function handleReviewListHttp(request: IncomingMessage, response: ServerRe
   const runIds = url.searchParams.getAll("run_id");
   const sessionId = url.searchParams.get("session_id");
   const workspaceId = url.searchParams.get("workspace_id");
+  // What the page's own plugin asks for work it hands to another one, outside any round.
+  const handing = url.searchParams.has("handing"), asker = handing ? pluginPageRequest(request)?.plugin_id : undefined;
   const limitParam = url.searchParams.get("limit"), limit = limitParam === null ? undefined : Number(limitParam);
   if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 0 || limit > 1000)) {
     refuse(response, new ActionError("actions.input_invalid", "Invalid review limit", { text_key: "workbench.agent-review.bad-limit" }));
     return true;
   }
   const candidates = ports.agentHost.reviews.list(projectId, status)
-    .filter(review => runIds.length === 0 && !sessionId && !workspaceId && !runSessionId || review.run && runIds.includes(review.run.run_id)
+    .filter(review => handing ? review.operation?.kind === "hand-work" && review.plugin_id === asker : runIds.length === 0 && !sessionId && !workspaceId && !runSessionId || review.run && runIds.includes(review.run.run_id)
       || runSessionId && review.run?.session_id === runSessionId
       || sessionId && review.operation?.session_id === sessionId || workspaceId && review.operation?.workspace_id === workspaceId);
   const key = url.searchParams.get("submission_key");

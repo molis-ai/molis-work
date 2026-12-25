@@ -465,7 +465,7 @@ export function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePo
       if (!child?.queued || child.state !== "failed" || !execution.childSlot) throw agentErrors.collaboration_conflict("The queued subtask changed", { key: "workbench.prologue.error.subtask-changed" });
       port.assertCurrent!(parentRun, id, expected);
       const view = (await port.list(parentRun)).find(item => item.subagent_id === id);
-      if (view?.continuation_task?.status !== "available") throw agentErrors.capability_unavailable("Original input unavailable", { key: "workbench.subtask-conversation.notice.task-unavailable" });
+      if (view?.continuation_task?.status !== "available") throw agentErrors.capability_unavailable("Original input unavailable", { key: "common.conversation.notice.task-unavailable" });
       const slot = await execution.childSlot(child.session.id);
       if (slot.reservation !== child.queued) throw agentErrors.review_not_permitted("Reservation owner changed", { key: "workbench.prologue.error.run-revoked" });
       const baseTask = view.continuation_task.text;

@@ -14,7 +14,7 @@ import { shippedPagePack } from "./fixtures/page-text-packs.js";
 /** What there is to tell of a round was looked at again and was nothing: what stood there before is taken back. */
 async function looked(w: Awaited<ReturnType<typeof world>>, id: string, run: AgentRunRef): Promise<void> {
   w.told.set(id, { what: "asks" } as WorkExecutorNews);
-  w.dispatches.began(run);
+  w.dispatches.began({ ref: run, frozen: (await w.adapter.read(run)).frozen });
   await until(() => !w.told.has(id));
 }
 const said = (body: Body) => JSON.stringify(body.messages), DONE = "Each figure has a source.";
@@ -203,7 +203,6 @@ test("of a conversation the platform answers for, a question, a wait held for th
   const once = await w.dispatches.open({ title: "One call", role_id: "talker" }, by), before = w.toldEver.length;
   const call = await w.dispatches.startOwn(once, { task: "Check." }, { ...by, one_call: true });
   await w.ended(call);
-  await looked(w, once.id, call);
   const other = await world(t, { parent: [() => "Done.", () => "Done."], part: [] }), of = await other.dispatches.open({ title: "Its own", role_id: "talker" }, by);
   for (const task of ["Check.", "Check again."]) await other.ended(await other.dispatches.startOwn(of, { task }, await other.authority()));
   assert.deepEqual([w.toldEver.slice(before), other.toldEver, w.failures, other.failures], [[], [], [], []]);

@@ -1,4 +1,5 @@
 import type { ActionMetadata, ActionResultPresentation, BackgroundJobStep, DeclaredUndo, EntityRef, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginAgentWork } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { WORKFLOWS_PLUGIN_ID, workflowsErrors } from "./errors.js";
 import { OPEN_RUN_STATES, type EachStep, type RunState, type StartedBy, type WorkflowStart, type WorkflowStep } from "./shape.js";
@@ -27,8 +28,10 @@ export interface RunStep {
   readonly subject?: EntityRef;
   readonly verdict?: Verdict;
   readonly send?: PendingSend;
-  /** The conversation that does this step's work (`AiStep.how`), kept once it is open: a run cut off goes on following it and never opens a second one. */
+  /** The conversation that does this step's work (`AiStep.how`), by the id the platform follows it by, kept once it is open: a run cut off goes on following it and never opens a second one. */
   readonly conversation?: string;
+  /** Where the person opens it. */
+  readonly open?: NonNullable<PluginAgentWork["open"]>;
   /** Saved before an action that changes or sends something is called, removed once it answered: left behind, its outcome is not known. */
   readonly attempted_at?: string;
   /** It changed or sent something, or may have: what stands here is not begun again from nothing. */

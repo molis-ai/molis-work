@@ -8,7 +8,6 @@ import { ActionError, bindActionHandler, type ActionCallContext, type ActionDefi
 import { defineSearchEntriesAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withTrustedDecision } from "@molis-ai/molis-work-kernel";
 import { OVERVIEW_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { assistantHandedActions } from "@molis-ai/molis-work-contracts/services/assistant-handed";
 import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { createActionDefinition, objectSchema as object, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
@@ -17,7 +16,7 @@ import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { pluginNotificationsFor } from "../apps/local-host/dist/notifications/plugins.js";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
-import { autoPlatform, memoryWorkflowsStore, workflowsTestService } from "./fixtures/workflows-actions.js";
+import { agentsOf, autoPlatform, memoryWorkflowsStore, workflowsTestService } from "./fixtures/workflows-actions.js";
 
 test.after(installTextForTest({ locale: "zh", packs: [shippedPagePack("workflows", "zh"), shippedPagePack("workbench", "zh")] }));
 
@@ -70,9 +69,8 @@ function world(options: { add?: (name: string) => void | Promise<void>; send?: (
 }
 
 /** The Assistant as a step hands work to it: for nobody but the person. */
-const helper = (s: ReturnType<typeof world>, by: string[], during?: () => Promise<void>) => s.service.registerProvider({ provider: { provider_id: "system.assistant.rules", title: "助理", kind: "system" }, definitions: [assistantHandedActions.run, assistantHandedActions.read], handlers: [
-  bindActionHandler(assistantHandedActions.run, async (_, caller) => { by.push(caller.principal!.kind); await during?.(); return { work_id: "work-1" }; }, { availability: caller => caller.principal?.kind === "human" ? { available: true } : { available: false, code: "actions.person_required", reason: "press", text_key: "" } }),
-  bindActionHandler(assistantHandedActions.read, async () => ({ state: "succeeded" as const, reply: "问好了" }))] });
+const helper = (s: ReturnType<typeof world>, by: string[], during?: () => Promise<void>) => agentsOf(s.service, {
+  start: async (_, caller) => { by.push(caller.principal.kind); await during?.(); return { id: "work-1" }; }, read: async () => ({ state: "succeeded", reply: "问好了" }) });
 const time = { time: { rule: { unit: "day", every: 1 }, start: "2026-01-01", time: "09:00", time_zone: null } } as const;
 const READ = "step-read1", EACH = "step-each1", ADD = "step-add-1", LETTER = "step-letter";
 const read = { step_id: READ, type: "ability", title: "查报名", group: "报名表", action: { capability_id: "form.answers", provider_id: FORM }, input: {} };
@@ -425,10 +423,9 @@ test("work with tools that the person had begun when this computer stopped is le
   for (const stood of ["running", "waiting"] as const) {
     const store = memoryWorkflowsStore(), platform = autoPlatform(), work = { step_id: "step-work1", type: "ai", how: "work", instructions: "去问问", uses: [{ step: EACH, path: "item.name" }] };
     const begun = Promise.withResolvers<void>(); let looks = 0, state: "waiting" | "succeeded" = "waiting";
-    // As the Host has it: a conversation is opened and read by the person alone.
-    const conversations = (s: ReturnType<typeof world>, opened: string[], read: () => Promise<{ state: "running" | "waiting" | "succeeded"; reply: string | null }>) => s.service.registerProvider({ provider: { provider_id: "system.assistant.rules", title: "助理", kind: "system" },
-      definitions: [assistantHandedActions.run, assistantHandedActions.read], handlers: [[assistantHandedActions.run, async () => { opened.push("work"); return { work_id: `work-${opened.length}` }; }] as const, [assistantHandedActions.read, read] as const]
-        .map(([action, handle]) => bindActionHandler(action as never, handle as never, { availability: caller => caller.principal?.kind === "human" ? { available: true } : { available: false, code: "actions.person_required", reason: "press", text_key: "" } })) });
+    // As the Host has it: a conversation is opened by the person alone.
+    const conversations = (s: ReturnType<typeof world>, opened: string[], read: () => Promise<{ state: "running" | "waiting" | "succeeded"; reply: string | null }>) =>
+      agentsOf(s.service, { start: async () => { opened.push("work"); return { id: `work-${opened.length}` }; }, read });
     const cut = world({ store, platform }), before: string[] = [];
     conversations(cut, before, async () => { if (looks++ || stood === "running") { begun.resolve(); await new Promise<void>(() => {}); } return { state: "waiting", reply: null }; });
     const { workflow_id: id } = await made(cut, flow(work, letter)); await cut.open(id); cut.people("1", "2"); await cut.due(id);

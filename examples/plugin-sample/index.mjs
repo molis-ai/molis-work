@@ -60,7 +60,7 @@ export default definePlugin({
     const health = async () => ({ ok: true, status: "connected", message: "Local sample is ready" });
     // The declarations every plugin can make, the same as the built-in ones (batch 44 PEQ-05): a blank starting point, 「挂到…」 on its own
     // notes, a resume summary for outside Agents, a write the person confirms in the platform's decision, and a settings section.
-    const notes = sampleNotes(storage, services.database, manifest.plugin_uuid, services.materials, services.notifications);
+    const notes = sampleNotes(storage, services.database, manifest.plugin_uuid, services.materials);
     // The machines this code runs; the platform checks them against the Manifest's state_machines before the plugin starts.
     return {
       views: [{
@@ -99,15 +99,14 @@ export default definePlugin({
         }), version_uuid => fixedVersions().readJson(version_uuid, RESULT_TYPE)),
         // The Manifest was checked whole when the plugin was parsed: the 「挂到…」 parts name each other, so each is bound as declared.
         ...Object.entries(notes).map(([name, handle]) => bindActionHandler(definition(name), (input, context) => handle(context, input))),
-        // The helper's run has a goal, so it goes on until `helper.check` says it is reached: a reply that only claims the note is sent back.
-        bindActionHandler(definition("helper.run"), async ({ request }) => {
-          const { session, phase, report } = await services.agents.run({ role_id: "helper", title: t.text("notes.helper.title"), task: request, goal: request, report_action: definition("helper.write").capability_id });
-          // Said from here, under a kind the Manifest declares: the report itself may only write the plugin's own data. The key is this one
-          // occurrence, so a repeat says nothing twice.
-          if (report) await services.notifications.send({ channel_id: "helper-done", key: "written:" + report.note.id, title: { key: "notes.notification.helper-wrote" }, body: report.note.title,
-            open: { surface: manifest.plugin_uuid, id: report.note.id, title: report.note.title } });
-          return { session, phase };
-        }),
+        // Has the helper do a piece of work, and answers once it is under way. It has a goal, so it goes on until `helper.check` says it is
+        // reached: a reply that only claims the note is sent back. The same `request_id` finds the same work, also after a restart.
+        bindActionHandler(definition("helper.run"), ({ request_id, request }) =>
+          services.agents.start({ request_id, role: "helper", title: t.text("notes.helper.title"), task: request, goal: request })),
+        bindActionHandler(definition("helper.read"), ({ id }) => services.agents.read(id)),
+        bindActionHandler(definition("helper.stop"), async ({ id }) => { await services.agents.stop(id); return {}; }),
+        bindActionHandler(definition("helper.questions"), async ({ questions }) =>
+          ({ questions: await Promise.all(questions.map(async question => ({ ...question, view: await services.interaction.question(question) }))) })),
       ],
       async onDue(delivery, dueContext) {
         dueContext.beforeEffect();
@@ -120,7 +119,7 @@ export default definePlugin({
 const NOTE = "sample_note";
 
 /** The sample's notes, kept in its project database (or private KV fallback): `{ id, title, bindings }`, with a revision that moves on every write. */
-function sampleNotes(storage, projectDatabase, pluginId, materials, notifications) {
+function sampleNotes(storage, projectDatabase, pluginId, materials) {
   const read = () => {
     if (projectDatabase) {
       const row = projectDatabase.get("SELECT revision, notes_json FROM sample_notes_state WHERE id = 1");
@@ -152,7 +151,7 @@ function sampleNotes(storage, projectDatabase, pluginId, materials, notification
   };
   const add = async (context, titleOf, text) => {
     const note = await write(context, state => {
-      const created = { id: "note-" + (state.revision + 1), title: titleOf(state), bindings: [], ...(text ? { text } : {}) };
+      const created = { id: "note-" + (state.revision + 1), title: titleOf(state), made_at: new Date().toISOString(), bindings: [], ...(text ? { text } : {}) };
       state.notes.push(created);
       return created;
     });
@@ -194,9 +193,10 @@ function sampleNotes(storage, projectDatabase, pluginId, materials, notification
       // Say so when only part of it was read (`coverage`); never pass a part off as the whole.
       return { ...await add(context, () => file_name, text), partial: coverage.truncated || coverage.processed_pages < coverage.total_pages };
     },
-    "helper.write": (context, input) => add(context, () => input.title),
-    // The plugin's own say on the helper's goal (`agent.conversation.done`), from what it keeps, never from what the model said.
-    "helper.check": () => ({ status: read().notes.length ? "met" : "continue" }),
+    "notes.write": (context, input) => add(context, () => input.title, input.text),
+    // The plugin's own say on the helper's goal (`agent.conversation.done`): a note was written since the helper was asked. It goes by what the
+    // plugin keeps, never by what the model said.
+    "helper.check": (_context, { goal }) => ({ status: read().notes.some(note => note.made_at >= goal.set_at) ? "met" : "continue" }),
     // 「挂到…」: another object hung on one of the sample's notes, in the platform's relation shape (`definePlacementRelationAction`):
     // both ends are subjects, and each part answers what the object is attached to after the call. Nothing of that object is copied.
     "attach.bind": async (context, input) => {
@@ -248,8 +248,6 @@ function sampleNotes(storage, projectDatabase, pluginId, materials, notification
     },
     "notes.clear": async context => {
       const cleared = await write(context, state => state.notes.splice(0).map(note => note.id));
-      // Nothing is left to open: what was said about these notes is over.
-      for (const id of cleared) await notifications.settle({ id });
       return { cleared: cleared.length };
     },
     "settings.read": (_caller, input) => {

@@ -84,6 +84,8 @@ type WorkControlPorts = {
   host(): Promise<AgentHost>; executor: BoundExecutor;
   latest(host: AgentHost, work: StoredWork): Promise<AgentRunView | null>;
   cancelSetups?(sessionId: string): void;
+  /** Only this conversation is stopped, not what it handed out, and one with nothing going is no error (`endRounds`). */
+  alone?: true;
   onDelayedStop(workId: string): void;
 };
 
@@ -142,7 +144,7 @@ async function stopBoundSubtask(work: StoredWork, control: Exclude<AssistantCont
         current(); if (work.session_id) ports.cancelSetups?.(work.session_id);
       }
       host.reviews.cancelPending(binding.run.run_id, { code: "actions.cancelled", text_key: "workbench.assistant-stop.stopped" });
-      if (!settled) throw assistantErrors.state("Waiting for the original stop receipt", { key: "workbench.subtask-conversation.unknown" }, { control_accepted: true }, "check_result");
+      if (!settled) throw assistantErrors.state("Waiting for the original stop receipt", { key: "common.conversation.unknown" }, { control_accepted: true }, "check_result");
     }
     await stopping?.finish();
   } catch (error) {
@@ -187,7 +189,7 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
     try {
       const active = await reached(openElsewhere(await ports.host(), work, ports, "all", caller));
       if (!active) {
-        if (closeForDeletion) return;
+        if (closeForDeletion || ports.alone) return;
         throw assistantErrors.state("Work has no active turn", { key: "workbench.assistant.error.no-round" });
       }
       if (control.kind !== "stop") await active.control(control.kind);
@@ -196,7 +198,7 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
     return;
   }
   // Prevent a prepared automatic start while validating; an invalid request changes no durable work or setup.
-  const children = control.kind === "stop" ? ports.store.delegatedBy(ports.actorId, work, "any") : [];
+  const children = control.kind === "stop" && !ports.alone ? ports.store.delegatedBy(ports.actorId, work, "any") : [];
   const endAccess = ports.store.permissionTransitions.holdWorkPermissions([work.work_id, ...children.map(child => child.work_id)], control.kind === "stop");
   const starting = ports.continuations.starting(work.work_id), release = ports.continuations.blockStart(work.work_id);
   const deferredCleanups: Array<() => void> = [];
@@ -220,7 +222,7 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
     if (control.kind !== "stop") await assistantWorkEnding(host, work)?.read().then(state => {
       if (state?.lifecycle === "ending" || state?.lifecycle === "ended") throw assistantErrors.state("Stopped work requires new authorization", { key: "workbench.assistant.error.reauthorize" });
     });
-    if (!closeForDeletion && !running && !wait?.wait && !activeChildren.length && !retry && !(control.kind === "stop" && (queued || goingOn))) throw assistantErrors.state("No running or waiting work", { key: "workbench.assistant.error.nothing-to-stop" });
+    if (!closeForDeletion && !ports.alone && !running && !wait?.wait && !activeChildren.length && !retry && !(control.kind === "stop" && (queued || goingOn))) throw assistantErrors.state("No running or waiting work", { key: "workbench.assistant.error.nothing-to-stop" });
     const finish = control.kind === "stop" ? await beginAssistantWorkEnds(host, ports.store, [work, ...children], closeForDeletion ? "deleted" : "stopped", caller) : undefined;
     const effect = assistantEndControl(ports.store, work, caller);
     await effect.beforeEffect(); effect.assertCurrent();

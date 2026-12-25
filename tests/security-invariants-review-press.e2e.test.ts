@@ -1,13 +1,20 @@
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { join } from "node:path";
 import test from "node:test";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { renderAgentReviewSurface, type AgentReviewRow } from "@molis-ai/molis-work-app-workbench";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { AGENT_REVIEW_CLIENT_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/agent-review.js";
+import { reviewPrimitives, row } from "./fixtures/agent-review-row.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { gitEditor } from "./fixtures/git-edit-drafts.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import { cardBroke, cardStands } from "./fixtures/review-card.js";
 
+installHostUiText();
 const chrome = sharedGoalChrome();
 const APPROVE = "[data-host-review-slot] [data-agent-review-approve]", ASKED = "[data-page-dialog=confirm][open]";
 
@@ -195,4 +202,47 @@ test("S-47 a card in a side view is always asked about", { timeout: 300_000 }, a
   await browser.setViewport(1440, 900); await approve();
   await browser.evaluate(`${inside}.remove()`);
   await browser.waitFor(`!document.querySelector('${ASKED}')`, 10_000);
+});
+
+test("S-47 a round's cards read again with nothing new in them are left as they are, answered or not, at their summary and after a submission that failed", async t => {
+  const browser = await chrome.harness();
+  assert.ok(browser);
+  const context = await browser.context();
+  t.after(() => context.close());
+  const page = await context.page(), site = createServer((_request, response) => response.end("<!doctype html><body></body>"));
+  t.after(() => { site.closeAllConnections(); site.close(); });
+  await new Promise<void>(resolve => site.listen(0, "127.0.0.1", resolve));
+  await page.command("Page.enable");
+  await page.command("Page.navigate", { url: `http://127.0.0.1:${(site.address() as { port: number }).port}/` });
+  await page.wait("location.hostname === '127.0.0.1' && document.readyState === 'complete'");
+  const command = { kind: "command" as const, command: "pnpm", args: ["test"], cwd: ".", timeout_ms: 30_000, escalate: false }, removal = { kind: "file-changes" as const, title_text: { literal: "清理旧缓存" }, action_text: { literal: "删除" }, files: [{ path: "old.json", before_text: "{}", before_mode: "100644", after_text: null, after_mode: null }] };
+  const html = runWithLocale("zh", () => renderAgentReviewSurface({ primitives: reviewPrimitives, rows: ([["test", "run-a", command], ["edit", "run-a", row().request.document], ["removal", "run-a", removal], ["single", "run-b", command]] as const).map(([review_id, run_id, document], at) => {
+    const item = row();
+    return { ...item, request: { ...item.request, review_id, reference: { ...item.request.reference, id: review_id }, run: { run_id, session_id: "s-1" }, kind: document.kind, document, requested_at: `2026-12-15T01:00:0${at}Z` } } as AgentReviewRow;
+  }) }));
+  await page.evaluate(`(async () => {
+    globalThis.t = { text: (key, args) => key + JSON.stringify(args ?? {}) };
+    globalThis.molisWorkRequest = async (path, options) => { if (options.body) throw Object.assign(new Error("Not now"), { code: "stub" }); return { html: ${JSON.stringify(html)}, reviews: [1, 2, 3, 4] }; };
+    molisWorkRequest.show = (node, error) => { node.textContent = error.message; };
+    const lifetime = { alive: true, visible: true, listen: (node, name, fn) => node.addEventListener(name, fn), own() {}, assertCurrent() {}, signal: new AbortController().signal };
+    const show = (${AGENT_REVIEW_CLIENT_FACTORY_SCRIPT})({ mountPluginClient: () => lifetime, route: path => path }), root = document.body.appendChild(document.createElement("div")), read = () => show(root, [], "s-1", undefined, undefined, { lifetime });
+    /** What is written into the cards as the list is read once more, with the words of the round of three. */
+    window.again = async () => {
+      const written = [], hear = records => written.push(...records.map(({ target }) => (target.closest ? target : target.parentElement).outerHTML.slice(0, 120))), watch = new MutationObserver(hear);
+      watch.observe(root, { subtree: true, childList: true, characterData: true });
+      await read();
+      hear(watch.takeRecords()); watch.disconnect();
+      return { written, words: root.querySelector('[data-agent-review-deck="run-a"]').innerText };
+    };
+    await read();
+  })()`);
+  const again = async (when: string) => { const { written, words } = await page.evaluate<{ written: string[]; words: string }>("again()"); assert.deepEqual(written, [], when); return words; };
+  const press = (selector: string) => page.click(`[data-agent-review-deck="run-a"] ${selector}`), approve = "[data-deck-card]:not([hidden]) [data-deck-choice=approve]";
+  await again("unanswered");
+  await press(approve); await again("one answered");
+  await press(approve); await press(approve);
+  assert.match(await again("their summary"), /deck-sum-approve[^]*deck-sum-delete/u);
+  await press("[data-deck-submit]");
+  await page.wait(`document.querySelector('[data-agent-review-deck="run-a"] [data-deck-status]').innerText.includes("Not now")`);
+  assert.match(await again("a submission that failed"), /Not now/u);
 });

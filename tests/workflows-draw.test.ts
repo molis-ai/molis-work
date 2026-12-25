@@ -78,7 +78,7 @@ function loadDrawFlow() {
         past: false, asked: false, busy: false, undo: null,
         run: { run, steps: [{ id: "step-1", title: "账本 · 记一行", state: "done" }], imported: true, items: {} },
         runs: [], runsCursor: null, folds: {}, opened: null,
-        abilities: [], objects: null, sources: [], rest: [], roles: [], rules: null, menu: null, within: null, query: "",
+        abilities: [], objects: null, sources: [], rest: [], roles: null, rules: null, menu: null, within: null, query: "",
       },
     });
     return rendered;

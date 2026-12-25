@@ -7,7 +7,7 @@ import { ensureSystemAgentService, existingPartitionPluginHost } from "@molis-ai
 import { LOCAL_PERSON_ACTOR_ID, WORK_EXECUTOR_ROLES, workExecutorRoleOf, type ActionCallContext, type ActionDefinition, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginCharacterRef } from "@molis-ai/molis-work-contracts/modules/characters";
-import type { PluginAgentRunResult, PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginAgentWork, PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { type AgentConversationDeclaration, type AgentManifest, CONVERSATION_HOST_TOOLS, takenWorkKind } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { agentHostCapabilities, type AgentRunRef, type AgentRunView, type AgentSessionRef, type AgentStartInput } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentCollaborationWait } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
@@ -123,20 +123,21 @@ const talk: ActionDefinition<{ title: string; session?: AgentSessionRef; goal?: 
   input_schema: { type: "object" }, output_schema: { type: "object" } } };
 
 const errand: ActionDefinition = { ...talk, capability_id: "plain.errand", action: { ...talk.action, title: "Run an errand", description: "Have the helper do one thing and answer.", permissions: ["agent:run"] } } as ActionDefinition;
+const stands: ActionDefinition = { ...talk, capability_id: "plain.stands", operation: "query", action: { ...talk.action, title: "Read an errand", description: "How an errand stands.", kind: "query", effect: "read", scheduling: undefined } } as ActionDefinition;
 
-/** The same kind of plugin in a real Home, started by the Host: `talk` opens a conversation, `errand` has one thing done. It keeps nothing of either and has no `onContinue`. */
+/** The same kind of plugin in a real Home, started by the Host: `talk` opens a conversation, `errand` has one thing done and `stands` says how that went. It keeps nothing of either and has no `onContinue`. */
 function plainPlugin(agent: AgentManifest) {
   const prompts = [agentPrompt("helper", "Help with the notes."), agentPrompt("child-worker", "Look things up."), agentPrompt("reviewer", "Check every claim against its source.")];
   const definition: PluginDefinition = { manifest: { plugin_uuid: PLUGIN, name: "Plain notes", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "agent:run", reason: "Have the helper do one thing" }], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
-    actions: [talk, errand], prompts: declarationsOf(prompts), agent }, prompt_bodies: bodiesOf(prompts),
+    actions: [talk, errand, stands], prompts: declarationsOf(prompts), agent }, prompt_bodies: bodiesOf(prompts),
     async start(context) {
       return { actions: [{ ...talk, async handle(_caller, input) {
         const { title, goal, start, session: held } = input as { title: string; session?: AgentSessionRef; goal?: string; start: Omit<AgentStartInput, "session"> }, actions = context.services!.actions!;
         const session = held ?? await actions.invoke(agentHostCapabilities.createSession, ["prologue", { title }]);
         if (goal) await actions.invoke(agentConversationActions.setGoal, { session, goal: { description: goal } });
         return actions.invoke(agentHostCapabilities.startRun, ["prologue", { ...start, session } as AgentStartInput]);
-      } }, { ...errand, handle: async (_caller, input) => context.services!.agents!.run(input as never) }] };
+      } }, { ...errand, handle: async (_caller, input) => context.services!.agents!.start(input as never) }, { ...stands, handle: async (_caller, input) => context.services!.agents!.read((input as { id: string }).id) }] };
     } };
   return definition;
 }
@@ -178,9 +179,14 @@ test("a goal is held to what the plugin declares, set on a conversation it keeps
   const session = { runtime_id: "prologue", session_id: ref.session_id };
   await until("the round did not end", async () => ["completed", "failed", "stopped"].includes((await adapter.readSession(session)).latest_run!.phase));
   assert.deepEqual([(await adapter.readSession(session)).latest_run?.stop_category, (await adapter.conversation!.read(session)).goal?.state], ["no-progress", "stalled"], "no file was written, whatever the reply says");
-  const once = (more: object) => client.invoke(by, { ...errand, provider_id: PLUGIN }, { role_id: "helper", title: "Errand", task, ...more }) as Promise<PluginAgentRunResult>;
-  await assert.rejects(once({ goal }), { code: "actions.execution_failed" }, "nor is an errand that wrote none finished");
-  assert.equal((await once({})).phase, "completed", "and without a goal the conditions ask for nothing");
+  const once = async (request_id: string, more: object) => {
+    const { id } = await client.invoke(by, { ...errand, provider_id: PLUGIN }, { request_id, role: "helper", title: "Errand", task, ...more }) as { id: string };
+    let work: PluginAgentWork | undefined;
+    await until("the errand did not end", async () => (work = await client.invoke(by, { ...stands, provider_id: PLUGIN }, { id }) as PluginAgentWork).state !== "running");
+    return work!.state;
+  };
+  assert.equal(await once("with a goal", { goal }), "failed", "nor is an errand that wrote none finished");
+  assert.equal(await once("without", {}), "succeeded", "and without a goal the conditions ask for nothing");
 });
 
 /** Works in the project's folder and runs commands: what a wait on a command needs. It declares nothing of its conversation. */
@@ -414,17 +420,19 @@ test("S-15 S-continuation-start a round of one call waits for its command while 
   const home = await realpath(await mkdtemp(join(tmpdir(), "molis-plain-errand-"))), folder = join(home, "notes"), seen: string[] = [];
   await recordingTextModel(t, home, body => {
     const said = JSON.stringify(body.messages), turn = seen.push(said);
-    if (turn === 1) return codingToolResponse("start-command", { executable: "sh", argv: ["-c", "echo ready"] });
+    if (turn === 1) return codingToolResponse("start-command", { executable: "ls", argv: [] });
     if (turn > 3) return "Ready.";
     return codingToolResponse("await-commands", { handles: [said.match(/started (\S+) in the background/)![1]], ...(turn === 2 ? { park: true, reason: "Later." } : {}) });
   });
-  await mkdir(folder);
-  const f = await openTestHome(t, { homeDirectory: home, host: { completeText: undefined, pluginFixtures: { project: [plainPlugin({ roles: [{ ...runner, role_id: "runner" }] })] } } });
+  await mkdir(folder); await writeFile(join(folder, "ready.txt"), "");
+  const f = await openTestHome(t, { homeDirectory: home, host: { completeText: undefined, pluginFixtures: { project: [plainPlugin({ roles: [{ ...runner, execution: "read-only", role_id: "runner" }] })] } } });
   t.after(() => rm(home, { recursive: true, force: true }));
   const system = ensureSystemAgentService(f.host, home); await system.ready;
   const project = await f.createProject("Plain"), adapter = system.agentHost.adapter("prologue"); await setProjectDefaultFolder(f.web, project.project_id, folder);
-  const asked = f.host.actionClient(project.reference).invoke({ ...person(project.project_id), permissions: ["agent:run"] }, { ...errand, provider_id: PLUGIN }, { role_id: "runner", title: "Errand", task: "Run it, then tell me." }) as Promise<PluginAgentRunResult>;
-  const { run } = await asked;
+  const start = adapter.start.bind(adapter);
+  let run!: AgentRunRef;
+  t.mock.method(adapter, "start", async (...given: Parameters<typeof start>) => { const handle = await start(...given); run = handle.ref; return handle; });
+  await f.host.actionClient(project.reference).invoke({ ...person(project.project_id), permissions: ["agent:run"] }, { ...errand, provider_id: PLUGIN }, { request_id: "errand", role: "runner", title: "Errand", task: "Run it, then tell me." });
   await until("the errand did not end", async () => {
     for (const review of system.agentHost.reviews.list(project.project_id, "pending")) await system.agentHost.reviews.respond({ review_id: review.review_id, version: review.reference.version, actor_id: LOCAL_PERSON_ACTOR_ID, decision: "approve" });
     return (await adapter.read(run)).phase === "completed";

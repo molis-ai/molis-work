@@ -49,7 +49,7 @@ test("W5-01-WORKFLOWS-01 the Manifest asks for the permissions the plugin needs,
     requireGrant: permission => { if (!grants.includes(permission)) throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`, { key: "" }); } });
   const kept: string[] = [], unused = async (): Promise<never> => { throw new Error("unused"); };
   const services: NonNullable<PluginStartContext["services"]> = { database, actions: { directory, availability: () => ({ available: false, code: "actions.unavailable", reason: "unused" }), discoverOne: async () => undefined, discover: async () => [], invoke: unused, invokeQuery: unused },
-    ui: { register: () => {}, unregister: () => {}, invalidate: () => {} }, background: { start: unused, keep: (job: string) => { kept.push(job); } } as never, fixedVersions: {} as never };
+    ui: { register: () => {}, unregister: () => {}, invalidate: () => {} }, background: { start: unused, keep: (job: string) => { kept.push(job); } } as never, fixedVersions: {} as never, agents: {} as never };
   const { database: omittedDatabase, ...noDatabase } = services;
   const { actions: omittedActions, ...noActions } = services;
   const started = await createWorkflowsPlugin().start(contextWith(required, services));

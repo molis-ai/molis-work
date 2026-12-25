@@ -441,7 +441,7 @@ export function holdPartitionInstall(state: PartitionHostState, pluginId: string
 }
 
 /** The switch as the catalog holds it now; a Host without a catalog, or a partition the catalog does not list, switches nothing off. */
-function switchedOnIn(state: PartitionHostState, pluginId: string, partitionId: string): boolean {
+export function switchedOnIn(state: PartitionHostState, pluginId: string, partitionId: string): boolean {
   const reach = readPartitionReachSync(state.host.home, partitionId);
   return !reach || partitionReachesPlugin(pluginId, manifestOf(state, pluginId), reach.reachable, reach.disabled, state.fixtureIds.has(pluginId));
 }

@@ -1,13 +1,13 @@
-import { pickedTextMaterial, promptBody, roundCapabilities, roundMethods, roundRoles, spaceText, unreadDirectory, type PromptMaterial, SKILL_BINDINGS, type SpacePlugins } from "@molis-ai/molis-work-service-agent-host";
+import { pickedTextMaterial, promptBody, roundCapabilities, roundMethods, rolesFor, roundRoles, spaceText, unreadDirectory, type PromptMaterial, SKILL_BINDINGS, type SpacePlugins } from "@molis-ai/molis-work-service-agent-host";
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { readWorkSubject, whereNow, workPartition, workReference, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
+import { type AssistantServicePorts, conversationOf, readWorkSubject, type RoundMaterials, whereNow, workPartition } from "./assistant-service-shared.js";
 import { earlierAttachments } from "./assistant-earlier-attachments.js";
 import { firstDayOfWeek, localDate, zonedTimestamp, questionDraftMaterial } from "@molis-ai/molis-work-plugin-sdk";
 import { methodKey, roundMaterialId, type MethodHandoff, landingMaterials, formatPageContextLines, formatSentMaterialBlock, afterItsPage, afterItsRound, isExternalSessionObject, type ReadMaterial, chunked, quoting } from "./assistant-external-sessions.js";
 import { agentTextMaterialContent, planTextMaterial, unreadMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { findSubjectReaders, PERSONAL_SPACE_PROJECT_ID, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HandedBackNow } from "@molis-ai/molis-work-service-agent-host";
-import { conversationOf, type AssistantDelegations } from "./assistant-delegation.js";
+import type { AssistantDelegations } from "./assistant-delegation.js";
 import type { AssistantFolder, AssistantMethod, AssistantContextSnapshot, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ASSISTANT_METHOD_ACTIONS } from "./assistant-line-actions.js";
 import { workItemOf } from "./assistant-work-line.js";
@@ -242,8 +242,8 @@ export class AssistantRoundMaterials {
     if (jobs?.ended) dynamic.push(...chunked({ title: "Background jobs that ended", told_once: true }, "jobs", jobs.ended));
     dynamic.push(...handed);
     // Roles this work may hand a part to: semi-static per scope, so it sits before `situation`.
-    const catalog = !work.delegated_by && !work.arrangement && this.ports.characters && work.executor.kind !== "plugin"
-      ? (() => this.ports.characters!(workReference(work)).catch(() => undefined))() : Promise.resolve(null);
+    const roles = !work.delegated_by && !work.arrangement && work.executor.kind !== "plugin"
+      ? rolesFor(this.link.delegations.dispatches.scene, conversationOf(work)).then(read => read ?? null, () => undefined) : Promise.resolve(null);
     // What the person selected on a page when it prepared a card here: kept for the rounds that follow.
     const selected = this.store.cards(work.work_id).filter(card => card.from && card.materials?.length);
     if (selected.length) dynamic.push(planTextMaterial({ material_id: "page-selection", title: "Selections for action cards",
@@ -280,9 +280,9 @@ export class AssistantRoundMaterials {
       const methods = work.executor.kind === "plugin" || work.arrangement ? [] : await this.link.methods(work.project_ref, "model").catch(() => undefined);
       const { directory: methodsDirectory, handles: skillHandles, bindings: needsBindings } = assistantMethods(methods ?? [], materials, autoSkills);
       if (methodsDirectory) semiStatic.push(methodsDirectory);
-      const delegates = await catalog, roles = roundRoles(delegates);
-      if (roles) semiStatic.push(roles);
-      semiStatic.push(...(methods ? [] : [unreadDirectory("methods")]), ...(delegates === undefined ? [unreadDirectory("roles")] : []));
+      const listed = await roles, delegates = roundRoles(listed ?? undefined);
+      if (delegates) semiStatic.push(delegates);
+      semiStatic.push(...(methods ? [] : [unreadDirectory("methods")]), ...(listed === undefined ? [unreadDirectory("roles")] : []));
       // The object the person is on, as its owner has it: where it stands and what it belongs to. The page's claim is
       // only a pointer; this is read again from the owner, so a work started in the plugin continues with its background.
       if (context?.object) dynamic.push(...await this.objectMaterials(work, context.object, "object", { title: "Current object", ...(isExternalSessionObject(context.object) ? { this_round_only: true } : quoting([context.object])) }));

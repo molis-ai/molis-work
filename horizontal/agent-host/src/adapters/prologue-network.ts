@@ -26,7 +26,7 @@ export interface RoundNetwork {
   assertOpen(sessionId: string): void;
   /** The conversation's own switch. Turning it off stops the commands that are using the network before it answers. */
   setConversation(sessionId: string, open: boolean): Promise<void>;
-  /** Whether that switch is off for this session: its own, or for a sub-task or a part that of the conversation it works for. */
+  /** Whether that switch is off for this session: its own, or for a sub-task or a part that of the conversation it works for. One another plugin took has both, and either one off is off. */
   switchedOff(sessionId: string): Promise<boolean>;
   /** The hosts a networked command started from this folder may reach now. */
   commandHosts(root: ExactRef<"authorized-root">): readonly string[];
@@ -124,8 +124,8 @@ const MCP_RESOURCE_TOOLS: ReadonlySet<string> = new Set(["list-mcp-resources", "
 export function createRoundNetwork(deps: {
   readonly permissions: UnifiedPermissionService;
   readonly index: Pick<SessionIndexStore, "peek" | "read" | "update">;
-  /** The conversation a board is of. */
-  readonly conversationOf: (board: string) => string | undefined;
+  /** The conversation a board is of: null once that was deleted. */
+  readonly conversationOf: (board: string) => string | null | undefined;
   readonly state: Pick<RoundState, "runRoots" | "runSessions" | "activeRuns">;
   readonly commands: Pick<NetworkCommands, "running" | "portsOpened">;
   readonly sandboxed: () => boolean;
@@ -133,8 +133,12 @@ export function createRoundNetwork(deps: {
 }): RoundNetwork {
   const { permissions, index, state } = deps;
   const askedBy = new AsyncLocalStorage<{ readonly session: string | undefined }>();
-  /** What a sub-task, or a part that was handed out, works for; `null` for a conversation of its own. */
-  const above = (at: Pick<SessionIndex, "parent_run" | "handed_from">) => at.parent_run?.session_id ?? (at.handed_from ? deps.conversationOf(at.handed_from.board) : null);
+  /** What a sub-task, or a part that was handed out, works for; `null` for a conversation of its own, and what another plugin took is that once the one that handed it out is deleted. */
+  const above = ({ parent_run, handed_from }: Pick<SessionIndex, "parent_run" | "handed_from">) => {
+    if (parent_run || !handed_from) return parent_run?.session_id ?? null;
+    const of = deps.conversationOf(handed_from.board);
+    return of === null && !handed_from.taken_as ? undefined : of;
+  };
   /** The session the person sees: a sub-task and a part answer to the conversation they work for. One that cannot be told is none. */
   const conversationOf = (sessionId: string) => {
     for (let at = index.peek(sessionId); at; ) {
@@ -144,10 +148,18 @@ export function createRoundNetwork(deps: {
     }
     return undefined;
   };
+  /** Off at one of the conversations this session answers to: the one it works for, and on the way one another plugin took, which has a page and a switch of its own there. */
+  const closed = (sessionId: string): boolean => {
+    for (let at = index.peek(sessionId), up; at; at = up ? index.peek(up) : undefined) {
+      up = above(at);
+      if (at.network_off && (up === null || at.handed_from?.taken_as)) return true;
+    }
+    return false;
+  };
   // A session the Host has no record of is no conversation a person could have opened the network for.
   const open = (sessionId: string) => {
     const conversation = conversationOf(sessionId);
-    return conversation !== undefined && !conversation.network_off && permissions.agentNetworkOpen(conversation.owner.project_id);
+    return conversation !== undefined && !closed(sessionId) && permissions.agentNetworkOpen(conversation.owner.project_id);
   };
   // A command kept running past its turn still answers to the conversation that started it.
   const sessionForRoot = (rootId: string) =>
@@ -181,7 +193,7 @@ export function createRoundNetwork(deps: {
     },
     async switchedOff(sessionId) {
       for (let at = await index.read(sessionId), up; at && (up = above(at)); ) at = await index.read(up);
-      return conversationOf(sessionId)?.network_off === true;
+      return closed(sessionId);
     },
     commandHosts: root => openAt(root.id) ? DEVELOPMENT_PACKAGE_HOSTS : [],
     localPorts: root => openAt(root.id),

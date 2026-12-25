@@ -5,9 +5,10 @@ import { AGENT_ROUNDS_ALONE, queuedByPerson, type AgentContinuationStartAnswer, 
 import { isTerminalAgentPhase, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentTurnChanges } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { executorHandedActions, type ExecutorHandedRunInput, type ExecutorHandedWork, type ExecutorTaker } from "@molis-ai/molis-work-contracts/services/executor-handed";
 import { homeBinding, hostLog } from "@molis-ai/molis-work-host-base";
+import { takenFor } from "@molis-ai/molis-work-service-agent-host";
 import { withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 import { assistantErrors, assistantFailureWords } from "./assistant-errors.js";
-import { executorProviders, WorkExecutor, type ExecutorControl } from "./assistant-executor.js";
+import { executorProviders, WorkExecutor, type ExecutorControl } from "../work-executor.js";
 import { handing, handingPlugin } from "./assistant-handed.js";
 import { HOSTED_STATE } from "./assistant-hosted.js";
 import { stateOf } from "./assistant-present.js";
@@ -121,7 +122,7 @@ export class ExecutorHandedWorks {
       await caller.beforeEffect();
       // A start that was refused leaves its empty conversation, which the next try goes on in; the person may have written in it since, or deleted it.
       const left = before?.executor === input.plugin_id ? await executor.read(before.session_id, READ_ROUNDS).catch(() => null) : null, theirs = new Set(left?.runs.map(run => run.ref.run_id));
-      const session_id = left?.session_id ?? await executor.createSession(input.title.trim());
+      const session_id = left?.session_id ?? (await executor.open(input.title.trim())).session_id;
       this.#keep(request, { executor: input.plugin_id, session_id, run_id: null }, work);
       const { material } = input;
       const run_id = await executor.start(session_id, { text: input.text }, [], undefined, material && { material_id: "handed-over", title: material.title, ...fencedMaterialText([material]) }, input.caller_tells)
@@ -308,6 +309,9 @@ const requestOf = (home: string, project_id: string, pluginId: string, runId: st
 interface Going { readonly works: ExecutorHandedWorks; readonly project: LocalHostProjectReference; readonly request: Request }
 /** What was handed over that a conversation is at work for, as of that round of it or now. Throws while the Host is only starting, or closing: nobody can say then whether it may go on. */
 async function handedIn(home: string, runtime: Pick<AgentRuntimeAdapter, "collaboration">, project_id: string, pluginId: string, { session_id, run_id }: { readonly session_id: string; readonly run_id?: string }): Promise<Going | undefined> {
+  // One another plugin took works for the round it was handed out for: the question is that one's.
+  const boards = runtime.collaboration?.boards, from = boards && await takenFor(boards, session_id, run_id);
+  if (from) return from.round && handedIn(home, runtime, project_id, from.plugin_id, from.round);
   const rounds = await runtime.collaboration?.lastStarted(session_id, run_id), request = rounds && requestOf(home, project_id, pluginId, rounds.started), works = handedWorksOf.get(home);
   if (!request) return undefined;
   if (!works) throw assistantErrors.executor_unavailable("Handed work is not served", { key: "common.error.unavailable" });

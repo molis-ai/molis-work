@@ -58,6 +58,11 @@ test("a failed read is no ending: what stands under those ids stands, and an emp
   await r.start([{ name: "given:knowledge", text: "CATALOG" }, { name: "given:knowledge.2", text: "MORE" }, page("PAGE_A")]);
   assert.deepEqual(await r.start([{ name: "given:knowledge:unread", text: "UNREAD", unread: "knowledge" }]), [["given:knowledge:unread", "UNREAD"], ["given:page", NONE]]);
   assert.deepEqual((await r.start([])).map(([name]) => name).sort(), ["given:knowledge", "given:knowledge.2", "given:knowledge:unread"]);
+  // Another thing whose id only starts the same is not what could not be read. What a plugin gives has many ids, which all start so.
+  const alike = rounds();
+  await alike.start([{ name: "given:object-report", text: "ONE" }, { name: "given:object-report-2", text: "TWO" }, { name: "given:plugin-prices", text: "PRICES" }]);
+  assert.deepEqual(await alike.start([{ name: "given:object-report:unread", text: "UNREAD", unread: "object-report" }, { name: "given:plugin-:unread", text: "UNREAD", unread: "plugin-" }]),
+    [["given:object-report:unread", "UNREAD"], ["given:plugin-:unread", "UNREAD"], ["given:object-report-2", NONE]]);
   // An id the runtime takes for no name goes by its digest, its parts too: they are found by the id all the same.
   const long = rounds(), id = `object-笔记/${"x".repeat(80)}`, [first, second] = [materialOpening(`${id}.1`), materialOpening(`${id}.2`)];
   assert.ok(first !== second && [first, second].every(name => /^[\w.:-]{1,64}$/.test(name)));

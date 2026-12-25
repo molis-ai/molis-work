@@ -47,6 +47,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { createPrologueMemoryAuthority } from "./prologue-memory-authority.js";
 import { nodeSubagentsPort } from "./prologue-subagent-continuation.js";
 import { withoutQueuedReminders } from "./prologue-execution-reminders.js";
+import { askHandout } from "./prologue-person-asks.js";
 
 /** What every stage of a round is given: the runtime, the Host's ports and the live state, and the shapes the stages hand each other. */
 
@@ -612,7 +613,7 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
       const heard = (request: ModelRequestObserved) => listen(request, () => runLineage(runtime, request.runId));
       state.modelRequests.add(heard); return () => { state.modelRequests.delete(heard); };
     },
-    listenStepAsks(listen) { state.stepAsks.add(listen); return () => { state.stepAsks.delete(listen); }; },
+    listenPersonAsks(listen) { state.personAsks.add(listen); return () => { state.personAsks.delete(listen); }; },
     unexecutedApprovalCall(run, waiting) {
       return unexecutedApprovalCallOf(runtime, run, waiting);
     },
@@ -676,7 +677,8 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
       },
       prioritize: prioritize(deps),
     },
-    collaboration: { ...deps.waitsPort.collaboration, serveStarts: starter => deps.starts.serve(starter), ownerRuns: (owner, session) => deps.starts.ownerRuns(owner, session), revise: deps.changeBoard, boards: deps.workGraphs.port },
+    collaboration: { ...deps.waitsPort.collaboration, serveStarts: starter => deps.starts.serve(starter), ownerRuns: (owner, session) => deps.starts.ownerRuns(owner, session), revise: deps.changeBoard, boards: deps.workGraphs.port,
+      ...(deps.options.reviewQueue ? { askHandout: askHandout(deps.index, deps.state, deps.options.reviewQueue) } : {}) },
     // A supplement that is to wait for the next round, or whose round has ended: the session keeps it, under its key, and gives it back while it still waits.
     queue: {
       add: async (sessionId, input) => (await openSessionOf(deps, sessionId)).queueInput(input),

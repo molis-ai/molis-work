@@ -406,6 +406,7 @@ function mountRoundParts(page: Page) {
   refs.planProgress = planProgress({ ...s.ports, tasks: () => boardVerified(page) ? tasksOf(page) : undefined, running: () => roundActive(page), change: change => changeStep(page, change), goOn: () => goOnBoard(page), redraw: () => refs.hooks.drawRecords(page), roleLabel: id => s.ROLE_NAMES[id], openStep: (runId, stepId) => refs.stepReports.open(s.current, runId, stepId), from: node => refs.inputReceipts.from(node), word: state => host.receipts.step(state) });
   refs.subagents = subagentGroups({
     openConversation: (_session, run, child) => openChild(page, run, child),
+    openThere: ({ session: { kind, id } }, title) => { const surface = host.surfaceFor?.(kind); if (surface) host.openItem(surface, id, title); },
     ...s.ports, roleName: id => s.ROLE_NAMES[id] || id || "Agent", openIntegration: refs.integrations.open, usageSummary: usage => codingUsageSummary(usage, readText),
     explainFailure: child => refs.timeline.explainFailure(child),
     prepareRework: async (id, runId, child, notes) => {

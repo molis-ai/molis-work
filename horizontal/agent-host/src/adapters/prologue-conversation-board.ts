@@ -7,8 +7,7 @@ import { hostStarting } from "./prologue-collaboration.js";
 import { isWorkPart, isWorkRoot } from "./prologue-work-graphs.js";
 import { followedOf, followedRef } from "./prologue-followed-cell.js";
 import { planOfCell, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
-import { REJECTED_EDIT, hostNote } from "../run-prompts.js";
-import { reviewProposalVersion } from "../review-decisions.js";
+import { askPerson } from "./prologue-person-asks.js";
 import type { AgentReviewQueue } from "../reviews.js";
 import { DELEGATION_TOOLS, TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import type { RoundState } from "./prologue-node-kit.js";
@@ -103,7 +102,11 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
   /** Whether a conversation has a main round running now. */
   live: (session: string) => boolean) {
   const owners = new Map<string, BoardOwner>();
-  const conversationOf = (board: string) => { const owner = owners.get(board); return owner?.kind === "conversation" ? owner.session : undefined; };
+  const conversationOf = (board: string): string | null | undefined => {
+    const owner = owners.get(board);
+    // A conversation's board goes with it. One that is there and nobody is known to have is not told of.
+    return owner ? owner.kind === "conversation" ? owner.session : undefined : runtime.boards.refs().some(ref => ref.id === board) ? undefined : null;
+  };
   const scopes = new Map<string, Record<string, ConversationScope>>();
   const writes = new Map<string, Promise<unknown>>();
   // One project's scopes change one after another.
@@ -204,6 +207,8 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
     }
   };
 
+  /** Handed out and done by the plugin itself: it is nobody's conversation but the one that handed it out. */
+  const isPart = ({ handed_from }: Pick<SessionIndex, "handed_from">) => handed_from !== undefined && !handed_from.taken_as;
   const project = {
     /** The title supplied by the conversation's round for this project. */
     async title(projectId: string, session: string): Promise<string | undefined> {
@@ -216,8 +221,8 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
      */
     async sync(projectId: string, session: string, reserveWait = false): Promise<void> {
       const saved = await indexOf(session);
-      // A part is on the board of the conversation that handed it out, and that one is the project's.
-      if (saved.handed_from) return;
+      // A part is on the board of the conversation that handed it out, and that one is the project's. One another plugin took is a conversation of that plugin's as well.
+      if (isPart(saved)) return;
       const mine = await conversation(session), board = runtime.boards.get(mine);
       const ref = await projectBoard(projectId), cell = runtime.boards.get(ref).nodes.find(node => node.id === mine.id);
       await mirror(ref, board);
@@ -243,7 +248,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
     async inHand(projectId: string): Promise<string[]> {
       const { nodes } = runtime.boards.get(await projectBoard(projectId));
       return [...new Set(nodes.filter(node => !ENDED_CELL.includes(node.state) && !followedOf(node))
-        .flatMap(node => [conversationOf(node.id), node.assignee?.id]).filter(id => id !== undefined))];
+        .flatMap(node => [conversationOf(node.id), node.assignee?.id]).filter(id => typeof id === "string"))];
     },
     /**
      * The project's conversations, newest first: running while a main round runs, waiting for another conversation while
@@ -255,7 +260,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         const saved = await index.read(session).catch(() => undefined);
         if (!saved) continue;
         // A part a conversation handed out is that conversation's work, and so are the files it works on.
-        if (saved.handed_from) { parts.push({ of: conversationOf(saved.handed_from.board), scope }); continue; }
+        if (isPart(saved)) { parts.push({ of: conversationOf(saved.handed_from!.board) ?? undefined, scope }); continue; }
         const mine = await conversation(session), cell = cells.find(node => node.id === mine.id);
         const { nodes } = runtime.boards.get(mine), queued = scope.queue && nodes.find(node => node.id === scope.queue!.cell && !ENDED_CELL.includes(node.state));
         // A session of another tool goes on by itself: only one that asks is the person's.
@@ -282,7 +287,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       const found: SessionIndex[] = [];
       for (const session of Object.keys(await scopesOf(projectId))) {
         const saved = await index.read(session).catch(() => undefined);
-        if (saved && !saved.continued_by && !saved.handed_from && plugins.includes(saved.owner.plugin_id)) found.push(saved);
+        if (saved && !saved.continued_by && !isPart(saved) && plugins.includes(saved.owner.plugin_id)) found.push(saved);
       }
       const startedAt = ({ attempts }: SessionIndex) => Date.parse(attempts.at(-1)?.started_at ?? "") || 0;
       for (const saved of found.sort((a, b) => startedAt(b) - startedAt(a))) {
@@ -404,7 +409,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
 
   return {
     owner: (board: string): BoardOwner | undefined => owners.get(board),
-    /** The conversation a board is of. */
+    /** The conversation a board is of: null once that was deleted. */
     conversationOf,
     /** The board a conversation has, once one was opened for it. */
     boardOf: (session: string): string | undefined => { for (const [board, owner] of owners) if (owner.kind === "conversation" && owner.session === session) return board; return undefined; },
@@ -637,55 +642,22 @@ async function nextStep(runtime: Runtime, boards: ConversationBoards, index: Ses
  * a no, a stopped round or a closed queue does not, and the round takes up none.
  */
 export function registerStepPause(deps: { readonly runtime: Runtime; readonly index: Pick<SessionIndexStore, "read">; readonly conversationBoards: ConversationBoards;
-  readonly state: Pick<RoundState, "heldSteps" | "activeRuns" | "stepAsks" | "stepLets" | "gatewayRuns">; readonly queue: AgentReviewQueue }): void {
-  const { runtime, index, conversationBoards, state, queue } = deps;
+  readonly state: Pick<RoundState, "heldSteps" | "activeRuns" | "personAsks" | "stepLets" | "gatewayRuns">; readonly queue: AgentReviewQueue }): void {
+  const { runtime, index, conversationBoards, state } = deps;
   // Per round, the finished step the person said yes after: what the round takes up next under that yes is not asked again.
   const approved = new Map<string, string>();
   // In-flight review per (run, finished step) so concurrent calls share one card.
   const pending = new Map<string, Promise<boolean>>();
   const ask = async (saved: SessionIndex, run: AgentRunRef, document: AgentStepContinuationReviewDocument) => {
-    const active = state.activeRuns.get(run.run_id), signal = active?.signal;
-    if (!active || !signal || signal.aborted) return false;
-    try { active.assertAuthority(); } catch { return false; }
-    const review_id = `step:${randomUUID()}`, owner = { kind: "agent-review" as const, project_id: saved.owner.project_id, plugin_id: saved.owner.plugin_id, install_id: saved.owner.install_id };
-    let answer!: (yes: boolean) => void;
-    const answered = new Promise<boolean>(resolve => { answer = resolve; });
-    const takeBack = (begin: boolean) => { queue.cancel(review_id, { code: "agent.pending_not_open", text_key: "workbench.agent-review.no-waiter" }); answer(begin); };
-    const ended = () => takeBack(false), letBegin = () => takeBack(true);
-    const letsGo = () => { if (state.stepLets.get(run.session_id) === letBegin) state.stepLets.delete(run.session_id); };
-    queue.request({ review_id, reference: { owner, id: review_id, version: reviewProposalVersion({ owner, id: review_id, run, document }) }, run, project_id: owner.project_id, plugin_id: owner.plugin_id,
-      kind: document.kind, document, requested_at: new Date().toISOString() });
-    try {
-      queue.registerDecisionHandler(review_id, async (decision, commit) => {
-        const receipt = await commit(), yes = decision.decision === "approve";
-        // Answered: switching the pause off from here on changes nothing about this step.
-        letsGo();
-        if (yes) {
-          queue.consumeApproval(review_id);
-          answer(true);
-          return queue.settle(review_id, { ok: true });
-        }
-        try {
-          if (decision.note?.trim()) await active.steer(hostNote(REJECTED_EDIT, { source: "review-rejected", review_id, target: document.next.title, reason: decision.note }), REJECTED_EDIT, { note: { notice: "review-declined" } });
-        } finally {
-          answer(false);
-        }
-        return receipt;
-      }, { available: async () => () => !signal.aborted, assertApprovalCurrent: active.assertAuthority });
-    } catch (error) {
-      queue.cancel(review_id, { code: "agent.pending_not_open", text_key: "workbench.agent-review.no-waiter" });
-      throw error;
-    }
-    if (signal.aborted) { ended(); return false; }
-    signal.addEventListener("abort", ended, { once: true });
-    const tell = (asking: boolean) => { for (const hear of state.stepAsks) hear(run, review_id, asking); };
-    tell(true);
-    state.stepLets.set(run.session_id, letBegin);
-    try {
-      // Switched off while the question was being put: nobody would take it back.
-      if ((await index.read(run.session_id).catch(() => saved))?.step_pause_mode !== "ask_before_next_step") state.stepLets.get(run.session_id)?.();
-      return await answered;
-    } finally { signal.removeEventListener("abort", ended); letsGo(); tell(false); }
+    let letBegin: (() => void) | undefined;
+    return (await askPerson(deps, saved.owner, run, { about: "step", document, target: document.next.title,
+      standing: async takeBack => {
+        state.stepLets.set(run.session_id, letBegin = () => takeBack(true));
+        // Switched off while the question was being put: nobody would take it back.
+        if ((await index.read(run.session_id).catch(() => saved))?.step_pause_mode !== "ask_before_next_step") letBegin();
+      },
+      // Answered: switching the pause off from here on changes nothing about this step.
+      over: () => { if (letBegin && state.stepLets.get(run.session_id) === letBegin) state.stepLets.delete(run.session_id); } })).yes;
   };
   runtime.hooks.register({ id: "molis-step-pause", event: "tool-before", toolFilter: BEGINS_STEP, timeoutMs: Infinity, handler: async ({ toolName, origin, input }) => {
     const saved = origin?.session && origin.run ? await index.read(origin.session) : undefined;

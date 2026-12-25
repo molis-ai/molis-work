@@ -298,7 +298,8 @@ export function resolveKeptRule(input: AgentReviewDecisionInput, source: ReviewD
   } else if (request.kind === "command") {
     if (!keptRule?.lasting) throw agentErrors.capability_unavailable("Command outside the execution boundary cannot be remembered", { key: "workbench.agent-review.error.remember-command" });
   } else if (request.kind === "tool-operation") {
-    if (permission?.subject.kind !== "desktop_app" || permission.capability !== capability.operateSurface) throw agentErrors.review_not_permitted("This review does not offer standing application approval", { key: "workbench.agent-review.error.remember-app" });
+    // Kept by the card's own owner before it goes on: an ordinary app, or handing work to another plugin (`keepRule`).
+    if (!permission?.lasting && (permission?.subject.kind !== "desktop_app" || permission.capability !== capability.operateSurface)) throw agentErrors.review_not_permitted("This review does not offer standing application approval", { key: "workbench.agent-review.error.remember-app" });
   } else {
     throw agentErrors.capability_unavailable("Standing approval requires a bounded command, eligible application or eligible MCP tool", { key: "workbench.agent-review.error.remember-unsupported" });
   }
@@ -541,6 +542,8 @@ export async function executeRespondOne(ctx: RespondOneContext) {
     const key = "key" in decision.reason ? decision.reason.key : "workbench.agent-review.cannot-decide";
     throw refuse("Review cannot accept this decision", { key }, { review_decision: decision });
   }
+  if (input.folder !== undefined && !(request.document.kind === "tool-operation" && request.document.folders?.items.some(item => item.workspace_id === input.folder)))
+    throw agentErrors.answer_invalid("The card offered no such folder", { key: "workbench.agent-host.error.handout-folder" });
   const permission = handler.permission;
   const keptRule = resolveKeptRule(input, source, request, permission);
   await boundary?.beforeEffect?.();

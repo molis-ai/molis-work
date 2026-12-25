@@ -38,6 +38,15 @@ export function materialOpening(material_id: string): string {
   return NAME.test(name) ? name : `given:${id!.slice(0, 12).replace(/[^\w.:-]/g, "-")}:${digest(id!).slice(0, 40)}${part ?? ""}`;
 }
 
+/**
+ * Whether a name in the conversation is of what goes under an id: its text, or a part of it. What a plugin gives (`HOST_MATERIALS.plugin`) has no one
+ * id: every one that starts so is under it.
+ */
+export function goesUnder(under: string, name: string): boolean {
+  const whole = materialOpening(under);
+  return name.startsWith(whole) && (under === HOST_MATERIALS.plugin || /^(\.\d{1,4})?$/u.test(name.slice(whole.length)));
+}
+
 /** What is told once goes by its own words, so the next of its kind does not take its place. */
 export const recordOpening = (text: string): string => `record:${digest(text).slice(0, 40)}`;
 

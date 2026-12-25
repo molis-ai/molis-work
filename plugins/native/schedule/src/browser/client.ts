@@ -41,7 +41,7 @@ export function scheduleClient(host: ScheduleHost): void {
   const state: ScheduleState = { load: "loading", error: null, items: [], next: null, modelReady: true, open: null, detail: null, draft: null };
   const work = createPageWork(root), ime = createImeGuard(), toastFailure = createFailureToast(root, scope);
   ime.bind(page, scope.signal);
-  let editor: RecurrenceEditor | undefined, editorLife: AbortController | undefined, readable = false, reads = 0, formOf: Draft | null = null;
+  let editor: RecurrenceEditor | undefined, editorLife: AbortController | undefined, readable = false, reads = 0, asks = 0, formOf: Draft | null = null;
 
   const fail = (error: unknown) => toastFailure(error, uiText.text("schedule.error.action"));
   const run = (task: () => Promise<unknown> | unknown) => { void Promise.resolve().then(task).catch(fail); };
@@ -119,9 +119,20 @@ export function scheduleClient(host: ScheduleHost): void {
   // ---- Reading ---------------------------------------------------------------------------------------------------------------
 
   const pageOf = (answer: UiPageData): ListPage | undefined => answer.data as unknown as ListPage | undefined;
+  /**
+   * What was last said of a row by itself, by a read or a change, and when that was asked for: answers come in another order than they
+   * were asked for, and the one asked for last counts. The table asked for after it says it again.
+   */
+  const said = new Map<string, { readonly asked: number; readonly item: ScheduleItem | null }>();
+  function newest(id: string, asked: number, item: ScheduleItem | null): ScheduleItem | null {
+    const held = said.get(id);
+    if (held && held.asked > asked) return held.item;
+    said.set(id, { asked, item });
+    return item;
+  }
   /** Reads the table again, as far as it is shown, and the open row. A later read's answer is not drawn over by an earlier one's. */
   async function load(more = false, signal: AbortSignal = scope.signal): Promise<void> {
-    const turn = ++reads, want = state.items.length + (more ? PAGE : 0), open = state.open;
+    const turn = ++reads, asked = ++asks, want = state.items.length + (more ? PAGE : 0), open = state.open;
     try {
       const items: ScheduleItem[] = [];
       let next: string | null = null, ready = state.modelReady;
@@ -133,7 +144,8 @@ export function scheduleClient(host: ScheduleHost): void {
       } while (next && items.length < want);
       const detail = open ? await read(open) : null;
       if (turn !== reads || signal.aborted) return;
-      Object.assign(state, { load: "ready", error: null, items, next, modelReady: ready });
+      for (const [id, held] of said) if (held.asked < asked) said.delete(id);
+      Object.assign(state, { load: "ready", error: null, items: items.flatMap(item => (said.has(item.id) ? said.get(item.id)!.item : item) ?? []), next, modelReady: ready });
       if (state.open === open) { state.detail = detail; if (!detail) state.open = null; }
     } catch (error) {
       if (turn !== reads || signal.aborted || isAbort(error)) return;
@@ -143,8 +155,9 @@ export function scheduleClient(host: ScheduleHost): void {
     paint();
   }
   const read = async (id: string): Promise<ScheduleItem | null> => {
-    try { return (await call<{ item: ScheduleItem }>("schedule.tasks.get", { id })).item; }
-    catch (error) { if ((error as Failure).code === "schedule.not_found") return null; throw error; }
+    const asked = ++asks;
+    try { return newest(id, asked, (await call<{ item: ScheduleItem }>("schedule.tasks.get", { id })).item); }
+    catch (error) { if ((error as Failure).code === "schedule.not_found") return newest(id, asked, null); throw error; }
   };
 
   // ---- What is open ------------------------------------------------------------------------------------------------------------
@@ -174,7 +187,8 @@ export function scheduleClient(host: ScheduleHost): void {
   }
   async function open(id: string | null, quiet = false): Promise<boolean> {
     if (!await leaveForm()) return true;
-    const found = id ? state.items.find(item => item.id === id) ?? null : null;
+    // Drawn at once from what is known, then as it is read. The table can be older than what was read of the row since.
+    const found = id ? said.get(id)?.item ?? state.items.find(item => item.id === id) ?? null : null;
     Object.assign(state, { draft: null, open: id, detail: found });
     paint();
     if (!id) return true;
@@ -214,6 +228,7 @@ export function scheduleClient(host: ScheduleHost): void {
     hold(draft, true);
     try {
       const { item } = await call<{ item: ScheduleItem }>(draft.id ? "schedule.tasks.update" : "schedule.tasks.create", draft.id ? { task_id: draft.id, ...input } : input);
+      newest(item.id, ++asks, item);
       if (state.draft === draft) Object.assign(state, { draft: null, open: item.id, detail: item });
       await load();
     } catch (error) {
@@ -229,6 +244,7 @@ export function scheduleClient(host: ScheduleHost): void {
     const id = state.open;
     try {
       const { item } = await call<{ item?: ScheduleItem }>(capability, input);
+      if (item) newest(item.id, ++asks, item);
       if (state.open === id) { if (item) state.detail = item; else Object.assign(state, { open: null, detail: null }); }
       if (done) host.showToast(done);
       await load();

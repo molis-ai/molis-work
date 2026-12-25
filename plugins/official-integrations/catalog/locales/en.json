@@ -46,6 +46,7 @@
     "catalog.fallback.x-post": "X post",
     "catalog.fallback.zoom-meeting": "Zoom meeting",
     "catalog.error.stale-position": "The service no longer keeps the place this source had reached. Rebuild the source to go on from now.",
-    "catalog.error.api-disabled": "Turn on this API for your app in the service's developer console, then try again."
+    "catalog.error.api-disabled": "Turn on this API for your app in the service's developer console, then try again.",
+    "catalog.error.host-refused": "Molis Work stopped this read before it reached the service. Check the account's address and permissions in External connections."
   }
 }

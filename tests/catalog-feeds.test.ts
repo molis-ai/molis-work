@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { catalogHome, catalogSource, later } from "./fixtures/catalog-source.js";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { catalogHome, catalogSource, catalogWorker, later } from "./fixtures/catalog-source.js";
 
 /** What a service holds: an id and when it last changed. */
 interface Row { id: string; at: number }
@@ -72,7 +73,7 @@ const LISTINGS: readonly Listing[] = [
   { id: "linear", size: 50, answer({ body }, _rows, page) {
     const query = String(body.query);
     if (query.includes("viewer")) return { data: { viewer: { id: "7", name: "Ada" } } };
-    const mark = /after: "([^"]+)"/u.exec(query)?.[1];
+    const { after: mark } = body.variables as { after: string | null };
     // Without `orderBy` the list is in the order the issues were created, not changed.
     const { rows, next } = page(mark, query.includes("orderBy: updatedAt") ? "newest" : "oldest", 50);
     return { data: { issues: { nodes: rows.map(row => ({ id: row.id, title: row.id, updatedAt: iso(row.at) })), pageInfo: { hasNextPage: !!next, endCursor: next || null } } } };
@@ -276,9 +277,9 @@ test("a source that reads its whole list says what is in it: monday's boards pas
   const boards = Array.from({ length: 130 }, (_, index) => ({ id: `b${index}`, name: `b${index}` }));
   const home = await catalogHome(t);
   home.answer((_url, init) => {
-    const { query } = JSON.parse(init.body) as { query: string };
+    const { query, variables } = JSON.parse(init.body) as { query: string; variables?: { page: number } };
     if (query.includes("me {")) return Response.json({ data: { me: { id: "7", name: "Ada" } } });
-    const from = (Number(/page:\s*(\d+)/u.exec(query)?.[1] ?? 1) - 1) * 100;
+    const from = (variables!.page - 1) * 100;
     return Response.json({ data: { boards: boards.slice(from, from + 100) } });
   });
   assert.equal((await (await home.source("monday")).pull()).items.length, 130);
@@ -302,4 +303,20 @@ test("a page that names itself as the next one ends the pull", async t => {
   const third = await source.sync({ cursor: second.cursor });
   assert.ok(!third.ok);
   assert.equal(third.failure, "provider");
+});
+
+test("a request the platform kept back is not called a network problem", async () => {
+  const text_key = "common.error.forbidden";
+  for (const service of ["linear", "github", "gmail"]) for (const [error, failure] of [
+    [new ActionError("plugin.connections_read_only", "refused", { text_key }), "configuration"],
+    [new ActionError("connector.plugin_requests.origin_refused", "refused", { kind: "forbidden", text_key }), "configuration"],
+    [new ActionError("connector.plugin_requests.connection_unavailable", "gone", { kind: "conflict", text_key }), "needs_auth"],
+    [new ActionError("connector.plugin_requests.upstream", "no answer", { kind: "upstream", text_key }), "network"],
+    [new TypeError("fetch failed"), "network"],
+  ] as const) {
+    const result = await (await catalogWorker(service, {}, async () => { throw error; })).sync();
+    assert.ok(!result.ok);
+    assert.equal(result.failure, failure, `${service}: ${error.message}`);
+    assert.ok(result.action);
+  }
 });

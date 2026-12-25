@@ -1,5 +1,6 @@
 import type { IntegrationProviderItem } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { connectorGatewayBase, type ConnectorRequestTenant, type PluginConnectionWord } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import { connectorGatewayBase, type ConnectorRequestTenant, type PluginConnectionWord, type SourceReadPost } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { JsonSchema, JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import type { ConnectorDirectoryGroupId } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { oauthTenantSiteOrigin } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import { asList, asRecord, CatalogLiveError, USER_AGENT, type CatalogAuthContext, type CatalogHttp, type CatalogHttpRequest, type CatalogServiceSpec } from "./http.js";
@@ -102,6 +103,32 @@ export function unixTime(value: unknown, unit: 1 | 1000): string | undefined {
 
 /** The usual account id: no prefix, then the first of these places in the identity answer that holds something. */
 export const homeAccount = (...places: `/${string}`[]): NonNullable<CatalogServiceSpec["account_id"]> => [[], places.map(place => `identity:${place}` as const)];
+
+/** The schema that takes this value and no other. */
+function only(value: JsonValue): JsonSchema {
+  if (value === null) return { type: "null" };
+  if (Array.isArray(value)) return { type: "array", items: value.length ? kindOf(value[0]!) : { type: "null" }, const: value };
+  if (typeof value === "object") return { ...kindOf(value), const: value };
+  return { ...kindOf(value), const: value };
+}
+
+function kindOf(value: JsonValue): JsonSchema {
+  if (value === null) return { type: "null" };
+  if (Array.isArray(value)) return { type: "array", items: value.length ? kindOf(value[0]!) : { type: "null" } };
+  if (typeof value === "object") return closed(Object.fromEntries(Object.entries(value).map(([name, field]) => [name, only(field!)])));
+  return { type: typeof value as "string" | "number" | "boolean" };
+}
+
+/** An object with these fields and no others, all there unless `optional` names them. */
+export const closed = (properties: Record<string, JsonSchema>, optional: readonly string[] = []): JsonSchema =>
+  ({ type: "object", properties, required: Object.keys(properties).filter(name => !optional.includes(name)), additionalProperties: false });
+
+/**
+ * One read a service takes by POST, as its Manifest declares it. `body` is always sent as it is written here; `open` names the fields that hold
+ * another value from one request to the next, and `optional` those of them a request may leave out.
+ */
+export const readPost = (url: string, body: null | Record<string, JsonValue>, open: Record<string, JsonSchema> = {}, optional: readonly string[] = []): SourceReadPost =>
+  ({ url, body: body === null ? { type: "null" } : closed({ ...Object.fromEntries(Object.entries(body).map(([name, value]) => [name, only(value)])), ...open }, optional) });
 
 export function get(url: string, headers: Record<string, string>): CatalogHttpRequest {
   return { url, headers };

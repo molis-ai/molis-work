@@ -1,3 +1,4 @@
+import type { JsonSchema } from "./json.js";
 import type { UiIconDeclaration, TextRef } from "./ui-surface-types.js";
 
 export type ConnectorAuthKind = "oauth" | "token" | "none";
@@ -448,6 +449,12 @@ export interface SourceSetup<Word = PluginConnectionWord> {
     | { readonly transport: "git"; readonly origin: string; readonly repository_field: string };
 }
 
+/** One read a service takes by POST: its exact address, and the closed shape of its body. A text field named `query` is always the same text. */
+export interface SourceReadPost {
+  readonly url: string;
+  readonly body: JsonSchema;
+}
+
 /** A site reader claims public hostnames. Document and mail readers use a service of their own. */
 export type PluginIntegrationDeclaration = {
   readonly integration_id: string;
@@ -464,6 +471,11 @@ export type PluginIntegrationDeclaration = {
   readonly connection_methods?: readonly ConnectorMethodKind[];
   /** For a source or web search: optional read-only HTTP methods allowed on `control.account.request` (defaults to `["GET", "HEAD"]`). */
   readonly read_methods?: readonly IntegrationSourceReadMethod[];
+  /**
+   * Only `source`, and only on a service this Manifest declares: the reads that service takes by POST. Once an account may write, these are the
+   * only POSTs its sources may still send. `read_methods` must name `POST`.
+   */
+  readonly read_posts?: readonly SourceReadPost[];
   /** Only `web_search`: maximum query length in Unicode code points. */
   readonly max_query_characters?: number;
 } & (

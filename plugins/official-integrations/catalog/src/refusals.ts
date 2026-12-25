@@ -1,4 +1,13 @@
-import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+
+/**
+ * What a request that brought no answer means. The platform may have refused to send it, or the account may need connecting again; only the rest
+ * is the network.
+ */
+export function hostRefusal(error: unknown): "refused" | "reconnect" | undefined {
+  const kind = actionErrorKind(error);
+  return kind === "forbidden" || kind === "invalid" ? "refused" : kind === "conflict" ? "reconnect" : undefined;
+}
 
 /** Why Google refused with 403, by its documented reason codes. Its messages are not read. */
 export type GoogleForbidden = "rate_limited" | "service_disabled" | "insufficient_scope";

@@ -1,10 +1,10 @@
 import { setTimeout as pause } from "node:timers/promises";
 import { ActionError, type ActionAccount, defineErrorCodes, serviceOutcomeUnknown } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CREDENTIAL_HEADERS, HEADER_NAME, HEADER_VALUE_INVALID, METHOD_OVERRIDE_HEADERS, PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionDescription, type PluginConnectionMethod, type PluginConnectionRequest, type PluginConnectionResponse, TRANSPORT_HEADERS, isGraphqlRead } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
-import type { IntegrationSourceReadMethod, PluginConnectionCredentialDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { IntegrationSourceReadMethod, PluginConnectionCredentialDeclaration, SourceReadPost } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { type ConnectorCallControl, type ConnectorConnectionRecord, type ConnectorRequestService, type SourceAccountClient, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { type PluginConnectionDispatch, type PluginConnectionTarget, type SourceAccountPort, assertSourceAccountMethod, currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
-import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
+import { assertJsonMatches, createExecutionLifetime, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import {
@@ -260,6 +260,8 @@ export interface SourceAccountCall {
   readonly origins?: readonly string[];
   /** Manifest-declared read-only HTTP methods allowed on this source (`GET` | `HEAD` | `POST`; defaults to `["GET", "HEAD"]`). */
   readonly readMethods?: readonly IntegrationSourceReadMethod[];
+  /** Manifest-declared reads by POST, each with its exact address and the closed shape of its body. */
+  readonly readPosts?: readonly SourceReadPost[];
   readonly install_id: string;
   granted(permission: string): boolean;
 }
@@ -368,7 +370,7 @@ export function matchesDeliveryPath(template: string, url: URL): boolean {
   return parts.length === expected.length && expected.every((segment, i) => segment.startsWith("{") || segment === parts[i]);
 }
 
-type AccountReader = Pick<SourceAccountCall, "service_id" | "readMethods">;
+type AccountReader = Pick<SourceAccountCall, "service_id" | "readMethods" | "readPosts">;
 
 /** Identity and feed readers can share a GraphQL endpoint with actions. A slot has no reader grant. */
 function readerQuery(reader: AccountReader, dispatch: PluginConnectionDispatch) {
@@ -378,6 +380,24 @@ function readerQuery(reader: AccountReader, dispatch: PluginConnectionDispatch) 
   return isGraphqlRead(query) && dispatch.body === JSON.stringify({ query });
 }
 
+/**
+ * Whether a source's POST is one of the reads its Manifest declares: the exact address, and a body of the declared shape written the one way
+ * JSON.stringify writes it, so no repeated key says something else to the service. An address the service's sends go to is a write whatever the
+ * Manifest calls it, unless the body carries a GraphQL document that only reads.
+ */
+function declaredRead(reader: AccountReader, dispatch: PluginConnectionDispatch, delivery: boolean) {
+  if (dispatch.method !== "POST" || !dispatch.body) return false;
+  let body: unknown;
+  try { body = JSON.parse(dispatch.body); } catch { return false; }
+  if (dispatch.body !== JSON.stringify(body)) return false;
+  const declared = reader.readPosts?.some(post => {
+    if (post.url !== dispatch.url.href) return false;
+    try { assertJsonMatches(post.body, body, () => { throw null; }); return true; } catch { return false; }
+  }) === true;
+  const document = isRecord(body) && typeof body.query === "string" ? body.query : undefined;
+  return declared && (document === undefined ? !delivery : isGraphqlRead(document));
+}
+
 /** Slots cannot use an upgraded grant or a pasted token of unknown scope to write. */
 export function checkAccountRead(home: string, reader: AccountReader, connection: Pick<ConnectorConnectionRecord, "connection_id" | "auth_method">,
   dispatch: PluginConnectionDispatch) {
@@ -385,14 +405,18 @@ export function checkAccountRead(home: string, reader: AccountReader, connection
   if (!service) return;
   const write = dispatch.method !== "GET" && dispatch.method !== "HEAD";
   const additional = service.declaration.additional_scopes;
+  // S-69: a declared read stays a read after the person lets the account write. It goes to its own address or nowhere.
+  const isDelivery = (url: URL) => service.sendRequests.some(({ method, path }) => method === dispatch.method && matchesDeliveryPath(path, url));
+  if (write && reader.readPosts && declaredRead(reader, dispatch, isDelivery(dispatch.url))) return () => {
+    throw new ActionError("plugin.connections_read_only", "A declared read is not redirected", { text_key: "common.service.forbidden" });
+  };
   const tokenWrite = write && !reader.readMethods && connection.auth_method === "token";
   if (!additional?.length && !write) return;
   const granted = withConnectorProtocols(home, store => store.get(connection.connection_id)?.grantedScopes, true);
   const restricted = granted === undefined ? tokenWrite : granted.some(scope => additional?.includes(scope));
   if (!restricted && (!write || readerQuery(reader, dispatch))) return;
   const check = (url: URL) => {
-    const delivery = service.sendRequests.some(({ method, path }) => method === dispatch.method && matchesDeliveryPath(path, url));
-    if (restricted && write || delivery) {
+    if (restricted && write || isDelivery(url)) {
       throw new ActionError("plugin.connections_read_only", "Use a confirmed action to write with this account", { text_key: "common.service.forbidden" });
     }
   };

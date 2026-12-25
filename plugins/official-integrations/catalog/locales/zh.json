@@ -46,6 +46,7 @@
     "catalog.fallback.x-post": "X 帖子",
     "catalog.fallback.zoom-meeting": "Zoom 会议",
     "catalog.error.stale-position": "服务已经不保留上次读到的位置。重新拉取这个来源，从现在起接着读。",
-    "catalog.error.api-disabled": "在服务的开发者后台为你的应用启用这个 API，然后重试。"
+    "catalog.error.api-disabled": "在服务的开发者后台为你的应用启用这个 API，然后重试。",
+    "catalog.error.host-refused": "Molis Work 拦下了这次读取，请求没有发给服务。到「外部连接」检查这个账号的地址和授权。"
   }
 }

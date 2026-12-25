@@ -1,6 +1,9 @@
 import { asList, asRecord, bearer, nestedText, text } from "../../http.js";
 import { catalogFallback } from "../../fallback-text.js";
-import { item, mapList, get, post, spec } from "../../catalog-entry.js";
+import { item, mapList, get, post, spec, readPost } from "../../catalog-entry.js";
+
+const SEARCH = "https://api.notion.com/v1/search";
+const NEWEST = { page_size: 50, sort: { direction: "descending", timestamp: "last_edited_time" } };
 
 export default spec("notion", "Notion", "files", { key: "notion.connection.summary" }, { key: "notion.connection.inbound" }, {
   token_label: { key: "notion.connection.token-label" },
@@ -8,6 +11,7 @@ export default spec("notion", "Notion", "files", { key: "notion.connection.summa
   auth_help: { key: "notion.connection.auth-help" },
   permission_host: "api.notion.com",
   account_id: [["context:workspace_id", "identity:/bot/workspace_id", "identity:/id"]],
+  read_posts: [readPost(SEARCH, NEWEST, { start_cursor: { type: "string" } }, ["start_cursor"])],
   identity: {
     request: (ctx) => get("https://api.notion.com/v1/users/me", bearer(ctx, { "Notion-Version": "2022-06-28" })),
     read: (json) => text(
@@ -17,11 +21,7 @@ export default spec("notion", "Notion", "files", { key: "notion.connection.summa
     ),
   },
   feed: {
-    request: (ctx, { page }) => post("https://api.notion.com/v1/search", bearer(ctx, { "Notion-Version": "2022-06-28" }), {
-      page_size: 50,
-      ...(page ? { start_cursor: page } : {}),
-      sort: { direction: "descending", timestamp: "last_edited_time" },
-    }),
+    request: (ctx, { page }) => post(SEARCH, bearer(ctx, { "Notion-Version": "2022-06-28" }), { ...NEWEST, ...(page ? { start_cursor: page } : {}) }),
     next: json => text(asRecord(json)?.next_cursor),
     read: (json, ctx) => mapList(json, "notion", (row) => {
       const properties = asRecord(row.properties);

@@ -45,6 +45,17 @@ test("a Manifest that names a markup rule or an ended token wrongly is refused",
   assert.ok(escape(rule)());
   for (const wrong of [{ ...rule, field: "missing" }, { ...rule, field: "distribution" }, { ...rule, prefix: "" }, { ...rule, characters: "a" }, { ...rule, characters: "((" },
     { ...rule, before_word: "(" }, { ...rule, pattern: "." }]) assert.throws(escape(wrong), { code: "plugin.declaration_invalid" }, JSON.stringify(wrong));
+  const reads = (value: unknown, id = "dropbox") => changed(id, manifest => { manifest.integrations.find((entry: any) => entry.kind === "source").read_posts = value; });
+  const url = "https://api.dropboxapi.com/2/files/list_folder/continue", body = { type: "object", properties: { cursor: { type: "string" } }, required: ["cursor"], additionalProperties: false };
+  assert.ok(reads([{ url, body }])());
+  for (const wrong of [[], [{ url }], [{ url: url + "?a=1", body }], [{ url: "https://api.linear.app/graphql", body }], [{ url: "/2/files/list_folder/continue", body }],
+    [{ url, body: { ...body, additionalProperties: undefined } }], [{ url, body: { type: "string" } }],
+    // The document a service runs is written out, never left open.
+    [{ url, body: { ...body, properties: { query: { type: "string" } }, required: ["query"] } }]]) {
+    assert.throws(reads(JSON.parse(JSON.stringify(wrong))), { code: "plugin.declaration_invalid" }, JSON.stringify(wrong));
+  }
+  // A source without POST has no such reads.
+  assert.throws(reads([{ url: "https://gitlab.com/api/v4/events", body }], "gitlab"), { code: "plugin.declaration_invalid" });
   const expired = (value: unknown) => changed("wechat", manifest => { manifest.connection_services[0].card.credential.exchange.expired = value; });
   assert.ok(expired({ field: "errcode", codes: [42001] })());
   for (const wrong of [{ field: "errcode" }, { field: "errcode", codes: [] }, { field: "errcode", codes: ["42001"] }, { field: "/errcode", codes: [1] }, { field: "errcode", codes: [1], retry: true }])

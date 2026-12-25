@@ -1,7 +1,6 @@
 import type {
   ConnectorRequestCredential,
   ConnectorRequestTenant,
-  IntegrationSourceReadMethod,
   PluginConnectionServiceDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { ATLASSIAN_GATEWAY } from "./catalog-entry.js";
@@ -116,14 +115,4 @@ export const CATALOG_SERVICE_REQUEST_PROFILES: Readonly<Record<string, CatalogSe
   wechat: { origins: ["https://qyapi.weixin.qq.com"], request_credential: { token: "bearer" } },
   bitbucket: { origins: ["https://api.bitbucket.org"], request_credential: { token: "basic", oauth: "bearer" }, refresh: "host" },
   adobe: { account_origins: ["https://ims-na1.adobelogin.com"] },
-};
-
-/** Catalog source integrations whose read-only query API requires HTTP POST (GraphQL / RPC search). */
-export const CATALOG_SOURCE_READ_METHODS: Readonly<Record<string, readonly IntegrationSourceReadMethod[]>> = {
-  dropbox: ["GET", "HEAD", "POST"],
-  notion: ["GET", "HEAD", "POST"],
-  linear: ["GET", "HEAD", "POST"],
-  hubspot: ["GET", "HEAD", "POST"],
-  intercom: ["GET", "HEAD", "POST"],
-  monday: ["GET", "HEAD", "POST"],
 };

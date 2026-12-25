@@ -46,6 +46,7 @@
     "catalog.fallback.x-post": "X ポスト",
     "catalog.fallback.zoom-meeting": "Zoom ミーティング",
     "catalog.error.stale-position": "前回の読み取り位置がサービス側に残っていません。このソースを再取得すると、現在の時点から続きを読み取ります。",
-    "catalog.error.api-disabled": "サービスの開発者コンソールでアプリにこの API を有効にしてから、もう一度お試しください。"
+    "catalog.error.api-disabled": "サービスの開発者コンソールでアプリにこの API を有効にしてから、もう一度お試しください。",
+    "catalog.error.host-refused": "Molis Work がこの読み取りを止めたため、サービスには送信されていません。「外部接続」でこのアカウントのアドレスと権限を確認してください。"
   }
 }

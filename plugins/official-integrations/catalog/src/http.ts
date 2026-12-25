@@ -1,10 +1,10 @@
 import type { IntegrationProviderItem } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { OAuthIdentityDeclaration, PluginConnectionLink, PluginConnectionWord, PluginServiceProjectHints } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { OAuthIdentityDeclaration, PluginConnectionLink, PluginConnectionWord, PluginServiceProjectHints, SourceReadPost } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { ConnectorDirectoryGroupId } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { isRecord, parseRetryAfter } from "@molis-ai/molis-work-plugin-sdk";
 import { activeUiLocale, dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { catalogFallback } from "./fallback-text.js";
-import { serviceRefusal } from "./refusals.js";
+import { hostRefusal, serviceRefusal } from "./refusals.js";
 
 export type CatalogFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -70,6 +70,8 @@ export interface CatalogConnectorSpec {
   readonly source_available?: boolean;
   /** The categories the service declares (§13.7): a skill's `connector_categories` resolve to it. */
   readonly categories?: readonly string[];
+  /** The reads this service takes by POST, the identity request included: `readPost` in `catalog-entry.ts` writes each. */
+  readonly read_posts?: readonly SourceReadPost[];
   /** What in a project says the person works with it, for the project's automation suggestions. */
   readonly project_hints?: PluginServiceProjectHints;
   /** A web search service: it has no Feed, and answers the platform's web search when it is the default source. */
@@ -215,6 +217,9 @@ export function createCatalogHttp(fetchImpl: CatalogFetch, now: () => Date, sign
         });
       } catch (error) {
         if (signal?.aborted || (error as { name?: string } | null)?.name === "AbortError") throw error;
+        const refused = hostRefusal(error);
+        if (refused === "reconnect") throw new CatalogLiveError("needs_auth", undefined, "Account is unavailable to this request");
+        if (refused) throw new CatalogLiveError("configuration", undefined, "Request refused before it was sent", undefined, "catalog.error.host-refused");
         throw new CatalogLiveError("network", undefined, "Catalog request failed");
       }
       const refusal = await serviceRefusal(response);

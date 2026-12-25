@@ -2,7 +2,9 @@ import { isGraphqlRead, CREDENTIAL_HEADERS, HEADER_NAME, HEADER_VALUE_INVALID, T
 import { ACCOUNT_READ_AUDIENCES, type ActionAccount, SERVICE_SEND_FAILURES, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isForbiddenDeclaredEnvKey, isStartupCodeVariable } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { isSafeOAuthPattern } from "./oauth-pattern.js";
+import { assertJsonSchema } from "./json-schema.js";
 import { isRecord } from "./json-value.js";
+import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
 import { isLocalOnlyHostname, isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import {
   CONNECTION_SERVICE_CATEGORIES,
@@ -40,7 +42,7 @@ const CARD_FIELDS = new Set(["purpose", "provider", "preferred_method", "credent
 const DOES_FIELDS = new Set(["things", "writes", "watches"]);
 const CREDENTIAL_FIELDS = new Set(["label", "type", "placeholder", "role"]);
 const CREDENTIAL_TYPES = new Set(["text", "email", "url", "password"]);
-const INTEGRATION_FIELDS = new Set(["integration_id", "kind", "service_id", "document_source", "title", "connection_methods", "read_methods", "max_query_characters", "setup", "presentation", "hosts"]);
+const INTEGRATION_FIELDS = new Set(["integration_id", "kind", "service_id", "document_source", "title", "connection_methods", "read_methods", "read_posts", "max_query_characters", "setup", "presentation", "hosts"]);
 const SOURCE_READ_METHODS = new Set(["GET", "HEAD", "POST"]);
 const CREDENTIAL_SCHEMES = new Set(["bearer", "bot", "bare", "basic"]);
 const FORBIDDEN_CREDENTIAL_HEADERS = new Set(["host", "cookie", "content-length", "content-type", "transfer-encoding", "connection", "proxy-authorization"]);
@@ -200,7 +202,7 @@ export function integrationDeclarationProblems(manifest: { permissions?: unknown
     else {
       const seen = new Set<string>();
       for (const integration of integrations) {
-        problems.push(...integrationProblems(integration, serviceIds, seen, word));
+        problems.push(...integrationProblems(integration, serviceIds, ownOrigins(services, integration), seen, word));
         if (!isRecord(integration)) continue;
         const permission = integration.kind === "site_reader" ? "materials:fetch" : integration.kind === "recent_mail" ? "connections:use" : undefined;
         if (permission && (!Array.isArray(manifest.permissions) || !manifest.permissions.some(item => item?.permission === permission))) {
@@ -672,7 +674,7 @@ function linkProblems(id: string, value: unknown, word: WordCheck): string[] {
   return bad ? [`连接服务 ${id} 的 setup_links 每项要有 label 和 https 地址`] : [];
 }
 
-function integrationProblems(value: unknown, serviceIds: ReadonlyMap<string, ReadonlySet<string>>, seen: Set<string>, word: WordCheck): string[] {
+function integrationProblems(value: unknown, serviceIds: ReadonlyMap<string, ReadonlySet<string>>, origins: readonly string[], seen: Set<string>, word: WordCheck): string[] {
   if (!isRecord(value) || typeof value.integration_id !== "string" || !INTEGRATION_ID.test(value.integration_id)) {
     return ["集成的 integration_id 必须是小写字母开头、只含小写字母、数字和连字符、至多 64 个字符的名字"];
   }
@@ -723,7 +725,35 @@ function integrationProblems(value: unknown, serviceIds: ReadonlyMap<string, Rea
       problems.push(`来源集成 ${id} 的 read_methods 只能是不重复的 GET、HEAD、POST`);
     }
   }
+  if (value.read_posts !== undefined && (value.kind !== "source" || !Array.isArray(value.read_methods) || !value.read_methods.includes("POST")
+    || !Array.isArray(value.read_posts) || !value.read_posts.length || !value.read_posts.every(post => validReadPost(post, origins)))) {
+    problems.push(`来源集成 ${id} 的 read_posts 每项要有本插件服务的完整地址和写死形状的 body，并在 read_methods 里写 POST`);
+  }
   return problems;
+}
+
+/** The fixed origins of the integration's service, when this Manifest declares that service. */
+function ownOrigins(services: unknown, integration: unknown): readonly string[] {
+  const service = Array.isArray(services) && isRecord(integration) ? services.find(entry => isRecord(entry) && entry.service_id === integration.service_id) : undefined;
+  return isRecord(service) && Array.isArray(service.origins) ? service.origins : [];
+}
+
+/** A read by POST: an exact address of the plugin's own service, and a body with nothing left open but the values of named fields. */
+function validReadPost(post: unknown, origins: readonly string[]) {
+  if (!isRecord(post) || Object.keys(post).sort().join() !== "body,url" || typeof post.url !== "string") return false;
+  const url = URL.parse(post.url);
+  if (!url || url.href !== post.url || url.search || url.hash || !origins.includes(url.origin) || !fixedPath(url.pathname)) return false;
+  try { assertJsonSchema(post.body, () => { throw null; }); } catch { return false; }
+  return "type" in post.body && (post.body.type === "object" || post.body.type === "null") && closedShape(post.body);
+}
+
+function closedShape(schema: JsonSchema): boolean {
+  if ("anyOf" in schema) return schema.anyOf.every(closedShape);
+  if (schema.type === "array") return closedShape(schema.items);
+  if (schema.type !== "object") return true;
+  return schema.additionalProperties === false && Object.entries(schema.properties).every(([name, field]) =>
+    // C-08: what a service may run as a document is written here, never by the worker.
+    (name !== "query" || "type" in field && (field.type === "object" || typeof field.const === "string")) && closedShape(field));
 }
 
 function connectionMethodProblems(id: string, value: unknown, declared: ReadonlySet<string> | undefined): string[] {

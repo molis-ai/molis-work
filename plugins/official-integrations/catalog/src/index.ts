@@ -14,7 +14,7 @@ import { cliMethods } from "./cli-methods.js";
 import { catalogMcpMethod } from "./mcp-methods.js";
 import { officialMethodsFor } from "./methods.js";
 import { catalogPluginUuid } from "./plugin-uuids.js";
-import { CATALOG_SERVICE_REQUEST_PROFILES, CATALOG_SOURCE_READ_METHODS } from "./request-profiles.js";
+import { CATALOG_SERVICE_REQUEST_PROFILES } from "./request-profiles.js";
 
 /**
  * The document sources the 成果库 can import through a connected service, the service each reads with, and the ways of connecting its
@@ -89,6 +89,8 @@ const CONNECTION_DOES: Readonly<Record<string, PluginConnectionDoesDeclaration>>
   linkedin: { writes: { key: "linkedin.does.writes" } },
 };
 
+const READ_AND_POST = ["GET", "HEAD", "POST"] as const;
+
 /** The service this connector is, and the card shown for it where a person connects accounts. */
 function catalogConnectionService(connectorId: string): PluginConnectionServiceDeclaration {
   const spec = getCatalogSpec(connectorId);
@@ -98,7 +100,7 @@ function catalogConnectionService(connectorId: string): PluginConnectionServiceD
   const mcp = catalogMcpMethod(connectorId);
   const profile = CATALOG_SERVICE_REQUEST_PROFILES[connectorId];
   const origin = !profile?.origins && !profile?.tenant ? profile?.account_origins?.[0] : undefined;
-  const read_methods = CATALOG_SOURCE_READ_METHODS[connectorId];
+  const read_methods = spec.read_posts && READ_AND_POST;
   const hasDocumentImport = Object.values(DOCUMENT_SOURCES).some(source => source.service === connectorId);
   const hasInboundCapability = feed || Boolean(spec.web_search) || hasDocumentImport || Boolean(mcp);
   const capabilities = hasInboundCapability
@@ -136,8 +138,8 @@ function catalogConnectionService(connectorId: string): PluginConnectionServiceD
 function catalogIntegrations(connectorId: string): PluginIntegrationDeclaration[] {
   const integrations: PluginIntegrationDeclaration[] = [];
   if (getCatalogSpec(connectorId).source_available !== false) {
-    const readMethods = CATALOG_SOURCE_READ_METHODS[connectorId];
-    integrations.push({ integration_id: connectorId, kind: "source", service_id: connectorId, ...(readMethods ? { read_methods: readMethods } : {}) });
+    const { read_posts } = getCatalogSpec(connectorId);
+    integrations.push({ integration_id: connectorId, kind: "source", service_id: connectorId, ...(read_posts ? { read_methods: READ_AND_POST, read_posts } : {}) });
   }
   const search = getCatalogSpec(connectorId).web_search;
   if (search) integrations.push({ integration_id: `${connectorId}-web`, kind: "web_search", service_id: connectorId, read_methods: [search.read_method],

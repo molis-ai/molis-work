@@ -1,5 +1,9 @@
 import { asRecord, nestedText, text } from "../../http.js";
-import { item, mapList, post, nestedTextList, bareHeaders, spec, homeAccount } from "../../catalog-entry.js";
+import { item, mapList, post, nestedTextList, bareHeaders, spec, homeAccount, closed, readPost } from "../../catalog-entry.js";
+
+const API = "https://api.linear.app/graphql";
+const VIEWER = { query: "{ viewer { id name email } }" };
+const ISSUES = { query: "query Issues($after: String) { issues(first: 50, orderBy: updatedAt, after: $after) { nodes { id identifier title url updatedAt assignee { name } } pageInfo { hasNextPage endCursor } } }" };
 
 export default spec("linear", "Linear", "work", { key: "linear.connection.summary" }, { key: "linear.connection.inbound" }, {
   token_label: { key: "linear.connection.token-label" },
@@ -7,15 +11,13 @@ export default spec("linear", "Linear", "work", { key: "linear.connection.summar
   auth_help: { key: "linear.connection.auth-help" },
   permission_host: "api.linear.app",
   account_id: homeAccount("/data/viewer/id"),
+  read_posts: [readPost(API, VIEWER), readPost(API, ISSUES, { variables: closed({ after: { anyOf: [{ type: "string" }, { type: "null" }] } }) })],
   identity: {
-    request: (ctx) => post("https://api.linear.app/graphql", bareHeaders(ctx), { query: "{ viewer { id name email } }" }),
+    request: (ctx) => post(API, bareHeaders(ctx), VIEWER),
     read: (json) => text(nestedText(asRecord(json), ["data", "viewer", "name"]), nestedText(asRecord(json), ["data", "viewer", "email"])),
   },
   feed: {
-    // The document is a fixed read with nothing beside it, so the page mark is written into it as a string literal.
-    request: (ctx, { page }) => post("https://api.linear.app/graphql", bareHeaders(ctx), {
-      query: `{ issues(first: 50, orderBy: updatedAt${page && `, after: ${JSON.stringify(page)}`}) { nodes { id identifier title url updatedAt assignee { name } } pageInfo { hasNextPage endCursor } } }`,
-    }),
+    request: (ctx, { page }) => post(API, bareHeaders(ctx), { ...ISSUES, variables: { after: page || null } }),
     next: json => {
       const info = asRecord(nestedTextList(asRecord(json), ["data", "issues", "pageInfo"]));
       return info?.hasNextPage === true ? text(info.endCursor) : "";

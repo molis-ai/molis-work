@@ -9,6 +9,7 @@ import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { catalogAction } from "../../fallback-text.js";
 import { githubLocales } from "../../locale-files.js";
 import { serviceWords } from "../../provider-words.js";
+import { hostRefusal } from "../../refusals.js";
 
 /** GitHub's own words (`providers/github/locales/`) in the reader's language, cycle-free. */
 export const { says: githubSays } = serviceWords("07f1ab23-3499-4e60-b804-8c6150d9c277", "github", githubLocales);
@@ -232,7 +233,7 @@ export function createGithubProvider(opts?: {
 
 class GithubLiveError extends Error {
   constructor(
-    readonly kind: "needs_auth" | "provider" | "network" | "rate_limited",
+    readonly kind: "needs_auth" | "provider" | "network" | "rate_limited" | "configuration",
     readonly status?: number,
     readonly action?: string,
     readonly retryAfterAt?: string,
@@ -240,6 +241,13 @@ class GithubLiveError extends Error {
     super(kind);
     this.name = "GithubLiveError";
   }
+}
+
+/** A request that brought no answer: the platform kept it back, or the network did. */
+function unsentRequest(error: unknown): GithubLiveError {
+  const refused = hostRefusal(error);
+  return refused === "reconnect" ? new GithubLiveError("needs_auth", undefined, catalogAction("catalog.error.reconnect"))
+    : new GithubLiveError(refused ? "configuration" : "network");
 }
 
 function classifyGithubLiveError(e: unknown): Extract<IntegrationProviderSyncResult, { ok: false }> {
@@ -260,6 +268,9 @@ function classifyGithubLiveError(e: unknown): Extract<IntegrationProviderSyncRes
         httpStatus: e.status,
         retryAfterAt: e.retryAfterAt,
       };
+    }
+    if (e.kind === "configuration") {
+      return { ok: false, mode: "live", failure: "configuration", message: "GitHub request refused before it was sent", action: catalogAction("catalog.error.host-refused") };
     }
     if (e.kind === "provider") {
       return {
@@ -363,8 +374,8 @@ async function fetchGithubIdentity(
   let res: Response;
   try {
     res = await fetchImpl("https://api.github.com/user", { headers: githubHeaders(token), redirect: "error" });
-  } catch {
-    throw new GithubLiveError("network");
+  } catch (error) {
+    throw unsentRequest(error);
   }
   if (!res.ok) throwGithubResponseError(res, at);
   let raw: unknown;
@@ -462,7 +473,7 @@ async function liveSyncNotifications(
     const url = page === 1 ? GITHUB_NOTIFICATIONS_URL : GITHUB_NOTIFICATIONS_URL + "&page=" + page;
     let res: Response;
     try { res = await fetchImpl(url, { headers, redirect: "error" }); }
-    catch { throw new GithubLiveError("network"); }
+    catch (error) { throw unsentRequest(error); }
     first ??= res;
     if (res.status === 304) {
       if (page !== 1) throw new GithubLiveError("provider", res.status);

@@ -434,6 +434,7 @@ function sourceRequestsForScope(home: string, scope: NonNullable<ReturnType<Conn
     ...(scope.origins ? { origins: scope.origins } : {}),
     ...(scope.requestService ? { requestService: scope.requestService } : {}),
     ...(scope.readMethods ? { readMethods: scope.readMethods } : {}),
+    ...(scope.readPosts ? { readPosts: scope.readPosts } : {}),
     install_id: scope.install_id,
     granted: permission => scope.granted(permission),
   }, requests);

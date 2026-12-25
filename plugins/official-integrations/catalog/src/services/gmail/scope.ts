@@ -4,7 +4,7 @@ import { activeUiLocale, dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { catalogAction, catalogFallback } from "../../fallback-text.js";
 import { gmailLocales } from "../../locale-files.js";
 import { serviceWords } from "../../provider-words.js";
-import { googleForbidden, type GoogleForbidden } from "../../refusals.js";
+import { googleForbidden, hostRefusal, type GoogleForbidden } from "../../refusals.js";
 
 /** Gmail's own words (`providers/gmail/locales/`) in the reader's language, cycle-free. */
 export const { says: gmailSays } = serviceWords("141b6974-4801-4c93-a485-4b4349aa2342", "gmail", gmailLocales);
@@ -124,7 +124,11 @@ export function liveFailure(
   };
 }
 
-export function networkFailure(stage: GmailFailureStage): ConnectorSyncFailure {
+/** A request that brought no answer: the platform kept it back, or the network did. */
+export function networkFailure(stage: GmailFailureStage, error?: unknown): ConnectorSyncFailure {
+  const refused = hostRefusal(error);
+  if (refused === "reconnect") return liveFailure("needs_auth", `Gmail account is unavailable${STAGE_SUFFIX(stage)}`, { action: catalogAction("catalog.error.reconnect") });
+  if (refused) return liveFailure("configuration", `Gmail request refused before it was sent${STAGE_SUFFIX(stage)}`, { action: catalogAction("catalog.error.host-refused") });
   return liveFailure("network", `Gmail ${STAGE_LABEL[stage]} network error`, { action: catalogAction("catalog.error.network") });
 }
 

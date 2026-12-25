@@ -700,3 +700,30 @@ test("a Goal made elsewhere under the one that is open is on its page without a 
   await actions.invoke(goalsActions.create, { title: "核对文案", outcome: "没有错别字", idempotency_key: "copy", parent_goal_id: "LAUNCH" });
   await goals.waitFor("document.querySelector('[data-goal-event-document]')?.textContent.includes('核对文案')");
 });
+
+test("an entry of the Goal that is pressed while the page reads again opens, and what is new is there after it", { timeout: 90_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals"], chrome, requireChrome: true });
+  assert.ok(b, "A dedicated Chrome is required");
+  assert.ok(b.localHost);
+  const { goals } = b, project_id = b.projectId!;
+  goalApplicationFor(b.store, project_id).goalEvents.createIntent({ project_id, goal_id: "LAUNCH", actor_kind: "user", actor_id: "web-user", title: "上线新首页", outcome: "周五对外可见", idempotency_key: "launch" });
+  const project = molisWorkHostProjectReference({ projectId: project_id, databasePath: b.databasePath });
+  const caller = await b.localHost.localPersonContext(project), actions = bindActionClient(b.localHost.actionClient(project), () => caller);
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + project_id + "/" }, b.sessionId));
+  await b.openGoalWork("LAUNCH");
+  const entry = "[data-goal-event-document] [data-timeline-item]", shown = "document.querySelector('[data-goal-event-document]').textContent.includes('核对文案')";
+  await goals.waitFor(`document.querySelector('${entry}')?.getAttribute('aria-expanded') === 'false'`);
+  const read = Promise.withResolvers<void>();
+  b.server.on("request", (request, response) => {
+    if (/\/api\/stage\/.*route_kind=(document|refresh)/u.test(request.url ?? "")) response.on("finish", () => read.resolve());
+  });
+  const at = { ...await goals.point(entry), button: "left", clickCount: 1 };
+  await b.command("Input.dispatchMouseEvent", { type: "mousePressed", ...at }, b.sessionId);
+  await actions.invoke(goalsActions.create, { title: "核对文案", outcome: "没有错别字", idempotency_key: "copy", parent_goal_id: "LAUNCH" });
+  await read.promise;
+  await new Promise(resolve => setTimeout(resolve, 400));
+  assert.equal(await goals.evaluate(shown), false, "nothing is drawn again under the press");
+  await b.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...at }, b.sessionId);
+  await goals.waitFor(`[...document.querySelectorAll('${entry}')].some(item => item.getAttribute('aria-expanded') === 'true')`);
+  await goals.waitFor(shown);
+});

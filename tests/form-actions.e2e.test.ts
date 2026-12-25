@@ -1,6 +1,6 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pageText } from "./fixtures/page-text.js";
-import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { notifyPluginPage, pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -661,4 +661,28 @@ test("123-2 Form: answers go into a table that is there or a new one, by themsel
   const { items } = await web.get<{ items: { id: string; row_count: number }[] }>(tables);
   assert.deepEqual([items.length, items.find(item => item.id !== dataset.id)?.row_count, (await rows()).length], [2, 2, 3]);
   assert.equal(await evaluate("document.querySelector('[data-form-table-automatic]').checked"), true, "the chosen table still takes new answers");
+});
+
+test("a form pressed in the list while the list is read again opens, and what is new is listed after it", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!browser?.projectId) return;
+  const add = (key: string, title: string) => {
+    const store = openFormStore(browser.homeDirectory, browser.projectId!);
+    try { return store.receive(key, title, [{ id: "one", title: "哪天方便", type: "text" }]); } finally { store.close(); }
+  };
+  const first = add("form-first", "活动报名"), row = `[data-form-id=${JSON.stringify(first.id)}]`, shown = "document.querySelector('[data-form-rows]').textContent.includes('会后反馈')";
+  const child = await pluginFrameBrowser(t, browser, FORM_PLUGIN_ID);
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${FORM_PLUGIN_ID}` }, browser.sessionId));
+  await child.waitFor(`document.querySelector('${row}')?.checkVisibility()`);
+  const at = { ...await child.point(row), button: "left", clickCount: 1 };
+  await browser.command("Input.dispatchMouseEvent", { type: "mousePressed", ...at }, browser.sessionId);
+  const read = Promise.withResolvers<void>();
+  browser.server.on("request", (request, response) => { if (request.method === "GET" && request.url?.includes(`/api/plugins/${FORM_PLUGIN_ID}`)) response.on("finish", () => read.resolve()); });
+  add("form-second", "会后反馈");
+  notifyPluginPage(browser, FORM_PLUGIN_ID);
+  await read.promise;
+  await new Promise(resolve => setTimeout(resolve, 400));
+  assert.equal(await child.evaluate(shown), false, "nothing is drawn again under the press");
+  await browser.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...at }, browser.sessionId);
+  await child.waitFor("document.querySelector('[data-form=workbench]').dataset.expanded === 'true'");
+  await child.waitFor(shown);
 });

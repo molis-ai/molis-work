@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { fromProjectConnection } from "@molis-ai/molis-work-plugin-feed/store";
+import { FeedAttachments } from "@molis-ai/molis-work-plugin-feed";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { accountSourceRecord } from "./fixtures/feed-account-source.js";
+import { feedDatabaseOf } from "./fixtures/feed-assembly.js";
+import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 import { gitEditor } from "./fixtures/git-edit-drafts.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { notifyPluginPage, pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
@@ -15,11 +20,14 @@ const chrome = sharedGoalChrome();
 type Browser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
 type Frame = Awaited<ReturnType<typeof pluginFrameBrowser>>;
 
-/** Resolves once the plugin's page has read something and then asked for nothing for a while: what it read is drawn by then, or waits. */
-function pageRead(t: TestContext, browser: Browser, plugin: string): () => Promise<void> {
+/**
+ * Resolves once the plugin's page has read something and then asked for nothing for a while: what it read is drawn by then, or waits.
+ * `some` false: it may also have read nothing, as when an earlier read already waits for the release and the next one for that.
+ */
+function pageRead(t: TestContext, browser: Browser, plugin: string, some = true): () => Promise<void> {
   let reads = 0, open = 0, last = Date.now();
   const watch: Parameters<typeof browser.server.on>[1] = (request: { method?: string; url?: string }, response: { on(event: "close", listener: () => void): void }) => {
-    if (request.method !== "GET" || !request.url?.includes(`/api/plugins/${plugin}`)) return;
+    if (request.method !== "GET" || !["plugins", "stage"].some(kind => request.url?.includes(`/api/${kind}/${plugin}`))) return;
     reads++; open++;
     response.on("close", () => { open--; last = Date.now(); });
   };
@@ -27,7 +35,7 @@ function pageRead(t: TestContext, browser: Browser, plugin: string): () => Promi
   t.after(() => { browser.server.off("request", watch); });
   return async () => {
     const end = Date.now() + 20_000;
-    while (!reads || open || Date.now() - last < 500) {
+    while (some && !reads || open || Date.now() - last < 500) {
       assert.ok(Date.now() < end, `the page reads its list again: ${reads} read, ${open} open`);
       await new Promise(resolve => setTimeout(resolve, 40));
     }
@@ -162,4 +170,29 @@ test("a changed file pressed in Git while a file above it changes too opens, and
     plugin: builtinPluginUuid("git"), row: `${group} [data-git-path]`, opened: reads("[data-git-title]", "two.txt"), listed: has(group, "one.txt"),
     add: () => writeFile(join(root, "one.txt"), "changed one\n"),
   });
+});
+
+test("a button of the open mail pressed while the mail is read again does what it says, and the new mail is listed after it", { timeout: 90_000 }, async t => {
+  const page = await openPlugin(t, "feed"); if (!page) return;
+  const { browser, plugin, project } = page, { db } = browser.store;
+  const feed = createLocalFeedApplication(db, undefined, project), source = feed.sources.upsert({ ...accountSourceRecord("gmail", { status: "active" }), project_id: project });
+  const arrive = (id: string, title: string) => feed.ingestItem({ source, externalId: `${source.source_id}:${id}`, title, summary: "请看附件", body: "请看附件", author: "陈默", kind: "message",
+    occurredAt: new Date().toISOString(), attention: false, url: `https://mail.google.com/mail/u/0/#all/${id}`, signal: { signal_id: id, revision: 1 },
+    attachments: [{ attachment_id: "1", name: "布景清单.txt", media_type: "text/plain", byte_length: 2_048 }] }).item.item_id;
+  const first = arrive("one", FIRST), entry = `[data-feed-item-id="${first}"][data-feed-entry-id]`, ask = "[data-feed-attachment] [data-feed-attachment-action=ask]";
+  new FeedAttachments({ feed, projectId: project, sql: fromProjectConnection(feedDatabaseOf(db, project)), files: undefined, connector: undefined, materials: undefined }).views(feed.getFeedItem(project, first));
+  const frame = await page.enter();
+  await frame.waitFor(`document.querySelector('${entry}')?.checkVisibility()`, 30_000);
+  await frame.click(entry);
+  await frame.waitFor(`document.querySelector('${ask}')?.checkVisibility()`);
+  const listed = `[...document.querySelectorAll('[data-feed-entry-id]')].some(row => row.textContent.includes(${JSON.stringify(SECOND)}))`;
+  // Opening a mail marks it read, and the page is read again for that: this one may still be waiting for the release.
+  const release = await hold(browser, frame, ask), read = pageRead(t, browser, plugin, false);
+  arrive("two", SECOND);
+  notifyPluginPage(browser, plugin);
+  await read();
+  assert.equal(await frame.evaluate(listed), false, "nothing is drawn again under the press");
+  await release();
+  await browser.waitFor("document.body.innerText.includes('引用：布景清单.txt')", 15_000);
+  await frame.waitFor(listed);
 });

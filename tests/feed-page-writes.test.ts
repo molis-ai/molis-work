@@ -160,7 +160,7 @@ async function feedPage(t: TestContext, controls: Node[]) {
   const globals: Record<string, unknown> = {
     t: words, molisWorkRequest, Node, Element: Node, HTMLElement: Node, HTMLInputElement: class extends Node {}, HTMLTextAreaElement: class extends Node {},
     HTMLSelectElement: SelectNode, HTMLFormElement: FormNode, HTMLDetailsElement: class extends Node {}, InputEvent: class {},
-    CSS: { escape: (value: string) => value }, sessionStorage: webStorage, localStorage: webStorage, window: { setTimeout },
+    CSS: { escape: (value: string) => value }, sessionStorage: webStorage, localStorage: webStorage, window: { setTimeout, addEventListener: () => {} },
     matchMedia: () => ({ matches: true }),
     document: {
       documentElement: { hasAttribute: () => false }, hasFocus: () => false, activeElement: null,

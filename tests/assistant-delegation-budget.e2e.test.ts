@@ -7,6 +7,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { untilPasses } from "./fixtures/until-passes.js";
 
 test("the delegation budget saved in Assistant settings survives a Host restart", { timeout: 60_000 }, async t => {
   if (!process.env.MOLIS_WORK_TEST_CHROME) return t.skip("A dedicated test browser is required");
@@ -147,7 +148,7 @@ test("an SDK information request shares its draft with the original thread in bo
   const detail = ".assistant-task-record [data-subtask-owner-mounted] textarea";
   await waitFor(`document.querySelector('${chat}')?.checkVisibility()`, 20_000);
   const edit = (where: string, value: string) => evaluate(`(() => { const n=document.querySelector('${where}'); n.value='${value}'; n.dispatchEvent(new Event('input',{bubbles:true})); })()`);
-  const saved = (text: string) => t.waitFor(async () => {
+  const saved = (text: string) => untilPasses(async () => {
     const view = await evaluate<string>(`fetch('/api/assistant/works/${id}').then(r=>r.text())`);
     assert.ok(view.includes(text));
   }, { timeout: 5_000 });

@@ -22,7 +22,7 @@ export function workTaker(at: () => { readonly host: AgentHost; readonly adapter
   const standing = () => { if (!taker.on) throw new ActionError("actions.unavailable", "It takes no work now", { text_key: "common.error.unavailable" }); };
   /** By round, what whoever started it tells the person itself. */
   const told = new Map<string, readonly WorkExecutorTelling[]>();
-  const slots = new DispatchSlots({ limit: () => 3, onLimit: () => () => {}, changed: () => {}, failures: { failed: (_key, error) => { throw error; }, worked: () => {} } });
+  const slots = new DispatchSlots({ apart: run => run(), limit: () => 3, onLimit: () => () => {}, changed: () => {}, failures: { failed: (_key, error) => { throw error; }, worked: () => {} } });
   const authority = (): AgentStartAuthority => ({ startedBy: "person", sidePanel: () => true, sessionInstallation: { generation: "1", childSlot: async (child, _subject, grant) => slots.slot(child, `sub-task ${child} under ${grant.version}`, () => { standing(); grant.assertCurrent(); }, null) }, manifest: MANIFEST, prompts: [agentPrompt("maker", "You make what is asked.")], authorizedDirectories: [home], assertBeforeStart: standing, assertBeforeDispatch: standing,
     actions: async () => ({ discover: async () => [], invoke: async () => { throw new Error("nothing here"); } }) });
   const directory = { canonical_path: home, realpath_verified: true as const };
@@ -33,10 +33,10 @@ export function workTaker(at: () => { readonly host: AgentHost; readonly adapter
     taker.opened.push({ place, given });
     return { session_id: `made:${session_id}`, runtime_session_id: session_id };
   };
-  const start = async (id: string, { task, materials, resume_answer, original_input, caller_tells }: Pick<Start, "task" | "materials" | "resume_answer" | "original_input" | "caller_tells">, check: () => void) => {
+  const start = async (id: string, { task, materials, resume_answer, original_input, caller_tells, pieces_of_work }: Pick<Start, "task" | "materials" | "resume_answer" | "original_input" | "caller_tells" | "pieces_of_work">, check: () => void) => {
     await taker.before("start"); check(); standing();
     const session = runtimeOf(id), { ref } = await at().host.start("prologue", { ...owner, session, role_id: "maker", task, action_gateway: true, directory, ...(materials?.length ? { text_materials: materials.map(({ title, text }, at) => planTextMaterial({ material_id: `handed-over-${at}`, title, text })) } : {}), ...(taker.claims ? { continued_from: { session_id: session.session_id, run_id: taker.claims } } : original_input ? { original_input } : {}),
-      ...(resume_answer ? { resume_answer: { ...resume_answer, run_id: resume_answer.run_id } } : {}) }, { ...authority(), ...(original_input ? { original_input: { ...original_input, install_id: owner.install_id } } : {}) });
+      ...(resume_answer ? { resume_answer: { ...resume_answer, run_id: resume_answer.run_id } } : {}) }, { ...authority(), ...(pieces_of_work ? { pieces_of_work } : {}), ...(original_input ? { original_input: { ...original_input, install_id: owner.install_id } } : {}) });
     taker.started.push(task);
     told.set(ref.run_id, caller_tells ?? []); taker.tells.push([...caller_tells ?? []]);
     return { run_id: ref.run_id };

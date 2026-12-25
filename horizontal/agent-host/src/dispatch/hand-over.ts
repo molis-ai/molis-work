@@ -1,4 +1,4 @@
-import { requireSynchronous, type WorkExecutorSession } from "@molis-ai/molis-work-contracts/platform/actions";
+import { requireSynchronous, type WorkExecutorSession, type WorkExecutorSessionState } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterRefKey, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { heldForPerson, openWaits, queuedByPerson, type AgentConversationBoardPort, type AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentHandoutInput, type AgentHandoutPermit, type AgentRunPhase, type AgentRunRef, type AgentRuntimeAdapter, type AgentToolOperationReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -139,8 +139,8 @@ export function takenState({ state, runs }: Pick<WorkExecutorSession, "state"> &
   }
 }
 
-/** What is open in a conversation: its latest round, or what it waits for after it (`held`: until the person says so; `decided`: they did, by stopping it). */
-export interface OpenThere { readonly run: AgentRunRef; readonly wait?: { readonly wait_id: string; readonly held: boolean; readonly decided: boolean } }
+/** What is open in a conversation: its latest round, or what it waits for after it (`held`: until the person says so; `decided`: they did, by stopping it; `run_id`: the round that waits; `settled_at`: when what it waited for was over). */
+export interface OpenThere { readonly run: AgentRunRef; readonly wait?: { readonly wait_id: string; readonly run_id?: string; readonly settled_at?: string; readonly held: boolean; readonly decided: boolean } }
 
 /** What of a conversation there is meant: all of it, or what is the part's and not the person's own business there (`theirOwn`). */
 export type There = "all" | "part";
@@ -153,7 +153,7 @@ type Runtime = Pick<AgentRuntimeAdapter, "readSession" | "collaboration">;
 export async function openThere(adapter: Runtime, space: string, session_id: string, what: There = "all"): Promise<OpenThere | undefined> {
   const { latest_run, going, waits: [view] } = await lookThere(adapter, space, session_id, what);
   if (going) return { run: going };
-  return latest_run && view ? { run: latest_run.ref, wait: { wait_id: view.wait.wait_id, held: heldForPerson(view), decided: ["agent.stopped_by_person", "agent.continuation_stopped"].includes(view.continuation?.reason?.code ?? "") } } : undefined;
+  return latest_run && view ? { run: latest_run.ref, wait: { wait_id: view.wait.wait_id, ...(view.wait.run_id ? { run_id: view.wait.run_id } : {}), ...(view.wait.settled_at ? { settled_at: view.wait.settled_at } : {}), held: heldForPerson(view), decided: ["agent.stopped_by_person", "agent.continuation_stopped"].includes(view.continuation?.reason?.code ?? "") } } : undefined;
 }
 async function lookThere(adapter: Runtime, space: string, session_id: string, what: There) {
   const boards = adapter.collaboration?.boards;
@@ -165,27 +165,41 @@ async function lookThere(adapter: Runtime, space: string, session_id: string, wh
   return { waits, latest_run, recovery, going: latest_run && !isTerminalAgentPhase(latest_run.phase) && meant(latest_run.ref.run_id) ? latest_run.ref : undefined };
 }
 
+/** Where a whole conversation stands, by its latest round, whether it has to be checked, and what it waits for after that round. */
+export const standing = (phase: AgentRunPhase | null | undefined, recovery: boolean, wait: { readonly held: boolean } | undefined): WorkExecutorSessionState =>
+  !phase ? "idle" : phase === "awaiting-input" || phase === "awaiting-review" || phase === "paused" || isTerminalAgentPhase(phase) && wait?.held ? "waiting-person"
+    : recovery || phase === "reconcile-required" ? "needs-check" : !isTerminalAgentPhase(phase) ? "running" : wait ? "waiting" : "ended";
+
+/** The same of one conversation, by the runtime that keeps it, with its latest round's phase. */
+export async function standsAt(adapter: Runtime, space: string, session_id: string): Promise<{ readonly state: WorkExecutorSessionState; readonly phase?: AgentRunPhase }> {
+  const { waits: [wait], latest_run, recovery } = await lookThere(adapter, space, session_id, "all"), phase = latest_run?.phase;
+  return { state: standing(phase, Boolean(recovery), wait && { held: heldForPerson(wait) }), ...(phase ? { phase } : {}) };
+}
+
 /** How it stands by the same record, where its plugin cannot be asked. */
 export async function standingThere(adapter: Runtime, space: string, session_id: string) {
-  const { waits: [wait], latest_run, recovery } = await lookThere(adapter, space, session_id, "all"), phase = latest_run?.phase;
-  if (!phase) return "idle";
-  return takenState({ runs: [{ phase }], state: phase === "awaiting-input" || phase === "awaiting-review" || phase === "paused" || isTerminalAgentPhase(phase) && wait && heldForPerson(wait) ? "waiting-person"
-    : recovery || phase === "reconcile-required" ? "needs-check" : !isTerminalAgentPhase(phase) ? "running" : wait ? "waiting" : "ended" });
+  const { state, phase } = await standsAt(adapter, space, session_id);
+  return takenState({ state, runs: phase ? [{ phase }] : [] });
 }
 
 /**
  * Stop it there: a round is its plugin's to stop, and all the conversation waits for is taken back by the runtime that keeps it, what is held for
  * the person included, so nothing of it is left there to go on. `running`: hears of the round before it is stopped. Answers whether one was.
  */
-export async function stopThere(adapter: AgentRuntimeAdapter, { takers, actor_id }: { readonly takers: Pick<DispatchTakers, "control">; readonly actor_id: string }, { space, session_id, taken }: Pick<DispatchConversation, "space" | "session_id" | "taken">,
-  control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">, what: There, running: (run: AgentRunRef) => void = () => {}): Promise<"round" | "wait" | undefined> {
+export const stopThere = (adapter: AgentRuntimeAdapter, { takers, actor_id }: { readonly takers: Pick<DispatchTakers, "control">; readonly actor_id: string }, { space, session_id, taken }: Pick<DispatchConversation, "space" | "session_id" | "taken">,
+  control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">, what: There, running?: (run: AgentRunRef) => void): Promise<"round" | "wait" | undefined> =>
+  stopAll(adapter, { space, session_id, actor_id }, control, what, run => takers.control(space, taken!, run.run_id, { kind: "stop" }, () => { requireSynchronous(control.assertCurrent()); }), running);
+
+/** The same wherever its rounds are run: `stop` ends the one that is on. */
+export async function stopAll(adapter: AgentRuntimeAdapter, { space, session_id, actor_id }: Pick<DispatchConversation, "space" | "session_id"> & { readonly actor_id: string },
+  control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">, what: There, stop: (run: AgentRunRef) => Promise<void>, running: (run: AgentRunRef) => void = () => {}): Promise<"round" | "wait" | undefined> {
   // What it waits for goes first, all of it: a round that is stopped would be an answer to it. A round that begins meanwhile is seen after it.
   const { waits } = await lookThere(adapter, space, session_id!, what);
   for (const { wait: { wait_id } } of waits) await inHandoutEffect(adapter, control, () => adapter.collaboration!.control(space, { kind: "cancel-wait", wait_id }, actor_id));
   const { going } = await lookThere(adapter, space, session_id!, what);
   if (!going) return waits.length ? "wait" : undefined;
   running(going);
-  await takers.control(space, taken!, going.run_id, { kind: "stop" }, () => { requireSynchronous(control.assertCurrent()); });
+  await stop(going);
   return "round";
 }
 

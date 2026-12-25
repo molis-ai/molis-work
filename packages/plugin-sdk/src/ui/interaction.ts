@@ -1,7 +1,7 @@
 import { type AttrValue, cx, escapeHtml, renderAttrs } from "./html.js";
 import { renderButton, icon, type PluginIconName, renderStateRing } from "./state-ring.js";
 import { renderInput, renderChoice } from "./field.js";
-import { activeUiIntlLocale, trySharedUiText, t, uiTextOrFallback as uiDefault } from "./text.js";
+import { activeUiIntlLocale, format, trySharedUiText, t, uiTextOrFallback as uiDefault } from "./text.js";
 import { firstDayOfWeek } from "../local-date.js";
 import type { InteractionNextStep, StateRingState, InteractionBadge, InteractionAction, InteractionOption, InteractionReference, InteractionReferenceLabels, InteractionCalendar, InteractionControl, InteractionField, InteractionEvidence, InteractionQuestionView, InteractionOperationView } from "@molis-ai/molis-work-contracts/platform/ui";
 
@@ -424,6 +424,30 @@ function referenceControl(id: string, c: Extract<InteractionControl, { kind: "re
     <ul class="mw-menu mw-ix-ref-results" role="listbox" id="${esc(`${id}-results`)}" hidden></ul><template data-ix-ref-row><li class="mw-menu__item mw-ix-ref" role="option" tabindex="-1" aria-selected="false"><span></span><span class="mw-ix-ref__meta"></span></li></template><p class="mw-ix-ref-status" id="${esc(`${id}-status`)}" data-ix-ref-status aria-live="polite"></p></div>`;
 }
 
+/** What a control holds now, as its one-line answer reads it. The shared client (`interactionAnswers`) writes the same from the controls. */
+function answerText(c: InteractionControl): string {
+  const list = (items: string[]) => items.length > 1 ? format.list.text(items) : items[0] ?? "";
+  switch (c.kind) {
+    case "choice": {
+      const other = c.other?.value.trim();
+      return list([...c.options.filter(option => option.selected).map(option => option.label), ...(other ? [other] : [])]);
+    }
+    case "reference": return list(c.picked.map(ref => ref.label));
+    case "number": return [c.value, c.value && c.unit].filter(Boolean).join(" ");
+    case "date": return [c.value, c.weekday].filter(Boolean).join(" ");
+    case "datetime": return [c.date, c.weekday, c.time].filter(Boolean).join(" ");
+    case "text": return c.value;
+  }
+}
+
+/** One question of an `answers` card: its line, and its control folded under it. */
+function renderInteractionAnswer(scope: string, field: InteractionField, optionalLabel?: string, clearLabel?: string): string {
+  const more = fieldId(scope, field.id, "more");
+  return `<div class="mw-ix-ask" data-ix-asked><button type="button" class="mw-ix-ask__line" data-ix-ask aria-expanded="false" aria-controls="${esc(more)}"><span class="mw-ix-ask__question">${esc(field.label)}</span>
+    <span class="mw-ix-ask__answer"><span data-ix-answer data-blank="${esc(uiDefault("还没有答案", () => t.text("common.interaction.no-answer")))}">${esc(answerText(field.control))}</span>${icon("chevron-down")}</span></button>
+    <div class="mw-ix-ask__more" id="${esc(more)}" inert><div>${renderInteractionField(scope, field, optionalLabel, clearLabel)}</div></div></div>`;
+}
+
 /** An optional single choice can be emptied again before it is sent: a radio alone cannot be unpicked. */
 export function renderInteractionField(
   scope: string,
@@ -456,7 +480,7 @@ export function renderInteractionQuestion(view: InteractionQuestionView): string
   const scope = view.id;
   const banner = view.banner ? `<div class="mw-ix-banner" data-ix-banner data-tone="${esc(view.banner.tone)}"><p data-ix-banner-text>${esc(view.banner.text)}</p>${actionRow(view.banner.actions, "")}</div>` : "";
   const form = `<form class="mw-ix-form" novalidate data-ix-form${view.answered ? " hidden" : ""}>${view.intro ? `<p class="mw-ix-intro">${esc(view.intro)}</p>` : ""}
-    <fieldset class="mw-ix-fields" data-ix-fields><legend class="mw-sr-only">${esc(view.title)}</legend>${view.fields.map(field => renderInteractionField(scope, field, view.optionalLabel, view.clearLabel)).join("")}</fieldset>
+    <fieldset class="mw-ix-fields" data-ix-fields><legend class="mw-sr-only">${esc(view.title)}</legend>${view.fields.map(field => (view.layout === "answers" ? renderInteractionAnswer : renderInteractionField)(scope, field, view.optionalLabel, view.clearLabel)).join("")}</fieldset>
     <footer class="mw-ix-foot"><p class="mw-ix-note" data-ix-note role="status"${view.footer.error ? ' data-tone="error"' : ""}>${esc(view.footer.note)}</p>${view.footer.keys ? `<kbd class="mw-ix-keys">${esc(view.footer.keys)}</kbd>` : ""}${actionRow(view.footer.actions, "")}</footer></form>`;
   const answered = view.answered ? `<div class="mw-ix-answered" data-ix-answered><dl data-ix-summary>${rows(view.answered.rows)}</dl>${actionRow(view.answered.actions, "")}</div>` : "";
   return `<article class="mw-ix-card mw-ix-question" data-ix-question="${esc(scope)}" aria-labelledby="${esc(`${scope}-title`)}">${heading(scope, view, "question", view.collapse ? renderInteractionAction({ variant: "ghost", iconOnly: true, icon: "chevron-up", ...view.collapse }) : "")}${view.target ? targetLine(view.target) : ""}${banner}${form}${answered}${evidenceBlock(view.evidence)}</article>`;

@@ -62,6 +62,19 @@ test("AC-17: the questionnaire renders mixed fields with reasons, per-field erro
   assert.match(html, /<p class="mw-ix-ref-status" id="q-materials-status" data-ix-ref-status aria-live="polite"><\/p>/);
   assert.doesNotMatch(html, /data-ix-ref-option/, "nothing is offered before the person searches");
 });
+test("118-4: a card whose questions are all answered shows one line each, with the control folded under it and every hook of the full card", () => {
+  const html = renderInteractionQuestion({ id: "s", kicker: "等你回答", title: "先对一下", layout: "answers", footer, fields: [
+    { ...fields[0]!, error: "" }, { id: "minutes", label: "预计时长", control: { kind: "number", value: "30", unit: "分钟" } },
+    { id: "own", label: "送到<哪里>", control: { kind: "choice", options: [{ value: "a", label: "东门" }], other: { label: "其他", value: "" } } }] });
+  const answers = [...html.matchAll(/data-ix-answer data-blank="([^"]*)">([^<]*)</g)].map(match => match[2]);
+  assert.deepEqual(answers, ["一起复盘", "30 分钟", ""], "each line says what its control holds; an unanswered one says so through data-blank");
+  assert.match(html, /data-blank="还没有答案"/);
+  assert.match(html, /<span class="mw-ix-ask__question">送到&lt;哪里&gt;<\/span>/);
+  assert.equal(html.match(/data-ix-ask aria-expanded="false" aria-controls="s-[a-z]+-more"/g)?.length, 3);
+  assert.equal(html.match(/<div class="mw-ix-ask__more" id="s-[a-z]+-more" inert>/g)?.length, 3, "a folded control takes no focus");
+  assert.match(html, /inert><div><div class="mw-ix-row" data-ix-field="format">[\s\S]*data-ix-option="together" role="radio" aria-checked="true"/, "the control inside is the ordinary one");
+  assert.doesNotMatch(renderInteractionQuestion({ id: "q", kicker: "k", title: "t", fields, footer }), /data-ix-ask/, "no layout, no lines");
+});
 test("AC-17: an answered question shows its summary and keeps its form hidden; a banner says why it can no longer be answered", () => {
   const answered = renderInteractionQuestion({ id: "a", kicker: "已交回", title: "安排", fields, footer, answered: { rows: [["预计时长", "45 分钟"]] },
     banner: { text: "对象已改版", tone: "waiting", actions: [{ id: "reopen", label: "按新版本重新准备" }] } });

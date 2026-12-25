@@ -105,6 +105,8 @@ export interface PageState {
   state: GoalsPageData;
   selected: string;
   documentReplaceGeneration: number;
+  /** What the document on show was drawn from, when it was read by itself; undefined when it came with the page. */
+  drawn?: { readonly id: string; readonly html: unknown; readonly generation: number } | undefined;
 }
 
 /** The narrow host ports the Goals refresh controller needs. */
@@ -135,6 +137,10 @@ export interface RefreshParts {
   selectTreeGoal(goalId: string): void;
   updateAllRelationFormPreviews(): void;
   bindGoalEventDocument(): void;
+  /** Reads again which conversations worked on the Goal on show; a document drawn again does so itself. */
+  readConversations(): void;
+  /** The deliverables a closure form lists are read beside the document too: what the AI proposes is in none of it. */
+  readDeliverables(): void;
   openEventReader(name: string): void;
   setGoalFactor(factor: string, persist?: boolean, updateHash?: boolean): boolean;
 }
@@ -209,9 +215,11 @@ export function pageRefresh(context: RefreshContext) {
     const id = shownGoalId();
     const generation = page.documentReplaceGeneration;
     if (!id || !primaryDocumentVisible()) return;
-    if (!force && paneInteractionActive()) { missed.documents = true; return; }
-    const html = await readGoalView({ route_kind: "document", view: documentCollection, goal_id: id }, signal);
+    if (!force && paneInteractionActive()) { missed.documents = true; parts().readConversations(); return; }
+    const html = await readGoalView({ route_kind: "document", view: documentCollection, goal_id: id }, signal), { drawn } = page;
     scope.assertCurrent(signal);
+    // Nothing of the Goal is new, as when only a conversation about it moved on: what the person selected or opened in it stays.
+    if (drawn?.id === id && drawn.html === html && drawn.generation === page.documentReplaceGeneration && shownGoalId() === id) { parts().readConversations(); parts().readDeliverables(); return; }
     const next = new DOMParser().parseFromString(html, "text/html").querySelector("[data-goal-view]") ?? undefined;
     if (!next || next.getAttribute("data-goal-view") !== id) return;
     const surface = goalSurface();
@@ -220,6 +228,7 @@ export function pageRefresh(context: RefreshContext) {
       return;
     }
     surface.replaceChildren(next.cloneNode(true));
+    page.drawn = { id, html, generation };
     parts().bindGoalEventDocument();
   };
 
@@ -271,6 +280,7 @@ export function pageRefresh(context: RefreshContext) {
     } else {
       applyUiState(ui);
       p.updateAllRelationFormPreviews();
+      page.drawn = undefined;
       p.bindGoalEventDocument();
       requestAnimationFrame(() => { if (!signal?.aborted) documentPane.classList.remove("is-syncing"); });
     }

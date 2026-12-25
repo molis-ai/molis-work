@@ -6,13 +6,16 @@ import type { TextRef } from "./ui-surface-types.js";
 import { BLUEPRINT_PART_ORIGIN_SCHEMA, BLUEPRINT_SOURCE_SCHEMA, objectSchema, type BlueprintPartOrigin, type BlueprintSource } from "./shared-helpers.js";
 export { BLUEPRINT_PART_ORIGIN_SCHEMA, BLUEPRINT_SOURCE_SCHEMA, type BlueprintPartOrigin, type BlueprintSource };
 
-/** The reusable content of a scene package or draft. Its identity comes from the caller. */
+/** The reusable content of a scene package, a draft or a saved setup. Its identity comes from the caller. */
 export interface Blueprint {
   title: TextRef;
   parts: BlueprintPart[];
-  purpose: { audience: TextRef; work: TextRef; inputs: TextRef; outputs: TextRef; first_result: TextRef };
+  /** A package always says what it is for and shows a first task. What a person saved from their own space says neither, and nothing is made up for it. */
+  purpose?: { audience: TextRef; work: TextRef; inputs: TextRef; outputs: TextRef; first_result: TextRef };
   steps: Array<{ step_id: string; title: TextRef; part_ids: string[] }>;
-  example_task: { title: TextRef; input: TextRef; step_ids: string[]; result: { part_id: string; location: TextRef } };
+  example_task?: { title: TextRef; input: TextRef; step_ids: string[]; result: { part_id: string; location: TextRef } };
+  /** How the space stands when it is opened for the first time. */
+  opening?: BlueprintOpening;
   /** Where the scene goes until the person says otherwise: their own space. Absent, a project of its own. */
   place?: "personal";
   ask?: BlueprintAsk;
@@ -33,6 +36,18 @@ export interface BlueprintAsk {
 /** The slot of a `BlueprintAsk` sentence that takes the answer. */
 export const BLUEPRINT_ANSWER = "{answer}";
 
+/**
+ * The panes of a workspace, by the plugins that stand in them: never which document was open. A pane names its plugins by `plugin_uuid` in
+ * tab order, `shown` being the one in front; without `shown` it stands at the space's home.
+ */
+export type BlueprintOpening =
+  | { plugins: string[]; shown?: string }
+  | { direction: "row" | "column"; /** The first one's share, between 0 and 1. */ ratio: number; panes: [BlueprintOpening, BlueprintOpening] };
+
+/** One id for a scene, whoever keeps it: what a picked scene is found by. */
+export const sceneIdOf = (source: BlueprintSource): string =>
+  source.kind === "package" ? source.plugin_id : source.kind === "saved" ? source.setup_id : source.draft_id;
+
 export interface BlueprintPart {
   /** Unique within the blueprint and stable across versions. */
   part_id: string;
@@ -46,11 +61,13 @@ export type BlueprintProposal =
   | { kind: "plugin"; plugin_uuid: string; name: TextRef;
       /** The space puts this plugin away instead: out of its directory, with everything it keeps left as it is. Only a draft made for a space that has it. */
       put_away?: true }
-  | { kind: "skill"; skill: { pack: string; skill_id: string }; state: "auto" | "manual" }
+  /** `off` only in what was saved from a space where the person turned it off; `name` says which one is missing where its pack is not installed. */
+  | { kind: "skill"; skill: { pack: string; skill_id: string }; state: "auto" | "manual" | "off"; name?: TextRef }
   | { kind: "role"; template: RoleTemplate }
-  | { kind: "setting"; key: string; value: JsonValue }
+  | { kind: "setting"; key: string; value: JsonValue; name?: TextRef }
   | { kind: "connection"; category: string; purpose: TextRef }
-  | { kind: "content"; type: string; body: JsonValue };
+  /** `kind_name` is what its owner calls such a thing, `name` what this one is called, `lines` what it says, for a person to look through before it is saved or adopted. */
+  | { kind: "content"; type: string; body: JsonValue; kind_name?: TextRef; name?: TextRef; lines?: string[] };
 
 type OwnerActionReference = Pick<ActionReference, "capability_id">;
 
@@ -62,7 +79,15 @@ export interface AdoptsDeclaration {
   adopt: OwnerActionReference;
   read: OwnerActionReference;
   revert?: OwnerActionReference;
+  /**
+   * What a space has of this type now, as another space could take it (118-4). The owner alone decides what goes along: an object the person
+   * picked, an account and whatever starts by itself stay behind. Without it the plugin's content is not saved with a space.
+   */
+  offer?: OwnerActionReference;
 }
+/** One thing the owner offers. `lines` is everything in it a person wrote or would want to see first, in the reader's language. */
+export interface ContentOffer<Body = JsonValue> { name: string; lines: string[]; body: Body }
+export interface ContentOfferOutput<Body = JsonValue> { items: ContentOffer<Body>[] }
 
 export type AdoptionRevision = string | number;
 export const ADOPTION_OUTCOMES = ["created", "reused", "modified"] as const;
@@ -177,6 +202,11 @@ export function contentAdoptionReadOutputSchema(extraResults: readonly ActionSch
     ...extraResults,
   ] }) });
 }
+
+export const CONTENT_OFFER_INPUT_SCHEMA = objectSchema({});
+export const contentOfferOutputSchema = (body: JsonSchema): ActionSchema => objectSchema({
+  items: { type: "array", items: objectSchema({ name: token, lines: { type: "array", items: { type: "string" } }, body }) },
+});
 
 export const CONTENT_ADOPTION_REVERT_INPUT_SCHEMA = inputSchemaFor<ContentAdoptionRevertInput>()(objectSchema({
   adopt_request_id: token, request_id: token, subject: ACTION_SUBJECT_SCHEMA, expected_revision: ADOPTION_REVISION_SCHEMA,

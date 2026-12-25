@@ -3,18 +3,14 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { GoalEventStateView, GoalEventTypeDefinition, GoalEventFieldDefinition } from "./contract/goals.js";
 import type { GoalRequirementRow, GoalEventDocumentView } from "./event-document-model.js";
 
-/** 各文书表单共用的两个小助手：字段错误占位与带前缀的新标识。 */
+/** 各文书表单共用的小助手：字段错误占位。 */
 export function createEventFormShared(primitives: GoalsDocumentUiPrimitives) {
   const { escapeHtml } = primitives;
   function fieldError(id: string): string {
     return `<p class="event-field-error" data-field-error="${escapeHtml(id)}" hidden></p>`;
   }
 
-  function newToken(prefix: string): string {
-    return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
-  }
-
-  return { fieldError, newToken };
+  return { fieldError };
 }
 
 export type EventFormShared = ReturnType<typeof createEventFormShared>;
@@ -265,11 +261,12 @@ export function createRecordForms(primitives: GoalsDocumentUiPrimitives, shared:
 /** 字段、记录类型的新建与编辑表单；由 createEventDocumentForms 组合。 */
 export function createTypeForms(primitives: GoalsDocumentUiPrimitives, shared: EventFormShared) {
   const { escapeHtml } = primitives;
-  const { fieldError, newToken } = shared;
+  const { fieldError } = shared;
   function renderFieldRow(field?: Pick<GoalEventFieldDefinition, "field_id" | "name" | "purpose" | "format" | "required">): string {
-    const id = field?.field_id || newToken("field");
+    // A new one gets its id where the page shows the form (`giveNewIds`): a document of a Goal that did not change is the same each time it is read.
+    const id = field ? `value="${escapeHtml(field.field_id)}"` : 'data-new-id="field"';
     return `<div class="type-field-row">
-      <input type="hidden" name="field_id" value="${escapeHtml(id)}">
+      <input type="hidden" name="field_id" ${id}>
       <label><span>${uiText("goals.event-forms-type.field-name")}</span><input name="field_name" required value="${escapeHtml(field?.name ?? uiText.text("goals.event-forms-type.content"))}"></label>
       <label><span>${uiText("goals.event-forms-type.description")}</span><input name="field_purpose" required value="${escapeHtml(field?.purpose ?? uiText.text("goals.event-forms-type.record-original-text"))}"></label>
       <div class="type-field-tools">
@@ -284,7 +281,7 @@ export function createTypeForms(primitives: GoalsDocumentUiPrimitives, shared: E
     return `<form class="event-form mw-form" data-event-form="type" hidden>
       <header class="event-form-heading"><button type="button" class="mw-btn mw-btn--link" data-event-reader="planning">${uiText("goals.event-forms-type.back-record-templates")}</button><h2>${uiText("goals.event-forms-type.new-event-type")}</h2>
       <p class="form-lead">${uiText("goals.event-forms-type.applies-only-current-goal-registering-type-does-not")}</p></header>
-      <div class="event-form-body"><input type="hidden" name="type_id" value="${newToken("type")}">
+      <div class="event-form-body"><input type="hidden" name="type_id" data-new-id="type">
       <label><span>${uiText("goals.event-forms-type.name")}</span><input name="name" required>${fieldError("name")}</label>
       <label><span>${uiText("goals.event-forms-type.purpose")}</span><textarea name="purpose" rows="2" required></textarea>${fieldError("purpose")}</label>
       <label><span>${uiText("goals.event-forms-type.general-category")}</span><select class="mw-select" name="semantic_family"><option value="">${uiText("goals.event-forms-type.no-category")}</option><option value="progress">${uiText("goals.event-forms-type.progress")}</option><option value="delivery">${uiText("goals.event-forms-type.delivery")}</option><option value="verification">${uiText("goals.event-forms-type.verify")}</option><option value="concern">${uiText("goals.event-forms-type.issues-risks")}</option><option value="observation">${uiText("goals.event-forms-type.observe")}</option><option value="custom">${uiText("goals.event-forms-type.custom")}</option></select></label>

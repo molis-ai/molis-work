@@ -1,6 +1,7 @@
 import type { AgentPendingQuestion, AgentQuestion, AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { bar, btn, chip, errorLine, esc, glyph, pick, picks, primary, say, saidBefore, secondary, sideCard, spoken, thinking, type Step } from "./parts.js";
-import { BLUEPRINT_ANSWER } from "@molis-ai/molis-work-contracts/platform/blueprints";
+import { packNote } from "./setups.js";
+import { BLUEPRINT_ANSWER, sceneIdOf } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import { sourceLabel, type AskHost, type Pack } from "./ask.js";
 import { uploadLine } from "./materials.js";
 import { sourceIcons } from "./selection.js";
@@ -45,7 +46,7 @@ export function packAnswer({ ask }: Pack, answer: NonNullable<Journey["pick"]>["
 }
 /** The scene's sentence for a space whose question was answered, or its own one when it was left. */
 export const packWords = (pack: Pack, field: "title" | "first_task", answer: string, words: AskHost["words"]): string =>
-  pack.ask && answer ? words(pack.ask[field]).split(BLUEPRINT_ANSWER).join(answer) : words(pack[field]);
+  pack.ask && answer ? words(pack.ask[field]).split(BLUEPRINT_ANSWER).join(answer) : pack[field] ? words(pack[field]) : "";
 
 const FIELD: Partial<Record<AgentQuestion["type"], string>> = { number: "number", date: "date", datetime: "datetime-local" };
 function field(question: AgentQuestion, reply?: Reply): string {
@@ -58,7 +59,7 @@ function field(question: AgentQuestion, reply?: Reply): string {
 /** The person's sentence and what they brought, kept above every later step in their own words. */
 export function historyOf(host: AskHost, answered: readonly string[] = []): string {
   const { selection } = host, journey = selection.journey!, said = journey.wish?.trim() ?? "";
-  const pack = journey.pick && host.packs().find(one => one.source.plugin_id === journey.pick!.plugin_id);
+  const pack = journey.pick && host.packs().find(one => sceneIdOf(one.source) === journey.pick!.scene_id);
   const chips = selection.picked().map(source => chip({ label: sourceLabel(host, source), icon: sourceIcons[source.kind] })).join("");
   const first = (pack ? esc(say("workbench.arrange.said-pack", { name: host.words(pack.title) })) : esc(said)) + (chips ? ` ${chips}` : "");
   const reply = pack && packAnswer(pack, journey.pick!.answer, host.words);
@@ -100,7 +101,7 @@ export function talkView(host: TalkHost): Step {
 }
 
 /** Beside the questions: the other ready-made scenes, for whoever meant something else. */
-const otherWays = ({ packs, words, selection }: AskHost) => sideCard(say("workbench.arrange.talk.other"), `<div class="ob-packs">${packs().filter(pack => pack.source.plugin_id !== selection.journey!.pick?.plugin_id).map(pack => `<button type="button" class="ob-pack" data-pack="${esc(pack.source.plugin_id)}"><span class="ob-pack__mark">${glyph("grid")}</span><span><strong>${esc(words(pack.title))}</strong><small>${esc(words(pack.work))}</small></span>${glyph("chevron-right")}</button>`).join("")}${
+const otherWays = ({ packs, words, selection }: AskHost) => sideCard(say("workbench.arrange.talk.other"), `<div class="ob-packs">${packs().filter(pack => sceneIdOf(pack.source) !== selection.journey!.pick?.scene_id).map(pack => `<button type="button" class="ob-pack" data-pack="${esc(sceneIdOf(pack.source))}"><span class="ob-pack__mark">${glyph("grid")}</span><span><strong>${esc(words(pack.title))}</strong><small>${esc(packNote(pack, words))}</small></span>${glyph("chevron-right")}</button>`).join("")}${
   btn({ variant: "ghost", icon: "plus", label: say("workbench.arrange.talk.blank"), attrs: { "data-action": "skip" } })}</div>`, "is-open");
 
 /** Without a model nothing can read the sentence. The ready-made scenes need none. */

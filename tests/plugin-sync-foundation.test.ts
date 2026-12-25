@@ -156,7 +156,7 @@ function deliver(f:ReturnType<typeof fixture>, revision=1) {
 }
 test("Pages incremental records round-trip drafts, folders, embedded images and identities",t=>{
  const f=fixture(t),folder=f.a.createFolder({title:'设计'});
- const page=f.a.create({folder_id:folder.id,title:'草稿',starred:true,body:{type:'doc',content:[...body('未发布正文').content,{type:'image',attrs:{src:'data:image/png;base64,AAAA'}}]}});
+ const page=f.a.create({folder_id:folder.id,title:'草稿',starred:true,body:{type:'doc',content:[...body('未发布正文').content,{type:'image',attrs:{src:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII='}}]}});
  const events=deliver(f);assert.equal(f.b.get(page.id).title,page.title);assert.deepEqual(f.b.get(page.id).body,page.body);assert.deepEqual(f.b.getFolder(folder.id),folder);
  const version=f.b.get(page.id).version;for(const event of events)f.target.receive(event);assert.equal(f.b.get(page.id).version,version,'redelivery is idempotent');
 });

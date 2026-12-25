@@ -37,6 +37,7 @@ import { AssistantHandedWorks } from "./assistant-handed.js";
 import type { HostedPorts } from "./assistant-hosted.js";
 import { AssistantScheduledWorks } from "./assistant-scheduled.js";
 import { recoveryView, stateOf } from "./assistant-present.js";
+import { TO_CONTROL } from "../work-executor.js";
 import { AssistantDispatch } from "./assistant-dispatch.js";
 import { AssistantOutcomes } from "./assistant-outcomes.js";
 import { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
@@ -192,7 +193,7 @@ export class AssistantService {
         beforeEffect, assertCurrent: access.assertCurrent,
         executor: () => this.dispatcher.executorOf(work, undefined, { control: {
           beforeEffect, assert_authority_current: access.assertCurrent,
-        } }),
+        } }, TO_CONTROL),
         runtime: async () => inputsOf((await this.ports.host()).adapter(RUNTIME)),
         cancelMemoryUse: (session_id, input_id) => {
           const source = memoryInputSource({ actor_id: this.actorId, session_id, input_id, kind: "supplement" });
@@ -215,7 +216,7 @@ export class AssistantService {
   private controlPorts(): Parameters<typeof controlAssistantWork>[2] {
     return { store: this.store, actorId: this.actorId, continuations: this.continuations, delegations: this.delegations,
       onDelayedStop: id => this.subtaskReports.kick(id),
-      host: () => this.ports.host(), executor: (work, control) => this.dispatcher.executorOf(work, undefined, { control }), latest: (host, work) => this.reads.latestRun(host, work), cancelSetups: this.ports.cancelSetups };
+      host: () => this.ports.host(), executor: (work, control) => this.dispatcher.executorOf(work, undefined, { control }, TO_CONTROL), latest: (host, work) => this.reads.latestRun(host, work), cancelSetups: this.ports.cancelSetups };
   }
 
   /** Only the committed project deletion owner calls this, including for idle and never-started works. */
@@ -269,7 +270,7 @@ export class AssistantService {
     await caller.beforeStart?.(); requireSynchronous(caller.assertBeforeStart?.(), "Final authority check must be synchronous");
     // Decision 91 rule 4: the work starts named by the request as it was written (a page shortens a long one on screen only); an
     // automatic title the text model writes may replace it (`titleWork`), never one the person gave.
-    return this.store.create({ actor_id: this.actorId, title: text.trim(), scope: partition.project_id, origin: context && !hasExternalSessionContext(context) ? context.source : null, ...(scopeTitle ? { scope_title: scopeTitle } : {}), ...(workItemId ? { work_item_id: workItemId } : {}), ...(serves ? { serves } : {}),
+    return this.store.create({ actor_id: this.actorId, title: text.trim(), title_is_words: true, scope: partition.project_id, origin: context && !hasExternalSessionContext(context) ? context.source : null, ...(scopeTitle ? { scope_title: scopeTitle } : {}), ...(workItemId ? { work_item_id: workItemId } : {}), ...(serves ? { serves } : {}),
       ...(executor ? { executor: { kind: "plugin" as const, plugin_id: executor.provider.plugin_id, title: executor.provider.title, session_id: null } } : {}),
       ...(caller.arrangement ? { arrangement: { id: caller.arrangement } } : {}), project_ref: partition });
   }
@@ -352,7 +353,7 @@ export class AssistantService {
     const parent = this.delegations.parentOf(this.store.get(this.actorId, childId));
     if (!parent || parent.work_id !== binding.parent_work_id) throw assistantErrors.stale("The original delegation is no longer current", { key: "workbench.assistant-board.stale" });
     return this.workSubtasks.control(binding, input.request_id, "taken-back", caller, guarded =>
-      this.delegations.takeBack(binding, (work, control) => this.dispatcher.executorOf(work, undefined, { control }), guarded));
+      this.delegations.takeBack(binding, (work, control) => this.dispatcher.executorOf(work, undefined, { control }, TO_CONTROL), guarded));
   }
 
   /**
@@ -744,7 +745,7 @@ const WORK_TITLE_SCHEMA = { type: "object", properties: { title: { type: "string
  * replaces theirs. A local save, so the last name wins, also while a round is running (Decision 88 / D6): no revision is compared.
  */
 export function renameWork(store: Pick<AssistantStore, "update">, actorId: string, workId: string, title: string): StoredWork {
-  return store.update(actorId, workId, null, { title: checkText(title, "title").trim(), renamed: true, title_kept: undefined });
+  return store.update(actorId, workId, null, { title: checkText(title, "title").trim(), renamed: true, title_kept: undefined, title_is_words: undefined });
 }
 
 /**
@@ -796,6 +797,6 @@ export function titleWork(store: Pick<AssistantStore, "get" | "update">, actorId
   void titler(request, { ...control, actorId, projectId: workPartition(work) }).then(drafted => {
     control.signal.throwIfAborted();
     const now = drafted ? untouched() : null;
-    if (drafted && now) store.update(actorId, work.work_id, now.revision, { title: drafted.title, title_kept: drafted.kept }, false);
+    if (drafted && now) store.update(actorId, work.work_id, now.revision, { title: drafted.title, title_kept: drafted.kept, title_is_words: undefined }, false);
   }).catch(error => { if (!control.signal.aborted) failed(error); });
 }

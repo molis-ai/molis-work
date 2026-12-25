@@ -913,7 +913,7 @@ test("118-3 a folder brought as material and gone by the time the new project is
 test("118-3 a ready-made scene picked after a talk with the Assistant does not take over what was said there: the project's introduction, and what is left to go on with", async t => {
   const dir = await home(t), ports = pagesPorts(dir), proposal = { source: { kind: 'draft' as const, draft_id: 'd', revision: 1 }, understanding: '像是一次线下放映的筹备', title: '河岸放映会', first_task: 'x', plugins: [], put_away: [], unknown_plugins: [], gaps: [] };
   await new MolisWorkLocalHost({ homeDirectory: dir, completeText: null }).close();
-  for (const pick of [undefined, { plugin_id: 'scene' }]) {
+  for (const pick of [undefined, { scene_id: 'scene' }]) {
     const id = randomUUID();
     withContextJourneys(dir, store => { const journey = store.create(id); Object.assign(journey, { phase: 'arranging', arrangement: { target: 'new_project', proposal }, wish: '办放映会', ...(pick && { pick }) }); store.save(journey); });
     assert.equal(withContextJourneys(dir, store => store.latestIncomplete())?.title, pick ? '办放映会' : '河岸放映会');

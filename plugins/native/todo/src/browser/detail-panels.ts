@@ -176,7 +176,7 @@ export function renderWorks(page: TodoPage): void {
     const mark = make("span", `mw-status mw-status--${WORK_STATE_TONES[work.state] ?? "quiet"}`);
     mark.dataset.mwState = WORK_STATE_MARKS[work.state] || "idle";
     mark.append(make("span", "", WORK_STATE_KEYS[work.state] ? uiText.text(WORK_STATE_KEYS[work.state]!) : work.state));
-    line.append(mark, make("strong", "", work.title), go);
+    line.append(mark, make("strong", "", work.title || uiText.text("todo.work.unnamed")), go);
     block.append(line);
     for (const result of work.results || []) {
       const row = make("div", "todo-out todo-work-result");

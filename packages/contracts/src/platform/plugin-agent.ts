@@ -169,7 +169,25 @@ export interface AgentConversationDeclaration {
   rounds_alone?: number;
   /** The most tokens one round may use; it stops there. Absent: no limit. */
   max_total_tokens?: number;
+  /** Its conversations take work: the person, and any AI under their yes, can hand it some. The platform answers for it. Absent: nobody hands it any. */
+  takes_work?: AgentTakesWork;
 }
+
+/**
+ * The plugin takes work (the work-executor protocol, `WORK_EXECUTOR_PROTOCOL`). It writes nothing else for that: the platform answers the
+ * protocol's six actions in its name, over conversations of the plugin's own, under its `agent:run` permission. Each role that takes work is one
+ * way of working, called what the plugin's dictionary calls the role. A plugin that keeps conversations of its own beside the runtime's writes
+ * the six itself (`defineWorkExecutorActions`), and leaves this out.
+ */
+export interface AgentTakesWork {
+  /** The roles that take work, of `roles`. Absent: every one of them. */
+  role_ids?: string[];
+}
+/**
+ * What one of its conversations is, as a subject kind, wherever somebody keeps a link to one: another for each plugin, and nothing the plugin says, so
+ * a link to one is never taken for one of another's and always opens on that plugin's own page.
+ */
+export const takenWorkKind = (plugin_id: string): string => `agent_work_${plugin_id.toLowerCase().replaceAll("-", "_")}`;
 
 /**
  * Scene names (BL-b44-coding-scene-enum). The platform names only its own: `assistant` (the Assistant), `common` (what every

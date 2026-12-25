@@ -333,6 +333,7 @@
     "todo.work.continue": "続行",
     "todo.work.failed": "完了できませんでした",
     "todo.work.idle": "未開始",
+    "todo.work.unnamed": "名前のない会話",
     "todo.work.moved-to": "「{place}」へ移動しました",
     "todo.work.needs-check": "確認が必要です",
     "todo.work.unreadable": "状態を読み込めません",

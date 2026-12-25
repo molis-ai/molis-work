@@ -53,11 +53,10 @@ test("revise is a plugin's action, and its schema refuses a change of the wrong 
   assert.deepEqual(assertActionInput(action.input_schema, { ...input, change: { kind: "remove", node: "a", by: "someone" } }), { ...input, change: { kind: "remove", node: "a" } });
   // A change applies to the board as it is now (decision 88 D6): a version or a round beside it is dropped, not checked.
   assert.deepEqual(assertActionInput(action.input_schema, { ...input, actor_id: "someone-else", expected_version: 4, run_id: "r" }), input);
-  // RCPT-349: a new step may name one supplement, by its id only; nothing else takes one.
-  for (const origin of ["", ["in-read"], { session_id: "other", input_id: "in-read" }]) refused({ kind: "add", title: "t", origin });
-  refused({ kind: "remove", node: "a", origin: "in-read" });
+  // Which words a step came of is the runtime's record (120-3), never the caller's to state: said beside the change, it is dropped.
+  assert.deepEqual(assertActionInput(action.input_schema, { ...input, change: { kind: "add", title: "t", origin: "in-read" } }), { ...input, change: { kind: "add", title: "t" } });
   refused({ kind: "add", title: "t", after: "a" });
-  for (const change of [input.change, { kind: "add", title: "补测试" }, { kind: "add", title: "补测试", origin: "in-read" }, { kind: "rename", node: "anything the AI named it", title: "换个说法" },
+  for (const change of [input.change, { kind: "add", title: "补测试" }, { kind: "rename", node: "anything the AI named it", title: "换个说法" },
     { kind: "order", node: "a", after: "b" }, { kind: "order", node: "a", after: null }, { kind: "assign", node: "a", to: "me" }, { kind: "resolve", node: "a", state: "failed" }, { kind: "resolve", node: "a", state: "failed", note: "" },
     { kind: "unblock", node: "a" }, { kind: "skip", node: "a", reason: "   " }, { kind: "reconcile", node: "a", action: "rerun" }, { kind: "estimate", node: "a", story_points: null }, { kind: "progress", node: "a", progress: 0.5 }])
     assert.deepEqual(assertActionInput(action.input_schema, { ...input, change }), { ...input, change });

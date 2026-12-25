@@ -4,12 +4,11 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { stepActorText } from "./dom.js";
 import { el, showFailure } from "./dom.js";
 import type { PlanEntry, SessionRead, StepNode, StepVerdict } from "./dom.js";
-import type { PagePorts, ReceiptLinks } from "./dom.js";
+import type { PagePorts } from "./dom.js";
 
 export interface StepPorts extends PagePorts {
   /** Puts the reason for a rework in the composer (a failure is an Error that says why not). */
   readonly prepareRework: (reason: string) => void;
-  readonly receipts: ReceiptLinks;
 }
 
 export interface StepReports {
@@ -20,7 +19,7 @@ export interface StepReports {
 
 /** User assessments stay separate from original SDK reports and never mutate the graph. */
 export function stepReports(ports: StepPorts): StepReports {
-  const { lifetime, translate: readText, q, api, current, status, refresh, prepareRework, receipts } = ports;
+  const { lifetime, translate: readText, q, api, current, status, refresh, prepareRework } = ports;
   const dialog = q<HTMLDialogElement>("[data-coding-step-dialog]"), detail = q("[data-coding-step-detail]"), notes = q<HTMLTextAreaElement>("[data-coding-step-notes]"), message = q("[data-coding-step-status]");
   const accept = q<HTMLButtonElement>("[data-coding-step-accept]"), reject = q<HTMLButtonElement>("[data-coding-step-reject]"), rework = q<HTMLButtonElement>("[data-coding-step-rework]"), reload = q<HTMLButtonElement>("[data-coding-step-refresh]");
   let owner = "", runId = "", stepId = "", ticket = 0, busy = false;
@@ -50,15 +49,7 @@ export function stepReports(ports: StepPorts): StepReports {
     // Who holds the step now, and who made each report (a handover says so).
     if (step.owner) detail.append(el("p", uiText.text("coding.step.owner", { owner: stepActorText(readText, step.owner) })));
     const reports = el("ol", "");
-    // A report naming a supplement opens its receipt in the conversation, when this page drew one.
-    for (const report of step.reports) {
-      const li = el("li", report.by ? uiText.text("coding.report.doc.step-report", { by: stepActorText(readText, report.by), note: report.note }) : report.note);
-      for (const one of report.inputs || []) {
-        const link = receipts.link(q("[data-coding-turns]"), one.input_id, () => dialog.close());
-        if (link) li.append(" ", link);
-      }
-      reports.append(li);
-    }
+    for (const report of step.reports) reports.append(el("li", report.by ? uiText.text("coding.report.doc.step-report", { by: stepActorText(readText, report.by), note: report.note }) : report.note));
     detail.append(reports);
     if (!step.reports.length) detail.append(el("p", uiText.text("coding.step.no-reports")));
     if (verdict) {

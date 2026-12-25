@@ -207,7 +207,7 @@ test("a session record that cannot be read holds a project's deletion unless it 
     assert.deepEqual(await createSessionIndexStore(host, app.appId).ownedBy("kept"), []);
 
     // One that names no project at all might be any project's.
-    await createSessionIndexStore(host, app.appId).save(unreadable("nameless", {}));
+    await createSessionIndexStore(host, app.appId).save(unreadable("nameless", { owner: owner("") }));
     await assert.rejects(createSessionIndexStore(host, app.appId).ownedBy("kept"), { code: "agent.history_invalid", text_key: "workbench.prologue.error.purge-unreadable" });
   } finally { await rm(storageRoot, { recursive: true, force: true }); }
 });

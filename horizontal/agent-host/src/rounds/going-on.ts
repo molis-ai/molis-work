@@ -36,25 +36,29 @@ export function startedLike(round: AgentRunView, rules: AgentConversationRules) 
 }
 
 /**
- * The round a session goes on with once its wait is over: the way the one that waited was started, read from that round's own frozen record,
- * so a plugin keeps nothing for it, and what the person asked about in between changes nothing of it. Its task is only where the wait stands; the person's words are in the conversation already. A Skill
- * the person named was theirs for that round, and its text is in the conversation too.
+ * The same for a round that goes on from it, with all it had: read from its own frozen record, so a plugin keeps nothing for it, and what the person
+ * asked about in between changes nothing of it. A Skill the person named was theirs for that round, and its text is in the conversation already.
  */
-export function nextRound(waited: AgentRunView, wait: AgentCollaborationWait, rules: AgentConversationRules): Omit<AgentStartInput, "session"> {
-  const { frozen } = waited, facts = factsOf(wait);
-  // What a sub-task hands back is taken up under its own proof: the person's waiting words stay for a round of theirs.
-  // What was handed to a role is checked and told by the Host itself (dispatch/returns.ts).
-  const subtasks = wait.by !== "app" && wait.background_subtasks && !wait.background_stopped;
-  const actions = frozen.action_tools?.filter((ref: ExactActionReference) => ref.provider_id !== SKILLS_PROVIDER_ID);
-  return {
-    task: facts.text, material_notice_offsets: facts.material_notice_offsets, ...startedLike(waited, rules),
-    ...(subtasks ? { background_wait_id: wait.wait_id, queued: "leave" as const } : { continued_from: waited.ref, queued: "carry" as const }),
+export function goesOnLike(round: AgentRunView, rules: AgentConversationRules) {
+  const { frozen } = round, actions = frozen.action_tools?.filter((ref: ExactActionReference) => ref.provider_id !== SKILLS_PROVIDER_ID);
+  return { ...startedLike(round, rules),
     ...(frozen.subagent_workspaces ? { subagent_workspaces: frozen.subagent_workspaces } : {}),
     ...(frozen.character ? { character: stableRefOf(frozen.character.ref) } : {}),
     ...(frozen.character_skill_ids ? { character_skill_ids: frozen.character_skill_ids } : {}),
     skills: frozen.skills.filter(skill => !skill.named).map(skill => skill.ref),
     mcp_tools: frozen.mcp_tools, mcp_sources: frozen.mcp_sources ?? [],
-    ...(frozen.action_gateway ? { action_gateway: true } : actions?.length ? { action_tools: actions } : {}),
+    ...(frozen.action_gateway ? { action_gateway: true as const } : actions?.length ? { action_tools: actions } : {}) };
+}
+
+/** The round a session goes on with once its wait is over: the way the one that waited was started. Its task is only where the wait stands; the person's words are in the conversation already. */
+export function nextRound(waited: AgentRunView, wait: AgentCollaborationWait, rules: AgentConversationRules): Omit<AgentStartInput, "session"> {
+  const facts = factsOf(wait);
+  // What a sub-task hands back is taken up under its own proof: the person's waiting words stay for a round of theirs.
+  // What was handed to a role is checked and told by the Host itself (dispatch/returns.ts).
+  const subtasks = wait.by !== "app" && wait.background_subtasks && !wait.background_stopped;
+  return {
+    task: facts.text, material_notice_offsets: facts.material_notice_offsets, ...goesOnLike(waited, rules),
+    ...(subtasks ? { background_wait_id: wait.wait_id, queued: "leave" as const } : { continued_from: waited.ref, queued: "carry" as const }),
   } as Omit<AgentStartInput, "session">;
 }
 

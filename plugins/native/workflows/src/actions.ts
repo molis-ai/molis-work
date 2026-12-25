@@ -1,5 +1,11 @@
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import type { PluginExecutionControl } from "@molis-ai/molis-work-contracts/platform/plugin";
+import {
+  CONTENT_ADOPTION_RESULT_SCHEMA, CONTENT_ADOPTION_REVERT_INPUT_SCHEMA, CONTENT_ADOPTION_REVERT_RESULT_SCHEMA, CONTENT_OFFER_INPUT_SCHEMA,
+  contentAdoptionInputSchema, contentAdoptionReadInputSchema, contentAdoptionReadOutputSchema, contentOfferOutputSchema,
+  type ContentAdoptionInput, type ContentAdoptionReadInput, type ContentAdoptionReadOutput, type ContentAdoptionResult, type ContentAdoptionRevertInput,
+  type ContentAdoptionRevertResult, type ContentOfferOutput,
+} from "@molis-ai/molis-work-contracts/platform/blueprints";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { objectSchema as object, createActionDefinition, definePublishedKind, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { recurrenceTimingSchema } from "@molis-ai/molis-work-contracts/platform/recurrence";
@@ -11,6 +17,7 @@ import {
   type SearchEntriesPage, type SearchEntry,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { asksPerson, isAbility, judgeRulesOf, objectSourcesOf, offeredOf, type Ability, type JudgeRule, type ObjectSource } from "./catalog.js";
+import { CARRIED_SCHEMA, createCarried, type CarriedWorkflow } from "./carried.js";
 import { movedOn, WORKFLOWS_PLUGIN_ID, workflowsErrors } from "./errors.js";
 import { agreedKeys } from "./auto.js";
 import { autoSchemas, type AutoLook, type AutoView } from "./auto-actions.js";
@@ -21,7 +28,7 @@ import { createWorkflowsSearchHandlers, workflowsSearchActions } from "./search.
 import { choicePage, pageFields, pageOutput, type RunSummary, type WorkflowSummary, type WorkflowsStore } from "./store.js";
 import { resultName } from "./shape.js";
 import { definitionAt, flatSteps, numberOf, parseStart, parseSteps, withFreshIds, type WorkflowStep } from "./steps.js";
-import { abilitiesNow, abilityNow, assertRunnable, gapsOf, stepTitle, usedBy, type StepGaps } from "./uses.js";
+import { abilitiesNow, abilityNow, assertRunnable, gapsOf, namedBlanks, stepTitle, usedBy, type StepGaps } from "./uses.js";
 
 /** Where the handlers read and write, and how they reach the rest of the directory: always as the running call, never as the plugin itself. */
 export interface WorkflowsActionPorts extends RunPorts {
@@ -120,6 +127,15 @@ export const workflowsActions = {
   autoWake: define<{ taken: true }>()("auto.wake", "到点了", "The platform woke Workflows for one of its times.", "local_write", autoSchemas.wake, object({ taken: { const: true } }), tells, { audiences: ["plugin"], subject_kinds: [], invalidates: ["self", "overview"], execution: { cost: "metered" } }),
   begin: define<RunView>()("runs.begin", "自己开始跑", "A workflow the person turned on starts at its time.", "local_write", autoSchemas.begin, runView, tells, { ...carries, audiences: ["workflow"] }),
   carryOn: define<RunView>()("runs.carry-on", "自己接着跑", "A run that started by itself goes on as the workflow after the person dealt with what it waited for.", "local_write", autoSchemas.carryOn, runView, tells, { ...carries, audiences: ["workflow"] }),
+  // What another space can take of a workflow, and how it comes in (118-4). The platform's scenes call these for the person.
+  carriedOffer: define<ContentOfferOutput<CarriedWorkflow>>()("carried.offer", "可以带走的工作流", "List this project's workflows as another project could take them: steps, judgments and written words, without the objects, accounts or automatic start chosen here.", "query",
+    CONTENT_OFFER_INPUT_SCHEMA, contentOfferOutputSchema(CARRIED_SCHEMA), read, { audiences: ["user"] }),
+  carriedAdopt: define<ContentAdoptionResult>()("carried.adopt", "带入工作流", "Make a workflow here from one another project offered. Nothing in it starts by itself.", "local_write",
+    contentAdoptionInputSchema(CARRIED_SCHEMA), CONTENT_ADOPTION_RESULT_SCHEMA, write, { audiences: ["user"], invalidates: ["self", "search"], result_subject: { id: "subject.id", revision: "revision" } }),
+  carriedRead: define<ContentAdoptionReadOutput<CarriedWorkflow>>()("carried.read", "核对带入的工作流", "Read what stands here of workflows another project offered.", "query",
+    contentAdoptionReadInputSchema(CARRIED_SCHEMA), contentAdoptionReadOutputSchema(), read, { audiences: ["user"] }),
+  carriedRevert: define<ContentAdoptionRevertResult>()("carried.revert", "撤回带入的工作流", "Take back a workflow that came from another project, unless it was changed since.", "local_write",
+    CONTENT_ADOPTION_REVERT_INPUT_SCHEMA, CONTENT_ADOPTION_REVERT_RESULT_SCHEMA, write, { audiences: ["user"], invalidates: ["self", "search"] }),
   usages: defineActionUsagesAction("workflows.usages", "工作流里的使用位置", read),
   searchEntries: workflowsSearchActions.entries,
   directoryList: workflowsSearchActions.directoryList,
@@ -155,6 +171,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       const line = { id, title, ...(letter ? { letter } : {}) }, state = one.state === "queued" || one.state === "skipped" ? one.state : small.state;
       return state === "waiting" || state === "checking" || state === "held" ? { ...line, state, steps: small.steps, whole: true } : { ...line, state, steps: small.steps.map(({ step_id, state }) => ({ step_id, state })) };
     })]])) }));
+  const carried = createCarried({ projectId, read: ports.read, write: ports.write, titleOf: stepTitle });
   const undo = async (input: InferActionInput<typeof undoInput>, reach: ActionReach): Promise<RunView> => {
     const find = (stored: WorkflowRun) => stored.steps.findIndex(step => step.step_id === input.step);
     const asked = ports.read(store => { store.assertOwnRun(input.id); return placeOf(store, input); }), declared = asked.steps[find(asked)]?.undo;
@@ -373,6 +390,12 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     }),
     bind(workflowsActions.begin, async (input, caller) => view(await auto.begin(input, caller))),
     bind(workflowsActions.carryOn, async (input, caller) => view(await auto.carriesOn(input.id, caller))),
+    bind(workflowsActions.carriedOffer, async (_input, _caller, reach) => carried.offer(await namedBlanks(reach))),
+    bind(workflowsActions.carriedAdopt, async (input, _caller, reach) => carried.adopt(input as unknown as ContentAdoptionInput<CarriedWorkflow>, await namedBlanks(reach),
+      // Whoever may not read the roles still gets the workflow; the steps that need one say so.
+      () => reach.invoke(characterRoleActions.list, {}).then(found => found as CharacterRoleCatalog, () => null))),
+    bind(workflowsActions.carriedRead, async (input, _caller, reach) => carried.read(input as unknown as ContentAdoptionReadInput<CarriedWorkflow>, await namedBlanks(reach))),
+    bind(workflowsActions.carriedRevert, async input => carried.revert(input as unknown as ContentAdoptionRevertInput)),
     bind(workflowsActions.usages, async input => ({ usages: ports.read(store => store.list()).flatMap(flow => usagesOf(flow, input.action)) })),
     ...createWorkflowsSearchHandlers(projectId, ports.read, standing),
   ];

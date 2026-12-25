@@ -63,7 +63,7 @@ export const FIXED_SUGGEST = {
 export const GATEWAY_GUIDES = {
   [GATEWAY_TOOLS.find]: {
     description: internalPrompt("system:agent-host", "tool.find",
-      "Browse the capability catalog in this scope. Choose by identity, description, effects and input schema. Pass provider_id to list one provider's entries, for example to get the schema of a capability named in the capability directory. Pass next_cursor as cursor, with the same provider_id, to continue. If a single entry is returned as a text reference, read it with the indicated tool to get its schema and next_cursor."),
+      "Browse the capability catalog in this scope. Choose by identity, description, effects and input schema. needs lists the fields to settle before making one, item_kind being the kind of object a field picks: take them from what you were given, ask the person for a required one that is missing, and leave the others empty unless they matter to the request. Pass provider_id to list one provider's entries, for example to get the schema of a capability named in the capability directory. Pass next_cursor as cursor, with the same provider_id, to continue. If a single entry is returned as a text reference, read it with the indicated tool to get its schema and next_cursor."),
     provider: internalPrompt("system:agent-host", "tool.find.provider",
       "Optional: the exact provider id of the entries to list. Leave it out to browse every provider."),
   },

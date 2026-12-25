@@ -100,7 +100,7 @@ const shape = <const R extends readonly string[], const P extends Record<string,
 const list = <const I>(items: I) => ({ type: "array", items }) as const;
 const coverage = { enum: ["unknown", "reported", "estimated", "partial", "partial-estimated"] } as const;
 const turnOutput = shape(["turn_id", "kind", "text", "at"], { turn_id: string, kind: { enum: ["user", "assistant", "system", "notice"] }, text: string, at: { type: ["string", "null"] }, sequence: number,
-  report_for: string, steer: shape(["id", "state"], { id: string, state: { enum: ["received", "applied", "read", "unread", "withdrawn"] }, key: string, about: string, questions: objects }) });
+  report_for: string, steer: shape(["id", "state"], { id: string, state: { enum: ["received", "applied", "read", "unread", "withdrawn"] }, read_by: string, key: string, about: string, questions: objects }) });
 const activityOutput = shape(["call_id", "name", "target", "state", "summary", "at"], { call_id: string, name: string, activity_kind: { enum: AGENT_ACTIVITY_KINDS }, target: string, state: { enum: ["started", "completed", "failed", "unknown"] },
   skill: shape(["id", "revision", "mode", "source", "status"], {
     id: string, revision: number, name: string, mode: { enum: ["inline", "fork"] },
@@ -121,9 +121,9 @@ const stepBoardOutput = shape(["taskboard_id", "plan", "version", "terminal", "n
     completed_unestimated_leaves: number, removed_scope_leaves: number, removed_scope_points: number }),
   nodes: list(shape(["id", "state", "reports"], {
     id: string, state: { enum: ["not-started", "ready", "running", "waiting", "succeeded", "failed", "cancelled", "blocked", "needs-reconciliation"] },
-    reports: list(shape(["note", "at_ms"], { note: string, at_ms: number, by: shape(["kind", "label"], { kind: { enum: ["session", "subtask", "person", "handover", "other"] }, label: string, title: string }), handover: { const: true }, inputs: objects, decision: { enum: ["confirm-done", "rerun", "unblock"] } })),
+    reports: list(shape(["note", "at_ms"], { note: string, at_ms: number, by: shape(["kind", "label"], { kind: { enum: ["session", "subtask", "person", "handover", "other"] }, label: string, title: string }), handover: { const: true }, decision: { enum: ["confirm-done", "rerun", "unblock"] } })),
     owner: shape(["kind", "label"], { kind: { enum: ["session", "subtask", "person", "none", "other"] }, label: string, title: string, subagent_id: string, actor_id: string, expired: { const: true } }),
-    title: string, depends_on: strings, parent_id: string, inserted: shape(["acceptance", "author"], { acceptance: string, author: shape(["kind", "actor_id"], { kind: { const: "person" }, actor_id: string }) }), origins: objects,
+    title: string, depends_on: strings, parent_id: string, inserted: shape(["acceptance", "author"], { acceptance: string, author: shape(["kind", "actor_id"], { kind: { const: "person" }, actor_id: string }) }),
     story_points: { anyOf: [{ type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER }, { type: "null" }] }, estimate_source: { enum: ["agent", "human"] }, estimate_reason: string,
     progress: number, progress_basis: string, skipped: { const: true }, scope_removed: { const: true }, unknown_outcome: { const: true } })) });
 const memoryRef = shape(["memory_id", "version"], { memory_id: string, version: number });

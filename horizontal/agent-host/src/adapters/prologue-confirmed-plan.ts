@@ -14,7 +14,6 @@ import type {
   AgentStepOwner,
   AgentStoryPoints,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AgentInputRef } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { subtaskTitle } from "./prologue-board-view.js";
 import { neverStood } from "./prologue-work-graphs.js";
 import { planPrefix } from "./prologue-session-index.js";
@@ -352,7 +351,6 @@ export function shape(
   const shapedNodes = executionOrder(board, place).map(activeNode => {
     const id = canonicalLocalId(place, activeNode.id) ?? activeNode.id;
     const chain = stepChain(board, place, id);
-    const origNode = chain[0] ?? activeNode;
     const metrics = parseNodeMetrics(chain, place, stepFacts, unknownStepIds);
     const stepLog = stepFacts?.[id] ?? [];
     const inserted = stepLog.find(fact => fact.kind === "insert")?.insertion;
@@ -374,7 +372,6 @@ export function shape(
           at_ms: report.atMs,
           ...(by ? { by } : {}),
           ...(report.handover ? { handover: true as const } : {}),
-          ...(report.inputs?.length ? { inputs: inputRefs(report.inputs) } : {}),
           ...(decision ? { decision } : {}),
         };
       }),
@@ -391,7 +388,6 @@ export function shape(
       title: stepTitle(activeNode, place),
       depends_on: [...new Set(activeNode.dependsOn.flatMap(dep => { const c = canonicalLocalId(place, dep); return c && c !== id ? [c] : []; }))],
       ...(inserted ? { inserted } : {}),
-      ...(origNode.origins?.length ? { origins: inputRefs(origNode.origins) } : {}),
       ...metrics,
     };
   });
@@ -403,10 +399,6 @@ export function shape(
     progress_summary: computeWeightedStepBoardProgress(shapedNodes),
     nodes: shapedNodes,
   };
-}
-
-function inputRefs(refs: readonly { session: string; input: string }[]): AgentInputRef[] {
-  return refs.map(ref => ({ session_id: ref.session, input_id: ref.input }));
 }
 
 /**

@@ -157,7 +157,7 @@ function renderInputReceiptsExample(say: CatalogSay = resolveCatalogSay()): stri
   const turns = [
     { turn_id: 't1', kind: 'user', text: say('workbench.catalog-board.ex.rc-turn-1'), steer: { id: 'steer-1', state: 'received' } },
     { turn_id: 't2', kind: 'user', text: say('workbench.catalog-board.ex.rc-turn-2'), steer: { id: 'steer-2', state: 'applied' } },
-    { turn_id: 't3', kind: 'user', text: say('workbench.catalog-board.ex.rc-turn-3'), steer: { id: 'steer-3', state: 'read' }, open: true },
+    { turn_id: 't3', kind: 'user', text: say('workbench.catalog-board.ex.rc-turn-3'), steer: { id: 'steer-3', state: 'read', read_by: 'call-3' }, open: true },
     { turn_id: 't4', kind: 'user', text: say('workbench.catalog-board.ex.rc-turn-4'), steer: { id: 'steer-4', state: 'read',
       questions: [{ pending_id: 'pend-2', state: 'open' }] } },
     { turn_id: 't5', kind: 'user', text: say('workbench.catalog-board.ex.rc-turn-5'), steer: { id: 'steer-5', state: 'read' } },
@@ -165,15 +165,15 @@ function renderInputReceiptsExample(say: CatalogSay = resolveCatalogSay()): stri
     { turn_id: 't7', kind: 'user', text: say('workbench.catalog-board.ex.rc-turn-7'), steer: { id: 'steer-7', state: 'withdrawn' } },
     { turn_id: 't8', kind: 'notice', text: say('workbench.catalog-board.ex.rc-turn-8'), steer: { id: 'steer-8', state: 'read' } },
   ];
-  const board = { nodes: [{ state: 'running', reports: [] }, { state: 'not-started', title: say('workbench.catalog-board.ex.rc-board-node'), inserted: true, origins: [{ session_id: 's', input_id: 'steer-3' }], reports: [] }] };
+  const steps = [{ id: 'step-2', title: say('workbench.catalog-board.ex.rc-board-node'), state: say('common.input-receipts.step.not-started') }];
   const script = `(()=>{const coding=document.querySelector('[data-rc-coding]'),assistant=document.querySelector('[data-rc-assistant]');if(!coding||!assistant)return;
     const readText=globalThis.t.text,ui=(${INPUT_RECEIPTS_CLIENT_SCRIPT})(readText);
-    const turns=${JSON.stringify(turns).replaceAll('<', '\\u003c')},board=${JSON.stringify(board).replaceAll('<', '\\u003c')};
+    const turns=${JSON.stringify(turns).replaceAll('<', '\\u003c')},added={run_id:'run-1',added:readBy=>readBy==='call-3'?${JSON.stringify(steps).replaceAll('<', '\\u003c')}:[],openStep(){}};
     const act={withdraw:async id=>{turns.find(turn=>turn.steer.id===id).steer.state='withdrawn';setTimeout(paint);},
       correct:async(about,text)=>{const n=turns.length+1;turns.push({turn_id:'t'+n,kind:'user',text,steer:{id:'steer-'+n,state:'received',about}});setTimeout(paint);}};
     const paint=()=>{coding.replaceChildren();assistant.replaceChildren();for(const turn of turns){
-      const node=document.createElement('article');node.dataset.kind=turn.kind;node.textContent=turn.text;const a=ui.line(coding,turn,{awaiting_input:turn.turn_id==='t1'?[{}]:[],step_board:board},act);if(a)node.append(a);coding.append(node);
-      const bubble=document.createElement('p');bubble.className='msg';bubble.dataset.kind=turn.kind;bubble.textContent=turn.text;assistant.append(bubble);const b=ui.line(assistant,turn,{awaiting_input:turn.turn_id==='t1'?[{}]:[]},act);if(b)assistant.append(b);
+      const node=document.createElement('article');node.dataset.kind=turn.kind;node.textContent=turn.text;const a=ui.line(coding,turn,{...added,awaiting_input:turn.turn_id==='t1'?[{}]:[]},act);if(a)node.append(a);coding.append(node);
+      const bubble=document.createElement('p');bubble.className='msg';bubble.dataset.kind=turn.kind;bubble.textContent=turn.text;assistant.append(bubble);const b=ui.line(assistant,turn,{...added,awaiting_input:turn.turn_id==='t1'?[{}]:[]},act);if(b)assistant.append(b);
       if(turn.open){a?.setAttribute('open','');b?.setAttribute('open','');delete turn.open;}}};
     paint();
     const steps=[{state:'read'}];

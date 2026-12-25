@@ -252,8 +252,9 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
     documentPane, documentCollection, isAbortError, readGoalView,
     recordGone: (goalId) => host.recordGone?.(goalId),
     showError,
-    afterReplace: () => {
+    afterReplace: (id, html) => {
       page.documentReplaceGeneration += 1;
+      page.drawn = { id, html, generation: page.documentReplaceGeneration };
       relation.updateAllRelationFormPreviews();
       eventDocument.bindGoalEventDocument(pendingEventRestore);
       pendingEventRestore = null;
@@ -354,7 +355,7 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
       restoreTreeCollapsed: tree.restoreTreeCollapsed, syncGoalCollectionFolds: tree.syncGoalCollectionFolds,
       setSelectedStatuses: tree.setSelectedStatuses, filterTree: tree.filterTree, selectTreeGoal: tree.selectTreeGoal,
       updateAllRelationFormPreviews: relation.updateAllRelationFormPreviews,
-      bindGoalEventDocument: () => eventDocument.bindGoalEventDocument(),
+      bindGoalEventDocument: () => eventDocument.bindGoalEventDocument(), readConversations: () => eventDocument.readConversations(), readDeliverables: () => eventDocument.readDeliverables(),
       openEventReader: eventDocument.openEventReader,
       setGoalFactor: panels.setGoalFactor,
     }),

@@ -1,6 +1,6 @@
 import { goalsPrompts } from "./plugin-ports.js";
 import { goalApprovalOutcomes, goalSectionsDeclaration, goalSectionsTracking } from "./plugin-ports.js";
-import { ATTENTION_SYNC_COLLECTION, PLUGIN_ATTENTION_READ_PERMISSION, PLUGIN_ATTENTION_WRITE_PERMISSION, PLUGIN_CONTEXT_LEDGER_READ_PERMISSION, PLUGIN_CONTEXT_LEDGER_WRITE_PERMISSION, PROJECT_JOURNAL_PERMISSION, type PluginManifest, type PluginRouteDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ATTENTION_SYNC_COLLECTION, PLUGIN_ATTENTION_READ_PERMISSION, PLUGIN_ATTENTION_WRITE_PERMISSION, PLUGIN_CONTEXT_LEDGER_READ_PERMISSION, PLUGIN_CONTEXT_LEDGER_WRITE_PERMISSION, PROJECT_JOURNAL_PERMISSION, HOST_ASSISTANT_WORK_CHANGED_EVENT, type PluginManifest, type PluginRouteDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { goalPublication } from "./plugin-ports.js";
 import { GOALS_ACTIONS } from "./actions.js";
 import { GOALS_DATABASE } from "./project-database.js";
@@ -163,6 +163,8 @@ export const goalsManifest: PluginManifest = {
   ],
   // A Goal's requirements are the platform's (contract-design §10.3): Goals reads them, and hangs a new Goal's, as the subject's provider.
   capabilities: { provides: [] },
+  // A conversation that worked on a goal moved on: its page says how that conversation stands (`browser/goal-conversations.ts`).
+  events: { publishes: [], subscribes: [{ event_type_id: HOST_ASSISTANT_WORK_CHANGED_EVENT, type_version: 1 }] },
   actions: localizeManifestActions([...GOALS_ACTIONS, ...goalsPresentationActions, ...goalPublication.actions], ACTION_TEXT),
   presentation: goalsPresentation,
   home: { refresh: { revalidate_on_visible: true } },
@@ -195,7 +197,7 @@ export const goalsManifest: PluginManifest = {
     record_row: { selector: "[data-tree-item][data-goal-id]", id_dataset: "goalId" },
     page_routes: GOALS_PAGE_ROUTES,
     views: [
-      { view_id: "stage", refresh: { revalidate_on_visible: true }, slot: "stage", title: "Goals", contribution_id: GOALS_STAGE_CONTRIBUTION_ID,
+      { view_id: "stage", refresh: { revalidate_on_visible: true, triggers: [HOST_ASSISTANT_WORK_CHANGED_EVENT] }, slot: "stage", title: "Goals", contribution_id: GOALS_STAGE_CONTRIBUTION_ID,
         record_kinds: ["goal"],
         stage_data: { action: "goals.stage.read", input: ["collection", "goal_id"],
           read_input: ["view", "projection", "route_kind"], context: ["creatable_kinds", "artifacts"] } },

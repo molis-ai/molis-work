@@ -1,9 +1,9 @@
 /// <reference lib="dom" />
 /// <reference lib="dom.iterable" />
-import type { AgentStepBoard, AgentStepOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentInputQuestion, AgentTurnSteer } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { ReceiptWords } from "@molis-ai/molis-work-contracts/platform/ui";
-import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { afterPress, createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { compactScript } from "./micro-rules.js";
 
 const FACT = {
@@ -31,23 +31,23 @@ const STEP = {
   blocked: "common.input-receipts.step.blocked",
   "needs-reconciliation": "common.input-receipts.step.needs-reconciliation",
 } as const;
-const MARK = {
-  succeeded: "common.input-receipts.mark.succeeded",
-  failed: "common.input-receipts.mark.failed",
-} as const;
 
 /** The browser receipt and the Host delivery note read the same fixed words for the same ledger values. */
-export const RECEIPT_TEXT_KEYS = { FACT, QUESTION, STEP, MARK } as const satisfies ReceiptWords;
+export const RECEIPT_TEXT_KEYS = { FACT, QUESTION, STEP } as const satisfies ReceiptWords;
 
+type AgentStepState = AgentStepBoard["nodes"][number]["state"];
 /** What the receipt reads of a run-view turn (`AgentTurnView`) and its round: the round's run id and the questions it waits on. */
 export interface InputReceiptTurn { turn_id: string; kind: string; text: string; steer?: AgentTurnSteer }
-export interface InputReceiptRound { run_id?: string; awaiting_input?: readonly unknown[]; step_board?: InputReceiptBoard }
-/**
- * What the receipt reads of the round's step board (`AgentStepBoard`): the reports on each step that name an input, and the
- * steps added for one (`origins`) with their title, state, whether a person added them and who holds them. Absent: not read.
- */
-export interface InputReceiptBoard { nodes: readonly { state: AgentStepState; title?: string; inserted?: AgentStepBoard["nodes"][number]["inserted"]; owner?: Pick<AgentStepOwner, "kind">; origins?: readonly { input_id: string }[]; reports: readonly { note: string; inputs?: readonly { input_id: string }[] }[] }[] }
-type AgentStepState = AgentStepBoard["nodes"][number]["state"];
+export interface InputReceiptRound {
+  run_id?: string; awaiting_input?: readonly unknown[];
+  /** The steps the reply `read_by` added to the list of this round (SDK `stepsAddedOn`), read again each time the receipt is drawn. Undefined
+   * while the list is not read yet: what it then holds was there before, and is no news. */
+  added?(read_by: string): readonly InputReceiptStep[] | undefined;
+  /** Opens a step where the page shows it. */
+  openStep?(id: string): void;
+}
+/** A step on the conversation's board, its state in the page's own words. */
+export interface InputReceiptStep { readonly id: string; readonly title: string; readonly state: string }
 /** What the tray reads of an input waiting in the session for the next round (`AgentQueuedInput`). */
 /** `text` is empty for a note of the Host's, which is not listed, and for another session's update, which is named by whose it is. */
 export interface InputReceiptQueued { input_id: string; text: string; source?: string }
@@ -80,27 +80,31 @@ export interface InputReceipts {
    * session's queue was not read this time (a round is live), so the tray says nothing about it, not that it is empty.
    */
   tray(owner: Element, queued: readonly InputReceiptQueued[] | undefined, round?: InputReceiptRound, act?: Pick<InputReceiptActions, "withdraw">): HTMLElement | null;
+  /** A button that opens the receipt `owner` drew for the input, focus on its summary; null when it drew none (an earlier round not shown), so no button does nothing. */
+  link(owner: Element, inputId: string): HTMLElement | null;
   /**
-   * 「关于补充「…」」 (stage 3d-2): a button that opens the receipt `owner` drew for the input, focus on its summary; null
-   * when it drew none (an earlier round not shown), so no button does nothing. `first` runs before (a dialog closing).
-   * `kind` identifies whether it is about the input or a step originated from it (stage 3d-3).
+   * Whose words a step was added on, for the step's own place: the first the reply `read_by` of round `run_id` read, how many more it read with
+   * them, and the way back. None where `owner` drew none, whether that round is not shown or nothing was read then.
    */
-  link(owner: Element, inputId: string, first?: () => void, kind?: "about" | "origin"): HTMLElement | null;
-  /** The words for a plan step's state, the same everywhere a step is shown (the receipt, Coding's plan card; stage 3d-4). */
+  source(owner: Element, run_id: string, read_by: string): { readonly text: string; open(): void } | undefined;
+  /** What the receipt `owner` drew for the input says was added on reading it; empty when nothing was, or none was drawn. */
+  added(owner: Element, inputId: string): string;
+  /** The words for a plan step's state, the same everywhere a plan's step is shown (Coding's plan card; stage 3d-4). */
   step(state: AgentStepState): string;
+  /** Draws again what `owner` shows: the board moved, and a step a receipt names may stand elsewhere now. */
+  redraw(owner: Element): void;
 }
 
 /**
  * One receipt for every conversation that takes supplements: Coding's bubble and the Assistant's thread
  * (specs/ai-input-receipts §3.3, §4.2, §4.3; stage 3c).
  *
- * Two layers, never mixed. The fact line says what the runtime's ledger says (`steer.state`: sent, in the context, read,
- * not read by the end of the round, taken back) and never that the model followed it. What the round's step board quotes
- * of the AI about it sits apart under 「AI 自己说的，Molis 没有核对」. Questions asked about the input get their own line while one waits.
+ * The fact line says what the runtime's ledger says (`steer.state`: sent, in the context, read, not read by the end of the round, taken
+ * back) and never that the model followed it. Beside it stands the one effect the records prove: a step the AI added to its list in the
+ * reply that read these words (120-3). Questions asked about the input get their own line while one waits.
  *
  * The receipt is a disclosure (`details`): the summary is the lines, the body answers what it can from the ledger today (the
- * questions, the steps that name it, and the ids behind each line).
- * Observed changes come with stage 3d. One polite status region per page says each change once, naming the supplement, and
+ * questions, the steps added on reading it, and the ids behind each line). One polite status region per page says each change once, naming the supplement, and
  * never moves focus; the first paint says nothing, and the receipts themselves are `aria-live=off` so a surrounding log does
  * not say it twice.
  *
@@ -111,8 +115,8 @@ export interface InputReceipts {
  *
  * The tray of what is still open is `createInputTray`, made from these receipts' own pieces.
  */
-export function createInputReceipts(readText: InputReceiptParts["readText"], tray: typeof createInputTray, correction: <E extends CorrectionEntry>(parts: InputReceiptParts, again: (entry: E) => void, tailFactory?: typeof createImeGuard) => (entry: E) => void, words: typeof RECEIPT_TEXT_KEYS, board: typeof readBoard, tailFactory?: typeof createImeGuard): InputReceipts {
-  const { FACT, QUESTION, STEP, MARK }: ReceiptWords = words;
+export function createInputReceipts(readText: InputReceiptParts["readText"], tray: typeof createInputTray, correction: <E extends CorrectionEntry>(parts: InputReceiptParts, again: (entry: E) => void, tailFactory?: typeof createImeGuard) => (entry: E) => void, words: typeof RECEIPT_TEXT_KEYS, tailFactory?: typeof createImeGuard, press?: typeof afterPress): InputReceipts {
+  const { FACT, QUESTION, STEP }: ReceiptWords = words;
   type Surface = { shown: Map<string, Shown>; byInput: Map<string, Shown>; fixes: Map<string, string[]> };
   type Shown = CorrectionEntry & { at: Surface; said: string; round?: InputReceiptRound; problem?: string };
   // What each surface drew: its receipts, which one is each input's latest, and the corrections it has seen of each input.
@@ -131,20 +135,28 @@ export function createInputReceipts(readText: InputReceiptParts["readText"], tra
   const asking = (questions: readonly AgentInputQuestion[]) => {
     const open = questions.filter(one => one.state === "open").length;
     return open ? readText("common.input-receipts.question-about-waits-answer") : questions.some(one => one.state === "unresolved") ? readText("common.input-receipts.question-about-was-never-answered") : ""; };
-  const word = (state: AgentStepState, mine?: boolean) => readText(mine && MARK[state] ? MARK[state]! : STEP[state]), { cites, added } = board(readText, word);
-  const body = (steer: AgentTurnSteer, cited: string[][], steps: string[]) => {
-    const part = make("div", "mw-receipt__body"), facts = make("dl", "mw-receipt__facts"), beside = cited.length > 0;
-    // Side by side with what the AI says, the facts say whose they are.
-    part.append(make("p", "mw-receipt__note", readText("common.input-receipts.read-does-not-mean-followed-does-not-undo")), ...beside ? [make("p", "mw-receipt__who", readText("common.input-receipts.records"))] : [], facts);
+  /** What the reply that read an input added, and how many other inputs it read at once. */
+  const outcome = ({ at, turn: { steer }, round }: Shown) => {
+    const read = steer!.state === "read" ? steer!.read_by : undefined, listed = round?.added?.(read ?? ""), steps = read ? listed ?? [] : [];
+    return { steps, listed: !!listed, others: steps.length ? [...at.byInput.values()].filter(one => one.turn.steer!.read_by === read && one.round?.run_id === round?.run_id).length - 1 : 0 };
+  };
+  const addedText = ({ steps }: ReturnType<typeof outcome>) => !steps[0] ? "" : steps.length > 1
+    ? readText("common.input-receipts.added-steps", { title: steps[0].title, n: steps.length }) : readText("common.input-receipts.added-step", { title: steps[0].title, state: steps[0].state });
+  const body = ({ turn, round }: Shown, { steps, others }: Pick<ReturnType<typeof outcome>, "steps" | "others">) => {
+    const steer = turn.steer!, part = make("div", "mw-receipt__body"), facts = make("dl", "mw-receipt__facts");
+    part.append(make("p", "mw-receipt__note", readText("common.input-receipts.read-does-not-mean-followed-does-not-undo")), facts);
     row(facts, "common.input-receipts.run-record", readText(FACT[steer.state]) + readText("common.input-receipts.input") + steer.id);
     for (const [index, question] of (steer.questions ?? []).entries()) row(facts, index ? "" : "common.input-receipts.questions-about", readText(QUESTION[question.state]) + readText("common.input-receipts.question") + question.pending_id);
-    for (const [index, line] of steps.entries()) row(facts, index ? "" : "common.input-receipts.step-added", line);
-    if (!beside) return part;
-    const group = make("div", "mw-receipt__claimed"), said = make("dl", "");
-    group.append(make("p", "mw-receipt__who", readText("common.input-receipts.what-ai-says-itself-molis-has-not-checked")), said);
-    // A step's report is the AI's words about the step, quoted like its own note: it says nothing took effect (D21).
-    for (const [index, [step, note]] of cited.entries()) row(said, index ? "" : "common.input-receipts.step-reports-naming", step + " " + readText("common.punctuation.quoted", { value: note }));
-    part.append(group);
+    if (!steps.length) return part;
+    const list = make("ul", "mw-tray__list");
+    list.setAttribute("aria-label", readText("common.input-receipts.steps-added"));
+    for (const step of steps) {
+      const li = make("li", "mw-receipt__acts");
+      li.append(round?.openStep ? button("mw-btn--link", step.title, () => round.openStep!(step.id)) : make("span", "", step.title), make("span", "", step.state));
+      list.append(li);
+    }
+    part.append(make("p", "mw-receipt__who", readText("common.input-receipts.steps-added")), list);
+    if (others > 0) part.append(make("p", "mw-receipt__note", readText("common.input-receipts.read-together", { n: others })));
     return part;
   };
   const acts = (entry: Shown, part: HTMLElement) => {
@@ -167,12 +179,23 @@ export function createInputReceipts(readText: InputReceiptParts["readText"], tra
     holder.problem = undefined;
     try { const words = await work(); if (words) say(words); }
     catch (error) { holder.problem = (error as Error).message; say(holder.problem); } };
-  /** Draws `summary` and `part` in place of what `root` showed, keeping `form`; focus on what was redrawn moves to its new copy. */
-  const redraw = (root: HTMLElement, summary: HTMLElement, part: HTMLElement, form?: HTMLElement) => {
-    const focused = document.activeElement, kept = focused && root.contains(focused) && !form?.contains(focused) ? focused.textContent : null;
-    for (const child of [...root.children]) if (child !== form) child.remove();
-    root.prepend(summary, part);
-    if (kept !== null) ([...part.querySelectorAll("button")].find(node => node.textContent === kept) ?? summary).focus();
+  const settled = press ? press(target => Boolean((target as Element).closest?.(".mw-receipt"))) : (paint: () => void) => paint();
+  // What each receipt or tray is to show next, and the one drawing that shows it.
+  const next = new WeakMap<HTMLElement, { parts: [summary: HTMLElement, part: HTMLElement, form?: HTMLElement]; paint(): void }>();
+  /**
+   * Draws `summary` and `part` in place of what `root` showed, keeping `form`; focus on what was redrawn moves to its new copy. A round
+   * under way moves its steps at any time: what the person is pressing is replaced only once the press is over.
+   */
+  const redraw = (root: HTMLElement, ...parts: [summary: HTMLElement, part: HTMLElement, form?: HTMLElement]) => {
+    const one = next.get(root) ?? { parts, paint() {
+      const [summary, part, form] = one.parts, focused = document.activeElement;
+      const kept = focused && root.contains(focused) && !form?.contains(focused) ? focused.textContent : null;
+      for (const child of [...root.children]) if (child !== form) child.remove();
+      root.prepend(summary, part);
+      if (kept !== null) ([...part.querySelectorAll("button")].find(node => node.textContent === kept) ?? summary).focus();
+    } };
+    one.parts = parts; next.set(root, one);
+    if (root.childElementCount) settled(one.paint); else one.paint();
   };
   const withdraw = async (entry: Shown) => {
     // The receipt's own fact line says 「已撤回」 once the round's record does; the page adds words only where it will not.
@@ -184,14 +207,15 @@ export function createInputReceipts(readText: InputReceiptParts["readText"], tra
     const waits = (round?.awaiting_input ?? []).length > 0 && (steer.state === "received" || steer.state === "applied");
     const fact = readText(waits ? "common.input-receipts.added-turn-question-still-waits-answer" : FACT[steer.state]);
     const ask = asking(steer.questions ?? []);
-    const [about, fixed] = ends(entry), cited = cites(steer, round?.step_board), steps = added(steer, round?.step_board);
+    const [about, fixed] = ends(entry), made = outcome(entry), added = addedText(made);
     const link = steer.about ? readText("common.input-receipts.corrects")
       + (about ? readText("common.punctuation.quoted", { value: about.turn.text }) : readText("common.input-receipts.earlier-one"))
       : fixed ? readText("common.input-receipts.changed") + readText("common.punctuation.quoted", { value: fixed.turn.text }) : "";
-    const key = JSON.stringify([fact, ask, steer, link, Boolean(entry.act), cited, steps]), before = entry.said ? JSON.parse(entry.said) as string[] : null;
+    const key = JSON.stringify([fact, ask, steer, link, Boolean(entry.act), added, made]), before = entry.said ? JSON.parse(entry.said) as [string, string, unknown, string, boolean, string, { listed: boolean }] : null;
     if (!force && entry.said === key) return;
-    const summary = make("summary", ""), head = make("span", "mw-receipt__fact", fact), part = body(steer, cited, steps);
+    const summary = make("summary", ""), head = make("span", "mw-receipt__fact", fact), part = body(entry, made);
     summary.append(head);
+    if (added) summary.append(make("span", "mw-receipt__added", added));
     if (ask) summary.append(make("span", "mw-receipt__ask", ask));
     if (link) summary.append(make("span", "mw-receipt__link", link));
     acts(entry, part);
@@ -203,6 +227,8 @@ export function createInputReceipts(readText: InputReceiptParts["readText"], tra
       if (before[0] !== fact) say(readText("common.input-receipts.supplement") + readText("common.punctuation.quoted", { value: words })
         + readText("common.punctuation.label-separator") + fact);
       if (ask && before[1] !== ask) say(ask);
+      // Once, as the steps come: their states move with the board, which says so itself.
+      if (added && !before[5] && before[6].listed) say(added);
     }
     entry.said = key;
   };
@@ -222,11 +248,18 @@ export function createInputReceipts(readText: InputReceiptParts["readText"], tra
       surfaces.delete(owner);
       queue.release(owner);
     },
-    step: word,
-    link(owner, inputId, first, kind = "about") {
-      const at = surfaces.get(owner), entry = at && at.byInput.get(inputId);
-      return entry ? button("mw-btn--link", readText(kind === "origin" ? "common.input-receipts.link-origin" : "common.input-receipts.link-about", { text: entry.turn.text }), () => { first?.(); reveal(entry); }) : null;
+    link(owner, inputId) {
+      const entry = surfaces.get(owner)?.byInput.get(inputId);
+      return entry ? button("mw-btn--link", readText("common.input-receipts.link-about", { text: entry.turn.text }), () => reveal(entry)) : null;
     },
+    added(owner, inputId) { const entry = surfaces.get(owner)?.byInput.get(inputId); return entry ? addedText(outcome(entry)) : ""; },
+    step: state => readText(STEP[state]),
+    source(owner, run_id, read_by) {
+      const [first, ...others] = [...surfaces.get(owner)?.byInput.values() ?? []].filter(one => one.round?.run_id === run_id && one.turn.steer!.read_by === read_by);
+      return first && { text: others.length ? readText("common.input-receipts.link-origins", { text: first.turn.text, n: others.length + 1 }) : readText("common.input-receipts.link-origin", { text: first.turn.text }), open: () => reveal(first) };
+    },
+    // One of another conversation's, kept for when it is shown again, has another list: this one says nothing of it.
+    redraw(owner) { surfaces.get(owner)?.shown.forEach(entry => { if (entry.root.isConnected) draw(entry); }); },
     line(owner, turn, round, act) {
       const steer = turn.steer;
       if (!steer) return null;
@@ -413,29 +446,7 @@ export function createInputTray({ readText, say, make, button, latest, attempt, 
   return { draw, release(owner: Element) { trays.delete(owner); } };
 }
 
-/**
- * What a receipt reads of the round's step board, made in the page with the receipt's own translate and step words. Its
- * comments are `//` lines, which `compactScript` drops: a page that inlines the program unminified (the arrival chooser) would
- * carry a doc comment.
- */
-function readBoard(readText: InputReceiptParts["readText"], word: (state: AgentStepState, mine?: boolean) => string) {
-  // Each step's key on the plan card (S1, S2…, 插入).
-  const step = (node: InputReceiptBoard["nodes"][number], index: number) => node.inserted ? readText("common.input-receipts.inserted") : "S" + (index + 1);
-  // The reports on the round's board that name this input, each under its step's key.
-  const cites = (steer: AgentTurnSteer, board?: InputReceiptBoard) => (board?.nodes ?? []).flatMap((node, index) =>
-    node.reports.filter(report => report.inputs?.some(one => one.input_id === steer.id)).map(report => [step(node, index), report.note]));
-  // The steps the board says were added for this input (stage 3d-4, D21): only what the board records, its key and title,
-  // that a person added it, and its state now, said as whoever holds it ended it. Not when it was added or at which version:
-  // the board does not keep those.
-  const added = (steer: AgentTurnSteer, board?: InputReceiptBoard) => (board?.nodes ?? []).flatMap((node, index) =>
-    node.origins?.some(one => one.input_id === steer.id) ? [step(node, index)
-      + (node.title ? readText("common.punctuation.quoted", { value: node.title }) : "")
-      + (node.inserted ? readText("common.input-receipts.added") : "")
-      + readText("common.input-receipts.now") + readText("common.punctuation.label-separator") + word(node.state, node.owner?.kind === "person")] : []);
-  return { cites, added };
-}
-
 /** The page program: `(translate) => InputReceipts`. The workbench makes one and hands it to the Assistant and every plugin (`host.receipts`). */
-export const INPUT_RECEIPTS_CLIENT_SCRIPT = compactScript("(readText) => (" + createInputReceipts.toString() + ")(readText, " + createInputTray.toString() + ", " + createCorrection.toString() + ", " + JSON.stringify(RECEIPT_TEXT_KEYS) + ", " + readBoard.toString() + ", " + createImeGuard.toString() + ")");
+export const INPUT_RECEIPTS_CLIENT_SCRIPT = compactScript("(readText) => (" + createInputReceipts.toString() + ")(readText, " + createInputTray.toString() + ", " + createCorrection.toString() + ", " + JSON.stringify(RECEIPT_TEXT_KEYS) + ", " + createImeGuard.toString() + ", " + afterPress.toString() + ")");
 
 /** The receipt's words in English (served through the workbench catalog, `apps/workbench/src/i18n/en.ts`). */

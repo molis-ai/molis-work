@@ -1,6 +1,5 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { StepNode } from "./dom.js";
-import type { PagePorts, ReceiptLinks } from "./dom.js";
+import type { PagePorts } from "./dom.js";
 import type { CodingPickedMaterial } from "../materials.js";
 
 /** The person's words on their way: they stand in the conversation from the moment they are sent until its own record has them. */
@@ -35,7 +34,7 @@ interface Opening extends OnTheWay {
   run?: string;
 }
 
-export interface InputReceiptsPorts extends Pick<PagePorts, "api" | "q" | "translate"> {
+export interface InputReceiptsPorts extends Pick<PagePorts, "api" | "translate"> {
   readonly refresh: () => unknown;
   /** Draws the conversation again as the page has it, at once. */
   readonly show: () => void;
@@ -45,7 +44,6 @@ export interface InputReceiptsPorts extends Pick<PagePorts, "api" | "q" | "trans
   readonly landed: (sent: { readonly id: string; readonly text: string }, said: string) => void;
   /** The identity a session's send goes under, as its record will show it (`shows`). */
   readonly identified: (id: string, input: string) => void;
-  readonly receipts: ReceiptLinks;
 }
 
 /** What a receipt may do to a supplement the round has not put in the context. */
@@ -69,8 +67,6 @@ export interface InputReceipts {
   opening(id: string, runs: readonly OpenedRun[], queued: boolean): HTMLElement | null;
   /** An initial send keeps its source identity until its answer is known. */
   start<Result>(id: string, command: Record<string, unknown>): Promise<Result>;
-  /** The button of a step added for a supplement, to the receipt Coding's conversation drew; null when it drew none. */
-  from(node: StepNode | undefined, first?: () => void): Node | null;
   /** Sends words to a round under way; resolves to what the person is told. */
   steer(id: string, run: string, text: string, mode: string, materials?: readonly CodingPickedMaterial[], acknowledge?: () => void, commandPrompt?: true): Promise<string>;
   act(id: string, run: string): ReceiptActions;
@@ -122,8 +118,8 @@ const small = (text: string) => {
 /**
  * The person's words on their way, to a new round or to the one under way, and what became of each (specs/ai-input-receipts §3.3,
  * §4.1, §4.2): how they are sent and the bubble they show meanwhile. The receipt under it is the workbench's shared one
- * (`host.receipts`, the same as the Assistant's): it says what the run's own ledger says and, apart from that, what the AI
- * says, and it announces its own changes.
+ * (`host.receipts`, the same as the Assistant's): it says what the run's own ledger says and the step the AI added on
+ * reading it, and it announces its own changes.
  *
  * Every supplement has a key from the moment it is sent. When the answer is lost (the connection dropped, or the reply
  * could not be read), the words and the mode stay in the composer until the session is looked at: the same words sent again in
@@ -141,7 +137,7 @@ const small = (text: string) => {
  * Interrupting drops the reply the model was writing: the page dims the one it was showing being written and says so. The runtime's
  * record does not mark that reply (a Prologue need in the spec), so the mark is the page's own and a reload loses it.
  */
-export function inputReceipts({ api, refresh, show, q, find, landed, identified, receipts }: InputReceiptsPorts): InputReceipts {
+export function inputReceipts({ api, refresh, show, find, landed, identified }: InputReceiptsPorts): InputReceipts {
   const sentText = (mode: string) => mode === "next-boundary" ? uiText.text("coding.sent.next-boundary")
     : mode === "interrupt" ? uiText.text("coding.sent.interrupt")
     : mode === "after-run" ? uiText.text("coding.sent.after-run") : "";
@@ -313,10 +309,6 @@ export function inputReceipts({ api, refresh, show, q, find, landed, identified,
       return "not-sent";
     },
     consumeNotSent: id => notSent.delete(id),
-    from(node, first) {
-      const one = node?.origins?.[0];
-      return one ? receipts.link(q("[data-coding-turns]"), one.input_id, first, "origin") : null;
-    },
     steer(id, run, text, mode, materials = [], acknowledge, command) {
       const item = items.get(id);
       const again = item && (item.lost || item.absent) && item.run === run && item.text === text && item.mode === mode

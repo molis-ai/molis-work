@@ -98,6 +98,7 @@ export function renderGoalEventDocument(
     </aside>
     ${context.decisionHtml ? `<section class="goal-pending-proposals" data-goal-decision-panel aria-label="${uiText("goals.event-document-ui.proposals-waiting-decision")}">${context.decisionHtml}</section>` : ""}
     ${childList}
+    <section class="goal-doc-section goal-doc-children" aria-labelledby="goal-conversations-${goalId}" data-goal-conversations hidden><header><h2 id="goal-conversations-${goalId}">${uiText("goals.conversations.title")}</h2><small data-goal-conversation-count></small></header><ul data-goal-conversation-list></ul></section>
     <div class="goal-layout" data-goal-layout>
       <section class="timeline-pane" aria-labelledby="stream-title-${goalId}">
         <div class="stream-toolbar"><h2 id="stream-title-${goalId}">${uiText("goals.event-document-ui.timeline")} <span data-event-count>${doc?.timeline.items.length ?? 0}</span></h2></div>

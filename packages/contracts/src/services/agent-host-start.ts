@@ -104,6 +104,12 @@ type AgentMaterialSource =
 
 export type AgentMaterialDeliveryMode = "full" | "clipped" | "on-demand";
 
+/**
+ * What a finished round's own record says became of a material it was given: a reply cites it; the AI opened it; it went by reference and was
+ * never opened; only its beginning was given and the AI never read on; the whole of it was given, which says nothing of whether it helped.
+ */
+export type AgentMaterialUse = "cited" | "opened" | "unopened" | "clipped" | "given";
+
 export interface AgentMaterialChecklistItem {
   material_id?: string;
   title: string;

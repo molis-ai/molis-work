@@ -21,7 +21,9 @@ export const goalAction = <O>() => <const S extends ActionSchema>(id: string, ti
   const audiences: ActionAudience[] = ["user", "agent", "workflow", "mcp", ...(plugins ? ["plugin" as const] : [])];
   return createActionDefinition<InferActionInput<S>, O>(id, operation, { title, description,
     audiences, ...(operation !== "query" ? { authorship: "session" as const } : {}),
-    permissions: [operation === "query" ? "goals:read" : "goals:write"], subject_kinds: ["goal"], input_schema: input, output_schema: output, ...(intake ? { intake } : {}) });
+    permissions: [operation === "query" ? "goals:read" : "goals:write"], subject_kinds: ["goal"], input_schema: input, output_schema: output,
+    // Which goal a command acts on, so the platform's records of it (what a conversation's round did, a workflow's step) name that goal.
+    ...(operation !== "query" && [input, ...(input.oneOf as readonly ActionSchema[] | undefined) ?? []].some(one => (one.properties as Record<string, ActionSchema> | undefined)?.goal_id) ? { input_subject: { id: "goal_id" } } : {}), ...(intake ? { intake } : {}) });
 };
 
 /** All these commands also change the plugin's own views. The extra topics name the slices that read their facts. */
@@ -29,8 +31,11 @@ export function affectsGoalSlices<I, O>(definition: ActionDefinition<I, O>, ...t
   return { ...definition, action: { ...definition.action, invalidates: ["self", ...topics] } };
 }
 
-/** Its answer names the goal it made. No version: a goal goes on by its own events from then on. */
-const creating = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, result_subject: { id: "goal.goal_id" } } });
+/** Its answer names the goal it made; an id in its input is one to give the new goal, not a goal it acts on. No version: a goal goes on by its own events from then on. */
+const creating = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => {
+  const { input_subject: _given, ...action } = definition.action;
+  return { ...definition, action: { ...action, result_subject: { id: "goal.goal_id" } } };
+};
 
 export type InitializeBoardOutput = { project_id: string; replayed: boolean; observed_event_cursor: number };
 export type { GoalCreateActionInput, GoalDecisionActionInput, GoalSplitInput } from "../action-schema.js";

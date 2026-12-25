@@ -1,6 +1,10 @@
 import { renderMadeList, renderProcessLine, renderUnsettled, type MwMadeRow, type MwProcessLineOptions, type MwProcessStep, type MwUnsettledOptions } from "./reading.js";
 import type { MwButtonOptions, PluginIconName } from "./state-ring.js";
 import { t } from "./text.js";
+import type { AgentActivityKind, AgentMaterialDeliveryMode, AgentMaterialUse } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { MATERIALS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { KNOWLEDGE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/knowledge";
 
 /**
  * How one turn is read, decided once for the Assistant and Coding (decision 120; specs/conversation-execution-ui §8.4). Each end hands over
@@ -163,4 +167,38 @@ export function readTurn(given: ReadingTurn): ReadingParts {
 export function renderTurn(parts: ReadingParts): { readonly process: string; readonly after: string } {
   return { process: parts.process ? renderProcessLine(parts.process) : "",
     after: renderMadeList({ rows: parts.made, label: t.text("common.reading.made") }) + renderMadeList({ rows: parts.results, label: t.text("common.reading.results") }) + parts.unsettled.map(renderUnsettled).join("") };
+}
+
+const ON_DISK: ReadonlySet<string | undefined> = /* @__PURE__ */ new Set([WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND]);
+const FILE_STEPS: ReadonlySet<string | undefined> = /* @__PURE__ */ new Set<AgentActivityKind>(["file-read", "file-change", "command"]);
+
+/** What `mayHaveRead` asks of a step, as the round's record has it (`AgentToolActivity`). */
+export interface RecordedStep {
+  readonly state: string; readonly activity_kind?: string; readonly provider_id?: string; readonly read_material_id?: string;
+  readonly subject?: { readonly kind: string; readonly id: string };
+}
+
+/**
+ * Whether one of a round's steps may have read this material without its record saying it was this one: an object through its owner, an object or
+ * an added file (`file`) through the platform's readers, a file or folder of the workspace by any step that worked on files.
+ */
+export function mayHaveRead({ subject, file }: { readonly subject?: { readonly kind: string; readonly id: string }; readonly file?: boolean },
+  steps: readonly RecordedStep[]): boolean {
+  return steps.some(step => step.state === "completed" && !step.read_material_id && Boolean(
+    subject && step.activity_kind === "capability-read" && (!step.subject || step.subject.kind === subject.kind && step.subject.id === subject.id)
+    || (subject || file) && (step.provider_id === MATERIALS_PROVIDER_ID || step.provider_id === KNOWLEDGE_PROVIDER_ID)
+    || ON_DISK.has(subject?.kind) && FILE_STEPS.has(step.activity_kind)));
+}
+
+/**
+ * What became of a material a finished round was given, by the round's own record and nothing else. `delivery` is how it was given; without one the
+ * record does not follow this material, and nothing is said of it. `unsure` (`mayHaveRead`): it may have been read by a step that does not say so,
+ * and then it is not called unopened, nor read only at its beginning. Never why it was not used: no record holds that.
+ */
+export function materialUse({ delivery, cited, opened, unsure }: { readonly delivery?: AgentMaterialDeliveryMode; readonly cited: boolean; readonly opened: boolean; readonly unsure: boolean }): AgentMaterialUse | undefined {
+  if (!delivery) return undefined;
+  if (cited) return "cited";
+  if (opened) return "opened";
+  if (delivery === "full") return "given";
+  return unsure ? undefined : delivery === "clipped" ? "clipped" : "unopened";
 }

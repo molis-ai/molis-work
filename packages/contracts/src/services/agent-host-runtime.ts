@@ -74,6 +74,12 @@ export interface AgentBoardTask {
   readonly handed_from?: { readonly session_id: string; readonly task_id: string };
   readonly started_at_ms?: number;
   readonly ended_at_ms?: number;
+  /**
+   * The AI added it to a list its round already had, and this is the reply that did (120-3): with an input's round and `read_by`, it says
+   * which of the person's words the step was added on reading. The round's first list is not an addition, and neither is a step the person
+   * or the Host put there. Only who added it is kept: who changed it last is overwritten by the next change.
+   */
+  readonly added_in?: { readonly run_id: string; readonly model_call_id: string };
 }
 
 /** A conversation's whole board at one version. Tasks are in the board's order; a parent comes before what it holds. */
@@ -589,8 +595,6 @@ export interface AgentStepBoard {
     /** Who reported; a handover says so. */
     reports: Array<{
       note: string; at_ms: number; by?: AgentStepReportAuthor; handover?: true;
-      /** Inputs the report is about. */
-      inputs?: import("./agent-inputs.js").AgentInputRef[];
       /**
        * The person's decision this report records (a reconcile, or letting a blocked step go on), set by the Host from
        * its own record of the amendment. Note text never sets it: a note is for reading, and anyone holding the step can write one.
@@ -604,8 +608,6 @@ export interface AgentStepBoard {
     parent_id?: string;
     /** Added by a person during the run, not part of the confirmed plan. */
     inserted?: { acceptance?: string; author: { kind: "person"; actor_id: string } };
-    /** The inputs this step was added for, as the runtime's board records them (pointers only; the session owns the inputs). Absent: none. */
-    origins?: import("./agent-inputs.js").AgentInputRef[];
     /** Positive story points (the plugin picks its own scale) or null when unestimated (CHO-29). */
     story_points?: import("./agent-host-start.js").AgentStoryPoints | null;
     estimate_source?: import("./agent-host-start.js").AgentEstimateSource;
@@ -628,11 +630,8 @@ export interface AgentStepBoard {
  * it is and the person adds a new one. Every change is a board operation reported as the person's; a confirmed plan's Artifact is never rewritten.
  */
 export type AgentBoardChange =
-  /**
-   * A new step for the AI to do, last on the list. `origin`: the supplement it is for, one input of this conversation's rounds; the Host
-   * checks it is one and was not taken back.
-   */
-  | { kind: "add"; title: string; origin?: string }
+  /** A new step for the AI to do, last on the list. */
+  | { kind: "add"; title: string }
   /** Other words: the old step is taken off and a new one stands in its place, waiting for the same steps. */
   | { kind: "rename"; node: string; title: string }
   /** Taken off: nobody does it, and what waited for it waits for what it waited for. A failed one may be taken off too. */

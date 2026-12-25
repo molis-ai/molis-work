@@ -1,7 +1,7 @@
 import { ACTION_RECOVERY_SETTINGS } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ComposerPickItem } from "@molis-ai/molis-work-contracts/platform/composer";
 import type { SearchHit, SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
-import { motionCurve, motionDuration } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { afterPress, motionCurve, motionDuration } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { ComposerChoiceMention, ComposerMention, ComposerMentionPick } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { icon, renderButton, renderCommandChip, renderCommandPrompt, renderComposer, type MwComposerOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { mentionSearchHits, searchHitCaption } from "../browser-helpers.js";
@@ -89,16 +89,8 @@ export function composerMenus(c: Composer): ComposerMenus {
     if (refocus || inside) (back ? field : opener)?.focus({ preventScroll: true });
   };
   let timer = 0, sourceRequest = 0;
-  // The browser drops the click of a press whose row is drawn again before the release, so a list that arrives during a press waits for it.
-  let pressEnd: Promise<void> | null = null;
-  shell.addEventListener("pointerdown", (event) => {
-    if (!c.open?.contains(event.target as Node)) return;
-    const over = new AbortController();
-    pressEnd = new Promise((resolve) => {
-      const ended = () => { over.abort(); pressEnd = null; window.setTimeout(resolve); }; // after the click, which follows the release at once
-      for (const name of ["pointerup", "pointercancel"]) document.addEventListener(name, ended, { capture: true, signal: over.signal });
-    });
-  }, { signal });
+  /** A list that arrives while a row of the open menu is pressed is drawn after the press, which still acts on the row it began on. */
+  const settled = afterPress((target) => Boolean(c.open?.contains(target)), signal);
   /** One query at a time: after `wait`, unless the menu it was for has gone; the next one aborts it. */
   const later = (still: () => boolean, wait: number, run: () => void) => { c.queries.end(); clearTimeout(timer); timer = window.setTimeout(() => { if (still()) run(); }, wait); };
   const addMenu = () => shell.querySelector<HTMLElement>(".mw-composer__start [data-compose-menu]");
@@ -177,11 +169,11 @@ export function composerMenus(c: Composer): ComposerMenus {
       const request = ++sourceRequest, before = JSON.stringify(c.sources ?? null);
       http()?.<{ sources: Source[] }>(route("/api/composer/sources"), { body: { layer: options.kind }, signal })
         .then((found) => found.sources, () => "unavailable" as const)
-        .then(async (sources) => {
-          await pressEnd;
-          if (request === sourceRequest) c.sources = sources;
-        })
-        .then(() => { if (request === sourceRequest && !signal.aborted && !c.picking && !c.typed && c.open === addMenu() && JSON.stringify(c.sources) !== before) drawAdd(false); });
+        .then((sources) => settled(() => {
+          if (request !== sourceRequest) return;
+          c.sources = sources; // with the drawing: a row is picked by its place in this list
+          if (!signal.aborted && !c.picking && !c.typed && c.open === addMenu() && JSON.stringify(c.sources) !== before) drawAdd(false);
+        }));
     },
     openParentSources(opener) {
       c.close();

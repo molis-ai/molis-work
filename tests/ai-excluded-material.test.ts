@@ -138,6 +138,8 @@ async function oneOfEach(run: (capability: string, input: unknown) => Promise<un
     ["pages_document", "KEPTPAGE", "pages.create", { title: "页甲", body: body("KEPTPAGE") }, "document.id"],
     ["goal", "KEPTGOAL", "goals.create", { title: "目标乙", outcome: "KEPTGOAL", why: "KEPTGOAL", idempotency_key: randomUUID() }, "goal.goal_id"],
     ["jelly_item", "KEPTEVENT", "jelly.item.create", { item: { id: randomUUID(), title: "谈薪", kind: "event", category_id: category, notes: "KEPTEVENT", start_date: today, end_date: today, is_all_day: true } }, "item.id"],
+    ["jelly_item", "KEPTSERIES", "jelly.series.create", { series: { title: "每周谈薪", notes: "KEPTSERIES", start_date: today, rule: { unit: "week", every: 1, weekdays: [1, 2, 3, 4, 5, 6, 7] } } }, "series.id"],
+    ["inbox_entry", "KEPTINBOX", "inbox.capture", { title: "来信", body: "KEPTINBOX", request_id: randomUUID() }, "subject.id"],
     ["jelly_note", "KEPTNOTE", "jelly.note.save", { title: "笔记", body: "KEPTNOTE", day: today }, "note.id"],
     ["schedule_task", "KEPTSCHEDULE", "schedule.tasks.create", { title: "提醒", instructions: "KEPTSCHEDULE", at: later }, "item.id"],
     ["todo_item", "KEPTTODO", "todo.items.create", { title: "待办", notes: "KEPTTODO", planned_date: today }, "item.id"],
@@ -147,6 +149,9 @@ async function oneOfEach(run: (capability: string, input: unknown) => Promise<un
     ["feed_item", "KEPTFEED", "feed.content.receive", { title: "消息", body: "KEPTFEED", request_id: randomUUID() }, "subject.id"],
     ["artifact", "KEPTARTIFACT", "artifacts.import.file", { source: "file", filename: "salary.md", content: "# x\n\nKEPTARTIFACT" }, "version_uuid"],
   ] as const) made.push({ kind, word, id: at(await run(capability, input), id) });
+  // What came in stands in the Feed too, as an object of its own: here both are kept.
+  const { items } = await run("feed.content.list", {}) as { items: { item_id: string; title: string }[] };
+  made.push({ kind: "feed_item", word: "KEPTINBOX", id: items.find(item => item.title === "来信")!.item_id });
   return made;
 }
 
@@ -233,8 +238,15 @@ test("only what is the kept object, or is said of it, leaves an answer: what mer
   assert.deepEqual(given({}, { items: [{ id: "spark", text: "stays", source: { ...page, title: "名字", text: "goes" } }], links: [page] }), { items: [{ id: "spark", text: "stays", source: { ...page, title: "名字" } }], links: [page] });
   // A command is refused for any of the things it acts on, not for what it points at or what a text mentions.
   const command = (input: unknown) => given({ subject_kinds: ["pages_document"] }, {}, input, "command");
-  for (const input of [{ item_id: page.id }, { ids: ["a", page.id] }, { entries: [page.id] }, { refs: [{ id: page.id }] }, { change: { parent_id: page.id } }]) assert.throws(() => command(input), kept, JSON.stringify(input));
-  for (const input of [{ id: "a", links: [page] }, { id: "a", body: { type: "doc", content: [{ type: "mention", attrs: { id: page.id } }] } }, { id: "a", title: page.id }, { goal_id: goal.id }]) assert.deepEqual(command(input), {}, JSON.stringify(input));
+  for (const input of [{ item_id: page.id }, { ids: ["a", page.id] }, { entries: [page.id] }, { refs: [{ id: page.id }] }, { change: { parent_id: page.id } },
+    // By whatever field: the whole value is its id, or goes on from it to one part of it.
+    { entry_key: page.id }, { entries: [`${page.id}@2026-12-25`] }, { items: [{ kind: "page", payload: { parent: page.id } }] }]) assert.throws(() => command(input), kept, JSON.stringify(input));
+  for (const input of [{ id: "a", links: [page] }, { id: "a", body: { type: "doc", content: [{ type: "mention", attrs: { id: page.id } }] } }, { id: "a", title: `${page.id} 的说明` }, { id: `${page.id}-2` }, { goal_id: goal.id }]) assert.deepEqual(command(input), {}, JSON.stringify(input));
+  // A part of it is it: one day of a repeating entry. What a record without an id of its own says beside the piece's id is the piece's.
+  assert.deepEqual(given({ subject_kinds: ["pages_document"] }, { days: [{ id: `${page.id}@2026-12-25`, notes: "goes" }, { id: `${page.id}-2`, notes: "stays" }] }), { days: [{ id: `${page.id}-2`, notes: "stays" }] });
+  assert.throws(() => given({ subject_kinds: ["pages_document"] }, {}, { id: `${page.id}@2026-12-25` }), kept);
+  assert.deepEqual(given({ subject_kinds: ["draft"] }, { draft: { id: "d", body: "stays", references: [{ label: "S1", document_id: page.id, title: "名字", body: "goes" }] } }), { draft: { id: "d", body: "stays", references: [{ label: "S1", document_id: page.id, title: "名字" }] } });
+  assert.throws(() => given({ subject_kinds: ["pages_document"] }, { id: page.id, title: "名字", body: "goes" }), kept, "an answer that is the piece itself");
   // A hit of another project is kept back there, not here.
   assert.deepEqual(given({}, { hits: [{ hit_id: "1", project_id: "q", subject: elsewhere }, { hit_id: "2", project_id: "p", subject: elsewhere }] }), { hits: [{ hit_id: "2", project_id: "p", subject: elsewhere }] });
   const untouched = { items: [{ goal_id: "g" }] };
@@ -249,6 +261,38 @@ test("only what is the kept object, or is said of it, leaves an answer: what mer
   given({ subject_kinds: ["pages_document"] }, { document: { id: "read", version: 9 } }, { id: "read" });
   given({ subject_kinds: ["pages_document"] }, { document: { id: "read", version: 10 } }, { id: "read" }, "command");
   assert.deepEqual(recorded.map(({ chars, revision }) => [chars, revision]), [[4, "7"], [0, "9"]]);
+});
+
+test("what quotes a kept piece is read by AI without the quote: a conclusion's sources, and what a document was made from; one day of a kept repeating entry is not AI's to change", { timeout: 120_000 }, async t => {
+  const f = await serveHomeRuntime(t, { completeText: async prompt => JSON.stringify(prompt).includes("S1") ? '{"title":"答","body":"结论 [S1]","cited":["S1"]}' : '{"title":"稿","body":"写好了","markdown":"写好了"}' });
+  const project = await f.project("引文", ["cognia", "pages", "inbox", "feed", "jelly"].map(builtinPluginUuid));
+  const client = f.host.actionClient(project.reference), person = await f.host.localPersonContext(project.reference), agent: ActionCallContext = { ...person, actor_id: "agent:assistant", audience: "agent", principal: { kind: "assistant" } };
+  const run = async <T = never>(caller: ActionCallContext, capability_id: string, input: unknown) => await client.invoke(caller, { capability_id } as never, input as never) as T;
+  const keep = async (subject: { kind: string; id: string }) => {
+    await untilSetup(async () => (await client.invoke(person, knowledgeManageActions.cards, { subjects: [subject] }) as { cards: unknown[] }).cards.length || undefined, `${subject.kind} is listed`);
+    await client.invoke(person, knowledgeManageActions.exclude, { subject, excluded: true });
+  };
+  const { material } = await run<{ material: { id: string } }>(person, "cognia.material.create", { title: "薪酬", body: SECRET });
+  const { draft } = await run<{ draft: { id: string } }>(person, "cognia.knowledge.synthesize", { material_ids: [material.id], question: "总结" });
+  const { material: conclusion } = await run<{ material: { id: string } }>(person, "cognia.draft.save", { id: draft.id });
+  const entry = (await run<{ subject: { kind: string; id: string } }>(person, "inbox.capture", { title: "来信", body: SECRET, request_id: randomUUID() })).subject;
+  await run(person, "inbox.pages.generate", { entry_keys: [entry.id], instructions: "写", title: "稿", request_id: randomUUID() });
+  await keep({ kind: "cognia_material", id: material.id });
+  await keep(entry);
+  for (const [capability_id, input] of [["cognia.draft.get", { id: draft.id }], ["cognia.material.get", { id: conclusion.id }], ["pages.generations.list", {}]] as const) {
+    assert.ok(JSON.stringify(await run(person, capability_id, input)).includes(SECRET), `${capability_id}: the person reads it as before`);
+    const given = JSON.stringify(await run(agent, capability_id, input));
+    assert.ok(!given.includes(SECRET), given);
+  }
+  assert.ok(JSON.stringify(await run(agent, "cognia.draft.get", { id: draft.id })).includes("结论 [S1]"), "the conclusion itself is still AI's to read");
+  await assert.rejects(run(agent, "inbox.entry.status", { entry_key: entry.id, status: "done" }), kept);
+
+  const day = new Date().toISOString().slice(0, 10);
+  const { series } = await run<{ series: { id: string } }>(person, "jelly.series.create", { series: { title: "每周谈薪", notes: SECRET, start_date: day, rule: { unit: "week", every: 1, weekdays: [1, 2, 3, 4, 5, 6, 7] } } });
+  await keep({ kind: "jelly_item", id: series.id });
+  await assert.rejects(run(agent, "jelly.entries.change", { entries: [`${series.id}@${day}`], change: "delete" }), kept);
+  assert.ok(JSON.stringify(await run(person, "jelly.calendar.list", { start: day, end: day })).includes(SECRET), "the person's day is as it was");
+  assert.ok(!JSON.stringify(await run(agent, "jelly.calendar.list", { start: day, end: day })).includes(SECRET));
 });
 
 test("a goal's deliverables are listed to AI though one of them is kept from it: that one stands there without its title", { timeout: 90_000 }, async t => {

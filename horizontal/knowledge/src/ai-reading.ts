@@ -4,10 +4,11 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ARTIFACT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { KnowledgeCardStorePort } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { knowledgeErrors, subjectKey, uniqueSubjects } from "./context.js";
+import { knowledgeErrors, uniqueSubjects } from "./context.js";
 
 type Metadata = ActionDefinition["action"];
 type Item = Readonly<Record<string, unknown>>;
+type Kept = readonly ActionSubject[];
 
 /** The one refusal of a piece the person keeps from AI (`knowledge.card.exclude`), whichever way it is read. */
 export function assertGivenToAi(card: { readonly excluded: boolean } | null): void {
@@ -29,17 +30,21 @@ function namedByInput(action: Metadata, input: unknown): ActionSubject[] {
     ...given && action.subject_kinds.includes(given.kind) ? [given] : []]);
 }
 
-const ID_FIELD = /(?:^|_)ids?$/u;
-/** Every id a command is given of the things it acts on. What it only points at (a record that says its `kind`) and what a text mentions are not among them. */
-function idsGiven(input: unknown): ReadonlySet<string> {
-  const ids = new Set<string>();
-  const walk = (node: unknown, isId: boolean): void => {
-    if (typeof node === "string") { if (isId) ids.add(node); }
-    else if (Array.isArray(node)) for (const entry of node) walk(entry, isId || typeof entry === "string");
-    else if (isItem(node) && text(node.kind) === undefined && !(text(node.type) && ("content" in node || "attrs" in node))) for (const [name, part] of Object.entries(node)) walk(part, ID_FIELD.test(name));
+/** An id that goes on after a kept piece's own names a part of it: one day of a repeating entry, one place in a file. */
+const isOrPart = (id: string, whole: string): boolean => id.startsWith(whole) && (id.length === whole.length || "@#:/".includes(id[whole.length]!));
+/** The fields an id of this kind goes by: the kind's own name, and what is left of it without its owner's words (`cognia_material` is `material_id` too). */
+const idFields = (kind: string): string[] => kind.split("_").map((_, from, words) => `${words.slice(from).join("_")}_id`);
+
+/** Every value a command is given that can name what it acts on. A reference (its `kind` and `id`) and rich text only mention things. */
+function namesGiven(input: unknown): readonly string[] {
+  const names: string[] = [];
+  const walk = (node: unknown): void => {
+    if (typeof node === "string") { if (node) names.push(node); }
+    else if (Array.isArray(node)) for (const entry of node) walk(entry);
+    else if (isItem(node) && !asSubject(node) && !(text(node.type) && ("content" in node || "attrs" in node))) for (const part of Object.values(node)) walk(part);
   };
-  walk(input, false);
-  return ids;
+  walk(input);
+  return names;
 }
 
 const REFERENCE_FIELDS = new Set(["kind", "id", "owner", "version", "version_uuid", "revision"]);
@@ -54,45 +59,57 @@ const pointed = (value: unknown, name = ""): unknown => {
   return isItem(value) ? Object.fromEntries(Object.entries(value).map(([field, part]) => [field, pointed(part, field)] as const).filter(([, part]) => part !== undefined)) : value;
 };
 
-/**
- * The objects one record of an answer is, or is said of. A record of an action about certain kinds has an id of its own, `id` or the kind's or
- * its item's (`goal_id`, `item_id`), or what the action says tells its items apart; what else it points at is another thing's. Any other
- * record is told by the `subject` it names, or by being a reference itself. A fixed version is the platform's, and has one name everywhere.
- */
-function ofRecord(action: Metadata, record: Item): ActionSubject[] {
-  const declared = action.result_items?.id, version = text(record.version_uuid);
-  const ids = new Set([record.id, record.item_id, ...typeof declared === "string" ? [actionDotPathValue(record, declared)] : []].map(text));
-  const own = action.subject_kinds.flatMap(kind => [...ids, text(record[`${kind}_id`])].flatMap(id => id ? [{ kind, id }] : []));
-  const itself = asSubject(record), named = own.length ? undefined : asSubject(record.subject);
-  return [...own, ...itself ? [itself] : [], ...named ? [named] : [], ...version ? [{ kind: ARTIFACT_SUBJECT_KIND, id: version }] : []];
+/** What a record calls itself: its `id`, or what the action says tells its items apart. */
+function ownIds({ result_items }: Metadata, record: Item): string[] {
+  const declared = typeof result_items?.id === "string" ? text(actionDotPathValue(record, result_items.id)) : undefined, id = text(record.id);
+  return [...id === undefined ? [] : [id], ...declared === undefined ? [] : [declared]];
 }
+/** Whether a record is one of the things the action is about, whichever: it says which. */
+const ofAction = (action: Metadata, record: Item): boolean => action.subject_kinds.length > 0 && ownIds(action, record).length > 0
+  || action.subject_kinds.some(kind => idFields(kind).some(field => text(record[field])));
+/**
+ * Whether one record of an answer is this kept piece, or is said of it. It is by its own id where the action is about that kind, by being a
+ * reference to it or, where it says no id of the action's, by the `subject` it names, and by a field called after the kind (`goal_id`): there the
+ * action has to be about that kind, or the record has no `id` of its own, for then it is what is told of the piece. What else a record points at
+ * is another thing's. A fixed version is the platform's, and has one name everywhere.
+ */
+function isOf(action: Metadata, record: Item, piece: ActionSubject): boolean {
+  const about = action.subject_kinds.includes(piece.kind), names = (id: string | undefined) => id !== undefined && isOrPart(id, piece.id);
+  const same = (value: unknown) => { const subject = asSubject(value); return subject?.kind === piece.kind && names(subject.id); };
+  return about && ownIds(action, record).some(names) || (about || text(record.id) === undefined) && idFields(piece.kind).some(field => names(text(record[field])))
+    || same(record) || !ofAction(action, record) && same(record.subject) || piece.kind === ARTIFACT_SUBJECT_KIND && text(record.version_uuid) === piece.id;
+}
+/** A record that is some object's, whichever: what is inside it is told by that object. */
+const identified = (action: Metadata, record: Item): boolean => ownIds(action, record).length > 0 || ofAction(action, record)
+  || asSubject(record) !== undefined || asSubject(record.subject) !== undefined || text(record.version_uuid) !== undefined;
 
 /**
  * The answer without what it holds of the kept pieces: an entry of a list goes, wherever the list is, and so does one that only wraps such a
  * record; a record in a field of its own becomes null. Inside another object's record it stays what that object points at, by its name and
  * without its text (`pointed`), as does whatever only points at the piece. The very answer when it holds none, and what it holds is never
- * changed in place.
+ * changed in place. An answer that is the piece itself is refused.
  */
-function without(action: Metadata, value: unknown, keptOf: (record: Item, inherited: ReadonlySet<string>) => ReadonlySet<string>): unknown {
-  const holds = (record: Item, kept: ReadonlySet<string>) => ofRecord(action, record).some(subject => kept.has(subjectKey(subject)));
-  const identified = (record: Item) => ofRecord(action, record).length > 0 || text(record.id) !== undefined;
-  const said = (part: unknown, kept: ReadonlySet<string>): part is Item => isItem(part) && holds(part, keptOf(part, kept));
-  const walk = (node: unknown, inherited: ReadonlySet<string>, within: boolean): unknown => {
+function without(action: Metadata, value: unknown, keptOf: (record: Item, inherited: Kept) => Kept): unknown {
+  const holds = (record: Item, kept: Kept) => kept.some(piece => isOf(action, record, piece));
+  const said = (part: unknown, kept: Kept): part is Item => isItem(part) && holds(part, keptOf(part, kept));
+  const walk = (node: unknown, inherited: Kept, within: boolean): unknown => {
     if (Array.isArray(node)) {
       const left = node.flatMap(entry => {
         if (!isItem(entry)) return [walk(entry, inherited, within)];
         const kept = keptOf(entry, inherited);
         if (holds(entry, kept)) return within || isReference(entry) ? [pointed(entry)] : [];
-        return !within && !identified(entry) && Object.values(entry).some(part => said(part, kept) && !isReference(part)) ? [] : [walk(entry, inherited, within)];
+        return !within && !identified(action, entry) && Object.values(entry).some(part => said(part, kept) && !isReference(part)) ? [] : [walk(entry, inherited, within)];
       });
       return left.length === node.length && left.every((entry, index) => entry === node[index]) ? node : left;
     }
     if (!isItem(node)) return node;
-    const kept = keptOf(node, inherited), inside = within || identified(node), entries = Object.entries(node);
+    const kept = keptOf(node, inherited), inside = within || identified(action, node), entries = Object.entries(node);
     const walked = entries.map(([, part]) => !said(part, kept) ? walk(part, kept, inside) : inside || isReference(part) ? pointed(part) : null);
     return walked.every((part, index) => part === entries[index]![1]) ? node : Object.fromEntries(entries.map(([key], index) => [key, walked[index]]));
   };
-  return walk(value, keptOf({}, new Set()), false);
+  const kept = keptOf(isItem(value) ? value : {}, []);
+  if (isItem(value) && !isReference(value) && holds(value, kept)) assertGivenToAi({ excluded: true });
+  return walk(value, keptOf({}, []), false);
 }
 
 /**
@@ -120,7 +137,7 @@ export function aiReadingAuthority(cards: Pick<KnowledgeCardStorePort, "get" | "
   const { action, operation } = definition, project = caller.project_id ?? null, named = project === null ? [] : namedByInput(action, input);
   // A platform service that reads on its way (project knowledge, search, a move) says itself what of it was given.
   const kept = (partition: string) => cards.excluded(partition);
-  const acted = operation === "command" && project !== null && action.subject_kinds.length ? idsGiven(input) : undefined;
+  const acted = operation === "command" && project !== null && action.subject_kinds.length ? namesGiven(input) : [];
   const direct = !("current_action" in caller && caller.current_action);
   const recorded = (result: unknown) => {
     const chars = direct && named.length === 1 ? charsGiven(action, operation, result) : undefined, card = chars === undefined ? null : cards.get(project!, named[0]!);
@@ -131,17 +148,17 @@ export function aiReadingAuthority(cards: Pick<KnowledgeCardStorePort, "get" | "
   };
   return {
     assertCurrent: () => {
-      for (const subject of named) assertGivenToAi(cards.get(project!, subject));
-      if (acted?.size && kept(project!).some(subject => action.subject_kinds.includes(subject.kind) && acted.has(subject.id))) assertGivenToAi({ excluded: true });
+      if (named.length + acted.length && kept(project!).some(piece => named.some(({ kind, id }) => kind === piece.kind && isOrPart(id, piece.id))
+        || action.subject_kinds.includes(piece.kind) && acted.some(name => isOrPart(name, piece.id)))) assertGivenToAi({ excluded: true });
     },
     deliver: result => {
       recorded(result);
       if (result === null || typeof result !== "object") return result;
-      const partitions = new Map<string, ReadonlySet<string>>();
-      const keptIn = (partition: string): ReadonlySet<string> => {
-        let keys = partitions.get(partition);
-        if (!keys) partitions.set(partition, keys = new Set(kept(partition).map(subjectKey)));
-        return keys;
+      const partitions = new Map<string, Kept>();
+      const keptIn = (partition: string): Kept => {
+        let pieces = partitions.get(partition);
+        if (!pieces) partitions.set(partition, pieces = kept(partition));
+        return pieces;
       };
       const here = project === null ? undefined : keptIn(project);
       // A search across the person's projects says which one each hit is of.

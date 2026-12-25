@@ -14,7 +14,7 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
 test("124-6 a message turned into a goal, or into something of a plugin Feed does not know, stays in front with a card that opens what was made", { timeout: 150_000 }, async t => {
   const browser = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["feed", "goals", "jelly", "pages", "dataset", "form", "ppt"], requireChrome: true });
-  assert.ok(browser, "A dedicated Chrome is required");
+  assert.ok(browser?.localHost, "A dedicated Chrome is required");
   const FEED = builtinPluginUuid("feed"), projectId = browser.projectId!;
   const { source } = await createLocalFeedSourceService(browser.store.db, projectId).register({ kind: "web_query", query: "open-air cinema" });
   const title = "山谷影社想一起办露天放映";

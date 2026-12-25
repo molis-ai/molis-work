@@ -1,5 +1,5 @@
 import { writeFeedAttachments } from "./attachments.js";
-import { randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type {
   FeedItemRecord,
@@ -90,7 +90,8 @@ export function ingestFeedItem(records: FeedRecords, attentionPort: FeedAttentio
     }
 
     const at = records.now().toISOString();
-    const itemId = `feeditem-${randomUUID()}`;
+    // The same message has the same id on every device that pulls it, as its signal does, so the two copies are one record.
+    const itemId = `feeditem-${createHash("sha256").update(`${input.project_id}\u0000${input.source_id}\u0000${input.external_id}`).digest("hex").slice(0, 32)}`;
     db.run(`
       INSERT INTO feed_items (
         item_id, source_id, signal_id, signal_revision,

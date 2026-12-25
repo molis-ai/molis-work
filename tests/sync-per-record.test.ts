@@ -1,0 +1,142 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test, { type TestContext } from "node:test";
+import { partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
+import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
+import { CodingSessionStore, createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
+import { createFeedPlugin, FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
+import { FeedModule, fromProjectConnection, SignalsModule } from "@molis-ai/molis-work-plugin-feed/store";
+import { LocalSqliteStorage, personalStorageSpace } from "@molis-ai/molis-work-storage";
+import { noEffect } from "./fixtures/coding-sessions.js";
+import { feedLedgerPort } from "./fixtures/feed-ledger.js";
+import { partitionPluginSyncFixture } from "./fixtures/project-plugin-sync.js";
+
+// One copy per record (`per_record`): two devices that change different messages or conversations of one project never meet, and one
+// message changed on both is joined where nothing is lost by it. Before, a project's messages were one copy: keeping this device's side
+// of a conflict took the messages the other device had just received off that device.
+
+const at = "2026-12-24T00:00:00.000Z";
+const space = personalStorageSpace("https://auth.example", "work", "user");
+
+function feedDevice(t: TestContext, clock = at) {
+  const owner = partitionPluginSyncFixture({ space, projectId: "project", definition: createFeedPlugin(), collectionId: "messages" });
+  const storage = new LocalSqliteStorage(partitionPluginScope(owner.home, "project", FEED_PLUGIN_ID, `${FEED_PLUGIN_ID}-test`).libraryPath());
+  t.after(() => { storage.close(); owner.close(); });
+  const db = storage.db, sql = fromProjectConnection(db), now = () => new Date(clock);
+  const attention = { query: { list: () => [], findForSubject: () => [], seenForSubject: () => [] }, commands: { deleteSubject: () => 0 } };
+  const signals = new SignalsModule(sql, now);
+  const feed = new FeedModule(sql, attention as never, { ledger: feedLedgerPort(createContextLedger(db, { authorize: () => true })), now });
+  const pull = (id: string, title = `Message ${id}`) => {
+    const { signal } = signals.commands.submitDraft({ project_id: "project", source_id: "source", provider_dedupe_id: id, kind: "update", occurred_at: at,
+      observed_at: clock, payload: { title }, content_refs: [], raw_event_id: `raw-${clock}-${id}`, adapter: { plugin_id: "fixture" }, provenance: {} });
+    return feed.commands.ingest({ project_id: "project", source_id: "source", source_kind: "fixture", source_label: "Source", external_id: `source:${id}`,
+      signal: { signal_id: signal.signal_id, revision: signal.revision }, title, summary: "", occurred_at: at, attention: false }).item;
+  };
+  const list = () => feed.query.list("project", { limit: 200, offset: 0, sort: "id" })
+    .map(item => `${item.title}:${item.disposition}${item.read_at ? ":read" : ""}`).sort();
+  return { ...owner, db, feed, signals, pull, list, item: (title: string) => feed.query.list("project", { limit: 200, offset: 0 }).find(row => row.title === title)! };
+}
+
+/** The server's part: every accepted change has the next revision and reaches the other device. */
+function cloud(...devices: { replica: ReturnType<typeof feedDevice>["replica"] }[]) {
+  let revision = 0;
+  const heads = new Map<string, number>(), log: Parameters<(typeof devices)[number]["replica"]["receive"]>[0][] = [];
+  const receive = (device: (typeof devices)[number]) => { for (const event of log) if (event.revision > device.replica.cursor()) device.replica.receive(event); };
+  const send = (device: (typeof devices)[number]) => {
+    receive(device);
+    for (let change = device.replica.next(); change; change = device.replica.next()) {
+      assert.equal(change.base, heads.get(change.key) ?? 0, "the server takes a change only on top of the head it has");
+      const event = { ...change, value: structuredClone(change.value), revision: ++revision };
+      log.push(event); heads.set(change.key, revision);
+      device.replica.acknowledge(change.key, change.operationId, revision);
+    }
+  };
+  /** Until nobody has anything left to say. */
+  const settle = () => { for (let round = 0; round < 4; round++) devices.forEach(send); devices.forEach(receive); };
+  return { send, receive, settle };
+}
+
+test("S-01 a message received on one device stays when the other changed another message", t => {
+  const a = feedDevice(t), b = feedDevice(t), sync = cloud(a, b);
+  a.pull("1"); a.pull("2"); sync.settle();
+  a.pull("3"); sync.send(a);
+  b.feed.commands.markRead("project", b.item("Message 1").item_id);
+  sync.settle();
+  const expected = ["Message 1:inbox:read", "Message 2:inbox", "Message 3:inbox"];
+  assert.deepEqual([a.list(), b.list()], [expected, expected]);
+  assert.deepEqual([a.replica.counts(), b.replica.counts()], [{ pending: 0, conflicts: 0 }, { pending: 0, conflicts: 0 }]);
+});
+
+test("S-01 the same message pulled on both devices is one message, and what each did with it is kept", t => {
+  const a = feedDevice(t), b = feedDevice(t, "2026-12-24T01:00:00.000Z"), sync = cloud(a, b);
+  a.pull("1"); b.pull("1");
+  a.feed.commands.markRead("project", a.item("Message 1").item_id);
+  b.feed.commands.setDisposition("project", b.item("Message 1").item_id, "saved");
+  sync.settle();
+  assert.deepEqual([a.list(), b.list()], [["Message 1:saved:read"], ["Message 1:saved:read"]]);
+  assert.deepEqual(a.replica.conflicts(), []); assert.deepEqual(b.replica.conflicts(), []);
+  assert.deepEqual(a.signals.query.list("project"), b.signals.query.list("project"));
+  assert.deepEqual(a.feed.events.list("project").map(event => event.event_id).sort(), b.feed.events.list("project").map(event => event.event_id).sort());
+});
+
+test("S-01 two different decisions about one message wait for the person, and only that message does", t => {
+  const a = feedDevice(t), b = feedDevice(t), sync = cloud(a, b);
+  a.pull("1"); a.pull("2"); sync.settle();
+  a.feed.commands.setDisposition("project", a.item("Message 1").item_id, "archived");
+  a.feed.commands.markRead("project", a.item("Message 2").item_id);
+  b.feed.commands.setDisposition("project", b.item("Message 1").item_id, "saved");
+  sync.send(a); sync.receive(b);
+  assert.equal(b.replica.conflicts().length, 1);
+  assert.deepEqual(b.list(), ["Message 1:saved", "Message 2:inbox:read"], "the other message came through");
+  const [conflict] = b.replica.conflicts();
+  b.replica.resolve(conflict!.key, "local");
+  sync.settle();
+  assert.deepEqual([a.list(), b.list()], [["Message 1:saved", "Message 2:inbox:read"], ["Message 1:saved", "Message 2:inbox:read"]]);
+});
+
+test("S-01 deleting a source's messages on one device takes them off the other, not one the other changed meanwhile", t => {
+  const a = feedDevice(t), b = feedDevice(t), sync = cloud(a, b);
+  a.pull("1"); a.pull("2"); sync.settle();
+  b.feed.commands.setDisposition("project", b.item("Message 2").item_id, "saved");
+  a.feed.commands.deleteBySource("project", "source"); a.signals.commands.deleteBySource("source");
+  sync.send(a); sync.receive(b);
+  assert.deepEqual(b.list(), ["Message 2:saved"]);
+  assert.equal(b.replica.conflicts().length, 1, "the person decides about the one they kept");
+  assert.equal((b.db.prepare("SELECT COUNT(*) AS n FROM feed_item_events").get() as { n: number }).n, 2);
+});
+
+test("S-09 a project with more messages than one copy could hold still syncs", { timeout: 60_000 }, t => {
+  const a = feedDevice(t), b = feedDevice(t);
+  const insert = a.db.prepare("INSERT INTO feed_items (item_id,source_id,kind,title,source_kind,source_label,provider,external_id,origin_status,priority,disposition,imported_at,updated_at) VALUES (?,'source','update',?,'fixture','S','other',?,'inbox','medium','inbox',?,?)");
+  const event = a.db.prepare("INSERT INTO feed_item_events (event_id,item_id,type,payload_json,at) VALUES (?,?,'feed_item.created','{}',?)");
+  a.db.exec("BEGIN");
+  // 10,000 rows of one table was the most one project's copy could carry.
+  for (let n = 0; n < 10_050; n++) { insert.run(`item-${n}`, `m${n}`, `source:${n}`, at, at); event.run(`event-${n}`, `item-${n}`, at); }
+  a.db.exec("COMMIT");
+  for (let n = 0; n < 25; n++) { const change = a.replica.next()!; b.replica.receive({ ...change, revision: n + 1 }); a.replica.acknowledge(change.key, change.operationId, n + 1); }
+  assert.equal(b.list().length, 25);
+});
+
+test("S-01 a conversation worked on here and another one there are no conflict, and a running one holds back only itself", async t => {
+  const root = mkdtempSync(join(tmpdir(), "coding-per-record-")); t.after(() => rmSync(root, { recursive: true, force: true }));
+  const devices = ["a", "b"].map(name => {
+    const owner = partitionPluginSyncFixture({ home: join(root, name), space, projectId: "project", definition: createCodingPlugin(), collectionId: "sessions",
+      services: { savedHistory: { read: async () => { throw new Error("unused"); }, validate: () => ({ sessionId: "" }), view: () => { throw new Error("unused"); } } } as never });
+    t.after(() => owner.close());
+    return { ...owner, store: new CodingSessionStore(owner.client) };
+  }) as [ReturnType<typeof partitionPluginSyncFixture> & { store: CodingSessionStore }, ReturnType<typeof partitionPluginSyncFixture> & { store: CodingSessionStore }];
+  const [a, b] = devices, sync = cloud(a, b);
+  for (const id of ["one", "two", "three"]) await a.store.create(noEffect, { project_id: "project", session_id: id, title: id, runtime_id: "runtime", at });
+  sync.settle();
+  await a.store.rename(noEffect, "project", "one", "Renamed on A", at);
+  await a.store.rename(noEffect, "project", "three", "Also renamed on A", at);
+  await b.store.rename(noEffect, "project", "two", "Renamed on B", at);
+  await b.store.setState(noEffect, "project", "three", "running", at);
+  sync.settle();
+  const titles = (store: CodingSessionStore) => Object.fromEntries(store.list("project").map(row => [row.session_id, row.title]));
+  assert.deepEqual(titles(a.store), { one: "Renamed on A", two: "Renamed on B", three: "Also renamed on A" });
+  assert.deepEqual(titles(b.store), { one: "Renamed on A", two: "Renamed on B", three: "three" });
+  assert.deepEqual(b.replica.conflicts().map(row => [JSON.parse(row.key)[2], row.waiting]), [["three", true]], "it waits until the run here has ended");
+});

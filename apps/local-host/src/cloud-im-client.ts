@@ -154,12 +154,12 @@ export class CloudImCache {
     this.db.prepare(`INSERT INTO cloud_im_recovery(tenant,project,remote,room,client,own_body)
       SELECT l.tenant,l.project,l.remote,l.room,q.client,q.own_body FROM cloud_im_links l
       JOIN cloud_im_outbox q ON q.room=l.room
-      WHERE ${where} AND q.held=0 AND q.own_body<>'' AND q.operation IN ('messages','threads')
+      WHERE ${where} AND q.held<>1 AND q.own_body<>'' AND q.operation IN ('messages','threads')
         AND json_extract(q.payload,'$.clientId')=q.client AND json_extract(q.payload,'$.body')=q.own_body
       ON CONFLICT(tenant,room,client) DO NOTHING`).run(param);
   }
   revoke(room: string) {
-    // Save verified own pending drafts before clearing payload so a subsequent isolateTenant() never loses them (Decision 91 / D6).
+    // Save verified own drafts, waiting or refused by the server, before clearing payload so a subsequent isolateTenant() never loses them (Decision 91 / D6).
     this.preserveRecoverable("l.room=?", room);
     this.db.prepare("DELETE FROM cloud_im_messages WHERE room=?").run(room);
     this.db.prepare("DELETE FROM cloud_im_threads WHERE room=?").run(room);
@@ -167,7 +167,7 @@ export class CloudImCache {
     this.db.prepare("UPDATE cloud_im_outbox SET held=1,payload='{}' WHERE room=?").run(room);
     this.db.prepare("UPDATE cloud_im_links SET title='',cursor=0,revoked=1 WHERE room=?").run(room);
   }
-  /** Called inside withImCache's transaction. Only pending text explicitly supplied by this account can leave the room. */
+  /** Called inside withImCache's transaction. Only unsent text explicitly supplied by this account can leave the room. */
   isolateTenant(tenant: string): void {
     this.preserveRecoverable("l.tenant=?", tenant);
     const rooms = this.db.prepare("SELECT DISTINCT room FROM cloud_im_links WHERE tenant=?").all(tenant);

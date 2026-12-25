@@ -281,14 +281,22 @@ function validateSourcesReplica(rows: ProjectReplicaRows): void {
   }
 }
 
+/** Two devices touched one source: what each logged is kept, and a source described differently on each is left for the person. */
+function mergeSourceRecord(a: ProjectReplicaRows, b: ProjectReplicaRows): ProjectReplicaRows | null {
+  const left = a.feed_sources![0], right = b.feed_sources![0];
+  if (!left || !right || REPLICA_COLUMNS.some(column => column !== "updated_at" && left[column] !== right[column])) return null;
+  return { feed_sources: [String(left.updated_at) >= String(right.updated_at) ? left : right],
+    source_events: [...new Map([...a.source_events!, ...b.source_events!].map(row => [row.event_id, row])).values()] };
+}
+
 /** Only saved business descriptions and retirement cross devices. Connection setup is this device's own fact. */
 export function sourceContentReplicationDefinition(): ProjectReplicaDefinition {
   return {
     id: SOURCE_CONTENT_REPLICA_ID,
     assetKind: "project_sources",
     tables: [
-      { name: "feed_sources", columns: REPLICA_COLUMNS, keys: ["source_id"] },
-      { name: "source_events", columns: ["event_id", "source_id", "type", "payload_json", "at"], keys: ["event_id"] },
+      { name: "feed_sources", columns: REPLICA_COLUMNS, keys: ["source_id"], record: ["source_id"] },
+      { name: "source_events", columns: ["event_id", "source_id", "type", "payload_json", "at"], keys: ["event_id"], record: ["source_id"] },
     ],
     journalTypes: [],
     receiptOperations: [],
@@ -299,5 +307,6 @@ export function sourceContentReplicationDefinition(): ProjectReplicaDefinition {
       return { ...rows, feed_sources: rows.feed_sources!.map(row => restoreSource(row, existing.get(row.source_id))) };
     },
     validate: validateSourcesReplica,
+    merge: mergeSourceRecord,
   };
 }

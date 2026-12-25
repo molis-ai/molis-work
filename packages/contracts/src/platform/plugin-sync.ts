@@ -163,7 +163,9 @@ export interface PluginSyncProjectionContext {
 }
 export type PluginSyncProjector = (collectionId: string, context: PluginSyncProjectionContext) => PluginSyncProjection;
 
-export type SyncKeyPart = { readonly column: string } | { readonly literal: string | number | null } | { readonly scope: "projectId" };
+export type SyncKeyPart = { readonly column: string } | { readonly literal: string | number | null } | { readonly scope: "projectId" }
+  /** The first of these columns that is not null. */
+  | { readonly first: readonly string[] };
 export interface SyncTrackedTable {
   /** Mark only while an owner row in one of these same-partition relations exists. */
   readonly existsAny?: readonly {readonly table:string;readonly match:readonly {readonly column:string;readonly rowColumn:string}[]}[];

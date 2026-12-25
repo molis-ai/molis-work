@@ -14,10 +14,13 @@ import { syncError, syncNamespace, syncProblem, type SyncProblem } from './sync-
 import { syncTransport, syncTransportBackoff } from './transport.js';
 
 export { blobReference } from './blob-transfer.js';
-export { hasProtectedSyncPayloads, SYNC_HOME_STORE, SYNC_HOME_TABLES, SYNC_STORE_BASELINE } from './database.js';
+export { forgetPluginSyncProgress, hasProtectedSyncPayloads, SYNC_HOME_STORE, SYNC_HOME_TABLES, SYNC_STORE_BASELINE } from './database.js';
 export { partitionedReplica } from './partitioned-replica.js';
 export { parseSpaceSyncPolicy, parseSyncRound, resolveSyncEndpoint } from './protocol.js';
 export { syncNamespace } from './sync-errors.js';
+
+/** Problems of a round that nothing but the person changes. */
+const WAITS_FOR_PERSON: ReadonlySet<string> = new Set(['sync.items_need_attention', 'sync.quota_full']);
 
 export type SyncSelection = SpaceSyncPolicy['selections'][number];
 export type SyncRestoreTier = 'catalog' | 'version-store' | 'reference-owner' | 'default';
@@ -317,7 +320,8 @@ export class PersonalSync {
           try { return await runSyncCycle(this.cycle, refreshQuota); }
           finally { if (!signal.aborted) try { this.status(); } catch { this.lastProgress = null; } }
         });
-        if (errors.length) { this.scheduler.completed(true); this.error = errors; return; }
+        // What only the person can settle (a refused item, a full account) is no reason to ask again every 15 seconds: it waits like a quiet round.
+        if (errors.length) { this.scheduler.completed(active || errors.some(problem => !WAITS_FOR_PERSON.has(problem.code))); this.error = errors; return; }
         this.backoff.succeeded();
         this.scheduler.completed(active);
         this.error = null;
@@ -382,7 +386,7 @@ export class PersonalSync {
           if (serverPurgedAt !== undefined && registration.finalizePurged) { await registration.finalizePurged(event, serverPurgedAt, check); check(); }
           try { transfer.release(namespace, attachments); } catch { /* best-effort cleanup after commit */ }
         } finally { finish(); }
-      }
+      } else registration.withReplica(r => r.renewUpload?.(key, r.uploadMark?.(key) ?? 0)); // Send the item as it is now, not the copy that was refused.
       failures.clear(namespace, key, direction);
       this.cycle.settledPurged.clear();
     });
@@ -458,7 +462,7 @@ export class PersonalSync {
 
 // The sync engine's replica sections, aggregates, copies and runtime binding, moved here from packages/storage and plugin-runtime (110-2 ⑥).
 export { aggregateTrackingSeedSql, collectionJournalSchemaSql, compileAggregateTrackingSql, createAggregateCopy, createAggregateReplica, initializeAggregateReplication, type AggregateCopyContext, type AggregateDefinition, type AggregateRecords, type AggregateReplicaContext, type PortableRow } from './aggregate-replica.js';
-export { assertPluginSyncDeclarations, compileSyncTrackingSql, createCollectionCopy, createPluginSyncService, syncTrackingSeedSql, validateSyncSections, type PluginSyncServicePort } from './plugin-sync-service.js';
+export { assertPluginSyncDeclarations, compileSyncTrackingSql, createCollectionCopy, createPluginSyncService, firstColumn, syncTrackingSeedSql, validateSyncSections, type PluginSyncServicePort } from './plugin-sync-service.js';
 export { createProjectContentReplicaFactory, createProjectReplicaJournal, createProjectReplicaSection, emptyProjectReplicaRows, installProjectReplicaJournal, PROJECT_SECTIONS_INLINE_ENCODING, receiveProjectReplicaRows, receiveProjectSections, validateProjectContentReplication, validateProjectReplicaJournal, validateProjectReplicaRows, withProjectReplicaExtras, withProjectSectionsExtras, type ProjectReplicaExtras, type ProjectSectionsExtras } from './project-replica.js';
 export { borrowedReplicaDatabase, installReplicaTrigger, mapReplicaSequences, replicaTriggerDefinitions, shareReplicaTriggerDefinitions } from './replica-primitives.js';
 export { bindRuntimeSyncCollection, type RuntimeSyncAuthority, type RuntimeSyncCollection } from './sync-binding.js';

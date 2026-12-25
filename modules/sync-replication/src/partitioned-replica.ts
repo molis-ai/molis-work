@@ -40,6 +40,8 @@ export function partitionedReplica(options:{home:string;namespace:string;authori
     counts(){return options.partitions().reduce((sum,id)=>{options.authorize();const c=options.withPartition(id,p=>p.counts(),true);return {pending:sum.pending+c.pending,conflicts:sum.conflicts+c.conflicts};},{pending:0,conflicts:0});},
     conflicts(){return options.partitions().flatMap(id=>{options.authorize();return options.withPartition(id,p=>p.conflicts());});},
     retryWaiting(){for(const id of options.partitions()){options.authorize();options.withPartition(id,p=>p.retryWaiting?.());}},
+    uploadMark(key){options.authorize();return options.withPartition(options.partition(key),p=>p.uploadMark?.(key)??0);},
+    renewUpload(key,mark){options.authorize();return options.withPartition(options.partition(key),p=>p.renewUpload?.(key,mark)??false);},
     resolve(key,choice,revision,state){options.authorize();options.withPartition(options.partition(key),p=>p.resolve(key,choice,revision,state));},
     inspectConflict(key){options.authorize();return options.withPartition(options.partition(key),p=>p.inspectConflict?.(key)??null);},
     recoveries(){return options.partitions().flatMap(id=>{options.authorize();return options.withPartition(id,p=>(p.recoveries?.()??[]).map(row=>({...row,id:JSON.stringify([id,row.id])})));});},

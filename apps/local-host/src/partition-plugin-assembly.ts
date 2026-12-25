@@ -5,6 +5,7 @@ import { declaresOnly, pluginErrors, type PluginInstanceRecord } from "@molis-ai
 import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
 import { partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
+import { forgetPluginSyncProgress } from "@molis-ai/molis-work-module-sync-replication";
 import { type PluginRuntimeDatabase, type PluginStartNotice, readInstalledManifest } from "@molis-ai/molis-work-plugin-runtime";
 import type { DueEntryRecord } from "@molis-ai/molis-work-service-scheduler";
 import { pluginLibraryFile } from "@molis-ai/molis-work-storage";
@@ -551,7 +552,7 @@ function checkedPartitionLibraryRoots(home: string, pluginUuid: string): string[
  * uninstalled or discarded keeping no data. Named for the UUID alone, so what the Manifest declares now does not decide it: a version that stopped
  * declaring `databases.partition` leaves no library behind. Every root is checked first (`checkedPartitionLibraryRoots`) and a refusal removes
  * nothing; then every root is tried, and the first failure is thrown once all are tried, so the uninstall stays unfinished
- * (`plugin.uninstall_cleanup_pending`) and a retry finishes it.
+ * (`plugin.uninstall_cleanup_pending`) and a retry finishes it. How far its collections were synced goes last: it describes the libraries that are gone.
  */
 export function discardPartitionLibraries(home: string, pluginUuid: string): void {
   const roots = checkedPartitionLibraryRoots(home, pluginUuid);
@@ -564,6 +565,7 @@ export function discardPartitionLibraries(home: string, pluginUuid: string): voi
     } catch (error) { failures.push(error); }
   }
   if (failures.length > 0) throw failures[0];
+  forgetPluginSyncProgress(home, pluginUuid);
 }
 
 /**

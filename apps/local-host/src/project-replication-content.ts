@@ -180,6 +180,7 @@ export function createProjectEvidenceContent(
   kind: string,
   spaceId: string,
   authorize: () => void,
+  perRecord = false,
 ): SyncContentCodec {
   // The evidence bodies sit where storage keeps them for this Home (`security/evidence`, BL-b44-feed-home-dir-and-styles).
   const store = runWithMolisWorkHome(home, () =>
@@ -195,7 +196,7 @@ export function createProjectEvidenceContent(
       !Array.isArray(parts)
       || parts.length !== 3
       || parts[1] !== kind
-      || parts[0] !== parts[2]
+      || (perRecord ? typeof parts[2] !== "string" || !parts[2] : parts[0] !== parts[2])
       || typeof parts[0] !== "string"
       || !parts[0]
       || parts[0].length > 80

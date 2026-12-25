@@ -118,3 +118,21 @@ test('a copy of a key this device owns that matches it, or of a key it does not 
  assert.equal(f.events.length,4,'nothing to resend when the copy already says what this device has');
  assert.equal(f.db.prepare('SELECT value FROM items WHERE key=?').get('device-b:accepted')?.value,'theirs, edited');
 });
+
+test('S-11 an item the service refused goes out by itself once the person changed it, and waits while they did not',async t=>{
+ const f=fixture(t);f.repair();f.refuse(value=>String(value).startsWith('too large'));f.edit('broken','too large');f.edit('healthy','ready');
+ await f.client.run();assert.deepEqual(f.events.map(event=>event.key),['healthy']);
+ const failure=()=>f.client.status().collections[0]!.failures.map(row=>[row.key,row.direction,row.reason]);
+ assert.deepEqual(failure(),[['broken','upload','sync.item_too_large']]);
+ await f.client.run();assert.deepEqual(failure(),[['broken','upload','sync.item_too_large']],'the same words are not sent over and over');
+ f.edit('broken','too large, second try');await f.client.run();
+ assert.deepEqual(failure(),[['broken','upload','sync.item_too_large']],'the new words were tried and refused again');
+ f.edit('broken','short enough');await f.client.run();
+ assert.deepEqual(f.events.filter(event=>event.key==='broken').map(event=>event.value),['short enough']);
+ assert.deepEqual(failure(),[]);assert.equal(f.replica.counts().pending,0);assert.equal(f.client.status().error,null);
+});
+test('S-11 the person\'s own retry sends what is there now, not the copy that was refused',async t=>{
+ const f=fixture(t);f.repair();f.refuse(value=>value==='too large');f.edit('broken','too large');await f.client.run();
+ f.edit('broken','short enough');await f.client.retryItem(syncNamespace(f.selection),'broken','upload');
+ assert.deepEqual(f.events.map(event=>event.value),['short enough']);assert.equal(f.client.status().collections[0]!.failures.length,0);
+});

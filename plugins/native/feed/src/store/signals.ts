@@ -300,20 +300,39 @@ function validateSignalsReplica(rows: ProjectReplicaRows, projectId: string): vo
   }
 }
 
+/**
+ * The same source event accepted on two devices. The longer history goes on from the shorter one; where one revision number holds different
+ * content on each, both cannot stand. When a device first saw it differs and is not content: the first of the two is kept.
+ */
+function mergeSignalRecord(a: ProjectReplicaRows, b: ProjectReplicaRows): ProjectReplicaRows | null {
+  const left = a.signals![0], right = b.signals![0];
+  if (!left || !right) return left ? a : b;
+  const order = (row: ProjectReplicaRow) => [String(row.revision).padStart(16, "0"), JSON.stringify(SIGNAL_FIELDS.map(field => row[field]))].join("\u0000");
+  const longer = order(left) >= order(right) ? a : b, head = longer.signals![0]!;
+  const revisions = new Map(longer.signal_revisions!.map(row => [row.revision, row]));
+  for (const row of (longer === a ? b : a).signal_revisions!) if (revisions.get(row.revision!)?.content_hash !== row.content_hash) return null;
+  const events = new Map<unknown, ProjectReplicaRow>();
+  for (const row of [...a.signal_events!, ...b.signal_events!].sort((x, y) => String(x.at).localeCompare(String(y.at)) || String(x.event_id).localeCompare(String(y.event_id)))) {
+    if (!events.has(row.revision)) events.set(row.revision, row);
+  }
+  return { signals: [{ ...head, created_at: [String(left.created_at), String(right.created_at)].sort()[0]! }], signal_revisions: [...revisions.values()], signal_events: [...events.values()] };
+}
+
 /** Saved accepted facts and exact revision history, never raw listener deliveries/checkpoints/leases. */
 export function signalContentReplicationDefinition(): ProjectReplicaDefinition {
   return {
     id: SIGNAL_CONTENT_REPLICA_ID,
     assetKind: "project_feed",
     tables: [
-      { name: "signals", columns: SIGNAL_FIELDS, keys: ["signal_id"] },
-      { name: "signal_revisions", columns: "signal_id revision content_hash draft_json accepted_at".split(" "), keys: ["signal_id", "revision"] },
-      { name: "signal_events", columns: "event_id signal_id source_id type revision at".split(" "), keys: ["event_id"] },
+      { name: "signals", columns: SIGNAL_FIELDS, keys: ["signal_id"], record: ["signal_id"] },
+      { name: "signal_revisions", columns: "signal_id revision content_hash draft_json accepted_at".split(" "), keys: ["signal_id", "revision"], record: ["signal_id"] },
+      { name: "signal_events", columns: "event_id signal_id source_id type revision at".split(" "), keys: ["event_id"], record: ["signal_id"] },
     ],
     journalTypes: [],
     receiptOperations: [],
     sequenceFields: [],
     validate: validateSignalsReplica,
+    merge: mergeSignalRecord,
     contentRefs(rows, projectId) {
       const refs = new Set<string>();
       for (const row of rows.signal_revisions!) {

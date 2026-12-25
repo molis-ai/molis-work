@@ -14,6 +14,14 @@ Personal and team registrations name every collection by the same `[plugin_uuid,
 
 `borrowedReplicaDatabase` gives SQLite drivers that return unknown the same strict row-type bridge. It accepts only SQLite scalars and bytes and does not read business tables.
 
+## One copy per record
+
+A sections collection with `per_record` keeps one copy for each record instead of one for the project (`validateRecordSections` checks the declaration; `createProjectReplicaSection` reads and writes the one record asked for). A section's `merge` joins a copy that arrives while this device's change of the same record is not sent yet; see the plugin development handbook.
+
+An upload the service or its owner refused is parked with the change it covered (`uploadMark`). It is not sent again while the item stays as it is. Once this device changes the item, the next round lets the refused copy go (`renewUpload`) and sends the item as it is now. What only the person can settle, a refused item or a full account, does not keep the 15-second interval.
+
+`forgetPluginSyncProgress` clears how far a plugin's collections were read, together with what was put aside of them. The Host calls it once the plugin's libraries are removed; a later installation then reads every collection from its start.
+
 ## Development requirements
 
 A project partition reuses the corresponding owner's unsettled count through the trusted `projectPartition` mapping. It only observes that partition and does not advance queues or load other projects. When no mapping is supplied or the partition is disabled, `hasProjectChanges` is refused, and an empty list must not stand in for "synced". Project relations inside Home content are still interpreted by the business owner.

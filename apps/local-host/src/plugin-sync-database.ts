@@ -10,11 +10,11 @@ import type { PluginSyncBinding, PluginSyncBusinessDatabase, PluginSyncCollectio
 import type { ProjectReplicaDefinition, ProjectReplicaRows, SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { CONTEXT_LEDGER_SCHEMA, relationEdgesReplicationDefinition, relationEdgesTriggerCondition } from "@molis-ai/molis-work-module-context-ledger";
 import { partitionDatabasePath, partitionRoot } from "@molis-ai/molis-work-module-projects";
-import { assertPluginSyncDeclarations, collectionJournalSchemaSql, compileAggregateTrackingSql, compileSyncTrackingSql, createAggregateCopy, createAggregateReplica, createCollectionCopy, createPluginSyncService, createProjectReplicaJournal, createProjectReplicaSection, emptyProjectReplicaRows, mapReplicaSequences, PROJECT_SECTIONS_INLINE_ENCODING, type ProjectSectionsExtras, receiveProjectSections, withProjectSectionsExtras } from "@molis-ai/molis-work-module-sync-replication";
+import { assertPluginSyncDeclarations, collectionJournalSchemaSql, compileAggregateTrackingSql, compileSyncTrackingSql, createAggregateCopy, createAggregateReplica, createCollectionCopy, createPluginSyncService, createProjectReplicaJournal, createProjectReplicaSection, emptyProjectReplicaRows, firstColumn, mapReplicaSequences, PROJECT_SECTIONS_INLINE_ENCODING, type ProjectSectionsExtras, receiveProjectSections, withProjectSectionsExtras } from "@molis-ai/molis-work-module-sync-replication";
 import type { PluginProjectDatabaseRecord } from "@molis-ai/molis-work-plugin-runtime";
 import { createSyncConflictIndex, syncSectionsTracking } from "@molis-ai/molis-work-plugin-sdk";
 import { assertSqliteBaselineTriggers, describeSqliteBaseline, FIXED_VERSIONS_SCHEMA_SQL, FIXED_VERSIONS_TABLE, LOCAL_JOURNAL_SCHEMA_SQL, openHomeSqliteFile, PLUGIN_JOURNAL_SCHEMA_SQL, readDatabaseSpace, readStorageSpace, rollbackPreservingError, sqliteBaselineTriggers } from "@molis-ai/molis-work-storage";
-import { createSqliteReplica, dueLocalDeletions, readReplicaExtras, type ReplicaDatabase, replicaMarkSql, sweepLocalDeletions, writeReplicaExtras } from "@molis-ai/molis-work-sync-journal";
+import { clearSupersededMarks, createSqliteReplica, crowdedChangeJournals, dueLocalDeletions, hasUnsentReplicaChange, readReplicaExtras, type ReplicaDatabase, replicaMarkSql, sweepLocalDeletions, syncError, writeReplicaExtras } from "@molis-ai/molis-work-sync-journal";
 import { withAttentionExtras } from "./attention-reader.js";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { outlivesCall } from "./extension-host/marshal.js";
@@ -103,10 +103,15 @@ type Adapter = (id: string, create: (db: ReplicaDatabase, context: Context) => S
 /** Only structural owner relations are compiled. The shared journal is always the installation's namespace. */
 function definitions(manifest: PluginManifest, value: SyncSectionsDefinition): ProjectReplicaDefinition[] {
   const namespace=manifest.plugin_uuid+':';
+  const rooted = new Map(value.business.flatMap(owner => owner.tables).map(table => [table.name, table.record]));
   const result: ProjectReplicaDefinition[]=value.business.map(owner=>({ ...owner, assetKind:value.kind,
     journalTypes:owner.journalTypes.map(type=>namespace+type), receiptOperations:owner.receiptOperations.map(type=>namespace+type),
     tables:owner.tables.map(table=>{
       const base = {name:table.name, columns:table.columns, keys:table.keys, keepRoot:table.keepRoot, projectColumn:table.projectColumn};
+      // One copy per record: the declaration was checked, so a table names its record itself or has a parent that does.
+      if (value.per_record) return {...base, where: table.parent
+        ? `${table.parent.column} IN (SELECT ${table.parent.key} FROM ${table.parent.table} WHERE ${firstColumn(rooted.get(table.parent.table)!)}=?)`
+        : `${firstColumn(table.record!)}=?`};
       const column = table.projectColumn ?? 'project_id';
       if (table.parent) {
         const parent = table.parent, parentProject = parent.projectColumn ?? 'project_id';
@@ -122,14 +127,24 @@ function definitions(manifest: PluginManifest, value: SyncSectionsDefinition): P
   return result;
 }
 function refuse():never{throw replicaError('replica_invalid');}
+/** `[project, kind, project]` for the project's one copy, `[project, kind, record]` in a `per_record` collection. */
+export function sectionsKeyRecord(key: string, projectId: string, kind: string, perRecord: boolean): string {
+  let parts: unknown;
+  try { parts = JSON.parse(key); } catch { throw replicaError('replica_key_invalid'); }
+  if (!Array.isArray(parts) || parts.length !== 3 || parts[0] !== projectId || parts[1] !== kind) throw replicaError('replica_key_invalid');
+  const record: unknown = parts[2];
+  if (typeof record !== 'string' || !record || record.length > 200 || !perRecord && record !== projectId) throw replicaError('replica_key_invalid');
+  return record;
+}
 function owner(db:ReplicaDatabase,context:Context,projectId:string,definition:SyncSectionsDefinition,parts:readonly ProjectReplicaDefinition[],
   validateLinked: (facts: Readonly<Record<string, ProjectReplicaRows>>, previous?: () => Readonly<Record<string, ProjectReplicaRows>>) => void) {
-  const sections=parts.map(d=>createProjectReplicaSection(db,d,projectId));
   const journal=definition.journal?createProjectReplicaJournal(db,projectId,parts):undefined;
-  const readFacts = () => Object.fromEntries(parts.map((d,i)=>[d.id,sections[i]!.read()]));
   const fields=[...new Set(parts.flatMap(d=>d.sequenceFields))];
-  const key=JSON.stringify([projectId,definition.kind,projectId]);
-  const check=(input:string)=>{context.authorize();if(input!==key)throw replicaError('replica_key_invalid');context.project(projectId);};
+  const merges=parts.every(part=>part.merge);
+  const check=(input:string)=>{context.authorize();const record=sectionsKeyRecord(input,projectId,definition.kind,definition.per_record===true);context.project(projectId);return record;};
+  const sectionsOf=(record:string)=>parts.map(d=>createProjectReplicaSection(db,d,projectId,record));
+  type Sections=ReturnType<typeof sectionsOf>;
+  const readFacts = (sections: Sections) => Object.fromEntries(parts.map((d,i)=>[d.id,sections[i]!.read()]));
   /**
    * Another device's copy as this version reads it (decision 105), still in its wire form (sequence anchors encoded): the declared parts,
    * tables and columns it carries, and `extras` for the rest. What it lacks is filled from this device's own copy on apply.
@@ -140,21 +155,21 @@ function owner(db:ReplicaDatabase,context:Context,projectId:string,definition:Sy
     return {copy,facts:given.facts,extras:given.extras};
   };
   /** This device's facts as it would send them, sequence anchors encoded: what a received copy's gaps are filled from. */
-  const ownWire=()=>{const facts=readFacts(),history=journal?.read();return (history?mapReplicaSequences(facts,fields,history.encode):facts) as Record<string,ProjectReplicaRows>;};
-  return {authorize:context.authorize,conflictState:context.conflictState,authorizeKey:check,canUpload:()=>context.canUploadProject(projectId),
-    read(input:string){
-      check(input);const facts=readFacts();definition.validate?.(facts);validateLinked(facts);
-      const extras=readReplicaExtras(db,key) as ProjectSectionsExtras|undefined;
-      if(!extras&&!Object.values(facts).some(part=>Object.values(part).some(rows=>rows.length)))return null;
-      const history=journal?.read();return withProjectSectionsExtras({...PROJECT_SECTIONS_INLINE_ENCODING,spaceId:context.spaceId,project:{id:projectId,title:context.project(projectId).title},
-        facts:(history?mapReplicaSequences(facts,fields,history.encode):facts) as Record<string,ProjectReplicaRows>,...(history?{journal:history.value}:{})},parts,extras);
-    },
-    readReceived(input:string,value:unknown){check(input);if(value===null)return null;const {copy,extras}=received(value);return withProjectSectionsExtras(copy,parts,extras);},
-    apply(input:string,value:unknown){
-      check(input);db.exec('PRAGMA defer_foreign_keys=ON');
-      if(value===null){if(journal)throw replicaError('replica_invalid');for(let i=parts.length-1;i>=0;i--)sections[i]!.write(emptyProjectReplicaRows(parts[i]!));writeReplicaExtras(db,key,undefined);return;}
-      const {copy,extras}=received(value),own=ownWire();
+  const ownWire=(sections:Sections)=>{const facts=readFacts(sections),history=journal?.read();return (history?mapReplicaSequences(facts,fields,history.encode):facts) as Record<string,ProjectReplicaRows>;};
+  const clash=():never=>{throw syncError('conflict','sync.concurrent_edits');};
+  /**
+   * `whole`: the copy is put in place as it is, the way the person chose it. Otherwise a change of this device's own that was not sent yet
+   * is joined with it where the owner says how, and where the two cannot stand it is left for the person.
+   */
+  const apply=(input:string,value:unknown,whole:boolean)=>{
+      const sections=sectionsOf(check(input)),joins=!whole&&merges&&hasUnsentReplicaChange(db,input);db.exec('PRAGMA defer_foreign_keys=ON');
+      if(value===null){if(journal)throw replicaError('replica_invalid');if(joins)clash();for(let i=parts.length-1;i>=0;i--)sections[i]!.write(emptyProjectReplicaRows(parts[i]!));writeReplicaExtras(db,input,undefined);return;}
+      const {copy,extras}=received(value),own=ownWire(sections);
       const facts=Object.fromEntries(parts.map((d,i)=>[d.id,sections[i]!.fillFrom(copy.facts[d.id]??{},own[d.id])])) as Record<string,ProjectReplicaRows>;
+      if(joins){
+        if(Object.values(own).every(part=>Object.values(part).every(rows=>!rows.length)))clash();
+        for(const part of parts)facts[part.id]=part.merge!(own[part.id]!,facts[part.id]!,projectId)??clash();
+      }
       // Stable event anchors are decoded before owner validation, then verified again against the committed journal sequence.
       let restored=facts;
       if(journal){const ids=new Map(copy.journal!.events.map((e,i)=>[String(e.event_id),i+1]));
@@ -162,13 +177,25 @@ function owner(db:ReplicaDatabase,context:Context,projectId:string,definition:Sy
         restored=mapReplicaSequences(facts,fields,decode) as Record<string,ProjectReplicaRows>;
       }
       restored=Object.fromEntries(parts.map((d,i)=>[d.id,sections[i]!.validate(restored[d.id])]));definition.validate?.(restored);
-      validateLinked(restored, readFacts);
+      validateLinked(restored, () => readFacts(sections));
       if(journal){const decode=journal.apply(copy.journal);restored=mapReplicaSequences(facts,fields,decode) as Record<string,ProjectReplicaRows>;
         for(const rows of Object.values(restored).flatMap(part=>Object.values(part)))for(const row of rows)if('journal_seq' in row&&'event_id' in row&&row.journal_seq!==decode('@event:'+row.event_id))throw replicaError('replica_references_invalid');}
       definition.validate?.(restored);parts.forEach((d,i)=>sections[i]!.write(sections[i]!.validate(restored[d.id])));
       if(db.prepare('PRAGMA foreign_key_check').get())throw replicaError('replica_references_invalid');
-      writeReplicaExtras(db,key,extras as Record<string,unknown>|undefined);context.authorize();
+      writeReplicaExtras(db,input,extras as Record<string,unknown>|undefined);context.authorize();
+  };
+  return {authorize:context.authorize,conflictState:context.conflictState,authorizeKey:(input:string)=>{check(input);},canUpload:()=>context.canUploadProject(projectId),mergesConcurrent:merges,
+    read(input:string){
+      const sections=sectionsOf(check(input)),facts=readFacts(sections);definition.validate?.(facts);validateLinked(facts);
+      const extras=readReplicaExtras(db,input) as ProjectSectionsExtras|undefined;
+      // A record that is gone is a deletion, whatever another version once kept beside it; the project's one copy may be that alone.
+      if((!extras||definition.per_record)&&!Object.values(facts).some(part=>Object.values(part).some(rows=>rows.length)))return null;
+      const history=journal?.read();return withProjectSectionsExtras({...PROJECT_SECTIONS_INLINE_ENCODING,spaceId:context.spaceId,project:{id:projectId,title:context.project(projectId).title},
+        facts:(history?mapReplicaSequences(facts,fields,history.encode):facts) as Record<string,ProjectReplicaRows>,...(history?{journal:history.value}:{})},parts,extras);
     },
+    readReceived(input:string,value:unknown){check(input);if(value===null)return null;const {copy,extras}=received(value);return withProjectSectionsExtras(copy,parts,extras);},
+    apply:(input:string,value:unknown)=>apply(input,value,false),
+    ...(merges?{replace:(input:string,value:unknown)=>apply(input,value,true),restore:(input:string,value:unknown)=>apply(input,value,true)}:{}),
   };
 }
 export function createPluginSectionsBinding(port:Port,collectionId:string,definition:SyncSectionsDefinition,adapter:Adapter):PluginSyncBinding{
@@ -183,7 +210,7 @@ export function createPluginSectionsBinding(port:Port,collectionId:string,defini
   };
   const authority=()=>{port.assertActive();grants();const context=pluginSyncAuthority(port.home,identity);context.authorize();return context;};
   const authorize=()=>{authority();grants();};
-  const codec=()=>{const context=authority();return definition.journal?createProjectChunkedContent(context.spaceId,key=>{const value:unknown=JSON.parse(key);if(!Array.isArray(value)||value.length!==3||value[1]!==definition.kind||value[0]!==value[2]||typeof value[0]!=='string')throw replicaError('replica_key_invalid');return value[0];},authorize):createProjectEvidenceContent(port.home,parts,definition.kind,context.spaceId,authorize);};
+  const codec=()=>{const context=authority();return definition.journal?createProjectChunkedContent(context.spaceId,key=>{const value:unknown=JSON.parse(key);if(!Array.isArray(value)||value.length!==3||value[1]!==definition.kind||value[0]!==value[2]||typeof value[0]!=='string')throw replicaError('replica_key_invalid');return value[0];},authorize):createProjectEvidenceContent(port.home,parts,definition.kind,context.spaceId,authorize,definition.per_record===true);};
   return {collection_id:collectionId,replica:adapter(collectionId,(db,context)=>{
     const check=context.authorize;const guarded={...context,authorize(){grants();check();grants();}};
     guarded.authorize();
@@ -373,15 +400,21 @@ function sweepLibrary(home: string, partitionId: string, pluginId: string, space
   const file = assertOwnPartitionFile(home, partitionId, scope.assertOwnPath(scope.libraryPath()));
   if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return;
   const reader = openHomeSqliteFile(file, { readOnly: true, waitForLock: true });
-  let due: string[];
-  try { due = readDatabaseSpace(reader)?.spaceId === spaceId ? dueLocalDeletions(reader as unknown as ReplicaDatabase, now) : []; }
+  let due: string[] = [], crowded: string[] = [];
+  try {
+    if (readDatabaseSpace(reader)?.spaceId === spaceId) {
+      due = dueLocalDeletions(reader as unknown as ReplicaDatabase, now);
+      crowded = crowdedChangeJournals(reader as unknown as ReplicaDatabase);
+    }
+  }
   finally { reader.close(); }
-  if (!due.length) return;
+  if (!due.length && !crowded.length) return;
   const db = openHomeSqliteFile(file, { waitForLock: true });
   try {
     db.exec("BEGIN IMMEDIATE");
     try {
       for (const namespace of due) sweepLocalDeletions(db as unknown as ReplicaDatabase, namespace, now);
+      for (const namespace of crowded) clearSupersededMarks(db as unknown as ReplicaDatabase, namespace);
       check();
       db.exec("COMMIT");
     } catch (error) { rollbackPreservingError(error, () => db.exec("ROLLBACK")); throw error; }
@@ -534,6 +567,7 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncLibrar
       next: options => call(a => a.next(options)), acknowledge: (key, operation, revision) => call(a => a.acknowledge(key, operation, revision)),
       receive: (event, options) => call(a => a.receive(event, options), true), cursor: () => call(a => a.cursor()), counts: () => call(a => a.counts()),
       conflicts: visible, resolve: (key, choice, revision, state) => call(a => a.resolve(key, choice, revision, state), true),
+      uploadMark: key => call(a => a.uploadMark?.(key) ?? 0), renewUpload: (key, mark) => call(a => a.renewUpload?.(key, mark) ?? false),
       retryWaiting: () => call(a => a.retryWaiting!(), true), hasProjectChanges: project => call(a => a.hasProjectChanges!(project)),
       inspectConflict: key => call(a => a.inspectConflict!(key)), recoveries: () => call(a => a.recoveries!()),
       inspectRecovery: id => call(a => a.inspectRecovery!(id)), restoreRecovery: (id, choice, revision) => call(a => a.restoreRecovery!(id, choice, revision), true),

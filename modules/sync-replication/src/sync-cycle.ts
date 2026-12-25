@@ -91,12 +91,16 @@ export function syncItemFailures(home: string, authorize: () => void, protection
       pin(namespace);
       return db(c => c.prepare("SELECT key,event FROM sync_failures WHERE namespace=? AND direction='download' AND automatic=1 AND (? OR next_retry_at<=?) ORDER BY revision LIMIT 20").all(namespace, dependencyChanged ? 1 : 0, Date.now()).map(row => serialization.read(row.event, binding(namespace, String(row.key)), 'deferred_event') as SyncEvent));
     },
-    save(namespace: string, key: string, direction: 'upload' | 'download', error: unknown, event?: SyncEvent, automatic = false) {
+    /** Uploads the service or their owner refused, with the change each one covered (`revision` of an upload row). */
+    refused: (namespace: string) => db(c => c.prepare("SELECT key,revision FROM sync_failures WHERE namespace=? AND direction='upload'").all(namespace)
+      .map(row => ({ key: String(row.key), mark: Number(row.revision) }))),
+    refuse(namespace: string, key: string, error: unknown, mark: number) { this.save(namespace, key, 'upload', error, undefined, false, mark); },
+    save(namespace: string, key: string, direction: 'upload' | 'download', error: unknown, event?: SyncEvent, automatic = false, mark = 0) {
       pin(namespace);
       db(c => {
         homeTransaction(c, () => {
           const reason = protection ? 'sync.asset_unavailable' : syncFailureCode(error, 'sync.asset_invalid');
-          const revision = event?.revision ?? 0;
+          const revision = event?.revision ?? mark;
           const delaysRetry = automatic && !(error instanceof ActionError && (error.details?.sync_resume === true || error.details?.sync_waiting === true));
           const previous = delaysRetry ? c.prepare('SELECT attempts FROM sync_failures WHERE namespace=? AND key=? AND direction=? AND revision=? AND automatic=1').get(namespace, key, direction, revision) : undefined;
           const attempts = delaysRetry ? Math.min(Number(previous?.attempts ?? 0) + 1, RETRY_DELAYS.length) : 0;
@@ -111,7 +115,7 @@ export function syncItemFailures(home: string, authorize: () => void, protection
       db(c => {
         homeTransaction(c, () => {
           advance(c, namespace, event.revision);
-          c.prepare('DELETE FROM sync_failures WHERE namespace=? AND key=? AND revision<=?').run(namespace, event.key, event.revision);
+          c.prepare("DELETE FROM sync_failures WHERE namespace=? AND key=? AND (direction='upload' OR revision<=?)").run(namespace, event.key, event.revision);
           authorize();
         }, 'Sync');
       });
@@ -147,6 +151,17 @@ export function isPermanentItemFailure(error: unknown): boolean {
 /** Only an owner's explicit availability refusal, not arbitrary transport/network failures. */
 export function isTemporaryOwnerFailure(error: unknown): boolean {
   return errorKind(error) === 'unavailable';
+}
+
+/** Which change a refused upload covered. An owner that can no longer say (its project is gone) leaves the item to the person's retry. */
+export function uploadMark(registration: SyncRegistration, key: string, check: () => void): number {
+  try { return registration.withReplica(r => r.uploadMark?.(key) ?? 0); }
+  catch { check(); return 0; }
+}
+/** Whether the person changed a refused item again; its refused copy is then let go. */
+function changedSince(registration: SyncRegistration, key: string, mark: number, check: () => void): boolean {
+  try { return registration.withReplica(r => r.renewUpload?.(key, mark) ?? false); }
+  catch { check(); return false; }
 }
 
 type ChangePage = { events: SyncEvent[]; more: boolean };
@@ -450,6 +465,8 @@ async function syncCollection(ctx: CycleContext, registration: SyncRegistration)
     const preparation = ctx.readOnly ? [] : await registration.prepareUploads?.() ?? [];
     check();
     for (const failed of preparation) { transientKeys.add(failed.key); problems.push(syncProblem(failed.error, 'sync.export_unavailable', registration.title, namespace)); }
+    // A refused item the person has changed since goes out again by itself, as it is now; one not changed waits for them.
+    if (!ctx.readOnly) for (const { key, mark } of itemFailures.refused(namespace)) if (changedSince(registration, key, mark, check)) itemFailures.clear(namespace, key, 'upload');
     let drained = false, awaited = false, prefetched: WriteReceipt['followup'];
     let pulls = 40, pushes = ctx.readOnly ? 0 : 40, first = true, more = false, singleWrites = false;
     const { reconcileRejectedUpload, nextConflictedUpload } = registration;
@@ -494,7 +511,7 @@ async function syncCollection(ctx: CycleContext, registration: SyncRegistration)
       check();
       if (isTransportBackoff(error)) throw error;
       if (isSyncQuotaError(error)) { ctx.quotaFull = true; return; }
-      if (isPermanentItemFailure(error)) { itemFailures.save(namespace, key, 'upload', error); return; }
+      if (isPermanentItemFailure(error)) { itemFailures.refuse(namespace, key, error, uploadMark(registration, key, check)); return; }
       if (itemFailureKey(error) !== key && !isTemporaryOwnerFailure(error)) throw error;
       transientKeys.add(key);
       problems.push(syncProblem(error, 'sync.asset_unavailable', registration.title, namespace));

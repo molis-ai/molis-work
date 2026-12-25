@@ -347,21 +347,66 @@ function validateFeedReplica(rows: ProjectReplicaRows): void {
   }
 }
 
+/** A message is one record: with the signal it came from when it has one, so both keep the same key as the pull that brought them. */
+const OF_ITEM = { table: "feed_items", column: "item_id", key: "item_id" };
+/** What the person did with a message; the other events only say it was fetched or looked at. */
+const DECIDED = new Set(["saved", "promoted", "archived", "inbox", "restored"].map(type => `feed_item.${type}`));
+const DECISION_COLUMNS = ["disposition", "ignored_from", "ignored_attention_json"] as const;
+const text = (value: unknown) => String(value ?? "");
+const earliest = (...values: ProjectReplicaRow[string][]) => values.filter(value => value !== null).sort()[0] ?? null;
+
+/**
+ * One message changed on two devices before either heard of the other. Each one's events say what it did that the other has not seen: both
+ * pulled it, or one read it while the other saved it, and nothing is lost by joining them. Where both decided and not alike, the person
+ * chooses. Neither side is "mine" in here: the two devices have to come to the same rows.
+ */
+function mergeFeedRecord(a: ProjectReplicaRows, b: ProjectReplicaRows): ProjectReplicaRows | null {
+  const left = a.feed_items![0], right = b.feed_items![0];
+  if (!left || !right) return left ? a : b;
+  if (left.item_id !== right.item_id) return null;
+  const eventsOf = (rows: ProjectReplicaRows) => new Map(rows.feed_item_events!.map(row => [row.event_id, row]));
+  const [seenA, seenB] = [eventsOf(a), eventsOf(b)];
+  const decided = (events: typeof seenA, other: typeof seenA) => [...events.values()].some(row => !other.has(row.event_id) && DECIDED.has(text(row.type)));
+  const alike = DECISION_COLUMNS.every(column => left[column] === right[column]), byA = decided(seenA, seenB), byB = decided(seenB, seenA);
+  if (!alike && byA === byB) return null;
+  const decision = byA ? left : right;
+  // The words are the latest fetched: the newer signal revision, then the later import or update.
+  const fetched = (row: ProjectReplicaRow, events: typeof seenA) => [text(Number(row.signal_revision ?? 0)).padStart(16, "0"),
+    text([...events.values()].filter(event => event.type === "feed_item.updated" || event.type === "feed_item.created").map(event => event.at).sort().at(-1)),
+    JSON.stringify(ITEM_COLUMNS.map(column => row[column]))].join("\u0000");
+  const latest = fetched(left, seenA) >= fetched(right, seenB) ? a : b, words = latest.feed_items![0]!;
+  const item: ProjectReplicaRow = { ...words, ...Object.fromEntries(DECISION_COLUMNS.map(column => [column, decision[column]!])),
+    read_at: earliest(left.read_at!, right.read_at!), revision: Math.max(Number(left.revision), Number(right.revision)),
+    imported_at: earliest(left.imported_at!, right.imported_at!), updated_at: [text(left.updated_at), text(right.updated_at)].sort()[1]! };
+  const materials = new Map<unknown, ProjectReplicaRow>();
+  for (const row of [...a.feed_materials!, ...b.feed_materials!]) {
+    const held = materials.get(row.material_id);
+    if (!held) { materials.set(row.material_id, row); continue; }
+    const [older, newer] = [held, row].sort((x, y) => text(x.updated_at).localeCompare(text(y.updated_at)) || JSON.stringify(x).localeCompare(JSON.stringify(y))) as [ProjectReplicaRow, ProjectReplicaRow];
+    // As when a pull refreshes it: an original that was kept once stays.
+    materials.set(row.material_id, newer.content_available === 1 || older.content_available !== 1 ? newer : { ...newer, content_available: 1, content_ref: older.content_ref! });
+  }
+  const created = [...seenA.values(), ...seenB.values()].filter(row => row.type === "feed_item.created").sort((x, y) => text(x.at).localeCompare(text(y.at)) || text(x.event_id).localeCompare(text(y.event_id)))[0];
+  const events = [...new Map([...seenA, ...seenB]).values()].filter(row => row.type !== "feed_item.created" || row.event_id === created!.event_id);
+  return { feed_items: [item], feed_materials: [...materials.values()], feed_attachments: latest.feed_attachments!, feed_item_events: events };
+}
+
 /** Only saved messages/materials/dispositions and fixed history. */
 export function feedContentReplicationDefinition(): ProjectReplicaDefinition {
   return {
     id: FEED_CONTENT_REPLICA_ID,
     assetKind: "project_feed",
     tables: [
-      { name: "feed_items", columns: ITEM_COLUMNS, keys: ["item_id"] },
-      { name: "feed_materials", columns: MATERIAL_COLUMNS, keys: ["material_id"] },
-      { name: "feed_attachments", columns: ATTACHMENT_COLUMNS, keys: ["item_id", "attachment_id"] },
-      { name: "feed_item_events", columns: "event_id item_id type payload_json at".split(" "), keys: ["event_id"] },
+      { name: "feed_items", columns: ITEM_COLUMNS, keys: ["item_id"], record: ["signal_id", "item_id"] },
+      { name: "feed_materials", columns: MATERIAL_COLUMNS, keys: ["material_id"], parent: OF_ITEM },
+      { name: "feed_attachments", columns: ATTACHMENT_COLUMNS, keys: ["item_id", "attachment_id"], parent: OF_ITEM },
+      { name: "feed_item_events", columns: "event_id item_id type payload_json at".split(" "), keys: ["event_id"], parent: OF_ITEM },
     ],
     journalTypes: [],
     receiptOperations: [],
     sequenceFields: [],
     validate: validateFeedReplica,
+    merge: mergeFeedRecord,
     contentRefs(rows) {
       return [...new Set(rows.feed_materials!.flatMap(r => typeof r.content_ref === "string" && REPLICA_EVIDENCE.test(r.content_ref) ? [r.content_ref] : []))].sort();
     },

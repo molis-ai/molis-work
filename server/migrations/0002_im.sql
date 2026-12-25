@@ -23,7 +23,7 @@ CREATE TABLE im_threads (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
-CREATE INDEX ix_im_threads_room_updated ON im_threads(room_id, updated_at DESC, id DESC);
+CREATE INDEX ix_im_threads_room_created ON im_threads(room_id, created_at DESC, id DESC);
 
 CREATE TABLE im_messages (
   sequence INTEGER PRIMARY KEY AUTOINCREMENT,

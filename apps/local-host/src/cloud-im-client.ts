@@ -63,6 +63,8 @@ export interface CloudThread {
 export interface Snapshot {
   room: CloudRoom;
   threads: CloudThread[];
+  /** Where the older topics start; null when these are all. */
+  nextThread: string | null;
   messages: CloudMessage[];
   reads: { target: string; sequence: number }[];
 }
@@ -423,11 +425,17 @@ export class CloudImClient {
       }, undefined, undefined, false, tenant))!.projectId;
     const room = (await this.request<CloudRoom>("/v1/im/rooms/ensure", { tenantId: tenant, projectId: shared }, undefined, undefined, false, tenant))!;
     const snapshot = (await this.request<Snapshot>("/v1/im/rooms/" + room.id + "/bootstrap", undefined, undefined, undefined, false, tenant))!;
+    const threads = [...snapshot.threads];
+    for (let next = snapshot.nextThread; next;) {
+      const page = (await this.request<Pick<Snapshot, "threads" | "nextThread">>("/v1/im/rooms/" + room.id + "/threads?" + new URLSearchParams({ before: next }), undefined, undefined, undefined, false, tenant))!;
+      threads.push(...page.threads);
+      next = page.nextThread;
+    }
     if (epoch !== this.tenantEpochs.get(tenant) || room.tenantId !== tenant || room.projectId !== shared || snapshot.room.id !== room.id)
       throw cloudImFailure(403);
     this.cache(c => {
       c.bind(project, room);
-      c.save(room.id, snapshot.messages, snapshot.threads, snapshot.room.lastSequence);
+      c.save(room.id, snapshot.messages, threads, snapshot.room.lastSequence);
       for (const row of snapshot.reads) c.read(room.id, row.target, row.sequence);
     });
     this.notifyChanged();

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { IncomingMessage, ServerResponse } from "node:http";
+import { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -9,6 +11,7 @@ import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-c
 import type { BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { TeamSpaceStatus } from "@molis-ai/molis-work-contracts/platform/storage";
 import { WORKFLOWS_PLUGIN_ID, workflowsActions } from "@molis-ai/molis-work-plugin-workflows";
+import { shellCardRequest, shellPageRead, WebSessions } from "@molis-ai/molis-work-host-base";
 import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
 import { invokeProjectReviewManagement } from "../apps/local-host/dist/project-review-entry.js";
 import { bindTeamAi } from "../apps/local-host/dist/team-ai.js";
@@ -172,4 +175,21 @@ test("S-acceptance-person-decides B-1: signing out of the page or changing the a
   const person = await s.f.host.localPersonContext(s.project.reference);
   const { views } = await s.f.host.actionClient(s.project.reference).invoke(person, { capability_id: acceptanceActions.read.capability_id, provider_id: ACCEPTANCE_PROVIDER_ID } as never, { subjects: [subject] } as never) as AcceptanceReadResult;
   assert.deepEqual(views[0]!.requirements.map(item => item.person), ["pending", "pending"]);
+});
+
+test("S-acceptance-person-decides B-1: the workbench page's own request and its card over a plugin page are told apart; neither passes for the other, nor does a plugin's page, another site or a request without the page's proof", t => {
+  const origin = "http://127.0.0.1:4000", sessions = new WebSessions("home"), control = "control";
+  t.after(() => sessions.close());
+  const bound = (headers: Record<string, string>, method = "GET", response?: ServerResponse) => {
+    const request = Object.assign(new IncomingMessage(new Socket()), { method, url: "/", headers: { host: "127.0.0.1:4000", ...headers } });
+    sessions.bind(request, control, response);
+    return request;
+  };
+  const response = new ServerResponse(new IncomingMessage(new Socket())), opened = bound({}, "GET", response);
+  const page = { cookie: String(response.getHeader("set-cookie")).split(";")[0]!, "x-molis-work-page-session": sessions.pageToken(opened), origin };
+  const passes = (headers: Record<string, string>) => { const request = bound(headers, "POST"); return [shellPageRead(request, origin), shellCardRequest(request, origin)]; };
+  assert.deepEqual(passes(page), [true, false]);
+  assert.deepEqual(passes({ ...page, "x-molis-context-page": "p" }), [false, true]);
+  const refused: Record<string, string>[] = [{ "x-molis-plugin-page": "p" }, { "x-molis-home-page": "p" }, { origin: "http://127.0.0.1:5000" }, { "sec-fetch-site": "cross-site" }, { "x-molis-work-page-session": "another" }];
+  for (const more of refused) for (const card of [{}, { "x-molis-context-page": "p" }]) assert.deepEqual(passes({ ...page, ...card, ...more }), [false, false], JSON.stringify({ ...card, ...more }));
 });

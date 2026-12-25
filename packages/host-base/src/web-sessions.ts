@@ -317,7 +317,7 @@ export function revokeWebSession(request: IncomingMessage): void { requestSessio
 
 export function withWebSessionRequest<T>(request: IncomingMessage, operation: () => T): T { return currentRequest.run(request, operation); }
 
-/** The request being served now; none in work the host started by itself. */
+/** The request being served now, also for what it set going and did not take out of it (`outsideWebSessionRequest`). */
 export function currentWebRequest(): IncomingMessage | undefined { return currentRequest.getStore(); }
 
 /** Leave any inherited HTTP request's web session when starting host-owned background work (search/knowledge refresh). */

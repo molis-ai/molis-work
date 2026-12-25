@@ -30,6 +30,7 @@ import type { PersonalAccountLease } from "./personal-auth.js";
 import type { MolisWorkProjectCatalog, MolisWorkProjectCatalogOptions } from "./project-catalog.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import type { HostPersonEntry, HostProjects } from "./project-host-ports.js";
+import { homeBrowser } from "./fixed-browser.js";
 import { createLocalWebAssets } from "./web-assets.js";
 import { LOCAL_PAGE_CSP } from "./web-http.js";
 import type { WebLocale } from "./web-locale.js";
@@ -198,7 +199,7 @@ export function createWebStorageResources(options: {
     });
   }, localHost, cloud, Boolean(teamId), options.accountName && { name: options.accountName, own: space?.kind === "personal" });
   resources.push(["discussion", () => im.close()]);
-  const browserHost = lazyBrowserHost(home, options.listening);
+  const browserHost = lazyBrowserHost(home, options.listening, () => homeBrowser(home));
   resources.push(["browser", () => browserHost.current()?.close()]);
   const sites = new BrowserSiteDecisions(home), drivers = new Map<string, HostSurfaceDriver>();
   const computer = installComputerDesk(localHost, home, periodic, homeShelf(localHost), options.endComputerRound);

@@ -14,11 +14,11 @@ import { createServer } from "node:http";
 import { runInNewContext } from "node:vm";
 import {
   assertCodeRoots, closePluginStudioSandbox, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
-  handlePluginStudioSandboxPreviewHttp, pluginStudioAgentPort, pluginStudioSandboxFor, stageStudioBuild, STUDIO_SANDBOX_DIRECTORY, studioSandboxLibraryScope,
+  handlePluginStudioSandboxPreviewHttp, pluginStudioSandboxFor, stageStudioBuild, STUDIO_SANDBOX_DIRECTORY, studioSandboxLibraryScope,
 } from "@molis-ai/molis-work-app-local-host";
 import { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, renderStudioSandboxPreviewSrcdoc, StudioDrafts, StudioSettingsStore, type StudioSandboxCall, type StudioSandboxPreview, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { simulatedPrincipal } from "./fixtures/principals.js";
-import { studioProbeRuntime } from "./fixtures/studio-probe-runtime.js";
+import { registerEmptySkillCatalog, studioProbeRounds, studioProbeRuntime } from "./fixtures/studio-probe-runtime.js";
 
 registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
 
@@ -74,13 +74,14 @@ test("S-studio-sandbox-contained: a builder round may call only the Studio's own
   const partition = () => join(realpathSync(home), "projects", "personal");
   const { host, starts } = studioProbeRuntime(home);
   const service = new ActionService();
-  service.registerProvider(pluginStudioActionProvider(home, partition, { agent: () => pluginStudioAgentPort({
-    homeDirectory: home, agentHost: host, ready: async () => {}, homeActionClient: () => service, lifecycle: () => "running" }) }));
+  const rounds = studioProbeRounds(home, host, () => service);
+  service.registerProvider(pluginStudioActionProvider(home, partition, { agent: () => rounds }));
+  registerEmptySkillCatalog(service);
   const drafts = new StudioDrafts(home, partition);
   const own = await drafts.create("Own"), theirs = await drafts.create("Another");
   await service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.session.send" }, { build_uuid: own.build_uuid, text: "Start" });
-  const { client, tools } = starts[0]!.role!.actions!;
-  assert.ok(tools.every(view => view.provider.provider_id === PLUGIN_STUDIO_PROVIDER_ID && view.capability_id !== "plugin_builder.drafts.delete"));
+  const { client } = starts[0]!.role!.action_gateway!;
+  assert.ok((await client.discover()).every(view => (view.provider.provider_id === PLUGIN_STUDIO_PROVIDER_ID || view.provider.provider_id === "system.skills") && view.capability_id !== "plugin_builder.drafts.delete"));
   const build = { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.build" };
   await assert.rejects(client.invoke(build, { build_uuid: theirs.build_uuid }), { code: "plugin_builder.draft_missing", text_key: "workbench.plugin-studio.error.round-draft" });
   assert.equal(existsSync(drafts.folders(theirs.build_uuid).build), false, "the other draft was not built");
@@ -214,7 +215,7 @@ test("S-studio-sandbox-contained: sandbox_preview guards client.mjs (C-01), isol
     assert.deepEqual((await invoked.json() as StudioSandboxCall).output, { echoed: "hello-sandbox" });
 
     // C-09: reset immediately revokes preview_url, client_url, and invoke (all 404).
-    await sandbox.reset(draft.build_uuid);
+    await sandbox.reset({ build_uuid: draft.build_uuid });
     assert.equal((await fetch(origin + preview.preview_url)).status, 404, "C-09: preview page 404 immediately after reset");
     assert.equal((await fetch(origin + preview.client_url, { headers: { origin: "null", "sec-fetch-dest": "script" } })).status, 404, "C-09: client.mjs 404 immediately after reset");
     const expired = await fetch(origin + invokePath, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ capability_id: "probe.echo", input: {} }) });

@@ -1,0 +1,339 @@
+import { createHash } from "node:crypto";
+import { realpathSync } from "node:fs";
+import { characterIdOf, type CharacterChoiceRef, type CharacterRoleCatalog, type PluginCharacterRef } from "@molis-ai/molis-work-contracts/modules/characters";
+import { type ActionCallContext, ActionError, type ActionReference, type ActionView, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { roleDisplayKeys } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { type AgentActionClient, type AgentFrozenCharacter, type AgentRunControl, type AgentSessionOwner, type AgentSessionRef, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
+import { currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
+import {
+  builderManifest, PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_MEMBER_AGENT, PLUGIN_STUDIO_PROMPTS, PLUGIN_STUDIO_PROVIDER_ID, PLUGIN_STUDIO_ROLE_ID, PLUGIN_STUDIO_STANDARDS,
+  STUDIO_LEAD, STUDIO_MEMBERS, type StudioAgentPort, type StudioCall, type StudioDraftWork, studioDraftInstallId, studioErrors, studioMember, type StudioMember, type StudioRound, type StudioSandboxRef,
+  type StudioSpeaker, studioStandardsText,
+} from "@molis-ai/molis-work-plugin-studio";
+import { type AgentHost, type AgentRoundCalls, type AgentStartAuthority, type DispatchConversation, type DispatchSlots, goOn, PluginDispatches, PROLOGUE_RUNTIME_ID } from "@molis-ai/molis-work-service-agent-host";
+import { repeatingFailure } from "@molis-ai/molis-work-host-base";
+import { homePrompts } from "../agent-definitions/instructions.js";
+import { type AgentContinuationStarts, roundRoleSkills } from "../agent-continuation-starts.js";
+import type { HostActionClient } from "../local-host-project-line.js";
+import { tellPart } from "../notifications/parts.js";
+import { modelRoundLocale, replyLanguage } from "../product-home.js";
+import { platformSurfaceText } from "../ui-text-provider.js";
+import { isWebLocale } from "../web-locale.js";
+
+/** What the Studio's rounds need of the Host they run in. */
+export interface PluginStudioAgentPorts {
+  readonly homeDirectory: string;
+  readonly agentHost: AgentHost;
+  /** Starts the Agent runtime when it has not started yet. */
+  ready(): Promise<void>;
+  homeActionClient(): HostActionClient;
+  lifecycle(): string;
+  /** The Home's one budget of what runs at once, and the person's limits on what a part is handed. */
+  readonly hands: { slots(): DispatchSlots; limits(): { materials: number; followUps: number } };
+  readonly continuations: Pick<AgentContinuationStarts, "serve">;
+  /** A member's part is over: what its conversation kept running (its sandbox) goes. */
+  memberOver(sandbox: StudioSandboxRef): Promise<void>;
+}
+
+/** One draft whose team may work now: bound by a message or by going on with it, never by starting the Home (S-studio-sandbox-contained). */
+interface Bound {
+  readonly draft: StudioDraftWork;
+  readonly owner: AgentSessionOwner;
+  /** Aborted first when the draft is deleted: from then on nothing of its team may do anything. */
+  readonly revoked: AbortController;
+  /** Aborted last: its hand-outs and continuations are served no more. */
+  readonly over: AbortController;
+  dispatches?: PluginDispatches;
+  session_id: string | null;
+  /** The language of the person's latest message, which the team answers in. */
+  locale: string | null;
+  /** Members whose end is being waited for, by their conversation. */
+  readonly watched: Map<string, () => void>;
+}
+
+/** A round of a draft: whose it is and what opened it. */
+interface Opened { readonly member?: { readonly role: StudioMember; readonly session_id: string }; readonly words?: string; readonly person?: boolean; readonly call?: StudioCall }
+
+const failing = repeatingFailure("plugin-studio", "dispatch_failed"), clearing = repeatingFailure("plugin-studio", "member_sandbox_not_cleared");
+const closed = () => new ActionError("actions.host_closed", "Studio agent host closed", { text_key: "common.error.unavailable" });
+const gone = (build_uuid: string) => studioErrors.draft_missing("The draft was deleted", { key: "workbench.plugin-studio.error.draft-missing" }, { build_uuid });
+const refOf = ({ role_id }: StudioMember): PluginCharacterRef => ({ kind: "plugin", plugin_id: PLUGIN_STUDIO_AGENT_OWNER, role_id });
+const memberOf = (part: Pick<DispatchConversation, "role">): StudioMember | undefined => STUDIO_MEMBERS.find(member => characterIdOf(refOf(member)) === part.role?.character_id);
+const OVER: ReadonlySet<string> = new Set(["completed", "failed", "stopped", "cancelled"]);
+const SKILL_READS: ReadonlySet<string> = new Set([skillCatalogActions.list, skillCatalogActions.readBodies, skillCatalogActions.readResource].map(action => action.capability_id));
+
+/** A member's name as the person reads it: the Studio's own words. */
+function memberTitle({ role_id, name }: StudioMember, locale: string | null): string {
+  const reader = platformSurfaceText(builderManifest);
+  if (!reader) return name;
+  const key = roleDisplayKeys(reader.textOwner.prefix, role_id).name;
+  const said = (locale ? reader.pack(locale)?.messages[key] : undefined) ?? reader.pack(reader.default)?.messages[key];
+  return typeof said === "string" ? said : name;
+}
+
+/**
+ * The Studio's conversations on the Home's Agent Host. The platform's own hand-outs, waits and continuations carry them; what is the
+ * Studio's is who the members are, that each draft stands alone, and that nothing of a draft runs until the person comes back to it.
+ */
+export class PluginStudioRounds implements StudioAgentPort {
+  readonly #bound = new Map<string, Bound>();
+  readonly #speakers = new Map<string, StudioSpeaker>();
+
+  constructor(private readonly ports: PluginStudioAgentPorts) {}
+
+  async send(round: StudioRound) {
+    await this.ports.ready();
+    const bound = this.#bind(round.draft, round.session_id);
+    bound.locale = round.locale;
+    const authority = this.#authority(bound, { words: round.task, person: round.person, call: round });
+    const session = await this.#session(bound, authority);
+    const said = authority.original_input && { input_id: authority.original_input.input_id, text: round.task, written_by: "person" as const, occurred_at: authority.original_input.occurred_at };
+    const { ref } = await this.ports.agentHost.start(PROLOGUE_RUNTIME_ID, { ...this.#request(bound, session, round.task), ...(said ? { original_input: said } : {}) }, authority);
+    return { session_id: session.session_id, run_id: ref.run_id };
+  }
+
+  async resume(draft: StudioDraftWork, session_id: string, call: StudioCall) {
+    await this.ports.ready();
+    const bound = this.#bind(draft, session_id), adapter = this.ports.agentHost.adapter(PROLOGUE_RUNTIME_ID);
+    bound.locale = call.locale;
+    const session = { runtime_id: PROLOGUE_RUNTIME_ID, session_id }, { latest_run: last, recovery } = await adapter.readSession(session);
+    // One still under way, or one that finished, goes on by itself as far as anything of it is left; an outcome nobody knows is the person's to check.
+    if (recovery || !last || !isTerminalAgentPhase(last.phase) || last.phase === "completed") return { session_id, run_id: null };
+    const handouts = adapter.collaboration?.boards?.handouts;
+    await handouts?.load(session_id);
+    // It works on the message that opened it: the round that was cut off may have been one the team went on with.
+    const words = handouts?.session(session_id)?.rounds.filter(({ given }) => given).at(-1)?.given?.text;
+    if (!words) return { session_id, run_id: null };
+    const { ref } = await this.ports.agentHost.start(PROLOGUE_RUNTIME_ID, { ...this.#request(bound, session, words), continued_from: last.ref, resume: "from-stop" },
+      this.#authority(bound, { words, call }));
+    return { session_id, run_id: ref.run_id };
+  }
+
+  async read(session_id: string) {
+    await this.ports.ready();
+    return this.ports.agentHost.adapter(PROLOGUE_RUNTIME_ID).readSession({ runtime_id: PROLOGUE_RUNTIME_ID, session_id });
+  }
+
+  async control(run: { session_id: string; run_id: string }, control: AgentRunControl, call: Pick<StudioCall, "beforeEffect" | "signal"> = {}) {
+    await this.ports.ready();
+    const adapter = this.ports.agentHost.adapter(PROLOGUE_RUNTIME_ID);
+    // The same guards as the Agent Host's own run control (`agent.run.control`): the caller's check right before the runtime acts, and a
+    // model switch only on a runtime that can make it under the original call's authority.
+    if (control.kind === "switch-model" && !adapter.withEffect) throw studioErrors.agent_unavailable("Runtime cannot switch models under the original call authority", { key: "workbench.agent-host.error.switch-unavailable" });
+    call.signal?.throwIfAborted();
+    await call.beforeEffect?.();
+    if (this.ports.lifecycle() !== "running") throw closed();
+    if (control.kind === "switch-model" && call.beforeEffect) {
+      await adapter.withEffect!({ beforeEffect: call.beforeEffect, assert_current: () => { call.signal?.throwIfAborted(); } }, () => adapter.control(run, control));
+    } else await adapter.control(run, control);
+  }
+
+  speaker(session: string | undefined): StudioSpeaker | undefined { return session === undefined ? undefined : this.#speakers.get(session); }
+
+  async setGoal(session_id: string, description: string): Promise<void> {
+    const { conversation } = this.ports.agentHost.adapter(PROLOGUE_RUNTIME_ID);
+    if (!conversation) throw studioErrors.agent_unavailable("Runtime keeps no conversation goals", { key: "common.error.unavailable" });
+    await conversation.setGoal({ runtime_id: PROLOGUE_RUNTIME_ID, session_id }, { description });
+  }
+
+  async end(buildUuid: string, sessionId: string | null): Promise<void> {
+    const bound = this.#bound.get(buildUuid), session = sessionId ?? bound?.session_id;
+    bound?.revoked.abort();
+    this.#bound.delete(buildUuid);
+    for (const [id, speaker] of this.#speakers) if (speaker.build_uuid === buildUuid) this.#speakers.delete(id);
+    for (const off of bound?.watched.values() ?? []) off();
+    try {
+      if (!session) return;
+      await this.ports.ready();
+      const adapter = this.ports.agentHost.adapter(PROLOGUE_RUNTIME_ID), handouts = adapter.collaboration?.boards?.handouts;
+      // Archiving ends a conversation first: its round stops and its unfinished work is cancelled. The one that hands work out goes first,
+      // so what is read after it is all there is.
+      const away = async (session_id: string) => {
+        const ref = { runtime_id: PROLOGUE_RUNTIME_ID, session_id };
+        if (adapter.sessionLifecycle) { await adapter.sessionLifecycle.archive(ref); return; }
+        const { latest_run } = await adapter.readSession(ref);
+        if (latest_run) await adapter.control(latest_run.ref, { kind: "cancel" }).catch(() => undefined);
+      };
+      await away(session);
+      await handouts?.load(session);
+      for (const { part_id } of handouts?.of(session) ?? []) await away(part_id).catch(error => { failing.failed(part_id, error); });
+    } finally { bound?.over.abort(); }
+  }
+
+  /** A draft's folder is still one its team works in: what a command, a helper or a wait of theirs that goes on is held to (`hostConditionChecks`). */
+  holdFolder(directory: string) {
+    const bound = [...this.#bound.values()].find(({ draft }) => draft.directory === directory);
+    if (!bound) return undefined;
+    const assertCurrent = () => {
+      this.#assertActive(bound);
+      if (realpathSync.native(directory) !== directory) throw gone(bound.draft.build_uuid);
+    };
+    try { assertCurrent(); } catch { return undefined; }
+    return { identity: bound.owner.install_id, assertCurrent, beforeEffect: async () => { assertCurrent(); } };
+  }
+
+  #assertActive({ draft, revoked }: Pick<Bound, "draft" | "revoked">): void {
+    if (this.ports.lifecycle() !== "running") throw closed();
+    if (revoked.signal.aborted || !draft.exists()) throw gone(draft.build_uuid);
+  }
+
+  /** From here on what the draft's team has waiting goes on by itself. Asked again, it is the same one. */
+  #bind(draft: StudioDraftWork, session_id: string | null): Bound {
+    const known = this.#bound.get(draft.build_uuid);
+    if (known) { known.session_id ??= session_id; return known; }
+    const { agentHost, hands, continuations, homeDirectory } = this.ports;
+    const owner = { project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: PLUGIN_STUDIO_AGENT_OWNER, install_id: studioDraftInstallId(draft.build_uuid), actor_id: LOCAL_PERSON_ACTOR_ID };
+    const bound: Bound = { draft, owner, revoked: new AbortController(), over: new AbortController(), session_id, locale: null, watched: new Map() };
+    this.#bound.set(draft.build_uuid, bound);
+    // A runtime that keeps no task graph has nothing to hand out on: the creation assistant works alone there.
+    if (!agentHost.adapter(PROLOGUE_RUNTIME_ID).collaboration?.boards) return bound;
+    const assertActive = () => { this.#assertActive(bound); };
+    const dispatches = bound.dispatches = new PluginDispatches(agentHost, { owner, slots: hands.slots(), limits: () => hands.limits(), failures: failing, assertActive, assertMayStart: assertActive,
+      authorize: async part => this.#authority(bound, part ? this.#asMember(bound, part) : {}),
+      chosenFor: part => { const role = memberOf(part); return role && preferencesOf(draft, role.role_id); },
+      onward: (_round, start) => start(),
+      tell: (of, part, news) => tellPart(homeDirectory, owner, of, part, news) }, bound.over.signal);
+    agentHost.bindDispatches(owner, dispatches, bound.over.signal);
+    const withdraw = continuations.serve(owner, async request => await dispatches.carries(request.session_id) ? dispatches.goOn(request)
+      : goOn(agentHost, request, owner, this.#authority(bound, {})));
+    bound.over.signal.addEventListener("abort", withdraw, { once: true });
+    return bound;
+  }
+
+  async #session(bound: Bound, authority: AgentStartAuthority): Promise<AgentSessionRef> {
+    if (bound.session_id) return { runtime_id: PROLOGUE_RUNTIME_ID, session_id: bound.session_id };
+    const session = await this.ports.agentHost.createSession(PROLOGUE_RUNTIME_ID, { ...bound.owner, title: bound.draft.title, role_id: PLUGIN_STUDIO_ROLE_ID }, authority);
+    bound.session_id = session.session_id;
+    return session;
+  }
+
+  #request({ draft, owner }: Bound, session: AgentSessionRef, task: string) {
+    return { ...owner, session, role_id: PLUGIN_STUDIO_ROLE_ID, directory: { canonical_path: draft.directory, realpath_verified: true }, task, session_title: draft.title, session_item: draft.build_uuid,
+      action_gateway: true as const, ...preferencesOf(draft, PLUGIN_STUDIO_ROLE_ID) };
+  }
+
+  /** A round of a member's part, whose sandbox goes once that part is over. */
+  #asMember(bound: Bound, part: DispatchConversation): Opened {
+    const role = memberOf(part), boards = this.ports.agentHost.adapter(PROLOGUE_RUNTIME_ID).collaboration?.boards;
+    if (!role) return {};
+    if (part.handed_on && boards && bound.dispatches && !bound.watched.has(part.id)) {
+      const scene = bound.dispatches.dispatches.scene;
+      const look = async () => {
+        if (!OVER.has(await scene.state(scene.conversation(part.id) ?? part)) || !bound.watched.has(part.id)) return;
+        off();
+        await this.ports.memberOver({ build_uuid: bound.draft.build_uuid, conversation: part.id });
+        clearing.worked(part.id);
+      };
+      const looked = () => { void look().catch(error => { clearing.failed(part.id, error); }); };
+      const stop = boards.watch(part.handed_on, looked), off = () => { stop(); bound.watched.delete(part.id); };
+      bound.watched.set(part.id, off);
+    }
+    return { member: { role, session_id: part.id } };
+  }
+
+  #authority(bound: Bound, opened: Opened): AgentStartAuthority {
+    const { homeDirectory, hands } = this.ports, { draft, owner, revoked } = bound, { call } = opened, role = opened.member?.role;
+    const said = call?.locale ?? bound.locale, locale = said && isWebLocale(said) ? said : modelRoundLocale(homeDirectory), call_id = call?.call_id ?? currentCallId() ?? newCallId();
+    const assertCurrent = () => { call?.signal?.throwIfAborted(); this.#assertActive(bound); };
+    const skills = (role ?? STUDIO_LEAD).skills, prompts = homePrompts(homeDirectory);
+    const snapshot = (ref: CharacterChoiceRef): AgentFrozenCharacter => {
+      const member = ref.kind === "plugin" && ref.plugin_id === PLUGIN_STUDIO_AGENT_OWNER ? studioMember(ref.role_id) : undefined;
+      if (!member) throw studioErrors.agent_unavailable("Not a member of the Studio", { key: "common.error.character-removed" });
+      const declared = PLUGIN_STUDIO_PROMPTS.find(prompt => prompt.prompt_id === member.prompt_id)!;
+      return { ref: refOf(member), title: memberTitle(member, locale), character_id: characterIdOf(refOf(member)), project_id: owner.project_id, owner_actor_id: owner.actor_id, saved_at: new Date().toISOString(),
+        instructions: prompts.inForce(PLUGIN_STUDIO_AGENT_OWNER, declared.prompt_id, declared).body, host_tools: [...member.host_tools], skills: [...member.skills] };
+    };
+    return {
+      call_id, reply_language: replyLanguage(locale), manifest: role ? PLUGIN_STUDIO_MEMBER_AGENT : PLUGIN_STUDIO_AGENT, prompts: PLUGIN_STUDIO_PROMPTS,
+      base_settings: { declaration: PLUGIN_STUDIO_STANDARDS, body: studioStandardsText(draft.settings(role?.role_id ?? PLUGIN_STUDIO_ROLE_ID)) },
+      authorizedDirectories: [draft.directory],
+      // The draft's folder is its team's to write in: what they write there is not asked about one file at a time.
+      directories: { revision: draft.build_uuid, default: { workspace_id: draft.build_uuid, canonical_path: draft.directory },
+        folders: [{ workspace_id: draft.build_uuid, canonical_path: draft.directory, access: "read_write" }], instructions_trusted: false },
+      startedBy: opened.person ? "person" : "job", revocationSignal: revoked.signal,
+      ...(opened.person && opened.words !== undefined ? { original_input: { input_id: call_id, text: opened.words, written_by: "person", occurred_at: new Date().toISOString(), install_id: owner.install_id } } : {}),
+      sessionInstallation: { generation: "platform", childSlot: async (session, subject, grant) => {
+        const reservation = createHash("sha256").update(JSON.stringify([subject, session, grant.version])).digest("hex");
+        return hands.slots().slot(session, reservation, () => { this.#assertActive(bound); grant.assertCurrent(); }, null);
+      } },
+      // The original call's checks, run again right before the round is handed to the runtime: a cancelled or revoked send starts nothing.
+      beforeStart: async () => { assertCurrent(); await call?.beforeEffect?.(); assertCurrent(); },
+      assertBeforeStart: assertCurrent,
+      assertBeforeDispatch: () => { this.#assertActive(bound); },
+      // Its own actions are all it works with; the person's plugins and roles are no part of a draft.
+      space: () => ({ in_use: [], can_be_added: [] }),
+      roles: (): CharacterRoleCatalog => ({ in_project: false, originals: [], members: [], defaults: { personal: null, project: null }, effective: { kind: "assistant", source: "assistant" },
+        plugin_roles: STUDIO_MEMBERS.map(member => ({ ref: refOf(member), title: memberTitle(member, locale), purpose: member.purpose, plugin_title: builderManifest.name, state: "active", availability: { available: true }, host_tools: [...member.host_tools] })) }),
+      resolveCharacter: snapshot, readCharacter: ref => snapshot(ref as CharacterChoiceRef),
+      roleSkills: roundRoleSkills({ client: this.ports.homeActionClient(), plugin: { ...this.#context(call_id, locale), permissions: [SKILLS_READ_PERMISSION] }, named: [], consumer: "agent" }),
+      actions: async (runtimeId, round = {}) => {
+        if (round.session && bound.session_id) {
+          const { member } = opened;
+          this.#speakers.set(round.session.session_id, { build_uuid: draft.build_uuid, session_id: bound.session_id, member: member ? { role_id: member.role.role_id, session_id: member.session_id } : null, words: opened.words ?? null });
+        }
+        return this.#actions(bound, (role ?? STUDIO_LEAD).actions, skills, this.#context(call_id, locale, runtimeId, round.session), round);
+      },
+    };
+  }
+
+  #context(call_id: string, locale: string, runtimeId = PROLOGUE_RUNTIME_ID, session?: AgentSessionRef): ActionCallContext {
+    return { actor_id: `agent:${runtimeId}`, call_id, project_id: null, audience: "agent", principal: { kind: "system" }, permissions: [], locale,
+      ...(session ? { runtime_session_id: session.session_id, audit_actor_id: `agent:${runtimeId}:${session.session_id}` } : {}) };
+  }
+
+  /**
+   * What a round may call: the Studio's actions its role names, each on this draft alone, and the development Skills the role works by. None
+   * is asked about: they reach the draft, its build and its sandbox, and nothing else of the person's (S-studio-sandbox-contained).
+   */
+  #actions(bound: Bound, named: readonly string[], skills: StudioMember["skills"], context: ActionCallContext, { validate, skillRound }: AgentRoundCalls): AgentActionClient {
+    const client = this.ports.homeActionClient(), { build_uuid } = bound.draft, { done, materials_action } = PLUGIN_STUDIO_AGENT.conversation!;
+    let auto_chars: number | undefined;
+    const studio = (reference: ActionReference) => reference.provider_id === PLUGIN_STUDIO_PROVIDER_ID && named.includes(reference.capability_id);
+    const skill = (reference: ActionReference) => reference.provider_id === SKILLS_PROVIDER_ID && SKILL_READS.has(reference.capability_id);
+    // What the Agent Host asks for the round itself names the plugin as provider; the Studio's actions are offered by the platform's one for it.
+    const own = (reference: ActionReference) => reference.provider_id === PLUGIN_STUDIO_AGENT_OWNER && (reference.capability_id === done?.done_action || reference.capability_id === materials_action);
+    const calling = (reference: ActionReference, signal?: AbortSignal): ActionCallContext => ({ ...context, ...(signal ? { signal } : {}),
+      // The catalog reads this role's Skills and no other: nothing the model sends can add one.
+      ...(skill(reference) ? { permissions: [SKILLS_READ_PERMISSION], skill_round: { ...structuredClone(skillRound ?? { consumer: "agent", named: [] }), auto: false as const, assembled: structuredClone([...skills]), ...(auto_chars === undefined ? {} : { auto_chars }) } } : {}) });
+    const viewed = (view: ActionView) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
+    const permitted = (reference: ActionReference, input: unknown) => {
+      if (!studio(reference) && !skill(reference) && !own(reference)) throw new ActionError("actions.missing", "Action not available to this Studio round", { kind: "not_found", text_key: "common.error.not-found" });
+      if (studio(reference) && (input as { build_uuid?: unknown } | null | undefined)?.build_uuid !== build_uuid) {
+        throw new ActionError("plugin_builder.draft_missing", "Studio round cannot access another draft", { kind: "not_found", text_key: "workbench.plugin-studio.error.round-draft" });
+      }
+    };
+    const current = async () => { await validate?.(); this.#assertActive(bound); };
+    const discoverOne = async (reference: ActionReference) => {
+      await current();
+      if (!studio(reference) && !skill(reference)) return undefined;
+      return client.discoverOne ? client.discoverOne(calling(reference), reference) : (await client.discover(calling(reference))).find(view => view.capability_id === reference.capability_id && view.provider.provider_id === reference.provider_id);
+    };
+    return {
+      budgetSkills: chars => { auto_chars = chars; },
+      discover: async () => { await current(); return (await client.discover(calling({ capability_id: skillCatalogActions.list.capability_id, provider_id: SKILLS_PROVIDER_ID }))).filter(view => studio(viewed(view)) || skill(viewed(view))); },
+      discoverOne,
+      check: async (reference, input) => { permitted(reference, input); await current(); },
+      direct: view => studio(viewed(view)),
+      invoke: async (reference: ExactActionReference, input, signal) => {
+        permitted(reference, input);
+        await current();
+        return client.invoke(calling(reference, signal), own(reference) ? { ...reference, provider_id: PLUGIN_STUDIO_PROVIDER_ID } : reference, input);
+      },
+    };
+  }
+}
+
+/** The model, effort and turns the person chose for a role in Advanced Settings; what they left open is as the round that hands out works. */
+function preferencesOf(draft: StudioDraftWork, role_id: string) {
+  const { model, reasoning_effort, max_turns } = draft.settings(role_id).agent;
+  return { budget: { max_turns }, ...(model ? { model_selection: { ...model } } : {}), ...(reasoning_effort ? { reasoning_effort } : {}) };
+}
+
+/** The Studio's rounds in each running Host, once its Agent service is up. */
+const studioRounds = new WeakMap<object, PluginStudioRounds>();
+export function registerPluginStudioRounds(host: object, rounds: PluginStudioRounds): () => void {
+  studioRounds.set(host, rounds);
+  return () => { if (studioRounds.get(host) === rounds) studioRounds.delete(host); };
+}
+export const pluginStudioRoundsFor = (host: object): PluginStudioRounds | undefined => studioRounds.get(host);

@@ -19,7 +19,10 @@ import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { memoryRuntime, recordMemoryUsage, registerMemoryHost } from "./memory/memory-host.js";
 import { preflightMemoryHome, prepareMemoryHome } from "./memory/memory-plugin-scene.js";
-import { pluginStudioAgentPort, pluginStudioSandboxFor, registerPluginStudioAgent } from "./plugin-studio-sandbox.js";
+import { agentContinuationStarts } from "./agent-continuation-starts.js";
+import { pluginStudioQaBrowserFor } from "./plugin-studio/qa-browser.js";
+import { PluginStudioRounds, registerPluginStudioRounds } from "./plugin-studio/rounds.js";
+import { pluginStudioSandboxFor } from "./plugin-studio/sandbox.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import { ProjectDeletedDeferred, projectDeletedRegistrar } from "./project-deleted-hooks.js";
 import { AGENT_SESSIONS_OWNER, agentSessionsOwnerWithoutService } from "./project-deletion-service.js";
@@ -205,10 +208,12 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
     // What the person follows from other tools stands on this runtime's boards; it is looked at again once the runtime runs.
     void service.started.then(() => { if (!disposed) return localHost.sessions?.service.follows.connect(); }).catch(() => undefined);
     // The Studio's builder runs on this same Agent Host (spec §5.5 pillar one); its actions find it here while this service runs.
-    const unregisterStudio = registerPluginStudioAgent(localHost, pluginStudioAgentPort({ homeDirectory: storageHome, agentHost: service.agentHost,
-      ready: () => service.ready, homeActionClient: () => localHost.homeActionClient(), lifecycle: () => localHost.lifecycle() }));
     // The Studio's sandbox belongs to the process that runs the Home: taking it here removes what an earlier run left (spec §5.5 pillar three).
-    pluginStudioSandboxFor(storageHome);
+    const studioSandbox = pluginStudioSandboxFor(storageHome), handedOut = () => localHost.assistantStore!();
+    const unregisterStudio = registerPluginStudioRounds(localHost, new PluginStudioRounds({ homeDirectory: storageHome, agentHost: service.agentHost,
+      ready: () => service.ready, homeActionClient: () => localHost.homeActionClient(), lifecycle: () => localHost.lifecycle(), continuations: agentContinuationStarts(service.agentHost),
+      hands: { slots: () => handedOut().dispatchSlots(LOCAL_PERSON_ACTOR_ID), limits: () => { const { materialsPerSend, followUps } = handedOut().preferences.budgets(LOCAL_PERSON_ACTOR_ID); return { materials: materialsPerSend, followUps }; } },
+      memberOver: async sandbox => { await pluginStudioQaBrowserFor(storageHome).clear(sandbox); await studioSandbox.reset(sandbox); } }));
     const unbind = bindPrologueInference(storageHome, service.inference);
     const unbindHistory = bindSavedHistory(storageHome, service.savedHistory);
     owner.release = () => { unbind(); unbindHistory(); };

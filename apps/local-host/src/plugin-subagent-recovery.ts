@@ -2,8 +2,8 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { endHandedOut, PluginDispatches, sessionSubagentExecution, type AgentHost, type AgentStartAuthority, type DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentSessionOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
+import { isPlatformAgent } from "./agent-definitions/builtin-agents.js";
 import type { SharedAssistantStore } from "./assistant/assistant-store.js";
 import { onwardHanded } from "./assistant/executor-handed.js";
 import { tellPart } from "./notifications/parts.js";
@@ -27,7 +27,7 @@ export function bindPluginDispatches(caller: HostPluginCaller, project_id: strin
 
 /**
  * What a plugin handed to others ends where the record says it is off, whatever turned it off and whether or not it ran then (C-09): looked at as the Host
- * starts and each time a plugin of this Home changed. One of them holds up none of the others. The Assistant is part of the platform and never off.
+ * starts and each time a plugin of this Home changed. One of them holds up none of the others. The platform's own Agents are never off.
  */
 export function endPartsOfTurnedOff(home: string, host: AgentHost, takers: DispatchTakers, ended: AbortSignal): void {
   const adapter = host.adapter("prologue"), boards = adapter.collaboration?.boards;
@@ -49,7 +49,7 @@ export function endPartsOfTurnedOff(home: string, host: AgentHost, takers: Dispa
     try {
       const plugins = existingPartitionPluginHost(home);
       if (plugins) await Promise.all((await boards.handouts.givers()).map(async owner => {
-        const off = () => owner.plugin_id !== ASSISTANT_PLUGIN_ID && !plugins.isOn(owner.plugin_id, owner.project_id);
+        const off = () => !isPlatformAgent(owner.plugin_id) && !plugins.isOn(owner.plugin_id, owner.project_id);
         if (!ended.aborted && off()) await lookAt(owner, off);
       }));
       dispatching.worked("turned-off");

@@ -1,5 +1,6 @@
 export { BrowserHost, lazyBrowserHost } from "./browser-host.js";
 export { browserAddress, loadFailureProblem, safeFilename, type BrowserListener, type BrowserPage } from "./browser-page.js";
 export { createBrowserSurfaceDriver } from "./surface-driver.js";
-export { locateBrowser } from "./locate.js";
+export { locateBrowser, type LocatedBrowser } from "./locate.js";
+export { fetchFixedBrowser, type FetchFixedBrowserOptions, type FixedBrowserArchive, type FixedBrowserRelease, locateFixedBrowser } from "./fixed-browser.js";
 export { browserErrors, isBrowserError } from "./errors.js";

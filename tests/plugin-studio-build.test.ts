@@ -382,3 +382,41 @@ test("P0-08: AGENT_STUDIO_STYLES defines all 7 promised as-* @keyframes and resp
   }
   assert.match(AGENT_STUDIO_STYLES, /@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)/u);
 });
+
+test("114-1 a build carries its version by content, says what the compiler said, and stops on interface words that are missing", async () => {
+  const home = mkdtempSync(join(tmpdir(), "molis-work-studio-words-"));
+  try {
+    const drafts = new StudioDrafts(home, () => join(realpathSync(home), "projects", "personal")), { build_uuid, plugin_uuid } = await drafts.create("Reading {list}");
+    const folder = drafts.folders(build_uuid).draft, build = () => drafts.build(build_uuid);
+    const first = await build();
+    assert.deepEqual(first.errors, [], "a new draft builds as it is, also with a brace in its name");
+    assert.equal(drafts.version(build_uuid), first.version);
+    assert.equal((await build()).version, first.version, "the same draft built again is the same version");
+    writeFileSync(join(folder, "src/index.ts"), "export default { async start() { return {}; }, };\nexport const changed = 1;\n");
+    assert.notEqual((await build()).version, first.version);
+
+    const manifest = JSON.parse(readFileSync(join(folder, "manifest.json"), "utf8"));
+    assert.equal(manifest.name, "Reading {list}");
+    writeFileSync(join(folder, "manifest.json"), JSON.stringify({ ...manifest, summary: "x", summary_text: { key: `${plugin_uuid}.summary` } }));
+    const missing = await build();
+    assert.equal(missing.ok, false);
+    assert.ok(missing.errors.some(item => item.code === "interface_text" && item.text_key === "workbench.plugin-studio.error.interface-text" && item.detail?.includes(`${plugin_uuid}.summary`)), JSON.stringify(missing.errors));
+    assert.equal(drafts.version(build_uuid), null, "a build with errors is no version to check");
+
+    writeFileSync(join(folder, "src/index.ts"), "export default {\n  async start( { return {}; },\n};\n");
+    const broken = (await build()).errors.find(item => item.code === "compile");
+    assert.ok(broken?.detail && !broken.detail.includes(home), JSON.stringify(broken));
+    assert.equal(broken.file, "src/index.ts");
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("114-1 a new draft names itself in its own words", async () => {
+  const home = mkdtempSync(join(tmpdir(), "molis-work-studio-named-"));
+  try {
+    const drafts = new StudioDrafts(home, () => join(realpathSync(home), "projects", "personal")), { build_uuid, plugin_uuid } = await drafts.create("书单");
+    const folder = drafts.folders(build_uuid).draft;
+    assert.deepEqual(JSON.parse(readFileSync(join(folder, "manifest.json"), "utf8")).name_text, { key: `${plugin_uuid}.name` });
+    assert.equal(JSON.parse(readFileSync(join(folder, "locales/en.json"), "utf8")).messages[`${plugin_uuid}.name`], "书单");
+    assert.deepEqual((await drafts.build(build_uuid)).errors, []);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});

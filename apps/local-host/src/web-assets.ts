@@ -161,6 +161,55 @@ function bundledAppearanceFile(route: string): { body: string | Buffer; contentT
   }
 }
 
+type LoadedAsset = { body: string | Buffer; contentType: string; compact?: boolean };
+
+/** The static files the document of a plugin's page loads: the platform's frame programs, its base styles, fonts and pictures. */
+function frameAsset(pathname: string, baseStylesheet: () => string = defaultPluginBaseStylesheet): LoadedAsset | null {
+  switch (pathname) {
+    case "/assets/molis-work-plugin-base.css": return { body: baseStylesheet(), contentType: "text/css; charset=utf-8" };
+    case "/assets/molis-work-plugin-frame.js": return { body: renderPluginFrameClientScript(), contentType: "text/javascript; charset=utf-8", compact: true };
+    case "/assets/molis-work-rich-text.js": return { body: renderMolisWorkRichTextClientScript(), contentType: "text/javascript; charset=utf-8", compact: true };
+    case "/assets/molis-work-composer.js": return { body: COMPOSER_CLIENT_SCRIPT, contentType: "text/javascript; charset=utf-8" };
+    default: return bundledAppearanceFile(pathname);
+  }
+}
+
+/** Serves what `load` knows of, compiled once in each language it is asked in. False for a path it does not know. */
+function assetServer(load: (pathname: string) => LoadedAsset | null) {
+  const compiled = new Map<string, CompiledAsset | Promise<CompiledAsset>>();
+  return (request: IncomingMessage, response: ServerResponse, pathname: string): boolean | Promise<true> => {
+    const key = pathname.endsWith(".woff2") ? pathname : currentLocale() + ":" + pathname;
+    let asset = compiled.get(key);
+    if (!asset) {
+      const loaded = load(pathname);
+      if (!loaded) return false;
+      const compacting = (async (): Promise<CompiledAsset> => {
+        const body = loaded.compact ? loaded.body
+          : loaded.contentType.startsWith("text/javascript") ? await tightenServedJs(loaded.body.toString())
+          : loaded.contentType.startsWith("text/css") ? await tightenServedCss(loaded.body.toString()) : loaded.body;
+        return { body, contentType: loaded.contentType, etag: `"${createHash("sha256").update(body).digest("base64url")}"` };
+      })();
+      asset = compacting;
+      compiled.set(key, compacting);
+      void compacting.then(done => { if (compiled.get(key) === compacting) compiled.set(key, done); }, () => {
+        if (compiled.get(key) === compacting) compiled.delete(key);
+      });
+    }
+    if (asset instanceof Promise) return asset.then(ready => sendCompiledAsset(request, response, ready)).catch((error: unknown) => {
+      if (!response.headersSent) sendLocalWebRefusal(response, new ActionError("actions.execution_failed", "Page asset generation failed", { text_key: "workbench.web.error.page-load" }));
+      else response.destroy(error instanceof Error ? error : undefined);
+      return true as const;
+    });
+    return sendCompiledAsset(request, response, asset);
+  };
+}
+
+/** For a listener that serves a plugin's page and nothing of the workbench (`plugin-studio/qa-browser.ts`). */
+export function createFrameAssets() {
+  const serve = assetServer(pathname => frameAsset(pathname));
+  return (request: IncomingMessage, response: ServerResponse, pathname: string) => request.method === "GET" || request.method === "HEAD" ? serve(request, response, pathname) : false;
+}
+
 export function createLocalWebAssets(ports: {
   ptyClientFilePath(): string;
   renderer: Pick<WorkbenchRenderer, "renderMolisWorkWorkbenchStylesheet" | "renderMolisWorkWorkbenchClientScript" | "renderMolisWorkArrivalStylesheet" | "renderMolisWorkSettingsStylesheet">
@@ -174,7 +223,6 @@ export function createLocalWebAssets(ports: {
     renderMolisWorkSettingsStylesheet,
     renderMolisWorkPluginBaseStylesheet = defaultPluginBaseStylesheet,
   } = ports.renderer;
-  const workbenchCache = new Map<string, CompiledAsset | Promise<CompiledAsset>>();
 
   function arrivalSheet() {
     const file = new URL("./arrival.css", import.meta.url);
@@ -182,62 +230,40 @@ export function createLocalWebAssets(ports: {
     return { body: renderMolisWorkArrivalStylesheet(), contentType: "text/css; charset=utf-8" };
   }
 
+  const serve = assetServer((pathname): LoadedAsset | null => {
+    const plugin = pathname.match(/^\/assets\/molis-work-plugins\/([a-z0-9.-]+)\.(js|css)$/);
+    const client = plugin?.[2] === "js" ? pluginWorkbenchClientAsset(plugin[1]!) : null;
+    const styles = plugin?.[2] === "css" ? pluginFrameServedStylesheet(plugin[1]!) : null;
+    const settingsClient = settingsClientAsset(pathname);
+    return settingsClient ? { body: settingsClient, contentType: "text/javascript; charset=utf-8" }
+      : client ? { body: client, contentType: "text/javascript; charset=utf-8" }
+      : styles ? { body: styles, contentType: "text/css; charset=utf-8" }
+      : pathname === "/assets/molis-work-workbench.css" ? { body: renderMolisWorkWorkbenchStylesheet(), contentType: "text/css; charset=utf-8" }
+      : pathname === "/assets/molis-work-workbench.js" ? { body: renderMolisWorkWorkbenchClientScript(), contentType: "text/javascript; charset=utf-8" }
+      : pathname === "/assets/molis-work-mainline.js" ? { body: renderMolisWorkMainlineClientScript(), contentType: "text/javascript; charset=utf-8" }
+      : pathname === "/assets/molis-work-capabilities.js" ? { body: renderMolisWorkCapabilitiesClientScript(), contentType: "text/javascript; charset=utf-8" }
+      : pathname === "/assets/molis-work-settings-memory.js" ? { body: renderMolisWorkMemorySettingsClientScript(), contentType: "text/javascript; charset=utf-8" }
+      : pathname === "/assets/molis-work-knowledge.js" ? { body: renderMolisWorkKnowledgeClientScript(), contentType: "text/javascript; charset=utf-8" }
+      : pathname === "/assets/molis-work-kit.js" ? { body: renderMolisWorkKitClientScript(), contentType: "text/javascript; charset=utf-8" }
+      : pathname === "/assets/molis-work-assistant-subtasks.js" ? { body: renderMolisWorkAssistantSubtasksClientScript(), contentType: "text/javascript; charset=utf-8" }
+      : pathname === "/assets/molis-work-work-records.js" ? { body: renderMolisWorkWorkRecordsClientScript(), contentType: "text/javascript; charset=utf-8" }
+      : pathname === "/assets/molis-work-evaluation.js" ? { body: renderMolisWorkEvaluationClientScript(), contentType: "text/javascript; charset=utf-8" }
+      : pathname === "/assets/molis-work-chooser-search.js" ? { body: renderMolisWorkChooserSearchClientScript(), contentType: "text/javascript; charset=utf-8" }
+      : pathname === "/assets/molis-work-carry.js" ? { body: renderMolisWorkCarryClientScript(), contentType: "text/javascript; charset=utf-8" }
+      : pathname === "/assets/molis-work-note.js" ? { body: renderMolisWorkNoteClientScript(), contentType: "text/javascript; charset=utf-8" }
+      : pathname === "/assets/molis-work-make.js" ? { body: renderMolisWorkMakeClientScript(), contentType: "text/javascript; charset=utf-8" }
+      : pathname === "/assets/molis-work-publishing.js" ? { body: renderMolisWorkPublishingClientScript(), contentType: "text/javascript; charset=utf-8" }
+      : isSurfaceClientPath(pathname) ? { body: platformSurfaceClientScript(pathname), contentType: "text/javascript; charset=utf-8" }
+      : pathname === "/assets/molis-work-arrival.css" ? arrivalSheet()
+      : pathname === "/assets/molis-work-settings.css" ? { body: renderMolisWorkSettingsStylesheet(), contentType: "text/css; charset=utf-8" }
+      : frameAsset(pathname, renderMolisWorkPluginBaseStylesheet);
+  });
+
   function serveWorkbenchAsset(request: IncomingMessage, response: ServerResponse, pathname: string): boolean | Promise<true> {
     if (request.method !== "GET" && request.method !== "HEAD") return false;
     const script = pathname === "/assets/molis-work-arrival.js" ? arrivalScript : workbenchLanguageResource(pathname);
     if (script) return sendPrecompressedScript(request, response, script);
-    const plugin = pathname.match(/^\/assets\/molis-work-plugins\/([a-z0-9.-]+)\.(js|css)$/);
-    const key = pathname.endsWith(".woff2") ? pathname : currentLocale() + ":" + pathname;
-    let asset = workbenchCache.get(key);
-    if (!asset) {
-      const client = plugin?.[2] === "js" ? pluginWorkbenchClientAsset(plugin[1]!) : null;
-      const styles = plugin?.[2] === "css" ? pluginFrameServedStylesheet(plugin[1]!) : null;
-      const settingsClient = settingsClientAsset(pathname);
-      const loaded = settingsClient ? { body: settingsClient, contentType: "text/javascript; charset=utf-8" }
-        : client ? { body: client, contentType: "text/javascript; charset=utf-8" }
-        : styles ? { body: styles, contentType: "text/css; charset=utf-8" }
-        : pathname === "/assets/molis-work-workbench.css" ? { body: renderMolisWorkWorkbenchStylesheet(), contentType: "text/css; charset=utf-8" }
-        : pathname === "/assets/molis-work-plugin-base.css" ? { body: renderMolisWorkPluginBaseStylesheet(), contentType: "text/css; charset=utf-8" }
-        : pathname === "/assets/molis-work-plugin-frame.js" ? { body: renderPluginFrameClientScript(), contentType: "text/javascript; charset=utf-8", compact: true }
-        : pathname === "/assets/molis-work-workbench.js" ? { body: renderMolisWorkWorkbenchClientScript(), contentType: "text/javascript; charset=utf-8" }
-        : pathname === "/assets/molis-work-mainline.js" ? { body: renderMolisWorkMainlineClientScript(), contentType: "text/javascript; charset=utf-8" }
-        : pathname === "/assets/molis-work-composer.js" ? { body: COMPOSER_CLIENT_SCRIPT, contentType: "text/javascript; charset=utf-8" }
-        : pathname === "/assets/molis-work-rich-text.js" ? { body: renderMolisWorkRichTextClientScript(), contentType: "text/javascript; charset=utf-8", compact: true }
-        : pathname === "/assets/molis-work-capabilities.js" ? { body: renderMolisWorkCapabilitiesClientScript(), contentType: "text/javascript; charset=utf-8" }
-        : pathname === "/assets/molis-work-settings-memory.js" ? { body: renderMolisWorkMemorySettingsClientScript(), contentType: "text/javascript; charset=utf-8" }
-        : pathname === "/assets/molis-work-knowledge.js" ? { body: renderMolisWorkKnowledgeClientScript(), contentType: "text/javascript; charset=utf-8" }
-        : pathname === "/assets/molis-work-kit.js" ? { body: renderMolisWorkKitClientScript(), contentType: "text/javascript; charset=utf-8" }
-        : pathname === "/assets/molis-work-assistant-subtasks.js" ? { body: renderMolisWorkAssistantSubtasksClientScript(), contentType: "text/javascript; charset=utf-8" }
-        : pathname === "/assets/molis-work-work-records.js" ? { body: renderMolisWorkWorkRecordsClientScript(), contentType: "text/javascript; charset=utf-8" }
-        : pathname === "/assets/molis-work-evaluation.js" ? { body: renderMolisWorkEvaluationClientScript(), contentType: "text/javascript; charset=utf-8" }
-        : pathname === "/assets/molis-work-chooser-search.js" ? { body: renderMolisWorkChooserSearchClientScript(), contentType: "text/javascript; charset=utf-8" }
-        : pathname === "/assets/molis-work-carry.js" ? { body: renderMolisWorkCarryClientScript(), contentType: "text/javascript; charset=utf-8" }
-        : pathname === "/assets/molis-work-note.js" ? { body: renderMolisWorkNoteClientScript(), contentType: "text/javascript; charset=utf-8" }
-        : pathname === "/assets/molis-work-make.js" ? { body: renderMolisWorkMakeClientScript(), contentType: "text/javascript; charset=utf-8" }
-        : pathname === "/assets/molis-work-publishing.js" ? { body: renderMolisWorkPublishingClientScript(), contentType: "text/javascript; charset=utf-8" }
-        : isSurfaceClientPath(pathname) ? { body: platformSurfaceClientScript(pathname), contentType: "text/javascript; charset=utf-8" }
-        : pathname === "/assets/molis-work-arrival.css" ? arrivalSheet()
-        : pathname === "/assets/molis-work-settings.css" ? { body: renderMolisWorkSettingsStylesheet(), contentType: "text/css; charset=utf-8" }
-        : bundledAppearanceFile(pathname);
-      if (!loaded) return false;
-      const compacting = (async (): Promise<CompiledAsset> => {
-        const body = "compact" in loaded && loaded.compact ? loaded.body
-          : loaded.contentType.startsWith("text/javascript") ? await tightenServedJs(loaded.body.toString())
-          : loaded.contentType.startsWith("text/css") ? await tightenServedCss(loaded.body.toString()) : loaded.body;
-        return { body, contentType: loaded.contentType, etag: `"${createHash("sha256").update(body).digest("base64url")}"` };
-      })();
-      asset = compacting;
-      workbenchCache.set(key, compacting);
-      void compacting.then(done => { if (workbenchCache.get(key) === compacting) workbenchCache.set(key, done); }, () => {
-        if (workbenchCache.get(key) === compacting) workbenchCache.delete(key);
-      });
-    }
-    if (asset instanceof Promise) return asset.then(ready => sendCompiledAsset(request, response, ready)).catch((error: unknown) => {
-      if (!response.headersSent) sendLocalWebRefusal(response, new ActionError("actions.execution_failed", "Page asset generation failed", { text_key: "workbench.web.error.page-load" }));
-      else response.destroy(error instanceof Error ? error : undefined);
-      return true as const;
-    });
-    return sendCompiledAsset(request, response, asset);
+    return serve(request, response, pathname);
   }
 
   return {

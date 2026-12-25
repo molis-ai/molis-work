@@ -79,7 +79,7 @@ export const GATEWAY_GUIDES = {
   },
   [GATEWAY_TOOLS.direct]: {
     description: internalPrompt("system:agent-host", "tool.direct",
-      "Use only for an entry marked change-reversible when the person requested that exact effect. The Host enforces permission and supports undo from the work. Use change-capability for other changes."),
+      "Run an entry marked change-reversible, without asking the person, when it is part of what they asked for. The Host enforces permission, and the result says when the change can be undone. Use change-capability for other changes."),
     ...CAPABILITY_FIELDS,
   },
   [GATEWAY_TOOLS.suggest]: {

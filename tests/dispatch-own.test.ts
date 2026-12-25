@@ -162,6 +162,22 @@ test("S-partition-wake-scope a helper works for what its round is for, until the
   assert.deepEqual([calls.length > 0, calls.filter(one => JSON.stringify(one) !== "[]")], [true, []]);
 });
 
+for (const [whose, one, two] of [["the person's own round had", undefined, FOR], ["a workflow's round had", FOR, undefined]] as const) test(`S-partition-wake-scope a helper that ${whose} work, called back by a round of another's, works for what that one is for`, { timeout: 60_000 }, async t => {
+  const calls: unknown[] = [];
+  let id = "";
+  const w = await world(t, { parent: [() => ({ name: "delegate-work", input: { subagent: { instruction: "CHECK_THE_FIGURES", idempotencyKey: "figures", background: true } } }), () => "Looking.",
+    ...Array.from({ length: 8 }, () => (body: Body) => !said(body).includes("SECOND_ASK") ? "Seen." : said(body).includes("DEEPER") ? "Called back." : { name: "follow-up-delegated-work", input: { work_id: id, text: "DEEPER please" } })], part: Array.from({ length: 4 }, () => () => "Sources listed.") });
+  const actions: Awaited<ReturnType<typeof w.authority>>["actions"] = async (_runtime, round) => { if (round?.session && round.session.session_id !== w.session.session_id) calls.push(round.pieces_of_work); return { discover: async () => [], invoke: async () => { throw new Error("nothing here"); } }; };
+  const start = async (task: string, pieces_of_work?: typeof FOR) => { w.holds({ actions, ...(pieces_of_work ? { pieces_of_work } : {}) }); const { ref } = await w.start(task); w.holds({ actions }); return ref; };
+  const from = await start("WRITE_THE_REPORT", one);
+  id = (await until(async () => (await w.subtasks().list(from)).find(helper => helper.state === "completed"))).subagent_id;
+  await w.ended(from);
+  assert.deepEqual([calls.length > 0, calls.splice(0).filter(call => JSON.stringify(call) !== JSON.stringify(one ?? []))], [true, []], "at first");
+  await w.ended(await start("WRITE_THE_REPORT SECOND_ASK", two));
+  await until(async () => calls.length);
+  assert.deepEqual(calls.filter(call => JSON.stringify(call) !== JSON.stringify(two ?? [])), [], "called back");
+});
+
 test("of a conversation the platform answers for, a question, a wait held for the person and an end are told once each: by whoever handed the work over what they said they would, else by the platform", { timeout: 60_000 }, async t => {
   const ask = { name: "ask-user", input: { purpose: "person", why: "Which month counts?" } }, w = await world(t, { parent: [], part: [] }, { answered: true }), by = await w.authority();
   const cases = [["a round the person began there", undefined, ["asks", "done"], null], ["work whose caller tells all", ["asks", "end"], [], "done"], ["work whose caller tells how it ends", ["end"], ["asks"], "done"], ["work whose caller tells nothing", [], ["asks", "done"], null]] as const;

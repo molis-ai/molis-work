@@ -1,11 +1,11 @@
 {
-  "revision": "14debd19054c9a7bece638ce755ddbbc39e4be8f",
-  "generatedAt": "2026-12-25T03:42:38Z",
+  "revision": "7627b4e4d1a686b6a07d3b968d106b8323507c30",
+  "generatedAt": "2026-12-25T03:54:05Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 5,
-    "next": 5,
-    "ready": 3,
+    "active": 4,
+    "next": 4,
+    "ready": 4,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -15,20 +15,19 @@
       "114-1",
       "116-3",
       "122-2",
-      "125-5",
-      "134-5"
+      "125-5"
     ],
     "next": [
       "114-2",
       "116-4",
       "121-2",
-      "132-6",
-      "134-6"
+      "132-6"
     ],
     "ready": [
       "115-2A",
       "124-8",
-      "124-7"
+      "124-7",
+      "134-6"
     ],
     "design": [],
     "check": [],
@@ -8097,19 +8096,36 @@
       "batch": "134",
       "title": "Coding 的回答、改动与检查",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "待评审",
+      "status": "已合入",
+      "progressText": "已合入",
       "condition": "",
-      "group": "active",
+      "group": "merged",
       "prs": [
         "4000"
       ],
-      "openPrs": [
-        "4000"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#4000 lane/134-5-coding-reading",
+      "who": "",
+      "note": "Coding 按轮读：过程一行、改动与提交、检查范围、就地核对、附件与每轮成果、同步历史同一套解析接好；未验桌面版、真机触屏与本人验收",
+      "waiting": [],
+      "partial": [],
+      "externalPrereqs": []
+    },
+    "134-6": {
+      "code": "134-6",
+      "anchor": "batch-134-item-6",
+      "batch": "134",
+      "title": "两端连续操作与实物验收",
+      "kind": "验收运维",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "可开始",
+      "group": "ready",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8371,27 +8387,6 @@
       "note": "",
       "waiting": [
         "122-2"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
-    "134-6": {
-      "code": "134-6",
-      "anchor": "batch-134-item-6",
-      "batch": "134",
-      "title": "两端连续操作与实物验收",
-      "kind": "验收运维",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 134-5",
-      "group": "next",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "134-5"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -8984,7 +8979,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/14debd19054c9a7bece638ce755ddbbc39e4be8f/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/7627b4e4d1a686b6a07d3b968d106b8323507c30/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10134,10 +10129,6 @@
       "title": "116-3 · 无痕：这次对话说的不记，也能不用以前的（决定 122）"
     },
     {
-      "number": 4026,
-      "title": "助理子任务的对话，打开就停在等你批准的那张卡上"
-    },
-    {
       "number": 4027,
       "title": "从旧通知打开定时任务，标签页最终是当前名字，不再来回跳"
     },
@@ -10159,7 +10150,7 @@
     },
     {
       "number": 4033,
-      "title": "安全：凭据文件的快照只有本人能读回；桌面版不再走进存凭据的文件夹"
+      "title": "安全：凭据文件的快照只有本人能读回，AI 借 Diff 也读不到；桌面版不再走进存凭据的文件夹"
     }
   ]
 }

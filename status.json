@@ -1,6 +1,6 @@
 {
   "revision": "5c81de30079dd80ef9fefcfd0c87800ded94ac73",
-  "generatedAt": "2026-12-25T05:23:55Z",
+  "generatedAt": "2026-12-25T06:18:39Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -7468,8 +7468,8 @@
       "batch": "125",
       "title": "日程与提醒整体验收",
       "kind": "验收运维",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [

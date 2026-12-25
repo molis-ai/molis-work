@@ -474,7 +474,7 @@ test("library versions an agent proposes as a Goal's inputs wait beside the othe
   if (await goals.evaluate("!document.querySelector('[data-goal-info]').open")) await goals.click("[data-goal-info] > summary");
   const closedRow = (words: string) => goals.waitFor(`document.querySelector('[data-goal-materials-entry]')?.textContent === ${JSON.stringify(words)}`, 15_000);
   await closedRow("输入3 份，2 份待确认");
-  assert.equal(await goals.evaluate("document.querySelector('[data-goal-deliverables-entry]')"), null, "a deliverable only proposed is not counted as handed in");
+  assert.equal(await goals.evaluate("document.querySelector('[data-goal-deliverables-entry]').textContent"), "交付物1 份待确认", "a deliverable only proposed is not counted as handed in");
   // A note left half-written, and the article it stands in: neither answer may draw the document again.
   await goals.click("[data-record-menu] > summary");
   await goals.click("[data-event-form-open=note]");
@@ -490,7 +490,7 @@ test("library versions an agent proposes as a Goal's inputs wait beside the othe
   assert.deepEqual(await tags(kept), ["固定的第 1 版", "移除"]);
   assert.deepEqual(await tags(wanted), ["固定的第 1 版", "待确认", "认可这条输入", "移除"]);
   assert.deepEqual(await tags(unwanted), ["固定的第 1 版", "待确认", "认可这条输入", "移除"]);
-  assert.equal(await goals.evaluate(`document.querySelector('${link(handedIn)}')`), null);
+  assert.equal(await goals.evaluate(`document.querySelector('[data-goal-inputs] [data-workbench-item-id="/artifacts/versions/${handedIn}"]')`), null);
 
   const removeEdge = () => goals.evaluate<number>(`${row(wanted)}.querySelector("[data-placement-input-release]").getBoundingClientRect().right`);
   const edge = await removeEdge();
@@ -541,10 +541,10 @@ test("library versions an agent proposes as a Goal's deliverables wait for the p
   // The completion form lists both; the person ticks the one they then turn down on the page.
   const box = (version_uuid: string) => `[...document.querySelectorAll('[data-event-form=closure] input[name=deliverable]')].find(input => JSON.parse(input.value).version_uuid === "${version_uuid}")`;
   const openClosure = async () => {
-    await goals.click("[data-goal-deliverables-entry]");
     await goals.click("[data-event-panel=requirements] [data-event-form-open=closure]");
     await goals.waitFor(`document.querySelector('[data-event-form=closure]')?.checkVisibility() && ${box(unwanted)}`);
   };
+  await goals.click("[data-goal-deliverables-entry]");
   await openClosure();
   assert.deepEqual(await goals.evaluate(`[${box(wanted)}.checked, ${box(unwanted)}.checked]`), [false, false]);
   await goals.evaluate(`${box(unwanted)}.click()`);

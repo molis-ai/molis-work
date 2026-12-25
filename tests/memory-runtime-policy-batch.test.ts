@@ -43,10 +43,10 @@ test("MEM-38 BL-1072 one read naming 750 entries takes one forgetting read for i
   assert.deepEqual(counts, { phases: 2, checks: 1500 }, "the recheck takes its own read; nothing is reused across checks");
 });
 
-test("MEM-38 BL-1072 an operation naming an entry whose forgetting is not yet cleaned up is refused as a whole; one naming only others stays allowed", async () => {
+test("MEM-38 BL-1072 an operation naming an entry whose forgetting is not yet cleaned up is given nothing; one naming only others stays as it was", async () => {
   const { value, counts } = owner(new Set(["m10"]));
   const policy = memoryRuntimePolicy(() => value);
-  assert.equal((await policy.authorize(reader, operation("read", ids))).allowed, false);
+  assert.deepEqual((await policy.authorize(reader, operation("read", ids))).restrictions, [{ read: "none" }], "none of them is given, and a round that carries them goes on without");
   assert.equal(counts.phases, 1);
   assert.equal((await policy.authorize(reader, operation("read", ["m9"]))).allowed, true, "an unrelated entry alone stays readable");
   assert.equal((await policy.authorize(person, operation("save", ["m10"]))).allowed, false, "a forgotten entry takes no new change either");
@@ -106,15 +106,15 @@ test("MEM-38 BL-1072 the real forgetting phase answers from its own read; the po
   f.ledger().forgetting.accept({ selection_mode: "exact-identities", operation_id: "forget-after-answer", actor_id: LOCAL_PERSON_ACTOR_ID,
     memories: [{ memory_id: other.memory_id, version: other.version }], candidates: [], source_event_ids: [] });
   assert.equal(decision.current!(), false);
-  assert.equal((await policy.authorize(self, named)).allowed, false);
+  assert.deepEqual((await policy.authorize(self, named)).restrictions, [{ read: "none" }]);
 
   // MR-30: a read naming nothing goes on for the others all along; the one being forgotten opens again only to say it is gone.
   const recall = operation("read");
   assert.equal((await policy.authorize(self, recall)).allowed, true);
   saveOperationStep(f.ledger(), LOCAL_PERSON_ACTOR_ID, "forget-after-answer", `tombstone:${other.memory_id}`, { phase: "pending" });
-  assert.equal((await policy.authorize(self, named)).allowed, false, "a tombstone still in flight is not yet in effect");
+  assert.deepEqual((await policy.authorize(self, named)).restrictions, [{ read: "none" }], "a tombstone still in flight is not yet in effect");
   saveOperationStep(f.ledger(), LOCAL_PERSON_ACTOR_ID, "forget-after-answer", `tombstone:${other.memory_id}`, { phase: "committed" });
-  assert.equal((await policy.authorize(self, named)).allowed, true, "tombstoned: no read returns it any more, so a read naming it goes on for the rest");
+  assert.equal((await policy.authorize(self, named)).restrictions, undefined, "tombstoned: no read returns it any more, so a read naming it goes on for the rest");
   assert.deepEqual([service.forgettingPhase().cleanupPending(kept.memory_id), service.forgettingPhase().cleanupPending(other.memory_id)], [true, false]);
 });
 

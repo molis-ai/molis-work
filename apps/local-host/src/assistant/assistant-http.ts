@@ -72,7 +72,7 @@ import { pluginRolesOff } from "../character-runs.js";
 import { AssistantTerminals } from "./assistant-terminal.js";
 import { readCurrentRole, resolveRoleCharacter } from "../characters-host.js";
 import { agentDefinitionsFor } from "../agent-definitions/agent-definitions.js";
-import { memoryHostFor } from "../memory/memory-host.js";
+import { memoryHostFor, memoryRound } from "../memory/memory-host.js";
 import { builtinRegistrations } from "../agent-definitions/builtin-agents.js";
 import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { questionErrors } from "../agent-question-card.js";
@@ -227,6 +227,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     },
     // The platform memory, registered with this Home's Agent service (the Assistant is one of its consumers).
     memory: (...execution) => { const memory = memoryHostFor(ports.localHost); return execution.length ? memory?.withExecution(...execution) : memory?.service; },
+    memoryRound: id => memoryRound(ports.localHost, id),
     memoryProjects: async () => { await memoryHostFor(ports.localHost)?.refreshProjects(); },
     memorySources: { check: (caller, request) => memoryHostFor(ports.localHost)?.checkAssistantSources(caller, request) ?? Promise.resolve(false) },
     learnFromRound: ({ work, sources, run_id }) => {

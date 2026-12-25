@@ -12,6 +12,7 @@ import type {
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createMemoryCards, type MemoryCardsApi } from "./cards.js";
 import { createMemoryCandidates, type MemoryCandidatesApi, type ProposalInput, type ProposalOptions } from "./candidates.js";
+import { toldStands } from "./told.js";
 import { createMemoryConversations, type MemoryConversationsApi } from "./conversations.js";
 import { memoryActor, memoryUses, sessionWork } from "./facts.js";
 import { createMemoryForgetting, createMemoryPromotion, createSpaceClear, type MemoryForgettingApi, type MemoryForgettingPhase, type MemoryPromotionApi } from "./forgetting.js";
@@ -186,6 +187,17 @@ export class MemoryService {
   savePrefs(caller: MemoryCaller, scope: MemoryScope | undefined, input: MemoryPrefsChange | MemoryPreset): MemoryPrefsView { return this.preferences.savePrefs(caller, scope, input); }
   page(caller: MemoryCaller, request: MemoryPageRequest = {}): Promise<MemoryPageResponse> { return this.scopeCommands.page(caller, request); }
   list(caller: MemoryCaller, request: MemoryListRequest = {}): Promise<MemoryListResponse> { return this.scopeCommands.list(caller, request); }
+  roundBegins(sessionId: string): void { this.ports.told?.begins(sessionId); }
+  /** These were put into a tool's answer in the caller's round. */
+  tell(caller: MemoryCaller, memoryIds: readonly string[]): void { this.ports.told?.note(caller, memoryIds); }
+  /** Asked before each model request of a round: refuses it once the person took back something a look-up told it (`toldStands`). */
+  assertTold(sessionId: string): void {
+    const told = this.ports.told?.of(sessionId);
+    if (!told) return;
+    const phase = this.forgettingPhase(), { access } = this.cardsFor(told.caller);
+    if (!toldStands(told, { isForgotten: id => phase.isForgotten("memory", id), bindable: this.bindableSpaces(told.caller), opens: id => access(id) !== "none", spacesOf: id => this.lastKnown(id).spaces }))
+      throw memoryErrors.forbidden("A memory this round looked up was taken back", { key: "common.error.forbidden" });
+  }
   history(caller: MemoryCaller, memoryId: string): Promise<MemoryHistoryResponse> { return this.scopeCommands.history(caller, memoryId); }
   recall(caller: MemoryCaller, request: MemoryRecallRequest = {}, options: { beforeEffect?: () => void | Promise<void>; readMode?: "explicit" | "task" } = {}): Promise<MemoryRecallResponse> { return this.scopeCommands.recall(caller, request, options); }
   settleUses(receipt: AgentMemoryUseReceipt): void { this.ports.ledger.noteUses(memoryUses(receipt)); }
@@ -211,6 +223,7 @@ export class MemoryService {
   async change(caller: MemoryCaller, request: MemoryChangeRequest, undoing = false): Promise<MemoryChangeResult> {
     if (request.action !== "disable" && request.action !== "remove" && request.action !== "erase") this.assertKept(caller);
     const result = await this.writes.change(caller, request, undoing);
+    this.ports.told?.settle(caller, request.memory_id);
     return result.memory ? { ...result, memory: this.scopeCommands.shown(caller, result.memory) } : result;
   }
 

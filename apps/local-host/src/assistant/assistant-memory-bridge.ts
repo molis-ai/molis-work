@@ -342,6 +342,7 @@ export function assistantMemoryTools(input: AssistantMemoryToolsInput): AgentMem
       try {
         const { items, directory } = await invocation.memory.list({ ...invocation.caller, context_selection: true }, { states: ["active"], ...asked });
         call.signal.throwIfAborted();
+        invocation.memory.tell(invocation.caller, items.map(item => item.memory_id));
         return { ...(directory ? { directory } : {}), items: items.map(item => memoryLine(item, projectId)) };
       } finally { invocation.dispose(); }
     },

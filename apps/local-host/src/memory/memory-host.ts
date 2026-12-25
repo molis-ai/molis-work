@@ -17,7 +17,7 @@ import type { AgentHost, PrologueNodeAdapterOptions } from "@molis-ai/molis-work
 import {
   decodePreferenceSetting, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, MEMORY_SETTING_KEYS,
   MemoryService, memoryErrors, memorySettingActions, memorySettingHandlers, openMemoryLedger, switchesOf,
-  type MemoryCaller, type MemoryServicePorts,
+  createMemoryTold, type MemoryCaller, type MemoryServicePorts,
 } from "@molis-ai/molis-work-service-memory";
 import type { StorageOwner } from "@molis-ai/molis-work-storage";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -89,6 +89,12 @@ const hosts = new WeakMap<object, { home: string; host: MemoryHost; settleUses(r
 
 export function memoryHostFor(localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostPluginReach & HostProjects): MemoryHost | undefined {
   return hosts.get(localHost)?.host;
+}
+
+/** A round begins in this conversation. The answer is asked before each of its model requests: whether what it looks up still stands. */
+export function memoryRound(localHost: Parameters<typeof memoryHostFor>[0], sessionId: string): () => void {
+  memoryHostFor(localHost)?.service.roundBegins(sessionId);
+  return () => memoryHostFor(localHost)?.service.assertTold(sessionId);
 }
 
 /** Only the Runtime's persisted session owner may report usage; deleted projects stay forgotten. */
@@ -304,7 +310,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
   const started = () => ports.agentHost.descriptors().some(runtime => runtime.runtime_id === RUNTIME);
   // Before the runtime is up no conversation goes on, and none is known to be of another.
   const answersTo = (id: string) => started() ? ports.agentHost.adapter(RUNTIME).collaboration?.boards?.handouts.answersTo(id) : undefined;
-  const servicePorts = { backend, ledger, access, cards, startedAt: new Date().toISOString(), sourceSession, answersTo, ...(ports.projectTitle ? { projectTitle: ports.projectTitle } : {}),
+  const servicePorts = { backend, ledger, access, cards, told: createMemoryTold(), startedAt: new Date().toISOString(), sourceSession, answersTo, ...(ports.projectTitle ? { projectTitle: ports.projectTitle } : {}),
     ...(ports.projectExists ? { projectExists: (id: string) => ports.projectExists!(id).catch(() => null) } : {}) };
   const projection = new MemoryService(servicePorts);
   const service = controlledMemoryService(servicePorts, control => prologueMemoryBackend(store, control),

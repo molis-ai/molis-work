@@ -71,7 +71,7 @@ async function ownerFixture(t: TestContext) {
   const person = (project = f.project) => bindActionClient(host.actionClient(reference(project)), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID,
     audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: project.project_id, permissions: [...MEMORY_PERMISSIONS, "goals:read", "goals:write", "projects:guidance-read", "projects:guidance"],
     user_action: { source: "management" as const, conversation_ref: "test://owner-routing", message_ref: randomUUID() } }));
-  const assistant = async (text: string, steps: ModelStep[], options: { work_id?: string; project?: typeof f.project | null; decisions?: Array<"approve" | "reject">; expected_failure?: "MEMORY_SCOPE_DENIED" } = {}) => {
+  const assistant = async (text: string, steps: ModelStep[], options: { work_id?: string; project?: typeof f.project | null; decisions?: Array<"approve" | "reject">; expected_failure?: "memory-taken-back" } = {}) => {
     assert.equal(script.length, 0); const before = seen.length; script.push(...steps);
     const project = options.project === undefined ? f.project : options.project;
     const prefix = project ? `/projects/${project.project_id}` : "";
@@ -86,12 +86,12 @@ async function ownerFixture(t: TestContext) {
         const decision = decisions.shift(); assert.ok(decision, `unexpected review: ${review.summary}`); decided.add(review.review_id);
         await web.post(`${prefix}/api/assistant/works/${sent.work.work_id}/reviews/${review.review_id}`, { decision, version: review.version });
       }
-      if (current.work.state === "failed" && options.expected_failure === "MEMORY_SCOPE_DENIED") {
+      if (current.work.state === "failed" && options.expected_failure === "memory-taken-back") {
         const round = current.rounds.at(-1); assert.ok(round && current.work.session_id);
         const system = ensureSystemAgentService(host, f.home); await system.ready;
         failedRun = await system.agentHost.adapter("prologue").read({ session_id: current.work.session_id, run_id: round.run_id });
-        assert.equal(failedRun.phase, "failed"); assert.match(failedRun.stop_reason ?? "", /^MEMORY_SCOPE_DENIED:/);
-        assert.match(round.stop_reason ?? "", /没有读取记忆的权限.*已完成的修改都保留/);
+        assert.equal(failedRun.phase, "failed"); assert.match(failedRun.stop_reason ?? "", /A memory this round looked up was taken back/);
+        assert.match(round.stop_reason ?? "", /因中断结束，已核实的操作都保留/);
         return current;
       }
       assert.notEqual(current.work.state, "failed", JSON.stringify(current));
@@ -316,18 +316,18 @@ test("existing owners: correction reports partial success, refuses revoked memor
         callsAtRevocation = f.providerCalls;
         return { name: "forget-memory", input: { memory_id: wrongId } };
       },
-    ], { expected_failure: "MEMORY_SCOPE_DENIED" });
+    ], { expected_failure: "memory-taken-back" });
     assertRevokedWindow();
     const raw = partial.failedRun; assert.ok(raw);
     const forget = raw.activity.filter(item => item.name === "forget-memory"), remember = raw.activity.filter(item => item.name === "remember");
     assert.equal(forget.length, 1); assert.equal(remember.length, 1);
     assert.equal(forget[0]!.output_truncated, false); assert.ok(forget[0]!.output);
-    assert.deepEqual(JSON.parse(forget[0]!.output), { forgotten: false });
+    assert.match(forget[0]!.output, /No tool call was made/, "the change it asked for next is refused with the round");
     assert.equal(remember[0]!.output_truncated, false); assert.ok(remember[0]!.output);
     const held = JSON.parse(remember[0]!.output); assert.equal(held.memory_id, ""); assert.equal(typeof held.candidate_id, "string");
     const shown = partial.view.rounds[0]!.activity;
     assert.ok(shown.some(item => item.verb === "memory-suggest" && item.state === "completed" && item.target === ""));
-    assert.ok(shown.some(item => item.verb === "memory-forget" && item.state === "failed" && item.detail?.includes("没有停用")));
+    assert.ok(shown.some(item => item.verb === "memory-forget" && item.state === "failed"));
     assert.ok(!shown.some(item => item.verb === "memory-keep" && item.state === "completed"));
     const waiting = (await manager.invoke(projectGuidanceActions.read, {})).proposals; assert.equal(waiting.length, 1);
     await manager.invoke(projectGuidanceActions.decide, { proposal_id: waiting[0]!.proposal_id, decision: "accept" });

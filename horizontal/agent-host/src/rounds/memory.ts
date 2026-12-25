@@ -9,9 +9,9 @@ const refOf = ({ capability_id }: { readonly capability_id: string }) => ({ capa
 /**
  * What a plugin's round is given of the person's memory: to look up what is kept, and to ask to keep something. Both are the memory actions
  * the round's own call may use, asked again at each use, so what closes those to it (the plugin off here, its Character's tools, the person's
- * switches for AI work) closes these. What an Agent asks to keep only waits for the person: nothing here changes what is kept.
+ * switches for AI work) closes these. `told`: which memories an answer has in it. What an Agent asks to keep only waits for the person: nothing here changes what is kept.
  */
-export async function roundMemory(client: AgentActionClient, here: string | null): Promise<AgentMemoryTools | undefined> {
+export async function roundMemory(client: AgentActionClient, here: string | null, told?: (memoryIds: readonly string[]) => void): Promise<AgentMemoryTools | undefined> {
   const usable = async (action: ActionReference) => (await client.discoverOne?.(action))?.availability.available === true;
   const [reads, asks] = await Promise.all([usable(refOf(memoryActions.list)), usable(refOf(memoryActions.write))]);
   if (!reads) return undefined;
@@ -20,6 +20,7 @@ export async function roundMemory(client: AgentActionClient, here: string | null
   return {
     async list(call, asked = {}) {
       const { directory, items } = await use(memoryActions.list, { states: ["active"], ...asked }, call);
+      told?.(items.map(one => one.memory_id));
       return { ...(directory ? { directory } : {}), items: items.map(one => memoryLine(one, here)) };
     },
     ...(asks ? { async remember(asked: Parameters<NonNullable<AgentMemoryTools["remember"]>>[0], call: Control) {

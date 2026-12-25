@@ -163,6 +163,8 @@ export interface AgentStartAuthority {
   folder_for_round_only?: true;
   /** Told the conversation of a start that was checked, before the round is given anything: what the Host holds of it is so by then. Failing ends the start. */
   conversationOpened?(sessionId: string): void;
+  /** Told which memories the round's own look-up put into a tool's answer: the runtime cannot take those back out, as it does what it puts in itself. */
+  memoryTold?(round: { session_id: string; spaces: readonly string[] }, memoryIds: readonly string[]): void;
   /** Original text from the protected Host entry/current Action, never a plugin's start DTO. */
   original_input?: Omit<import("@molis-ai/molis-work-contracts/platform/actions").HostOfferedOriginalInput, "action">;
   /**
@@ -646,7 +648,7 @@ export class AgentHost implements AgentHostApi {
     const catalogue = gateway && authority.space && resolve ? await roundCatalogue(gateway.client, { space: authority.space, connectedServices: () => authority.connectedServices?.() ?? new Set(), autoSkills: request.auto_skills !== false, operate: gateway.operate, roles: async () => handing?.roles?.(),
       known: [...authority.skillCatalog?.named ?? [], ...request.skills ?? []], instruction: resolve.inForce(ROUND_CATALOGUE.owner_id, ROUND_CATALOGUE.prompt_id, ROUND_CATALOGUE), tag: dispatch.tagMaterial }) : undefined;
     if (gateway && catalogue) {
-      const kept = memory ? await roundMemory(gateway.client, session.owner.project_id || null) : undefined;
+      const kept = memory ? await roundMemory(gateway.client, session.owner.project_id || null, ids => authority.memoryTold?.({ session_id: session.session.session_id, spaces: memory.spaces }, ids)) : undefined;
       gateway = { ...gateway, client: { ...withRoundSkillHandles(gateway.client, catalogue.handles), ...(kept ? { memory: kept } : {}) } };
       resolvedTextMaterials.unshift(...catalogue.materials);
     }

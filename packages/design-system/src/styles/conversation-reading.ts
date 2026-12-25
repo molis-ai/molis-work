@@ -83,7 +83,7 @@ export const CONVERSATION_READING_STYLES = `
   @container (max-width: 480px) {${STACKED("")}
   }
   /* A row with numbers of lines, which are never cut, runs out of room for its name sooner. */
-  @container (max-width: 560px) {${STACKED(":has(> .mw-made__count)")}
+  @container (max-width: 560px) {${STACKED(".mw-made__row--counted")}
   }
 
   /* Not known yet: it stays in the open until it is. */

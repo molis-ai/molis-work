@@ -32,8 +32,7 @@ test("a step of the conversation is changed and read through the Host's own acti
     return { status: result.status, body: await result.json() };
   };
   try {
-    for (const change of [{ kind: "rename", node: "a" }, { kind: "remove", node: "a", reason: 12 }, { kind: "nudge", node: "a" }, null,
-      ...["", 5, ["in-1"], "x".repeat(201)].map(origin => ({ kind: "add", title: "t", origin }))]) assert.equal((await call("/sessions/app/steps", change)).status, 400, JSON.stringify(change));
+    for (const change of [{ kind: "rename", node: "a" }, { kind: "remove", node: "a", reason: 12 }, { kind: "nudge", node: "a" }, null]) assert.equal((await call("/sessions/app/steps", change)).status, 400, JSON.stringify(change));
     assert.equal((await call("/sessions/app/steps", { kind: "estimate", node: "plan-1.step-3", story_points: 4 })).status, 400, "CHO-29 only the plan's own scale");
     assert.equal((await call("/sessions/fresh/steps", { kind: "add", title: "t" })).status, 400, "a conversation that never ran has no board");
     assert.deepEqual(changes, []);

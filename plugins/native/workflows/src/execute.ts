@@ -116,6 +116,8 @@ export function assertReady(steps: readonly WorkflowStep[], step: WorkflowStep, 
     if (gap?.why === "kind") say("workflows.error.action-field-type", { action: step.title, field: gap.title });
   }
   if (step.type === "ai" && !step.instructions.trim()) say("workflows.ready.no-instructions");
+  // Never the Assistant in its place: whose way of working it takes is the person's choice.
+  if (step.type === "ai" && step.role && !step.role.ref) say("workflows.ready.role-missing", { role: step.role.title });
   if (step.type === "review" && !step.uses.length) say("workflows.ready.no-review");
   if (step.type === "judge" && !step.uses.length) say("workflows.ready.no-judged");
   if (step.type === "judge" && !step.rule && !step.test) say("workflows.ready.no-judgment");
@@ -275,7 +277,7 @@ export function createExecutor(ports: ExecutionPorts) {
       if (!(await reach.find(assistantHandedActions.run))?.availability.available) throw workflowsErrors.not_ready("Work with tools starts from the person's own press", { key: "workflows.work.press" }, undefined, "ask_person");
       const title = step.instructions.trim().split("\n")[0]!;
       const opened = await reach.invoke(assistantHandedActions.run, { request_id: `${requestOf(run, run.steps[index]!)}:${run.steps[index]!.started_at ?? ""}`, title, text: step.instructions,
-        materials: materialsOf(run, step.uses, ports.titleOf).map(item => ({ title: item.from, text: item.content })), ...(step.role ? { character: step.role.ref } : {}) }) as { work_id: string };
+        materials: materialsOf(run, step.uses, ports.titleOf).map(item => ({ title: item.from, text: item.content })), ...(step.role?.ref ? { character: step.role.ref } : {}) }) as { work_id: string };
       id = opened.work_id;
       run = await save(control, run, withStep(run, index, { state: "running", conversation: id, changed: true }, ["problem"]));
     }
@@ -293,7 +295,7 @@ export function createExecutor(ports: ExecutionPorts) {
     const model = ports.textModel();
     if (!model.available || !ports.complete) throw workflowsErrors.unavailable("No text model for a workflow step", { key: "workflows.ready.no-model" });
     // A role lends its way of working. The person chose it, whoever wrote its words, so they go with the request, not with the material.
-    const role = step.role && step.role.ref.kind !== "assistant" ? { name: step.role.title, way_of_working: (await reach.invoke(characterRoleActions.content, { role: step.role.ref }) as { instructions: string }).instructions } : undefined;
+    const role = step.role?.ref && step.role.ref.kind !== "assistant" ? { name: step.role.title, way_of_working: (await reach.invoke(characterRoleActions.content, { role: step.role.ref }) as { instructions: string }).instructions } : undefined;
     const prompt: PromptCall = { prompt_id: "workflows.write", data: JSON.stringify({ instructions: step.instructions, ...(role ? { role } : {}) }), materials: materialsOf(run, step.uses, ports.titleOf) };
     const answer = await ports.complete(prompt, { output: writingOutput(step), ...(control.signal ? { signal: control.signal } : {}), beforeDispatch: () => control.beforeEffect?.() });
     // A paid answer outside the asked shape is kept whole, for the person to read.

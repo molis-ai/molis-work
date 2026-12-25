@@ -275,8 +275,8 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 [data-discussion-elsewhere]:not([aria-expanded=true])::after{content:"";position:absolute;top:4px;right:4px;width:6px;height:6px;border-radius:50%;background:var(--accent);forced-color-adjust:none;pointer-events:none}
 /* While the discussion has the panel, that button opens the discussion's lists: the assistant's own mark waits until it is back. */
 [data-assistant-island][data-receiver=discussion] .assistant-side-dot{display:none}
-html body.immersive-workbench[data-assistant-max]:has([data-assistant-island][data-receiver=discussion]) [data-assistant-info-toggle]:not([data-discussion-elsewhere])::after{content:none}
-html body.immersive-workbench[data-assistant-max]:has([data-assistant-island][data-receiver=discussion]) [data-assistant-info-toggle][data-discussion-elsewhere]::after{background:var(--accent)}
+html body.immersive-workbench[data-assistant-max] [data-assistant-info-toggle][data-discussion-lists]:not([data-discussion-elsewhere])::after{content:none}
+html body.immersive-workbench[data-assistant-max] [data-assistant-info-toggle][data-discussion-lists][data-discussion-elsewhere]::after{background:var(--accent)}
 .mw-disc-unread-badge{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:var(--r-tag,6px);background:var(--accent-soft);color:var(--accent);font-size:var(--type-note-size,12px);font-variant-numeric:tabular-nums;font-weight:600}
 /* A step (a topic's name, a reply about to be shared) takes the place of the messages and, on the right, of the box. The bottom's
    box stays in use, so what goes with its next message and what became of the last stay in view there. */
@@ -347,8 +347,9 @@ body.immersive-workbench .assistant-panel:has([data-discussion-bottom][data-reco
 }
 /* A notice passes over the foot of the bottom's panel. What is written there, or finishes it, is there too: then it passes above. So
    does one with a button, which takes the clicks under it, over the box and the steps beside the messages, wherever they are open. */
-body.immersive-workbench:has([data-assistant-panel]:not([hidden]) [data-discussion-bottom]:is([data-recording],[data-stepping]):not([hidden])) :is(.toast,.mw-toast--host),
-body.immersive-workbench:is(:has([data-assistant-panel]:not([hidden]) [data-discussion-bottom]:not([hidden])),[data-side-open=true]:has([data-side-block=discussion]:not([hidden],[data-folded]))) :is(.toast,.mw-toast--host):has(button){top:calc(var(--desktop-titlebar-height,48px) + 8px);bottom:auto}
+body.immersive-workbench>.app:has([data-assistant-panel]:not([hidden]) [data-discussion-bottom]:is([data-recording],[data-stepping]):not([hidden]))~:is(.toast,.mw-toast--host),
+body.immersive-workbench>.app:has([data-assistant-panel]:not([hidden]) [data-discussion-bottom]:not([hidden]))~:is(.toast,.mw-toast--host):has(button),
+body.immersive-workbench[data-side-open=true]>.app:has([data-side-block=discussion]:not([hidden],[data-folded]))~:is(.toast,.mw-toast--host):has(button){top:calc(var(--desktop-titlebar-height,48px) + 8px);bottom:auto}
 .mw-disc-step-head{display:flex;align-items:center;gap:6px;font-size:var(--type-control-size,13px)}
 .mw-disc-step-field{display:flex;flex-direction:column;gap:4px;font-size:var(--type-note-size,12px);color:var(--ink-soft)}
 .mw-disc-step-field textarea{resize:vertical;min-height:88px}

@@ -134,7 +134,7 @@ export function sceneReviewPage(words: Words, say: (ref: OwnedTextRef) => string
   function heading(parent: HTMLElement, text: string) { const h = node("h2", text); h.tabIndex = -1; parent.append(h); return h; }
   function field(parent: HTMLElement, label: string, value: string) { const dt = node("dt", label), dd = node("dd", value); parent.append(dt, dd); }
   function chooseTarget(current: BlueprintDraftResult["draft"], show: (dest: BlueprintAdoptionTarget) => Promise<void>) {
-    empty(); sceneContext(current.blueprint.title, current.blueprint.purpose.work); heading(main, words("workbench.scene.scope"));
+    empty(); sceneContext(current.blueprint.title, current.blueprint.purpose?.work); heading(main, words("workbench.scene.scope"));
     const title = node("input"); title.value = name(current.blueprint.title); title.className = "mw-input";
     title.setAttribute("aria-label", words("workbench.scene.project-name"));
     const targets = project ? ["current_project", "personal", "new_project"] as const : ["personal", "new_project"] as const;
@@ -463,7 +463,7 @@ export function sceneOnboarding(request: UiRequest, readStream: typeof readEvent
   }
   function restoreReview(savedPreview: BlueprintAdoptionPreviewResult, current: BlueprintDraftResult["draft"]) {
     preview = savedPreview; target = preview.target; draft = current;
-    sceneContext(draft.blueprint.title, draft.blueprint.purpose.work);
+    sceneContext(draft.blueprint.title, draft.blueprint.purpose?.work);
     if (savedPreview.source.kind !== "draft" || draft.source.revision !== savedPreview.source.revision) {
       stream?.abort(); preview = undefined; chooseTarget(draft); return;
     }

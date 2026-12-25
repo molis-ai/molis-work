@@ -238,7 +238,7 @@ export class AssistantHandoff {
         });
       // Record the SDK's acceptance even if the browser disconnects. A retry uses the same permanent successor.
       if (session.checkFirst.length !== checks.length || session.checkFirst.some((id, i) => id !== checks[i]?.effect_id)) throw changed();
-      next = this.store.create({ actor_id: this.actor, title, origin: null, scope: work.scope.project_id,
+      next = this.store.create({ actor_id: this.actor, title, ...(work.title_is_words ? { title_is_words: true as const } : {}), origin: null, scope: work.scope.project_id,
         character: work.character,
         project_ref: work.project_ref, scope_title: work.scope_title, work_item_id: work.work_item_id,
         handoff: { source: id, key, session_id: session.session_id, facts: facts.filter(item => item.kind !== "unknown"), checks } });

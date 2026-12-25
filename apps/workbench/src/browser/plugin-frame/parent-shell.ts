@@ -1,5 +1,6 @@
 import { isActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import { WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
+import { takenWorkKind } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
 import { UI_ITEM_TITLE_LIMIT, type ToolbarActionEvent, type UiClientMount, type UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { sanitizeSvgDataUri, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -29,6 +30,10 @@ export async function subjectSurfaces(route: (path: string) => string, scope: Fr
   } catch { return {}; }
   finally { scope.assertCurrent(); }
 }
+
+/** Where objects of a kind open: on the surface that says so, or on the page of the plugin whose conversations of that kind the platform answers for. */
+export const surfaceOf = (kind: string, { subjectSurfaces: said, pluginTitles }: Pick<FrameConfig, "subjectSurfaces" | "pluginTitles">): string | null =>
+  said[kind] ?? Object.keys(pluginTitles ?? {}).find(plugin_id => takenWorkKind(plugin_id) === kind) ?? null;
 
 /* ─── Settings frame write ─── */
 

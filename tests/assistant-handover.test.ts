@@ -263,6 +263,18 @@ test("a part still going on when its plugin cannot be reached any more does not 
   await b.service.closeForProjectDeletion(id);
 });
 
+test("work a plugin has that the person lets begin nothing any more is stopped all the same", { timeout: 90_000 }, async t => {
+  const running = Promise.withResolvers<void>(), held = Promise.withResolvers<void>();
+  t.after(() => held.resolve());
+  const b = await bench(t, { assistant: [], maker: [async () => { running.resolve(); await held.promise; return "太晚了。"; }] });
+  const id = (await b.service.send({ text: "PAINT_THE_BUTTON 蓝色", request_id: randomUUID(), executor: { kind: "plugin", plugin_id: TAKER } }, { project_ref: PROJECT })).work.work_id;
+  await running.promise;
+  b.taker.begins = false;
+  await b.service.control(id, { kind: "stop" });
+  await until(async () => (await b.read(id)).rounds.at(-1)!.phase === "stopped", "the round to be stopped");
+  await assert.rejects(b.service.send({ text: "再来", work_id: id, request_id: randomUUID() }, { project_ref: PROJECT }), { code: "assistant.executor_unavailable" }, "and no other is begun");
+});
+
 test("what the person has going on in a conversation that was taken is theirs: the work's AI is told it runs, and nothing of it is steered into their round", { timeout: 90_000 }, async t => {
   const mine = Promise.withResolvers<void>(), running = Promise.withResolvers<void>();
   t.after(() => mine.resolve());

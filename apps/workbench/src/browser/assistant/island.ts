@@ -1,6 +1,6 @@
 import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_WORK_STATE_TRAITS, type AssistantSendInput, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
-import { afterPress } from "../browser-utils.js";
+import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { openSide as openMemory } from "../memory/open.js";
 import { createNotifications } from "../notifications/state.js";
 import { createAttentionObjects } from "./attention-objects.js";
@@ -37,7 +37,7 @@ import { createTurnActs } from "./turn-acts.js";
 import type { Api, Display, Editor, Host, Problem, Project, Round, Selection, Session, Store, Subject, Tray, View } from "./types.js";
 import { hasTasks, taskBoard, taskRecords } from "./work-objects.js";
 import { openWindows } from "./windows.js";
-import { readingPlaces, workRoute } from "./work-stream.js";
+import { boardOf, readingPlaces, workRoute } from "./work-stream.js";
 import { conversationDirectory, createPresentation, createWorkItem, createWorks } from "./works.js";
 
 /** One for the document: the assistant may be made again in it. */
@@ -270,12 +270,12 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const follower = followWork({
     route: host.route, session, get: getWork, live: isLive, failed: showError, api, adoptView, snapshot,
     changed: (...args) => renderer.renderLive(...args),
-    board: state => { session.board = state; if (!state) records.reset(); layout.paintLayout(); records.render(); board.draw(); const work = session.view?.work; if (state && work) { pathPanel.renderAttention(work); pathPanel.renderPath(work); info.paintSideDot(work); } },
+    board: state => { session.board = state; if (!state) records.reset(); layout.paintLayout(); records.render(); receipts.redraw(thread); board.draw(); const work = session.view?.work; if (state && work) { pathPanel.renderAttention(work); pathPanel.renderPath(work); info.paintSideDot(work); } },
     subtasks: () => { const view = session.view; if (!view || view.work.work_id !== session.curId) return; for (const round of view.rounds) if (round.activity.some(item => item.child_run)) conversation.renderRound(view.work, round); records.render(); board.draw(); pathPanel.renderPath(view.work); info.paintSum(); info.paintSideDot(view.work); },
     offline: lost => { if (lost) thread.append(offline); else offline.remove(); }, removed,
   });
   const { reload, refresh, sync: poll } = follower;
-  const receipts = createReceipts({ readText, shared: host.receipts, api, work: () => session.curId, reload: force => { void (force ? refresh() : reload()); }, check: (id, key) => sender.checkCorrection(id, key) });
+  const receipts = createReceipts({ readText, shared: host.receipts, api, work: () => session.curId, tasks: () => boardOf(session.board)?.tasks, openStep: id => board.openStep(id), drawBoard: () => board.draw(), reload: force => { void (force ? refresh() : reload()); }, check: (id, key) => sender.checkCorrection(id, key) });
   const paintAim = (sync = true) => {
     if (display.discussionMode) { input.readOnly = false; input.placeholder = globalThis.molisWorkDiscussion?.writeHint() ?? ""; if (sync) composer.syncComposer(); return; }
     const work = getWork(); if (island.dataset.receiver === "page") { if (sync) composer.syncComposer(); return; }
@@ -303,7 +303,10 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
     draw: () => { board.draw(); display.stepRow?.paint(); }, render: () => renderer.render(), writing: () => Boolean(input.value) || composer.hasMaterials(), fold: () => setPanel(false),
     reveal: () => { if (layout.spacious() && !layout.sideOpen()) layout.setSide(true); } });
   const reviews = createReview({ kit, bindReviewCode: (...args) => conversation.bindReviewCode(...args) });
-  const conversation = createConversation({ terminal, paintJump: (state) => { reading.align(state); heading.paintJump(); }, reaskQuestion: (...args) => sender.reaskQuestion(...args), showError, reviews, adoptView, poll, render: () => renderer.render(), reload, refresh, input, showWorkError, connection, api, readText, reading: reports => acts.reading(reports), openGiven: (subject, trigger) => acts.open(subject, trigger, "given"), redoWithSkills: (...args) => sender.redoWithSkills(...args), when, getWork, host, receipts, thread, kit, session });
+  const conversation = createConversation({ terminal, paintJump: (state) => { reading.align(state); heading.paintJump(); }, reaskQuestion: (...args) => sender.reaskQuestion(...args), showError, reviews, adoptView, poll, render: () => renderer.render(), reload, refresh, input, showWorkError, connection, api, readText, reading: reports => acts.reading(reports), openGiven: (subject, trigger) => acts.open(subject, trigger, "given"),
+    // What the person is writing, and what waits with it, stays in the box.
+    readAgain: (material, title) => { if (editorState.sending || composer.checkingReceipt()) host.showToast?.(readText("workbench.assistant-send.pending-request")); else void composer.say(globalThis.t.text("workbench.assistant-source.read-this-message", { title }), { written_by: "page", materials: [{ ...material, explicit: true }] }); },
+    redoWithSkills: (...args) => sender.redoWithSkills(...args), when, getWork, host, receipts, thread, kit, session });
   const acts = createTurnActs({ thread, panel, session, api, host, readText, store, kit, showObject: conversation.showObject, adoptView, reload, render: () => renderer.render(), release: () => conversation.scrollOwner()?.release() });
   const library = createConversationMaterials({ island, thread, session, readText, when, kit, acts, conversation, beside: () => panel.dataset.side === "open", loadMore: () => renderer.moreObjects() });
   const reading = readingPlaces(thread, panel, session, scoped, conversation.scrollOwner, lifetime.signal, () => renderer.earlierPage());
@@ -313,7 +316,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const children = createSubtaskEntry({ readText, side, reviews, permissions, island, host, showError, page, base: () => { const work = getWork(); return work ? inPartition(work.scope.project_id, "/api/assistant") : host.route("/api/assistant"); } });
   const stripPanel = createStrip({ handback, kit, readText, when, conversation, thread, island, getWork, display, session, isLive, panel, layout, WAITING, workLabel, ringState });
   const records = taskRecords({ api, endTerminal: () => { void terminal.end(); }, island, panel, thread, say: readText, signal: lifetime.signal, session, host, workKind: WORK_KIND, subtasks: children, jump: stripPanel.jumpTo, release: reading.read, earlier: () => renderer.earlierPage(), paint: () => board.draw(), show: () => { setPanel(true); if (!layout.spacious()) { display.drawerOpen = false; layout.paintLayout(); } } });
-  const board = taskBoard({ api, terminal, island, panel, thread, side, host, session, layout, records, say: readText, retry: follower.refresh, signal: lifetime.signal });
+  const board = taskBoard({ source: task => receipts.source(thread, task), api, terminal, island, panel, thread, side, host, session, layout, records, say: readText, retry: follower.refresh, signal: lifetime.signal });
   const subtasks = { ...children, openSubtask: records.openChild };
   const pathPanel = createSidePath({ terminal, readText, blocks, switchTo, ringState, stateLabel, poll, subtasks, subtaskPhaseLabel, reload: refresh, session, api, adoptView, host, kit, WAITING });
   const memories = memoryAnswers({ session, host, reload: refresh });
@@ -343,7 +346,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const workItem = createWorkItem({ display, readText, compose, choices, targeting, store, scoped, showWork, session, editorState, heading, input });
   const recipients = createRecipients({ island, compose, host, choices, WORK_KIND, heading, switchTo, setPanel, editorState, display, session, readText, composer, materials, input });
   const threadReply = createThreadReply({ api, listing, switchTo, setPanel, showError });
-  const messages = createPageMessages({ threadReply, display, editorState, getWork, choices, readText, host, targeting, paintAim, composer, listing, switchTo, heading, setPanel, info, input, tray, materials, reload, refresh, poll, api, session, adoptView, showWorkError });
+  const messages = createPageMessages({ threadReply, display, editorState, getWork, choices, readText, host, targeting, paintAim, composer, listing, switchTo, heading, setPanel, info, input, tray, materials, reload, refresh, poll, api, session, adoptView, showWorkError, showRound: reading.at });
   /** Asks the same again in the assistant's box, unless the person has something of their own waiting there. */
   const askAgain = async (last: Round, moved: boolean) => {
     const written = moved ? await composer.unsent() : input.value;

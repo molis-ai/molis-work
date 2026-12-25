@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import { ActionError, delegationPersonEntry, requireSynchronous, withControlChecks, type ActionView, type ActionCallContext, type ActionClient, type ActionReference, type ExactActionReference, type RetainedActionAuthority, serviceOutcomeUnknown } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory, PluginExecutionControl, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertActionInput, pluginPrincipalCall } from "@molis-ai/molis-work-kernel";
-import { assertCapturedPluginActionCurrent, currentPluginAction, inPluginInstance, enclosingPluginsOf, pluginInvocationOpen } from "@molis-ai/molis-work-plugin-runtime";
+import { assertCapturedPluginActionCurrent, currentPluginAction, inPluginInstance, enclosingPluginsOf, forModelOf, pluginInvocationOpen } from "@molis-ai/molis-work-plugin-runtime";
 import { callFieldsFor } from "@molis-ai/molis-work-contracts/platform/action-call-fields";
 import { activeLocale } from "@molis-ai/molis-work-host-base";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
@@ -148,6 +148,7 @@ function buildDelegatedBase(scope: DelegatingScope, manifest: PluginManifest, pl
     // call came through, an earlier delegating plugin among them.
     delegated_by: manifest.plugin_uuid,
     ...enclosingPluginsOf(original, manifest.plugin_uuid),
+    ...forModelOf(original),
     delegated_audience: original.audience,
     delegated_from_person: delegationPersonEntry(original, scope.source?.direct_person_entry === true),
     ...(scope.source ? { delegated_action: scope.source } : {}),

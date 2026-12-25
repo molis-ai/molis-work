@@ -1,4 +1,4 @@
-import type { ActionReference, ActionUserAction, ActionView, ExactActionReference, WorkExecutorSessionOpened } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionCallContext, ActionReference, ActionUserAction, ActionView, ExactActionReference, WorkExecutorSessionOpened } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { WorkExecutor } from "../work-executor.js";
 import { assistantErrors, originalDecisionRequired, whenThere } from "./assistant-errors.js";
 import { identity } from "./assistant-relations.js";
@@ -8,7 +8,8 @@ import type { AssistantStore, StoredWork } from "./assistant-store.js";
 export interface PersonActions {
   discover(): Promise<readonly ActionView[]>;
   discoverOne?(reference: ActionReference): Promise<ActionView | undefined>;
-  invoke(reference: ExactActionReference, input: unknown): Promise<unknown>;
+  /** `for_model`: what it answers goes to a model, so a piece the person keeps from AI is refused (`answersModel`). */
+  invoke(reference: ExactActionReference, input: unknown, as?: Pick<ActionCallContext, "for_model">): Promise<unknown>;
 }
 
 /** An authenticated click in the workbench, held only while that request still counts. */

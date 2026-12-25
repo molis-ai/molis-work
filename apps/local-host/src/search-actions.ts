@@ -54,6 +54,8 @@ export interface SearchHost {
   knowledgeTally(projectId: string, views: readonly ActionView[]): { total: number; sources: Array<{ plugin_title: string; count: number }> };
   knowledgeCatalog(projectId: string, views: readonly ActionView[], words: string, access: KnowledgeAccess): ReturnType<KnowledgeHost["catalog"]>;
   knowledgeSettled(projectId: string): Promise<void>;
+  aiReading: KnowledgeHost["aiReading"];
+  keptFromAi: KnowledgeHost["keptFromAi"];
   close(): Promise<void>;
 }
 
@@ -139,6 +141,8 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
     knowledgeTally: (projectId, views) => knowledge.tally(projectId, views),
     knowledgeCatalog: (projectId, views, words, catalogAccess) => knowledge.catalog(projectId, views, words, catalogAccess),
     knowledgeSettled: projectId => knowledge.settled(projectId),
+    aiReading: (caller, definition, input) => knowledge.aiReading(caller, definition, input),
+    keptFromAi: (projectId, subject) => knowledge.keptFromAi(projectId, subject),
     close: async () => { closed = true; disposeProjectOwner(); stopRefresh(); for (const dispose of disposers) dispose(); await knowledge.close(); await service.close(); index.close(); },
   };
 }

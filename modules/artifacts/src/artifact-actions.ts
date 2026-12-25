@@ -35,6 +35,7 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
   createActionDefinition<InferActionInput<S>, O>(`artifacts.${name}`, operation, {
     title, description, ...(scheduling ? { scheduling } : {}), audiences: ["user", "agent", "workflow", "mcp"],
     permissions, subject_kinds: ["artifact"], input_schema: input, output_schema: output,
+    ...(operation === "query" && (input.properties as Readonly<Record<string, unknown>> | undefined)?.reference === reference ? { input_subject: { id: "reference.version_uuid" } } : {}),
   });
 const onlyPeople = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, audiences: ["user"] } });
 

@@ -196,6 +196,11 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    * person's approval of exactly that call. It means nothing on any other caller, and nothing the action goes on to call carries it.
    */
   readonly asks_person?: true;
+  /**
+   * Host only: what this call answers is put before a model, though it is made with the person's own access or by a plugin (the Host gathering
+   * a round's materials; whatever an Agent's or an MCP client's call goes on to read). See `answersModel`. It only narrows.
+   */
+  readonly for_model?: true;
   readonly project_id: string | null;
   readonly audience: ActionAudience;
   /**
@@ -321,6 +326,8 @@ export interface ServiceSelection {
 
 export interface ActionInputAuthority {
   assertCurrent(): void;
+  /** What the caller is given of a query's answer, asked once, right before it is handed over: the answer itself, or with things it may not see left out. */
+  deliver?(result: unknown): unknown;
   readonly selection?: ServiceSelection;
   open?(caller: ActionExecutionContext): ActionAccountClient;
   /** A sent operation can lose its reply at any point, including during the last authority check. */
@@ -730,6 +737,11 @@ export interface ActionView extends ActionReference {
 /** This concerns the result's wording only. Access still depends on the caller's permissions. */
 export function modelReadsAction(caller: Pick<ActionCallContext, "audience">): boolean {
   return caller.audience === "agent" || caller.audience === "mcp";
+}
+
+/** Whether what this call answers reaches a model, however many plugins it has passed through: what a person keeps from AI is kept from it. */
+export function answersModel(caller: Pick<ActionCallContext, "audience" | "for_model">): boolean {
+  return caller.for_model === true || modelReadsAction(caller);
 }
 
 /** Query results carrying an optional action's availability keep the same decision for both audiences. */

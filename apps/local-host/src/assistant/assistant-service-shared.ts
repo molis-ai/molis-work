@@ -181,10 +181,14 @@ export interface RoundMaterials {
   instructions?: readonly import("@molis-ai/molis-work-contracts/platform/model-prompts").OwnedPrompt[];
   knowledgeDispatch?: import("../knowledge-actions.js").KnowledgeDispatchControl; skillHandles?: ReadonlyMap<string, SkillSelection>; materials: AgentTextMaterial[]; told: { undos: string[]; unsettled: string[] } }
 
+/** Whether an object is refused because the person keeps it from AI. */
+export const keptFromAi = (error: unknown): boolean => error instanceof ActionError && error.code === "knowledge.excluded";
+
 /** Read exactly one matching owner's snapshot. An ambiguous result is unavailable. A moved
- * object returns only the state, even when this person may read both projects. */
+ * object returns only the state, even when this person may read both projects. `reader`: whom the text is for; one the person keeps from AI
+ * is refused for a model with the platform's own sentence (`keptFromAi`), never taken for one that could not be read. */
 export async function readWorkSubject(projectId: string, actions: PersonActions, views: readonly ActionView[], kind: string, id: string,
-  owner?: SubjectReaderOwnerFilter | AgentSubjectReader) {
+  reader: "model" | "person", owner?: SubjectReaderOwnerFilter | AgentSubjectReader) {
   const exact = owner && "capability_id" in owner ? owner : undefined;
   const candidates = findSubjectReaders(views, kind, owner).filter(view => view.availability.available && (!exact ||
     view.capability_id === exact.capability_id && view.provider.kind === exact.kind && view.provider.plugin_id === exact.plugin_id
@@ -194,11 +198,11 @@ export async function readWorkSubject(projectId: string, actions: PersonActions,
   for (const { capability_id, provider } of candidates) {
     const { provider_id, kind: providerKind, plugin_id, plugin_install_id } = provider;
     try {
-      const context = await actions.invoke({ capability_id, provider_id }, { subject_id: id }) as ActionSubjectContext;
+      const context = await actions.invoke({ capability_id, provider_id }, { subject_id: id }, reader === "model" ? { for_model: true } : undefined) as ActionSubjectContext;
       if (context.subject.kind !== kind || context.subject.id !== id) { allMissing = false; continue; }
       found.push({ context, reader: { capability_id, provider_id, kind: providerKind, plugin_id, plugin_install_id } });
     } catch (error) {
-      if (exact) throw error;
+      if (exact || keptFromAi(error)) throw error;
       // Only a structured not_found kind or an owner's exact <owner>.not_found reason proves absence.
       if (actionErrorKind(error) !== "not_found" && !(error instanceof ActionError && !error.kind && error.code.endsWith(".not_found"))) allMissing = false;
     }

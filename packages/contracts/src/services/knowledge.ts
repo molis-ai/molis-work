@@ -256,8 +256,8 @@ export interface KnowledgeUsage { day: string; pieces: number; chars: number; ex
 export interface KnowledgeQuota { day: string; used_pieces: number; used_chars: number; limit_pieces: number | null; limit_chars: number | null; reached: boolean }
 export interface KnowledgeCardMatch { subject: ActionSubject; field: "title" | "card" }
 /**
- * One time original text of a piece reached a caller (`knowledge.read`, or lines found by `knowledge.grep`): who, in which round,
- * which revision, how much. Written only after the call is still current right before it (a cancelled or revoked call leaves none).
+ * One time original text of a piece reached a caller (`knowledge.read`, lines found by `knowledge.grep`, or its owner's own reading action
+ * answering a model): who, in which round, which revision, how much. Written only after the call is still current right before it (a cancelled or revoked call leaves none).
  */
 export interface KnowledgeReadReceipt {
   project_id: string;
@@ -279,6 +279,8 @@ export interface KnowledgeCardStorePort {
   get(projectId: string, subject: ActionSubject): KnowledgeCardRecord | null;
   list(projectId: string): KnowledgeCardRecord[];
   page(projectId: string, query: KnowledgeCardsRequest): { cards: KnowledgeCardRecord[]; total: number };
+  /** The pieces the person keeps from AI. */
+  excluded(projectId: string): ActionSubject[];
   put(record: KnowledgeCardRecord): void;
   remove(projectId: string, subject: ActionSubject): void;
   removeProject(projectId: string): number;

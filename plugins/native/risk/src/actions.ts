@@ -71,7 +71,7 @@ const define = <O>() => <const S extends ActionSchema>(capabilityId: string, tit
     ...(extra.undo ? { undo: extra.undo } : {}),
     ...(extra.result ? { result_subject: extra.result === "record" ? { id: "risk.risk_id", revision: "risk.revision" }
       : { id: "risk_id", ...(extra.result === "changed" ? { revision: "revision" } : {}) } } : {}),
-    ...(operation !== "query" && (input.properties as Readonly<Record<string, unknown>> | undefined)?.risk_id ? { input_subject: { id: "risk_id" } } : {}),
+    ...((input.properties as Readonly<Record<string, unknown>> | undefined)?.risk_id ? { input_subject: { id: "risk_id" } } : {}),
   });
 
 // --- Core risk actions --------------------------------------------------------------------------------------------------------

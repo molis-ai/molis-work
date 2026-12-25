@@ -394,10 +394,14 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
         Object.assign(execution, { account: checkInputAuthority.open(execution) });
       }
       checkDecision?.attach(execution);
-      const checked = prepareSubjectStateResult(execution, definition, provider, input, registry, () => executing, value => checkedActionResult(context, validateOutput, value), () => outsideDirectoryPass(() => {
+      const checkedResult = prepareSubjectStateResult(execution, definition, provider, input, registry, () => executing, value => checkedActionResult(context, validateOutput, value), () => outsideDirectoryPass(() => {
         assertCurrent();
         assertCurrentAuthority(context, reference, definition.action.permissions);
       }));
+      const checked = (value: unknown) => {
+        const answer = checkedResult(value);
+        return definition.operation === "query" && checkInputAuthority?.deliver ? requireSynchronous(checkInputAuthority.deliver(answer), "Input authority delivery must be synchronous") : answer;
+      };
       // The call is settled by whoever dispatched it (ActionService.invoke / invokeSync), where refusals before this point are seen too.
       const result = runActionHandler(context, execution, () => executing, () => handler.handle(execution, checkDecision ? checkDecision.input : input));
       if (handler.execution === "sync") {

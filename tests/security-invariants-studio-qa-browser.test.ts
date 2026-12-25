@@ -65,7 +65,7 @@ test("S-studio-qa-browser: the preview listener serves the sandbox's signed addr
   await sandbox.reset({ build_uuid: draft.build_uuid, conversation: "qa" });
   assert.equal((await get(origin + preview.preview_url!)).status, 404, "the address goes with the sandbox");
   await qa.close();
-  await assert.rejects(get(origin + "/assets/molis-work-plugin-frame.js"));
+  await assert.rejects(get(origin + "/assets/molis-work-plugin-frame.js"), { code: "ECONNREFUSED" });
 });
 
 test("S-studio-qa-browser: only QA looks and acts, only on its own draft, and only the person may download a browser", { timeout: 60_000 }, async t => {
@@ -106,7 +106,7 @@ test("S-studio-qa-browser: what differs from the published checksum is never kep
     assert.deepEqual(readdirSync(from.root), [], "nothing is left of it");
   }
   const stopped = new AbortController(); stopped.abort();
-  await assert.rejects(fetchFixedBrowser(from.root, from.release(), { signal: stopped.signal }));
+  await assert.rejects(fetchFixedBrowser(from.root, from.release(), { signal: stopped.signal }), { name: "AbortError" });
   assert.deepEqual(readdirSync(from.root), []);
   const { path } = await fetchFixedBrowser(from.root, from.release()), served = from.served;
   assert.ok(existsSync(path) && path.endsWith("1.2.3.4/browser-dir/program"));

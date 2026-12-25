@@ -17,6 +17,7 @@ import {
 } from "@molis-ai/molis-work-plugin-studio";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
+import { systemSkillPacks } from "../apps/local-host/dist/agent-definitions/host-methods.js";
 import { registerEmptySkillCatalog, studioProbeRounds, studioProbeRuntime } from "./fixtures/studio-probe-runtime.js";
 
 // Spec §5.5 pillar one (SLIM-17): the Studio is a Coding Agent on the Home's one Agent Host. Its rounds pass the Agent Host's own start
@@ -52,6 +53,11 @@ function studio(home: string) {
     service.invoke(caller, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: capability }, input);
   return { ...runtime, partition, service, person, call, drafts: new StudioDrafts(home, partition) };
 }
+
+test("114-1 every chapter a member works by is a Skill the platform ships", () => {
+  const shipped = new Set(systemSkillPacks().flatMap(({ manifest }) => (manifest.methods ?? []).map(method => method.skill_id)));
+  for (const { skills } of [STUDIO_LEAD, ...STUDIO_MEMBERS]) assert.ok(skills.length && skills.every(name => shipped.has(name)), skills.join());
+});
 
 test("SLIM-17 a Studio round starts on the Agent Host in the draft's folder, with the person's standards and the Studio's own actions", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-work-studio-agent-"));

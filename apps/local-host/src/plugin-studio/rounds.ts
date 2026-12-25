@@ -3,6 +3,7 @@ import { realpathSync } from "node:fs";
 import { characterIdOf, type CharacterChoiceRef, type CharacterRoleCatalog, type PluginCharacterRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import { type ActionCallContext, ActionError, type ActionReference, type ActionView, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { roleDisplayKeys } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { type AgentActionClient, type AgentFrozenCharacter, type AgentRunControl, type AgentSessionOwner, type AgentSessionRef, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
@@ -13,6 +14,7 @@ import {
 } from "@molis-ai/molis-work-plugin-studio";
 import { type AgentHost, type AgentRoundCalls, type AgentStartAuthority, type DispatchConversation, type DispatchSlots, goOn, PluginDispatches, PROLOGUE_RUNTIME_ID } from "@molis-ai/molis-work-service-agent-host";
 import { repeatingFailure } from "@molis-ai/molis-work-host-base";
+import { systemSkillPacks } from "../agent-definitions/host-methods.js";
 import { homePrompts } from "../agent-definitions/instructions.js";
 import { type AgentContinuationStarts, roundRoleSkills } from "../agent-continuation-starts.js";
 import type { HostActionClient } from "../local-host-project-line.js";
@@ -62,6 +64,13 @@ const refOf = ({ role_id }: StudioMember): PluginCharacterRef => ({ kind: "plugi
 const memberOf = (part: Pick<DispatchConversation, "role">): StudioMember | undefined => STUDIO_MEMBERS.find(member => characterIdOf(refOf(member)) === part.role?.character_id);
 const OVER: ReadonlySet<string> = new Set(["completed", "failed", "stopped", "cancelled"]);
 const SKILL_READS: ReadonlySet<string> = new Set([skillCatalogActions.list, skillCatalogActions.readBodies, skillCatalogActions.readResource].map(action => action.capability_id));
+
+/** The development handbook comes with the platform as Skills: a chapter is found by its name in whichever of the platform's packs carries it. */
+let found: ReadonlyMap<string, SkillRef> | undefined;
+function chapters(names: readonly string[]): SkillRef[] {
+  found ??= new Map(systemSkillPacks().flatMap(({ manifest }) => (manifest.methods ?? []).map(({ skill_id }) => [skill_id, { source: { kind: "plugin" as const, plugin_id: manifest.plugin_uuid }, skill_id }] as const)));
+  return names.flatMap(name => found!.get(name) ?? []);
+}
 
 /** A member's name as the person reads it: the Studio's own words. */
 function memberTitle({ role_id, name }: StudioMember, locale: string | null): string {
@@ -236,16 +245,16 @@ export class PluginStudioRounds implements StudioAgentPort {
     const { homeDirectory, hands } = this.ports, { draft, owner, revoked } = bound, { call } = opened, role = opened.member?.role;
     const said = call?.locale ?? bound.locale, locale = said && isWebLocale(said) ? said : modelRoundLocale(homeDirectory), call_id = call?.call_id ?? currentCallId() ?? newCallId();
     const assertCurrent = () => { call?.signal?.throwIfAborted(); this.#assertActive(bound); };
-    const skills = (role ?? STUDIO_LEAD).skills, prompts = homePrompts(homeDirectory);
+    const skills = chapters((role ?? STUDIO_LEAD).skills), prompts = homePrompts(homeDirectory);
     const snapshot = (ref: CharacterChoiceRef): AgentFrozenCharacter => {
       const member = ref.kind === "plugin" && ref.plugin_id === PLUGIN_STUDIO_AGENT_OWNER ? studioMember(ref.role_id) : undefined;
       if (!member) throw studioErrors.agent_unavailable("Not a member of the Studio", { key: "common.error.character-removed" });
       const declared = PLUGIN_STUDIO_PROMPTS.find(prompt => prompt.prompt_id === member.prompt_id)!;
       return { ref: refOf(member), title: memberTitle(member, locale), character_id: characterIdOf(refOf(member)), project_id: owner.project_id, owner_actor_id: owner.actor_id, saved_at: new Date().toISOString(),
-        instructions: prompts.inForce(PLUGIN_STUDIO_AGENT_OWNER, declared.prompt_id, declared).body, host_tools: [...member.host_tools], skills: [...member.skills] };
+        instructions: prompts.inForce(PLUGIN_STUDIO_AGENT_OWNER, declared.prompt_id, declared).body, host_tools: [...member.host_tools], skills: chapters(member.skills) };
     };
     return {
-      call_id, reply_language: replyLanguage(locale), manifest: role ? PLUGIN_STUDIO_MEMBER_AGENT : PLUGIN_STUDIO_AGENT, prompts: PLUGIN_STUDIO_PROMPTS,
+      call_id, reply_language: replyLanguage(locale), manifest: role ? PLUGIN_STUDIO_MEMBER_AGENT : { ...PLUGIN_STUDIO_AGENT, roles: PLUGIN_STUDIO_AGENT.roles.map(one => one.role_id === PLUGIN_STUDIO_ROLE_ID ? { ...one, skills } : one) }, prompts: PLUGIN_STUDIO_PROMPTS,
       base_settings: { declaration: PLUGIN_STUDIO_STANDARDS, body: studioStandardsText(draft.settings(role?.role_id ?? PLUGIN_STUDIO_ROLE_ID)) },
       authorizedDirectories: [draft.directory],
       // The draft's folder is its team's to write in: what they write there is not asked about one file at a time.
@@ -286,7 +295,7 @@ export class PluginStudioRounds implements StudioAgentPort {
    * What a round may call: the Studio's actions its role names, each on this draft alone, and the development Skills the role works by. None
    * is asked about: they reach the draft, its build and its sandbox, and nothing else of the person's (S-studio-sandbox-contained).
    */
-  #actions(bound: Bound, named: readonly string[], skills: StudioMember["skills"], context: ActionCallContext, { validate, skillRound }: AgentRoundCalls): AgentActionClient {
+  #actions(bound: Bound, named: readonly string[], skills: readonly SkillRef[], context: ActionCallContext, { validate, skillRound }: AgentRoundCalls): AgentActionClient {
     const client = this.ports.homeActionClient(), { build_uuid } = bound.draft, { done, materials_action } = PLUGIN_STUDIO_AGENT.conversation!;
     let auto_chars: number | undefined;
     const studio = (reference: ActionReference) => reference.provider_id === PLUGIN_STUDIO_PROVIDER_ID && named.includes(reference.capability_id);

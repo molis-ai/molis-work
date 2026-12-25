@@ -139,8 +139,6 @@ export interface RefreshParts {
   bindGoalEventDocument(): void;
   /** Reads again which conversations worked on the Goal on show; a document drawn again does so itself. */
   readConversations(): void;
-  /** The deliverables a closure form lists are read beside the document too: what the AI proposes is in none of it. */
-  readDeliverables(): void;
   openEventReader(name: string): void;
   setGoalFactor(factor: string, persist?: boolean, updateHash?: boolean): boolean;
 }
@@ -212,8 +210,6 @@ export function pageRefresh(context: RefreshContext) {
   /** Whether the document on show already says this. Drawn again it would only take away what the person is pressing, has selected or opened. */
   const alreadyDrawn = (id: string, html: string) => page.drawn?.id === id && page.drawn.html === html
     && page.drawn.generation === page.documentReplaceGeneration && shownGoalId() === id;
-  /** The document stays; which conversations worked on the Goal and the deliverables a closure lists are read beside it. */
-  const readBesideDocument = () => { parts().readConversations(); parts().readDeliverables(); };
   // The open reader scrolls on its own; drawn again, it stays where the person was reading.
   const readerPlace = () => {
     const top = documentPane.querySelector("[data-reader-content]")?.scrollTop;
@@ -231,7 +227,7 @@ export function pageRefresh(context: RefreshContext) {
     const next = new DOMParser().parseFromString(html, "text/html").querySelector("[data-goal-view]") ?? undefined;
     if (!next || next.getAttribute("data-goal-view") !== id) return;
     // Nothing of the Goal is new, as when only a conversation about it moved on.
-    if (alreadyDrawn(id, next.outerHTML)) { readBesideDocument(); return; }
+    if (alreadyDrawn(id, next.outerHTML)) { parts().readConversations(); return; }
     const surface = goalSurface();
     if (!surface || generation !== page.documentReplaceGeneration || !primaryDocumentVisible() || shownGoalId() !== id || (!force && paneInteractionActive())) {
       missed.documents = true;
@@ -375,7 +371,7 @@ export function pageRefresh(context: RefreshContext) {
       applyRefresh(collection, state, true, stage, signal);
     } else {
       applyRefresh(projection, nextState, onlyCollection, stage, signal, next);
-      if (sameDocument) readBesideDocument();
+      if (sameDocument) parts().readConversations();
     }
   };
 

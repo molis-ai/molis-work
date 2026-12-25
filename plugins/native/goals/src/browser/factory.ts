@@ -357,7 +357,7 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
       restoreTreeCollapsed: tree.restoreTreeCollapsed, syncGoalCollectionFolds: tree.syncGoalCollectionFolds,
       setSelectedStatuses: tree.setSelectedStatuses, filterTree: tree.filterTree, selectTreeGoal: tree.selectTreeGoal,
       updateAllRelationFormPreviews: relation.updateAllRelationFormPreviews,
-      bindGoalEventDocument: () => eventDocument.bindGoalEventDocument(), readConversations: () => eventDocument.readConversations(), readDeliverables: () => eventDocument.readDeliverables(),
+      bindGoalEventDocument: () => eventDocument.bindGoalEventDocument(), readConversations: () => eventDocument.readConversations(),
       openEventReader: eventDocument.openEventReader,
       setGoalFactor: panels.setGoalFactor,
     }),

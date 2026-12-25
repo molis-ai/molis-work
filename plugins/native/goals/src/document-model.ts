@@ -9,6 +9,7 @@ import { eventDirectoryPresentation, eventDirectoryPresentationFromBatch, goalWi
 import { goalPresentationStatus, type CaptureGoalPresentationStatus } from "./presentation.js";
 import { collectAncestorGoalIds } from "./module/repository.js";
 import { resolveGoalPolicy } from "./module/query.js";
+import type { UiStageArtifactLink } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { bindPreparedGoalAction } from "./action-schema.js";
@@ -58,7 +59,8 @@ export interface GoalsDocumentView {
   event_document?: import("./event-document-ui.js").GoalEventDocumentView | null;
   artifact_embed_html?: string;
   artifact_outputs?: number;
-  artifact_inputs?: ReadonlyArray<{ version_uuid: string; version: number | null; title: string | null; state: "available" | "unavailable" | "archived" | "missing"; reason: string | null }>;
+  artifact_proposed_outputs?: readonly UiStageArtifactLink[];
+  artifact_inputs?: readonly UiStageArtifactLink[];
 }
 
 function groupByKey<T>(items: readonly T[], keyFor: (item: T) => string | null | undefined): Map<string, T[]> {

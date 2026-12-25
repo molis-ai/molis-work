@@ -12,7 +12,7 @@ import { ExecutorHandedWorks, executorHandedRegistration, goOnHanded, handedWork
 import { handedConversation, type HandedConversation } from "../apps/local-host/dist/assistant/handed-conversation.js";
 import { EXECUTOR_MODES, standingOf, roleOfCapability, roleViews } from "./fixtures/work-executor-fake.js";
 
-// 115-9 ④: a plugin hands a piece of the person's work to one that changes the project's own files. Held to what `assistant.handed.*` is held to
+// 115-9 ④: a plugin hands a piece of the person's work to one that changes the project's own files. Held to what work that leaves a plugin through `services.agents` is held to
 // (C-11): the person started it, a plugin passes it on; and that plugin is told how it goes, never what was said.
 const GIT = "920e5488-c8d1-41dc-a336-5bcfd3581a69", OTHER = "c0e291ad-8f48-464e-b0b8-d86e558306a8", CODER = "e55dc738-7398-4f4e-b097-8b5e031a354c", PROJECT = "project-a", FOLDER = "folder-1";
 
@@ -316,7 +316,7 @@ test("C-09 S-executor-handed a role the conversation gave work to starts no roun
 
 test("S-executor-handed a round the person queued there hides no role still at work, and only what works for these rounds ends with them", async () => {
   const at = { session_id: "s", runtime_id: "prologue" }, ended: unknown[] = [], stopped: string[] = [];
-  const part = (id: string, works_for: string | undefined, state: string) => ({ part: { id }, handout: { instruction_run: "run-1" }, works_for, state, title: undefined });
+  const part = (id: string, works_for: string | undefined, state: string) => ({ part: { id, session_id: id }, handout: { instruction_run: "run-1" }, works_for, state, title: undefined });
   let parts = [part("a", "run-2", "running"), part("b", undefined, "running")];
   const runtime = {
     collaboration: { read: async () => [{ session_id: "s", wait: { wait_id: "queued", by: "app", run_id: undefined } }], control: async () => { throw new Error("the person's own wait"); },
@@ -360,12 +360,12 @@ test("C-09 S-executor-handed S-agent-handover a conversation another plugin took
 });
 
 test("S-partition-wake-scope a round handed over is begun for the work it was handed over for, so that what it changes is not taken for somebody else's", async t => {
-  const b = await bench(t), behind = [{ plugin_uuid: GIT, work: "run-7" }];
+  const b = await bench(t), pieces_of_work = [{ plugin_uuid: GIT, work: "run-7" }];
   b.works.set("w", new AbortController());
   await b.run();
-  await b.run({ request_id: "check:9002" }, { pieces_of_work: behind });
-  await b.run({ request_id: "check:9003" }, { principal: { kind: "workflow", workflow_id: "w" }, pieces_of_work: behind } as never);
-  assert.deepEqual(b.world.starts, [{ plugin_id: CODER }, { plugin_id: CODER, behind }, { plugin_id: CODER, alone: true, behind }]);
+  await b.run({ request_id: "check:9002" }, { pieces_of_work });
+  await b.run({ request_id: "check:9003" }, { principal: { kind: "workflow", workflow_id: "w" }, pieces_of_work } as never);
+  assert.deepEqual(b.world.starts, [{ plugin_id: CODER }, { plugin_id: CODER, pieces_of_work }, { plugin_id: CODER, alone: true, pieces_of_work }]);
 });
 
 test("C-09 S-executor-handed of the rounds that are to end, one that runs is stopped whatever became of the others, and one a restart cut off is closed unless something is left to check", async () => {

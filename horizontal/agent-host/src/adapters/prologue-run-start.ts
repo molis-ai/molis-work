@@ -133,7 +133,7 @@ function startInput(request: AgentStartRequest, role: FrozenRole, persona: Retur
     ...(role.action_gateway ? { action_gateway: role.action_gateway } : {}),
     mode,
     ...(request.background_wait_id ? { background_wait_id: request.background_wait_id } : {}),
-    ...(request.queued_wait_id ? { queued_wait_id: request.queued_wait_id } : {}), ...(request.queued ? { queued: request.queued } : {}),
+    ...(request.queued_wait_id ? { queued_wait_id: request.queued_wait_id } : {}), ...(request.queued ? { queued: request.queued } : {}), ...(request.resume_answer ? { answers: request.resume_answer.run_id } : {}),
     ...(request.session_title ? { session_title: request.session_title } : {}),
     ...(request.session_item ? { session_item: request.session_item } : {}),
     ...(role.side_panel ? { side_panel: role.side_panel } : {}), ...(role.started_by ? { started_by: role.started_by } : {}),
@@ -206,7 +206,7 @@ export async function startPrologueRun(context: RunStartContext, asked: AgentSta
   } catch (error) { images.release(); throw error; }
   const memoryBinding = createRunMemoryBinding(role.memory, check);
   const input = { selectPrompt: select, materialDispatch, onModelDispatch: sent, ...startInput(request, memoryBinding.role(role), persona, model, mode, { text_materials: textMaterials, image_materials: images.materials },
-    { frozen, started_at: at, ...(paged ? { paged_task: paged } : {}), ...(materialDispatch?.taskSpans ? { task_spans: materialDispatch.taskSpans } : {}) }, held), ...(original ? { original_input: original } : {}) };
+    { frozen, started_at: at, ...(execution?.pieces_of_work?.length ? { pieces_of_work: execution.pieces_of_work } : {}), ...(paged ? { paged_task: paged } : {}), ...(materialDispatch?.taskSpans ? { task_spans: materialDispatch.taskSpans } : {}) }, held), ...(original ? { original_input: original } : {}) };
   // Every check before the hand-off is behind us: from here a refusal of the Host's or the runtime's leaves the outcome unknown.
   try {
     requireSynchronous(execution?.handing?.(), "Acceptance callback must be synchronous");

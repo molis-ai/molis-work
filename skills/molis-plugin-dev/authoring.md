@@ -28,6 +28,193 @@ molis-work plugin pack notes notes.json
 - For service tests use an isolated Home and script the network response. Exercise the registered worker, the selected account and the returned data together.
 - **Locale checks**: Attach each action's title and description keys with `localizeManifestActions(ACTIONS, ACTION_TEXT)` and keep every declared language file in lockstep ([text-and-appearance.md](text-and-appearance.md)).
 
+## One Complete Plugin
+
+A small plugin with data and a page: a reading list that adds a title and shows the newest first. These five files are all of it. Start from the parts yours needs and drop the rest: a plugin with actions alone has no `ui.contributions`, no `ui.views`, no `views` in `start` and no `client.ts`. Studio writes `manifest.json` by hand as shown here; keep the `plugin_uuid` your draft already has.
+
+`manifest.json`
+
+```json
+{
+  "plugin_uuid": "3b0f5d0e-6c3a-4f0e-9a63-0c9d3d6f4a21",
+  "name": "Reading list",
+  "name_text": { "key": "reading.name" },
+  "entrypoints": [{ "deployment": "local", "entrypoint": "./index.mjs" }],
+  "permissions": [{ "permission": "storage:private", "reason": "Keep your list", "reason_text": { "key": "reading.keep" } }],
+  "artifacts": { "produces": [], "consumes": [] },
+  "databases": {
+    "partition": {
+      "version": 1,
+      "schema": "CREATE TABLE IF NOT EXISTS books (id TEXT PRIMARY KEY, title TEXT NOT NULL, added_at TEXT NOT NULL); CREATE INDEX IF NOT EXISTS books_newest ON books (added_at DESC, id)",
+      "read_permission": "storage:private",
+      "write_permission": "storage:private"
+    }
+  },
+  "actions": [
+    {
+      "capability_id": "reading.books.list",
+      "operation": "query",
+      "action": {
+        "title": "Read the list", "title_text": { "key": "reading.list" },
+        "description": "Read the books on the list, newest first, a page at a time.", "description_text": { "key": "reading.list-about" },
+        "kind": "query", "effect": "read", "scope": "project", "audiences": ["user", "agent"], "permissions": ["storage:private"], "subject_kinds": [],
+        "input_schema": { "type": "object", "properties": { "cursor": { "type": "string" } }, "required": [] },
+        "output_schema": {
+          "type": "object",
+          "properties": {
+            "books": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "title": { "type": "string" } }, "required": ["id", "title"] } },
+            "next_cursor": { "type": ["string", "null"] }
+          },
+          "required": ["books", "next_cursor"]
+        }
+      }
+    },
+    {
+      "capability_id": "reading.books.add",
+      "operation": "command",
+      "action": {
+        "title": "Add a book", "title_text": { "key": "reading.add" },
+        "description": "Put one book on the list by its title.", "description_text": { "key": "reading.add-about" },
+        "kind": "operation", "effect": "local_write", "scope": "project", "audiences": ["user", "agent"], "permissions": ["storage:private"], "subject_kinds": [],
+        "invalidates": ["view:list"],
+        "input_schema": { "type": "object", "properties": { "title": { "type": "string", "minLength": 1, "pattern": "\\S" } }, "required": ["title"] },
+        "output_schema": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] }
+      }
+    }
+  ],
+  "ui": {
+    "contributions": ["reading.page"],
+    "locales": { "default": "en", "available": ["en"], "text_prefix": "reading" },
+    "views": [{
+      "view_id": "list", "slot": "stage", "contribution_id": "reading.page", "icon": "book",
+      "title": "Reading list", "title_text": { "key": "reading.name" }, "stage_data": { "action": "reading.books.list" }
+    }]
+  }
+}
+```
+
+`src/index.ts` runs in the extension process. Each action in the Manifest has one handler here. The platform has checked the input against its schema before `handle` runs. `database.all`, `database.get` and `database.transaction` are the plugin's own tables in the current space. Writes happen inside `transaction`.
+
+```ts
+import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
+import manifest from "../manifest.json";
+
+type Book = { id: string; title: string; added_at: string };
+const PAGE = 30;
+
+export default definePlugin({
+  manifest,
+  start(context) {
+    const { database } = context.services!;
+    return {
+      views: [{
+        descriptor: {
+          contribution_id: "reading.page", kind: "primary-page", label: "Reading list", slots: [],
+          surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }],
+        },
+      }],
+      actions: [
+        {
+          capability_id: "reading.books.list", version: 1,
+          handle(_caller, input) {
+            const { cursor } = input as { cursor?: string };
+            const [added_at, id] = cursor ? JSON.parse(cursor) as [string, string] : ["9999", ""];
+            const rows = database!.all(
+              "SELECT id, title, added_at FROM books WHERE added_at < ? OR (added_at = ? AND id > ?) ORDER BY added_at DESC, id LIMIT ?",
+              [added_at, added_at, id, PAGE + 1]) as unknown as Book[];
+            const books = rows.slice(0, PAGE), last = books.at(-1);
+            return { books: books.map(({ id, title }) => ({ id, title })), next_cursor: rows.length > PAGE && last ? JSON.stringify([last.added_at, last.id]) : null };
+          },
+        },
+        {
+          capability_id: "reading.books.add", version: 1,
+          async handle(_caller, input) {
+            const { title } = input as { title: string }, id = crypto.randomUUID();
+            await database!.transaction(tx => tx.run("INSERT INTO books (id, title, added_at) VALUES (?, ?, ?)", [id, title.trim(), new Date().toISOString()]));
+            return { id };
+          },
+        },
+      ],
+    };
+  },
+});
+```
+
+`src/client.ts` draws the page in `host.root`. `host.view.initial.data` is what the `stage_data` action answered. `host.onRefresh` runs after an action that `invalidates` this view, whoever called it.
+
+```ts
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { UiPluginClientHost } from "@molis-ai/molis-work-plugin-sdk";
+
+type List = { books: { id: string; title: string }[]; next_cursor: string | null };
+
+export default function mount(host: UiPluginClientHost<HTMLElement>) {
+  const { root, scope, view } = host;
+  root.innerHTML = `<style>
+    .page { display: grid; gap: 16px; max-width: 640px; margin: 0 auto; padding: 24px 16px; }
+    form { display: flex; flex-wrap: wrap; gap: 8px; }
+    input { flex: 1 1 200px; min-width: 0; }
+    ul { list-style: none; margin: 0; padding: 0; }
+    li { padding: 12px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+    .empty { color: var(--muted); }
+  </style>
+  <main class="page"><h1></h1><form><input name="title" required><button type="submit"></button></form><p role="alert" hidden></p><p class="empty" hidden></p><ul></ul></main>`;
+  const find = <E extends HTMLElement>(selector: string) => root.querySelector<E>(selector)!;
+  const form = find<HTMLFormElement>("form"), field = find<HTMLInputElement>("input"), add = find<HTMLButtonElement>("button");
+  const problem = find("[role=alert]"), empty = find(".empty"), list = find("ul");
+  find("h1").textContent = t.text("reading.name");
+  add.textContent = t.text("reading.add");
+  field.setAttribute("aria-label", t.text("reading.title"));
+  empty.textContent = t.text("reading.empty");
+
+  const draw = ({ books }: List) => {
+    empty.hidden = books.length > 0;
+    list.replaceChildren(...books.map(({ title }) => Object.assign(document.createElement("li"), { textContent: title })));
+  };
+  const read = async () => { draw((await view.readData({ signal: scope.signal })).data as List); };
+  // The platform writes a failure in the reader's own words, with the next step where there is one.
+  const tell = (error: unknown) => {
+    if (!scope.alive) return;
+    problem.hidden = false;
+    molisWorkRequest.show(problem, error);
+  };
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    add.disabled = true;
+    problem.hidden = true;
+    try {
+      await host.invokeAction({ capability_id: "reading.books.add" }, { title: field.value });
+      field.value = ""; // what the person typed stays until it is saved
+      await read();
+    } catch (error) { tell(error); } finally { add.disabled = false; field.focus(); }
+  }, { signal: scope.signal });
+  host.onRefresh(() => read().catch(tell));
+  draw(view.initial.data as List);
+}
+```
+
+`locales/en.json` holds every word a person reads. `owner` is the plugin's UUID and every key starts with `text_prefix`.
+
+```json
+{
+  "format_version": 1,
+  "owner": "3b0f5d0e-6c3a-4f0e-9a63-0c9d3d6f4a21",
+  "locale": "en",
+  "messages": {
+    "reading.name": "Reading list",
+    "reading.keep": "Keep your list",
+    "reading.list": "Read the list",
+    "reading.list-about": "The books on the list, newest first",
+    "reading.add": "Add",
+    "reading.add-about": "Put a book on the list",
+    "reading.title": "Book title",
+    "reading.empty": "Nothing here yet. Add the first book."
+  }
+}
+```
+
+`package.json` is `{ "private": true, "type": "module" }`.
+
 ## One Schema per Action Input
 
 What an action takes is written once, in its `input_schema`. The platform checks every call against it before the handler runs, and TypeScript reads its types from the same schema. Rename a field there and the build fails wherever the old name is still used.

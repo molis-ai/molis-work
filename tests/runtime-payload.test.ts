@@ -87,6 +87,9 @@ test("62-4B-2f the desktop bundle keeps what the Host hands over when it loads",
   t.after(() => rm(runtime, { recursive: true, force: true }));
   await mkdir(join(runtime, "dist", "web"), { recursive: true });
   await symlink(join(process.cwd(), "node_modules"), join(runtime, "node_modules"), "dir");
+  // The bundle leaves the icons out and the app installs them beside it; in the workspace only the design system has them.
+  await mkdir(join(runtime, "dist", "node_modules"));
+  await symlink(join(process.cwd(), "packages", "design-system", "node_modules", "lucide"), join(runtime, "dist", "node_modules", "lucide"), "dir");
   await writeFile(join(runtime, "package.json"), JSON.stringify({ type: "module" }));
   const entry = join(runtime, "dist", "web", "server.js");
   await writeFile(entry, `

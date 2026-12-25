@@ -236,9 +236,11 @@ export interface WorkflowContentStation {
   readonly icon: string;
   readonly role: WorkflowContentRole;
   readonly protocol: 1;
-  /** `false` on every role of a station that only starts a run; a station that receives says nothing. */
-  readonly receives?: false;
+  /** On every role: `false`, the station only starts a run; `"table"`, it receives nothing but tables (CSV). One that receives any text says nothing. */
+  readonly receives?: false | "table";
 }
+/** Whether what a person reads (a message, a note, an event) can be handed to this station. A table goes to a `"table"` station from whoever has one and names it. */
+export const receivesText = (station: WorkflowContentStation | undefined): boolean => station?.role === "receive" && station.receives !== "table";
 export interface WorkflowContentBinding {
   readonly provider_id: string;
   readonly actions: Readonly<Partial<Record<WorkflowContentRole, ActionReference>>>;
@@ -347,6 +349,8 @@ export type WorkflowSourceContentActions = Omit<WorkflowContentActions, "receive
  */
 export type WorkflowStationCreate = boolean | { readonly title: string; readonly title_text?: TextRef };
 interface WorkflowStationSpec { id: string; title: string; icon: string; create?: WorkflowStationCreate; subject_kind: string;
+  /** `false`: the station only starts a run. `"table"`: `body` must be a table as CSV, so what people write is never offered to it. */
+  receive?: boolean | "table";
   /** What a person reads for `title`, from the plugin's dictionary. Left out, a station called what its `create` is called uses those words. */
   title_text?: TextRef;
   /** The station's items are tables: it takes rows for one it already has. */
@@ -369,6 +373,7 @@ const ROLE_SUMMARY = {
   summary: "Count a table's rows and add up its number columns exactly, without a model. With by, a column key, also page through the same figures for each value of that column.",
   pictures: "Read the pictures an item holds, as Base64 with their captions. Pictures shown from a web address are only counted.",
 } as const;
+const RECEIVE_TABLE_SUMMARY = "Write an incoming table at the receiving station. body is CSV whose first line names the columns, never prose.";
 /** The roles that only read; every other one writes at its station. */
 export const isWorkflowQueryRole = (role: WorkflowContentRole): boolean => role === "read" || role === "list" || role === "summary" || role === "pictures";
 
@@ -377,9 +382,9 @@ function roleTypes(role: WorkflowContentRole) {
   return { input_type: `molis.workflow.content.${role}.input.v${WORKFLOW_CONTENT_VERSIONS[role]}`, output_type: `molis.workflow.content.${role}.output.v${WORKFLOW_CONTENT_OUTPUT_VERSIONS[role]}` };
 }
 
-function roleStation(station: WorkflowStationSpec & { receive?: boolean }, role: WorkflowContentRole): WorkflowContentStation {
+function roleStation(station: WorkflowStationSpec, role: WorkflowContentRole): WorkflowContentStation {
   const title_text = station.title_text ?? (typeof station.create === "object" && station.create.title === station.title ? station.create.title_text : undefined);
-  return { id: station.id, title: station.title, ...(title_text ? { title_text } : {}), icon: station.icon, role, protocol: 1, ...(station.receive === false ? { receives: false as const } : {}) };
+  return { id: station.id, title: station.title, ...(title_text ? { title_text } : {}), icon: station.icon, role, protocol: 1, ...(station.receive === false || station.receive === "table" ? { receives: station.receive } : {}) };
 }
 
 /**
@@ -395,12 +400,12 @@ function roleIntake(station: WorkflowStationSpec, role: WorkflowContentRole): Ac
 }
 
 /** One role of one station, at the role's current version. Every station gets its roles from here, so a version moves for all of them at once. */
-function defineRole<I, O>(station: WorkflowStationSpec & { receive?: boolean }, role: WorkflowContentRole): ActionDefinition<I, O> {
+function defineRole<I, O>(station: WorkflowStationSpec, role: WorkflowContentRole): ActionDefinition<I, O> {
   const intake = roleIntake(station, role);
   const query = isWorkflowQueryRole(role);
   return {
     capability_id: `${station.id}.content.${role}`, operation: query ? "query" : "command",
-    action: { title: `${station.title} · ${ROLE_TITLE[role]}`, description: ROLE_SUMMARY[role],
+    action: { title: `${station.title} · ${ROLE_TITLE[role]}`, description: role === "receive" && station.receive === "table" ? RECEIVE_TABLE_SUMMARY : ROLE_SUMMARY[role],
       kind: query ? "query" : "operation", effect: query ? "read" : "local_write", scope: "project",
       ...(role === "receive" && station.receive_scheduling ? { scheduling: station.receive_scheduling } : {}),
       // Picture bytes are for the plugin that places them: a model would only be handed long Base64.
@@ -416,11 +421,11 @@ function defineRole<I, O>(station: WorkflowStationSpec & { receive?: boolean }, 
  * A plugin declares the protocol once; all consumers use these very definitions. `subject_kind` names the kind of object
  * the station's content is, the kind its subject reader reads back (`tests/workflow-station-kinds.test.ts`); a station id
  * is not an object kind. `receive: false` declares a station that only starts a run: workflows put it first and never hand
- * content to it.
+ * content to it. `receive: "table"` declares one that takes only tables.
  */
 export function defineWorkflowContentActions(station: WorkflowStationSpec & { receive: false }): WorkflowSourceContentActions;
-export function defineWorkflowContentActions(station: WorkflowStationSpec & { receive?: true }): WorkflowContentActions;
-export function defineWorkflowContentActions(station: WorkflowStationSpec & { receive?: boolean }): WorkflowContentActions | WorkflowSourceContentActions {
+export function defineWorkflowContentActions(station: WorkflowStationSpec & { receive?: true | "table" }): WorkflowContentActions;
+export function defineWorkflowContentActions(station: WorkflowStationSpec): WorkflowContentActions | WorkflowSourceContentActions {
   return { list: defineRole(station, "list"), read: defineRole(station, "read"),
     ...(station.receive === false ? {} : { receive: defineRole<WorkflowReceiveInput, WorkflowItemRef>(station, "receive") }),
     ...(station.create ? { create: defineRole<WorkflowCreateInput, WorkflowItemRef>(station, "create") } : {}),

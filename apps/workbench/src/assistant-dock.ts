@@ -96,7 +96,7 @@ export function renderAssistantDock(primitives: { readText(value: string): strin
   const { icon } = primitives;
   // The conversation column's keys: 28px, a glyph each, named for a reader and on hover.
   const key = (attr: string, glyph: PluginIconName, label: string, more = "", inside = "") => `<button class="dock-window-action" type="button" ${attr} aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"${more}>${icon(glyph)}${inside}</button>`;
-  const add = uiText.text("workbench.composer.next-boundary");
+  const add = uiText.text("common.conversation.input.next-boundary");
   return `<div class="bar-center mw-capsule" data-assistant-island>
       <span class="work-line-paper" aria-hidden="true"></span>
       <section class="assistant-panel" id="assistant-panel" data-assistant-panel aria-label="${uiText("workbench.assistant-dock.assistant")}" hidden>

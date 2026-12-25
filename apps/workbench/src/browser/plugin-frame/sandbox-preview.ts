@@ -9,7 +9,7 @@ import { sanitizeFrameToastOptions } from "./parent-shell.js";
 import type { FrameConfig, FrameDown, FrameScope, FrameUp } from "./types.js";
 import { pageRefreshTransport, readFrameData, replyPageData } from "./view.js";
 
-/** What the Host's preview page (`plugin-studio-sandbox-http.ts`) says about the one draft it shows. */
+/** What the Host's preview page (`plugin-studio/preview.ts`) says about the one draft it shows. */
 export interface SandboxPreviewPage {
   readonly challenge: string;
   /** The preview's own addresses: signed for this sandbox instance, and nothing outside the sandbox answers them. */

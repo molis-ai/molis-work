@@ -1,8 +1,7 @@
 import { workflowsCollection } from "./replication.js";
 import { createPartitionStores, createPluginRouteBinder, modelAvailabilityOf } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionReference, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { assistantHandedActions } from "@molis-ai/molis-work-contracts/services/assistant-handed";
-import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginActionDirectory, type PluginDefinition, type PluginExecutionControl, type PluginRouteRequest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginActionDirectory, type PluginAgentClient, type PluginDefinition, type PluginExecutionControl, type PluginRouteRequest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { createWorkflowsActionHandlers, workflowsActions, type WorkflowsActionPorts } from "./actions.js";
 import { stepTitle } from "./uses.js";
@@ -23,15 +22,14 @@ export function createWorkflowsPlugin(): PluginDefinition {
   return { manifest: workflowsManifest, syncProjection: (_id, scope) => ({ records: workflowsCollection(scope.projectId, scope.due) }), prompt_bodies: promptBodies, async start(context) {
     const projectId = context.project_id, services = context.services;
     if (!projectId) throw new ActionError("actions.scope_mismatch", "Workflows runs only inside a project", { text_key: "common.error.forbidden" });
-    const database = services?.database, directory = services?.actions?.directory, background = services?.background, fixedVersions = services?.fixedVersions;
-    if (!services || !database || !directory || !background || !fixedVersions) throw new ActionError("actions.unredeemed", "Workflows lacks a platform service it declares", { text_key: "common.error.unavailable" });
+    const database = services?.database, directory = services?.actions?.directory, background = services?.background, fixedVersions = services?.fixedVersions, agents = services?.agents;
+    if (!services || !database || !directory || !background || !fixedVersions || !agents) throw new ActionError("actions.unredeemed", "Workflows lacks a platform service it declares", { text_key: "common.error.unavailable" });
     const stores: WorkflowsStores = createPartitionStores(database, db => new WorkflowsStore(db), { label: "A workflow" });
     const { model, ui } = services;
-    const ports: WorkflowsActionPorts = { ...stores, fixedVersions, background,
-      reach: control => reachThrough(directory, control),
+    const ports: WorkflowsActionPorts = { ...stores, fixedVersions, background, agents,
+      reach: control => reachThrough(directory, agents, control),
       textModel: () => modelAvailabilityOf(model, "No text model service for a workflow step"),
       moved: run => ui.invalidate({ topics: ["self"], subjects: [{ kind: "workflow", id: run.workflow_id }] }),
-      release: work_id => services.actions!.invoke(assistantHandedActions.stop, { work_id }),
       report: stepReport(services.actions!),
       ...(services.unattended ? { unattended: services.unattended } : {}), ...(services.due ? { due: services.due } : {}),
       ...(services.notifications ? { notifications: services.notifications } : {}),
@@ -51,7 +49,7 @@ export function createWorkflowsPlugin(): PluginDefinition {
 }
 
 /** The directory for one running call: read once, and every call through it carries that call's own stop and checks. */
-function reachThrough(directory: PluginActionDirectory, control: PluginExecutionControl): ActionReach {
+function reachThrough(directory: PluginActionDirectory, agents: PluginAgentClient, control: PluginExecutionControl): ActionReach {
   let views: ReturnType<PluginActionDirectory["discover"]> | undefined;
   return {
     discover: () => views ??= directory.discover(),
@@ -59,6 +57,8 @@ function reachThrough(directory: PluginActionDirectory, control: PluginExecution
     find: (reference: ActionReference) => directory.discoverOne(reference),
     invoke: (reference: ActionReference, input) => directory.invoke(reference, input, control),
     check: (reference, input) => directory.check(reference, input),
+    hand: work => agents.start(work, control),
+    workers: () => agents.roles(),
   };
 }
 

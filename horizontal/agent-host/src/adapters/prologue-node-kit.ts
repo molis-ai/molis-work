@@ -407,6 +407,8 @@ export interface PrologueStartInput {
   /** Host provenance, persisted before execution; never credentials or event history. */
   original_input?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInput;
   provenance: { frozen: AgentRunView["frozen"]; started_at: string;
+    /** Whose work the round is: the Host's alone, so it stands beside what is frozen, which the round's plugin reads. */
+    pieces_of_work?: AgentStartExecution["pieces_of_work"];
     /** Exact SDK caller slot for a task delivered by range. Its original stays in the same encrypted attempt. */
     paged_task?: { id: string; opening: string; use?: import("@molis-ai/molis-work-contracts/platform/model-prompts").PromptUse };
     task_spans?: readonly import("../model-dispatch.js").MaterialSpan[] };
@@ -449,6 +451,8 @@ export interface PrologueStartInput {
   mode: "plan" | "build";
   /** The wait this round was queued behind; it takes that wait's cell over. */
   queued_wait_id?: string;
+  /** The round whose question it brings the kept answer to. */
+  answers?: string;
   background_wait_id?: string;
   /** The supplements waiting in the session that this round takes (agent-inputs). */ queued?: import("@molis-ai/molis-work-contracts/services/agent-inputs").AgentQueuedInputs;
   /** The session's name as the person sees it. */

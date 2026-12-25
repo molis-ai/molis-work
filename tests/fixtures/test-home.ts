@@ -1,3 +1,4 @@
+import { projectInstallation } from "./installed-package-host.js";
 import "./own-home.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -152,6 +153,10 @@ export async function serveTestHost(t: TestContext | null, options: { home: stri
 
 export type TestHostServer = Awaited<ReturnType<typeof serveTestHost>>;
 
+type CloseSteps = Array<readonly [string, () => unknown]>;
+/** How to close the Hosts opened again on a Home that an earlier `openTestHome` made and removes. */
+const reopenedOn = new Map<string, CloseSteps[]>();
+
 /**
  * An isolated Home with a host that has the product's catalog policy (a bundled plugin's actions are available in a project only
  * while the project has the plugin installed) and its Catalog's directory list, served over HTTP by `serveTestHost`. `host` adds to the
@@ -175,13 +180,19 @@ export async function openTestHome(t: TestContext, options: { homeDirectory?: st
   const withCatalog: LocalWebCatalogRunner = host.configurePersonalPlanning(home,
     host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
   let served: TestHostServer | undefined;
+  const close: CloseSteps = [["web server", () => served?.close()], ["Local Host", () => host.close()]];
+  const reopened = reopenedOn.get(home) ?? [];
+  reopenedOn.set(home, reopened);
+  if (!ownedHome) reopened.push(close);
   t.after(async () => {
     const failures: unknown[] = [];
-    const steps: Array<readonly [string, () => unknown]> = [["web server", () => served?.close()], ["Local Host", () => host.close()]];
-    if (ownedHome) steps.push(["temporary Home", () => rm(home, { recursive: true, force: true })]);
+    // Hooks run in the order they were added, so the Home's own runs before those of Hosts opened on it again: a Home that is
+    // removed under a running Host can fail to go, and that Host is then never closed and keeps the test process alive.
+    const steps: CloseSteps = ownedHome ? [...reopened.toReversed().flat(), ...close, ["temporary Home", () => rm(home, { recursive: true, force: true })]] : close;
     for (const [name, step] of steps) {
       try { await within(name, Promise.resolve(step())); } catch (error) { failures.push(error); }
     }
+    if (ownedHome) reopenedOn.delete(home);
     if (failures.length) throw new AggregateError(failures, "Test Home cleanup failed");
   });
   served = await serveTestHost(null, { home, host, assertAccountCurrent: options.assertAccountCurrent });
@@ -200,6 +211,11 @@ export async function createPackageProject(h: TestHome, name: string) {
       await h.web.post(base + "/install/confirm", { preview_id, consent: true });
     },
     disable: (plugin_id: string) => h.web.post(base + "/installed/disable", { plugin_id }),
+    async enable(plugin_id: string) {
+      const { plugins } = await h.web.get<{ plugins: ProjectPluginInstalledView[] }>(base + "/overview"), row = plugins.find(one => one.plugin_id === plugin_id);
+      assert.ok(row);
+      await h.web.post(base + "/installed/enable", { plugin_id, expected_installation: projectInstallation(row) });
+    },
     overview: async () => (await h.web.get<{ plugins: ProjectPluginInstalledView[] }>(base + "/overview")).plugins,
     async uninstall(plugin_id: string) {
       const { plugins } = await h.web.get<{ plugins: ProjectPluginInstalledView[] }>(base + "/overview");

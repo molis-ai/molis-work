@@ -111,8 +111,8 @@ export async function performBrowserSurface(round: BrowserSurfaceRound, action: 
           if (expected.approved_focus !== undefined && field.focus !== expected.approved_focus) throw browserErrors.load_failed("Approved input focus changed", { key: "workbench.prologue.error.focus-changed" });
           return session.send("Input.insertText", { text: action.text }, () => {
             round.mark(field.label
-              ? readWorkbenchText("workbench.browser.step.type-field", undefined, textArgs({ origin, field: field.label, count: String([...action.text].length) }))
-              : readWorkbenchText("workbench.browser.step.type", undefined, textArgs({ origin, count: String([...action.text].length) })), null); sent();
+              ? readWorkbenchText("workbench.browser.step.type-field", undefined, textArgs({ origin, field: field.label, count: [...action.text].length }))
+              : readWorkbenchText("workbench.browser.step.type", undefined, textArgs({ origin, count: [...action.text].length })), null); sent();
           });
         });
         round.assertCurrent(); return;

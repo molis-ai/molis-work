@@ -1,14 +1,14 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { copyFile, type FileHandle, lstat, mkdir, mkdtemp, open, readdir, readFile, readlink, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OwnedTextRef, TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
-import { manifestAdvisories, manifestSvgIconPaths, parseJson, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
-import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { manifestAdvisories, manifestSvgIconPaths, parseJson, parsePluginManifest, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
+import { pluginLocaleFilePaths, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { build, type Message, type Plugin } from "esbuild";
 
 export const studioErrors = defineErrorCodes("plugin_builder", {
@@ -31,6 +31,18 @@ export const studioErrors = defineErrorCodes("plugin_builder", {
   answer_person_only: "forbidden",
   /** A control the builder's round cannot take as written. */
   control_invalid: "invalid",
+  /** The requirement list may be changed only in a turn that began with a message, by the creation assistant it was sent to. */
+  requirements_locked: "forbidden",
+  /** Only QA, in its own conversation, records what QA found. */
+  qa_only: "forbidden",
+  /** What QA records is not about the latest build, or says a requirement passed that QA did not see on it. */
+  qa_unfounded: "conflict",
+  /** A requirement that is not on the draft's list. */
+  requirement_unknown: "not_found",
+  /** This computer has no browser QA could look at a page with. */
+  qa_browser_missing: "unavailable",
+  /** The draft's page could not be opened in the sandbox. */
+  qa_browser_page: "unavailable",
 });
 
 // Building a draft (specs/slimming-and-unified-permissions/spec.md §5.5, pillar one). Input and output are plain data, so the
@@ -58,10 +70,10 @@ export interface StudioBuildInput {
 /** Stable reasons a build message gives; callers and tests branch on these, never on the words. */
 export type StudioBuildCode =
   | "compile" | "entry_missing" | "manifest_missing" | "import_outside_draft" | "import_outside_platform" | "platform_import_unresolved"
-  | "package_scripts_not_run" | "package_json_invalid" | "tsconfig_ignored" | "path_escape" | "draft_changed" | "draft_unreadable";
+  | "package_scripts_not_run" | "package_json_invalid" | "tsconfig_ignored" | "path_escape" | "draft_changed" | "draft_unreadable" | "interface_text";
 
 /** `file` is relative to the draft (or `<platform package>/…` for a platform package's file); no message carries an absolute path. */
-export interface StudioBuildMessage { code: StudioBuildCode; file?: string; line?: number; text: string; message?: OwnedTextRef }
+export interface StudioBuildMessage { code: StudioBuildCode; file?: string; line?: number; text: string; message?: OwnedTextRef; /** What exactly is wrong, in English, for whoever writes the plugin. */ detail?: string }
 
 /** Refusals in the saved report have no rendered text. The build action resolves them in the caller's language. */
 type StudioBuildFailure = Omit<StudioBuildMessage, "text"> & { text_key: string; text_args?: TextArgs };
@@ -70,6 +82,8 @@ export interface StudioBuildResult<Failure = StudioBuildFailure> {
   ok: boolean;
   /** Paths relative to `out`. */
   outputs: string[];
+  /** This build by its content: the same draft built again has the same one. */
+  version: string;
   errors: Failure[];
   /** Shown as they are (K-23); never a reason to refuse. */
   warnings: (StudioBuildMessage | (ManifestAdvisory & { text?: string }))[];
@@ -324,11 +338,13 @@ export async function buildDraft(input: StudioBuildInput): Promise<StudioBuildRe
       const path = (error.details as { path?: unknown } | undefined)?.path;
       const code: StudioBuildCode = error.code === "plugin_builder.build_draft_changed" ? "draft_changed"
         : error.code === "plugin_builder.build_draft_unreadable" ? "draft_unreadable" : "path_escape";
-      result = { ok: false, outputs: [], errors: [{ code, ...(typeof path === "string" ? { file: path } : {}), text_key: error.text_key ?? "common.error.invalid", text_args: error.text_args }], warnings: [] };
+      result = { ok: false, outputs: [], version: "", errors: [{ code, ...(typeof path === "string" ? { file: path } : {}), text_key: error.text_key ?? "common.error.invalid", text_args: error.text_args }], warnings: [] };
     }
     for (const item of result.warnings) {
       if (!("message" in item)) item.text = local(item.text);
     }
+    for (const item of result.errors) if (item.detail !== undefined) item.detail = local(item.detail);
+    result.version = await contentVersion(stage, result.outputs);
     await writeFile(join(stage, "build-result.json"), JSON.stringify(result, null, 2));
     // The last point a cancelled or revoked call stops at: past it the build replaces `out`.
     signal?.throwIfAborted();
@@ -340,6 +356,13 @@ export async function buildDraft(input: StudioBuildInput): Promise<StudioBuildRe
     await rm(workspace, { recursive: true, force: true });
     await rm(stage, { recursive: true, force: true });
   }
+}
+
+/** A build's version is what is in it: QA's findings are about exactly these files, whenever they were built. */
+async function contentVersion(out: string, outputs: readonly string[]): Promise<string> {
+  const hash = createHash("sha256");
+  for (const path of [...outputs].sort()) hash.update(path).update("\0").update(await readFile(join(out, path))).update("\0");
+  return hash.digest("hex").slice(0, 16);
 }
 
 /** Rewrites the build's own absolute paths in a message: the copy and the draft become draft-relative, a platform package its name. */
@@ -355,7 +378,7 @@ async function bundle(root: string, out: string, platforms: readonly { name: str
     ? [{ code: "tsconfig_ignored", file: "tsconfig.json",
       text: "Build ignores tsconfig.json and compiles with the platform settings",
       message: { owner: "workbench", key: "workbench.plugin-studio.warning.tsconfig-ignored" } }] : [];
-  const result: StudioBuildResult = { ok: true, outputs: [], errors: [], warnings: [...notes, ...ignored] };
+  const result: StudioBuildResult = { ok: true, outputs: [], version: "", errors: [], warnings: [...notes, ...ignored] };
   // esbuild names files relative to the copy; a platform package's file comes out as `../…`, named here by its package instead.
   const fileOf = (file: string): string | undefined => {
     const absolute = resolve(root, file);
@@ -378,11 +401,11 @@ async function bundle(root: string, out: string, platforms: readonly { name: str
       platform: entry === "src/index.ts" ? "node" : "browser", target: entry === "src/index.ts" ? "node24" : "es2022", write: true,
       logLevel: "silent", tsconfigRaw: TSCONFIG, plugins: [containment(root)] }).catch((error: { errors?: Message[]; warnings?: Message[] }) => {
       for (const failure of error.errors ?? [{ text: "Compilation failed", location: null, detail: undefined }]) {
-        const { code, file, line } = message(failure);
+        const { code, file, line, text } = message(failure);
         const text_key = code === "platform_import_unresolved" ? "workbench.plugin-studio.error.import-missing"
           : code === "import_outside_draft" ? "workbench.plugin-studio.error.import-outside"
           : code === "import_outside_platform" ? "common.error.invalid" : "workbench.plugin-studio.error.compile";
-        result.errors.push({ code, text_key, ...(file === undefined ? {} : { file, line }) });
+        result.errors.push({ code, text_key, ...(file === undefined ? {} : { file, line }), detail: text });
       }
       result.warnings.push(...(error.warnings ?? []).map(message));
       return null;
@@ -413,9 +436,37 @@ async function bundle(root: string, out: string, platforms: readonly { name: str
       if (source !== null) files.set(file, source);
     }
     for (const note of manifestAdvisories(authored, files)) result.warnings.push(note);
+    await checkInterfaceText(root, out, authored, result);
   }
   result.ok = result.errors.length === 0;
   return result;
+}
+
+/**
+ * The interface words, by the checker the plugin command line packs with: a missing word or one whose arguments do not match stops the
+ * build as it would stop the package, and anything else it says is advice. A Manifest that does not parse is reported where the plugin
+ * starts, so its words are not looked at yet. Sources come from the build's own copy, the language files as they are packaged.
+ */
+async function checkInterfaceText(root: string, out: string, authored: unknown, result: StudioBuildResult): Promise<void> {
+  let manifest: PluginManifest;
+  try { manifest = parsePluginManifest(authored); } catch { return; }
+  // The checker brings the TypeScript parser with it, so it is loaded by the first build and not with the Studio.
+  const { checkPluginTranslations, isSourceDirectory, isSourceFile } = await import("@molis-ai/molis-work-translation-check");
+  const texts = new Map<string, string>();
+  const collect = async (folder: string): Promise<void> => {
+    for (const item of await readdir(join(root, folder), { withFileTypes: true })) {
+      const path = folder ? `${folder}/${item.name}` : item.name;
+      if (item.isDirectory() && isSourceDirectory(item.name)) await collect(path);
+      else if (item.isFile() && isSourceFile(path)) texts.set(path, await readFile(join(root, path), "utf8"));
+    }
+  };
+  await collect("");
+  for (const path of pluginLocaleFilePaths(manifest)) if (result.outputs.includes(path)) texts.set(path, await readFile(join(out, path), "utf8"));
+  for (const { file, line, key, reason, fix, blocking } of checkPluginTranslations({ files: [...texts.keys()], read: path => texts.get(path) ?? null }, manifest)) {
+    const at = { code: "interface_text" as const, file, ...(line === undefined ? {} : { line }) }, detail = [key && `${key}:`, reason, fix].filter(Boolean).join(" ");
+    if (blocking) result.errors.push({ ...at, text_key: "workbench.plugin-studio.error.interface-text", detail });
+    else result.warnings.push({ ...at, text: detail });
+  }
 }
 
 async function collectPackageFiles(root: string): Promise<Set<string>> {

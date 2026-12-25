@@ -342,7 +342,7 @@ export function studioOverview(say: CatalogSay, href: CatalogHref): string {
     items: (["list", "board", "calendar"] as const).map(value => ({ value, current: value === "list", label: say(labels[value]) })),
   });
   const composer = renderComposer({
-    kind: "ai", labels: composerLabelsIn(say, say("workbench.common.assistant"), say("workbench.composer.next-boundary")),
+    kind: "ai", labels: composerLabelsIn(say, say("workbench.common.assistant"), say("common.conversation.input.next-boundary")),
     placeholder: say("workbench.catalog-composer.ask-the-assistant"), text: say("workbench.catalog-board.studio.draft"),
     controls: [{ kind: "select", id: "mode", label: say("workbench.catalog-board.studio.mode"), value: "auto", options: (["auto", "concise"] as const).map(value => ({ value, label: say(labels[value]) })) }],
   });

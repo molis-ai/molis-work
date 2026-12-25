@@ -218,3 +218,24 @@ test("CUI-26: a write nobody saw end is asked about by itself, in place, once, a
   assert.match(await frame.evaluate<string>(words(`${at} > [data-coding-after]`)), /可以从停下的地方接着做/, "nothing is left to check first");
   await shot(conversation, "cut-off-settled");
 });
+
+test("120-3: a file never opened in its round is no longer called so once a later round read files of the folder", { timeout: 240_000 }, async t => {
+  const steps = [cogniaModelResponse("先看目录。"), cogniaScriptedResponse({ name: "read", input: { path: "30.md" } }), cogniaModelResponse("看过了。")];
+  const conversation = await openConversation(t, () => (steps.length > 1 ? steps.shift()! : steps[0]!).clone()), { home, frame, start } = conversation;
+  const materials = [];
+  // The first 30 go with their text; the 31st is only listed for the AI to open.
+  for (let at = 0; at <= 30; at++) {
+    const path = `${at}.md`, text = `第 ${at} 份。\n`;
+    await writeFile(join(home.directory, path), text);
+    materials.push({ ref: { subject: { kind: "workspace_file", id: `${home.workspaceId}:${path}` }, pin: { mode: "current", read_revision: createHash("sha256").update(text).digest("hex") } }, title: path });
+  }
+  const first = await start("先看看这些。", "discuss", { materials });
+  await home.ended(first); await back(conversation);
+  const use = (at: number) => `[...document.querySelectorAll('[data-run="${first.run_id}"] .coding-given__item')][${at}]?.querySelector('[data-coding-use]')?.textContent ?? null`;
+  await frame.waitFor(`(${use(30)}) === '没打开过'`, 60_000);
+  assert.equal(await frame.evaluate(use(0)), "全文带入");
+  const later = await start("把最后一份也看了。", "discuss"), ended = await home.ended(later); await back(conversation);
+  assert.deepEqual(ended.activity.filter(item => item.activity_kind === "file-read").map(item => item.state), ["completed"], JSON.stringify(ended.activity));
+  await frame.waitFor(`(${use(30)}) === null`, 60_000);
+  assert.equal(await frame.evaluate(use(0)), "全文带入", "what was given whole stays said");
+});

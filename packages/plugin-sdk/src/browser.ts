@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 
 import type { ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginAgentWork } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiFailureSteps, UiPluginClientHost, UiRequestScope } from "@molis-ai/molis-work-contracts/platform/ui";
 
 /**
@@ -829,4 +830,10 @@ export function parseClockTime(text: string): string | null {
   if (!match) return null;
   const hours = Number(match[1]), minutes = Number(match[2] ?? 0);
   return hours < 24 && minutes < 60 ? `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}` : null;
+}
+
+/** Opens the conversation that does a piece of the plugin's work (`open` of `services.agents.read`), on the person's own press: the Assistant's over the page, any other beside it. */
+export function openAgentWork(host: Pick<UiPluginClientHost, "openBeside">, { surface, id }: NonNullable<PluginAgentWork["open"]>): void {
+  if (surface === "assistant") document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id: id } }));
+  else host.openBeside(surface, id);
 }

@@ -1,5 +1,6 @@
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
+import { hostedPlaceOf } from "../apps/local-host/dist/assistant/assistant-hosted.js";
 import test from "node:test";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
@@ -169,9 +170,11 @@ test("what is due or handed over in a new project or the personal space is done 
       permissions: ["agent:run"], beforeEffect: async () => {}, assert_authority_current: () => {} } as unknown as ActionExecutionContext;
     const [folder] = await home.withCatalog({ homeDirectory: home.home }, catalog => catalog.projectDirectories(project_id).directories);
     assert.deepEqual([folder!.state, defaultFolder!(project_id)?.folder.workspace_id, existsSync(folder!.canonical_path)], ["not_created", folder!.workspace_id, false], "holding it makes nothing");
-    for (const [works, tools] of [[service.scheduled, ["list", "read", "search"]], [service.handed, ["edit", "list", "read", "search", "write"]]] as const) {
+    const request_id = randomUUID(), title = "Programme", text = "List the programme";
+    const due = () => service.scheduled.run({ request_id, title, text }, reference, caller, defaultFolder!), handedOver = () => hostedPlaceOf.get(home.home)!.start({ plugin_id: PLUGIN, request_id, title, task: text, materials: [] }, reference, caller);
+    for (const [opened, tools] of [[due, ["list", "read", "search"]], [handedOver, ["edit", "list", "read", "search", "write"]]] as const) {
       const from = model.requests.length;
-      const { work_id } = await works.run({ request_id: randomUUID(), title: "Programme", text: "List the programme" }, reference, caller, defaultFolder!);
+      const { work_id } = await opened();
       const round = await untilSetup(async () => { const view = await service.read(work_id); return view.work.state === "completed" ? view.rounds[0] : undefined; }, "round done");
       assert.deepEqual([round.folder?.workspace_id, round.folder?.default, existsSync(folder!.canonical_path)], [folder!.workspace_id, true, true]);
       assert.deepEqual((model.requests[from]!.tools as { name: string }[]).map(tool => tool.name).filter(name => files.includes(name)).sort(), tools);

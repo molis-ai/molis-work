@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginAgentRunResult, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginAgentWork, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { codingAgentManifest, codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { capability, mcpReadTrust, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -300,16 +300,19 @@ test("ACC-10 A plugin's background reader can query the project but cannot execu
     input_schema: { type: "object" }, output_schema: { type: "object" } } };
   const lookup: ActionDefinition = { ...count, capability_id: "brief.note", action: { ...count.action, permissions: [],
     title: "Read note", description: "Read the project note", output_schema: { type: "object" } } };
+  const stands: ActionDefinition = { ...count, capability_id: "brief.stands", action: { ...count.action, permissions: [],
+    title: "Read brief", description: "How the brief stands", audiences: ["user"], input_schema: { type: "object" }, output_schema: { type: "object" } } };
   const save: ActionDefinition = { ...write, capability_id: "brief.save", action: { ...write.action, permissions: ["storage:private"] } };
   const readers: string[] = [], writes: unknown[] = [];
   const note = randomUUID();
-  const plugin: PluginDefinition = { ...definition, manifest: { ...definition.manifest, actions: [launch, lookup, save] },
+  const plugin: PluginDefinition = { ...definition, manifest: { ...definition.manifest, actions: [launch, stands, lookup, save] },
     async start(context) {
       return { actions: [
         { ...launch, async handle() {
           assert.ok(context.services?.agents);
-          return context.services.agents.run({ role_id, title: "Project brief", task: "Check today's note." });
+          return context.services.agents.start({ request_id: "brief", role: role_id, title: "Project brief", task: "Check today's note." });
         } },
+        { ...stands, async handle(_caller, input) { return context.services!.agents!.read((input as { id: string }).id); } },
         { ...lookup, handle(caller) { readers.push(caller.actor_id); return { note }; } },
         { ...save, handle(_caller, input) { writes.push(input); return { saved: true }; } },
       ] };
@@ -326,13 +329,18 @@ test("ACC-10 A plugin's background reader can query the project but cannot execu
     if (turn === 2) return { name: "change-capability", input: { provider_id, capability_id: save.capability_id, input: { text: "blocked" } } };
     return "Read the project note.";
   }, home.withCatalog);
-  const result = await home.host.actionClient(project.reference).invoke(caller,
-    { provider_id, capability_id: launch.capability_id }, {}) as PluginAgentRunResult;
-  assert.partialDeepStrictEqual(result, { phase: "completed", text: "Read the project note." });
+  const composition = home.host.ensureAgentService(home.home, () => assert.fail("missing Home agent service"));
+  await composition.ready;
+  const adapter = composition.agentHost.adapter("prologue"), begin = adapter.start.bind(adapter);
+  let begun: AgentRunRef | undefined;
+  t.mock.method(adapter, "start", async (...given: Parameters<typeof begin>) => { const handle = await begin(...given); begun = handle.ref; return handle; });
+  const client = home.host.actionClient(project.reference), { id: work } = await client.invoke(caller, { provider_id, capability_id: launch.capability_id }, {}) as { id: string };
+  let result: PluginAgentWork;
+  do { await new Promise(resolve => setTimeout(resolve, 20)); result = await client.invoke(caller, { provider_id, capability_id: stands.capability_id }, { id: work }) as PluginAgentWork; } while (result.state === "running");
+  assert.deepEqual(result, { state: "succeeded", reply: "Read the project note.", open: null }, "it asks nobody and is no conversation of the person's");
   assert.deepEqual(readers, ["agent:prologue"]);
   assert.deepEqual(writes, []);
-  const composition = home.host.ensureAgentService(home.home, () => assert.fail("missing Home agent service"));
-  const run = await composition.agentHost.adapter("prologue").read(result.run);
+  const run = await adapter.read(begun!);
   assert.equal(run.frozen.execution, "read-only");
   assert.deepEqual(run.activity.map(step => [step.name, step.state]), [["read-capability", "completed"], ["change-capability", "failed"]]);
   // The change tool is not bound to a read-only round, so the runtime refuses the call by name before any Host check.

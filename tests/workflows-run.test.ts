@@ -2,15 +2,14 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { ActionError, bindActionHandler, defineSearchEntriesAction, type ActionCallContext, type ActionDefinition, type ActionReference, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginActionDirectory, PluginDatabase, PluginExecutionControl, PluginInvalidateTarget, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginActionDirectory, PluginAgentStartInput, PluginAgentWork, PluginDatabase, PluginExecutionControl, PluginInvalidateTarget, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
-import { assistantHandedActions, type AssistantHandedRunInput, type AssistantHandedWork } from "@molis-ai/molis-work-contracts/services/assistant-handed";
 import { ActionService, assertActionInput, withTrustedDecision } from "@molis-ai/molis-work-kernel";
 import { createActionDefinition, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
 import { brokenValue, createWorkflowsPlugin, flatSteps, numberOf, parseSteps, stepsBefore, withFreshIds, WORKFLOWS_DATABASE, WORKFLOWS_PLUGIN_ID, workflowsActions as w, workflowsManifest, type RunView, type WorkflowsActionPorts } from "@molis-ai/molis-work-plugin-workflows";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
-import { memoryWorkflowsStore, workflowChoices, workflowsTestService } from "./fixtures/workflows-actions.js";
+import { agentsOf, memoryWorkflowsStore, workflowChoices, workflowsTestService } from "./fixtures/workflows-actions.js";
 
 test.after(installTextForTest({ locale: "zh", packs: [shippedPagePack("workflows", "zh"), shippedPagePack("workbench", "zh")] }));
 
@@ -196,13 +195,13 @@ test("a paid answer that did not keep the asked shape is kept whole and marked",
 
 /** The platform's own actions a step can reach: the person's roles, and conversations handed to them. */
 function platform(s: ReturnType<typeof world>) {
-  const works: { id: string; input: AssistantHandedRunInput; state: AssistantHandedWork["state"]; reply: string | null }[] = [], stopped: string[] = [];
+  const works: { id: string; input: PluginAgentStartInput; state: PluginAgentWork["state"]; reply: string | null }[] = [], stopped: string[] = [];
   const role = { ...characterRoleActions.content };
-  s.service.registerProvider({ provider: { provider_id: "system.assistant.rules", title: "助理", kind: "system" }, definitions: Object.values(assistantHandedActions), handlers: [
-    bindActionHandler(assistantHandedActions.run, async input => { const had = works.find(one => one.input.request_id === input.request_id); if (had) return { work_id: had.id };
-      works.push({ id: `work-${works.length + 1}`, input, state: "running", reply: null }); return { work_id: works.at(-1)!.id }; }),
-    bindActionHandler(assistantHandedActions.read, async input => { const { state, reply } = works.find(one => one.id === input.work_id)!; return { state, reply }; }),
-    bindActionHandler(assistantHandedActions.stop, async input => { stopped.push(input.work_id); return { stopped: true as const }; })] });
+  agentsOf(s.service, {
+    start: async input => { const had = works.find(one => one.input.request_id === input.request_id); if (had) return { id: had.id };
+      works.push({ id: `work-${works.length + 1}`, input, state: "running", reply: null }); return { id: works.at(-1)!.id }; },
+    read: async id => { const { state, reply } = works.find(one => one.id === id)!; return { state, reply, open: { surface: "assistant", id: `conversation-${id}` } }; },
+    stop: async id => { stopped.push(id); } });
   s.service.registerProvider({ provider: { provider_id: "system.characters", title: "角色", kind: "system" }, definitions: [role], handlers: [
     bindActionHandler(role, async () => ({ instructions: "说话短，不催人。", host_tools: null, action_tools: null, skills: [], mcp: [] }) as never)] });
   return { works, stopped };
@@ -239,12 +238,13 @@ test("a step done with tools is one conversation of that role: the run waits whe
     { step_id: "step-file1", type: "ability", title: "加一行", group: "报名表", action: { capability_id: "table.rows.add", provider_id: TABLE }, input: { title: { step: WRITE, path: "text" } } }] });
   const { run } = await s.call(w.start, { id: workflow.workflow_id }), state = async () => (await s.call(w.run, { id: run.run_id })).run.state;
   await until(async () => works.length === 1);
-  assert.deepEqual([works[0]!.input.text, works[0]!.input.character, works[0]!.input.materials], ["写一段提醒", { kind: "personal", character_id: "editor" }, [{ title: "报名表 · 查场次", text: "12" }]]);
+  assert.deepEqual([works[0]!.input.task, works[0]!.input.role, works[0]!.input.materials], ["写一段提醒", { kind: "personal", character_id: "editor" }, [{ title: "报名表 · 查场次", text: "12" }]]);
   works[0]!.state = "waiting";
   await until(async () => await state() === "waiting");
   Object.assign(works[0]!, { state: "succeeded", reply: "办好了" });
   await s.settled();
   assert.deepEqual([await state(), s.filed, works.length], ["done", ["办好了"], 1]);
+  assert.deepEqual((await s.call(w.run, { id: run.run_id })).run.steps[1]!.open, { surface: "assistant", id: "conversation-work-1" }, "and where the person opens it stays with the step");
 });
 
 test("stopping a run stops the conversation doing its step; work lost from sight is followed on, not handed over twice", async () => {
@@ -340,10 +340,7 @@ test("a draft saves unfinished; starting it says which step lacks what", async (
 
 test("a step says in this plugin's own words why it stands still, and trying work with tools again after it failed opens a new conversation", async () => {
   const s = world(), works: string[] = [];
-  s.service.registerProvider({ provider: { provider_id: "system.assistant.rules", title: "助理", kind: "system" }, definitions: Object.values(assistantHandedActions), handlers: [
-    bindActionHandler(assistantHandedActions.run, async () => { works.push("work"); return { work_id: `work-${works.length}` }; }),
-    bindActionHandler(assistantHandedActions.read, async () => works.length === 1 ? { state: "failed" as const, reply: null } : { state: "succeeded" as const, reply: "办好了" }),
-    bindActionHandler(assistantHandedActions.stop, async () => ({ stopped: true as const }))] });
+  agentsOf(s.service, { start: async () => { works.push("work"); return { id: `work-${works.length}` }; }, read: async () => works.length === 1 ? { state: "failed", reply: null } : { state: "succeeded", reply: "办好了" } });
   const { workflow } = await s.call(w.create, { title: "", steps: [{ step_id: "step-work1", type: "ai", how: "work", instructions: "核对名单", uses: [] }] }), { run } = await s.call(w.start, { id: workflow.workflow_id });
   await s.settled();
   const failed = (await s.call(w.run, { id: run.run_id })).run.steps[0]!;
@@ -599,7 +596,7 @@ async function pluginWorld(options: { send?: () => void | Promise<void>; undo?: 
         return { result, cancel: () => undefined };
       },
     } as never,
-    fixedVersions: {} as never,
+    fixedVersions: {} as never, agents: {} as never,
     model: {
       availability: () => ({ available: true }),
       complete: async () => {

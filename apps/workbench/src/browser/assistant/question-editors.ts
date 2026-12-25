@@ -40,7 +40,7 @@ export function folderPicker(api: Api, say: ReadText, context: () => string | nu
       const folder = current();
       if (!folder) return null;
       return { kind: "folder", name: folder.name, source: accessOf(folder, say),
-        remove: { label: say("workbench.composer.remove-name", { name: folder.name }), run: clear } };
+        remove: { label: say("common.conversation.input.remove", { name: folder.name }), run: clear } };
     },
   };
 }
@@ -206,7 +206,7 @@ function mountQuestionCard(
       compare(true);
       return;
     }
-    note.replaceChildren(readText("workbench.subtask-conversation.draft-unsaved"), " ", retry);
+    note.replaceChildren(readText("common.conversation.draft-unsaved"), " ", retry);
   }
   return {
     card, flush, ready, run: round.run_id,

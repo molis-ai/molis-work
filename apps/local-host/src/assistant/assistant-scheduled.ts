@@ -19,7 +19,7 @@ export class AssistantScheduledWorks {
   async run(input: AssistantScheduledRunInput, project: LocalHostProjectReference, caller: ActionExecutionContext, holdFolder: HoldFolder): Promise<{ work_id: string }> {
     const surface = caller.host_plugin?.plugin_id;
     if (!surface) throw new ActionError("actions.forbidden", "Only a plugin keeps a schedule", { text_key: "common.error.forbidden" });
-    // The scope's default lets an ordinary write through; running the Assistant takes the plugin's own declaration, as `services.agents.run` does.
+    // The scope's default lets an ordinary write through; running the Assistant takes the plugin's own declaration, as `services.agents` does.
     if (!caller.permissions.includes(AGENT_RUN_PERMISSION)) throw new ActionError("actions.forbidden", "Plugin did not declare agent:run", { text_key: "common.error.forbidden" });
     const held = holdFolder(project.project_id), title = input.title.trim(), asking = caller.host_plugin!;
     const channel = (id: string) => { const { channel_id, recommended } = declaredChannel(asking.declaration.manifest, id); return { channel_id, recommended }; };

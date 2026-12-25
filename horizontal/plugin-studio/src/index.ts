@@ -3,16 +3,23 @@ export * from './workbench.js';
 export { buildDraft, importRefusal, studioErrors, type StudioBuildCode, type StudioBuildInput, type StudioBuildMessage, type StudioBuildResult } from './build.js';
 export { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_OWNER, StudioDrafts, type StudioDraft } from './drafts.js';
 export {
-  DEFAULT_STUDIO_MAX_TURNS, effectiveStudioSettings, PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_INSTALL_ID,
-  PLUGIN_STUDIO_PROMPTS, PLUGIN_STUDIO_REVIEWER_ROLE_ID, PLUGIN_STUDIO_ROLE_ID, PLUGIN_STUDIO_STANDARDS,
-  PLUGIN_STUDIO_STANDARDS_PROMPT_ID, renderStudioStandardsPrompt, studioStandardsText, STUDIO_STANDARD_GROUPS,
+  DEFAULT_STUDIO_MAX_TURNS, effectiveStudioSettings, renderStudioStandardsPrompt, studioStandardsText, STUDIO_STANDARD_GROUPS,
   STUDIO_STANDARDS, StudioSettingsStore,
-  type EffectiveStudioSettings, type EffectiveStudioStandard, type PluginStudioAdvancedSettings,
-  type StudioAgentPort, type StudioAgentPreferences, type StudioRound, type StudioSettingsLayer,
-  type StudioStandard, type StudioStandardChoice, type StudioStandardGroup,
+  type EffectiveStudioSettings, type EffectiveStudioStandard, type PluginStudioAdvancedSettings, type StudioAgentPreferences,
+  type StudioSettingsLayer, type StudioStandard, type StudioStandardChoice, type StudioStandardGroup,
 } from './settings.js';
 export {
-  PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, pluginStudioActions, renderStudioSandboxPreviewSrcdoc, studioSandboxPreviewSources, STUDIO_ROUND_TOOLS,
-  type PluginStudioPorts, type SandboxPreviewSrcdocOptions, type StudioSandboxCall, type StudioSandboxPort,
-  type StudioSandboxPreview, type StudioSandboxProblem, type StudioSandboxReport, type StudioSettingsView,
+  PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_INSTALL_ID, PLUGIN_STUDIO_PROMPTS, PLUGIN_STUDIO_STANDARDS, studioDraftInstallId,
+  type StudioAgentPort, type StudioCall, type StudioDraftWork, type StudioRound, type StudioSpeaker, type StudioStarted,
+} from './agent.js';
+export {
+  PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_BASE_PROMPT_ID, PLUGIN_STUDIO_MEMBER_AGENT, PLUGIN_STUDIO_QA_ROLE_ID, PLUGIN_STUDIO_ROLE_ID,
+  PLUGIN_STUDIO_STANDARDS_PROMPT_ID, STUDIO_LEAD, STUDIO_MEMBERS, studioMember, type StudioMember,
+} from './team.js';
+export { StudioQa, studioQaVerdict, type StudioQaFinding, type StudioQaResult, type StudioQaState, type StudioRequirement, type StudioRequirementState } from './qa.js';
+export { renderStudioSandboxPreviewSrcdoc, studioSandboxPreviewSources, type SandboxPreviewSrcdocOptions } from './preview-html.js';
+export {
+  PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, pluginStudioActions,
+  type PluginStudioPorts, type SandboxDraftRef, type StudioQaBrowserPort, type StudioQaStep, type StudioSandboxCall, type StudioSandboxPort,
+  type StudioSandboxPreview, type StudioSandboxProblem, type StudioSandboxRef, type StudioSandboxReport, type StudioSettingsView,
 } from './actions.js';

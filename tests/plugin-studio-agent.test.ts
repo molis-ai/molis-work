@@ -5,17 +5,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineGoalCheckAction, defineRoundMaterialsAction } from "@molis-ai/molis-work-contracts/services/agent-conversations";
+import { SKILLS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/skills";
 import { promptHash } from "@molis-ai/molis-work-service-prompts";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
-import { homePrompts, pluginStudioAgentPort } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts } from "@molis-ai/molis-work-app-local-host";
 import {
   PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PROMPTS, PLUGIN_STUDIO_PROVIDER_ID, PLUGIN_STUDIO_ROLE_ID, PLUGIN_STUDIO_STANDARDS_PROMPT_ID,
-  pluginStudioActionProvider, StudioDrafts, type StudioSettingsView,
+  pluginStudioActionProvider, STUDIO_LEAD, STUDIO_MEMBERS, StudioDrafts, type StudioSettingsView,
 } from "@molis-ai/molis-work-plugin-studio";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
-import { studioProbeRuntime } from "./fixtures/studio-probe-runtime.js";
+import { systemSkillPacks } from "../apps/local-host/dist/agent-definitions/host-methods.js";
+import { registerEmptySkillCatalog, studioProbeRounds, studioProbeRuntime } from "./fixtures/studio-probe-runtime.js";
 
 // Spec §5.5 pillar one (SLIM-17): the Studio is a Coding Agent on the Home's one Agent Host. Its rounds pass the Agent Host's own start
 // checks, work in the draft's real folder only and carry the person's Advanced Settings as the standards prompt. The fences on the round's
@@ -23,11 +26,16 @@ import { studioProbeRuntime } from "./fixtures/studio-probe-runtime.js";
 registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
 
 test("SLIM-17 the Studio's Agent block is a valid Agent declaration", () => {
-  assert.equal(manifestProblems(declarationManifest({ agent: PLUGIN_STUDIO_AGENT, prompts: declarationsOf(PLUGIN_STUDIO_PROMPTS) })), "");
+  const { done, materials_action } = PLUGIN_STUDIO_AGENT.conversation!;
+  assert.equal(manifestProblems(declarationManifest({ agent: PLUGIN_STUDIO_AGENT, prompts: declarationsOf(PLUGIN_STUDIO_PROMPTS), permissions: [{ permission: "skills:read", reason: "handbook" }],
+    actions: [defineGoalCheckAction(done!.done_action!, []), defineRoundMaterialsAction(materials_action!, [])] })), "");
   const builder = PLUGIN_STUDIO_AGENT.roles.find(role => role.role_id === PLUGIN_STUDIO_ROLE_ID)!;
   assert.equal(builder.execution, "operate");
   // Checks run in the sandbox through the Studio's actions, never as shell commands.
-  assert.ok(!builder.host_tools?.includes("run-command"));
+  assert.ok(PLUGIN_STUDIO_AGENT.roles.every(role => !role.host_tools?.includes("run-command")));
+  assert.deepEqual(STUDIO_MEMBERS.map(member => member.role_id), ["designer", "frontend", "backend", "migration", "qa"]);
+  // A part never holds a tool of a role that the round handing it out does not.
+  assert.ok(STUDIO_MEMBERS.every(member => member.host_tools.every(tool => builder.host_tools!.includes(tool))));
   // P1-22: the internal working snapshot does not ask the model to localize its reply language.
   const compaction = PLUGIN_STUDIO_PROMPTS.find(prompt => prompt.prompt_id === "plugin-studio-compaction")!;
   assert.equal(compaction.reply_language, "none");
@@ -37,13 +45,19 @@ function studio(home: string) {
   const partition = () => join(realpathSync(home), "projects", "personal");
   const runtime = studioProbeRuntime(home);
   const service = new ActionService();
-  service.registerProvider(pluginStudioActionProvider(home, partition, { agent: () => pluginStudioAgentPort({
-    homeDirectory: home, agentHost: runtime.host, ready: async () => {}, homeActionClient: () => service, lifecycle: () => "running" }) }));
+  const rounds = studioProbeRounds(home, runtime.host, () => service);
+  service.registerProvider(pluginStudioActionProvider(home, partition, { agent: () => rounds }));
+  registerEmptySkillCatalog(service);
   const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [], locale: "en" };
   const call = (capability: string, input: Record<string, unknown>, caller: ActionCallContext = person) =>
     service.invoke(caller, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: capability }, input);
   return { ...runtime, partition, service, person, call, drafts: new StudioDrafts(home, partition) };
 }
+
+test("114-1 every chapter a member works by is a Skill the platform ships", () => {
+  const shipped = new Set(systemSkillPacks().flatMap(({ manifest }) => (manifest.methods ?? []).map(method => method.skill_id)));
+  for (const { skills } of [STUDIO_LEAD, ...STUDIO_MEMBERS]) assert.ok(skills.length && skills.every(name => shipped.has(name)), skills.join());
+});
 
 test("SLIM-17 a Studio round starts on the Agent Host in the draft's folder, with the person's standards and the Studio's own actions", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-work-studio-agent-"));
@@ -68,9 +82,11 @@ test("SLIM-17 a Studio round starts on the Agent Host in the draft's folder, wit
     const standards = round.role!.prompts.find(prompt => prompt.prompt_id === PLUGIN_STUDIO_STANDARDS_PROMPT_ID)!;
     assert.match(standards.body, /Call it a shelf, not a list\./);
     assert.ok(round.text_materials?.some(material => material.text.includes(draft.build_uuid)));
-    const tools = round.role!.actions!;
-    assert.ok(tools.tools.length > 0 && tools.tools.every(view => view.provider.provider_id === PLUGIN_STUDIO_PROVIDER_ID));
-    const built = await tools.client.invoke({ provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.build" }, { build_uuid: draft.build_uuid }) as { ok: boolean };
+    const { client } = round.role!.action_gateway!, views = await client.discover(), offered = views.filter(view => view.provider.provider_id === PLUGIN_STUDIO_PROVIDER_ID);
+    assert.ok(views.every(view => offered.includes(view) || view.provider.provider_id === SKILLS_PROVIDER_ID), "beside its own actions it only reads its role's Skills");
+    assert.deepEqual(offered.map(view => view.capability_id).sort(), [...STUDIO_LEAD.actions].sort());
+    assert.ok(offered.every(view => client.direct!(view)), "none is asked about");
+    const built = await client.invoke({ provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.build" }, { build_uuid: draft.build_uuid }) as { ok: boolean };
     assert.equal(typeof built.ok, "boolean");
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
@@ -111,7 +127,7 @@ test("Advanced Settings are a round snapshot of a registered internal base, neve
     const fake = { ...prompts.definition(PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_STANDARDS_PROMPT_ID), body: "Unregistered" };
     const role = prompts.definition(PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_ROLE_ID);
     for (const [declaration, code] of [[fake, "prompts.not_found"], [role, "prompts.invalid"]] as const) {
-      await assert.rejects(host.start("prologue", starts[0]!, {
+      await assert.rejects(host.start("prologue", { ...starts[0]!, original_input: undefined }, {
         manifest: PLUGIN_STUDIO_AGENT, authorizedDirectories: [starts[0]!.directory!.canonical_path],
         prompts: [declaration], base_settings: { declaration, body: "Try to replace a role" },
       }), { code });

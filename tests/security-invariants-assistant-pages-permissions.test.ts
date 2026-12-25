@@ -682,7 +682,7 @@ test("APR-07/08/11 ASC-51/52: Assistant reuses one real connector MCP tool acros
 // PG-057: an isolated page reads the Assistant works related to its object through the action gateway, never the Host's HTTP.
 
 function harness(work: { title: string; unnamed?: true } = { title: "整理" }) {
-  const asked: Array<{ project_id: string | null; kind: string; id: string }> = [];
+  const asked: Array<{ project_id: string | null; kind: string; id: string }> = [], read: string[] = [];
   const object = (relation: "result" | "material", kind: string, id: string) => ({ relation, subject: { kind, id }, title: id, recorded_revision: null,
     current_revision: null, state: "current" as const, recorded_at: "2026-10-25T00:00:00.000Z" });
   const service: RelatedWorksSource = {
@@ -690,10 +690,10 @@ function harness(work: { title: string; unnamed?: true } = { title: "整理" }) 
       asked.push({ project_id: projectId, ...object });
       return [{ work_id: "w1", ...work, state: "idle" as const, relation: "origin" as const, recorded_revision: null, updated_at: "2026-10-25T00:00:00.000Z" }];
     },
-    read: async () => ({ objects: [object("result", "pages_document", "doc-1"), object("result", "todo_item", "t1"), object("material", "shelf_item", "s1")] }),
+    read: async id => (read.push(id), { objects: [object("result", "pages_document", "doc-1"), object("result", "todo_item", "t1"), object("material", "shelf_item", "s1")] }),
   };
   const handler = assistantRelatedRegistration(() => service).handlers[0]!;
-  return { asked, invoke: async (caller: m_assistant_related_ActionCallContext, input: unknown) => handler.handle({ ...caller, beforeEffect: async () => {} }, input) };
+  return { asked, read, invoke: async (caller: m_assistant_related_ActionCallContext, input: unknown) => handler.handle({ ...caller, beforeEffect: async () => {} }, input) };
 }
 
 const person: m_assistant_related_ActionCallContext = { actor_id: "local-person", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
@@ -711,11 +711,13 @@ m_assistant_related_test("RAC-912: the action is open to the person and to plugi
 });
 
 m_assistant_related_test("RAC-912: a plugin page reads the works of its own object, with results other than the object itself", async () => {
-  const { asked, invoke } = harness();
+  const { asked, read, invoke } = harness();
   const todo = plugin(todoManifest, readerOf(todoManifest, "todo_item").action.permissions);
-  const result = await invoke(todo, { kind: "todo_item", id: "t1" }) as { works: Array<{ work_id: string; results: Array<{ subject: { id: string } }> }> };
+  const result = await invoke(todo, { kind: "todo_item", id: "t1", results: true }) as { works: Array<{ work_id: string; results: Array<{ subject: { id: string } }> }> };
   m_assistant_related_assert.deepEqual(asked, [{ project_id: "p1", kind: "todo_item", id: "t1" }]);
   m_assistant_related_assert.deepEqual(result.works.map(work => [work.work_id, work.results.map(item => item.subject.id)]), [["w1", ["doc-1"]]]);
+  const plain = await invoke(todo, { kind: "todo_item", id: "t1" }) as { works: Array<{ work_id: string; results?: unknown }> };
+  m_assistant_related_assert.deepEqual([plain.works.map(work => [work.work_id, "results" in work]), read], [[["w1", false]], ["w1"]], "a page that does not ask for results has no conversation read for it");
 });
 
 m_assistant_related_test("RAC-912: a conversation still going by the person's first words is unnamed to a plugin; the person's own pages show them", async () => {

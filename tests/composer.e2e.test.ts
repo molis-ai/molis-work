@@ -273,6 +273,27 @@ test("a source list that arrives while a row of ＋ is pressed waits for the pre
   await opened();
 });
 
+test("what the page learns while ＋ is open leaves the menu open; a composer that is held closes it", { timeout: 120_000 }, async (t) => {
+  const c = await open(t);
+  if (!c) return;
+  await c.mountPlain();
+  await c.page.click("[data-composer-add]");
+  await c.page.wait("document.querySelector('[data-composer-source]')");
+  await c.page.evaluate("document.querySelector('[data-composer-source]').focus()");
+  const look = () => c.page.evaluate(`(() => { const menu = document.querySelector('#composer-probe [data-compose-menu]'), add = document.querySelector('#composer-probe [data-composer-add]');
+    return { open: !menu.hidden, expanded: add.getAttribute('aria-expanded'), sources: menu.querySelectorAll('[data-composer-source]').length, focusInside: menu.contains(document.activeElement), menus: document.querySelectorAll('#composer-probe .mw-composer__start [data-compose-menu]').length }; })()`);
+  const before = await look();
+  assert.deepEqual(before, { open: true, expanded: "true", sources: 1, focusInside: true, menus: 1 });
+  await c.page.evaluate("globalThis.composerHandle.refresh()");
+  assert.deepEqual(await look(), before);
+  await c.page.click("[data-composer-source]");
+  await c.page.wait("document.querySelector('[data-composer-query]')");
+  await c.page.evaluate("globalThis.composerHandle.refresh()");
+  assert.equal(await c.page.evaluate("Boolean(document.querySelector('[data-composer-query]'))"), true, "a source being searched stays open too");
+  await c.page.evaluate("globalThis.composerHandle.hold('现在不能写')");
+  assert.equal(await c.page.evaluate("document.querySelector('#composer-probe [data-compose-menu]').hidden"), true);
+});
+
 test("UIV-15: unreadable indices identify the sent attachments after rows change while sending", { timeout: 120_000 }, async (t) => {
   const c = await open(t);
   if (!c) return;

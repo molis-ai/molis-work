@@ -9,8 +9,7 @@ import { takenFor } from "@molis-ai/molis-work-service-agent-host";
 import { withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 import { assistantErrors, assistantFailureWords } from "./assistant-errors.js";
 import { executorProviders, TO_CONTROL, WorkExecutor, type ExecutorControl } from "../work-executor.js";
-import { handing, handingPlugin } from "./assistant-handed.js";
-import { HOSTED_STATE } from "./assistant-hosted.js";
+import { handing, handingPlugin, HOSTED_STATE } from "./assistant-hosted.js";
 import { stateOf } from "./assistant-present.js";
 import type { HandedConversation } from "./handed-conversation.js";
 
@@ -61,7 +60,7 @@ export interface ExecutorHandedPorts {
    * platform tells it with that start: whose work it is, and that nobody is there, for such a round gets nothing that is only for one the person can watch
    * (S-surface-round).
    */
-  person(project: LocalHostProjectReference, starts?: { readonly plugin_id: string; readonly alone?: true; readonly behind?: ActionCallContext["pieces_of_work"] }): BoundActionClient;
+  person(project: LocalHostProjectReference, starts?: { readonly plugin_id: string; readonly alone?: true; readonly pieces_of_work?: ActionCallContext["pieces_of_work"] }): BoundActionClient;
   /** Keeps that plugin running in the project until released, starting it when it is asleep: nobody has the project open while work goes on by itself. */
   awake(project: LocalHostProjectReference, pluginId: string): Promise<{ release(): void } | undefined>;
   /** Aborts once what the person let run with nobody there under this full name (`unattendedWorkId`) is taken back (S-unattended-work); `ended` lets go of the watch. */
@@ -73,7 +72,7 @@ export interface ExecutorHandedPorts {
 }
 
 /**
- * Who hands over: what the person started, as for `assistant.handed.*`, or work they let run with nobody there. The latter's call reaches only what the
+ * Who hands over: what the person started, as for work that leaves a plugin through `services.agents`, or work they let run with nobody there. The latter's call reaches only what the
  * platform's card listed (S-unattended-work), so it is here only when they read there that work on the project's files is handed over, and turned it on.
  */
 const alone = ({ principal }: ActionCallContext): string | undefined => principal.kind === "workflow" ? principal.workflow_id : undefined;
@@ -117,7 +116,7 @@ export class ExecutorHandedWorks {
       const before = this.#find(request);
       if (before?.run_id) return { session_id: before.session_id, run_id: before.run_id };
       if (ties) up = await this.ports.awake(project, input.plugin_id);
-      const executor = await WorkExecutor.bind(this.ports.person(project, { plugin_id: input.plugin_id, ...(work === undefined ? {} : { alone: true }), ...(caller.pieces_of_work ? { behind: caller.pieces_of_work } : {}) }), input.plugin_id, controlOf(caller));
+      const executor = await WorkExecutor.bind(this.ports.person(project, { plugin_id: input.plugin_id, ...(work === undefined ? {} : { alone: true }), ...(caller.pieces_of_work ? { pieces_of_work: caller.pieces_of_work } : {}) }), input.plugin_id, controlOf(caller));
       if ((await executor.state()).workspace_id !== input.workspace_id) throw assistantErrors.stale("The executor works in another folder", { key: "workbench.assistant-executor.other-folder", args: { executor: executor.provider.title } });
       await caller.beforeEffect();
       // A start that was refused leaves its empty conversation, which the next try goes on in; the person may have written in it since, or deleted it.

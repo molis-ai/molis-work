@@ -25,11 +25,16 @@ import { openThere, standingThere, stopThere, takenFor, theirOwn } from "@molis-
 import { endPartsOfTurnedOff } from "../apps/local-host/dist/plugin-subagent-recovery.js";
 import { keepPluginUp } from "../apps/local-host/dist/partition-plugin-hosts.js";
 import { workTakers } from "../apps/local-host/dist/work-takers.js";
+import { WorkExecutor } from "../apps/local-host/dist/work-executor.js";
+import { executorInputActions } from "../apps/local-host/dist/assistant/assistant-action-policy.js";
+import { LOCAL_OWNER_PERMISSIONS } from "../apps/local-host/dist/local-web-actions.js";
+import { openCharacters } from "./fixtures/characters-store.js";
 import { assistantStoreFor } from "../apps/local-host/dist/assistant/assistant-store.js";
-import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
+import { currentPluginInvocation, runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { keptFor } from "../horizontal/agent-host/dist/dispatch/kept.js";
 import { roundOfPart } from "../horizontal/agent-host/dist/dispatch/parts.js";
-import { mayHandWork } from "../horizontal/agent-host/dist/review-decisions.js";
+import { handWorkPermission, mayHandWork } from "../horizontal/agent-host/dist/review-decisions.js";
+import { askInQueue } from "../horizontal/agent-host/dist/person-asks.js";
 
 const executorRoles = codingManifest.actions!.filter(row => workExecutorRoleOf(row.action));
 const CODING = builtinPluginUuid("coding"), BUILDER = `plugin:${CODING}/builder`;
@@ -208,14 +213,15 @@ for (const whose of ["the Assistant's AI handed over", "the person gave it"] as 
 });
 
 // What a round changes was changed for the piece of work it is at: else a workflow whose step hands work to Coding would be woken by what Coding changes.
-for (const giver of ["the Assistant", "another plugin"] as const) test(`S-agent-handover S-partition-wake-scope what Coding does of a part ${giver} handed it is done for the work that is at, in its first round and called back`, { timeout: 300_000 }, async t => {
+for (const giver of ["the Assistant", "another plugin"] as const) test(`S-agent-handover S-partition-wake-scope what Coding does of a part ${giver} handed it is done for the work that is at, in its first round, called back, and gone on with by itself`, { timeout: 300_000 }, async t => {
   const FOR = [{ plugin_uuid: TAKER, work: "run-7" }], done = Promise.withResolvers<string>(), begun = Promise.withResolvers<void>();
   let part = "";
   const assistant: Array<() => string | Call | Promise<Call>> = [() => begun.promise.then(() => hand()), () => "交给 Coding 了。", () => ({ name: "follow-up-delegated-work", input: { work_id: part, text: "再深一点" } }), () => "让它再改深一点。"];
-  const coding: Array<string | Promise<string>> = [done.promise, "改成深蓝了。"];
+  const coding: Array<string | Call | Promise<string>> = [done.promise, { name: "board-open", input: { id: "ours", title: "Wait for ours.txt", onFailure: "block-for-human" } }, { name: "board-wait", input: { on: [{ kind: "external", checker: "molis.file-present", params: { path: "ours.txt" } }], reason: "ours.txt" } }, "等 ours.txt。"];
+  let byItself = false;
   const f = await codingProductHost(t, async request => {
     if (!request.tools?.length) return cogniaModelResponse("{}");
-    const next = await (request.tools.some(tool => tool.name === "run-command") ? coding.shift() : assistant.shift()?.()) ?? finishSteps(request.messages as never) ?? "好的。";
+    const there = request.tools.some(tool => tool.name === "run-command"), next = await (there ? coding.shift() ?? (byItself ? "改成深蓝了。" : undefined) : assistant.shift()?.()) ?? finishSteps(request.messages as never) ?? "好的。";
     return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next);
   }, { memoryExtractAside: true });
   const { project_id } = f.project, reference = molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: project_id });
@@ -236,7 +242,7 @@ for (const giver of ["the Assistant", "another plugin"] as const) test(`S-agent-
     const call = async <T>(path: string, body?: unknown) => { const { status, body: answer } = await f.call<T>(project_id, path, body); assert.equal(status, 200, JSON.stringify(answer)); return answer; };
     const { work: { work_id } } = await call<AssistantSendResult>("/api/assistant/send", { text: "把登录页按钮改成蓝色", request_id: randomUUID(), scope: project_id });
     const read = () => call<AssistantWorkView>(`/api/assistant/works/${work_id}`), settled = (count: number) => until(async () => { const { rounds, work } = await read(); return rounds.length === count && work.state === "completed"; });
-    // As a plugin's step hands it over (`assistant.handed.run`).
+    // As a plugin's step hands it over (`services.agents.start`).
     assistantStoreFor(f.home)().update("web-user", work_id, null, { handed_for: FOR } as never, false);
     begun.resolve();
     const card = await until(async () => (await read()).reviews[0]);
@@ -250,7 +256,7 @@ for (const giver of ["the Assistant", "another plugin"] as const) test(`S-agent-
     const takers = workTakers({ localHost: f.host, homeDirectory: f.home, project: async () => reference }), caller = { actor_id: "web-user", project_id, audience: "plugin", pieces_of_work: FOR } as never;
     const within = <T>(run: () => Promise<T>) => runInPluginAction({ caller, install_id: TAKER, definition: {} as never } as never, run), words = (text: string) => ({ input_id: randomUUID(), text, written_by: "host" as const, occurred_at: new Date().toISOString() });
     const opened = await within(() => takers.open(project_id, { plugin_id: CODING, role_id: "builder", workspace_id: f.workspaceId } as never, { title: "按钮", done_when: "是蓝色的" }, () => {}));
-    const start = (task: string) => within(() => takers.start(project_id, { plugin_id: CODING, session_id: opened.session_id }, { task, original_input: words(task), caller_tells: ["asks", "end"] }, () => {}));
+    const start = (task: string) => within(() => takers.start(project_id, { plugin_id: CODING, session_id: opened.session_id }, { task, original_input: words(task), caller_tells: ["asks", "end"], pieces_of_work: FOR }, () => {}));
     there = opened.runtime_session_id;
     await start("把按钮改成蓝色");
     callBack = () => start("再深一点");
@@ -262,6 +268,71 @@ for (const giver of ["the Assistant", "another plugin"] as const) test(`S-agent-
   await callBack();
   await over(2);
   assert.deepEqual(seen(), [true, []], "called back");
+  byItself = true;
+  await writeFile(join(f.directory, "ours.txt"), "OK\n");
+  await until(async () => (await rounds(there)).length === 3 && at.has(there));
+  assert.deepEqual(seen(), [true, []], "gone on with by itself, in no call of anybody's");
+});
+
+// Turns are given as others end: what was going on just then is not what the next one is for.
+test("S-partition-wake-scope a part that waited for its turn is done for the work of the round that handed it out, not of the one that gave its place up", { timeout: 300_000 }, async t => {
+  const FOR = [{ plugin_uuid: TAKER, work: "run-7" }], NAMES = ["FIRST", "SECOND", "THIRD"], held = Promise.withResolvers<void>(), asked = new Map<string, number>(), begun: string[] = [];
+  t.after(() => held.resolve());
+  let role = "";
+  const f = await codingProductHost(t, async request => {
+    if (!request.tools?.length) return cogniaModelResponse("{}");
+    const text = JSON.stringify(request.messages), who = NAMES.find(name => text.includes(`THE_${name}`))!;
+    if (!text.includes("HAND_OUT")) { if (!begun.includes(who)) begun.push(who); if (who === "FIRST") await held.promise; return cogniaModelResponse("看完了。"); }
+    const turn = (asked.get(who) ?? 0) + 1; asked.set(who, turn);
+    if (turn === 1) return cogniaScriptedResponse({ name: "board-open", input: { id: "s", title: "看一遍", onFailure: "block-for-human" } });
+    if (turn === 2) return cogniaScriptedResponse({ name: "delegate-work", input: { title: "看一遍", brief: `THE_${who}`, acceptance: "看完", role } });
+    const next = turn > 4 ? finishSteps(request.messages as never) : undefined;
+    return next ? cogniaScriptedResponse(next as Call) : cogniaModelResponse("在看。");
+  }, { memoryExtractAside: true });
+  const { project_id } = f.project, reference = molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: project_id }), people = openCharacters(f.home, "web-user");
+  role = `project:${people.service.roles.addMember(project_id, people.service.create({ title: "校对", instructions: "逐行看。", host_tools: ["read-file"] }).character_id).current.member_id}`; people.close();
+  const { preferences } = f.host.assistantStore!();
+  preferences.set("web-user", "budgets", JSON.stringify({ ...preferences.budgets("web-user"), activeDelegations: 1 }));
+  const at = new Map<string, Set<string | undefined>>(), clientOf = f.host.actionClient.bind(f.host);
+  t.mock.method(f.host, "actionClient", (...given: Parameters<typeof clientOf>) => new Proxy(clientOf(...given), { get: (client, key) => {
+    const method = Reflect.get(client, key) as unknown;
+    return typeof method !== "function" ? method : (caller: { audience?: string; runtime_session_id?: string; pieces_of_work?: unknown }, ...rest: unknown[]) => {
+      if (caller?.audience === "agent" && caller.runtime_session_id) at.set(caller.runtime_session_id, (at.get(caller.runtime_session_id) ?? new Set()).add(JSON.stringify(caller.pieces_of_work)));
+      return method.call(client, caller, ...rest);
+    };
+  } }));
+  const agents = ensureSystemAgentService(f.host, f.home);
+  await agents.ready;
+  const { handouts } = agents.agentHost.adapter("prologue").collaboration!.boards!, parts: string[] = [];
+  // A workflow's, the person's own, and a workflow's again, one at a time.
+  for (const [index, name] of NAMES.entries()) {
+    const executor = await WorkExecutor.bind(executorInputActions(f.host, reference, LOCAL_OWNER_PERMISSIONS, index === 1 ? {} : { pieces_of_work: FOR }, CODING), CODING), { session_id, runtime_session_id: session } = await executor.open(name);
+    await executor.start(session_id, { text: `HAND_OUT THE_${name}` });
+    parts.push(await until(async () => { await handouts.load(session); return handouts.of(session)[0]?.part_id; }));
+    if (!index) await until(async () => begun.includes("FIRST"));
+  }
+  assert.deepEqual(begun, ["FIRST"], "the others wait for their turn");
+  held.resolve();
+  await until(async () => begun.length === NAMES.length && parts.every(part => at.has(part)), () => begun);
+  assert.deepEqual([begun, parts.map(part => [...at.get(part)!])], [NAMES, [[JSON.stringify(FOR)], [undefined], [JSON.stringify(FOR)]]]);
+  // Nor is anything else of that call its own, such as its language or the plugins it came through.
+  const slots = f.host.assistantStore!().dispatchSlots("web-user"), within: unknown[] = [];
+  await until(async () => slots.reserve("one"));
+  slots.wait("two", { grant: () => { within.push(currentPluginInvocation()); } });
+  await runInPluginAction({ caller: { actor_id: "web-user", project_id, audience: "plugin" }, install_id: TAKER, definition: {} } as never, async () => { slots.forget("one"); });
+  slots.forget("two");
+  assert.deepEqual(within, [undefined]);
+});
+
+test("S-agent-handover S-partition-wake-scope a part another plugin took is started there for the work of the round that handed it over", { timeout: 60_000 }, async t => {
+  const FOR = [{ plugin_uuid: OWNER.plugin_id, work: "run-7" }], w = await world(t, { parent: [() => step, () => handOut(MAKER), () => "Handed over."], part: [() => "Two figures have no source."] }, { taker: true });
+  w.holds({ pieces_of_work: FOR });
+  await w.start("WRITE_THE_REPORT");
+  w.holds({});
+  await answer(w, "approve");
+  const [part] = await until(async () => { const all = await w.parts(); return all.length ? all : undefined; }), { handouts } = w.adapter.collaboration!.boards!;
+  await until(async () => (await w.rounds(part!.part_id))[0]?.ended_at);
+  assert.deepEqual([handouts.session(part!.part_id)!.rounds.map(round => round.pieces_of_work), w.failures], [[FOR], []]);
 });
 
 // Every round there is told from the others by its own start, never by the one before it: the Assistant's says that its words are not the person's.
@@ -583,13 +654,20 @@ test("S-agent-handover C-08 a no stands for the round it was said in: asked agai
 });
 
 test("S-agent-handover C-09 calling back goes to the same conversation under the yes it went out with; one let for good is asked again once that is gone", { timeout: 120_000 }, async t => {
-  for (const kept of [false, true]) await t.test(kept ? "for good, then taken back" : "this time", async t => {
+  for (const [how, kept] of [["this time", false], ["for good, then taken back", true], ["for good on another card, then taken back", true]] as const) await t.test(how, async t => {
     let part = "";
     const again = () => ({ name: "follow-up-delegated-work", input: { work_id: part, text: "Check April too." } });
     const w = await world(t, { parent: [() => step, () => handOut(MAKER), () => "Handed over.", async () => { part = (await w.parts())[0]!.part_id; if (kept) await takeBack(w); return again(); },
       body => { if (kept) assert.match(last(body), /handout_scope/u); return "Ready."; }], part: [() => "March is right.", body => { assert.match(said(body), /April/u); return "April too."; }] }, { taker: true });
     await w.start("WRITE_THE_REPORT");
-    await answer(w, "approve", kept ? { remember: "permanent" } : {});
+    if (how.includes("another card")) {
+      // Another AI of the same plugin asks for the same meanwhile, and that is where the person says 「以后都行」.
+      const { document } = await card(w), other = askInQueue(w.queue, { owner: OWNER, by: { operation: { operation_id: "other", kind: "hand-work" } }, signal: new AbortController().signal, assertCurrent() {} },
+        { about: "hand", document, target: "Other figures", lasting: handWorkPermission(OWNER, { plugin_id: TAKER, title: "Workshop" }), alone: true });
+      const { review_id, reference } = w.queue.list(OWNER.project_id, "pending").find(review => review.operation?.operation_id === "other")!;
+      await w.queue.respond({ review_id, version: reference.version, decision: "approve", actor_id: OWNER.actor_id, remember: "permanent" });
+      assert.equal((await other).kept, true);
+    } else await answer(w, "approve", kept ? { remember: "permanent" } : {});
     if (kept) {
       const { document } = await until(async () => w.queue.list(OWNER.project_id, "pending").find(review => review.document.kind === "tool-operation" && review.document.fields.some(field => field.value === "Check April too.")));
       assert.ok(document);

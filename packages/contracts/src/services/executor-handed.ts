@@ -1,5 +1,5 @@
 import { type ActionDefinition, type InferActionInput, WORK_EXECUTOR_TELLINGS } from "../platform/actions.js";
-import type { AssistantHandedWork } from "./assistant-handed.js";
+import type { PluginAgentWork } from "../platform/plugin.js";
 
 const id = { type: "string", minLength: 1, maxLength: 200 } as const;
 const words = { type: "string", minLength: 1, pattern: "\\S" } as const;
@@ -25,7 +25,7 @@ export interface ExecutorTaker { readonly plugin_id: string; readonly title: str
  */
 export interface ExecutorHandedWork {
   /** `waiting`: for the person. The plugin that does the work tells them of a question, and when it is for them to say whether it goes on; the platform of an approval. */
-  readonly state: AssistantHandedWork["state"];
+  readonly state: PluginAgentWork["state"];
   readonly doing: { readonly kind: "read" | "change" | "command" | "other"; readonly file: string | null } | null;
   readonly files: readonly { readonly path: string; readonly digest: string }[];
   /** Where the person opens it: `UiPluginClientHost.surfaceFor(kind)`. */
@@ -40,8 +40,8 @@ const defined = <Input, Output>(name: string, operation: "query" | "command", ac
 
 /**
  * How a plugin hands a piece of the person's work to one that changes the project's own files, found by the work-executor protocol and never by name
- * (115-9): an ordinary conversation of that plugin's, with its own settings and its own approvals. Beside `assistant.handed.*`, which hands work to the
- * Assistant or a role, and held to the same: reached only on the person's behalf (`actions:delegate`), by a plugin they let run Agents (`agent:run`),
+ * (115-9): an ordinary conversation of that plugin's, with its own settings and its own approvals. Beside `services.agents`, which has an AI do a
+ * piece of the plugin's work and tells it the reply, and held to what that asks of work done elsewhere: reached only on the person's behalf (`actions:delegate`), by a plugin they let run Agents (`agent:run`),
  * for something they started themselves. What was handed over is told only to the plugin that did, and only how it goes.
  */
 export const executorHandedActions = {

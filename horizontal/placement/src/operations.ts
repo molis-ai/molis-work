@@ -528,9 +528,11 @@ export async function convertPlacement(ports: PlacementPorts, access: PlacementI
     if (!receive.action.subject_kinds.includes(item.subject.kind)) throw new ActionError("placement.result_mismatch", "Receiver returned an undeclared subject kind", { text_key: "workbench.placement.error.result-mismatch" });
     created = { kind: item.subject.kind, id: item.subject.id, project_id: request.to_project_id };
   }
+  const unconfirmed = (cause?: unknown) => new ActionError("actions.outcome_unknown", "Cannot confirm the created object at the destination", { cause, text_key: "workbench.placement.error.check-created" });
   const actual = ports.surfaceSource ? await access.read(created) : undefined;
-  if (actual && actual.state !== "ok") throw new ActionError("actions.outcome_unknown", "Cannot confirm the created object at the destination", { text_key: "workbench.placement.error.check-created" });
-  await ports.beforeEffect?.();
+  if (actual && actual.state !== "ok") throw unconfirmed();
+  // Stopped after the receiver answered: its origin is not recorded any more (C-09), and the person is told to look for it there.
+  try { await ports.beforeEffect?.(); } catch (error) { throw scope.caller.signal?.aborted ? unconfirmed(error) : error; }
   if (!read.context) ports.titles.set(source.kind, source.id, sourceTitle);
   access.remember(source);
   access.remember(created);

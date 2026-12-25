@@ -88,8 +88,8 @@ export function namedVerb(readText: PlacementHost["translate"], verb: string, ti
 }
 
 /**
- * Closing the dialog while `run` works aborts `signal`: work that passes it on stops, and nothing more is said of it. Work that does not
- * follow it goes on, and tells how it went with its own card, or with an error card (`failed`) once the dialog can no longer say so.
+ * Closing the dialog while `run` works aborts `signal`. Work that stops for it says no more. Work that goes on, or was done already, tells
+ * how it went with its own card, or with an error card (`failed`) once the dialog can no longer say so.
  */
 export function openPlacementDialog(
   c: PlacementCtx,
@@ -137,7 +137,7 @@ export function openPlacementDialog(
       shell.close();
     } catch (failure) {
       if (!shell.open) {
-        if (!isAbort(failure)) c.card(failed, failure, [], "error");
+        if (!isAbort(failure) && (failure as { code?: unknown } | null)?.code !== "actions.cancelled") c.card(failed, failure, [], "error");
         return;
       }
       molisWorkRequest.show(error, failure);

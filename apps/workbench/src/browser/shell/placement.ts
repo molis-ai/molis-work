@@ -232,6 +232,9 @@ async function convertPlaced(
     );
     return;
   }
+  // Stopping does not hang up: something may have been made already, and only the conversion's own answer says so.
+  const stop = () => void api("convert-stop", { request_id: detail.request_id }).catch(() => undefined);
+  signal?.addEventListener("abort", stop, { once: true });
   const result = await api<PlacementConvertResponse>(
     "convert",
     {
@@ -242,8 +245,7 @@ async function convertPlaced(
       ...(detail.payload ? { payload: detail.payload } : {}),
     },
     detail.page_id,
-    signal,
-  );
+  ).finally(() => signal?.removeEventListener("abort", stop));
   invalidate();
   repaint();
   card(

@@ -373,13 +373,19 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
 
 // ---- Placement HTTP routes ----
 
+const closedRequest = () => new ActionError("actions.cancelled", "Placement request closed", { text_key: "common.error.cancelled" });
+/** Conversions the person can still stop, by the request the chooser made. Stopping goes beside the request, whose own answer then says whether something was made. */
+const converting = new Map<string, AbortController>();
+
 export async function handlePlacementHttp(request: IncomingMessage, response: ServerResponse, url: URL, actions: () => BoundActionClient): Promise<boolean> {
-  const match = url.pathname.match(/^\/api\/placement\/(describe|spaces|related|attach-targets|convert-targets|link|unlink|move|copy|convert|attach|create)$/u);
+  const match = url.pathname.match(/^\/api\/placement\/(describe|spaces|related|attach-targets|convert-targets|convert-stop|link|unlink|move|copy|convert|attach|create)$/u);
   if (!match) return false;
   const route = match[1]!;
   const read = route === "spaces" || route === "related";
   if (request.method !== (read ? "GET" : "POST")) { sendJson(response, 405, { error: "Method not allowed" }); return true; }
-  const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Placement request closed", { text_key: "common.error.cancelled" }));
+  const disconnected = requestAbortSignal(request, response, closedRequest());
+  const stopped = new AbortController();
+  let stoppable: string | undefined;
   try {
     const client = actions();
     if (route === "spaces") sendJson(response, 200, await client.invoke(placementActions.spaces, {}));
@@ -388,12 +394,20 @@ export async function handlePlacementHttp(request: IncomingMessage, response: Se
       const views = await client.discover(), words = resolveActionLibraryWords(views);
       sendJson(response, 200, { targets: discoverConvertTargets(views, { station: view => receiverTitle(words, view), noun: view => words.nouns.get(view) }) });
     }
+    else if (route === "convert-stop") {
+      converting.get(String((await readBody(request) as Record<string, unknown>).request_id ?? ""))?.abort(closedRequest());
+      sendJson(response, 200, {});
+    }
     else {
       const body = await readBody(request) as Record<string, unknown>;
+      if (route === "convert" && typeof body.request_id === "string") {
+        stoppable = body.request_id;
+        converting.set(stoppable, stopped);
+      }
       const page = pluginPageRequest(request);
       const control = page ? pluginRouteControl(page.signal, page.assertCurrent) : undefined;
       // Someone who closed what asked for it gets neither the rest of a target list nor a conversion, which may be waiting for a model.
-      const live = () => pluginRouteControl(page ? AbortSignal.any([disconnected.signal, page.signal]) : disconnected.signal, () => page?.assertCurrent());
+      const live = () => pluginRouteControl(AbortSignal.any([disconnected.signal, stopped.signal, ...(page ? [page.signal] : [])]), () => page?.assertCurrent());
       const result = route === "describe" ? await client.invoke(placementActions.describe, { object: page ? page.ownedObject(body.object as PlacedObject) : body.object as PlacedObject }, control)
         : route === "link" ? await client.invoke(placementActions.link, { object: body.object as PlacedObject, project_id: String(body.project_id ?? "") })
         : route === "unlink" ? await client.invoke(placementActions.unlink, { key: String(body.key ?? "") })
@@ -413,6 +427,9 @@ export async function handlePlacementHttp(request: IncomingMessage, response: Se
   } catch (error) {
     const failure = localizeActionErrorResponse(error);
     writeLocalJson(response, failure.status, failure.body);
-  } finally { disconnected.dispose(); }
+  } finally {
+    disconnected.dispose();
+    if (stoppable !== undefined && converting.get(stoppable) === stopped) converting.delete(stoppable);
+  }
   return true;
 }

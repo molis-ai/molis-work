@@ -64,7 +64,7 @@ export function steerOf(role: string, steerId: string | undefined): Pick<AgentTu
 function steerView(receipt: InputReceipt, closed: boolean): AgentTurnSteer {
   const ended = closed && (receipt.state === "accepted" || receipt.state === "applied");
   const state = ended ? "unread" : receipt.state === "accepted" ? "received" : receipt.state;
-  return { id: receipt.steerId, state, source: receipt.source === "app" ? "host" : receipt.source,
+  return { id: receipt.steerId, state, ...(receipt.readBy === undefined ? {} : { read_by: receipt.readBy }), source: receipt.source === "app" ? "host" : receipt.source,
     ...(receipt.original ? { original: { ...receipt.original } } : {}),
     ...(receipt.acceptedAtMs === undefined ? {} : { accepted_at_ms: receipt.acceptedAtMs }), ...(receipt.key === undefined ? {} : { key: receipt.key }), ...(receipt.about === undefined ? {} : { about: receipt.about }),
     ...(receipt.questions ? { questions: receipt.questions.map(question => ({ pending_id: question.pending, state: closed && question.state === "open" ? "unresolved" : question.state })) } : {}) };

@@ -417,7 +417,7 @@ const STORY_POINTS = { anyOf: [{ type: "integer", minimum: 1, maximum: Number.MA
 /** One person's change, each kind with exactly its own fields (`AgentBoardChange`). */
 export const AGENT_BOARD_CHANGE_SCHEMA = { oneOf: [
   { type: "object", required: ["kind", "title"],
-    properties: { kind: { const: "add" }, title: WORDS, origin: { type: "string", minLength: 1, maxLength: 200 } } },
+    properties: { kind: { const: "add" }, title: WORDS } },
   { type: "object", required: ["kind", "node", "title"], properties: { kind: { const: "rename" }, node: STEP, title: WORDS } },
   { type: "object", required: ["kind", "node"], properties: { kind: { const: "remove" }, node: STEP, reason: SAID } },
   { type: "object", required: ["kind", "node", "after"], properties: { kind: { const: "order" }, node: STEP, after: { anyOf: [STEP, { type: "null" }] } } },

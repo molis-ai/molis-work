@@ -126,7 +126,7 @@ function bindRecordEvents(
 function bindBoardEvents(
   column: HTMLElement, pane: HTMLElement, ring: HTMLElement, glance: HTMLElement, rows: HTMLElement,
   signal: AbortSignal, show: () => void, retry: () => void, pick: (tab: string) => void, terminal: TerminalPane,
-  unfold: (node: HTMLElement, open: boolean) => void, openTask: (id: string, from: HTMLElement) => void,
+  unfold: (node: HTMLElement, open: boolean) => void, openTask: (id: string, from: HTMLElement) => void, openSource: (id: string) => void,
 ) {
   const click = (event: Event) => {
     const node = (event.target as Element).closest<HTMLElement>("button");
@@ -137,6 +137,7 @@ function bindBoardEvents(
     if (node.hasAttribute("data-terminal-split")) { terminal.toSplit(); return; }
     if (node.dataset.recordTab && column.contains(node)) { pick(node.dataset.recordTab); if (node.dataset.recordTab === "terminal") void terminal.show(); else column.querySelector<HTMLElement>('[aria-selected="true"]')?.focus(); return; }
     if (node.dataset.requestTask) { openTask(node.dataset.requestTask, node); return; }
+    if (node.dataset.taskSource) { openSource(node.dataset.taskSource); return; }
     const id = node.dataset.task;
     if (!id || !rows.contains(node)) return;
     if (node.hasAttribute("data-board-group")) unfold(node, node.getAttribute("aria-expanded") !== "true");
@@ -362,6 +363,7 @@ export function taskRecords(options: TaskRecordOptions) {
 interface TaskBoardOptions {
   island: HTMLElement; panel: HTMLElement; thread: HTMLElement; side: HTMLElement; host: Host; session: Session;
   layout: ReturnType<typeof createLayout>; records: ReturnType<typeof taskRecords>; api: Api; say: ReadText; retry(): void; signal: AbortSignal; terminal: TerminalPane;
+  /** The words a step was added on, and the way to them. */ source(task: AgentBoardTask): { readonly text: string; open(): void } | undefined;
 }
 
 export function patchBoard(root: HTMLElement, html: string) {
@@ -416,7 +418,7 @@ export function hasTasks({ board, view, curId, curEvent }: Session): boolean | u
   return board?.kind === "unreadable" || Boolean(board && boardOf(board)?.tasks.length);
 }
 
-export function taskBoard({ island, panel, thread, side, host, session, layout, records, api, say, retry, signal, terminal }: TaskBoardOptions) {
+export function taskBoard({ island, panel, thread, side, host, session, layout, records, api, say, retry, signal, terminal, source }: TaskBoardOptions) {
   const column = el("div", "assistant-board-tabs"), pane = el("section", "assistant-board"), rows = el("div");
   const retryBox = el("div", "assistant-board-retry"), glance = el("div", "assistant-board-glance");
   const ring = el("button", "mw-capsule__state assistant-board-ring");
@@ -465,6 +467,7 @@ export function taskBoard({ island, panel, thread, side, host, session, layout, 
       if (target instanceof HTMLElement) target.focus({ preventScroll: true });
     }
   };
+  const taskOf = (id: string) => boardOf(session.board)?.tasks.find(task => task.id === id);
   // The person's hand is on the board of one conversation: another one in front starts with none.
   let hand: BoardHand = {}, handOn = "";
   const works = (path: string) => "/works/" + encodeURIComponent(session.curId ?? "") + path;
@@ -475,7 +478,8 @@ export function taskBoard({ island, panel, thread, side, host, session, layout, 
   rows.addEventListener("change", event => changes().choose(event), { signal });
   rows.addEventListener("submit", event => changes().submit(event), { signal });
   rows.addEventListener("keydown", event => { if (changes().keydown(event)) event.stopPropagation(); }, { signal });
-  bindBoardEvents(column, pane, ring, glance, rows, signal, show, retry, tab => { terminal.setFront(tab === "terminal"); if (tab !== "terminal") information = tab === "info"; draw(); }, terminal, unfold, records.openTask);
+  bindBoardEvents(column, pane, ring, glance, rows, signal, show, retry, tab => { terminal.setFront(tab === "terminal"); if (tab !== "terminal") information = tab === "info"; draw(); }, terminal, unfold, records.openTask,
+    id => { const task = taskOf(id), from = task && source(task); if (!from) return; records.back(); from.open(); });
   /** Where the terminal stands now: a tab beside the conversation, or one in its place. Its running screen only moves. */
   const placeTerminal = (shown: boolean) => {
     const beside = shown && layout.spacious();
@@ -548,7 +552,7 @@ export function taskBoard({ island, panel, thread, side, host, session, layout, 
     // Maximized, tasks and information share the column; the terminal is the one other thing it can show.
     drawColumn(!maximized, front);
     const focus = document.activeElement, focused = focus instanceof HTMLElement && rows.contains(focus) ? focus.dataset.task : undefined;
-    const result = presentBoard(board, view, say, host, opened, records.current(), focused, view.work.executor?.kind !== "plugin" && !view.work.archived ? hand : undefined);
+    const result = presentBoard(board, view, say, host, opened, records.current(), focused, view.work.executor?.kind !== "plugin" && !view.work.archived ? hand : undefined, task => source(task)?.text);
     if (cache.body !== result.body) { cache.body = result.body; patchBoard(rows, result.body); }
     if (cache.retry !== result.retry) { cache.retry = result.retry; retryBox.innerHTML = result.retry; }
     if (cache.ring !== result.ring) { cache.ring = result.ring; ring.innerHTML = result.ring; }
@@ -590,5 +594,14 @@ export function taskBoard({ island, panel, thread, side, host, session, layout, 
   }
   document.addEventListener("visibilitychange", draw, { signal });
   signal.addEventListener("abort", () => { clear(); ring.remove(); line?.removeAttribute("data-thread-scope"); }, { once: true });
-  return { draw };
+  /** A step a receipt names: its record where it has one, else its line on the board. */
+  const openStep = (id: string) => {
+    const task = taskOf(id);
+    if (!task) return;
+    if (task.attempt || task.returned_by || task.holder?.kind === "external" || task.holder?.kind === "job") { records.openTask(id); return; }
+    show();
+    const row = [...pane.querySelectorAll<HTMLElement>("[data-task]")].find(node => node.dataset.task === id);
+    if (row) { row.focus({ preventScroll: true }); bring(row); }
+  };
+  return { draw, openStep };
 }

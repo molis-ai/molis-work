@@ -111,7 +111,7 @@ const workBarCode = buildSync({
 }).outputFiles[0]!.text;
 
 const afterPressCode = buildSync({
-  entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/browser-utils.ts", import.meta.url))],
+  entryPoints: [fileURLToPath(new URL("../packages/plugin-sdk/src/browser.ts", import.meta.url))],
   bundle: true,
   platform: "browser",
   format: "iife",

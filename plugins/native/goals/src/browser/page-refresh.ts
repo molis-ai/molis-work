@@ -2,7 +2,7 @@ import type { GoalListItem, GoalNavigation, GoalCollection, GoalsPageData, Route
 import type { InvalidateTopic, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiClientScope } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ReadGoalView } from "./dom.js";
-import { afterPress, writeStoredJson, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { pressOver, writeStoredJson, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { safeJsonScriptLiteral } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export interface RefreshHost {
@@ -178,12 +178,7 @@ export function pageRefresh(context: RefreshContext) {
   };
 
   // What is drawn again under a press takes the click with it: a refresh goes on once the person's press on the page is over.
-  const settled = afterPress(target => workspace.contains(target), scope.signal);
-  const pressOver = () => new Promise<void>(resolve => {
-    const over = () => { scope.signal.removeEventListener("abort", over); resolve(); };
-    scope.signal.addEventListener("abort", over);
-    if (scope.signal.aborted) over(); else settled(over);
-  });
+  const unpressed = pressOver(target => workspace.contains(target), scope.signal);
 
   // What a refresh could not apply yet; `catchUp` applies it once when the person can see it.
   const missed = { all: false, documents: false };
@@ -228,7 +223,7 @@ export function pageRefresh(context: RefreshContext) {
     if (!id || !primaryDocumentVisible()) return;
     if (!force && paneInteractionActive()) { missed.documents = true; parts().readConversations(); return; }
     const html = await readGoalView({ route_kind: "document", view: documentCollection, goal_id: id }, signal);
-    await pressOver();
+    await unpressed();
     const { drawn } = page;
     scope.assertCurrent(signal);
     // Nothing of the Goal is new, as when only a conversation about it moved on: what the person selected or opened in it stays.
@@ -252,7 +247,7 @@ export function pageRefresh(context: RefreshContext) {
     const text = await readGoalView({ route_kind: "refresh", view: documentCollection,
       ...(collectionOnly ? { projection: "collection" } : refreshGoalId ? { goal_id: refreshGoalId } : {}),
     }, signal);
-    await pressOver();
+    await unpressed();
     const parsed = new DOMParser().parseFromString(text, "text/html");
     return { parsed, collectionPath };
   };

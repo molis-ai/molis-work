@@ -1,7 +1,7 @@
 import type { PluginIntegrationDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { existsSync, mkdirSync } from "node:fs";
-import { ActionError, platformErrorKind, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AGENT_ROUNDS_ALONE, type AgentContinuationStartAnswer, type AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { hostLog } from "@molis-ai/molis-work-host-base";
@@ -297,7 +297,7 @@ export class PartitionPluginHost {
    * that is off, gone or stopping, or whose grant ended, starts nothing now and leaves no record: the session stays ready and is asked
    * about again once the plugin runs (C-09). Any other failure is a refusal the person sees.
    */
-  async continueRound({ owner, project_id, rounds_alone, queued, stopped, ...session }: AgentContinuationStartRequest, agents?: Pick<AgentHost, "dispatches">, pieces?: ActionCallContext["pieces_of_work"]): Promise<AgentContinuationStartAnswer> {
+  async continueRound({ owner, project_id, rounds_alone, queued, stopped, ...session }: AgentContinuationStartRequest, agents?: Pick<AgentHost, "dispatches">): Promise<AgentContinuationStartAnswer> {
     // Turned on just now, it runs before the partition's record says so: asked again once that is saved, and then only if it was.
     if (this.state.installing.has(JSON.stringify([owner.plugin_id, project_id]))) return { later: { code: "actions.plugin_unavailable", again: true } };
     let lease: PartitionPluginLease | undefined;
@@ -311,7 +311,7 @@ export class PartitionPluginHost {
       // What the plugin's Agent handed to a role is a conversation the platform carries on; the plugin is only woken for its grant.
       const parts = agents?.dispatches({ project_id, ...owner });
       if (await parts?.carries(session.session_id)) return await parts!.goOn(session);
-      const answer = await platform.continueRound(owner, { runtime_id: session.runtime_id, session_id: session.session_id, request_key: session.request_key, wait_id: session.wait_id }, pieces);
+      const answer = await platform.continueRound(owner, { runtime_id: session.runtime_id, session_id: session.session_id, request_key: session.request_key, wait_id: session.wait_id });
       if (!isContinuationAnswer(answer)) throw new TypeError("The plugin's onContinue did not say what came of the start");
       return answer;
     } catch (error) {

@@ -146,7 +146,7 @@ export class AgentWorks {
       if (works && !place) throw refusal.noFolder();
       const directory = place ? { canonical_path: place.canonical_path, realpath_verified: true as const } : undefined, asked = askedAs(role.role_id, place?.canonical_path, title, task, goal, materials), again = sameAs(before, asking.plugin_id, asked);
       const of = again ? await conversations.own(again.session_id) : await conversations.open({ title, role_id: role.role_id, ...(directory ? { directory } : {}) }, authority);
-      const row = this.#keep({ ...asking, place: asking.plugin_id, conversation_id: of.id, session_id: of.id, run_id: null, asked, ...said(pieces_of_work), over: null });
+      const row = this.#keep({ ...asking, place: asking.plugin_id, conversation_id: of.id, session_id: of.id, run_id: null, asked, over: null });
       if (goal !== undefined) await this.#adapter().conversation!.setGoal({ runtime_id: RUNTIME, session_id: of.id }, { description: goal }, withDefaults(authority.manifest).conversation.done);
       const { run_id } = await this.#accepted(row, () => conversations.startOwn(of, { task, original_input: hostWords(task), action_gateway: report || round.reads !== false ? true : undefined,
         ...(materials.length ? { text_materials: materials.map((item, index) => planTextMaterial({ material_id: `given-${index + 1}`, ...item })) } : {}) },
@@ -170,13 +170,13 @@ export class AgentWorks {
     const signals = [caller.signal, control.signal].filter(signal => signal !== undefined);
     const yes = await permitWork(this.ports.agentHost.reviews, { plugin_id: caller.plugin_id, install_id: caller.install_id, project_id }, taker,
       { request_id: asking.request_id, title, brief: task, way: way.title, materials: [...materials], ...(goal === undefined ? {} : { done: goal }), folder: workspace_id }, { signal: AbortSignal.any(signals), assertCurrent: control.assertCurrent,
-        declined: () => { this.#keep({ ...asking, place: taker.plugin_id, conversation_id: "", session_id: "", run_id: null, asked: null, ...said(undefined), over: "refused" }); } });
+        declined: () => { this.#keep({ ...asking, place: taker.plugin_id, conversation_id: "", session_id: "", run_id: null, asked: null, over: "refused" }); } });
     await control.beforeEffect();
     // What they said yes to is what is sent: a conversation opened for this request before is gone on with only if it was opened for the very same.
     const { plugin_id } = taker, opened_for = askedAs(role.role_id, yes.workspace_id, title, task, goal, materials), again = sameAs(before, plugin_id, opened_for), check = () => { control.assertCurrent(); yes.assertCurrent(); };
     const { session_id: conversation_id, runtime_session_id: session_id } = again ? { session_id: again.conversation_id, runtime_session_id: again.session_id }
       : await takers.open(project_id, { plugin_id, title: taker.title, role_id: role.role_id, workspace_id: yes.workspace_id }, { title, ...(goal === undefined ? {} : { done_when: goal }) }, check);
-    const row = this.#keep({ ...asking, place: plugin_id, conversation_id, session_id, run_id: null, asked: opened_for, ...said(pieces_of_work), over: null });
+    const row = this.#keep({ ...asking, place: plugin_id, conversation_id, session_id, run_id: null, asked: opened_for, over: null });
     await control.beforeEffect();
     const { run_id } = await this.#accepted(row, () => takers.start(project_id, { plugin_id, session_id: conversation_id }, { task, original_input: hostWords(task), caller_tells: [...caller_tells], ...(materials.length ? { materials: [...materials] } : {}), ...(pieces_of_work?.length ? { pieces_of_work } : {}) }, () => { check(); this.#assertNotTheirs(row); }));
     return this.#keep({ ...row, run_id });
@@ -189,7 +189,7 @@ export class AgentWorks {
     const { work_id, session_id, run_id } = await this.#assistant().start({ plugin_id, request_id, title, task, role, caller_tells, pieces_of_work,
       materials: [...(goal === undefined ? [] : [{ title: "What counts as done", text: goal }]), ...materials] }, project, { beforeEffect: control.beforeEffect, assert_authority_current: control.assertCurrent, ...(control.signal ? { signal: control.signal } : {}) });
     // Whose piece of work it is stays with that conversation, which knows what the person asked there later.
-    return this.#keep({ ...asking, place: ASSISTANT, conversation_id: work_id, session_id, run_id, asked: null, ...said(undefined), over: null });
+    return this.#keep({ ...asking, place: ASSISTANT, conversation_id: work_id, session_id, run_id, asked: null, over: null });
   }
 
   /** Starts the first round of a conversation opened for it. One that was accepted and whose answer was lost is there all the same. */
@@ -272,7 +272,7 @@ export class AgentWorks {
    * The Host is about to have a conversation go on by itself (S-continuation-start), the Assistant's included. One at such a piece of work goes on
    * only while the plugin whose work it is may have it done, and what it does from there on is still for that.
    */
-  async goOn({ project_id, session_id, wait_id }: AgentContinuationStartRequest, start: (pieces?: Pieces) => Promise<AgentContinuationStartAnswer>): Promise<AgentContinuationStartAnswer> {
+  async goOn({ project_id, session_id, wait_id }: AgentContinuationStartRequest, start: () => Promise<AgentContinuationStartAnswer>): Promise<AgentContinuationStartAnswer> {
     let row: Begun | undefined, may = true;
     try {
       const [view] = await this.#adapter().collaboration?.read(project_id, session_id, wait_id) ?? [], wait = view?.wait;
@@ -285,7 +285,7 @@ export class AgentWorks {
     } catch { return { later: { code: "agent.continuation_no_starter", again: true } }; }
     if (!row) return start();
     if (!may) return { refused: { code: "agent.continuation_stopped" } };
-    const answer = await start(row.pieces_of_work === null ? undefined : JSON.parse(row.pieces_of_work) as Pieces);
+    const answer = await start();
     if ("run" in answer) this.#keepUp(row, answer.run);
     await this.#endedMeanwhile(row);
     return answer;
@@ -454,5 +454,4 @@ const sameAs = (before: Row | undefined, place: string, asked: string): Row | un
 /** How it stays, whatever becomes of the conversation: one that did not get done is not done later. */
 const overAs = ({ state }: Pick<Look, "state">) => state === "failed" ? "ended" : "done";
 const begun = (row: Row): row is Begun => row.run_id !== null;
-const said = (pieces: Pieces): Pick<Row, "pieces_of_work"> => ({ pieces_of_work: pieces?.length ? JSON.stringify(pieces) : null });
 const saidLast = ({ turns }: Pick<AgentRunView, "turns">): string | null => turns.filter(turn => turn.kind === "assistant" && turn.text?.trim()).at(-1)?.text ?? null;

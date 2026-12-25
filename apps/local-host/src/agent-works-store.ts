@@ -10,21 +10,21 @@ export const AGENT_WORKS_HOME_TABLES: HomeTables = {
   owner: "apps/local-host",
   schema: `CREATE TABLE IF NOT EXISTS agent_works (
     id TEXT PRIMARY KEY, plugin_id TEXT NOT NULL, project_id TEXT NOT NULL, request_id TEXT NOT NULL,
-    place TEXT NOT NULL, conversation_id TEXT NOT NULL, session_id TEXT NOT NULL, run_id TEXT, asked TEXT, pieces_of_work TEXT, over TEXT,
+    place TEXT NOT NULL, conversation_id TEXT NOT NULL, session_id TEXT NOT NULL, run_id TEXT, asked TEXT, over TEXT,
     UNIQUE (plugin_id, project_id, request_id)
   );
   CREATE INDEX IF NOT EXISTS agent_works_session ON agent_works (session_id);`,
   forgetProject: { id: "agent-works", label: null, forget: (db, projectId) => { db.prepare("DELETE FROM agent_works WHERE project_id = ?").run(projectId); } },
 };
 
-/** One piece of work. `pieces_of_work`: whose piece of work its rounds act for (JSON). */
+/** One piece of work. */
 export interface AgentWorkRow {
   readonly id: string; readonly plugin_id: string; readonly project_id: string; readonly request_id: string;
   readonly place: string; readonly conversation_id: string; readonly session_id: string;
   /** Its first round; none while it is being started, or when that was refused. */
   readonly run_id: string | null;
   readonly asked: string | null;
-  readonly pieces_of_work: string | null; readonly over: "done" | "ended" | "refused" | null;
+  readonly over: "done" | "ended" | "refused" | null;
 }
 
 const inWorks = <T>(home: string, work: Parameters<typeof withHomeDatabase<T>>[2]): T => withHomeDatabase<T>(home, AGENT_WORKS_HOME_TABLES, work);
@@ -35,8 +35,8 @@ export function agentWorkRows(home: string, where: string, ...values: readonly s
 
 export function keepAgentWork<R extends AgentWorkRow>(home: string, row: R): R {
   inWorks<void>(home, ({ writer }) => {
-    writer.prepare("INSERT OR REPLACE INTO agent_works (id, plugin_id, project_id, request_id, place, conversation_id, session_id, run_id, asked, pieces_of_work, over) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(row.id, row.plugin_id, row.project_id, row.request_id, row.place, row.conversation_id, row.session_id, row.run_id, row.asked, row.pieces_of_work, row.over);
+    writer.prepare("INSERT OR REPLACE INTO agent_works (id, plugin_id, project_id, request_id, place, conversation_id, session_id, run_id, asked, over) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(row.id, row.plugin_id, row.project_id, row.request_id, row.place, row.conversation_id, row.session_id, row.run_id, row.asked, row.over);
   });
   return row;
 }

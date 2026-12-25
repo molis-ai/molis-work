@@ -12,7 +12,7 @@ import { pluginProjectsFor } from "./plugin-local-tools-service.js";
 import { pluginAgentsFor } from "./plugin-agent-service.js";
 import { installedPageRelease, pluginPagesFor } from "./plugin-page-authority.js";
 import { pluginPageActions } from "./plugin-actions-client.js";
-import { ActionError, type ActionCallContext, type ActionInvokeTransport, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionInvokeTransport, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
@@ -74,8 +74,8 @@ export interface HostSession {
   readonly context: PluginStartContext;
   /** Runs the Plugin's `start()`: until it settles, the activation may keep its jobs outside every action (PG-038). */
   starting<T>(run: () => T): T;
-  /** Runs what the platform gives the running plugin as a job of its activation. `pieces`: whose piece of work that is for. */
-  runJob<T>(job: string, work: (control: PluginJobControl) => Promise<T>, pieces?: ActionCallContext["pieces_of_work"]): Promise<T>;
+  /** Runs what the platform gives the running plugin as a job of its activation. */
+  runJob<T>(job: string, work: (control: PluginJobControl) => Promise<T>): Promise<T>;
   /** The platform's own start of a session's next round, for a plugin that brings no `onContinue`; called in the job `runJob` runs. */
   goOn(session: PluginContinuation, control: PluginJobControl): Promise<AgentContinuationStartAnswer>;
   /** What the platform answers in this plugin's name (`plugin-work-answers.ts`); none for one that declares nothing of the kind. */
@@ -211,9 +211,9 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       assertCurrent: authorizePage }) : undefined;
     const syncLibrary = library?.sync;
     return { syncLibrary, context: servicesUntilStopped(hosted, () => stopped, stoppedCalls), starting: run => background ? background.starting(run) : run(),
-      runJob: (job, work, pieces) => {
+      runJob: (job, work) => {
         if (!background) throw new ActionError("actions.plugin_unavailable", "Plugin has no background execution", { text_key: "common.error.plugin-unavailable" });
-        return background.runJob(job, work, pieces);
+        return background.runJob(job, work);
       },
       goOn: async (session, control) => {
         const agents = options.home && manifest.agent ? pluginAgentRuntime(options.home) : undefined;

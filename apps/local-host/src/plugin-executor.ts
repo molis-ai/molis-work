@@ -2,7 +2,7 @@ import { withPersonNotices } from "./notifications/person-notices.js";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { ArtifactsApplicationApi, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { ActionError, type ActionCallContext, type ExactActionReference, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ExactActionReference, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentContinuationStartAnswer } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { type PluginContinuation, type PluginDefinition, pluginErrors, type PluginExecutionControl, type PluginExecutor, type PluginInstallationCleanup, type PluginInstanceRecord, type PluginJobControl, type PluginManifest, type PluginPrivateStorage, type PluginRuntimeRepository, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginDevelopmentInput, PluginDevelopmentResult } from "@molis-ai/molis-work-contracts/platform/tooling";
@@ -373,7 +373,7 @@ export class PluginHostExecutor implements PluginExecutor {
   }
 
   /** Runs what the platform gives a running installation as a job of its activation (`HostSession.runJob`). */
-  runJob<T>(installId: string, job: string, work: (control: PluginJobControl) => Promise<T>, pieces?: ActionCallContext["pieces_of_work"]): Promise<T> { return this.running(installId).runJob(job, work, pieces); }
+  runJob<T>(installId: string, job: string, work: (control: PluginJobControl) => Promise<T>): Promise<T> { return this.running(installId).runJob(job, work); }
 
   async stopProjectJobs(projectId: string): Promise<void> {
     await Promise.all([...this.sessions.values()].map(held => held.session.stopProjectJobs(projectId)));

@@ -1,6 +1,6 @@
 import { watch } from "node:fs";
 import type { ArtifactsApplicationApi, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { ActionError, type ActionCallContext, type PieceOfWork } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type PieceOfWork } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONTINUE_JOB, type PluginContinuation } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentContinuationStartAnswer } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { PluginDefinition, PluginDueContext, PluginDueDelivery, PluginDueOutcome, PluginInstanceRecord, PluginManifest, PluginPrivateStorage, PluginRuntimeRepository, PluginStartContext, PluginStartControl } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -197,7 +197,7 @@ export interface PluginPlatform {
    * (`PluginContribution.onContinue`) when it brings any, else the way its last round was started (`goOn`).
    * Refused when that installation does not run here.
    */
-  continueRound(owner: { plugin_id: string; install_id: string }, session: PluginContinuation, pieces?: ActionCallContext["pieces_of_work"]): Promise<AgentContinuationStartAnswer>;
+  continueRound(owner: { plugin_id: string; install_id: string }, session: PluginContinuation): Promise<AgentContinuationStartAnswer>;
   /** Grants effective right now for an installation. */
   readonly supervisor: PluginSupervisor;
   readonly events: PluginEventBus;
@@ -444,13 +444,13 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     },
     closeOwnedStores: () => { if (ownedInstalls?.isOpen) ownedInstalls.close(); },
     deliverDue: (pluginId, delivery, about) => deliverPlatformDue(supervisor, options.project_id, activeDue, () => closed, pluginId, delivery, about),
-    async continueRound({ plugin_id, install_id }, session, pieces) {
+    async continueRound({ plugin_id, install_id }, session) {
       const state = supervisor.state(plugin_id), contribution = supervisor.contribution(plugin_id);
       if (closed || state?.status !== "running" || state.install_id !== install_id) {
         throw new ActionError("actions.plugin_unavailable", "Plugin does not start this session's rounds here", { text_key: "common.error.plugin-unavailable" });
       }
       return executor.runJob(install_id, CONTINUE_JOB, control =>
-        contribution?.onContinue ? contribution.onContinue(structuredClone(session), control) : executor.goOn(install_id, session, control), pieces);
+        contribution?.onContinue ? contribution.onContinue(structuredClone(session), control) : executor.goOn(install_id, session, control));
     },
     router: () => buildPlatformRouter(supervisor),
     consents, upgradeCandidates: () => supervisor.upgradeCandidates(),

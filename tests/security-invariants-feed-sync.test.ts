@@ -70,6 +70,17 @@ test('S-133 PCSYNC-01/12/14/15 Feed refuses foreign identity, missing/corrupt ev
  a.content.delete(ref);assert.throws(()=>a.codec.encode(changed.key,changed.value),{code:'host.replica_content_unavailable'});
 });
 
+test('S-133 PCSYNC-JOIN changes of one item that do not clash are joined, and the local one still goes out',async t=>{
+ const a=fixture(),b=fixture();t.after(()=>{a.close();b.close();});const {item,mutation}=seed(a),encoded=a.codec.encode(mutation.key,mutation.value);
+ const decoded=await b.codec.decode(mutation.key,encoded.value,async r=>encoded.blobs.find(blob=>blob.digest===r.digest&&blob.size===r.size)!.bytes);
+ b.replica.receive({...mutation,value:decoded,revision:1});a.replica.acknowledge(mutation.key,mutation.operationId,1);
+ a.feed.commands.setDisposition('project',item.item_id,'saved');b.feed.commands.markRead('project',item.item_id);
+ const theirs=a.replica.next()!;b.replica.receive({...theirs,revision:2});a.replica.acknowledge(theirs.key,theirs.operationId,2);
+ const seen=(f:ReturnType<typeof fixture>)=>{const found=f.feed.query.get('project',item.item_id);return [found.disposition,found.read_at!==null];};
+ assert.deepEqual(b.replica.conflicts(),[]);assert.deepEqual(seen(b),['saved',true]);
+ const joined=b.replica.next()!;assert.equal(joined.base,2);a.replica.receive({...joined,revision:3});assert.deepEqual(seen(a),['saved',true]);
+});
+
 test('D0327 Feed signal reads are bounded and all equal-timestamp rows remain reachable',()=>{
  const f=fixture();
  try{

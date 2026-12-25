@@ -205,8 +205,16 @@ test("development and task actions reach the provider through the selected accou
       { items: [{ ...pull, url }], next_cursor: null });
     await bitbucket.read("bitbucket.pull.read", { ...repo, id: 3 }, ["pullrequest"], [
       [path + "/3", { ...pull, description: "Ready" }],
-      [path + "/3/activity?page=1", { values: [{ approval: {} }, { comment: { id: 5, content: { raw: "Good" } } }] }],
+      [path + "/3/activity", { values: [{ approval: {} }, { comment: { id: 5, content: { raw: "Good" } } }] }],
     ], { ...pull, description: "Ready", comments: [{ id: 5, body: "Good" }], next_cursor: null });
+    // The rest of the activity is reached by the mark in `next`. Bitbucket answers a page number with 400.
+    bitbucket.replies.push({ ...pull, description: "Ready" }, { values: [], next: "https://api.bitbucket.org" + path + "/3/activity?ctx=m%2F2" });
+    const { next_cursor } = await bitbucket.invoke("bitbucket.pull.read", { ...repo, id: 3 }) as { next_cursor: string };
+    assert.ok(next_cursor);
+    bitbucket.replies.push({ ...pull, description: "Ready" }, { values: [{ comment: { id: 4, content: { raw: "First" } } }] });
+    assert.deepEqual(await bitbucket.invoke("bitbucket.pull.read", { ...repo, id: 3, cursor: next_cursor }),
+      { ...pull, description: "Ready", comments: [{ id: 4, body: "First" }], next_cursor: null });
+    assert.equal(bitbucket.calls.splice(0).at(-1)?.url, "https://api.bitbucket.org" + path + "/3/activity?ctx=m%2F2");
     const content = { raw: "Thanks!" };
     const input = { ...repo, id: 3, content };
     await bitbucket.send("bitbucket.pull.comment", path + "/3/comments", "pullrequest:write", input,
@@ -384,6 +392,11 @@ test("development and task actions reach the provider through the selected accou
       { boards: [{ items_page: { items: [item], cursor: null } }] }, { items: [item], next_cursor: null });
     await monday.query("monday.task.read", { id: "43" }, ["boards:read", "updates:read"], "/v2", { id: "43", page: 1 },
       { items: [{ ...item, updates: [comment] }] }, { ...item, comments: [comment], next_cursor: null });
+    // A column added by the person has an ID monday made up: the list gives it, and the edit takes it.
+    const columns = [{ id: "name", title: "Name", type: "name" }, { id: "text_mkq1z2", title: "负责组", type: "text" }];
+    await monday.query("monday.board.columns", { board: "1" }, ["boards:read"], "/v2", { board: "1" }, { boards: [{ columns }] }, { items: columns });
+    await monday.send("monday.task.update", "/v2", "boards:write", { board: "1", item: "43", column: "text_mkq1z2", value: "设计" },
+      { data: { result: { id: "43" } } }, { id: "43" }, "change_simple_column_value");
     await monday.send("monday.task.comment", "/v2", "updates:write", { item: "43", body: "Check this" },
       { data: { result: { id: "5" } } }, { id: "5" }, "create_update");
   });

@@ -1,4 +1,4 @@
-import { startService } from "./fixtures/integration-plugins.js";
+import { servicePlugin, startService } from "./fixtures/integration-plugins.js";
 import { callbackEnding } from "./fixtures/connector-callback-page.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
@@ -18,7 +18,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { createServer } from "node:http";
 import { handleConnectorApiMethodsHttp, onPlatformChange } from "@molis-ai/molis-work-app-local-host";
-import { createCatalogProvider, catalogWhoami } from "@molis-ai/molis-work-integration-catalog";
+import { catalogWorker } from "./fixtures/catalog-source.js";
 import { handleConnectorConnectionsHttp } from "../apps/local-host/dist/web-connector-connections.js";
 
 /** The methods the connections directory offers for a built-in service, from that service's own registration. */
@@ -295,14 +295,13 @@ test("the Host sends the service's token header and uses bearer credentials for 
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 test("invalid identity payload cannot report connected and identity-only APIs never manufacture Feed items", async () => {
-  const invalid = await catalogWhoami({ connectorId: "notion", token: "invalid-test-token", fetchImpl: async () => new Response("<html>sign in</html>") });
-  assert.equal(invalid.ok, false);
-  const missing = await catalogWhoami({ connectorId: "notion", token: "invalid-test-token", fetchImpl: async () => json({}) });
-  assert.equal(missing.ok, false);
+  const identity = async (answer: Response) => (await catalogWorker("notion", {}, async () => answer)).identity();
+  assert.equal((await identity(new Response("<html>sign in</html>"))).ok, false);
+  assert.equal((await identity(json({}))).ok, false);
   for (const service of ["figma", "adobe", "linkedin", "loom"]) {
-    let reads = 0;
-    const result = await createCatalogProvider({ connectorId: service, token: "sample-access", fetchImpl: async () => { reads++; return json({ id: "user", name: "User" }); } }).sync({ cursor: null }, connectorControl());
-    assert.equal(result.ok, false); assert.equal(reads, 0);
+    const plugin = servicePlugin(service);
+    assert.equal(plugin.manifest.integrations?.some(entry => entry.kind === "source") ?? false, false, service);
+    assert.deepEqual(Object.keys((await plugin.start({ requireGrant() {} } as never))!.sources ?? {}), [], service);
   }
 });
 

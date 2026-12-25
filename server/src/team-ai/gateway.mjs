@@ -1,3 +1,4 @@
+import {boundedText} from '../ai-gateway/admission.mjs';
 import {guardObjectName, isValidGatewayId} from '../ai-gateway/identity.mjs';
 import {GatewayError} from './bindings.mjs';
 
@@ -94,21 +95,8 @@ export function containsSensitiveTeamAiKey(value) {
 }
 
 async function input(request, cancel) {
-  const reader = request.body?.getReader();
-  if (!reader) throw new GatewayError(400, 'INVALID_TEAM_AI_INPUT');
-  const decoder = new TextDecoder('utf-8', {fatal:true});
-  let bytes = 0, text = '';
-  for (;;) {
-    const chunk = await reader.read();
-    if (chunk.done) break;
-    bytes += chunk.value.byteLength;
-    if (bytes > 530000) {
-      await reader.cancel();
-      throw new GatewayError(413, 'ITEM_TOO_LARGE');
-    }
-    text += decoder.decode(chunk.value, {stream:true});
-  }
-  const value = JSON.parse(text + decoder.decode());
+  const {text} = await boundedText(request, 530000, () => new GatewayError(413, 'ITEM_TOO_LARGE'));
+  const value = JSON.parse(text);
   const allowed = cancel ? ['requestId'] : ['requestId', 'prompt', 'system', 'maxOutputTokens', 'taskId', 'promptId'];
   if (!value || typeof value !== 'object' || Array.isArray(value)
       || typeof value.requestId !== 'string' || !REQUEST_ID_RE.test(value.requestId)

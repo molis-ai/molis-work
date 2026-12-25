@@ -9,7 +9,7 @@ import {
 import { ATTENTION_ENTRIES_TABLE, ATTENTION_ENTRY_COLUMNS, type AttentionHandling, type PluginAttentionEntryRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginAttentionDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import type { ProjectReplicaDefinition, ProjectReplicaRows } from "@molis-ai/molis-work-contracts/platform/sync-transport";
-import { checkAttentionEntry, isIsoTimestamp, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { checkAttentionEntry, isIsoTimestamp, isRecord, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 
 type Row = Record<string, unknown>;
 type Statement = {
@@ -183,13 +183,23 @@ export function attentionContentReplicationDefinition(
   };
 }
 
+/** One record's size on the wire: ids, a digest, a status and times. How many there are is the section's own limit. */
+const DISPOSITION_BYTES = 8 * 1024;
+/** Checks another device's copy record by record: one limit for the whole project stopped all handling from syncing after about a thousand items. */
+export function assertPortableDispositions(value: unknown, portable: (value: unknown, maximumBytes: number) => void): void {
+  const facts = isRecord(value) && isRecord(value.facts) ? value.facts : undefined, part = facts?.[ATTENTION_CONTENT_REPLICA_ID];
+  if (!isRecord(value) || !isRecord(part) || !Array.isArray(part.attention_dispositions)) return portable(value, 512 * 1024);
+  portable({ ...value, facts: { ...facts, [ATTENTION_CONTENT_REPLICA_ID]: { ...part, attention_dispositions: [] } } }, 512 * 1024);
+  for (const row of part.attention_dispositions) portable(row, DISPOSITION_BYTES);
+}
+
 const selfDeclared = (row: { readonly subject_type?: unknown; readonly reason?: unknown }): PluginAttentionDeclaration => ({
   subjects: [{ type: row.subject_type as string, object_kind: String(row.subject_type), reasons: [{ id: row.reason as string }] }],
 });
 
 function validateReplicatedDispositions(rows: ProjectReplicaRows, projectId: string, portable?: (value: unknown, maximumBytes: number) => void): void {
-  portable?.(rows, 512 * 1024);
   for (const row of rows.attention_dispositions ?? []) {
+    portable?.(row, DISPOSITION_BYTES);
     if (
       row.project_id !== projectId
       || !isAttentionId(row.owner_plugin_uuid)

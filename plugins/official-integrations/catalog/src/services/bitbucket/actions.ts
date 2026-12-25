@@ -30,17 +30,20 @@ const read = serviceAction("bitbucket.pull.read", {
   title_text: { key: "bitbucket.pull.read" }, description_text: { key: "bitbucket.pull.read.help" },
   account, effect: "read", input: objectSchema({ ...repo, id, cursor }, ["workspace", "repository", "id"]),
   output: objectSchema({ ...pull.properties, description: { type: "string" }, comments: arraySchema(objectSchema({ id, body: { type: "string" } })), next_cursor: cursor }),
-}, async ({ workspace, repository, id }, { request, cursor }) => {
+}, async ({ workspace, repository, id }, { request, cursor, refuse }) => {
   const url = path(workspace, repository) + "/" + id;
-  const page = Number(cursor.read() ?? "1");
+  const position = cursor.read();
   const { data: { title, state, description } } = await request(url, {
     response: objectSchema({ ...pull.properties, description: { type: "string" } }),
   });
-  const { data } = await request(url + "/activity?page=" + page, {
+  // Bitbucket goes on through a pull request's activity by a mark of its own, and refuses a page number.
+  const { data } = await request(url + "/activity" + (position ? "?" + new URLSearchParams({ ctx: position }) : ""), {
     response: objectSchema({ values: arraySchema(objectSchema({ comment }, [])), next: str }, ["values"]),
   });
+  const next = data.next && URL.canParse(data.next) ? new URL(data.next).searchParams.get("ctx") : null;
+  if (data.next && !next) return refuse("upstream");
   return { id, title, state, description, comments: data.values.flatMap(({ comment }) => comment ? [{ id: comment.id, body: comment.content.raw }] : []),
-    next_cursor: data.next ? cursor.next(String(page + 1)) : null };
+    next_cursor: next ? cursor.next(next) : null };
 });
 
 const send = { method: "POST", path: "/2.0/repositories/{workspace}/{repository}/pullrequests/{id}/comments",

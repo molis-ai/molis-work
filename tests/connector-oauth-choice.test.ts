@@ -4,7 +4,6 @@ import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createCatalogProvider, catalogWhoami } from "@molis-ai/molis-work-integration-catalog";
 import { createFileSecretStore, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { startService } from "./fixtures/integration-plugins.js";
 import { cliConnectionApi, readConnectorAccount } from "@molis-ai/molis-work-service-connectors/testing";
@@ -31,30 +30,6 @@ async function isolated<T>(run: (directory: string) => Promise<T>): Promise<T> {
   }
 }
 
-test("Notion feed refreshes after an API 401 and retries with the new token", async () => {
-  let refreshes = 0;
-  const seen: string[] = [];
-  const provider = createCatalogProvider({
-    connectorId: "notion",
-    authExtras: { auth_method: "oauth" },
-    resolveToken: (force) => {
-      if (force) refreshes++;
-      return force ? "fresh-token" : "stale-token";
-    },
-    fetchImpl: async (url, init) => {
-      const authorization = (init?.headers as Record<string, string>).Authorization;
-      seen.push(authorization);
-      if (authorization === "Bearer stale-token") return Response.json({ message: "expired" }, { status: 401 });
-      if (String(url).endsWith("/users/me")) return Response.json({ id: "bot-1", name: "Demo" });
-      return Response.json({ results: [] });
-    },
-  });
-  const result = await provider.sync({ cursor: {} }, connectorControl());
-  assert.equal(result.ok, true);
-  assert.equal(refreshes, 1);
-  assert.deepEqual(seen, ["Bearer stale-token", "Bearer fresh-token", "Bearer fresh-token"]);
-});
-
 test("Feishu CLI mode reads identity and document through the driver's read-only API bridge without copying its user token", async () => isolated(async (directory) => {
   const executable = join(directory, "lark-cli");
   await writeFile(executable, `#!/usr/bin/env node
@@ -75,12 +50,6 @@ else if (args[0] === "api" && args[1] === "GET") {
   const { connection } = await connectCli(directory, { serviceId: "feishu", displayName: "Ada" });
   assert.equal((await readConnectorAccount(directory, connection.connection_id, connectorControl())).login, "Ada");
   const { fetchImpl: feishuCliFetch } = await cliConnectionApi(directory, connection.connection_id, "feishu");
-  const whoami = await catalogWhoami({ connectorId: "feishu", token: "lark-cli", fetchImpl: feishuCliFetch });
-  assert.deepEqual(whoami, { ok: true, login: "Ada" });
-  const provider = createCatalogProvider({ connectorId: "feishu", token: "lark-cli", fetchImpl: feishuCliFetch });
-  const synced = await provider.sync({ cursor: {} }, connectorControl());
-  assert.equal(synced.ok, false);
-  if (!synced.ok) assert.equal(synced.failure, "configuration");
   const { homeIntegrationRegistry } = await import("@molis-ai/molis-work-app-local-host");
   const { withAccount, resolveApiConnection } = await import("@molis-ai/molis-work-service-connectors");
   const providerRead = (await homeIntegrationRegistry(directory)).accountRead("documents", "feishu-documents");

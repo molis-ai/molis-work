@@ -14027,7 +14027,6 @@
     "workbench.team-ai.prompt": "输入问题",
     "workbench.team-ai.invoke": "发送",
     "workbench.team-ai.running": "正在生成…",
-    "workbench.team-ai.error.text-only": "团队模型目前只接受纯文本，请改用文字提问。",
     "workbench.spaces.read-only": "同步为只读。",
     "workbench.spaces.auth-console": "成员、邀请与角色 ↗",
     "workbench.spaces.billing-console": "席位、续费与积分流水 ↗",

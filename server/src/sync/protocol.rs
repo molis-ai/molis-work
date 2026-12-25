@@ -67,3 +67,21 @@ pub(crate) fn digest_field<'a>(value: &'a Value, field: &str) -> ApiResult<&'a s
     )?;
     Ok(text)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_leave_as_they_came_in() {
+        for number in [
+            "202.15972730876354",
+            "0.30000000000000004",
+            "5e-324",
+            "12.5",
+        ] {
+            let row = json!({"operation":"op","key":"k","base":0,"revision":1,"attachments":"[]","value":number});
+            assert_eq!(event(&row).unwrap()["value"].to_string(), number);
+        }
+    }
+}

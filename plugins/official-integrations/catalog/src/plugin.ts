@@ -96,7 +96,6 @@ export const createRssPlugin = () => createRssIntegrationPlugin();
 
 export const createGithubPlugin = () => createGithubIntegrationPlugin({
   providerFor: binding => createGithubProvider({
-    allowFixture: false,
     resolveToken: async control => (binding.has_account && control.account ? "host-account" : null),
     fetchForCall: accountFetch,
   }),
@@ -104,7 +103,6 @@ export const createGithubPlugin = () => createGithubIntegrationPlugin({
 
 export const createGmailPlugin = () => createGmailIntegrationPlugin({
   providerFor: binding => createGmailProvider({
-    allowFixture: false,
     scope: typeof binding.config.scope === "string" ? binding.config.scope : undefined,
     resolveUsableToken: async ({ control }) => binding.has_account && control.account
       ? { ok: true, accessToken: "host-account" }

@@ -31,8 +31,13 @@ const sqlLiteral = (value: string | number | null): string => {
   if (typeof value !== 'string') throw new ActionError('sync.invalid_sync_literal', 'Invalid sync tracking literal', { kind: 'internal', text_key: 'common.error.internal' });
   return "'" + value.replaceAll("'", "''") + "'";
 };
+/** The first of the columns that is not null (SQLite's COALESCE takes at least two). */
+export const firstColumn = (columns: readonly string[], row?: string): string => {
+  const named = columns.map(column => `${row ? `${row}.` : ''}${quoteName(column)}`);
+  return named.length === 1 ? named[0]! : `COALESCE(${named.join(',')})`;
+};
 const sqlKey = (parts: readonly SyncKeyPart[], row: string, namespace: string) =>
-  `json_array(${parts.map(part => 'column' in part ? `${row}.${quoteName(part.column)}` : 'scope' in part ? `(SELECT project_id FROM ${quoteName(namespace + '_context')} WHERE id=1)` : sqlLiteral(part.literal)).join(',')})`;
+  `json_array(${parts.map(part => 'first' in part ? firstColumn(part.first, row) : 'column' in part ? `${row}.${quoteName(part.column)}` : 'scope' in part ? `(SELECT project_id FROM ${quoteName(namespace + '_context')} WHERE id=1)` : sqlLiteral(part.literal)).join(',')})`;
 
 function sqlCondition(spec: SyncTrackedTable, row: string): string {
   const filters = (spec.where ?? []).map(filter => `${row}.${quoteName(filter.column)} ${filter.op === 'eq' ? 'IS' : '>'} ${typeof filter.value === 'object' && filter.value !== null ? "json_extract((SELECT descriptor FROM molis_storage_space WHERE singleton=1),'$.ownerUserId')" : sqlLiteral(filter.value)}`).join(' AND ') || '1=1';
@@ -97,7 +102,8 @@ function validateSyncTracking(tracking: readonly SyncTrackedTable[], tables: Rea
     const keyTable = row.lookup?.table ?? row.table;
     columns(keyTable, []);
     for (const part of row.key) {
-      if ('column' in part) columns(keyTable, [part.column]);
+      if ('first' in part) { if (!Array.isArray(part.first) || !part.first.length) trackingDenied(); columns(keyTable, part.first); Object.freeze(part.first); }
+      else if ('column' in part) columns(keyTable, [part.column]);
       else if ('scope' in part) { if (part.scope !== 'projectId') trackingDenied(); }
       else if (!('literal' in part) || !(part.literal === null || typeof part.literal === 'string' && part.literal.length <= 200 || typeof part.literal === 'number' && Number.isFinite(part.literal))) trackingDenied();
       Object.freeze(part);
@@ -204,7 +210,19 @@ export function validateSyncSections(manifest: PluginManifest, value: SyncSectio
   for (const platform of value.platform) {
     if (platform !== 'relation-edges' || !permissions.has('context-ledger:read') || !permissions.has('context-ledger:write')) sectionsDenied();
   }
+  if (value.per_record !== undefined) validateRecordSections(value, tables);
   if (value.business.length) validateSyncTracking(syncSectionsTracking(value), tables);
+}
+
+/** One copy per record: every table says which record a row belongs to, and nothing in it is the project's rather than the record's. */
+function validateRecordSections(value: SyncSectionsDeclaration, tables: ReadonlyMap<string, ReadonlySet<string>>): void {
+  if (value.per_record !== true || value.journal || value.platform.length || !value.business.length) sectionsDenied();
+  const all = value.business.flatMap(section => section.tables), rooted = new Set(all.filter(table => table.record).map(table => table.name));
+  for (const table of all) {
+    if (tables.get(table.name)!.has('project_id') || table.projectColumn || table.parent?.projectColumn || Boolean(table.record) === Boolean(table.parent)) sectionsDenied();
+    if (table.parent && !rooted.has(table.parent.table)) sectionsDenied();
+    if (table.record && (!Array.isArray(table.record) || !table.record.length || table.record.some(column => !table.columns.includes(column)))) sectionsDenied();
+  }
 }
 
 function checkedSyncSections(manifest: PluginManifest, collectionId: string, definition: SyncSectionsDefinition, tables: ReadonlyMap<string, ReadonlySet<string>>): SyncSectionsDefinition {
@@ -212,7 +230,7 @@ function checkedSyncSections(manifest: PluginManifest, collectionId: string, def
   if (!declared) sectionsDenied();
   validateSyncSections(manifest, declared, tables);
   if (canonicalJsonText(declared, 'null') !== canonicalJsonText(syncSectionsDeclaration(definition), 'null') || definition.business.some(s => typeof s.validate !== 'function')) sectionsDenied();
-  return Object.freeze({ ...definition, business: Object.freeze(definition.business.map(s => Object.freeze({ ...structuredClone(declared.business.find(d => d.id === s.id)!), validate: s.validate, ...(s.beforeClear ? { beforeClear: s.beforeClear } : {}), ...(s.project ? { project: s.project } : {}), ...(s.restore ? { restore: s.restore } : {}), ...(s.contentRefs ? { contentRefs: s.contentRefs } : {}) }))) });
+  return Object.freeze({ ...definition, business: Object.freeze(definition.business.map(s => Object.freeze({ ...structuredClone(declared.business.find(d => d.id === s.id)!), validate: s.validate, ...(s.beforeClear ? { beforeClear: s.beforeClear } : {}), ...(s.project ? { project: s.project } : {}), ...(s.restore ? { restore: s.restore } : {}), ...(s.merge ? { merge: s.merge } : {}), ...(s.contentRefs ? { contentRefs: s.contentRefs } : {}) }))) });
 }
 
 /** Supplied by the verified library owner, never by a plugin. The owner installs journals as part of the current baseline. */

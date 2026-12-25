@@ -19,7 +19,7 @@ export function savedDraft(result: { work: AssistantWork }, id: string, readText
 /** The draft write can lose its acknowledgement before the Send has even started. */
 export function beforeSendFailure(error: unknown, readText: ReadText): Error {
   if (stepOf(error) === "check_result") return new Error(readText("workbench.assistant-send.draft-unconfirmed"));
-  return error instanceof Error ? error : new Error(readText("workbench.subtask-conversation.draft-unsaved"));
+  return error instanceof Error ? error : new Error(readText("common.conversation.draft-unsaved"));
 }
 
 /** One whole text of a new conversation, exactly as written, and the window it belongs to: that window's `draft`, or a held message. */

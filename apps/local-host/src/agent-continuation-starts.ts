@@ -29,6 +29,9 @@ const RUNTIME = "prologue";
 
 type Start = (request: AgentContinuationStartRequest) => Promise<AgentContinuationStartAnswer>;
 
+/** `pieces`: the piece of a plugin's work the session goes on for, when it does. The Assistant keeps that with its own conversations. */
+type PluginStart = (request: AgentContinuationStartRequest, pieces?: ActionCallContext["pieces_of_work"]) => Promise<AgentContinuationStartAnswer>;
+
 export interface AgentContinuationStarts {
   /** An owner's own start for its sessions' continuations; one per owner. The returned function withdraws it. */
   serve(owner: AgentContinuationStartRequest["owner"], start: Start): () => void;
@@ -36,7 +39,9 @@ export interface AgentContinuationStarts {
    * How every other owner's are started: by the plugin that owns the session (`continuePluginRound`). `held`: one was refused and now waits
    * for the person, so what shows that session reads it again.
    */
-  servePlugins(start: Start, held: (request: AgentContinuationStartRequest) => void): void;
+  servePlugins(start: PluginStart, held: (request: AgentContinuationStartRequest) => void): void;
+  /** Asked of every start first, whoever's session it is: it calls the owner's own start, or answers in its stead (`AgentWorks.goOn`). */
+  through(gate: (request: AgentContinuationStartRequest, start: (pieces?: ActionCallContext["pieces_of_work"]) => Promise<AgentContinuationStartAnswer>) => Promise<AgentContinuationStartAnswer>): void;
 }
 
 /** What the hub needs of the Agent Host: its registered runtimes, and the continuation port each may have. */
@@ -55,7 +60,7 @@ export function agentContinuationStarts(host: ContinuationStartHost): AgentConti
   if (known) { known.serve(); return known.hub; }
   const owners = new Map<string, Start>();
   const ownerKey = (owner: AgentContinuationStartRequest["owner"]) => JSON.stringify([owner.plugin_id, owner.install_id]);
-  let plugins: { start: Start; held(request: AgentContinuationStartRequest): void } | undefined, served = false;
+  let plugins: { start: PluginStart; held(request: AgentContinuationStartRequest): void } | undefined, gate: Parameters<AgentContinuationStarts["through"]>[0] = (_request, start) => start(), served = false;
   const hub: AgentContinuationStarts = {
     serve(owner, start) {
       const key = ownerKey(owner);
@@ -65,13 +70,14 @@ export function agentContinuationStarts(host: ContinuationStartHost): AgentConti
       return () => { if (owners.get(key) === start) owners.delete(key); };
     },
     servePlugins(start, held) { plugins = { start, held }; },
+    through(asked) { gate = asked; },
   };
-  const startOf: Start = async request => {
+  const startOf: PluginStart = async (request, pieces) => {
     const own = owners.get(ownerKey(request.owner));
     if (own) return own(request);
     if (!plugins) return { later: { code: "agent.continuation_owner_not_running" } };
     attentionChanged(request.project_id);
-    const { start, held } = plugins, answer = await start(request);
+    const { start, held } = plugins, answer = await start(request, pieces);
     // Once the refusal is kept, which happens as this answer is taken.
     if ("refused" in answer) setImmediate(() => { attentionChanged(request.project_id); held(request); });
     return answer;
@@ -81,7 +87,7 @@ export function agentContinuationStarts(host: ContinuationStartHost): AgentConti
     served = true;
     host.adapter(RUNTIME).collaboration?.serveStarts(async request => {
       try {
-        const answer = await startOf(request);
+        const answer = await gate(request, pieces => startOf(request, pieces));
         startFailures.worked(request.session_id);
         return answer;
       } catch (error) { startFailures.failed(request.session_id, error, { session_id: request.session_id }); throw error; }

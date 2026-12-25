@@ -52,12 +52,12 @@ export function workTakers({ localHost, homeDirectory, project }: WorkTakerPorts
         assertCurrent: () => { requireSynchronous(caller.assert_authority_current?.(reference, start.action.permissions), "The taker's check must be synchronous"); } };
     }),
     open: (space, { plugin_id, role_id, workspace_id }, { title, done_when }, check) => there(space, plugin_id, ({ provider }, { client }) =>
-      new WorkExecutor(client(), provider, during(check)).open(title, { role_id, done_when, ...(workspace_id ? { workspace_id } : {}) })),
-    start: (space, { plugin_id, session_id }, { task, materials, resume_answer, original_input, caller_tells }, check) => there(space, plugin_id, async ({ provider: taker }, { caller, client }) => {
+      new WorkExecutor(client(), provider, during(check)).open(title, { role_id, ...(done_when === undefined ? {} : { done_when }), ...(workspace_id ? { workspace_id } : {}) })),
+    start: (space, { plugin_id, session_id }, { task, materials, resume_answer, original_input, caller_tells, pieces_of_work }, check) => there(space, plugin_id, async ({ provider: taker }, { caller, client }) => {
       const { capability_id, provider } = taker.roles["run.start"];
       // Whose words the round opens with is the Host's to say, for this one call of this installation's.
-      const as = original_input && provider.plugin_install_id ? { ...caller, original_input: { input_id: original_input.input_id, text: original_input.text, written_by: original_input.written_by, occurred_at: original_input.occurred_at,
-        install_id: provider.plugin_install_id, action: { capability_id, provider_id: provider.provider_id } } } : caller;
+      const by = pieces_of_work?.length ? { ...caller, pieces_of_work } : caller, as = original_input && provider.plugin_install_id ? { ...by, original_input: { input_id: original_input.input_id, text: original_input.text, written_by: original_input.written_by, occurred_at: original_input.occurred_at,
+        install_id: provider.plugin_install_id, action: { capability_id, provider_id: provider.provider_id } } } : by;
       const [only] = materials ?? [], brought = materials && materials.length > 1 ? materials : only;
       return { run_id: await new WorkExecutor(client(as), taker, during(check)).start(session_id, { text: task }, [], resume_answer,
         brought && { material_id: "handed-over", title: only!.title, ...fencedMaterialText(brought) }, caller_tells) };

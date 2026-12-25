@@ -199,10 +199,10 @@ export function renderSubtaskConversationSection(): string {
   const tools = `<div class="mw-subtask-demo-tools">${(["history", "read-error", "reset"] as const).map(key => renderButton({ label: t.text(DEMO_WORD[key]), variant: "secondary", size: "sm", attrs: { "data-subtask-demo": key } })).join("")}</div>`;
   const figures = states.map(state => `<figure class="mw-catalog__specimen"><figcaption>${escapeHtml(subtaskStateLabel(state))}</figcaption><div class="mw-subtask-specimen">${renderSubtaskSpecimen(state)}</div></figure>`).join("");
   const unreadable = renderSubtaskSpecimen("running").replace('<div class="mw-subtask__feedback" data-subtask-feedback role="status"></div>',
-    `<div class="mw-subtask__feedback" data-subtask-feedback role="status">${escapeHtml(t.text("workbench.subtask-conversation.read-failed"))} ${renderButton({ label: t.text("workbench.subtask-conversation.retry"), variant: "link", attrs: { "data-subtask-retry": true } })}</div>`);
+    `<div class="mw-subtask__feedback" data-subtask-feedback role="status">${escapeHtml(t.text("common.conversation.read-failed"))} ${renderButton({ label: t.text("common.conversation.read-again"), variant: "link", attrs: { "data-subtask-retry": true } })}</div>`);
   return `<section class="mw-catalog__section" id="subtask-conversation" data-primitive="subtask-conversation"><h2>${escapeHtml(t.text("workbench.subtask-conversation.title"))}</h2>`
     + `<p class="mw-catalog__hint">${escapeHtml(t.text("workbench.subtask-conversation.specimen-note"))}</p><div class="mw-catalog__specimens mw-subtask-specimens">${figures}`
-    + `<figure class="mw-catalog__specimen"><figcaption>${escapeHtml(t.text("workbench.subtask-conversation.read-failed"))}</figcaption><div class="mw-subtask-specimen">${unreadable}</div></figure></div>${tools}</section>`;
+    + `<figure class="mw-catalog__specimen"><figcaption>${escapeHtml(t.text("common.conversation.read-failed"))}</figcaption><div class="mw-subtask-specimen">${unreadable}</div></figure></div>${tools}</section>`;
 }
 export const SUBTASK_SPECIMEN_STYLES = `
   .mw-subtask-specimens { grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); }

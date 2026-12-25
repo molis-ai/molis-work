@@ -57,8 +57,8 @@ function replyHtml(text: string, objects: AssistantWorkView["objects"], objectsK
 }
 
 const NOTICE = {
-  "peer-update": "workbench.subtask-conversation.notice.peer-update",
-  "task-unavailable": "workbench.subtask-conversation.notice.task-unavailable",
+  "peer-update": "common.conversation.notice.peer-update",
+  "task-unavailable": "common.conversation.notice.task-unavailable",
   "subagent-input": "workbench.subtask-conversation.notice.subagent-input",
 } as const;
 

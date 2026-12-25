@@ -16,7 +16,7 @@ type Start = Parameters<DispatchTakers["start"]>[2];
 
 export function workTaker(at: () => { readonly host: AgentHost; readonly adapter: AgentRuntimeAdapter }, home: string, person: { readonly project_id: string; readonly actor_id: string }) {
   const owner = { ...person, plugin_id: TAKER, install_id: "taker" }, runtimeOf = (id: string) => ({ runtime_id: "prologue" as const, session_id: id.slice("made:".length) });
-  const taker = { on: true, /** The person lets it begin work: taken back, its other actions stay. */ begins: true, folders: [{ workspace_id: "main", name: "main" }], opened: [] as Array<{ place: Omit<DispatchPlace, "plugin_id" | "title">; given: { title: string; done_when: string } }>, started: [] as string[], /** The round it says every start goes on from, in place of the words it was given. */ claims: undefined as string | undefined, /** What each round was asked to leave to whoever started it. */ tells: [] as string[][], /** How many times it is held up now. */ up: 0, /** Why none of its conversations goes on by itself, for good: the runtime holds it for the person. */ refuses: "",
+  const taker = { on: true, /** The person lets it begin work: taken back, its other actions stay. */ begins: true, folders: [{ workspace_id: "main", name: "main" }], opened: [] as Array<{ place: Omit<DispatchPlace, "plugin_id" | "title">; given: { title: string; done_when?: string } }>, started: [] as string[], /** The round it says every start goes on from, in place of the words it was given. */ claims: undefined as string | undefined, /** What each round was asked to leave to whoever started it. */ tells: [] as string[][], /** How many times it is held up now. */ up: 0, /** Why none of its conversations goes on by itself, for good: the runtime holds it for the person. */ refuses: "",
     /** Told right before it opens or starts anything: a test changes the world there. */
     before: async (_what: "open" | "start"): Promise<void> => {} };
   const standing = () => { if (!taker.on) throw new ActionError("actions.unavailable", "It takes no work now", { text_key: "common.error.unavailable" }); };
@@ -27,7 +27,7 @@ export function workTaker(at: () => { readonly host: AgentHost; readonly adapter
     actions: async () => ({ discover: async () => [], invoke: async () => { throw new Error("nothing here"); } }) });
   const directory = { canonical_path: home, realpath_verified: true as const };
 
-  const open = async (place: Omit<DispatchPlace, "plugin_id" | "title">, given: { title: string; done_when: string }, check: () => void) => {
+  const open = async (place: Omit<DispatchPlace, "plugin_id" | "title">, given: { title: string; done_when?: string }, check: () => void) => {
     await taker.before("open"); check(); standing();
     const { session_id } = await at().host.createSession("prologue", { ...owner, title: given.title, role_id: "maker" }, authority());
     taker.opened.push({ place, given });

@@ -140,14 +140,14 @@ function createReceiptStore(
           if (here()) {
             const sent = state === "sent";
             if (sent) delivered(stored.submission_id!);
-            host.showToast?.(sent ? readText("workbench.assistant-send.received") : readText("workbench.composer.checked-it-did-not-arrive-your-text-is"));
+            host.showToast?.(sent ? readText("workbench.assistant-send.received") : readText("common.conversation.input.not-sent"));
             if (sent && stored.work) await reload().catch(showError);
             if (sent && !stored.work && stored.edit && landed && landed.place === stored.target) received(stored.edit, landed.work_id);
           }
         } catch { if (current()) host.showToast?.(readText("workbench.assistant-send.check-first"), true); }
         finally { checking = false; repaint(); }
       };
-      return { text: checking ? readText("workbench.assistant-send.checking") : readText("workbench.assistant-send.previous"), tone: "info" as const, ...(!checking ? { action: { label: readText("workbench.composer.check"), run: check } } : {}) };
+      return { text: checking ? readText("workbench.assistant-send.checking") : readText("workbench.assistant-send.previous"), tone: "info" as const, ...(!checking ? { action: { label: readText("common.conversation.input.check"), run: check } } : {}) };
     };
   };
   return {

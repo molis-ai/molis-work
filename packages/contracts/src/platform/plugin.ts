@@ -48,7 +48,7 @@ export type { ArtifactFileDeclaration, ArtifactLinkDeclaration, PluginDeployment
 export { PLATFORM_ID_PREFIX, pluginRouteBase, stageOpeningView, contributionPolicies, type PluginContributionPolicy, SUBJECT_CONTEXT_PATH, SURFACE_BROWSER_PERMISSION, AGENT_SIDE_PANEL_PERMISSION, UI_SUBJECT_CONTEXT_KIND_PATTERN, isUiSubjectContextKind, browserSiteDeclarations } from "./plugin-core-specs.js";
 export type { PluginRouteRequest, PluginRouteStreamLine, PluginExecutionControl, PluginRouteResponse, PluginRouteBinding } from "./plugin-capability-specs.js";
 export { pluginErrors, type PluginDeclarationProblem } from "./plugin-core-specs.js";
-export type { PluginAgentClient, PluginAgentRunInput, PluginAgentRunResult } from "./plugin-capability-specs.js";
+export type { PluginAgentClient, PluginAgentRole, PluginAgentStartInput, PluginAgentWork } from "./plugin-capability-specs.js";
 export type { PluginReadGroupDeclaration } from "./plugin-capability-specs.js";
 export type { PluginInstallationClient, PluginInstallationView } from "./plugin-core-specs.js";
 export type { PluginNotificationClient, PluginNotificationPost, PluginNotificationReceipt, PluginNotificationSettle } from "./notifications.js";

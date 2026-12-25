@@ -56,39 +56,39 @@ const workIdOf = (target: string): string => JSON.parse(target)[1];
 const pathOf = (target: string) => "/works/" + encodeURIComponent(workIdOf(target));
 
 const SUBTASK_WORD: Record<string, string> = {
-  "draft-unsaved": "workbench.subtask-conversation.draft-unsaved",
-  "answer-needed": "workbench.subtask-conversation.answer-needed",
-  "action-failed": "workbench.subtask-conversation.action-failed",
-  "answer-accepted": "workbench.subtask-conversation.answer-accepted",
-  "budget-exhausted": "workbench.subtask-conversation.budget-exhausted",
-  check: "workbench.subtask-conversation.check",
+  "draft-unsaved": "common.conversation.draft-unsaved",
+  "answer-needed": "common.conversation.answer-needed",
+  "action-failed": "common.conversation.action-failed",
+  "answer-accepted": "common.conversation.answer-accepted",
+  "budget-exhausted": "common.conversation.budget-exhausted",
+  check: "common.conversation.check",
   continue: "workbench.subtask-conversation.continue",
-  "continue-note": "workbench.subtask-conversation.continue-note",
-  "extend-budget": "workbench.subtask-conversation.extend-budget",
-  process: "workbench.subtask-conversation.process",
-  reconcile: "workbench.subtask-conversation.reconcile",
-  stop: "workbench.subtask-conversation.stop",
-  unknown: "workbench.subtask-conversation.unknown",
-  "phase.awaiting-input": "workbench.subtask-conversation.phase.awaiting-input",
-  "phase.awaiting-review": "workbench.subtask-conversation.phase.awaiting-review",
-  "phase.cancelled": "workbench.subtask-conversation.phase.cancelled",
-  "phase.compacting": "workbench.subtask-conversation.phase.compacting",
-  "phase.completed": "workbench.subtask-conversation.phase.completed",
-  "phase.failed": "workbench.subtask-conversation.phase.failed",
-  "phase.paused": "workbench.subtask-conversation.phase.paused",
-  "phase.pausing": "workbench.subtask-conversation.phase.pausing",
-  "phase.reconcile-required": "workbench.subtask-conversation.phase.reconcile-required",
+  "continue-note": "common.conversation.continue-note",
+  "extend-budget": "common.conversation.extend-budget",
+  process: "common.conversation.process",
+  reconcile: "common.conversation.reconcile",
+  stop: "common.conversation.stop",
+  unknown: "common.conversation.unknown",
+  "phase.awaiting-input": "common.conversation.phase.awaiting-input",
+  "phase.awaiting-review": "common.conversation.phase.awaiting-review",
+  "phase.cancelled": "common.conversation.phase.cancelled",
+  "phase.compacting": "common.conversation.phase.compacting",
+  "phase.completed": "common.conversation.phase.completed",
+  "phase.failed": "common.conversation.phase.failed",
+  "phase.paused": "common.conversation.phase.paused",
+  "phase.pausing": "common.conversation.phase.pausing",
+  "phase.reconcile-required": "common.conversation.phase.reconcile-required",
   "phase.queued": "workbench.assistant-line.state-queued",
-  "phase.running": "workbench.subtask-conversation.phase.running",
-  "phase.starting": "workbench.subtask-conversation.phase.starting",
-  "phase.stopped": "workbench.subtask-conversation.phase.stopped",
-  "receipt.applied": "workbench.subtask-conversation.receipt.applied",
-  "receipt.read": "workbench.subtask-conversation.receipt.read",
-  "receipt.received": "workbench.subtask-conversation.receipt.received",
-  "receipt.unread": "workbench.subtask-conversation.receipt.unread",
-  "receipt.withdrawn": "workbench.subtask-conversation.receipt.withdrawn",
-  "notice.peer-update": "workbench.subtask-conversation.notice.peer-update",
-  "notice.task-unavailable": "workbench.subtask-conversation.notice.task-unavailable",
+  "phase.running": "common.conversation.phase.running",
+  "phase.starting": "common.conversation.phase.starting",
+  "phase.stopped": "common.conversation.phase.stopped",
+  "receipt.applied": "common.conversation.receipt.applied",
+  "receipt.read": "common.conversation.receipt.read",
+  "receipt.received": "common.conversation.receipt.received",
+  "receipt.unread": "common.conversation.receipt.unread",
+  "receipt.withdrawn": "common.conversation.receipt.withdrawn",
+  "notice.peer-update": "common.conversation.notice.peer-update",
+  "notice.task-unavailable": "common.conversation.notice.task-unavailable",
   "notice.subagent-input": "workbench.subtask-conversation.notice.subagent-input",
   unavailable: "workbench.subtask-conversation.not-available",
 };
@@ -178,7 +178,7 @@ function createWorkDraftAdapter(api: AssistantSubtaskRequest, target: string): W
     serializesWrites: true,
     async prepare(text) {
       // The composer has already queued its latest edit. A restored draft still owns only the version it read.
-      if (editor?.text !== text) throw new Error(t.text("workbench.subtask-conversation.draft-unsaved"));
+      if (editor?.text !== text) throw new Error(t.text("common.conversation.draft-unsaved"));
       return editor.failed ? write(text) : editor.revision;
     },
     flush: () => writing,
@@ -210,8 +210,8 @@ function buildWorkSubtaskView(
   const parked = current && (phase === "awaiting-input" || phase === "reconcile-required") && last?.awaiting_input.some(question => question.parked && question.answerable !== false);
   const unavailable = result.input_unavailable ?? (!current ? t.text("workbench.subtask-conversation.not-available")
     : parked ? t.text("workbench.assistant-parked-answer.answer-question")
-    : phase === "reconcile-required" || phase === "unknown" ? t.text("workbench.subtask-conversation.reconcile")
-    : needsConsent ? t.text("workbench.subtask-conversation.continue-note") : undefined);
+    : phase === "reconcile-required" || phase === "unknown" ? t.text("common.conversation.reconcile")
+    : needsConsent ? t.text("common.conversation.continue-note") : undefined);
   const state: StateRingState = phase === "completed" ? "round-ended" : parked || phase === "awaiting-input" ? "answer" : phase === "awaiting-review" ? "approval" : phase === "failed" ? "failed" : phase === "stopped" || phase === "cancelled" ? "stopped" : phase === "unknown" || phase === "reconcile-required" ? "interrupted" : "running";
   // The business session to open is the executor's own object. A runtime session id or a plugin's name does not locate an item on that page.
   const { executor } = work;
@@ -225,7 +225,7 @@ function buildWorkSubtaskView(
     target, binding: token, title: work.title,
     parent: { target: result.parent_subtask && work.delegated_by ? JSON.stringify(["work", work.delegated_by.work_id]) : "", title: work.delegated_by?.title ?? t.text("workbench.subtask-conversation.parent-task") },
     summary: work.delegated_by?.acceptance,
-    status: { state, label: phase === "unknown" ? t.text("workbench.subtask-conversation.reconcile") : subtaskText("phase." + (parked ? "awaiting-input" : phase)) },
+    status: { state, label: phase === "unknown" ? t.text("common.conversation.reconcile") : subtaskText("phase." + (parked ? "awaiting-input" : phase)) },
     running, ...(unavailable ? { inputUnavailable: unavailable } : {}),
     messages: rounds.flatMap(round => [
       ...round.trigger === "subtask-update" ? [] : [
@@ -241,7 +241,7 @@ function buildWorkSubtaskView(
     ]),
     children: original.delegated?.map(child => ({ target: JSON.stringify(["work", child.work_id]), title: child.title })),
     details: [
-      ...activity.length ? [{ id: "process", title: t.text("workbench.subtask-conversation.process"), content: { text: activity.join("\n") } }] : [],
+      ...activity.length ? [{ id: "process", title: t.text("common.conversation.process"), content: { text: activity.join("\n") } }] : [],
       ...details?.(target, token, original, current) ?? [],
     ],
     actions: !canAct ? [] : [
@@ -250,11 +250,11 @@ function buildWorkSubtaskView(
         label: t.text("workbench.assistant-board.open-plugin", { plugin: executor.title }),
       }] : [],
       ...queued ? [{ id: "resume-answer", ref: JSON.stringify({ pending_id: queued.key!.slice(7), queued_input_id: queued.input_id }), label: t.text("workbench.subtask-conversation.continue"), pendingSafe: true }]
-        : running ? [{ id: "stop", ref: token, label: t.text("workbench.subtask-conversation.stop") }]
-        : needsConsent ? [{ id: "continue", ref: token, label: t.text("workbench.subtask-conversation.continue"), title: t.text("workbench.subtask-conversation.continue-note") }] : [],
+        : running ? [{ id: "stop", ref: token, label: t.text("common.conversation.stop") }]
+        : needsConsent ? [{ id: "continue", ref: token, label: t.text("workbench.subtask-conversation.continue"), title: t.text("common.conversation.continue-note") }] : [],
       { id: "take-back", ref: token, label: t.text("workbench.assistant-side-path.take-back"), title: t.text("workbench.assistant-side-path.stop-sub-task-finish-that-part-work-what") },
     ],
-    ...(kept ? { pending: { kind: kept.kind, requestId: kept.requestId, message: t.text("workbench.subtask-conversation.unknown"), blocking: !((kept.action?.id === "answer" || kept.action?.id === "resume-answer") && kept.binding !== token), check: { id: "pending.check", ref: kept.requestId, label: t.text("workbench.subtask-conversation.check") } } } : {}),
+    ...(kept ? { pending: { kind: kept.kind, requestId: kept.requestId, message: t.text("common.conversation.unknown"), blocking: !((kept.action?.id === "answer" || kept.action?.id === "resume-answer") && kept.binding !== token), check: { id: "pending.check", ref: kept.requestId, label: t.text("common.conversation.check") } } } : {}),
   };
 }
 
@@ -268,7 +268,7 @@ export function assistantWorkSubtaskSource(api: AssistantSubtaskRequest, storage
     const record = pending(target);
     const again = () => check(target, requestId, new AbortController().signal);
     try {
-      const local = await record.checkUnsent(requestId, t.text("workbench.subtask-conversation.action-failed"));
+      const local = await record.checkUnsent(requestId, t.text("common.conversation.action-failed"));
       if (local) return local;
       type Receipt = { state: "applied" | "not-applied" | "unknown" };
       const stop = (await record.pendings()).some(p => p.requestId === requestId && p.action?.id === "stop");
@@ -276,15 +276,15 @@ export function assistantWorkSubtaskSource(api: AssistantSubtaskRequest, storage
         : await api<Receipt>(pathOf(target) + "/subtask/requests/" + encodeURIComponent(requestId), undefined, signal);
       if (found?.state !== "applied" && found?.state !== "not-applied") return { state: "unknown", check: again };
       await record.settle(requestId, found.state === "applied");
-      return found.state === "applied" ? { state: "applied" } : { state: "not-applied", reason: t.text("workbench.subtask-conversation.action-failed") };
+      return found.state === "applied" ? { state: "applied" } : { state: "not-applied", reason: t.text("common.conversation.action-failed") };
     } catch { return { state: "unknown", check: again }; }
   };
   const perform = async (view: MwSubtaskConversationView, requestId: string, kind: "input" | "action", signal: AbortSignal, operation: () => Promise<unknown>, action?: { id: string; ref: string }): Promise<SubtaskActionOutcome> => {
-    const record = pending(view.target), cancel = () => record.cancelUnsent(requestId, t.text("workbench.subtask-conversation.action-failed"));
+    const record = pending(view.target), cancel = () => record.cancelUnsent(requestId, t.text("common.conversation.action-failed"));
     try { await record.begin(requestId, kind, view.binding, undefined, { action, signal,
       alongside: kept => (kept.action?.id === "answer" || kept.action?.id === "resume-answer") && (kept.binding !== view.binding || kept.action.id === "answer" && action?.id === "resume-answer" && kept.action.ref === action.ref),
     }); } catch (error) {
-      if (error instanceof Error && error.name === "SubtaskPendingConflict") return { state: "not-applied", reason: t.text("workbench.subtask-conversation.unknown") };
+      if (error instanceof Error && error.name === "SubtaskPendingConflict") return { state: "not-applied", reason: t.text("common.conversation.unknown") };
       if (signal.aborted) return cancel();
       throw error;
     }
@@ -295,7 +295,7 @@ export function assistantWorkSubtaskSource(api: AssistantSubtaskRequest, storage
       if (!codeOf(error) || needsReceiptCheck(error)) return check(view.target, requestId, new AbortController().signal);
       await record.settle(requestId, false);
       const errors = (error as { details?: { errors?: Record<string, string> } })?.details?.errors;
-      return { state: "not-applied", recovery: recovery ?? undefined, reason: error instanceof Error ? error.message : t.text("workbench.subtask-conversation.action-failed"), ...(errors ? { errors } : {}) };
+      return { state: "not-applied", recovery: recovery ?? undefined, reason: error instanceof Error ? error.message : t.text("common.conversation.action-failed"), ...(errors ? { errors } : {}) };
     }
     try { await record.settle(requestId, true); return { state: "applied" }; }
     catch { return { state: "unknown", check: () => check(view.target, requestId, new AbortController().signal) }; }
@@ -341,7 +341,7 @@ export function assistantWorkSubtaskSource(api: AssistantSubtaskRequest, storage
         const queued = outcome.state === "applied" && action.id === "answer" && queuedAnswerFor(accepted?.queued_inputs, binding.run.run_id, answer.pending_id);
         if (!queued || signal.aborted) return outcome;
         const next = await source.act(view, { id: "resume-answer", ref: JSON.stringify({ pending_id: answer.pending_id, queued_input_id: queued.input_id }), label: t.text("workbench.subtask-conversation.continue") }, crypto.randomUUID(), signal);
-        return next.state === "not-applied" ? { ...next, reason: t.text("workbench.subtask-conversation.answer-accepted") + " " + next.reason } : next;
+        return next.state === "not-applied" ? { ...next, reason: t.text("common.conversation.answer-accepted") + " " + next.reason } : next;
       }
       if (action.id === "take-back" && action.ref === view.binding) return perform(view, requestId, "action", signal,
         () => api(pathOf(view.target) + "/take-back", { subtask: JSON.parse(view.binding), request_id: requestId }, signal));

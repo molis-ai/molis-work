@@ -2,7 +2,7 @@ import { withPersonNotices } from "./notifications/person-notices.js";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { ArtifactsApplicationApi, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { ActionError, type ExactActionReference, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext, type ExactActionReference, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentContinuationStartAnswer } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { type PluginContinuation, type PluginDefinition, pluginErrors, type PluginExecutionControl, type PluginExecutor, type PluginInstallationCleanup, type PluginInstanceRecord, type PluginJobControl, type PluginManifest, type PluginPrivateStorage, type PluginRuntimeRepository, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginDevelopmentInput, PluginDevelopmentResult } from "@molis-ai/molis-work-contracts/platform/tooling";
@@ -14,10 +14,11 @@ import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { activeLocale, hostLog, runDevelopmentText, runWithPluginText } from "@molis-ai/molis-work-host-base";
 import { reconcileSkillSettings } from "./agent-definitions/instructions.js";
+import { forgetAgentWorks } from "./agent-works-store.js";
 import { closeInstallationMcpSessions, uninstallConnectionServices } from "@molis-ai/molis-work-service-connectors";
 import { declaredActivationSync } from "./declared-plugin-sync.js";
 import { pluginChanged, type PluginManifestView } from "./effective-plugin-manifests.js";
-import { pluginHomeFor, type PluginPlatformHome } from "./home-side.js";
+import { pluginAgentRuntime, pluginHomeFor, type PluginPlatformHome } from "./home-side.js";
 import { HOST_CODE_OWNERS } from "./host-code-owners.js";
 import { awaitPluginStopHook, type HostPluginDefinition, type PluginStopExecution } from "./installed-code-definition.js";
 import { forgetInstallationAttachments } from "@molis-ai/molis-work-service-materials";
@@ -234,6 +235,10 @@ export class PluginHostExecutor implements PluginExecutor {
     // One read of who still has it installed, for every decision this uninstall makes: what it kept, it said, and nothing later takes it (B27-UN-02).
     const holders = this.holders(record.install_id);
     forgetPluginAgentDefinitions(this.options.home, record.install_id);
+    if (this.options.home) {
+      const open = forgetAgentWorks(this.options.home.directory, record.plugin_id, this.options.project_id ?? null);
+      pluginAgentRuntime(this.options.home)?.works.uninstalled(open);
+    }
     // Local directory grants live in UPS keyed by `plugin_uuid` and survive uninstall/reinstall (Decision 70).
     // The installation owns its files by UUID across partitions. A data-discarding uninstall clears those roots (S-64).
     if (!record.retain_private_data) {
@@ -368,7 +373,7 @@ export class PluginHostExecutor implements PluginExecutor {
   }
 
   /** Runs what the platform gives a running installation as a job of its activation (`HostSession.runJob`). */
-  runJob<T>(installId: string, job: string, work: (control: PluginJobControl) => Promise<T>): Promise<T> { return this.running(installId).runJob(job, work); }
+  runJob<T>(installId: string, job: string, work: (control: PluginJobControl) => Promise<T>, pieces?: ActionCallContext["pieces_of_work"]): Promise<T> { return this.running(installId).runJob(job, work, pieces); }
 
   async stopProjectJobs(projectId: string): Promise<void> {
     await Promise.all([...this.sessions.values()].map(held => held.session.stopProjectJobs(projectId)));

@@ -186,8 +186,8 @@ export function createActivationJobs(gate: ActivationJobGate) {
     // job: what it reaches later is asked of them too, as it would have been in that call (C-11, 统筹 12-05 security review).
     return { project: scope.caller.project_id, begun: scope.begun, called: true, enclosing: { ...enclosingPluginsOf(scope.caller, gate.plugin_uuid), ...workBehind(scope.caller) }, originAuth };
   };
-  /** `platform`: work the platform gives the activation, which needs no declaration; without one it holds no permission of the plugin's. */
-  const keep = (job: string, work: (control: PluginJobControl) => Promise<void>, platform?: true): PluginKeptJob => {
+  /** `platform`: work the platform gives the activation, which needs no declaration; without one it holds no permission of the plugin's. It says itself whose piece of work that is for. */
+  const keep = (job: string, work: (control: PluginJobControl) => Promise<void>, platform?: Pick<ActionCallContext, "pieces_of_work">): PluginKeptJob => {
     if (closed) throw platformRefusal(new ActionError("actions.plugin_unavailable", "Plugin background execution is closed", { text_key: "common.error.plugin-unavailable" }));
     gate.assertActive();
     const declaration = gate.declarations.find(item => item.job_id === job) ?? (platform && { permissions: [] });
@@ -213,7 +213,7 @@ export function createActivationJobs(gate: ActivationJobGate) {
       for (const permission of declaration.permissions) gate.requireGrant(permission);
       originAuth?.assertCurrent();
     }));
-    const caller: ActionCallContext = Object.freeze({ actor_id: gate.actor_id, project_id: project, audience: "plugin", principal: Object.freeze({ kind: "plugin" as const, plugin_uuid: gate.plugin_uuid }), ...enclosing, plugin_install_id: gate.install_id,
+    const caller: ActionCallContext = Object.freeze({ actor_id: gate.actor_id, project_id: project, audience: "plugin", principal: Object.freeze({ kind: "plugin" as const, plugin_uuid: gate.plugin_uuid }), ...enclosing, ...workBehind(platform), plugin_install_id: gate.install_id,
       permissions: Object.freeze([...declaration.permissions]), signal: controller.signal, assert_authority_current: () => check() });
     const control: PluginJobControl = Object.freeze({ job, signal: controller.signal, beforeEffect: async () => check(), assert_authority_current: () => check(),
       ...(project ? { project_id: project } : {}) });
@@ -320,7 +320,7 @@ export function createPluginBackgroundClient(gate: PluginInstance & {
   withLocale?<T>(run: (locale: ActionLocale) => T): T;
   /** Present when the Manifest declares jobs (`background.jobs`), or when the platform has work of its own for the activation (`runJob`). */
   jobs?: Omit<ActivationJobGate, keyof PluginInstance | "assertActive" | "requireGrant">;
-}): { client: PluginBackgroundClient; starting<T>(run: () => T): T; runJob<T>(job: string, work: (control: PluginJobControl) => Promise<T>): Promise<T>; stopProject(projectId: string): Promise<void> | undefined; stopProjectJobs(projectId: string): Promise<void> | undefined; hasProjectWork(projectId: string): boolean; activeWorkCount(): number; close(): void } {
+}): { client: PluginBackgroundClient; starting<T>(run: () => T): T; runJob<T>(job: string, work: (control: PluginJobControl) => Promise<T>, pieces?: ActionCallContext["pieces_of_work"]): Promise<T>; stopProject(projectId: string): Promise<void> | undefined; stopProjectJobs(projectId: string): Promise<void> | undefined; hasProjectWork(projectId: string): boolean; activeWorkCount(): number; close(): void } {
   let closed = false;
   const active = new Map<AbortController, string | null>();
   const jobs = gate.jobs
@@ -416,10 +416,10 @@ export function createPluginBackgroundClient(gate: PluginInstance & {
    * Work the platform gives this activation (a session that may go on), as the job the plugin declares for it or, with none declared, with no
    * permission of the plugin's: kept from no call, the one it happens to be asked for in included, and stopped as any other.
    */
-  async runJob<T>(job: string, work: (control: PluginJobControl) => Promise<T>): Promise<T> {
+  async runJob<T>(job: string, work: (control: PluginJobControl) => Promise<T>, pieces_of_work?: ActionCallContext["pieces_of_work"]): Promise<T> {
     if (!jobs) throw backgroundErrors.background_undeclared("The plugin has no declared background jobs", { key: "common.error.forbidden" });
     let result!: T;
-    await outsidePluginAction(() => jobs.starting(() => jobs.keep(job, async control => { result = await work(control); }, true))).done;
+    await outsidePluginAction(() => jobs.starting(() => jobs.keep(job, async control => { result = await work(control); }, { ...(pieces_of_work ? { pieces_of_work } : {}) }))).done;
     return result;
   }, stopProject(projectId) {
     for (const [controller, project] of active) {

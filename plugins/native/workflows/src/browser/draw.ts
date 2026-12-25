@@ -82,7 +82,7 @@ function textResult(page: WorkflowsPage, run: WorkflowRun, index: number): strin
   const used = run.steps.slice(index + 1).some(later => later.state !== "queued"), shown = ui.folds[foldKey(step.step_id, run.outer?.item.id)] ?? !used;
   const head = used ? `<button type="button" class="wf-fold" data-wf="fold" data-step="${esc(step.step_id)}"${run.outer ? ` data-item="${esc(run.outer.item.id)}"` : ""} aria-expanded="${shown}">${icon(shown ? "chevron-down" : "chevron-right")}<span>${t("workflows.result.written", { title: title || asText(text).slice(0, 60) })}</span></button>` : "";
   const flags = step.flags?.truncated ? note(t("workflows.result.cut")) : step.flags?.json_invalid ? note(t("workflows.result.untidy")) : "";
-  return head + (shown ? `<div class="wf-box wf-text">${title ? `<b>${esc(title)}</b>` : ""}<p>${esc(text ?? "")}</p>${parts}</div>` : "") + flags + (step.conversation ? note(talk(run, step)) : "");
+  return head + (shown ? `<div class="wf-box wf-text">${title ? `<b>${esc(title)}</b>` : ""}<p>${esc(text ?? "")}</p>${parts}</div>` : "") + flags + (step.open ? note(talk(run, step)) : "");
 }
 
 /** What a letter had in it, blank by blank, once the platform's card is no longer there to show it. */
@@ -139,7 +139,7 @@ function result(page: WorkflowsPage, run: WorkflowRun, index: number): string {
   const step = run.steps[index]!, definition = definitionAt(run, index), here = canAnswer(page.ui, run), again = (label: string) => here ? button(label, "again", at(run, step)) : "";
   const stop = !here ? "" : run.outer ? skip(run) : button(t("workflows.page.stop"), "stop", {}, "ghost");
   if (step.state === "done") return doneResult(page, run, index);
-  if (step.conversation && (step.state === "running" || step.state === "waiting")) return problem(step.state === "waiting" ? t("workflows.work.waiting") : t("workflows.work.running"), talk(run, step));
+  if (step.conversation && (step.state === "running" || step.state === "waiting")) return problem(step.state === "waiting" ? t("workflows.work.waiting") : t("workflows.work.running"), step.open ? talk(run, step) : "");
   if (step.state === "running") return definition.type === "ai" ? `<div class="wf-box wf-text wf-writing" aria-live="off"><span></span></div>` : note(t("workflows.result.working"), "data-working");
   if (step.state === "waiting" && here) return definition.type === "ability" ? sendPlace(run, step) : definition.type === "review" ? reviewCard(run, step, definition) : definition.type === "judge" ? lookCard(run, step, definition) : "";
   if (step.state === "checking") return `<div class="wf-box wf-unsure" role="group"><b>${step.send ? t("workflows.check.sent-title") : t("workflows.check.done-title")}</b><p>${step.send ? t("workflows.check.sent-hint") : t("workflows.check.done-hint")}</p>${letterHtml(page.ui, run, index)}
@@ -244,7 +244,7 @@ function stepHtml(drawing: Drawing, list: readonly WorkflowStep[], at: number): 
       + (at < list.length - 1 ? `<button type="button" class="wf-between" data-wf="add" data-after="${esc(step.step_id)}" aria-label="${t("workflows.page.add-after", { step: number })}">${icon("plus")}</button>` : "")) + "</li>";
 }
 /** A step just added, with nothing chosen in it yet, is not told off before the person had a chance to fill it. */
-const isBlank = (step: WorkflowStep) => step.type === "ability" ? !Object.keys(step.input).length : !step.uses.length || step.type === "ai" && !step.instructions.trim();
+const isBlank = (step: WorkflowStep) => step.type === "ability" ? !Object.keys(step.input).length : step.type === "ai" ? !step.instructions.trim() : !step.uses.length;
 
 export function drawFlow(page: WorkflowsPage): void {
   const { ui, view } = page, flow = ui.flow;

@@ -29,7 +29,8 @@ import { assistantStoreFor } from "../apps/local-host/dist/assistant/assistant-s
 import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { keptFor } from "../horizontal/agent-host/dist/dispatch/kept.js";
 import { roundOfPart } from "../horizontal/agent-host/dist/dispatch/parts.js";
-import { mayHandWork } from "../horizontal/agent-host/dist/review-decisions.js";
+import { handWorkPermission, mayHandWork } from "../horizontal/agent-host/dist/review-decisions.js";
+import { askInQueue } from "../horizontal/agent-host/dist/person-asks.js";
 
 const executorRoles = codingManifest.actions!.filter(row => workExecutorRoleOf(row.action));
 const CODING = builtinPluginUuid("coding"), BUILDER = `plugin:${CODING}/builder`;
@@ -236,7 +237,7 @@ for (const giver of ["the Assistant", "another plugin"] as const) test(`S-agent-
     const call = async <T>(path: string, body?: unknown) => { const { status, body: answer } = await f.call<T>(project_id, path, body); assert.equal(status, 200, JSON.stringify(answer)); return answer; };
     const { work: { work_id } } = await call<AssistantSendResult>("/api/assistant/send", { text: "把登录页按钮改成蓝色", request_id: randomUUID(), scope: project_id });
     const read = () => call<AssistantWorkView>(`/api/assistant/works/${work_id}`), settled = (count: number) => until(async () => { const { rounds, work } = await read(); return rounds.length === count && work.state === "completed"; });
-    // As a plugin's step hands it over (`assistant.handed.run`).
+    // As a plugin's step hands it over (`services.agents.start`).
     assistantStoreFor(f.home)().update("web-user", work_id, null, { handed_for: FOR } as never, false);
     begun.resolve();
     const card = await until(async () => (await read()).reviews[0]);
@@ -582,13 +583,20 @@ test("S-agent-handover C-08 a no stands for the round it was said in: asked agai
 });
 
 test("S-agent-handover C-09 calling back goes to the same conversation under the yes it went out with; one let for good is asked again once that is gone", { timeout: 120_000 }, async t => {
-  for (const kept of [false, true]) await t.test(kept ? "for good, then taken back" : "this time", async t => {
+  for (const [how, kept] of [["this time", false], ["for good, then taken back", true], ["for good on another card, then taken back", true]] as const) await t.test(how, async t => {
     let part = "";
     const again = () => ({ name: "follow-up-delegated-work", input: { work_id: part, text: "Check April too." } });
     const w = await world(t, { parent: [() => step, () => handOut(MAKER), () => "Handed over.", async () => { part = (await w.parts())[0]!.part_id; if (kept) await takeBack(w); return again(); },
       body => { if (kept) assert.match(last(body), /handout_scope/u); return "Ready."; }], part: [() => "March is right.", body => { assert.match(said(body), /April/u); return "April too."; }] }, { taker: true });
     await w.start("WRITE_THE_REPORT");
-    await answer(w, "approve", kept ? { remember: "permanent" } : {});
+    if (how.includes("another card")) {
+      // Another AI of the same plugin asks for the same meanwhile, and that is where the person says 「以后都行」.
+      const { document } = await card(w), other = askInQueue(w.queue, { owner: OWNER, by: { operation: { operation_id: "other", kind: "hand-work" } }, signal: new AbortController().signal, assertCurrent() {} },
+        { about: "hand", document, target: "Other figures", lasting: handWorkPermission(OWNER, { plugin_id: TAKER, title: "Workshop" }), alone: true });
+      const { review_id, reference } = w.queue.list(OWNER.project_id, "pending").find(review => review.operation?.operation_id === "other")!;
+      await w.queue.respond({ review_id, version: reference.version, decision: "approve", actor_id: OWNER.actor_id, remember: "permanent" });
+      assert.equal((await other).kept, true);
+    } else await answer(w, "approve", kept ? { remember: "permanent" } : {});
     if (kept) {
       const { document } = await until(async () => w.queue.list(OWNER.project_id, "pending").find(review => review.document.kind === "tool-operation" && review.document.fields.some(field => field.value === "Check April too.")));
       assert.ok(document);

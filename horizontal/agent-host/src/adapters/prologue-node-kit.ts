@@ -449,6 +449,8 @@ export interface PrologueStartInput {
   mode: "plan" | "build";
   /** The wait this round was queued behind; it takes that wait's cell over. */
   queued_wait_id?: string;
+  /** The round whose question it brings the kept answer to. */
+  answers?: string;
   background_wait_id?: string;
   /** The supplements waiting in the session that this round takes (agent-inputs). */ queued?: import("@molis-ai/molis-work-contracts/services/agent-inputs").AgentQueuedInputs;
   /** The session's name as the person sees it. */

@@ -12,7 +12,7 @@ import { ExecutorHandedWorks, executorHandedRegistration, goOnHanded, handedWork
 import { handedConversation, type HandedConversation } from "../apps/local-host/dist/assistant/handed-conversation.js";
 import { EXECUTOR_MODES, standingOf, roleOfCapability, roleViews } from "./fixtures/work-executor-fake.js";
 
-// 115-9 ④: a plugin hands a piece of the person's work to one that changes the project's own files. Held to what `assistant.handed.*` is held to
+// 115-9 ④: a plugin hands a piece of the person's work to one that changes the project's own files. Held to what work that leaves a plugin through `services.agents` is held to
 // (C-11): the person started it, a plugin passes it on; and that plugin is told how it goes, never what was said.
 const GIT = "920e5488-c8d1-41dc-a336-5bcfd3581a69", OTHER = "c0e291ad-8f48-464e-b0b8-d86e558306a8", CODER = "e55dc738-7398-4f4e-b097-8b5e031a354c", PROJECT = "project-a", FOLDER = "folder-1";
 
@@ -316,7 +316,7 @@ test("C-09 S-executor-handed a role the conversation gave work to starts no roun
 
 test("S-executor-handed a round the person queued there hides no role still at work, and only what works for these rounds ends with them", async () => {
   const at = { session_id: "s", runtime_id: "prologue" }, ended: unknown[] = [], stopped: string[] = [];
-  const part = (id: string, works_for: string | undefined, state: string) => ({ part: { id }, handout: { instruction_run: "run-1" }, works_for, state, title: undefined });
+  const part = (id: string, works_for: string | undefined, state: string) => ({ part: { id, session_id: id }, handout: { instruction_run: "run-1" }, works_for, state, title: undefined });
   let parts = [part("a", "run-2", "running"), part("b", undefined, "running")];
   const runtime = {
     collaboration: { read: async () => [{ session_id: "s", wait: { wait_id: "queued", by: "app", run_id: undefined } }], control: async () => { throw new Error("the person's own wait"); },

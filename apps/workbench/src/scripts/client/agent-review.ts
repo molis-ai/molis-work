@@ -41,6 +41,9 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
   const deckDecisions=(${agentReviewDeckDecisions.toString()});
   const makeImeTail=(${createImeGuard.toString()});
   const deckT=(key,values)=>globalThis.t.text(key,values);
+  // Only new words are written: over a plugin's page, words that change restart the time a card has to stand still (S-47), and a list is read again all the while.
+  const write=(node,words)=>{if(node && node.textContent!==words)node.textContent=words;};
+  const saidErrors=new WeakMap();
   const MOD=/Mac|iPhone|iPad/.test(navigator.platform)?'⌘':'Ctrl';
   const choices=new Map(),deckPages=new Map(),deckFolded=new Set(),deckOpen=new Set(),deckReturned=new Map(),deckStatus=new Map(),deckBusy=new Set();
   const choiceKey=id=>'molis-review-choice:'+host.route('/api/agent/reviews')+':'+id;
@@ -98,13 +101,13 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
     for(const card of cards){const id=cardId(card),saved=readChoice(id);if(saved && saved.version!==card.dataset.agentReviewVersion){saveChoice(id,null);if(!deckReturned.has(id))deckReturned.set(id,{version:saved.version,label:'',changed:true});}}
     const page=pageOf(deck),folded=deckFolded.has(run),chosen=cards.filter(cardChoice).length,allChosen=cards.every(card=>cardChoice(card));
     deck.setAttribute('aria-busy',String(submitting));
-    const chosenNote=deck.querySelector('[data-deck-chosen]');if(chosenNote){chosenNote.hidden=!chosen;chosenNote.textContent=deckT("workbench.agent-review.deck-chosen",{n:chosen});}
+    const chosenNote=deck.querySelector('[data-deck-chosen]');if(chosenNote){chosenNote.hidden=!chosen;write(chosenNote,deckT("workbench.agent-review.deck-chosen",{n:chosen}));}
     const fold=deck.querySelector('[data-deck-fold]');
-    if(fold){const label=deckT(folded?"workbench.agent-review.deck-expand":"workbench.agent-review.deck-collapse");fold.setAttribute('aria-expanded',String(!folded));fold.setAttribute('aria-label',label);fold.title=label;const words=fold.querySelector('.mw-sr-only');if(words)words.textContent=label;}
+    if(fold){const label=deckT(folded?"workbench.agent-review.deck-expand":"workbench.agent-review.deck-collapse");fold.setAttribute('aria-expanded',String(!folded));fold.setAttribute('aria-label',label);fold.title=label;write(fold.querySelector('.mw-sr-only'),label);}
     const body=deck.querySelector('[data-deck-body]');if(body)body.hidden=folded;
     const checking=cards.some(card=>cardChoice(card) && cardChoice(card)!=='later' && pendingKey({review_id:cardId(card),version:card.dataset.agentReviewVersion}));
     const status=deck.querySelector('[data-deck-status]'),said=deckStatus.get(run) || (checking?{text:deckT("common.error.outcome-unknown"),alert:true}:null);
-    if(status){status.hidden=!said;status.setAttribute('role',said?.alert?'alert':'status');if(said?.error && typeof molisWorkRequest?.show==='function')molisWorkRequest.show(status,said.error);else status.textContent=said?.text || '';}
+    if(status){status.hidden=!said;status.setAttribute('role',said?.alert?'alert':'status');if(said?.error && typeof molisWorkRequest?.show==='function'){if(saidErrors.get(status)!==said.error){molisWorkRequest.show(status,said.error);saidErrors.set(status,said.error);}}else{saidErrors.delete(status);write(status,said?.text || '');}}
     const sheet=deck.querySelector('[data-deck-sheet]'),summary=deck.querySelector('[data-deck-summary]');
     if(sheet)sheet.hidden=page==='summary';if(summary)summary.hidden=page!=='summary';
     for(const card of cards){
@@ -117,15 +120,15 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
       const folder=card.querySelector('[data-deck-folder]'),picked=folder && readDraft(folderKey(id));
       if(folder){folder.disabled=blocked;if(picked && [...folder.options].some(item=>item.value===picked))folder.value=picked;}
       const now=card.querySelector('[data-deck-current]');
-      if(now){now.hidden=!choice && !busy.has(id);now.textContent=busy.has(id)?deckT("workbench.agent-review.deck-state-saving"):choice?deckT("workbench.agent-review.deck-current",{choice:STATE_WORD[choice]()}):'';}
+      if(now){now.hidden=!choice && !busy.has(id);write(now,busy.has(id)?deckT("workbench.agent-review.deck-state-saving"):choice?deckT("workbench.agent-review.deck-current",{choice:STATE_WORD[choice]()}):'');}
       const back=deckReturned.get(id),returned=card.querySelector('[data-deck-returned]');
       if(returned){
         returned.hidden=!back;
         if(back){
           const changed=back.changed || back.code==='agent.review_version_changed' || back.version!==card.dataset.agentReviewVersion,label=labelOf(card);
-          returned.querySelector('[data-deck-returned-text]').textContent=changed?deckT("workbench.agent-review.deck-returned-changed"):deckT("workbench.agent-review.deck-returned-other",{reason:back.reason});
+          write(returned.querySelector('[data-deck-returned-text]'),changed?deckT("workbench.agent-review.deck-returned-changed"):deckT("workbench.agent-review.deck-returned-other",{reason:back.reason}));
           const diff=returned.querySelector('[data-deck-returned-diff]');diff.hidden=!changed || !back.label || back.label===label;
-          returned.querySelector('[data-deck-was]').textContent=back.label;returned.querySelector('[data-deck-now]').textContent=label;
+          write(returned.querySelector('[data-deck-was]'),back.label);write(returned.querySelector('[data-deck-now]'),label);
         }
       }
       const more=card.querySelector('[data-deck-more]'),open=deckOpen.has(id);
@@ -135,7 +138,7 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
     const later=sheet?.querySelector('[data-deck-choice=later]');
     if(later){later.setAttribute('aria-pressed',String(Boolean(shown) && cardChoice(shown)==='later'));later.disabled=submitting || !shown || busy.has(page);}
     if(many && sheet){
-      const at=ids.indexOf(page),n=deck.querySelector('[data-deck-n]');if(n)n.textContent=deckT("workbench.agent-review.deck-page",{i:at+1,n:ids.length});
+      const at=ids.indexOf(page),n=deck.querySelector('[data-deck-n]');write(n,deckT("workbench.agent-review.deck-page",{i:at+1,n:ids.length}));
       const prev=deck.querySelector('[data-deck-page=prev]'),next=deck.querySelector('[data-deck-page=next]');
       if(prev)prev.disabled=submitting || at<=0;if(next)next.disabled=submitting || at===ids.length-1 && !allChosen;
       cards.forEach((card,index)=>{
@@ -150,27 +153,24 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
         const choice=cardChoice(card),row=[...summary.querySelectorAll('.agent-review-sum__row')].find(item=>item.dataset.deckGoto===cardId(card));if(!row)continue;
         setRing(deck,row.querySelector('[data-deck-sum-ring]'),card);
         const word=row.querySelector('[data-deck-sum-choice]'),danger=choice==='approve' && card.hasAttribute('data-deck-deletes');
-        word.textContent=stateWord(card);if(danger)word.dataset.tone='danger';else delete word.dataset.tone;
-        const note=row.querySelector('[data-deck-sum-note]'),said=choice==='note'?noteOf(card).trim():'';note.hidden=!said;note.textContent=said?deckT("workbench.agent-review.deck-quote",{text:said}):'';
+        write(word,stateWord(card));if(danger)word.dataset.tone='danger';else delete word.dataset.tone;
+        const note=row.querySelector('[data-deck-sum-note]'),said=choice==='note'?noteOf(card).trim():'';note.hidden=!said;write(note,said?deckT("workbench.agent-review.deck-quote",{text:said}):'');
         row.disabled=submitting;
         if(choice==='approve' || choice==='always' || choice==='files')approve++;else if(choice==='skip' || choice==='note' || choice==='fix')skip++;else if(choice==='later')later++;
         if(danger)deletes=true;
       }
       const count=approve+skip,line=summary.querySelector('[data-deck-line]');
       if(line){
-        line.replaceChildren();
-        if(submitting)line.textContent=deckT("workbench.agent-review.deck-saving",{n:cards.filter(card=>busy.has(cardId(card))).length});
-        else if(!count)line.textContent=deckT("workbench.agent-review.deck-sum-none");
-        else {
-          line.textContent=[approve?deckT("workbench.agent-review.deck-sum-approve",{n:approve}):'',skip?deckT("workbench.agent-review.deck-sum-skip",{n:skip}):'',later?deckT("workbench.agent-review.deck-sum-later",{n:later}):''].filter(Boolean).join(' · ');
-          if(deletes){const mark=document.createElement('span');mark.dataset.tone='danger';mark.textContent=' · '+deckT("workbench.agent-review.deck-sum-delete");line.append(mark);}
-        }
+        const words=submitting?deckT("workbench.agent-review.deck-saving",{n:cards.filter(card=>busy.has(cardId(card))).length}):!count?deckT("workbench.agent-review.deck-sum-none")
+          :[approve?deckT("workbench.agent-review.deck-sum-approve",{n:approve}):'',skip?deckT("workbench.agent-review.deck-sum-skip",{n:skip}):'',later?deckT("workbench.agent-review.deck-sum-later",{n:later}):''].filter(Boolean).join(' · ');
+        const warning=!submitting && count && deletes?' · '+deckT("workbench.agent-review.deck-sum-delete"):'';
+        if(line.textContent!==words+warning){line.textContent=words;if(warning){const mark=document.createElement('span');mark.dataset.tone='danger';mark.textContent=warning;line.append(mark);}}
       }
       const submit=summary.querySelector('[data-deck-submit]');
       if(submit){
         if(!submit.hasAttribute('aria-busy'))submit.disabled=submitting || !count;
-        const words=submit.querySelector('[data-slot=button-label]');if(words)words.textContent=checking?deckT("workbench.agent-review.deck-check-submission"):deckT("workbench.agent-review.deck-submit",{n:count});
-        const key=submit.querySelector('.mw-btn__key');if(key)key.textContent=MOD+'↵';
+        write(submit.querySelector('[data-slot=button-label]'),checking?deckT("workbench.agent-review.deck-check-submission"):deckT("workbench.agent-review.deck-submit",{n:count}));
+        write(submit.querySelector('.mw-btn__key'),MOD+'↵');
       }
       const back=summary.querySelector('[data-deck-page=back]');if(back)back.disabled=submitting;
     }
@@ -208,8 +208,7 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
     const id=row.dataset.agentReviewItem,hasFeedback=Boolean(row.querySelector('[data-agent-review-feedback]')?.value.trim());
     row.querySelectorAll('[data-agent-review-approve],[data-agent-review-reject],[data-agent-review-inspect]').forEach(button=>{button.disabled=busy.has(id) || hasFeedback && button.hasAttribute('data-agent-review-approve');});
     const reject=row.querySelector('[data-agent-review-reject]'),word=reject && (hasFeedback?globalThis.t.text("workbench.agent-review.reject-feedback"):globalThis.t.text(reject.hasAttribute('data-agent-review-fix')?"workbench.agent-review.checks-fix-first":"workbench.agent-review.reject"));
-    // Only a new word is written: over a plugin's page, words that change restart the time a card has to stand still.
-    if(reject && reject.textContent!==word)reject.textContent=word;
+    write(reject,word);
     const input=row.querySelector('[data-agent-review-feedback]');if(input)input.disabled=busy.has(id);
   };
   const current=(state,control)=>state.lifetime.alive && control.lifetime.alive && control.lifetime.visible && !control.signal?.aborted && state.control.lifetime===control.lifetime && state.control.signal===control.signal;
@@ -506,13 +505,13 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
       });
     }
     control={...control,requestLifetime:state.lifetime};state.control=control;
-    const key=JSON.stringify([refs,sessionId,workspaceId,scope?.runSession || null]); const ticket=++state.ticket;
+    const key=JSON.stringify([refs,sessionId,workspaceId,scope?.runSession || null,scope?.handing || null]); const ticket=++state.ticket;
     if(state.key!==key){container.replaceChildren();delete container.dataset.reviewHtml;state.key=key;state.more=0;}
     state.refs=refs;state.sessionId=sessionId;state.workspaceId=workspaceId;state.scope=scope;
-    if(!refs.length && !sessionId && !workspaceId && !scope?.runSession) {container.hidden=true;return;}
+    if(!refs.length && !sessionId && !workspaceId && !scope?.runSession && !scope?.handing) {container.hidden=true;return;}
     try {
       const query=new URLSearchParams();if(sessionId)query.set('session_id',sessionId);if(workspaceId)query.set('workspace_id',workspaceId);refs.forEach(ref=>query.append('run_id',ref.run_id));
-      if(scope?.runSession)query.set('run_session_id',scope.runSession);if(scope?.limit!==undefined)query.set('limit',String(scope.limit+state.more));
+      if(scope?.runSession)query.set('run_session_id',scope.runSession);if(scope?.handing)query.set('handing','1');if(scope?.limit!==undefined)query.set('limit',String(scope.limit+state.more));
       const data=await read('/api/agent/reviews?'+query,undefined,control);
       if(!current(state,control) || ticket!==state.ticket || key!==state.key) return;
       container.hidden=data.reviews.length===0;
@@ -558,8 +557,8 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
       container.querySelectorAll('[data-agent-review-deck]').forEach(hydrateDeck);
       // Older settled history is one click away rather than resent on every refresh.
       let more=container.querySelector(':scope > [data-review-more]');
-      // As in syncActions: what is there already is left alone, or a list read again with nothing new in it would restart the time a card has to stand still.
-      if(data.omitted>0 && scope?.limit!==0){const word=globalThis.t.text("workbench.agent-review.older", { count: data.omitted });if(!more){more=document.createElement('button');more.type='button';more.className='mw-btn mw-btn--ghost';more.dataset.reviewMore='';}if(more!==container.lastElementChild)container.append(more);if(more.textContent!==word)more.textContent=word;}
+      // As with every word here (write): what is there already is left alone.
+      if(data.omitted>0 && scope?.limit!==0){const word=globalThis.t.text("workbench.agent-review.older", { count: data.omitted });if(!more){more=document.createElement('button');more.type='button';more.className='mw-btn mw-btn--ghost';more.dataset.reviewMore='';}if(more!==container.lastElementChild)container.append(more);write(more,word);}
       else more?.remove();
     } catch(error) {
       if(!current(state,control) || ticket!==state.ticket) return;

@@ -1,8 +1,9 @@
+import { characterRoleActions, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AbilityNow } from "./auto.js";
 import type { NamedBlanks } from "./carried.js";
-import { abilitiesOf, abilityOf, isAbility, judgeRulesOf, withAccounts, type Ability } from "./catalog.js";
+import { abilitiesOf, abilityOf, isAbility, judgeRulesOf, lent, offers, withAccounts, type Ability, type StepRoles } from "./catalog.js";
 import { asCodedError, refusalReason, workflowsErrors } from "./errors.js";
 import { assertReady, type ActionReach } from "./execute.js";
 import type { Workflow } from "./run.js";
@@ -28,12 +29,18 @@ export const abilitiesNow = async (reach: ActionReach, directory: readonly Actio
   const accounts = await reach.invoke({ capability_id: query.capability_id, provider_id: query.provider.provider_id }, {}).then(found => found as readonly { readonly service_id: string }[], () => undefined);
   return accounts ? withAccounts(abilities, new Set(accounts.map(one => one.service_id)), uiText.text("workflows.step.not-connected")) : abilities;
 };
+/** Whom a step can be given to now; none when whoever asks may not read the roles. */
+export const rolesNow = async (reach: ActionReach): Promise<StepRoles | null> => {
+  const catalog = await reach.invoke(characterRoleActions.list, {}).then(found => found as CharacterRoleCatalog, () => null);
+  return catalog && { write: lent(catalog), work: await reach.workers() };
+};
 /** What each step of one workflow uses, as it is now: the ability it runs, or what its rule can answer. */
 export const usedBy = async (reach: ActionReach, definition: readonly WorkflowStep[]) => {
   const directory = await reach.discover(), uses = new Set(flatSteps(definition).flatMap(step => step.type === "ability" ? [`${step.action.provider_id}\0${step.action.capability_id}`] : []));
   const abilities = await abilitiesNow(reach, directory, directory.filter(view => isAbility(view) && uses.has(`${view.provider.provider_id}\0${view.capability_id}`))), rules = judgeRulesOf(directory);
   const named = <T extends { readonly action: ActionReference }>(list: readonly T[], action: ActionReference | undefined) => action && list.find(one => one.action.capability_id === action.capability_id && one.action.provider_id === action.provider_id);
-  return (step: WorkflowStep) => ({ ability: step.type === "ability" ? named(abilities, step.action) : undefined, answers: step.type === "judge" ? named(rules, step.rule)?.choices : undefined });
+  const roles = flatSteps(definition).some(step => step.type === "ai" && step.role) ? await rolesNow(reach) : null;
+  return (step: WorkflowStep) => ({ ...(roles && step.type === "ai" && step.role ? { offered: offers(roles, step) } : {}), ability: step.type === "ability" ? named(abilities, step.action) : undefined, answers: step.type === "judge" ? named(rules, step.rule)?.choices : undefined });
 };
 
 /** What each step's action is now, for weighing what a workflow does by itself. */

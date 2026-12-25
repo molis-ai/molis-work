@@ -143,7 +143,7 @@ function subagentConversation(
       for (const turn of projected.messages) messages.push(turn);
     }
     const problem = subagentAuthorityProblem(runtime, child);
-    const unavailable = problem ? SUBTASK_AUTHORITY_KEYS[problem] : view.state === "reconcile-required" ? "workbench.subtask-conversation.reconcile" : undefined;
+    const unavailable = problem ? SUBTASK_AUTHORITY_KEYS[problem] : view.state === "reconcile-required" ? "common.conversation.reconcile" : undefined;
     const capped = !unavailable && view.state !== "running" && view.budget && view.budget.attempt >= view.budget.max_attempts;
     const reason = unavailable ?? (capped ? "workbench.prologue.error.attempt-limit" : undefined);
     const pendings = await childPendings(runtime, child);
@@ -253,7 +253,7 @@ function subagentConversation(
         if (input.kind === "resume-answer" && (!queued || queued.pending_id !== input.pending_id || queued.pending_revision !== input.pending_revision)) return { state: "not-applied", failure: { code: "agent.input_not_queued", text_key: "workbench.prologue.error.answer-unqueued" } };
         if (current.state === "running" || current.state === "reconcile-required") return { state: "not-applied", failure: { code: "agent.collaboration_conflict", text_key: "workbench.prologue.error.subtask-busy" } };
         const { view } = await project(run, current);
-        if (!hooks.continueChild || view.continuation_task?.status !== "available") return { state: "not-applied", failure: { code: "agent.capability_unavailable", text_key: "workbench.subtask-conversation.notice.task-unavailable" } };
+        if (!hooks.continueChild || view.continuation_task?.status !== "available") return { state: "not-applied", failure: { code: "agent.capability_unavailable", text_key: "common.conversation.notice.task-unavailable" } };
         if (view.budget && view.budget.attempt >= view.budget.max_attempts) return { state: "not-applied", failure: { code: "agent.collaboration_conflict", text_key: "workbench.prologue.error.attempt-limit" } };
         let next: AgentRunRef;
         try {

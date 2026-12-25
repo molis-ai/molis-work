@@ -3,11 +3,13 @@ import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
 import { defineSearchEntriesAction, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginDueChange } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { partitionPluginScope, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, partitionPluginScope, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
 import { existingPartitionPluginHost } from "../apps/local-host/dist/partition-plugin-hosts.js";
 import { pluginDueFor } from "../apps/local-host/dist/partition-platform-services.js";
 import { WORKFLOWS_PLUGIN_ID, workflowsActions as w, type AutoView, type RunSummary } from "@molis-ai/molis-work-plugin-workflows";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { recordingTextModel } from "./fixtures/recording-text-model.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { deskAction, deskStep, openWorkflowsHome } from "./fixtures/workflows-home.js";
 
@@ -17,7 +19,7 @@ const TODO = builtinPluginUuid("todo");
 const PAGES = builtinPluginUuid("pages"), RISK = builtinPluginUuid("risk"), COGNIA = builtinPluginUuid("cognia"), JELLY = builtinPluginUuid("jelly"), LINGGUANG = builtinPluginUuid("lingguang"), FEED = builtinPluginUuid("feed"), DATASET = builtinPluginUuid("dataset"), FORM = builtinPluginUuid("form"), PPT = builtinPluginUuid("ppt"), BRIEF = builtinPluginUuid("work-brief");
 interface Item { readonly id: string; readonly title: string; readonly notes: string }
 
-async function world(t: TestContext, fixtures?: PluginDefinition[], more: Pick<NonNullable<Parameters<typeof openWorkflowsHome>[1]>, "targets" | "handle"> = {}) {
+async function world(t: TestContext, fixtures?: PluginDefinition[], more: Pick<NonNullable<Parameters<typeof openWorkflowsHome>[1]>, "targets" | "handle" | "model"> = {}) {
   const s = await openWorkflowsHome(t, { plugins: ["todo"], ...(fixtures ? { fixtures } : {}), ...more });
   const todo = async <T = { item: Item }>(action: string, input: object) => await s.client.invoke(await s.host.localPersonContext(s.project.reference), { capability_id: `todo.items.${action}`, provider_id: TODO }, input) as T;
   const make = async (title: string) => (await todo("create", { title })).item.id;
@@ -121,6 +123,31 @@ test("S-partition-wake-scope 124-8 the object it watches is changed: it runs onc
   await s.todo("update", { id: item, title: "又改了" });
   await s.quiet();
   assert.equal((await s.settledRun(id, 2)).state, "done");
+});
+
+test("S-partition-wake-scope S-agent-works 124-8 what the AI of its own step changes of the object it watches starts nothing; what the person has changed there afterwards does", { timeout: 120_000 }, async t => {
+  const s = await world(t, undefined, { model: true }), item = await s.make("周六的报名"), change = (notes: string) => ({ name: "change-capability", input: { capability_id: "todo.items.update", provider_id: TODO, input: { id: item, notes } } });
+  const script = [change("AI 记的"), "记好了。", change("本人要的"), "也记好了。"];
+  await recordingTextModel(t, s.home, body => { const next = (body.tools as unknown[] | undefined)?.length ? script.shift() ?? "好的。" : "标题"; return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next); }, s.withCatalog);
+  const { reviews } = ensureSystemAgentService(s.host, s.home).agentHost, changed = async (notes: string) => {
+    for (const end = Date.now() + 20_000; (await s.todo("get", { id: item })).item.notes !== notes; await new Promise(resolve => setTimeout(resolve, 25))) {
+      assert.ok(Date.now() < end, `${notes}: ${JSON.stringify(reviews.list(s.projectId, "pending"))}`);
+      for (const { review_id, reference } of reviews.list(s.projectId, "pending")) await reviews.respond({ review_id, version: reference.version, actor_id: "web-user", decision: "approve" });
+    }
+  };
+  const id = await s.watching("报名变了就让 AI 记一笔", item, [{ step_id: "step-note-ai", type: "ai", how: "work", instructions: "给这条待办记一笔。", uses: [] }]), run_id = await s.start(id);
+  await changed("AI 记的");
+  // It waits while the card does, and goes on once that is answered.
+  let { run } = await s.view(run_id);
+  for (const end = Date.now() + 20_000; run.state !== "done"; { run } = await s.view(run_id)) { assert.ok(Date.now() < end, JSON.stringify(run)); await new Promise(resolve => setTimeout(resolve, 25)); }
+  // The change is heard, and is its own.
+  await s.quiet();
+  assert.deepEqual([(await s.runs(id)).length, s.waits()], [1, []]);
+  const { id: work_id } = run.steps[0]!.open as { id: string };
+  assert.equal((await fetch(`${s.origin}/projects/${s.projectId}/api/assistant/send`, { method: "POST", headers: { origin: s.origin, "content-type": "application/json", "x-molis-work-control-token": s.controlToken, "x-molis-work-idempotency-key": randomUUID() }, body: JSON.stringify({ work_id, text: "再记一笔。", request_id: randomUUID() }) })).status, 200);
+  await changed("本人要的");
+  await s.quiet();
+  for (const end = Date.now() + 20_000; (await s.runs(id)).length !== 2; await new Promise(resolve => setTimeout(resolve, 25))) assert.ok(Date.now() < end, "the person's own change starts it");
 });
 
 test("S-partition-wake-scope 124-8 two workflows that change what the other watches stop at the second turn, and one whose object is deleted is turned off", { timeout: 120_000 }, async t => {

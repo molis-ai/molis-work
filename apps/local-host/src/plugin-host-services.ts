@@ -12,10 +12,10 @@ import { pluginProjectsFor } from "./plugin-local-tools-service.js";
 import { pluginAgentsFor } from "./plugin-agent-service.js";
 import { installedPageRelease, pluginPagesFor } from "./plugin-page-authority.js";
 import { pluginPageActions } from "./plugin-actions-client.js";
-import { ActionError, type ActionInvokeTransport, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext, type ActionInvokeTransport, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
-import { declaresOnly, pluginErrors, type PluginActionClient, type PluginActionDirectory, type PluginContextLedgerClient, type PluginContinuation, type PluginDatabase, type PluginDefinition, type PluginExecutionControl, type PluginJobControl, type PluginManifest, type PluginModelClient, type PluginOwnerFilesClient, type PluginOwnerFilesReader, type PluginOwnerFilesWriter, type PluginPredecessorClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { declaresOnly, pluginErrors, type PluginActionClient, type PluginActionDirectory, type PluginAgentClient, type PluginContextLedgerClient, type PluginContinuation, type PluginDatabase, type PluginDefinition, type PluginExecutionControl, type PluginJobControl, type PluginManifest, type PluginModelClient, type PluginOwnerFilesClient, type PluginOwnerFilesReader, type PluginOwnerFilesWriter, type PluginPredecessorClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSourcePullClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { PluginDirectoryService } from "@molis-ai/molis-work-contracts/platform/plugin-directory";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
@@ -73,8 +73,8 @@ export interface HostSession {
   readonly context: PluginStartContext;
   /** Runs the Plugin's `start()`: until it settles, the activation may keep its jobs outside every action (PG-038). */
   starting<T>(run: () => T): T;
-  /** Runs what the platform gives the running plugin as a job of its activation. */
-  runJob<T>(job: string, work: (control: PluginJobControl) => Promise<T>): Promise<T>;
+  /** Runs what the platform gives the running plugin as a job of its activation. `pieces`: whose piece of work that is for. */
+  runJob<T>(job: string, work: (control: PluginJobControl) => Promise<T>, pieces?: ActionCallContext["pieces_of_work"]): Promise<T>;
   /** The platform's own start of a session's next round, for a plugin that brings no `onContinue`; called in the job `runJob` runs. */
   goOn(session: PluginContinuation, control: PluginJobControl): Promise<AgentContinuationStartAnswer>;
   /** What the platform answers in this plugin's name (`plugin-work-answers.ts`); none for one that declares nothing of the kind. */
@@ -184,7 +184,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       ? directoryForHome(options.home.directory).connect({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, installation_generation: context.installation_generation, name: pluginDisplayName(manifest, null),
         project_id: options.project_id, actor_id: options.actor_id, person_level: manifest.databases?.partition !== undefined,
         assertCurrent: () => { assertActive(); context.requireGrant(DIRECTORY_READ_PERMISSION); } }) : undefined;
-    agents = pluginAgentsFor(options.home, manifest, context, pluginCaller, () => options.record?.(context.install_id) ?? null);
+    agents = pluginAgentsFor(options.home, manifest, context, pluginCaller, () => options.record?.(context.install_id) ?? null, () => hosted.services?.actions?.directory);
     // The terminal may open in the instance's own declared files.
     terminal = pluginTerminalFor({ home: options.home?.directory, storedAllows: () => options.home?.storedServiceAllows(), allowSpace: options.project_id ?? null, manifest, context, ownerFiles: ownerFiles?.client, assertActive });
     // Version control by declaration and grant (S-git-plugin-command-scope); `{source_run}` reads resolve through the same checks as a
@@ -209,9 +209,9 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       assertCurrent: authorizePage }) : undefined;
     const syncLibrary = library?.sync;
     return { syncLibrary, context: servicesUntilStopped(hosted, () => stopped, stoppedCalls), starting: run => background ? background.starting(run) : run(),
-      runJob: (job, work) => {
+      runJob: (job, work, pieces) => {
         if (!background) throw new ActionError("actions.plugin_unavailable", "Plugin has no background execution", { text_key: "common.error.plugin-unavailable" });
-        return background.runJob(job, work);
+        return background.runJob(job, work, pieces);
       },
       goOn: async (session, control) => {
         const agents = options.home && manifest.agent ? pluginAgentRuntime(options.home) : undefined;
@@ -385,7 +385,7 @@ interface SessionParts {
   readonly ownerFiles: import("@molis-ai/molis-work-contracts/platform/plugin").PluginOwnerFilesClient | undefined;
   /** Read-only access to the superseded plugin's partition library and owner files (`pluginPredecessorFor`, S14). */
   readonly predecessor: import("@molis-ai/molis-work-contracts/platform/plugin").PluginPredecessorClient | undefined;
-  readonly agents: import("@molis-ai/molis-work-contracts/platform/plugin").PluginAgentClient | undefined;
+  readonly agents: PluginAgentClient | undefined;
   /** The Host's text model (`pluginModelFor`); every call asks the permission service, and only `model:invoke` sends requests. */
   readonly model: PluginModelClient | undefined;
   /** The instance's image connections, from its Manifest's `image_generation` (`projectImageGenerationFor`). */
@@ -568,6 +568,10 @@ function vouchActionClient(actions: PluginActionClient): PluginActionClient {
   });
 }
 
+function vouchAgentClient(agents: PluginAgentClient): PluginAgentClient {
+  return Object.freeze<PluginAgentClient>({ ...platformClient(agents), start: (input, control) => vouchControlledInvoke(control, undefined, guarded => agents.start(input, guarded)) });
+}
+
 function vouchContextLedger(ledger: PluginContextLedgerClient): PluginContextLedgerClient {
   // Vouch Host refusals from `get`/`list`/`history`/`join` and `writer.*`, while never vouching raw errors thrown by the plugin's `write` callback.
   return Object.freeze<PluginContextLedgerClient>({
@@ -713,7 +717,7 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
       ...(database === undefined ? {} : { database }),
       ...(parts.ownerFiles === undefined ? {} : { ownerFiles: vouchOwnerFiles(parts.ownerFiles) }),
       ...(parts.predecessor === undefined ? {} : { predecessor: vouchPredecessor(parts.predecessor) }),
-      ...(parts.agents === undefined ? {} : { agents: platformClient(parts.agents) }),
+      ...(parts.agents === undefined ? {} : { agents: vouchAgentClient(parts.agents) }),
       // `model` vouches its own Host refusals in `plugin-model-service.ts` while leaving plugin `onText` callbacks unvouched.
       ...(parts.model === undefined ? {} : { model: parts.model }),
       ...(parts.imageGeneration === undefined ? {} : { imageGeneration: platformClient(parts.imageGeneration) }),

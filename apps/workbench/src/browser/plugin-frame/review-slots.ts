@@ -110,5 +110,5 @@ export interface HostReviewFactory {
     permission?(trigger: HTMLElement, id: string, version: string): Promise<boolean>;
     confirm(message: string): Promise<boolean>; onDecision(result: { error?: string | null; receipt?: { status?: string; effect_uncertain?: unknown; effect_error?: unknown; reconciliation?: unknown; effect_settled?: boolean } | null }): void }):
     (container: HTMLElement, refs: { run_id: string }[], session: string | null, workspace: string | null,
-      query: Pick<UiPageReviewQuery, "runSession" | "limit">, control: { lifetime: FrameScope; signal: AbortSignal }) => Promise<void>;
+      query: Pick<UiPageReviewQuery, "runSession" | "handing" | "limit">, control: { lifetime: FrameScope; signal: AbortSignal }) => Promise<void>;
 }

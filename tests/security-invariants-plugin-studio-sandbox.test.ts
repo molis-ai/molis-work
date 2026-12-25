@@ -227,7 +227,8 @@ test("S-studio-sandbox-contained: sandbox_preview guards client.mjs (C-01), isol
     assert.ok(styleUrl, "the frame links the draft's stylesheet");
     const style = await fetch(origin + styleUrl, { headers: { origin: "null", "sec-fetch-dest": "style" } });
     assert.deepEqual([style.status, style.headers.get("content-type"), await style.text()], [200, "text/css; charset=utf-8", ".sandbox-own { color: var(--text); }\n"]);
-    for (const headers of [{}, { origin, "sec-fetch-dest": "style" }, { origin: "null", "sec-fetch-dest": "script" }]) assert.equal((await fetch(origin + styleUrl, { headers })).status, 404);
+    const elsewhere: Record<string, string>[] = [{}, { origin, "sec-fetch-dest": "style" }, { origin: "null", "sec-fetch-dest": "script" }];
+    for (const headers of elsewhere) assert.equal((await fetch(origin + styleUrl, { headers })).status, 404);
     assert.equal((await fetch(origin + styleUrl.replace("client.css", "client.mjs"), { headers: { origin: "null", "sec-fetch-dest": "script" } })).status, 404, "one file's key does not open the other");
 
     // C-10: preview page refuses tampered HMAC and serves srcdoc iframe WITHOUT allow-same-origin and WITH connect-src 'none'.

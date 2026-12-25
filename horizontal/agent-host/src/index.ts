@@ -29,7 +29,7 @@ export * from "./dispatch/index.js";
 import { backgroundReturnGuard, handsOut, sessionBinding, subagentExecution } from "./run-start.js";
 import { keptFor, type PartKeeper } from "./dispatch/kept.js";
 import { within } from "./within.js";
-import { roundOfPart } from "./dispatch/parts.js";
+import { byPerson, nextOf, roundOfPart } from "./dispatch/parts.js";
 import type { PluginDispatches } from "./dispatch/plugin-scene.js";
 import { askedNow } from "./dispatch/port.js";
 import { agentErrors } from "./errors.js";
@@ -53,6 +53,8 @@ import type {
   AgentHostApi,
   AgentSessionRef,
   AgentRunHandle,
+  AgentRunRef,
+  AgentRunView,
   AgentRuntimeAdapter,
   AgentRuntimeCapabilityMatrix,
   AgentRuntimeDescriptor,
@@ -94,8 +96,9 @@ export type { AgentRoleSkillList, AgentRoundSkillCatalog, AgentSkillSource } fro
 export { roleWorksInFolder, type AgentHostWorktree } from "./run-start.js";
 export { agentActions, capabilityDirectory, ROUND_CATALOGUE, roundCapabilities, roundRoles, roundDirectory, roundMethods, spaceText, unreadDirectory, subjectReaderDirectory, type RoundDirectoryId, type SpacePlugin, type SpacePlugins } from "./rounds/catalogue.js";
 import { ROUND_CATALOGUE, roundCatalogue, type SpacePlugins } from "./rounds/catalogue.js";
-import { type AgentDeclaration, completed, withDefaults } from "./rounds/declaration.js";
+import { type AgentDeclaration, completed, standingRole, withDefaults } from "./rounds/declaration.js";
 export { withDefaults, type AgentConversationRules, type AgentDeclaration } from "./rounds/declaration.js";
+export type { SuppliedWords } from "./agent-actions.js";
 export { goOn, nextRound } from "./rounds/going-on.js";
 import { roundMemory } from "./rounds/memory.js";
 import { WORK_POLICIES } from "./run-prompts.js";
@@ -157,8 +160,12 @@ export interface AgentStartAuthority {
   sidePanel?: () => boolean;
   /** Who starts this round: the person, or a job of the plugin with nobody there, which gets the side panel only as it goes on from a round that had it. */
   startedBy?: "person" | "job";
+  /** Throws once the person does not let the plugin start rounds: asked beside `assertBeforeStart` for all that has it work, and never for a stop. */
+  assertMayStart?(): void;
   /** The round belongs to one call of the plugin's, which ends with its answer: it cannot wait past that call, and nothing goes on from it. */
   one_call?: true;
+  /** Whoever handed this round's work over tells the person these things of it itself (`frozen.caller_tells`). One that goes on from another round has that from there. */
+  caller_tells?: readonly import("@molis-ai/molis-work-contracts/platform/actions").WorkExecutorTelling[];
   /** The person gave the round's folder to it alone: what it hands out has none (S-assistant-round-folder). */
   folder_for_round_only?: true;
   /** Told the conversation of a start that was checked, before the round is given anything: what the Host holds of it is so by then. Failing ends the start. */
@@ -481,10 +488,17 @@ export class AgentHost implements AgentHostApi {
     return { library, owner: authority.mcp_owner };
   }
 
-  /** The role of a round that names none: the last round's while the plugin still has it, else the one a new conversation starts as. */
-  async #standingRole(runtimeId: string, session: AgentSessionRef, { roles, conversation }: AgentDeclaration): Promise<string> {
-    const last = (await this.adapter(runtimeId).readSession(session)).latest_run?.frozen.role_id;
-    return roles.find(role => role.role_id === last)?.role_id ?? conversation.role_id ?? "";
+  /** A round of this conversation, for another that goes on from it. One it does not have is refused before anything of it is read. */
+  async #roundOf(runtimeId: string, session: AgentSessionRef, run: AgentRunRef): Promise<AgentRunView> {
+    const adapter = this.adapter(runtimeId);
+    if (run.session_id !== session.session_id || !(await adapter.readSession(session)).runs.some(({ run_id }) => run_id === run.run_id)) throw agentErrors.run_unknown("Round not found in this conversation", { key: "common.error.invalid" });
+    return adapter.read(run);
+  }
+
+  /** The role of a round that names none: the one that was said for it, else the last round's; else the one a new conversation starts as. */
+  async #standingRole(runtimeId: string, session: AgentSessionRef, declared: AgentDeclaration): Promise<string> {
+    const adapter = this.adapter(runtimeId), last = (await adapter.readSession(session)).latest_run?.frozen.role_id, handouts = adapter.collaboration?.boards?.handouts;
+    return standingRole(declared, handouts && nextOf(handouts, session.session_id)?.role_id, last)?.role_id ?? "";
   }
 
   /**
@@ -580,11 +594,15 @@ export class AgentHost implements AgentHostApi {
     }
     // In a conversation that was handed work, whose a round is goes by whose words are on record for it: one that takes up an answer goes on from the round that asked.
     if (handed_from && !request.original_input && !request.continued_from && session.runs.some(({ run_id }) => run_id === asked_in)) request = { ...request, continued_from: { session_id, run_id: asked_in! } };
-    const part = handouts !== undefined && roundOfPart(handouts, session_id, { original: request.original_input, from: request.continued_from?.run_id });
+    const opens = { original: request.original_input, from: request.continued_from?.run_id }, part = handouts !== undefined && roundOfPart(handouts, session_id, opens);
     // What another plugin's conversation handed over opens like what a role is handed (dispatch/plugin-scene.ts), whichever plugin starts it.
     if (part && !lead && request.original_input?.written_by === "host") leadWith(ASSIGNMENT);
     const handing = request.action_gateway ? await this.dispatches(session.owner)?.round(session.session, part, characterTools.some(handsOut) && !role.subagent_workspaces && !authority.one_call, () => questions) : undefined;
     if (handing) resolvedTextMaterials.push(...handing.materials);
+    const done_when = handouts?.session(session_id)?.done_when;
+    if (done_when !== undefined && !byPerson(handouts!, session_id, opens)) resolvedTextMaterials.push(planTextMaterial({ material_id: "done-when", title: "What counts as done", text: done_when }));
+    // What whoever started it tells the person of what goes on from it stays theirs to tell.
+    const caller_tells = authority.caller_tells ?? (request.continued_from && (await this.#roundOf(runtimeId, request.session, request.continued_from)).frozen.caller_tells);
     const { validateCharacter, assertBeforeStart: checkStart, beforeStart, beforeDispatch, assertBeforeDispatch } = startGuards(authority, character, request);
     const assertBeforeStart = () => { checkStart(); checkReturn?.check(); handing?.check(); };
     if (request.execution_plan && STEP_TOOLS.some(tool => !characterTools.includes(tool))) {
@@ -739,6 +757,7 @@ export class AgentHost implements AgentHostApi {
         ...(characterSkillIds === undefined ? {} : { character_skill_ids: characterSkillIds }),
         // A round for what another plugin's conversation handed over has no side panel, like a role's (S-surface-round).
         ...(authority.sidePanel && !part ? { side_panel: authority.sidePanel } : {}), ...(authority.startedBy ? { started_by: authority.startedBy } : {}), ...(authority.one_call ? { one_call: true as const } : {}),
+        ...(caller_tells ? { caller_tells: [...caller_tells] } : {}),
         prompts: prompts.map((prompt) => ({ ...prompt })),
         ...(memory ? { memory: structuredClone(memory) } : {}),
         skills,
@@ -770,6 +789,7 @@ export class AgentHost implements AgentHostApi {
     kept?.follow(adapter, handle.ref, error => { this.#parts!.failed(handle.ref.session_id, error); });
     // Not kept, it is told once more: nothing is lost by it.
     await handing?.started().catch(() => undefined);
+    this.dispatches(session.owner)?.began(handle.ref);
     return handle;
     } catch (error) { kept?.release(); disposeDispatch(); throw error; }
   }

@@ -111,6 +111,19 @@ const owners: Record<string, (t: TestContext, spaceId?: string) => Promise<Owner
       from: (_sent, text) => ({ space_id: spaceId, data: { locale: "en", blueprint: blueprint(text) } }),
     };
   },
+  "a saved setup"(t, spaceId = SPACE) {
+    const db = new DatabaseSync(":memory:");
+    t.after(() => db.close());
+    db.exec(BLUEPRINTS_HOME_TABLES.schema);
+    const setup = (title: string) => ({ title: { literal: title }, parts: [{ part_id: "note", layer: "project", required: false, proposal: { kind: "content", type: "notes.outline.v1", body: {} } }], steps: [] });
+    return {
+      replica: blueprintConfigReplica(db, ACTOR, spaceId, () => {}),
+      write: text => db.prepare(`INSERT INTO blueprint_setups(setup_id,actor_id,locale,blueprint_json) VALUES('setup',?,'en',?)
+        ON CONFLICT(setup_id) DO UPDATE SET blueprint_json=excluded.blueprint_json`).run(ACTOR, JSON.stringify(setup(text))),
+      text: () => JSON.parse(String(db.prepare("SELECT blueprint_json FROM blueprint_setups").get()!.blueprint_json)).title.literal,
+      from: (_sent, text) => ({ space_id: spaceId, data: { locale: "en", blueprint: setup(text) } }),
+    };
+  },
   "a judgment rule"(t, spaceId = SPACE) {
     const home = mkdtempSync(join(tmpdir(), "config-conflict-rule-"));
     const functions = createFunctionsService({ home, provider: NO_JUDGE });
@@ -259,6 +272,7 @@ for (const [name, collectionId] of [
   ["a person setting", "person_settings"],
   ["a judgment rule", "judgment_rules"],
   ["a blueprint draft", "blueprints"],
+  ["a saved setup", "blueprints"],
   ["a home layout", "home_layouts"],
 ] as const) {
   test(`${name} with unsendable local content skips upload without sync_failures and uploads once cleaned`, async t => {

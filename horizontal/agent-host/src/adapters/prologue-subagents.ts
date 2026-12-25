@@ -73,13 +73,7 @@ function settledQuestionKey(pending: { state: string; kind: string; ref: { id: s
   return pending.state === "settled" && ["text", "questionnaire"].includes(pending.kind) ? `answer.${pending.ref.id}` : undefined;
 }
 
-function recoveredAnswerOrigin(event: ModelEvent) {
-  if (event.type === "prompt" && event.role === "user" && event.key?.startsWith("answer.") && event.key === event.steerId && event.carried?.from) {
-    return { key: event.key, run: event.carried.from };
-  }
-}
-
-async function readConversationAttempt(runtime: Runtime, session: Session, visible: (event: ModelEvent) => PrologueEvent, { ref: attempt, events }: PrologueSubagentProjection["attempts"][number], person: string | undefined, task: string | undefined, display?: string) {
+async function readConversationAttempt(session: Session, visible: (event: ModelEvent) => PrologueEvent, { ref: attempt, events }: PrologueSubagentProjection["attempts"][number], person: string | undefined, task: string | undefined, display?: string) {
   const latest = emptyPrologueStreamState();
   const messages: AgentSubagentConversation["messages"] = [];
   const canonical = canonicalCallerOpening(events);
@@ -88,9 +82,6 @@ async function readConversationAttempt(runtime: Runtime, session: Session, visib
     ? events.find(event => event.type === "prompt" && event.role === "user" && event.source === undefined && event.steerId === undefined && event.carried === undefined) : undefined;
   let openingTurn: string | undefined;
   for (const event of events) {
-    // A recovered answer's model handoff is question data. The original Pending retains the answer.
-    const answer = recoveredAnswerOrigin(event);
-    if (answer && (await runtime.effects.pendings.readByOrigin({ session: session.ref.id, run: answer.run })).some(pending => settledQuestionKey(pending) === answer.key)) continue;
     applyRunEvent(latest, visible(event), null);
     if (event === opening) openingTurn = latest.turns.at(-1)?.turn_id;
   }
@@ -147,7 +138,7 @@ function subagentConversation(
       // Show the proven delegation and feedback only after matching the exact SDK opening. Keep the
       // Host's retry protocol and evidence frame out of the person's chat, even after reopening.
       const display = retry?.kind === "retry" ? [base, retry.reason].filter(Boolean).join("\n\n") : undefined;
-      const projected = await readConversationAttempt(runtime, session, visible, attempt, person, task, display);
+      const projected = await readConversationAttempt(session, visible, attempt, person, task, display);
       latest = projected.latest;
       for (const turn of projected.messages) messages.push(turn);
     }

@@ -212,7 +212,7 @@ function roleHandlers(drafts: CharactersService, projectId: string, write: Write
       const target = input.selection.kind === "reuse"
         ? (input.selection.role.kind === "personal" ? input.selection.role.character_id : input.selection.role.member_id)
         : "create";
-      return write(() => roles.adopt(projectId, input, content => drafts.insertSaved(content)), target);
+      return write(() => roles.adopt(projectId, input, content => drafts.insertSaved(content), drafts.list()), target);
     },
   };
 }

@@ -28,6 +28,31 @@ export const OVERFLOW_FADE_WIDTH = 28;
 /** Alpha across the feather, from the edge (0) inward (1). Eight real samples, not a named number of steps. */
 export const OVERFLOW_FADE_SAMPLES: readonly (readonly [number, number])[] = [[0, 0], [.15, .05], [.3, .15], [.45, .3], [.6, .5], [.75, .7], [.87, .85], [1, 1]];
 
+/** Native details keep their content box during exit. A region uses a one-row grid as its instant
+ * fallback, stays visible through the fade, and excludes its controls from focus as soon as it closes.
+ * An empty status line stays in the accessibility tree so it can announce the result when filled. */
+export function naturalFold(fold: string, closed: string, kind: "details" | "region" | "status" = "region"): string {
+  const clock = "var(--dur-move) var(--ease-quint)";
+  const motion = `block-size ${clock}`;
+  const native = kind === "details";
+  const box = native ? `${fold}::details-content` : fold;
+  const shut = native ? `${closed}::details-content` : closed;
+  let fallback = "";
+  let openStyle = `overflow:clip;transition:${motion},content-visibility var(--dur-move) allow-discrete`;
+  let closedStyle = "";
+  if (!native) {
+    const fade = `${motion},opacity ${clock}`;
+    const show = kind === "region" ? ",visibility 0s" : "";
+    const hide = kind === "region" ? `;visibility:hidden;interactivity:inert;transition:${fade},visibility 0s var(--dur-move)` : "";
+    fallback = `${fold}{display:grid;grid-template-rows:1fr;transition:${fade}${show}}${closed}{grid-template-rows:0fr;opacity:0${hide}}`;
+    openStyle = "";
+    closedStyle = ";grid-template-rows:1fr";
+  }
+  return fallback
+    + `@supports (interpolate-size:allow-keywords){${fold}{interpolate-size:allow-keywords}${box}{block-size:auto;${openStyle}}${shut}{block-size:0${closedStyle}}}`
+    + `@media (prefers-reduced-motion:reduce){${box},${shut}{transition:none}}`;
+}
+
 /** Which inline sides have more, from the distance scrolled from the start and the scrollable range (CSS px, 1px rounding). */
 export function overflowSides(scrolled: number, range: number) {
   if (range <= 1) return "";

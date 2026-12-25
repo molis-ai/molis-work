@@ -40,6 +40,21 @@ function stateOf(node: Node): AgentBoardTaskState {
   }
 }
 
+/**
+ * The reply that added a step to a list its round already had. The first list a round writes answers what opened the round, not whatever
+ * it happened to read then. A step the person reworded is still the one the AI added.
+ */
+function addedIn(board: Board, node: Node): AgentBoardTask["added_in"] {
+  const reworded = addedByPerson(node) && node.from?.board === board.ref.id ? board.nodes.find(one => one.id === node.from!.node) : undefined;
+  if (reworded) return addedIn(board, reworded);
+  const { run, modelCall } = node.addedIn ?? {};
+  if (!run || !modelCall) return undefined;
+  const before = board.nodes.slice(0, board.nodes.indexOf(node));
+  const listed = before.some(one => one.addedIn?.modelCall ? one.addedIn.run === run && one.addedIn.modelCall !== modelCall
+    : planOfCell(one.id) !== undefined && one.attempts.some(attempt => attempt.run?.id === run));
+  return listed ? { run_id: run, model_call_id: modelCall } : undefined;
+}
+
 /** A subtask's title: its key is its parent's name, a dot, then the title it was opened with. */
 export const subtaskTitle = (child: { readonly key: string }) => child.key.slice(child.key.indexOf(".") + 1);
 
@@ -86,6 +101,7 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
     const stopped = node.state === "running" && (!latest ? returned && returned.state === "cancelled"
       || idle && node.parent === root!.id && holder?.kind === "session" && holder.relation === "self"
       : isPartStep(node.id) && latest.state === "settled" && latest.reason?.code === "RUN_CANCELLED");
+    const added = addedIn(board, node);
     return {
       id: node.id, generation: node.generation, title: node.title, title_from: node.addedIn?.modelCall ? "ai" : addedByPerson(node) ? "person" : "host",
       state: followedOf(node) ? followedState(node)! : queued ? (unconfirmed?.has(queued) ? "checking" : "queued") : stopped ? "held" : stateOf(node),
@@ -98,6 +114,7 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
       ...(latest ? { attempt: { session_id: latest.session.id, ...(latest.run ? { run_id: latest.run.id } : {}) } } : {}),
       ...(tries[0] ? { started_at_ms: tries[0].startedAtMs } : {}),
       ...(node.endedAtMs !== undefined ? { ended_at_ms: node.endedAtMs } : {}),
+      ...(added ? { added_in: added } : {}),
     };
   });
   return { session_id: session, version: board.version, tasks };

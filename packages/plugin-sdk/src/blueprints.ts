@@ -160,16 +160,18 @@ export function blueprintInWords(blueprint: Blueprint, say: (ref: TextRef) => st
   const proposalInWords = (proposal: BlueprintProposal): BlueprintProposal => {
     if (proposal.kind === "plugin") return { ...proposal, name: words(proposal.name) };
     if (proposal.kind === "connection") return { ...proposal, purpose: words(proposal.purpose) };
-    if (proposal.kind !== "role") return proposal;
+    if (proposal.kind === "content") return { ...proposal, ...(proposal.kind_name && { kind_name: words(proposal.kind_name) }), ...(proposal.name && { name: words(proposal.name) }) };
+    if (proposal.kind !== "role") return { ...proposal, ...(proposal.name && { name: words(proposal.name) }) };
     const { materials, outputs } = proposal.template;
     return { ...proposal, template: { ...proposal.template, title: words(proposal.template.title), ...(materials && { materials: words(materials) }), ...(outputs && { outputs: words(outputs) }) } };
   };
   return {
     title: words(title),
     parts: blueprint.parts.map(part => ({ ...part, proposal: proposalInWords(part.proposal) })),
-    purpose: { audience: words(purpose.audience), work: words(purpose.work), inputs: words(purpose.inputs), outputs: words(purpose.outputs), first_result: words(purpose.first_result) },
+    ...(purpose && { purpose: { audience: words(purpose.audience), work: words(purpose.work), inputs: words(purpose.inputs), outputs: words(purpose.outputs), first_result: words(purpose.first_result) } }),
     steps: blueprint.steps.map(step => ({ ...step, title: words(step.title) })),
-    example_task: { ...example, title: words(example.title), input: words(example.input), result: { ...example.result, location: words(example.result.location) } },
+    ...(example && { example_task: { ...example, title: words(example.title), input: words(example.input), result: { ...example.result, location: words(example.result.location) } } }),
+    ...(blueprint.opening && { opening: blueprint.opening }),
     ...(blueprint.place && { place: blueprint.place }),
     ...(ask && { ask: { prompt: words(ask.prompt), options: ask.options.map(words), title: open(ask.title), first_task: open(ask.first_task) } }),
   };
@@ -181,14 +183,16 @@ function inspect(value: unknown, options: RoleTemplateInspectionOptions, transla
   }
   const problems: PluginDeclarationProblem[] = [];
   const inspection = { options, problems, translatable };
-  const blueprint = objectAt(value, "$", ["title", "parts", "purpose", "steps", "example_task", "place", "ask"], problems);
+  const blueprint = objectAt(value, "$", ["title", "parts", "purpose", "steps", "example_task", "opening", "place", "ask"], problems);
   if (!blueprint) return problems;
 
   inspectText(blueprint.title, "$.title", inspection);
   const parts = listAt(blueprint.parts, "$.parts", problems);
   if (parts?.length === 0) problems.push({ path: "$.parts", reason: "场景包至少要有一个部分" });
   for (const [index, part] of parts?.entries() ?? []) inspectPart(part, `$.parts[${index}]`, inspection);
-  const purpose = objectAt(blueprint.purpose, "$.purpose", purposeFields, problems);
+  // What a package hands out has to say what it is for and show a first task; a person's own setup or draft may say neither.
+  const whole = options.source === "package";
+  const purpose = whole || blueprint.purpose !== undefined ? objectAt(blueprint.purpose, "$.purpose", purposeFields, problems) : undefined;
   if (purpose) {
     for (const field of purposeFields) inspectText(purpose[field], `$.purpose.${field}`, inspection);
   }
@@ -201,7 +205,8 @@ function inspect(value: unknown, options: RoleTemplateInspectionOptions, transla
     inspectText(step.title, `${path}.title`, inspection);
     inspectIds(step.part_ids, `${path}.part_ids`, problems);
   }
-  inspectExample(blueprint.example_task, inspection);
+  if (whole || blueprint.example_task !== undefined) inspectExample(blueprint.example_task, inspection);
+  if (blueprint.opening !== undefined) inspectOpening(blueprint.opening, "$.opening", problems);
   if (blueprint.place !== undefined && blueprint.place !== "personal") problems.push({ path: "$.place", reason: "place 只能是 personal；放新项目时不写" });
   if (blueprint.ask !== undefined) inspectAsk(blueprint.ask, inspection);
   if (problems.length === 0) inspectReferences(value as Blueprint, inspection);
@@ -234,11 +239,12 @@ function inspectProposal(value: unknown, path: string, inspection: Inspection): 
       inspectText(value.name, `${path}.name`, inspection);
       break;
     case "skill": {
-      inspectFields(value, path, ["kind", "skill", "state"], problems);
+      inspectFields(value, path, ["kind", "skill", "state", "name"], problems);
       const skill = objectAt(value.skill, `${path}.skill`, ["pack", "skill_id"], problems);
       if (skill && !isPluginUuid(skill.pack)) problems.push({ path: `${path}.skill.pack`, reason: "pack 必须是插件 UUID" });
       if (skill && !validToken(skill.skill_id)) problems.push({ path: `${path}.skill.skill_id`, reason: "skill_id 必须是有效的 Skill 标识" });
-      if (value.state !== "auto" && value.state !== "manual") problems.push({ path: `${path}.state`, reason: "state 必须是 auto 或 manual" });
+      if (value.state !== "auto" && value.state !== "manual" && !(value.state === "off" && inspection.options.source === "draft")) problems.push({ path: `${path}.state`, reason: "state 必须是 auto 或 manual" });
+      if (value.name !== undefined) inspectText(value.name, `${path}.name`, inspection);
       break;
     }
     case "role":
@@ -246,7 +252,8 @@ function inspectProposal(value: unknown, path: string, inspection: Inspection): 
       inspectTemplate(value.template, `${path}.template`, inspection);
       break;
     case "setting":
-      inspectFields(value, path, ["kind", "key", "value"], problems);
+      inspectFields(value, path, ["kind", "key", "value", "name"], problems);
+      if (value.name !== undefined) inspectText(value.name, `${path}.name`, inspection);
       if (!isText(value.key)) problems.push({ path: `${path}.key`, reason: "设置 key 必须是非空字符串" });
       inspectJson(value.value, `${path}.value`, problems);
       break;
@@ -256,7 +263,10 @@ function inspectProposal(value: unknown, path: string, inspection: Inspection): 
       inspectText(value.purpose, `${path}.purpose`, inspection);
       break;
     case "content":
-      inspectFields(value, path, ["kind", "type", "body"], problems);
+      inspectFields(value, path, ["kind", "type", "body", "kind_name", "name", "lines"], problems);
+      for (const field of ["kind_name", "name"] as const) if (value[field] !== undefined) inspectText(value[field], `${path}.${field}`, inspection);
+      if (value.lines !== undefined && !(Array.isArray(value.lines) && value.lines.every(line => typeof line === "string"))) problems.push({ path: `${path}.lines`, reason: "lines 必须是文字数组" });
+      inspection.translatable?.add(`${path}.lines`);
       if (!isBlueprintContentType(value.type)) problems.push({ path: `${path}.type`, reason: "内容类型必须是 <主人>.<名字>.v<正整数>" });
       inspectJson(value.body, `${path}.body`, problems);
       inspection.translatable?.add(`${path}.body`);
@@ -290,6 +300,23 @@ function inspectExample(value: unknown, inspection: Inspection): void {
   if (!result) return;
   if (!isText(result.part_id)) problems.push({ path: `${path}.result.part_id`, reason: "结果部分标识必须是非空字符串" });
   inspectText(result.location, `${path}.result.location`, inspection);
+}
+
+/** Panes by their plugins; whether the scene opens those plugins is for the page to see when it lays them out. */
+function inspectOpening(value: unknown, path: string, problems: PluginDeclarationProblem[]): void {
+  if (isJsonObject(value) && "direction" in value) {
+    inspectFields(value, path, ["direction", "ratio", "panes"], problems);
+    if (value.direction !== "row" && value.direction !== "column") problems.push({ path: `${path}.direction`, reason: "direction 必须是 row 或 column" });
+    if (typeof value.ratio !== "number" || !(value.ratio > 0 && value.ratio < 1)) problems.push({ path: `${path}.ratio`, reason: "ratio 必须在 0 和 1 之间" });
+    if (!Array.isArray(value.panes) || value.panes.length !== 2) problems.push({ path: `${path}.panes`, reason: "一次分屏必须是两格" });
+    else value.panes.forEach((pane: unknown, index) => inspectOpening(pane, `${path}.panes[${index}]`, problems));
+    return;
+  }
+  const pane = objectAt(value, path, ["plugins", "shown"], problems);
+  if (!pane) return;
+  const plugins = listAt(pane.plugins, `${path}.plugins`, problems);
+  if (plugins?.some(id => !isPluginUuid(id))) problems.push({ path: `${path}.plugins`, reason: "每一格按插件 UUID 写" });
+  if (pane.shown !== undefined && !plugins?.includes(pane.shown)) problems.push({ path: `${path}.shown`, reason: "shown 必须是这一格里的插件" });
 }
 
 function inspectAsk(value: unknown, inspection: Inspection): void {
@@ -368,6 +395,7 @@ function inspectReferences(blueprint: Blueprint, { options, problems }: Inspecti
       else if (parts.get(id)?.proposal.kind !== "role") problems.push({ path: at, reason: "协作引用必须指向另一个角色部分" });
     }
   }
+  if (!blueprint.example_task) return;
   const { step_ids, result } = blueprint.example_task;
   inspectIdReferences(step_ids, "$.example_task.step_ids", steps, problems);
   const resultKind = parts.get(result.part_id)?.proposal.kind;

@@ -36,9 +36,9 @@ function style() {
 .mw-carry-row svg{flex:none;width:16px;height:16px}
 .mw-carry-row span{display:-webkit-box;overflow:hidden;line-height:16px;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 .mw-carry-row small{flex:none;font-size:12px}
-.mw-carry-row [data-carry-place=box]:has(small){display:grid;grid-template-columns:16px minmax(0,1fr);align-content:center;gap:0 8px}
-.mw-carry-row [data-carry-place=box]:has(small) svg{grid-row:1/3}
-.mw-carry-row [data-carry-place=box]:has(small) span{-webkit-line-clamp:1}
+.mw-carry-row [data-carry-place=box][data-refused]{display:grid;grid-template-columns:16px minmax(0,1fr);align-content:center;gap:0 8px}
+.mw-carry-row [data-carry-place=box][data-refused] svg{grid-row:1/3}
+.mw-carry-row [data-carry-place=box][data-refused] span{-webkit-line-clamp:1}
 .mw-carry-row [data-carry-place=box] small{overflow:hidden;grid-column:2;text-overflow:ellipsis;white-space:nowrap}
 .mw-carry-row [data-carry-more] span{display:none}
 .mw-carry-row [data-refused]{background:none;box-shadow:none;outline:1.5px dashed var(--line-strong,var(--line));outline-offset:-1.5px}

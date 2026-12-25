@@ -32,7 +32,7 @@ export type Body = { system?: unknown; tools?: Array<{ name: string }>; messages
 export type Reply = string | Call | Promise<string | Call>;
 
 /** One Home with the runtime and one running installation. `parent` and `part` answer the model calls of each, in order. */
-export async function world(t: TestContext, script: { parent: Array<(body: Body) => Reply>; part: Array<(body: Body) => Reply> }, more: { limit?: number; tools?: string[] | null; /** There is a plugin that takes work beside it. */ taker?: true } = {}) {
+export async function world(t: TestContext, script: { parent: Array<(body: Body) => Reply>; part: Array<(body: Body) => Reply> }, more: { limit?: number; tools?: string[] | null; /** There is a plugin that takes work beside it. */ taker?: true; /** The platform answers for the work this one takes. */ answered?: true } = {}) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "molis-dispatch-roles-")));
   const seen = { parent: [] as Body[], part: [] as Body[] };
   const endpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
@@ -65,11 +65,11 @@ export async function world(t: TestContext, script: { parent: Array<(body: Body)
   const theirs = workTaker(() => ({ host, adapter }), home, OWNER), { taker, takers, goOn: theyGoOn } = theirs;
   /** How many rounds hold the plugin that hands out up, and how often it was started for one. */
   const giver = { up: 0, woken: 0 };
-  const told = new Map<string, WorkExecutorNews>(), toldEver: Array<[string, WorkExecutorNews["what"]]> = [];
+  const told = new Map<string, WorkExecutorNews>(), toldEver: Array<[string, WorkExecutorNews["what"]]> = [], since = new Map<string, string>();
   const onward = async <T,>(round: AgentRunRef, start: () => Promise<T>): Promise<T | undefined> => { worked.push(round); return takenBack ? undefined : start(); };
   const bind = () => {
     const bound = new PluginDispatches(host, { owner: OWNER, slots, failures: { failed: (_key, error) => failures.push(error), worked: () => {} }, limits: () => ({ materials: 3, followUps: 2 }), assertActive, assertMayStart, authorize: authority, ...(more.taker ? { takers } : {}),
-      onward, tell: (_of, part, news) => { if (news) told.set(part.id, news); else told.delete(part.id); if (news) toldEver.push([part.id, news.what]); } }, stop.signal);
+      onward, ...(more.answered ? { answered: { changed: () => {} } } : {}), tell: (_of, part, news, at) => { if (at) since.set(part.id, at); if (news) told.set(part.id, news); else told.delete(part.id); if (news) toldEver.push([part.id, news.what]); } }, stop.signal);
     host.bindDispatches(OWNER, bound, stop.signal);
     // The plugin that takes work hands some on itself, when the person works there.
     if (more.taker) host.bindDispatches(theirs.owner, new PluginDispatches(host, { owner: theirs.owner, slots, failures: { failed: (_key, error) => failures.push(error), worked: () => {} }, limits: () => ({ materials: 3, followUps: 2 }), assertActive: () => {}, assertMayStart: () => {},
@@ -113,8 +113,8 @@ export async function world(t: TestContext, script: { parent: Array<(body: Body)
   t.after(async () => { dispatches.close(); await adapter.close(); slots.close(); await rm(home, { recursive: true, force: true }); });
   const session = await host.createSession("prologue", { ...OWNER, title: "Report", role_id: "editor" }, await authority());
   const parts = async () => { const { boards } = adapter.collaboration!; await boards!.handouts.load(session.session_id); return boards!.handouts.of(session.session_id); };
-  return { script, seen, failures, taker, takers, theirs, giver, /** What the person is told of each part now, and every time they were. */ told, toldEver, /** For which rounds a part was to start, and that their work was stopped or taken back. */ worked, takeBack() { takenBack = true; }, slots, session, start: (task: string, at = session) => start(at, task), parts, queue,
-    get adapter() { return adapter; }, get dispatches() { return dispatches; }, asks(more: Partial<AgentStartRequest>) { asks = more; }, holds(more: Partial<AgentStartAuthority>) { extra = more; }, choose(yes: boolean) { chosen = yes; }, subtasks: () => withParts(adapter.subagents, adapter, dispatches),
+  return { script, seen, failures, taker, takers, theirs, giver, /** What the person is told of each part now, and every time they were; `since`: of what nobody was here to tell as it happened. */ told, toldEver, since, home, /** For which rounds a part was to start, and that their work was stopped or taken back. */ worked, takeBack() { takenBack = true; }, slots, session, start: (task: string, at = session) => start(at, task), parts, queue,
+    get host() { return host; }, get adapter() { return adapter; }, get dispatches() { return dispatches; }, authority, asks(more: Partial<AgentStartRequest>) { asks = more; }, holds(more: Partial<AgentStartAuthority>) { extra = more; }, choose(yes: boolean) { chosen = yes; }, subtasks: () => withParts(adapter.subagents, adapter, dispatches),
     async restart() { dispatches.close(); await adapter.close(); await open(); },
     /** It is turned off, whether it is up or asleep, or it only goes to sleep. */
     stopPlugin(sleeps = false) {

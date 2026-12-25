@@ -88,15 +88,15 @@ function renderChangeCounts({ added, removed }: { readonly added: number; readon
 }
 
 function madeRow(row: MwMadeRow): string {
-  const name = `${row.icon ? icon(row.icon) : ""}<span>${escapeHtml(row.name)}</span>`, changes = row.changes;
+  const name = `${row.icon ? icon(row.icon) : ""}<span>${escapeHtml(row.name)}</span>`, changes = row.changes, counts = row.counts ? renderChangeCounts(row.counts) : "";
   const acts = [...changes ? [renderButton({ variant: "ghost", label: changes.open ? changes.closeLabel : changes.label,
     attrs: { "data-made-changes": changes.id, "aria-expanded": String(Boolean(changes.open)), "aria-controls": changes.id, ...changes.attrs } })] : [],
     ...(row.actions ?? []).map(action => renderButton(action)),
     ...row.more ? [renderButton({ variant: "ghost", icon: "more", iconOnly: true, size: "icon", label: row.more.label, attrs: { title: row.more.label, "aria-haspopup": "menu", "aria-expanded": "false", ...row.more.attrs } })] : []].join("");
-  return `<li class="mw-made__item"${row.attention ? " data-attention" : ""}${renderAttrs(row.attrs ?? {})}><div class="mw-made__row">`
+  return `<li class="mw-made__item"${row.attention ? " data-attention" : ""}${renderAttrs(row.attrs ?? {})}><div class="${cx("mw-made__row", counts && "mw-made__row--counted")}">`
     + (row.mark ? renderStateRing({ state: row.mark, size: 16 }) : row.verb ? `<span class="mw-made__verb">${escapeHtml(row.verb)}</span>` : "")
     + (row.open ? `<button type="button" class="mw-made__name" title="${escapeHtml(row.name)}"${renderAttrs(row.open)}>${name}</button>` : `<span class="mw-made__name" title="${escapeHtml(row.name)}">${name}</span>`)
-    + `${row.counts ? renderChangeCounts(row.counts) : ""}<small>${escapeHtml(row.meta ?? "")}</small>${acts ? `<span class="mw-made__acts">${acts}</span>` : ""}</div>`
+    + `${counts}<small>${escapeHtml(row.meta ?? "")}</small>${acts ? `<span class="mw-made__acts">${acts}</span>` : ""}</div>`
     + (changes ? `<div class="mw-made__changes" id="${escapeHtml(changes.id)}"${changes.open ? "" : " hidden"}>${changes.html ?? ""}</div>` : "") + "</li>";
 }
 

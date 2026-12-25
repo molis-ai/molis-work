@@ -44,7 +44,14 @@ export interface PluginRuntimeActions {
   project_id?: string;
   /** Host-trusted owner actor for runtimes whose executor does not supply `PluginExecutorHandle.actor_id`. */
   readonly actor_id?: string;
+  /**
+   * What the Host itself answers in this installation's name, for a Manifest that only declares it (`agent.conversation.takes_work`). They are
+   * registered with the plugin's own actions, under its provider, and so checked, scoped and withdrawn as those are; the plugin delivers nothing for them.
+   */
+  answers?(manifest: PluginManifest, activation: PluginInstance): PluginHostAnswers | undefined;
 }
+/** Each definition with its handler, as a plugin delivers its own. */
+export interface PluginHostAnswers { readonly definitions: readonly ActionDefinition[]; readonly handlers: NonNullable<PluginContribution["actions"]> }
 
 const OWNER_MISMATCH: ActionAvailability = {
   available: false,

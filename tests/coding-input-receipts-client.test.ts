@@ -42,7 +42,7 @@ function receipts(reply: (body: Record<string, unknown>) => Promise<Reply>, port
   const paths: string[] = [];
   let refreshed = 0;
   const api = (path: string, _method: string, body: Record<string, unknown>) => { paths.push(path); sent.push(body); return reply(body); };
-  return { ui: factory({ api, translate: pageText("zh"), refresh: () => { refreshed++; }, show: () => {}, q: () => null, find: () => null, landed: () => {}, identified: () => {}, ...ports }), sent, paths, refreshed: () => refreshed };
+  return { ui: factory({ api, translate: pageText("zh"), refresh: () => { refreshed++; }, show: () => {}, find: () => null, landed: () => {}, identified: () => {}, ...ports }), sent, paths, refreshed: () => refreshed };
 }
 /** A lost answer, as the page's request client reports it for any request that writes: it may or may not have arrived. */
 const lostAnswer = () => Object.assign(new Error("ui_host"), { code: "ui_host.outcome_unknown", callId: "supplement-42", recovery: "check_result" });

@@ -749,6 +749,8 @@ interface WaitSessions {
   title(sessionId: string): Promise<string>;
   projectTitle(boardId: string, sessionId: string): Promise<string | undefined>;
   lastStarted: AgentCollaborationPort["lastStarted"];
+  /** Something the session waits for is being given up, now. */
+  givenUp(sessionId: string, at: string): Promise<void>;
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -988,6 +990,8 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions, st
     lastStarted: (sessionId, upTo) => sessions.lastStarted(sessionId, upTo),
     async control(project, control: AgentCollaborationControl, actorId) {
       const wait = await owned(project, control.wait_id), at = await now();
+      // Written first: whoever hears that the wait is gone finds why.
+      if (control.kind === "cancel-wait") await sessions.givenUp(wait.session.id, iso(at));
       if (wait.state !== "waiting") {
         // Over already, its step held for the person: giving it up gives the step back (the person's decision, on the
         // step's record); going on is the round the person starts now, which gives it back the same way.

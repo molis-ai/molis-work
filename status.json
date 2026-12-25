@@ -1,6 +1,6 @@
 {
-  "revision": "a9a6d216fd121b4c806f6a3746983d1aa45939d5",
-  "generatedAt": "2026-12-25T11:55:53Z",
+  "revision": "81be20ee571440b9902896fba0c79b7809879fa2",
+  "generatedAt": "2026-12-25T12:34:12Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 0,
@@ -8928,7 +8928,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/a9a6d216fd121b4c806f6a3746983d1aa45939d5/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/81be20ee571440b9902896fba0c79b7809879fa2/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10102,10 +10102,6 @@
       "title": "「不让 AI 读」管住每条入口：搜索、对象读取、插件转手和命令都一样"
     },
     {
-      "number": 4051,
-      "title": "安全：通向不存在位置的软链接不再算在文件夹内；截图把敏感字段直接涂在图上"
-    },
-    {
       "number": 4052,
       "title": "插件只有一个打包函数：第三方和创作台的插件也能用平台富文本，样式不再丢"
     },
@@ -10120,6 +10116,10 @@
     {
       "number": 4055,
       "title": "本机服务谁启动都一样，联网都跟着系统代理走"
+    },
+    {
+      "number": 4056,
+      "title": "团队空间里，在哪儿认可或退回都算本人的一票"
     }
   ]
 }

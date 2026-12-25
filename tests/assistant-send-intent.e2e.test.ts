@@ -915,7 +915,9 @@ test("91-3: answering a parked question on a streamed work surfaces transient af
   })()`);
   await page.click(`${card} [type=submit]`);
   await page.waitFor(`!document.querySelector('${card}') && Boolean(document.querySelector('[data-assistant-thread] .mw-tray'))`, 15_000);
-  await page.waitFor("Boolean(document.querySelector('[data-assistant-thread] .assistant-problem'))", 15_000);
+  // The stream may first say that the answer waits; why the round could not start comes with the answer to the person's own press.
+  const refusal = "document.querySelector('[data-assistant-thread] .assistant-problem')";
+  await page.waitFor(`${refusal}?.textContent.includes('下一轮没能开始：')`, 15_000).catch(() => {});
   const problemText = await page.evaluate<string>("document.querySelector('[data-assistant-thread] .assistant-problem').textContent");
   assert.match(problemText, /下一轮没能开始：/u, `expected transient afterParkedAnswer refusal banner (not generic sessionProblem), got: ${problemText}`);
   assert.match(problemText, /模型|model/u, `expected specific model-missing refusal reason to survive SSE streaming, got: ${problemText}`);

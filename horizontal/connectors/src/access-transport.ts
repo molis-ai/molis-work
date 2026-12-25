@@ -120,7 +120,7 @@ export function targetScope(target: Pick<PluginConnectionTarget, "install_id" | 
 }
 
 /** Response headers a plugin may see: no cookies, nothing that names the credential. */
-const VISIBLE = new Set(["content-type", "content-language", "etag", "last-modified", "location", "retry-after", "cache-control", "date", "link"]);
+const VISIBLE = new Set(["content-type", "content-language", "etag", "last-modified", "location", "retry-after", "cache-control", "date", "link", "x-poll-interval"]);
 const visibleHeader = (name: string) => VISIBLE.has(name) || name.startsWith("x-ratelimit-");
 
 /** The refusals this Host made because an address resolved to this computer or a private network; a source pull reads them as setup (BL-1008). */

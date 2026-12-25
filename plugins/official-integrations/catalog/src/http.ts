@@ -1,9 +1,10 @@
 import type { IntegrationProviderItem } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PluginConnectionLink, PluginConnectionWord, PluginServiceProjectHints } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { OAuthIdentityDeclaration, PluginConnectionLink, PluginConnectionWord, PluginServiceProjectHints } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { ConnectorDirectoryGroupId } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { isRecord, parseRetryAfter } from "@molis-ai/molis-work-plugin-sdk";
 import { activeUiLocale, dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { catalogFallback } from "./fallback-text.js";
+import { serviceRefusal } from "./refusals.js";
 
 export type CatalogFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -11,7 +12,7 @@ export interface CatalogAuthContext {
   raw: string;
   accessToken: string;
   extra: Record<string, string>;
-  locale?: string;
+  locale?: string | null;
 }
 
 export interface CatalogHttpRequest {
@@ -28,9 +29,31 @@ export interface CatalogHttp {
 interface CatalogEndpoint<T> {
   request(ctx: CatalogAuthContext): CatalogHttpRequest | Promise<CatalogHttpRequest>;
   read(json: unknown, ctx: CatalogAuthContext): T;
-  /** Return only the provider's continuation parameters. Requests stay on the declared service. */
-  nextPage?(json: unknown, headers: Headers): Record<string, string> | null;
 }
+
+/**
+ * How a service's source goes on from what it has read. A source is pulled again and again, and the person may be away for days between two
+ * pulls, so a feed says how the rest is reached. The provider (`provider.ts`) keeps the position and reads one page at a time.
+ */
+type CatalogFeed =
+  /** The newest entries first, by `occurredAt`: the pages are read until one holds an entry older than the newest of the last pull. */
+  | {
+    /** `page` is what `next` answered, empty for the first page. `since` is the newest time already read, for a service that filters by it. */
+    request(ctx: CatalogAuthContext, at: { readonly page: string; readonly since?: string }): CatalogHttpRequest;
+    read(json: unknown, ctx: CatalogAuthContext): IntegrationProviderItem[];
+    /** The service's own mark for the page after `page`, empty after the last one. */
+    next(json: unknown, headers: Headers, page: string): string;
+    /** Where the first pull starts, for a service whose list has no stated order. Without it the first pull brings the newest page. */
+    start?(now: Date): string;
+  }
+  /** What changed since a position the service keeps. A first pull takes the present position and brings nothing. */
+  | { readonly changes: {
+    request(ctx: CatalogAuthContext, position: string): CatalogHttpRequest;
+    read(json: unknown, ctx: CatalogAuthContext): IntegrationProviderItem[];
+    next(json: unknown): { readonly position: string; readonly more: boolean };
+  } }
+  /** A list that is read whole each time. */
+  | { collect(ctx: CatalogAuthContext, http: CatalogHttp): Promise<IntegrationProviderItem[]> };
 
 export interface CatalogConnectorSpec {
   readonly id: string;
@@ -52,9 +75,18 @@ export interface CatalogConnectorSpec {
   /** A web search service: it has no Feed, and answers the platform's web search when it is the default source. */
   readonly web_search?: CatalogWebSearch;
   identity: CatalogEndpoint<string>;
-  feed: CatalogEndpoint<IntegrationProviderItem[]> | {
-    collect(ctx: CatalogAuthContext, http: CatalogHttp): Promise<IntegrationProviderItem[]>;
-  };
+  /**
+   * The stable id of the account, read from the identity answer and the connection's context the way an OAuth declaration writes it. It is the
+   * service's one statement of it: its OAuth method takes it from here.
+   */
+  readonly account_id?: OAuthIdentityDeclaration["account_id"];
+  /** The part of the identity answer `account_id` is read from, for a service that answers a list. */
+  account_entry?(json: unknown, ctx: CatalogAuthContext): unknown;
+  /** Reads what the feed's address needs beyond the identity answer, into the context. */
+  prepare?(ctx: CatalogAuthContext, http: CatalogHttp): Promise<void>;
+  /** Its identity request takes only a pasted token, so a source shows the account's saved name instead of asking. */
+  readonly identity_needs_token?: true;
+  feed: CatalogFeed;
 }
 
 /** What a service's worker reads of its entry: the catalog's own entry for it, before the setup links its Manifest declares are added. */
@@ -87,6 +119,7 @@ const steps = {
   network: "catalog.error.network",
   rate_limited: "catalog.error.rate-limited",
   configuration: "catalog.error.configuration",
+  stale_history: "catalog.error.stale-position",
 } as const;
 
 export class CatalogLiveError extends Error {
@@ -184,14 +217,16 @@ export function createCatalogHttp(fetchImpl: CatalogFetch, now: () => Date, sign
         if (signal?.aborted || (error as { name?: string } | null)?.name === "AbortError") throw error;
         throw new CatalogLiveError("network", undefined, "Catalog request failed");
       }
-      if (response.status === 401 || response.status === 403) {
-        throw new CatalogLiveError("needs_auth", response.status, "Catalog credentials refused");
-      }
-      if (response.status === 429) {
+      const refusal = await serviceRefusal(response);
+      if (refusal === "rate_limited") {
         const at = now().getTime(), asked = parseRetryAfter(response.headers.get("retry-after"), at);
         const retryAfterAt = new Date(asked !== undefined && asked > at ? asked : at + 60_000).toISOString();
         throw new CatalogLiveError("rate_limited", response.status, "Catalog request rate limited", retryAfterAt);
       }
+      if (refusal === "service_disabled") {
+        throw new CatalogLiveError("configuration", response.status, "Catalog API is not enabled", undefined, "catalog.error.api-disabled");
+      }
+      if (refusal) throw new CatalogLiveError("needs_auth", response.status, "Catalog credentials refused");
       if (!response.ok) {
         throw new CatalogLiveError("provider", response.status, "Catalog request returned a failure status");
       }

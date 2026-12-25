@@ -17,9 +17,9 @@ import {
 import {
   catalogConnectorIds,
   catalogIntegrationManifest,
-  catalogWhoami,
 } from "@molis-ai/molis-work-integration-catalog";
 import { startService, tokenCard } from "./fixtures/integration-plugins.js";
+import { catalogHome } from "./fixtures/catalog-source.js";
 import { feedManifest, FEED_PLUGIN_ID, type FeedUiModel } from "@molis-ai/molis-work-plugin-feed";
 import { renderFeedWorkbench } from "../plugins/native/feed/dist/browser/workbench.js";
 import {
@@ -642,24 +642,13 @@ test("deleting a Feed GitHub source keeps its connection's credential", async ()
   });
 });
 
-test("catalog Slack whoami hits auth.test and appears in Functions only while bound", async () => {
+test("catalog Slack whoami hits auth.test and appears in Functions only while bound", async t => {
   const parsed = parsePluginManifest(catalogIntegrationManifest("slack"));
   assert.equal(parsed.plugin_uuid, "878a410b-41a8-495b-8366-727dc5ad7432");
-  const urls: string[] = [];
-  const result = await catalogWhoami({
-    connectorId: "slack",
-    token: "xoxb-liveTokenABCD",
-    fetchImpl: async (input) => {
-      urls.push(String(input));
-      return new Response(JSON.stringify({ ok: true, user: "molis", team: "Adeptify" }), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      });
-    },
-  });
-  assert.equal(result.ok, true);
-  if (result.ok) assert.equal(result.login, "molis");
-  assert.deepEqual(urls, ["https://slack.com/api/auth.test"]);
+  const home = await catalogHome(t);
+  home.answer(() => Response.json({ ok: true, user: "molis", team: "Adeptify" }));
+  assert.equal((await home.account("slack", "xoxb-liveTokenABCD"))?.account?.login, "molis");
+  assert.deepEqual(home.sent, ["https://slack.com/api/auth.test"]);
   await withIsolatedHome(async (homeDirectory) => {
     assert.equal(agentOptionIds(liveHostJudgmentRuleAuthoringCatalog()).includes("slack.whoami"), false);
     const connection = withConnectorConnections(homeDirectory, store => store.createToken({ serviceId: "slack", displayName: "Slack", token: "xoxb-liveTokenABCD" }));

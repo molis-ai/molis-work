@@ -1,0 +1,305 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { catalogHome, catalogSource, later } from "./fixtures/catalog-source.js";
+
+/** What a service holds: an id and when it last changed. */
+interface Row { id: string; at: number }
+interface Ask { url: URL; path: string; query: URLSearchParams; body: Record<string, unknown> }
+type Listing = {
+  id: string; token?: string; size: number;
+  /** The entries, in the order and page the service's public reference gives for what was asked, and its answer's own way on. */
+  answer(ask: Ask, rows: readonly Row[], page: (mark: string | null | undefined, order: "newest" | "oldest", size: number) => { rows: Row[]; next: string }): unknown;
+};
+
+const iso = (at: number) => new Date(at).toISOString();
+const linked = (body: unknown, url: string, next: string, extra = "") => Response.json(body, next ? { headers: { link: `<${url}>; rel="next"${extra}` } } : {});
+
+const LISTINGS: readonly Listing[] = [
+  { id: "outlook", size: 50, answer({ path, query }, _rows, page) {
+    if (path === "/v1.0/me") return { userPrincipalName: "ada@example.test" };
+    assert.equal(path, "/v1.0/me/mailFolders/inbox/messages", "the inbox, not every folder");
+    const { rows, next } = page(query.get("$skip"), query.get("$orderby") === "receivedDateTime desc" ? "newest" : "oldest", Number(query.get("$top")));
+    return { value: rows.map(row => ({ id: row.id, subject: row.id, receivedDateTime: iso(row.at) })),
+      ...(next ? { "@odata.nextLink": `https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages?$top=50&$skip=${next}` } : {}) };
+  } },
+  { id: "teams", size: 50, answer({ path, query }, _rows, page) {
+    if (path === "/v1.0/me") return { userPrincipalName: "ada@example.test" };
+    const { rows, next } = page(query.get("$skiptoken"), query.get("$orderby") === "lastMessagePreview/createdDateTime desc" ? "newest" : "oldest", Number(query.get("$top")));
+    return { value: rows.map(row => ({ id: row.id, topic: row.id, lastUpdatedDateTime: iso(0), lastMessagePreview: { createdDateTime: iso(row.at) } })),
+      ...(next ? { "@odata.nextLink": `https://graph.microsoft.com/v1.0/me/chats?$skiptoken=${next}` } : {}) };
+  } },
+  { id: "google-drive", size: 50, answer({ path, query }, _rows, page) {
+    if (path === "/drive/v3/about") return { user: { emailAddress: "ada@example.test" } };
+    const { rows, next } = page(query.get("pageToken"), query.get("orderBy") === "modifiedTime desc" ? "newest" : "oldest", Number(query.get("pageSize")));
+    return { files: rows.map(row => ({ id: row.id, name: row.id, modifiedTime: iso(row.at) })), ...(next ? { nextPageToken: next } : {}) };
+  } },
+  { id: "notion", size: 50, answer({ path, body }, _rows, page) {
+    if (path === "/v1/users/me") return { id: "bot", name: "Ada" };
+    const { rows, next } = page(body.start_cursor as string, "newest", body.page_size as number);
+    return { results: rows.map(row => ({ id: row.id, last_edited_time: iso(row.at) })), has_more: !!next, next_cursor: next || null };
+  } },
+  { id: "jira", token: "acme.atlassian.net|ada@example.test|fixture", size: 50, answer({ path, query }, _rows, page) {
+    if (path === "/rest/api/3/myself") return { displayName: "Ada" };
+    assert.match(query.get("fields")!, /\bupdated\b/u, "the new search answers only the fields that are named");
+    const { rows, next } = page(query.get("nextPageToken"), query.get("jql")!.endsWith("ORDER BY updated DESC") ? "newest" : "oldest", Number(query.get("maxResults")));
+    return { issues: rows.map(row => ({ id: row.id, key: row.id, fields: { summary: row.id, updated: iso(row.at) } })), ...(next ? { nextPageToken: next } : {}) };
+  } },
+  { id: "confluence", token: "acme.atlassian.net|ada@example.test|fixture", size: 50, answer({ path, query }, _rows, page) {
+    if (path === "/wiki/rest/api/user/current") return { displayName: "Ada" };
+    const { rows, next } = page(query.get("cursor"), "newest", Number(query.get("limit")));
+    return { results: rows.map(row => ({ id: row.id, title: row.id, ...(query.get("expand") === "version" ? { version: { when: iso(row.at) } } : {}) })),
+      _links: next ? { next: `/rest/api/content/search?cursor=${next}&limit=50` } : {} };
+  } },
+  { id: "hubspot", size: 50, answer({ path, body }, _rows, page) {
+    if (path === "/integrations/v1/me") return { hub_domain: "fixture" };
+    const [sort] = (body.sorts ?? []) as Array<{ propertyName: string; direction: string }>;
+    const { rows, next } = page(body.after as string, sort?.propertyName === "lastmodifieddate" && sort.direction === "DESCENDING" ? "newest" : "oldest", body.limit as number);
+    return { results: rows.map(row => ({ id: row.id, properties: { email: row.id, lastmodifieddate: iso(row.at) } })), ...(next ? { paging: { next: { after: next } } } : {}) };
+  } },
+  { id: "salesforce", token: "https://acme.my.salesforce.com|fixture", size: 200, answer({ path, query }, _rows, page) {
+    if (path === "/services/oauth2/userinfo") return { preferred_username: "ada" };
+    const kept = /^\/services\/data\/v60\.0\/query\/kept-(\d+)$/u.exec(path)?.[1];
+    if (!kept) assert.match(query.get("q")!, /ORDER BY LastModifiedDate DESC$/u);
+    const { rows, next } = page(kept, "newest", 200);
+    return { records: rows.map(row => ({ Id: row.id, Subject: row.id, LastModifiedDate: iso(row.at) })), done: !next, ...(next ? { nextRecordsUrl: `/services/data/v60.0/query/kept-${next}` } : {}) };
+  } },
+  { id: "x", size: 20, answer({ path, query }, _rows, page) {
+    if (path === "/2/users/me") return { data: { id: "7", username: "ada" } };
+    assert.equal(path, "/2/users/7/tweets");
+    const { rows, next } = page(query.get("pagination_token"), "newest", Number(query.get("max_results")));
+    return { data: rows.map(row => ({ id: row.id, text: row.id, created_at: iso(row.at) })), meta: next ? { next_token: next } : {} };
+  } },
+  { id: "linear", size: 50, answer({ body }, _rows, page) {
+    const query = String(body.query);
+    if (query.includes("viewer")) return { data: { viewer: { id: "7", name: "Ada" } } };
+    const mark = /after: "([^"]+)"/u.exec(query)?.[1];
+    // Without `orderBy` the list is in the order the issues were created, not changed.
+    const { rows, next } = page(mark, query.includes("orderBy: updatedAt") ? "newest" : "oldest", 50);
+    return { data: { issues: { nodes: rows.map(row => ({ id: row.id, title: row.id, updatedAt: iso(row.at) })), pageInfo: { hasNextPage: !!next, endCursor: next || null } } } };
+  } },
+  { id: "gitlab", size: 50, answer({ path, query }, _rows, page) {
+    if (path === "/api/v4/user") return { username: "ada" };
+    const { rows, next } = page(query.get("page"), "newest", Number(query.get("per_page")));
+    return linked(rows.map(row => ({ id: row.id, action_name: row.id, created_at: iso(row.at) })), `https://gitlab.com/api/v4/events?page=${next}&per_page=50`, next);
+  } },
+  { id: "stripe", size: 20, answer({ path, query }, all, page) {
+    if (path === "/v1/account") return { id: "acct", display_name: "Ada" };
+    const last = query.get("starting_after");
+    const { rows, next } = page(last && String([...all].sort((a, b) => b.at - a.at).findIndex(row => row.id === last) + 1), "newest", Number(query.get("limit")));
+    return { data: rows.map(row => ({ id: row.id, type: row.id, created: row.at / 1000 })), has_more: !!next };
+  } },
+  { id: "vercel", size: 50, answer({ path, query }, all, page) {
+    if (path === "/v2/user") return { user: { username: "ada" } };
+    const until = query.get("until");
+    const { rows, next } = page(until && String([...all].sort((a, b) => b.at - a.at).findIndex(row => row.at < Number(until))), "newest", Number(query.get("limit")));
+    return { deployments: rows.map(row => ({ uid: row.id, name: row.id, created: row.at })), pagination: { next: next ? rows.at(-1)!.at : null } };
+  } },
+  { id: "sentry", size: 50, answer({ path, query }, _rows, page) {
+    if (path === "/api/0/organizations/") return [{ id: "1", slug: "acme", name: "Acme" }];
+    assert.equal(query.get("sort"), "date");
+    const { rows, next } = page(query.get("cursor"), "newest", Number(query.get("limit")));
+    // Sentry names a next page even after the last one, and says beside it that it is empty.
+    return linked(rows.map(row => ({ id: row.id, title: row.id, lastSeen: iso(row.at) })), `https://sentry.io${path}?cursor=${next || "end"}`, next || "end", `; results="${!!next}"; cursor="${next}"`);
+  } },
+  { id: "huggingface", size: 50, answer({ path, query }, _rows, page) {
+    if (path === "/api/whoami-v2") return { name: "ada" };
+    const { rows, next } = page(query.get("cursor"), query.get("sort") === "lastModified" && query.get("direction") === "-1" ? "newest" : "oldest", Number(query.get("limit")));
+    return linked(rows.map(row => ({ id: row.id, ...(query.get("expand") === "lastModified" ? { lastModified: iso(row.at) } : {}) })), `https://huggingface.co/api/models?cursor=${next}`, next);
+  } },
+  { id: "canva", size: 50, answer({ path, query }, _rows, page) {
+    if (path === "/rest/v1/users/me") return { team_user: { user_id: "7", team_id: "1" } };
+    const { rows, next } = page(query.get("continuation"), query.get("sort_by") === "modified_descending" ? "newest" : "oldest", Number(query.get("limit")));
+    return { items: rows.map(row => ({ id: row.id, title: row.id, updated_at: row.at / 1000 })), ...(next ? { continuation: next } : {}) };
+  } },
+  { id: "clickup", size: 100, answer({ path, query }, all, page) {
+    if (path === "/api/v2/user") return { user: { id: 7, username: "ada" } };
+    if (path === "/api/v2/team") return { teams: [{ id: "9" }] };
+    assert.equal(path, "/api/v2/team/9/task", "the tasks, not the workspaces");
+    const after = Number(query.get("date_updated_gt") ?? 0), kept = all.filter(row => row.at > after).sort((a, b) => b.at - a.at);
+    const from = Number(query.get("page")) * 100;
+    void page;
+    return { tasks: kept.slice(from, from + 100).map(row => ({ id: row.id, name: row.id, date_updated: String(row.at) })), last_page: from + 100 >= kept.length };
+  } },
+  { id: "intercom", size: 50, answer({ path, body }, all) {
+    if (path === "/me") return { email: "ada@example.test" };
+    assert.equal(path, "/conversations/search");
+    const { value } = body.query as { value: number }, { starting_after, per_page } = body.pagination as { starting_after?: string; per_page: number };
+    // The search states no order, so it answers in the least helpful one.
+    const kept = all.filter(row => row.at / 1000 > value).sort((a, b) => a.at - b.at), from = Number(starting_after ?? 0), next = from + per_page;
+    return { conversations: kept.slice(from, next).map(row => ({ id: row.id, source: { subject: row.id }, updated_at: row.at / 1000 })),
+      pages: next < kept.length ? { next: { starting_after: String(next) } } : {} };
+  } },
+];
+
+test("a source of the newest entries brings everything that came in while the person was away, page by page", async t => {
+  const home = await catalogHome(t);
+  for (const listing of LISTINGS) await t.test(listing.id, async () => {
+    const start = Math.floor(Date.now() / 1000) * 1000 - 20 * 60 * 60_000;
+    const add = (prefix: string, count: number, from: number): Row[] => Array.from({ length: count }, (_, index) => ({ id: `${prefix}${index}`, at: from + index * 1_000 }));
+    let rows = add("old", listing.size + 5, start);
+    home.answer((address, init) => {
+      const url = new URL(address);
+      const result = listing.answer({ url, path: url.pathname, query: url.searchParams, body: init.body ? JSON.parse(init.body) as Record<string, unknown> : {} }, rows, (mark, order, size) => {
+        assert.ok(size > 0);
+        const sorted = [...rows].sort((a, b) => order === "newest" ? b.at - a.at : a.at - b.at), from = listing.id === "gitlab" ? (Number(mark ?? 1) - 1) * size : Number(mark ?? 0), next = from + size;
+        return { rows: sorted.slice(from, next), next: next < sorted.length ? String(listing.id === "gitlab" ? next / size + 1 : next) : "" };
+      });
+      return result instanceof Response ? result : Response.json(result);
+    });
+    const source = await home.source(listing.id, listing.token);
+    const brought = (items: ReadonlyArray<{ externalId: string }>, id: string) => items.some(item => item.externalId.endsWith(`-${id}`));
+    const first = await source.pull();
+    assert.ok(brought(first.items, `old${listing.size + 4}`), "the first pull brings the newest entry");
+
+    // More than two pages come in before the next pull.
+    const arrived = add("new", listing.size * 2 + 3, start + 10 * 60 * 60_000);
+    rows = [...rows, ...arrived];
+    const second = await source.pull(later(first.cursor));
+    assert.deepEqual(arrived.filter(row => !brought(second.items, row.id)).map(row => row.id), [], "nothing between the two pulls is lost");
+    assert.ok(second.batches > 1, "each page is stored before the next is read");
+    assert.ok(second.batches <= 4, `and the rest of the history is left alone: ${second.batches}`);
+
+    const third = await source.pull(later(second.cursor));
+    assert.equal(third.batches, 1, "with nothing new one page is enough");
+  });
+});
+
+test("a pull cut short goes on from the page it had reached, and a page the service forgot is found again from the first", async t => {
+  const day = "2026-12-20T00:00:", files = Array.from({ length: 130 }, (_, index) => ({ id: `f${index}`, name: `f${index}`, modifiedTime: iso(Date.parse(`${day}00.000Z`) - index * 60_000) }));
+  let forgets = false;
+  const asked: string[] = [];
+  const source = await catalogSource(t, "google-drive", address => {
+    const url = new URL(address);
+    if (url.pathname.endsWith("/about")) return Response.json({ user: { emailAddress: "ada@example.test" } });
+    const mark = url.searchParams.get("pageToken") ?? "0", from = Number(mark);
+    asked.push(mark);
+    if (forgets && from) return new Response("{}", { status: 400 });
+    return Response.json({ files: files.slice(from, from + 50), nextPageToken: String(from + 50) });
+  });
+  const position = { ...(await source.pull()).cursor as object, since: iso(Date.parse(`${day}00.000Z`) - 110 * 60_000), next_poll_at: iso(0) };
+  asked.length = 0;
+  const one = await source.sync({ cursor: position });
+  assert.ok(one.ok && one.more);
+  // The next batch does not wait for the poll window: it is the same pull.
+  const two = await source.sync({ cursor: one.cursor });
+  assert.ok(two.ok);
+  assert.deepEqual(asked, ["0", "50"]);
+
+  forgets = true;
+  const refused = await source.sync({ cursor: two.cursor });
+  assert.equal(refused.ok, false, "a mark refused at once is an error, not a reason to begin again");
+  asked.length = 0;
+  const resumed = await source.sync({ cursor: { ...two.cursor as object, synced_at: iso(0) } });
+  assert.ok(resumed.ok);
+  assert.deepEqual(asked, ["100", "0"], "after a long break the first page stands in for the forgotten one");
+});
+
+test("OneDrive, Dropbox and Box follow the service's list of changes, and say so when the service no longer keeps the position", async t => {
+  const home = await catalogHome(t);
+  const services = [
+    { id: "onedrive", fresh: "onedrive-new", answer(url: URL) {
+      if (url.pathname === "/v1.0/me") return { displayName: "Ada" };
+      assert.equal(url.pathname, "/v1.0/me/drive/root/delta", "`drive/recent` stopped answering in November 2026");
+      const token = url.searchParams.get("token")!, link = (next: string) => `https://graph.microsoft.com/v1.0/me/drive/root/delta?token=${next}`;
+      if (token === "latest") return { value: [], "@odata.deltaLink": link("p1") };
+      if (token === "p1") return { value: [{ id: "folder", name: "folder", folder: {} }], "@odata.nextLink": link("p1b") };
+      assert.equal(token, "p1b");
+      return { value: [{ id: "new", name: "new.docx", file: {}, lastModifiedDateTime: iso(1) }, { id: "gone", deleted: {} }], "@odata.deltaLink": link("p2") };
+    } },
+    { id: "dropbox", fresh: "dropbox-new", answer(url: URL, body: Record<string, unknown>) {
+      if (url.pathname.endsWith("/get_current_account")) return { email: "ada@example.test" };
+      if (url.pathname.endsWith("/get_latest_cursor")) { assert.deepEqual([body.path, body.recursive], ["", true], "every folder, not the top one"); return { cursor: "p1" }; }
+      assert.ok(url.pathname.endsWith("/list_folder/continue"));
+      return body.cursor === "p1" ? { entries: [{ ".tag": "folder", id: "folder", name: "folder" }], cursor: "p1b", has_more: true }
+        : { entries: [{ ".tag": "file", id: "new", name: "new.docx", server_modified: iso(1) }, { ".tag": "deleted", name: "gone" }], cursor: "p2", has_more: false };
+    } },
+    { id: "box", fresh: "box-new", answer(url: URL) {
+      if (url.pathname === "/2.0/users/me") return { login: "ada@example.test" };
+      assert.equal(url.pathname, "/2.0/events", "every folder, not the top one");
+      const position = url.searchParams.get("stream_position");
+      return position === "now" ? { entries: [], next_stream_position: 11 }
+        : position === "11" ? { entries: [{ source: { type: "file", id: "new", name: "new.docx", modified_at: iso(1) } }, { source: { type: "folder", id: "folder" } }], next_stream_position: 12 }
+          : { entries: [], next_stream_position: 12 };
+    } },
+  ];
+  for (const service of services) await t.test(service.id, async () => {
+    let gone = false;
+    home.answer((address, init) => {
+      const url = new URL(address);
+      const result = service.answer(url, init.body && init.body !== "null" ? JSON.parse(init.body) as Record<string, unknown> : {});
+      return gone && !/me$|account$/u.test(url.pathname) ? new Response("{}", { status: service.id === "dropbox" ? 409 : 410 }) : Response.json(result);
+    });
+    const source = await home.source(service.id);
+    const first = await source.pull();
+    assert.deepEqual(first.items, [], "a first pull starts here, and says nothing of the files already there");
+    const second = await source.pull(later(first.cursor));
+    assert.deepEqual(second.items.map(item => item.externalId), [service.fresh]);
+    gone = true;
+    const lost = await source.sync({ cursor: later(first.cursor) });
+    assert.ok(!lost.ok);
+    assert.equal(lost.failure, "stale_history");
+    gone = false;
+    const rebuilt = await source.sync({ cursor: later(first.cursor), mode: "rebuild_cursor" });
+    assert.ok(rebuilt.ok, "a rebuild takes the present position");
+  });
+});
+
+test("Google says why it refuses: a limit waits, an API that is off is the person's to turn on, and only the rest asks for a new sign-in", async t => {
+  const refusal = (reason: string, details: unknown[] = []) => ({ error: { code: 403, status: "PERMISSION_DENIED", errors: [{ reason, domain: "usageLimits" }], details } });
+  let answer: Response;
+  const home = await catalogHome(t);
+  home.answer(() => answer);
+  for (const service of ["google-drive", "google-calendar"]) {
+    const source = await home.source(service);
+    for (const [body, failure] of [
+      [refusal("userRateLimitExceeded"), "rate_limited"], [refusal("rateLimitExceeded"), "rate_limited"],
+      [refusal("accessNotConfigured"), "configuration"],
+      [refusal("forbidden", [{ "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason: "SERVICE_DISABLED" }]), "configuration"],
+      [refusal("insufficientPermissions"), "needs_auth"], [{}, "needs_auth"],
+    ] as const) {
+      answer = Response.json(body, { status: 403 });
+      const result = await source.sync();
+      assert.ok(!result.ok);
+      assert.equal(result.failure, failure, `${service}: ${JSON.stringify(body)}`);
+      assert.ok(result.action);
+    }
+  }
+  const github = await home.source("hubspot");
+  answer = new Response("{}", { status: 403, headers: { "retry-after": "120" } });
+  const waiting = await github.sync();
+  assert.ok(!waiting.ok);
+  assert.equal(waiting.failure, "rate_limited");
+  assert.ok(waiting.retryAfterAt, "and the time the service named is kept");
+});
+
+test("a source that reads its whole list says what is in it: monday's boards past the first hundred, Zoom's scheduled meetings", async t => {
+  const boards = Array.from({ length: 130 }, (_, index) => ({ id: `b${index}`, name: `b${index}` }));
+  const home = await catalogHome(t);
+  home.answer((_url, init) => {
+    const { query } = JSON.parse(init.body) as { query: string };
+    if (query.includes("me {")) return Response.json({ data: { me: { id: "7", name: "Ada" } } });
+    const from = (Number(/page:\s*(\d+)/u.exec(query)?.[1] ?? 1) - 1) * 100;
+    return Response.json({ data: { boards: boards.slice(from, from + 100) } });
+  });
+  assert.equal((await (await home.source("monday")).pull()).items.length, 130);
+});
+
+test("GitHub's own pace for asking again reaches the source", async t => {
+  const source = await catalogSource(t, "github", url => url.endsWith("/user") ? Response.json({ id: 7, login: "ada" })
+    : Response.json([], { headers: { "x-poll-interval": "300" } }));
+  const result = await source.sync();
+  assert.ok(result.ok, JSON.stringify(result));
+  assert.equal((result.cursor as { poll_interval_seconds: number }).poll_interval_seconds, 300);
+});
+
+test("a page that names itself as the next one ends the pull", async t => {
+  const source = await catalogSource(t, "gitlab", url => url.endsWith("/user") ? Response.json({ username: "ada" })
+    : linked([{ id: "e", action_name: "e", created_at: iso(Date.now()) }], "https://gitlab.com/api/v4/events?page=2", "2"));
+  const first = await source.sync();
+  assert.ok(first.ok);
+  const second = await source.sync({ cursor: later(first.cursor) });
+  assert.ok(second.ok && second.more);
+  const third = await source.sync({ cursor: second.cursor });
+  assert.ok(!third.ok);
+  assert.equal(third.failure, "provider");
+});

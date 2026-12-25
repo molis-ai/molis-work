@@ -44,6 +44,8 @@
     "catalog.fallback.untitled-page": "无标题页面",
     "catalog.fallback.vercel-deployment": "Vercel 部署",
     "catalog.fallback.x-post": "X 帖子",
-    "catalog.fallback.zoom-meeting": "Zoom 会议"
+    "catalog.fallback.zoom-meeting": "Zoom 会议",
+    "catalog.error.stale-position": "服务已经不保留上次读到的位置。重新拉取这个来源，从现在起接着读。",
+    "catalog.error.api-disabled": "在服务的开发者后台为你的应用启用这个 API，然后重试。"
   }
 }

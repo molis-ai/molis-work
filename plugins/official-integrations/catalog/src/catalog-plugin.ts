@@ -5,7 +5,7 @@ import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/servic
 import { pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import { accountFetch, pluginDefinition } from "./account-fetch.js";
 import { CatalogLiveError, createCatalogHttp, type CatalogServiceSpec } from "./http.js";
-import { catalogAccountPresentation, catalogServiceWhoami, createCatalogServiceProvider } from "./provider.js";
+import { catalogAccountPresentation, catalogServiceIdentity, createCatalogServiceProvider } from "./provider.js";
 import type { ServiceActions } from "./service-actions.js";
 
 /** What the selected account's connection adds to a request: its sign-in context, and the site of a service reached per tenant. */
@@ -33,7 +33,7 @@ function catalogAccounts(service: PluginConnectionServiceDeclaration, spec: Cata
       if (!response.ok) return { ok: false as const, failure: "provider", http_status: response.status, message: "Account identity request failed" };
       return { ok: true as const, login: (await response.json() as { login: string }).login };
     }
-    return catalogServiceWhoami(spec, { token: "host-account", authExtras: await authExtras(service, control), fetchImpl: accountFetch(control) });
+    return catalogServiceIdentity(spec, await authExtras(service, control), accountFetch(control));
   }
   return { [service.service_id]: { identity } };
 }
@@ -53,7 +53,8 @@ function catalogWebSearchReaders(spec: CatalogServiceSpec): Record<string, WebSe
           return { ok: true, results: search.read(json).slice(0, limit) };
         } catch (error) {
           if (!(error instanceof CatalogLiveError)) throw error;
-          return { ok: false, kind: error.kind, status: error.status, retryAfterAt: error.retryAfterAt };
+          // A search has no position to lose.
+          return { ok: false, kind: error.kind === "stale_history" ? "provider" : error.kind, status: error.status, retryAfterAt: error.retryAfterAt };
         }
       },
     },
@@ -85,7 +86,7 @@ export function catalogPlugin(manifest: PluginManifest, spec: CatalogServiceSpec
           for (const host of [spec.permission_host, ...(spec.additional_permission_hosts ?? [])]) context.requireGrant(`network:${host}`);
           context.requireGrant(`secret:${connectorId}`);
           return createCatalogServiceProvider(spec, {
-            resolveToken: (_forceRefresh, control) => (binding.has_account && control.account ? "host-account" : null),
+            resolveToken: control => (binding.has_account && control.account ? "host-account" : null),
             fetchForCall: accountFetch,
             resolveAuthExtras: control => authExtras(service, control),
           });

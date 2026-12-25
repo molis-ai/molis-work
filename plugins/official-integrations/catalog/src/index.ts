@@ -236,7 +236,6 @@ export function catalogIntegrationManifest(connectorId: string): PluginManifest 
 export { CATALOG_CONNECTORS, catalogConnectorIds, getCatalogSpec } from "./catalog.js";
 export { officialMethodsFor, OFFICIAL_CONNECTOR_METHODS } from "./methods.js";
 export { CATALOG_OAUTH_METHODS, catalogOAuthMethod } from "./oauth-methods.js";
-export { catalogWhoami, createCatalogProvider, type CatalogWhoamiResult } from "./provider.js";
 export { CatalogLiveError, type CatalogFetch, type CatalogWebResult } from "./http.js";
 export { externalDocumentErrors } from "./document-import.js";
 export type { ExternalDocumentSource } from "./document-import.js";

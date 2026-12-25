@@ -80,6 +80,29 @@ export async function readPages(
   return [...items.values()];
 }
 
+/** One query parameter of the `next` address in an answer's `Link` header (RFC 8288), empty on the last page. */
+export function linkedPage(headers: Headers, parameter: string): string {
+  for (const part of headers.get("link")?.split(/,\s*(?=<)/u) ?? []) {
+    const address = /^<([^>]+)>(?=.*;\s*rel="?next"?)/iu.exec(part)?.[1];
+    // Sentry always names a next page and says beside it whether it holds anything.
+    if (address && !/;\s*results="false"/iu.test(part) && URL.canParse(address)) return new URL(address).searchParams.get(parameter) ?? "";
+  }
+  return "";
+}
+
+/** An address with one more parameter, unless its value is empty. */
+export const withParam = (url: string, name: string, value: string | undefined): string =>
+  value ? `${url}${url.includes("?") ? "&" : "?"}${encodeURIComponent(name)}=${encodeURIComponent(value)}` : url;
+
+/** A service's time in seconds or milliseconds since 1970, as ours. */
+export function unixTime(value: unknown, unit: 1 | 1000): string | undefined {
+  const at = typeof value === "number" || typeof value === "string" && value.trim() ? Number(value) * unit : Number.NaN;
+  return Number.isFinite(at) ? new Date(at).toISOString() : undefined;
+}
+
+/** The usual account id: no prefix, then the first of these places in the identity answer that holds something. */
+export const homeAccount = (...places: `/${string}`[]): NonNullable<CatalogServiceSpec["account_id"]> => [[], places.map(place => `identity:${place}` as const)];
+
 export function get(url: string, headers: Record<string, string>): CatalogHttpRequest {
   return { url, headers };
 }

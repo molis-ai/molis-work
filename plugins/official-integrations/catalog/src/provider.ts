@@ -2,28 +2,18 @@ import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/servic
 import { controlledConnectorFetch } from "@molis-ai/molis-work-plugin-sdk";
 import {
   integrationLiveFailure,
+  type AccountIdentity,
   type IntegrationProviderItem,
   type IntegrationProviderPort,
   type IntegrationProviderSyncResult,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { OAuthValueSource } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { activeUiLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { catalogFallback } from "./fallback-text.js";
-import { getCatalogSpec } from "./catalog.js";
 import {
-  asList, asRecord, CatalogLiveError, createCatalogHttp, nestedText, text, tokenContext,
+  CatalogLiveError, createCatalogHttp, nestedText, text, asRecord, tokenContext,
   type CatalogAuthContext, type CatalogFetch, type CatalogHttp, type CatalogServiceSpec,
 } from "./http.js";
-
-export type CatalogWhoamiResult =
-  | { ok: true; login: string; account_id?: string }
-  | {
-      ok: false;
-      failure: "needs_auth" | "network" | "provider" | "rate_limited" | "configuration";
-      message: string;
-      http_status?: number;
-      /** When the service asked to be retried (HTTP 429 `Retry-After`, or a minute when it did not say). */
-      retryAfterAt?: string;
-    };
 
 function classify(error: unknown, locale: string | null = activeUiLocale()): Extract<IntegrationProviderSyncResult, { ok: false }> {
   if (error instanceof CatalogLiveError) {
@@ -36,166 +26,157 @@ function classify(error: unknown, locale: string | null = activeUiLocale()): Ext
   return integrationLiveFailure("network", "Catalog network failure", { action: catalogFallback("catalog.error.network", undefined, locale) });
 }
 
-function context(token: string, extra?: Record<string, string>, locale?: string): CatalogAuthContext {
-  return { ...tokenContext(token, extra), ...(locale ? { locale } : {}) };
+/** What one source of an account id holds: a place in the identity answer, or a value the sign-in kept. */
+function sourceValue(source: OAuthValueSource, answer: unknown, ctx: CatalogAuthContext): string {
+  if (source.startsWith("identity:/")) return nestedText({ answer }, ["answer", ...source.slice("identity:/".length).split("/")]);
+  if (source.startsWith("context:")) return text(ctx.extra[source.slice("context:".length)]);
+  return source.slice("literal:".length);
+}
+
+/**
+ * The account's stable id as the service declares it. A pasted token has no sign-in to have kept anything, so of the parts after the first only
+ * those the service itself answers count. Without one of them there is no id.
+ */
+function accountId(spec: CatalogServiceSpec, json: unknown, ctx: CatalogAuthContext): string | undefined {
+  if (!spec.account_id) return undefined;
+  const signedIn = ctx.extra.auth_method === "oauth";
+  const answer = spec.account_entry ? spec.account_entry(json, ctx) : json;
+  const parts: string[] = [];
+  for (const [index, sources] of spec.account_id.entries()) {
+    const value = sources.map(source => sourceValue(source, answer, ctx)).find(Boolean) ?? "";
+    if (index > 0 && !signedIn && !sources.some(source => source.startsWith("identity:"))) continue;
+    if (!value && (index > 0 || spec.account_id.length === 1)) return undefined;
+    parts.push(value);
+  }
+  return parts.join(":");
 }
 
 async function readIdentity(
   spec: CatalogServiceSpec,
   ctx: CatalogAuthContext,
   http: CatalogHttp,
-): Promise<string> {
-  const request = await spec.identity.request(ctx);
-  const result = await http.json(request);
-  const label = spec.identity.read(result.json, ctx).trim();
-  if (!label) throw new CatalogLiveError("provider", result.status, "Account response has no identity");
-  const record = asRecord(result.json);
-  const id = text(spec.id === "monday" ? nestedText(record, ["data", "me", "id"]) : undefined, record?.id, record?.sub, record?.user_id, record?.portalId, record?.account_id, record?.accountId, record?.uuid, record?.gotrue_id,
-    nestedText(record, ["team_user", "user_id"]),
-    nestedText(record, ["data", "open_id"]), nestedText(record, ["data", "id"]),
-    nestedText(record, ["data", "gid"]), nestedText(record, ["user", "id"]),
-    nestedText(record, ["user", "permissionId"]), nestedText(record, ["data", "viewer", "id"]),
-    nestedText(record, ["data", "me", "id"]), spec.id === "sentry" ? undefined : asRecord(asList(result.json)[0])?.id);
-  if (id) ctx.extra.account_id = `${text(record?.team_id, nestedText(record, ["data", "me", "account", "id"]), record?.organization_id, nestedText(record, ["app", "id_code"]), nestedText(record, ["team_user", "team_id"]), ctx.extra.workspace_id, ctx.extra.cloud_id, ctx.extra.team_id)}:${id}`;
-  return label;
-}
-
-const MAX_SEEN_IDS = 100;
-
-async function readFeed(
-  spec: CatalogServiceSpec,
-  ctx: CatalogAuthContext,
-  http: CatalogHttp,
-  stopAtIds?: ReadonlySet<string>,
-): Promise<IntegrationProviderItem[]> {
-  if ("collect" in spec.feed) return spec.feed.collect(ctx, http);
-  const request = await spec.feed.request(ctx);
-  const items = new Map<string, IntegrationProviderItem>();
-  const seen = new Set<string>();
-  let url = request.url;
-  while (true) {
-    if (seen.has(url)) throw new CatalogLiveError("provider", undefined, "Catalog pagination returned a repeated URL");
-    seen.add(url);
-    const result = await http.json({ ...request, url });
-    const page = spec.feed.read(result.json, ctx);
-    if (!spec.feed.nextPage) return page;
-    let reachedSeen = false;
-    for (const item of page) {
-      if (stopAtIds?.has(item.externalId)) {
-        reachedSeen = true;
-        continue;
-      }
-      if (!items.has(item.externalId)) items.set(item.externalId, item);
-    }
-    if (reachedSeen) return [...items.values()];
-    const more = spec.feed.nextPage(result.json, result.headers);
-    if (!more) return [...items.values()];
-    const next = new URL(request.url);
-    for (const [key, value] of Object.entries(more)) next.searchParams.set(key, value);
-    url = next.href;
-  }
-}
-
-interface CatalogWhoamiInput {
-  token: string;
-  authExtras?: Record<string, string>;
-  fetchImpl?: CatalogFetch;
-  now?: () => Date;
-}
-
-export async function catalogWhoami(input: CatalogWhoamiInput & { connectorId: string }): Promise<CatalogWhoamiResult> {
-  return catalogServiceWhoami(getCatalogSpec(input.connectorId), input);
+): Promise<{ login: string; account_id?: string }> {
+  const { status, json } = await http.json(await spec.identity.request(ctx));
+  const login = spec.identity.read(json, ctx).trim();
+  if (!login) throw new CatalogLiveError("provider", status, "Account response has no identity");
+  const account_id = accountId(spec, json, ctx);
+  return { login, ...(account_id ? { account_id } : {}) };
 }
 
 /** The account a service's credentials belong to, read the way its catalog entry says. */
-export async function catalogServiceWhoami(spec: CatalogServiceSpec, input: CatalogWhoamiInput): Promise<CatalogWhoamiResult> {
-  const fetchImpl = input.fetchImpl ?? globalThis.fetch?.bind(globalThis);
-  if (!fetchImpl) return { ok: false, failure: "network", message: "Catalog fetch unavailable" };
-  const http = createCatalogHttp(fetchImpl, input.now ?? (() => new Date()));
+export async function catalogServiceIdentity(spec: CatalogServiceSpec, extras: Record<string, string> | undefined, fetchImpl: CatalogFetch): Promise<AccountIdentity> {
   try {
-    const ctx = context(input.token, input.authExtras);
-    const login = await readIdentity(spec, ctx, http);
-    return { ok: true, login, ...(ctx.extra.account_id ? { account_id: ctx.extra.account_id } : {}) };
+    return { ok: true, ...await readIdentity(spec, tokenContext("host-account", { ...extras }), createCatalogHttp(fetchImpl, () => new Date())) };
   } catch (error) {
-    const failure = classify(error);
-    return {
-      ok: false,
-      failure: failure.failure === "stale_history" ? "provider" : failure.failure,
-      message: failure.message,
-      ...(failure.httpStatus != null ? { http_status: failure.httpStatus } : {}),
-      ...(failure.retryAfterAt ? { retryAfterAt: failure.retryAfterAt } : {}),
-    };
+    const { failure, message, httpStatus, retryAfterAt } = classify(error);
+    return { ok: false, failure, message, ...(httpStatus != null ? { http_status: httpStatus } : {}), ...(retryAfterAt ? { retryAfterAt } : {}) };
   }
 }
 
-interface CatalogProviderOptions {
-  token?: string;
-  authExtras?: Record<string, string> | (() => Record<string, string> | undefined);
-  /** Async call-scoped auth extras (e.g. tenant origin from `control.account.describe()` inside ExtensionHost). */
-  resolveAuthExtras?: (control: ConnectorCallControl) => Promise<Record<string, string> | undefined>;
-  resolveToken?: (forceRefresh: boolean, control: ConnectorCallControl) => string | null | undefined | Promise<string | null | undefined>;
-  fetchImpl?: CatalogFetch;
-  /** Call-scoped transport adapter (e.g. ExtensionHost `control.account.request`). */
-  fetchForCall?: (control: ConnectorCallControl) => CatalogFetch;
-  now?: () => Date;
-  locale?: string;
+/** How far a source has read. */
+interface FeedProgress {
+  /** The newest time a finished pull has read. */
+  since?: string;
+  /** Between the pages of one pull: the service's mark for the next page, and the newest time met so far. */
+  page?: string;
+  newest?: string;
+  /** Only a feed of changes: the service's own position. */
+  position?: string;
+  more?: true;
 }
 
-export function createCatalogProvider(opts: CatalogProviderOptions & { connectorId: string }): IntegrationProviderPort {
-  return createCatalogServiceProvider(getCatalogSpec(opts.connectorId), opts);
+/** A page a service refuses sooner than this after it named it was not forgotten, and beginning again would only be refused the same way. */
+const PAGE_KEPT_MS = 60 * 60 * 1_000;
+
+/**
+ * One page of a source, and where the next one goes on. A pull that finds more than a page of new entries reads on batch by batch, each stored
+ * with its position, so a long absence loses nothing and an interruption keeps what was read.
+ */
+async function readBatch(spec: CatalogServiceSpec, ctx: CatalogAuthContext, http: CatalogHttp, progress: FeedProgress, synced_at: string | undefined, now: Date):
+  Promise<{ items: IntegrationProviderItem[]; progress: FeedProgress }> {
+  const { feed } = spec;
+  await spec.prepare?.(ctx, http);
+  if ("collect" in feed) return { items: await feed.collect(ctx, http), progress: {} };
+  if ("changes" in feed) {
+    const position = progress.position ?? "";
+    let json: unknown;
+    try { ({ json } = await http.json(feed.changes.request(ctx, position))); }
+    catch (error) {
+      if (position && error instanceof CatalogLiveError && (error.status === 409 || error.status === 410)) {
+        throw new CatalogLiveError("stale_history", error.status, "Catalog position is no longer kept");
+      }
+      throw error;
+    }
+    const next = feed.changes.next(json);
+    if (!next.position || next.more && next.position === position) throw new CatalogLiveError("provider", undefined, "Catalog answered no usable position");
+    return { items: feed.changes.read(json, ctx), progress: { position: next.position, ...(next.more ? { more: true } : {}) } };
+  }
+
+  const since = progress.since ?? feed.start?.(now);
+  const read = (page: string) => http.json(feed.request(ctx, { page, ...(since ? { since } : {}) }));
+  let page = progress.page ?? "", result: Awaited<ReturnType<typeof read>>;
+  try { result = await read(page); }
+  catch (error) {
+    // A mark kept over a long break may be unknown to the service by now. What was read is stored, and the rest is found again from the first page.
+    if (!page || !(error instanceof CatalogLiveError) || ![400, 404, 410].includes(error.status ?? 0)
+      || now.getTime() - Date.parse(synced_at ?? "") < PAGE_KEPT_MS) throw error;
+    page = "";
+    result = await read(page);
+  }
+  const items = feed.read(result.json, ctx);
+  const times = items.map(entry => Date.parse(entry.occurredAt ?? "")).filter(Number.isFinite);
+  const met = progress.newest ? [Date.parse(progress.newest), ...times] : times;
+  const latest = met.length ? new Date(Math.max(...met)).toISOString() : undefined;
+  const next = feed.next(result.json, result.headers, page);
+  if (next && next === page) throw new CatalogLiveError("provider", undefined, "Catalog pagination returned a repeated page");
+  // Entries without a time cannot say where the last pull ended, so the pages stop there.
+  if (next && since && times.length > 0 && !times.some(time => time < Date.parse(since))) {
+    return { items, progress: { since, page: next, ...(latest ? { newest: latest } : {}), more: true } };
+  }
+  return { items, progress: { since: latest ?? since ?? now.toISOString() } };
+}
+
+interface CatalogProviderOptions {
+  resolveToken(control: ConnectorCallControl): string | null;
+  /** The sign-in context and tenant site of the call's account. */
+  resolveAuthExtras(control: ConnectorCallControl): Promise<Record<string, string> | undefined>;
+  /** Every request goes through the call's own `control.account`: the Host holds, sends and refreshes the credential. */
+  fetchForCall(control: ConnectorCallControl): CatalogFetch;
 }
 
 /** A service's Feed and health, read the way its catalog entry says. */
 export function createCatalogServiceProvider(spec: CatalogServiceSpec, opts: CatalogProviderOptions): IntegrationProviderPort {
-  const resolveToken = async (control: ConnectorCallControl, forceRefresh = false) => opts.token ?? await opts.resolveToken?.(forceRefresh, control) ?? undefined;
-  const defaultFetch = opts.fetchImpl ?? globalThis.fetch?.bind(globalThis);
-  const now = opts.now ?? (() => new Date());
-  const readExtras = async (control: ConnectorCallControl) => {
-    if (opts.resolveAuthExtras) return opts.resolveAuthExtras(control);
-    return typeof opts.authExtras === "function" ? opts.authExtras() : opts.authExtras;
-  };
+  const now = () => new Date();
 
   async function withLiveContext<T>(control: ConnectorCallControl, run: (ctx: CatalogAuthContext, http: CatalogHttp) => Promise<T>): Promise<T> {
     control.current();
-    const token = await resolveToken(control);
+    const token = opts.resolveToken(control);
     await control.beforeEffect(); control.current();
     if (!token) throw new CatalogLiveError("needs_auth", undefined, "Catalog credentials missing", undefined, "catalog.error.connect");
-    const fetchImpl = opts.fetchForCall?.(control) ?? defaultFetch;
-    if (!fetchImpl) throw new CatalogLiveError("provider", undefined, "Catalog fetch unavailable");
-    const http = createCatalogHttp(controlledConnectorFetch(fetchImpl, control), now);
-    const extras = await readExtras(control);
-    try {
-      const result = await run(context(token, extras, opts.locale), http);
-      await control.beforeEffect(); control.current();
-      return result;
-    } catch (error) {
-      await control.beforeEffect(); control.current();
-      if (opts.fetchForCall || extras?.auth_method !== "oauth" || !opts.resolveToken || !(error instanceof CatalogLiveError) || error.kind !== "needs_auth" || error.status === 403) throw error;
-      const renewed = await resolveToken(control, true);
-      if (!renewed) throw error;
-      const result = await run(context(renewed, await readExtras(control), opts.locale), http);
-      await control.beforeEffect(); control.current();
-      return result;
-    }
+    const http = createCatalogHttp(controlledConnectorFetch(opts.fetchForCall(control), control), now);
+    try { return await run({ ...tokenContext(token, { ...await opts.resolveAuthExtras(control) }), locale: activeUiLocale() }, http); }
+    finally { await control.beforeEffect(); control.current(); }
   }
 
-  // Cloudflare verifies pasted tokens and OAuth identities separately at connection time.
-  // A source can check both kinds of account by reading its zones once.
-  async function sourceAccount(control: ConnectorCallControl, ctx: CatalogAuthContext, http: CatalogHttp) {
-    if (spec.id === "cloudflare") return { items: await readFeed(spec, ctx, http), login: (await control.account?.describe())?.display_name };
-    return { login: await readIdentity(spec, ctx, http) };
-  }
+  /** The name the source shows for its account. Some entries read what the feed's address needs (an organization, a user id) from the same answer. */
+  const accountName = async (control: ConnectorCallControl, ctx: CatalogAuthContext, http: CatalogHttp) => spec.identity_needs_token
+    ? (await control.account?.describe())?.display_name : (await readIdentity(spec, ctx, http)).login;
 
   return {
     type: spec.id,
     async health(control) {
       control.current();
       try {
-        const { login } = await withLiveContext(control, (ctx, http) => sourceAccount(control, ctx, http));
+        const login = await withLiveContext(control, async (ctx, http) => {
+          const name = await accountName(control, ctx, http);
+          // The saved name proves nothing: a page of the feed does.
+          if (spec.identity_needs_token) await readBatch(spec, ctx, http, {}, undefined, now());
+          return name;
+        });
         return { ok: true, status: "connected", message: login ? `${spec.title} live as ${login}` : spec.title };
       } catch (error) {
         await control.beforeEffect(); control.current();
-        const failure = classify(error, opts.locale);
+        const failure = classify(error);
         return {
           ok: false,
           status: failure.failure === "needs_auth" ? "needs_auth" : "error",
@@ -207,28 +188,24 @@ export function createCatalogServiceProvider(spec: CatalogServiceSpec, opts: Cat
     async sync({ cursor, mode }, control) {
       control.current();
       if (spec.source_available === false) return integrationLiveFailure("configuration", "Catalog service has no REST feed", {
-        action: catalogFallback("catalog.error.no-feed", { service: spec.title }, opts.locale ?? activeUiLocale()),
+        action: catalogFallback("catalog.error.no-feed", { service: spec.title }, activeUiLocale()),
       });
-      const rebuild = mode === "rebuild_cursor";
-      const previous = rebuild ? null : catalogCursor(cursor, spec.id);
+      const previous = catalogCursor(cursor, spec.id);
       const syncAt = now();
-      if (previous && Date.parse(previous.next_poll_at) > syncAt.getTime()) {
+      if (previous && mode !== "rebuild_cursor" && !previous.more && Date.parse(previous.next_poll_at) > syncAt.getTime()) {
         return { ok: true, mode: "live", items: [], cursor: previous };
       }
-      const isIncrementalFeed = !("collect" in spec.feed) && Boolean(spec.feed.nextPage);
-      const stopAtIds = isIncrementalFeed && previous?.seen_ids?.length ? new Set(previous.seen_ids) : undefined;
+      // Rebuilding drops a mark or position the service no longer takes. What was read stays read.
+      const progress: FeedProgress = mode === "rebuild_cursor" ? { ...(previous?.since ? { since: previous.since } : {}) } : previous ?? {};
       try {
-        const { login, items } = await withLiveContext(control, async (ctx, http) => {
-          const account = await sourceAccount(control, ctx, http);
-          return { login: account.login, items: account.items ?? await readFeed(spec, ctx, http, stopAtIds) };
+        const { login, batch } = await withLiveContext(control, async (ctx, http) => {
+          const name = await accountName(control, ctx, http);
+          return { login: name, batch: await readBatch(spec, ctx, http, progress, previous?.synced_at, syncAt) };
         });
-        const nextSeenIds = isIncrementalFeed
-          ? [...new Set([...items.map(item => item.externalId), ...(previous?.seen_ids ?? [])])].slice(0, MAX_SEEN_IDS)
-          : undefined;
         return {
           ok: true,
           mode: "live",
-          items,
+          items: batch.items,
           cursor: {
             v: 1,
             provider: spec.id,
@@ -237,18 +214,19 @@ export function createCatalogServiceProvider(spec: CatalogServiceSpec, opts: Cat
             poll_interval_seconds: 60,
             next_poll_at: new Date(syncAt.getTime() + 60_000).toISOString(),
             synced_at: syncAt.toISOString(),
-            ...(nextSeenIds?.length ? { seen_ids: nextSeenIds } : {}),
-          },
+            ...batch.progress,
+          } satisfies CatalogCursor,
+          ...(batch.progress.more ? { more: true } : {}),
         };
       } catch (error) {
         await control.beforeEffect(); control.current();
-        return classify(error, opts.locale);
+        return classify(error);
       }
     },
   };
 }
 
-interface CatalogCursor {
+interface CatalogCursor extends FeedProgress {
   v: 1;
   provider: string;
   mode: "live";
@@ -256,23 +234,18 @@ interface CatalogCursor {
   poll_interval_seconds: number;
   next_poll_at: string;
   synced_at: string;
-  /** High-water mark of recently seen immutable event IDs for paginated event feeds (GitLab, Stripe). */
-  seen_ids?: string[];
 }
 
 function catalogCursor(value: unknown, provider: string): CatalogCursor | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const cursor = value as Partial<CatalogCursor>;
+  const cursor = asRecord(value) as Partial<CatalogCursor> | null;
   if (
-    cursor.v !== 1
+    cursor?.v !== 1
     || cursor.provider !== provider
     || cursor.mode !== "live"
     || typeof cursor.next_poll_at !== "string"
     || !Number.isFinite(Date.parse(cursor.next_poll_at))
   ) return null;
-  const seenIds = Array.isArray(cursor.seen_ids)
-    ? cursor.seen_ids.filter((id): id is string => typeof id === "string" && id.length > 0).slice(0, MAX_SEEN_IDS)
-    : undefined;
+  const mark = (name: "since" | "page" | "newest" | "position") => typeof cursor[name] === "string" && cursor[name] ? { [name]: cursor[name] } : {};
   return {
     v: 1,
     provider,
@@ -281,7 +254,8 @@ function catalogCursor(value: unknown, provider: string): CatalogCursor | null {
     poll_interval_seconds: 60,
     next_poll_at: cursor.next_poll_at,
     synced_at: typeof cursor.synced_at === "string" ? cursor.synced_at : cursor.next_poll_at,
-    ...(seenIds?.length ? { seen_ids: seenIds } : {}),
+    ...mark("since"), ...mark("page"), ...mark("newest"), ...mark("position"),
+    ...(cursor.more === true ? { more: true } : {}),
   };
 }
 

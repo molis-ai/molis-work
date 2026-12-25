@@ -30,12 +30,6 @@ export const GMAIL_HISTORY_PAGE_LIMIT = 20;
  */
 const GMAIL_DETAIL_FETCH_LIMIT = 25;
 
-/** Explicit fixture cursor written by the demo path — never a live history id. */
-const GMAIL_FIXTURE_CURSOR = {
-  historyId: "fixture-complete",
-  mode: "fixture",
-} as const;
-
 const MAX_CURSOR_JSON_CHARS = 512;
 const MAX_HISTORY_ID_DIGITS = 20;
 const MAX_PAGE_TOKEN_CHARS = 2048;
@@ -71,7 +65,6 @@ export type GmailLiveCursor = {
 
 type GmailFullSyncReason =
   | "missing"
-  | "fixture"
   | "scope_changed"
   | "listing";
 
@@ -157,15 +150,6 @@ function invalid(
   return { decision: "invalid", reason, message };
 }
 
-
-/** True when the value is the explicit fixture success cursor. */
-function isGmailFixtureCursor(raw: unknown): boolean {
-  if (!isRecord(raw)) return false;
-  return (
-    raw.mode === GMAIL_FIXTURE_CURSOR.mode &&
-    raw.historyId === GMAIL_FIXTURE_CURSOR.historyId
-  );
-}
 
 /** Validate a Google history id string without accepting placeholders. */
 export function isValidGmailHistoryId(value: unknown): value is string {
@@ -313,7 +297,7 @@ export function buildGmailLiveCursor(input: {
 
 /**
  * Parse an unknown persisted connector cursor into a closed sync entry decision.
- * Never throws raw JSON; never treats a fixture cursor as a live history id.
+ * Never throws raw JSON.
  */
 export function decideGmailSyncFromCursor(raw: unknown): GmailSyncEntryDecision {
   // A new Source starts with no cursor (null or an empty object).
@@ -339,10 +323,6 @@ export function decideGmailSyncFromCursor(raw: unknown): GmailSyncEntryDecision 
     }
   } catch {
     return invalid("unsafe", "Gmail cursor could not be measured safely");
-  }
-
-  if (isGmailFixtureCursor(raw)) {
-    return fullSync("fixture");
   }
 
   const historyId = raw.historyId;

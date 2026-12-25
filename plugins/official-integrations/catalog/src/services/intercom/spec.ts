@@ -1,22 +1,30 @@
 import { asRecord, bearer, nestedText, text } from "../../http.js";
 import { catalogFallback } from "../../fallback-text.js";
-import { item, mapList, get, spec } from "../../catalog-entry.js";
+import { item, mapList, get, spec, unixTime, post } from "../../catalog-entry.js";
 
 export default spec("intercom", "Intercom", "crm", { key: "intercom.connection.summary" }, { key: "intercom.connection.inbound" }, {
   token_label: { key: "intercom.connection.token-label" },
   token_placeholder: "dG9r…",
   auth_help: { key: "intercom.connection.auth-help" },
   permission_host: "api.intercom.io",
+  account_id: [["identity:/app/id_code"], ["identity:/id"]],
   identity: {
     request: (ctx) => get("https://api.intercom.io/me", bearer(ctx, { Accept: "application/json", "Intercom-Version": "2.13" })),
     read: (json) => text(asRecord(json)?.email, asRecord(json)?.name),
   },
   feed: {
-    request: (ctx) => get("https://api.intercom.io/conversations?per_page=20", bearer(ctx, { Accept: "application/json", "Intercom-Version": "2.13" })),
+    // Neither the list nor the search says in which order it answers, so each pull asks for what changed since the last one and reads all of it.
+    // The search compares whole seconds.
+    start: now => new Date(Math.floor(now.getTime() / 1000) * 1000 - 86_400_000).toISOString(),
+    request: (ctx, { page, since }) => post("https://api.intercom.io/conversations/search", bearer(ctx, { Accept: "application/json", "Intercom-Version": "2.13" }), {
+      query: { field: "updated_at", operator: ">", value: Math.floor(Date.parse(since ?? "") / 1000) - 1 },
+      pagination: { per_page: 50, ...(page ? { starting_after: page } : {}) },
+    }),
+    next: json => nestedText(asRecord(json), ["pages", "next", "starting_after"]),
     read: (json, ctx) => mapList(asRecord(json)?.conversations, "intercom", (row) => item({
       externalId: `intercom-${text(row.id)}`,
       title: text(nestedText(asRecord(row.source), ["subject"]), nestedText(asRecord(row.source), ["body"])) || catalogFallback("catalog.fallback.intercom-conversation", undefined, ctx.locale),
-      occurredAt: typeof row.updated_at === "number" && Number.isFinite(row.updated_at * 1000) ? new Date(row.updated_at * 1000).toISOString() : text(row.updated_at),
+      occurredAt: unixTime(row.updated_at, 1000),
       kind: "message",
     })),
   },

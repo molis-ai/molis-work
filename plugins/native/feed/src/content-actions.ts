@@ -12,7 +12,7 @@ import { safeExternalHref, t as uiText, tryUiText } from "@molis-ai/molis-work-p
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { FeedApplication } from "./application.js";
 import { FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_PLUGIN_ID, HAND_IN_SOURCES, isHandInSource } from "./constants.js";
-import { categoryForSource, feedDisplayTitle, feedItemBody, feedItemWhole, type FeedHydrate, type ServiceCategoryMap } from "./helpers.js";
+import { categoryForSource, feedDisplayTitle, feedItemBody, feedItemWhole, withAddress, type FeedHydrate, type ServiceCategoryMap } from "./helpers.js";
 import { throwIfCallRefused } from "./out-rules.js";
 import type { FeedSourceRecord } from "./projection.js";
 import { feedAttachmentNames, feedTextLeftOut } from "./projection.js";
@@ -170,7 +170,7 @@ export function createFeedContentHandlers(
       const item = await hydrate(feed.getFeedItem(board, input.subject_id));
       if (item.disposition === "archived") throw new ActionError("actions.subject_unavailable", "Feed material is archived", { text_key: "feed.error.material-archived" });
       return subjectContextPage({
-        subject: { kind: "feed_item", id: item.item_id }, revision: String(item.revision), title: feedDisplayTitle(item), content: [feedItemBody(item), feedTextLeftOut(item), feedAttachmentNames(item)].filter(Boolean).join("\n\n"),
+        subject: { kind: "feed_item", id: item.item_id }, revision: String(item.revision), title: feedDisplayTitle(item), content: withAddress(item, [feedItemBody(item), feedTextLeftOut(item), feedAttachmentNames(item)].filter(Boolean).join("\n\n")),
         ...(item.linked_goal_id ? { attached_to: [{ kind: "goal", id: item.linked_goal_id }] } : {}), open: { surface: FEED_PLUGIN_ID, id: item.item_id },
       }, input, caller);
     }),

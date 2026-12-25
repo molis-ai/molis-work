@@ -254,6 +254,7 @@
     "cognia.draft.saves-unfiled": "未分類に保存",
     "cognia.draft.saved-to": "「{name}」に保存しました",
     "cognia.draft.saved-unfiled": "ライブラリに保存しました",
+    "cognia.draft.uncited-ends-recheck": "保存すると、資料が変わってもこの結論の見直しは案内されなくなります。",
     "cognia.draft.uncited-note": "出典がないため、どの文がどの資料によるものか分かりません。確認してから使ってください。",
     "cognia.edit.put-in": "分野",
     "cognia.edit.placeholder": "ここに書くか、貼り付けてください。Markdown が使え、[[タイトル]] で他の資料にリンクできます。",

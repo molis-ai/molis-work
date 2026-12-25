@@ -7,6 +7,7 @@ import { subjectOfferChoices } from "@molis-ai/molis-work-kernel";
 import { canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { isPresentationValuesReader, presentationFormFields, presentationValuesProblems } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { receiverTitle, resolveActionLibraryWords } from "./action-words.js";
 import { attentionSurfaceEntries } from "./attention-reader.js";
 import { confirmSubjectOffer, prepareSubjectOffers, sameReference, type PreparedSubjectOffer } from "./contextual/contextual-service.js";
 import { withSurfacePlacementCall, type SurfacePlacementCall } from "./placement-actions.js";
@@ -283,8 +284,8 @@ export async function prepareSurfacePlacement(context: SurfaceProjectContext, bo
   const binding = { ...original, revision: call.checkedRevision };
   if (receivers) {
     valid();
-    const choices = receivers.map(receiver => placementChoice({ ...binding, receiver },
-      { project: call.project, name: receiver.action.action.workflow_content!.title }));
+    const words = resolveActionLibraryWords(receivers.map(receiver => receiver.action), { locale: context.transport.locale });
+    const choices = receivers.map(receiver => placementChoice({ ...binding, receiver }, { project: call.project, name: receiverTitle(words, receiver.action) }));
     return { title: uiText.text("common.presentation.hand_off"), description: uiText.text("workbench.placement.original-stays-new-item-records-where-came"), choices };
   }
   const { spaces } = await client.invoke(placementAction("spaces"), {}, placementControl(context, valid));

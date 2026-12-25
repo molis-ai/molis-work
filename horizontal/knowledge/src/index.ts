@@ -575,8 +575,8 @@ export interface KnowledgeLocateDraftInput {
   pieces: Array<{ piece: number; title: string; sections: Array<{ anchor: string; title: string; level: number; summary: string | null }> }>;
 }
 export interface KnowledgeLocateDraft { sections: Array<{ piece: number; anchor: string; reason: string }> }
-/** The project's text model choosing sections with the registered instruction. */
-export type KnowledgeLocator = (input: KnowledgeLocateDraftInput) => Promise<KnowledgeLocateDraft>;
+/** The project's text model choosing sections with the registered instruction. `beforeDispatch` is asked last before anything is sent, and `signal` ends the wait. */
+export type KnowledgeLocator = (input: KnowledgeLocateDraftInput, signal?: AbortSignal, beforeDispatch?: () => Promise<void>) => Promise<KnowledgeLocateDraft>;
 
 const LOCATE_BOUNDARY_HEX_CHARS = 16;
 const codePoints = (text: string) => [...text].length;
@@ -622,7 +622,7 @@ function shownPieces(question: string, trees: readonly KnowledgeOutline[], maxCh
  * likely to hold the answer. Only sections that exist come back, with the line `read` starts from; no body text is sent or returned.
  */
 export async function locateSections(input: { question: string; subjects: readonly ActionSubject[]; max_data_chars?: number }, outline: (subject: ActionSubject) => Promise<KnowledgeOutline>, locator: KnowledgeLocator | null,
-  beforeEffect?: () => Promise<void>): Promise<KnowledgeLocateResponse> {
+  beforeEffect?: () => Promise<void>, signal?: AbortSignal): Promise<KnowledgeLocateResponse> {
   if (!locator) throw new ActionError("actions.model_required", "Section selection requires a text model", { text_key: "common.error.model-required" });
   const subjects = uniqueSubjects(input.subjects);
   if (!subjects.length) throw knowledgeErrors.invalid("Section lookup requires a source", { key: "workbench.knowledge.error.select-material" });
@@ -643,7 +643,7 @@ export async function locateSections(input: { question: string; subjects: readon
     return { sections: [], unread, unsummarized, omitted: 0 };
   }
   const shown = shownPieces(input.question, trees, input.max_data_chars);
-  const draft = shown.pieces.length ? await locator({ question: input.question, pieces: shown.pieces }) : { sections: [] };
+  const draft = shown.pieces.length ? await locator({ question: input.question, pieces: shown.pieces }, signal, beforeEffect) : { sections: [] };
   const sections: KnowledgeLocatedSection[] = [];
   for (const chosen of Array.isArray(draft?.sections) ? draft.sections : []) {
     const piece = shown.pieces.find(item => item.piece === chosen?.piece);

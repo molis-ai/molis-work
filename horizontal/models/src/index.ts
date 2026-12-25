@@ -14,7 +14,7 @@ export {
   REDACTED_CREDENTIAL_MARKER, testConfiguredModel,
 } from "./model-provider-test.js";
 export {
-  configuredModelChoices, configuredRunModel, configuredTranscriptionModels, createModelSecretPort, defaultTextModel,
+  configuredModelChoices, configuredRunModel, configuredTranscriptionModels, createModelSecretPort,
   modelSendBinding, openConfiguredModels, selectConfiguredTextModel, typeSafeAccess, typeSafeSetup,
 } from "./configured-models.js";
 export {

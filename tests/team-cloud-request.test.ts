@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { TEAM_ID_HEADER } from '@molis-ai/molis-work-contracts/platform/storage';
+import { MODEL_FALLBACK_SETTING } from '@molis-ai/molis-work-contracts/services/models';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import { withConnectorConnections } from '@molis-ai/molis-work-service-connectors';
 import { createPagesPlugin, runPagesAi } from '@molis-ai/molis-work-plugin-pages';
@@ -28,6 +29,7 @@ import { handleTeamAiHttp, runTeamAi } from '../apps/local-host/dist/team-ai.js'
 import { castTeamApproval } from '../apps/local-host/dist/team-spaces.js';
 import { handleTeamMemoryHttp } from '../apps/local-host/dist/team-memory-http.js';
 import { accountReplicaHome, accountSpace, prepareAccountReplicaHome, readTeamStatus, TeamAccessRevoked } from '../apps/local-host/dist/team-spaces.js';
+import { keepModelSetting } from './fixtures/model-settings.js';
 import { observed } from './fixtures/observation-block.js';
 
 function useCloud(t: TestContext) {
@@ -156,6 +158,8 @@ test('T5 BYOK uses the initiating account’s configured key and records usage o
   let calls = 0;
   let providerFailure: 'retain' | 'revoke' | undefined;
   let onModelReturn: (() => void | Promise<void>) | undefined;
+  /** The backup each call was given, by the address it would go to. */
+  const backups: (string | undefined)[] = [];
   const waiting = Promise.withResolvers<AbortSignal>();
   const pagesWaiting = Promise.withResolvers<AbortSignal>();
   const unexpectedInference = async () => { throw new Error('unexpected inference path'); };
@@ -164,6 +168,7 @@ test('T5 BYOK uses the initiating account’s configured key and records usage o
     async completeTextResult(input) {
       await input.beforeDispatch?.();
       calls++;
+      backups.push(input.fallback?.[0]?.endpoint);
       assert.equal(input.endpoint, 'https://alice.model.invalid/v1/chat/completions');
       assert.equal(input.model, 'alice-model');
       assert.equal(input.credential_ref, `primary:${actorRef}`);
@@ -461,6 +466,24 @@ test('T5 BYOK uses the initiating account’s configured key and records usage o
     assert.equal(usageRows[0]?.actor.actor_id, 'alice');
     assert.equal(usageRows[0]?.outcome, 'succeeded');
     assert.equal(usageRows[0]?.detail.call_id, `fake-call-${calls}`);
+  });
+  await t.test("what takes the member's default may go on to the backup they confirmed, in team AI and for a plugin; what names a model keeps it", async () => {
+    await setActorModelEnabled(true);
+    onAccessCheck = undefined;
+    access = 'ok';
+    // Later in the member's own order than their default.
+    await configure(actorHome, 'spare');
+    keepModelSetting(actorHome, MODEL_FALLBACK_SETTING, { provider_id: 'spare', model_id: 'spare-model', confirmed_origin: 'https://spare.model.invalid' });
+    const complete = (selection?: { provider_id: string; model_id: string }) => port.complete(pages.manifest.plugin_uuid, { prompt_id: 'pages.writing-assistant', data: material.text }, {
+      origin: { actor_id: 'workbench-local', audience: 'user', principal: { kind: 'human', entry: 'workbench' }, project_id: 'fixture-project', permissions: ['model:invoke'] },
+      signal: new AbortController().signal, beforeDispatch: async () => {}, material_notice_offsets: material.material_notice_offsets, ...(selection ? { selection } : {}),
+    });
+    backups.length = 0;
+    await ask('with-backup');
+    await complete();
+    await complete({ provider_id: 'alice', model_id: 'alice-model' });
+    assert.deepEqual(backups, ['https://spare.model.invalid/v1/chat/completions', 'https://spare.model.invalid/v1/chat/completions', undefined]);
+    keepModelSetting(actorHome, MODEL_FALLBACK_SETTING, {});
   });
   await t.test("with the team's platform credits on, a member's own model is still theirs to name", async () => {
     await setActorModelEnabled(true);

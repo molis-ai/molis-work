@@ -1,11 +1,11 @@
 {
-  "revision": "6121d7575f2bc348ddab6f28c56ad1868adaad11",
-  "generatedAt": "2026-12-25T01:09:51Z",
+  "revision": "0086134836b9e026fe94f9668c2dd5ee97f1ff20",
+  "generatedAt": "2026-12-25T01:17:12Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
     "next": 5,
-    "ready": 4,
+    "ready": 3,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -14,9 +14,9 @@
     "active": [
       "116-3",
       "118-4",
-      "120-3",
       "122-2",
       "124-6",
+      "125-5",
       "134-5"
     ],
     "next": [
@@ -29,8 +29,7 @@
     "ready": [
       "114-1",
       "115-2A",
-      "124-8",
-      "125-5"
+      "124-8"
     ],
     "design": [],
     "check": [],
@@ -7008,20 +7007,18 @@
       "batch": "120",
       "title": "消息、任务和材料能追到对应的回执",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
+      "status": "已合入",
+      "progressText": "已合入",
       "condition": "",
-      "group": "active",
+      "group": "merged",
       "prs": [
         "2193",
         "4007"
       ],
-      "openPrs": [
-        "4007"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#4007 lane/120-3-input-receipt。此前原53-1小件 BL-959 随 #2193 合入 main；对象关联回执主体未做",
+      "who": "",
+      "note": "助理、Coding 的补充回执写明加了哪一步，任务格写来自哪句话，附件写明引用或打开过没有，Goal 页列出处理过它的助理对话；未验桌面版、真机触屏与本人验收",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7434,15 +7431,19 @@
       "batch": "125",
       "title": "日程与提醒整体验收",
       "kind": "验收运维",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "4021"
+      ],
+      "openPrs": [
+        "4021"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#4021 lane/125-5-acceptance",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8232,7 +8233,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 114-1、120-3",
+      "condition": "等 114-1",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -8240,8 +8241,7 @@
       "who": "",
       "note": "",
       "waiting": [
-        "114-1",
-        "120-3"
+        "114-1"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -8636,7 +8636,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 117-2、118-4 等 6 项",
+      "condition": "等 117-2、118-4 等 5 项",
       "group": "personal",
       "prs": [],
       "openPrs": [],
@@ -8647,7 +8647,6 @@
         "117-2",
         "118-4",
         "117-4",
-        "120-3",
         "121-2",
         "122-2"
       ],
@@ -8925,7 +8924,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 120-3、117-5 等 3 项",
+      "condition": "等 117-5、116-4",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -8933,7 +8932,6 @@
       "who": "",
       "note": "",
       "waiting": [
-        "120-3",
         "117-5",
         "116-4"
       ],
@@ -8987,7 +8985,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/6121d7575f2bc348ddab6f28c56ad1868adaad11/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/0086134836b9e026fe94f9668c2dd5ee97f1ff20/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -9460,7 +9458,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、73-B 等 59 项",
+      "condition": "等 57、73-B 等 58 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9510,7 +9508,6 @@
         "119-6",
         "119-7",
         "119-8",
-        "120-3",
         "120-4",
         "120-5",
         "120-6",
@@ -10142,14 +10139,6 @@
     {
       "number": 4019,
       "title": "116-3 · 无痕：这次对话说的不记，也能不用以前的（决定 122）"
-    },
-    {
-      "number": 4020,
-      "title": "main 回绿：样式不再让整页重算，三句英文补单数，两处用例跟上"
-    },
-    {
-      "number": 4021,
-      "title": "125-5 · 日程、待办与提醒整项验收"
     },
     {
       "number": 4023,

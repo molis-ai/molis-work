@@ -18,7 +18,7 @@ import { savedRoundReport } from "./routes-changesets.js";
 import { GOALS_ACTIONS } from "./goals-actions.js";
 import { CODING_PLUGIN_ID } from "./manifest.js";
 import { nextUpdatedAt } from "./store.js";
-import { GIT_ACTIONS, gitAnswers } from "./executor.js";
+import { GIT_ACTIONS, gitAnswers } from "./git-actions.js";
 import { chunkedJsonRoute } from "@molis-ai/molis-work-plugin-sdk";
 
 /** Coding routes for what the next round takes: materials, MCP servers, plans, Characters, and the files, folders and definitions named with @. */

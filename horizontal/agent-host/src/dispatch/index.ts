@@ -1,9 +1,12 @@
 export * from "./part-view.js";
 export * from "./plugin-scene.js";
 export { Dispatches } from "./dispatch.js";
-export type { DispatchConversation, DispatchFacts, DispatchInput, DispatchPermission, DispatchScene, HandedBackNow } from "./port.js";
-export { askedNow } from "./port.js";
-export { partSteps } from "./parts.js";
+export { eachRound, openPart, openThere, replyIn, rolesFor, standingThere, stopThere, takenFor, takenState, type There } from "./hand-over.js";
+export { askedNow, tellsOf } from "./port.js";
+export type { KeepUp, PartKeeper } from "./kept.js";
+export { endHandedOut, type TurnedOffPorts } from "./turned-off.js";
+export type { DispatchConversation, DispatchFacts, DispatchInput, DispatchPermission, DispatchPlace, DispatchScene, DispatchTaken, DispatchTaker, DispatchTakers, HandedBackNow } from "./port.js";
+export { partSteps, theirOwn } from "./parts.js";
 export { handedTo, partReply, questionReceipt, unsupportedFact } from "./returns.js";
-export { catalogueRoles, type DispatchRole } from "./roles.js";
+export { catalogueRoles, type DispatchRole, type RolePlaces } from "./roles.js";
 export { DispatchSlots } from "./slots.js";

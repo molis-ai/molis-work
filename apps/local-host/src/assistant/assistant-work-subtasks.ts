@@ -9,16 +9,16 @@ import { type AssistantControl, type AssistantSendResult, type AssistantSubtaskA
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import type { AssistantOutcomes } from "./assistant-outcomes.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
-import { RUNTIME, sessionRef, type AssistantCaller, type AssistantRoundControl, type AssistantServicePorts, ownerOf, workPartition } from "./assistant-service-shared.js";
+import { type AssistantCaller, type AssistantRoundControl, type AssistantServicePorts, conversationOf, ownerOf, RUNTIME, sessionRef, workPartition } from "./assistant-service-shared.js";
 import { stateOf } from "./assistant-present.js";
 import { assistantFailureWords, assistantErrors, controlRefused, pendingSubtaskReceipt, delegationError } from "./assistant-errors.js";
 import { readWorkbenchText, hostLog } from "@molis-ai/molis-work-host-base";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
-import { conversationOf, type AssistantDelegations } from "./assistant-delegation.js";
+import type { AssistantDelegations } from "./assistant-delegation.js";
 import { assertSubtaskGraph, assertSubtaskRun, assertSubtaskWork, watchSubtaskGraph } from "./assistant-work-control.js";
 import { readTextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { deliverSubagentAnswer, factualQuestion, handedTo, questionInformation, questionReceipt, subagentExecution, unsupportedFact, verifiedAnswer } from "@molis-ai/molis-work-service-agent-host";
-import { executorProviders, type WorkExecutor } from "./assistant-executor.js";
+import { executorProviders, type WorkExecutor } from "../work-executor.js";
 import { identity } from "./assistant-relations.js";
 
 // A lost acknowledgement or a failed refresh must lead back to the original receipt, never another command.
@@ -38,9 +38,10 @@ export class AssistantWorkSubtasks {
   constructor(private readonly store: AssistantStore, private readonly ports: AssistantServicePorts, private readonly actor: string, private readonly link: Links) {}
 
   private async latest(work: StoredWork) {
-    if (work.executor.kind === "plugin") return work.executor.session_id
-      ? (await (await this.link.executorOf(work)).read(work.executor.session_id, 1)).runs.at(-1) : undefined;
-    return work.session_id ? (await (await this.ports.host()).adapter(RUNTIME).readSession(sessionRef(work))).latest_run : undefined;
+    const { executor } = work, there = executor.kind === "plugin" ? executor.runtime_session_id : undefined;
+    // One the person began on that plugin's own page and had not run yet is known by nobody else.
+    if (executor.kind === "plugin" && !there) return executor.session_id ? (await (await this.link.executorOf(work)).read(executor.session_id, 1)).runs.at(-1) : undefined;
+    return there || work.session_id ? (await (await this.ports.host()).adapter(RUNTIME).readSession(there ? { runtime_id: RUNTIME, session_id: there } : sessionRef(work))).latest_run : undefined;
   }
 
   async observe(binding: AssistantSubtaskBinding) {
@@ -112,7 +113,8 @@ export class AssistantWorkSubtasks {
         }
         const graph = await this.observe(binding);
         dispose = graph.dispose;
-        await this.assert(binding, outcome === "stopped" ? "send" : undefined);
+        // One another plugin does can wait after its round, and is stopped then too.
+        await this.assert(binding, outcome === "stopped" && binding.executor.kind === "assistant" ? "send" : undefined);
         const assertCurrent = () => { caller?.assertCurrent(); graph.assertCurrent(); };
         assertCurrent();
         handed = true;

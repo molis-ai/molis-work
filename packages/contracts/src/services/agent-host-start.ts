@@ -159,8 +159,8 @@ export type AgentTextMaterial = MaterialNotices & {
    */
   this_round_only?: true;
   /**
-   * This text says that something could not be read for this round: what goes under the material ids that start with this. What the
-   * conversation was told under them stands as it was, for a failed read is no ending.
+   * This text says that something could not be read for this round: what goes under this material id, all its parts with it. What the
+   * conversation was told under it stands as it was, for a failed read is no ending.
    */
   unread?: string;
   /**
@@ -284,7 +284,7 @@ export function onDemandTextMaterial(material: AgentTextMaterial): AgentTextMate
 /** Said of what could not be read for a round: a failed read is no ending. */
 export const UNREAD_NOW = { unavailable: true, told_before: "stands" } as const;
 
-/** What a round is told instead of something that could not be read for it: what goes under the material ids that start with `under` (`AgentTextMaterial.unread`). */
+/** What a round is told instead of something that could not be read for it: what goes under the material id `under` (`AgentTextMaterial.unread`). */
 export const unreadMaterial = (under: string, title: string): AgentTextMaterial =>
   ({ material_id: `${under}:unread`, title, text: JSON.stringify(UNREAD_NOW), unread: under });
 
@@ -627,6 +627,15 @@ export interface AgentReportRange {
   work_id: string; request_id: string; run_id: string; offset: number; length?: number;
 }
 
+/** What a part is handed: everything of it goes to whoever does it. `requirements`: what the result must satisfy, item by item. */
+export interface AgentHandoutInput {
+  title: string; brief: string; acceptance: string; materials?: Array<{ title: string; text: string }>;
+  requirements?: AgentDelegatedRequirement[];
+}
+
+/** The person's yes to a part going to another plugin: who takes it, in which folder, and whether it holds for this one alone. Made by `permit` and used by the call it was made for. */
+export interface AgentHandoutPermit { readonly role: string; readonly plugin_id: string; readonly workspace_id: string | null; readonly once: boolean }
+
 export interface AgentDelegation {
   /** Its parts take requirements item by item and a place on the work line (`start`); absent, the tool does not offer them. */
   readonly itemized?: true;
@@ -636,13 +645,19 @@ export interface AgentDelegation {
    * `for_event`: the event on the work line it is done for; `track`: it becomes an event of its own (specs/work-line §5). Neither: it belongs to no event.
    * `requirements`: what the result must satisfy, item by item; they are hung on the sub-task's own object and the person can go through them (specs/proactive-assistant §7.3.1).
    */
-  start(input: { title: string; brief: string; acceptance: string; materials?: Array<{ title: string; text: string }>; role?: string; for_event?: { kind: string; id: string }; track?: true; requirements?: AgentDelegatedRequirement[] }, signal?: AbortSignal): Promise<AgentDelegatedWork>;
+  start(input: AgentHandoutInput & { role?: string; permit?: AgentHandoutPermit; for_event?: { kind: string; id: string }; track?: true }, signal?: AbortSignal): Promise<AgentDelegatedWork>;
   /** The delegated works (all or selected). An explicit wait ends on the first return, queue, pause, question or review. */
   status(input: { work_ids?: string[]; wait_ms?: number }, signal?: AbortSignal): Promise<AgentDelegatedWork[]>;
   /** One page of a terminal report from a person's accepted request in this work's own child. */
   readReport?(range: AgentReportRange, signal?: AbortSignal): Promise<{ text: string; next: number | null }>;
   /** Tell a delegated work what to fix or add (its next round); bounded per work. */
-  follow_up(workId: string, text: string, signal?: AbortSignal): Promise<AgentDelegatedWork>;
+  follow_up(workId: string, text: string, signal?: AbortSignal, permit?: AgentHandoutPermit): Promise<AgentDelegatedWork>;
+  /**
+   * Whether this part may go where its role works. Undefined for one that is done here, which needs nobody's yes. For another plugin's, what the
+   * person lets for good, else what they say now: the round waits for them. Asked before anything is written, so a round stopped meanwhile left
+   * nothing half done. It is given all that `start` is, so the person reads what goes. `folder`: the one the person named, when they did. With `work_id`, a part that is asked to do more.
+   */
+  permit?(input: AgentHandoutInput & { role: string; folder?: string } | { work_id: string; text: string }, signal?: AbortSignal): Promise<AgentHandoutPermit | undefined>;
   stop(workId: string, signal?: AbortSignal): Promise<AgentDelegatedWork>;
 }
 
@@ -836,6 +851,11 @@ interface AgentStartInputFields extends MaterialNotices {
   /** The supplements waiting in this session that the round takes (agent-inputs); none when absent, unless the session says `auto`. */ queued?: import("./agent-inputs.js").AgentQueuedInputs;
   /** The session's name as the person sees it, for the project's list of work under way. */
   session_title?: string;
+  /**
+   * The plugin's own id of what this conversation is on its page, where that is not the session's: what the platform tells the person of the conversation
+   * opens it there (`open.id` of a notification). It means nothing else to the platform, names nothing of another plugin's and lets nobody at anything.
+   */
+  session_item?: string;
   /** Selected child roots; the Host must independently verify every directory grant. */
   subagent_workspaces?: AgentSubagentWorkspace[];
   /**

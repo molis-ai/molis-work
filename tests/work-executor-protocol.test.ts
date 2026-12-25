@@ -56,7 +56,7 @@ test("PG-036 an executor publishes every role once: half a set or a role twice i
 });
 
 test("SLIM-20-L1m a work executor chooses its modes, session window and number of answers", () => {
-  const modes = Array.from({ length: 21 }, (_, i) => ({ id: `mode${i}`, title: "long mode ".repeat(20) }));
+  const modes = Array.from({ length: 21 }, (_, i) => ({ id: `mode${i}`, title: "long mode ".repeat(20), role_id: "builder" }));
   const workspaces = Array.from({ length: 201 }, (_, i) => ({ workspace_id: `w${i}`, name: "shared", path: "/project" }));
   const state = { modes, default_mode: "mode0", images: false, workspaces };
   assert.deepEqual(assertActionInput(WORK_EXECUTOR_PROTOCOL.state.output_schema, state), state);

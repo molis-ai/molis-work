@@ -25,7 +25,7 @@ import { childCopy, childMaterialPaste, childNativeFiles } from "./native-files.
 import { childContext, childNavigation } from "./navigation.js";
 import { childModal } from "./over-frame.js";
 import { childPackageInstall } from "./package-install.js";
-import { childToolbarActions } from "./parent-shell.js";
+import { childToolbarActions, surfaceOf } from "./parent-shell.js";
 import { childIntake, childNew, childMaterialsPicker, childSkillPicks, childWorkspaces } from "./pickers.js";
 import { createSvgIcon, safeBridgeKey } from "./port-rpc.js";
 import { childProjectReview } from "./review-permission.js";
@@ -261,7 +261,7 @@ function createChildHost(ctx: {
     terminal, messages: childMessages(port), transfer: childTransfer(port, scope),
     invokeAction: <Output = unknown>(reference: ActionReference, input: unknown) => call<Output>(route("/api/host/plugin-page-actions"), { body: { reference, input }, scope }),
     actionAvailability: (reference: ActionReference) => call<import("@molis-ai/molis-work-contracts/platform/actions").ActionAvailability>(route("/api/host/plugin-page-actions"), { body: { mode: "availability", reference }, scope }),
-    surfaceFor: (kind: string) => config.subjectSurfaces[kind] ?? null, subjectKinds: () => Object.keys(config.subjectSurfaces),
+    surfaceFor: (kind: string) => surfaceOf(kind, config), subjectKinds: () => Object.keys(config.subjectSurfaces),
     pluginTitle: (surface: string) => config.pluginTitles?.[surface], pluginId: config.pluginId, pluginRoute: (path: string) => route(pluginRouteBase(config.pluginId) + path),
     projectId: () => config.projectId, projectTitle: () => config.projectTitle, route, headers: call.headers,
     readRefusal: (status: number, code: unknown) => status === 403 && String(code).startsWith("actions.") ? uiText.text(code === "actions.plugin_disabled" ? "common.child.project-has-turned-plugin-off-so-can-t" : "common.child.don-t-have-permission-read-so-can-t") : "",

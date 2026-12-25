@@ -5,7 +5,8 @@ import { ARTIFACT_REFERENCE_SCHEMA } from "../modules/artifacts.js";
 import { MODEL_PROVIDER_REASONS } from "./models.js";
 import { MAX_TIMER_MS } from "../platform/timer.js";
 import { MCP_WAIT_PROPERTIES } from "../platform/mcp-connection.js";
-import { AGENT_ACTIVITY_KINDS, AGENT_USAGE_UNAVAILABLE_CODES, type AgentWriteCheckResult, type AgentCommandOutput, type AgentCommandOutputRef, type AgentEvidenceCheck, type AgentEvidenceCheckRequest, type AgentRunControl, type AgentRunHandle, type AgentRunView, type AgentSessionStatus, type AgentSessionView } from "./agent-host-run-view.js";
+import { WORK_EXECUTOR_SESSION_STATES } from "../platform/work-schedule-types.js";
+import { AGENT_ACTIVITY_KINDS, AGENT_USAGE_UNAVAILABLE_CODES, type AgentWriteCheckResult, type AgentCommandOutput, type AgentCommandOutputRef, type AgentEvidenceCheck, type AgentEvidenceCheckRequest, type AgentKeptAnswerControl, type AgentRunControl, type AgentRunHandle, type AgentRunView, type AgentSessionList, type AgentSessionStatus, type AgentSessionView } from "./agent-host-run-view.js";
 import { AGENT_QUESTION_UNAVAILABLE_CODES } from "./agent-interaction.js";
 import type { ActionDefinition, ActionView } from "../platform/actions.js";
 import { inputSchemaFor, type FlatUnion } from "../platform/action-types-meta.js";
@@ -84,6 +85,7 @@ const runControl = { oneOf: [
     text: { type: "string" }, answers: { type: "array", items: { type: "object", required: ["question"], properties: {
       question: { type: "integer", minimum: 0 }, indexes: { type: "array", items: { type: "integer", minimum: 0 } }, other: { type: "string" }, value: questionValue } } } } },
   { type: "object", required: ["kind"], properties: { kind: { const: "stop" }, reply_only: { const: true } } },
+  { type: "object", required: ["kind", "pending_id"], properties: { kind: { const: "take-up" }, pending_id: entryId } },
 ] } as const;
 /**
  * A session and its rounds as a plugin reads and starts them (R8 batch 3, §9.3): the top level of each view listed in full. A nested
@@ -148,7 +150,7 @@ const frozenOutput = shape(["role_id", "execution", "model_id", "prompts", "skil
   directory: object, call_id: string,
   prompts: list(shape(["prompt_id", "hash", "layer"], { prompt_id: string, owner_id: string, hash: string, layer: { enum: ["base", "role", "project", "task"] }, user_revision: number })),
   skills: list(shape(["ref", "origin", "name", "tools", "named"], { ref: object, runtime_ref: shape(["id", "revision"], { id: string, revision: number }), origin: { enum: ["own", "catalog"] }, name: string, tools: strings, named: { type: "boolean" } })),
-  auto_skills: { const: false }, one_call: { const: true }, reply_locale: { type: "string", pattern: LOCALE_TAG.source },
+  auto_skills: { const: false }, one_call: { const: true }, caller_tells: strings, reply_locale: { type: "string", pattern: LOCALE_TAG.source },
   instructions: shape(["trusted", "files"], { trusted: { type: "boolean" }, files: list(shape(["path", "chars", "truncated", "sha256"], { path: string, chars: number, truncated: { type: "boolean" }, sha256: string })) }),
   code_intelligence: shape(["languages"], { problem: string, languages: list(shape(["language", "command", "state"], { language: string, command: string,
     state: { enum: ["ready", "missing"] }, source: { enum: ["this_machine", "tools"] } })) }),
@@ -401,6 +403,14 @@ export const agentHostCapabilities = {
       output_schema: { type: "array", items: sessionStatusOutput },
       input_schema: inputSchemaFor<[runtimeId: string, sessionIds: string[]]>()({ type: "array", minItems: 2, maxItems: 2, items: [runtimeId, { type: "array", items: entryId }], additionalItems: false }) },
   } as ActionDefinition<[runtimeId: string, sessionIds: string[]], Array<AgentSessionStatus | { session_id: string; error: string }>>,
+  /** The caller's own conversations, for a page that lists them. */
+  listSessions: {
+    capability_id: "agent.sessions.list", operation: "query",
+    action: { title: "List the caller's sessions", description: "List the calling plugin's own conversations in this project: title, where each stands, and when it last changed. One that cannot be read is listed with the reason.", kind: "query", effect: "read", ...pluginOnly,
+      output_schema: { type: "object", required: ["sessions"], properties: { incomplete: { const: true }, sessions: { type: "array", items: { type: "object", required: ["session_id", "title", "state", "changed_at"], properties: {
+        session_id: string, title: string, state: { anyOf: [{ type: "null" }, { enum: [...WORK_EXECUTOR_SESSION_STATES] }] }, error: string, changed_at: string, archived: { const: true } } } } } },
+      input_schema: inputSchemaFor<[runtimeId: string]>()({ type: "array", minItems: 1, maxItems: 1, items: [runtimeId], additionalItems: false }) },
+  } as ActionDefinition<[runtimeId: string], AgentSessionList>,
   /** The project's board: its conversations under way; with a probe, which overlap a round about to start. */
   readProjectBoard: {
     capability_id: "agent.project-board.read", operation: "query",
@@ -536,9 +546,9 @@ export const agentHostCapabilities = {
   } as ActionDefinition<[session: AgentSessionRef, run: AgentRunRef, since: string | null, timeoutMs: number], { version: string; view: AgentRunView }>,
   controlRun: {
     capability_id: "agent.run.control", operation: "command",
-    action: { title: "Control an agent turn", description: "Pause, resume, stop or cancel a turn in the caller's own session, change the model for subsequent work or answer a pending question.", kind: "operation", effect: "local_write", ...pluginOnly,
-      input_schema: inputSchemaFor<[session: AgentSessionRef, run: AgentRunRef, control: AgentRunControl]>()({ type: "array", minItems: 3, maxItems: 3, items: [sessionRef, runRef, runControl], additionalItems: false }) },
-  } as ActionDefinition<[session: AgentSessionRef, run: AgentRunRef, control: AgentRunControl], void>,
+    action: { title: "Control an agent turn", description: "Pause, resume, stop or cancel a turn in the caller's own session, change the model for subsequent work, answer a pending question, or have an answer that was kept taken up by the next turn.", kind: "operation", effect: "local_write", ...pluginOnly,
+      input_schema: inputSchemaFor<[session: AgentSessionRef, run: AgentRunRef, control: AgentRunControl | AgentKeptAnswerControl]>()({ type: "array", minItems: 3, maxItems: 3, items: [sessionRef, runRef, runControl], additionalItems: false }) },
+  } as ActionDefinition<[session: AgentSessionRef, run: AgentRunRef, control: AgentRunControl | AgentKeptAnswerControl], void>,
   /**
    * Read what one command this Run executed produced.
    *

@@ -113,6 +113,7 @@ export function freezeRunStart(input: { request: AgentStartRequest; role: NonNul
     skills: (role.skills ?? []).map(({ body: _body, ...skill }) => structuredClone(skill)),
     ...(request.auto_skills === false ? { auto_skills: false as const } : {}),
     ...(role.one_call ? { one_call: true as const } : {}),
+    ...(role.caller_tells ? { caller_tells: [...role.caller_tells] } : {}),
     ...(role.reply_locale ? { reply_locale: role.reply_locale } : {}),
     ...(request.action_tools === undefined ? {} : { action_tools: structuredClone(request.action_tools) }),
     ...(role.action_gateway ? { action_gateway: true as const } : {}),

@@ -767,6 +767,7 @@ for (const scenario of ["live", "shared", "worktree"] as const) test(`child orig
     assert.equal(finished.questions.length, 0);
     assert.ok(finished.messages.some(turn => turn.kind === "assistant" && turn.text === "The child recorded 45 minutes."));
     assert.ok(!finished.messages.some(turn => turn.text.includes("This answers the question you asked")), "recovery protocol text is not a person's chat turn");
+    assert.deepEqual(finished.messages.filter(turn => turn.steer?.key?.startsWith("answer.")).map(turn => [turn.kind, turn.text]), parked ? [["user", "45"]] : [], "what the person answered is");
     await f.reopen();
     assert.deepEqual(await port().checkRequest!(parent.ref, child.subagent_id, answer.request_id, owner.actor_id), accepted);
     if (resumed?.state === "applied") {

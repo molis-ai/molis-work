@@ -104,6 +104,18 @@ async function ownedReferences(read: ReferenceReader | undefined, owner: { proje
   return { answers: owned, refused: refused.sort((a, b) => a.question - b.question) };
 }
 
+/**
+ * A prompt that hands a round the answer to a question whose own round had ended (`answer.<question>` is its key and its id, which no supplement's
+ * are): what the person answered, null where they did not. Undefined for any other prompt. The runtime words it as a heading over one line of data.
+ */
+export function takenUpAnswer({ key, steerId, text }: { readonly key?: string; readonly steerId?: string; readonly text: string }): string | null | undefined {
+  if (key === undefined || key !== steerId || !key.startsWith("answer.")) return undefined;
+  let answer: unknown;
+  try { ({ answer } = JSON.parse(text.slice(text.lastIndexOf("\n") + 1)) as { answer?: unknown }); } catch { return null; }
+  const words = answeredWords(JSON.stringify(answer));
+  return words && !words.answered_by_parent ? words.answers.map(({ values }) => values.join("\n")).join("\n") : null;
+}
+
 /** Keep only the person's words and chosen labels from the SDK receipt. The diagnostic excerpt may end mid-JSON. */
 export function answeredWords(receipt: string) {
   let parsed: { kind?: unknown; value?: unknown; picked?: unknown; answeredBy?: { kind?: unknown } } | null;

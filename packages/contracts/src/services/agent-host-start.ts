@@ -504,10 +504,10 @@ interface AgentFrozenStartFields {
   skills: AgentFrozenSkill[];
   /** The person asked for this round without Skills of the model's own choosing. */
   auto_skills?: false;
-  /** One call of its plugin's owned the round (`services.agents.run`): it could not wait past that call, and nothing goes on from it by itself. */
+  /** The round answers one call of its plugin's (`services.agents`, a role that only reads or reports) and is all of it: nothing goes on from it by itself, and it is no conversation the person opens. */
   one_call?: true;
   /**
-   * The platform took this round's work for the plugin (`agent.conversation.takes_work`), and whoever handed it over tells the person these things
+   * The platform has the plugin's conversation do this work (`agent.conversation.takes_work`, `services.agents`), and whoever asked for it tells the person these things
    * of it itself, and of what goes on from it (`continued_from`: that round has it from this one); the platform tells the rest. Absent on every other round.
    */
   caller_tells?: import("../platform/work-schedule-types.js").WorkExecutorTelling[];
@@ -815,7 +815,7 @@ export interface AgentFrozenRole {
    * switches; a round that may not operate only looks. Asked again before each look and act: false once the person took the permission back.
    */
   side_panel?: () => boolean;
-  /** The round belongs to one call of its plugin's (`frozen.one_call`). */
+  /** The round answers one call of its plugin's (`frozen.one_call`). */
   one_call?: true;
   /** Trusted Host composition only: `frozen.caller_tells`. */
   caller_tells?: import("../platform/work-schedule-types.js").WorkExecutorTelling[];

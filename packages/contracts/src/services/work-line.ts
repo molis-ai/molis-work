@@ -15,6 +15,24 @@ export const WORK_LINE_ASKING: ReadonlySet<StateRingState> = /* @__PURE__ */ new
 export const WORK_LINE_FAILED: ReadonlySet<StateRingState> = /* @__PURE__ */ new Set(["failed", "blocked", "unavailable", "quarantined"]);
 export const WORK_LINE_TO_CHECK: ReadonlySet<StateRingState> = /* @__PURE__ */ new Set(["verify", "conflict", "partial", "disconnected"]);
 
+type Told = Pick<BackgroundTaskRow, "subject" | "waiting" | "state" | "carried_in"> & { readonly commands: readonly unknown[] };
+const oneKey = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
+const asksPerson = (task: Pick<Told, "waiting" | "state">) => task.waiting || WORK_LINE_ASKING.has(task.state);
+
+/**
+ * What a plugin does for whoever handed it over is told once: by the row that says it is `carried_in` an object of that plugin's. While that row stands, the
+ * object's own row and what it has under way are left out, but for what the row does not say: something it is not known to ask yet, and a command of the
+ * object's own that can be stopped. Every reader of a whole table runs this; a part read of one source is put into the table as it came first.
+ */
+export function toldOnce<Task extends Told, Event extends Pick<WorkLineEvent, "subject" | "wing" | "line_state" | "needs_attention">>({ tasks, events }: { readonly tasks: readonly Task[]; readonly events: readonly Event[] }): { tasks: Task[]; events: Event[] } {
+  const by = new Map(tasks.flatMap(task => task.carried_in && oneKey(task.carried_in) !== oneKey(task.subject) ? [[oneKey(task.carried_in), task] as const] : []));
+  if (!by.size) return { tasks: [...tasks], events: [...events] };
+  const said = (subject: ActionSubject, asks: boolean, own: boolean) => { const teller = by.get(oneKey(subject)); return teller !== undefined && (asks ? asksPerson(teller) : !own); };
+  const kept = tasks.filter(task => !said(task.subject, asksPerson(task), task.commands.length > 0)), apart = new Set(kept.map(task => oneKey(task.subject)));
+  return { tasks: kept, events: events.filter(event => event.wing === "done" || apart.has(oneKey(event.subject))
+    || !said(event.subject, event.needs_attention || event.line_state !== undefined && WORK_LINE_ASKING.has(event.line_state), false)) };
+}
+
 /** Task rows indexed by the exact object they serve, including tasks reported by a different provider. */
 export function workLineTasksBySubject(table: BackgroundTasksReadResult): Map<string, BackgroundTaskRow[]> {
   const bySubject = new Map<string, BackgroundTaskRow[]>();
@@ -124,7 +142,8 @@ export interface WorkPathInput {
  * them and since when, the day it is due, then the order they gave their matters. Nothing here weighs which matter is more important. The page
  * runs it on what it has already read and the service for the Assistant, so both say the same.
  */
-export function workPathOf({ events, tasks, mainline, itemOf, completes, putOffs, now, dayOf }: WorkPathInput): WorkPath {
+export function workPathOf({ mainline, itemOf, completes, putOffs, now, dayOf, ...line }: WorkPathInput): WorkPath {
+  const { events, tasks } = toldOnce(line);
   const keyOf = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]), today = dayOf(now);
   const asking = (task: BackgroundTaskRow) => task.waiting || WORK_LINE_ASKING.has(task.state), wrong = (state?: StateRingState) => !!state && (WORK_LINE_FAILED.has(state) || WORK_LINE_TO_CHECK.has(state));
   const underWay = (task: BackgroundTaskRow) => WORK_LINE_UNDER_WAY_STATES.includes(task.state);
@@ -136,7 +155,7 @@ export function workPathOf({ events, tasks, mainline, itemOf, completes, putOffs
     const key = keyOf(subject);
     if (seen.has(key)) return;
     const asks = behind.filter(asking), failed = behind.find(task => wrong(task.state)), running = behind.find(task => !asking(task) && underWay(task)), at = event?.scheduled_at;
-    const item = [subject, ...behind.flatMap(task => [task.subject, ...task.serves])].map(itemOf).find(id => id !== undefined);
+    const item = [subject, ...behind.flatMap(task => [task.subject, ...task.serves, ...(task.carried_in ? [task.carried_in] : [])])].map(itemOf).find(id => id !== undefined);
     const step: WorkPathStep = { key, subject, title, ...(item === undefined ? {} : { item_id: item }), ...(event ? { event } : {}), asks };
     const first = asks[0], day = at === undefined ? undefined : dayOf(at), todo = completes.has(subject.kind);
     const reason: WorkPathReason | undefined = first ? { code: "asked", who: first.executor.label, since: first.updated_at }

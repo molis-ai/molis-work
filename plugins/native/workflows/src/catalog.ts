@@ -4,12 +4,13 @@ import {
   isArtifactCompareAction, isArtifactLinkSubjectsAction, isArtifactPreviewAction, isArtifactReferrersAction, isIrreversible, isSubjectReader, JUDGMENT_SLOTS_OUTPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE,
   type ActionSchema, type ActionView, type EffectClass, type ExactActionReference,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { assistantHandedActions } from "@molis-ai/molis-work-contracts/services/assistant-handed";
+import { characterRefKey, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
+import type { PluginAgentRole } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { executorHandedActions } from "@molis-ai/molis-work-contracts/services/executor-handed";
 import { PRESENTATION_OVERVIEW_OUTPUT_TYPE } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { refusalReason, WORKFLOWS_PLUGIN_ID } from "./errors.js";
-import { isStepValue, namesOnly, type AbilityStep, type ValueType } from "./shape.js";
+import { isStepValue, namesOnly, type AbilityStep, type AiStep, type ValueType } from "./shape.js";
 
 /** What a workflow can be made of, read from the caller's own action directory: what a plugin opens to workflows is here, whoever made it. */
 
@@ -122,8 +123,8 @@ export const ownerOf = (view: Pick<ActionView, "provider">): string => view.prov
  * judgment (a judge step names those), opening a page, a listing the platform itself reads (search, files, the composer's menu), Workflows' own
  * actions, and a deletion (the person's decision of 2026-12-21).
  */
-/** Reached by an AI step that works with tools, never picked by itself. */
-const HANDS_WORK_OVER: readonly string[] = [...Object.values(assistantHandedActions), ...Object.values(executorHandedActions)].map(action => action.capability_id);
+/** What another plugin hands work on the project's files over with, never picked by itself: an AI step that works with tools has the platform do that. */
+const HANDS_WORK_OVER: readonly string[] = Object.values(executorHandedActions).map(action => action.capability_id);
 export function isAbility(view: ActionView): boolean {
   const { action } = view;
   return action.audiences.includes("workflow") && action.kind !== "judgment" && action.kind !== "navigation" && action.effect !== "destructive"
@@ -196,6 +197,21 @@ export function judgeRulesOf(directory: readonly ActionView[]): JudgeRule[] {
       ...(availability.available ? {} : { reason: refusalReason(availability, "workflows.ready.rule-unavailable") }) }];
   });
 }
+
+/** Whom an AI step can be given to, by how it is done: writing is lent a role's way of working, work is done by whoever takes it (`services.agents.roles`). */
+export type StepRoles = Readonly<Record<AiStep["how"], readonly PluginAgentRole[]>>;
+/** The roles whose way of working can be lent: the project's, those its plugins bring, and the person's own that are not in it. */
+export function lent({ members, plugin_roles, originals }: CharacterRoleCatalog): PluginAgentRole[] {
+  const here = new Set(members.map(({ role }) => role.current.original.character_id));
+  return [...members.map(({ role, title, availability }) => ({ role: { kind: "project" as const, member_id: role.current.member_id }, title, available: availability.available })),
+    ...plugin_roles.map(({ ref, title, plugin_title, availability }) => ({ role: ref, title, plugin: plugin_title, available: availability.available })),
+    ...originals.filter(({ ref }) => !here.has(ref.character_id)).map(({ ref, title, availability }) => ({ role: ref, title, available: availability.available }))];
+}
+/** Whether the role a step was given can still be given it. */
+export const offers = (roles: StepRoles, { how, role }: AiStep): boolean => {
+  const ref = role?.ref;
+  return !ref || ref.kind === "assistant" || roles[how].some(one => one.available && one.role.kind !== "assistant" && characterRefKey(one.role) === characterRefKey(ref));
+};
 
 export type StepGap =
   | { readonly why: "gone" | "account" | "off"; readonly reason?: string }

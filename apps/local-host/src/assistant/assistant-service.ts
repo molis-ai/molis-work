@@ -34,8 +34,7 @@ import { reaskMaterial, AssistantRoundMaterials, assertRoleMaterials } from "./a
 import { checkMaterialEdition, readComposerMaterials, AssistantMaterialAccess } from "./assistant-attachments.js";
 import { assertSameWorkItem, eventServes, lineEventsFor, verifyWorkItem, workItemIdOf } from "./assistant-line-actions.js";
 import { AssistantReportRounds, REPORT_SURFACE } from "./assistant-task-reports.js";
-import { AssistantHandedWorks } from "./assistant-handed.js";
-import type { HostedPorts } from "./assistant-hosted.js";
+import type { HostedPlacePorts, HostedPorts } from "./assistant-hosted.js";
 import { AssistantScheduledWorks } from "./assistant-scheduled.js";
 import { recoveryView, stateOf } from "./assistant-present.js";
 import { TO_CONTROL } from "../work-executor.js";
@@ -101,8 +100,8 @@ export class AssistantService {
   readonly followUps: AssistantFollowUps<StoredWork>;
   /** Conversations opened when a time a plugin keeps came (`assistant.scheduled.run`). */
   readonly scheduled: AssistantScheduledWorks;
-  /** Conversations a plugin handed a piece of the person's work to (`assistant.handed.run`). */
-  readonly handed: AssistantHandedWorks;
+  /** What a conversation needs that a plugin has a piece of its work done in (`hostedPlace`). */
+  readonly hosted: HostedPlacePorts;
   /** Reading a work, running its rounds, what the person decides, what a round is given, memory, usage and notices (each its own collaborator). */
   readonly reads: AssistantWorkReads;
   readonly dispatcher: AssistantDispatch;
@@ -129,7 +128,7 @@ export class AssistantService {
     ({ continuations: this.continuations, jobs: this.jobs, offers: this.offers, followUps: this.followUps, delegations: this.delegations,
       materialAccess: this.materialAccess, reads: this.reads, handoff: this.handoff, dispatcher: this.dispatcher, outcomes: this.outcomes,
       workSubtasks: this.workSubtasks, materials: this.materials, memory: this.memory, usage: this.usage, notices: this.notices,
-      sdkSubtasks: this.sdkSubtasks, subtaskReports: this.subtaskReports, reports: this.reports, scheduled: this.scheduled, handed: this.handed } = wired);
+      sdkSubtasks: this.sdkSubtasks, subtaskReports: this.subtaskReports, reports: this.reports, scheduled: this.scheduled, hosted: this.hosted } = wired);
   }
 
   list(): Promise<AssistantWork[]> { return listWorkViews(this.store.list(this.actorId), this.ports, this.reads, this.notices); }
@@ -396,14 +395,14 @@ function wireAssistantCollaborators(
   const sdkReturn: AssistantSdkSubtasks["returnGuard"] = (...args) => service.sdkSubtasks.returnGuard(...args);
   const continuations: AssistantContinuations = new AssistantContinuations({ store, actorId, sdkReturn,
     delegation: (work, run, phase) => delegations.phase(work, run, phase),
-    queued: id => delegations.slots.waiting(id), waitsForTurn: work => delegations.waitsForTurn(work),
+    queued: id => delegations.slots.waiting(id), waitsForTurn: work => delegations.waitsForTurn(work), partsUnderWay: (work, rounds) => delegations.underWay(work, rounds),
     unconfirmed: id => !delegations.slots.waiting(id) && !delegations.slots.reserved(id),
     host: () => ports.host(),
     ...(ports.onProgress ? { onProgress: ports.onProgress } : {}),
     notify: (work, text, key) => void store.notices.raise("stuck", workPartition(work), { work_id: work.work_id, text }, key),
     handedBack: (...args) => delegations.handedBack(...args),
     start: (work, from, current) => hostStarted(() => service.dispatcher.dispatch(work, "event" in from ? from.event.results.join("\n") : from.wait.reason, [], null, undefined, "host", current, undefined, undefined,
-      "event" in from ? { byHost: true, event: from.event } : { byHost: true, resume_wait: from.wait.background_subtasks ? "subtask-update" : "explicit", continued_from: from.continued_from })),
+      { byHost: true, ...(from.rounds.length ? { goes_on_from: from.rounds } : {}), ...("event" in from ? { event: from.event } : { resume_wait: from.wait.background_subtasks ? "subtask-update" : "explicit", continued_from: from.continued_from }) })),
     changed: async (work, alive) => { const current = store.get(actorId, work.work_id), state = await service.reads.stateSafely(current); if (alive() && store.get(actorId, work.work_id).revision === current.revision) service.notices.notice(current, state); void delegations.roundEnded(current).catch(() => undefined); } });
   const jobs = new AssistantJobs({ store, actorId, host: () => ports.host(), actions: async work => (await ports.authority(work)).actions?.(RUNTIME) });
   const offers = new AssistantOffers({ store, actorId, now, ...(ports.timeZone ? { timeZone: ports.timeZone } : {}), ...(ports.scopeActions ? { personActions: ports.scopeActions } : {}),
@@ -499,15 +498,15 @@ function wireAssistantCollaborators(
     )).flat()),
   });
   const hosted: HostedPorts = { actorId, store, projectTitle: async id => ports.projectTitle?.(id),
-    state: work => reads.stateSafely(work),
+    state: work => reads.stateSafely(work), goesOnFromParts: (...args) => continuations.fromParts(...args),
     round: async (work, run_id) => (await ports.host()).adapter(RUNTIME).read({ ...sessionRef(work), run_id }),
     start: (work, text, materials, context, intent, caller) => hostStarted(() => dispatcher.dispatch(work, text, materials, context, undefined, "host", undefined, caller.beforeStart, caller.assertBeforeStart, intent)) };
-  const scheduled = new AssistantScheduledWorks(hosted);
-  const handed = new AssistantHandedWorks({ ...hosted,
+  const scheduled = new AssistantScheduledWorks(hosted), forPlugins: HostedPlacePorts = { ...hosted,
     asRole: (work, role, assertCurrent) => role ? chooseCharacter(store, actorId, ports.characters, work, role.kind === "assistant" ? null : role, assertCurrent)
       : ports.resolveRole ? defaultCharacter(store, actorId, ports.resolveRole, work, assertCurrent) : Promise.resolve(work),
-    stop: async work => { await service.control(work.work_id, { kind: "stop" }); } });
-  return { continuations, jobs, offers, followUps, delegations, materialAccess, reads, handoff, dispatcher, outcomes, workSubtasks, materials, memory, usage, notices, sdkSubtasks, subtaskReports, reports, scheduled, handed };
+    handedOut: work => delegations.handedOut(work), worksFor: (...args) => delegations.worksFor(...args), hold: (work, control) => delegations.hold(work, control), waitedFor: work => continuations.waiting(work),
+    stop: work => controlAssistantWork(work, { kind: "stop" }, { ...w.controlPorts(), alone: true }) };
+  return { continuations, jobs, offers, followUps, delegations, materialAccess, reads, handoff, dispatcher, outcomes, workSubtasks, materials, memory, usage, notices, sdkSubtasks, subtaskReports, reports, scheduled, hosted: forPlugins };
 }
 
 interface SendDeps {

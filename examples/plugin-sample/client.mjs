@@ -1,4 +1,5 @@
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { mountConversations } from "./conversations.mjs";
 
 function abortError(signal) {
   return signal?.reason ?? Object.assign(new Error("The operation was aborted"), { name: "AbortError" });
@@ -20,7 +21,7 @@ function raceWithSignal(promise, signal) {
 
 export default function mount(host) {
   const page = host.root;
-  page.style.overflow = "auto";
+  Object.assign(page.style, { overflow: "auto", boxSizing: "border-box", padding: "24px max(24px, calc((100% - 760px) / 2))" });
   if (host.mount?.surface === "detail") return mountDetail(host, page);
   mountList(host, page, host.mount?.surface === "checklist");
 }
@@ -38,6 +39,7 @@ function mountList(host, page, checklist) {
   const message = document.createElement("p");
   message.setAttribute("role", "status");
   page.append(list, message);
+  if (!checklist) mountConversations(host, page.appendChild(document.createElement("section")));
   const filter = page.querySelector("[data-pending]");
   let selected, request = 0;
 

@@ -1,5 +1,5 @@
 import { type ExactRef, type Runtime, isTerminalEventType, type TerminalRunState, type BackgroundTask, type HeldWait, type SubagentHandle, type WaitCondition } from "@prologue/sdk";
-import type { AgentConversationBoardPort, AgentBoardCell, AgentCollaborationCondition, AgentCollaborationControl, AgentCollaborationPort, AgentCollaborationSessionView, AgentCollaborationWait, AgentContinuationView, AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { waitingRounds, type AgentConversationBoardPort, type AgentBoardCell, type AgentCollaborationCondition, type AgentCollaborationControl, type AgentCollaborationPort, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentContinuationView, type AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import { projectPeerNotice } from "./prologue-recovery.js";
@@ -749,6 +749,8 @@ interface WaitSessions {
   title(sessionId: string): Promise<string>;
   projectTitle(boardId: string, sessionId: string): Promise<string | undefined>;
   lastStarted: AgentCollaborationPort["lastStarted"];
+  /** The round that handed out the part a step of this session's board stands for, or last called it back. */
+  handedBy(sessionId: string, node: string): Promise<string | undefined>;
   /** Something the session waits for is being given up, now. */
   givenUp(sessionId: string, at: string): Promise<void>;
 }
@@ -906,8 +908,10 @@ const waitView = async (runtime: Runtime, sessions: WaitSessions, wait: StepWait
     const note = observationNote(condition, seen);
     conditions.push({ kind: condition.kind, ...named, last: { status: seen.status, at: iso(seen.atMs), ...(note ? { note } : {}), ...(seen.checkerError ? { checker_error: seen.checkerError.code } : {}) } });
   }
-  const round = waitingRound(runtime, wait), background = onSubtasks(wait);
-  return { wait_id: wait.ref.id, session_id: wait.session.id, ...(background ? { background_subtasks: returnedChildren(runtime, wait), ...(onlyStopped(runtime, wait) ? { background_stopped: true as const } : {}) } : {}), ...(round ? { run_id: round } : {}), taskboard_id: wait.scope.board, node_id: wait.scope.node,
+  // The Host arms its wait for parts anew as they come back: who was on the step then may be a round that handed out none of them.
+  const handed = onParts(wait) ? [...new Set(await Promise.all(wait.on.flatMap(one => one.kind === "node" ? [sessions.handedBy(wait.session.id, one.node)] : [])))].filter(run => run !== undefined) : [];
+  const waited = waitingRound(runtime, wait), round = waited === undefined || handed.length && !handed.includes(waited) ? handed[0] : waited, background = onSubtasks(wait);
+  return { wait_id: wait.ref.id, session_id: wait.session.id, ...(background ? { background_subtasks: returnedChildren(runtime, wait), ...(onlyStopped(runtime, wait) ? { background_stopped: true as const } : {}) } : {}), ...(round ? { run_id: round } : {}), for_rounds: handed.length ? handed : round ? [round] : [], taskboard_id: wait.scope.board, node_id: wait.scope.node,
     by: wait.by, reason: wait.reason, mode: wait.mode, until: wait.until, on_failure: wait.onFailure, ...(wait.deadlineMs === undefined ? {} : { deadline_at: iso(wait.deadlineMs) }), conditions, state: wait.state,
     ...(wait.continued ? { continued: true as const } : {}), created_at: iso(wait.createdAtMs), ...(wait.settledAtMs === undefined ? {} : { settled_at: iso(wait.settledAtMs) }),
     ...(wait.note === undefined ? {} : { note: wait.note }) };
@@ -979,6 +983,8 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions, st
     for (const id of ids) if (await inProject(project, id)) out.push(await sessionView(id, waitId));
     return out;
   };
+  /** `waitingRounds`; of the one wait of that id, where one is named. */
+  const waitedFor = async (sessionId: string, waitId?: string): Promise<string[]> => waitingRounds(await sessionView(sessionId, waitId));
   const owned = async (project: string, waitId: string) => {
     const wait = runtime.waits.get(waitId);
     if (!wait || !isStepWait(wait) || !(await inProject(project, wait.session.id))) throw agentErrors.collaboration_unknown("Wait belongs to another project", { key: "common.error.invalid" });
@@ -1018,7 +1024,7 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions, st
   };
   return {
     collaboration,
-    due, kinds,
+    due, kinds, waitedFor,
     background: {
       async read(project: string, sessionId?: string, allowSession?: (sessionId: string) => Promise<boolean> | boolean): Promise<AgentBackgroundTask[]> {
         if (sessionId && allowSession && !(await allowSession(sessionId))) return [];

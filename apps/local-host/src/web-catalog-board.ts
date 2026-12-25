@@ -54,7 +54,7 @@ export async function handleComponentBoardHttp(request: IncomingMessage, respons
   // The 语言与文字 section (specs/font-and-skin-system/a-section-contract.md §8.2), drawn in the page's language. Switching reloads the board with `?lang=`.
   const environmentSection = (locale: WebLocale) => inLocale(locale, () => parts.renderEnvironmentSection(parts.renderEnvironmentSpecimen(locale), locale));
   const page = url.pathname === "/__ui/catalog"
-    ? () => inLocale(resolved, () => parts.renderMolisWorkPrimitiveCatalog(t, resolved, () => environmentSection(resolved), currentAppearance, t.text("workbench.composer.next-boundary"), boardPage,
+    ? () => inLocale(resolved, () => parts.renderMolisWorkPrimitiveCatalog(t, resolved, () => environmentSection(resolved), currentAppearance, t.text("common.conversation.input.next-boundary"), boardPage,
       id => builtinIntegrationDeclarations().connectionService(id)?.markUri, pagePluginDirectory(),
       new Set(PREINSTALLED_LIST.filter(({ manifest }) => manifest.presentation?.objects.length).map(entry => entry.plugin_uuid))))
     : url.pathname === "/__ui/catalog/bar"

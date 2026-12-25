@@ -2,13 +2,13 @@ import { agentPrompt, declarationsOf, bodiesOf } from "./fixtures/agent-prompts.
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import test, { type TestContext } from "node:test";
-import { ensureSystemAgentService, partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
+import { partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginAgentClient, PluginAgentRunInput, PluginAgentRunResult, PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentHostCapabilities, isTerminalAgentPhase, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { PluginAgentClient, PluginAgentStartInput, PluginAgentWork, PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openTestHome } from "./fixtures/test-home.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
+import { until } from "./fixtures/prologue-reviewed-tool.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { asideReply } from "./fixtures/background-calls.js";
 import { grantPartitionFixture } from "./fixtures/home-runtime.js";
@@ -18,32 +18,29 @@ const run: ActionDefinition = { capability_id: "awaited-agent.run", operation: "
   title: "Run", description: "Run a declared role", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [grant, "storage:private"], subject_kinds: [], scheduling: "concurrent",
   input_schema: { type: "object" }, output_schema: { type: "object" },
 } };
-const serial = { ...run, capability_id: "awaited-agent.serial", action: { ...run.action, scheduling: undefined } };
-const denied = { ...run, capability_id: "awaited-agent.undeclared", action: { ...run.action, permissions: ["storage:private"] } };
-const query = { ...run, capability_id: "awaited-agent.query", operation: "query" as const, action: { ...run.action, kind: "query" as const } };
-const input: PluginAgentRunInput = { role_id: "reader", title: "Read supplied context", task: "Return the supplied result." };
+/** Reads how the work stands, and keeps what it said once it is done. */
+const collect: ActionDefinition = { ...run, capability_id: "awaited-agent.collect", action: { ...run.action, permissions: ["storage:private"] } };
+const input: PluginAgentStartInput = { request_id: "first", role: "reader", title: "Read supplied context", task: "Return the supplied result." };
 
 type ModelRequest = { messages: { content: string | { text?: string }[] }[]; tools?: { name: string }[] };
 
-async function fixture(t: TestContext, hold = false, interaction: "input" | "review" | undefined = undefined, reply?: (body: ModelRequest, turn: number) => Response) {
+async function fixture(t: TestContext, hold = false, reply?: (body: ModelRequest, turn: number) => Response) {
   const contexts = new Map<string, PluginStartContext>();
   let borrowed: PluginAgentClient | undefined;
   const definition: PluginDefinition = { manifest: { prompts: declarationsOf([agentPrompt("reader", "Return only a concise answer from the supplied task.", { layer: "role" })]), plugin_uuid: id, name: "Awaited Agent",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [grant, "storage:private"].map(permission => ({ permission, reason: "Run the declared role and store its answer" })),
-    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [run, serial, denied, query],
-    agent: { roles: [{ role_id: "reader", name: "Reader", prompts: ["reader"], ...(interaction === "review"
-      ? { execution: "text-edit", host_tools: ["write"] } : interaction === "input"
-      ? { execution: "operate", host_tools: ["ask-user"] } : { execution: "read-only", host_tools: [] }) }] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [run, collect],
+    agent: { roles: [{ role_id: "reader", name: "Reader", prompts: ["reader"], execution: "read-only", host_tools: [] }] },
     databases: { partition: { version: 1, read_permission: "storage:private", write_permission: "storage:private", schema: "CREATE TABLE awaited_agent_results (text TEXT NOT NULL);" } } },
     prompt_bodies: bodiesOf([agentPrompt("reader", "Return only a concise answer from the supplied task.", { layer: "role" })]),
     async start(value) {
       contexts.set(value.project_id!, value);
-      return { actions: [run, serial, denied, query].map(action => ({ ...action, async handle(_caller, given) {
-        const result = await (borrowed ?? value.services!.agents!).run(given as PluginAgentRunInput);
-        if (result.phase === "completed") await value.services!.database!.transaction(tx => tx.run("INSERT INTO awaited_agent_results VALUES (?)", [result.text]));
-        return result;
-      } })) };
+      return { actions: [{ ...run, handle: async (_caller, given) => (borrowed ?? value.services!.agents!).start(given as PluginAgentStartInput) }, { ...collect, async handle(_caller, given) {
+        const work = await value.services!.agents!.read((given as { id: string }).id);
+        if (work.state === "succeeded") await value.services!.database!.transaction(tx => tx.run("INSERT INTO awaited_agent_results VALUES (?)", [work.reply]));
+        return work;
+      } }] };
     },
   };
   const f = await openTestHome(t, { host: { pluginFixtures: { project: [definition] } } });
@@ -60,9 +57,7 @@ async function fixture(t: TestContext, hold = false, interaction: "input" | "rev
     }
     if (response.destroyed) return;
     response.writeHead(200, { "content-type": "text/event-stream" });
-    const result = !aside && reply ? reply(JSON.parse(body), requests) : interaction === "input" && !aside && requests === 1
-      ? cogniaScriptedResponse({ name: "ask-user", input: { why: "确认安排", questions: [{ id: "when", prompt: "什么时候开会", options: [{ label: "今天" }, { label: "明天" }] }] } })
-      : cogniaModelResponse(aside ?? "Owned plugin result");
+    const result = !aside && reply ? reply(JSON.parse(body), requests) : cogniaModelResponse(aside ?? "Owned plugin result");
     response.end(await result.text());
   });
   await new Promise<void>(resolve => model.listen(0, "127.0.0.1", resolve));
@@ -83,106 +78,47 @@ async function fixture(t: TestContext, hold = false, interaction: "input" | "rev
       try { return Number((db.prepare("SELECT COUNT(*) AS n FROM awaited_agent_results").get() as { n: number } | undefined)?.n); }
       finally { db.close(); }
     },
-    invoke: (given = input, action = run, changes: Partial<ActionCallContext> = {}) => client.invoke({ ...caller, ...changes }, { ...action, provider_id: id }, given) as Promise<PluginAgentRunResult>,
+    start: async (given: Partial<PluginAgentStartInput> = {}, changes: Partial<ActionCallContext> = {}) => (await client.invoke({ ...caller, ...changes }, { ...run, provider_id: id }, { ...input, ...given }) as { id: string }).id,
+    collect: (work: string) => client.invoke(caller, { ...collect, provider_id: id }, { id: work }) as Promise<PluginAgentWork>,
+    over: async (work: string) => { let at: PluginAgentWork | undefined; await until(async () => (at = await client.invoke(caller, { ...collect, provider_id: id }, { id: work }) as PluginAgentWork).state !== "running"); return at!; },
   };
 }
 
-test("SYS-15-A1: public plugin Agent uses its actual installation and the Home runtime, then persists its completed result", { timeout: 60_000 }, async t => {
-  const f = await fixture(t), result = await f.invoke();
-  assert.equal(result.phase, "completed");
-  assert.equal(result.text, "Owned plugin result"); assert.equal(f.count(), 1); assert.equal(f.requests(), 1);
-  // Reading a session is the owning plugin's own action (R8 batch 3): the plugin reads back the session its Agent ran in.
-  const session = await f.context.services!.actions!.invoke(agentHostCapabilities.readSession, [result.session]);
-  assert.deepEqual(session.owner, { project_id: f.project.project_id, plugin_id: id, install_id: f.installation().install_id, actor_id: LOCAL_PERSON_ACTOR_ID });
-  assert.equal(session.latest_run?.phase, "completed");
-  // D-30: the plugin's own clock has no platform ceiling; an hour-long one is taken and its answer kept.
-  const next = await f.invoke({ ...input, timeout_ms: 3_600_000 });
-  assert.equal(next.phase, "completed"); assert.equal(next.text, "Owned plugin result"); assert.equal(f.count(), 2);
+test("SYS-15-A1: the call that asked has answered, and may be cancelled; the plugin takes what came of it up in a later call and keeps it", { timeout: 60_000 }, async t => {
+  const f = await fixture(t, true), asking = new AbortController(), work = await f.start({}, { signal: asking.signal });
+  await f.started;
+  asking.abort(new Error("The page was closed"));
+  assert.deepEqual(await f.collect(work), { state: "running", reply: null, open: null });
+  assert.equal(f.count(), 0);
+  f.release();
+  assert.deepEqual(await f.over(work), { state: "succeeded", reply: "Owned plugin result", open: null });
+  assert.deepEqual([f.count(), f.requests()], [1, 1]);
 });
 
-test("SYS-15-A2: outside, serial, read-only, undeclared and revoked calls cannot start an Agent", { timeout: 60_000 }, async t => {
-  const f = await fixture(t);
-  await assert.rejects(f.context.services!.agents!.run(input), { code: "actions.forbidden" });
-  for (const action of [serial, query, denied]) await assert.rejects(f.invoke(input, action), { code: "actions.forbidden" });
-  await assert.rejects(f.invoke({ ...input, role_id: "another-plugin-role" }), { code: "actions.forbidden" });
-  await assert.rejects(f.invoke(input, run, { permissions: ["storage:private"] }), { code: "actions.forbidden" });
-  assert.equal(f.requests(), 0); assert.equal(f.count(), 0);
-});
-
-test("SYS-15-A2: a different project's Runtime action cannot borrow the captured Agent service", { timeout: 60_000 }, async t => {
+test("SYS-15-A2: nothing starts outside a call of the plugin's, without its permission, or through the service of another project", { timeout: 60_000 }, async t => {
   const a = await fixture(t), b = await fixture(t);
+  await assert.rejects(a.context.services!.agents!.start(input), { code: "actions.forbidden" });
+  await assert.rejects(a.start({}, { permissions: ["storage:private"] }), { code: "actions.forbidden" });
   b.borrow(a.context.services!.agents!);
-  await assert.rejects(b.invoke(), { code: "actions.forbidden" });
+  await assert.rejects(b.start(), { code: "actions.forbidden" });
   assert.equal(a.requests() + b.requests(), 0); assert.equal(a.count() + b.count(), 0);
 });
 
-for (const reason of ["cancel", "stop", "timeout"] as const) {
-  test(`SYS-15-A3: ${reason} cancels the actual model request and cannot persist a late answer`, { timeout: 60_000 }, async t => {
-    const f = await fixture(t, true), controller = new AbortController();
-    const pending = f.invoke({ ...input, ...(reason === "timeout" ? { timeout_ms: 1500 } : {}) }, run, { signal: controller.signal });
-    const refused = assert.rejects(pending, { cancel: { message: "Original action cancelled" }, stop: { code: "actions.plugin_unavailable" }, timeout: { code: "actions.timeout" } }[reason]);
-    await f.started;
-    if (reason === "cancel") controller.abort(new Error("Original action cancelled"));
-    if (reason === "stop") await f.platform.runtime.stop(f.installation().install_id);
-    await refused; await f.disconnected;
-    f.release();
-    await new Promise<void>(resolve => setImmediate(resolve));
-    assert.equal(f.count(), 0); assert.equal(f.requests(), 1);
-  });
-}
-
-
-function whenRunEnds(f: Awaited<ReturnType<typeof fixture>>, { session, run }: PluginAgentRunResult) {
-  const ended = Promise.withResolvers<AgentRunView>();
-  const adapter = ensureSystemAgentService(f.host, f.home).agentHost.adapter(session.runtime_id);
-  const stop = adapter.observe(run, view => { if (isTerminalAgentPhase(view.phase)) ended.resolve(view); });
-  return ended.promise.finally(stop);
-}
-
-test("SYS-15-A3: the owning plugin can answer and finish the same waiting run", { timeout: 60_000 }, async t => {
-  const f = await fixture(t, false, "input");
-  const result = await f.invoke(), client = f.context.services!.actions!;
-  assert.equal(result.phase, "awaiting-input");
+test("SYS-15-A3: C-09 the plugin's activation ends, by nobody closing its project: the model request goes with it and no late answer is kept", { timeout: 60_000 }, async t => {
+  const f = await fixture(t, true), work = await f.start();
+  await f.started;
+  await f.platform.runtime.stop(f.installation().install_id);
+  await f.disconnected;
+  f.release();
+  await assert.rejects(f.collect(work), { code: "actions.missing" });
   assert.equal(f.count(), 0); assert.equal(f.requests(), 1);
-  const pending = result.questions[0]; assert.ok(pending);
-  assert.deepEqual(pending.questions?.[0]?.options?.map(item => item.label), ["今天", "明天"]);
-  const ended = whenRunEnds(f, result);
-  await client.invoke(agentHostCapabilities.controlRun, [result.session, result.run, { kind: "answer",
-    pending_id: pending.pending_id, pending_revision: pending.pending_revision, answers: [{ question: 0, indexes: [0] }] }]);
-  const terminal = await ended;
-  assert.equal(terminal.phase, "completed", terminal.stop_reason ?? undefined);
-  const view = await client.invoke(agentHostCapabilities.readRun, [result.session, result.run]);
-  assert.equal(view.turns.at(-1)?.text, "Owned plugin result");
-});
-
-test("SYS-15-A3: cancelling the original caller after a waiting receipt stops that run", async t => {
-  const f = await fixture(t, false, "input"), caller = new AbortController();
-  const receipt = await f.invoke(input, run, { signal: caller.signal });
-  assert.equal(receipt.phase, "awaiting-input");
-  const ended = whenRunEnds(f, receipt);
-  caller.abort(new Error("Original action cancelled"));
-  assert.equal((await ended).phase, "cancelled");
-  assert.equal(f.requests(), 1); assert.equal(f.count(), 0);
-});
-
-test("SYS-15-A3: a write awaiting review returns the original run without approving the change", async t => {
-  const f = await fixture(t, false, "review", (_body, turn) => turn === 1
-    ? cogniaScriptedResponse({ name: "write", input: { path: "pending.txt", text: "requires approval" } })
-    : cogniaModelResponse("Finished"));
-  const receipt = await f.invoke({ ...input, task: "Write pending.txt." });
-  assert.equal(receipt.phase, "awaiting-review");
-  const view = await f.context.services!.actions!.invoke(agentHostCapabilities.readRun, [receipt.session, receipt.run]);
-  assert.equal(view.phase, "awaiting-review"); assert.equal(f.count(), 0);
-  const ended = whenRunEnds(f, receipt);
-  await f.context.services!.actions!.invoke(agentHostCapabilities.controlRun, [receipt.session, receipt.run, { kind: "cancel" }]);
-  assert.equal((await ended).phase, "cancelled");
 });
 
 test("SYS-15-A3: a long plugin task reaches even a root-free role as its own range-readable original", async t => {
   const tail = "最后一段  🟢", task = "甲乙\n ".repeat(52_000) + tail;
   const sent: ModelRequest[] = [];
   let units: number | undefined;
-  const f = await fixture(t, false, undefined, (body, turn) => {
+  const f = await fixture(t, false, (body, turn) => {
     sent.push(body);
     if (turn === 1) for (const message of body.messages) {
       for (const part of typeof message.content === "string" ? [{ text: message.content }] : message.content) {
@@ -198,8 +134,7 @@ test("SYS-15-A3: a long plugin task reaches even a root-free role as its own ran
     }
     return cogniaModelResponse("Read the original");
   });
-  const result = await f.invoke({ ...input, task });
-  assert.equal(result.phase, "completed");
+  assert.equal((await f.over(await f.start({ task }))).state, "succeeded");
   assert.ok(units && units >= task.length);
   assert.equal(JSON.stringify(sent[0]?.messages).includes(tail), false);
   // A root-free read-only role gets the reader for its long task and, as a reader of the project, the read gateway; no folder tool.

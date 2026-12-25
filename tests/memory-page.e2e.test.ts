@@ -227,8 +227,10 @@ test("past its day a memory is offered nothing but another day", { timeout: 120_
   await f.page.click(f.row(over.memory_id) + " .memory-row__open"); await f.until(f.at(f.beside("forget", over.memory_id))!);
   assert.deepEqual(await f.page.evaluate(`["[data-memory-edit]", '[data-memory-act="place"][data-memory-arg="everywhere"]', '[data-memory-act="erase"]', '[data-memory-act="put-back"]', '[data-memory-act="keep-for"]'].map(one => !!document.querySelector("[data-side-memory] " + one))`), [false, false, false, false, true]);
   await f.page.click(f.beside("keep-for", "always"));
-  for (const end = Date.now() + 15_000; Date.now() < end && (await f.stored())[0]!.state !== "active";) await new Promise(resolve => setTimeout(resolve, 100));
-  assert.deepEqual([(await f.stored())[0]!.state, (await f.stored())[0]!.expires_at], ["active", null]);
+  // Past its day it is first given another one, then none: what counts is where that ends.
+  let now = (await f.stored())[0]!;
+  for (const end = Date.now() + 15_000; Date.now() < end && !(now.state === "active" && now.expires_at === null); now = (await f.stored())[0]!) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.deepEqual([now.state, now.expires_at], ["active", null]);
 });
 
 test("what waits is asked one at a time, on a new card when none fits; what was tidied is listed with its way back", { timeout: 120_000 }, async t => {

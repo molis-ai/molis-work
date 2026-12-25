@@ -6,7 +6,7 @@ import type { StateRingState } from "../platform/ui-core-types.js";
 import { defineSubjectContextAction } from "../platform/action-presentation.js";
 import { WORK_ITEM_NEXT_STEP_SCHEMA, type WorkItemDate, type WorkItemNextStep } from "../platform/work-schedule-types.js";
 
-export { WAITING_ASKED, WORK_LINE_ASKING, WORK_LINE_FAILED, WORK_LINE_TO_CHECK, WORK_LINE_UNDER_WAY_STATES, eventSaid, placedWorkLineEvent, rankWorkLineEvents, waitingMark, workLineTasksBySubject, workPathOf, type WorkPath, type WorkPathAhead, type WorkPathInput, type WorkPathNow, type WorkPathReason, type WorkPathStep } from "./work-line.js";
+export { WAITING_ASKED, WORK_LINE_ASKING, WORK_LINE_FAILED, WORK_LINE_TO_CHECK, WORK_LINE_UNDER_WAY_STATES, eventSaid, placedWorkLineEvent, rankWorkLineEvents, toldOnce, waitingMark, workLineTasksBySubject, workPathOf, type WorkPath, type WorkPathAhead, type WorkPathInput, type WorkPathNow, type WorkPathReason, type WorkPathStep } from "./work-line.js";
 
 /**
  * The mainline service (specs/work-line §5–§6, `horizontal/mainline`): system actions that read, for one project, what its

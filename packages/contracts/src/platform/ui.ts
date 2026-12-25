@@ -226,6 +226,8 @@ export interface UiPageReviewQuery {
   readonly sessionId?: string | null;
   readonly workspaceId?: string | null;
   readonly runSession?: string;
+  /** What this plugin's own work for another one waits for the person's yes on (`services.agents`), as it comes and goes; nothing else is looked for. */
+  readonly handing?: true;
   /** At most this many that are settled, the newest first, beside every one that still waits; `0`: only what waits. */
   readonly limit?: number;
 }
@@ -820,6 +822,8 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
   readonly runs: UiRunFollower;
   /** Follow the task board of one of this plugin's own conversations as it changes (91-2T). */
   readonly boards: UiBoardFollower;
+  /** The platform's approval cards, drawn over a place the page keeps: what a round of the plugin's wants to do, and work it hands to another plugin. */
+  readonly reviews: UiPageReviews<Element>;
   readonly drafts: UiPageDrafts;
   /** Settings for what a step needs, and the way back to this page with the step named (specs/draft-and-return §2.4). */
   readonly returns: UiPageReturns;

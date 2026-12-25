@@ -9,6 +9,7 @@ import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/
 import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineItemActions, type BackgroundTasksReadResult, type MainlineReadResult, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { assistantErrors } from "./assistant-errors.js";
 import type { AssistantStore, StoredPathNote, StoredWork } from "./assistant-store.js";
+import { identity } from "./assistant-relations.js";
 import { type AssistantLineOrder, lineOrder, pathEvents } from "./assistant-work-line.js";
 import type { WorkPath } from "@molis-ai/molis-work-contracts/services/work-line";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -126,8 +127,8 @@ export const personTaskTable = <Reference>(reference: ((projectId: string) => Pr
 
 /** What the line needs of the Assistant service: the person's works in a project with their state now, the task's own record, and its stop. */
 export interface AssistantLineSource {
-  /** `since`: when it came to that state, where that was seen. `in_hand`: its board has steps that are not done, or a round that waits its turn. `reviews`: the effects held for the person's confirmation, read for a work that waits on one; `acceptance`: delivered requirements waiting on the person's OK (APR-15, APR-16). */
-  works(projectId: string, caller?: { user_action?: import("@molis-ai/molis-work-contracts/platform/actions").ActionUserAction; signal?: AbortSignal }): Promise<Array<{ work: StoredWork; state: AssistantWorkState; since?: string; in_hand?: boolean; reviews?: readonly AssistantPendingReview[]; acceptance?: ReviewRequest }>>;
+  /** `since`: when it came to that state, where that was seen. `carried_in`: the session of the plugin that does it. `in_hand`: its board has steps that are not done, or a round that waits its turn. `reviews`: the effects held for the person's confirmation, read for a work that waits on one; `acceptance`: delivered requirements waiting on the person's OK (APR-15, APR-16). */
+  works(projectId: string, caller?: { user_action?: import("@molis-ai/molis-work-contracts/platform/actions").ActionUserAction; signal?: AbortSignal }): Promise<Array<{ work: StoredWork; state: AssistantWorkState; since?: string; in_hand?: boolean; carried_in?: BackgroundTask["carried_in"]; reviews?: readonly AssistantPendingReview[]; acceptance?: ReviewRequest }>>;
   /** What was settled or noted in that project's conversations in the window. */
   settled(projectId: string, window: WorkEventWindow): Array<{ work: StoredWork; note: StoredPathNote }>;
   /** The project's task table and the person's line, read as the person (every provider the person can read there). */
@@ -222,8 +223,8 @@ function decisionsOf(work: StoredWork, reviews: readonly AssistantPendingReview[
   }];
 }
 
-export function assistantBackgroundTasks(works: ReadonlyArray<{ work: StoredWork; state: AssistantWorkState; reviews?: readonly AssistantPendingReview[]; acceptance?: ReviewRequest }>): BackgroundTask[] {
-  return works.filter(({ work, state, acceptance }) => isTask(work) && (assistantUnderWay(state) || Boolean(acceptance?.choices.some(c => c.id === "accept_all" && c.availability.available)))).map(({ work, state, reviews, acceptance }): BackgroundTask => {
+export function assistantBackgroundTasks(works: ReadonlyArray<{ work: StoredWork; state: AssistantWorkState; carried_in?: BackgroundTask["carried_in"]; reviews?: readonly AssistantPendingReview[]; acceptance?: ReviewRequest }>): BackgroundTask[] {
+  return works.filter(({ work, state, acceptance }) => isTask(work) && (assistantUnderWay(state) || Boolean(acceptance?.choices.some(c => c.id === "accept_all" && c.availability.available)))).map(({ work, state, reviews, acceptance, carried_in }): BackgroundTask => {
     const waitingAcceptance = Boolean(acceptance?.choices.some(c => c.id === "accept_all" && c.availability.available));
     return {
       subject: subjectOf(work), title: nameOf(work), state: waitingAcceptance && !assistantUnderWay(state) ? "approval" : RING[state],
@@ -233,7 +234,7 @@ export function assistantBackgroundTasks(works: ReadonlyArray<{ work: StoredWork
       executor: work.executor.kind === "plugin" ? { kind: "plugin", label: work.executor.title } : work.character ? { kind: "character", label: work.character.title } : { kind: "assistant", label: uiText.text("workbench.assistant-line.assistant") },
       serves: [...servesOf(work), ...(work.work_item_id ? [{ kind: "work_item", id: work.work_item_id }] : [])], scope: "project",
       commands: state === "paused" || !assistantUnderWay(state) ? [] : [{ role: "stop", action: { capability_id: ASSISTANT_LINE_ACTIONS.stop.capability_id }, input: { work_id: work.work_id }, summary: uiText.text("workbench.assistant-line.stop-work", { title: nameOf(work) }) }],
-      decisions: decisionsOf(work, reviews ?? [], acceptance), open: openOf(work),
+      decisions: decisionsOf(work, reviews ?? [], acceptance), open: openOf(work), ...(carried_in ? { carried_in } : {}),
     };
   });
 }
@@ -320,7 +321,7 @@ export interface AssistantLineAcceptance {
 const ENDED_STATES: readonly AssistantWorkState[] = ["idle", "completed", "failed", "stopped"];
 
 /** The line's source over the Assistant's own store and service: nothing here is a second record of a work. */
-export function assistantLineSource(store: Pick<AssistantStore, "get" | "list" | "observed" | "pathSince" | "update">, line: AssistantLineSource["line"], service: { reads: { stateSafely(work: StoredWork): Promise<AssistantWorkState> }; control(workId: string, control: { kind: "stop" }): Promise<unknown>;
+export function assistantLineSource(store: Pick<AssistantStore, "get" | "list" | "observed" | "pathSince" | "relations" | "update">, line: AssistantLineSource["line"], service: { reads: { stateSafely(work: StoredWork): Promise<AssistantWorkState> }; control(workId: string, control: { kind: "stop" }): Promise<unknown>;
   read(workId: string): Promise<{ reviews: AssistantPendingReview[] }>; outcomes: { decide(workId: string, input: ReviewDecision,
     boundary?: { beforeEffect?(): void | Promise<void>; assertCurrent?(review: { run: { session_id: string } | null }): void }): Promise<unknown> } }, actorId: string,
   assertReviewCurrent?: (review: { run: { session_id: string } | null }) => void,
@@ -340,7 +341,8 @@ export function assistantLineSource(store: Pick<AssistantStore, "get" | "list" |
         const acceptanceReview = reviewsByWork.get(work.work_id);
         // What is held is read only for a work that waits on a confirmation; a work whose view cannot be read still shows as waiting, with 「去处理」.
         const base = state === "waiting-review" ? { work, state, reviews: await service.read(work.work_id).then(view => view.reviews, () => []) } : { work, state, ...(since ? { since } : {}), ...(work.session_id && held.has(work.session_id) ? { in_hand: true } : {}) };
-        return acceptanceReview ? { ...base, acceptance: acceptanceReview } : base;
+        const { executor } = work, session = executor.kind === "plugin" && executor.session_id ? store.relations.forWork(identity(work)).filter(row => row.relation === "session" && row.object.id === executor.session_id).at(-1)?.object : undefined;
+        return { ...base, ...(executor.kind === "plugin" && session ? { carried_in: { kind: session.kind, id: session.id, plugin_id: executor.plugin_id } } : {}), ...(acceptanceReview ? { acceptance: acceptanceReview } : {}) };
       }));
     },
     decide: async (workId, input, boundary, caller) => {

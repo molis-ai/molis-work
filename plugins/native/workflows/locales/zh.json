@@ -293,6 +293,7 @@
     "workflows.ready.no-pass": "还没选哪些结果可以继续",
     "workflows.ready.no-review": "还没选要给你看什么",
     "workflows.ready.path-unset": "有一路还没选哪些结果走",
+    "workflows.ready.role-gone": "「{role}」现在交不了，换一个角色",
     "workflows.ready.role-missing": "「{role}」没对上这个项目里的角色，选一个来做",
     "workflows.ready.rule-gone": "这条判断规则已经不在了，换一条",
     "workflows.ready.rule-unavailable": "这条判断规则现在用不了",

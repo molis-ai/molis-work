@@ -106,7 +106,7 @@
   - `*.discard` 撤销新建动作必须只认一次性创建凭据（`C-08` `D1`），防误删既有正式对象。
 - **替本人往外发、代本人办事的命令（`C-08` / `C-11`）**：
   - 自己往下走的过程（后台接续、定时、场景）里不得直接对外发送：必须停在那一步，把将要发出的内容原样给本人看；命令声明 `trusted_send` 时，只能在平台自己的发送卡（`host.sendCard`）上点头：插件页面不得自己画确认再代提交，核对卡上读的是冻结的动作与输入、发出的就是那一份，且只放行一次。断在半路、结果不明的发送须标「待核对」，不得自动重发。
-  - 把活儿交给本人的角色去做（`assistant.handed.*`）时，核对外部工具、定时与场景发起的调用进不来，插件只能看和停自己交出去的那些。
+  - 插件让 AI 办一件活（`services.agents`，[S-agent-works](../../../docs/system/security-invariants/S-agent-works.md)）时，核对要出这个插件的活只有本人按下的才开得了，外部工具、定时、后台任务与场景发起的调用进不来；交给别的插件的，第一次要在平台的卡上问过本人；插件只能看和停自己开的那些；停用、卸载、收回 `agent:run` 后它不再继续，等着接着做的也算。
   - 真删除对象或项目必须连带清理全部版本、后台作业输入、关联授权记录与孤立 Blob GC；而**普通卸载/停用插件（或普通卸载应用）必须完整保留用户原分区库文件、账号绑定与 UPS `permanent` 长期授权**，重新启用/重装后即刻恢复（不写 `:memory:` schema diff 或整块重建）。
 - **预 1.0 零迁移铁律（决定 69）与 Postel 宽容度**：
   - 对照 `docs/system/CONTRACT-CHANGES.md`，严查是否残留 `1.0.0` 前的历史格式兼容读取、`legacy`/`compat`/`backfill` 命名（`pnpm lint:ci` `no-compat-name`）、非空 `upgrades` 数组、`ALTER TABLE` / `ensureSqliteColumn(`，或退役的 Manifest 字段（`version` / `capabilities.consumes` / `signature`，`A1` 要求直接硬拒；`artifacts.consumes` 与 `process_items.consumes` 仍为现行类型消费声明）。

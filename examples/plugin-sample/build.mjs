@@ -1,5 +1,7 @@
 import { writeFileSync } from "node:fs";
 import {
+  CONVERSATION_HOST_TOOLS,
+  SUBAGENT_HOST_TOOLS,
   arraySchema,
   createActionDefinition,
   defineArtifactPreviewAction,
@@ -216,20 +218,51 @@ const actions = localizeManifestActions([
     description: "Have the sample's helper write a note from what you ask for.",
     scheduling: "concurrent",
     audiences: ["user"],
-    // It also tells the person once the note is there, so it lists that permission and runs concurrently.
-    permissions: ["storage:private", "agent:run", "notifications:write"],
+    // Whoever calls it has the plugin's own role work for them, so it lists `agent:run`; and it runs beside other calls.
+    permissions: ["agent:run"],
     subject_kinds: [NOTE_KIND],
-    input_schema: objectSchema({ request: nonEmptyText }),
-    output_schema: objectSchema({ session: { type: "object" }, phase: text }),
+    input_schema: objectSchema({ request_id: { ...nonEmptyText, maxLength: 200 }, request: nonEmptyText }),
+    output_schema: objectSchema({ id: text }),
   }),
-  createActionDefinition(id("helper.write"), "local_write", {
+  createActionDefinition(id("helper.read"), "query", {
+    title: "Read how the note helper is doing",
+    description: "Read how a piece of the helper's work stands and what it said.",
+    audiences: ["user"],
+    permissions: [],
+    subject_kinds: [],
+    input_schema: objectSchema({ id: nonEmptyText }),
+    output_schema: { type: "object", required: ["state", "reply", "open"], properties: {
+      state: { enum: ["running", "waiting", "succeeded", "failed", "gone"] }, reply: nullableSchema(text), open: nullableSchema(objectSchema({ surface: text, id: text })),
+    } },
+  }),
+  createActionDefinition(id("helper.stop"), "local_write", {
+    title: "Stop the note helper",
+    description: "Stop a piece of the helper's work, with everything it left running.",
+    audiences: ["user"],
+    permissions: [],
+    subject_kinds: [],
+    input_schema: objectSchema({ id: nonEmptyText }),
+    output_schema: emptyInput,
+  }),
+  // The platform's words and controls for what a conversation asks the person, so the page draws the same card as everywhere else.
+  createActionDefinition(id("helper.questions"), "query", {
+    title: "Show the note helper's questions",
+    description: "Prepare the questions one of the helper's conversations asks for the page.",
+    audiences: ["user"],
+    permissions: [],
+    subject_kinds: [],
+    input_schema: objectSchema({ questions: arraySchema({ type: "object" }) }),
+    output_schema: objectSchema({ questions: arraySchema({ type: "object" }) }),
+  }),
+  // Open to AIs (`audiences`), so every one of them finds it: the sample's own helper, the Assistant, another plugin's, one outside.
+  createActionDefinition(id("notes.write"), "local_write", {
     title: "Write a note",
-    description: "Write one sample note with the given title.",
+    description: "Write one sample note: a short title, and its text when there is more to say than the title.",
     invalidates: ["view:workbench", "view:checklist"],
-    audiences: ["agent"],
+    audiences: ["user", "agent", "mcp"],
     permissions: ["storage:private"],
     subject_kinds: [NOTE_KIND],
-    input_schema: objectSchema({ title: nonEmptyText }),
+    input_schema: objectSchema({ title: nonEmptyText, text }, ["title"]),
     output_schema: objectSchema({ note: noteRowSchema }),
   }),
   defineGoalCheckAction(id("helper.check"), ["storage:private"]),
@@ -253,7 +286,10 @@ const actions = localizeManifestActions([
   [id("notes.clear.review")]: ["notes.action.notes-clear-review.title", "notes.action.notes-clear-review.description"],
   [id("notes.clear")]: ["notes.action.notes-clear.title", "notes.action.notes-clear.description"],
   [id("helper.run")]: ["notes.action.helper-run.title", "notes.action.helper-run.description"],
-  [id("helper.write")]: ["notes.action.helper-write.title", "notes.action.helper-write.description"],
+  [id("helper.read")]: ["notes.action.helper-read.title", "notes.action.helper-read.description"],
+  [id("helper.stop")]: ["notes.action.helper-stop.title", "notes.action.helper-stop.description"],
+  [id("helper.questions")]: ["notes.action.helper-questions.title", "notes.action.helper-questions.description"],
+  [id("notes.write")]: ["notes.action.notes-write.title", "notes.action.notes-write.description"],
   [id("settings.read")]: ["notes.action.settings-read.title", "notes.action.settings-read.description"],
   [id("settings.write")]: ["notes.action.settings-write.title", "notes.action.settings-write.description"],
 });
@@ -279,27 +315,20 @@ const manifest = parsePluginManifest({
     { permission: "storage:private", reason: "Save private counter data for this sample plugin" },
     { permission: "artifact:write", reason: "Save sample results into the artifact library" },
     { permission: "artifact:read", reason: "Read previously saved versions of sample results" },
-    { permission: "agent:run", reason: "Let the sample's helper write a note for you" },
+    { permission: "agent:run", reason: "Let the sample's helper work on what you ask for" },
     { permission: "materials:read", reason: "Read the text of a file you turn into a note" },
-    { permission: "notifications:write", reason: "Tell you when the sample's helper has written a note" },
+    { permission: "notifications:write", reason: "Tell you when a time the sample set has come" },
   ], {
     "storage:private": { reason: "Save private counter data for this sample plugin", key: "notes.permission.storage-private.reason" },
     "artifact:write": { reason: "Save sample results into the artifact library", key: "notes.permission.artifact-write.reason" },
     "artifact:read": { reason: "Read previously saved versions of sample results", key: "notes.permission.artifact-read.reason" },
-    "agent:run": { reason: "Let the sample's helper write a note for you", key: "notes.permission.agent-run.reason" },
+    "agent:run": { reason: "Let the sample's helper work on what you ask for", key: "notes.permission.agent-run.reason" },
     "materials:read": { reason: "Read the text of a file you turn into a note", key: "notes.permission.materials-read.reason" },
-    "notifications:write": { reason: "Tell you when the sample's helper has written a note", key: "notes.permission.notifications-write.reason" },
+    "notifications:write": { reason: "Tell you when a time the sample set has come", key: "notes.permission.notifications-write.reason" },
   }),
   // The kinds of notification this plugin has. The person chooses how each one reaches them; `recommended` holds until they do.
   notifications: {
     channels: [{
-      channel_id: "helper-done",
-      name: "Written by the helper",
-      name_text: { key: "notes.notification.helper-done" },
-      description: "The helper has written a note you asked for",
-      description_text: { key: "notes.notification.helper-done-about" },
-      recommended: "gentle",
-    }, {
       channel_id: "time-came",
       name: "A time came",
       name_text: { key: "notes.notification.time-came" },
@@ -308,6 +337,16 @@ const manifest = parsePluginManifest({
       recommended: "strong",
     }],
   },
+  // A Skill of the plugin's: every AI of the person's sees when it helps and reads it then. Its text is `skills/short-note/SKILL.md`.
+  methods: [{
+    skill_id: "short-note",
+    name: "Short notes",
+    summary: "How to keep a note short enough to be read at a glance",
+    description: "Writing or tidying a note the person will read later.",
+    applies_to: "both",
+    tools: [],
+    body: "skills/short-note/SKILL.md",
+  }],
   prompts: [{
     prompt_id: "notes-helper",
     kind: "agent",
@@ -316,8 +355,11 @@ const manifest = parsePluginManifest({
     title: { key: "notes.helper.title" },
   }],
   agent: {
-    roles: [{ role_id: "helper", name: "Note helper", prompts: ["notes-helper"], execution: "read-only", host_tools: [] }],
-    conversation: { done: { done_action: id("helper.check") } },
+    // Named by the dictionary (`notes.agent-role.helper.*`). It is in the role list, so the person and every AI can have it work. Its tools are those
+    // of a conversation, which it has when none are named (it asks the person, keeps its tasks, waits, uses what the project has), and handing parts out.
+    roles: [{ role_id: "helper", name: "Note helper", prompts: ["notes-helper"], execution: "operate", host_tools: [...CONVERSATION_HOST_TOOLS, ...SUBAGENT_HOST_TOOLS] }],
+    // A goal is reached when a note was written since it was set, whatever the reply says; and work can be handed to the helper, which works in this plugin then.
+    conversation: { done: { done_action: id("helper.check") }, takes_work: {} },
   },
   state_machines: [{
     machine_id: `${PLUGIN_UUID}.result`,
@@ -337,6 +379,8 @@ const manifest = parsePluginManifest({
   },
   ui: {
     contributions: [CONTRIBUTION_ID],
+    // The styles of the platform's conversation, its input and its question card.
+    style_features: ["subtask-conversation", "composer", "interaction"],
     record_row: { selector: "input[data-note-id]", id_dataset: "noteId" },
     views: [
       {

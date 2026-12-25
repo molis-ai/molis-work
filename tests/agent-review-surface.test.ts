@@ -564,6 +564,12 @@ test("a part that may go to another plugin is asked in the words for it on both 
   assert.doesNotMatch(deck, /data-deck-more-body/u, "what goes there stands on the card, not behind it");
   assert.deepEqual(agentReviewDeckDecisions([{ review_id: "a", version: "1", choice: "always", folder: "docs" }, { review_id: "b", version: "1", choice: "skip", folder: "docs" }], true).items,
     [{ review_id: "a", version: "1", decision: "approve", remember: "permanent", folder: "docs" }, { review_id: "b", version: "1", decision: "reject" }]);
+  // A plugin's own call hands it over, outside a round: the same answers, on a card of its own, and no word of a round or its AI.
+  const own = renderAgentReviewSurface({ rows: [{ ...review, request: { ...review.request, run: null, operation: { operation_id: "check", kind: "hand-work" } } } as never], primitives: p });
+  const choices = (html: string) => [...html.matchAll(/data-deck-choice="([^"]+)"/gu)].map(([, choice]) => choice);
+  assert.deepEqual(choices(own), ["approve", "always", "skip", "later"]);
+  assert.match(own, /<select[^>]*data-deck-folder/u);
+  assert.doesNotMatch(own, /这一轮|AI 会知道|接着改|只问在哪个/u);
   delete (review.request as { remember_tool?: true }).remember_tool;
   assert.doesNotMatch(renderAgentReviewSurface({ rows: [review], primitives: p }), /以后都行/u, "it is let for good already: only the folder is asked");
 });

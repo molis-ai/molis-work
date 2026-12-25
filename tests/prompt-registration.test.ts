@@ -603,7 +603,7 @@ test("trace a fixed instruction after reassignment, through a renamed model port
 
 test("unregistered agent tasks, handoff prompts and invented declarations must all be reported", () => {
   const rejected = (snippet: string) => inlineInstructions("modules/example/src/owner.ts", snippet);
-  assert.ok(rejected('agents.run({ role_id, task: "Unregistered task" })').length > 0, "fixed tasks need an owner");
+  assert.ok(rejected('agents.start({ request_id, role, task: "Unregistered task" })').length > 0, "fixed tasks need an owner");
   assert.ok(rejected('return { path, prompt: "Read the file" }').length > 0, "an external bundle can also carry instructions");
   assert.ok(rejected('send({ function_key, options, instructions: "Unregistered rule" })').length > 0, "fields alone cannot declare a rule");
   assert.ok(rejected('send({ agent_scenario: { id: "missing", instructions: "Act" } })').length > 0, "a made-up scenario has no registered owner");

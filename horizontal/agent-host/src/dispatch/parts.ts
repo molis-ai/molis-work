@@ -99,15 +99,40 @@ export const calledBy = ({ called_by, instruction_run, instruction_session }: Ag
 export const workOfRound = (handouts: Pick<AgentConversationBoardPort["handouts"], "session">, { session_id, run_id }: { readonly session_id: string; readonly run_id?: string }) =>
   run_id === undefined ? undefined : handouts.session(session_id)?.rounds.find(round => round.run_id === run_id)?.pieces_of_work;
 
-/** The round a part (`session`) is at work for, now or as of its round `upTo`. None once the person went on with it in their own words, until it is called back. */
-export const worksFor = ({ handouts }: Pick<AgentConversationBoardPort, "handouts">, session: string, handout: AgentHandout, upTo?: string): AgentRunRef | undefined =>
-  (upTo !== undefined || !handout.pending) && openedByPerson(handouts.session(session)?.rounds ?? [], upTo) ? undefined : calledBy(handout);
+type Said = readonly Pick<AgentHandoutSession["rounds"][number], "run_id" | "given">[];
+/** The round a part with these rounds is at work for, now or as of its round `upTo`. None once the person went on with it in their own words, until it is called back. */
+export const worksFor = (rounds: Said | undefined, handout: AgentHandout, upTo?: string): AgentRunRef | undefined =>
+  (upTo !== undefined || !handout.pending) && openedByPerson(rounds ?? [], upTo) ? undefined : calledBy(handout);
+
+/** A round that came of another. `said`: in words somebody said there meanwhile, and so is what came of that alone. */
+export interface CameRound { readonly run_id: string; readonly said?: true }
+/**
+ * What came of a round of a conversation, oldest first, now or as of its round `upTo`: itself, each that went on from what one of these left open, and
+ * what somebody said there while something was open still, which may have taken that up. Once it went on by itself after all, what was said before that
+ * is another matter, as is any other round.
+ */
+export function cameOf(rounds: readonly Pick<AgentHandoutSession["rounds"][number], "run_id" | "goes_on_from">[], first: string, upTo?: string): readonly CameRound[] {
+  const at = rounds.findIndex(round => round.run_id === first), to = upTo === undefined ? rounds.length : rounds.findIndex(round => round.run_id === upTo) + 1;
+  if (at < 0 || to <= at) return [];
+  let came: CameRound[] = [{ run_id: first }];
+  for (const { run_id, goes_on_from: from } of rounds.slice(at + 1, to)) {
+    const of = came.filter(one => from?.rounds.includes(one.run_id));
+    if (from?.said || of.every(one => one.said)) { if (of.length) came.push({ run_id, said: true }); }
+    else came = [...came.filter(one => !one.said), { run_id }];
+  }
+  return came;
+}
+/** Whether that round of a conversation (the latest, where none is named) came of its round `first` by itself, not in somebody's words. */
+export function cameAlone(rounds: Parameters<typeof cameOf>[0], first: string, run_id = rounds.at(-1)?.run_id): boolean {
+  const last = cameOf(rounds, first, run_id).at(-1);
+  return last !== undefined && last.run_id === run_id && !last.said;
+}
 
 /**
  * Whether a round (the latest, where none is named) goes by the person's words: it opened with them, or goes on from one that did, whose words are then
  * its own on record (`continued_from`). It is read from that round alone. One with no words on record is not theirs, whatever was before it.
  */
-export const openedByPerson = (rounds: AgentHandoutSession["rounds"], run_id?: string): boolean =>
+export const openedByPerson = (rounds: Said, run_id?: string): boolean =>
   (run_id === undefined ? rounds.at(-1) : rounds.find(round => round.run_id === run_id))?.given?.person === true;
 
 /**

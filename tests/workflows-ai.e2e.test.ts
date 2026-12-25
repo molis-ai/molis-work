@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
 import test from "node:test";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { bindActionHandler } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -7,15 +9,18 @@ import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { WORKFLOWS_PLUGIN_ID, type RunView, type Workflow } from "@molis-ai/molis-work-plugin-workflows";
 import { composePrompt, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
-import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pageText } from "./fixtures/page-text.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { directCallOf, pluginPromptBody } from "./fixtures/prompt-body.js";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";
+import { cardStands } from "./fixtures/review-card.js";
 import { deskAction, DESK_PROVIDER, deskStep } from "./fixtures/workflows-home.js";
 
 const words = (locale: string) => pageTextForPacks(locale, [shippedPagePack("workflows", locale)]);
@@ -270,4 +275,46 @@ test("a run of before that still waits for a send shows what would go out as soo
   await waitFor(`document.querySelector('[data-wf=run][data-run="${waits}"]')`);
   await click(`[data-wf=run][data-run="${waits}"]`);
   await browser.waitFor("document.querySelector('[data-send-area] [data-send-field=\"0\"]')?.value === '周六见'", 15_000);
+});
+
+test("the first time a step goes to another plugin the run asks on this page, over the list or an open workflow, on the platform's own card, and goes on once the person lets it", { timeout: 180_000 }, async t => {
+  const CODING = builtinPluginUuid("coding");
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { projectPlugins: ["workflows", "coding"],
+    prepareHome: async home => { await recordingTextModel(t, home, body => cogniaModelResponse((body.tools as unknown[] | undefined)?.length ? "March is right." : "Title")); } });
+  if (!browser) return;
+  const { origin, projectId, web, navigate, command, sessionId, homeDirectory } = browser, folder = join(homeDirectory!, "figures");
+  await mkdir(folder);
+  await setProjectDefaultFolder(web, projectId!, folder);
+  const path = `/projects/${projectId}/api/plugins/${WORKFLOWS_PLUGIN_ID}/workflows`, { workflow } = await web.post<{ workflow: Workflow }>(path, { title: "Figures", steps: [
+    { step_id: "step-check", type: "ai", how: "work", instructions: "Check the figures.", uses: [], role: { ref: { kind: "plugin", plugin_id: CODING, role_id: "builder" }, title: "执行" } }] });
+  const page = await pluginFrameBrowser(t, browser, WORKFLOWS_PLUGIN_ID);
+  await browser.setViewport(1440, 900);
+  const card = "[data-host-review-slot] [data-agent-review]", approve = `${card} [data-agent-review-approve]:not([data-agent-review-remember])`;
+  const asked = () => browser.waitFor(`document.querySelector('${approve}')?.checkVisibility({ visibilityProperty: true }) && !document.querySelector('${approve}').disabled`), over = () => browser.waitFor(`!document.querySelector('${card}')?.checkVisibility({ visibilityProperty: true })`);
+  const run = async () => { const { items: [last] } = await web.get<{ items: { run_id: string }[] }>(`${path}/${workflow.workflow_id}/runs`); return (await web.get<RunView>(`${path}/runs/${last!.run_id}`)).run; };
+  // Where its notice leads: the page with no workflow open.
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${WORKFLOWS_PLUGIN_ID}` }, sessionId));
+  await browser.surfaceReady(WORKFLOWS_PLUGIN_ID);
+  await page.waitFor("document.querySelector('[data-wf-list] .wf-row')?.checkVisibility() && !document.querySelector('[data-wf-view]').checkVisibility()");
+  await web.post(`${path}/${workflow.workflow_id}/runs`, {});
+  await asked();
+  await cardStands(browser, approve);
+  await browser.click(approve);
+  await over();
+  for (const end = Date.now() + 60_000; (await run()).steps[0]!.state !== "done"; await new Promise(resolve => setTimeout(resolve, 100))) assert.ok(Date.now() < end, JSON.stringify((await run()).steps));
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${WORKFLOWS_PLUGIN_ID}&openItem=${workflow.workflow_id}` }, sessionId));
+  await browser.surfaceReady(WORKFLOWS_PLUGIN_ID);
+  await page.waitFor("document.querySelector('[data-wf-step=step-check] .wf-say')?.textContent.includes('Coding · 执行')");
+  await page.click("[data-wf=start]");
+  await asked();
+  const said = await browser.evaluate<string>(`document.querySelector('${card}').textContent`);
+  for (const words of ["Coding", "Check the figures.", "figures"]) assert.ok(said.includes(words), `${words}: ${said}`);
+  assert.equal(await page.evaluate("document.querySelector('[data-agent-review-item]')"), null, "the page itself has none of it");
+  assert.equal(await browser.evaluate(`document.querySelectorAll('${card} [data-agent-review-remember]').length`), 1, "for good is offered too");
+  assert.equal((await run()).steps[0]!.conversation, undefined, "nothing is there before the yes");
+  await cardStands(browser, approve);
+  await browser.click(approve);
+  await page.waitFor("document.querySelector('.wf-step[data-done]')", 60_000);
+  assert.deepEqual((await run()).steps[0]!.output, { text: "March is right." });
+  await over();
 });

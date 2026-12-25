@@ -329,7 +329,7 @@ export type { BlobHandle, BlobSource } from "@molis-ai/molis-work-contracts/plat
 export { type SyncMutation, type SyncEvent, type SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 export { type ProjectCopyAsset, type ProjectCopyReference, type ProjectCopyIdentity, type ProjectCopyOwner } from "@molis-ai/molis-work-contracts/services/placement";
 
-export type { PluginAgentClient, PluginAgentRunInput, PluginAgentRunResult } from "@molis-ai/molis-work-contracts/platform/plugin";
+export type { PluginAgentClient, PluginAgentRole, PluginAgentStartInput, PluginAgentWork } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 export type { PluginInstallationClient, PluginInstallationView } from "@molis-ai/molis-work-contracts/platform/plugin";
 
@@ -376,3 +376,5 @@ export { manifestSvgIconPaths, uiIconDeclarationProblems } from "./view-placemen
 export { isSafePackagedSvgPath, sanitizeSvgIcon, svgIconToDataUri, sanitizeSvgDataUri, renderPluginIconImg } from "./ui/svg-sanitize.js";
 export { chunkedJsonRoute, dispatchChunkedJsonRoute } from "./routes.js";
 export { decodeMaterialHTMLEntities } from "./json-value.js";
+/** The tools a role of a conversation has when it names none, and those that hand parts of its work out: a role that names its tools adds to these. */
+export { CONVERSATION_HOST_TOOLS, SUBAGENT_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";

@@ -65,7 +65,7 @@
     },
     {
       "permission": "agent:run",
-      "reason": "Let the sample's helper write a note for you",
+      "reason": "Let the sample's helper work on what you ask for",
       "reason_text": {
         "key": "notes.permission.agent-run.reason"
       }
@@ -79,7 +79,7 @@
     },
     {
       "permission": "notifications:write",
-      "reason": "Tell you when the sample's helper has written a note",
+      "reason": "Tell you when a time the sample set has come",
       "reason_text": {
         "key": "notes.permission.notifications-write.reason"
       }
@@ -87,18 +87,6 @@
   ],
   "notifications": {
     "channels": [
-      {
-        "channel_id": "helper-done",
-        "name": "Written by the helper",
-        "name_text": {
-          "key": "notes.notification.helper-done"
-        },
-        "description": "The helper has written a note you asked for",
-        "description_text": {
-          "key": "notes.notification.helper-done-about"
-        },
-        "recommended": "gentle"
-      },
       {
         "channel_id": "time-came",
         "name": "A time came",
@@ -113,6 +101,17 @@
       }
     ]
   },
+  "methods": [
+    {
+      "skill_id": "short-note",
+      "name": "Short notes",
+      "summary": "How to keep a note short enough to be read at a glance",
+      "description": "Writing or tidying a note the person will read later.",
+      "applies_to": "both",
+      "tools": [],
+      "body": "skills/short-note/SKILL.md"
+    }
+  ],
   "prompts": [
     {
       "prompt_id": "notes-helper",
@@ -132,14 +131,28 @@
         "prompts": [
           "notes-helper"
         ],
-        "execution": "read-only",
-        "host_tools": []
+        "execution": "operate",
+        "host_tools": [
+          "ask-user",
+          "find-tools",
+          "context-remaining",
+          "board-read",
+          "board-open",
+          "board-plan",
+          "board-revise",
+          "board-report",
+          "board-wait",
+          "dispatch-subagent",
+          "await-subagents",
+          "steer-subagent"
+        ]
       }
     ],
     "conversation": {
       "done": {
         "done_action": "com.example.notes.helper.check"
-      }
+      },
+      "takes_work": {}
     }
   },
   "state_machines": [
@@ -175,6 +188,11 @@
   "ui": {
     "contributions": [
       "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.workbench"
+    ],
+    "style_features": [
+      "subtask-conversation",
+      "composer",
+      "interaction"
     ],
     "record_row": {
       "selector": "input[data-note-id]",
@@ -2140,9 +2158,7 @@
           "user"
         ],
         "permissions": [
-          "storage:private",
-          "agent:run",
-          "notifications:write"
+          "agent:run"
         ],
         "subject_kinds": [
           "sample_note"
@@ -2150,28 +2166,30 @@
         "input_schema": {
           "type": "object",
           "properties": {
+            "request_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
             "request": {
               "type": "string",
               "minLength": 1
             }
           },
           "required": [
+            "request_id",
             "request"
           ]
         },
         "output_schema": {
           "type": "object",
           "properties": {
-            "session": {
-              "type": "object"
-            },
-            "phase": {
+            "id": {
               "type": "string"
             }
           },
           "required": [
-            "session",
-            "phase"
+            "id"
           ]
         },
         "scope": "project",
@@ -2186,17 +2204,193 @@
       }
     },
     {
-      "capability_id": "com.example.notes.helper.write",
+      "capability_id": "com.example.notes.helper.read",
+      "operation": "query",
+      "action": {
+        "title": "Read how the note helper is doing",
+        "description": "Read how a piece of the helper's work stands and what it said.",
+        "audiences": [
+          "user"
+        ],
+        "permissions": [],
+        "subject_kinds": [],
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "id"
+          ]
+        },
+        "output_schema": {
+          "type": "object",
+          "required": [
+            "state",
+            "reply",
+            "open"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "running",
+                "waiting",
+                "succeeded",
+                "failed",
+                "gone"
+              ]
+            },
+            "reply": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "open": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "surface": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "surface",
+                    "id"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        "scope": "project",
+        "kind": "query",
+        "effect": "read",
+        "title_text": {
+          "key": "notes.action.helper-read.title"
+        },
+        "description_text": {
+          "key": "notes.action.helper-read.description"
+        }
+      }
+    },
+    {
+      "capability_id": "com.example.notes.helper.stop",
+      "operation": "command",
+      "action": {
+        "title": "Stop the note helper",
+        "description": "Stop a piece of the helper's work, with everything it left running.",
+        "audiences": [
+          "user"
+        ],
+        "permissions": [],
+        "subject_kinds": [],
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "id"
+          ]
+        },
+        "output_schema": {
+          "type": "object",
+          "properties": {},
+          "required": []
+        },
+        "scope": "project",
+        "kind": "operation",
+        "effect": "local_write",
+        "title_text": {
+          "key": "notes.action.helper-stop.title"
+        },
+        "description_text": {
+          "key": "notes.action.helper-stop.description"
+        }
+      }
+    },
+    {
+      "capability_id": "com.example.notes.helper.questions",
+      "operation": "query",
+      "action": {
+        "title": "Show the note helper's questions",
+        "description": "Prepare the questions one of the helper's conversations asks for the page.",
+        "audiences": [
+          "user"
+        ],
+        "permissions": [],
+        "subject_kinds": [],
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "questions": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          "required": [
+            "questions"
+          ]
+        },
+        "output_schema": {
+          "type": "object",
+          "properties": {
+            "questions": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          "required": [
+            "questions"
+          ]
+        },
+        "scope": "project",
+        "kind": "query",
+        "effect": "read",
+        "title_text": {
+          "key": "notes.action.helper-questions.title"
+        },
+        "description_text": {
+          "key": "notes.action.helper-questions.description"
+        }
+      }
+    },
+    {
+      "capability_id": "com.example.notes.notes.write",
       "operation": "command",
       "action": {
         "title": "Write a note",
-        "description": "Write one sample note with the given title.",
+        "description": "Write one sample note: a short title, and its text when there is more to say than the title.",
         "invalidates": [
           "view:workbench",
           "view:checklist"
         ],
         "audiences": [
-          "agent"
+          "user",
+          "agent",
+          "mcp"
         ],
         "permissions": [
           "storage:private"
@@ -2210,6 +2404,9 @@
             "title": {
               "type": "string",
               "minLength": 1
+            },
+            "text": {
+              "type": "string"
             }
           },
           "required": [
@@ -2243,10 +2440,10 @@
         "kind": "operation",
         "effect": "local_write",
         "title_text": {
-          "key": "notes.action.helper-write.title"
+          "key": "notes.action.notes-write.title"
         },
         "description_text": {
-          "key": "notes.action.helper-write.description"
+          "key": "notes.action.notes-write.description"
         }
       }
     },
@@ -2308,7 +2505,8 @@
             "goal": {
               "type": "object",
               "required": [
-                "description"
+                "description",
+                "set_at"
               ],
               "properties": {
                 "description": {
@@ -2317,6 +2515,10 @@
                   "pattern": "\\S"
                 },
                 "task_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "set_at": {
                   "type": "string",
                   "minLength": 1
                 }

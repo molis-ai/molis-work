@@ -48,18 +48,18 @@ const STATE_LABELS: Record<string, string> = {
   idle: "workbench.assistant-island.not-started", running: "workbench.assistant-island.progress",
   "waiting-input": "workbench.assistant-island.needs-answer", "waiting-review": "workbench.assistant-island.needs-approval",
   paused: "workbench.assistant-island.paused", pausing: "workbench.assistant-island.pausing", stopping: "workbench.assistant-island.stopping",
-  completed: "workbench.subtask-conversation.phase.completed", failed: "workbench.assistant-island.not-finished",
+  completed: "common.conversation.phase.completed", failed: "workbench.assistant-island.not-finished",
   stopped: "workbench.assistant-island.stopped", "needs-check": "workbench.assistant-island.needs-checking",
   queued: "workbench.assistant-line.state-queued", unreadable: "workbench.assistant-island.unreadable",
 };
 const SUB_RING: Record<string, string> = { completed: "round-ended", "reconcile-required": "verify", cancelled: "stopped", "awaiting-input": "answer", "awaiting-review": "approval", compacting: "running", pausing: "paused" };
 const SUBTASK_PHASE: Record<string, string> = {
-  "awaiting-input": "workbench.subtask-conversation.phase.awaiting-input", "awaiting-review": "workbench.subtask-conversation.phase.awaiting-review",
-  cancelled: "workbench.subtask-conversation.phase.stopped", compacting: "workbench.subtask-conversation.phase.compacting",
-  completed: "workbench.subtask-conversation.phase.completed", failed: "workbench.subtask-conversation.phase.failed",
-  paused: "workbench.subtask-conversation.phase.paused", pausing: "workbench.subtask-conversation.phase.pausing",
-  "reconcile-required": "workbench.subtask-conversation.phase.reconcile-required", running: "workbench.subtask-conversation.phase.running",
-  starting: "workbench.subtask-conversation.phase.starting", stopped: "workbench.subtask-conversation.phase.stopped",
+  "awaiting-input": "common.conversation.phase.awaiting-input", "awaiting-review": "common.conversation.phase.awaiting-review",
+  cancelled: "common.conversation.phase.stopped", compacting: "common.conversation.phase.compacting",
+  completed: "common.conversation.phase.completed", failed: "common.conversation.phase.failed",
+  paused: "common.conversation.phase.paused", pausing: "common.conversation.phase.pausing",
+  "reconcile-required": "common.conversation.phase.reconcile-required", running: "common.conversation.phase.running",
+  starting: "common.conversation.phase.starting", stopped: "common.conversation.phase.stopped",
 };
 const ringState = (state: string) => ({ "waiting-input": "answer", "waiting-review": "approval", "needs-check": "verify", unreadable: "unavailable", completed: "round-ended" } as Record<string, string>)[state] || state;
 const isLive = (state: string) => state === "queued" || state === "running" || state === "waiting-input" || state === "waiting-review" || state === "paused";

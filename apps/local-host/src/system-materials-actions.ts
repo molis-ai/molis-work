@@ -1,9 +1,12 @@
 import { isSkippedFolder, materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { pageCaller, pageCursor, fileEntriesPage, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { randomBytes, randomUUID } from "node:crypto";
+import { join } from "node:path";
 import { ActionError, bindActionHandler, fileContentOf, retainActionAuthority, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration,
   type FileEntry, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ArtifactJsonValue, ArtifactReference, ArtifactsApplicationApi, FixedVersionRecord, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
+import { isDirectHuman, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { ArtifactJsonValue, ArtifactMetadata, ArtifactReference, ArtifactsApplicationApi, FixedVersionRecord, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { projectDirectoryActions, type ProjectDirectories, type ProjectDirectory } from "@molis-ai/molis-work-contracts/modules/projects";
 import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE, FILE_TEXT_SELECTION_SCHEMA_VERSION, FILE_TEXT_SELECTION_TYPE, FILES_COLLECTION_SCHEMA_VERSION, FILES_COLLECTION_TYPE,
   fileSnapshotFitsInline, parseFilePath, parseFileSnapshot, parseFileTextSelection, parseTextSelectionRange, resolveWorkspaceFileSubject, resolveWorkspaceId, workspaceFileSubjectId,
@@ -12,6 +15,7 @@ import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE, FILE_TEXT_SELECTION_S
 import { MATERIALS_PORTS, MATERIALS_PROVIDER_ID, MATERIALS_SURFACE, materialsActions, materialsFileSource, SYSTEM_MATERIALS_SOURCE, type MaterialRef,
   type MaterialsCaptureInput, type MaterialsPinnedResult, type MaterialsPosition, type MaterialsReadResult, type MaterialsWorkspace } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { projectWorkspaceFiles, type ProjectCapabilityPorts } from "./project-capabilities.js";
+import { credentialPathForbidden } from "./workspace-path-permission.js";
 import { WORKSPACE_WINDOW_BYTES, type WorkspaceWindowPosition, type WorkspaceWindowResult } from "./workspace-files.js";
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { SqlitePluginPrivateStorage, type PluginInputGraph } from "@molis-ai/molis-work-plugin-runtime";
@@ -136,11 +140,11 @@ function materialsCore(projectId: string, ports: SystemMaterialsPorts) {
     ports.client.invoke(caller, workspaceReadActions.file, { workspace_id: workspaceId, path, kind, ...(maxBytes === undefined ? {} : { max_bytes: maxBytes }) }) as Promise<WorkspaceFileResult>;
 
   /** Records the next version of one port's line and hands it on; inside the caller's transaction. */
-  function handOn(graph: PluginInputGraph, port: string, type: { artifact_type_id: string; schema_version: number }, payload: ArtifactJsonValue, actorId: string) {
+  function handOn(graph: PluginInputGraph, port: string, type: { artifact_type_id: string; schema_version: number }, payload: ArtifactJsonValue, actorId: string, metadata?: ArtifactMetadata) {
     const artifact_id = `${MATERIALS_PROVIDER_ID}:${port}`;
     const previous = ports.processItems.query.latestArtifactVersion(projectId, artifact_id)?.version ?? 0;
     const saved = ports.processItems.commands.registerVersion({ project_id: projectId, actor_id: actorId, artifact_id, version: previous + 1, ...type,
-      content: { kind: "inline", payload }, supersedes_version: previous === 0 ? null : previous, producer, scope: "personal" });
+      content: { kind: "inline", payload }, ...(metadata ? { metadata } : {}), supersedes_version: previous === 0 ? null : previous, producer, scope: "personal" });
     graph.publish({ plugin_id: MATERIALS_PROVIDER_ID, port, reference: { version_uuid: saved.artifact.version_uuid }, scope_key: projectId });
     return saved.artifact;
   }
@@ -196,15 +200,17 @@ function materialsCapture({ projectId, ports, cursors, folderOf, read, handOn, s
     const graph = port ? await ports.wiring() : null;
     if (port && !graph) throw new ActionError("actions.service_unavailable", "Project plugins not running for snapshot", { text_key: "workbench.materials-stage.error.project-not-ready" });
     const payload = JSON.parse(JSON.stringify(content)) as ArtifactJsonValue;
+    // Said on the snapshot itself: once the folder leaves the project, nothing here can tell where the file was.
+    const metadata: ArtifactMetadata = { [CREDENTIAL_MARK]: isCredentialPath(join(folder.canonical_path, ...path)) };
     await caller.beforeEffect();
     const saved = commit(caller, () => {
       if (!graph || !port) {
         const artifact_id = `${MATERIALS_PROVIDER_ID}:capture:${randomUUID()}`;
         return ports.processItems.commands.registerVersion({ project_id: projectId, actor_id: caller.actor_id, artifact_id, version: 1, ...type,
-          content: { kind: "inline", payload }, supersedes_version: null, producer, scope: "personal" }).artifact;
+          content: { kind: "inline", payload }, metadata, supersedes_version: null, producer, scope: "personal" }).artifact;
       }
       switchFolder(graph, folder.workspace_id, caller.locale);
-      return handOn(graph, port, type, payload, caller.actor_id);
+      return handOn(graph, port, type, payload, caller.actor_id, metadata);
     });
     graph?.evaluateAll();
     const ref: MaterialRef = { subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId(folder.workspace_id, path) },
@@ -214,11 +220,15 @@ function materialsCapture({ projectId, ports, cursors, folderOf, read, handOn, s
   return capture;
 }
 
+/** On a snapshot: whether the file it was taken from is on the credential list (C-03), its folder's own place on the disk included. */
+const CREDENTIAL_MARK = "credential";
+
 /**
  * A pinned version read back exactly. A snapshot must be one this service wrote under its current signature; a fixed version is the
- * 成果库's, under its own rules. Either must be available, the caller's own, and name the same file as the reference.
+ * 成果库's, under its own rules. Either must be available, the caller's own, and name the same file as the reference. What a credential file
+ * held is read back by the person acting directly and by no one else, as the file itself is (C-03, `workspacePathAuthorizer`).
  */
-export function pinnedFile(caller: Pick<ActionExecutionContext, "actor_id">, record: FixedVersionRecord | null, subjectId: string | null, system: boolean) {
+export function pinnedFile(caller: Pick<ActionExecutionContext, "actor_id"> & PermissionCaller, record: FixedVersionRecord | null, subjectId: string | null, system: boolean) {
   if (!record || record.availability !== "available" || record.lifecycle_state !== "active") throw new ActionError("actions.subject_unavailable", "Snapshot missing or inactive", { text_key: "workbench.materials-stage.error.snapshot-missing" });
   const file = SNAPSHOT_TYPES.has(`${record.artifact_type_id}@${record.schema_version}`);
   if (system && (record.producer_plugin_id !== MATERIALS_PROVIDER_ID || record.producer_binding_signature !== SYSTEM_MATERIALS_SOURCE.signature || !file)) {
@@ -229,6 +239,7 @@ export function pinnedFile(caller: Pick<ActionExecutionContext, "actor_id">, rec
   const selection = record.artifact_type_id === FILE_TEXT_SELECTION_TYPE;
   const content = selection ? parseFileTextSelection(record.payload) : parseFileSnapshot(record.payload);
   if (subjectId !== null && workspaceFileSubjectId(content.workspace.workspace_id, content.path) !== subjectId) throw new ActionError("actions.subject_mismatch", "Snapshot does not match the referenced file", { text_key: "common.error.invalid" });
+  if ((record.metadata[CREDENTIAL_MARK] === true || isCredentialPath(content.path.join("/"))) && !isDirectHuman(caller)) throw credentialPathForbidden();
   return { record, content, selection: selection ? { start: (content as FileTextSelection).start, end: (content as FileTextSelection).end } : undefined };
 }
 

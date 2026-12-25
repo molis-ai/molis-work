@@ -1,17 +1,18 @@
 {
   "revision": "6121d7575f2bc348ddab6f28c56ad1868adaad11",
-  "generatedAt": "2026-12-25T00:32:48Z",
+  "generatedAt": "2026-12-25T00:46:38Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 5,
-    "next": 4,
-    "ready": 5,
+    "active": 6,
+    "next": 5,
+    "ready": 4,
     "design": 0,
     "check": 0,
     "paused": 3
   },
   "groups": {
     "active": [
+      "116-3",
       "118-4",
       "120-3",
       "122-2",
@@ -19,6 +20,7 @@
       "134-5"
     ],
     "next": [
+      "116-4",
       "121-2",
       "124-7",
       "132-6",
@@ -27,7 +29,6 @@
     "ready": [
       "114-1",
       "115-2A",
-      "116-3",
       "124-8",
       "125-5"
     ],
@@ -6698,15 +6699,19 @@
       "batch": "116",
       "title": "当场修改 AI 记下的约定，提高准确性",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "待评审",
+      "progressText": "待评审",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "4022"
+      ],
+      "openPrs": [
+        "4022"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#4022 lane/116-3-memory-auto",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8294,7 +8299,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 116-3",
-      "group": "proactive",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],

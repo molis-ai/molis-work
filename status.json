@@ -1,6 +1,6 @@
 {
-  "revision": "17be7c13c96ddf8c7d75f99ebeaad1b773ce2f63",
-  "generatedAt": "2026-12-25T07:38:36Z",
+  "revision": "2c165a4146b3a469dd4d9dcae8c33ed338671020",
+  "generatedAt": "2026-12-25T07:59:15Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -8937,7 +8937,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/17be7c13c96ddf8c7d75f99ebeaad1b773ce2f63/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/2c165a4146b3a469dd4d9dcae8c33ed338671020/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10090,10 +10090,6 @@
     {
       "number": 4038,
       "title": "修好英文单复数、右侧视图不释放、Cognia 选择栏的键盘操作（#3698 其余各项核对完）"
-    },
-    {
-      "number": 4039,
-      "title": "124-6 审查修正（二）：转换关掉就停，正文不再当表格读"
     },
     {
       "number": 4040,

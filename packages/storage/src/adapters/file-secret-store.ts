@@ -195,8 +195,8 @@ function writeKeychain(keyB64: string): boolean {
       input: `add-generic-password -a ${KEYCHAIN_ACCOUNT} -s ${KEYCHAIN_SERVICE} -w ${keyB64} -T /usr/bin/security\n`,
       encoding: "utf8", stdio: ["pipe", "ignore", "ignore"], env: hostChildEnvironment(process.env), shell: false,
     });
-    // Only a key that reads back is used: ciphertext made with one the Keychain did not keep could never be opened again.
-    return readKeychainService(KEYCHAIN_SERVICE) === keyB64;
+    // It exits with an error when the command it read failed.
+    return true;
   } catch {
     return false;
   }

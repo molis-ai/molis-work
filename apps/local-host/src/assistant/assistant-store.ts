@@ -1,3 +1,4 @@
+import type { AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type SavedFailure, assistantErrors } from "./assistant-errors.js";
 import { finishCursorPage, pageSize, type PageRequest, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
@@ -142,7 +143,12 @@ export interface StoredRound {
   report_only?: true;
   /** What it created or changed, as each change succeeded (`AssistantRound.made`). */
   made?: StoredRoundResult[];
+  /** What was settled or noted for the person's line of matters while it ran, oldest first. Kept with the round, so it goes when that does. */
+  path?: StoredPathNote[];
 }
+
+/** `person`: what they answered (`said`) or decided about what they were asked (`text`: for a decision the words of the request, read in the language of whoever looks). `assistant`: one thing nothing else shows, in its words. */
+export interface StoredPathNote { note_id: string; at: string; by: "person" | "assistant"; text: string | AgentReviewWords; said?: string[]; decision?: "approve" | "reject" }
 
 /**
  * A round's result as kept. `maybe_new`: the step that brought it in neither named it nor is a creation entry (`intake`), so it may have
@@ -489,8 +495,8 @@ export class AssistantStore extends AssistantStoreEntries {
   addRound(workId: string, round: StoredRound, order?: "restore-first"): void {
     // Ordinary positions start at 1. A report recovered after the person spoke still precedes their words.
     const position = order === "restore-first" ? 0 : Number((this.db.prepare("SELECT COALESCE(MAX(position),0)+1 AS next FROM assistant_rounds WHERE work_id=?").get(workId) as { next: number }).next);
-    const joined = this.joining.get(round.run_id), made = this.making.get(round.run_id); this.joining.delete(round.run_id); this.making.delete(round.run_id);
-    this.db.prepare("INSERT INTO assistant_rounds(work_id,run_id,position,body) VALUES (?,?,?,?)").run(workId, round.run_id, position, JSON.stringify(roundWithAttachmentRefs({ ...round, ...(joined ? { materials: [...round.materials, ...joined] } : {}), ...(made ? { made } : {}) })));
+    const joined = this.joining.get(round.run_id), made = this.making.get(round.run_id), path = this.noting.get(workId); this.joining.delete(round.run_id); this.making.delete(round.run_id); this.noting.delete(workId);
+    this.db.prepare("INSERT INTO assistant_rounds(work_id,run_id,position,body) VALUES (?,?,?,?)").run(workId, round.run_id, position, JSON.stringify(roundWithAttachmentRefs({ ...round, ...(joined ? { materials: [...round.materials, ...joined] } : {}), ...(made ? { made } : {}), ...(path ? { path } : {}) })));
     this.emitChange(workId, "round");
   }
 
@@ -523,6 +529,36 @@ export class AssistantStore extends AssistantStoreEntries {
     if (!round) { this.making.set(runId, next); return; }
     this.db.prepare("UPDATE assistant_rounds SET body=? WHERE work_id=? AND run_id=?").run(JSON.stringify({ ...round, made: next }), workId, runId);
     this.emitChange(workId, "round");
+  }
+
+  private readonly noting = new Map<string, StoredPathNote[]>();
+  /** Keeps what was settled on the way under the round it was settled in; a round that notes something itself is the conversation's latest. */
+  notePath(workId: string, runId: string | undefined, notes: readonly StoredPathNote[]): void {
+    if (!notes.length) return;
+    const round = runId === undefined ? this.rounds(workId, 1)[0] : this.round(workId, runId);
+    // As with what it made: the first round can note something a moment before it is recorded.
+    if (!round) { this.noting.set(workId, [...this.noting.get(workId) ?? [], ...notes]); return; }
+    this.savePath(workId, round, [...round.path ?? [], ...notes]);
+  }
+
+  private savePath(workId: string, round: StoredRound, path: StoredPathNote[]): void {
+    this.db.prepare("UPDATE assistant_rounds SET body=? WHERE work_id=? AND run_id=?").run(JSON.stringify({ ...round, path: path.length ? path : undefined }), workId, round.run_id);
+    this.emitChange(workId, "round");
+  }
+
+  /** Takes back what the Assistant noted; what the person settled stays as it was. */
+  dropPathNote(workId: string, noteId: string): boolean {
+    const round = this.rounds(workId).find(one => one.path?.some(note => note.note_id === noteId && note.by === "assistant"));
+    if (round) this.savePath(workId, round, round.path!.filter(note => note.note_id !== noteId));
+    return round !== undefined;
+  }
+
+  /** What was settled and noted since then in this person's conversations, put away or not, oldest first. */
+  pathSince(actorId: string, since: string): Array<{ work_id: string; note: StoredPathNote }> {
+    return this.db.prepare(`SELECT r.work_id, json_extract(r.body,'$.path') AS path FROM assistant_rounds r JOIN assistant_works w ON w.work_id=r.work_id
+        WHERE json_extract(r.body,'$.path') IS NOT NULL AND json_extract(r.body,'$.path[#-1].at')>=? AND w.actor_id=?`).all(since, actorId)
+      .flatMap(row => (JSON.parse(String(row.path)) as StoredPathNote[]).map(note => ({ work_id: String(row.work_id), note })))
+      .filter(({ note }) => note.at >= since).sort((a, b) => a.note.at < b.note.at ? -1 : 1);
   }
 
   round(workId: string, runId: string): StoredRound | undefined {

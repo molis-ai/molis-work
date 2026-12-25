@@ -57,10 +57,12 @@ export interface PluginNotificationPost {
   readonly open?: { readonly surface: string; readonly id: string; readonly title: string };
 }
 
-/** What is over: every notification of this plugin about one object, whichever kind it was. */
+/** What is over: every notification of this plugin about one object, whichever kind it was, or only those said under certain keys. */
 export interface PluginNotificationSettle {
   /** The object's id, as given in `open.id`. A notification sent without `open` is about no object and is not reached this way. */
   readonly id: string;
+  /** Only those whose `key` begins so: one thing about the object is over, and what else was said about it stands. */
+  readonly key_prefix?: string;
 }
 
 /** `new`: first said; `changed`: said again in other words, so unseen again; `same`: said before, nothing changed. */

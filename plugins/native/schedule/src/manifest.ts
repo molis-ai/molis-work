@@ -49,7 +49,7 @@ export const scheduleManifest: PluginManifest = {
   overview_projection: { kinds: ["scheduled_run"] },
   notifications: { channels: [
     { channel_id: "done", name: "跑完了", name_text: { key: "schedule.notification.kind-done" }, description: "定时办的事办完了", description_text: { key: "schedule.notification.kind-done-about" }, recommended: "gentle" },
-    { channel_id: "failed", name: "没跑成", name_text: { key: "schedule.notification.kind-failed" }, description: "到点没办成，或者错过了时间", description_text: { key: "schedule.notification.kind-failed-about" }, recommended: "gentle" },
+    { channel_id: "failed", name: "没跑成", name_text: { key: "schedule.notification.kind-failed" }, description: "到点没办成、不知道办成没有，或者错过了时间", description_text: { key: "schedule.notification.kind-failed-about" }, recommended: "gentle" },
   ] },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "schedule" },
     help: {

@@ -2,7 +2,7 @@ import { PRESENTATION_ATTENTION_STATES, PRESENTATION_FIELD_ROLES, PRESENTATION_F
   PRESENTATION_OVERVIEW_OUTPUT_SCHEMA, PRESENTATION_OVERVIEW_OUTPUT_TYPE, PRESENTATION_VALUES_INPUT_SCHEMA, PRESENTATION_VALUES_INPUT_TYPE,
   PRESENTATION_VALUES_OUTPUT_SCHEMA, PRESENTATION_VALUES_OUTPUT_TYPE, SURFACE_SLOT_KINDS } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { STATE_RING_FAMILIES, type TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { WORK_ITEM_PARTS, isItemPartAction, parseItemPartReference, type WorkItemPart } from "@molis-ai/molis-work-contracts/platform/actions";
+import { WORK_ITEM_PARTS, isItemPartAction, parseItemPartReference, type WorkItemDate, type WorkItemPart } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord } from "./json-value.js";
 import { textRefProblems, tryOwnedTextRef } from "./ui/text-lookup.js";
 import { draftTextOwner, type TextOwner } from "./ui/text-lookup.js";
@@ -213,21 +213,22 @@ function objectProblems(object: unknown, at: string, context: ObjectContext): st
  */
 function itemSourceProblems(value: unknown, at: string, kind: string, actions: readonly Record<string, unknown>[]): string[] {
   if (!isRecord(value)) return [`${at} 必须是对象`];
-  const problems = extraKeys(value, Object.keys(WORK_ITEM_PARTS), at);
+  const problems = extraKeys(value, [...Object.keys(WORK_ITEM_PARTS), "date"], at), date = value.date === "optional" || value.date === "required" ? value.date : undefined;
+  if (value.date !== undefined && (!date || value.create === undefined)) problems.push(`${at}.date 只能是 optional 或 required，并且要和 create 一起写`);
   for (const part of Object.keys(WORK_ITEM_PARTS) as WorkItemPart[]) {
     if (value[part] === undefined) continue;
     const ref = parseItemPartReference(value[part]), path = `${at}.${part}`;
     const action = ref && actions.find(candidate => candidate.capability_id === ref.capability_id);
     if (!ref) problems.push(`${path} 要写成有效的 capability_id`);
     else if (!action) problems.push(`${path} 要是本插件自己声明的动作`);
-    else if (!isItemPart(action, part, kind)) problems.push(`${path} 要用 platform/work-items 的定义器定义（${part}），并以 ${kind} 为对象种类`);
+    else if (!isItemPart(action, part, kind, date)) problems.push(`${path} 要用 platform/work-items 的定义器定义（${part}），并以 ${kind} 为对象种类`);
   }
   return problems;
 }
 
 /** The part's operation and schemas, exactly as the platform gives them, for this kind (the same check the mainline service runs). */
-export function isItemPart(action: unknown, part: WorkItemPart, kind: string): boolean {
-  return isRecord(action) && isItemPartAction({ operation: action.operation, action: metadataOf(action) as never }, part, kind);
+export function isItemPart(action: unknown, part: WorkItemPart, kind: string, date?: WorkItemDate): boolean {
+  return isRecord(action) && isItemPartAction({ operation: action.operation, action: metadataOf(action) as never }, part, kind, date);
 }
 
 /** The declared fields by key, with their role. A field whose key is wrong is reported and left out, so it is not reported again where it is used. */

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, bindActionClient, defineSubjectContextAction, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MAINLINE_ARRANGE_PERMISSION, MAINLINE_PLACE_PERMISSION, MAINLINE_READ_PERMISSION, WORK_ITEM_KIND, mainlineActions, mainlineItemActions, type Mainline, type MainlineResult,
+import { MAINLINE_ARRANGE_PERMISSION, MAINLINE_CONTROL_PERMISSION, MAINLINE_PLACE_PERMISSION, MAINLINE_READ_PERMISSION, WORK_ITEM_KIND, mainlineActions, mainlineItemActions, type Mainline, type MainlineResult,
   type WorkLineEvent } from "@molis-ai/molis-work-contracts/services/mainline";
 import { MAINLINE_HOME_TABLES, createMainlineService } from "@molis-ai/molis-work-service-mainline";
 import { fakeActionClient } from "@molis-ai/molis-work-test-kit";
@@ -126,6 +126,11 @@ test("MLC-02 MLC-03 moving, pinning and regrouping take effect at once and are k
   assert.deepEqual(order(mainline, "now"), [[ids[2], true], [ids[0], false], [ids[1], false]], "pinned first");
   mainline = (await me.invoke(mainlineItemActions.move, { item_id: ids[1]!, group_id: "now", index: 0 })).mainline;
   assert.deepEqual(order(mainline, "now"), [[ids[2], true], [ids[1], false], [ids[0], false]], "an unpinned item moves only among the unpinned");
+  // `index` is the place in the group as it is listed, pinned ones and all.
+  mainline = (await me.invoke(mainlineItemActions.move, { item_id: ids[1]!, group_id: "now", index: 2 })).mainline;
+  assert.deepEqual(order(mainline, "now"), [[ids[2], true], [ids[0], false], [ids[1], false]]);
+  mainline = (await me.invoke(mainlineItemActions.move, { item_id: ids[1]!, group_id: "now", index: 1 })).mainline;
+  assert.deepEqual(order(mainline, "now"), [[ids[2], true], [ids[1], false], [ids[0], false]]);
   mainline = (await me.invoke(mainlineItemActions.move, { item_id: ids[0]!, group_id: "next", index: 5 })).mainline;
   assert.equal(groupOf(mainline, ids[0]!), "next");
   // Read again from the store: the order holds.
@@ -189,11 +194,11 @@ test("MLC-05 an object becomes an item read as the caller, once; 「建成」 as
   notes.state.memos.add("m1");
   const read = await me.invoke(mainlineItemActions.read, {});
   // In the order the project lists its installations (by install key, which is every plugin's UUID since decision 70).
-  assert.deepEqual(read.sources, [{ kind: "goal", owner: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", create: true, next: true }, { kind: "note", owner: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", create: true, next: true }],
+  assert.deepEqual(read.sources, [{ kind: "goal", owner: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", create: true, next: true, complete: false }, { kind: "note", owner: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", create: true, next: true, complete: false }],
     "each declared kind, with what its source offers; Goals is one source among others");
   const reader = as(person(projectId, { permissions: [MAINLINE_READ_PERMISSION, MAINLINE_ARRANGE_PERMISSION, "notes:read"] }));
-  assert.deepEqual((await reader.invoke(mainlineItemActions.read, {})).sources, [{ kind: "goal", owner: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", create: false, next: false },
-    { kind: "note", owner: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", create: false, next: true }], "a part the caller cannot call is not offered; the kind still takes an existing object");
+  assert.deepEqual((await reader.invoke(mainlineItemActions.read, {})).sources, [{ kind: "goal", owner: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", create: false, next: false, complete: false },
+    { kind: "note", owner: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", create: false, next: true, complete: false }], "a part the caller cannot call is not offered; the kind still takes an existing object");
   const made = await me.invoke(mainlineItemActions.create, { from: { kind: "note", id: "n1" } });
   assert.deepEqual([made.item.source, made.item.name], [{ kind: "note", id: "n1" }, undefined], "an object's item has no name of its own");
   const again = await me.invoke(mainlineItemActions.create, { from: { kind: "note", id: "n1" }, group_id: "next" });
@@ -227,8 +232,10 @@ test("MLC-06 putting in and taking out change only the relation; removing an ite
   const at = { kind: WORK_ITEM_KIND, id: light.item_id };
   const before = (await me.invoke(mainlineItemActions.read, {})).mainline.revision;
   assert.deepEqual(await me.invoke(mainlineItemActions.holdsBind, { subject: N1, target: at }), { targets: [at] });
+  const held = (await me.invoke(mainlineItemActions.read, {})).mainline.revision;
+  assert.notEqual(held, before, "a page that shows what it holds learns that it changed");
   assert.deepEqual(await me.invoke(mainlineItemActions.holdsBind, { subject: N1, target: at }), { targets: [at] }, "twice is once");
-  assert.equal((await me.invoke(mainlineItemActions.read, {})).mainline.revision, before, "what an item holds is not its arrangement");
+  assert.equal((await me.invoke(mainlineItemActions.read, {})).mainline.revision, held, "and the second time nothing changed");
   assert.deepEqual(await me.invoke(mainlineItemActions.holdsList, { subject: N1 }), { targets: [at] });
   assert.deepEqual(await me.invoke(mainlineItemActions.holdsRelease, { subject: N1, target: at }), { targets: [] });
   assert.ok(notes.state.notes.has("n1"), "taken out, not deleted");
@@ -687,4 +694,35 @@ test("P1-15 holdsCandidates preserves user mainline ordering, marks current from
   await me.invoke(mainlineItemActions.remove, { item_id: d });
   const afterDelete = await me.invoke(mainlineItemActions.holdsCandidates, { subject: N1, page_size: 10, cursor: page1.next_cursor });
   assert.deepEqual(afterDelete.items.map(row => [row.subject.id, row.current]), [[c, false], [a, false]]);
+});
+
+test("122-2 an item turns back into a lightweight one and keeps the object; converting it again finds that object, and nothing is made twice", { timeout: 60_000 }, async t => {
+  const { me, notes } = await rigged(t);
+  const { item_id } = (await me.invoke(mainlineItemActions.create, { name: "订场地" })).item;
+  await assert.rejects(me.invoke(mainlineItemActions.detach, { item_id }), code("actions.input_invalid"), "a lightweight item has nothing to unbind");
+  const source = (await me.invoke(mainlineItemActions.convert, { item_id, kind: "note", request_id: "r-1" })).item.source!;
+  notes.state.notes.get(source.id)!.title = "订好场地";
+  const light = (await me.invoke(mainlineItemActions.detach, { item_id })).item;
+  assert.deepEqual([light.item_id, light.source, light.name], [item_id, undefined, "订好场地"], "it keeps the name the person saw");
+  assert.deepEqual((await me.invoke(mainlineItemActions.contents, { item_id })).held, [source], "and still holds the object");
+  assert.ok(notes.state.notes.has(source.id), "the object is its plugin's");
+  const again = (await me.invoke(mainlineItemActions.convert, { item_id, kind: "note", request_id: "r-2" })).item;
+  assert.deepEqual([again.source, notes.state.creates.length], [source, 1]);
+});
+
+test("122-2 what the person wants to do first is kept with their mainline until they take it back", { timeout: 60_000 }, async t => {
+  const { me } = await rigged(t), subject = { kind: "note", id: "n1" };
+  assert.equal((await me.invoke(mainlineItemActions.read, {})).mainline.first, null);
+  assert.deepEqual((await me.invoke(mainlineItemActions.first, { subject })).mainline.first, subject);
+  assert.deepEqual((await me.invoke(mainlineItemActions.read, {})).mainline.first, subject);
+  assert.equal((await me.invoke(mainlineItemActions.first, { subject: null })).mainline.first, null);
+});
+
+test("122-2 marking done goes to the owner that declares it, as the caller; a kind that declares none is refused and nothing is said to be done", { timeout: 60_000 }, async t => {
+  const { me: without, as, projectId, notes } = await rigged(t), me = as(person(projectId, { permissions: [...person(projectId).permissions, MAINLINE_CONTROL_PERMISSION] }));
+  notes.state.notes.set("n1", { id: "n1", title: "笔记一", status: "open" });
+  const done = { subject: { kind: "note", id: "n1" }, completed: true };
+  await assert.rejects(without.invoke(mainlineItemActions.completeObject, done), code("actions.forbidden"), "arranging matters is not yet control of what is in them");
+  await assert.rejects(me.invoke(mainlineItemActions.completeObject, done), code("mainline.source_unavailable"));
+  assert.equal(notes.state.notes.get("n1")!.status, "open");
 });

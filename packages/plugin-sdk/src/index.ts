@@ -95,8 +95,8 @@ export { actionErrorKind, actionHttpStatus, actionErrorBody, actionErrorResponse
 export { resolveActionSubject, readSubjectContext, subjectContextPage } from "./subject-pages.js";
 export { defineSubjectContextAction, subjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
 // A kind that can become a work item on the mainline names up to three of its own actions in its presentation declaration (`item`).
-export { defineItemCreateAction, defineItemNextAction, defineItemRelatedAction, type WorkItemCreateInput, type WorkItemCreateResult, type WorkItemNextInput,
-  type WorkItemNextResult, type WorkItemNextStep, type WorkItemRelatedInput, type WorkItemRelatedResult } from "@molis-ai/molis-work-contracts/platform/actions";
+export { defineItemBelongingAction, defineItemCompleteAction, defineItemCreateAction, defineItemNextAction, defineItemRelatedAction, type WorkItemCompleteInput, type WorkItemCompleteResult, type WorkItemCreateInput, type WorkItemCreateResult, type WorkItemDate, type WorkItemNextInput,
+  type WorkItemNextResult, type WorkItemNextStep, type WorkItemBelongingInput, type WorkItemBelongingResult, type WorkItemRelatedInput, type WorkItemRelatedResult } from "@molis-ai/molis-work-contracts/platform/actions";
 export { defineSubjectOffersAction } from "@molis-ai/molis-work-contracts/platform/actions";
 export { defineActionUsagesAction, referencesAction, type ActionUsage, type ActionUsagesInput } from "@molis-ai/molis-work-contracts/platform/actions";
 /** Reporting what your plugin's pack holds on the AI kit page (能力包): its prompts, roles and MCP, found by type, stamped as yours by the Host. */

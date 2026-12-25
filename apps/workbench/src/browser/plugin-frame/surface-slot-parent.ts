@@ -371,8 +371,6 @@ function handlePlacementClick(
       const row = postBtn.closest("article"), done = postBtn.dataset.placementInputDone;
       if (done) { const st = row?.querySelector("[data-placement-input-state]"); if (st) st.textContent = done; postBtn.parentElement?.remove(); }
       else row?.remove();
-      // The page that wrote is not told of its own change (view.ts), so its client hears it here and reads again what else shows it.
-      document.dispatchEvent(new CustomEvent("molis:placement-input-answered"));
     }, error => {
       postBtn.disabled = false;
       const toast = document.querySelector<HTMLElement>("[data-failure-toast]");

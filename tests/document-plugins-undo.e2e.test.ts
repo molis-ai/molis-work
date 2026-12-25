@@ -188,14 +188,17 @@ test("a removed slide, a removed question, a removed column or row, a merged Cog
     await browser.waitFor("document.querySelector('.placement-toast')?.textContent.includes('Removed from mainline')");
     await browser.click(".placement-toast .mw-toast__action");
     await eventually(items, [[item.item_id, "Autumn fair"]], "the same item is back");
-    // From the Organize dialog too: a modal, which only its own buttons can be pressed in.
+    // From the page of all matters too, where a matter's own menu takes it off.
     await foldConversation(browser);
     await browser.click("[data-bar-menu=projects]");
-    await browser.click("[data-mainline-organize-open]");
-    await browser.waitFor(`!!document.querySelector('dialog:modal [data-org-remove="${item.item_id}"]')`);
-    await browser.click(`[data-org-remove="${item.item_id}"]`);
+    await browser.click("[data-mainline-all]");
+    await browser.waitFor("!!document.querySelector('[data-mt-face=all]')");
+    await browser.click("[data-mt-face=all]");
+    await browser.waitFor(`!!document.querySelector('[data-mt-menu="${item.item_id}"]')`);
+    await browser.click(`[data-mt-menu="${item.item_id}"]`);
+    await browser.evaluate("[...document.querySelectorAll('[data-choice]')].at(-1).click()");
     await eventually(items, [], "removed at once");
-    await browser.waitFor("!!document.querySelector('dialog:modal .placement-toast')");
+    await browser.waitFor("document.querySelector('.placement-toast')?.textContent.includes('Removed from mainline')");
     await browser.click(".placement-toast .mw-toast__action");
     await eventually(items, [[item.item_id, "Autumn fair"]], "and back again");
   });

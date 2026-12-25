@@ -375,7 +375,7 @@ export function describeReview(document: Document): RawReview {
   switch (document.kind) {
     // Where the folder cannot be picked (a chat line), the card says which one a yes means.
     case "tool-operation": return drawReviewDocument(document, () => ({ summary: reviewWordsText(document.summary_text),
-      fields: [...document.fields.map(field => ({ label: reviewWordsText(field.label_text) + (field.opens === undefined ? "" : ` · ${field.opens}`), value: field.value ?? reviewWordsText(field.value_text) })),
+      fields: [...document.fields.map(field => ({ label: reviewWordsText(field.label_text) + (field.opens === undefined ? "" : ` · ${field.opens}`), value: field.value ?? reviewWordsText(field.value_text), ...(field.format === "exact" ? { format: field.format } : {}) })),
         ...(document.folders ? [{ label: say.text(reviewText("workbench.assistant-review.field.hand-folder")), value: document.folders.items.find(item => item.workspace_id === document.folders!.chosen)?.name ?? "" }] : [])] }));
     case "text-edit": {
       const change = reviewTextChange(document);
@@ -445,6 +445,12 @@ function displayReview(document: Document, raw: RawReview, titleOf: (value: stri
     case "step-continuation": return { summary: [document.next.title], fields: document.finished ? [plain("workbench.assistant-review.field.finished-step", [document.finished.title])] : [] };
     default: return { summary: [reviewText("workbench.assistant-review.operation-needs-approval")], fields: [plain("workbench.assistant-review.field.content", [raw.fields[0]!.value])] };
   }
+}
+
+/** What was asked, as the person's line keeps it once it is settled. A command says which one, since they are all asked in the same words. */
+export function settledWords(document: Document): AgentReviewWords {
+  const raw = describeReview(document), { summary } = displayReview(document, raw, () => null);
+  return document.kind === "command" && raw.fields[0]?.value ? [...summary, " ", raw.fields[0].value] : summary;
 }
 
 const displays = new WeakMap<AssistantPendingReview, AssistantReviewDisplay>();

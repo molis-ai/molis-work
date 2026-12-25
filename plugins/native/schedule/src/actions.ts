@@ -51,7 +51,7 @@ export const scheduleActions = {
     listInput, object({ items: { type: "array", items: item }, next_cursor: nullable(text), model_ready: { type: "boolean" } })), { list: "items", id: "id", title: "title" }),
   get: define<{ item: ScheduleItem }>()("tasks.get", "查看一个定时", "Read one scheduled task or operation by ID with its recent runs, missed ones included, and the last conversation's reply.", "query", object({ id }), object({ item })),
   create: define<{ item: ScheduleItem }>()("tasks.create", "新建定时",
-    "Have the Assistant do something at a time. Each time opens a conversation of its own in this project, whose unattended round only reads. Give at to run once or repeat to run by a rule. Missed times are not made up.", "local_write", createTaskInput, object({ item }), upcoming),
+    "Have the Assistant do something at a time. Each time opens a conversation of its own in this project, whose unattended round only reads. Give at to run once or repeat to run by a rule. Missed times are not made up. To come back to the conversation you are in, use assistant.followups.add instead.", "local_write", createTaskInput, object({ item }), upcoming),
   update: define<{ item: ScheduleItem }>()("tasks.update", "修改定时", "Change only the given fields of a scheduled task. A new time or rule also turns a paused or ended one on.", "local_write", updateTaskInput, object({ item }), { ...upcoming, input_subject: { id: "task_id" } }),
   setEnabled: define<{ item: ScheduleItem }>()("tasks.enabled", "停用或启用定时", "Turn a scheduled task or a plugin's timed operation off or on again. One whose single time has passed needs a new time first.", "local_write",
     object({ id, enabled: { type: "boolean" } }), object({ item }), upcoming),

@@ -327,6 +327,7 @@ function mountMainlineWidgets(
   refs: ShellRefs,
   barMenus: ReturnType<typeof createBarMenus>,
   openObject: (subject: { kind: string; id: string }) => Promise<boolean>,
+  workLine: ReturnType<typeof globalThis.molisWorkHomeView.installWorkBar> | undefined,
 ) {
   const { route, project, editing, navigation, tabWorkspace: tw } = page;
   const { showToast } = editing;
@@ -360,6 +361,33 @@ function mountMainlineWidgets(
     openHome: () => navigation.openSurfaceEntry("home"),
     menus: barMenus,
     openObject,
+    ...(workLine
+      ? {
+          matters: {
+            line: workLine.matters,
+            openPlace: (place) => {
+              // A message is read in the discussion and a conversation in the Assistant, each in its own place beside the page.
+              if (place.surface === "discussion") void globalThis.molisWorkDiscussion?.openPlace(place.id ?? "");
+              else if (place.surface === "assistant" && place.id) refs.assistantIsland?.openEvent({ subject: { kind: "assistant_work", id: place.id }, title: place.title, mark: "", owner: "" });
+              else if (place.kind === "surface" || !place.id) navigation.openSurfaceEntry(place.surface);
+              else tw?.openItem(place.surface, place.id, place.title);
+            },
+            pluginTitle: (surface) => tw?.pluginTitle(surface) ?? "",
+            front: () => {
+              const { plugin, item } = tw?.front() ?? { plugin: null, item: null };
+              return plugin ? { surface: plugin, id: item } : null;
+            },
+            ask: (words, itemId) => void refs.assistantIsland?.matter(words, itemId),
+            putIn: (itemId) => workItemContentsHandle?.openPickObject?.(itemId),
+            column: {
+              list: document.querySelector<HTMLElement>("[data-directory-list]"),
+              isOpen: () => page.workspace.dataset.directory === "open" && page.treePane.dataset.desktopDirectory === "root",
+              lend: (on) => page.immersiveNavigation?.lendDirectory(on),
+              changed: (run) => new MutationObserver(run).observe(page.workspace, { attributeFilter: ["data-directory"] }),
+            },
+          },
+        }
+      : {}),
   });
 }
 
@@ -461,7 +489,7 @@ function mountAssistantAndSurfaces(
     card: (...args) => placement.card(...args),
   });
   // Batch 37-2 mainline switcher, lightweight item First Page, and right-sidebar 「这件事的东西」.
-  mountMainlineWidgets(page, refs, barMenus, openObject);
+  mountMainlineWidgets(page, refs, barMenus, openObject, workLine);
 }
 
 function bindPluginRepair(route: Route) {

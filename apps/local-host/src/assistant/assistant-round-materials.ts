@@ -10,7 +10,8 @@ import type { HandedBackNow } from "@molis-ai/molis-work-service-agent-host";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import type { AssistantFolder, AssistantMethod, AssistantContextSnapshot, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ASSISTANT_METHOD_ACTIONS } from "./assistant-line-actions.js";
-import { MAINLINE_PROVIDER_ID, mainlineItemActions, type MainlineContentsResult, type MainlineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
+import { workItemOf } from "./assistant-work-line.js";
+import { MAINLINE_PROVIDER_ID, mainlineItemActions, type MainlineContentsResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { identity } from "./assistant-relations.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import type { AssistantJobs } from "./assistant-jobs.js";
@@ -68,21 +69,16 @@ function rolePart(material: AssistantMaterial, maxChars: number): AgentTextMater
 }
 
 /**
- * Reads the current work item's title and held/related references under the caller's own authority (MLN-16).
+ * Reads the title and held/related references of the work item this conversation is done for, under the caller's own authority (MLN-16):
+ * the one it was opened in, or the one it was put in since.
  * Degrades cleanly to `null` when the mainline or item is unreadable so conversation is never blocked or leaked.
  */
 async function readWorkItemContextMaterial(
   work: StoredWork,
   scopeActions: NonNullable<AssistantServicePorts["scopeActions"]>,
 ): Promise<AgentTextMaterial[]> {
-  if (!work.work_item_id) return [];
   try {
-    const actions = await scopeActions(work);
-    const read = await actions.invoke(
-      { capability_id: mainlineItemActions.read.capability_id, provider_id: MAINLINE_PROVIDER_ID },
-      {},
-    ) as MainlineReadResult;
-    const item = read.mainline.items.find(candidate => candidate.item_id === work.work_item_id);
+    const actions = await scopeActions(work), item = await workItemOf(work, actions);
     if (!item) return [];
     const contents = await actions.invoke(
       { capability_id: mainlineItemActions.contents.capability_id, provider_id: MAINLINE_PROVIDER_ID },
@@ -209,7 +205,7 @@ export class AssistantRoundMaterials {
     }
     const setup = this.ports.setupMaterial?.(work, offered, previousWaitWithdrawn);
     if (setup) dynamic.push(setup);
-    if (work.work_item_id && this.ports.scopeActions) {
+    if (this.ports.scopeActions) {
       const workItemBlock = await readWorkItemContextMaterial(work, this.ports.scopeActions);
       dynamic.push(...workItemBlock);
     }

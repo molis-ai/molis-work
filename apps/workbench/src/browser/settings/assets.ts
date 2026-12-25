@@ -15,6 +15,8 @@ export const settingsEntries = {
   notifications: "notifications/entry",
   // The list, the banner and 以后再说 of a workbench page (browser/notifications/loader.ts), served the same way.
   notices: "../notifications/entry",
+  // The matters page and the line beside a page it leads to (browser/matters/loader.ts).
+  matters: "../matters/entry",
 } as const;
 export type SettingsEntry = keyof typeof settingsEntries;
 export const settingsPath = (entry: SettingsEntry) => "/assets/molis-work-settings-" + entry + ".js";

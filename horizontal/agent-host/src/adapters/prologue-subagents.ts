@@ -8,7 +8,7 @@ import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { HELPER_ROLE_ID } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { projectInputReceipts, type ModelEvent, type Runtime, type Session, type SubagentHandle, isTerminalEventType, type SubagentStartedObserver, type ExactRef } from "@prologue/sdk";
-import type { AgentRunRef, AgentSubagentConversation, AgentSubagentRequestResult, AgentSubagentsCapability, AgentFrozenSubagentRole, AgentSubagentAttemptSummary, AgentSubagentRetrySource, AgentSubagentView, AgentStartExecution, AgentUsageCoverage, AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentRunPhase, AgentRunRef, AgentSubagentConversation, AgentSubagentRequestResult, AgentSubagentsCapability, AgentFrozenSubagentRole, AgentSubagentAttemptSummary, AgentSubagentRetrySource, AgentSubagentView, AgentStartExecution, AgentUsageCoverage, AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { applyRunEvent, emptyPrologueStreamState, type PrologueEvent, type PrologueStreamState } from "./prologue-stream.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
@@ -115,6 +115,16 @@ function commandResult(result: StoredCommandResult): AgentSubagentRequestResult 
 
 const requestKey = (run: AgentRunRef, id: string, request: string, actor: string) => `molis-child-${sha256Json([run.session_id, run.run_id, id, actor, request])}`;
 
+/**
+ * A child's events say that it stopped for the person, never that the person decided: only the original pendings do. A child that is not
+ * under way (ended, parked, its outcome still to be checked) keeps the phase its events left it in.
+ */
+function childPhase(view: AgentSubagentView, replayed: AgentRunPhase, open: ChildPendings): AgentRunPhase {
+  if (view.queue_unconfirmed) return "reconcile-required";
+  if (view.state !== "running" || replayed !== "awaiting-review" && replayed !== "awaiting-input") return replayed;
+  return open.some(one => one.kind === "effect-approval") ? "awaiting-review" : open.length ? "awaiting-input" : "running";
+}
+
 /** SAI-03/04/05/08/09: no Host message ledger, no speculative retry and no selection-dependent late writes. */
 function subagentConversation(
   runtime: Runtime,
@@ -152,7 +162,7 @@ function subagentConversation(
     const questions = hooks.readQuestion ? (await Promise.all(open.filter(one => ["text", "questionnaire"].includes(one.kind))
       .map(one => hooks.readQuestion!(run, child, one.ref.id, one.ref.revision)))).filter(one => one !== null) : [];
     const queued = await queuedAnswer(session, child, pendings);
-    return { child: view, messages, phase: view.queue_unconfirmed ? "reconcile-required" : latest.phase, questions,
+    return { child: view, messages, phase: childPhase(view, latest.phase, open), questions,
       ...(queued ? { queued_answer: { pending_id: queued.pending_id, pending_revision: queued.pending_revision } } : {}),
       approvals: latest.awaiting_approval.filter(one => pending.has(one.pending_id)).map(({ pending_id }) => ({ pending_id, pending_revision: pending.get(pending_id)! })),
       ...(reason ? { input_unavailable: refusalWords(reason) } : {}),

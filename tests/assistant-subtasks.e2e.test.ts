@@ -626,11 +626,15 @@ test("an SDK child's approval card comes into view from its head, under what was
   // Someone who went back to read is left there; the card is where they come back to.
   await decide(second);
   await waitFor(`!document.querySelector("${list}[data-agent-review-phase=pending]")`, 15_000);
+  // The model has not answered yet: the conversation already says the child goes on, and that it waits again once it asks.
+  const stands = (state: string) => waitFor(`document.querySelector(".assistant-task-record .mw-subtask__state [data-mw-state]")?.dataset.mwState === "${state}"`, 15_000);
+  await stands("running");
   const place = await wheel(-900);
   assert.equal(await evaluate(`${thread}.dataset.follow`), "detached");
   third.resolve();
   const last = await waiting(3);
   await waitFor(`document.querySelector('${list}[data-agent-review-item="${last.review_id}"]')`, 15_000);
+  await stands("approval");
   await evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))");
   assert.equal(await evaluate(`${thread}.scrollTop`), place);
   // Back at the card's head they are at the newest again, though its foot is still further down.

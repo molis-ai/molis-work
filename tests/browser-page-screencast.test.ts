@@ -27,12 +27,19 @@ class StandInCdp {
   readonly refused: string[] = [];
   casting: { maxWidth: unknown; maxHeight: unknown } | null = null;
   selection = "";
+  /** A navigation is putting the new page in place. */
+  swapping = false;
   private pending = 0;
+  private readonly heard = new Map<string, Array<(params: Record<string, unknown>, sessionId?: string) => void>>();
   get closed(): boolean {
     return false;
   }
-  on(): () => void {
+  on(method: string, listener: (params: Record<string, unknown>, sessionId?: string) => void): () => void {
+    this.heard.set(method, [...(this.heard.get(method) ?? []), listener]);
     return () => undefined;
+  }
+  say(method: string, params: Record<string, unknown> = {}): void {
+    for (const listener of this.heard.get(method) ?? []) listener(params, "session-1");
   }
   onClose(): () => void {
     return () => undefined;
@@ -55,6 +62,10 @@ class StandInCdp {
         case "Runtime.evaluate":
           return { result: { value: this.selection } };
         case "Page.startScreencast":
+          if (this.swapping) {
+            this.refused.push(method);
+            throw new Error("Not attached to an active page");
+          }
           if (this.casting) {
             this.refused.push(method);
             throw new Error("Screencast is already active");
@@ -218,3 +229,28 @@ test("BL-side-browser-stale-frame-after-resize: two panels attaching at once sta
   );
   assert.deepEqual(cdp.casting, { maxWidth: 800, maxHeight: 694 }, "frames now come at the new size");
 });
+
+for (const [method, params] of [["Page.domContentEventFired", {}], ["Page.frameStoppedLoading", { frameId: "target-1" }]] as const) {
+  test(`a panel resized as its page navigates shows the new page, once it is there: ${method}`, async (t) => {
+    const home = await mkdtemp(join(tmpdir(), "molis-work-browser-page-screencast-"));
+    t.after(() => rm(home, { recursive: true, force: true }));
+    const cdp = new StandInCdp();
+    const page = new StandInHost(home, cdp).page("project-1");
+    page.attach(listener(), { width: 320, height: 783, dpr: 1 });
+    await cdp.settled();
+
+    cdp.swapping = true;
+    await page.resize({ width: 320, height: 610, dpr: 1 });
+    await cdp.settled();
+    assert.deepEqual([cdp.refused, cdp.casting], [["Page.startScreencast"], null]);
+
+    cdp.swapping = false;
+    cdp.say(method, params);
+    await cdp.settled();
+    assert.deepEqual(cdp.casting, { maxWidth: 320, maxHeight: 610 });
+    const starts = cdp.sent.length;
+    cdp.say(method, params);
+    await cdp.settled();
+    assert.equal(cdp.sent.slice(starts).some((sent) => /Screencast/.test(sent.method)), false, "one that runs is left alone");
+  });
+}

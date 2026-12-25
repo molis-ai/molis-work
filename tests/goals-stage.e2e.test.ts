@@ -543,6 +543,12 @@ test("after a decision, a refresh with nothing new leaves the open Goal in place
   await b.openGoalWork(goal.goal_id);
   await goals.click("[data-event-form-open=decision]");
   await goals.click("[data-event-form=decision] input[value=keep]");
+  const type = (form: string, words: string) => goals.evaluate(`(() => {
+    const field = document.querySelector("[data-event-form=${form}] textarea");
+    field.value = ${JSON.stringify(words)};
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  await type("decision", "按原排期交付");
   await goals.click("[data-event-form=decision] button[type=submit]");
   const row = "[data-timeline-item].is-decision";
   await goals.waitFor(`document.querySelectorAll('${row}').length === 2`);
@@ -553,11 +559,7 @@ test("after a decision, a refresh with nothing new leaves the open Goal in place
   await goals.click("[data-record-menu] > summary");
   await goals.click("[data-event-form-open=note]");
   const words = "还没存的话 <稍后再说>";
-  await goals.evaluate(`(() => {
-    const field = document.querySelector("[data-event-form=note] textarea");
-    field.value = ${JSON.stringify(words)};
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-  })()`);
+  await type("note", words);
   const written = () => goals.evaluate(`document.querySelector("[data-event-form=note]:not([hidden]) textarea")?.value`);
   await refresh();
   assert.equal(await written(), words);

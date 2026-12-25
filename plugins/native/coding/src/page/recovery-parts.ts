@@ -10,7 +10,7 @@ import type {
   AgentStepProgressSummary,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { materialUse, mayHaveRead, type RecordedStep } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
+import { materialUse, mayHaveRead, mayHaveReadLater, type RecordedStep } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { citedPositions } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import {
   renderCodingRoundMaterials,
@@ -300,15 +300,21 @@ function wasMaterialContinuedRead(
   return Boolean(item.material_id && activity?.some(call => call.state === "completed" && call.read_material_id === item.material_id));
 }
 
-/** Of a round that is over: the materials its replies cite, and what became of each. A round still going has said nothing final of any. */
-export function materialUses(run: CodingRoundMaterialsRunInput): (item: Partial<Pick<AgentMaterialChecklistItem, "material_id" | "delivery" | "subject"> & { readonly material_ref?: { readonly subject?: { readonly kind: string; readonly id: string } } }>) => AgentMaterialUse | undefined {
+/** What a material is a version of, wherever its row keeps that. */
+type GivenSubject = { readonly subject?: { readonly kind: string; readonly id: string }; readonly material_ref?: { readonly subject?: { readonly kind: string; readonly id: string } } };
+const subjectOf = (item: GivenSubject) => item.subject ?? item.material_ref?.subject;
+
+/** Of a round that is over: the materials its replies cite, and what became of each. A round still going has said nothing final of any. `later`: the
+ * rounds after it, which may have read what this one never opened. */
+export function materialUses(run: CodingRoundMaterialsRunInput, later: readonly CodingRoundMaterialsRunInput[] = []): (item: Partial<Pick<AgentMaterialChecklistItem, "material_id" | "delivery" | "subject"> & { readonly material_ref?: { readonly subject?: { readonly kind: string; readonly id: string } } }>) => AgentMaterialUse | undefined {
   if (!run.phase || !isTerminalAgentPhase(run.phase)) return () => undefined;
   const materials = run.frozen?.text_materials ?? [], positions = citedPositions(run.turns?.flatMap(turn => turn.kind === "assistant" ? [turn.text] : []) ?? [], materials.map(item => item.cite));
   const cited = new Set([...positions].map(at => materials[at]!.material_id));
   return item => {
-    const subject = item.subject ?? item.material_ref?.subject;
+    const subject = subjectOf(item), material = subject ? { subject } : {}, same = (other: GivenSubject) => { const its = subjectOf(other); return subject !== undefined && its?.kind === subject.kind && its.id === subject.id; };
     return materialUse({ delivery: item.delivery, cited: item.material_id !== undefined && cited.has(item.material_id), opened: wasMaterialContinuedRead(run.activity, item),
-      unsure: mayHaveRead(subject ? { subject } : {}, run.activity ?? []) });
+      unsure: mayHaveRead(material, run.activity ?? []) || mayHaveReadLater(material, later.map(({ frozen, activity }) => ({ steps: activity ?? [],
+        again: (frozen?.text_materials ?? []).some(other => same(other) || Boolean(other.overflow_materials?.some(same))) }))) });
   };
 }
 
@@ -327,12 +333,12 @@ export function roundMaterialTally(run: CodingRoundMaterialsRunInput): { readonl
   return { count: inline.length + overflow.length, clipped: inline.filter(item => item.delivery === "clipped" && !wasMaterialContinuedRead(run.activity, item)).length };
 }
 
-export function buildRoundMaterialsHtml(run: CodingRoundMaterialsRunInput): string {
+export function buildRoundMaterialsHtml(run: CodingRoundMaterialsRunInput, later: readonly CodingRoundMaterialsRunInput[] = []): string {
   const { inline, overflow } = roundMaterials(run);
   if (!inline.length && !overflow.length) return "";
   const pinned = uiText.text("coding.material.pinned-note");
   const items: MwCodingRoundMaterialItem[] = [];
-  const labels = materialLabels(inline), useOf = materialUses(run);
+  const labels = materialLabels(inline), useOf = materialUses(run, later);
   /** Given by reference: to be read when needed while the round goes on, and never opened once it is over. */
   const onDemand = (item: Parameters<typeof useOf>[0], name: string): MwCodingRoundMaterialItem => {
     const unopened = useOf(item) === "unopened";

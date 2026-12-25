@@ -161,9 +161,9 @@ export function citedSources(run: RunView): readonly CitedSource[] {
 const USE_WORDS = { cited: "coding.material.status.cited", opened: "coding.material.status.opened", unopened: "coding.material.status.unopened", clipped: "coding.material.status.truncated", given: "coding.material.status.inline" } as const;
 
 /** What came with the round's words, by name: the pieces the person attached, not the plan, the goal or what the platform adds itself. `use`: once the round
- * is over, what its record says became of each. */
-export function givenOf(run: Pick<RunView, "frozen" | "phase" | "turns" | "activity">): readonly { readonly name: string; readonly material_id: string; readonly readable: boolean; readonly use?: keyof typeof USE_WORDS; readonly said?: string }[] {
-  const materials = run.frozen.text_materials, names = materialLabels(materials), useOf = materialUses(run);
+ * is over, what its record says became of each, with what the rounds after it (`later`) may have read. */
+export function givenOf(run: Pick<RunView, "frozen" | "phase" | "turns" | "activity">, later: readonly RunView[] = []): readonly { readonly name: string; readonly material_id: string; readonly readable: boolean; readonly use?: keyof typeof USE_WORDS; readonly said?: string }[] {
+  const materials = run.frozen.text_materials, names = materialLabels(materials), useOf = materialUses(run, later);
   const used = (item: Parameters<typeof useOf>[0]) => { const use = useOf(item); return use ? { use, said: uiText.text(USE_WORDS[use]) } : {}; };
   return materials.flatMap((item, at) => item.overflow_materials ? item.overflow_materials.map(one => ({ name: one.title, material_id: "", readable: false, ...used(one) }))
     : isRoundDirectory(item) || !item.cite && !item.material_ref ? [] : [{ name: names[at] ?? uiText.text("coding.turn.material"), material_id: item.material_id, readable: Boolean(item.cite), ...used(item) }]);

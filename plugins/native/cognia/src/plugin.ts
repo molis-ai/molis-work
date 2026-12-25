@@ -21,6 +21,7 @@ function cogniaRoutes(context: PluginStartContext): PluginRouteBinding[] {
   const synthesis = route(cogniaActions.synthesize, "cognia.ai", (_, input) => ({
     ...(input.material_refs !== undefined ? { material_refs: input.material_refs } : {}),
     ...(input.material_ids !== undefined ? { material_ids: input.material_ids } : {}),
+    ...(input.replaces !== undefined ? { replaces: input.replaces } : {}),
     ...(input.question ? { question: input.question } : {}),
   }));
   const question = route(cogniaActions.query, "cognia.ai", (_, input) => ({
@@ -47,6 +48,7 @@ function cogniaRoutes(context: PluginStartContext): PluginRouteBinding[] {
       return (input.mode === "synthesize" ? synthesis : question).handle(request);
     } },
     route(cogniaActions.draft, "cognia.draft.read", id), route(cogniaActions.saveDraft, "cognia.draft.save", id), route(cogniaActions.archiveDraft, "cognia.draft.archive", id),
+    route(cogniaActions.rechecks, "cognia.rechecks", request => ({ cursor: null, ...page(request) })), route(cogniaActions.settleRecheck, "cognia.recheck.settle", identified),
   ];
 }
 

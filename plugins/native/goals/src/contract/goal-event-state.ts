@@ -487,7 +487,7 @@ export type GoalEventSystemPayload =
     }
   | {
       operation: "intent_created";
-      source_kind: "web" | "onboarding" | "feed" | "runtime" | "tree";
+      source_kind: "web" | "onboarding" | "runtime" | "tree";
     }
   | {
       /** An AI session's own statement that it read the referenced record and how it will treat it. A claim: nothing here changes the Goal. */
@@ -549,7 +549,7 @@ export interface GoalInputBindingsApi {
   /** Atomically adopts a new digest, or deactivates with a null next digest, while the reviewed digest is current. */
   acknowledgeSourceChange?(bindingId: string, expectedOldDigest: string, nextDigest: string | null, reason: string): boolean;
   /** The person accepts an input that was only proposed: `proposed` becomes `confirmed`. Returns false when the binding is not `proposed`. */
-  accept?(bindingId: string): boolean;
+  accept(bindingId: string, by: string): boolean;
 }
 
 /** A Plugin object bound to a Goal (source_type `plugin_object`): the owner's subject kind and id, in the Goal's project. */

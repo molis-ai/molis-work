@@ -2,6 +2,7 @@ import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { bindListboxSelection, escapeHtml as esc, icon, renderButton, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { OWN_SOURCES, ROLE, UNFILED, domainName, draftFacts, filterValue, notice, noticeFailure, option, originOf, ownSource, part, q, whenOf, type CogniaPage, type DraftSummary, type Summary, type Workspace } from "./page.js";
+import { paintRechecks, readRechecks } from "./recheck.js";
 
 const uiText = globalThis.t;
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -29,6 +30,8 @@ const draftRow = (page: CogniaPage, draft: DraftSummary): string => `<button typ
 
 /** The asks under way and the drafts nobody has decided on, above the library whatever it is filtered to. Words in the search box are for materials, so they put the drafts aside. */
 export function renderDrafts(page: CogniaPage): void {
+  // Whether a conclusion is being written again, or already was, shows with it.
+  paintRechecks(page);
   const slot = q(page, "[data-cognia-drafts]"), drafts = searchQuery(page) ? [] : page.state.drafts.filter(draft => !draft.saved_id);
   const focused = document.activeElement instanceof HTMLElement && slot.contains(document.activeElement) ? document.activeElement : null;
   slot.hidden = !drafts.length && !page.asks.length;
@@ -118,7 +121,7 @@ export function bindRows(page: CogniaPage, open: (id: string) => void): void {
 }
 
 /** Reads the library with the filters as they are now; a read that is not the latest is dropped. */
-type WorkspacePage = Page<Summary> & Omit<Workspace, "materials"> & { context_complete: boolean };
+type WorkspacePage = Page<Summary> & Omit<Workspace, "materials" | "rechecks"> & { context_complete: boolean };
 
 export async function load(page: CogniaPage, signal?: AbortSignal, more = false): Promise<void> {
   const id = ++page.seq;
@@ -131,6 +134,10 @@ export async function load(page: CogniaPage, signal?: AbortSignal, more = false)
   const sources = append ? [...previous.sources] : [], drafts = append ? [...previous.drafts] : [];
   let cursor = append ? page.nextCursor : null;
   if (!append && filterKey === page.filterKey && previous.materials.length > 50) query.set("page_size", String(previous.materials.length));
+  // Other filters show other materials, not other conclusions to look at; but a reload this load overtakes is still owed.
+  if (!append && !filterChanged) page.rechecksDue = true;
+  const asked = page.rechecksDue ? readRechecks(page, signal) : Promise.resolve(previous.rechecks);
+  asked.catch(() => {});
   let next: WorkspacePage;
   do {
     if (cursor !== null) query.set("cursor", cursor);
@@ -143,12 +150,15 @@ export async function load(page: CogniaPage, signal?: AbortSignal, more = false)
     cursor = next.next_cursor;
     // All filter choices and drafts must be available even when the material directory has more pages.
   } while (!next.context_complete && cursor !== null);
+  const rechecks = await asked;
+  if (signal?.aborted || id !== page.seq) return;
   page.nextCursor = cursor;
   page.filterKey = filterKey;
+  page.rechecksDue = false;
   if (filterChanged) page.picks.clear();
   const visible = new Set(materials.map(material => material.id));
   for (const picked of page.picks) if (!visible.has(picked)) page.picks.delete(picked);
-  page.state = { materials, domains, sources, drafts, ai_available: next.ai_available, ai_unavailable_reason: next.ai_unavailable_reason };
+  page.state = { materials, domains, sources, drafts, rechecks, ai_available: next.ai_available, ai_unavailable_reason: next.ai_unavailable_reason };
   page.loaded = true;
   paintFilters(page);
   renderRows(page);

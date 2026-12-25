@@ -1,6 +1,5 @@
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { canonicalJsonValue as canonicalize } from "@molis-ai/molis-work-plugin-sdk";
-import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import { proposalIssueText } from "./governance/mappers.js";
 import { randomUUID } from "node:crypto";
 import type {
@@ -38,101 +37,30 @@ export interface NormalizedGoalTreeProposalItem {
   supersedes_item_id: string | null;
 }
 
-const LARGE_GOAL_TREE_PROPOSAL_ITEM_COUNT = 5;
+const words = (value: string | undefined): string => value?.trim() ?? "";
+const lines = (value: readonly string[] | undefined): string[] => unique((value ?? []).map(words).filter(Boolean));
+/** Only the parts that say something; null when none does. */
+function written<T extends Record<string, string | string[]>>(parts: T): Partial<T> | null {
+  const kept = Object.entries(parts).filter(([, value]) => value.length > 0);
+  return kept.length ? Object.fromEntries(kept) as Partial<T> : null;
+}
 
 /** Existing proposal wire normalization; no owner facts or user decisions are written here. */
 export class GoalTreeProposalNormalizer {
   constructor(private readonly provenance: Pick<GovernanceProvenanceApi, "normalizeProposalSource">) {}
 
-  private semanticText(value: unknown, code: TreeErrorCode, message: string, text: ActionErrorText): string {
-    const normalized = typeof value === "string" ? value.trim() : "";
-    if (!normalized) throw treeErrors[code](message, text);
-    return normalized;
+  /** What the proposer wrote about the whole proposal. It is advice for whoever decides, so a missing part never refuses the proposal. */
+  normalizeGoalTreeProposalNarrative(narrative: GoalTreeProposalNarrative | null | undefined): GoalTreeProposalNarrative | null {
+    return narrative ? written({ why_now: words(narrative.why_now), problem: words(narrative.problem), main_path: lines(narrative.main_path),
+      expected_effect: words(narrative.expected_effect), non_goals: lines(narrative.non_goals) }) : null;
   }
-  
-  private semanticTextList(value: unknown, code: TreeErrorCode, message: string): string[] {
-    if (!Array.isArray(value)) throw treeErrors[code](message, { key: "common.error.invalid" });
-    return unique(value.map((item) => typeof item === "string" ? item.trim() : "").filter(Boolean));
+
+  /** The same for one item; `reason`, which every item has, stands in where nothing is written here. */
+  private normalizeGoalTreeProposalItemExplanation(explanation: GoalTreeProposalItemExplanation | null | undefined): GoalTreeProposalItemExplanation | null {
+    return explanation ? written({ problem: words(explanation.problem), expected_effect: words(explanation.expected_effect),
+      non_goals: lines(explanation.non_goals), depends_on_item_ids: lines(explanation.depends_on_item_ids) }) : null;
   }
-  
-  normalizeGoalTreeProposalNarrative(
-    narrative: GoalTreeProposalNarrative | null | undefined,
-    itemCount: number,
-  ): GoalTreeProposalNarrative | null {
-    if (narrative == null) {
-      if (itemCount >= LARGE_GOAL_TREE_PROPOSAL_ITEM_COUNT) {
-        throw treeErrors["goals.goal_tree_proposal.narrative_required"]("Large proposal lacks a narrative", { key: "goals.error.proposal-narrative-required", args: { count: itemCount } });
-      }
-      return null;
-    }
-    if (typeof narrative !== "object" || Array.isArray(narrative)) {
-      throw treeErrors["goals.goal_tree_proposal.narrative_invalid"]("Proposal narrative must be an object", { key: "common.error.invalid" });
-    }
-    const mainPath = this.semanticTextList(
-      narrative.main_path,
-      "goals.goal_tree_proposal.narrative_main_path_invalid",
-      "Proposal main path must be an array",
-    );
-    if (mainPath.length === 0) {
-      throw treeErrors["goals.goal_tree_proposal.narrative_main_path_required"]("Empty proposal main path", { key: "goals.error.proposal-main-path-required" });
-    }
-    return {
-      why_now: this.semanticText(
-        narrative.why_now,
-        "goals.goal_tree_proposal.narrative_why_now_required",
-        "Proposal lacks a reason for acting now", { key: "goals.error.proposal-why-now-required" },
-      ),
-      problem: this.semanticText(
-        narrative.problem,
-        "goals.goal_tree_proposal.narrative_problem_required",
-        "Proposal lacks a problem statement", { key: "goals.error.proposal-problem-required" },
-      ),
-      main_path: mainPath,
-      expected_effect: this.semanticText(
-        narrative.expected_effect,
-        "goals.goal_tree_proposal.narrative_effect_required",
-        "Proposal lacks an expected result", { key: "goals.error.proposal-effect-required" },
-      ),
-      non_goals: this.semanticTextList(
-        narrative.non_goals,
-        "goals.goal_tree_proposal.narrative_non_goals_invalid",
-        "Proposal non-goals must be an array",
-      ),
-    };
-  }
-  
-  private normalizeGoalTreeProposalItemExplanation(
-    explanation: GoalTreeProposalItemExplanation | null | undefined,
-    index: number,
-  ): GoalTreeProposalItemExplanation | null {
-    if (explanation == null) return null;
-    if (typeof explanation !== "object" || Array.isArray(explanation)) {
-      throw treeErrors["goals.goal_tree_proposal.item_explanation_invalid"](`Explanation for item ${index + 1} must be an object`, { key: "common.error.invalid" });
-    }
-    return {
-      problem: this.semanticText(
-        explanation.problem,
-        "goals.goal_tree_proposal.item_problem_required",
-        "Item lacks a problem statement", { key: "goals.error.proposal-item-problem-required", args: { number: index + 1 } },
-      ),
-      expected_effect: this.semanticText(
-        explanation.expected_effect,
-        "goals.goal_tree_proposal.item_effect_required",
-        "Item lacks an expected result", { key: "goals.error.proposal-item-effect-required", args: { number: index + 1 } },
-      ),
-      non_goals: this.semanticTextList(
-        explanation.non_goals,
-        "goals.goal_tree_proposal.item_non_goals_invalid",
-        `Non-goals of item ${index + 1} must be an array`,
-      ),
-      depends_on_item_ids: this.semanticTextList(
-        explanation.depends_on_item_ids,
-        "goals.goal_tree_proposal.item_dependencies_invalid",
-        `Dependencies of item ${index + 1} must be an array`,
-      ),
-    };
-  }
-  
+
   private parseGoalTreeWriteItem(raw: GoalTreeProposalItemInput, itemIndex: number): {
     item_id?: string;
     kind: "goal" | "relation";
@@ -418,15 +346,12 @@ export class GoalTreeProposalNormalizer {
         operation: item.operation,
         payload: canonicalize(payload) as Record<string, unknown>,
         ...source!,
-        explanation: this.normalizeGoalTreeProposalItemExplanation(item.explanation, index),
+        explanation: this.normalizeGoalTreeProposalItemExplanation(item.explanation),
         affected_objects: affectedObjects,
         supersedes_item_id: item.supersedes_item_id?.trim() || null,
       };
     });
     for (const [index, item] of normalized.entries()) {
-      if (items.length >= LARGE_GOAL_TREE_PROPOSAL_ITEM_COUNT && !item.explanation) {
-        throw treeErrors["goals.goal_tree_proposal.item_explanation_required"]("Large proposal lacks an item explanation", { key: "goals.error.proposal-item-explanation-required", args: { count: items.length, number: index + 1 } });
-      }
       for (const dependencyId of item.explanation?.depends_on_item_ids ?? []) {
         if (dependencyId === item.item_id) {
           throw treeErrors["goals.goal_tree_proposal.item_dependency_self"]("Item depends on itself", { key: "goals.error.proposal-item-depends-on-self", args: { number: index + 1 } });
@@ -466,31 +391,17 @@ const goals_goal_tree_proposal = defineErrorCodes("goals.goal_tree_proposal", {
   goal_id_required: "invalid",
   goal_title_required: "invalid",
   id_required: "invalid",
-  item_dependencies_invalid: "invalid",
   item_dependency_self: "invalid",
   item_dependency_unknown: "invalid",
-  item_effect_required: "invalid",
-  item_explanation_invalid: "invalid",
-  item_explanation_required: "invalid",
   item_id_conflict: "invalid",
   item_id_duplicate: "invalid",
-  item_non_goals_invalid: "invalid",
   item_operation_invalid: "invalid",
   item_payload_invalid: "invalid",
-  item_problem_required: "invalid",
   item_revision_unknown: "invalid",
   item_revision_without_proposal: "invalid",
   items_required: "invalid",
   kind_invalid: "invalid",
   message_ref_required: "invalid",
-  narrative_effect_required: "invalid",
-  narrative_invalid: "invalid",
-  narrative_main_path_invalid: "invalid",
-  narrative_main_path_required: "invalid",
-  narrative_non_goals_invalid: "invalid",
-  narrative_problem_required: "invalid",
-  narrative_required: "invalid",
-  narrative_why_now_required: "invalid",
   not_found: "not_found",
   payload_shape_invalid: "invalid",
   prompted_proposal_id_required: "invalid",
@@ -546,31 +457,17 @@ export const treeErrors = {
   "goals.goal_tree_proposal.goal_id_required": goals_goal_tree_proposal.goal_id_required,
   "goals.goal_tree_proposal.goal_title_required": goals_goal_tree_proposal.goal_title_required,
   "goals.goal_tree_proposal.id_required": goals_goal_tree_proposal.id_required,
-  "goals.goal_tree_proposal.item_dependencies_invalid": goals_goal_tree_proposal.item_dependencies_invalid,
   "goals.goal_tree_proposal.item_dependency_self": goals_goal_tree_proposal.item_dependency_self,
   "goals.goal_tree_proposal.item_dependency_unknown": goals_goal_tree_proposal.item_dependency_unknown,
-  "goals.goal_tree_proposal.item_effect_required": goals_goal_tree_proposal.item_effect_required,
-  "goals.goal_tree_proposal.item_explanation_invalid": goals_goal_tree_proposal.item_explanation_invalid,
-  "goals.goal_tree_proposal.item_explanation_required": goals_goal_tree_proposal.item_explanation_required,
   "goals.goal_tree_proposal.item_id_conflict": goals_goal_tree_proposal.item_id_conflict,
   "goals.goal_tree_proposal.item_id_duplicate": goals_goal_tree_proposal.item_id_duplicate,
-  "goals.goal_tree_proposal.item_non_goals_invalid": goals_goal_tree_proposal.item_non_goals_invalid,
   "goals.goal_tree_proposal.item_operation_invalid": goals_goal_tree_proposal.item_operation_invalid,
   "goals.goal_tree_proposal.item_payload_invalid": goals_goal_tree_proposal.item_payload_invalid,
-  "goals.goal_tree_proposal.item_problem_required": goals_goal_tree_proposal.item_problem_required,
   "goals.goal_tree_proposal.item_revision_unknown": goals_goal_tree_proposal.item_revision_unknown,
   "goals.goal_tree_proposal.item_revision_without_proposal": goals_goal_tree_proposal.item_revision_without_proposal,
   "goals.goal_tree_proposal.items_required": goals_goal_tree_proposal.items_required,
   "goals.goal_tree_proposal.kind_invalid": goals_goal_tree_proposal.kind_invalid,
   "goals.goal_tree_proposal.message_ref_required": goals_goal_tree_proposal.message_ref_required,
-  "goals.goal_tree_proposal.narrative_effect_required": goals_goal_tree_proposal.narrative_effect_required,
-  "goals.goal_tree_proposal.narrative_invalid": goals_goal_tree_proposal.narrative_invalid,
-  "goals.goal_tree_proposal.narrative_main_path_invalid": goals_goal_tree_proposal.narrative_main_path_invalid,
-  "goals.goal_tree_proposal.narrative_main_path_required": goals_goal_tree_proposal.narrative_main_path_required,
-  "goals.goal_tree_proposal.narrative_non_goals_invalid": goals_goal_tree_proposal.narrative_non_goals_invalid,
-  "goals.goal_tree_proposal.narrative_problem_required": goals_goal_tree_proposal.narrative_problem_required,
-  "goals.goal_tree_proposal.narrative_required": goals_goal_tree_proposal.narrative_required,
-  "goals.goal_tree_proposal.narrative_why_now_required": goals_goal_tree_proposal.narrative_why_now_required,
   "goals.goal_tree_proposal.not_found": goals_goal_tree_proposal.not_found,
   "goals.goal_tree_proposal.payload_shape_invalid": goals_goal_tree_proposal.payload_shape_invalid,
   "goals.goal_tree_proposal.prompted_proposal_id_required": goals_goal_tree_proposal.prompted_proposal_id_required,

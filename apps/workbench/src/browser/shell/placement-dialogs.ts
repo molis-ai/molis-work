@@ -3,6 +3,8 @@ import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platfo
 import type {
   PlacedObject,
   PlacementAttachKindView,
+  PlacementConvertTarget,
+  PlacementConvertTargetView,
   PlacementDescription,
   PlacementMoveResponse,
   PlacementOpen,
@@ -166,7 +168,8 @@ function choiceRow(name: string, value: string, title: string, detail: string, c
   input.value = value;
   input.checked = !!checked;
   const text = domNode("span");
-  text.append(titledNode("strong", title), titledNode("small", detail));
+  text.append(titledNode("strong", title));
+  if (detail) text.append(titledNode("small", detail));
   label.append(input, text);
   return label;
 }
@@ -585,6 +588,32 @@ export async function keepPersonally(env: PlacementCtx, view: PlacementDescripti
   dialog.addEventListener("close", () => {
     if (state === "asking") stayed(readText("workbench.placement.not-kept-personally-note", { place: view.location ? view.location.title : "" }), "done");
   });
+}
+
+/** What the source becomes, chosen among what takes it here; `except` leaves out what the asking page has its own button for. */
+export async function chooseConversion(
+  env: PlacementCtx,
+  except: readonly string[],
+  convert: (to: PlacementConvertTarget) => Promise<void>,
+) {
+  const { t: readText, api, card } = env;
+  const { targets } = await api<{ targets: PlacementConvertTargetView[] }>("convert-targets", {});
+  const offered = targets.filter((target) => !except.includes(target.id));
+  if (!offered.length) {
+    card(readText("workbench.placement.nothing-takes-it"), "", [], "error");
+    return;
+  }
+  openPlacementDialog(
+    env,
+    readText("workbench.placement.choose-conversion"),
+    readText("workbench.placement.original-stays-new-item-records-where-came"),
+    offered.map((target, i) => choiceRow("target", target.kind + ":" + target.id, target.title, "", i === 0)),
+    readText("workbench.placement.convert"),
+    async (data) => {
+      const chosen = offered.find((target) => target.kind + ":" + target.id === data.get("target"));
+      if (chosen) await convert(chosen.kind === "attach" ? { attach_kind: chosen.id } : { station: chosen.id });
+    },
+  );
 }
 
 // The target opens where its owner shows what is attached to it (the list part's open_view), in its own project.

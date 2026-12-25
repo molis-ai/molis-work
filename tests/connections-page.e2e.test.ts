@@ -289,7 +289,8 @@ test("ASC-74: a connection whose service left the catalog reads who uses it when
 test("124-2: a line says what happened and has the one action beside it; 「⋯」 says who uses it, and removing says what stops first", { timeout: 120_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
   const { page, open, next, answer, rows, usages, exceptions } = browser;
-  const at = new Date(Date.now() - 90 * 60_000).toISOString(), clock = new Date(at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
+  // Just now: a line names the hour only on the same day, and "90 minutes ago" is yesterday early in the morning.
+  const at = new Date().toISOString(), clock = new Date(at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
   rows.splice(0, rows.length, { ...account(HOME, "gitlab", "个人 GitLab", "yijun", "oauth") }, { ...account(WORK, "gitlab", "工作 GitLab", "yijun-work", "oauth"), state: "reauth_required",
     status: status({ state: "failed", observed_at: at }) } as never);
   usages.set(WORK, { usages: [{ usage_id: "feed:1", title: "每周收集来信" }, { usage_id: "feed:2", title: "入场指引" }], issues: [] });

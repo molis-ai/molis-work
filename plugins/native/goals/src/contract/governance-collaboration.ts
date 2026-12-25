@@ -133,19 +133,21 @@ export interface GoalTreeProposalDecisionRecord {
   created_at: string;
 }
 
+/** Each part as far as the proposer wrote it: one that is missing is not shown, and never refuses the proposal. */
 export interface GoalTreeProposalNarrative {
-  why_now: string;
-  problem: string;
-  main_path: string[];
-  expected_effect: string;
-  non_goals: string[];
+  why_now?: string;
+  problem?: string;
+  main_path?: string[];
+  expected_effect?: string;
+  non_goals?: string[];
 }
 
+/** What one item is for, by the same rule. */
 export interface GoalTreeProposalItemExplanation {
-  problem: string;
-  expected_effect: string;
-  non_goals: string[];
-  depends_on_item_ids: string[];
+  problem?: string;
+  expected_effect?: string;
+  non_goals?: string[];
+  depends_on_item_ids?: string[];
 }
 
 export interface GoalTreeProposalItemRecord {

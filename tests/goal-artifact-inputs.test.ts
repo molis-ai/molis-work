@@ -1,3 +1,4 @@
+import { GOAL_PLUGIN_OBJECT_SOURCE, goalPluginObjectRef } from "@molis-ai/molis-work-plugin-goals/contract";
 import { goalParts, readGoalDocument, readGoalsStage } from "./fixtures/goals-stage.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
@@ -139,7 +140,7 @@ test("inputs from anyone but the person are proposals, kept apart from deliverab
 
 // An input an Agent or an MCP client only proposed (specs/archive/repository-anti-corruption §1, 2026-10-10) is shown for what it is, and the
 // person decides it from the Goal's own input list.
-test("a proposed Feed input shows on the Goal as pending with 认可 and 移除; the person's accept makes it confirmed, and removing takes it off", async t => {
+test("a proposed input shows on the Goal as pending with 认可; the person's accept makes it confirmed and theirs, and removing takes it off", async t => {
   const served = await openTestHome(t);
   const withHostCatalog = served.host.configurePersonalPlanning(served.home, withCatalog);
   const project = await withHostCatalog({ homeDirectory: served.home }, async catalog => { const created = await catalog.createProject({ display_name: "goal-inputs-accept", actor_id: "test" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "test" }); return created; });
@@ -155,7 +156,7 @@ test("a proposed Feed input shows on the Goal as pending with 认可 and 移除;
   const fetchProject = (path: string, init?: RequestInit) => globalThis.fetch(path.startsWith(origin) ? projectOrigin + path.slice(origin.length) : path, init);
   t.after(async () => { store.close(); });
   const receipt = (id: string, source: string, state: "proposed" | "confirmed") => ({ binding_id: id, project_id: DEMO_PROJECT_ID, goal_id: "V1", input_name: `来源 ${source}`,
-    source_type: "feed_item", source_ref: `feed-item:${source}`, snapshot_digest: `sha256:${"c".repeat(64)}`, state, reason: "从 Feed Item 创建 Goal 时提议该输入",
+    source_type: GOAL_PLUGIN_OBJECT_SOURCE, source_ref: goalPluginObjectRef({ kind: "feed_item", id: source }), snapshot_digest: null, state, reason: "提议的来源",
     created_by: "runtime:promoter:session", created_at: "2026-10-10T00:00:00.000Z" });
   coordinator.goalInputs.register(receipt("binding-feed-a", "item-a", "proposed"));
   coordinator.goalInputs.register(receipt("binding-feed-b", "item-b", "proposed"));
@@ -165,39 +166,39 @@ test("a proposed Feed input shows on the Goal as pending with 认可 and 移除;
   const page = (locale?: "en") => readGoalDocument(projectOrigin, DEMO_PROJECT_ID, "V1", locale);
   const rowOf = (html: string, binding: string) => html.match(new RegExp(`<article[^>]*data-placement-input-binding="${binding}"[\\s\\S]*?</article>`))?.[0] ?? "";
 
-  // Pending ones say so, in words, and carry the two controls; a confirmed one says so and carries none. The raw state is never printed.
+  // Pending ones say so, in words, and carry the button that accepts them; a confirmed one reads as followed and carries none. The raw state is never printed.
   const before = await page();
   assert.match(rowOf(before, "binding-feed-a"), /data-placement-input-state[^>]*>待确认</);
-  for (const control of ["data-placement-input-accept", "data-placement-input-release"]) assert.match(rowOf(before, "binding-feed-a"), new RegExp(control), control);
-  assert.match(rowOf(before, "binding-feed-a"), />认可这条输入<\/button>/);
-  assert.match(rowOf(before, "binding-feed-a"), />移除<\/button>/);
-  assert.match(rowOf(before, "binding-feed-c"), /data-placement-input-state[^>]*>已确认</);
-  assert.doesNotMatch(rowOf(before, "binding-feed-c"), /data-placement-input-accept|data-placement-input-release/);
+  assert.match(rowOf(before, "binding-feed-a"), /data-placement-input-accept[^>]*>认可这条输入<\/button>/);
+  assert.match(rowOf(before, "binding-feed-c"), /data-placement-input-mode="live"/);
+  // The list sits behind one closed row, which says how many wait.
+  assert.match(before, /data-goal-materials-entry><span>输入<\/span><span>3 份，2 份待确认<\/span>/);
+  assert.doesNotMatch(rowOf(before, "binding-feed-c"), /data-placement-input-accept|data-placement-input-state/);
   assert.doesNotMatch(before, /(?:proposed|confirmed) · /);
   const english = await page("en");
   assert.match(rowOf(english, "binding-feed-a"), /data-placement-input-state[^>]*>Pending confirmation</);
   assert.match(rowOf(english, "binding-feed-a"), />Accept this input<\/button>/);
-  assert.match(rowOf(english, "binding-feed-a"), />Remove<\/button>/);
-  assert.match(rowOf(english, "binding-feed-c"), /data-placement-input-state[^>]*>Confirmed</);
 
   // Accept: the same receipt becomes confirmed, and the list shows it so.
   const accepted = await post({ binding_id: "binding-feed-a", action: "accept" });
   assert.equal(accepted.status, 200, await accepted.clone().text());
   const result = await accepted.json() as { binding: { binding_id: string; state: string }; replayed: boolean };
   assert.deepEqual([result.binding.binding_id, result.binding.state, result.replayed], ["binding-feed-a", "confirmed", false]);
-  assert.deepEqual(coordinator.goalInputs.list().filter(item => item.source_type === "feed_item").map(item => [item.binding_id, item.state]),
-    [["binding-feed-a", "confirmed"], ["binding-feed-b", "proposed"], ["binding-feed-c", "confirmed"]]);
+  assert.deepEqual(coordinator.goalInputs.list().filter(item => item.binding_id.startsWith("binding-feed-")).map(item => [item.binding_id, item.state, item.created_by === "runtime:promoter:session"]),
+    [["binding-feed-a", "confirmed", false], ["binding-feed-b", "proposed", true], ["binding-feed-c", "confirmed", true]]);
   const after = await page();
-  assert.match(rowOf(after, "binding-feed-a"), /data-placement-input-state[^>]*>已确认</);
-  assert.doesNotMatch(rowOf(after, "binding-feed-a"), /data-placement-input-accept|data-placement-input-release/);
+  assert.match(rowOf(after, "binding-feed-a"), /data-placement-input-mode="live"/);
+  assert.doesNotMatch(rowOf(after, "binding-feed-a"), /data-placement-input-accept|data-placement-input-state/);
   const refresh = goalParts(await readGoalsStage(projectOrigin, { route_kind: "refresh", view: "current", goal_id: "V1" }), DEMO_PROJECT_ID, DEMO_PROJECT_ID).refresh();
-  assert.match(rowOf(refresh, "binding-feed-a"), /data-placement-input-state[^>]*>已确认</, "QEA-94 compact refresh retains current input binding facts");
+  assert.match(rowOf(refresh, "binding-feed-a"), /data-placement-input-mode="live"/, "QEA-94 compact refresh retains current input binding facts");
 
   // Remove: the proposal is off the Goal, kept only as history.
   const removed = await post({ binding_id: "binding-feed-b", action: "remove" });
   assert.equal(removed.status, 200, await removed.clone().text());
   assert.deepEqual(await removed.json(), { released: true });
-  assert.equal(rowOf(await page(), "binding-feed-b"), "");
+  const settled = await page();
+  assert.equal(rowOf(settled, "binding-feed-b"), "");
+  assert.match(settled, /data-goal-materials-entry><span>输入<\/span><span>2 份<\/span>/);
   assert.equal(coordinator.goalInputs.list().find(item => item.binding_id === "binding-feed-b")?.state, "inactive");
 
   // What cannot be done says why and changes nothing.

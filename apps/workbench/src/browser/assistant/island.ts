@@ -168,7 +168,11 @@ function createViewLifecycle(
   const adoptView = (workId: string, next: View, surfaceProblem = false) => {
     if (session.curId !== workId || session.signal.aborted || next.work.work_id !== workId) return false;
     if (callbacks.streaming()) {
-      if (surfaceProblem && next.problem && (!session.view || (session.view.work.work_id === workId && session.view.work.revision <= next.work.revision && session.view.rounds.length <= next.rounds.length && (session.view.problem || session.view.rounds.at(-1)?.awaiting_input.some(q => q.parked))))) {
+      const shown = session.view, parked = shown?.rounds.at(-1)?.awaiting_input.some(q => q.parked);
+      // The stream can be ahead of the answer to the person's own press. It only says that the next round has not begun; why comes with
+      // that answer, and holds until one begins.
+      const waits = shown && (shown.work.revision <= next.work.revision ? shown.problem || parked : shown.problem && !parked);
+      if (surfaceProblem && next.problem && (!shown || (shown.work.work_id === workId && shown.rounds.length <= next.rounds.length && waits))) {
         const problem = viewProblem(next.problem); transientProblem = { work: workId, rounds: next.rounds.length, problem }; session.problem = problem; callbacks.render();
       }
       return true;

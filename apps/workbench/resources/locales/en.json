@@ -16008,7 +16008,13 @@
     "workbench.settings-models.managed-credits-unavailable": "—",
     "workbench.settings-models.managed-credits-value": "{credits} Credits",
     "workbench.settings-models.managed-monthly-usage-unavailable": "—",
-    "workbench.settings-models.managed-monthly-usage": "{count} calls · {ratio}% cache hit",
+    "workbench.settings-models.managed-monthly-usage": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} call · {ratio}% cache hit",
+        "other": "{count} calls · {ratio}% cache hit"
+      }
+    },
     "workbench.settings-models.managed-billed-tenant": "Team",
     "workbench.settings-models.managed-billed-user": "Personal (you)",
     "workbench.settings-models.managed-low-credits": "This space is out of credits; managed calls are paused. Your own key will not be used automatically.",

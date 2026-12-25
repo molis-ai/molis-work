@@ -543,7 +543,7 @@ test("CUI-21/22: a parked child can take its original answer after restarting, w
 });
 
 // The card is read after the conversation has been drawn at its end. The person sees what is asked and the answer, both on opening the conversation and while following it.
-test("an SDK child's approval card comes into view from its head, under what was decided before, and leaves a reader who went back in place", { timeout: 120_000 }, async t => {
+test("an SDK child's approval card is given the room to stand whole, under what was decided before, and leaves a reader who went back in place", { timeout: 120_000 }, async t => {
   const providerId = "3f0c7a52-41f6-4d0b-9f3f-2b1f6f0f7c11";
   const saveNote: ActionDefinition = { capability_id: "fixture.notes.write", operation: "command", action: { title: "写笔记", description: "保存一条笔记", kind: "operation", effect: "local_write",
     scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { text: { type: "string", title: "内容" } }, required: ["text"] } } };
@@ -590,31 +590,40 @@ test("an SDK child's approval card comes into view from its head, under what was
   const thread = `document.querySelector(".assistant-task-record [data-subtask-thread]")`, list = ".assistant-task-record [data-agent-review-item]";
   const shown = () => evaluate(`(() => { const thread=${thread}, own=thread?.getBoundingClientRect();
     return { cards:[...document.querySelectorAll("${list}")].map(card=>{const at=card.getBoundingClientRect();return [card.dataset.agentReviewItem,card.dataset.agentReviewPhase,Math.round(at.top-own.top),Math.round(own.bottom-at.bottom)]}),
-      follow:thread?.dataset.follow, left:thread && thread.scrollHeight-thread.clientHeight-thread.scrollTop, height:thread?.clientHeight, details:[...document.querySelectorAll("[data-subtask-detail]")].map(node=>node.dataset.subtaskDetail) }; })()`);
-  const seen = async (id: string) => {
+      follow:thread?.dataset.follow, left:thread && thread.scrollHeight-thread.clientHeight-thread.scrollTop, height:thread?.clientHeight, panel:document.querySelector(".assistant-panel")?.offsetHeight, details:[...document.querySelectorAll("[data-subtask-detail]")].map(node=>node.dataset.subtaskDetail) }; })()`);
+  const seen = async (id: string, whole = true) => {
     const card = `document.querySelector('${list}[data-agent-review-item="${id}"]')`;
     try {
-      // The place is shorter than the card: it stands with its head at the top, never with only its foot in view.
-      await waitFor(`(() => { const card=${card}, approve=card?.querySelector("[data-deck-choice=approve]"), at=approve?.getBoundingClientRect(), own=${thread}?.getBoundingClientRect();
-        return Boolean(at) && card.getBoundingClientRect().top >= own.top && approve.contains(document.elementFromPoint(at.x+at.width/2,at.y+at.height/2)); })()`, 15_000);
+      // The panel makes room for the whole of it. Where the window has none, it stands with its head at the top, never with only its foot in view.
+      await waitFor(`(() => { const card=${card}, approve=card?.querySelector("[data-deck-choice=approve]"), at=approve?.getBoundingClientRect(), own=${thread}?.getBoundingClientRect(), sheet=card?.closest("[data-deck-sheet]")?.getBoundingClientRect();
+        return Boolean(at) && sheet.top >= own.top - 1 && sheet.bottom <= own.bottom === ${whole} && approve.contains(document.elementFromPoint(at.x+at.width/2,at.y+at.height/2)); })()`, 15_000);
     } catch (error) { t.diagnostic(JSON.stringify(await shown())); throw error; }
     assert.equal(await evaluate(`Math.max(...[...document.querySelectorAll("${list}")].map(card=>card.getBoundingClientRect().bottom)) === ${card}.getBoundingClientRect().bottom`), true, "nothing stands under the card that waits");
   };
   const decide = (review: { review_id: string; reference: { version: string } }) => queue.respond({ review_id: review.review_id, version: review.reference.version, actor_id: "web-user", decision: "approve" });
+
+  const height = () => evaluate<number>("document.querySelector('.assistant-panel').offsetHeight");
 
   const first = await waiting(1);
   const row = ".assistant-board button.mw-task-line:not([data-board-group])";
   await waitFor(`document.querySelector("${row}")?.offsetWidth > 0`, 15_000);
   await click(row);
   await seen(first.review_id);
+  const grown = await height();
   assert.equal(await evaluate(`${thread}.scrollTop > 0`), true, "the conversation is longer than its place");
   const at = await evaluate<{ x: number; y: number }>(`(() => { const box=${thread}.getBoundingClientRect(); return {x:box.x+box.width/2,y:box.y+box.height/2}; })()`);
   // The wheel's own scroll has come to rest before the place is read.
   const rest = () => evaluate<number>(`new Promise(done => { const thread=${thread}; let last=-1, still=0;
     (function look() { still = thread.scrollTop === last ? still+1 : 0; last = thread.scrollTop; if (still > 10) done(last); else requestAnimationFrame(look); })(); })`);
   const wheel = async (deltaY: number) => { await command("Input.dispatchMouseEvent", { type: "mouseWheel", ...at, deltaX: 0, deltaY }, sessionId); return rest(); };
-  // Reading on down to the card's foot is not undone by the next thing drawn.
-  const head = await rest(), foot = await wheel(900);
+  // A line above the card that goes takes the card with it only until the next thing drawn.
+  const head = await rest();
+  await evaluate(`(() => { const line=document.createElement("p"); line.id="line-above"; line.style.minHeight="40px"; ${thread}.prepend(line); window.molisFollow(${thread}).pin(); })()`);
+  assert.ok(await rest() >= head + 40);
+  await evaluate(`(() => { document.getElementById("line-above").remove(); window.molisFollow(${thread}).pin(); })()`);
+  assert.equal(await rest(), head);
+  // Reading on down to the card's foot is not undone by it.
+  const foot = await wheel(900);
   assert.ok(foot > head);
   await evaluate(`window.molisFollow(${thread}).pin()`);
   assert.equal(await rest(), foot);
@@ -626,6 +635,9 @@ test("an SDK child's approval card comes into view from its head, under what was
   // Someone who went back to read is left there; the card is where they come back to.
   await decide(second);
   await waitFor(`!document.querySelector("${list}[data-agent-review-phase=pending]")`, 15_000);
+  // Nothing waits: the panel has gone back.
+  const usual = await height();
+  assert.ok(usual < grown, `${usual} < ${grown}`);
   const place = await wheel(-900);
   assert.equal(await evaluate(`${thread}.dataset.follow`), "detached");
   third.resolve();
@@ -633,8 +645,14 @@ test("an SDK child's approval card comes into view from its head, under what was
   await waitFor(`document.querySelector('${list}[data-agent-review-item="${last.review_id}"]')`, 15_000);
   await evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))");
   assert.equal(await evaluate(`${thread}.scrollTop`), place);
+  assert.equal(await height(), usual, "the panel does not move under someone reading");
   // Back at the card's head they are at the newest again, though its foot is still further down.
   await wheel(await evaluate<number>(`document.querySelector('${list}[data-agent-review-item="${last.review_id}"]').getBoundingClientRect().top - ${thread}.getBoundingClientRect().top - 10`));
   assert.equal(await evaluate(`${thread}.dataset.follow`), "following");
   await seen(last.review_id);
+  assert.ok(await height() > usual);
+  // A window too short for the whole card gives what it has.
+  await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 620, deviceScaleFactor: 1, mobile: false }, sessionId);
+  await seen(last.review_id, false);
+  assert.equal(await evaluate("document.querySelector('.assistant-panel').getBoundingClientRect().top >= 0"), true);
 });

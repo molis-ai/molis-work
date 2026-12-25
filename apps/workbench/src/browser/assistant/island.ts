@@ -6,6 +6,7 @@ import { createNotifications } from "../notifications/state.js";
 import { createAttentionObjects } from "./attention-objects.js";
 import { watchAutomationOffers } from "./automation-offers.js";
 import { createBrowserHandback } from "./browser-handback.js";
+import { roomForCard } from "./card-room.js";
 import { createCatalog, createStarters } from "./catalog.js";
 import { createChoosers } from "./choosers.js";
 import { createComposer } from "./composer.js";
@@ -379,6 +380,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   island.querySelectorAll<HTMLButtonElement>("[data-assistant-control]").forEach((btnEl) => btnEl.addEventListener("click", async () => { btnEl.disabled = true; await control(btnEl.dataset.assistantControl!, btnEl.hasAttribute("data-keep-connections") ? { keep_connections: true } : {}); btnEl.disabled = false; }));
   nodes.newButton?.addEventListener("click", () => { heading.startNew(); input.focus(); });
   const observers = createIslandObservers(nodes, lifetime.signal, { layout: () => layout.paintLayout(), drawBoard: () => board.draw(), paintMats: () => materials.paintMats(), clearObjects: () => renderer.clearObjects(), setWorks, setDetails: open => info.setDetails(open), restoreList, showReading: () => reading.show(), ensureExecutors: () => { void choices.ensureExecutors(); }, updateEventCard: () => heading.updateEventCard(), drawHead: () => heading.drawHead(), paintJump: () => heading.paintJump(), isSpacious: () => layout.spacious(), isSideOpen: () => layout.sideOpen(), setSide: open => layout.setSide(open), setDrawer: open => { display.drawerOpen = open; }, isMax: () => Boolean(display.presentation?.on) });
+  roomForCard(panel, lifetime.signal);
   renderer.render(); layout.paintLayout(); observers.repaintMaterials(); void choices.ensureExecutors();
   const requested = requestedWork();
   queueMicrotask(() => {

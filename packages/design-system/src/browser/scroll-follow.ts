@@ -29,6 +29,8 @@ function molisFollow(scroller: HTMLElement, options: { onChange?: (state: State)
   let state: State = followDistance(scroller) <= FOLLOW_NEAR_PX ? FOLLOWING : DETACHED;
   let lastInput = -Infinity, frame = 0, cooldownTimer = 0, pinPending = false, before = followDistance(scroller), top = scroller.scrollTop;
   let pressed: number | null = null, capturedOn: Element | null = null, holdingScrollbar = false;
+  /** Where the last landing left the view. Anywhere else, the person or the focus they moved has gone on from there. */
+  let landed = -1;
   scroller.dataset.follow = state;
   const clearTimers = () => {
     if (frame) { cancelAnimationFrame(frame); frame = 0; }
@@ -155,13 +157,15 @@ function molisFollow(scroller: HTMLElement, options: { onChange?: (state: State)
           return;
         }
         const to = landing(), gap = to - scroller.scrollTop;
-        // Already past the head, the person is reading on down to the foot.
-        if (gap < 0) return;
+        // Past the head, the person is reading on down to the foot. Still where it landed, it is something above that has gone.
+        if (gap < 0 && scroller.scrollTop !== landed) return;
         if (gap <= 2 || gap > 420 || instant()) {
           scroller.scrollTop = to;
+          landed = scroller.scrollTop;
           return;
         }
         scroller.scrollTop += Math.min(gap, Math.max(2, Math.ceil(gap * 0.32)));
+        landed = scroller.scrollTop;
         if (landing() - scroller.scrollTop > 1) {
           frame = requestAnimationFrame(land);
         }
@@ -175,6 +179,7 @@ function molisFollow(scroller: HTMLElement, options: { onChange?: (state: State)
       const animate = state === DETACHED && !still;
       follower.resume();
       scroller.scrollTo({ top: landing(), behavior: animate ? "smooth" : "instant" });
+      landed = scroller.scrollTop;
     },
     resume() { lastInput = -Infinity; set(FOLLOWING); },
     restore(place) {

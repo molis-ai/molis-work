@@ -1,6 +1,6 @@
 {
   "revision": "17be7c13c96ddf8c7d75f99ebeaad1b773ce2f63",
-  "generatedAt": "2026-12-25T07:22:08Z",
+  "generatedAt": "2026-12-25T07:29:21Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -10102,6 +10102,10 @@
     {
       "number": 4041,
       "title": "124-6 后续 · 目标页看得见别人提议的成果版本，能认可也能移除"
+    },
+    {
+      "number": 4042,
+      "title": "助理交给 Coding 办的活，在线上只出现一次"
     }
   ]
 }

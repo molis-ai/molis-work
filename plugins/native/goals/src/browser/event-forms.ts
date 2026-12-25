@@ -87,6 +87,7 @@ export function eventDeliverables(host: { readonly route: Route; readonly goalId
       const versions = rows.map(item => {
         const row = option("deliverable", item.reference, chosen.has(key(item.reference)), item.title, [item.type_title, item.version == null ? "" : "v" + item.version].filter(Boolean).join(" · "));
         row.input.dataset.was = String(was.has(key(item.reference)));
+        if (listed.has(key(item.reference)) && !was.has(key(item.reference))) row.input.dataset.proposed = "";
         return row.label;
       });
       list.replaceChildren(...(pinnable.length || versions.length ? [...pinnable, ...versions]
@@ -132,7 +133,14 @@ export function eventDeliverables(host: { readonly route: Route; readonly goalId
     }
   };
   const forgetDeliverables = (form: HTMLElement) => { delete form.querySelector<HTMLElement>("[data-closure-deliverables]")?.dataset.loadedFor; };
-  return { loadDeliverables, forgetDeliverables, saveDeliverables };
+  /** The person answered proposals on the Goal page: one they turned down loses a tick it still had here, and the list is read again when next shown. */
+  const proposalsAnswered = (form: HTMLElement, left: ReadonlySet<string>) => {
+    for (const input of form.querySelectorAll<HTMLInputElement>('input[name="deliverable"][data-proposed]')) {
+      if (!left.has((JSON.parse(input.value) as VersionReference).version_uuid)) input.checked = false;
+    }
+    forgetDeliverables(form);
+  };
+  return { loadDeliverables, forgetDeliverables, saveDeliverables, proposalsAnswered };
 }
 
 type Host = Pick<UiPluginClientHost<HTMLElement>, "invokeAction" | "subjectKinds" | "surfaceFor" | "pluginTitle" | "view">;

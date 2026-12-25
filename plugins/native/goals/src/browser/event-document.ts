@@ -104,7 +104,7 @@ export function eventDocumentClient(host: EventDocumentHost) {
   const root = () => documentPane.querySelector<HTMLElement>("[data-goal-event-document]");
   const goalId = () => root()?.dataset.goalView || "";
   const goalPath = (goal: string, path: string) => route(GOALS_PLUGIN_API + "/goals/" + encodeURIComponent(goal) + path);
-  const { loadDeliverables, forgetDeliverables, saveDeliverables } = eventDeliverables({ route, goalId });
+  const { loadDeliverables, forgetDeliverables, saveDeliverables, proposalsAnswered } = eventDeliverables({ route, goalId });
   const disconnected = () => new Error(globalThis.t.text("goals.event-document-client.read-disconnected"));
 
   // A form's own write; its 409 and field errors read the answer itself. One the Host never answered keeps the input, and says so.
@@ -672,6 +672,22 @@ export function eventDocumentClient(host: EventDocumentHost) {
       : count ? globalThis.t.text("goals.event-document-ui.count", { count }) : globalThis.t.text("goals.event-document-ui.create-link");
     if (said.textContent !== words) said.textContent = words;
   };
+  /** The same for what the Goal hands in: a proposal the person answered is counted, or gone, at once, and the closure form follows. */
+  const countDeliverables = () => {
+    const article = root(), section = article?.querySelector<HTMLElement>("[data-goal-deliverables]"), entry = article?.querySelector<HTMLElement>("[data-goal-deliverables-entry]");
+    const said = entry?.querySelector("span:nth-of-type(2)"), list = section?.querySelector(".bound-list");
+    if (!section || !entry || !said || !list) return;
+    const rows = [...list.querySelectorAll<HTMLElement>("article")], waiting = list.querySelectorAll("[data-placement-input-accept]").length;
+    const handedIn = Number(section.dataset.handedIn) + rows.length - waiting;
+    const words = !waiting ? globalThis.t.text("goals.event-document-ui.count", { count: handedIn })
+      : handedIn ? globalThis.t.text("goals.event-document-ui.count-deliverables-waiting", { count: handedIn, waiting }) : globalThis.t.text("goals.event-document-ui.deliverables-waiting", { waiting });
+    // Nothing handed in and nothing waiting: the Goal shows neither, as when it is read again.
+    entry.hidden = section.hidden = !handedIn && !waiting;
+    if (said.textContent === words) return;
+    said.textContent = words;
+    const form = article?.querySelector<HTMLElement>('[data-event-form="closure"]');
+    if (form) proposalsAnswered(form, new Set(rows.map((row) => row.dataset.versionUuid!)));
+  };
 
   document.addEventListener("click", (event) => {
     if (!keepAlive()) return;
@@ -696,7 +712,7 @@ export function eventDocumentClient(host: EventDocumentHost) {
       syncPanelPresence();
     });
   }, { signal: lifecycle.signal });
-  observer = new MutationObserver(() => { if (keepAlive()) { references?.refresh(); countInputs(); } });
+  observer = new MutationObserver(() => { if (keepAlive()) { references?.refresh(); countInputs(); countDeliverables(); } });
   observer.observe(documentPane, { childList: true, subtree: true });
 
   return {

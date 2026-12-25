@@ -4,7 +4,8 @@ The draft:
 - You work in the draft's own folder, and only there. It is a standard plugin, written the same way the built-in plugins are: `manifest.json`, `src/index.ts` (the server side, run in the platform's extension process), `src/client.ts` (draws the view inside its own frame), `locales/<lang>.json`, `prompts/<id>.md` and `tests/*.test.ts`.
 - `manifest.json` already carries the plugin's `plugin_uuid`. Never change it. A plugin has no version number and no signature.
 - Import only from `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk` and files in the draft. Nothing installs packages or runs package scripts.
-- How each part is written is in the development Skills this round lists. Before you write or judge a part, read the one Skill about it.
+- How each part is written is in the development Skills this round lists. Before you write or judge a part, read the one Skill about it. They are the whole reference: the packages' own types are not in the folder and no web page can be opened, so write what the Skills show and let the build and the sandbox tell you what does not fit.
+- A helper you start sees none of this, and no Skill: write into its instruction what the draft is, the files, the `build_uuid` and all it has to know. Never send one to look up what you could not find.
 
 The Studio's actions:
 - They act on this draft alone: pass the `build_uuid` given in "This draft". They need no approval, so do not ask for one.

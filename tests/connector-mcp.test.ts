@@ -384,6 +384,62 @@ test("RAC2884 MCP OAuth DCR and PKCE survive a new host instance; refresh and 40
   } finally { await remote.close(); rmSync(temp, { recursive: true, force: true }); }
 });
 
+for (const how of ["stopped", "timed out", "withdrawn", "disconnected"] as const) test(`S-95 an MCP call ${how} while its sign-in is being renewed ${how === "stopped" || how === "timed out" ? "ends at once, and the connection keeps the new tokens" : "keeps nothing of the answer"}`, { timeout: 30_000 }, async () => {
+  const temp = await home(), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  let paused = false, clock = Date.now(), withdrawn = false;
+  const remote = await fixture({ oauth: true, beforeToken: async () => { if (paused) { entered.resolve(); await release.promise; } } });
+  const host = createConnectorMcpHost({ testServers: { notion: { endpoint: remote.endpoint, auth: "oauth" as const } }, now: () => clock });
+  try {
+    const started = await host.startMcpConnection(temp, { serviceId: "notion", displayName: "Workspace", origin: callbackOrigin });
+    const { connectionId } = await host.completeMcpAuthorization(temp, { state: remote.authorize(started.authorizationUrl!), code: "valid-code", origin: callbackOrigin });
+    const secrets = connectorProtocolSecrets(temp, connectionId), kept = () => ["oauth", "access", "expires"].map(name => secrets.get(name)), before = kept();
+    clock += 3_700_000; paused = true;
+    const caller = new AbortController();
+    const held = host.callMcpConnectionTool(temp, connectionId, "echo", { message: "never dispatched" }, { signal: caller.signal,
+      assertCurrent: () => { if (withdrawn) throw new ActionError("actions.authority_revoked", "Authority withdrawn", { text_key: "common.error.forbidden" }); } });
+    const ended = assert.rejects(held);
+    await entered.promise;
+    if (how === "stopped") caller.abort();
+    else if (how === "timed out") caller.abort(new DOMException("The operation timed out", "TimeoutError"));
+    else if (how === "withdrawn") withdrawn = true;
+    else withConnectorConnections(temp, store => store.disconnect(connectionId));
+    // Whoever stopped is let go before the sign-in service has answered.
+    if (caller.signal.aborted) await ended;
+    release.resolve(); await ended; paused = false;
+    assert.equal(remote.stats().callCount, 0);
+    if (caller.signal.aborted) {
+      for (let left = 200; secrets.get("access") === before[1] && left; left--) await new Promise(resolve => setTimeout(resolve, 10));
+      assert.equal(secrets.get("access"), "oauth-access-1");
+      const sent = remote.stats().tokenRequestCount;
+      assert.equal((await host.inspectMcpConnection(temp, connectionId)).tools[0]?.name, "echo");
+      assert.equal(remote.stats().tokenRequestCount, sent, "the next call signs in with what was kept");
+    } else assert.deepEqual(kept(), how === "disconnected" ? [null, null, null] : before);
+  } finally { release.resolve(); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
+});
+
+test("S-95 calls of different projects over one MCP connection renew its sign-in once", { timeout: 30_000 }, async () => {
+  const temp = await home(), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  let paused = false, clock = Date.now();
+  const remote = await fixture({ oauth: true, beforeToken: async () => { if (paused) { entered.resolve(); await release.promise; } } });
+  const host = createConnectorMcpHost({ testServers: { notion: { endpoint: remote.endpoint, auth: "oauth" as const } }, now: () => clock });
+  try {
+    const started = await host.startMcpConnection(temp, { serviceId: "notion", displayName: "Workspace", origin: callbackOrigin });
+    const { connectionId } = await host.completeMcpAuthorization(temp, { state: remote.authorize(started.authorizationUrl!), code: "valid-code", origin: callbackOrigin });
+    const sent = remote.stats().tokenRequestCount, first = new AbortController();
+    clock += 3_700_000; paused = true;
+    const call = (project: string, signal?: AbortSignal) => host.callMcpConnectionTool(temp, connectionId, "echo", { message: project }, { ...(signal ? { signal } : {}), session: { project, subject: "person" } });
+    // The one that started it stops; the other still gets its answer from the same renewal.
+    const stopped = assert.rejects(call("one", first.signal));
+    await entered.promise;
+    const other = call("two");
+    await new Promise(resolve => setTimeout(resolve, 50));
+    first.abort(); await stopped;
+    release.resolve();
+    await other;
+    assert.deepEqual([remote.stats().tokenRequestCount - sent, remote.stats().callCount], [1, 1]);
+  } finally { release.resolve(); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
+});
+
 test("D5-01 a refresh that discovers the authorization server again on an open MCP connection writes back its discovery only: an edit made since it opened is kept", async () => {
   const temp = await home(); const remote = await fixture({ oauth: true });
   let clock = Date.now();

@@ -1,19 +1,18 @@
 {
-  "revision": "1d807334f99d3888ecd294d68d8b8a79b3f0510f",
-  "generatedAt": "2026-12-25T06:36:39Z",
+  "revision": "010a78df6e56fc07fb8b2e06c19f01f17b50f061",
+  "generatedAt": "2026-12-25T06:39:41Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 2,
+    "active": 1,
     "next": 1,
-    "ready": 7,
+    "ready": 8,
     "design": 0,
     "check": 0,
     "paused": 3
   },
   "groups": {
     "active": [
-      "114-1",
-      "125-5"
+      "114-1"
     ],
     "next": [
       "114-2"
@@ -24,6 +23,7 @@
       "121-2",
       "124-8",
       "124-7",
+      "125-5",
       "132-6",
       "134-6"
     ],
@@ -7481,19 +7481,17 @@
       "batch": "125",
       "title": "日程与提醒整体验收",
       "kind": "验收运维",
-      "status": "待评审",
-      "progressText": "待评审",
-      "condition": "",
-      "group": "active",
+      "status": "部分合入",
+      "progressText": "部分合入",
+      "condition": "可继续",
+      "group": "ready",
       "prs": [
         "4021"
       ],
-      "openPrs": [
-        "4021"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#4021 lane/125-5-acceptance",
+      "who": "",
+      "note": "隔离环境走查、修正、整理样本与六题评测已完成，剩一骏试用并签认（BL-b125-5-acceptance）",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8939,7 +8937,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/1d807334f99d3888ecd294d68d8b8a79b3f0510f/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/010a78df6e56fc07fb8b2e06c19f01f17b50f061/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },

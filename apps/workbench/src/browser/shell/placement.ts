@@ -196,8 +196,8 @@ function bindPlacementWindowEvents(env: PlacementCtx) {
       else if (detail.station) await convertPlaced(env, asked, { station: detail.station });
       else
         // Pressing again after a failure is the same request, so what was made the first time is not made twice.
-        await chooseConversion(env, Array.isArray(detail.except) ? detail.except : [], (target) =>
-          convertPlaced(env, asked, target),
+        await chooseConversion(env, Array.isArray(detail.except) ? detail.except : [], (target, signal) =>
+          convertPlaced(env, asked, target, signal),
         );
     } catch (error) {
       card(readText("workbench.placement.couldn-t-convert"), error, [], "error");
@@ -214,7 +214,12 @@ interface PlacementConvertDetail {
   page_id?: string;
 }
 
-async function convertPlaced(env: PlacementCtx, detail: PlacementConvertDetail, target: PlacementConvertTarget) {
+async function convertPlaced(
+  env: PlacementCtx,
+  detail: PlacementConvertDetail,
+  target: PlacementConvertTarget,
+  signal?: AbortSignal,
+) {
   const { t: readText, here, api, dirty: invalidate, draw: repaint, open: openObject, card } = env;
   const source = { kind: detail.source.kind, id: detail.source.id, project_id: detail.source.project_id || here() };
   const to = detail.to_project_id || source.project_id || here();
@@ -227,6 +232,9 @@ async function convertPlaced(env: PlacementCtx, detail: PlacementConvertDetail, 
     );
     return;
   }
+  // Stopping does not hang up: something may have been made already, and only the conversion's own answer says so.
+  const stop = () => void api("convert-stop", { request_id: detail.request_id }).catch(() => undefined);
+  signal?.addEventListener("abort", stop, { once: true });
   const result = await api<PlacementConvertResponse>(
     "convert",
     {
@@ -237,7 +245,7 @@ async function convertPlaced(env: PlacementCtx, detail: PlacementConvertDetail, 
       ...(detail.payload ? { payload: detail.payload } : {}),
     },
     detail.page_id,
-  );
+  ).finally(() => signal?.removeEventListener("abort", stop));
   invalidate();
   repaint();
   card(

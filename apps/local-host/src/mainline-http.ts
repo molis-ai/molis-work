@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { HostPersonEntry } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
-  ActionError, isItemPartAction,
+  ActionError, isItemPartAction, receivesText,
   type defineWorkEventsAction,
   type ActionDefinition, type ActionReference, type ActionSubject, type BoundActionClient, type OpenTarget,
 } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -356,16 +356,18 @@ async function handleReceiveRoutes(request: IncomingMessage, response: ServerRes
     async handle({ method, pathname, body }) {
       if (method !== "POST") return null;
       if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Plugin pages cannot place items for the person", { text_key: "common.error.forbidden" });
+      // What a card says is text: a station that takes only tables is neither offered nor given it.
+      const receivers = async () => (await bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS).discover()).filter(view => view.availability.available && receivesText(view.action.workflow_content));
       if (pathname.endsWith("/targets")) {
         const [views, projectReaders] = await Promise.all([
-          bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS).discover().catch(() => []),
+          receivers().catch(() => []),
           projectActionLocaleReaders(host, project),
         ]);
         const words = resolveActionLibraryWords(views, { host, projectReaders });
         const stations = new Map<string, { station: string; title: string; icon: string }>();
         for (const view of views) {
-          const station = view.action.workflow_content;
-          if (station?.role === "receive" && station.id !== PLATFORM_RECEIVE_STATION && view.availability.available && !stations.has(station.id)) {
+          const station = view.action.workflow_content!;
+          if (station.id !== PLATFORM_RECEIVE_STATION && !stations.has(station.id)) {
             stations.set(station.id, { station: station.id, title: receiverTitle(words, view), icon: station.icon });
           }
         }
@@ -384,6 +386,7 @@ async function handleReceiveRoutes(request: IncomingMessage, response: ServerRes
       if (station === PLATFORM_RECEIVE_STATION) return { status: 200, body: await invokePersonPageAction(host, project, { ...SHELF_ADMIT_ACTION, provider_id: PLATFORM_RECEIVE_STATION } as ActionDefinition, { title, text }, controller.signal) as object };
       const source = input.source as { kind?: unknown; id?: unknown } | undefined;
       if (typeof source?.kind !== "string" || typeof source.id !== "string" || !SUBJECT_PART.test(source.kind) || !SUBJECT_PART.test(source.id)) throw new ActionError("actions.input_invalid", "Missing or invalid placement subject", { text_key: "common.error.invalid" });
+      if (!(await receivers()).some(view => view.action.workflow_content!.id === station)) throw new ActionError("placement.target_unavailable", "No receiver for this text", { text_key: "workbench.index.no-plugin-here-can-receive-content" });
       const converted = await invokePersonPageAction(host, project, placementActions.convert, { source: { kind: source.kind, id: source.id, project_id: project.project_id },
         to: { station }, to_project_id: project.project_id, request_id: `receive:${randomUUID()}`, payload: { title, body: text } }, controller.signal);
       return { status: 200, body: converted as object };

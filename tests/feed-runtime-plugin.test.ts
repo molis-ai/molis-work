@@ -6,13 +6,12 @@ import { scriptAnysearchNetwork, scriptRssNetwork } from "./fixtures/source-netw
 import { createDemoFeedApplication } from "./fixtures/feed-assembly.js";
 import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { ActionError, JUDGMENT_RESULT_TYPE, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type WorkflowItemRef } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineSubjectContextAction, JUDGMENT_RESULT_TYPE, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type WorkflowItemRef } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { IntegrationProviderPort, PluginBackgroundClient, PluginDatabase, PluginDatabaseTransaction, PluginDefinition, PluginJobControl, PluginWriteOptions } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ATTENTION_ENTRIES_TABLE, OVERVIEW_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { HOST_CONNECTION_CHANGED_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin-events";
@@ -29,7 +28,8 @@ import { captureHostLog, runWithLocale, runWithRegisteredText, type HostLogEntry
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { homeIntegrationRegistry, installHostUiText, MolisWorkLocalHost, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
 import { applySqliteBaseline, createEvidenceContentStore, createLazyFileSecretStore, ensureStorageSpace, LocalSqliteStorage, openPartitionLibrary, releaseHeldHomeSqlite, runWithMolisWorkHome, type SqliteDatabase } from "@molis-ai/molis-work-storage";
-import { goalEntryActions, goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
+import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
+import { goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { createConnectionWatch, createFeedContentHandlers, createFeedInboxHandlers, createFeedItemHandlers, createFeedPlugin, createFeedSourceSyncLease, createFeedWriter, FEED_DATABASE, FEED_PLUGIN_ID, assembleFeedApplication, feedCaptureUse, feedContentActions, feedInboxActions, feedItemActions, feedQueryActions, feedRuleActions, feedManifest, feedSourceActions, feedSubjectAction, keepFeedReconcile, type FeedApplication, type FeedDirectorySnapshot } from "@molis-ai/molis-work-plugin-feed";
 import { openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
@@ -99,29 +99,24 @@ function evidenceSeam(home: string) {
       Array<{ content_ref: string; project_id: string; source_id: string }>, []) };
 }
 
-/** What the Goals stand-in was asked to make and to take as input: a promotion's trace on the Goals side. */
-interface GoalsAsked { created: string[]; confirmed: Array<{ goal_id: string; source_id: string; snapshot_digest: string }> }
+/** What the Goals stand-in was asked to make a Goal from: a promotion's trace on the Goals side. */
+interface GoalsAsked { created: Array<{ goal_id: string; source_id: string; read: unknown }> }
 
 /**
  * Goals, stood in for: it answers `goals.contract.read` for the goals it knows and refuses the rest, as the real one does for a goal that is not
- * there, and the three actions a promotion asks (`goals.directory.read`, `goals.create`, `goals.inputs.confirm`). A Goal it makes is known from then on.
+ * there, and what a promotion looks for (it reads goals, `goals.subject.read`, and makes one from an object, `goals.attach.create`). A Goal it makes is known from then on.
  */
 function goalsStandIn(known: readonly string[], asked: GoalsAsked): PluginDefinition {
-  // The real outputs are the whole Goal and the whole receipt; these answer only what Feed reads them for. Placement's 「挂到 Goal」 is declared
-  // on the `placement_relation` parts (`goals.attach.*`), which the stand-in does not offer, so it plays no part in it.
-  // Nor does it offer Goals' starting points: `goals.create`'s intake words are the real Goals' language pack, which the stand-in does not carry.
-  const answering = (definition: ActionDefinition, output: Readonly<Record<string, unknown>>): ActionDefinition => {
-    const { intake: _intake, ...action } = definition.action;
-    return { ...definition, action: { ...action, output_schema: output } };
-  };
-  const contract = answering(goalPluginActions.contract, { type: "object", required: ["goal"] });
-  const create = answering(goalEntryActions.create, { type: "object", required: ["goal", "replayed"], properties: { goal: { type: "object", required: ["goal_id"], properties: { goal_id: { type: "string" } } } } });
-  const confirm = answering(goalEntryActions.inputsConfirm, { type: "object", required: ["binding", "replayed"] });
+  // The real output is the whole Goal; this answers only what Feed reads it for.
+  const contract: ActionDefinition = { ...goalPluginActions.contract, action: { ...goalPluginActions.contract.action, output_schema: { type: "object", required: ["goal"] } } };
+  // A relation always has its `list` part beside the others.
+  const { attachList: list, attachCreate: create } = goalsActions;
+  const reader = defineSubjectContextAction("goals.subject.read", "goal", "goal", ["goals:read"]);
   const goals = new Set(known);
   return { manifest: { plugin_uuid: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", name: "Goals (test)",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: ["goals:read", "goals:write"].map(permission => ({ permission, reason: "The Goal contract and the promotion" })), capabilities: { provides: [] },
-    artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [contract, goalEntryActions.directoryItem, create, confirm] },
+    artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [contract, reader, list, create] },
   async start() {
     const bind = (definition: ActionDefinition, handle: (input: Record<string, unknown>) => unknown) => ({ capability_id: definition.capability_id, 
       handle: (_caller: ActionExecutionContext, input: unknown) => handle(input as Record<string, unknown>) });
@@ -131,15 +126,12 @@ function goalsStandIn(known: readonly string[], asked: GoalsAsked): PluginDefini
         if (!goals.has(goalId)) throw new ActionError("goals.not_found", `no goal ${goalId}`, { text_key: "" });
         return { goal: { goal_id: goalId, project_id: DEMO_PROJECT_ID } };
       }),
-      bind(goalEntryActions.directoryItem, () => null),
+      bind(list, () => ({ targets: [] })),
+      bind(reader, () => { throw new ActionError("actions.subject_unavailable", "no such goal", { text_key: "" }); }),
       bind(create, input => {
-        const goalId = `goal-from-${input.idempotency_key as string}`, replayed = goals.has(goalId);
-        if (!replayed) { goals.add(goalId); asked.created.push(goalId); }
-        return { goal: { goal_id: goalId }, replayed };
-      }),
-      bind(confirm, input => {
-        asked.confirmed.push({ goal_id: input.goal_id as string, source_id: (input.source as { id: string }).id, snapshot_digest: input.snapshot_digest as string });
-        return { binding: {}, replayed: false };
+        const goalId = `goal-from-${input.request_id as string}`;
+        if (!goals.has(goalId)) { goals.add(goalId); asked.created.push({ goal_id: goalId, source_id: (input.subject as { id: string }).id, read: input.read }); }
+        return { targets: [{ kind: "goal", id: goalId }] };
       }),
     ] };
   } };
@@ -166,6 +158,8 @@ async function platform(t: TestContext, options: { afterPlan?: () => Promise<voi
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
     home: platformHome, installDatabase: homeInstalls.db, partitionScope: scope,
+    ...(options.goals ? { dependencyCheck: reference => reference.capability_id === goalPluginActions.contract.capability_id ? { available: true }
+      : { available: false, code: "actions.dependency_missing", reason: "Only the Goals stand-in is here" } } : {}),
     sourcePullIntegrations: async () => registry, ...(options.fetch ? { sourcePullFetch: options.fetch } : {}), ...(options.git ? { sourcePullGit: options.git } : {}) });
   const goalsRunning = options.goals ? createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: HOST_ACTOR, db: store.db, journal: store,
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(),
@@ -182,7 +176,7 @@ async function platform(t: TestContext, options: { afterPlan?: () => Promise<voi
     failed: () => { dueFailed += 1; },
   }) : undefined;
   const ledger = options.ledger ? evidenceSeam(home) : null;
-  const goalsAsked: GoalsAsked = { created: [], confirmed: [] };
+  const goalsAsked: GoalsAsked = { created: [] };
   let feedStorage: LocalSqliteStorage | undefined;
   t.after(async () => {
     try {
@@ -1340,9 +1334,9 @@ test("RAC-1025 each Runtime Feed action that uses an account declares what it ne
   // 4e-2f: the actions that give an item's retained text, and those that judge a new item by it, declare evidence:read; the status of accounts does not.
   for (const definition of [feedQueryActions.snapshot, feedQueryActions.item, feedInboxActions.material, feedInboxActions.content, feedContentActions.read, feedRuleActions.previewJudgment,
     feedSourceActions.sync, feedSourceActions.wake, feedContentActions.receive, feedRuleActions.evaluate,
-    // FI-C-03: a promotion takes the item's text as the Goal's input, the Goal's linked material is that text, and a recommendation holds only for the text judged.
-    feedItemActions.promote, feedQueryActions.linkedContext, feedRuleActions.recommendations]) assert.ok(declared(definition).includes("evidence:read"), definition.capability_id);
-  assert.ok(!declared(feedQueryActions.connections).includes("evidence:read"));
+    // FI-C-03: the Goal's linked material is the item's text, and a recommendation holds only for the text judged.
+    feedQueryActions.linkedContext, feedRuleActions.recommendations]) assert.ok(declared(definition).includes("evidence:read"), definition.capability_id);
+  for (const definition of [feedQueryActions.connections, feedItemActions.promote]) assert.ok(!declared(definition).includes("evidence:read"), definition.capability_id);
   // The actions that wait for a scene's judgment are concurrent, and the scene is declared with what its callbacks write.
   const scheduling = (definition: ActionDefinition) => feedManifest.actions!.find(action => action.capability_id === definition.capability_id)!.action.scheduling;
   for (const definition of [feedSourceActions.sync, feedSourceActions.wake, feedContentActions.receive, feedRuleActions.evaluate]) assert.equal(scheduling(definition), "concurrent", definition.capability_id);
@@ -1516,11 +1510,11 @@ test("RAC-1121 RAC-1028 D4-d: a capture rule whose judgment fails after a hand-i
   assert.ok(!JSON.stringify([recorded, log]).includes(NOTE), "neither the ledger nor the log keeps the failure's message");
 });
 
-// FI-C-03 (specs/archive/repository-anti-corruption/slices/feed-inbox-runtime-plugins.md §13): the promotion, the Goal's linked material and the capture
-// recommendations read an item's retained text, so each declares evidence:read. A synced item whose bodies the platform keeps is promoted, gives its
+// FI-C-03 (specs/archive/repository-anti-corruption/slices/feed-inbox-runtime-plugins.md §13): the Goal's linked material and the capture
+// recommendations read an item's retained text, so each declares evidence:read; the promotion hands over the item and its title, never its text (124-6). A synced item whose bodies the platform keeps is promoted, gives its
 // Goal its text and keeps its recommendation; a caller who holds everything else but not evidence:read is refused at the entry, before any write.
-const PROMOTE = [...WRITE, "goals:read", "goals:write", "attention:write", "context-ledger:write"];
-test("FI-C-03 a synced item's retained text reaches its capture recommendation, its promotion and its Goal's linked material; without evidence:read each is refused at the entry", async t => {
+const PROMOTE = [...WRITE.filter(permission => permission !== "evidence:read"), "goals:read", "goals:write", "attention:write", "context-ledger:write"];
+test("FI-C-03 a synced item's retained text reaches its capture recommendation and its Goal's linked material, each refused without evidence:read; a promotion takes none of it along", async t => {
   const f = await judging(t, { goals: [] });
   await f.rule({ source_id: f.sourceId });
   await f.client.invoke(caller(JUDGING_SYNC).context, feedSourceActions.sync, { source_id: f.sourceId });
@@ -1537,19 +1531,15 @@ test("FI-C-03 a synced item's retained text reaches its capture recommendation, 
   assert.deepEqual((await recommend(JUDGING)).items.find(row => row.item_id === itemId)?.suggested_behavior_ids, ["inbox.admit"]);
   await assert.rejects(recommend(without(JUDGING)), { code: "actions.forbidden" }, "a caller who may not read the bodies is refused, not given a shorter list");
 
-  // A caller without evidence:read is refused before Goals is asked or Feed writes anything.
-  await assert.rejects(f.client.invoke(caller(without(PROMOTE)).context, feedItemActions.promote, { item_id: itemId }), { code: "actions.forbidden" });
-  assert.deepEqual([f.goalsAsked.created, f.goalsAsked.confirmed, (await read()).linked_goal_id], [[], [], null], "the refused promotion reached nothing");
   const promoted = await f.client.invoke(caller(PROMOTE).context, feedItemActions.promote, { item_id: itemId }) as { goal_id: string; created: boolean };
   assert.equal(promoted.created, true);
-  assert.deepEqual([f.goalsAsked.created, f.goalsAsked.confirmed.map(row => [row.goal_id, row.source_id])], [[promoted.goal_id], [[promoted.goal_id, itemId]]]);
+  assert.deepEqual(f.goalsAsked.created, [{ goal_id: promoted.goal_id, source_id: itemId, read: { title: "First", revision: String(before.revision) } }]);
   assert.equal((await read()).linked_goal_id, promoted.goal_id);
 
-  // The Goal's linked material is the same text the promotion took as its input: its digest is the one Goals was asked to confirm.
+  // The Goal's linked material is the item's text with its retained bodies.
   const context = (permissions: readonly string[]) => f.client.invoke(caller(permissions).context, feedQueryActions.linkedContext, { goal_id: promoted.goal_id }) as Promise<{ source_context: string } | null>;
   const linked = await context([...BODIES, "goals:read"]);
   assert.ok(linked && retained.every(material => linked.source_context.includes(`Body: ${material.content!.slice(0, 40)}`)), `the linked material carries the retained text: ${linked?.source_context}`);
-  assert.equal(f.goalsAsked.confirmed[0]!.snapshot_digest, `sha256:${createHash("sha256").update(linked.source_context).digest("hex")}`, "the promotion's input is the text with its retained bodies");
   await assert.rejects(context([...READ, "goals:read"]), { code: "actions.forbidden" });
 });
 

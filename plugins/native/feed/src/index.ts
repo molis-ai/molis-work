@@ -55,7 +55,7 @@ export { providerItemOf } from "./runtime-connector.js";
 
 export { pullDueSource, type FeedDuePullDispatch, type FeedDuePullOutcome } from "./source-scheduler.js";
 
-export { promoteFeedItemToGoal, feedGoalsThroughDirectory, type FeedGoalPromotionPorts, type FeedGoalPromotionGoals, type FeedGoalPromotionInput } from "./goal-promotion.js";
+export { promoteFeedItemToGoal, type FeedGoalPromotionPorts } from "./goal-promotion.js";
 
 export {
   createFeedRouteHandlers,

@@ -5,13 +5,14 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 
 import {
+  defineTaskServesAction,
   ActionError, PERSONAL_SPACE_PROJECT_ID, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, definePlacementRelationAction, subjectContext,
   type ActionAvailability, type ActionCallContext, type ActionClient, type ActionMetadata, type ActionReference, type ActionSubject, type ActionView, type PlacementRelationRole,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginFixedVersion } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { createContextLedger, createContextLedgerSchema, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
 import {
-  PLACEMENT_LEDGER_ACCESS, PlacementService, carryObjectKeptVersions, discoverConvertTargets, listConvertTargets,
+  PLACEMENT_LEDGER_ACCESS, PlacementService, carryObjectKeptVersions, discoverConvertTargets,
   prepareCarriedKeptVersions, type KeptVersionLibraryPort, type PlacementPorts, type PlacementScope,
 } from "@molis-ai/molis-work-service-placement";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -278,7 +279,7 @@ test("SLIM-20-L1s placement reads titles only for the candidate page requested",
   assert.deepEqual([pages, titles, second?.targets.map(row => row.id)], [[undefined, "continue"], ["a", "b"], ["b"]]);
 });
 
-test("B-05 discoverConvertTargets and listConvertTargets deduplicate stations and skip ambiguous attach relations", async () => {
+test("B-05 discoverConvertTargets deduplicates stations, skips ambiguous relations and those placement cannot call, and names the rest in their owners' words", () => {
   const receive = (provider: string, id: string, title: string, available = true, icon = "file-text"): ActionView =>
     view(provider, title, `${provider}.receive.${id}`, "command", {
       title, description: title, scope: "project", audiences: ["user"], permissions: [], kind: "operation", effect: "local_write",
@@ -302,7 +303,11 @@ test("B-05 discoverConvertTargets and listConvertTargets deduplicate stations an
     { kind: "attach", id: "topic", title: "话题" },
   ];
   assert.deepEqual(discoverConvertTargets(views), expected);
-  assert.deepEqual(await listConvertTargets({ discover: async () => views }), { targets: expected });
+  // A background task's `serves` relation is kept in another shape, which the mainline service calls itself: nothing is made into its target here.
+  const serves = (["list", "create"] as const).map(role => defineTaskServesAction(role, `p-task.serves.${role}`, ["task"], role, []));
+  const tasks = serves.map(definition => view("p-task", "Tasks", definition.capability_id, definition.operation, definition.action));
+  assert.deepEqual(discoverConvertTargets([...views, ...tasks]), expected);
+  assert.deepEqual(discoverConvertTargets(views, { station: () => "文档", noun: list => list.action.placement_relation!.target!.kind === "topic" ? "主题" : undefined }).map(target => target.title), ["文档", "主题"]);
 });
 
 test("B-05 prepareCarriedKeptVersions and carryObjectKeptVersions filter published personal versions, clear local refs, and enforce order", () => {

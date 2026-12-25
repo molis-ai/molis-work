@@ -342,7 +342,6 @@ export const goalsActions = {
   ...goalsEventActions,
   ...goalsAcknowledgeActions,
   inputsBind: goalsInputActions.bind,
-  inputsConfirm: goalsInputActions.confirm,
   inputsAccept: goalsInputActions.accept,
   inputsRelease: goalsInputActions.release,
   inputsReviewSource: goalEntryActions.inputsReviewSource,
@@ -509,9 +508,8 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
       readGoalHistory({ projectId, goalId: query.goal_id, itemId: query.item_id, ports: events, snapshot: history.snapshot(), events: history.journalEvents(),
         acceptance: acceptance?.get(query.goal_id) ?? null })),
     bindActionHandler(goalsActions.create, (payload, caller) => {
-      // The creation channel is a fact about who asked: only the person may name one (directly, or through the action of the plugin that owns
-      // the channel they called); any other caller is a Runtime.
-      const person = personAsked(caller, payload.source_kind);
+      // The creation channel is a fact about who asked: only the person may name one, and what they handed in from another page is `web`; any other caller is a Runtime.
+      const person = isDirectGoalHuman(caller) || (payload.source_kind === "web" && personAsked(caller));
       if (!person && payload.source_kind !== undefined && payload.source_kind !== "runtime") {
         throw new ActionError("actions.input_invalid", "Only a direct user action may set the goal creation channel", { text_key: "goals.error.creation-channel-person-only" });
       }

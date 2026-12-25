@@ -286,7 +286,7 @@ test("the Workbench's own call context, built from the permissions Feed declares
     const promoted = await client.invoke(person, feedItemActions.promote, { item_id: item.item_id, expected_revision: item.revision }) as { goal_id: string; created: boolean };
     assert.equal(promoted.created, true);
     const state = await client.invoke(person, goalsActions.state, { goal_id: promoted.goal_id }) as { intent: { source_kind: string } };
-    assert.equal(state.intent.source_kind, "feed");
+    assert.equal(state.intent.source_kind, "web");
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 

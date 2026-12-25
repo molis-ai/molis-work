@@ -6,7 +6,8 @@ import { join } from "node:path";
 import test from "node:test";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { buildDecisionGroups, hostEventDecisionAuthority, pendingDecisionCount } from "@molis-ai/molis-work-plugin-goals";
+import { assertActionInput } from "@molis-ai/molis-work-kernel";
+import { buildDecisionGroups, goalsActions, hostEventDecisionAuthority, pendingDecisionCount } from "@molis-ai/molis-work-plugin-goals";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
 import { chinesePagePacks, withPagePacks } from "./fixtures/page-text-packs.js";
 
@@ -172,3 +173,25 @@ test("BP goals proposal decision reason optional: a whole confirmation and an it
     rmSync(data.directory, { recursive: true, force: true });
   }
 });
+
+// 124-6: what a proposer writes about a proposal is advice for whoever decides. A missing part never refuses it; a broken structure still does.
+test("a large proposal is taken with whatever explanation it has, and still needs a sound structure", () => withPagePacks("zh", chinesePagePacks("goals"), () => {
+  const data = fixture();
+  const goal = (n: number, extra: object = {}) => ({ item_id: `step-${n}`, kind: "goal", operation: "create", payload: { goal_id: `step-${n}`, title: `第 ${n} 步` }, confidence: 1, ...extra });
+  // As a call arrives: the declared input is checked first, so it must not refuse what the proposal itself would take.
+  const submit = (key: string, items: object[], narrative?: object) => data.app.goalTreeSubmission.submitGoalTreeProposal({
+    ...assertActionInput(goalsActions.treeSubmit.action.input_schema, { summary: "办一场露天电影", idempotency_key: key, items, ...(narrative ? { narrative } : {}) }) as Parameters<typeof data.app.goalTreeSubmission.submitGoalTreeProposal>[0],
+    project_id: "board", actor_id: "runtime:test:session", submitted_session_id: "session" }).proposal;
+  try {
+    const items = [goal(1, { reason: "先定场地", source_refs: ["conversation://plan"] }), goal(2, { reason: "再借设备", explanation: { problem: " 没人负责 ", non_goals: [" "] } }), goal(3), goal(4), goal(5), goal(6)];
+    const partial = submit("partial", items, { problem: "还没有计划", why_now: " ", main_path: [] });
+    assert.deepEqual(partial.narrative, { problem: "还没有计划" });
+    assert.deepEqual(partial.items.map(item => item.explanation), [null, { problem: "没人负责" }, null, null, null, null]);
+    assert.equal(partial.state, "pending");
+    assert.equal(data.app.goalsStore.db.prepare("SELECT 1 FROM goals WHERE goal_id = ?").get("step-1"), undefined, "nothing is made before the person approves");
+    const bare = submit("bare", items.map(item => ({ ...item, item_id: "bare-" + item.item_id, payload: { ...item.payload, goal_id: "bare-" + item.payload.goal_id } })));
+    assert.equal(bare.narrative, null);
+    assert.throws(() => submit("no-title", [goal(7, { payload: { title: " " } })]), { code: "goals.goal_tree_proposal.goal_title_required" });
+    assert.throws(() => submit("no-such-item", [goal(8, { explanation: { depends_on_item_ids: ["nowhere"] } })]), { code: "goals.goal_tree_proposal.item_dependency_unknown" });
+  } finally { data.store.close(); rmSync(data.directory, { recursive: true, force: true }); }
+}));

@@ -165,13 +165,13 @@ export const planningImpactSchema: ActionSchema = object({ changed_goal_ids: str
 
 const record = { type: "object", additionalProperties: true };
 const affected = object({ object_type: enumeration(["goal", "relation"]), object_id: text });
-const explanation = object({ problem: text, expected_effect: text, non_goals: strings, depends_on_item_ids: strings });
-export const treeNarrativeSchema = object({ why_now: text, problem: text, main_path: strings, expected_effect: text, non_goals: strings });
+const explanation = object({ problem: text, expected_effect: text, non_goals: strings, depends_on_item_ids: strings }, []);
+export const treeNarrativeSchema = object({ why_now: text, problem: text, main_path: strings, expected_effect: text, non_goals: strings }, []);
 const provenance = { item_id: text, source_refs: strings, reason: text, explanation: nullable(explanation),
   confidence: { type: "number", minimum: 0, maximum: 1 }, affected_objects: array(object({ object_type: enumeration(["goal", "relation"]), object_id: text })), requires_user_confirmation: boolean, supersedes_item_id: maybeText } as const;
 const endpoints = { from_goal_id: text, to_goal_id: text, type: { ...enumeration(["part_of", "depends_on"]), description: "For part_of, link child to parent. For depends_on, link the dependent goal to its prerequisite." }, reason: text } as const;
 const item = <const K extends string, const O extends string, const P extends ActionSchema>(kind: K, operation: O, payload: P) => object({ ...provenance,
-  kind: { const: kind }, operation: { const: operation }, payload }, ["kind", "operation", "payload", "source_refs", "reason", "confidence"]);
+  kind: { const: kind }, operation: { const: operation }, payload }, ["kind", "operation", "payload", "confidence"]);
 export const treeItemInputSchema = { oneOf: [
   item("goal", "create", object({ title: text, outcome: text, why: text, business_logic: text,
     priority: { type: "number", minimum: 0, maximum: 100 }, goal_id: text,

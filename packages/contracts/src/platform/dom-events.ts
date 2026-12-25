@@ -276,8 +276,8 @@ export const DOM_EVENTS = [
   },
   {
     name: "molis-work:memory-changed", kind: "announcement", owner: "assistant", on: "document",
-    detail: "{ work_id? }",
-    summary: "Memories changed somewhere else: kept, replaced or undone in an Assistant work (work_id), or taken in or forgotten all at once in the settings. The memory page, the block beside it and an open memory settings page read again.",
+    detail: "{ work_id?, from? }",
+    summary: "Memories changed: kept, replaced or undone in an Assistant work (work_id), taken in or forgotten all at once in the settings, or changed by the person on the memory page or in the block beside it (from: memory). Those two, an open memory settings page and the line under an answer that kept one read again.",
   },
   {
     name: "molis-work:model-ready", kind: "announcement", owner: "settings-directory", on: "document",
@@ -604,8 +604,8 @@ export const DOM_EVENTS = [
   },
   {
     name: "molis:side-open", kind: "request", owner: "side-panel", on: "document", cancelable: true,
-    detail: "{ tab, view?, target?, focus? }",
-    summary: "Open a block of the right column (files, browser, a plugin view) with a target. A panel that takes it calls preventDefault(); same-origin frames post the same as a message.",
+    detail: "{ tab, view?, target?, focus?, follow? }",
+    summary: "Open a block of the right column (files, browser, a plugin view) with a target. With follow it only tells a block already in sight that what it stands beside has changed, and opens nothing. A panel that takes it calls preventDefault(); same-origin frames post the same as a message.",
   },
   {
     name: "molis:side-shown", kind: "announcement", owner: "side-panel", on: "document",

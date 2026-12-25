@@ -20,6 +20,7 @@ import {
 import { renderAssistantDock } from "../assistant-dock.js";
 import { renderGlobalSearchOverlay } from "../immersive-shell.js";
 import { homePluginSideTabs } from "../side-view-document.js";
+import { SIDE_MEMORY_SCRIPT } from "../memory/ui.js";
 import { renderSidePanel, renderSideTools, SIDE_PANEL_SCRIPT, SIDE_PANEL_STYLES } from "../side-panel.js";
 import { ACCOUNT_REGISTRATION_BODY, NO_FAVICON_LINK, renderShellEnvironmentBadge, renderWorkbenchDocument } from "../document-shell.js";
 import { createWorkbenchLocale, LOCALE_COOKIE } from "../i18n.js";
@@ -188,7 +189,7 @@ export function createArrivalShell(p: ArrivalShellPrimitives) {
     ${side}
   </div>
   ${options.after ?? ""}${renderAppearanceNotice(appearance)}${renderShellEnvironmentBadge(p.environmentName?.())}
-  <script>${options.scripts}${options.screen === "chooser" ? ACCOUNT_CLIENT_SCRIPT : ""}${sideTabs.length ? FRAME_VISIBILITY_RELAY_SCRIPT : ""}${hasSide ? SIDE_PANEL_SCRIPT : ""}</script>${appearanceClientTag(appearance)}
+  <script>${options.scripts}${options.screen === "chooser" ? ACCOUNT_CLIENT_SCRIPT : ""}${sideTabs.length ? FRAME_VISIBILITY_RELAY_SCRIPT : ""}${hasSide ? SIDE_MEMORY_SCRIPT + SIDE_PANEL_SCRIPT : ""}</script>${appearanceClientTag(appearance)}
 </body>
 </html>`;
   }

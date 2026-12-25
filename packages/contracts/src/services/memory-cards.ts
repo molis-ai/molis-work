@@ -114,8 +114,8 @@ export interface MemoryBoard {
   /** Null: they could not be read, which is not the same as none. */
   waiting: import("./memory.js").MemoryCandidate[] | null;
   projects: { project_id: string; display_name: string }[];
-  /** The person's own Characters, for whom a memory can be kept. */
-  characters: { id: string; title: string }[];
+  /** The person's own Characters, for whom a memory can be kept. Null: they could not be read just now. */
+  characters: { id: string; title: string }[] | null;
 }
 /** 谁能用: one that reads memories, and what of them it opens. */
 export interface MemoryReaderCards {

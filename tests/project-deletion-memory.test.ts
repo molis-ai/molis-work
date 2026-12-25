@@ -109,6 +109,15 @@ test("deleting a project clears its memories and its Characters' from the store 
   assert.deepEqual(await purge("project-gone"), { removed: 0 });
 });
 
+test("one also used elsewhere, forgotten a moment before the project is deleted, stops neither", { timeout: 90_000 }, async t => {
+  const { service, purge } = await memoryHome(t), caller = { ...person("project-gone"), operation_id: "forget-just-now" };
+  const both = (await keep(service, person("project-gone"), { spaces: ["project-gone", "project-kept"], text: "两边都用要点列表", said: "两边都用要点列表" })).memory!;
+  await service.forget(caller, [both.memory_id]);
+  assert.deepEqual(await purge("project-gone"), { removed: 0 });
+  service.takeBack(person("project-kept"), "forget-just-now");
+  assert.deepEqual((await service.list(person("project-kept"))).items.map(item => [item.text, item.spaces]), [["两边都用要点列表", ["project-kept"]]], "taken back it names the deleted project no more");
+});
+
 test("all SDK candidates can be purged before final ledger cleanup fails, then the original receipt completes after reopen", async t => {
   const { service, ledger, purge, reopen, purgedCandidates } = await memoryHome(t);
   await service.offer(work("project-gone"), { text: "项目中待确认的建议", kind: "convention", basis: "inferred", why: "一次观察", from: "extraction" });

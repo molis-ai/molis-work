@@ -70,6 +70,30 @@ test("the system's proxy is used when nobody names one, and one the Host cannot 
   assert.deepEqual(systemProxyEnvironment("<dictionary> {\n  HTTPEnable : 1\n  HTTPPort : 80\n  HTTPProxy : bad host;rm\n}"), {});
 });
 
+test("the way out is taken whole from the first who names one, however they spell it", async () => {
+  const way = async (starter: NodeJS.ProcessEnv, login: Record<string, string>, proxy = "") => {
+    const env: NodeJS.ProcessEnv = { PATH: "/usr/bin", ...starter };
+    await completeServiceEnvironment(env, machine({ login, proxy }));
+    return Object.fromEntries(Object.entries(env).filter(([name]) => /_proxy$/iu.test(name)));
+  };
+  const login = { https_proxy: "http://login:1", no_proxy: "login.corp" };
+  assert.deepEqual(await way({ HTTPS_PROXY: "http://mine:1" }, login), { HTTPS_PROXY: "http://mine:1" });
+  assert.deepEqual(await way({ ALL_PROXY: "http://mine:1" }, login), { ALL_PROXY: "http://mine:1" });
+  assert.deepEqual(await way({ NO_PROXY: "*" }, login, SCUTIL), { NO_PROXY: "*" }, "that there be none is an answer too");
+  assert.deepEqual(await way({ NO_PROXY: "mine.corp" }, login), { https_proxy: "http://login:1", NO_PROXY: "mine.corp" });
+  assert.deepEqual(await way({}, { NO_PROXY: "login.corp" }, SCUTIL), { HTTP_PROXY: "http://proxy.corp:8080", HTTPS_PROXY: "http://proxy.corp:8443", NO_PROXY: "login.corp" });
+});
+
+test("a login shell that answers late is taken in when it does, in place of the system's proxy", { timeout: 20_000 }, async () => {
+  const env: NodeJS.ProcessEnv = { PATH: "/usr/bin" };
+  let answer!: (login: Record<string, string>) => void;
+  await completeServiceEnvironment(env, { ...machine({ proxy: SCUTIL }), login: () => new Promise(resolve => { answer = resolve; }) });
+  assert.equal(env.HTTPS_PROXY, "http://proxy.corp:8443");
+  answer(LOGIN);
+  while (env.HTTPS_PROXY !== LOGIN.HTTPS_PROXY) await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual([env.HTTP_PROXY, env.NO_PROXY, env.OLLAMA_HOST], [undefined, "intranet.corp", LOGIN.OLLAMA_HOST]);
+});
+
 const LAUNCHER = fileURLToPath(new URL("../dist/web/server.js", import.meta.url));
 const LOGIN_READER = `import { completeServiceEnvironment } from ${JSON.stringify(new URL("../horizontal/runtime-host/dist/index.js", import.meta.url).href)};
 const started = Date.now(); await completeServiceEnvironment(); process.stdout.write(JSON.stringify({ took: Date.now() - started, extra: process.env.OLLAMA_HOST ?? null }));`;
@@ -78,7 +102,7 @@ const started = Date.now(); await completeServiceEnvironment(); process.stdout.w
 async function shell(t: TestContext, profile: string) {
   const home = await mkdtemp(join(tmpdir(), "service-env-")), file = join(home, "shell.sh");
   t.after(() => rm(home, { recursive: true, force: true }));
-  await writeFile(file, `#!/bin/sh\n${profile}\nexec /bin/sh -c "$3"\n`);
+  await writeFile(file, `#!/bin/sh\n${profile}\n/bin/sh -c "$3"\n`);
   await chmod(file, 0o755);
   return { home, file };
 }
@@ -93,7 +117,7 @@ test("a profile that leaves something running does not hold the start up, and wh
   assert.equal(extra, "http://10.0.0.9:11434");
   assert.ok(took < 2_900, `answered at its word, not at the end of the background program (${took} ms)`);
   const left = Number(await readFile(join(home, "left.pid"), "utf8"));
-  assert.throws(() => process.kill(left, 0), "what the profile started for the question ended with it");
+  assert.throws(() => process.kill(left, 0), { code: "ESRCH" }, "what the profile started for the question ended with it");
 });
 
 /** Runs inside the started service: once it answers, it asks for a service's models the way the settings page does. */
@@ -109,6 +133,21 @@ const ask = async () => {
   process.stdout.write("ASKED " + said + "\\n");
 };
 setTimeout(ask, 100);`;
+
+test("what a profile has wrong does not keep the service from starting, nor what it prints from being read past", { skip: process.platform === "win32", timeout: 60_000 }, async t => {
+  for (const profile of [
+    `echo Welcome; trap 'echo bye' EXIT; export OLLAMA_HOST=http://10.0.0.9:11434`,
+    `printf -- '-----BEGIN CERTIFICATE-----\\nbm90IG9uZQ==\\n-----END CERTIFICATE-----\\n' > "$HOME/ca.pem"; export NODE_EXTRA_CA_CERTS="$HOME/ca.pem" OLLAMA_HOST=http://10.0.0.9:11434`,
+    `export HTTPS_PROXY='http://user:50%off@127.0.0.1:1' OLLAMA_HOST=http://10.0.0.9:11434`,
+  ]) {
+    const { home, file } = await shell(t, profile);
+    const child = spawn(process.execPath, ["--input-type=module", "-e", LOGIN_READER], { env: { PATH: "/usr/bin:/bin", HOME: home, SHELL: file }, stdio: ["ignore", "pipe", "ignore"] });
+    let said = "";
+    child.stdout.on("data", chunk => { said += String(chunk); });
+    const code = await new Promise(resolve => child.once("close", resolve));
+    assert.deepEqual([code, (JSON.parse(said || "{}") as { extra?: string }).extra], [0, "http://10.0.0.9:11434"], profile.slice(0, 40));
+  }
+});
 
 test("the real service, started with next to nothing, asks a model service and the account through the login shell's proxy", { skip: process.platform === "win32", timeout: 120_000 }, async t => {
   const through: string[] = [];

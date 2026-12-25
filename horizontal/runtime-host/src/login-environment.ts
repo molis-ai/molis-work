@@ -50,15 +50,15 @@ function parseNulEnv(raw: string): Record<string, string> {
 }
 
 /**
- * Asks the shell, which says a word of ours once it has said everything. A profile that leaves something running in the background keeps the
- * output open for as long as that runs, so the answer is complete at the word, not at the end of the output. What the profile started for this
- * one question ends with it.
+ * Asks the shell, which says a word of ours before its environment and after it: what a profile prints as it runs, or as it ends, is not part of
+ * it. A profile that leaves something running in the background keeps the output open for as long as that runs, so the answer is complete at the
+ * second word, not at the end of the output. What the profile started for this one question ends with it.
  */
 function askLoginShell(shell: string): Promise<Record<string, string> | null> {
   return new Promise(resolve => {
-    const said = `\0${randomUUID()}\0`, chunks: Buffer[] = [];
+    const word = randomUUID(), said = `\0${word}\0`, tell = `printf '\\0%s\\0' '${word}'`, chunks: Buffer[] = [];
     let size = 0, settled = false;
-    const child = spawn(shell, ["-l", "-c", `env -0 && printf '\\0%s\\0' '${said.slice(1, -1)}'`], { ...OWN_PROCESS_GROUP, env: loginProbeEnvironment(shell), stdio: ["ignore", "pipe", "ignore"] });
+    const child = spawn(shell, ["-l", "-c", `${tell} && env -0 && ${tell}`], { ...OWN_PROCESS_GROUP, env: loginProbeEnvironment(shell), stdio: ["ignore", "pipe", "ignore"] });
     const settle = (env: Record<string, string> | null) => {
       if (settled) return;
       settled = true;
@@ -74,7 +74,8 @@ function askLoginShell(shell: string): Promise<Record<string, string> | null> {
       if (size > LOGIN_BYTES) { settle(null); return; }
       chunks.push(chunk);
       const text = Buffer.concat(chunks).toString("utf8");
-      if (text.endsWith(said)) settle(parseNulEnv(text.slice(0, -said.length)));
+      const from = text.indexOf(said), to = from < 0 ? -1 : text.indexOf(said, from + said.length);
+      if (to >= 0) settle(parseNulEnv(text.slice(from + said.length, to)));
     });
     child.on("error", () => settle(null));
     child.on("close", () => settle(null));

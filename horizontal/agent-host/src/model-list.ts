@@ -1,5 +1,5 @@
-import { request as httpRequest, type IncomingMessage } from "node:http";
-import { request as httpsRequest } from "node:https";
+import { Agent as HttpAgent, request as httpRequest, type IncomingMessage } from "node:http";
+import { Agent as HttpsAgent, request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
 import type { Readable, Transform } from "node:stream";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
@@ -178,11 +178,13 @@ async function openPinnedModelList(
   for (const [name, value] of Object.entries(request.headers)) {
     if (name.toLowerCase() !== "accept-encoding") headers[name] = value;
   }
-  const route = pinnedHttpOptions(url, pinned), tunnel = holdProxyTunnel(route);
+  const host = bareHostname(url), route = pinnedHttpOptions(url, pinned), tunnel = holdProxyTunnel(route);
+  // Every request has a connection of its own: a reused one would not go to the addresses checked for this one.
+  const direct = route.agent === false ? { agent: isHttps ? new HttpsAgent({ keepAlive: false }) : new HttpAgent({ keepAlive: false }) } : {};
   const send = isHttps ? transport?.https ?? httpsRequest : transport?.http ?? httpRequest;
   return await new Promise<IncomingMessage>((resolve, reject) => {
-    const outgoing = send({ protocol: url.protocol, hostname: bareHostname(url), port: url.port ? Number(url.port) : isHttps ? 443 : 80,
-      path: url.pathname + url.search, method: "GET", headers, signal, ...route }, response => {
+    const outgoing = send({ protocol: url.protocol, hostname: host, servername: isHttps && isIP(host) === 0 ? host : undefined, port: url.port ? Number(url.port) : isHttps ? 443 : 80,
+      path: url.pathname + url.search, method: "GET", headers, signal, ...route, ...direct }, response => {
       signal.removeEventListener("abort", stop);
       if (!signal.aborted) { resolve(response); return; }
       response.destroy();

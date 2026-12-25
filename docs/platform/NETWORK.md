@@ -27,7 +27,7 @@ Commands you run in the terminal panel, commands the Host runs after you approve
 
 DNS uses this computer's configuration. Molis Work sends no connectivity probe to a fixed public DNS provider.
 
-**System proxy.** Everything the local service opens itself goes out the way your computer does: through the HTTP(S) proxy set in your login shell or in System Settings, whoever started the service, and past it for the names in `NO_PROXY` (a name covers everything under it). Loopback never goes through a proxy. Where Molis Work checks an address first (services, MCP, feeds, pages, model lists, plugins' own requests), the proxy is asked for the checked address, and the site is still verified by its own name (`packages/host-base/src/pinned-http.ts`). When only SOCKS is configured, those requests stop and you are asked for an HTTP proxy; signing in and the account's cloud then connect directly.
+**System proxy.** Everything the local service opens itself goes out the way your computer does: through the HTTP(S) proxy set in your login shell or in System Settings, whoever started the service, and past it for the names in `NO_PROXY` (a name covers everything under it). Loopback never goes through a proxy. Where Molis Work checks an address first (services, MCP, feeds, pages, model lists, plugins' own requests), the proxy is asked for the checked address, and the site is still verified by its own name (`packages/host-base/src/pinned-http.ts`); so on a network where only the proxy can resolve outside names, those requests cannot go out, while signing in, which leaves the name to the proxy, can. When only SOCKS is configured, those requests stop and you are asked for an HTTP proxy; signing in and the account's cloud then connect directly.
 
 ## Class by class
 

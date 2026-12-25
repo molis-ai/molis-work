@@ -26,7 +26,7 @@ export function sourceUrl(address: string): URL {
 
 /** Consume a single fixed-address HTTPS response before releasing its request and agent. */
 function readPinnedResponse(input: {
-  url: URL; address: string; headers: Record<string, string>; signal: AbortSignal; limit: number;
+  url: URL; address: string; headers: Record<string, string>; signal: AbortSignal; limit: number; current(): void;
   consume(response: Response): Promise<string>;
 }): Promise<{ response: Response; body: string }> {
   input.signal.throwIfAborted();
@@ -35,7 +35,7 @@ function readPinnedResponse(input: {
   catch { throw new SourceError("provider_not_configured", "The system proxy cannot be used"); }
   const tunnel = holdProxyTunnel(route);
   return new Promise((resolve, reject) => {
-    let received = false;
+    let received = false, withdrawn: { readonly error: unknown } | undefined;
     const req = request({ hostname: input.url.hostname, servername: input.url.hostname, port: 443, path: input.url.pathname + input.url.search, method: "GET",
       signal: input.signal, rejectUnauthorized: true, maxHeaderSize: 16_384, headers: { ...input.headers, Host: input.url.host, "Accept-Encoding": "identity" },
       ...route }, response => {
@@ -75,10 +75,14 @@ function readPinnedResponse(input: {
     const abort = () => tunnel.close(new Error("Source read cancelled"));
     input.signal.addEventListener("abort", abort, { once: true });
     void closed.then(() => input.signal.removeEventListener("abort", abort));
-    req.once("socket", () => tunnel.handOver());
+    req.once("socket", () => {
+      tunnel.handOver();
+      // Making the tunnel took its time: whoever asked may not any more.
+      try { input.current(); } catch (error) { withdrawn = { error }; req.destroy(); }
+    });
     req.once("error", error => {
       tunnel.close(error);
-      if (!received) void closed.then(() => reject(input.signal.aborted ? input.signal.reason : new SourceError("provider_unavailable")));
+      if (!received) void closed.then(() => reject(withdrawn ? withdrawn.error : input.signal.aborted ? input.signal.reason : new SourceError("provider_unavailable")));
     });
     req.end();
   });
@@ -103,7 +107,7 @@ export async function readSource(address: URL, route: "typed" | "preset" | "temp
     await call.beforeEffect();
     const checked = ports.fetch && !ports.lookup ? undefined : await checkedAddress(url.hostname, signal, ports.lookup);
     call.current();
-    const result = checked && await readPinnedResponse({ url, address: checked.address, headers, signal, limit: MAX_BYTES, consume: response => readBoundedResponse(response, MAX_BYTES) });
+    const result = checked && await readPinnedResponse({ url, address: checked.address, headers, signal, limit: MAX_BYTES, current: () => call.current(), consume: response => readBoundedResponse(response, MAX_BYTES) });
     const response = result?.response ?? await ports.fetch!(url.href, { method: "GET", redirect: "manual", headers, signal });
     const { status } = response;
     if (!response.ok) await response.body?.cancel();

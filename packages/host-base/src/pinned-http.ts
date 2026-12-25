@@ -25,6 +25,9 @@ export type SystemProxyChoice =
   | { readonly kind: "socks" }
   | { readonly kind: "invalid" };
 
+/** Node decodes the user name and password of a proxy as it uses it; one it cannot decode would throw there. */
+const readableSignIn = ({ username, password }: URL): boolean => { try { decodeURIComponent(username); decodeURIComponent(password); return true; } catch { return false; } };
+
 /** Select on the site's name before replacing it with the vetted IP. Both names can be exempted by NO_PROXY. */
 export function selectSystemProxy(url: URL, address: string, env: NodeJS.ProcessEnv = process.env): SystemProxyChoice {
   const host = url.hostname.toLowerCase(), ip = isIP(address) === 6 ? `[${address}]` : address;
@@ -42,7 +45,7 @@ export function selectSystemProxy(url: URL, address: string, env: NodeJS.Process
   const proxy = (url.protocol === "https:" ? env.https_proxy || env.HTTPS_PROXY : env.http_proxy || env.HTTP_PROXY) || env.all_proxy || env.ALL_PROXY;
   if (!proxy) return { kind: "direct" };
   const parsed = URL.parse(proxy.includes("://") ? proxy : `http://${proxy}`);
-  if (parsed && ["http:", "https:"].includes(parsed.protocol)) return { kind: "proxy", url: parsed };
+  if (parsed && ["http:", "https:"].includes(parsed.protocol) && readableSignIn(parsed)) return { kind: "proxy", url: parsed };
   if (parsed && ["socks:", "socks4:", "socks4a:", "socks5:", "socks5h:"].includes(parsed.protocol)) return { kind: "socks" };
   return { kind: "invalid" };
 }
@@ -65,11 +68,12 @@ const agentThrough = (proxy: string, tls: boolean) => {
 };
 
 /**
- * The route through the system proxy for the original name, or nothing where the site is reached directly. The proxy receives the checked
- * IP as its destination; the caller's Host header and TLS identify the original site.
+ * The route through the system proxy for the original name, or nothing where the site is reached directly. The proxy receives a checked IP as
+ * its destination, an IPv4 one where there is one, since it is asked once and few proxies reach IPv6; the caller's Host header and TLS
+ * identify the original site.
  */
-export function proxiedHttpOptions(url: URL, address: string): RequestOptions | undefined {
-  const proxy = systemProxy(url, address);
+export function proxiedHttpOptions(url: URL, addresses: readonly string[]): RequestOptions | undefined {
+  const address = addresses.find(one => isIP(one) === 4) ?? addresses[0]!, proxy = systemProxy(url, address);
   if (!proxy) return undefined;
   const host = url.hostname.replace(/^\[|\]$/gu, ""), target = new URL(url);
   target.hostname = isIP(address) === 6 ? `[${address}]` : address;
@@ -82,17 +86,20 @@ export function pinnedHttpOptions(url: URL, checked: string | readonly string[])
   const addresses = (typeof checked === "string" ? [checked] : checked).map(address => ({ address, family: isIP(address) }));
   const [first] = addresses, host = url.hostname.replace(/^\[|\]$/gu, "");
   if (!first) throw new TypeError("A pinned request needs a checked address");
-  return proxiedHttpOptions(url, first.address) ?? {
+  return proxiedHttpOptions(url, addresses.map(one => one.address)) ?? {
     agent: false,
     // Answered on the next tick, as the system resolver does: a connection that fails at once would otherwise fail before anyone listens.
     lookup: (name, options, callback) => process.nextTick(() => {
       if (name !== host) callback(new Error("Unexpected DNS name for pinned connection"), "", first.family);
-      else if (options.all) callback(null, addresses); else callback(null, first.address, first.family);
+      else if (options?.all) callback(null, addresses); else callback(null, first.address, first.family);
     }),
   };
 }
 
-/** For a client that opens its own connection by name (a WebSocket to the account's cloud): the agent through the system proxy, or none. */
+/**
+ * For a client that opens its own connection by name (a WebSocket to the account's cloud): the agent through the system proxy, or none. Whoever
+ * uses it holds the tunnel (`holdProxyTunnel`), as for any other route.
+ */
 export function systemProxyAgent(url: URL): HttpAgent | undefined {
   const tls = url.protocol === "https:" || url.protocol === "wss:";
   const choice = selectSystemProxy(new URL(url.href.replace(/^ws/iu, "http")), url.hostname);
@@ -111,9 +118,10 @@ export function followSystemProxy(env: NodeJS.ProcessEnv = process.env): void {
     const choice = selectSystemProxy(new URL(`${protocol}://proxied.invalid`), "proxied.invalid", { ...env, NO_PROXY: "", no_proxy: undefined });
     return choice.kind === "proxy" ? choice.url.href : undefined;
   };
-  const plain = through("http"), secure = through("https");
+  const plain = through("http"), secure = through("https"), exempt = env.no_proxy ?? env.NO_PROXY ?? "";
   if (plain || secure) nodeHttp.setGlobalProxyFromEnv({ ...(plain ? { HTTP_PROXY: plain } : {}), ...(secure ? { HTTPS_PROXY: secure } : {}),
-    NO_PROXY: ["localhost", "127.0.0.1", "[::1]", "::1", env.no_proxy ?? env.NO_PROXY ?? ""].filter(Boolean).join(",") });
+    // Node takes `*` only on its own.
+    NO_PROXY: exempt.split(/[\s,]+/u).includes("*") ? "*" : ["localhost", "127.0.0.1", "[::1]", "::1", exempt].filter(Boolean).join(",") });
 }
 
 /**

@@ -49,10 +49,13 @@ test("requests made with fetch follow the same proxy, and this computer's own se
   await listen(own);
   t.after(() => own.close());
   followSystemProxy({ HTTPS_PROXY: url, HTTP_PROXY: url });
-  t.after(() => { followSystemProxy({ HTTP_PROXY: url, NO_PROXY: "*" }); });
   assert.equal(await (await fetch(`https://${HOST}/login`)).text(), ANSWER);
   assert.equal(await (await fetch(`http://127.0.0.1:${(own.address() as AddressInfo).port}/`)).text(), "own");
   assert.deepEqual(through, [`${HOST}:443`]);
+  // The person's word that all go directly holds for these requests as for the rest.
+  followSystemProxy({ HTTPS_PROXY: url, HTTP_PROXY: url, NO_PROXY: "corp.com, *" });
+  await fetch(`https://${HOST}/login`, { signal: AbortSignal.timeout(2_000) }).catch(() => undefined);
+  assert.equal(through.length, 1);
 });
 
 test("a call withdrawn while the proxy is still opening the way sends nothing (C-09)", async t => {
@@ -60,12 +63,56 @@ test("a call withdrawn while the proxy is still opening the way sends nothing (C
   await proxied(t, (_tunnel, open) => { withdrawn = true; open(); });
   await assert.rejects(send({ method: "POST", body: "secret", current() { if (withdrawn) throw new Error("withdrawn"); } }), /^Error: withdrawn$/u);
   assert.deepEqual(seen, []);
+  withdrawn = false;
+  await assert.rejects(readSource(new URL(`https://${HOST}/rss`), "typed", undefined, { signal: new AbortController().signal, current() { if (withdrawn) throw new Error("withdrawn"); }, async beforeEffect() {} }, { lookup: async () => [ADDRESS] }), /^Error: withdrawn$/u);
+  assert.deepEqual(seen, []);
   const silent = await proxied(t, tunnel => { tunnel.resume().once("end", () => tunnel.destroy()); }), cancel = new AbortController();
   const waiting = send({ signal: cancel.signal });
-  while (!silent.through.length) await new Promise(resolve => setImmediate(resolve));
+  await until(() => silent.through.length > 0);
   cancel.abort(new Error("cancelled"));
   await assert.rejects(waiting, /cancelled/u);
-  while (silent.open()) await new Promise(resolve => setImmediate(resolve));
+  await until(() => silent.open() === 0);
+});
+
+/** Waits for what must come; a case that never does fails instead of holding the run. */
+const until = async (come: () => boolean) => { const end = Date.now() + 5_000; while (!come()) { assert.ok(Date.now() < end, "it never came"); await new Promise(resolve => setTimeout(resolve, 5)); } };
+
+test("a proxy that says no and keeps the connection, or breaks it, costs that one request: nothing stays open and nothing ends the service", async t => {
+  const access = { endpoint: `https://${HOST}`, teamId: "team", lease: { signal: new AbortController().signal, assertCurrent() {}, accessToken: async () => "token" } };
+  const requests = { service: () => send(), models: () => fetchModelList({ url: new URL(`https://${HOST}/v1/models`), headers: {} }, new AbortController().signal, async () => [ADDRESS]),
+    team: () => teamRealtimeSocket(access, { channel: "hints" }, new AbortController().signal) };
+  for (const [name, request] of Object.entries(requests)) for (const broken of [false, true]) {
+    const proxy = await proxied(t, tunnel => { tunnel.write("HTTP/1.1 403 Forbidden\r\n\r\n"); if (broken) setTimeout(() => tunnel.resetAndDestroy(), 5); else tunnel.resume().once("end", () => tunnel.destroy()); });
+    await assert.rejects(Promise.resolve(request()), undefined, name);
+    await until(() => proxy.open() === 0);
+  }
+  const silent = await proxied(t, tunnel => { tunnel.resume().once("end", () => tunnel.destroy()); }), leave = new AbortController();
+  const waiting = teamRealtimeSocket(access, { channel: "hints" }, leave.signal).catch(() => undefined);
+  await until(() => silent.through.length > 0);
+  leave.abort();
+  await waiting;
+  await until(() => silent.open() === 0);
+});
+
+test("the proxy is asked for an IPv4 address where the site has one, and a site that shows another's certificate is refused", async t => {
+  const { through } = await proxied(t);
+  const both = (_host: string, done: (error: Error | null, rows: { address: string; family: 4 | 6 }[]) => void) => done(null, [{ address: "2606:2800:220:1::1", family: 6 }, { address: ADDRESS, family: 4 }]);
+  assert.equal((await send({ lookup: both })).status, 200);
+  assert.deepEqual(through, [`${ADDRESS}:443`]);
+  seen.length = 0;
+  await assert.rejects(send({ url: new URL("https://another.example/plugin") }), { reason: "connect" });
+  assert.deepEqual(seen, []);
+});
+
+test("a write that was sent and redirected to where only a SOCKS proxy leads is not known to have failed (S-57)", async t => {
+  isolateProxyEnvironment(t);
+  process.env.ALL_PROXY = "socks5://127.0.0.1:1";
+  const first = await trustedSite("first.example", (_request, response) => { response.writeHead(303, { location: `https://${HOST}/next` }).end(); });
+  t.after(() => first.close());
+  const outcomes: unknown[] = [];
+  await assert.rejects(send({ url: new URL(`https://first.example:${first.port}/write`), method: "POST", body: "x", redirect: { check() {}, credentials: [] }, allowAddress: () => true,
+    lookup: (host, done) => done(null, [{ address: host === HOST ? ADDRESS : "127.0.0.1", family: 4 }]), failure: (reason, detail, outcome) => { outcomes.push(outcome); return failure(reason, detail); } }), { reason: "connect" });
+  assert.deepEqual(outcomes, ["unknown"]);
 });
 
 test("a proxy that refuses, and a computer with only a SOCKS proxy, are said, never gone around", async t => {

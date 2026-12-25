@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import tls from "node:tls";
 import { absoluteSearchPath } from "@molis-ai/molis-work-contracts/platform/local-process";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { followSystemProxy, SYSTEM_PROXY_ENV_NAMES } from "@molis-ai/molis-work-host-base/pinned-http";
 import { buildPtyEnvironment, HOST_SEARCH_PATH_ENV } from "./adapters/terminal-pty.js";
 import { LOCAL_SEARCH_PATH_SYNTAX } from "./local-executable.js";
@@ -14,8 +15,8 @@ import { readLoginEnvironment } from "./login-environment.js";
  * same. The proxy and certificates of D-19, where a local model answers, and where the external AI tools keep their data. No key, and
  * nothing that makes a runtime load code (C-06): the rest of the login environment is not looked at.
  */
-const PERSONS_SETTINGS = [...SYSTEM_PROXY_ENV_NAMES, "OLLAMA_HOST", "CODEX_HOME", "XDG_CONFIG_HOME", "GH_CONFIG_DIR", "GH_HOST", "USER", "LOGNAME", "SHELL"] as const;
-const PROXY_NAMES = SYSTEM_PROXY_ENV_NAMES.filter(name => /_proxy$/iu.test(name));
+const PROXY_NAMES = SYSTEM_PROXY_ENV_NAMES.filter(name => /_proxy$/iu.test(name)), CERTIFICATE_NAMES = SYSTEM_PROXY_ENV_NAMES.filter(name => !/_proxy$/iu.test(name));
+const PERSONS_SETTINGS = [...CERTIFICATE_NAMES, "OLLAMA_HOST", "CODEX_HOME", "XDG_CONFIG_HOME", "GH_CONFIG_DIR", "GH_HOST", "USER", "LOGNAME", "SHELL"] as const;
 /** What the system's own directories are: a starter that has no others says nothing about where the person keeps their programs. */
 const SYSTEM_DIRECTORIES = new Set(["/usr/bin", "/bin", "/usr/sbin", "/sbin"]);
 /** How long the start waits. What a slower profile says is taken in when it comes. */
@@ -35,8 +36,6 @@ const ask = (program: string, args: readonly string[]): Promise<string> => proce
 const MACHINE: MachineSetup = {
   login: readLoginEnvironment, systemProxy: () => ask("/usr/sbin/scutil", ["--proxy"]), session: name => ask("/bin/launchctl", ["getenv", name]),
 };
-
-const present = (value: string | undefined): string | undefined => value?.trim() || undefined;
 
 /** The proxies System Settings has turned on, as the variables the Host's HTTP clients read (`selectSystemProxy`). */
 export function systemProxyEnvironment(scutil: string): Record<string, string> {
@@ -60,23 +59,44 @@ export function systemProxyEnvironment(scutil: string): Record<string, string> {
     NO_PROXY: ["localhost", "127.0.0.1", "::1", ...exceptions.filter(host => host && !/[,\s]/u.test(host))].join(",") };
 }
 
-/** Node reads `NODE_EXTRA_CA_CERTS` only as it starts. One that comes later is added to what this process trusts, as Node would have. */
+const present = (value: string | undefined): string | undefined => value?.trim() || undefined;
+type Settings = Readonly<Record<string, string | undefined>>;
+const exemptsAll = (exempt: string | undefined): boolean => (exempt ?? "").split(/[\s,]+/u).includes("*");
+/**
+ * The one way out, taken whole from the first who names one: a proxy, or that there be none (`NO_PROXY=*`). The variables have several
+ * spellings, and an order among themselves, so parts of two answers would make a third. Names to be reached directly that come alone stand
+ * with whichever proxy it is.
+ */
+function wayOut(sources: readonly Settings[]): Record<string, string> {
+  const given = sources.map(source => Object.fromEntries(PROXY_NAMES.flatMap(name => { const value = present(source[name]); return value ? [[name, value]] : []; })));
+  const exempt = (source: Settings) => source.no_proxy ?? source.NO_PROXY;
+  const at = given.findIndex(source => Object.keys(source).some(name => !/^no_proxy$/iu.test(name)) || exemptsAll(exempt(source)));
+  const alone = given.slice(0, at < 0 ? given.length : at).map(exempt).find(value => value !== undefined), { NO_PROXY, no_proxy, ...proxies } = given[at] ?? {};
+  const direct = alone ?? no_proxy ?? NO_PROXY;
+  return { ...proxies, ...(direct ? { NO_PROXY: direct } : {}) };
+}
+
+/** Node reads `NODE_EXTRA_CA_CERTS` only as it starts. One that comes later is added to what this process trusts, as Node would have: one it cannot read is passed over. */
 async function trustExtraCertificates(file: string): Promise<void> {
   const text = await readFile(file, "utf8").catch(() => "");
-  const extra = text.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/gu);
-  if (extra) tls.setDefaultCACertificates([...tls.getCACertificates("default"), ...extra]);
+  const trust = (certificates: readonly string[]) => tls.setDefaultCACertificates([...tls.getCACertificates("default"), ...certificates]);
+  const extra = text.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/gu) ?? [];
+  if (!extra.length) return;
+  try { trust(extra); }
+  catch { for (const one of extra) try { trust([one]); } catch (error) { hostLog.warn("web", "extra_certificate_unreadable", error); } }
 }
 
 /**
  * Completes `env` from the machine. What the starter gave stands: only what is missing is filled in, from the login shell first and, for the
- * proxy, from System Settings when nobody names one. `PATH` holds the starter's own directories, then where the person's programs are, then
- * the system's, so every part of the service finds the same program. Does nothing for a trial kept from this machine's tools
- * (`MOLIS_WORK_LOCAL_TOOLS_PATH`). Completing this process also has its own `fetch` follow the proxy.
+ * proxy, from System Settings when nobody names one (`wayOut`). `PATH` holds the starter's own directories, then where the person's programs
+ * are, then the system's, so every part of the service finds the same program. Nothing the person's setup has wrong keeps the service from
+ * starting. Does nothing for a trial kept from this machine's tools (`MOLIS_WORK_LOCAL_TOOLS_PATH`). Completing this process also has its own
+ * `fetch` follow the proxy.
  */
 export async function completeServiceEnvironment(env: NodeJS.ProcessEnv = process.env, machine: MachineSetup = MACHINE): Promise<void> {
   const follow = () => { if (env === process.env) followSystemProxy(env); };
   if (env[HOST_SEARCH_PATH_ENV] !== undefined) { follow(); return; }
-  const started = Object.fromEntries([...PERSONS_SETTINGS, "PATH"].map(name => [name, present(env[name])]));
+  const started = Object.fromEntries([...PERSONS_SETTINGS, ...PROXY_NAMES, "PATH"].map(name => [name, present(env[name])]));
   const apply = async (login: Record<string, string>) => {
     for (const name of PERSONS_SETTINGS) {
       const value = started[name] ?? present(login[name]);
@@ -84,7 +104,11 @@ export async function completeServiceEnvironment(env: NodeJS.ProcessEnv = proces
     }
     const own = (started.PATH ?? "").split(path.delimiter).filter(directory => !SYSTEM_DIRECTORIES.has(directory));
     env.PATH = absoluteSearchPath([...new Set([...own, ...(buildPtyEnvironment({}, login).PATH ?? "").split(path.delimiter), ...(started.PATH ?? "").split(path.delimiter)])].join(path.delimiter), LOCAL_SEARCH_PATH_SYNTAX);
-    if (!PROXY_NAMES.some(name => env[name])) Object.assign(env, systemProxyEnvironment(await machine.systemProxy()));
+    const shell = [started, login], system = Object.keys(wayOut(shell)).some(name => name !== "NO_PROXY") || shell.some(source => exemptsAll(source.no_proxy ?? source.NO_PROXY))
+      ? {} : systemProxyEnvironment(await machine.systemProxy());
+    const way = wayOut([...shell, system]);
+    for (const name of PROXY_NAMES) delete env[name];
+    Object.assign(env, way);
     if (!started.NODE_EXTRA_CA_CERTS && env.NODE_EXTRA_CA_CERTS) await trustExtraCertificates(env.NODE_EXTRA_CA_CERTS);
     follow();
   };
@@ -93,6 +117,6 @@ export async function completeServiceEnvironment(env: NodeJS.ProcessEnv = proces
   const login = machine.login();
   const soon = await Promise.race([login, new Promise<undefined>(resolve => { waiting = setTimeout(() => resolve(undefined), START_WAIT_MS); })]);
   clearTimeout(waiting);
-  if (soon === undefined) void login.then(late => late && apply(late));
+  if (soon === undefined) login.then(late => late && apply(late)).catch((error: unknown) => hostLog.warn("web", "login_environment_not_taken", error));
   await Promise.all([apply(soon ?? {}), agent]);
 }

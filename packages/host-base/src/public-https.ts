@@ -250,7 +250,7 @@ const systemLookup: PublicLookup = (hostname, callback) => dnsLookup(hostname, {
 
 /**
  * One hop: its name resolved, every address public, the call rechecked, then a connection of its own pinned to the checked addresses
- * (the call asked again when the connection asks for its address), or a tunnel to the first of them through the system proxy (the call
+ * (the call asked again when the connection asks for its address), or a tunnel to one of them through the system proxy (the call
  * asked again once the tunnel stands). Resolves with the answer's head; the body is the caller's to read.
  */
 async function openPinned(hop: Hop, way: Way): Promise<IncomingMessage> {
@@ -264,7 +264,10 @@ async function openPinned(hop: Hop, way: Way): Promise<IncomingMessage> {
       })), way.stopped]);
   // An answer whose family is not its address's is malformed: refused like an address that is not public, before anything connects.
   if (!addresses.length || addresses.some(item => isIP(item.address) !== item.family || !way.allowed(item.address))) throw way.failure('private_address', 'Local or private address refused');
-  const proxied = way.testServer?.port ? undefined : proxiedHttpOptions(hop.url, addresses[0]!.address);
+  let proxied: RequestOptions | undefined;
+  try { proxied = way.testServer?.port ? undefined : proxiedHttpOptions(hop.url, addresses.map(item => item.address)); }
+  // The setting is said in its own words, unless a write went out before this hop: then what came of that is not known.
+  catch (error) { throw way.outcome.of('connect') ? way.failure('connect', 'The system proxy cannot be used') : error; }
   await Promise.race([Promise.resolve(way.beforeEffect?.()), way.stopped]);
   if (way.stop.aborted) throw way.timeoutFailure?.() ?? way.signal.reason;
   way.current();

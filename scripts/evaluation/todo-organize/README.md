@@ -27,7 +27,7 @@ What the first run showed, and the one change it led to: the prompt asked the mo
 
 | | Found | Added wrongly | Precision | Texts with no readable answer |
 | --- | --- | --- | --- | --- |
-| `deepseek-flash` | 96 of 102 (94%) | 6 | 94% | 1 |
+| `deepseek-flash` | 96 of 102 (94%) | 6 | 94% | 1 (the model was not reached) |
 | `MiniMax-M3` before | 43 of 102 (42%) | 11 | 80% | 28 |
 | `MiniMax-M3` after | 68 of 102 (67%) | 12 | 85% | 11 |
 | `MiniMax-M3` after, a date that cannot be read being told | 71 of 102 (70%) | 15 | 83% | 12 |

@@ -44,6 +44,7 @@ import { createSettingsDirectory } from "./settings-directory.js";
 import { installSpatialTransfer } from "./spatial-transfer.js";
 import { restoreShellSession } from "./system-tabs.js";
 import { createTabWorkspace } from "./tab-workspace.js";
+import { bindSetupSave } from "./setup-save.js";
 
 export interface Shell {
   readonly navigation: ReturnType<typeof createNavigation>;
@@ -771,6 +772,14 @@ export function mountShell(ui: ShellUi) {
     coverKind: () => tw?.exclusive?.() || null,
   });
   restoreShellSession(page, refs, uiStorageKey);
+  bindSetupSave({
+    route,
+    title: project.display_name ?? "",
+    state: () => tw?.state?.() ?? null,
+    titleOf: (plugin) => tw?.pluginTitle?.(plugin) ?? "",
+    close: () => barMenus.close(false),
+    failed: (problem) => editing.showToast(molisWorkRequest.text(problem), true),
+  });
   bindProjectReferenceDialog(route, pageLifetime);
   bindPluginRestart(route, pluginMembership);
   bindPluginRepair(route);

@@ -261,6 +261,12 @@ test("MLC-06 putting in and taking out change only the relation; removing an ite
   const made = await me.invoke(mainlineItemActions.holdsCreate, { subject: N1, name: "新的一件" });
   assert.equal(made.targets.length, 1);
   assert.deepEqual((await me.invoke(mainlineItemActions.contents, { item_id: made.targets[0]!.id })).held, [N1]);
+  // 「转成别的…」 pressed again after a lost answer is the same request: one item. Another request makes another.
+  const ask = (request_id: string) => me.invoke(mainlineItemActions.holdsCreate, { subject: N1, name: "转成的一件", request_id });
+  const first = (await ask("r-1")).targets[0]!.id;
+  assert.equal((await ask("r-1")).targets[0]!.id, first);
+  assert.notEqual((await ask("r-2")).targets[0]!.id, first);
+  assert.equal((await me.invoke(mainlineItemActions.holdsList, { subject: N1 })).targets.length, 3);
 });
 
 test("MLC-07 the store keeps names, references and the arrangement only: no object's title, state or body", { timeout: 60_000 }, async t => {

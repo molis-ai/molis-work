@@ -1,3 +1,4 @@
+import { sceneIdOf } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
@@ -17,7 +18,7 @@ import { selectMaterials } from "./fixtures/arrangement.js";
 // 118-2: the arranging tools reach the rounds of an arranging conversation and nobody else, and what they save is an ordinary scene draft.
 
 const todo = builtinPluginUuid("todo"), pages = builtinPluginUuid("pages");
-const ids = Object.values(tools).map(tool => tool.capability_id).sort().filter(id => id !== tools.tidy.capability_id);
+const ids = Object.values(tools).map(tool => tool.capability_id).sort().filter(id => id !== tools.tidy.capability_id && id !== tools.setup.capability_id);
 type Served = Awaited<ReturnType<typeof hostWithProject>>;
 
 /** An open arrangement for this project and the conversation that belongs to it, as the arranging entry makes them. */
@@ -51,7 +52,7 @@ test("118-2 an arranging conversation sees the arranging tools and nothing else;
   const plain = await roundOf(all, ordinary), offered = (await plain.discover()).map(view => view.capability_id);
   assert.ok(offered.length > 50, "an ordinary conversation keeps its own actions");
   assert.deepEqual(offered.filter(id => ids.includes(id)), []);
-  assert.ok(offered.includes(tools.tidy.capability_id), "it can offer the way to the tidy-up page, and only that");
+  assert.ok([tools.tidy, tools.setup].every(tool => offered.includes(tool.capability_id)), "it can offer the way to the tidy-up page and to keeping this setup, and only that");
   await assert.rejects(call(plain, tools.state, {}), code("assistant.action_revoked"), "naming the tool does not open it either");
 
   // The person's page, an outside client and a plugin's own Agent: none is in an arranging conversation, whatever it writes in its call.
@@ -195,7 +196,7 @@ test("118-3 a ready-made scene is proposed as the package it is, adopted as that
   const id = ready.source.plugin_id, said = { understanding: "想写点东西", title: "我的小刊", first_task: "列三个选题" };
   const own = await call(round, tools.propose, { ...said, plugins: [pages] });
   const proposed = await call(round, tools.propose, { ...said, scene: id });
-  const { plugins } = (await all.user.invoke(scenes.library, {})).packs.find(one => one.source.plugin_id === id)!;
+  const { plugins } = (await all.user.invoke(scenes.library, {})).packs.find(one => sceneIdOf(one.source) === id)!;
   assert.ok(plugins.length > 0);
   assert.deepEqual(proposed.proposal, { ...said, source: ready.source, plugins, put_away: [], unknown_plugins: [], gaps: [] }, "nothing of it is copied into a draft");
 
@@ -212,7 +213,7 @@ test("118-3 a ready-made scene is proposed as the package it is, adopted as that
   const later = await call(round, tools.propose, { ...said, plugins: [todo] });
   assert.deepEqual((await all.user.invoke(tools.undo, { change_id: later.change_id })).proposal?.source, ready.source);
 
-  const mine = async () => (await all.user.invoke(scenes.library, {})).packs.find(pack => pack.source.plugin_id === id)!;
+  const mine = async () => (await all.user.invoke(scenes.library, {})).packs.find(pack => sceneIdOf(pack.source) === id)!;
   const { part_ids } = await mine(), preview = await all.user.invoke(scenes.preview, { source: ready.source, target: { kind: "current_project" }, part_ids });
   assert.equal((await mine()).in_use, undefined, "a preview sets nothing up");
   const applied = await all.user.invoke(scenes.apply, { preview_id: preview.preview_id, part_ids, request_id: "scene" });

@@ -209,6 +209,11 @@ export function pageRefresh(context: RefreshContext) {
       .some((form) => form.getClientRects().length > 0 || form.closest<HTMLElement>("[data-goal-node-workspace]")?.hidden);
   };
   const shownGoalId = () => documentPane.querySelector<HTMLElement>("[data-goal-view]")?.dataset.goalView || "";
+  // The open reader scrolls on its own; drawn again, it stays where the person was reading.
+  const readerPlace = () => {
+    const top = documentPane.querySelector("[data-reader-content]")?.scrollTop;
+    return () => { const reader = documentPane.querySelector("[data-reader-content]"); if (reader && top) reader.scrollTop = top; };
+  };
 
   const refreshDocument = async (signal?: AbortSignal, force = false) => {
     scope.assertCurrent(signal);
@@ -227,9 +232,11 @@ export function pageRefresh(context: RefreshContext) {
       missed.documents = true;
       return;
     }
+    const keepPlace = readerPlace();
     surface.replaceChildren(next.cloneNode(true));
     page.drawn = { id, html, generation };
     parts().bindGoalEventDocument();
+    keepPlace();
   };
 
   const readPage = async (refreshGoalId: string, collectionOnly: boolean, signal?: AbortSignal) => {
@@ -245,7 +252,7 @@ export function pageRefresh(context: RefreshContext) {
   const applyRefresh = (goalRefresh: GoalRefresh, nextState: GoalsPageData, applyCollectionOnly: boolean, stage: boolean, signal?: AbortSignal) => {
     const p = parts();
     const ui = readUiState();
-    const treePosition = treeScroll?.scrollTop ?? 0;
+    const treePosition = treeScroll?.scrollTop ?? 0, keepPlace = readerPlace(), selected = page.selected;
     const existingReceipt = document.querySelector<HTMLElement>("[data-decision-receipt]");
     const receiptFocused = Boolean(existingReceipt && document.activeElement === existingReceipt);
     goalRefresh.apply();
@@ -282,6 +289,7 @@ export function pageRefresh(context: RefreshContext) {
       p.updateAllRelationFormPreviews();
       page.drawn = undefined;
       p.bindGoalEventDocument();
+      if (page.selected === selected) keepPlace();
       requestAnimationFrame(() => { if (!signal?.aborted) documentPane.classList.remove("is-syncing"); });
     }
   };

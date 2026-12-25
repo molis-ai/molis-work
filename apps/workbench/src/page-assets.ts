@@ -282,6 +282,12 @@ export function renderMolisWorkPublishingClientScript(): string {
   return compiledPublishing ??= readFileSync(new URL("../dist/publishing.js", import.meta.url), "utf8");
 }
 
+let compiledSetupSave: string | undefined;
+/** 「把这套摆法存下来」, fetched the first time a project is saved as a setup (118-4). */
+export function renderMolisWorkSetupSaveClientScript(): string {
+  return compiledSetupSave ??= readFileSync(new URL("../dist/setup-save.js", import.meta.url), "utf8");
+}
+
 let compiledMake: string | undefined;
 /** 「建」, the panel that shows what will be made from the words in hand (119-2). */
 export function renderMolisWorkMakeClientScript(): string {

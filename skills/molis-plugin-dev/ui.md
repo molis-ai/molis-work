@@ -123,6 +123,14 @@ To let the person send a letter from the page, give it a place and words: `const
 
 To expose read-only items for cross-page picking or reading, declare `stage_data.frame_assets` / `frame_reading`, read authorized blocks via `host.frameAssets.readBlock`, and paint them with `renderFrameReading` from `@molis-ai/molis-work-plugin-sdk/rich-text` (never hand-render untrusted HTML). For citation hover/pinned previews, reuse `sourcePreviews` and `linkSource` from `@molis-ai/molis-work-plugin-sdk/ui`.
 
+## Turn an item into something else
+
+The platform turns one plugin's item into another's: it reads the source as the person, has the receiving plugin make the new thing, records where it came from and shows a card that opens it. Neither plugin names the other.
+
+- **To take what others turn into yours**, declare one of two things. Take text with the `receive` action of a content station (`defineWorkflowContentActions`). Take the object itself, as a link, with the `create` part of an attach relation (`definePlacementRelationAction`, beside its `list` part, which names the other end in your dictionary through `noun_text`). Return the same target for the same `request_id`.
+- **To offer it from your page**, raise the event from the person's press: `window.dispatchEvent(new CustomEvent("molis:placement-convert", { detail: { source: { kind, id }, except: ["feed"] } }))`. The person picks from what the project has. `except` leaves out your own station and whatever your page has its own button for. Add `station` or `attach_kind` to skip the choice.
+- **Text written by others stays in the source.** The platform hands the source's text to `create` as `read.excerpt`, and a receiver may make them the new item's own words. An item that holds mail or web text calls the relation's `create` itself with only a title, then reports `molis:placement-result` with `verb: "converted"`. Feed's [goal-promotion.ts](../../plugins/native/feed/src/goal-promotion.ts) is the example.
+
 ## Show where something went
 
 When something leaves one place for another, the workbench shows it going there. You write nothing for moves through the platform: placing or converting an object, `openBeside`, `openBehind`, `molis:side-open`, handing material to the Assistant, the Shelf, a matter. They fly from the card the person pressed once the platform confirms the change. Mark what counts as one card with `data-mw-transfer-source`; add `data-mw-transfer-title` when its first words are not its name.

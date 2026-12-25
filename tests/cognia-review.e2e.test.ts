@@ -305,3 +305,50 @@ test("a folder dropped on the page is looked at before it comes in, one of the s
   await waitFor("!document.querySelector('[data-cognia-rename=domains]')");
   assert.deepEqual((await library()).domains, []);
 });
+
+test("124-6 a conclusion whose cited text changed waits above the list, shows what changed, and becomes its next version when the person keeps the new answer", { timeout: 90_000 }, async t => {
+  let answer = { title: "120 seats", body: "The terrace holds 120 people [S1].", cited: ["S1"] };
+  const browser = await openGoalBrowser(t, "user", seedBoard, async (_data, options) => options?.structured?.name === "knowledge_card" ? organizedCard : JSON.stringify(answer),
+    undefined, undefined, { projectPlugins: ["cognia"], requireChrome: true });
+  assert.ok(browser, "A dedicated Chrome is required");
+  const { web, projectId } = browser, path = `/projects/${projectId}/api/plugins/${COGNIA_PLUGIN_ID}/library`;
+  const { material } = await web.post<{ material: Material }>(path + "/materials", { title: "Venue", body: "The terrace holds 120 people." });
+  const { draft } = await web.post<{ draft: Draft }>(path + "/ai", { mode: "synthesize", material_ids: [material.id] });
+  const { material: conclusion } = await web.post<{ material: Material }>(`${path}/drafts/${draft.id}/save`, {});
+  const change = (title: string, body: string, expected_revision: number) => web.post<{ material: Material }>(`${path}/materials/${material.id}/update`, { title, body, expected_revision });
+  const { material: renamed } = await change("Venue notes", "The terrace holds 120 people.", material.revision);
+  await browser.setViewport(1440, 900);
+  const { click, evaluate, waitFor } = await pluginFrameBrowser(t, browser, COGNIA_PLUGIN_ID);
+  const open = async () => {
+    await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${COGNIA_PLUGIN_ID}` }, browser.sessionId));
+    await browser.surfaceReady(COGNIA_PLUGIN_ID);
+    await waitFor(`document.querySelector('[data-cognia-id="${conclusion.id}"]')?.checkVisibility()`);
+  };
+  const rows = "[data-cognia-rechecks] [data-cognia-recheck]";
+  await open();
+  assert.equal(await evaluate(`document.querySelectorAll('${rows}').length`), 0, "another title is not another text");
+
+  await change("Venue notes", "The terrace holds 100 people.", renamed.revision);
+  await open();
+  await waitFor(`document.querySelector('${rows}')?.checkVisibility()`);
+  await click(`${rows} [data-cognia-action=see-change]`);
+  await waitFor(`document.querySelector('${rows} [data-cognia-changes] ins')?.checkVisibility()`);
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('${rows} [data-cognia-changes] mark')].map(mark => mark.textContent)`), ["120", "100"]);
+
+  await click(`${rows} [data-cognia-action=link]`);
+  const here = "[data-cognia-recheck-here]";
+  await waitFor(`document.querySelector('${here} [data-cognia-action=recheck]')?.checkVisibility()`);
+  answer = { title: "100 seats", body: "The terrace holds 100 people [S1].", cited: ["S1"] };
+  await click(`${here} [data-cognia-action=recheck]`);
+  await waitFor(`document.querySelector('${here} [data-cognia-action=draft]')?.checkVisibility()`, 20_000);
+  assert.ok(await evaluate<boolean>("document.querySelector('[data-cognia-reading]').innerText.includes('holds 120 people')"), "the conclusion is as it was until the person keeps the answer");
+  await click(`${here} [data-cognia-action=draft]`);
+  await waitFor("document.querySelector('[data-cognia-reading]').innerText.includes('holds 100 people')");
+  await click("[data-cognia-action=save-draft]");
+  await waitFor("document.querySelector('[data-cognia-action=edit-material]')?.checkVisibility()");
+  assert.equal(await evaluate(`document.querySelectorAll('${here} [data-cognia-recheck]').length`), 0, "nothing is left to look at again");
+  const kept = (await web.get<{ items: Material[] }>(path)).items;
+  assert.deepEqual(kept.map(item => item.id).sort(), [material.id, conclusion.id].sort(), "no second conclusion");
+  assert.deepEqual([kept.find(item => item.id === conclusion.id)?.title, kept.find(item => item.id === conclusion.id)?.revision], ["100 seats", conclusion.revision + 1]);
+  assert.equal((await web.get<{ material: Material }>(`${path}/materials/${conclusion.id}?revision=${conclusion.revision}`)).material.title, "120 seats", "the version before is kept");
+});

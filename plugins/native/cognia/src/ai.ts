@@ -32,11 +32,13 @@ export type CogniaDraftResult = AnswerFlags & { readonly draft: Draft; readonly 
 export async function generateCogniaDraft(stores: CogniaStores, input: DraftInput, ports: CogniaAiPorts): Promise<CogniaDraftResult> {
   if (!ports.complete) throw actionErrorFromAvailability(ports.availability?.available === false ? ports.availability : COGNIA_MODEL_REQUIRED);
   requireCognia(input.mode === "synthesize" || input.mode === "query", "Invalid draft mode", { key: "common.error.invalid" });
-  const mode = input.mode;
-  const question = input.question?.trim() ?? "";
+  const again = input.mode === "synthesize" && input.replaces !== undefined ? input.replaces : undefined;
+  const basis = again === undefined ? undefined : stores.read(store => store.recheckBasis(again));
+  const mode = basis?.mode ?? input.mode;
+  const question = basis?.question ?? input.question?.trim() ?? "";
   requireCognia(mode !== "query" || question, "A query needs a question", { key: "cognia.error.question-required" });
   ports.signal?.throwIfAborted();
-  const materials = mode === "query"
+  const materials = basis ? basis.materials : input.mode === "query"
     ? await pickForQuestion(stores, question, input.domain_id ?? "", ports.retrieval, ports.complete, ports.signal)
     : stores.read(store => {
       if (input.material_refs !== undefined) {
@@ -64,12 +66,12 @@ export async function generateCogniaDraft(stores: CogniaStores, input: DraftInpu
   const title = answer.title.trim() || question || cutWithEllipsis(materials.map(m => m.title).join(" / "), TITLE_CHARS);
   const cited = new Set(answer.cited);
   const references = sources.filter(source => cited.has(source.label));
-  const domain_id = materials.every(m => m.domain_id === materials[0]!.domain_id) ? materials[0]!.domain_id : null;
+  const domain_id = basis ? basis.domain_id : materials.every(m => m.domain_id === materials[0]!.domain_id) ? materials[0]!.domain_id : null;
   const draft = await stores.write(store => {
     reply.validateResult?.();
     return store.addDraft({
       id: randomUUID(), title, body: answer.body, references, mode, domain_id, saved_id: null, created_at: new Date().toISOString(),
-      ...flags, ...(!references.length ? { uncited: true as const } : {}),
+      ...flags, ...(!references.length ? { uncited: true as const } : {}), ...(question ? { question } : {}), ...(again === undefined ? {} : { replaces: again }),
     });
   });
   return { draft, ...flags, ...(flags.json_invalid && { raw_text: reply.text }) };

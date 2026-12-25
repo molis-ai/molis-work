@@ -4,7 +4,7 @@ import { affectsGoalSlices, goalEntryActions, text, identifier, boolean, object 
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { parseArtifactSubjectId, ARTIFACT_REFERENCE_SCHEMA as reference, artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError, bindActionHandler, definePlacementRelationAction, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSubject, type PlacementRelationResult, type ActionCallContext, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ARTIFACTS_READ_PERMISSION, CONTEXT_LEDGER_WRITE_PERMISSION, usingServices, goalActor, isDirectGoalHuman } from "./action-schema.js";
+import { ARTIFACTS_READ_PERMISSION, CONTEXT_LEDGER_WRITE_PERMISSION, usingServices, goalActor, isDirectGoalHuman, personAsked } from "./action-schema.js";
 import { goalsInputActions, type GoalBoundObject } from "./input-actions.js";
 import { goalPage, type GoalPageRequest } from "./action-schema.js";
 import { pageByKey, pageSchema } from "./pagination.js";
@@ -20,7 +20,7 @@ const authored = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I,
   ({ ...definition, action: { ...definition.action, authorship: "session" } });
 /** The person attaches; agents use Goals' own actions. Any object the person can read may be attached (no kinds). */
 const part = (title: string, description: string, permission: "goals:read" | "goals:write") =>
-  ({ kinds: [], title, description, permissions: [permission], audiences: ["user"] as const });
+  ({ kinds: [], title, description, permissions: [permission], audiences: ["user"] as readonly ("user" | "agent" | "workflow" | "mcp")[] });
 
 /**
  * Goals' 「挂到…」 relation (batch 44 C1): others attach their objects to a Goal, which keeps them among its inputs. Each part is in the
@@ -36,8 +36,10 @@ export const goalsAttachActions = {
     part("从目标取下", "Detaches an item from a goal’s inputs while leaving the original untouched.", "goals:write"))),
   candidates: definePlacementRelationAction(GOALS_ATTACH_RELATION, "candidates", "goals.attach.candidates", 
     part("可以挂接的目标", "Lists goals you can attach this item to, with already attached ones first. Read-only.", "goals:read")),
+  /** The one way an object becomes a Goal: the platform's conversion calls it for the person, and an object's own plugin for anyone else. */
   create: affectsGoalSlices(authored(definePlacementRelationAction(GOALS_ATTACH_RELATION, "create", "goals.attach.create", 
-    part("建成目标", "Creates a new goal with this item attached as input, using its opening text as the initial outcome when provided.", "goals:write"))), "home", "search", "mainline"),
+    { ...part("用这份资料新建目标", "Create a goal from an item and attach the item as its input. Text passed in read.excerpt becomes the initial outcome, so leave out text written by others. Only the person's own request confirms the input. Others propose it for them to accept. Repeat request_id on retry. A goal it made that was since archived or trashed is not reused.", "goals:write"),
+      audiences: ["user", "agent", "workflow", "mcp"] })), "home", "search", "mainline"),
 } as const;
 
 const asGoal = (goalId: string): ActionSubject => ({ kind: GOAL, id: goalId });
@@ -59,7 +61,7 @@ export function createGoalsAttachActionHandlers(windowed: readonly ActionHandler
   };
   const list = of(goalsInputActions.list), bind = of(goalsInputActions.bind), release = of(goalsInputActions.release);
   const artifactAdd = of(goalsArtifactInputActions.add), artifactPin = of(goalsArtifactInputActions.pin);
-  const create = of(goalEntryActions.create);
+  const create = of(goalEntryActions.create), directoryItem = of(goalEntryActions.directoryItem);
   // The object itself as it follows its original; a fixed version of it (`ref`) is bound and taken off on the Goal's page, not here.
   const bindings = async (caller: ActionExecutionContext, subject: ActionSubject) => {
     const live: GoalBoundObject[] = [];
@@ -114,15 +116,20 @@ export function createGoalsAttachActionHandlers(windowed: readonly ActionHandler
         target => (target.current ? "0" : "1") + target.subject.id, pageCaller(caller), ["placement.candidates", input.subject.kind, input.subject.id]);
     }),
     bindActionHandler(goalsAttachActions.create, async (input, caller) => {
-      // The start of the content becomes the Goal's outcome; where it came from is its why. The same request makes the same Goal.
-      const source = input.read?.title.trim();
-      const made = await create(caller, { title: input.name, outcome: input.read?.excerpt?.trim() || input.name,
-        ...(source ? { why: uiText.text("goals.attach.source", { source }) } : {}), source_kind: "web",
-        idempotency_key: sha256Json(input.request_id === undefined
-          ? [input.subject.kind, input.subject.id, input.name] : [input.request_id]) }) as { goal: { goal_id: string } };
-      await bind(caller, { goal_id: made.goal.goal_id, subject: input.subject, title: source || input.subject.id,
+      // The start of the content becomes the Goal's outcome; where it came from is its why.
+      const source = input.read?.title.trim(), request = input.request_id === undefined ? [input.subject.kind, input.subject.id, input.name] : [input.request_id];
+      const goal = { title: input.name, outcome: input.read?.excerpt?.trim() || input.name, ...(source ? { why: uiText.text("goals.attach.source", { source }) } : {}),
+        ...(personAsked(caller, input.subject.kind) ? { source_kind: "web" as const } : {}) };
+      // The same request makes the same Goal, unless the person has put that one away since: each key that answers with such a Goal is one earlier attempt.
+      let goalId: string;
+      for (let attempt = 1; ; attempt++) {
+        const made = await create(caller, { ...goal, idempotency_key: sha256Json(attempt > 1 ? [...request, attempt] : request) }) as { goal: { goal_id: string }; replayed: boolean };
+        goalId = made.goal.goal_id;
+        if (!made.replayed || await directoryItem(caller, { goal_id: goalId })) break;
+      }
+      await bind(caller, { goal_id: goalId, subject: input.subject, title: source || input.subject.id,
         ...(input.read?.revision ? { read_revision: input.read.revision } : {}) });
-      return targets(caller, input.subject, made.goal.goal_id);
+      return targets(caller, input.subject, goalId);
     }),
   ];
 }

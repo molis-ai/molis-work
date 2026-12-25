@@ -7,6 +7,7 @@ import { ActionError, WORK_ITEM_PARTS, isItemBelongingAction, isItemPartAction, 
   type PlacementRelationResult, type PlacementRelationSubjectInput, type PlacementRelationTargetInput, type SubjectContextRequest, type WorkItemCompleteResult, type WorkItemCreateInput,
   type WorkItemBelongingResult, type WorkItemCreateResult, type WorkItemDate, type WorkItemNextResult, type WorkItemNextStep, type WorkItemPart, type WorkItemRelatedResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedPresentationObject } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { uuidFromDigest } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { MAINLINE_ARRANGE_PERMISSION, WORK_ITEM_KIND, mainlineErrors, type Mainline, type MainlineContentsRequest, type MainlineContentsResult, type MainlineCounts, type MainlineFirstRequest, type MainlineItemDetachRequest,
   type MainlineGroup, type MainlineGroupDefault, type MainlineGroupEditRequest, type MainlineIssue, type MainlineItemCompleteRequest, type MainlineItemConvertRequest,
   type MainlineItemCreateRequest, type MainlineItemMoveRequest, type MainlineItemRemoveRequest, type MainlineItemRenameRequest, type MainlineItemResult,
@@ -153,9 +154,11 @@ class MainlineStore {
     return (this.db.prepare("SELECT item_id FROM mainline_holds WHERE owner_actor_id = ? AND project_id = ? AND subject_kind = ? AND subject_id = ? ORDER BY added_at, item_id")
       .all(this.actorId, this.projectId, subject.kind, subject.id) as Array<{ item_id: string }>).map(row => row.item_id);
   }
-  createLight(name: string, groupId?: string): WorkItem {
-    const item: WorkItem = { item_id: randomUUID(), name: nonblankName(name), created_at: this.now() };
-    return writeArrangement(this.scope, arrangement => { placeInGroup(arrangement, item.item_id, groupId); insertItemRow(this.scope, item); return item; });
+  /** `requestKey` names the request that asks: sent again, it gives the item it made the first time. */
+  createLight(name: string, groupId?: string, requestKey?: string): WorkItem {
+    const item_id = requestKey === undefined ? randomUUID() : uuidFromDigest(createHash("sha256").update(JSON.stringify([this.actorId, this.projectId, requestKey])).digest("hex"));
+    const item: WorkItem = { item_id, name: nonblankName(name), created_at: this.now() };
+    return writeArrangement(this.scope, arrangement => { const made = this.item(item_id); if (made) return made; placeInGroup(arrangement, item.item_id, groupId); insertItemRow(this.scope, item); return item; });
   }
   /** Each kind can have one unanswered request. Never send its key with a new name or to a different installation. */
   beginConversion(itemId: string, target: Omit<ConversionRequest, "name">): { request: ConversionRequest; previous?: string | null; release(): void } {
@@ -697,7 +700,7 @@ export async function holdsCreate(caller: ActionExecutionContext, client: Action
   const subject = (await readable(caller, client, input.subject)).subject;
   await caller.beforeEffect();
   return withMainlineStore(ports, caller, store => {
-    const item = store.createLight(input.name); store.hold(item.item_id, subject);
+    const item = store.createLight(input.name, undefined, input.request_id === undefined ? undefined : JSON.stringify([subject.kind, subject.id, input.request_id])); store.hold(item.item_id, subject);
     const made = asTarget(item.item_id), rest = targetsOf(store, subject).targets.filter(target => target.id !== made.id);
     return { targets: [made, ...rest] };
   });

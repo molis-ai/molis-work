@@ -2,7 +2,7 @@
 
 Attention 保存需要用户关注的对象引用、原因和处置状态。状态在 `open`、`in_progress`、`done`、`dismissed` 之间转换（`ATTENTION_STATUS_TRANSITIONS`，主人的写和人的处置用同一张表）。
 
-模块不拥有 Feed 内容、Goal 约定或 Session。Goal 引用由公开 Goals 查询校验；Feed/Inbox 开始处理并生成 Goal 时，Native Feed 经 Goals 的动作（`goals.create`、`goals.inputs.confirm`）建 Goal 并记下输入，保留原关联与升格来源。Attention 的处置状态不能替代 Goal 的工作状态或完成结论。
+模块不拥有 Feed 内容、Goal 约定或 Session。Goal 引用由公开 Goals 查询校验；Feed/Inbox 开始处理并生成 Goal 时，Native Feed 经 Goals 的一个动作（`goals.attach.create`）建 Goal，来源由 Goals 自己记成输入，保留原关联与升格来源。Attention 的处置状态不能替代 Goal 的工作状态或完成结论。
 
 条目归主人插件（第 113 批第 20 项）：插件在 Manifest 声明 `attention.subjects` 并持有 `attention:write`，把条目写在自己分区库里的 `molis_attention_entries`（`ATTENTION_TABLE_SQL`，经 SDK `attentionEntries(tx)` 写，与它所指的业务写入同一事务）。条目本身不写项目号和主人号，平台从读到它的位置得知两者；`entry_id` 只在主人库内唯一，跨主人用 `owner_plugin_uuid` + `entry_id` 指一条。人的处置（完成、忽略、重开）归平台：`services.attention.setStatus(ref, status, seenRevision)` 只写平台的 `attention_dispositions`，不碰主人的行，也不抬高主人的修订。
 

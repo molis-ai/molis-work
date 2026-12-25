@@ -1,10 +1,11 @@
 import { composing, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml as esc, icon, mountPluginStage, renderButton, renderSelectionBar } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { askQuestion, closeSynthesis, goForModel, installAsks, openSynthesis } from "./asks.js";
+import { askAgain, askQuestion, closeSynthesis, goForModel, installAsks, openSynthesis } from "./asks.js";
 import { chooseFolder, commitImport, importAgain, importAs, installDrop, openImport, seeSource, showOnly, stopImport } from "./importing.js";
 import { bindRows, clearFilters, load, reload, renderAskLine, renderDrafts } from "./list.js";
 import { cancelButton, cogniaPage, dialogFailure, domainName, draw, filterValue, localPath, notice, noticeFailure, ownSource, q, type CogniaClientHost, type CogniaPage, type Source } from "./page.js";
 import { fold, installEditor, leaveEditor, openDraft, openEditor, openMaterial, placeNow, stepBack, toggleRaw, unsaved } from "./reading.js";
+import { paintRechecks, settleRecheck, toggleChange } from "./recheck.js";
 
 const uiText = globalThis.t;
 const SEARCH_DELAY_MS = 220;
@@ -24,6 +25,7 @@ function mountCogniaWorkbench(root: HTMLElement): void {
           renderButton({ label: uiText.text("cognia.manage.title"), icon: "settings", iconOnly: true, variant: "ghost", attrs: { "data-cognia-action": "manage", title: uiText.text("cognia.manage.title") } })}</div>
       </div>
       <div data-cognia-ask-slot></div>
+      <div data-cognia-rechecks hidden></div>
       <div data-cognia-drafts></div>
       <div class="cognia-rows" data-cognia-rows role="listbox" aria-multiselectable="true" aria-label="${uiText("cognia.list.label")}" hidden></div>
       <button type="button" class="mw-btn mw-btn--ghost cognia-more" data-cognia-action="more" hidden>${uiText("cognia.list.more")}</button>
@@ -155,8 +157,18 @@ async function saveDraft(page: CogniaPage): Promise<void> {
   if (!draft) return;
   const { material } = await page.api<{ material: { id: string } }>(`/drafts/${encodeURIComponent(draft.id)}/save`, {});
   const domain = domainName(page, draft.domain_id);
-  page.host.showToast(domain ? uiText.text("cognia.draft.saved-to", { name: domain }) : uiText.text("cognia.draft.saved-unfiled"), { tone: "success" });
+  page.host.showToast(draft.replaces ? uiText.text("cognia.draft.updated", { title: draft.title }) : domain ? uiText.text("cognia.draft.saved-to", { name: domain }) : uiText.text("cognia.draft.saved-unfiled"), { tone: "success" });
   if (page.draft?.id === draft.id) await openMaterial(page, material.id);
+  await reload(page);
+}
+
+/** The conclusion stands: it leaves the list, and the same words bring it back. */
+async function settle(page: CogniaPage, element: HTMLElement): Promise<void> {
+  const row = element.closest<HTMLElement>("[data-cognia-recheck]"), item = page.state.rechecks.find(one => one.id === idOf(element));
+  if (!row || !item) return;
+  const say = settleRecheck(page, row);
+  await say(true);
+  page.host.showToast(uiText.text("cognia.recheck.settled", { title: item.title }), { undo: () => void say(false).then(() => reload(page), (error: unknown) => noticeFailure(page, error)) });
   await reload(page);
 }
 
@@ -191,6 +203,10 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   draft: (page, element) => openDraft(page, idOf(element)),
   "save-draft": page => saveDraft(page),
   "delete-draft": page => discardDraft(page),
+  "see-change": (page, element) => toggleChange(page, element),
+  recheck: (page, element) => askAgain(page, idOf(element)),
+  "settle-recheck": (page, element) => settle(page, element),
+  "all-rechecks": page => { page.allRechecks = true; paintRechecks(page); },
   query: page => askQuestion(page),
   synthesize: (page, element) => openSynthesis(page, element.closest<HTMLElement>("[data-selection-bar]")!, false),
   "synthesize-current": page => openSynthesis(page, q(page, ".plugin-stage-detail-bar"), true),
@@ -205,7 +221,7 @@ async function press(page: CogniaPage, element: HTMLElement): Promise<void> {
   if (menu) menu.open = false;
   notice(page, "");
   // A wait shows on the button that saves; a row, a link or a window has no waiting look.
-  const waits = element.matches("[data-cognia-action=save-draft], [data-cognia-action=more]") && element instanceof HTMLButtonElement ? element : null;
+  const waits = element.matches("[data-cognia-action=save-draft], [data-cognia-action=more], [data-cognia-action=see-change], [data-cognia-action=settle-recheck]") && element instanceof HTMLButtonElement ? element : null;
   try { await page.work.press(waits, async () => { await handler(page, element); }); }
   // A write whose outcome is not known is checked by reading the library again.
   catch (error) { noticeFailure(page, error, { retry: () => void press(page, element), check_result: () => void reload(page) }); }

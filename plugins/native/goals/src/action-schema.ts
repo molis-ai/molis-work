@@ -97,29 +97,26 @@ export function goalActor(caller: ActionCallContext) {
 }
 
 /**
- * The plugin that owns each source Goals' public contract names (`source_kind: "feed"`, an input's `feed_item`): the only one whose delegated
- * call can speak for the person about it.
+ * The one action whose delegated call Goals takes as the person's, by the kind of object it hands in (BL-803): Feed's own promotion, as the
+ * dispatcher pinned it. The person can press it on Feed's page and on the project home, and either way it reaches Goals through Feed. Any other
+ * Feed action handing in, another version or another provider is not the person; a new plugin asks the platform to convert (`placement.convert`),
+ * which calls Goals as the person.
  */
-/**
- * The one action whose delegated call Goals takes as the person's for a source (BL-803): Feed's own promotion, as the dispatcher pinned it.
- * A source names its owner's exact action, so any other Feed action handing in, another version or another provider is not the person.
- */
-const PERSON_SOURCE_ACTIONS: Readonly<Record<string, { readonly capability_id: string; readonly provider_id: string }>> = {
-  feed: { capability_id: "feed.items.promote", provider_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51" },
+const PERSON_HANDS_IN: Readonly<Record<string, { readonly capability_id: string; readonly provider_id: string }>> = {
   feed_item: { capability_id: "feed.items.promote", provider_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51" },
 };
 
 /**
- * Whether the person asked about `source`: their own call, or the call the source owner's exact promotion action made through its action
- * directory (S-43), when the Runtime saw that action entered as the person's own call (user decision 2026-10-10: the person's promotion is
- * confirmed). Read only from what the Host sets on the nested caller (`delegated_by`, `delegated_audience`, `delegated_action`, BL-803),
- * never from input or the delegating plugin's word. Another action of the same plugin, that action called from inside another of its
- * actions, any other plugin handing in (Workflows' step, a third party's action), a delegation that names no source or no action, a chain
- * of delegations, a plugin's own call (a timer, `start`), a scene's judgment, an assistant, Agent, workflow or MCP client is not the person.
+ * Whether the person asked: their own call, or the call the promotion above made through its action directory (S-43) for an object of its kind,
+ * when the Runtime saw that action entered as the person's own call (user decision 2026-10-10: the person's promotion is confirmed). Read only
+ * from what the Host sets on the nested caller (`delegated_by`, `delegated_audience`, `delegated_action`, BL-803), never from input or the
+ * delegating plugin's word. Another action of the same plugin, that action called from inside another of its actions, any other plugin handing
+ * in (Workflows' step, a third party's action), another kind of object, a delegation that names no action, a chain of delegations, a plugin's
+ * own call (a timer, `start`), a scene's judgment, an assistant, Agent, workflow or MCP client is not the person.
  */
-export function personAsked(caller: ActionCallContext, source?: string): boolean {
+export function personAsked(caller: ActionCallContext, kind?: string): boolean {
   if (isDirectGoalHuman(caller)) return true;
-  const expected = source === undefined ? undefined : PERSON_SOURCE_ACTIONS[source], ran = caller.delegated_action;
+  const ran = caller.delegated_action, expected = kind === undefined ? Object.values(PERSON_HANDS_IN).find(one => one.capability_id === ran?.capability_id) : PERSON_HANDS_IN[kind];
   return expected !== undefined && ran !== undefined && caller.principal.kind === "human" && caller.audience === "workflow" && caller.delegated_by === expected.provider_id
     && caller.delegated_audience === "user" && caller.judgment_use === undefined && ran.direct_person_entry === true
     && ran.capability_id === expected.capability_id && ran.provider_id === expected.provider_id;
@@ -144,24 +141,12 @@ export function bindPreparedGoalAction<I, O, P>(definition: ActionDefinition<I, 
   } };
 }
 
-export const FEED_ITEMS_PLUGIN_ID = "04e96c4f-993a-405f-8b01-d65d1b47ef51";
-
 /** A Goal in the project's ledger: an object of this plugin, of kind `goal` (batch 44 C6: the ledger names no plugin of its own). */
 export function goalRef(goalId: string, scope: ContextScope): ObjectRef {
   return { module: "plugins", plugin_id: GOALS_PLUGIN_ID, object_type: "goal", id: goalId, version: null, scope };
 }
 
-/** A Feed item a Goal takes as an input. */
-export function feedItemRef(itemId: string, scope: ContextScope): ObjectRef {
-  return { module: "plugins", plugin_id: FEED_ITEMS_PLUGIN_ID, object_type: "feed_item", id: itemId, version: null, scope };
-}
-
 /** Whether a ledger reference is one of this plugin's Goals (`goalId`, when given). */
 export function isGoalRef(ref: Pick<ObjectRef, "module" | "plugin_id" | "object_type" | "id">, goalId?: string): boolean {
   return ref.module === "plugins" && ref.plugin_id === GOALS_PLUGIN_ID && ref.object_type === "goal" && (goalId === undefined || ref.id === goalId);
-}
-
-/** Whether a ledger reference is a Feed item. */
-export function isFeedItemRef(ref: Pick<ObjectRef, "module" | "plugin_id" | "object_type">): boolean {
-  return ref.module === "plugins" && ref.plugin_id === FEED_ITEMS_PLUGIN_ID && ref.object_type === "feed_item";
 }

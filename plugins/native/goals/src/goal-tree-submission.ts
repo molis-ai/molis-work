@@ -231,7 +231,7 @@ export function createGoalTreeSubmissionApplication(ports: GoalTreeSubmissionPor
       "Missing proposal summary", { key: "goals.error.proposal-summary-required" },
     );
     const items = normalizer.normalizeGoalTreeProposalItems(input.items);
-    const narrative = normalizer.normalizeGoalTreeProposalNarrative(input.narrative, items.length);
+    const narrative = normalizer.normalizeGoalTreeProposalNarrative(input.narrative);
     const rootGoalId = input.root_goal_id?.trim() || null;
     const supersedesProposalId = input.supersedes_proposal_id?.trim() || null;
     const hash = requestHash({

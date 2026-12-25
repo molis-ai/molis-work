@@ -69,7 +69,8 @@ export function renderGoalEventDocument(
     : "";
   const bound = (item.input_bindings ?? []).filter((binding) => binding.state !== "inactive" && [GOAL_PLUGIN_OBJECT_SOURCE, GOAL_MATERIAL_SNAPSHOT_SOURCE].includes(binding.source_type));
   // What the assistant or a workflow linked waits for the person, so the closed row says how many do.
-  const materials = bound.length + (item.artifact_inputs?.length ?? 0), waiting = bound.filter((binding) => binding.state === "proposed").length;
+  const versions = item.artifact_inputs ?? [], materials = bound.length + versions.length;
+  const waiting = bound.filter((binding) => binding.state === "proposed").length + versions.filter((version) => version.proposed).length;
   const fact = (attrs: string, label: string, value: string) => `<button type="button" class="goal-info-requirements" ${attrs}><span>${label}</span><span>${value}</span>${icon("chevron-right")}</button>`;
   return `<article class="goal-event-document" data-goal-view="${goalId}" data-goal-event-document data-event-work="${doc?.state.owner ? "true" : "false"}" data-agreement-version="${state?.agreement.version ?? 0}" data-observed-cursor="${state?.observed_event_cursor ?? 0}" data-goal-event-cursor="${state?.goal_event_cursor ?? 0}"${selected ? "" : " hidden"}>
     <aside class="goal-workspace-hero" aria-label="${uiText("goals.event-document-ui.goal-info")}">

@@ -45,6 +45,7 @@ import { handleMolisWorkWebRequest } from "./web-request.js";
 import { fixtureWebBoardOptions, installationDiagnostics, type createWebCatalogAccess, type MolisWorkWebViewCache, type ResolvedWebBoardOptions, type WebCoreAttachments, type WebServerOptions } from "./web-routing.js";
 import { serviceProcessId } from "./web-runtime-settings.js";
 import { createLocalHostWorkbenchRenderer } from "./workbench-renderer.js";
+import { withWorkbenchAccount } from "./workbench-vote.js";
 
 /** The origin the installation's listener answers on; an embedding that does not say where it listens is taken at the default port. */
 function listeningOrigin(address: ReturnType<http.Server["address"]>): string {
@@ -144,7 +145,8 @@ function createCoreRequestHandler(env: CoreRequestEnv): (request: http.IncomingM
     runtimeIntegrations, webService, agents, composition, controlToken, sessions, mutationKeys, webViewCache, pty,
     storageResources: { im, browserHost, sites, computer, voice, projectExists }, activeWorkCount, listening, origin,
   } = env;
-  return (request, response) => withWebSessionRequest(request, () => runWithMolisWorkHome(storageHome, () => withCallId(newCallId(), async () => {
+  const signedIn = serverOptions.cloudImLease && { lease: serverOptions.cloudImLease, ...(serverOptions.assertAccountCurrent ? { assertCurrent: serverOptions.assertAccountCurrent } : {}) };
+  return (request, response) => withWebSessionRequest(request, () => withWorkbenchAccount(signedIn && { request, ...signedIn }, () => runWithMolisWorkHome(storageHome, () => withCallId(newCallId(), async () => {
     const requested = parseLocalRequestUrl(request.url);
     if (!requested) {
       if (!refuseForeignRequest(request, response)) {
@@ -209,7 +211,7 @@ function createCoreRequestHandler(env: CoreRequestEnv): (request: http.IncomingM
     } finally {
       finalizeLocalMutation(response, mutationKeys);
     }
-  })));
+  }))));
 }
 
 function createMolisWorkWebCore(platform: LocalWebPlatform, options: WebServerOptions = {}): SpaceWebSurface {

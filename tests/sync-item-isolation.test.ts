@@ -26,6 +26,16 @@ test('PCSYNC-14 a broken local export keeps its source and queue while healthy u
  const failures=f.client.status().collections[0]!.failures;assert.equal(failures.length,1);assert.equal(failures[0]!.direction,'upload');
  f.repair();await f.client.retryItem(syncNamespace(f.selection),'broken','upload');assert.ok(f.events.some(e=>e.key==='broken'));assert.equal(f.replica.counts().pending,0);
 });
+test('an item whose JSON the server cannot read is set aside, and the rest of its collection keeps uploading',async t=>{
+ const f=fixture(t);f.repair();f.setRefusal(mutation=>mutation.key==='a-cut'?'INVALID_JSON':undefined);
+ f.edit('a-cut','text cut inside a character');f.edit('b-healthy','ready');f.edit('c-healthy','also ready');
+ await f.client.run();
+ assert.deepEqual(f.events.map(e=>e.key).sort(),['b-healthy','c-healthy']);
+ assert.partialDeepStrictEqual(f.client.status().collections[0]!.failures,[{key:'a-cut',direction:'upload'}]);
+ assert.equal(f.db.prepare('SELECT value FROM items WHERE key=?').get('a-cut')?.value,'text cut inside a character','the person\'s own text is untouched');
+ f.setRefusal(()=>undefined);await f.client.retryItem(syncNamespace(f.selection),'a-cut','upload');
+ assert.ok(f.events.some(e=>e.key==='a-cut'));assert.equal(f.replica.counts().pending,0);
+});
 test('PCSYNC-14 temporary owner unavailability waits only this cycle; healthy items upload without permanent quarantine',async t=>{
  const f=fixture(t);f.repair();f.setUnavailable(true);f.edit('broken','waiting for local work');f.edit('healthy','ready');
  await f.client.run();assert.ok(f.events.some(e=>e.key==='healthy'));assert.equal(f.replica.counts().pending,1);assert.equal(f.client.status().collections[0]!.failures.length,0);assert.equal(f.client.status().error?.[0]?.code,'actions.plugin_unavailable');
@@ -120,7 +130,7 @@ test('a copy of a key this device owns that matches it, or of a key it does not 
 });
 
 test('S-11 an item the service refused goes out by itself once the person changed it, and waits while they did not',async t=>{
- const f=fixture(t);f.repair();f.refuse(value=>String(value).startsWith('too large'));f.edit('broken','too large');f.edit('healthy','ready');
+ const f=fixture(t);f.repair();f.setRefusal(({value})=>String(value).startsWith('too large')?'ITEM_TOO_LARGE':undefined);f.edit('broken','too large');f.edit('healthy','ready');
  await f.client.run();assert.deepEqual(f.events.map(event=>event.key),['healthy']);
  const failure=()=>f.client.status().collections[0]!.failures.map(row=>[row.key,row.direction,row.reason]);
  assert.deepEqual(failure(),[['broken','upload','sync.item_too_large']]);
@@ -132,12 +142,12 @@ test('S-11 an item the service refused goes out by itself once the person change
  assert.deepEqual(failure(),[]);assert.equal(f.replica.counts().pending,0);assert.equal(f.client.status().error,null);
 });
 test('S-11 the person\'s own retry sends what is there now, not the copy that was refused',async t=>{
- const f=fixture(t);f.repair();f.refuse(value=>value==='too large');f.edit('broken','too large');await f.client.run();
+ const f=fixture(t);f.repair();f.setRefusal(({value})=>value==='too large'?'ITEM_TOO_LARGE':undefined);f.edit('broken','too large');await f.client.run();
  f.edit('broken','short enough');await f.client.retryItem(syncNamespace(f.selection),'broken','upload');
  assert.deepEqual(f.events.map(event=>event.value),['short enough']);assert.equal(f.client.status().collections[0]!.failures.length,0);
 });
 test('S-33 what only the person can settle does not keep the short interval',async t=>{
- const f=fixture(t);f.repair();f.refuse(value=>value==='too large');f.edit('broken','too large');await f.client.run();
+ const f=fixture(t);f.repair();f.setRefusal(({value})=>value==='too large'?'ITEM_TOO_LARGE':undefined);f.edit('broken','too large');await f.client.run();
  t.mock.timers.enable({apis:['setTimeout','Date']});
  // A round here answers itself, so it ends before the clock moves on.
  const quiet=async(ms:number)=>{const before=f.rounds;t.mock.timers.tick(ms);for(let turn=0;turn<20;turn++)await new Promise(resolve=>setImmediate(resolve));return f.rounds-before;};

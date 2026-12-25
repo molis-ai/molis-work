@@ -15,8 +15,8 @@ export function createSyncItemFixture(t:TestContext,withMutation?:SyncRegistrati
  const space=personalStorageSpace('https://auth.example.test','work','alice');ensureStorageSpace(home,space);
  const db=new DatabaseSync(':memory:');t.after(()=>db.close());db.exec(replicaSchemaSql());initializeReplica(db);db.exec('CREATE TABLE items(key TEXT PRIMARY KEY,value TEXT)');
  const selection={plugin_uuid:'36c0caec-8f06-4e7a-b6a8-e3842d06334e',collection_id:'notes'},events:SyncEvent[]=[];
- let rounds=0,refused:(value:unknown)=>boolean=()=>false;
- let badRead=false,badDecode=true,unavailable=false,unavailableEncode=false,syntax=false;
+ let rounds=0;
+ let badRead=false,badDecode=true,unavailable=false,unavailableEncode=false,syntax=false,refusal=(_mutation:SyncMutation):string|undefined=>undefined;
  const replica=createSqliteReplica(db,{authorize(){},read(key){if(key==='broken'&&syntax)throw new SyntaxError('PRIVATE_DIAGNOSTIC_SENTINEL');if(key==='broken'&&unavailable)throw new ActionError('actions.plugin_unavailable','这项资产正在本机处理', { text_key: "" });if(key==='broken'&&badRead)throw new ActionError('actions.input_invalid','这项源内容损坏', { text_key: "" });return db.prepare('SELECT value FROM items WHERE key=?').get(key)?.value??null;},apply(key,value){if(key==='broken'&&syntax)throw new SyntaxError('PRIVATE_DIAGNOSTIC_SENTINEL');db.prepare('INSERT OR REPLACE INTO items VALUES (?,?)').run(key,value as string);},...(ownedLocally?{ownedLocally}:{})});
   const prepared:{key:string;retry:boolean}[]=[];
  const make=()=>new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',authority:{signal:new AbortController().signal,assertCurrent(){},async accessToken(){return 'test';}},registrations:[{selection,title:'Notes',withMutation,async refresh(){},async prepare(event,options){prepared.push({key:event.key,retry:options?.retry===true});},withReplica:run=>run(replica),content:{encode(key,value){if(key==='broken'&&unavailableEncode)throw new ActionError('actions.plugin_unavailable','这项资产正文暂不可读', { text_key: "" });return {value,blobs:[]};},async decode(key,value){if(key==='broken'&&syntax)throw new SyntaxError('PRIVATE_DIAGNOSTIC_SENTINEL');if(key==='broken'&&unavailable)throw new ActionError('actions.plugin_unavailable','这项资产正在本机处理', { text_key: "" });if(key==='broken'&&badDecode)throw new ActionError('actions.input_invalid','未知内容格式', { text_key: "" });return value;}}}],fetch:async(input,init)=>{
@@ -28,7 +28,8 @@ export function createSyncItemFixture(t:TestContext,withMutation?:SyncRegistrati
   if(init?.method==='POST'){
    // One change is sent alone; two or more go together as {changes:[…]} and are answered with a receipt each, in order.
    const payload=JSON.parse(String(init.body)) as {mutation?:SyncMutation;changes?:{mutation:SyncMutation}[]};
-   if((payload.changes?.map(change=>change.mutation)??[payload.mutation!]).some(mutation=>refused(mutation.value)))return Response.json({error:'ITEM_TOO_LARGE'},{status:413});
+   const refused=(payload.changes?.map(change=>change.mutation)??[payload.mutation!]).map(refusal).find(Boolean);
+   if(refused)return Response.json({error:refused},{status:refused==='ITEM_TOO_LARGE'?413:400});
    const take=(mutation:SyncMutation)=>{if(!events.some(e=>e.operationId===mutation.operationId))events.push({...mutation,revision:events.length+1});return {accepted:true,revision:events.find(e=>e.operationId===mutation.operationId)!.revision};};
    return Response.json(payload.changes?{receipts:payload.changes.map(change=>take(change.mutation))}:take(payload.mutation!));
   }
@@ -36,5 +37,5 @@ export function createSyncItemFixture(t:TestContext,withMutation?:SyncRegistrati
  }});
  let client=make();t.after(()=>client.close());
  const edit=(key:string,value:string)=>{db.prepare('INSERT OR REPLACE INTO items VALUES (?,?)').run(key,value);queueReplicaChange(db,key);};
- return {db,replica,events,selection,edit,prepared,get client(){return client;},restart(){client.close();client=make();},setBadRead(value:boolean){badRead=value;},setUnavailable(value:boolean){unavailable=value;},setUnavailableEncode(value:boolean){unavailableEncode=value;},setSyntax(value:boolean){syntax=value;},/** What the service refuses as too large for one item. */refuse(value:(value:unknown)=>boolean){refused=value;},get rounds(){return rounds;},repair(){badDecode=false;badRead=false;}};
+ return {db,replica,events,selection,edit,prepared,get client(){return client;},restart(){client.close();client=make();},setBadRead(value:boolean){badRead=value;},setUnavailable(value:boolean){unavailable=value;},setUnavailableEncode(value:boolean){unavailableEncode=value;},setSyntax(value:boolean){syntax=value;},/** The service's answer to one change: the code it refuses it with, or nothing. */setRefusal(value:typeof refusal){refusal=value;},get rounds(){return rounds;},repair(){badDecode=false;badRead=false;}};
 }

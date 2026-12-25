@@ -157,7 +157,7 @@ export async function invokeManaged(authority: TeamAiAuthority, input: { prompt:
   try {
     const reply = await teamAiRequest(authority, endpoint, input, invokeSignal, () => { dispatched = true; });
     if (typeof reply.text !== "string" || typeof reply.label !== "string") throw new ActionError("actions.unavailable", "Invalid team AI response", { text_key: "common.error.unavailable" });
-    return { ...reply, configuredModel: reply.configuredModel, text: reply.text, label: reply.label };
+    return { ...reply, configuredModel: reply.configuredModel, text: reply.text, label: reply.label, truncated: reply.truncated === true };
   } finally { invokeSignal.removeEventListener("abort", cancel); }
 }
 
@@ -258,5 +258,6 @@ export async function runTeamAi(input: Record<string, unknown>, authority: TeamA
   // Team use waits until the member still has access to the answer.
   accept();
   recordTeamInference(teamHome, authority.lease.userId, label, requestId, track);
-  return { requestId, text: answer.value, actorUserId: authority.lease.userId, teamId: authority.teamId, label };
+  return { requestId, text: answer.value, actorUserId: authority.lease.userId, teamId: authority.teamId, label,
+    ...(answer.kept === "truncated" ? { truncated: true } : {}) };
 }

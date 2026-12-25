@@ -111,13 +111,24 @@ test("118-4: only a questionnaire whose every question is prefilled becomes one 
   const settled = agentQuestionHtml(ask(choice(0, { default: [0] }), choice(1, { default: [1] })), say);
   assert.equal(settled.match(/data-ix-ask /g)?.length, 2);
   assert.match(settled, /就这样做/);
-  assert.match(settled, /只用在这一次，不改你的设置。/);
+  assert.doesNotMatch(settled, /不改你的设置/, "whoever asks, the card alone cannot promise what an answer will be used for");
   assert.match(agentQuestionHtml(ask(choice(0, { default: [0] }), choice(1, { default: [1] })), say, { q0: { picked: ["1"], other: "" } }), /data-ix-answer[^>]*>放映厅</, "the person's draft is what the line says");
   for (const open of [ask(choice(0, { default: [0] }), choice(1)), ask(choice(0)), ask(choice(0, { default: [] }))]) {
     const html = agentQuestionHtml(open, say);
     assert.doesNotMatch(html, /data-ix-ask /, "one question without an answer keeps every control in sight");
     assert.match(html, /提交回答/);
   }
+
+  // Only the Assistant is held to using such answers once; a plugin's Agent or work handed on may ask about something lasting.
+  const line = (own: boolean, more: Partial<AssistantWorkView["rounds"][number]["awaiting_input"][number]> = {}) => {
+    const shown = view("awaiting-input");
+    if (!own) Object.assign(shown.work, { executor: { kind: "plugin", plugin_id: "coder" } });
+    shown.rounds[0]!.awaiting_input = [{ ...ask(choice(0, { default: [0] })), ...more }];
+    drawAssistantReply({ view: shown }, { say, drafts: () => ({}), card: () => "" });
+    return /data-ix-note[^>]*>([^<]*)</.exec((shown.rounds[0]!.awaiting_input[0] as { html?: string }).html!)![1];
+  };
+  const goesOn = "回答后这一轮会接着做。";
+  assert.deepEqual([line(true), line(false), line(true, { delegated_from: { work_id: "child", run_id: "run-9" } })], ["只用在这一次，不改你的设置。", goesOn, goesOn]);
 });
 
 test("AC-21: a plain question offers its options and words; a question that can no longer be answered says why and offers no answer", () => {

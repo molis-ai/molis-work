@@ -704,7 +704,7 @@ const talkWheel = async (page: NonNullable<Awaited<ReturnType<typeof openNotes>>
 
 test("a card waiting in the conversation itself stands whole, the next one comes to whoever stayed, and a reader is left alone", { timeout: 150_000 }, async t => {
   // The words of the whole round stand under its card: a few with the first note, more than the window holds from the second on.
-  const said = ["我来帮你写这条笔记。", "", "", "", ""], notes = said.map(() => Promise.withResolvers<void>());
+  const said = ["我来帮你写这条笔记。", "", "", "", "", ""], notes = said.map(() => Promise.withResolvers<void>());
   t.after(() => { for (const note of notes) note.resolve(); });
   let turns = 0;
   const page = await openNotes(t, async (body, write) => {
@@ -762,18 +762,33 @@ test("a card waiting in the conversation itself stands whole, the next one comes
   await click(APPROVE);
   await lower(alone);
 
+  // At the end of a long answer, a card that comes above it takes nobody from there: it is a press away.
+  await talkWheel(page, 20_000);
+  await waitFor(`${TALK}.dataset.follow === "following"`);
+  const reading = await height();
+  notes[3]!.resolve();
+  await waitFor(`document.querySelector("${CARD}") && ${TALK}.innerText.includes("第 4 条第 30 段说明。")`, 20_000);
+  await evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))");
+  assert.deepEqual(await evaluate(`(() => { const talk=${TALK}; return { follow: talk.dataset.follow, newest: talk.scrollHeight - talk.clientHeight - talk.scrollTop < 2,
+    above: document.querySelector("${CARD}").getBoundingClientRect().bottom < talk.getBoundingClientRect().top, height: document.querySelector(".assistant-panel").offsetHeight }; })()`),
+  { follow: "following", newest: true, above: true, height: reading });
+  await click(STEP);
+  await waitFor(WHOLE, 15_000);
+  await click(APPROVE);
+  await lower(alone);
+
   // Someone who was following goes on following once the card brought to them is answered.
   await evaluate(`window.molisFollow(${TALK}).toLatest()`);
   await waitFor(`${TALK}.dataset.follow === "following"`);
   await watch(APPROVE);
-  notes[3]!.resolve();
+  notes[4]!.resolve();
   await waitFor(WHOLE, 20_000);
   await still();
   await click(APPROVE);
   await waitFor(`!document.querySelector("${CARD}") && ${TALK}.dataset.follow === "following"`, 15_000);
 
   // Saying something new is leaving the card: the words are in view at the newest, and the card is a press away.
-  notes[4]!.resolve();
+  notes[5]!.resolve();
   await waitFor(WHOLE, 20_000);
   await click("[data-assistant-composer] .mw-composer__input");
   await command("Input.insertText", { text: "先说一句别的" }, sessionId);

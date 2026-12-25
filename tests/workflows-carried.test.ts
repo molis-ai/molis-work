@@ -69,6 +69,13 @@ test("a workflow goes to another project: roles by name, one that is missing is 
   assert.deepEqual([alone.workflow.steps.map(step => step.type === "ai" && step.role), Object.keys(alone.gaps).length], [[{ title: "制片" }], 1]);
   await assert.rejects(there.invoke(workflowsActions.start, { id: bare.subject.id }), { text_key: "workflows.ready.role-missing" }, "never the Assistant in its place");
 
+  // Two roles of one name: whichever came first is not taken for the one that was meant.
+  await role(there, "编辑");
+  const either = await adopt(mine.body, "adoption-1:content-3"), unsure = await there.invoke(workflowsActions.get, { id: either.subject.id });
+  assert.deepEqual(unsure.workflow.steps.map(step => step.type === "ai" ? step.role : undefined).filter(Boolean), [{ title: "编辑" }]);
+  await assert.rejects(there.invoke(workflowsActions.start, { id: either.subject.id }), { code: "workflows.not_ready" });
+  await there.invoke(workflowsActions.delete, { id: either.subject.id });
+
   const { results } = await there.invoke(workflowsActions.carriedRead, { queries: [
     { by: "proposal", type: "workflows.workflow.v1", blueprint: origin, body: mine.body }, { by: "subject", subject: made.subject }, { by: "subject", subject: { kind: "workflow", id: "gone" } },
     { by: "request", operation: "adopt", request_id: "adoption-1:content-1" }, { by: "request", operation: "adopt", request_id: "never" }] } as never);

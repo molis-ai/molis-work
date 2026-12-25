@@ -35,7 +35,7 @@ export interface AiStep extends StepBase {
   readonly how: "write" | "work";
   readonly instructions: string;
   readonly uses: readonly StepValue[];
-  /** Without `ref` it is only a name: the workflow came from another space, and no role here is called that (118-4). */
+  /** Without `ref` it is only a name: the workflow came from another space, and not exactly one role here is called that (118-4). */
   readonly role?: { readonly ref?: CharacterTaskSelection; readonly title: string };
   readonly parts?: readonly { readonly id: string; readonly title: string }[];
 }

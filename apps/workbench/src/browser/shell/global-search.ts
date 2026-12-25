@@ -4,7 +4,7 @@ import type {
   SearchOpenResponse,
   SearchQueryResponse,
 } from "@molis-ai/molis-work-contracts/services/search";
-import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ClientDirectoryEntry } from "../../plugin-directory.js";
 import { platformSearchRows } from "../../client-directory.js";
 import {
@@ -41,8 +41,23 @@ export function takeSearchHits<T extends { plugin?: string; kind?: string; id?: 
   return matched.slice(0, limit);
 }
 
-function buildLocalGroups(home: boolean, query: string): PaletteGroup[] {
-  if (home) return [];
+/** The project list's own names, in the order it has them. Opening one opens it as pressing the name does. */
+function buildSpaceGroup(query: string): PaletteGroup[] {
+  const q = query.toLowerCase();
+  const items = [...document.querySelectorAll<HTMLElement>("#chooser-dir [data-name]")]
+    .filter((row) => row.dataset.id !== "new" && row.dataset.name!.toLowerCase().includes(q))
+    .slice(0, q ? 12 : 8)
+    .map((row) => ({
+      kind: "action" as const,
+      id: row.dataset.id!,
+      title: row.dataset.name!,
+      plugin: row.querySelector(".credit-when")?.textContent ?? "",
+      selector: "#" + CSS.escape(row.id),
+    }));
+  return items.length ? [{ label: globalThis.t.text("workbench.bar.project"), items }] : [];
+}
+
+function buildLocalGroups(query: string): PaletteGroup[] {
   const q = query.toLowerCase();
   const groups: PaletteGroup[] = [];
   const items = [...document.querySelectorAll<HTMLElement>("[data-plugin-strip] [data-plugin-id]")]
@@ -243,11 +258,12 @@ function renderPalette(s: SearchState) {
       );
   const content = buildRemoteGroups(s.res);
   const ordered: PaletteGroup[] = [
+    ...(s.home && s.scope === "everywhere" ? buildSpaceGroup(query) : []),
     ...(matchedItems.length
       ? [{ label: globalThis.t.text("workbench.global-search.work-items"), items: matchedItems }]
       : []),
     ...content,
-    ...buildLocalGroups(s.home, query),
+    ...(s.home ? [] : buildLocalGroups(query)),
   ];
   const incomplete =
     s.res.status === "error" ||
@@ -270,6 +286,14 @@ function renderPalette(s: SearchState) {
       ? '<button class="mw-btn mw-btn--ghost global-search-ask" type="button" data-global-search-ask>' +
         escapeHtml(globalThis.t.text("workbench.global-search.ask-assistant-about", { query: query.trim() })) +
         "</button>"
+      : "";
+  const create =
+    noContent && !ordered.length && s.scope === "everywhere" && s.host.createProject
+      ? '<button class="mw-btn mw-btn--secondary global-search-ask" type="button" data-global-search-create>' +
+        icon("plus") +
+        '<span data-slot="button-label">' +
+        escapeHtml(globalThis.t.text("workbench.chooser.new-q", { q: query.trim() })) +
+        "</span></button>"
       : "";
   s.hits = ordered.flatMap((group) => group.items);
   if (previous)
@@ -305,6 +329,7 @@ function renderPalette(s: SearchState) {
         : '<p class="global-search-empty">' +
           escapeHtml(globalThis.t.text("workbench.global-search.no-matching-items")) +
           "</p>" +
+          create +
           widen +
           ask;
     s.input.removeAttribute("aria-activedescendant");
@@ -443,7 +468,8 @@ function bindSearchPaletteEvents(s: SearchState) {
   };
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    if (s.sel >= 0) void activateItem(s, s.hits[s.sel]);
+    if (s.hits.length) void activateItem(s, s.hits[s.sel]);
+    else list.querySelector<HTMLElement>("[data-global-search-create]")?.click();
   });
   input.addEventListener("input", () => {
     if (s.ime) return;
@@ -497,6 +523,11 @@ function bindSearchPaletteEvents(s: SearchState) {
     if (target.closest<HTMLElement>("[data-global-search-widen]")) {
       event.preventDefault();
       chooseScope("everywhere");
+      return;
+    }
+    if (target.closest<HTMLElement>("[data-global-search-create]")) {
+      event.preventDefault();
+      host.createProject?.(input.value.trim());
       return;
     }
     if (target.closest<HTMLElement>("[data-global-search-ask]")) {

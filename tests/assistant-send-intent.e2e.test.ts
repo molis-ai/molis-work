@@ -8,7 +8,7 @@ import type { BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/s
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { openWork, putInput, readWork, seedWork, sendBarrier, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
+import { aimAt, openWork, putInput, readWork, seedWork, sendBarrier, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { issueModel, type IssueModelBehavior } from "./fixtures/issue-model.js";
 import { serveTestHost } from "./fixtures/test-home.js";
@@ -185,7 +185,7 @@ test("CUI-18: same words after a chooser change go only to B while A is checked 
     await putInput(browser, "项目 A 的新工作", "项目 A 的材料");
     await browser.click("[data-assistant-composer] [data-composer-send]");
     await browser.click("[data-assistant-panel-close]");
-    await browser.click("#row-personal");
+    await aimAt(browser, "personal");
     await putInput(browser, "项目 A 的新工作", "后来选择的材料");
     await barrier.release(draft);
     const first = await barrier.next();
@@ -216,7 +216,7 @@ test("CUI-18: same words after a chooser change go only to B while A is checked 
     await barrier.release(personal);
     await browser.waitFor("document.querySelector('[data-assistant-composer] textarea').value === ''");
     await browser.click("[data-assistant-panel-close]");
-    await browser.click(`#row-${browser.projectId}`);
+    await aimAt(browser, browser.projectId!);
     await browser.waitFor("document.querySelector('[data-composer-status-action=check]')");
     const reads: string[] = [];
     const off = browser.on("Network.requestWillBeSent", event => {
@@ -292,17 +292,19 @@ test("B10-R3: two new-work scopes keep independently checkable lost Send intents
   const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
   const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Request" }]);
   try {
-    for (const [row, text] of [[`#row-${browser.projectId}`, "项目的未知发送"], ["#row-personal", "个人的未知发送"]]) {
-      await browser.click(row); await putInput(browser, text); await browser.click("[data-assistant-composer] [data-composer-send]");
+    for (const [space, text] of [[browser.projectId!, "项目的未知发送"], ["personal", "个人的未知发送"]] as const) {
+      await aimAt(browser, space); await putInput(browser, text); await browser.click("[data-assistant-composer] [data-composer-send]");
       await barrier.drop(await barrier.next()); await browser.waitFor("document.querySelector('[data-composer-status-action=check]')");
       await browser.click("[data-assistant-panel-close]");
     }
-    await browser.click(`#row-${browser.projectId}`);
+    await aimAt(browser, browser.projectId!);
     await browser.waitFor("document.querySelector('[data-composer-status-action=check]')");
     await browser.click("[data-composer-status-action=check]");
     await browser.waitFor("!document.querySelector('[data-composer-status-action=check]')");
     assert.equal(await browser.evaluate("document.querySelector('[data-assistant-composer] textarea').value"), "项目的未知发送");
-    await browser.click("#row-personal");
+    // Known not to be sent, these words would go along to the next space; this is about what is there.
+    await putInput(browser, "");
+    await aimAt(browser, "personal");
     await browser.waitFor("document.querySelector('[data-composer-status-action=check]')");
     await browser.click("[data-composer-status-action=check]");
     await browser.waitFor("!document.querySelector('[data-composer-status-action=check]')");

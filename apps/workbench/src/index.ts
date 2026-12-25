@@ -8,7 +8,7 @@ export type { SettingsEditor, DynamicPluginSettingsNavItem, WebSettingsProject, 
 export type { WebProjectNavigation, WebSettingsSection } from "./settings-navigation.js";
 export { listPluginSettingsNavItems, findPluginSettingsNavItem, manifestSettingsViews, pluginSettingsNavItemsFrom, type ManifestSettingsViewDescriptor } from "./plugin-settings-catalog.js";
 export type { ChooserArrival } from "./arrival/shell.js";
-export { composeProjectBrief, summarizeProjectBrief, type BriefEvent, type BriefProgressItem, type ProjectBriefInput, type ProjectBriefModel, type ProjectBriefSummary } from "./arrival/project-brief.js";
+export { composeProjectBrief, type BriefEvent, type BriefProgressItem, type ProjectBriefInput, type ProjectBriefModel, type ProjectBriefSummary } from "./arrival/project-brief.js";
 export type { CapabilitiesView, CapabilitySection } from "./settings-capability-library.js";
 export { renderMcpAccessRows, type McpAccessModel, type McpAccessEntry } from "./settings-runtimes.js";
 export type { MolisWorkWebView, PreparedStageView } from "./document-shell.js";

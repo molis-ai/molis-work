@@ -3,7 +3,7 @@ import type { BlueprintSetupCaptureResult, BlueprintSetupSaveResult } from "@mol
 import { overflowSides } from "@molis-ai/molis-work-design-system/browser";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { btn, glyph } from "../onboarding-parts.js";
-import { missedName, setupGroups, setupRows, setupWithout, toggledParts, SETUP_OPENING, type SetupWords } from "../setup-parts.js";
+import { keptOf, missedName, rowLabel, setupGroups, setupRows, setupWithout, toggledParts, SETUP_OPENING, type SetupGroup, type SetupWords } from "../setup-parts.js";
 import { SETUP_SAVE_STYLES } from "../styles/setup-save.js";
 import { requestTransfer } from "./shell/spatial-transfer.js";
 import type { SetupSaveClient, SetupSaveHost } from "./shell/setup-save.js";
@@ -17,13 +17,17 @@ const words: SetupWords = ref => "literal" in ref ? ref.literal : globalThis.say
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 let leave: (() => void) | null = null;
+/** What is still to be put back once the workbench has moved to its place again. */
+let settling: (() => void) | null = null;
 
 function open(host: SetupSaveHost): void {
   const app = document.querySelector<HTMLElement>(".app"), work = app?.querySelector<HTMLElement>(":scope > .immersive-workspace");
   if (!app || !work || leave) return;
+  // Opened again while the last one was still on its way back: that one is over first.
+  settling?.();
   const back = document.activeElement instanceof HTMLElement ? document.activeElement : null, view = document.createElement("section");
   const opening: BlueprintOpening | null = host.opening();
-  let read: BlueprintSetupCaptureResult | null = null, failure = "", left: ReadonlySet<string> = new Set(), row = "", saving = false;
+  let read: BlueprintSetupCaptureResult | null = null, failure = "", left: ReadonlySet<string> = new Set(), row = "", saving = false, groups: readonly SetupGroup[] = [];
   for (const pane of app.querySelectorAll<HTMLElement>("[data-tab-pane]")) pane.dataset.setupShown = host.shownIn(pane.dataset.tabPane!);
   view.className = "su-save"; view.setAttribute("role", "region"); view.setAttribute("aria-label", say("workbench.setups.save-title"));
   view.innerHTML = `<ul class="su-save__held" aria-hidden="true"></ul><form class="su-save__form" novalidate><label for="su-save-name">${esc(say("workbench.setups.save-as"))}</label><input id="su-save-name" data-mw-plain-input data-plain-field autocomplete="off" spellcheck="false" value="${esc(host.title)}">
@@ -40,8 +44,9 @@ function open(host: SetupSaveHost): void {
     if (!read) {
       body.innerHTML = failure ? `<p class="su-missed">${esc(failure)}</p>${btn({ label: say("common.control.retry"), size: "sm", attrs: { "data-setup-again": true } })}` : `<div class="su-save__wait" role="status"><span class="mw-spinner" aria-hidden="true"></span>${esc(say("workbench.setups.reading"))}</div>`;
     } else {
-      body.innerHTML = setupRows({ groups: setupGroups(read.blueprint, say, words), left, open: row, missed: read.missed.map(kind => missedName(kind, say, words)) }, say, "su-save");
-      held.innerHTML = setupGroups(read.blueprint, say, words).filter(({ key }) => key !== "plugin" && key !== SETUP_OPENING && key !== "setting").flatMap(({ key, items }) => items.map(item =>
+      groups = setupGroups(read.blueprint, say, words);
+      body.innerHTML = setupRows({ groups, left, open: row, missed: read.missed.map(kind => missedName(kind, say, words)) }, say, "su-save");
+      held.innerHTML = groups.filter(({ key }) => key !== "plugin" && key !== SETUP_OPENING && key !== "setting").flatMap(({ key, items }) => items.map(item =>
         `<li data-part="${esc(item.part_id)}">${key === "role" ? glyph("user") : ""}${esc(item.name)}</li>`)).join("");
     }
     sized.disconnect();
@@ -56,12 +61,13 @@ function open(host: SetupSaveHost): void {
     for (const item of held.querySelectorAll<HTMLElement>("[data-part]")) item.classList.toggle("is-out", left.has(item.dataset.part!));
     if (!read) return;
     for (const tick of body.querySelectorAll<HTMLElement>("[data-setup-tick]")) {
-      const on = tick.dataset.setupTick!.split(" ").some(part => !left.has(part));
-      tick.setAttribute("aria-checked", String(on));
-      tick.closest(tick.closest(".su-item") ? ".su-item" : ".su-row")!.classList.toggle("is-out", !on);
+      const kept = keptOf(tick.dataset.setupTick!.split(" "), left);
+      tick.setAttribute("aria-checked", kept);
+      tick.closest(tick.closest(".su-item") ? ".su-item" : ".su-row")!.classList.toggle("is-out", kept === "false");
     }
     for (const button of body.querySelectorAll<HTMLElement>("[data-setup-open]")) {
-      const on = button.dataset.setupOpen === row;
+      const on = button.dataset.setupOpen === row, group = groups.find(({ key }) => key === button.dataset.setupOpen);
+      if (group) button.querySelector("span")!.textContent = rowLabel(group, left);
       button.setAttribute("aria-expanded", String(on));
       document.getElementById(button.getAttribute("aria-controls")!)!.inert = !on;
     }
@@ -96,7 +102,8 @@ function open(host: SetupSaveHost): void {
     app!.dataset.setupSave = "closing";
     view.classList.add("is-leaving");
     sized.disconnect();
-    const over = () => { view.remove(); delete app!.dataset.setupSave; for (const pane of app!.querySelectorAll<HTMLElement>("[data-setup-shown]")) delete pane.dataset.setupShown; };
+    const over = () => { if (settling !== over) return; settling = null; view.remove(); delete app!.dataset.setupSave; for (const pane of app!.querySelectorAll<HTMLElement>("[data-setup-shown]")) delete pane.dataset.setupShown; };
+    settling = over;
     if (still()) over(); else setTimeout(over, 620);
     if (focus) back?.focus({ preventScroll: true });
   }

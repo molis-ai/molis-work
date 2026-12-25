@@ -692,6 +692,10 @@ test("118-4 a project is kept as a setup where it stands, put in order in the li
   assert.equal(await evaluate("document.querySelector('.app > .immersive-workspace').inert"), true, "the work stands back until this is decided");
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-tab-pane]')].map(pane => pane.dataset.setupShown)"), ["Pages", "Dataset"], "and is named as it stood, not as a project just entered");
   await press("Escape");
+  // Opened again before the workbench is back in its place: the last leave is over at once and puts nothing back under this one.
+  assert.deepEqual(await evaluate("document.querySelector('[data-setup-save-open]').click(), new Promise(done => setTimeout(() => done([document.querySelectorAll('.su-save').length, document.querySelector('.app').dataset.setupSave]), 100))"), [1, "open"]);
+  await waitFor("!!document.querySelector('.su-save [data-setup-tick]')", 20_000);
+  await press("Escape");
   await waitFor(back);
 
   // Whoever leaves while it is still being kept is back at work, and it is kept all the same.

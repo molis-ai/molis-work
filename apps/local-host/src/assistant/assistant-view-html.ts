@@ -7,7 +7,7 @@ import type { AssistantCard, AssistantWorkView, AssistantActivity, AssistantWork
 import { assistantTextHtml, assistantReviewHtml } from "@molis-ai/molis-work-app-workbench";
 import { escapeHtml, renderSkillLine, say as uiSay, say as stored } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { factualQuestion } from "@molis-ai/molis-work-service-agent-host";
-import { agentQuestionHtml } from "../agent-question-card.js";
+import { agentQuestionHtml, thisTimeOnly } from "../agent-question-card.js";
 import { interactionNextSteps, type NextStep, type NextStepSay, NEXT_STEP, cardOutcomeSteps, CARD_RESULT_OPEN } from "../agent-question-card.js";
 import { drawReviewWords, drawWithPluginWords } from "../ui-text-provider.js";
 import { assistantReviewDisplay, shownInQueue } from "./assistant-present.js";
@@ -150,13 +150,13 @@ export function drawAssistantReply(body: unknown, ports: { say: (text: string, v
 }
 
 /** Every page uses the same renderer. Object buttons index one snapshot's
- * object list, so a page without that list renders those names as text. */
+ * object list, so a page without that list renders those names as text. `own`: the Assistant itself does this work, not a plugin. */
 export function drawAssistantRounds(rounds: AssistantWorkView["rounds"], objects: AssistantWorkView["objects"],
-  say: Parameters<typeof replyHtml>[3], drafts: Record<string, InteractionValues>, reask: boolean) {
+  say: Parameters<typeof replyHtml>[3], drafts: Record<string, InteractionValues>, own: boolean) {
   const objectsKey = JSON.stringify(objects);
   for (const round of rounds) {
     for (const question of round.awaiting_input) Object.assign(question, {
-      html: agentQuestionHtml(question, say, drafts[question.pending_id], undefined, reask && question.unavailable_code === "closed"),
+      html: agentQuestionHtml(question, say, drafts[question.pending_id], own && !question.delegated_from ? thisTimeOnly(question, say) : undefined, own && question.unavailable_code === "closed"),
     });
     if (round.skills?.length) Object.assign(round, { skills_html: renderSkillLine({ picks: round.skills, round: round.run_id, words: {
       used: say("workbench.skill-picks.used"), auto: say("workbench.skill-picks.auto"), named: say("workbench.skill-picks.named"),

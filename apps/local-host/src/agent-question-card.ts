@@ -81,10 +81,17 @@ function typedField(item: AgentQuestion, say: Say, draft: InteractionValues): { 
 const allAnswered = (questions: readonly AgentQuestion[] | undefined): boolean => Boolean(questions?.length)
   && questions!.every(item => Array.isArray(item.default) ? item.default.length > 0 : item.default !== undefined && String(item.default).trim() !== "");
 
+/**
+ * What the Assistant's own questionnaire says once every question comes with an answer: its rules keep such answers to this one task. Whoever
+ * else asks (Coding, a plugin, work handed on) may well ask about something lasting, so their cards never say it.
+ */
+export const thisTimeOnly = ({ questions }: AgentPendingQuestion, say: Say): string | undefined =>
+  allAnswered(questions) ? say("workbench.agent-question-card.for-this-time-only") : undefined;
+
 /** The card, with what the person already wrote back in place. */
 export function agentQuestionView(question: AgentPendingQuestion, say: Say, draft: InteractionValues = {},
   /** What answering leads to, in the asker's words; an Agent's run goes on by default. */
-  note = say(allAnswered(question.questions) ? "workbench.agent-question-card.for-this-time-only" : "workbench.agent-question-card.answering-lets-this-turn-go-on"),
+  note = say("workbench.agent-question-card.answering-lets-this-turn-go-on"),
   /** A closed card offers to ask again with this draft (D5); only where the surface starts that round. */
   reask = false): InteractionQuestionView {
   const closed = question.answerable === false, answered = allAnswered(question.questions);

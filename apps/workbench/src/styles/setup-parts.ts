@@ -13,7 +13,10 @@ export const SETUP_PART_STYLES = `
   .su-tick { position: relative; flex: none; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: none; color: transparent; box-shadow: inset 0 0 0 1.5px var(--line-strong); cursor: pointer; transition: background-color var(--dur-move) var(--ease-quint); }
   .su-tick::before { content: ""; position: absolute; inset: -11px; }
   .su-tick svg { width: 11px; height: 11px; }
-  .su-tick[aria-checked="true"] { background: var(--action); color: var(--action-ink); box-shadow: none; }
+  .su-tick:is([aria-checked="true"], [aria-checked="mixed"]) { background: var(--action); color: var(--action-ink); box-shadow: none; }
+  /* Some of the row is left out: a bar where the check was. */
+  .su-tick[aria-checked="mixed"] svg { visibility: hidden; }
+  .su-tick[aria-checked="mixed"]::after { content: ""; position: absolute; width: 8px; height: 1.5px; border-radius: 1px; background: currentColor; }
   ${naturalFold(".su-fold", ".su-fold[inert]")}
   .su-fold > div { min-height: 0; overflow: hidden; }
   .su-fold p { margin: 0 0 10px; color: var(--ink-soft); font-size: 13px; line-height: 1.65; white-space: pre-line; overflow-wrap: anywhere; }

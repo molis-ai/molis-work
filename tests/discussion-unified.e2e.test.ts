@@ -4103,15 +4103,16 @@ test("IM-12 on the list of projects another one chosen puts the discussion of th
   await page.viewport(1440, 900);
   await page.command("Page.navigate", { url: f.origin + "/" });
   await page.wait("document.querySelector('.chooser')?.dataset.selected && globalThis.molisWorkDiscussion && document.readyState === 'complete'");
-  const row = (project: string) => `.mw-dir-row[data-id="${project}"]`, chosen = (project: string) => page.wait(`document.body.dataset.projectId === '${project}'`);
-  await page.click(row(first));
+  const chosen = (project: string) => page.wait(`document.body.dataset.projectId === '${project}'`);
+  const space = (project: string) => `[data-assistant-send-to]:popover-open [data-space="${project}"]`;
   await chosen(first);
   await page.evaluate("document.dispatchEvent(new CustomEvent('molis:discussion-return-bottom', { detail: { threadId: '' } }))");
   await page.wait(`document.querySelector('${bottom} > [data-message]')?.textContent.includes('only for the first project')`);
   await page.click(bottomInput);
   await page.command("Input.insertText", { text: "half an answer" });
   assert.equal(await page.evaluate("document.querySelector('[data-assistant-composer] [data-composer-add]')"), null, "nothing is offered that this page cannot open");
-  await page.click(row(second));
+  await page.click("[data-assistant-composer] [data-composer-receiver]");
+  await page.click(space(second));
   await chosen(second);
   await page.wait(`document.querySelector('[data-assistant-island]').dataset.receiver !== 'discussion' && !document.querySelector('${bottom}').checkVisibility()`);
   // Who it can be sent to is this project's too.
@@ -4129,7 +4130,8 @@ test("IM-12 on the list of projects another one chosen puts the discussion of th
   await page.click("[data-assistant-composer] [data-composer-send]");
   await page.wait(`document.querySelector('${bottom} > [data-message]')?.textContent.includes('for the second')`);
   assert.deepEqual([await said(first), await said(second)], [["only for the first project"], ["for the second"]]);
-  await page.click(row(first));
+  await page.click("[data-assistant-composer] [data-composer-receiver]");
+  await page.click(space(first));
   await chosen(first);
   await page.evaluate("document.dispatchEvent(new CustomEvent('molis:discussion-return-bottom', { detail: { threadId: '' } }))");
   await page.wait(`document.querySelector('${bottomInput}').value === 'half an answer'`);

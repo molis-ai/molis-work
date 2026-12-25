@@ -295,11 +295,16 @@ export function roleOwner({ access, personal, unmade, origin }: PartScope): Part
         if (!("literal" in template.title)) throw blueprintsErrors.part_unsupported("A role's name was not put into words", { key: "common.error.invalid" });
         if (personal) return { decision: "skip", reason: "scope_mismatch", title: template.title };
         const title = template.title, name = title.literal.trim(), plan: RolePlan = { kind: "role", layer, origin: origin(part_id), template };
-        const known = !catalog ? [] : layer === "personal" ? catalog.originals.map(({ ref, title }) => ({ ref: roleRef(ref), title }))
-          : catalog.members.map(({ role, title }) => ({ ref: roleRef(role.current), title }));
-        for (const { ref } of known.filter(entry => entry.title === name)) {
-          if (await saysThis(ref, template)) return { decision: "reuse", title, candidates: [candidate(action, present(name), subject(ref))], plan: { ...plan, role: ref } };
+        const known = !catalog ? [] : layer === "personal" ? catalog.originals.map(({ ref, title, state }) => ({ ref: roleRef(ref), title, state }))
+          : catalog.members.map(({ role, title }) => ({ ref: roleRef(role.current), title, state: role.state }));
+        let off = false;
+        for (const { ref, state } of known.filter(entry => entry.title === name)) {
+          if (!await saysThis(ref, template)) continue;
+          if (state === "active") return { decision: "reuse", title, candidates: [candidate(action, present(name), subject(ref))], plan: { ...plan, role: ref } };
+          off = true;
         }
+        // As with a plugin, only the person turns it back on: a scene neither does that, claims it is in use nor makes a second one beside it.
+        if (off) return { decision: "skip", reason: "owner_disabled", title };
         return { decision: "create", title, candidates: [candidate(action, MISSING)], ...(!unmade && { plan }) };
       });
     },

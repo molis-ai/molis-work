@@ -1,6 +1,6 @@
 {
   "revision": "17be7c13c96ddf8c7d75f99ebeaad1b773ce2f63",
-  "generatedAt": "2026-12-25T07:29:21Z",
+  "generatedAt": "2026-12-25T07:38:36Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -10106,6 +10106,10 @@
     {
       "number": 4042,
       "title": "助理交给 Coding 办的活，在线上只出现一次"
+    },
+    {
+      "number": 4043,
+      "title": "全仓补充审查修复：同步不丢东西、团队 AI 与云端、桌面和 Coding"
     }
   ]
 }

@@ -83,7 +83,8 @@ export function paintReading(target: HTMLElement, markup: string): boolean {
 export interface ReadingChanges {
   /** The markup of what changed, from the owner that keeps it: the platform's comparison, already escaped. */
   read(id: string, signal: AbortSignal): Promise<string>;
-  readonly words: { readonly open: string; readonly close: string; readonly loading: string; readonly failed: (error: unknown) => string;
+  /** What the button says is its row's own (`changes.label`, `changes.closeLabel`). */
+  readonly words: { readonly loading: string; readonly failed: (error: unknown) => string;
     /** Its owner has nothing to show for it. */
     readonly empty: string };
   /** The person is about to read something here: the page lets go of the end of the conversation. */
@@ -93,13 +94,13 @@ export interface ReadingChanges {
 /** 「查看改动」: opens what changed under its own row and leaves the focus on the button. Read once; a read that failed says so there, and the next press asks again. */
 export function bindReadingChanges(root: HTMLElement, changes: ReadingChanges): { dispose(): void } {
   const lifetime = new AbortController(), reads = new Map<Element, AbortController>();
-  const label = (button: HTMLElement, words: string) => { const slot = button.querySelector("[data-slot=button-label]"); if (slot) slot.textContent = words; };
+  const label = (button: HTMLElement, open: boolean) => { const slot = button.querySelector("[data-slot=button-label]"); if (slot) slot.textContent = (open ? button.dataset.closeLabel : button.dataset.openLabel) ?? ""; };
   root.addEventListener("click", event => {
     const button = (event.target as Element).closest<HTMLElement>("[data-made-changes]");
     if (!button || !root.contains(button)) return;
     const region = button.closest(".mw-made__item")?.querySelector<HTMLElement>(":scope > .mw-made__changes");
     if (!region) return;
-    const show = (open: boolean) => { button.setAttribute("aria-expanded", String(open)); label(button, open ? changes.words.close : changes.words.open); };
+    const show = (open: boolean) => { button.setAttribute("aria-expanded", String(open)); label(button, open); };
     const open = button.getAttribute("aria-expanded") !== "true";
     if (open) changes.opening?.(button);
     region.hidden = !open;

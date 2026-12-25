@@ -1,6 +1,6 @@
 # 对话内体验定样（第 134-1 步）
 
-2026-12-23 出稿，三件事一骏当天说「都按推荐定」（[决定 120](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-120)）。共用部件由 134-3 做成，个人助理的浮窗和最大化由 134-4 接上，Coding 归 134-5。范围是个人助理浮窗、助理最大化和 Coding 的对话正文，需求见[对话与执行 §8](../../../specs/conversation-execution-ui/spec.md#conversation-134)。外框照现在画，归 [133](../../../specs/post-anticorruption-roadmap/reference/batches/133.md)。
+2026-12-23 出稿，三件事一骏当天说「都按推荐定」（[决定 120](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-120)）。共用部件由 134-3 做成，个人助理的浮窗和最大化由 134-4 接上，Coding 由 134-5 接上。范围是个人助理浮窗、助理最大化和 Coding 的对话正文，需求见[对话与执行 §8](../../../specs/conversation-execution-ui/spec.md#conversation-134)。外框照现在画，归 [133](../../../specs/post-anticorruption-roadmap/reference/batches/133.md)。
 
 先 `pnpm build`，再生成一个能直接打开的网页：
 

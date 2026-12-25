@@ -235,7 +235,7 @@ export interface RoundDesk {
  * A run's stream state before its first event, the same for a run just started and one restored. A call to any desk target
  * this session was given is a desktop step whether or not the round listed the surfaces.
  */
-export function runStreamState(promptIncludesCache: boolean, desk: RoundDesk, frozen?: AgentFrozenStart): PrologueStreamState {
+export function runStreamState(promptIncludesCache: boolean, desk: RoundDesk, frozen?: Pick<AgentFrozenStart, "skills" | "text_materials" | "action_tools">): PrologueStreamState {
   const state = emptyPrologueStreamState();
   state.prompt_includes_cache = promptIncludesCache;
   state.methods = frozen?.skills;

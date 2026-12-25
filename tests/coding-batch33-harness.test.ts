@@ -17,7 +17,6 @@ import {
   renderFileKind,
   renderMaterialsFunnel,
   renderMaterialsTrack,
-  renderRoundReportCard,
   renderScopeDeltaCard,
   renderTaskAttemptBudget,
 } from "@molis-ai/molis-work-design-system";
@@ -31,7 +30,7 @@ import {
 import { activeLeafSteps } from "../plugins/native/coding/dist/active-steps.js";
 import { buildEnvironmentChecklistHtml, buildRoundMaterialsHtml, formatBoardProgressSummary, parseStepProgressPercent, stepPointsBadge } from "../plugins/native/coding/dist/page/recovery-parts.js";
 import { codingTimelineWords } from "../plugins/native/coding/dist/page/timeline-words.js";
-import { createCodingTimeline } from "../plugins/native/coding/dist/page/timeline.js";
+import { createRoundReading } from "../plugins/native/coding/dist/page/round-reading.js";
 import {
   applyUnknownCommandOutcomes,
   assertPinnedMaterialResult,
@@ -54,51 +53,6 @@ const fixedRef = (reference: { version_uuid: string }, title = "notes") => ({
   title,
 });
 
-interface FakeNode {
-  tagName: string;
-  className: string;
-  innerHTML: string;
-  textContent: string;
-  hidden: boolean;
-  dataset: Record<string, string>;
-  attrs: Record<string, string>;
-  children: FakeNode[];
-  firstElementChild: FakeNode | null;
-  lastElementChild: FakeNode | null;
-  append(child: FakeNode): void;
-  querySelector(selector: string): FakeNode | null;
-  querySelectorAll(): FakeNode[];
-  setAttribute(name: string, value: string): void;
-}
-
-function makeFakeBlock(): FakeNode {
-  const make = (tagName: string): FakeNode => {
-    const children: FakeNode[] = [];
-    const node: FakeNode = {
-      tagName: tagName.toUpperCase(),
-      className: "",
-      innerHTML: "",
-      textContent: "",
-      hidden: false,
-      dataset: {},
-      attrs: {},
-      children,
-      get firstElementChild() { return children[0] ?? null; },
-      get lastElementChild() { return children.at(-1) ?? null; },
-      append(child: FakeNode) { children.push(child); },
-      querySelector(selector: string) {
-        if (selector === ":scope > .coding-run-footer") return children.find(item => item.className === "coding-run-footer") ?? null;
-        return null;
-      },
-      querySelectorAll() { return []; },
-      setAttribute(name: string, value: string) { node.attrs[name] = value; },
-    };
-    return node;
-  };
-  (globalThis as Record<string, unknown>).document ??= { createElement: (tag: string) => make(tag) };
-  return make("div");
-}
-
 test("Batch 33 component catalog specimens (#recovery-closures) and ENV file mark render decided shapes", () => {
   // CHO-11, CHO-12, CHO-13, CHO-35, CHO-31..33, ONB-38, C12, C14
   assert.equal(parseStepProgressPercent("0"), 0, "0% maps to 0 fraction");
@@ -115,7 +69,6 @@ test("Batch 33 component catalog specimens (#recovery-closures) and ENV file mar
   for (const primitive of [
     "data-primitive=\"env-checklist\"",
     "data-primitive=\"task-attempt-budget\"",
-    "data-primitive=\"round-report-card\"",
     "data-primitive=\"materials-funnel-track\"",
     "data-primitive=\"scope-delta-card\"",
     "data-primitive=\"round-materials\"",
@@ -126,15 +79,6 @@ test("Batch 33 component catalog specimens (#recovery-closures) and ENV file mar
   assert.ok(renderFileKind(".env.local").includes(">ENV<"), ".env.local renders ENV mark instead of LOCAL");
   assert.ok(renderEnvChecklist({ title: "准备清单", statusLabel: "就绪", statusTone: "done", rows: [{ state: "done", label: "依赖", value: "pnpm" }] }).includes("data-slot=\"env-checklist\""));
   assert.ok(renderTaskAttemptBudget({ headerText: "第 2 次，共 2 次", budgetPercent: 90, summaryText: "检查未过" }).includes("is-hot"));
-  assert.ok(renderRoundReportCard({
-    statusLabel: "本轮结束",
-    statusTone: "done",
-    finishedAtLabel: "刚刚",
-    headings: { delivered: "交付了什么", verified: "怎么验证的", remaining: "没做完的" },
-    delivered: [],
-    verified: [],
-    remaining: [],
-  }).includes("data-slot=\"round-report-card\""));
   assert.ok(renderMaterialsFunnel([{ label: "已发现", value: 5 }], "材料核对统计").includes("mw-mr-funnel"));
   assert.ok(renderMaterialsTrack({ step: 3, label: "已读取" }).includes("mw-mr-cells"));
   assert.ok(renderScopeDeltaCard({ title: "这次只做这些", items: [{ kind: "add", glyph: "plus", title: "新增 1 份", detail: "spec.md" }] }).includes("data-slot=\"scope-delta-card\""));
@@ -177,76 +121,10 @@ test("Coding explains a runtime failure from structured error_code and stop_cate
   const packs = chinesePagePacks("coding");
   withPagePacks("zh", packs, () => {
     const text = pageTextForPacks("zh", packs);
-    const timeline = createCodingTimeline(codingTimelineWords(text));
-    assert.equal(timeline.explainFailure({ error_code: "EFFECT_NOT_AUTHORIZED" })?.title, text("coding.failure.not-authorized"));
-    assert.equal(timeline.explainFailure({ stop_category: "model-failed", model_failure: "rate_limited" })?.title, text("coding.failure.rate-limit"));
-    assert.equal(timeline.explainFailure({}), null);
-  });
-});
-
-test("CHO-11, CHO-12, BL-222: round 4-section digest reports stale checks, unknown command ends, and pre-existing failures", () => {
-  const packs = chinesePagePacks("coding");
-  withPagePacks("zh", packs, () => {
-    const timeline = createCodingTimeline(codingTimelineWords(pageTextForPacks("zh", packs)));
-    const block = makeFakeBlock();
-    timeline.renderFooter(block, {
-      ref: { run_id: "r-stale" },
-      phase: "completed",
-      code_revision: "e8b410c",
-      started_at: "2026-11-14T10:00:00.000Z",
-      ended_at: "2026-11-14T10:00:12.000Z",
-      activity: [
-        { call_id: "c0", name: "run-command", activity_kind: "command", target: "pnpm test:baseline", state: "completed", command_end: 1, output: "exit 1\nbaseline red" },
-        { call_id: "c1", name: "run-command", activity_kind: "command", target: "pnpm test:unit", state: "completed", command_end: 0, output: "exit 0\npass" },
-        { call_id: "c2", name: "edit", activity_kind: "file-change", target: "src/app.ts", state: "completed" },
-        { call_id: "c3", name: "start-command", activity_kind: "command", target: "pnpm watch", state: "completed" },
-      ],
-      turn_changes: [{ turn: 1, sequence: 1, files: [{ path: "src/app.ts", byte_length: 42, digest: "d1", checkpoint_id: "cp-1" }] }],
-    }, 0, true, false);
-    const staleHtml = block.lastElementChild!.innerHTML;
-    assert.ok(staleHtml.includes("data-slot=\"round-report-card\""), "renders shared round-report-card primitive");
-    assert.ok(staleHtml.includes("data-coding-round-digest"), "renders round digest attribute");
-    assert.ok(staleHtml.includes("e8b410c"), "renders code revision badge on verified check");
-    assert.ok(staleHtml.includes("data-coding-rerun-checks=\"r-stale\""), "offers rerun-checks button on stale verification");
-    assert.ok(staleHtml.includes('data-coding-check-call="c1"'), "a later background call without a receipt is not the passed check");
-    assert.match(staleHtml, /结果已过期/);
-    assert.match(staleHtml, /改之前 pnpm test:unit → 成功，没有重跑/);
-    assert.match(staleHtml, /开始前已红/);
-
-    const unknownBlock = makeFakeBlock();
-    timeline.renderFooter(unknownBlock, {
-      ref: { run_id: "r-unknown" },
-      phase: "completed",
-      started_at: "2026-11-14T10:01:00.000Z",
-      ended_at: "2026-11-14T10:01:05.000Z",
-      activity: [
-        { call_id: "u1", name: "run-command", activity_kind: "command", target: "pnpm deploy:dry", state: "completed", output: "" },
-      ],
-    }, 1, true, false);
-    const unknownHtml = unknownBlock.lastElementChild!.innerHTML;
-    assert.ok(unknownHtml.includes("data-mw-state=\"verify\""), "unknown command end marks verify ring instead of done (BL-222)");
-    assert.ok(!unknownHtml.includes("data-tone=\"done\""), "round with unknown command receipt never claims done");
-    assert.match(unknownHtml, /结果未知/);
-    assert.ok(!unknownHtml.includes("data-coding-rerun-checks"));
-
-    const succeeded = { call_id: "passed", name: "run-command", activity_kind: "command" as const, target: "pnpm check", state: "completed", command_end: 0 };
-    const newer = { ...succeeded, call_id: "newer", name: "start-command", target: "pnpm test" };
-    const failed = { ...newer, call_id: "failed", command_end: 1 };
-    const changed = { call_id: "edited", name: "edit", activity_kind: "file-change" as const, target: "app.ts", state: "completed" };
-    for (const [activity, expected] of [
-      [[failed, changed], undefined],
-      [[succeeded, changed, failed], "passed"],
-      [[succeeded, newer, changed, failed], "newer"],
-      [[succeeded, changed, newer], undefined],
-      [[succeeded, { ...newer, target: "" }, changed], undefined],
-      [[succeeded, { ...newer, call_id: "passed" }, changed], undefined],
-    ] as const) {
-      const caseBlock = makeFakeBlock();
-      timeline.renderFooter(caseBlock, { ref: { run_id: "mixed" }, phase: "completed", activity: [...activity] }, 2, true, false);
-      const html = caseBlock.lastElementChild!.innerHTML;
-      if (expected) assert.ok(html.includes(`data-coding-check-call="${expected}"`));
-      else assert.ok(!html.includes("data-coding-rerun-checks"));
-    }
+    const reading = createRoundReading(codingTimelineWords(text));
+    assert.equal(reading.explainFailure({ error_code: "EFFECT_NOT_AUTHORIZED" })?.title, text("coding.failure.not-authorized"));
+    assert.equal(reading.explainFailure({ stop_category: "model-failed", model_failure: "rate_limited" })?.title, text("coding.failure.rate-limit"));
+    assert.equal(reading.explainFailure({}), null);
   });
 });
 

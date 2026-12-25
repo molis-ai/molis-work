@@ -40,14 +40,6 @@ const PAGES_BAR_STYLES = `
   @container plugin-stage (max-width: 340px) {
     .pages-stage-chrome .pages-create .tree-create { width: var(--control-h); padding: 0; > span { display: none; } }
   }
-  /* The frame runs the shared tooltip client, but its base sheet omits the shell's tooltip presentation. */
-  .craft-tip {
-    position: fixed; z-index: 50; left: var(--tip-x, 0); top: var(--tip-y, 0); pointer-events: none;
-    width: max-content; max-width: min(420px, calc(100vw - 12px)); overflow-wrap: anywhere;
-    padding: 4px 8px; border-radius: 6px; background: var(--tip-bg); color: var(--tip-ink);
-    font-size: 11px; line-height: 16px; font-weight: 500; box-shadow: var(--lift-1);
-    &:not([data-shown]) { visibility: hidden; }
-  }
   /* Use the input device for target size and the pane for how much fits beside the document. */
   @media (pointer: coarse) {
     .pages-stage-chrome { --control-h: 44px; }

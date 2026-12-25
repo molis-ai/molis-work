@@ -40,7 +40,8 @@ test("CUI-04/10/16: 15 sources, three Skills, 28 calls and two explanations stay
     Array.from(document.querySelectorAll('${replies}'),node=>node.textContent)]`), [1, true, false, "live", ["本周只统计了新用户。","两周的口径不同，不能计算整体增长。"]]);
   const text = () => evaluate<string>(`document.querySelector('${header}').innerText`);
   assert.match(await text(), /本周小结/, "the line says what is being done now");
-  assert.doesNotMatch(await text(), /\d|失败|未/, "and neither counts calls nor calls a read that missed a failure");
+  assert.match(await text(), /2 项没读到$/, "and, before the line is opened, that two reads came to nothing (CUI-10)");
+  assert.doesNotMatch((await text()).replace(/2 项没读到$/, ""), /\d|失败|未/, "it neither counts calls nor calls a read that missed a failure");
   await browser.setViewport(320, 850, true);
   await browser.command("Emulation.setTouchEmulationEnabled", { enabled: true }, browser.sessionId);
   await waitFor("innerWidth === 320 && matchMedia('(hover:none)').matches && !fold.open");

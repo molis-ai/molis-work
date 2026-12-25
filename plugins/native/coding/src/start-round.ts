@@ -1,11 +1,11 @@
 import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import { type CodingRound, saveRound, saveStart, readStart, withRound, readRound, roundTask } from "./rounds.js";
+import { type CodingRound, readRoundStand, saveRoundStand, saveRound, saveRoundCommits, saveStart, readStart, withRound, readRound, roundTask } from "./rounds.js";
 import { tellSessionChanged, nextUpdatedAt, type CodingSessionRecord } from "./store.js";
 import { sessionState } from "./projection.js";
 import { memoryLearningActions, type MemoryLearningOwnedSource } from "@molis-ai/molis-work-contracts/services/memory";
 import { ActionError, type ExactActionReference, defineErrorCodes, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginJobControl, PluginStartContext, PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { GIT_ACTIONS, gitAnswers } from "./git-actions.js";
+import { GIT_ACTIONS, gitAnswers, type GitCommitsRead } from "./git-actions.js";
 import { codingDraft } from "./drafts.js";
 import { projectFolders, codingActions, codingActionControl, codingJobWrite, type CodingBeforeWrite, skillSelection, mcpSources } from "./route-entry.js";
 import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, agentHostCapabilities as agent, type AgentRunView, type AgentSessionView, type AgentStartRequest, type AgentSubagentWorkspace, type AgentTextMaterial, type AgentRunRef, planTextMaterial, unreadMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -79,6 +79,7 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
       }
       await notices?.asks(view);
       if (!isTerminalOrReconcilingAgentPhase(view.phase)) continue;
+      if (round.receipted && await keepRoundCommits(a, codingJobWrite(control), workspaceId, run)) tellSessionChanged(context, sessionId);
       // Notification only: terminal does not mean every tool succeeded or that a file changed.
       // The activation-owned events client rejects publication after stop/revocation.
       try { context.services?.events?.publish({ event_type_id: CODING_RUN_UPDATED_EVENT, type_version: 1,
@@ -141,20 +142,30 @@ export async function chosenWorktree(a: CodingActivation, body: Record<string, u
   return tree;
 }
 
-/** What a round is about to test: the worktree's base, or the workspace's HEAD at the moment it starts (`CHO-11`). */
-async function roundCodeRevision(a: CodingActivation, beforeWrite: CodingBeforeWrite, workspaceId: string, tree: unknown): Promise<string | undefined> {
-  const base = (tree as { base_commit?: string } | undefined)?.base_commit;
-  if (base) return base;
-  if (!gitAnswers(a.context.services?.actions, GIT_ACTIONS.inspect)) return undefined;
+/**
+ * What the round's folder is at, or its worktree's branch, and with `since` the commits it gained after that one. Coding does without either
+ * where Git does not answer (not installed, not a repository, no permission): nothing a round does waits on it.
+ */
+async function folderCommits(a: CodingActivation, beforeWrite: CodingBeforeWrite, workspaceId: string, branch: string | undefined, since?: string): Promise<Extract<GitCommitsRead, { outcome: "commits" }> | undefined> {
+  if (!gitAnswers(a.context.services?.actions, GIT_ACTIONS.commits)) return undefined;
   try {
-    const git = await codingActions(a.context, beforeWrite).invoke(GIT_ACTIONS.inspect, { workspace_id: workspaceId, kind: "summary" });
-    return git.outcome === "summary" ? git.head_commit ?? undefined : undefined;
+    const git = await codingActions(a.context, beforeWrite).invoke(GIT_ACTIONS.commits, { workspace_id: workspaceId, kind: "commits", ...(branch ? { branch } : {}), ...(since ? { since } : {}) });
+    return git.outcome === "commits" ? git : undefined;
   } catch (error) {
-    // Reading HEAD for a round is optional metadata (`CHO-11`); if Coding lacks permission for Git, skip it without blocking the round.
     if ((error as { code?: unknown } | undefined)?.code === "actions.plugin_permission") return undefined;
     rethrowIfCancelledOrDenied(error);
     return undefined;
   }
+}
+
+/** Kept as the round ends, by the one who saw it end: later the folder may be anywhere. */
+async function keepRoundCommits(a: CodingActivation, beforeWrite: CodingBeforeWrite, workspaceId: string, run: AgentRunRef): Promise<boolean> {
+  // Asked of the branch the round began on: another one switched to meanwhile has commits of its own, which this round did not see come.
+  const storage = a.context.services?.storage, { commit: from, branch } = readRoundStand(storage, run) ?? {}, now = from && branch ? await folderCommits(a, beforeWrite, workspaceId, branch, from) : undefined;
+  if (!from || !now?.head_commit || !now.gained?.count) return false;
+  await beforeWrite(); beforeWrite.assert_current();
+  saveRoundCommits(storage!, run, { from, to: now.head_commit, ...now.gained });
+  return true;
 }
 
 /**
@@ -302,7 +313,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const chosenMcpSources = mcpSources(body.mcp_sources ?? []);
   // Read the repository HEAD revision before `knowledge.list`, so read-only Git inspection does not contend with background knowledge
   // organizing triggered by listing.
-  const codeRevision = await roundCodeRevision(a, beforeWrite, workspace.workspace_id, tree);
+  const stands = await folderCommits(a, beforeWrite, workspace.workspace_id, tree?.branch);
   // Validate the session's Goal and reask source before listing project knowledge.
   const goal = await resolveGoalContext(context, record.session_id, record.goal_id ?? null, beforeWrite);
   const text_materials: AgentTextMaterial[] = [];
@@ -361,7 +372,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     // A Runtime without letters between sessions has none to accept: the read comes back empty.
     await startDelegation(record, codingActions(context, beforeWrite), session.session_id).catch(() => undefined);
     await beforeWrite(); beforeWrite.assert_current();
-    if (codeRevision) context.services!.storage!.set(`code-revision:${record.session_id}:${run.ref.run_id}`, codeRevision);
+    if (stands?.head_commit) saveRoundStand(context.services!.storage!, run.ref, { commit: stands.head_commit, ...(stands.branch ? { branch: stands.branch } : {}) });
     pinCharacter?.();
     const direct = !plan && !reask && body.board_go_on === undefined && !continued_from && !body.resumes && body.repeat_run_id === undefined;
     const cleared_input_revision = direct && savedInput.draft === body.task

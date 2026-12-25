@@ -36,7 +36,7 @@ test("words sent stand in the conversation while the Host is still answering; re
   await waitFor("document.querySelector('[data-run] .coding-turn[data-kind=user]')?.textContent.includes('把登录有效期改成七天')");
   assert.deepEqual(await shown("把登录有效期改成七天"), ["in a round"], "the round's own record takes the words over; they are never shown twice");
   assert.equal(await page.evaluate(box), "再看一眼导出", "the answer to the first message leaves the next one alone");
-  await waitFor("document.querySelector('[data-run] .coding-run-card')");
+  await waitFor("document.querySelector('[data-run]:not([data-live])')");
 
   await evaluate("rounds.how='refuse'");
   await send();
@@ -76,7 +76,7 @@ test("a message on its way, or whose answer was lost, when the person turns to a
   assert.equal(await page.evaluate(box), "", "the words are in their round, not in the box again");
   assert.equal(await draft(other), "另一段对话的话", "and the other conversation keeps its own");
   // A request that only looks before sending, lost: nothing went out, so there is nothing to look for and the words can be sent.
-  await frame.waitFor("document.querySelector('[data-run] .coding-run-card')", 60_000);
+  await frame.waitFor("document.querySelector('[data-run]:not([data-live])')", 60_000);
   await frame.evaluate("cut='/scope-check'");
   await page.fill(CODING_BOX, "再看导出");
   await page.wait(`!document.querySelector('${CODING_SEND}').disabled`, { timeoutMs: 30_000 });
@@ -85,7 +85,7 @@ test("a message on its way, or whose answer was lost, when the person turns to a
   await page.wait(`!document.querySelector('${CODING_SEND}').disabled && ${box}==='再看导出'`, { timeoutMs: 30_000 });
   assert.equal(await frame.evaluate("asked"), 1);
   await page.evaluate(`document.querySelector('${CODING_SEND}').click()`);
-  await frame.waitFor("document.querySelectorAll('[data-run]').length===2 && document.querySelectorAll('[data-run] .coding-run-card').length===2", 60_000);
+  await frame.waitFor("document.querySelectorAll('[data-run]').length===2 && document.querySelectorAll('[data-run]:not([data-live])').length===2", 60_000);
   // Sent, its answer lost, and the person turns elsewhere without looking: coming back is the look.
   await frame.evaluate("lose=true");
   await page.fill(CODING_BOX, "最后看退出");
@@ -316,7 +316,7 @@ test("lost send that never reached the server preserves unsent words, attachment
   await page.wait(`${box} === '第一条带图消息' && ${pictures} === 1`, { timeoutMs: 30_000 });
   await page.wait(`!document.querySelector('${CODING_SEND}').disabled`, { timeoutMs: 30_000 });
   await page.evaluate(`document.querySelector('${CODING_SEND}').click()`);
-  await frame.waitFor("document.querySelectorAll('[data-run]').length === 1 && document.querySelectorAll('[data-run] .coding-run-card').length === 1", 60_000);
+  await frame.waitFor("document.querySelectorAll('[data-run]').length === 1 && document.querySelectorAll('[data-run]:not([data-live])').length === 1", 60_000);
   const firstRun = await frame.evaluate<{ task?: string; images?: unknown[] }>("window.sentRuns[0]");
   assert.equal(firstRun.task, "第一条带图消息");
   assert.equal(firstRun.images?.length, 1, "retained image attachment survives session switch and resends");
@@ -336,7 +336,7 @@ test("lost send that never reached the server preserves unsent words, attachment
   await page.wait(`${box} === '离场失败带图' && ${pictures} === 1 && !document.querySelector('${CODING_COMPOSER} [data-composer-status-action="check"]')`, { timeoutMs: 30_000 });
   await page.wait(`!document.querySelector('${CODING_SEND}').disabled`, { timeoutMs: 30_000 });
   await page.evaluate(`document.querySelector('${CODING_SEND}').click()`);
-  await frame.waitFor("document.querySelectorAll('[data-run]').length === 2 && document.querySelectorAll('[data-run] .coding-run-card').length === 2", 60_000);
+  await frame.waitFor("document.querySelectorAll('[data-run]').length === 2 && document.querySelectorAll('[data-run]:not([data-live])').length === 2", 60_000);
   const secondRun = await frame.evaluate<{ task?: string; images?: unknown[] }>("window.sentRuns[1]");
   assert.equal(secondRun.task, "离场失败带图");
   assert.equal(secondRun.images?.length, 1, "away-failed image attachment is auto-recovered and resends");
@@ -390,7 +390,7 @@ test("first-chunk data-streamed reveal, prep-fold toggle persistence, historical
   // CUI-03: the very first streamed chunk marks data-streamed while the round is running.
   await frame.waitFor("Boolean([...document.querySelectorAll('.coding-turn[data-kind=assistant][data-streamed]')].find(n => n.textContent.includes('第一段流式回复内容')))", 60_000);
   releaseStream();
-  await frame.waitFor("Boolean(document.querySelector('[data-run] .coding-run-card')) && !document.querySelector('.coding-turn[data-kind=assistant].is-writing')", 60_000);
+  await frame.waitFor("Boolean(document.querySelector('[data-run]:not([data-live])')) && !document.querySelector('.coding-turn[data-kind=assistant].is-writing')", 60_000);
   assert.match(await frame.evaluate<string>("[...document.querySelectorAll('.coding-turn[data-kind=assistant]')].map(n => n.textContent).join('\\n')"), /最终完整回复内容。/u);
 
   // Newly sent >300px user message stays unfolded while the user stays in this session.
@@ -399,32 +399,18 @@ test("first-chunk data-streamed reveal, prep-fold toggle persistence, historical
   assert.equal(freshState.fresh, true);
   assert.equal(freshState.folded, false, "newly sent message must never auto-fold");
 
-  // CUI-04: timeline tool rows carry data-mw-step and track focus via data-step-focus.
-  await frame.waitFor("Boolean(document.querySelector('.coding-activity .coding-tool[data-mw-step]'))", 30_000);
-  const stepFocus = await frame.evaluate<{ focused: boolean; blurred: boolean }>(`(()=>{
-    const group = document.querySelector('.coding-activity');
-    if (group) group.open = true;
-    const step = document.querySelector('.coding-tool[data-mw-step]');
-    const target = step?.querySelector('summary') ?? step;
-    target?.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
-    const focused = Boolean(step?.hasAttribute('data-step-focus'));
-    target?.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: document.body }));
-    const blurred = !step?.hasAttribute('data-step-focus');
-    return { focused, blurred };
-  })()`);
-  assert.deepEqual(stepFocus, { focused: true, blurred: true });
-
-  // CUI-06 (prep-fold): auto-open via toggle (as Chromium ⌘F does) persists across redraws.
-  await frame.waitFor("Boolean(document.querySelector('[data-coding-prep]'))", 30_000);
-  await frame.evaluate("(()=>{const p=document.querySelector('[data-coding-prep]');p.open=false;delete p.dataset.chosen;delete p.dataset.expectedOpen;})()");
-  await frame.evaluate("document.querySelector('[data-coding-prep]').open = true");
-  await frame.waitFor("document.querySelector('[data-coding-prep]')?.dataset.chosen === 'true'", 10_000);
+  // CUI-06: a line the person (or Chromium's own find) opened stays open across redraws, and across another conversation and back.
+  const process = "document.querySelector('[data-run] > [data-coding-process] details')";
+  await frame.waitFor(`Boolean(${process})`, 30_000);
+  assert.equal(await frame.evaluate(`${process}.open`), false, "folded once the answer is there");
+  await frame.evaluate(`${process}.open = true`);
   await page.evaluate("window.dispatchEvent(new Event('focus'))");
-  await frame.waitFor("document.querySelector('[data-coding-prep]')?.open === true && document.querySelector('[data-coding-prep]')?.dataset.chosen === 'true'", 10_000);
+  await frame.waitFor(`${process}?.open === true`, 10_000);
 
   // CUI-06 / D-41: switching away and returning turns the tall user message into a historical message that folds >300px with hidden="until-found" and expands on beforematch.
   await open(other);
   await open(id);
+  await frame.waitFor(`${process}?.open === true`, 30_000);
   await frame.waitFor("Boolean(document.querySelector('[data-run] .coding-turn[data-kind=user][data-folded] [data-fold-tail][hidden=\"until-found\"]')) && Boolean(document.querySelector('[data-coding-msg-more]'))", 30_000);
   await frame.evaluate("document.querySelector('[data-run] .coding-turn[data-kind=user] [data-fold-tail]').dispatchEvent(new Event('beforematch', { bubbles: true }))");
   await frame.waitFor("!document.querySelector('[data-run] .coding-turn[data-kind=user]').hasAttribute('data-folded') && !document.querySelector('[data-run] .coding-turn[data-kind=user] [data-fold-tail]').hasAttribute('hidden')", 10_000);
@@ -468,10 +454,10 @@ test("an in-flight send in session A leaves session B controls enabled and allow
   await page.fill(CODING_BOX, "会话 B 并发发送");
   await page.wait(`!document.querySelector('${CODING_SEND}').disabled`, { timeoutMs: 30_000 });
   await page.evaluate(`document.querySelector('${CODING_SEND}').click()`);
-  await frame.waitFor("document.querySelector('[data-run] .coding-turn[data-kind=user]')?.textContent.includes('会话 B 并发发送') && Boolean(document.querySelector('[data-run] .coding-run-card'))", 60_000);
+  await frame.waitFor("document.querySelector('[data-run] .coding-turn[data-kind=user]')?.textContent.includes('会话 B 并发发送') && Boolean(document.querySelector('[data-run]:not([data-live])'))", 60_000);
 
   // Release Session A's held request and verify Session A's round completes cleanly too.
   await frame.evaluate("window.goA()");
   await open(id);
-  await frame.waitFor("document.querySelector('[data-run] .coding-turn[data-kind=user]')?.textContent.includes('会话 A 正在发送') && Boolean(document.querySelector('[data-run] .coding-run-card'))", 60_000);
+  await frame.waitFor("document.querySelector('[data-run] .coding-turn[data-kind=user]')?.textContent.includes('会话 A 正在发送') && Boolean(document.querySelector('[data-run]:not([data-live])'))", 60_000);
 });

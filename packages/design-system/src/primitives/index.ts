@@ -312,7 +312,6 @@ export {
   renderMaterialIssueRow,
   renderMaterialsFunnel,
   renderMaterialsTrack,
-  renderRoundReportCard,
   renderScopeDeltaCard,
   renderTaskAttemptBudget,
   type MwBadgeTone,
@@ -323,26 +322,24 @@ export {
   type MwInlineRecoveryBlock,
   type MwMaterialIssueRowOptions,
   type MwMaterialsTrackOptions,
-  type MwRoundReportCardOptions,
-  type MwRoundReportCheck,
   type MwScopeDeltaCardOptions,
   type MwScopeDeltaItem,
   type MwTaskAttemptBudgetOptions,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-// 1 · Environment checklist & round materials list; 2 · Task card attempt & budget strip; 3 · Round report card & code revision badge.
+// 1 · Environment checklist & round materials list; 2 · Task card attempt & budget strip.
 export const RECOVERY_STAGE_PARTS_STYLES = `
-.mw-rec-list,.mw-attempt,.mw-report-card{border-radius:var(--r-card,12px);background:var(--paper);box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 6%,transparent),var(--shadow-soft);min-width:0}
+.mw-rec-list,.mw-attempt{border-radius:var(--r-card,12px);background:var(--paper);box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 6%,transparent),var(--shadow-soft);min-width:0}
 .mw-rec-list{overflow:hidden}
-.mw-rec-list__head,.mw-rec-row,.mw-rec-list__foot,.mw-attempt__line,.mw-attempt summary,.mw-attempt__acts,.mw-report-card__head{display:flex;align-items:center;min-width:0}
-.mw-attempt__past,.mw-report-card__chk{display:flex;align-items:flex-start;min-width:0}
-.mw-attempt__past>.mw-state-ring,.mw-report-card__chk>.mw-state-ring{flex:none;margin-top:calc((1lh - 1em - 2px)/2)}
-.mw-rec-list__head,.mw-rec-list__foot,.mw-attempt,.mw-report-card__head,.mw-report-card h3,.mw-rec-row__kv>span,.mw-rec-row__mrow>span{font-size:12px;color:var(--muted)}
-.mw-rec-list__head,.mw-rec-row__kv>b,.mw-rec-row__mrow>b,.mw-rec-list__foot>b,.mw-report-card h3{font-weight:var(--weight-control,500)}
+.mw-rec-list__head,.mw-rec-row,.mw-rec-list__foot,.mw-attempt__line,.mw-attempt summary,.mw-attempt__acts{display:flex;align-items:center;min-width:0}
+.mw-attempt__past{display:flex;align-items:flex-start;min-width:0}
+.mw-attempt__past>.mw-state-ring{flex:none;margin-top:calc((1lh - 1em - 2px)/2)}
+.mw-rec-list__head,.mw-rec-list__foot,.mw-attempt,.mw-rec-row__kv>span,.mw-rec-row__mrow>span{font-size:12px;color:var(--muted)}
+.mw-rec-list__head,.mw-rec-row__kv>b,.mw-rec-row__mrow>b,.mw-rec-list__foot>b{font-weight:var(--weight-control,500)}
 .mw-rec-list__head>.mw-rec-grow,.mw-rec-row__kv,.mw-rec-row__kv>span,.mw-rec-row__mrow,.mw-rec-row__mrow>span,.mw-rec-list__foot>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mw-rec-list__head>.mw-rec-grow,.mw-rec-row__kv,.mw-rec-row__mrow,.mw-attempt__line>.mw-rec-grow,.mw-report-card__head>.mw-rec-grow{flex:1;min-width:0}
-.mw-rec-row,.mw-rec-recovery,.mw-rec-list__foot,.mw-report-card>section{box-shadow:inset 0 1px 0 var(--line);min-width:0}
-.mw-attempt__why,.mw-attempt__past,.mw-report-card__chk>.mw-rec-grow{overflow-wrap:anywhere}
+.mw-rec-list__head>.mw-rec-grow,.mw-rec-row__kv,.mw-rec-row__mrow,.mw-attempt__line>.mw-rec-grow{flex:1;min-width:0}
+.mw-rec-row,.mw-rec-recovery,.mw-rec-list__foot{box-shadow:inset 0 1px 0 var(--line);min-width:0}
+.mw-attempt__why,.mw-attempt__past{overflow-wrap:anywhere}
 .mw-rec-list__head{gap:8px;min-height:40px;padding:0 12px 0 16px}
 .mw-rec-list__head>.mw-rec-grow,.mw-rec-row__mrow{display:flex;align-items:center;gap:8px}
 .mw-rec-row{gap:12px;min-height:40px;padding:4px 12px 4px 16px}
@@ -362,19 +359,7 @@ export const RECOVERY_STAGE_PARTS_STYLES = `
 .mw-attempt__why{line-height:1.5}
 .mw-attempt summary{min-height:32px;cursor:pointer}
 .mw-attempt__past{gap:6px;padding-top:4px}
-.mw-attempt__acts,.mw-report-card__acts{display:flex;flex-wrap:wrap;gap:8px}
-.mw-report-card{display:grid;gap:4px;padding:8px 16px 16px}
-.mw-report-card.is-accepted{box-shadow:0 0 0 1px color-mix(in srgb,var(--green) 40%,transparent),var(--shadow-soft)}
-.mw-report-card__head{flex-wrap:wrap;gap:8px;min-height:40px}
-.mw-report-card>section{display:grid;gap:2px;padding:8px 0 4px}
-.mw-report-card h3{margin:0 0 4px}
-.mw-report-card__chk{flex-wrap:wrap;gap:8px;padding:6px 0;line-height:20px;font-size:13px;color:var(--ink-soft)}
-.mw-report-card__chk>.mw-rec-grow{flex:1 1 12em;min-width:0}
-.mw-report-card__chk>.mw-btn{margin-block:-4px}
-.mw-report-card__chk.is-quiet{color:var(--muted)}
-.mw-report-card__ver{display:inline-flex;align-items:center;gap:4px;flex:none;font:500 11px/20px var(--font-mono);color:var(--muted);font-variant-numeric:tabular-nums}
-.mw-report-card__ver>svg{width:12px;height:12px}
-.mw-report-card__acts{padding-top:8px}
+.mw-attempt__acts{display:flex;flex-wrap:wrap;gap:8px}
 @media (max-width:760px){.mw-rec-row__kv>b{width:72px}}
 @media (prefers-reduced-motion:reduce){.mw-attempt__meter>i{transition:none}}
 `;

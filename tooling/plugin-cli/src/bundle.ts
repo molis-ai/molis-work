@@ -1,11 +1,11 @@
 import { readFile, realpath } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { Message, Plugin } from "esbuild";
+import type { Loader, Message, Plugin } from "esbuild";
 
-// How a plugin's source becomes the code of its package, for whoever packs it: the command line (`pack.ts`) and the Studio, which bundles
-// a copy of the draft it took itself. What may be imported (C-03), what a platform package resolves to and the compiler's settings are
+// How the source of a plugin that does not come with the product becomes the code of its package, for whoever packs it: the command line
+// (`pack.ts`) and the Studio, which bundles a copy of the draft it took itself. What may be imported (C-03), what a platform package resolves to and the compiler's settings are
 // decided here once, so that one source gives one package.
 
 /** The files a code package is made of: the entry as the project may already have it, else its source, and where each goes. */
@@ -22,7 +22,6 @@ export type BundledEntry = { readonly code: Uint8Array | null; readonly problems
 
 /** The packages every plugin may import. They are this installation's own, never ones a project brings along under the same name. */
 const PLATFORM_PACKAGES = ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-contracts"] as const;
-const here = dirname(fileURLToPath(import.meta.url));
 
 export function inside(root: string, path: string): boolean {
   const rel = relative(root, path);
@@ -40,13 +39,16 @@ export function importRefusal(rule: { draft: string; platforms: readonly string[
   return inside(rule.draft, rule.target) ? undefined : "import_outside_draft";
 }
 
-let platformRoots: Promise<{ name: string; root: string }[]> | undefined;
-/** The real directories of the platform packages, as this installation has them. */
-function platformPackageRoots(): Promise<{ name: string; root: string }[]> {
+/** One form of an export: a page is given a package's `browser` form where it has one. */
+interface PlatformExport { readonly import?: string; readonly browser?: string }
+interface PlatformPackage { readonly name: string; readonly root: string; readonly exports: Readonly<Record<string, PlatformExport>>; readonly pure: boolean }
+let platformRoots: Promise<PlatformPackage[]> | undefined;
+/** The platform packages as this installation has them: where each really is, and what it exports. */
+function platformPackages(): Promise<PlatformPackage[]> {
   platformRoots ??= Promise.all(PLATFORM_PACKAGES.map(async name => {
     for (let directory = dirname(fileURLToPath(import.meta.resolve(name))); ; directory = dirname(directory)) {
-      const found = await readFile(join(directory, "package.json"), "utf8").then(text => (JSON.parse(text) as { name?: string }).name === name, () => false);
-      if (found) return { name, root: await realpath(directory) };
+      const found = await readFile(join(directory, "package.json"), "utf8").then(text => JSON.parse(text) as { name?: string; exports: PlatformPackage["exports"]; sideEffects?: boolean }, () => null);
+      if (found?.name === name) return { name, root: await realpath(directory), exports: found.exports, pure: found.sideEffects === false };
       if (dirname(directory) === directory) throw new Error(`Platform package directory not found: ${name}`);
     }
   }));
@@ -59,21 +61,38 @@ function platformPackageRoots(): Promise<{ name: string; root: string }[]> {
 
 const refused = (code: BundleProblemCode, imported: string) => ({ errors: [{ text: "Import refused", detail: { code, imported } }] });
 
-/** Whatever esbuild resolves must pass `importRefusal`. Nothing else is read. */
-function containment(root: string, platforms: readonly string[]): Plugin {
+/**
+ * Whatever esbuild resolves must pass `importRefusal`. Nothing else is read. A platform package is resolved here, by its own export map,
+ * and never by esbuild, which would follow what a project says about packages (a Yarn PnP map). Its files are named after the package, not
+ * by where this installation has them, in the code as in what is said of it: the same source gives the same code anywhere.
+ */
+function containment(root: string, packages: readonly PlatformPackage[], target: "node" | "browser"): Plugin {
+  const platforms = packages.map(item => item.root), PLATFORM = "platform";
+  const named = (real: string) => packages.flatMap(({ name, root: at }) => inside(at, real) ? [`${name}/${relative(at, real).split(sep).join("/")}`] : [])[0];
+  const placed = (name: string) => packages.flatMap(item => name.startsWith(item.name + "/") ? [join(item.root, name.slice(item.name.length + 1))] : [])[0]!;
+  const found = (real: string, sideEffects?: boolean) => {
+    const name = named(real);
+    return name === undefined ? { path: real, sideEffects } : { path: name, namespace: PLATFORM, sideEffects };
+  };
   return { name: "molis-plugin-containment", setup(builder) {
+    builder.onLoad({ filter: /.*/, namespace: PLATFORM }, async args => {
+      const file = placed(args.path);
+      return { contents: await readFile(file), resolveDir: dirname(file), loader: (extname(file) === ".json" ? "json" : "js") satisfies Loader };
+    });
     builder.onResolve({ filter: /.*/ }, async args => {
       if (args.kind === "entry-point" || args.pluginData === "contained") return undefined;
-      if (PLATFORM_PACKAGES.some(name => args.path === name || args.path.startsWith(name + "/"))) {
-        // From here, and as the target asks for it: a page is given a package's `browser` form where it has one.
-        const found = await builder.resolve(args.path, { kind: args.kind, resolveDir: here, pluginData: "contained" });
-        const real = found.errors.length ? null : await realpath(found.path).catch(() => null);
-        return real && platforms.some(directory => inside(directory, real)) ? { path: real, sideEffects: found.sideEffects } : refused("platform_import_unresolved", args.path);
+      const owner = packages.find(({ name }) => args.path === name || args.path.startsWith(name + "/"));
+      if (owner) {
+        const key = `.${args.path.slice(owner.name.length)}`, offered = Object.hasOwn(owner.exports, key) ? owner.exports[key] : undefined;
+        const file = target === "browser" ? offered?.browser ?? offered?.import : offered?.import;
+        const real = file === undefined ? null : await realpath(join(owner.root, file)).catch(() => null);
+        return real && inside(owner.root, real) ? found(real, owner.pure ? false : undefined) : refused("platform_import_unresolved", args.path);
       }
       if (args.path.startsWith("@molis-ai/")) return refused("import_private_package", args.path);
       if (args.path.startsWith("node:")) return { path: args.path, external: true };
+      const importer = args.namespace === PLATFORM ? placed(args.importer) : args.importer;
       // A relative or absolute path out of the project names a file it may not have; say why rather than "could not resolve".
-      if ((args.path.startsWith(".") || isAbsolute(args.path)) && inside(root, args.importer) && !inside(root, resolve(args.resolveDir, args.path))) {
+      if ((args.path.startsWith(".") || isAbsolute(args.path)) && inside(root, importer) && !inside(root, resolve(args.resolveDir, args.path))) {
         return refused("import_outside_draft", args.path);
       }
       const resolved = await builder.resolve(args.path, { kind: args.kind, resolveDir: args.resolveDir, pluginData: "contained" });
@@ -81,10 +100,16 @@ function containment(root: string, platforms: readonly string[]): Plugin {
       // A builtin without the `node:` prefix (`fs`): esbuild marks it external on the node entry; it is not a file anywhere.
       if (resolved.external) return resolved;
       const real = await realpath(resolved.path).catch(() => resolved.path);
-      const code = importRefusal({ draft: root, platforms, importer: args.importer, target: real });
-      return code ? refused(code, args.path) : { ...resolved, path: real };
+      const code = importRefusal({ draft: root, platforms, importer, target: real });
+      return code ? refused(code, args.path) : { ...resolved, ...found(real, resolved.sideEffects) };
     });
   } };
+}
+
+/** What is wrong with a stylesheet as packed: plain CSS in UTF-8, or none at all. */
+export function stylesheetProblem(bytes: Uint8Array): "empty" | "encoding" | undefined {
+  if (!bytes.length) return "empty";
+  try { new TextDecoder("utf-8", { fatal: true }).decode(bytes); return undefined; } catch { return "encoding"; }
 }
 
 /**
@@ -93,14 +118,14 @@ function containment(root: string, platforms: readonly string[]): Plugin {
  * every parent directory and whatever `extends` names, so every plugin compiles with this fixed setting.
  */
 export async function bundlePluginEntry(directory: string, source: string, target: "node" | "browser"): Promise<BundledEntry> {
-  const root = await realpath(directory), entry = await realpath(join(root, source));
+  const root = await realpath(directory), entry = await realpath(join(root, source)).catch(() => null);
+  if (entry === null) return { code: null, warnings: [], problems: [{ code: "compile", text: "Plugin entry is not there: it links to nothing", file: source }] };
   if (!inside(root, entry)) return { code: null, warnings: [], problems: [{ code: "import_outside_draft", text: "Plugin entry resolves outside the project", file: source, imported: source }] };
-  const platforms = await platformPackageRoots();
+  const platforms = await platformPackages();
   const fileOf = (file: string): string | undefined => {
+    if (file.startsWith("platform:")) return file.slice("platform:".length);
     const absolute = resolve(root, file);
-    if (inside(root, absolute)) return relative(root, absolute);
-    const owner = platforms.find(item => inside(item.root, absolute));
-    return owner ? `${owner.name}/${relative(owner.root, absolute)}` : undefined;
+    return inside(root, absolute) ? relative(root, absolute) : undefined;
   };
   // The compiler names files by where they are. What it says goes to an author, a report and a model: relative to the project instead.
   const places = [[root, ""], ...platforms.map(item => [item.root, item.name])].sort(([a], [b]) => b!.length - a!.length) as [string, string][];
@@ -112,7 +137,7 @@ export async function bundlePluginEntry(directory: string, source: string, targe
   const { build } = await import("esbuild");
   try {
     const { outputFiles, warnings } = await build({ entryPoints: [entry], absWorkingDir: root, bundle: true, write: false, format: "esm",
-      platform: target, target: target === "node" ? "node24" : "es2022", logLevel: "silent", tsconfigRaw: "{}", plugins: [containment(root, platforms.map(item => item.root))] });
+      platform: target, target: target === "node" ? "node24" : "es2022", logLevel: "silent", tsconfigRaw: "{}", plugins: [containment(root, platforms, target)] });
     return { code: outputFiles[0]!.contents, problems: [], warnings: warnings.map(told) };
   } catch (error) {
     const { errors, warnings } = error as { errors?: Message[]; warnings?: Message[] };

@@ -13,7 +13,7 @@ import {
   parsePluginManifest, parsePluginPackageManifest, skillFromFolder, type ManifestAdvisory,
 } from "@molis-ai/molis-work-plugin-sdk";
 import type { TranslationIssue } from "@molis-ai/molis-work-translation-check";
-import { bundlePluginEntry, inside, PLUGIN_ENTRIES, type BundleProblem } from "./bundle.js";
+import { bundlePluginEntry, inside, PLUGIN_ENTRIES, stylesheetProblem, type BundleProblem } from "./bundle.js";
 
 // ── Shared path, file-reading, and UTF-8 helpers ──────────────────────────────────────────────────
 
@@ -22,9 +22,9 @@ const packageMiB = SKILL_LIMITS.packageBytes / (1024 * 1024);
 const MAX_SOURCE_BYTES = 64 * 1024 * 1024;
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
 
+const notUtf8 = (file: string, message: string) => pluginErrors.package_invalid(message, { key: "workbench.plugin-cli.error.utf-8", args: { file } });
 function decodeUtf8(bytes: Uint8Array, file: string, message: string): string {
-  try { return utf8Decoder.decode(bytes); }
-  catch { throw pluginErrors.package_invalid(message, { key: "workbench.plugin-cli.error.utf-8", args: { file } }); }
+  try { return utf8Decoder.decode(bytes); } catch { throw notUtf8(file, message); }
 }
 
 const symlinkError = (file: string) =>
@@ -249,8 +249,9 @@ export async function preparePluginProject(directory: string, mode: "pack" | "in
     const style = await readFileOrNull(read, PLUGIN_PACKAGE_FILES.style);
     if (style !== null) {
       const stylePath = PLUGIN_PACKAGE_FILES.style;
-      if (!style.length) throw pluginErrors.package_invalid("Plugin stylesheet is empty", { key: "workbench.plugin-cli.error.empty-file", args: { file: stylePath } });
-      decodeUtf8(style, stylePath, "Plugin stylesheet is not UTF-8");
+      const problem = stylesheetProblem(style);
+      if (problem === "empty") throw pluginErrors.package_invalid("Plugin stylesheet is empty", { key: "workbench.plugin-cli.error.empty-file", args: { file: stylePath } });
+      if (problem === "encoding") throw notUtf8(stylePath, "Plugin stylesheet is not UTF-8");
       files.push({ path: stylePath, content_base64: style.toString("base64") });
     }
   }

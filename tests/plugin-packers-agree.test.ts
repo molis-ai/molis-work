@@ -1,12 +1,13 @@
 import "./fixtures/host-provisions-source.js";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { packageManifest } from "./fixtures/code-package.js";
 import { bundlePluginProject } from "@molis-ai/molis-work-plugin-cli";
+import { bundlePluginEntry } from "@molis-ai/molis-work-plugin-cli/bundle";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import { PLUGIN_STUDIO_HOME_TABLES, StudioDrafts } from "@molis-ai/molis-work-plugin-studio";
 
@@ -71,6 +72,37 @@ test("one source gives one package: the stylesheet, the words and the bodies it 
   assert.deepEqual([...studio.keys()].sort(), [...cli.keys()].sort());
   assert.deepEqual([...cli.keys()].sort(), ["client.css", "client.mjs", "index.mjs", "manifest.json"]);
   for (const path of ["client.css", "client.mjs", "index.mjs"]) assert.equal(studio.get(path), cli.get(path), path);
+});
+
+test("what a project says about packages does not change where the platform's come from (C-03)", { timeout: 90_000 }, async t => {
+  // A Yarn PnP map, which esbuild follows from the folder it works in: here it points at the insides of the installed SDK, for the project
+  // and for the packer itself.
+  const SDK = "@molis-ai/molis-work-plugin-sdk", repository = fileURLToPath(new URL("..", import.meta.url));
+  const map = (up: string, folder: string) => JSON.stringify({ __info: [], dependencyTreeRoots: [], enableTopLevelFallback: true, ignorePatternData: null, fallbackExclusionList: [], fallbackPool: [[SDK, "inside"]],
+    packageRegistryData: [[null, [[null, { packageLocation: "./", packageDependencies: [[SDK, "inside"]], linkType: "SOFT" }]]],
+      ["packer", [["1", { packageLocation: `${up}/tooling/plugin-cli/`, packageDependencies: [[SDK, "inside"]], linkType: "SOFT" }]]],
+      [SDK, [["inside", { packageLocation: `${up}/packages/plugin-sdk/${folder}`, packageDependencies: [], linkType: "HARD" }]]]] });
+  for (const [folder, file] of [["dist/", "ui/html.js"], ["src/", "ui/html.ts"]] as const) {
+    const root = await mkdtemp(join(tmpdir(), "molis-work-pnp-"));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    await writeFile(join(root, "index.mjs"), `import { escapeHtml } from "${SDK}/${file}";\nexport default escapeHtml;\n`);
+    await writeFile(join(root, ".pnp.data.json"), map(relative(await realpath(root), repository), folder));
+    const { code, problems } = await bundlePluginEntry(root, "index.mjs", "node");
+    assert.deepEqual([code, problems.map(problem => problem.code)], [null, ["platform_import_unresolved"]], `${folder}${file}`);
+  }
+});
+
+test("the code of a package does not say where it was packed", { timeout: 90_000 }, async t => {
+  const codes = await Promise.all(["a", "much/further/down"].map(async folder => {
+    const top = await mkdtemp(join(tmpdir(), "molis-work-place-")), root = join(top, folder);
+    t.after(() => rm(top, { recursive: true, force: true }));
+    await mkdir(join(root, "src"), { recursive: true });
+    await writeFile(join(root, "src/own.ts"), "export const own: string = \"own\";\n");
+    await writeFile(join(root, "src/index.ts"), "import { escapeHtml } from \"@molis-ai/molis-work-plugin-sdk/ui\";\nimport { own } from \"./own.js\";\nexport default escapeHtml(own);\n");
+    return Buffer.from((await bundlePluginEntry(root, "src/index.ts", "node")).code!).toString("utf8");
+  }));
+  assert.equal(codes[0], codes[1]);
+  assert.ok(!codes[0]!.includes(fileURLToPath(new URL("..", import.meta.url)).replace(/^\//u, "")), "nor by whom");
 });
 
 test("the SDK's rich text and visible text load nothing an author has not installed", async () => {

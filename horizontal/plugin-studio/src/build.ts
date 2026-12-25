@@ -6,7 +6,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OwnedTextRef, TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
-import { bundlePluginEntry, inside, PLUGIN_ENTRIES, type BundleProblem, type BundleProblemCode } from "@molis-ai/molis-work-plugin-cli/bundle";
+import { bundlePluginEntry, inside, PLUGIN_ENTRIES, stylesheetProblem, type BundleProblem, type BundleProblemCode } from "@molis-ai/molis-work-plugin-cli/bundle";
 import { manifestAdvisories, manifestSvgIconPaths, parseJson, parsePluginManifest, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginLocaleFilePaths, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 
@@ -68,7 +68,7 @@ export interface StudioBuildInput {
 
 /** Stable reasons a build message gives; callers and tests branch on these, never on the words. */
 export type StudioBuildCode =
-  | BundleProblemCode | "entry_missing" | "manifest_missing" | "package_scripts_not_run" | "package_json_invalid" | "tsconfig_ignored" | "path_escape" | "draft_changed" | "draft_unreadable" | "interface_text";
+  | BundleProblemCode | "entry_missing" | "manifest_missing" | "package_scripts_not_run" | "package_json_invalid" | "tsconfig_ignored" | "entry_shadowed" | "stylesheet_invalid" | "path_escape" | "draft_changed" | "draft_unreadable" | "interface_text";
 
 /** `file` is relative to the draft (or `<platform package>/…` for a platform package's file); no message carries an absolute path. */
 export interface StudioBuildMessage { code: StudioBuildCode; file?: string; line?: number; text: string; message?: OwnedTextRef; /** What exactly is wrong, in English, for whoever writes the plugin. */ detail?: string }
@@ -280,10 +280,10 @@ async function contentVersion(out: string, outputs: readonly string[]): Promise<
   return hash.digest("hex").slice(0, 16);
 }
 
-/** The first of these the draft has, a link among them included: what a link leads to is judged where it is read. */
-async function firstFile(root: string, candidates: readonly string[]): Promise<string | undefined> {
-  for (const candidate of candidates) if (await lstat(join(root, candidate)).catch(() => null)) return candidate;
-  return undefined;
+/** Which of these the draft has, links among them included: what a link leads to is judged where it is read. */
+async function present(root: string, candidates: readonly string[]): Promise<string[]> {
+  const there = await Promise.all(candidates.map(candidate => lstat(join(root, candidate)).catch(() => null)));
+  return candidates.filter((_, index) => there[index]);
 }
 
 /** What the person reads for a refused import or a compile error; what the compiler said goes along for whoever writes the plugin. */
@@ -307,11 +307,12 @@ async function bundle(root: string, out: string, signal?: AbortSignal): Promise<
   const result: StudioBuildResult = { ok: true, outputs: [], version: "", errors: [], warnings: [...notes, ...ignored] };
   for (const { output, sources, target } of PLUGIN_ENTRIES) {
     signal?.throwIfAborted();
-    const source = await firstFile(root, sources);
+    const [source, ...shadowed] = await present(root, sources);
     if (!source) {
       if (output === PLUGIN_PACKAGE_FILES.entry) result.errors.push({ code: "entry_missing", file: sources.at(-1)!, text_key: "workbench.plugin-studio.error.entry-missing" });
       continue;
     }
+    for (const file of shadowed) result.warnings.push({ code: "entry_shadowed", file, text: `Not built: ${source} is there too and is taken first. Keep one of them.` });
     const { code, problems, warnings } = await bundlePluginEntry(root, source, target);
     result.errors.push(...problems.map(buildFailure));
     result.warnings.push(...warnings.map(({ code: kind, text, file, line }) => ({ code: kind, text, ...(file === undefined ? {} : { file }), ...(line === undefined ? {} : { line }) })));
@@ -324,6 +325,8 @@ async function bundle(root: string, out: string, signal?: AbortSignal): Promise<
       if (file === "manifest.json") result.errors.push({ code: "manifest_missing", file, text_key: "workbench.plugin-studio.error.description-missing" });
       continue;
     }
+    const style = file === PLUGIN_PACKAGE_FILES.style ? stylesheetProblem(await readFile(join(root, file))) : undefined;
+    if (style) { result.errors.push({ code: "stylesheet_invalid", file, text_key: style === "empty" ? "workbench.plugin-cli.error.empty-file" : "workbench.plugin-cli.error.utf-8", text_args: { file } }); continue; }
     await mkdir(dirname(join(out, file)), { recursive: true });
     await copyFile(join(root, file), join(out, file));
     result.outputs.push(file);

@@ -358,6 +358,9 @@ export class PluginHostExecutor implements PluginExecutor {
     return this.running(installId).goOn(continuation, control);
   }
 
+  /** What the platform answers in a running installation's name (`HostSession.answers`). */
+  answers(installId: string) { return this.running(installId).answers(); }
+
   private running(installId: string): HostSession {
     const session = this.sessions.get(installId)?.session;
     if (!session) throw new ActionError("actions.plugin_unavailable", "Plugin is not running", { text_key: "common.error.plugin-unavailable" });

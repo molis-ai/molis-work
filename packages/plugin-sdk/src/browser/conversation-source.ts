@@ -1,0 +1,122 @@
+import type { UiPageActions, UiRunFollower } from "@molis-ai/molis-work-contracts/platform/ui";
+import { agentRoundMessages, isTerminalAgentPhase, type AgentRunRef, type AgentRunView, type AgentSessionView, type AgentSubagentCommand, type AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { heldForPerson, openWaits, queuedByPerson, type AgentCollaborationSessionView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
+import type { MwSubtaskDetail } from "../ui/boards.js";
+import { type AgentSubtaskRead, type AgentSubtaskSourcePorts, createAgentSubtaskSource } from "./subtask-state.js";
+
+/** The platform's actions a page calls for it, as the plugin. Their contracts with every schema stay out of a page's own code. */
+export const CONVERSATION_CALLS = { session: "agent.session.read", round: "agent.run.read", control: "agent.run.control", send: "agent.inputs.send", waits: "agent.collaboration.read", wait: "agent.collaboration.control" } as const;
+
+export interface AgentConversationSourcePorts extends Pick<AgentSubtaskSourcePorts, "drafts" | "labels" | "text" | "action"> {
+  /** The page's own client and followers, as its host gives them. */
+  readonly host: Pick<UiPageActions, "invokeAction"> & { readonly runs: UiRunFollower };
+  /**
+   * Starts a round in the person's own words, through a route of the plugin's that carries them as `original_input`, so the platform knows them
+   * for the person's; answers once it is accepted. `latest`: null for the first round of a conversation. A page that leaves this out shows its
+   * conversations, answers and stops them, and adds to a round that is on.
+   */
+  start?(session_id: string, input: { readonly request_id: string; readonly text: string }, latest: AgentRunView | null, signal: AbortSignal): Promise<void>;
+  /** What the page shows of a round beside its words: its questions, its approvals. */
+  details?(session_id: string, round: AgentRunView): MwSubtaskDetail[];
+}
+
+/** What is known of a conversation on show: its rounds that ended never change, and the one that is on is followed. */
+interface Shown { readonly invalidate: () => void; readonly ended: Map<string, AgentRunView>; session?: AgentSessionView; live?: AgentRunView; following?: { readonly run_id: string; stop(): void } }
+
+/**
+ * One of a plugin's own conversations, for `createSubtaskConversation`: read, followed and controlled through the page's own client, with nothing
+ * written by the plugin. A target is the conversation's session id, as `agent.sessions.list` names it.
+ */
+export function createAgentConversationSource({ host, start, details, ...ports }: AgentConversationSourcePorts) {
+  const shown = new Map<string, Shown>(), session = (session_id: string) => ({ runtime_id: "prologue", session_id });
+  const invoke = <Output>(call: keyof typeof CONVERSATION_CALLS, input: unknown) => host.invokeAction<Output>({ capability_id: CONVERSATION_CALLS[call] }, input);
+  /** What the platform refused did not happen, and why is said; an answer that was lost says neither. */
+  const refusable = async (done: () => Promise<AgentSubagentRequestResult>): Promise<AgentSubagentRequestResult> => {
+    try { return await done(); } catch (error) {
+      const { status, message } = (error ?? {}) as { status?: unknown; message?: unknown };
+      if (typeof status !== "number" || status < 400 || status >= 500) throw error;
+      return { state: "not-applied", reason: typeof message === "string" && message ? message : ports.text("action-failed") };
+    }
+  };
+  /** The rounds, oldest first. While one is on it comes from the stream, and nothing is asked again for each word of it. */
+  const rounds = async (id: string): Promise<{ session: AgentSessionView; rounds: AgentRunView[] }> => {
+    const at = shown.get(id), known = at?.live && at.session, view = known || await invoke<AgentSessionView>("session", [session(id)]), ended = at?.ended ?? new Map<string, AgentRunView>();
+    const read = await Promise.all(view.runs.map(async run => {
+      const latest = run.run_id === view.latest_run?.ref.run_id;
+      if (latest) return at?.live ?? view.latest_run!;
+      const round = ended.get(run.run_id) ?? await invoke<AgentRunView>("round", [session(id), run]);
+      ended.set(run.run_id, round);
+      return round;
+    }));
+    const latest = read.at(-1);
+    if (at) {
+      at.session = view;
+      if (latest && !isTerminalAgentPhase(latest.phase)) { if (at.following?.run_id !== latest.ref.run_id) follow(id, at, latest.ref); }
+      else at.following?.stop();
+    }
+    return { session: view, rounds: read };
+  };
+  function follow(id: string, at: Shown, run: AgentRunRef): void {
+    at.following?.stop();
+    const leave = host.runs.follow(session(id), run, view => { at.live = view; at.invalidate(); }, () => { stop(); at.invalidate(); });
+    const stop = () => { leave(); delete at.live; if (at.following?.run_id === run.run_id) delete at.following; };
+    at.following = { run_id: run.run_id, stop };
+  }
+  const applied = (run: AgentRunRef): AgentSubagentRequestResult => ({ state: "applied", run });
+  /** What it waits for after its last round, or is held at. A round the person queued there is theirs. */
+  const waits = async (id: string) => openWaits((await invoke<{ sessions: AgentCollaborationSessionView[] }>("waits", session(id))).sessions[0]).filter(({ wait }) => !queuedByPerson(wait));
+  return createAgentSubtaskSource({ ...ports,
+    async subscribe(id, invalidate, signal) {
+      const at: Shown = { invalidate, ended: shown.get(id)?.ended ?? new Map() }, close = () => { at.following?.stop(); if (shown.get(id) === at) shown.delete(id); };
+      shown.get(id)?.following?.stop();
+      shown.set(id, at);
+      signal.addEventListener("abort", close, { once: true });
+      return close;
+    },
+    async read(id): Promise<AgentSubtaskRead> {
+      const { session: view, rounds: all } = await rounds(id), latest = all.at(-1), on = latest !== undefined && !isTerminalAgentPhase(latest.phase), more = latest && details?.(id, latest);
+      const open = latest && !on ? await waits(id) : [];
+      // An answer that was kept and that nobody had taken up: the page closed in between, or the platform refused it then.
+      const kept = view.queued_inputs?.find(({ key, left_by }) => latest && left_by?.run_id === latest.ref.run_id && !left_by.applied && key?.startsWith("answer."));
+      return { conversation: { child: { role_id: latest?.frozen.role_id ?? "", role_name: view.title, ...(latest ? { child_run: latest.ref, activity: latest.activity } : {}) }, messages: agentRoundMessages(all),
+        phase: latest?.phase ?? "starting", ...(latest ? {} : { fresh: true as const }), ...(open.length ? { wait: { held: open.some(heldForPerson) } } : {}), ...(kept ? { queued_answer: { pending_id: kept.key!.slice("answer.".length), pending_revision: 1 } } : {}), ...(on || start && !view.recovery ? {} : { input_unavailable: view.recovery?.reason ?? ports.text("unavailable") }) }, ...(more?.length ? { details: more } : {}) };
+    },
+    command: (id, command: AgentSubagentCommand, signal) => refusable(async () => {
+      const at = session(id);
+      if (command.kind === "continue") {
+        if (!start) return { state: "not-applied", reason: ports.text("unavailable") };
+        await start(id, command, (await rounds(id)).rounds.at(-1) ?? null, signal);
+        // The first round has none before it.
+        return applied(command.child_run ?? { session_id: id, run_id: "" });
+      }
+      if (command.kind === "send") {
+        const { input_id } = await invoke<{ input_id: string }>("send", { ...at, run_id: command.child_run.run_id, text: command.text, key: command.request_id, require_running: true });
+        return { ...applied(command.child_run), input_id } as AgentSubagentRequestResult;
+      }
+      if (command.kind === "stop") {
+        const latest = (await rounds(id)).rounds.at(-1);
+        // The round that is on; between rounds, all it waits for, so it goes on by itself no more.
+        if (latest && !isTerminalAgentPhase(latest.phase)) await invoke("control", [at, command.child_run, { kind: "stop" }]);
+        else for (const { wait: { wait_id } } of await waits(id)) await invoke("wait", { runtime_id: at.runtime_id, kind: "cancel-wait", wait_id });
+        return applied(command.child_run);
+      }
+      if (command.kind === "answer") {
+        const { request_id: _request, child_run, ...answer } = command;
+        await invoke("control", [at, child_run, answer]);
+        // A question kept over a restart has no round left to take the answer: the next one does.
+        const queued = queuedAnswerFor((await invoke<AgentSessionView>("session", [at])).queued_inputs, child_run.run_id, answer.pending_id);
+        return { ...applied(child_run), answer_delivery: queued ? "queued" : "delivered" } as AgentSubagentRequestResult;
+      }
+      if (command.kind !== "resume-answer") return { state: "not-applied", reason: ports.text("unavailable") };
+      // The platform takes it up, as the round that asked was started: a page begins no round but the person's own.
+      await invoke("control", [at, command.child_run, { kind: "take-up", pending_id: command.pending_id }]);
+      return applied(command.child_run);
+    }),
+    /** A request whose answer was lost: what it was to bring is in the conversation, or it did not arrive. */
+    async check(id, request) {
+      const all = (await rounds(id)).rounds, found = all.find(round => round.original_input?.ref.input_id === request || round.turns.some(turn => turn.steer?.key === request));
+      return found ? applied(found.ref) : { state: "unknown" };
+    },
+  });
+}

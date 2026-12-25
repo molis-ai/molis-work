@@ -11,13 +11,13 @@ export type ScheduleListRequest = InferActionInput<typeof listInput>;
 
 /** When something runs: once `at` a moment, or by the platform's repeat rule. */
 export const timing = {
-  at: { type: "string", format: "date-time", description: `Run once at this future time. Use ${OFFSET_TIMESTAMP_FORMAT} with the offset for that moment.` },
-  repeat: { ...recurrenceTimingSchema, description: "Run repeatedly by this rule. time_zone null follows the clock of the computer it runs on." },
+  at: { type: "string", format: "date-time", title: "When", title_text: { key: "schedule.detail.when" }, description: `Run once at this future time. Use ${OFFSET_TIMESTAMP_FORMAT} with the offset for that moment.` },
+  repeat: { ...recurrenceTimingSchema, title: "Repeats", title_text: { key: "schedule.form.repeat" }, description: "Run repeatedly by this rule. time_zone null follows the clock of the computer it runs on." },
 } as const;
 const subject = { ...listInput.properties.subject, description: "An object the task is about, such as a risk. The reference does not grant read access." } as const;
 export const taskFields = {
   title: { type: "string", minLength: 1, pattern: "\\S", description: "What the person calls it." },
-  instructions: { type: "string", minLength: 1, pattern: "\\S", description: "What the person wants done, in their own words. The Assistant gets it unchanged." },
+  instructions: { type: "string", minLength: 1, pattern: "\\S", title: "What to do then", title_text: { key: "schedule.form.instructions" }, description: "What the person wants done, in their own words. The Assistant gets it unchanged." },
   ...timing, subject,
 } as const;
 export const createTaskInput = object(taskFields, ["title", "instructions"]);

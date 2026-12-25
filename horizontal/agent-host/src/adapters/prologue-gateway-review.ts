@@ -147,7 +147,7 @@ export function actionToolReview(view: ActionView, tool: string, sent: unknown, 
     ...delivery ? [
       reviewField("site", { value: [delivery.method + " " + delivery.url, ...Object.entries(delivery.headers ?? {}).map(([key, value]) => key + ": " + value)].join("\n"), format: "exact" }),
       reviewField("content", { value: typeof delivery.content === "string" ? delivery.content : JSON.stringify(delivery.content, null, 2), format: "exact" }),
-    ] : inputFields(view.action.input_schema, sent, providerTextOwner(view.provider)),
+    ] : inputFields(view.action.input_schema, sent, owner),
     reviewField("exact-arguments", { value: JSON.stringify(sent, null, 2), format: "exact" }),
     reviewField("capability", { value: `${view.action.description} (${view.capability_id}, ${view.provider.provider_id})`, format: "exact" }),
   ] } satisfies AgentToolOperationReviewDocument;

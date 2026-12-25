@@ -179,7 +179,9 @@ const cleanText = (value: unknown): string => typeof value === "string" ? value.
 export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly TodoOrganizeMaterial[], existing: ReadonlyMap<string, TodoItem>, today: string = localDate()): TodoOrganizeParse {
   const candidates: TodoCandidateDraft[] = [];
   // Every candidate, piece of evidence and note the model gave is kept: none is silently dropped for count (113-6 ③ C13).
-  const refs = new Set<string>();
+  const names = reply.candidates.map((value, position) => value.ref?.trim() || `c${position + 1}`);
+  // Two of one name are still two things to do; only what waits on that name can no longer say on which of them.
+  const shared = new Set(names.filter((name, position) => names.indexOf(name) !== position));
   for (const [position, value] of reply.candidates.entries()) {
     const { kind } = value;
     const title = cleanText(value.title);
@@ -238,12 +240,13 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
     const ownerStated = owner?.stated === true;
     // The model only marks the owner as unstated; the note is said here, once, in place of the model writing its own.
     if (!ownerStated) uncertain.push(todoNote("todo.organize.owner-unstated"));
-    const waiting = kind === "waiting" ? { who: value.waiting ? cleanText(value.waiting.who) : ownerWho, what: value.waiting ? cleanText(value.waiting.what) : title,
+    const asked = value.waiting?.who !== undefined || value.waiting?.what !== undefined ? value.waiting : null;
+    const waiting = kind === "waiting" ? { who: asked ? cleanText(asked.who) : ownerWho, what: asked ? cleanText(asked.what) : title,
       ...askedIn(evidence, materials, value.waiting?.address?.trim() ?? "", today) } : null;
     let existingLink: TodoCandidateDraft["existing"] = null;
     const match = value.existing;
-    const item = match ? existing.get(match.id) : undefined;
-    if (match && item) {
+    const item = match?.id === undefined ? undefined : existing.get(match.id);
+    if (match?.relation && item) {
       const changes: Record<string, string | null> = {};
       const protectedFields: { field: (typeof CHANGE_FIELDS)[number]; value: string | null }[] = [];
       for (const field of CHANGE_FIELDS) {
@@ -264,14 +267,12 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
       if (closed && relation !== "maybe_done") relation = Object.keys(changes).length ? "reopen" : "same";
       existingLink = { item_id: item.id, title: item.title, relation, changes, protected: protectedFields, reason: cleanText(match.reason) };
     }
-    const ref = value.ref?.trim() || `c${position + 1}`;
-    if (refs.has(ref)) continue;
-    refs.add(ref);
+    const ref = shared.has(names[position]!) ? `${names[position]}#${position + 1}` : names[position]!;
     candidates.push({
       ref, kind, title, why: cleanText(value.why), owner: { value: ownerWho, stated: ownerStated },
       due_date: dueDate, due_time: dueDate ? dueTime : null, due_phrase: phrase,
       suggested_date: suggested, topic: cleanText(value.topic) || null,
-      waiting, evidence, uncertain, depends_on: (value.depends_on ?? []).map(entry => entry.trim()).filter(Boolean),
+      waiting, evidence, uncertain, depends_on: (value.depends_on ?? []).map(entry => entry.trim()).filter(entry => entry && !shared.has(entry)),
       existing: existingLink,
       ...(unverified ? { unverified: true } : {}),
     });

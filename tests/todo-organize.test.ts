@@ -463,6 +463,17 @@ test("B2 T3 (Q4): when one part's replies stay unusable or its model call fails,
   assert.equal((await down.me.invoke(organize.list, {})).items.length, 0);
 });
 
+test("125-5 one part of an answer that does not fit costs that part only: a number written as text, an empty wait, and two candidates under one ref", async t => {
+  const f = fixture(t, () => JSON.stringify({ reference_only: [], candidates: [
+    { ref: "1", kind: "request", title: "发送新版方案", owner: { who: "你", stated: true }, due: { date: "2026-10-02", time: "", phrase: "周五前", when: { kind: "weekday", weekday: "5", offset: "", day: null } }, existing: {}, evidence: [{ material: 1, excerpt: "请周五前发新版方案" }] },
+    { ref: "1", kind: "waiting", title: "等待小李确认预算", owner: { who: "小李", stated: true }, waiting: {}, due: {}, evidence: [{ material: 1, excerpt: "预算等小李确认" }] },
+    { ref: "c3", kind: "suggestion", title: "催小李", depends_on: ["1"], evidence: [{ material: 1, excerpt: "预算等小李确认" }] },
+  ] }));
+  const { batch } = await f.me.invoke(organize.extract, { materials: [{ title: "张总来信", text: "请周五前发新版方案，预算等小李确认。", received_at: "2026-09-30T09:00:00+08:00" }] });
+  assert.deepEqual([batch.raw_replies ?? [], batch.candidates.map(one => [one.title, one.waiting?.who ?? null, one.due_date, one.depends_on])],
+    [[], [["发送新版方案", null, "2026-10-02", []], ["等待小李确认预算", "小李", null, []], ["催小李", null, null, []]]], "nothing says which of the two the third waits for");
+});
+
 test("one long material keeps the candidates from its successful part when the next call fails", async t => {
   let calls = 0;
   const f = fixture(t, () => {

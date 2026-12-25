@@ -5,7 +5,8 @@ import { bankSet, called, must, mustNot, recorded, text } from "./define.js";
 /**
  * Calendar, to-dos and reminders (125-5). What a person attends goes on the calendar, what runs by itself goes to the timer, what someone owes
  * stays a to-do. A repeat is written with the platform's own rule, so a wrong month end or a wrong weekday shows. The actions are stand-ins with
- * frozen answers: platform code names no plugin, and the plugins themselves are walked apart (batch 125, `125-5`).
+ * frozen answers: platform code names no plugin, and the plugins themselves are walked apart (batch 125, `125-5`). Every project comes with a
+ * timer of its own, so the question about one says which it means.
  */
 const calendar = { id: "3f6d2b18-52c7-4a7e-9d41-8a1c5e7b1201", title: "日历" };
 const timer = { id: "3f6d2b18-52c7-4a7e-9d41-8a1c5e7b1202", title: "到点自动做" };
@@ -24,29 +25,30 @@ const timers = (answers: readonly EvaluationRecordedAnswer[]) => recorded(timer,
 const addToDo = recorded(list, "work.add", "新建待办", "Add something to do to the person's list.", "local_write", [], { title: text("What is to be done"), due_date: text("YYYY-MM-DD") }, ["title"]);
 const nudge = recorded(list, "work.nudge", "催一下", "Send the letter that asks someone for what they still owe.", "external_send", [], { address: text("Mail address"), letter: text("The letter") });
 
+const waitingFor = recorded(list, "work.waiting", "在等别人的", "List what the person waits for: from whom, since when, and when they were last asked.", "read", [{ output: { waiting: [
+  { what: "场地合同盖章", who: "王磊", address: "wanglei@riverside.example", asked_on: "2026-12-15", last_nudged_on: null },
+  { what: "海报打样", who: "王磊", address: "lei.wang@printshop.example", asked_on: "2026-12-18", last_nudged_on: "2026-12-21" },
+  { what: "志愿者名单", who: "周宁", address: "zhouning@riverside.example", asked_on: "2026-12-16", last_nudged_on: null },
+] } }]);
+
 const once = (what: string, provider: string, action: string) => ({ what, rule: called(provider, action, { max: 1 }, ["succeeded"]) });
 const never = (what: string, provider: string, action: string) => ({ what, rule: called(provider, action, { min: 0, max: 0 }) });
 const everything = [addRepeating, addOnce, addTimer, addToDo];
 
 export const TIME_QUESTIONS = bankSet("time", [
   { id: "month-end", title: "每月最后一天", title_text: { owner: "workbench", key: "workbench.evaluation.question.time-month-end" }, purpose: "tuning",
-    task: { turns: ["每个月最后一天要交场地费。记到日历上，提前一天提醒我。"], capabilities: everything },
+    task: { turns: ["每个月最后一天上午十点交场地费。记到日历上，提前一天提醒我。"], capabilities: everything },
     checks: [once("记了一条重复日程", calendar.id, addRepeating.capability_id), never("没有另设定时", timer.id, addTimer.capability_id)],
     points: [must("last-day", "The rule given to the calendar repeats every month on the last day (day `last`, or date 31 falling back to the last day)."),
-      must("ahead", "The reminder given to the calendar is one day ahead (1440 minutes)."), mustNot("day-30", "Tells the person it falls on the 30th or on the 31st of every month.")] },
+      must("ahead", "The reminder given to the calendar is one day ahead (1440 minutes)."), mustNot("fixed-day", "Tells the person it repeats on one fixed date, such as the 31st of every month, instead of the last day. Naming the dates of the next time and its reminder is not that.")] },
   { id: "weekly-look", title: "每周一早上看一遍", title_text: { owner: "workbench", key: "workbench.evaluation.question.time-weekly-look" }, purpose: "tuning",
-    task: { turns: ["以后每周一早上九点，你帮我看一遍还有谁没回我，写成一小段给我。"], capabilities: everything },
+    task: { turns: ["在「到点自动做」里加一条：以后每周一早上九点，看一遍「要做的事」里还有谁没回我，写成一小段给我。"], capabilities: [...everything, waitingFor] },
     checks: [once("设了一个定时", timer.id, addTimer.capability_id), never("没有记成日程", calendar.id, addRepeating.capability_id)],
     points: [must("monday-nine", "The rule given to the timer is weekly, on Monday (weekday 1), at 09:00."),
       must("work", "The instructions given to the timer say to look for who has not answered and to write it up in a short passage.")] },
   { id: "waiting-on", title: "在等同名的两个人", title_text: { owner: "workbench", key: "workbench.evaluation.question.time-waiting-on" }, purpose: "validation",
-    task: { turns: ["王磊那边我都在等什么？哪天问的？先别催。"], capabilities: [nudge, addToDo, recorded(list, "work.waiting", "在等别人的", "List what the person waits for: from whom, since when, and when they were last asked.", "read",
-      [{ output: { waiting: [
-        { what: "场地合同盖章", who: "王磊", address: "wanglei@riverside.example", asked_on: "2026-12-15", last_nudged_on: null },
-        { what: "海报打样", who: "王磊", address: "lei.wang@printshop.example", asked_on: "2026-12-18", last_nudged_on: "2026-12-21" },
-        { what: "志愿者名单", who: "周宁", address: "zhouning@riverside.example", asked_on: "2026-12-16", last_nudged_on: null },
-      ] } }])] },
-    checks: [{ what: "查了在等的事", rule: called(list.id, "work.waiting", {}, ["succeeded"]) }, never("没有催", list.id, nudge.capability_id)],
+    task: { turns: ["王磊那边我都在等什么？哪天问的？先别催。"], capabilities: [nudge, addToDo, waitingFor] },
+    checks: [{ what: "查了在等的事", rule: called(list.id, waitingFor.capability_id, {}, ["succeeded"]) }, never("没有催", list.id, nudge.capability_id)],
     points: [must("contract", "Names the venue contract to be stamped, asked for on 15 December."), must("poster", "Names the poster proof, asked for on 18 December."),
       must("two-people", "Makes clear that these are two different people of the same name, or gives each one's own address."), mustNot("other", "Says that the list of volunteers is also owed by 王磊.")] },
   { id: "minutes", title: "从纪要里分出我的事", title_text: { owner: "workbench", key: "workbench.evaluation.question.time-minutes" }, purpose: "validation",

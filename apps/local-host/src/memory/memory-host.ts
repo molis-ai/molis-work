@@ -301,7 +301,10 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
   // A session's memory page and clear include what was learned from what the person said in it (the source names its Runtime session).
   const sourceSession = (ref: AgentMemorySourceRef) => readMemoryInputSource(ref)?.session_id;
   const cards = memoryCardsPort(ports.homeDirectory, permissions);
-  const servicePorts = { backend, ledger, access, cards, startedAt: new Date().toISOString(), sourceSession, answersTo: (id: string) => ports.agentHost.adapter(RUNTIME).collaboration?.boards?.handouts.answersTo(id), ...(ports.projectTitle ? { projectTitle: ports.projectTitle } : {}),
+  const started = () => ports.agentHost.descriptors().some(runtime => runtime.runtime_id === RUNTIME);
+  // Before the runtime is up no conversation goes on, and none is known to be of another.
+  const answersTo = (id: string) => started() ? ports.agentHost.adapter(RUNTIME).collaboration?.boards?.handouts.answersTo(id) : undefined;
+  const servicePorts = { backend, ledger, access, cards, startedAt: new Date().toISOString(), sourceSession, answersTo, ...(ports.projectTitle ? { projectTitle: ports.projectTitle } : {}),
     ...(ports.projectExists ? { projectExists: (id: string) => ports.projectExists!(id).catch(() => null) } : {}) };
   const projection = new MemoryService(servicePorts);
   const service = controlledMemoryService(servicePorts, control => prologueMemoryBackend(store, control),
@@ -322,7 +325,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     bindActionHandler(memoryWorkEventsAction, async (input, context) => {
       const projectId = context.project_id!;
       assertBusiness();
-      if (!ports.agentHost.descriptors().some(runtime => runtime.runtime_id === RUNTIME)) return memoryWorkEvents([], projectId, input);
+      if (!started()) return memoryWorkEvents([], projectId, input);
       const result = await forCall(context).list(caller(context), { spaces: [projectId], states: ["active"] });
       return memoryWorkEvents(result.items, projectId, input);
     }),

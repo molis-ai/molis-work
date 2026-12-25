@@ -1,6 +1,6 @@
 {
-  "revision": "a03e30aac771d9368ba67d254d385aebc3ca789e",
-  "generatedAt": "2026-12-25T15:25:15Z",
+  "revision": "2b293ae1f999182ec275d3f38766f2fce28d3e81",
+  "generatedAt": "2026-12-25T15:29:46Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -8934,7 +8934,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/a03e30aac771d9368ba67d254d385aebc3ca789e/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/2b293ae1f999182ec275d3f38766f2fce28d3e81/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10070,14 +10070,6 @@
     {
       "number": 4037,
       "title": "有卡等你批时，助理面板长高到整张卡露出来"
-    },
-    {
-      "number": 4043,
-      "title": "全仓补充审查修复：同步、外部服务、团队 AI 与云端、桌面、Coding、包归位"
-    },
-    {
-      "number": 4045,
-      "title": "Folio 配色定样已落地，按决定 60 归档"
     },
     {
       "number": 4049,

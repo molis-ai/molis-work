@@ -232,6 +232,8 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
       pendingEventRestore = restore || null;
       return loadGoalDocument(goalId);
     },
+    // The page's own write is not sent back to it: what comes next is drawn even if it reads as before the answer.
+    changedInPlace: () => { page.drawn = undefined; },
   });
   const panels = panelsClient({
     documentPane, activateFocusSection, queueSave,

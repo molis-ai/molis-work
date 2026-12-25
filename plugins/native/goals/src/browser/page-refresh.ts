@@ -105,7 +105,7 @@ export interface PageState {
   state: GoalsPageData;
   selected: string;
   documentReplaceGeneration: number;
-  /** The markup the document on show was drawn from, before the page touched it; undefined when none is open. */
+  /** The markup the document on show was drawn from, before the page touched it; undefined when none is open or it has changed in place since. */
   drawn?: { readonly id: string; readonly html: string; readonly generation: number } | undefined;
 }
 

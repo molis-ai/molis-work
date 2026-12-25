@@ -581,13 +581,13 @@ export async function backgroundReturnGuard(adapter: AgentRuntimeAdapter, sessio
   return { check, parts, origin: view.wait.run_id ? { session_id: id, run_id: view.wait.run_id } : undefined };
 }
 
-/** A child of an earlier round goes on under what that round was given, its memory recipe included. */
+/** A child of an earlier round goes on under what that round was given, its memory recipe included. `pieces_of_work`: whose work it does from here on, where that is not that round's. */
 export function sessionSubagentExecution(host: AgentHost, authority: AgentStartAuthority, session: AgentSessionView,
-  { ref, frozen, memory_scene, class_restrictions }: Pick<AgentRunView, "ref" | "frozen" | "memory_scene" | "class_restrictions">): AgentStartExecution {
+  { ref, frozen, memory_scene, class_restrictions }: Pick<AgentRunView, "ref" | "frozen" | "memory_scene" | "class_restrictions">, pieces_of_work?: AgentRoundCalls["pieces_of_work"]): AgentStartExecution {
   // One another plugin took works by that plugin's own rules, as any conversation of it.
   const handouts = host.adapter(session.session.runtime_id).collaboration?.boards?.handouts, from = handouts?.session(session.session.session_id)?.handed_from, handed = from !== undefined && !from.taken_as;
   return {
-    ...subagentExecution(authority, session.session.runtime_id, { ...frozen, handed, pieces_of_work: handouts && workOfRound(handouts, ref) }, session.owner, undefined,
+    ...subagentExecution(authority, session.session.runtime_id, { ...frozen, handed, pieces_of_work: pieces_of_work ?? (handouts && workOfRound(handouts, ref)) ?? [] }, session.owner, undefined,
       memory_scene && class_restrictions ? { current_scene: memory_scene, class_restrictions } : undefined),
     ...sessionBinding(host, authority, session, frozen.role_id),
     revocationSignal: authority.revocationSignal,

@@ -485,9 +485,12 @@ export class PluginDispatches {
     return this.#adapter.read({ session_id: handout.instruction_session, run_id: handout.instruction_run });
   }
 
-  /** Whose work a round of a part is: that of the round that handed it out, or called it back, whatever is going on when its turn comes. What the person asks of it in their own words is theirs. */
-  async #forWork(part: DispatchConversation, { person }: Pick<PartStart, "person">): Promise<Pick<AgentStartAuthority, "pieces_of_work">> {
-    const handout = handoutOf(this.#boards, this.dispatches.scene.parentOf(part), part), from = person || !handout ? undefined : calledBy(handout);
+  /**
+   * Whose work a round is that a part is handed, or called back for (`request`): that of the round that did it, whatever is going on when its turn comes. One that
+   * goes on from another, or takes up the answer to its question, has it from there (`AgentHost.start`). What the person asks of the part in their own words is theirs.
+   */
+  async #forWork(part: DispatchConversation, { person, request }: Pick<PartStart, "person" | "request">): Promise<Pick<AgentStartAuthority, "pieces_of_work">> {
+    const handout = handoutOf(this.#boards, this.dispatches.scene.parentOf(part), part), from = person || request === undefined || !handout ? undefined : calledBy(handout);
     if (!from) return {};
     await this.#boards.handouts.load(from.session_id);
     const pieces_of_work = workOfRound(this.#boards.handouts, from);
@@ -716,7 +719,9 @@ export class PluginDispatches {
       latestRun: of => handouts.session(of.id)?.rounds.at(-1)?.run_id,
       authority: () => ports.authorize(),
       callBack: async (parent, run, id, input, assertCurrent) => {
-        const [session, round, authority] = await Promise.all([adapter.readSession(this.#ref(parent.id)), adapter.read(run), ports.authorize()]), execution = sessionSubagentExecution(host, authority, session, round);
+        const [session, round, authority] = await Promise.all([adapter.readSession(this.#ref(parent.id)), adapter.read(run), ports.authorize()]);
+        // Like a role that is called back: it is the work of the round that does it.
+        const execution = sessionSubagentExecution(host, authority, session, round, workOfRound(handouts, { session_id: parent.id, run_id: handouts.session(parent.id)?.rounds.at(-1)?.run_id }) ?? []);
         return adapter.subagents!.command!(run, id, input, { actor_id: owner.actor_id, execution: { ...execution, assertBeforeStart: () => { assertCurrent(); execution.assertBeforeStart?.(); } } });
       },
     };

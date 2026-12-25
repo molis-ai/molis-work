@@ -30,7 +30,7 @@ import { executorInputActions } from "../apps/local-host/dist/assistant/assistan
 import { LOCAL_OWNER_PERMISSIONS } from "../apps/local-host/dist/local-web-actions.js";
 import { openCharacters } from "./fixtures/characters-store.js";
 import { assistantStoreFor } from "../apps/local-host/dist/assistant/assistant-store.js";
-import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
+import { currentPluginInvocation, runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { keptFor } from "../horizontal/agent-host/dist/dispatch/kept.js";
 import { roundOfPart } from "../horizontal/agent-host/dist/dispatch/parts.js";
 import { mayHandWork } from "../horizontal/agent-host/dist/review-decisions.js";
@@ -314,6 +314,24 @@ test("S-partition-wake-scope a part that waited for its turn is done for the wor
   held.resolve();
   await until(async () => begun.length === NAMES.length && parts.every(part => at.has(part)), () => begun);
   assert.deepEqual([begun, parts.map(part => [...at.get(part)!])], [NAMES, [[JSON.stringify(FOR)], [undefined], [JSON.stringify(FOR)]]]);
+  // Nor is anything else of that call its own, such as its language or the plugins it came through.
+  const slots = f.host.assistantStore!().dispatchSlots("web-user"), within: unknown[] = [];
+  await until(async () => slots.reserve("one"));
+  slots.wait("two", { grant: () => { within.push(currentPluginInvocation()); } });
+  await runInPluginAction({ caller: { actor_id: "web-user", project_id, audience: "plugin" }, install_id: TAKER, definition: {} } as never, async () => { slots.forget("one"); });
+  slots.forget("two");
+  assert.deepEqual(within, [undefined]);
+});
+
+test("S-agent-handover S-partition-wake-scope a part another plugin took is started there for the work of the round that handed it over", { timeout: 60_000 }, async t => {
+  const FOR = [{ plugin_uuid: OWNER.plugin_id, work: "run-7" }], w = await world(t, { parent: [() => step, () => handOut(MAKER), () => "Handed over."], part: [() => "Two figures have no source."] }, { taker: true });
+  w.holds({ pieces_of_work: FOR });
+  await w.start("WRITE_THE_REPORT");
+  w.holds({});
+  await answer(w, "approve");
+  const [part] = await until(async () => { const all = await w.parts(); return all.length ? all : undefined; }), { handouts } = w.adapter.collaboration!.boards!;
+  await until(async () => (await w.rounds(part!.part_id))[0]?.ended_at);
+  assert.deepEqual([handouts.session(part!.part_id)!.rounds.map(round => round.pieces_of_work), w.failures], [[FOR], []]);
 });
 
 // Every round there is told from the others by its own start, never by the one before it: the Assistant's says that its words are not the person's.

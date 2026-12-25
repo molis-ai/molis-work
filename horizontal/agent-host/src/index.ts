@@ -168,7 +168,7 @@ export interface AgentStartAuthority {
   one_call?: true;
   /** Whoever handed this round's work over tells the person these things of it itself (`frozen.caller_tells`). One that goes on from another round has that from there. */
   caller_tells?: readonly import("@molis-ai/molis-work-contracts/platform/actions").WorkExecutorTelling[];
-  /** Whose work the call that starts this round is for (`ActionCallContext.pieces_of_work`). A round that goes on from another, or takes up the answer to its question, has that from there. */
+  /** Whose work the call that starts this round is for (`ActionCallContext.pieces_of_work`). Where it is for none, a round that goes on from another, or takes up the answer to its question, has that from there. */
   pieces_of_work?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution["pieces_of_work"];
   /** The person gave the round's folder to it alone: what it hands out has none (S-assistant-round-folder). */
   folder_for_round_only?: true;

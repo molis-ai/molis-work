@@ -8,6 +8,7 @@ import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
+import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { homePrompts, hostBoardPermission, hostPermissionAnswers, PluginStudioRounds } from "@molis-ai/molis-work-app-local-host";
 import {
   PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, type SandboxDraftRef, type StudioDraft, type StudioQaState, type StudioSandboxPort, type StudioSandboxRef,
@@ -90,7 +91,7 @@ export async function studioWorld(t: TestContext, script: Partial<Record<string,
   let host!: AgentHost, adapter!: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, rounds!: PluginStudioRounds, slots!: DispatchSlots, service!: ActionService, running = true;
   const open = async () => {
     running = true;
-    slots = new DispatchSlots({ limit: () => limit, onLimit: changed => { limitChanged = changed; return () => {}; }, changed: () => {}, failures: { failed: (_key, error) => failures.push(error), worked: () => {} } });
+    slots = new DispatchSlots({ apart: outsidePluginAction, limit: () => limit, onLimit: changed => { limitChanged = changed; return () => {}; }, changed: () => {}, failures: { failed: (_key, error) => failures.push(error), worked: () => {} } });
     host = new AgentHost({ prompts: homePrompts(home), permissions, reviews: queue, parts: { keepUp: async () => ({ release() {} }), failed: (_id, error) => { failures.push(error); } } });
     adapter = await createPrologueNodeAdapter({ permissions, boardPermission: hostBoardPermission(permissions), app: { appId: "io.molis.studio-team", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"), reviewQueue: queue,
       checks: { directoryAuthorized: async (_project, path) => rounds.holdFolder(path) !== undefined, holdWorkspaceDirectory: async (_project, path) => rounds.holdFolder(path) },

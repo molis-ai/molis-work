@@ -93,7 +93,7 @@ function memberTitle({ role_id, name }: StudioMember, locale: string | null): st
 export class PluginStudioRounds implements StudioAgentPort {
   readonly #bound = new Map<string, Bound>();
   /** The round a Studio action is being called in, for as long as the call runs. A session somebody names says nothing. */
-  readonly #speaking = new AsyncLocalStorage<StudioSpeaker>();
+  readonly #speaking = new AsyncLocalStorage<StudioSpeaker | undefined>();
 
   constructor(private readonly ports: PluginStudioAgentPorts) {}
 
@@ -351,7 +351,7 @@ export class PluginStudioRounds implements StudioAgentPort {
       invoke: async (reference: ExactActionReference, input, signal) => {
         await permitted(reference, input);
         const call = () => client.invoke(calling(reference, signal), own(reference) ? { ...reference, provider_id: PLUGIN_STUDIO_PROVIDER_ID } : reference, input);
-        const answer = await (speaker ? this.#speaking.run(speaker, call) : call());
+        const answer = await this.#speaking.run(speaker, call);
         return lists(reference) ? { ...answer as object, skills: (answer as { skills: readonly { ref: SkillRef }[] }).skills.filter(({ ref }) => chapter(ref)) } : answer;
       },
     };

@@ -209,7 +209,7 @@ test("the same words selected again bring the bar back after it was put away, ho
   page.select("words");
   await ranked(0);
   page.controls.dismiss();
-  assert.equal(page.shown, undefined);
+  assert.ok(!page.shown);
   // A drag that begins beside the words and ends on the same ones: it never rests for the 120 ms the reader waits.
   let since = page.requests.length;
   page.select("");
@@ -218,13 +218,13 @@ test("the same words selected again bring the bar back after it was put away, ho
   await page.tick(60);
   page.select("words");
   await ranked(since);
-  assert.equal(page.shown?.actions[0].label, "make");
+  assert.equal((page.shown as ToolbarView | undefined)?.actions[0].label, "make");
   // Told of again without having been let go of, they are the same ones in hand: a bar put away stays away.
   page.controls.dismiss();
   since = page.requests.length;
   page.select("words");
   await ranked(since);
-  assert.equal(page.shown, undefined);
+  assert.ok(!page.shown);
   assert.equal(page.requests.length, since);
 });
 

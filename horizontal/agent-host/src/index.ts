@@ -97,7 +97,7 @@ export { roleWorksInFolder, type AgentHostWorktree } from "./run-start.js";
 export { agentActions, capabilityDirectory, ROUND_CATALOGUE, roundCapabilities, roundRoles, roundDirectory, roundMethods, spaceText, unreadDirectory, subjectReaderDirectory, type RoundDirectoryId, type SpacePlugin, type SpacePlugins } from "./rounds/catalogue.js";
 import { ROUND_CATALOGUE, roundCatalogue, type SpacePlugins } from "./rounds/catalogue.js";
 import { type AgentDeclaration, completed, standingRole, withDefaults } from "./rounds/declaration.js";
-export { withDefaults, type AgentConversationRules, type AgentDeclaration } from "./rounds/declaration.js";
+export { mayGoOnAlone, withDefaults, type AgentConversationRules, type AgentDeclaration } from "./rounds/declaration.js";
 export type { SuppliedWords } from "./agent-actions.js";
 export { goOn, nextRound } from "./rounds/going-on.js";
 import { roundLookups, roundMemory } from "./rounds/memory.js";

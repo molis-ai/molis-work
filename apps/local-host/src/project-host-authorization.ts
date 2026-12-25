@@ -1,10 +1,11 @@
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, isDirectHuman, permissionSubjectOf, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { assertStorageOwner, type StorageOwner } from "@molis-ai/molis-work-storage";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import type { WorkspacePathCheck } from "./project-capabilities.js";
 import { catalogWorkspaceRoots, createHostPermissions, hostEnabledPlugins, recordEnabledPluginConsent, type EnabledPlugins, type HostPermissions, type HostPluginSources } from "./permission-host.js";
 import { resolveConfiguredHome } from "./product-home.js";
+import { BUILDER_PLUGIN_ID, builderManifest } from "@molis-ai/molis-work-plugin-studio";
 
 /** What the Host's authorization reads of the Host it belongs to. */
 export interface HostAuthorizationPorts {
@@ -16,6 +17,16 @@ export interface HostAuthorizationPorts {
   /** Throws once the Host is closing or closed. */
   assertRunning(): void;
 }
+
+/**
+ * The Studio comes with the platform and is installed nowhere, so no supervisor counts it: the drafts its Agent works on are the person's
+ * own, and it is enabled in their personal space alone (C-09). It is granted nothing by it: each thing it does is still asked for by itself.
+ */
+const STUDIO_AGENT: EnabledPlugins = {
+  enabledPluginIds: () => [BUILDER_PLUGIN_ID],
+  manifest: pluginId => pluginId === BUILDER_PLUGIN_ID ? builderManifest : undefined,
+  grantsOf: pluginId => pluginId === BUILDER_PLUGIN_ID ? [] : undefined,
+};
 
 /**
  * The Host's one permission service and what it reads: a Host with no Home answers from one held in memory until a Home is bound (batch 113
@@ -40,7 +51,8 @@ export class HostAuthorization {
   }
 
   enabledPlugins() {
-    return hostEnabledPlugins({ projects: this.ports.projects(), shelf: this.ports.shelf, beside: partitionId => [...this.besidePartitions.get(partitionId) ?? []] });
+    return hostEnabledPlugins({ projects: this.ports.projects(), shelf: this.ports.shelf, beside: partitionId =>
+      [...this.besidePartitions.get(partitionId) ?? [], ...(partitionId === PERSONAL_SPACE_PROJECT_ID ? [STUDIO_AGENT] : [])] });
   }
 
   workspaceRootsFor(home: string | undefined): (partitionId: string, workspaceId?: string) => readonly string[] {

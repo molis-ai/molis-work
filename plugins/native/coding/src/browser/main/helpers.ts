@@ -128,6 +128,12 @@ export function api<Answer = unknown>(page: Page, path: string, method: HttpMeth
   );
 }
 
+/** The conversation's rounds after this one, as the page has them: those are read before any earlier one. */
+export function roundsAfter(page: Page, run: Pick<RunView, "ref">): readonly RunView[] {
+  const { allRuns } = page.s, at = allRuns.findIndex(one => one.ref.run_id === run.ref.run_id);
+  return at < 0 ? [] : allRuns.slice(at + 1);
+}
+
 /** The path of a session, or of one of its rounds. */
 export function sessionPath(id: string, run?: string): string {
   return "/sessions/" + encodeURIComponent(id) + (run === undefined ? "" : "/runs/" + encodeURIComponent(run));

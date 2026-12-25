@@ -59,7 +59,9 @@ import { pluginInstallProviderFor } from "./plugin-install-composition.js";
 import { ownerFilesRoot } from "./plugin-owner-files.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { settledPluginRefresh } from "./plugin-route-operations.js";
-import { pluginStudioAgentFor, pluginStudioSandboxFor } from "./plugin-studio-sandbox.js";
+import { pluginStudioQaBrowserFor } from "./plugin-studio/qa-browser.js";
+import { pluginStudioRoundsFor } from "./plugin-studio/rounds.js";
+import { pluginStudioSandboxFor } from "./plugin-studio/sandbox.js";
 import { appearanceForHome } from "./product-home.js";
 import type { MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./project-host-options.js";
 import { readyAgentHost, type ProjectPluginHost } from "./project-plugin-ports.js";
@@ -201,7 +203,7 @@ export function buildHostPlatformProviders(parts: {
       pluginDataActionProvider({ homeDirectory: home, resolveProject }),
       appearanceForHome(home).provider(),
       modelSettingsProvider(home),
-      pluginStudioActionProvider(home, () => ownerFilesRoot(home, PERSONAL_SPACE_PROJECT_ID), { agent: () => pluginStudioAgentFor(localHost), sandbox: () => pluginStudioSandboxFor(home) }),
+      pluginStudioActionProvider(home, () => ownerFilesRoot(home, PERSONAL_SPACE_PROJECT_ID), { agent: () => pluginStudioRoundsFor(localHost), browser: () => pluginStudioQaBrowserFor(home), sandbox: () => pluginStudioSandboxFor(home) }),
       skillCatalogProviderFor(home, plugins, options.systemSkillsDirectory, options.completeText),
       pluginConsentProvider(new HomeConsentLedger(home), home),
       pluginInstallProviderFor(home, plugins, options.completeText, options.systemSkillsDirectory, localHost.permissions!.service),

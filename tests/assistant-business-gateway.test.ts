@@ -29,6 +29,7 @@ const outcomeOf = (card: { outcome?: Parameters<typeof chinese>[0] }) => card.ou
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { DatabaseSync } from "node:sqlite";
 import { AGENT_TOOLS, AgentReviewQueue, agentActions, capabilityDirectory, createPrologueNodeAdapter, subjectReaderDirectory } from "@molis-ai/molis-work-service-agent-host";
 import { isAgentTool, prologueActionGateway, RUNTIME_TOOLS_NOT_OFFERED } from "@molis-ai/molis-work-service-agent-host/testing";
@@ -353,7 +354,7 @@ test("Chat Completions attributes the effects in its nested schema, even when un
       assert.equal(use.length, 1);
       for (const [name, effect] of [["read-capability", "read"], ["change-capability", "change"]] as const) {
         const declaration = (wire: typeof f.requests[number]) => wire.tools.find((row: { function: { name: string } }) => row.function.name === name).function;
-        for (const wire of f.requests.slice(0, 2)) assert.equal(declaration(wire).parameters.properties.input.anyOf, undefined, "a lookup leaves the tool as it was");
+        for (const wire of f.requests.slice(0, 2)) assert.deepEqual(declaration(wire).parameters.properties.input.anyOf, [{ type: "object" }, { type: "array" }], "a lookup leaves the tool as it was");
         const parts = declaration(f.requests[2]).parameters.properties.input.anyOf as { description?: string }[];
         assert.ok(parts.some(part => part.description?.includes("fixture.notes.")));
         assert.deepEqual(ids(`effect.${effect}`), use);
@@ -3171,10 +3172,10 @@ test("a lookup leaves the tools as they are; an input of the wrong shape puts th
     type Sent = { messages: unknown[]; tools: Array<{ name: string; input_schema?: { properties?: { input?: { anyOf?: Array<{ title?: string }> } } } }> };
     const input = (body: Sent, tool: string) => body.tools.find(one => one.name === tool)?.input_schema?.properties?.input;
     const generic = input(f.requests[0], "change-capability");
-    assert.equal(generic?.anyOf, undefined, "the generic input only");
+    assert.deepEqual(generic?.anyOf, [{ type: "object" }, { type: "array" }], "the generic input only");
     assert.deepEqual(f.requests[1].tools, f.requests[0].tools, "found: the tools are the same bytes");
     assert.ok(JSON.stringify(f.requests[1].messages.at(-1)).includes("remind_at"), "the schema is in the lookup's answer");
-    const titles = (body: Sent, tool: string) => (input(body, tool)?.anyOf ?? []).map(one => one.title ?? "generic");
+    const titles = (body: Sent, tool: string) => isDeepStrictEqual(input(body, tool), generic) ? [] : (input(body, tool)?.anyOf ?? []).map(one => one.title ?? "generic");
     assert.deepEqual([titles(f.requests[2], "read-capability"), titles(f.requests[2], "change-capability")], [["fixture.notes.count", "generic"], []], "only the one it got wrong");
     assert.deepEqual(titles(f.requests[3], "change-capability"), ["fixture.notes.write", "generic"]);
     assert.deepEqual(titles(f.requests[3], "suggest-action"), ["fixture.notes.count", "fixture.notes.write", "generic"], "a suggestion may name either");
@@ -3367,7 +3368,7 @@ test("ASC-30: a refused call gets its exact input schema in the next real SDK re
     () => reply({ name: "find-capabilities", input: {} }),
     () => reply({ name: "find-capabilities", input: {} }),
     body => {
-      assert.equal(titles(body), undefined, "three large lookups put nothing on the tool");
+      assert.deepEqual(titles(body), [undefined, undefined], "three large lookups put nothing on the tool");
       return reply({ name: "read-capability", input: { capability_id: "fixture.notes.count", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: "" } });
     },
     body => {
@@ -3474,8 +3475,9 @@ test("RAC-61/62: an unreadable work keeps its job waiting, storage recovery fini
 test("capability inputs keep their declared shape, refusals explain bad input, and the card leaves out only bookkeeping", async () => {
   const { tools, declare, parameterBranches } = prologueActionGateway({ client: { discover: async () => [], offer: async () => ({ offer_id: "o" }), direct: () => true }, operate: true } as never);
   for (const name of ["read-capability", "change-capability", "change-reversible", "suggest-action"]) {
-    const registered = tools.find(one => one.registration.name === name)!.registration.parameters as { properties: { input: { type?: unknown } } };
-    assert.deepEqual(registered.properties.input.type, ["object", "array", "string", "number", "boolean", "null"], `${name} supports the action's declared JSON type`);
+    const { input } = (tools.find(one => one.registration.name === name)!.registration.parameters as { properties: { input: { type?: unknown; anyOf?: unknown } } }).properties;
+    // Listing "string" makes MiniMax-M4 send nested input as text; a type of its own would make the runtime refuse text before the gateway can explain it.
+    assert.deepEqual([input.type, input.anyOf], [undefined, [{ type: "object" }, { type: "array" }]], `${name} names objects and arrays, and leaves the check to the action's schema`);
   }
   // An empty tuple can omit input. A nonempty tuple keeps its own branch and its argument values.
   const none = { capability_id: "fixture.settings.read", operation: "query", provider: { provider_id: "c34ddc83-ebbe-47c4-89ea-38c7baf49282", kind: "plugin", title: "Settings" },

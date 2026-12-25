@@ -280,15 +280,17 @@ test("SLIM-20-L1s placement reads titles only for the candidate page requested",
 });
 
 test("B-05 discoverConvertTargets deduplicates stations, skips ambiguous relations and those placement cannot call, and names the rest in their owners' words", () => {
-  const receive = (provider: string, id: string, title: string, available = true, icon = "file-text"): ActionView =>
+  const receive = (provider: string, id: string, title: string, available = true, icon = "file-text", receives?: "table"): ActionView =>
     view(provider, title, `${provider}.receive.${id}`, "command", {
       title, description: title, scope: "project", audiences: ["user"], permissions: [], kind: "operation", effect: "local_write",
-      subject_kinds: [id], input_schema: {}, output_schema: {}, workflow_content: { protocol: 1, id, role: "receive", title, icon },
+      subject_kinds: [id], input_schema: {}, output_schema: {}, workflow_content: { protocol: 1, id, role: "receive", title, icon, ...(receives ? { receives } : {}) },
     }, available ? { available: true } : { available: false, code: "actions.plugin_disabled", reason: "disabled" });
   const views: ActionView[] = [
     receive("p-off", "docs", "Docs", false),
     receive("p-docs", "docs", "Docs", true, "file-text"),
     receive("p-docs-dup", "docs", "Docs Duplicate", true),
+    // What a person turns into something is text; this one reads nothing but tables.
+    receive("p-rows", "rows", "Rows", true, "database", "table"),
     ...owner("p-topic", "topic", ["list", "create"]),
     ...owner("p-nocreate", "board", ["list"]),
     // Ambiguous relation claimed by two providers is skipped.

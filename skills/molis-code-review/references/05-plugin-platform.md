@@ -65,6 +65,6 @@
 
 - **旧包袱彻底清零**：确认旧 14.5K 行刚性 JSON-DSL 审讯机、11 组件树与 4.14 MB `studio-replay` 锁死回放夹具已无任何残留代码、配置或死词条。
 - **新三大支柱边界（决定 70 / 71）**：
-  1. **特化 Coding Agent**：复用 Prologue 循环直接编写标准 `PluginDefinition`（TS/HTML/CSS），**作为平台独立能力运行，绝不依赖项目安装 `Coding` 插件**；草稿与产出插件产权归个人层。
-  2. **透明可编辑的 `PluginStudioAdvancedSettings`**。核对[构建助手提示词](../../../horizontal/plugin-studio/prompts/plugin-builder.md)和本轮实际采用的[开发标准](../../../horizontal/plugin-studio/src/settings.ts)。平台集成、分页流式和界面规范必须是可开关、可改写的软指引，不能在运行期据此拒绝自绘插件。作者技能变更时核对两处指引是否一致，勿假定创作台自动读取技能正文。
-  3. **隔离测试沙箱（`Isolated Test Sandbox`）**：并发沙箱预览拥有独立临时分库、`ExtensionHost` 与实时 `srcdoc` 预览地址；同一草稿反复试装覆盖同一插件，从已装插件修改才生成新 `plugin_uuid`（可选迁移在沙箱用旧数据副本实跑通过后才允许替换安装）；确认保留了 `as-*` 7 组创作台进度动效关键帧。
+  1. **创作小队（[`team.ts`](../../../horizontal/plugin-studio/src/team.ts)）**：创作助理带五个成员，用平台公共派活，不另造派发、等待或续跑。核对三件事：成员提示词只写「是谁、负责什么」，写法靠装配的开发技能；做没做完只看 QA 在最新构建上的记录，不从回复文字判断，也不拦安装；没人发话时草稿不自己跑，删草稿先收权限再停人。复用 Prologue 循环直接编写标准 `PluginDefinition`（TS/HTML/CSS），**作为平台独立能力运行，绝不依赖项目安装 `Coding` 插件**；草稿与产出插件产权归个人层。
+  2. **透明可编辑的 `PluginStudioAdvancedSettings`**。核对[小队提示词](../../../horizontal/plugin-studio/prompts/plugin-studio-base.md)和本轮实际采用的[开发标准](../../../horizontal/plugin-studio/src/settings.ts)。平台集成、分页流式和界面规范必须是可开关、可改写的软指引，不能在运行期据此拒绝自绘插件。成员按 `team.ts` 装配的开发技能干活，作者技能改名或拆分时同步改那里，别把技能正文再抄进提示词。
+  3. **隔离测试沙箱（`Isolated Test Sandbox`）**：成员的对话各用各的沙箱，那一步结束就清；输入按已装插件同一个检查函数校验；QA 的浏览器只能打开沙箱预览（[S-studio-qa-browser](../../../docs/system/security-invariants/S-studio-qa-browser.md)）。并发沙箱预览拥有独立临时分库、`ExtensionHost` 与实时 `srcdoc` 预览地址；同一草稿反复试装覆盖同一插件，从已装插件修改才生成新 `plugin_uuid`（可选迁移在沙箱用旧数据副本实跑通过后才允许替换安装）；确认保留了 `as-*` 7 组创作台进度动效关键帧。

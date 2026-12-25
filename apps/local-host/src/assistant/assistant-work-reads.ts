@@ -7,7 +7,7 @@ import { type AssistantMemoryChange, type AssistantMethodSelection, type Assista
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillCatalogEntry, SkillPick, SkillBodyReadResult, SkillReadRefusal } from "@molis-ai/molis-work-contracts/services/skills";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
-import { materialUse, mayHaveRead } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
+import { materialUse, mayHaveRead, mayHaveReadLater } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { assistantCitedMaterials } from "@molis-ai/molis-work-app-workbench";
 import { pickScopedRole, pluginTitleOf, type ScopedRole } from "../plugin-local-tools-service.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -112,7 +112,7 @@ export class AssistantWorkReads {
     const stored = new Map(this.store.rounds(work.work_id).map(round => [round.run_id, round]));
     const boundary = this.link.startingAt(work.work_id, carried.session_id, read.runs);
     const visible = read.runs.filter((run, index) => index < boundary || stored.has(run.ref.run_id));
-    const rounds: AssistantRound[] = visible.map(run => {
+    const rounds = unreadStill(visible.map((run): AssistantRound => {
       const own = stored.get(run.ref.run_id);
       // A round opened elsewhere, or a start whose reply was lost, can still have
       // an original in the executor's session. An unbound task is no such receipt.
@@ -125,7 +125,7 @@ export class AssistantWorkReads {
       }, run, undefined);
       // Only the executor can re-ask its own question. Keep it in the step history after the run ends.
       return { ...view, executor: "plugin" as const, awaiting_input: isTerminalAgentPhase(run.phase) ? [] : view.awaiting_input };
-    });
+    }), new Map(visible.map(run => [run.ref.run_id, run])));
     const host = await this.ports.host();
     const waiting = new Set(rounds.filter(round => round.phase === "awaiting-review").map(round => round.run_id));
     const reviews = read.runtime_session_id ? (await readPendingReviews(this.store, this.actorId, host, { ...work, session_id: read.runtime_session_id })).filter(review => review.run_id !== null && waiting.has(review.run_id)) : [];
@@ -399,7 +399,7 @@ async function readAssistantPart(
     labels.set(key, labels.has(key) ? undefined : method.kind === "skill" ? method.skill.name : method.name);
   }
   const late = store.unsettled(actorId, work.work_id);
-  const rounds: AssistantRound[] = page.map(round => ({ ...projectRoundView(link, round, views.get(round.run_id), stepWords, labels, late), executor: "assistant" as const }));
+  const rounds = unreadStill(page.map((round): AssistantRound => ({ ...projectRoundView(link, round, views.get(round.run_id), stepWords, labels, late), executor: "assistant" as const })), views, end < stored.length);
   const last = page.at(-1), current = last && views.get(last.run_id);
   if (last && current) capture?.({ run: current, project: view => projectRoundView(link, last, view, stepWords, labels, late) });
   const earlier = start > 0 ? { earlier_rounds: stored[start]!.run_id } : {};
@@ -574,6 +574,24 @@ function materialUses(round: StoredRound, view: AgentRunView | undefined): (mate
     return materialUse({ delivery: delivery === "full" && isMaterialExcerpt(material) ? "clipped" : delivery, cited: cited.has(index), opened: opened.has(id),
       unsure: mayHaveRead({ ...(object ? { subject: object } : {}), file: Boolean(material.file_attachment) }, view.activity) });
   };
+}
+
+/**
+ * "Never opened" and "only its beginning" stand for the conversation, not for the one round a material came with: a later round reads an
+ * attachment again (`earlierAttachments`), is given the same thing once more, or reads it through its owner. Where one may have, the earlier
+ * place says nothing. `more`: there are later rounds that were not read here, so nothing is known of them.
+ */
+function unreadStill(rounds: readonly AssistantRound[], views: ReadonlyMap<string, Pick<AgentRunView, "activity">>, more = false): AssistantRound[] {
+  type Given = AssistantRound["materials"][number];
+  const same = (one: Given, other: Given) => one.file_attachment ? one.file_attachment.subject.id === other.file_attachment?.subject.id
+    : one.object !== undefined && one.object.kind === other.object?.kind && one.object.id === other.object.id;
+  const readLater = (material: Given, later: readonly AssistantRound[]) => mayHaveReadLater({ ...(material.object ? { subject: material.object } : {}), file: Boolean(material.file_attachment) },
+    later.map(({ run_id, materials }) => ({ again: materials.some(other => same(material, other)), steps: views.get(run_id)?.activity ?? [] })));
+  return rounds.map((round, at) => ({ ...round, materials: round.materials.map(material => {
+    if (material.use !== "unopened" && material.use !== "clipped" || !more && !readLater(material, rounds.slice(at + 1))) return material;
+    const { use: _use, ...rest } = material;
+    return rest;
+  }) }));
 }
 
 function projectRoundView(

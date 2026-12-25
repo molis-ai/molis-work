@@ -498,7 +498,9 @@ export function registerAssistantRuleActions(registry: ActionRegistryPort, servi
     definitions: [...Object.values(ASSISTANT_FOLLOW_UP_ACTIONS), ...Object.values(ASSISTANT_METHOD_ACTIONS), ...Object.values(ASSISTANT_RUNS_ACTIONS), ...records.definitions, ...extra.definitions], handlers });
 }
 
-type RelatedWork = AssistantRelatedWork & { readonly results: readonly AssistantWorkObject[] };
+type RelatedWork = AssistantRelatedWork & { readonly results?: readonly AssistantWorkObject[] };
+/** `results`: with what each work made as well. That reads every one of the conversations whole, so only a page that shows it asks. */
+const relatedWorksInput = { ...relatedInput, properties: { ...relatedInput.properties, results: { const: true } } } as const;
 
 /** What reading related works needs of the Assistant service. */
 export interface RelatedWorksSource {
@@ -511,23 +513,24 @@ export interface RelatedWorksSource {
  * never a work's conversation or materials (PG-057). A plugin page asks through the action gateway and only for an object its own
  * Manifest reads back (a subject reader it is granted); the person's own surfaces ask for any object. Both read in the call's project.
  */
-export const assistantRelatedAction: ActionDefinition<InferActionInput<typeof relatedInput>, { works: readonly RelatedWork[] }> = {
+export const assistantRelatedAction: ActionDefinition<InferActionInput<typeof relatedWorksInput>, { works: readonly RelatedWork[] }> = {
   capability_id: "assistant.works.related", provider_id: "system.assistant.rules", operation: "query",
   action: { title: "相关的助理工作", description: "列出与一个对象相关的助理工作：状态与结果链接，不含对话与材料",
     title_text: { key: "workbench.capability-library.system-assistant-rules--assistant-works-related.title" },
     description_text: { key: "workbench.capability-library.system-assistant-rules--assistant-works-related.description" },
     kind: "query", effect: "read",
     scope: "project", audiences: ["user", "plugin"], permissions: [], subject_kinds: [],
-    input_schema: relatedInput,
+    input_schema: relatedWorksInput,
     output_schema: { type: "object", required: ["works"], properties: { works: { type: "array", items: { type: "object",
-      required: ["work_id", "title", "state", "relation", "updated_at", "results"], properties: {
+      required: ["work_id", "title", "state", "relation", "updated_at"], properties: {
         work_id: { type: "string" }, title: { type: "string" }, state: { type: "string" }, relation: { type: "string" },
         updated_at: { type: "string" }, acted_in: { type: "string" }, unnamed: { const: true }, results: { type: "array", items: { type: "object" } } } } } } } },
 };
 
-/** The related works with each one's results (other than the object itself); a work that cannot be read shows no results. */
-export async function relatedWorks(service: RelatedWorksSource, projectId: string, object: RelatedInput): Promise<{ works: RelatedWork[] }> {
+/** The related works, with each one's results (other than the object itself) where asked; a work that cannot be read shows no results. */
+export async function relatedWorks(service: RelatedWorksSource, projectId: string, { results: whole, ...object }: InferActionInput<typeof relatedWorksInput>): Promise<{ works: RelatedWork[] }> {
   const related = await service.related(projectId, object);
+  if (!whole) return { works: related };
   const works = await Promise.all(related.map(async work => {
     try {
       const view = await service.read(work.work_id);

@@ -11,7 +11,7 @@ import type { Page } from "./page.js";
 import { showStep, listedOf } from "./board.js";
 import { stateWord } from "../task-lines.js";
 import { openingOf } from "./run-entries.js";
-import { api, sessionPath } from "./helpers.js";
+import { api, roundsAfter, sessionPath } from "./helpers.js";
 import type { RunView, TurnView } from "./shapes.js";
 
 /** Signature of a round's citation sources so mid-stream citation changes rebuild the incremental Markdown writer (CUI-11). */
@@ -77,7 +77,7 @@ function roundPictures(page: Page, node: HTMLElement, run: RunView) {
 
 /** The row of them under the person's words. One that can be read back opens its preview where it stands, like a source of the answer. */
 export function roundGiven(page: Page, block: HTMLElement, run: RunView): HTMLElement | null {
-  const given = givenOf(run), known = block.querySelector<HTMLElement>(":scope > [data-coding-given]"), said = JSON.stringify(given.map(({ name, material_id, readable }) => [name, material_id, readable]));
+  const given = givenOf(run, roundsAfter(page, run)), known = block.querySelector<HTMLElement>(":scope > [data-coding-given]"), said = JSON.stringify(given.map(({ name, material_id, readable }) => [name, material_id, readable]));
   if (!given.length) { known?.remove(); return null; }
   if (known?.dataset.codingGiven === said) { sayUses(known, given); return known; }
   const row = known ?? el("ul", "", "coding-given");

@@ -53,7 +53,8 @@ import { homePluginActions } from "./plugin-actions-client.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { retainHostPluginPages } from "./plugin-page-authority.js";
 import { releasePluginStudioPageActivation } from "./plugin-page-http.js";
-import { closePluginStudioSandbox } from "./plugin-studio-sandbox.js";
+import { closePluginStudioQaBrowser } from "./plugin-studio/qa-browser.js";
+import { closePluginStudioSandbox } from "./plugin-studio/sandbox.js";
 import { closeHomeAppearance, resolveConfiguredHome } from "./product-home.js";
 import { registerProjectCapabilities, type WorkspacePathCheck } from "./project-capabilities.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
@@ -348,7 +349,7 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
   close(): Promise<void> {
     return closeHomeStorageLifetime(this, this.closing, [
       ["joined-rules", () => this.stopJoinedRuleRefresh?.()], ["shell-events", () => this.stopShellEvents?.()], ["page-drafts", () => this.draftReferences.close()], ["evaluation", () => closeHomeEvaluation(this.catalog.home)], ["search", () => this.search?.close()], ["placement", () => this.placement?.close()],
-      ["projects", async () => { if (this.host) await this.host.close(); }], ["partition-plugins", () => existingPartitionPluginHost(this.options.homeDirectory)?.close()], ["functions", () => this.systemFunctions?.dispose()], ["agents", () => this.agents?.service.dispose()], ["shelf", () => this.shelf?.close()], ["studio-page", () => releasePluginStudioPageActivation(this)], ["studio-sandbox", async () => { if (this.options.homeDirectory) await closePluginStudioSandbox(this.options.homeDirectory); }], ["extension-host", async () => { if (this.options.homeDirectory) await closeHomeExtensionHost(this.options.homeDirectory); }], ["permissions", () => this.permissions?.close()], ["observation", () => this.observation?.close()], ["sessions", () => this.sessions?.close()], ["appearance", () => closeHomeAppearance(this.catalog.home)], ["assistant", () => this.assistantStore?.close()],
+      ["projects", async () => { if (this.host) await this.host.close(); }], ["partition-plugins", () => existingPartitionPluginHost(this.options.homeDirectory)?.close()], ["functions", () => this.systemFunctions?.dispose()], ["agents", () => this.agents?.service.dispose()], ["shelf", () => this.shelf?.close()], ["studio-page", () => releasePluginStudioPageActivation(this)], ["studio-sandbox", async () => { if (this.options.homeDirectory) { await closePluginStudioQaBrowser(this.options.homeDirectory); await closePluginStudioSandbox(this.options.homeDirectory); } }], ["extension-host", async () => { if (this.options.homeDirectory) await closeHomeExtensionHost(this.options.homeDirectory); }], ["permissions", () => this.permissions?.close()], ["observation", () => this.observation?.close()], ["sessions", () => this.sessions?.close()], ["appearance", () => closeHomeAppearance(this.catalog.home)], ["assistant", () => this.assistantStore?.close()],
     ], () => this.catalog.close(), [
       ["connectors", () => closeConnectorResources(this.options.homeDirectory, this.connectorMcp)],
       ["home-side", () => { closeAssistantService(this); releaseSystemAgentService(this); releaseHomeSide(this); }],

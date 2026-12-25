@@ -721,6 +721,21 @@ test("text the person attached earlier can be found and read in a later round; a
     assert.deepEqual(earlier(fifth.sent[0]!)!.attachments.map(item => item.title), ["Pasted letter", "note.txt", "Second letter"]);
     assert.ok(!roundSourceTexts(fifth.sent[0]!).some(text => text.includes("555-0142")), "a document the person took away is no longer where it was given");
     assert.equal(earlier(fifth.sent[0]!)!.attachments[2]!.id, earlier(fourth.sent[0]!)!.attachments[3]!.id, "a withdrawn one leaves the other numbers as they were");
+
+    // 120-3: "never opened" stands for the conversation, not for the round the attachment came with.
+    const contract = await service.materialAccess.readAttachment({ name: "contract.txt", data: Buffer.from("The deposit is 5000.\n".repeat(20_000)).toString("base64") });
+    const uses = async (id: string) => (await service.read(id)).rounds.map(one => one.materials.map(item => item.use));
+    const given = await round("contract-1", { scope: personalPartition.project_id, materials: [contract] });
+    await round("contract-2", { work_id: given.work_id });
+    assert.deepEqual(await uses(given.work_id), [["unopened"], []], "a later round that read nothing leaves it so");
+    const before = store.rounds(given.work_id)[1]!.run_id;
+    assert.equal((await service.reads.assistantPart(store.get("web-user", given.work_id), before)).rounds[0]!.materials[0]!.use, undefined, "a page of older rounds knows nothing of the later ones");
+    readTitles = ["contract.txt"];
+    await round("contract-3", { work_id: given.work_id });
+    assert.deepEqual(await uses(given.work_id), [[undefined], [], []], "a later round read it by itself");
+    const asked = await round("contract-4", { scope: personalPartition.project_id, materials: [contract] });
+    await round("contract-5", { work_id: asked.work_id, materials: [contract] });
+    assert.deepEqual(await uses(asked.work_id), [[undefined], ["unopened"]], "sent once more, it is said where it was sent last");
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
 

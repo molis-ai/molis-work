@@ -198,7 +198,7 @@ export function installWorks(page: TodoPage): void {
   let sequence = 0;
   page.loadWorks = async (item, signal) => {
     const ticket = ++sequence;
-    const found = await page.host.invokeAction<{ works: AssistantWork[] }>({ capability_id: "assistant.works.related" }, { kind: "todo_item", id: item.id })
+    const found = await page.host.invokeAction<{ works: AssistantWork[] }>({ capability_id: "assistant.works.related" }, { kind: "todo_item", id: item.id, results: true })
       .then(read => read.works, () => []);
     const unique = found.filter((work, index) => found.findIndex(other => other.work_id === work.work_id) === index);
     if (ticket !== sequence || signal?.aborted || state.selected?.id !== item.id || JSON.stringify(state.works) === JSON.stringify(unique)) return;

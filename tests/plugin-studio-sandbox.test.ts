@@ -167,7 +167,7 @@ test("SLIM-17 a call that never returns holds up neither reset nor deleting the 
   // Not cancelled: reset still returns, and the hung call ends with the worker.
   const hung = sandbox.invoke(where, { capability_id: "notes.hang", input: {} });
   await new Promise(resolve => setTimeout(resolve, 50));
-  await sandbox.reset(draft.build_uuid);
+  await sandbox.reset({ build_uuid: draft.build_uuid });
   assert.equal((await hung).ok, false);
 
   // And deleting the draft returns while another call hangs.
@@ -207,7 +207,7 @@ for (const stop of ["reset", "close"] as const) {
     const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
     const { draft, where } = await builtDraft("Queued build", NOTES_PLUGIN);
     const pending = Promise.all([sandbox.start(where), sandbox.invoke(where, { capability_id: "notes.list", input: {} }), sandbox.preview(where)]);
-    if (stop === "reset") await sandbox.reset(draft.build_uuid);
+    if (stop === "reset") await sandbox.reset({ build_uuid: draft.build_uuid });
     else await closePluginStudioSandbox(home);
     const results = await pending;
     try {
@@ -217,7 +217,7 @@ for (const stop of ["reset", "close"] as const) {
       assert.deepEqual(files(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY, draft.build_uuid)), []);
       assert.deepEqual(files(data).filter(path => path.includes(draft.build_uuid)), []);
     } finally {
-      if (results.some(result => result.ok)) await sandbox.reset(draft.build_uuid);
+      if (results.some(result => result.ok)) await sandbox.reset({ build_uuid: draft.build_uuid });
     }
   });
 }
@@ -230,7 +230,7 @@ test("SLIM-17 sandbox reset invalidates a replacement waiting for the previous w
   assert.equal((await sandbox.start(where)).ok, true);
   const replacing = sandbox.start(where);
   await entered.promise;
-  await sandbox.reset(draft.build_uuid);
+  await sandbox.reset({ build_uuid: draft.build_uuid });
   release.resolve();
   try {
     assert.equal((await replacing).ok, false);
@@ -238,7 +238,7 @@ test("SLIM-17 sandbox reset invalidates a replacement waiting for the previous w
     assert.deepEqual(files(data).filter(path => path.includes(draft.build_uuid)), []);
     assert.equal((await sandbox.start(where)).ok, true);
     assert.equal(live.size, 1);
-  } finally { await sandbox.reset(draft.build_uuid); }
+  } finally { await sandbox.reset({ build_uuid: draft.build_uuid }); }
 });
 
 test("SLIM-17 sandbox close waits for a replacement to release the previous worker and its folders", async t => {
@@ -281,7 +281,7 @@ test("SLIM-17 cancelling the wait leaves an unfinished sandbox start for reset t
     await assert.rejects(queued, { code: "actions.cancelled", text_key: "common.error.cancelled" });
     assert.equal(live.size, 1);
     assert.ok(files(data).some(path => path.includes(draft.build_uuid)));
-    await sandbox.reset(draft.build_uuid);
+    await sandbox.reset({ build_uuid: draft.build_uuid });
     assert.equal(live.size, 0);
     assert.deepEqual(files(data).filter(path => path.includes(draft.build_uuid)), []);
   } finally { release.resolve(); }
@@ -296,7 +296,7 @@ test("SLIM-17 a reset that is still stopping an earlier sandbox never removes a 
   const slowStop = NOTES_PLUGIN.replace("export default {", "export default {\n  stop() { return new Promise(resolve => setTimeout(resolve, 300)); },");
   const { draft, where } = await builtDraft("Slow stop", slowStop);
   assert.equal((await sandbox.start(where)).ok, true);
-  const resetting = sandbox.reset(draft.build_uuid);
+  const resetting = sandbox.reset({ build_uuid: draft.build_uuid });
   const starting = sandbox.start(where);
   await resetting;
   assert.equal((await starting).ok, true);
@@ -305,7 +305,7 @@ test("SLIM-17 a reset that is still stopping an earlier sandbox never removes a 
   assert.ok(files(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY, draft.build_uuid)).some(path => path.endsWith("index.mjs")), "the new start's code is still staged");
   assert.ok(files(data).some(path => path.includes(draft.build_uuid) && path.endsWith(`libraries/${draft.plugin_uuid}.db`)), "the new start's library is still there");
   assert.deepEqual((await sandbox.invoke(where, { capability_id: "notes.list", input: {} })).output, ["kept"]);
-  await sandbox.reset(draft.build_uuid);
+  await sandbox.reset({ build_uuid: draft.build_uuid });
 });
 
 test("SLIM-17 a caller who cancels stops waiting on a start that hangs, and on the calls queued behind it", async () => {
@@ -318,7 +318,7 @@ test("SLIM-17 a caller who cancels stops waiting on a start that hangs, and on t
   await assert.rejects(start, (error: { code?: string }) => error.code === "actions.cancelled");
   await assert.rejects(call, (error: { code?: string }) => error.code === "actions.cancelled");
   // The start that hangs is still cut off by a reset.
-  await sandbox.reset(draft.build_uuid);
+  await sandbox.reset({ build_uuid: draft.build_uuid });
   assert.deepEqual(files(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY, draft.build_uuid)), []);
 });
 
@@ -353,7 +353,7 @@ test("SLIM-17 a sandbox refusal uses the draft's own words in the caller's langu
     const foreign = await check("ja", true);
     assert.partialDeepStrictEqual(foreign.error, { code: "notes.invalid", text_key: "common.error.invalid", text: workbenchPlatformText.pack("ja")!.messages["common.error.invalid"] });
     assert.ok(foreign.error && !("text_args" in foreign.error));
-  } finally { await sandbox.reset(draft.build_uuid); }
+  } finally { await sandbox.reset({ build_uuid: draft.build_uuid }); }
 });
 
 test("SLIM-17 a build whose start throws is reported with its stack; closing the Host removes every sandbox", async () => {
@@ -404,11 +404,13 @@ test("PR-10 / P0-19: drafts.delete and drafts.create enforce C-09 cancel/revocat
       start: async () => { throw new Error("unused"); },
       invoke: async () => { throw new Error("unused"); },
       preview: async () => { throw new Error("unused"); },
-      reset: async () => { resetEntered.resolve(); await resetRelease.promise; },
+      reset: async () => { throw new Error("unused"); },
+      running: () => null,
+      clear: async () => { resetEntered.resolve(); await resetRelease.promise; },
     }),
   }));
 
-  // 1. Abort + revoke while sandbox.reset is pending during drafts.delete -> DB row & folder survive.
+  // 1. Abort + revoke while sandbox.clear is pending during drafts.delete -> DB row & folder survive.
   const deleteAbort = new AbortController();
   let deleteAllowed = true;
   const deleting = service.invoke({
@@ -504,7 +506,7 @@ test("the preview reads its stage and hears of changes only from its own live sa
     assert.equal("origin_page" in await frame(), false, "a change from elsewhere names no page, so every open preview hears of it");
     assert.equal((await post("invoke", { capability_id: "staged.list", provider_id: "another-plugin", input: {} })).body.error?.code, "actions.forbidden");
 
-    await sandbox.reset(draft.build_uuid);
+    await sandbox.reset({ build_uuid: draft.build_uuid });
     assert.equal((await reader.read()).done, true, "the stream ends with the sandbox it followed");
     assert.equal((await stage()).status, 404);
     assert.equal((await fetch(`${origin}/studio-sandbox/${draft.build_uuid}/events?${signed}`)).status, 404);
@@ -512,4 +514,43 @@ test("the preview reads its stage and hears of changes only from its own live sa
     server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
+});
+
+test("114-1 what one member tests never clears another's: each conversation has a sandbox of its own, and deleting the draft clears them all", async () => {
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data }), drafts = new StudioDrafts(home, () => join(home, "projects", "personal"));
+  const draft = await drafts.create("Shared"), folders = drafts.folders(draft.build_uuid);
+  writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify(manifest(draft.plugin_uuid)));
+  writeFileSync(join(folders.draft, "src/index.ts"), NOTES_PLUGIN);
+  const { version } = await drafts.build(draft.build_uuid);
+  const of = (conversation?: string) => ({ build_uuid: draft.build_uuid, plugin_uuid: draft.plugin_uuid, build: folders.build, locale: "en", ...(conversation ? { conversation } : {}) });
+  const notes = async (conversation?: string) => (await sandbox.invoke(of(conversation), { capability_id: "notes.list", input: {} })).output;
+  for (const conversation of [undefined, "qa", "frontend"]) await sandbox.invoke(of(conversation), { capability_id: "notes.add", input: { text: conversation ?? "person" } });
+  assert.equal((await sandbox.start(of("frontend"))).version, version, "a fresh start empties the caller's own");
+  assert.deepEqual([await notes(), await notes("qa"), await notes("frontend")], [["person"], ["qa"], []]);
+  assert.equal(sandbox.running(of("qa")), version);
+  await sandbox.reset(of("qa"));
+  assert.equal(sandbox.running(of("qa")), null);
+  assert.deepEqual(await notes(), ["person"]);
+  await sandbox.clear(draft.build_uuid);
+  assert.deepEqual([sandbox.running(of()), sandbox.running(of("frontend"))], [null, null]);
+  assert.deepEqual(files(data).filter(path => path.includes(draft.build_uuid)), []);
+});
+
+test("56-3 an input the action's schema refuses is refused in the sandbox too, and an undeclared field reaches no handler", async () => {
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data }), drafts = new StudioDrafts(home, () => join(home, "projects", "personal"));
+  const draft = await drafts.create("Strict"), folders = drafts.folders(draft.build_uuid);
+  const declared = { capability_id: "strict.echo", operation: "query", action: { title: "Echo", description: "Answer what it was given.", kind: "query", scope: "project", effect: "read", audiences: ["user"], permissions: [], subject_kinds: [],
+    input_schema: { type: "object", properties: { text: { type: "string", minLength: 1 } }, required: ["text"] }, output_schema: { type: "object" } } };
+  writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify({ ...manifest(draft.plugin_uuid), actions: [declared] }));
+  writeFileSync(join(folders.draft, "src/index.ts"), "export default { start() { return { views: [], actions: [{ capability_id: \"strict.echo\", version: 1, handle(_caller: any, input: any) { return { given: input }; } }] }; } };\n");
+  assert.deepEqual((await drafts.build(draft.build_uuid)).errors, []);
+  const of = { build_uuid: draft.build_uuid, plugin_uuid: draft.plugin_uuid, build: folders.build, locale: "en" };
+  const call = (input: unknown) => sandbox.invoke(of, { capability_id: "strict.echo", input });
+  assert.deepEqual((await call({ text: "a", actor_id: "someone" })).output, { given: { text: "a" } });
+  for (const input of [{}, { text: 3 }, { text: "" }, null]) {
+    const refused = await call(input);
+    assert.equal(refused.ok, false, JSON.stringify(input));
+    assert.equal(refused.error?.code, "actions.input_invalid", JSON.stringify(input));
+  }
+  await sandbox.clear(draft.build_uuid);
 });

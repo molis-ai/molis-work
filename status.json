@@ -1,6 +1,6 @@
 {
   "revision": "263fcedf1796224e936950f95b2dfb008f7fc488",
-  "generatedAt": "2026-12-25T09:27:12Z",
+  "generatedAt": "2026-12-25T09:29:35Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 0,
@@ -10079,7 +10079,7 @@
     },
     {
       "number": 4043,
-      "title": "全仓补充审查修复：同步不丢东西、团队 AI 与云端、桌面和 Coding"
+      "title": "全仓补充审查修复：同步、外部服务、团队 AI 与云端、桌面、Coding、包归位"
     },
     {
       "number": 4044,

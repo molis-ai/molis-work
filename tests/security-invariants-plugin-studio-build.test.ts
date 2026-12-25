@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
-import { importRefusal } from "@molis-ai/molis-work-plugin-cli/bundle";
+import { bundlePluginEntry, importRefusal } from "@molis-ai/molis-work-plugin-cli/bundle";
 import { buildDraft, PLUGIN_STUDIO_HOME_TABLES, StudioDrafts } from "@molis-ai/molis-work-plugin-studio";
 
 // The Host registers these at load (apps/local-host/src/home-stores.ts); this file opens bare Homes, so it registers them itself.
@@ -290,6 +290,34 @@ test("C-03: a path esbuild would open somewhere else than it says reads nothing 
         else assert.deepEqual(result.errors.map(error => error.code), ["import_outside_draft"]);
       } finally { d.done(); }
     }
+  } finally { rmSync(outside, { recursive: true, force: true }); }
+});
+
+test("C-03: an import with a variable in it reaches the draft's own files only, whatever they are linked to or read as", async () => {
+  // esbuild takes such an import as every file it could mean, and opens them without asking.
+  const outside = realpathSync(mkdtempSync(join(tmpdir(), "outside-")));
+  for (const name of ["key.json", ".env", "id_rsa"]) writeFileSync(join(outside, name), JSON.stringify("OUTSIDE_SECRET"));
+  try {
+    for (const [name, source] of Object.entries({
+      "import()": (to: string) => `export const read = (name: string) => import(\`${to}/\${name}.json\`);\n`,
+      "require()": (to: string) => `export const read = (name: string) => require("${to}/" + name + ".json");\n`,
+      "as text": (to: string) => `export const read = (name: string) => import(\`${to}/\${name}\`, { with: { type: "text" } });\n`,
+    })) for (const linked of [false, true]) {
+      const d = draft({ ...MINIMAL, "src/index.ts": source(linked ? "./linked" : `../${"../".repeat(20)}${outside.slice(1)}`) });
+      try {
+        if (linked) symlinkSync(outside, join(d.root, "src/linked"));
+        // As the command line packs a project where it is; the Studio's copy of a draft refuses a link that leads out before it comes to this.
+        const { code, problems, warnings } = await bundlePluginEntry(d.root, "src/index.ts", "node"), said = JSON.stringify([problems, warnings]);
+        assert.ok(!Buffer.from(code ?? []).toString().includes("OUTSIDE_SECRET") && !said.includes("OUTSIDE_SECRET"), `${name} linked=${linked}`);
+        assert.ok(problems.some(problem => problem.code === "import_outside_draft"), said);
+        assert.ok(!said.includes(outside), "nor is it said where that is");
+      } finally { d.done(); }
+    }
+    const own = draft({ ...MINIMAL, "src/index.ts": "export const read = (name: string) => import(`./parts/${name}.json`);\n", "src/parts/one.json": JSON.stringify("THE_DRAFTS_OWN") });
+    try {
+      const result = await buildDraft({ root: own.root, out: own.out });
+      assert.ok(result.ok && readFileSync(join(own.out, "index.mjs"), "utf8").includes("THE_DRAFTS_OWN"), JSON.stringify(result));
+    } finally { own.done(); }
   } finally { rmSync(outside, { recursive: true, force: true }); }
 });
 

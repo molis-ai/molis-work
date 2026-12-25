@@ -61,11 +61,15 @@ function platformPackages(): Promise<PlatformPackage[]> {
 
 const refused = (code: BundleProblemCode, imported: string) => ({ errors: [{ text: "Import refused", detail: { code, imported } }] });
 
-const LOADERS: Readonly<Record<string, Loader>> = { ".js": "js", ".mjs": "js", ".cjs": "js", ".jsx": "jsx", ".ts": "ts", ".mts": "ts", ".cts": "ts", ".tsx": "tsx", ".json": "json", ".txt": "text", ".css": "css" };
+const LOADERS: Readonly<Record<string, Loader>> = { "": "js", ".js": "js", ".mjs": "js", ".cjs": "js", ".jsx": "jsx", ".ts": "ts", ".mts": "ts", ".cts": "ts", ".tsx": "tsx", ".json": "json", ".txt": "text", ".css": "css" };
+/** What a file is read as: what the import says (`with { type }`), else its name, as esbuild itself would take it. */
+const loaderOf = (file: string, type: string | undefined): Loader | undefined => type === undefined ? file.toLowerCase().endsWith(".module.css") ? "local-css" : LOADERS[extname(file).toLowerCase()]
+  : type === "bytes" ? "binary" : type === "text" || type === "json" ? type : undefined;
 
 /**
  * Whatever esbuild resolves must pass `importRefusal`, and what passed is what is read: here, by its real path. esbuild opens some paths
- * (Yarn's virtual ones) elsewhere than they say. Nothing else is read. A platform package is resolved here, by its own export map,
+ * (Yarn's virtual ones) elsewhere than they say, and asks nobody about the files an import with a variable in it stands for, so where a
+ * project's file really is, is asked again as it is read. Nothing else is read. A platform package is resolved here, by its own export map,
  * and never by esbuild, which would follow what a project says about packages (a Yarn PnP map). Its files are named after the package, not
  * by where this installation has them, in the code as in what is said of it: the same source gives the same code anywhere.
  */
@@ -80,7 +84,9 @@ function containment(root: string, packages: readonly PlatformPackage[], target:
   return { name: "molis-plugin-containment", setup(builder) {
     builder.onLoad({ filter: /.*/ }, async ({ namespace, path, with: { type } }) => {
       if (namespace !== PLATFORM && namespace !== "file") return undefined;
-      const file = namespace === PLATFORM ? placed(path) : path, loader = type === "text" || type === "json" ? type : type === undefined ? LOADERS[extname(file).toLowerCase()] : undefined;
+      const file = namespace === PLATFORM ? placed(path) : await realpath(path).catch(() => null);
+      if (file === null || (namespace !== PLATFORM && !inside(root, file))) return refused("import_outside_draft", basename(path));
+      const loader = loaderOf(file, type);
       if (!loader) return { errors: [{ text: `No loader is configured for "${type ?? (extname(file) || basename(file))}" files` }] };
       return { contents: await readFile(file), resolveDir: dirname(file), loader };
     });

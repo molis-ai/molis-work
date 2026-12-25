@@ -2,7 +2,7 @@ import type { GoalListItem, GoalNavigation, GoalCollection, GoalsPageData, Route
 import type { InvalidateTopic, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiClientScope } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ReadGoalView } from "./dom.js";
-import { writeStoredJson, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { afterPress, writeStoredJson, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { safeJsonScriptLiteral } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export interface RefreshHost {
@@ -177,6 +177,14 @@ export function pageRefresh(context: RefreshContext) {
       .some((form) => form.getClientRects().length > 0 || form.closest<HTMLElement>("[data-goal-node-workspace]")?.hidden);
   };
 
+  // What is drawn again under a press takes the click with it: a refresh goes on once the person's press on the page is over.
+  const settled = afterPress(target => workspace.contains(target), scope.signal);
+  const pressOver = () => new Promise<void>(resolve => {
+    const over = () => { scope.signal.removeEventListener("abort", over); resolve(); };
+    scope.signal.addEventListener("abort", over);
+    if (scope.signal.aborted) over(); else settled(over);
+  });
+
   // What a refresh could not apply yet; `catchUp` applies it once when the person can see it.
   const missed = { all: false, documents: false };
   const liveForm = (event: Event) => (event.target instanceof Element ? event.target.closest("[data-live-form], [data-event-form]") : null);
@@ -223,6 +231,7 @@ export function pageRefresh(context: RefreshContext) {
     if (!id || !primaryDocumentVisible()) return;
     if (!force && paneInteractionActive()) { missed.documents = true; parts().readConversations(); return; }
     const html = await readGoalView({ route_kind: "document", view: documentCollection, goal_id: id }, signal);
+    await pressOver();
     scope.assertCurrent(signal);
     const next = new DOMParser().parseFromString(html, "text/html").querySelector("[data-goal-view]") ?? undefined;
     if (!next || next.getAttribute("data-goal-view") !== id) return;
@@ -245,6 +254,7 @@ export function pageRefresh(context: RefreshContext) {
     const text = await readGoalView({ route_kind: "refresh", view: documentCollection,
       ...(collectionOnly ? { projection: "collection" } : refreshGoalId ? { goal_id: refreshGoalId } : {}),
     }, signal);
+    await pressOver();
     const parsed = new DOMParser().parseFromString(text, "text/html");
     return { parsed, collectionPath };
   };

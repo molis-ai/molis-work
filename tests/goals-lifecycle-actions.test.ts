@@ -229,7 +229,6 @@ test("Web lifecycle routes obey live policy and the user's confirmation", async 
 
 test("Goals active succeeds without reason and trash succeeds without user_confirmed", async t => {
   const goalsHome = await mkdtemp(join(tmpdir(), "goals-lifecycle-no-reason-"));
-  t.after(() => rm(goalsHome, { recursive: true, force: true }));
   const goalProj = await withCatalog({ homeDirectory: goalsHome }, async c => {
     const created = await c.createProject({ display_name: "Goals No Reason", actor_id: LOCAL_PERSON_ACTOR_ID });
     c.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: LOCAL_PERSON_ACTOR_ID });
@@ -237,7 +236,8 @@ test("Goals active succeeds without reason and trash succeeds without user_confi
   });
   const goalRef = molisWorkHostProjectReference({ projectId: goalProj.project_id, databasePath: goalProj.database_path });
   const host = new MolisWorkLocalHost({ homeDirectory: goalsHome, membersWithoutCatalog: "every shipped plugin", completeText: null });
-  t.after(async () => { await host.closeProject(goalRef); await host.close(); });
+  // Its files go once nothing writes them any more: hooks run in the order they were added, and a Host whose Home was removed under it keeps the process alive.
+  t.after(async () => { try { await host.closeProject(goalRef); await host.close(); } finally { await rm(goalsHome, { recursive: true, force: true }); } });
   const goalCaller: ActionCallContext = {
     actor_id: LOCAL_PERSON_ACTOR_ID, project_id: goalProj.project_id, audience: "user",
     principal: { kind: "human", entry: "workbench" }, permissions: ["goals:read", "goals:write"],

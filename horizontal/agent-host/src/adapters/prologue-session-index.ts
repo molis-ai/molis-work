@@ -327,7 +327,7 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
       return structuredClone({ title: held.title, owner: held.owner, ...(held.handed_from ? { handed_from: held.handed_from } : {}), ...(held.next ? { next: held.next } : {}), ...(held.done_when === undefined ? {} : { done_when: held.done_when }), ...(held.item_id === undefined ? {} : { item_id: held.item_id }),
         rounds: held.attempts.flatMap(attempt => {
           const given = written(attempt);
-          return attempt.refused || !attempt.run_id ? [] : [{ run_id: attempt.run_id, role_id: attempt.frozen.role_id, ...(attempt.by_itself ? { by_itself: true as const } : {}), ...(attempt.given_up ? { given_up: attempt.given_up } : {}), ...(given ? { given: { text: given.text, person: given.written_by === "person" } } : {}) }];
+          return attempt.refused || !attempt.run_id ? [] : [{ run_id: attempt.run_id, role_id: attempt.frozen.role_id, ...(attempt.by_itself ? { by_itself: true as const } : {}), ...(attempt.given_up ? { given_up: attempt.given_up } : {}), ...(attempt.pieces_of_work ? { pieces_of_work: attempt.pieces_of_work } : {}), ...(given ? { given: { text: given.text, person: given.written_by === "person" } } : {}) }];
         }) });
     },
     adopt: (id, from) => update(id, saved => { saved.handed_from = structuredClone(from); }),

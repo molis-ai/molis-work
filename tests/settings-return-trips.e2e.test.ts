@@ -1,5 +1,6 @@
 import { copyTabBeside, moveTabToSide, openSideTool } from "./fixtures/workbench-bar.js";
 import { SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { untilPasses } from "./fixtures/until-passes.js";
 // Return trips through the settings, in the browser (specs/draft-and-return/spec.md §7: DRT-03, DRT-05, DRT-06, DRT-10, DRT-15, DRT-20, DRT-22,
 // DRT-23, DRT-25, and S-return-trip-source ④). The
 // page is Schedule's, opened with no text model; its client host is caught as the page gets it, so the test calls `host.returns`
@@ -447,7 +448,7 @@ test("DRT-20 dismissing while the provider is checking preserves the save and le
   await browser.evaluate("document.addEventListener('molis-work:model-ready', () => { window.modelSaved = true; }, { once: true })");
   try {
     await saveFirstModel(browser, standIn.baseUrl, true);
-    await t.waitFor(() => assert.ok(standIn.requests.length, "the provider is checking the model"), { timeout: 15_000 });
+    await untilPasses(() => assert.ok(standIn.requests.length, "the provider is checking the model"), { timeout: 15_000 });
     await browser.click(staySelector);
     await source.waitFor("window.went !== undefined", 15_000);
     assert.deepEqual(await went(source), { status: "not_ready", carry: CARRY });

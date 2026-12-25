@@ -89,6 +89,10 @@ export const handoutOf = (boards: AgentConversationBoardPort, parent: DispatchCo
 export const calledBy = ({ called_by, instruction_run, instruction_session }: AgentHandout): AgentRunRef | undefined =>
   called_by ?? (instruction_run && instruction_session ? { session_id: instruction_session, run_id: instruction_run } : undefined);
 
+/** Whose work a round is, as its start kept it: undefined for the person's own, and for a round that is not there. The conversation is loaded first. */
+export const workOfRound = (handouts: Pick<AgentConversationBoardPort["handouts"], "session">, { session_id, run_id }: { readonly session_id: string; readonly run_id?: string }) =>
+  run_id === undefined ? undefined : handouts.session(session_id)?.rounds.find(round => round.run_id === run_id)?.pieces_of_work;
+
 /** The round a part (`session`) is at work for, now or as of its round `upTo`. None once the person went on with it in their own words, until it is called back. */
 export const worksFor = ({ handouts }: Pick<AgentConversationBoardPort, "handouts">, session: string, handout: AgentHandout, upTo?: string): AgentRunRef | undefined =>
   (upTo !== undefined || !handout.pending) && openedByPerson(handouts.session(session)?.rounds ?? [], upTo) ? undefined : calledBy(handout);

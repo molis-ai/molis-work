@@ -138,6 +138,7 @@ export function composerMenus(c: Composer): ComposerMenus {
     show(menu, renderComposerAddMenu(labels, { files: Boolean(options.attachments), ...(sourcesPart === undefined ? {} : { sources: sourcesPart }),
       ...(c.toolsInAdd ? { controls: options.controls ?? [] } : {}), commands: options.commands ?? [] }), focus);
   }
+  c.redrawAdd = () => settled(() => { if (!signal.aborted && c.open === addMenu() && !c.picking && !c.typed && !c.mention) drawAdd(false); });
   function redrawPick(source: Source) {
     if (!c.picking) return;
     const list = c.open?.querySelector(".mw-menu__group"), fresh = document.createElement("template");
@@ -528,7 +529,7 @@ function draw(c: Composer, controls: boolean, rest: boolean) {
     c.painted = end.outerHTML;
     updateActions(current, end, c.field);
   }
-  if (controls) { c.close(); shell.querySelector(".mw-composer__start")!.replaceWith(next.querySelector(".mw-composer__start")!); }
+  if (controls) startAgain(c, next.querySelector<HTMLElement>(".mw-composer__start")!);
   // The first paste can reveal the delivery arrow. Measure again with the actual space left for the draft.
   if (c.toolsInAdd && (actionsChanged || controls) && c.field.value && atRest(c) !== rest) {
     shell.toggleAttribute("data-rest", !rest);
@@ -540,6 +541,18 @@ function draw(c: Composer, controls: boolean, rest: boolean) {
   chip(c);
   c.box.querySelector(".mw-composer__restore")?.remove();
   if (c.restored) (c.box.querySelector(".mw-composer__files") ?? c.box).insertAdjacentHTML(c.box.querySelector(".mw-composer__files") ? "afterend" : "afterbegin", renderComposerRestore(c.labels, c.restored, c.fill));
+}
+
+/** The bar's start drawn again. What the page learns meanwhile does not close a menu the person has open there: ＋ and its menu stay, and what stands beside them is replaced. */
+function startAgain(c: Composer, next: HTMLElement) {
+  const start = c.shell.querySelector<HTMLElement>(".mw-composer__start")!, open = c.open;
+  const kept = [...start.children].find((part) => open && part.contains(open)), place = [...next.children].find((part) => part.querySelector("[data-compose-menu]"));
+  if (!kept || !place || place.querySelector("[data-composer-add]:disabled")) { c.close(); start.replaceWith(next); return; }
+  for (const part of [...start.children]) if (part !== kept) part.remove();
+  const parts = [...next.children], at = parts.indexOf(place);
+  kept.before(...parts.slice(0, at));
+  kept.after(...parts.slice(at + 1));
+  c.redrawAdd();
 }
 
 /** Keep a blocking action outside the entire input, including its focus outline. Preserve focus across draft edits. */

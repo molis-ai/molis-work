@@ -451,8 +451,9 @@ export const GOALS_OVERLAY_STYLES = `
   body.immersive-workbench .goal-event-document .event-form :is(.form-lead,.form-note,small) { font-size: 13px; line-height: 1.65; }
   body.immersive-workbench .goal-event-document .event-form button[type=submit] { align-self: flex-start; width: auto; min-height: 36px; background: var(--action); color: var(--action-ink); padding-inline: 16px; border-radius: 7px; }
   @container plugin-stage (max-width: 640px) {
-    .placement-linked-material.goal-input-waiting { grid-template-columns: auto minmax(0, 1fr); }
+    .placement-linked-material.goal-input-waiting, .placement-linked-material.goal-input-waiting:has(> .goal-input-answer) { grid-template-columns: minmax(0, 1fr) auto; }
     .goal-input-waiting > div:first-child { grid-column: 1 / -1; }
+    .goal-input-waiting > .placement-linked-material-actions { grid-column: 2; }
     body.immersive-workbench .goal-event-document .event-form { padding: 0; }
     body.immersive-workbench .goal-event-document .event-form button[type=submit] { min-height: 44px; }
   }

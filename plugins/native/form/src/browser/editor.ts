@@ -193,7 +193,9 @@ const listRow = (page: FormPage, record: DirectoryEntry) => {
 };
 
 /** Repaints the rows, keeping the list where it was scrolled to. */
-const renderList = (page: FormPage) => {
+const renderList = (page: FormPage) => page.rowsSettled(page.drawRows ??= () => drawList(page));
+
+const drawList = (page: FormPage) => {
   const top = page.list?.scrollTop || 0;
   if (page.empty) page.empty.hidden = page.directory.records.length > 0;
   page.one<HTMLButtonElement>("[data-form-more]")!.hidden = page.directory.next === null;

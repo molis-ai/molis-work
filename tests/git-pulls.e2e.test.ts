@@ -101,7 +101,12 @@ async function writingPage(t: TestContext, through: (respond: OAuthNetworkAnswer
   /** The person's own press on the platform's card, once it stands still, with what they wrote in it. */
   const send = async (words?: string) => {
     await browser.waitFor(`document.querySelector('${CARD}')?.checkVisibility()`, 30_000);
-    if (words !== undefined) { await browser.click(`${CARD} [data-send-field]`); await command("Input.insertText", { text: words }, sessionId); }
+    if (words !== undefined) {
+      // The card stands there while what waits is still being read; what can be written in comes with that.
+      await browser.waitFor(`document.querySelector('${CARD} [data-send-field]')?.checkVisibility()`, 30_000);
+      await browser.click(`${CARD} [data-send-field]`);
+      await command("Input.insertText", { text: words }, sessionId);
+    }
     // A card that just moved, or does not show whole yet, takes no press and says so: the person presses again.
     for (let presses = 0, there = true; there; presses++) {
       assert.ok(presses < 5, await browser.evaluate<string>(`document.querySelector('${CARD} [data-send-note]').textContent`));

@@ -95,6 +95,7 @@ function memoryRefusal(error: ActionError, feedback: GatewayFeedback) {
     case "pending-full": return feedback("memoryPendingFull");
     case "formation-off": return feedback("memoryOff");
     case "suggestion-off": return feedback("memorySuggestionsOff");
+    case "incognito": return feedback("memoryIncognito");
     default: return feedback(error.code === "memory.off" ? "memoryOff" : "memoryDenied");
   }
 }
@@ -144,7 +145,9 @@ function memoryExecutors(reader: string, given: AgentActionClient["memory"], gua
         return JSON.stringify({ cards: page.items, ...(page.next_cursor ? { cards_in_all: cards.length } : {}), ...(request.cursor ? {} : { unfiled, places: places.slice(0, DIRECTORY_CARDS),
           ...(places.length > DIRECTORY_CARDS ? { places_in_all: places.length } : {}) }), next_cursor: page.next_cursor });
       }
-      return JSON.stringify(pageByKey(items, request, 40, memory => memory.memory_id, reader, ["memories", card_id ?? "", query ?? ""]));
+      const page = pageByKey(items, request, 40, memory => memory.memory_id, reader, ["memories", card_id ?? "", query ?? ""]);
+      available().shown?.(page.items.map(memory => memory.memory_id));
+      return JSON.stringify(page);
     }),
     [MEMORY_TOOLS.forget]: memoryTool(async (args, { signal, dispatchWrite }, operation_id) => {
       const forget = available().forget ?? without(MEMORY_TOOLS.forget);

@@ -3,6 +3,7 @@ import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
 import type { TestContext } from "node:test";
 import type { Server } from "node:http";
 import { renderPluginFrameClientScript } from "@molis-ai/molis-work-app-workbench";
+import { PRESS_ATTEMPTS } from "@molis-ai/molis-work-test-kit/browser";
 type Browser = {
   command<T = unknown>(method: string, params?: Record<string, unknown>, sessionId?: string, timeoutMs?: number): Promise<T>;
   on(method: string, listener: (params: Record<string, unknown>, sessionId?: string) => void): () => void;
@@ -288,7 +289,7 @@ export async function pluginFrameBrowser(t: TestContext, browser: Browser, surfa
   }
   // `at: "start"` takes the point 1px inside the target's left edge instead of its centre: in a text block that puts the caret before its
   // first character, where a centre click puts it after the text a short line ends with.
-  async function withPoint<T>(target: string, consume: (position: {x:number; y:number}, delivered: () => Promise<boolean>) => Promise<T>, at: "center" | "start" = "center", timeoutMs = 10000): Promise<T> {
+  async function withPoint<T>(target: string, consume: (position: {x:number; y:number}, landed: () => Promise<string | null>) => Promise<T>, at: "center" | "start" = "center", timeoutMs = 10000): Promise<T> {
     const deadline = Date.now() + timeoutMs;
     const remaining = () => Math.max(1, deadline - Date.now());
     // The page's own wait for a hittable target ends this much before the protocol call's, so its reason is reported.
@@ -300,14 +301,29 @@ export async function pluginFrameBrowser(t: TestContext, browser: Browser, surfa
     // temporary remote object, never on window; a previous move or another document cannot satisfy it.
     const receipt = await browser.command<{ result: { objectId?: string }; exceptionDetails?: unknown }>("Runtime.evaluate", {
       expression: `(() => {
-        let expected = null, received = null, pressed = null, released = null;
+        let expected = null, received = null, pressed = null, released = null, held = null;
+        const describe = node => node?.outerHTML ? node.outerHTML.slice(0, 200) : 'nothing';
         const matches = target => [...document.querySelectorAll(${JSON.stringify(target)})].find(element => element.contains(target));
         const listener = event => {
           if (!expected || !event.isTrusted || event.pointerType !== 'mouse') return;
           const element = matches(event.target);
           if (event.type !== 'pointermove') {
             const receipt = {element, x:event.clientX, y:event.clientY, button:event.button, buttons:event.buttons};
-            if (event.type === 'pointerdown') pressed = receipt; else released = receipt;
+            const {element: aimed} = received ?? {};
+            if (event.type === 'pointerdown') {
+              pressed = receipt;
+              // The page can still move between the last look and the press. A press that reaches something else is held back whole.
+              if (!element || aimed?.isConnected && element !== aimed) held = 'the press reached ' + describe(event.target);
+            } else {
+              released = receipt;
+              // It can also move under the button: the target is still there, elsewhere, and the browser would send it no click.
+              if (!held && pressed?.element?.isConnected && element !== pressed.element) {
+                const box = pressed.element.getBoundingClientRect();
+                if (event.clientX < box.left || event.clientX >= box.right || event.clientY < box.top || event.clientY >= box.bottom)
+                  held = 'the target moved away under the press; the release reached ' + describe(event.target);
+              }
+            }
+            hold(event);
             return;
           }
           if (event.buttons !== 0) return;
@@ -315,13 +331,16 @@ export async function pluginFrameBrowser(t: TestContext, browser: Browser, surfa
           if (element && Math.abs(event.clientX - expected.x) < 1 && Math.abs(event.clientY - expected.y) < 1)
             received = {element, x: expected.x, y: expected.y};
         };
-        const types = ['pointermove', 'pointerdown', 'pointerup'];
-        for (const type of types) document.addEventListener(type, listener, {capture:true, passive:true});
-        const remove = () => { for (const type of types) document.removeEventListener(type, listener, true); };
+        const hold = event => { if (held && event.isTrusted) { event.preventDefault(); event.stopImmediatePropagation(); } };
+        const types = ['pointermove', 'pointerdown', 'pointerup'], rest = ['mousedown', 'mouseup', 'click'];
+        // On the window, ahead of the page's own listeners.
+        for (const type of types) window.addEventListener(type, listener, true);
+        for (const type of rest) window.addEventListener(type, hold, true);
+        const remove = () => { for (const type of types) window.removeEventListener(type, listener, true); for (const type of rest) window.removeEventListener(type, hold, true); };
         // Bound the listeners even if the protocol response carrying their object handle is lost.
         const expiry = setTimeout(remove, ${remaining()});
         return {
-          arm(x, y) { expected = {x, y}; received = pressed = released = null; },
+          arm(x, y) { expected = {x, y}; received = pressed = released = held = null; },
           arrived(x, y) {
             if (!received || received.x !== x || received.y !== y) return false;
             const element = received.element, box = element.getBoundingClientRect();
@@ -330,11 +349,15 @@ export async function pluginFrameBrowser(t: TestContext, browser: Browser, surfa
               && [...document.querySelectorAll(${JSON.stringify(target)})].includes(element)
               && element.contains(document.elementFromPoint(x, y));
           },
-          delivered(x, y) {
+          // Null once both reached the target; "held: …" for a press the page never got, which can be made again; anything else for good.
+          landed(x, y) {
+            if (held) return 'held: ' + held;
             const targetElement = received?.element?.isConnected ? received.element : pressed?.element;
-            return Boolean(received && targetElement && [pressed, released].every(event => event && event.element === targetElement
+            if (received && targetElement && [pressed, released].every(event => event && event.element === targetElement
               && event.button === 0 && Math.abs(event.x - x) < 1 && Math.abs(event.y - y) < 1)
-              && pressed.buttons === 1 && released.buttons === 0);
+              && pressed.buttons === 1 && released.buttons === 0) return null;
+            if (!pressed || !released) return 'no ' + (pressed ? 'release' : 'press') + ' came';
+            return pressed.element && !pressed.element.isConnected ? 'the target was drawn again under the press; the release reached ' + describe(released.element) : 'pointerdown/pointerup target mismatch';
           },
           dispose() { clearTimeout(expiry); remove(); expected = received = pressed = released = null; }
         };
@@ -343,8 +366,8 @@ export async function pluginFrameBrowser(t: TestContext, browser: Browser, surfa
     assert.equal(receipt.exceptionDetails, undefined, JSON.stringify(receipt.exceptionDetails));
     assert.ok(receipt.result.objectId, 'Missing child input receipt');
     const objectId = receipt.result.objectId;
-    const callReceipt = async (functionDeclaration: string, point: {x:number; y:number}) => {
-      const result = await browser.command<{result:{value: boolean}; exceptionDetails?: unknown}>("Runtime.callFunctionOn", {
+    const callReceipt = async <R = boolean>(functionDeclaration: string, point: {x:number; y:number}) => {
+      const result = await browser.command<{result:{value: R}; exceptionDetails?: unknown}>("Runtime.callFunctionOn", {
         objectId, functionDeclaration, arguments: [{value:point.x}, {value:point.y}], returnByValue:true,
       }, current.session, remaining());
       assert.equal(result.exceptionDetails, undefined, JSON.stringify(result.exceptionDetails));
@@ -429,8 +452,8 @@ export async function pluginFrameBrowser(t: TestContext, browser: Browser, surfa
           if (movedTo && movedTo.x === position.x && movedTo.y === position.y
             && await callReceipt('function(x,y){return this.arrived(x,y);}', point) && Date.now() < deadline) {
             // Consume the guarded point before cleanup yields to another layout. CDP dispatch itself is
-            // not atomic with this guard; the trusted down/up receipt detects that remaining gap.
-            return await consume(position, () => callReceipt('function(x,y){return this.delivered(x,y);}', point));
+            // not atomic with this guard; the trusted down/up receipt detects that remaining gap and holds such a press back.
+            return await consume(position, () => callReceipt<string | null>('function(x,y){return this.landed(x,y);}', point));
           }
           await move(point, frame);
         }
@@ -464,14 +487,17 @@ export async function pluginFrameBrowser(t: TestContext, browser: Browser, surfa
     return withPoint(target, async position => position, at);
   }
   async function click(target: string, clickCount = 1, at: "center" | "start" = "center", timeoutMs = 10000): Promise<void> {
-    for (let count = 1; count <= clickCount; count++) {
-      await withPoint(target, async (position, delivered) => {
+    for (let count = 1, attempt = 1; count <= clickCount; count++) {
+      const missed = await withPoint(target, async (position, landed) => {
         const input = {...position, button: "left", clickCount: count};
         try { await browser.command("Input.dispatchMouseEvent", {type:"mousePressed", ...input}, browser.sessionId); }
         finally { await browser.command("Input.dispatchMouseEvent", {type:"mouseReleased", ...input}, browser.sessionId); }
-        // Never retry after a press: a side effect may already have happened on the wrong element.
-        if (!await delivered()) throw new Error("Input was not delivered to plugin frame: " + target + "; pointerdown/pointerup target mismatch");
+        return landed();
       }, at, timeoutMs);
+      if (missed === null) continue;
+      // Only a press the page never got is made again; any other may already have done something there.
+      if (!missed.startsWith("held: ") || attempt++ === PRESS_ATTEMPTS) throw new Error("Input was not delivered to plugin frame: " + target + "; " + missed);
+      count--;
     }
   }
   async function command<T = Record<string, unknown>>(method: string, params: Record<string, unknown> = {}): Promise<T> {

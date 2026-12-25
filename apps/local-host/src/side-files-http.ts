@@ -635,13 +635,14 @@ export async function stageArtifacts(
   try {
     const supported_types = declaredArtifactTypes(artifactProducerSources(projectId, home));
     const { embeds } = await lookingForArea(() => actions.invoke(artifactsActions.subjectEmbeds, { subject_id, supported_types }));
-    const delivered = embeds.filter(entry => entry.relationship === "output" && entry.view.requested);
+    const delivered = embeds.filter(entry => entry.relationship === "output" && !entry.proposal && entry.view.requested);
     const labels = await readDisplay(delivered.flatMap(({ view }) => view.selected ? [view.selected] : []));
     const items = delivered.map(({ view }) => stageArtifact(view, view.selected ? labels(view.selected)?.title : undefined));
-    const inputs: UiStageArtifactContext["inputs"] = embeds.filter(entry => entry.relationship === "input" && entry.view.requested).map(({ view }) => {
+    const inputs: UiStageArtifactContext["inputs"] = embeds.filter(entry => entry.relationship === "input" && entry.view.requested).map(({ view, proposal }) => {
       const selected = view.selected;
       return {
         version_uuid: view.requested!.version_uuid,
+        proposed: proposal,
         version: selected?.version ?? null,
         title: selected?.title ?? null,
         state: !selected ? "missing" : selected.availability !== "available" ? "unavailable" : selected.lifecycle_state === "archived" ? "archived" : "available",

@@ -480,7 +480,7 @@ export function createConversation(options: Options) {
   const renderReview = (card: HTMLElement, work: AssistantWork, review: Review) => {
     let mounted = mountedReviews.get(card);
     if (!mounted) {
-      mounted = reviews.mountWorkReview(card, review, { current: () => card.isConnected, decide: (decision, version, remember) => api("/works/" + encodeURIComponent(work.work_id) + "/reviews/" + encodeURIComponent(review.review_id), "POST", { decision, version, ...(remember ? { remember } : {}) }), refresh: next => { if (adoptView(work.work_id, next)) poll(); }, error: (error) => showWorkError(work.work_id, error) });
+      mounted = reviews.mountWorkReview(card, review, { current: () => card.isConnected, decide: (decision, version, more) => api("/works/" + encodeURIComponent(work.work_id) + "/reviews/" + encodeURIComponent(review.review_id), "POST", { decision, version, ...more }), refresh: next => { if (adoptView(work.work_id, next)) poll(); }, error: (error) => showWorkError(work.work_id, error) });
       mountedReviews.set(card, mounted);
     } else mounted.update(review);
   };

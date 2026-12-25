@@ -12,7 +12,7 @@ import { OWN_KINDS, PLATFORM, type OwnKind } from "./kinds.js";
 export interface NoticeContent extends Pick<PersonNotification, "detail" | "open" | "settings_path"> {
   /** With `failure`, why it stopped: a line of its own. */
   readonly text: OwnedTextRef & { readonly failure?: SavedFailure };
-  /** Where the approval it is about waits: a conversation, or the operation when no round asked for it. */
+  /** Where the approval it is about waits, for one that is about an approval: a conversation, or the operation when no round asked for it. */
   readonly place?: string;
   /** The plugin it came from, when the platform says it for one. */
   readonly by?: string;

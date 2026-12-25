@@ -231,8 +231,10 @@ async function pluginLearningOriginals(adapter: AgentRuntimeAdapter, payload: Pi
     || session.owner.plugin_id !== owner.plugin_id || session.owner.install_id !== owner.install_id) return null;
   const run = await adapter.read({ session_id: payload.session_id, run_id: payload.run_id });
   if (run.phase !== "completed" || run.ref.session_id !== payload.session_id || run.ref.run_id !== payload.run_id
-    || !run.memory_spaces || !run.memory_scene || run.memory_scene === "assistant" || run.frozen.continued_from) return null;
-  const sources = memoryInputSnapshots(owner.actor_id, [run]);
+    || !run.memory_spaces || !run.memory_scene || run.memory_scene === "assistant") return null;
+  // The words a round goes on from are the earlier round's, and are learned with that one. What the person says while it goes on is this one's.
+  const { original_input: _earlier, ...later } = run;
+  const sources = memoryInputSnapshots(owner.actor_id, [run.frozen.continued_from ? later : run]);
   if (!sources.length) return null;
   const caller: MemoryCaller = { actor_id: owner.actor_id, project_id: owner.project_id, plugin_id: owner.plugin_id, consumer: "agent",
     person: false, session_id: payload.session_id, current_scene: run.memory_scene, spaces: [...run.memory_spaces], purpose: "task",

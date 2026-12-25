@@ -68,7 +68,8 @@ export interface State {
   creating: boolean;
   creatingCharacterSession: boolean;
   current: string;
-  dialogueOffset: number;
+  /** Where the conversation was when a report came over it; null while it followed its newest line. */
+  dialogueOffset: number | null;
   directoryClaimed: boolean;
   archivedDirectory?: { rows: SessionRecord[]; next_cursor: string | null; loading: boolean };
   directoryGroups: Map<string, HTMLElement>;

@@ -52,7 +52,7 @@
 9. **GUI 界面操控总开关与站点/应用「记住」授权**：
    - 侧栏浏览器总开关（`operate:browser`）、桌面操控总开关（`operate:computer`）、通用界面操控（`operate:surface`），以及对具体网站（`browser:<origin>`）和桌面应用（`desktop_app:<bundleId>`）的不可逆操作「记住」批准（及文件上传点名批准），是否统一归入 UPS 体系？**重点排查任何本地配置文件或连接器配置是否形成了绕过 UPS 撤权链与「设置 › 权限与放行」总表的法外孤岛（已退役磁盘残件不得再被读取生效）！**
 10. **跨时间工作委托与后台/工作流执行许可**：
-    - `createPrologueDelegations` 工作委托、`assistant.scheduled.run` 只读约束与 `workflow:<workflowId>` 执行许可，是否全部落入 UPS、按各自独立主体/工作流隔离（严禁共用全局键），并在撤回时经 `onRevoked` 拦下排队中尚未执行的读取。
+    - `createPrologueDelegations` 工作委托、`assistant.scheduled.run` 只读约束与 `workflow:<plugin_uuid>:<id>` 无人值守许可，是否全部落入 UPS、按各自独立主体/工作流隔离（严禁共用全局键），并在撤回时经 `onRevoked` 拦下排队中尚未执行的读取。
 
 ### 2.2 七大高频破窗点（逐处代码排查清单）
 

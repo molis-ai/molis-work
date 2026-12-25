@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { queuedByPerson, type AgentCollaborationSessionView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { isDeepStrictEqual } from "node:util";
+import { heldForPerson, openWaits, queuedByPerson, type AgentCollaborationSessionView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentRunRef, AgentRuntimeAdapter, AgentSessionOwner, AgentTurnChanges } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PluginDispatches } from "@molis-ai/molis-work-service-agent-host";
 import { stopOriginalRun } from "./assistant-work-permissions.js";
@@ -18,15 +19,12 @@ export interface HandedConversation {
   readonly busy: boolean;
   /** Whether a round came of the one handed over: it is that one, or the conversation went on in it by itself. */
   came(runId: string): Promise<boolean>;
-  /** What the roles these rounds handed work to wrote, in the same folder. */
+  /** What the roles these rounds handed work to wrote in the same folder, here or in another plugin. */
   wrote(rounds: readonly AgentRunRef[]): Promise<readonly AgentTurnChanges[]>;
   /** Ends these rounds with all they left going: what they wait for, what they handed to roles, their sub-tasks and their commands. */
   end(rounds: readonly AgentRunRef[]): Promise<void>;
 }
 
-/** Over, or never to go on without the person: it failed, was refused, or is not allowed to by itself. */
-const held = ({ continuation }: Pick<AgentCollaborationSessionView, "continuation">): boolean => !!continuation && (["blocked", "needs-reconciliation"].includes(continuation.state)
-  || continuation.state === "eligible" && (!!continuation.reason || !continuation.auto));
 /** How a role's work stands once it is over, whichever way (`PluginDispatches.parts`). */
 const PART_ENDED: readonly string[] = ["completed", "failed", "stopped", "cancelled", "withdrawn", "not-started"];
 /** The person took it back or stopped it: nobody else is asked. */
@@ -41,13 +39,13 @@ export async function handedConversation(runtime: ConversationRuntime, projectId
   const owner = first && (await (runtime.readSessionStatus?.(at) ?? runtime.readSession(at))).owner;
   if (!first || owner?.plugin_id !== pluginId) return undefined;
   // A round the person queued there themselves is theirs.
-  const own = (view: AgentCollaborationSessionView | undefined, ids?: ReadonlySet<string>) => [...view?.wait ? [{ wait: view.wait, ...(view.continuation ? { continuation: view.continuation } : {}) }] : [], ...view?.waits ?? []].find(({ wait }) => !queuedByPerson(wait) && (!ids || ids.has(wait.run_id!)));
+  const own = (view: AgentCollaborationSessionView | undefined, ids?: ReadonlySet<string>) => openWaits(view).find(({ wait }) => !queuedByPerson(wait) && (!ids || ids.has(wait.run_id!)));
   // In this order: a round that begins meanwhile has let go of the wait, and then is still being started or is the latest.
   const view = own(first), starting = runtime.sessionTransitionPending?.(at) === true, rounds = await graphs?.lastStarted(sessionId);
   const came = async (runId: string) => (await graphs?.lastStarted(sessionId, runId))?.started === handedRun;
   const dispatched = async () => await dispatches(owner)?.parts(sessionId) ?? [];
   const busy = (await Promise.all((await dispatched()).map(async ({ works_for, state }) => works_for !== undefined && !PART_ENDED.includes(state) && await came(works_for)))).includes(true);
-  /** The rounds of what these handed to roles: each a conversation of its own, in the same folder. `at_it`: only what still works for them. */
+  /** The rounds of what these handed to roles: each a conversation of its own, here or in another plugin. `at_it`: only what still works for them. */
   const handedOn = async (rounds: readonly AgentRunRef[], at_it?: true): Promise<AgentRunRef[]> => {
     const parts = (await dispatched()).filter(({ handout, works_for }) => rounds.some(({ run_id }) => run_id === works_for || !at_it && [handout.instruction_run, handout.called_by?.run_id].includes(run_id)));
     return (await Promise.all(parts.map(async ({ part }) => (await runtime.readSession({ runtime_id: RUNTIME, session_id: part.id })).runs))).flat();
@@ -61,8 +59,12 @@ export async function handedConversation(runtime: ConversationRuntime, projectId
     }
   };
   return {
-    next: starting || busy && !view ? "running" : !view ? null : held(view) ? "waiting" : "running", busy, came, started: rounds?.started, latest: rounds?.latest,
-    wrote: async rounds => (await Promise.all((await handedOn(rounds)).map(run => runtime.read(run)))).flatMap(round => round.turn_changes ?? []),
+    next: starting || busy && !view ? "running" : !view ? null : heldForPerson(view) ? "waiting" : "running", busy, came, started: rounds?.started, latest: rounds?.latest,
+    async wrote(rounds) {
+      const [first] = rounds, folder = async (run: AgentRunRef) => (await runtime.read(run)).frozen.directories?.execution, here = first && await folder(first);
+      // A part another plugin took can be done in another folder: what it wrote there is no file of this one.
+      return (await Promise.all((await handedOn(rounds)).map(run => runtime.read(run)))).filter(round => isDeepStrictEqual(round.frozen.directories?.execution, here)).flatMap(round => round.turn_changes ?? []);
+    },
     async end(rounds) {
       const failures: unknown[] = [], attempt = async (work: () => Promise<unknown>) => { try { await work(); } catch (error) { failures.push(error); } };
       // One that is stopped is waited for: only then is it known what it leaves.

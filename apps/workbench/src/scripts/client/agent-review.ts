@@ -8,6 +8,8 @@ export interface AgentReviewDeckPick {
   readonly choice: "approve" | "always" | "files" | "skip" | "note" | "fix" | "later" | null;
   /** The person's words for `note`, or the check's errors for `fix`; sent whole, only trimmed at the ends (decision 91). */
   readonly note?: string;
+  /** The folder picked on a card that asks for one; sent with a yes. */
+  readonly folder?: string;
 }
 
 /**
@@ -21,7 +23,7 @@ export function agentReviewDeckDecisions(picks: readonly AgentReviewDeckPick[], 
     if (!pick.choice || pick.choice === "later") return [];
     const note = pick.choice === "note" || pick.choice === "fix" ? (pick.note ?? "").trim() : "";
     const decision: "approve" | "reject" = pick.choice === "approve" || pick.choice === "always" || pick.choice === "files" ? "approve" : "reject";
-    return [{ review_id: pick.review_id, version: pick.version, decision, ...(note ? { note } : {}), ...(pick.choice === "always" ? { remember: "permanent" as const } : pick.choice === "files" ? { remember: "files" as const } : {}) }];
+    return [{ review_id: pick.review_id, version: pick.version, decision, ...(note ? { note } : {}), ...(pick.choice === "always" ? { remember: "permanent" as const } : pick.choice === "files" ? { remember: "files" as const } : {}), ...(decision === "approve" && pick.folder ? { folder: pick.folder } : {}) }];
   });
   // A round's choices, lasting allows included, go in one submission and are saved together; a lone card goes by itself.
   return { items: batch ? answered : [], singles: batch ? [] : answered };
@@ -57,6 +59,8 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
     return saved.choice==='later' || (saved.choice==='note')===Boolean(noteOf(card).trim())?saved.choice:null;
   };
   const noteOf=card=>card.querySelector('[data-deck-other]')?.value || '';
+  const folderKey=id=>'molis-review-folder:'+host.route('/api/agent/reviews')+':'+id;
+  const folderOf=card=>card.querySelector('[data-deck-folder]')?.value;
   const labelOf=card=>card.querySelector('.agent-review-card__q')?.textContent.replace(/\\s+/g,' ').trim() || '';
   const STATE_WORD={approve:()=>deckT("workbench.agent-review.deck-state-approve"),always:()=>deckT("workbench.agent-review.deck-state-always"),files:()=>deckT("workbench.agent-review.deck-state-files"),skip:()=>deckT("workbench.agent-review.deck-state-skip"),
     note:()=>deckT("workbench.agent-review.deck-state-note"),fix:()=>deckT("workbench.agent-review.checks-fix-first"),later:()=>deckT("workbench.agent-review.deck-state-later")};
@@ -110,6 +114,8 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
       const other=card.querySelector('[data-deck-other]'),send=card.querySelector('[data-deck-choice=note]');
       if(other){other.disabled=blocked;other.closest('.agent-review-other')?.classList.toggle('is-on',choice==='note');}
       if(send)send.disabled=blocked || !other?.value.trim();
+      const folder=card.querySelector('[data-deck-folder]'),picked=folder && readDraft(folderKey(id));
+      if(folder){folder.disabled=blocked;if(picked && [...folder.options].some(item=>item.value===picked))folder.value=picked;}
       const now=card.querySelector('[data-deck-current]');
       if(now){now.hidden=!choice && !busy.has(id);now.textContent=busy.has(id)?deckT("workbench.agent-review.deck-state-saving"):choice?deckT("workbench.agent-review.deck-current",{choice:STATE_WORD[choice]()}):'';}
       const back=deckReturned.get(id),returned=card.querySelector('[data-deck-returned]');
@@ -261,6 +267,9 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
       state={key:'',ticket:0,refs:[],more:0,control,lifetime}; mounts.set(container,state);
       lifetime.own(()=>{state.ticket++;if(mounts.get(container)===state)mounts.delete(container);});
       state.lifetime.listen(container,'click',event=>{if(!event.target.closest('[data-review-more]'))return;state.more+=50;void show(container,state.refs,state.sessionId,state.workspaceId,state.scope,state.control);});
+      state.lifetime.listen(container,'change',event=>{
+        if(event.target.matches('[data-deck-folder]'))saveDraft(folderKey(cardId(event.target.closest('[data-deck-card]'))),event.target.value);
+      });
       state.lifetime.listen(container,'input',event=>{
         if(event.target.matches('[data-agent-review-feedback]')){
           const row=event.target.closest('[data-agent-review-item]');saveFeedback(row.dataset.agentReviewItem,event.target.value);
@@ -283,7 +292,7 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
         const run=deck.dataset.agentReviewDeck,cards=deckCards(deck);
         if(deckBusy.has(run))return;
         const answers=()=>cards.map(card=>{const choice=cardChoice(card);return {review_id:cardId(card),version:card.dataset.agentReviewVersion,choice,
-          note:choice==='fix'?card.querySelector('[data-deck-choice=fix]')?.dataset.agentReviewNote || '':noteOf(card)};});
+          note:choice==='fix'?card.querySelector('[data-deck-choice=fix]')?.dataset.agentReviewNote || '':noteOf(card),folder:folderOf(card)};});
         const picks=answers(),plan=deckDecisions(picks,cards.length>1 && !host.decide),sending=[...plan.items,...plan.singles];
         if(!sending.length)return;
         const cardOf=id=>cards.find(card=>cardId(card)===id);
@@ -316,7 +325,7 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
           const input=sending.find(item=>item.review_id===result.review_id),card=cardOf(result.review_id);if(!input || !card)continue;
           if(!result.receipt && pendingKey(input))continue;
           saveChoice(result.review_id,null);
-          if(result.receipt){saved++;deckReturned.delete(result.review_id);if(!result.receipt.delivery_error)saveFeedback(result.review_id,'');}
+          if(result.receipt){saved++;saveDraft(folderKey(result.review_id),null);deckReturned.delete(result.review_id);if(!result.receipt.delivery_error)saveFeedback(result.review_id,'');}
           else{returned.push(result.review_id);deckReturned.set(result.review_id,{version:input.version,label:labelOf(card),code:result.code,reason:reasonText(result.reason)});}
         }
         const said=failure?failure.message || deckT("workbench.agent-review.unavailable")

@@ -207,8 +207,10 @@ export function answerPending(deps: QuestionDeps, scope?: QuestionScope): NonNul
       // Read-only children have no separate review index. A standalone work still needs its own.
       const child = scope ?? await deps.index.read(run.session_id), parent = await deps.index.read(fromParent.run.session_id);
       const session = child && ("session" in child ? child.session : child.ref);
+      // A part another plugin took is that plugin's conversation, on a step of the parent's board (`AgentHandedFrom.taken_as`): never of another space or person.
+      const same = child && "handed_from" in child && child.handed_from?.taken_as ? ["project_id", "actor_id"] as const : ["project_id", "plugin_id", "install_id", "actor_id"] as const;
       if (!child || !session || session.id !== run.session_id || !parent || pending.questionParent?.session !== parent.ref.id || pending.purpose !== "information"
-        || (["project_id", "plugin_id", "install_id", "actor_id"] as const).some(key => child.owner[key] !== parent.owner[key]))
+        || same.some(key => child.owner[key] !== parent.owner[key]))
         throw agentErrors.collaboration_unknown("Question belongs to another assignment", { key: "common.error.invalid" });
       const outcome = await runtime.answerAndContinue({
         session, run: { kind: "run", id: run.run_id, revision: 1 }, pending: pending.ref, answer: reply,

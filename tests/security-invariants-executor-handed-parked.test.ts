@@ -8,6 +8,7 @@ import { executorHandedRegistration, handedWorksOf } from "../apps/local-host/di
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { finishSteps } from "./fixtures/board-report.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { CODER, coder } from "./fixtures/coder-plugin.js";
 import { openCharacters } from "./fixtures/characters-store.js";
 import { codingToolResponse } from "./fixtures/coding-sdk-runtime.js";
 import { parkedSession } from "./fixtures/parked-session.js";
@@ -25,8 +26,8 @@ const calling = (f: { readonly home: string }, project_id: string) => async <O>(
     delegated_by: GIT, permissions: ["agent:run"], beforeEffect: async () => {} } as unknown as ActionExecutionContext, { request_id: "note-1", ...input }) as O;
 const reading = (f: { readonly home: string }, project_id: string) => () => calling(f, project_id)<ExecutorHandedWork>(executorHandedActions.read, {});
 
-async function letRun(t: TestContext, parked: Awaited<ReturnType<typeof parkedSession>>) {
-  const f = await parked.open(t), project = await f.createProject("Coding", [CODING]), { workspace_id } = await setProjectDefaultFolder(f.web, project.project_id, parked.folder);
+async function letRun(t: TestContext, parked: Awaited<ReturnType<typeof parkedSession>>, beside?: ReturnType<typeof coder>["definition"]) {
+  const f = await parked.open(t, beside ? { pluginFixtures: { project: [beside] } } : {}), project = await f.createProject("Coding", [CODING, ...(beside ? [beside.manifest.plugin_uuid] : [])]), { workspace_id } = await setProjectDefaultFolder(f.web, project.project_id, parked.folder);
   const { service } = f.host.permissions!, person = PERSON, scope = { kind: "partition", partitionId: project.project_id } as const;
   await service.recordActionGrant(person as never, { scope, subjectKey: `workflow:${WORK}`, capability: "run:by-itself", source: "approval_card", coverage: { plugin_uuid: GIT, version: "v1", uses: [], asks: [] } });
   const call = calling(f, project.project_id), read = reading(f, project.project_id);
@@ -184,4 +185,23 @@ test("C-09 S-executor-handed S-continuation-start what a round handed to a role 
   await s.back();
   await until("the role is still at it", async () => await role() === "stopped" && await s.waits() === undefined);
   assert.deepEqual([(await s.read()).state, await s.phases(), s.rounds.length], ["failed", ["completed"], asked]);
+});
+
+for (const how of ["they say no", "what let it run is taken back"] as const) test(`C-08 C-09 S-agent-handover S-unattended-work work begun with nobody there gives another plugin nothing before the person said yes themselves: ${how}`, { timeout: 180_000 }, async t => {
+  const settle = (messages: string) => { const next = finishSteps(JSON.parse(messages)); return next ? codingToolResponse(next.name, next.input) : "I leave it."; };
+  const { world, definition } = coder(), given: string[] = [], replies: Array<(messages: string) => string | Response> = [
+    () => codingToolResponse("board-open", { id: "label", title: "Change the label", onFailure: "block-for-human" }),
+    () => codingToolResponse("delegate-work", { title: "Label", brief: "Rename the label", acceptance: "It says Send", role: `plugin:${CODER}/builder` }),
+    messages => { given.push(messages); return settle(messages); }];
+  const { f, project, run, read, back } = await letRun(t, await parkedSession(t, undefined, messages => !messages.includes("HANDED_OVER") ? "I leave it." : replies.length ? replies.shift()!(messages) : settle(messages)), definition);
+  await run("HANDED_OVER change the label");
+  const pending = () => f.agentHost.reviews.list(project.project_id, "pending");
+  await until("the person was not asked", () => pending().length === 1);
+  const [card] = pending(), { document } = card!;
+  assert.ok(document.kind === "tool-operation" && document.tool === "delegate-work");
+  assert.deepEqual([card!.plugin_id, world.given, (await read()).state], [CODING, [], "waiting"], "it waits for them, and the one that handed it over is told so");
+  if (how === "they say no") await f.agentHost.reviews.respond({ review_id: card!.review_id, version: card!.reference.version, actor_id: LOCAL_PERSON_ACTOR_ID, decision: "reject" });
+  else await back();
+  await until("it did not end", async () => pending().length === 0 && ["succeeded", "failed"].includes((await read()).state));
+  assert.deepEqual([world.given, given.length, (await read()).state], [[], how === "they say no" ? 1 : 0, how === "they say no" ? "succeeded" : "failed"]);
 });

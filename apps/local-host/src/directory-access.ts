@@ -7,7 +7,7 @@ import type { PluginFolderBusyNotice } from "@molis-ai/molis-work-contracts/plat
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createPermissionService, PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
 import { homeKey, isPathWithin, readVersionedFile, sqliteStoreLabel, withHomeDatabase, type VersionedFile } from "@molis-ai/molis-work-storage";
-import { invalidateExecutorOffers } from "./assistant/assistant-executor.js";
+import { invalidateExecutorOffers } from "./work-executor.js";
 import { homeBinding, hostLog } from "@molis-ai/molis-work-host-base";
 
 /**

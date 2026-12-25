@@ -174,11 +174,11 @@ export class PrologueRunStore {
         if (above) this.#requests.get(above)!(request, parents[0]);
       } catch { /* a record that cannot be made never touches the round */ }
     });
-    // The question before a next step is the Host's, not the runtime's: the round waits for approval like at any other one.
-    runtime.listenStepAsks?.((run, review_id, asking) => {
+    // A question of the Host's own (before a next step, before work goes to another plugin) is not the runtime's: the round waits for approval like at any other one.
+    runtime.listenPersonAsks?.((run, review_id, asking, why) => {
       const record = this.#runs.get(run.run_id);
       if (!record || record.view.ref.session_id !== run.session_id) return;
-      if (asking ? waitForApproval(record.state, { pending_id: review_id, effect_id: review_id, why: "step-continuation" }) : settleProloguePending(record.state, review_id)) this.publish(run.run_id);
+      if (asking ? waitForApproval(record.state, { pending_id: review_id, effect_id: review_id, why }) : settleProloguePending(record.state, review_id)) this.publish(run.run_id);
     });
   }
 

@@ -2,11 +2,12 @@ import { composing, isAbort, placeOverlay, readStoredJson, statusOf, writeStored
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withItemBack } from "@molis-ai/molis-work-plugin-sdk/merge";
 import type { Page as Paged, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
-import type { RunView, StepGaps } from "../actions.js";
+import type { RunView } from "../actions.js";
+import type { StepGaps } from "../uses.js";
 import type { AutoView } from "../auto-actions.js";
 import type { HandedValue } from "../catalog.js";
 import type { RunItem, Workflow } from "../run.js";
-import { isStepValue, namesOnly, TEST_OPERATORS, type AbilityStep, type EachStep, type JsonValue, type JudgeStep, type TestOperator, type ValueSource, type WorkflowStart, type WorkflowStep } from "../shape.js";
+import { isStepValue, namesOnly, resultName, TEST_OPERATORS, type AbilityStep, type EachStep, type JsonValue, type JudgeStep, type TestOperator, type ValueSource, type WorkflowStart, type WorkflowStep } from "../shape.js";
 import type { RunSummary, WorkflowSummary } from "../store.js";
 import { changeInside, changeList, changeOne, flatSteps, insideOf, listsIn, stepsBefore } from "../tree.js";
 import { drawFlow, drawList, foldKey, isLive, isOver, needsPerson, sameSteps } from "./draw.js";
@@ -71,7 +72,14 @@ async function readRuns(page: WorkflowsPage, id: string, more = false): Promise<
   ui.runs = more ? [...ui.runs, ...answer.items] : answer.items; ui.runsCursor = answer.next_cursor;
 }
 
-const readRun = (page: WorkflowsPage, id: string) => page.api<RunView>(`/runs/${encodeURIComponent(id)}`);
+/** One run. What its steps handed on is not asked for again where the page has it: a list can be long, and is read with every change of any of its things. */
+async function readRun(page: WorkflowsPage, id: string): Promise<RunView> {
+  const held = page.ui.run?.run.run_id === id ? page.ui.run.run.steps.filter((step, index) => page.ui.run!.run.definition[index]?.type === "ability" && step.output !== undefined) : [];
+  const read = await page.api<RunView>(`/runs/${encodeURIComponent(id)}${held.length ? `?have=${encodeURIComponent(held.map(resultName).join(","))}` : ""}`), { same } = read;
+  if (!same) return read;
+  const outputs = new Map(held.map(step => [step.step_id, step.output]));
+  return { ...read, run: { ...read.run, steps: read.run.steps.map(step => same.includes(step.step_id) ? { ...step, output: outputs.get(step.step_id) } : step) } };
+}
 /** The later of the run shown and the one read: answers may come in another order than they were asked for. */
 function laterRun(shown: RunView | null, read: RunView | null): RunView | null {
   if (!shown || !read) return shown ?? read;

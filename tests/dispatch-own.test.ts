@@ -88,6 +88,23 @@ test("a question left open over a restart is taken up by the next round once it 
   assert.deepEqual(w.failures, []);
 });
 
+test("S-partition-wake-scope whose work a round is stays with the one that takes up the answer to its question, over a restart too; what the person asks for there is theirs, and the round's plugin reads none of it", { timeout: 60_000 }, async t => {
+  const FOR = [{ plugin_uuid: "flows", work: "run-7" }], w = await world(t, { parent: [() => ({ name: "ask-user", input: { purpose: "person", why: "Which month counts?" } })], part: [] }, { answered: true }), by = await w.authority();
+  const of = await w.dispatches.open({ title: "Figures", role_id: "talker" }, by), first = await w.dispatches.startOwn(of, { task: "Check." }, { ...by, pieces_of_work: FOR });
+  await until(async () => (await w.adapter.read(first)).awaiting_input[0]);
+  await w.restart();
+  const { awaiting_input: [question] } = await w.adapter.read(first);
+  await w.adapter.control(first, { kind: "answer", pending_id: question!.pending_id, pending_revision: question!.pending_revision!, text: "March" });
+  const next = await w.dispatches.takeUp(of, first.run_id, question!.pending_id, await w.authority());
+  await w.ended(next);
+  const mine = { input_id: "mine", text: "Now the title.", written_by: "person" as const, occurred_at: "2026-12-24T00:00:00.000Z" };
+  const own = await w.dispatches.startOwn(of, { task: mine.text, original_input: mine }, { ...by, original_input: { ...mine, install_id: OWNER.install_id } });
+  await w.ended(own);
+  assert.deepEqual(w.adapter.collaboration!.boards!.handouts.session(of.id)!.rounds.map(round => [round.run_id, round.pieces_of_work]), [[first.run_id, FOR], [next.run_id, FOR], [own.run_id, undefined]]);
+  for (const run of [first, next]) assert.doesNotMatch(JSON.stringify(await w.adapter.read(run)), /run-7/u);
+  assert.doesNotMatch(JSON.stringify(await w.adapter.readSession({ runtime_id: "prologue", session_id: of.id })), /run-7/u);
+});
+
 test("of a conversation the platform answers for, a question, a wait held for the person and an end are told once each: by whoever handed the work over what they said they would, else by the platform", { timeout: 60_000 }, async t => {
   const ask = { name: "ask-user", input: { purpose: "person", why: "Which month counts?" } }, w = await world(t, { parent: [], part: [] }, { answered: true }), by = await w.authority();
   const cases = [["a round the person began there", undefined, ["asks", "done"], null], ["work whose caller tells all", ["asks", "end"], [], "done"], ["work whose caller tells how it ends", ["end"], ["asks"], "done"], ["work whose caller tells nothing", [], ["asks", "done"], null]] as const;

@@ -702,7 +702,7 @@ async function startAuthority(
     // Read again before each look and act, so the person taking it back holds for a round under way.
     ...(conversation && record && starter && holds(record, AGENT_SIDE_PANEL_PERMISSION)
       ? { sidePanel: () => holds(record, AGENT_SIDE_PANEL_PERMISSION) } : {}),
-    ...(starter ? { startedBy: starter } : {}),
+    ...(starter ? { startedBy: starter } : {}), ...workBehind(outer?.caller),
     ...(caller && record ? { sessionInstallation: {
       generation: record.installation_generation,
       ...(localHost.assistantStore ? {
@@ -747,7 +747,9 @@ async function startAuthority(
       try { return connectedAccountServices(homeDirectory ?? resolveConfiguredHome()); }
       catch (error) { hostLog.warn("agent-host", "connected_services_unreadable", error, { project_id: runtime.project_id }); throw error; }
     },
-    actions: async (runtimeId, { validate, session, skillRound, memory, context } = {}) => {
+    actions: async (runtimeId, { validate, session, skillRound, memory, context, pieces_of_work } = {}) => {
+      // A round says whose work it is itself; a look outside of any goes by the call it is made in.
+      const forWork = pieces_of_work ? pieces_of_work.length ? { pieces_of_work } : {} : workBehind(outer?.caller);
       const runtimeMemory = memory ? { plugin_id: pluginId, current_scene: memory.current_scene, class_restrictions: structuredClone(memory.class_restrictions) } : undefined;
       // `actor_id` selects the Agent's grants in this project. `principal` keeps the originating plugin, whose live permission decision
       // must also allow every action. A read-only round admits project reads and registered Home MCP tools only. The session is checked by the Host,
@@ -764,7 +766,7 @@ async function startAuthority(
       const asks = reads || report ? {} : { asks_person: true as const };
       const baseCaller = (signal?: AbortSignal, memorySelection?: { assert_current(): void }): ActionCallContext => ({
         actor_id: `agent:${runtimeId}`, call_id: callId,
-        project_id: runtime.project_id, audience: "agent", principal: roundPrincipal, permissions: [], locale, ...workBehind(outer?.caller),
+        project_id: runtime.project_id, audience: "agent", principal: roundPrincipal, permissions: [], locale, ...forWork,
         ...(skillRound ? { skill_round: { ...structuredClone(skillRound), ...(autoChars === undefined ? {} : { auto_chars: autoChars }) } } : {}),
         ...(memorySelection ? { memory_context_selection: memorySelection } : {}), ...(runtimeMemory ? { runtime_memory: structuredClone(runtimeMemory) } : {}),
         ...(session ? { runtime_session_id: session.session_id, audit_actor_id: `agent:${runtimeId}:${session.session_id}` } : {}), ...(signal ? { signal } : {}),
@@ -791,7 +793,7 @@ async function startAuthority(
         discover: async () => { const authorized = await current(); return authorized.service.discover(authorized.context); },
         discoverOne: async action => { const authorized = await currentOne(action); return authorized.service.discoverOne(authorized.context, action); },
         prepareReview: (view, input) => prepareMcpActionReview(localHost, { actor_id: `agent:${runtimeId}`, call_id: callId,
-          project_id: runtime.project_id, audience: "agent", principal: roundPrincipal, permissions: [], locale, ...workBehind(outer?.caller), ...asks, ...(session ? { runtime_session_id: session.session_id, audit_actor_id: `agent:${runtimeId}:${session.session_id}` } : {}) }, view, input, reference,
+          project_id: runtime.project_id, audience: "agent", principal: roundPrincipal, permissions: [], locale, ...forWork, ...asks, ...(session ? { runtime_session_id: session.session_id, audit_actor_id: `agent:${runtimeId}:${session.session_id}` } : {}) }, view, input, reference,
           checkBefore, () => {
             caller?.assertActive(); if (localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Action runtime has closed", { text_key: "common.error.unavailable" });
           }),

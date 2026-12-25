@@ -206,7 +206,7 @@ export async function startPrologueRun(context: RunStartContext, asked: AgentSta
   } catch (error) { images.release(); throw error; }
   const memoryBinding = createRunMemoryBinding(role.memory, check);
   const input = { selectPrompt: select, materialDispatch, onModelDispatch: sent, ...startInput(request, memoryBinding.role(role), persona, model, mode, { text_materials: textMaterials, image_materials: images.materials },
-    { frozen, started_at: at, ...(paged ? { paged_task: paged } : {}), ...(materialDispatch?.taskSpans ? { task_spans: materialDispatch.taskSpans } : {}) }, held), ...(original ? { original_input: original } : {}) };
+    { frozen, started_at: at, ...(execution?.pieces_of_work?.length ? { pieces_of_work: execution.pieces_of_work } : {}), ...(paged ? { paged_task: paged } : {}), ...(materialDispatch?.taskSpans ? { task_spans: materialDispatch.taskSpans } : {}) }, held), ...(original ? { original_input: original } : {}) };
   // Every check before the hand-off is behind us: from here a refusal of the Host's or the runtime's leaves the outcome unknown.
   try {
     requireSynchronous(execution?.handing?.(), "Acceptance callback must be synchronous");

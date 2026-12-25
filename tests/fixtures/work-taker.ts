@@ -22,7 +22,7 @@ export function workTaker(at: () => { readonly host: AgentHost; readonly adapter
   const standing = () => { if (!taker.on) throw new ActionError("actions.unavailable", "It takes no work now", { text_key: "common.error.unavailable" }); };
   /** By round, what whoever started it tells the person itself. */
   const told = new Map<string, readonly WorkExecutorTelling[]>();
-  const slots = new DispatchSlots({ limit: () => 3, onLimit: () => () => {}, changed: () => {}, failures: { failed: (_key, error) => { throw error; }, worked: () => {} } });
+  const slots = new DispatchSlots({ apart: run => run(), limit: () => 3, onLimit: () => () => {}, changed: () => {}, failures: { failed: (_key, error) => { throw error; }, worked: () => {} } });
   const authority = (): AgentStartAuthority => ({ startedBy: "person", sidePanel: () => true, sessionInstallation: { generation: "1", childSlot: async (child, _subject, grant) => slots.slot(child, `sub-task ${child} under ${grant.version}`, () => { standing(); grant.assertCurrent(); }, null) }, manifest: MANIFEST, prompts: [agentPrompt("maker", "You make what is asked.")], authorizedDirectories: [home], assertBeforeStart: standing, assertBeforeDispatch: standing,
     actions: async () => ({ discover: async () => [], invoke: async () => { throw new Error("nothing here"); } }) });
   const directory = { canonical_path: home, realpath_verified: true as const };

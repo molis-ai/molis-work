@@ -47,6 +47,25 @@ test("a minimal draft builds into index.mjs with its manifest and locales", asyn
   } finally { d.done(); }
 });
 
+test("what cannot go into a package is said by the file it is, and nothing is left out without a word", async () => {
+  const codes = async (files: Record<string, string>, change?: (root: string) => void) => {
+    const d = draft({ ...MINIMAL, ...files });
+    change?.(d.root);
+    try {
+      const { errors, warnings } = await buildDraft({ root: d.root, out: d.out });
+      assert.ok(!JSON.stringify([errors, warnings]).includes(d.base) && existsSync(join(d.out, "build-result.json")));
+      return [...errors, ...warnings].map(({ code, file }) => [code, file]);
+    } finally { d.done(); }
+  };
+  assert.deepEqual(await codes({ "client.css": "" }), [["stylesheet_invalid", "client.css"]]);
+  assert.deepEqual(await codes({}, root => writeFileSync(join(root, "client.css"), Buffer.from([0x2e, 0xff]))), [["stylesheet_invalid", "client.css"]]);
+  assert.deepEqual(await codes({ "theme.css": ".a {}" }, root => symlinkSync(join(root, "theme.css"), join(root, "client.css"))), [["stylesheet_invalid", "client.css"]]);
+  assert.deepEqual(await codes({ "index.mjs": "export default 1;" }), [["entry_shadowed", "src/index.ts"]]);
+  assert.deepEqual(await codes({}, root => { rmSync(join(root, "src/index.ts")); symlinkSync(join(root, "src/gone.ts"), join(root, "src/index.ts")); }), [["compile", "src/index.ts"]]);
+  assert.deepEqual(await codes({ "src/index.ts": "const { escapeHtml } = require(\"@molis-ai/molis-work-plugin-sdk/ui\");\nexport default escapeHtml(\"a\");\n" }), []);
+  assert.deepEqual(await codes({ "src/index.ts": "import held from \"./held.bin\";\nexport default held;\n", "src/held.bin": "x" }), [["compile", "src/index.ts"]]);
+});
+
 // Batch 113 X-3: a code package carries its Agent prompts as `prompts/<prompt_id>.md` (S-105), so the build copies them as written; a link is not.
 test("a draft's Agent prompt bodies go into the build as written, and a link among them does not", async () => {
   const d = draft({ ...MINIMAL, "prompts/reviewer.md": "逐条审阅。", "prompts/reviewer.en.md": "Review each item.", "prompts/notes.txt": "not a prompt" });

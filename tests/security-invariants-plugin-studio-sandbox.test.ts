@@ -225,6 +225,12 @@ test("S-studio-sandbox-contained: sandbox_preview guards client.mjs (C-01), isol
     const shown = (await (await fetch(origin + preview.preview_url)).text()).replaceAll("&amp;", "&").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
     const styleUrl = new RegExp(`href="${origin}(/studio-sandbox/[^"]+/client\\.css[^"]+)"`, "u").exec(shown)?.[1];
     assert.ok(styleUrl, "the frame links the draft's stylesheet");
+    const opened = await fetch(origin + preview.preview_url), exact = origin + styleUrl.split("?")[0];
+    const framed = /http-equiv="Content-Security-Policy" content="([^"]+)"/u.exec(shown.replaceAll(/&#0?39;/gu, "'"))?.[1];
+    for (const policy of [opened.headers.get("content-security-policy") ?? "", framed ?? ""]) {
+      const allowed = /style-src ([^;]*)/u.exec(policy)?.[1]?.split(" ") ?? [];
+      assert.ok(allowed.includes(exact), `both documents let it load: ${allowed.join(" ")}`);
+    }
     const style = await fetch(origin + styleUrl, { headers: { origin: "null", "sec-fetch-dest": "style" } });
     assert.deepEqual([style.status, style.headers.get("content-type"), await style.text()], [200, "text/css; charset=utf-8", ".sandbox-own { color: var(--text); }\n"]);
     const elsewhere: Record<string, string>[] = [{}, { origin, "sec-fetch-dest": "style" }, { origin: "null", "sec-fetch-dest": "script" }];

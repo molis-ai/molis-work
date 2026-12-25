@@ -1,5 +1,5 @@
 import { readFile, realpath } from "node:fs/promises";
-import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Loader, Message, Plugin } from "esbuild";
@@ -61,8 +61,11 @@ function platformPackages(): Promise<PlatformPackage[]> {
 
 const refused = (code: BundleProblemCode, imported: string) => ({ errors: [{ text: "Import refused", detail: { code, imported } }] });
 
+const LOADERS: Readonly<Record<string, Loader>> = { ".js": "js", ".mjs": "js", ".cjs": "js", ".jsx": "jsx", ".ts": "ts", ".mts": "ts", ".cts": "ts", ".tsx": "tsx", ".json": "json", ".txt": "text", ".css": "css" };
+
 /**
- * Whatever esbuild resolves must pass `importRefusal`. Nothing else is read. A platform package is resolved here, by its own export map,
+ * Whatever esbuild resolves must pass `importRefusal`, and what passed is what is read: here, by its real path. esbuild opens some paths
+ * (Yarn's virtual ones) elsewhere than they say. Nothing else is read. A platform package is resolved here, by its own export map,
  * and never by esbuild, which would follow what a project says about packages (a Yarn PnP map). Its files are named after the package, not
  * by where this installation has them, in the code as in what is said of it: the same source gives the same code anywhere.
  */
@@ -75,9 +78,11 @@ function containment(root: string, packages: readonly PlatformPackage[], target:
     return name === undefined ? { path: real, sideEffects } : { path: name, namespace: PLATFORM, sideEffects };
   };
   return { name: "molis-plugin-containment", setup(builder) {
-    builder.onLoad({ filter: /.*/, namespace: PLATFORM }, async args => {
-      const file = placed(args.path);
-      return { contents: await readFile(file), resolveDir: dirname(file), loader: (extname(file) === ".json" ? "json" : "js") satisfies Loader };
+    builder.onLoad({ filter: /.*/ }, async ({ namespace, path, with: { type } }) => {
+      if (namespace !== PLATFORM && namespace !== "file") return undefined;
+      const file = namespace === PLATFORM ? placed(path) : path, loader = type === "text" || type === "json" ? type : type === undefined ? LOADERS[extname(file).toLowerCase()] : undefined;
+      if (!loader) return { errors: [{ text: `No loader is configured for "${type ?? (extname(file) || basename(file))}" files` }] };
+      return { contents: await readFile(file), resolveDir: dirname(file), loader };
     });
     builder.onResolve({ filter: /.*/ }, async args => {
       if (args.kind === "entry-point" || args.pluginData === "contained") return undefined;
@@ -99,7 +104,8 @@ function containment(root: string, packages: readonly PlatformPackage[], target:
       if (resolved.errors.length) return undefined;
       // A builtin without the `node:` prefix (`fs`): esbuild marks it external on the node entry; it is not a file anywhere.
       if (resolved.external) return resolved;
-      const real = await realpath(resolved.path).catch(() => resolved.path);
+      const real = await realpath(resolved.path).catch(() => null);
+      if (real === null) return refused("import_outside_draft", args.path);
       const code = importRefusal({ draft: root, platforms, importer, target: real });
       return code ? refused(code, args.path) : { ...resolved, ...found(real, resolved.sideEffects) };
     });
@@ -122,8 +128,8 @@ export async function bundlePluginEntry(directory: string, source: string, targe
   if (entry === null) return { code: null, warnings: [], problems: [{ code: "compile", text: "Plugin entry is not there: it links to nothing", file: source }] };
   if (!inside(root, entry)) return { code: null, warnings: [], problems: [{ code: "import_outside_draft", text: "Plugin entry resolves outside the project", file: source, imported: source }] };
   const platforms = await platformPackages();
-  const fileOf = (file: string): string | undefined => {
-    if (file.startsWith("platform:")) return file.slice("platform:".length);
+  const fileOf = ({ file, namespace }: Pick<NonNullable<Message["location"]>, "file" | "namespace">): string | undefined => {
+    if (namespace === "platform") return file.replace(/^platform:/u, "");
     const absolute = resolve(root, file);
     return inside(root, absolute) ? relative(root, absolute) : undefined;
   };
@@ -131,7 +137,7 @@ export async function bundlePluginEntry(directory: string, source: string, targe
   const places = [[root, ""], ...platforms.map(item => [item.root, item.name])].sort(([a], [b]) => b!.length - a!.length) as [string, string][];
   const local = (text: string) => places.reduce((said, [path, name]) => said.split(path + sep).join(name ? name + "/" : "").split(path).join(name || "."), text);
   const told = ({ text, location, detail }: Pick<Message, "text" | "location" | "detail">): BundleProblem => {
-    const file = location ? fileOf(location.file) : undefined, { code = "compile", imported } = (detail ?? {}) as { code?: BundleProblemCode; imported?: string };
+    const file = location ? fileOf(location) : undefined, { code = "compile", imported } = (detail ?? {}) as { code?: BundleProblemCode; imported?: string };
     return { code, text: local(text), ...(file !== undefined ? { file, line: location!.line } : {}), ...(imported === undefined ? {} : { imported }) };
   };
   const { build } = await import("esbuild");

@@ -51,8 +51,9 @@ export function studioSandboxPreviewKey(buildUuid: string, instanceId: string): 
   return createHmac("sha256", STUDIO_SANDBOX_PREVIEW_SECRET).update(`studio-preview\0${buildUuid}\0${instanceId}`).digest("hex");
 }
 
-export function studioSandboxClientKey(buildUuid: string, instanceId: string, sha256: string): string {
-  return createHmac("sha256", STUDIO_SANDBOX_PREVIEW_SECRET).update(`studio-client.mjs\0${buildUuid}\0${instanceId}\0${sha256}`).digest("hex");
+/** One key for each file: a script's never opens a stylesheet. */
+export function studioSandboxClientKey(buildUuid: string, instanceId: string, sha256: string, file: SandboxPageFile = PLUGIN_PACKAGE_FILES.client): string {
+  return createHmac("sha256", STUDIO_SANDBOX_PREVIEW_SECRET).update(`studio-${file}\0${buildUuid}\0${instanceId}\0${sha256}`).digest("hex");
 }
 
 function sameSecretHex(expected: string, given: string | null): boolean {
@@ -225,7 +226,7 @@ type SandboxPageFiles = Readonly<Partial<Record<SandboxPageFile, string>>>;
 
 function sandboxFileUrl({ buildUuid, instanceId, files }: Pick<Running, "buildUuid" | "instanceId" | "files">, file: SandboxPageFile): string | undefined {
   const sha256 = files[file];
-  return sha256 ? `/studio-sandbox/${encodeURIComponent(buildUuid)}/${file}?i=${encodeURIComponent(instanceId)}&v=${sha256}&k=${studioSandboxClientKey(buildUuid, instanceId, sha256)}` : undefined;
+  return sha256 ? `/studio-sandbox/${encodeURIComponent(buildUuid)}/${file}?i=${encodeURIComponent(instanceId)}&v=${sha256}&k=${studioSandboxClientKey(buildUuid, instanceId, sha256, file)}` : undefined;
 }
 
 function failedSandboxPreview(draft: { readonly build_uuid: string; readonly plugin_uuid: string }, problems: readonly StudioSandboxProblem[]): StudioSandboxPreview {
@@ -465,7 +466,7 @@ class StudioSandbox implements StudioSandboxPort {
     if (!isUuid(buildUuid) || !instanceId || !version || !key) return null;
     const running = this.#instance(buildUuid, instanceId);
     if (!running?.active || running.files[file] !== version) return null;
-    if (!sameSecretHex(studioSandboxClientKey(buildUuid, instanceId, version), key)) return null;
+    if (!sameSecretHex(studioSandboxClientKey(buildUuid, instanceId, version, file), key)) return null;
     try {
       const bytes = readSnapshotFile(join(running.code, file), MAX_STAGED_FILE_BYTES);
       return createHash("sha256").update(bytes).digest("hex") === version ? bytes : null;

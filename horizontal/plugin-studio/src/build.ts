@@ -312,7 +312,8 @@ async function bundle(root: string, out: string, signal?: AbortSignal): Promise<
       if (output === PLUGIN_PACKAGE_FILES.entry) result.errors.push({ code: "entry_missing", file: sources.at(-1)!, text_key: "workbench.plugin-studio.error.entry-missing" });
       continue;
     }
-    for (const file of shadowed) result.warnings.push({ code: "entry_shadowed", file, text: `Not built: ${source} is there too and is taken first. Keep one of them.` });
+    for (const file of shadowed) result.warnings.push({ code: "entry_shadowed", file, text: `Not built: ${source} is there too and is taken first. Keep one of them.`,
+      message: { owner: "workbench", key: "workbench.plugin-studio.warning.entry-shadowed", args: textArgs({ file: source! }) } });
     const { code, problems, warnings } = await bundlePluginEntry(root, source, target);
     result.errors.push(...problems.map(buildFailure));
     result.warnings.push(...warnings.map(({ code: kind, text, file, line }) => ({ code: kind, text, ...(file === undefined ? {} : { file }), ...(line === undefined ? {} : { line }) })));
@@ -321,6 +322,10 @@ async function bundle(root: string, out: string, signal?: AbortSignal): Promise<
   // The Manifest, its words and its Agent prompt bodies (`prompts/<id>.md`) go into the package as written; a link is not a file and is not
   // copied. Nor is a linked `locales/` or `prompts/` folder read (C-03): the folder itself must be a real folder whose real path stays in the draft.
   for (const file of await collectPackageFiles(root)) {
+    if (file === PLUGIN_PACKAGE_FILES.style && (await lstat(join(root, file)).catch(() => null))?.isSymbolicLink()) {
+      result.errors.push({ code: "stylesheet_invalid", file, text_key: "workbench.plugin-cli.error.symlink", text_args: { file } });
+      continue;
+    }
     if (!(await lstat(join(root, file)).catch(() => null))?.isFile()) {
       if (file === "manifest.json") result.errors.push({ code: "manifest_missing", file, text_key: "workbench.plugin-studio.error.description-missing" });
       continue;

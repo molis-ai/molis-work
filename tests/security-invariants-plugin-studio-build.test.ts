@@ -274,6 +274,25 @@ test("C-03: a link that climbs out through another link and .. never reaches the
   } finally { d.done(); }
 });
 
+test("C-03: a path esbuild would open somewhere else than it says reads nothing outside the draft", async () => {
+  // Yarn's virtual paths: `__virtual__/<any>/<n>/…` is the folder n levels up. The build works in a copy of its own, in the system's temporary folder.
+  const levels = join(realpathSync(tmpdir()), "molis-work-studio-build-x", "draft", "src").split("/").length - 1;
+  const outside = realpathSync(mkdtempSync(join(tmpdir(), "outside-"))), secret = join(outside, "secret.env");
+  writeFileSync(secret, "OUTSIDE_SECRET");
+  try {
+    for (const word of ["__virtual__", "$$virtual"]) for (const decoy of [false, true]) {
+      const path = `${word}/any/${levels}${secret}`;
+      const d = draft({ ...MINIMAL, "src/index.ts": `import held from "./${path}" with { type: "text" };\nexport default held;\n`, ...(decoy ? { [`src/${path}`]: "THE_DRAFTS_OWN" } : {}) });
+      try {
+        const result = await buildDraft({ root: d.root, out: d.out }), code = result.ok ? readFileSync(join(d.out, "index.mjs"), "utf8") : "";
+        assert.ok(!code.includes("OUTSIDE_SECRET") && !JSON.stringify(result).includes("OUTSIDE_SECRET"), `${word} ${decoy}`);
+        if (decoy) assert.ok(code.includes("THE_DRAFTS_OWN"), "what the draft has there is its own");
+        else assert.deepEqual(result.errors.map(error => error.code), ["import_outside_draft"]);
+      } finally { d.done(); }
+    }
+  } finally { rmSync(outside, { recursive: true, force: true }); }
+});
+
 test("C-03: a platform package's file may import only the platform packages", () => {
   const draftRoot = "/home/person/draft", sdk = "/opt/studio/node_modules/sdk", contracts = "/opt/studio/node_modules/contracts";
   const rule = (importer: string, target: string) => importRefusal({ draft: draftRoot, platforms: [sdk, contracts], importer, target });

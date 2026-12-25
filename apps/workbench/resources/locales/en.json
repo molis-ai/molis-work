@@ -15725,6 +15725,7 @@
     "workbench.prompt-overrides.workspace-name": "Prompts",
     "workbench.plugin-studio.warning.package-json-invalid": "package.json is not valid JSON and was ignored during build.",
     "workbench.plugin-studio.warning.package-scripts-not-run": "{script} will not be executed, and package.json is not included in the built package.",
+    "workbench.plugin-studio.warning.entry-shadowed": "{file} is there too and is the one built; this file is not in the package. Keep only one of them.",
     "workbench.plugin-studio.warning.tsconfig-ignored": "Build ignores tsconfig.json and compiles with the platform settings.",
     "workbench.sessions.usage.title": "External session read scope: {tool}",
     "workbench.sessions.usage.allowed": "Currently allowed to read",

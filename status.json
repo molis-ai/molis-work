@@ -1,6 +1,6 @@
 {
-  "revision": "2c165a4146b3a469dd4d9dcae8c33ed338671020",
-  "generatedAt": "2026-12-25T07:59:15Z",
+  "revision": "97b7b31737081936a9371b57e0d8a8600d3b0f29",
+  "generatedAt": "2026-12-25T08:10:05Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -8937,7 +8937,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/2c165a4146b3a469dd4d9dcae8c33ed338671020/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/97b7b31737081936a9371b57e0d8a8600d3b0f29/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10078,10 +10078,6 @@
     {
       "number": 4032,
       "title": "115-2A · 2A-4（三）：插件让 AI 办一件事，按编号开、查、停"
-    },
-    {
-      "number": 4035,
-      "title": "网关工具的参数只声明对象和数组，MiniMax-M4 能一次传对嵌套参数"
     },
     {
       "number": 4037,

@@ -208,7 +208,7 @@ function renderBatchSection(page: TodoPage, batch: TodoBatch): HTMLElement {
 /** Organizing results waiting for the person: each candidate with its evidence, what applying it would do, and the choices to make. */
 export function installReview(page: TodoPage): void {
   const { el, state } = page;
-  page.renderReview = () => {
+  const drawReview = () => {
     el.reviewEl.replaceChildren();
     if (!state.batches.length) {
       const none = make("div", "mw-empty");
@@ -223,6 +223,7 @@ export function installReview(page: TodoPage): void {
       state.focusBatch = "";
     }
   };
+  page.renderReview = () => page.settled(drawReview);
   page.loadBatches = async (signal) => {
     const seq = ++state.batchSeq;
     const batches = await readTodoPages<TodoBatch>(page.request, "/organize", signal);

@@ -1,6 +1,6 @@
 import { datasetDisplayTitle } from "../display-title.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { fixedVersionCell, isAbort, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { afterPress, fixedVersionCell, isAbort, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { appendMoreButton, textCell, uiText } from "./page.js";
 import type { DatasetPage, Summary } from "./types.js";
@@ -56,7 +56,9 @@ export function installList(page: DatasetPage): void {
   const { el, s } = page;
   let cursor: string | null = null;
 
-  page.renderList = () => {
+  // A row drawn again under a press takes the click with it: the rows wait for the press to end.
+  const settled = afterPress(target => el.rowsEl.contains(target), page.scope.signal);
+  const drawRows = () => {
     const top = el.list.scrollTop || 0;
     el.empty.hidden = s.records.length > 0;
     if (s.records.some(record => record.fixed_ordinal)) el.rowsEl.dataset.hasFixed = "";
@@ -67,6 +69,7 @@ export function installList(page: DatasetPage): void {
     }
     el.list.scrollTop = top;
   };
+  page.renderList = () => settled(drawRows);
 
   page.markSelected = (id) => {
     el.list.querySelectorAll<HTMLElement>("[data-dataset-id]").forEach((row) => {

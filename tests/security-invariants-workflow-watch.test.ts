@@ -33,8 +33,11 @@ async function world(t: TestContext, fixtures?: PluginDefinition[], more: Pick<N
     assert.deepEqual((await s.grantCard({ operation: "allow", ...asks, shown: card.shown, request_key: randomUUID() })).body, { decided: true });
     return workflow_id;
   };
-  /** The quiet after the last change is over. */
-  const quiet = async () => { const [next] = waits(); assert.ok(next, "nothing waits"); await services().timer.fire(new Date(Date.parse(next.due_at) + 1000)); };
+  /** The quiet after the last change is over. That is heard a moment after the change can be read. */
+  const quiet = async () => {
+    for (const end = Date.now() + 20_000; !waits().length; await new Promise(resolve => setTimeout(resolve, 25))) assert.ok(Date.now() < end, "nothing waits");
+    const [next] = waits(); await services().timer.fire(new Date(Date.parse(next!.due_at) + 1000));
+  };
   const settledRun = async (id: string, count: number) => {
     for (const end = Date.now() + 20_000; ; await new Promise(resolve => setTimeout(resolve, 25))) { const found = await runs(id); if (found.length === count) return (await s.settled(found[0]!.run_id)).run; assert.ok(Date.now() < end, `run ${count} begins`); }
   };

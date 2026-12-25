@@ -336,17 +336,14 @@ export const INPUT_RECEIPTS_STYLES = `
 .mw-receipt[data-state=withdrawn] .mw-receipt__fact::before{background:none;box-shadow:inset 0 0 0 1px currentColor}
 .mw-receipt__ask,.mw-receipt__link{flex-basis:100%;padding-left:8px}
 .mw-receipt__link{min-width:0;overflow-wrap:anywhere}
+.mw-receipt__added{min-width:0;color:var(--ink-soft);overflow-wrap:anywhere}
 .mw-receipt:not([open]) .mw-receipt__link{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mw-receipt__body{display:grid;gap:8px;margin-top:8px}
 .mw-receipt__body :where(dl,dd,p,ul){margin:0}
 .mw-receipt__body dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px}
 .mw-receipt__body dd{color:var(--ink-soft);overflow-wrap:anywhere}
-.mw-receipt__facts,.mw-receipt__claimed{padding:8px 10px;border-radius:var(--r-row)}
-.mw-receipt__facts{background:var(--green-soft)}
-.mw-receipt__claimed{border:1px dashed color-mix(in srgb,var(--accent) 40%,transparent);background:var(--accent-soft)}
+.mw-receipt__facts{padding:8px 10px;border-radius:var(--r-row);background:var(--green-soft)}
 .mw-receipt__who{margin-bottom:-4px;font-weight:var(--weight-control)}
-.mw-receipt__who:has(+.mw-receipt__facts){color:var(--green)}
-.mw-receipt__claimed>.mw-receipt__who{margin-bottom:6px;color:var(--accent)}
 .mw-receipt__note{color:var(--faint);font-size:11px}
 .mw-receipt__body dt{color:var(--muted)}
 .mw-receipt__acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px}

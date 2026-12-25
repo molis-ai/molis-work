@@ -197,6 +197,45 @@ export interface ImeGuard {
   lineBreak(event: { readonly inputType?: string; readonly timeStamp?: number }): boolean;
 }
 
+/**
+ * Holds back drawings that would move or replace what the person is pressing. The browser sends a click only when a press and its
+ * release reach the same element: a control that has moved from under a still pointer, or whose node was drawn again, gets none,
+ * and the press does nothing. Between the two, `settled` keeps a drawing until the press is over; a drawing that reads the current
+ * state waits once, however often it is asked for. `tapMs` is how long a finger's or a pen's click may take to follow its release: one
+ * that was held down, or slid away, brings none. Self-contained, as `createImeGuard` is.
+ */
+export function afterPress(inside: (target: Node) => boolean, signal?: AbortSignal, tapMs = 350): (draw: () => void) => void {
+  const waiting = new Set<() => void>();
+  let held = false, timer = 0;
+  const flush = () => {
+    held = false;
+    const due = [...waiting];
+    waiting.clear();
+    if (!signal?.aborted) for (const draw of due) draw();
+  };
+  // A mouse's click follows the release at once, a finger's only after the page has had other turns. What it changes is drawn there
+  // and then; what waited is drawn after it.
+  const over = (event?: Event) => {
+    clearTimeout(timer);
+    timer = window.setTimeout(flush, event?.type === "pointerup" && (event as PointerEvent).pointerType !== "mouse" ? tapMs : 0);
+  };
+  window.addEventListener("pointerdown", event => {
+    clearTimeout(timer);
+    if (event.target instanceof Node && inside(event.target)) held = true;
+    else flush();
+  }, { capture: true, signal });
+  window.addEventListener("click", () => { held = false; over(); }, { capture: true, signal });
+  for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, over, { capture: true, signal });
+  window.addEventListener("blur", event => { if (event.target === window) over(); }, { signal });
+  return draw => {
+    if (held) waiting.add(draw);
+    else {
+      waiting.delete(draw);
+      draw();
+    }
+  };
+}
+
 /** Self-contained CJK IME guard factory (zero outer references, safe to serialize via `.toString()`). */
 export function createImeGuard(tailMs = 500): ImeGuard {
   let active = false, endedAt = -1;

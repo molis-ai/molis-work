@@ -91,6 +91,14 @@ test("134-4 what a round made stays under its own answer, a refusal is no failur
   await click("[data-assistant-more]");
   await click(`[data-round="${r3}"] .mw-process__line`);
   await shot(page, "maximized-steps");
+  // 120-3: another page opens this conversation at the round that acted on its object, from that round's first line.
+  const topOf = (run: string) => evaluate<number>(`Math.round(document.querySelector('[data-round="${run}"]').getBoundingClientRect().top - document.querySelector('[data-assistant-thread]').getBoundingClientRect().top)`);
+  await page.setViewport(1440, 560);
+  for (const run of [r1, r2]) {
+    await evaluate(`document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: ${JSON.stringify({ work_id: work, run_id: run })} }))`);
+    await waitFor(`Math.abs(document.querySelector('[data-round="${run}"]').getBoundingClientRect().top - document.querySelector('[data-assistant-thread]').getBoundingClientRect().top) < 2`).catch(async error => { throw new Error(`${run} stands at ${await topOf(run)}`, { cause: error }); });
+  }
+  await page.setViewport(1440, 900);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }, { name: "prefers-color-scheme", value: "dark" }] }, sessionId);
   await page.setViewport(390, 844, true);
   await waitFor("innerWidth === 390");

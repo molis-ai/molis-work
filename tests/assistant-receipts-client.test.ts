@@ -20,13 +20,14 @@ function page(reply: (path: string, body: Record<string, unknown>) => Promise<un
   const made = new Map<string, Node>(), trays: unknown[][] = [], owners: Node[] = [], tray = new Node("details", "mw-receipt mw-tray");
   const shared = { release: () => made.clear(), tray: (owner: Node, queued: unknown, round: object, act?: Act) => (trays.push([owner, queued, round, act]), Array.isArray(queued) && !queued.length ? null : tray), line: (owner: Node, turn: { turn_id: string; kind: string; steer?: { state: string } }, _round: object, act?: Act) =>
     (acts.push(act), owners.push(owner), turn.kind === "user" && turn.steer ? made.get(turn.turn_id) ?? made.set(turn.turn_id, new Node("details", "mw-receipt")).get(turn.turn_id)! : null) };
+  const drew: string[] = []; Object.assign(shared, { redraw: () => drew.push("receipts") });
   const api = (path: string, method: string, body: Record<string, unknown>) => { calls.push([path, method, body]); return reply(path, body); };
-  const ui = assistantModule("receipts", { Error, encodeURIComponent }).createReceipts({ readText: pageText("zh"), shared, api, work: () => "work 1", check: (id: string, key: string) => api("/requests/" + key, "GET", { id }), reload: () => { reloads++; } }) as {
+  const ui = assistantModule("receipts", { Error, encodeURIComponent }).createReceipts({ readText: pageText("zh"), shared, tasks: () => undefined, openStep() {}, drawBoard: () => drew.push("board"), api, work: () => "work 1", check: (id: string, key: string) => api("/requests/" + key, "GET", { id }), reload: () => { reloads++; } }) as {
     release(thread: Node): void; line(thread: Node, node: Node, put: (node: Node) => void, turn: object, round: object, executor: string): void;
-    after(thread: Node, put: (node: Node) => void, view: object | null): void;
+    after(thread: Node, put: (node: Node) => void, view: object | null): void; settle(thread: Node, view: object | null): void;
   };
   const put = (node: Node) => { if (node.parent !== thread) { node.parent = thread; thread.children.push(node); } };
-  return { ui, thread, put, calls, acts, owners, trays, tray, reloads: () => reloads };
+  return { ui, thread, put, calls, acts, owners, trays, tray, drew, reloads: () => reloads };
 }
 const steer = (state: string) => ({ turn_id: "t1", kind: "user", text: "顺便看一下截图", steer: { id: "steer-1", state } });
 const asking = (revision = 1) => ({ run_id: "run-1", phase: "awaiting-input", awaiting_input: [{ pending_id: "q1", pending_revision: revision, allows_free_text: true }] });
@@ -91,7 +92,7 @@ test("a correction with another owner's check step reads that exact receipt once
 
 test("RCPT-335, 3b-2c: after the rounds the Assistant places the shared tray of its latest round, says when its queue was not read, and takes one back through the work's control", async () => {
   const { ui, thread, put, calls, trays, tray } = page();
-  const rounds = [{ run_id: "run-1", phase: "completed" }, { run_id: "run-2", phase: "running" }];
+  const rounds = [{ run_id: "run-1", phase: "completed", turns: [] }, { run_id: "run-2", phase: "running", turns: [] }];
   const work = { executor: { kind: "assistant" } };
   ui.after(thread, put, { work, rounds });
   assert.equal(thread.children.includes(tray), true, "RCPT-335 the tray follows the rounds");
@@ -110,8 +111,8 @@ test("RCPT-335, 3b-2c: after the rounds the Assistant places the shared tray of 
 
 test("the queue and its withdrawal follow the current executor across handover", async () => {
   const { ui, thread, put, calls, trays, acts } = page();
-  const own = { run_id: "own", executor: "assistant", phase: "completed" };
-  const other = { run_id: "other", executor: "plugin", phase: "completed" };
+  const own = { run_id: "own", executor: "assistant", phase: "completed", turns: [] };
+  const other = { run_id: "other", executor: "plugin", phase: "completed", turns: [] };
   const queued_inputs = [{ input_id: "q-1", text: "下轮再用" }];
   for (const [current, previous] of [[own, other], [other, own]] as const) {
     const work = { executor: { kind: current.executor } };
@@ -127,4 +128,16 @@ test("the queue and its withdrawal follow the current executor across handover",
     assert.equal(trays.at(-1)![3], undefined, "no command may be sent to the previous executor's run");
   }
   assert.equal(calls.length, 2);
+});
+
+test("120-3: the board can come before the words are known to be read; once they are, the receipts and the steps' own places are read again, once", () => {
+  const { ui, thread, drew } = page(), view = (...read: Array<string | undefined>) => ({ rounds: [{ run_id: "run-1", turns: read.map((read_by, index) => ({ ...steer("read"), steer: { id: "steer-" + index, state: read_by ? "read" : "received", ...(read_by ? { read_by } : {}) } })) }] });
+  ui.settle(thread, view(undefined));
+  assert.deepEqual(drew, [], "nothing was read: nothing can have come of it");
+  ui.settle(thread, view("call-3"));
+  assert.deepEqual(drew.splice(0), ["receipts", "board"]);
+  ui.settle(thread, view("call-3"));
+  assert.deepEqual(drew, [], "a frame that says nothing new of them draws nothing");
+  ui.settle(thread, view("call-3", "call-3"));
+  assert.deepEqual(drew.splice(0), ["receipts", "board"], "a second one the same reply read changes what the first may claim");
 });

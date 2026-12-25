@@ -22,7 +22,7 @@ export const pageRequestKey = async (id: string) => {
 
 type Incoming = Omit<AssistantPluginMessage, "executor"> & { executor?: string };
 type OpenMaterial = PageMessage["materials"][number] & { ref?: MaterialRef; subject?: Subject };
-type Open = Pick<Incoming, "source" | "object" | "work_id"> & { new?: boolean; open?: boolean; /** The box turns to the Assistant when a page has it. */ ask?: boolean; materials?: OpenMaterial[]; files?: File[]; /** Called with the way to take what came back out, while it is still unsent, and how much of it was new. */ placed?: (undo: () => void, added: number) => void };
+type Open = Pick<Incoming, "source" | "object" | "work_id"> & { /** Of `work_id`: the round to show it from. */ run_id?: string; new?: boolean; open?: boolean; /** The box turns to the Assistant when a page has it. */ ask?: boolean; materials?: OpenMaterial[]; files?: File[]; /** Called with the way to take what came back out, while it is still unsent, and how much of it was new. */ placed?: (undo: () => void, added: number) => void };
 
 interface Options {
   threadReply: ReturnType<typeof createThreadReply>; display: Display; editorState: Editor;
@@ -33,6 +33,7 @@ interface Options {
   setPanel: (open: boolean) => void; info: ReturnType<typeof createInfo>; input: HTMLTextAreaElement;
   tray: Tray; materials: ReturnType<typeof createMaterials>; reload: () => Promise<void>;
   refresh: () => Promise<void>; poll: () => void; api: Api; session: Session;
+  showRound(run: string): void;
   adoptView(workId: string, view: View): boolean; showWorkError(workId: string, error: unknown): void;
 }
 
@@ -58,7 +59,7 @@ function appendOpenMaterials(tray: Tray, detail: Partial<Open>, source: ReturnTy
 }
 
 export function createPageMessages(options: Options) {
-  const { threadReply, display, editorState, getWork, choices, readText, host, targeting, paintAim, composer, listing, switchTo, heading, setPanel, info, input, tray, materials, reload, refresh, poll, api, session, adoptView, showWorkError } = options;
+  const { threadReply, display, editorState, getWork, choices, readText, host, targeting, paintAim, composer, listing, switchTo, heading, setPanel, info, input, tray, materials, reload, refresh, poll, api, session, adoptView, showWorkError, showRound } = options;
   const heard = new Set();
   const tidyMessage = (raw: Incoming): PageMessage | null => {
     if (!raw || typeof raw !== "object" || typeof raw.message_id !== "string" || !raw.message_id) return null;
@@ -129,7 +130,7 @@ export function createPageMessages(options: Options) {
     const named = typeof detail.work_id === "string" && detail.work_id ? detail.work_id : "";
     const files = Array.isArray(detail.files) ? detail.files : [];
     const hasMaterials = Array.isArray(detail.materials) && detail.materials.length > 0;
-    if (named) { if (!listed(named) && !await findWork(named)) return; composer.toAssistant(); composer.askAssistant(); if (named === session.curId) void reload().then(poll); else void switchTo(named); }
+    if (named) { if (!listed(named) && !await findWork(named)) return; composer.toAssistant(); composer.askAssistant(); const run = typeof detail.run_id === "string" && detail.run_id; void (named === session.curId ? reload().then(poll) : switchTo(named)).then(() => { if (run && session.curId === named) showRound(run); }); }
     else { composer.toAssistant(); if (detail.ask || files.length > 0 || hasMaterials) composer.askAssistant(); if (detail.new === true) void heading.startNew(); }
     const source = tidySource(detail.source);
     const held = tray.files.length, count = appendOpenMaterials(tray, detail, source, tidyMessage);

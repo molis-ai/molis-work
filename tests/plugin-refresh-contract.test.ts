@@ -9,6 +9,7 @@ import type { UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import { manifestAdvisories, parsePluginManifest, parsePluginPackageManifest, type InvalidateTarget, type ManifestAdvisory, type PluginRefreshPolicy, type RefreshEvent, type UiPluginClientHost } from "@molis-ai/molis-work-plugin-sdk";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createOpenRecordHandler } from "@molis-ai/molis-work-plugin-sdk/open-record";
+import { refreshOnDelivery } from "../apps/local-host/dist/plugin-route-operations.js";
 import { DECLARATION_PLUGIN_ID, declarationManifest } from "./fixtures/declaration-manifest.js";
 
 // SLIM-20 / C-11. Adding either key to the public SDK type makes this constraint fail at compile time.
@@ -254,4 +255,18 @@ test("SLIM-20 C3 open-record reaches one page handler, and only a shown record c
   page.abort();
   assert.equal(await records.receive(request), false, "nothing after the page's port is gone");
   assert.deepEqual(seen, ["first:n1", "second:restore"]);
+});
+
+test("120-3: a conversation that moved on refreshes its receiver's view for the one object it was about; another event still names none", async () => {
+  const told: InvalidateTarget[] = [], pages = { refreshOwner: () => ({ owner: {} }), events: { invalidate: (_owner: unknown, target: InvalidateTarget) => { told.push(target); } } };
+  const manifest = { plugin_uuid: DECLARATION_PLUGIN_ID, ui: { views: [{ ...view, refresh: { triggers: ["host.assistant.work.changed", "host.workspace.changed"] } }] } };
+  const { onEvent } = refreshOnDelivery({} as never, manifest as never, {} as never, "p1", pages as never);
+  const hear = (event_type_id: string, payload: object) => onEvent!({ event_type_id, payload } as never, { beforeEffect() {}, signal: new AbortController().signal } as never);
+  await hear("host.assistant.work.changed", { work_id: "w1", subject: { kind: "note", id: "n1" } });
+  await hear("host.workspace.changed", { workspace_id: "ws", cause: "agent-change" });
+  assert.deepEqual(told, [{ topics: ["view:notes"], subjects: [{ kind: "note", id: "n1" }] }, { topics: ["view:notes"] }]);
+  // A project without a Home shows no pages: a plugin that hears an event only to read its views again still starts, and answers it.
+  const alone = refreshOnDelivery({} as never, manifest as never, {} as never, "p1");
+  await alone.onEvent!({ event_type_id: "host.assistant.work.changed", payload: { work_id: "w1", subject: { kind: "note", id: "n1" } } } as never, { beforeEffect() {}, signal: new AbortController().signal } as never);
+  assert.equal(told.length, 2);
 });

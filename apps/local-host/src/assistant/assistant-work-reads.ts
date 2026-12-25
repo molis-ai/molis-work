@@ -1,4 +1,4 @@
-import { isMaterialExcerpt, type ReadMaterial, methodKey, type MethodHandoff, type ReadRoleMaterial } from "./assistant-external-sessions.js";
+import { isMaterialExcerpt, roundMaterialId, type ReadMaterial, methodKey, type MethodHandoff, type ReadRoleMaterial } from "./assistant-external-sessions.js";
 import { assistantWords, reportedTask, scheduledMessage, assistantErrors, whenThere, assistantFailureWords } from "./assistant-errors.js";
 import { readWorkbenchRef, readWorkbenchText, repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { type AssistantServicePorts, characterSelectionView, conversationOf, ownerOf, pendingAssistantControl, readWorkSubject, type RelatedInput, RUNTIME, sessionProblem, sessionRef, storedCharacter, whereNow, workPartition } from "./assistant-service-shared.js";
@@ -7,11 +7,13 @@ import { type AssistantMethodSelection, type AssistantMethod, type AssistantPend
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillCatalogEntry, SkillPick, SkillBodyReadResult, SkillReadRefusal } from "@molis-ai/molis-work-contracts/services/skills";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
+import { materialUse, mayHaveRead } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
+import { assistantCitedMaterials } from "@molis-ai/molis-work-app-workbench";
 import { pickScopedRole, pluginTitleOf, type ScopedRole } from "../plugin-local-tools-service.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import { standingThere, takenState, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import { type AgentRunView, isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AgentMaterialUse, type AgentRunView, isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError, type ActionChangeText, type ActionSubjectContext, type ActionView, type WorkExecutorNews, type WorkExecutorSession } from "@molis-ai/molis-work-contracts/platform/actions";
 import { describeReview, projectAssistantReview, stateOf, spokenTurns, roundDiagnostics, stopInWords, presentActivity } from "./assistant-present.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
@@ -57,7 +59,7 @@ const WORK_VIEW_PAGE = 30;
  * collaborators come through `link`.
  */
 export class AssistantWorkReads {
-  constructor(private readonly store: Pick<AssistantStore, "get" | "objectTitle" | "approvalTitle" | "rememberObjectTitle" | "relations" | "rounds" | "roundsSince" | "unsettled">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly link: AssistantWorkReadsLinks) {}
+  constructor(private readonly store: Pick<AssistantStore, "get" | "objectTitle" | "approvalTitle" | "rememberObjectTitle" | "relations" | "rounds" | "actedIn" | "roundsSince" | "unsettled">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly link: AssistantWorkReadsLinks) {}
   /** A failing state read is logged once per failing spell of each work. */
   private readonly stateReads = repeatingFailure("assistant", "state_unreadable");
 
@@ -250,7 +252,8 @@ export class AssistantWorkReads {
       assertCurrent?.();
       const work = whenThere(() => this.store.get(this.actorId, row.work_id));
       if (!work || work.archived || work.scope.project_id !== projectId) continue;
-      out.push({ work_id: work.work_id, title: work.title, state: await this.stateSafely(work), relation: row.relation, recorded_revision: row.object.revision, updated_at: work.updated_at });
+      const acted_in = row.relation === "result" ? this.store.actedIn(row.work_id, subject) : undefined;
+      out.push({ work_id: work.work_id, title: work.title, state: await this.stateSafely(work), relation: row.relation, recorded_revision: row.object.revision, updated_at: work.updated_at, ...(acted_in ? { acted_in } : {}), ...(work.title_is_words ? { unnamed: true as const } : {}) });
     }
     return out.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   }
@@ -364,7 +367,7 @@ export class AssistantWorkReads {
   }
 }
 
-type WorkReadsStore = Pick<AssistantStore, "get" | "objectTitle" | "approvalTitle" | "rememberObjectTitle" | "relations" | "rounds" | "roundsSince" | "unsettled">;
+type WorkReadsStore = Pick<AssistantStore, "get" | "objectTitle" | "approvalTitle" | "rememberObjectTitle" | "relations" | "rounds" | "actedIn" | "roundsSince" | "unsettled">;
 
 async function readAssistantPart(
   store: WorkReadsStore,
@@ -550,6 +553,29 @@ function withLateAnswers(activity: AssistantActivity[], run_id: string, late: re
   }) : activity;
 }
 
+/**
+ * What became of each material of a round that is over, by its frozen start (how each was given), its steps (which were opened) and its replies
+ * (which are cited). One the start does not list came with a later message, or is a role or a method: nothing follows it, so nothing is said.
+ */
+function materialUses(round: StoredRound, view: AgentRunView | undefined): (material: ReadMaterial, index: number) => AgentMaterialUse | undefined {
+  const frozen = view?.frozen;
+  if (!frozen || !isTerminalAgentPhase(view.phase) || !round.materials.length) return () => undefined;
+  const texts = new Map(frozen.text_materials.map(item => [item.material_id, item])), images = new Set(frozen.image_materials?.map(item => item.material_id));
+  const opened = new Set(view.activity.flatMap(item => item.state === "completed" && item.read_material_id ? [item.read_material_id] : []));
+  const cited = assistantCitedMaterials(view.turns.flatMap(turn => turn.kind === "assistant" ? [turn.text] : []), round.materials.map(item => item.citation));
+  return (material, index) => {
+    if (material.method || material.capability) return undefined;
+    if (images.has(material.material_id)) return "given";
+    const id = roundMaterialId("material", material.material_id), given = texts.get(id), { object } = material;
+    // A thing named with nothing of it read for the round gave the AI its name alone.
+    if (!given || object && !material.text) return undefined;
+    // The reader itself took only the beginning of the file: all the AI was given is that beginning.
+    const delivery = given.delivery ?? "full";
+    return materialUse({ delivery: delivery === "full" && isMaterialExcerpt(material) ? "clipped" : delivery, cited: cited.has(index), opened: opened.has(id),
+      unsure: mayHaveRead({ ...(object ? { subject: object } : {}), file: Boolean(material.file_attachment) }, view.activity) });
+  };
+}
+
 function projectRoundView(
   link: Pick<AssistantWorkReadsLinks, "holdsImage">,
   round: StoredRound,
@@ -561,10 +587,13 @@ function projectRoundView(
   const character = storedCharacter(round.character);
   const text = openingText(round);
   const turns = spokenTurns(view?.turns ?? [], round, text), activity = view?.activity ?? [];
+  const useOf = materialUses(round, view);
   return { run_id: round.run_id, ...(round.submission_id ? { submission_id: round.submission_id } : {}), ...(round.folder ? { folder: round.folder } : {}), text, context: round.context, started_at: round.started_at, ...(character ? { character } : {}), ...(round.written_by === "host" ? { written_by: "host" as const } : {}),
     ...(round.opening?.kind === "subtask-update" ? { trigger: round.opening.kind } : {}),
-    materials: round.materials.map((material: ReadMaterial) => {
+    materials: round.materials.map((material: ReadMaterial, index) => {
       const { text: _text, reading: _reading, ...rest } = material;
+      const use = useOf(material, index);
+      if (use) rest.use = use;
       if (isMaterialExcerpt(material)) rest.truncated = true;
       if (rest.kind === "image" && rest.image && !link.holdsImage(rest.image)) return { ...rest, expired: true };
       const name = rest.method && labels?.get(methodKey(rest.method));

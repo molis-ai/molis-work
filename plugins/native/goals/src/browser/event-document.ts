@@ -7,8 +7,9 @@ import { GOALS_DECISION_ACTIONS, type RetainedDecision } from "../page/decision-
 import { elementOf, responseFailure } from "./dom.js";
 import { mountConcernReferences } from "./event-forms.js";
 import { eventDeliverables } from "./event-forms.js";
-import { buildPayload, fieldError, formPath, syncConcernForm, typeFields } from "./event-forms.js";
+import { buildPayload, fieldError, formPath, giveNewIds, syncConcernForm, typeFields } from "./event-forms.js";
 import { appendTimelineItems, applyLaneFilter, conflictLines, type EventState, type TimelineItem, typeFieldRow } from "./event-forms.js";
+import { goalConversations } from "./goal-conversations.js";
 import type { Route } from "./dom.js";
 
 /** Where a reader of the event document was, so a re-read of the document opens it in the same place. */
@@ -103,7 +104,7 @@ export function eventDocumentClient(host: EventDocumentHost) {
   const root = () => documentPane.querySelector<HTMLElement>("[data-goal-event-document]");
   const goalId = () => root()?.dataset.goalView || "";
   const goalPath = (goal: string, path: string) => route(GOALS_PLUGIN_API + "/goals/" + encodeURIComponent(goal) + path);
-  const { loadDeliverables, saveDeliverables } = eventDeliverables({ route, goalId });
+  const { loadDeliverables, forgetDeliverables, saveDeliverables } = eventDeliverables({ route, goalId });
   const disconnected = () => new Error(globalThis.t.text("goals.event-document-client.read-disconnected"));
 
   // A form's own write; its 409 and field errors read the answer itself. One the Host never answered keeps the input, and says so.
@@ -544,6 +545,7 @@ export function eventDocumentClient(host: EventDocumentHost) {
   /** The click handlers, first match wins: each names the element it acts on. */
   const clicks: ReadonlyArray<readonly [string, (target: HTMLElement, article: HTMLElement) => void]> = [
     ["[data-timeline-item]", (item, article) => toggleTimelineItem(article, item)],
+    ["[data-goal-conversation]", (button) => conversations?.open(button)],
     ["[data-action=timeline]", () => showDetail(false)],
     ["[data-event-back]", () => {
       reading.reader = "";
@@ -660,6 +662,7 @@ export function eventDocumentClient(host: EventDocumentHost) {
   };
 
   const references = host.references ? mountConcernReferences(documentPane, host.references, lifecycle.signal) : null;
+  const conversations = host.references ? goalConversations(root, host.references, lifecycle.signal) : null;
   const nameCited = () => { if (keepAlive()) references?.refresh(); };
 
   document.addEventListener("click", (event) => {
@@ -692,9 +695,18 @@ export function eventDocumentClient(host: EventDocumentHost) {
     dispose,
     isDisposed: () => lifecycle.signal.aborted,
     openEventReader(name: string) { showForm(name); },
+    /** Which conversations worked on the Goal on show, and how they stand now. */
+    readConversations() { void conversations?.load(); },
+    /** The closure form reads its list of deliverables again: now if it is open, else the next time it is. */
+    readDeliverables() {
+      const form = root()?.querySelector<HTMLElement>('[data-event-form="closure"]');
+      if (form) { forgetDeliverables(form); if (!form.hidden) void loadDeliverables(form); }
+    },
     bindGoalEventDocument(restore?: EventRestore | null) {
       const article = root();
       const current = goalId();
+      if (article) giveNewIds(article);
+      void conversations?.load();
       const restoreForGoal = restore && (!restore.goal || restore.goal === current) ? restore : null;
       if (reading.goal !== current) resetReading(current);
       const info = article?.querySelector<HTMLDetailsElement>("[data-goal-info]");

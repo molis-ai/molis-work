@@ -32,8 +32,8 @@ export interface ProgressPorts extends Pick<PagePorts, "lifetime" | "translate" 
   readonly redraw: () => void;
   /** Opens the reports of a step. */
   readonly openStep: (runId: string, stepId: string) => void;
-  /** The receipt link of a step the person's words started, when there is one. */
-  readonly from: (node: StepNode) => Node | null;
+  /** The words of the person a step was added on, and the way to them, while the conversation shows them. */
+  readonly source: (task: AgentBoardTask) => { readonly text: string; open(): void } | undefined;
   /** A step state in the page's word. */
   readonly word: (state: string) => string;
   /** The name of a round's role, when the page knows the role. */
@@ -188,7 +188,7 @@ function stepMeta(d: Drawing, node: StepNode) {
 
 /** The step's title as a button that opens its reports, with where it came from. */
 function stepLead(d: Drawing, node: StepNode, index: number, step: { readonly title: string; readonly acceptance?: string }) {
-  const { lifetime, openStep, from } = d.ports;
+  const { lifetime, openStep } = d.ports;
   const lead = el("span", "", "coding-board-lead"), main = el("button", "", "coding-board-node coding-plan-title");
   main.type = "button";
   const note = node.reports.at(-1)?.note;
@@ -205,8 +205,13 @@ function stepLead(d: Drawing, node: StepNode, index: number, step: { readonly ti
     if (pts.pending) badge.dataset.pending = "true";
     lead.append(badge);
   }
-  const source = from(node);
-  if (source) lead.append(source);
+  const task = taskOf(d, node), source = task && d.ports.source(task);
+  if (source) {
+    const link = el("button", source.text, "mw-btn mw-btn--sm mw-btn--link");
+    link.type = "button";
+    lifetime.listen(link, "click", () => source.open());
+    lead.append(link);
+  }
   return lead;
 }
 

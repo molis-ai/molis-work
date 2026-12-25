@@ -1303,8 +1303,7 @@
     "coding.report.doc.verdict-unverifiable": "The person’s reviews can’t be checked right now.",
     "coding.report.doc.verdict-none": "Not reviewed yet.",
     "coding.report.doc.inputs-heading": "Added requests",
-    "coding.report.doc.inputs-note": "Each status is read from the runtime’s input record: being put in context or read doesn’t prove the AI did it, and doesn’t answer a question. Step reports are the AI’s own account, which Molis hasn’t checked; whether something took effect shows in the commands and check evidence below.",
-    "coding.report.doc.inputs-inserted": "Inserted",
+    "coding.report.doc.inputs-note": "Each status is read from the runtime’s input record: being put in context or read doesn’t prove the AI did it, and doesn’t answer a question. Whether something took effect shows in the commands and check evidence below.",
     "coding.report.doc.inputs-entry": "Addition {index}: {fact}",
     "coding.report.doc.inputs-name": "addition {index}",
     "coding.report.doc.inputs-earlier": "an earlier one",
@@ -1312,7 +1311,6 @@
     "coding.report.doc.inputs-corrected-by": "Later corrected by {names}",
     "coding.report.doc.inputs-open-questions": "Questions asked about it still unanswered: {count}",
     "coding.report.doc.inputs-words": "As written",
-    "coding.report.doc.inputs-step-report": "A step report mentions it ({step}, the AI’s account)",
     "coding.result.empty": "Task results and the run record stay here, ready to review and continue.",
     "coding.results.back": "Back to the session",
     "coding.results.background": "Background commands",
@@ -2125,6 +2123,10 @@
     "coding.material.round-title": "Materials in this turn",
     "coding.material.status.inline": "Full text",
     "coding.material.status.on-demand": "On demand",
+    "coding.material.delivery.cited": "The answer marks where it is cited",
+    "coding.material.delivery.unopened": "Only listed; the AI did not read the text",
+    "coding.material.status.cited": "Cited in the answer",
+    "coding.material.status.unopened": "Never opened",
     "coding.material.status.truncated": "First 12,000 chars",
     "coding.material.status.unreadable": "Unreadable",
     "coding.round.card.code-version-title": "Code revision verified by this check",
@@ -2464,7 +2466,13 @@
     "coding.wait.hold-failed": "{on} didn’t finish. Decide whether to start now or cancel the wait.",
     "coding.wait.hold-reconcile": "{on}: check the result after the service restart, then decide whether to start now or cancel the wait.",
     "coding.wait.hold-manual": "{on} has a result. Decide whether to start now or cancel the wait.",
-    "coding.wait.hold-rounds": "It has gone on by itself for {count} rounds in a row, so it stops here for you: start now, or cancel the wait.",
+    "coding.wait.hold-rounds": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "It has gone on by itself for {count} round in a row, so it stops here for you: start now, or cancel the wait.",
+        "other": "It has gone on by itself for {count} rounds in a row, so it stops here for you: start now, or cancel the wait."
+      }
+    },
     "coding.wait.hold-stopped": "{on} is done. You stopped this conversation, so it did not go on by itself: start now, or cancel the wait.",
     "coding.wait.hold-start": "It could not start by itself. This round waits for you: start now, or cancel the wait.",
     "coding.wait.auto-start-failed": "Automatic start failed: {reason}",

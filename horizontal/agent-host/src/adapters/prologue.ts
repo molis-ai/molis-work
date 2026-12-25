@@ -156,14 +156,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     if (runtime.sessions.lifecycle) this.sessionLifecycle = runtime.sessions.lifecycle;
     if (runtime.projectBoard) this.projectBoard = runtime.projectBoard;
     if (runtime.messages) this.messages = runtime.messages;
-    // A plan change goes through the adapter, which knows which round's graph may still change.
-    if (runtime.collaboration) {
-      const { collaboration } = runtime;
-      this.collaboration = { ...collaboration, revise: async (session, change, actor) => {
-        const { runs } = await this.#store.loadSession(session);
-        return collaboration.revise(session, change, actor, () => runs.flatMap(run => this.#store.requireRun(run.run_id).state.turns));
-      } };
-    }
+    if (runtime.collaboration) this.collaboration = runtime.collaboration;
     if (runtime.background) this.background = runtime.background;
     if (runtime.conversationBoard) this.conversationBoard = this.#boards(runtime.conversationBoard);
     if (runtime.conversation) {

@@ -1,6 +1,6 @@
 {
   "revision": "4914bd4cc89aa36c2dc4e3f65acfa9a8d284cb62",
-  "generatedAt": "2026-12-25T13:57:37Z",
+  "generatedAt": "2026-12-25T15:09:05Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -10062,10 +10062,6 @@
     {
       "number": 2668,
       "title": "按 Billing 个人套餐权益统一 Work 同步额度与 D1 原子计量"
-    },
-    {
-      "number": 3698,
-      "title": "fix: 合并 2026-12-20 每日审查全部 19 项修复（安全底线、工作台/助理、SDK/门禁、单插件与文档同步）"
     },
     {
       "number": 3790,

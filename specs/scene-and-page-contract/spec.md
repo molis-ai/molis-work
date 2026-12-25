@@ -102,7 +102,8 @@ interface BlueprintAsk { prompt: TextRef; options: TextRef[]; title: TextRef; fi
 /** 场景包从哪来。不放进 Blueprint 本身：包的身份来自安装记录，草稿的来自场景服务，都不从内容里读。采用记录按它记。 */
 type BlueprintSource =
   | { kind: "package"; plugin_id: string }
-  | { kind: "draft"; draft_id: string; revision: number };    // 草稿
+  | { kind: "draft"; draft_id: string; revision: number }    // 草稿
+  | { kind: "saved"; setup_id: string };                     // 本人存的一套（118-4）
 
 interface BlueprintPart {
   part_id: string;
@@ -169,7 +170,7 @@ Manifest 只加 `blueprint?: { locales: string[] }`，不内嵌第二份 Bluepri
 
 采用记录与草稿记 `locale`，正文和标题等按采用时语言选定；回退按 14／08 既定规则。包身份只认 `BlueprintSource` 的 `plugin_id`（插件的 `plugin_uuid`；插件不设版本号，决定 70），不在 Blueprint 再加版本或安装身份。场景升级沿第 7 节按稳定 `part_id` 比「旧版建议、新版建议、主人当前值」，并保持采用语言：用户修改默认保留，新增／删除／依赖变化明确列出；包升级不等于重新采用，拒绝升级继续使用原采用。步骤与示范任务变化也展示，但它们不写业务数据。移除仍按 SPC-07／16 保留用户内容与共享依赖。
 
-`packs.save` 将 literal 转为稳定键，生成草稿语言的单语言词表与 `blueprint.json`；不自动翻译用户内容。内容包只放宽 14 已允许的标记字符，占位符规则不变。遇到 `{foo bar}`、`{pr-number}` 或旧复数写法时，在保存前拒绝，错误指出场景标题／字段及问题片段，并给「改成 `‹foo bar›` 或 `[foo bar]` 后再保存」；不自动改字，不把 `ui.locale_placeholder`／`ui.locale_old_plural` 当用户文案。`{file}` 仍按共用规则处理。校验失败不写包、不改采用记录。存包服务与用户界面由第 45 批消费这份规则；本批用共用校验与打包边界证明可检测、可定位（20 批不实现产品措辞与场景字段映射；45 的 `packs.save` 须给出哪个标题哪段、问题片段与上述替换建议）。
+本人存的一套（`setups.save`，2026-12-24 118-4）不是内容包：标题和角色说明照本人写的原样保存，不转成键，也不受语言文件的占位符规则限制。
 
 ### 3.4 随包带上、尚未安装
 
@@ -491,7 +492,9 @@ SDK 根入口 `inspectHomePageDraft(value: unknown)` 返回带字段路径的声
 | `blueprints.adoption.read@1` | user | query | 一次采用的逐步状态：未执行、要先安装、要本人批准、已生效、失败（带主人的错误）、待核对、跳过 |
 | `blueprints.adoption.revert@1` | user | command | 撤销这次采用仍归它的部分：主人当前的 revision 还是采用写下的那个，才恢复；否则跳过并写「之后被你改过」 |
 | `blueprints.adoption.remove@1` | user | command | 从项目移除一个已采用的场景包（ONB-56）：同 `revert` 的规则，解除它拥有的配置与绑定；插件只在没有别的场景包和你自己用着时才撤出项目；稿件、待办、代码改动、你的角色都不动 |
-| `blueprints.packs.save@1` | user | command | 把一份草稿或一次采用另存为个人场景包：组好内容包的 Manifest 与文件，交给普通安装预览（第 6.6 节），返回 `plugins.install.preview` 的 `preview_id`，装仍由本人在安装确认里点。场景服务不碰私钥 |
+| `blueprints.setups.capture@1` | user | query | 把当前空间读成一套：打开的插件、改过的 Skill、角色、在项目里设过的值，以及各插件用 `adopts.offer` 给出的内容。只读不写；没读到的主人列在 `missed` |
+| `blueprints.setups.save@1` | user | command | 存一套，或按 `setup_id` 换掉、放回自己的一套，返回之前的样子用来撤销。必须有名字和至少一样东西，不收账号 |
+| `blueprints.setups.read@1`／`blueprints.setups.delete@1` | user | query／command | 读一套的全文；删掉一套并返回它，好放回去。用它建过的项目不受影响 |
 
 **一张表驱动（118-2）。** `horizontal/blueprints/src/adopt.ts` 只管顺序、检查点和记录，每种建议由 `owners.ts`／`settings-owner.ts` 里登记的一个主人负责预览、写、读回和撤销，采用流程里没有任何按种类的分支。采用顺序固定为插件、连接、Skill、角色、设置、内容，撤销倒着走：插件带来的设置、Skill 和内容，要等它打开以后才读得到，也要在它关上之前先撤。预览时，本次会打开的插件所声明的设置和内容照样列出，打开之后再按当时的状态写。设置沿用预览时看到的版本核对；其他几种在写之前重新看一次现状。
 
@@ -522,7 +525,7 @@ SDK 根入口 `inspectHomePageDraft(value: unknown)` 返回带字段路径的声
 | `adoption.preview` | `{ source: BlueprintSource, target, part_ids, changes?, upgrade_of? }`。`target` 区分 `personal`、可信调用的 `current_project`、`new_project`（只带 `display_name`）。`changes` 每项为 `{ part_id, proposal?, selection?, action? }`，只接受同种替换建议与已提供的对象或主人候选。`selection` 选新建或 `reuse`／`update` 加 `subject`，revision 由预览读回。输出 `{ preview_id, source, target, locale, parts, upgrade? }`。每个 part 给建议、层次、主人候选及当前值与来源、`create`／`reuse`／`update`／`needs_choice`／`needs_install`／`skip` 决定、后果和 `affected_step_ids`。 |
 | `adoption.apply`／`adoption.read` | 应用 `{ preview_id, part_ids, request_id }`，输出 `{ adoption_id, source, target, locale, steps }`。读取 `{ adoption_id }`，输出相同身份字段及 `{ apply_steps, latest_undo }`。`apply_steps` 保留采用历史，`latest_undo` 为最近一次撤销或移除的 `UndoResult`，没有则为 `null`。`target` 的实际项目由主人回给调用方。 |
 | `adoption.revert`／`adoption.remove` | `{ adoption_id, request_id }` → `{ adoption_id, undo: UndoResult }`。同请求核对并续做对应的撤销或移除，保留最初的采用凭据。 |
-| `packs.save` | `{ source: { kind: "draft", draft_id, revision } \| { kind: "adoption", adoption_id } }` → `{ preview_id }`。读取选定版本或该次采用已确认的快照，沿 §3.3 校验转词后交 §6.6。 |
+| `setups.capture`／`setups.save`／`setups.read`／`setups.delete` | `{}` → `{ blueprint, missed }`；`{ setup_id?, blueprint }` → `{ setup, previous }`；`{ setup_id }` → `{ source, blueprint, locale }`。`source` 是 `BlueprintSource` 的 saved 分支 `{ kind: "saved", setup_id }`，`library`、`preview` 和 `apply` 都认它。 |
 
 `part_ids` 与 `changes` 只收唯一且存在的部分，按 `BLUEPRINT_LIMITS.parts` 限制。apply 只接受该预览已确认的部分、目标和主人选择，层不适用时明确说明。预览由主人读回 `current`，区分 `present`（值、主人来源和可用的 revision）、`missing`（确认不存在）与 `unavailable`（有原因的读取缺口）。`upgrade.parts` 每项按 `part_id` 给旧建议、新建议（缺一方时明确新增／移除）、当前值、是否保留人工修改及依赖变化，保留原采用语言。36 的角色批读能核身份、来源与 revision，实际三方正文仍须 36 的按固定版本读取。
 
@@ -547,7 +550,7 @@ SDK 根入口 `inspectHomePageDraft(value: unknown)` 返回带字段路径的声
 | 声明 | 写在哪 | 管什么 |
 | --- | --- | --- |
 | `settings_entries` | Manifest；系统提供方在登记里 | 可配的设置项与读写动作（第 4 节） |
-| `adopts` | Manifest；系统提供方在登记里 | 接受哪些 `content` 建议：`{ type, title: TextRef, schema: SandboxSchema, adopt, read, revert? }`，三个都是本插件已声明的动作。首页服务（`system.home`，类型 `molis.home-page.v1`，在登记里声明）、工作流程、项目说明各声明自己的类型 |
+| `adopts` | Manifest；系统提供方在登记里 | 接受哪些 `content` 建议：`{ type, title: TextRef, schema: SandboxSchema, adopt, read, revert?, offer? }`，都是本插件已声明的动作。首页服务（`system.home`，类型 `molis.home-page.v1`，在登记里声明）、工作流程、项目说明各声明自己的类型 |
 | `requires`、`connections.slots`、`connection_services` | 已有 | 依赖与账号位置 |
 
 - 一次采用里一种 `content` 类型只交给一个主人；有两个提供方都声明时，预览让你选，不按插件名定。

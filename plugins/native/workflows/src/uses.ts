@@ -1,6 +1,7 @@
 import { CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AbilityNow } from "./auto.js";
+import type { NamedBlanks } from "./carried.js";
 import { abilitiesOf, abilityOf, isAbility, judgeRulesOf, withAccounts, type Ability } from "./catalog.js";
 import { asCodedError, refusalReason, workflowsErrors } from "./errors.js";
 import { assertReady, type ActionReach } from "./execute.js";
@@ -40,6 +41,15 @@ export const abilityNow = async (reach: ActionReach, definition: readonly Workfl
   const uses = flatSteps(definition).flatMap(step => step.type === "ability" ? [step.action] : []), directory = uses.length ? await reach.discover() : [];
   const views = new Map(directory.filter(isAbility).map(view => [`${view.provider.provider_id}\0${view.capability_id}`, view]));
   return action => { const found = views.get(`${action.provider_id}\0${action.capability_id}`), job = found?.action.background_job; return found && { ...abilityOf(found), ...(job ? { status: { capability_id: job.status.capability_id, provider_id: found.provider.provider_id } } : {}) }; };
+};
+/** Which blanks of an action are there for an object, as its owner says now: what another space cannot take along. */
+export const namedBlanks = async (reach: ActionReach): Promise<NamedBlanks> => {
+  const views = new Map((await reach.discover()).map(view => [`${view.provider.provider_id}\0${view.capability_id}`, view])), known = new Map<string, readonly string[]>();
+  return ({ action }) => {
+    const key = `${action.provider_id}\0${action.capability_id}`, view = views.get(key), blanks = known.get(key) ?? (view ? abilityOf(view).fields.flatMap(field => field.subject ? [field.name] : []) : []);
+    known.set(key, blanks);
+    return blanks;
+  };
 };
 export const assertRunnable = async (reach: ActionReach, { steps: definition }: Pick<Workflow, "steps">): Promise<void> => {
   if (!definition.length) throw workflowsErrors.not_ready("Workflow has no steps", { key: "workflows.run.need-step" });

@@ -44,7 +44,9 @@ export const LOCAL_PERSON_ACTOR_ID = "web-user";
 /** Blueprints owns this source identity. It carries neither installation nor caller authority. */
 export type BlueprintSource =
   | { kind: "package"; plugin_id: string }
-  | { kind: "draft"; draft_id: string; revision: number };
+  | { kind: "draft"; draft_id: string; revision: number }
+  /** What the person saved from a space of theirs (118-4). Editing it changes what the next space gets, never one already made. */
+  | { kind: "saved"; setup_id: string };
 
 export type BlueprintPartOrigin = { source: BlueprintSource; part_id: string };
 
@@ -58,6 +60,7 @@ export const blueprintDraftSourceSchema = objectSchema({
 export const BLUEPRINT_SOURCE_SCHEMA = { oneOf: [
   objectSchema({ kind: { const: "package" }, plugin_id: nonEmptyString }),
   blueprintDraftSourceSchema,
+  objectSchema({ kind: { const: "saved" }, setup_id: nonEmptyString }),
 ] } as const satisfies ActionSchema;
 
 export const BLUEPRINT_PART_ORIGIN_SCHEMA = objectSchema({

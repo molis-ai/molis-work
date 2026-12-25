@@ -54,12 +54,12 @@ export function assertPortableConfig(value: unknown, maximumBytes?: number): voi
   if (overBudget(value, maximumBytes)) throw syncActionError('actions.input_invalid', 'sync.config_too_large');
 }
 
-/** Static SQL supplied by the same owner that declares the business table. */
-export function personalConfigJournal(namespace: string, table: string, key: (row: string) => string, eligible: (row: string) => string = () => '1=1') {
+/** Static SQL supplied by the same owner that declares the business table. A second table of one namespace names its own `triggers`. */
+export function personalConfigJournal(namespace: string, table: string, key: (row: string) => string, eligible: (row: string) => string = () => '1=1', triggers = namespace) {
   const schema = replicaSchemaSql(namespace) + `\nINSERT OR IGNORE INTO ${namespace}_replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));\n`
     + (['INSERT', 'UPDATE', 'DELETE'] as const).map(change => {
       const row = change === 'DELETE' ? 'OLD' : 'NEW';
-      return `CREATE TRIGGER IF NOT EXISTS ${namespace}_${change.toLowerCase()} AFTER ${change} ON ${table} BEGIN ${replicaMarkSql(key(row), eligible(row), namespace)} END;`;
+      return `CREATE TRIGGER IF NOT EXISTS ${triggers}_${change.toLowerCase()} AFTER ${change} ON ${table} BEGIN ${replicaMarkSql(key(row), eligible(row), namespace)} END;`;
     }).join('\n');
   return { schema };
 }

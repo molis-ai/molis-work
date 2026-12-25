@@ -8,7 +8,7 @@ import { knowledgeRefFromDigestHex, knowledgeSubjectHashInput } from "@molis-ai/
 import type { AgentFrozenRole, AgentTextMaterial, AgentRunSkillRead } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { changeExecutor, changeTool } from "./prologue-action-gateway.js";
 import { assertPinnedMaterialResult, withPinnedKnowledgeRevision } from "./prologue-action-invocation.js";
-import { capabilityInput, actionClientFailure, currentAction, rethrowFixedFailure, runActionTool, toolFeedback, type RoundReadResults, actionReads, actionDescription, actionEffect } from "./prologue-action-invocation.js";
+import { capabilityInput, capabilityInputSchema, actionClientFailure, currentAction, rethrowFixedFailure, runActionTool, toolFeedback, type RoundReadResults, actionReads, actionDescription, actionEffect } from "./prologue-action-invocation.js";
 import { offerWords, roundOfferRecord } from "./prologue-gateway-review.js";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 import type { RunToolAttempt } from "./prologue-node-kit.js";
@@ -217,7 +217,7 @@ function suggestTool(actions: NonNullable<AgentFrozenRole["actions"]>, byName: R
       action: { type: "string", enum: [...byName.keys()], description: FIXED_SUGGEST.action.body },
       title: { type: "string", description: FIXED_SUGGEST.title.body },
       summary: { type: "string", description: FIXED_SUGGEST.effect.body },
-      input: { type: ["object", "array", "string", "number", "boolean", "null"], description: FIXED_SUGGEST.input.body },
+      input: capabilityInputSchema(FIXED_SUGGEST.input.body),
       editable: { type: "array", items: { type: "string" }, description: FIXED_SUGGEST.editable.body },
       missing: { type: "array", items: { type: "object", properties: { field: { type: "string" }, question: { type: "string" } }, required: ["field", "question"] }, description: FIXED_SUGGEST.missing.body },
     } },

@@ -89,6 +89,16 @@ export function composerMenus(c: Composer): ComposerMenus {
     if (refocus || inside) (back ? field : opener)?.focus({ preventScroll: true });
   };
   let timer = 0, sourceRequest = 0;
+  // The browser drops the click of a press whose row is drawn again before the release, so a list that arrives during a press waits for it.
+  let pressEnd: Promise<void> | null = null;
+  shell.addEventListener("pointerdown", (event) => {
+    if (!c.open?.contains(event.target as Node)) return;
+    const over = new AbortController();
+    pressEnd = new Promise((resolve) => {
+      const ended = () => { over.abort(); pressEnd = null; window.setTimeout(resolve); }; // after the click, which follows the release at once
+      for (const name of ["pointerup", "pointercancel"]) document.addEventListener(name, ended, { capture: true, signal: over.signal });
+    });
+  }, { signal });
   /** One query at a time: after `wait`, unless the menu it was for has gone; the next one aborts it. */
   const later = (still: () => boolean, wait: number, run: () => void) => { c.queries.end(); clearTimeout(timer); timer = window.setTimeout(() => { if (still()) run(); }, wait); };
   const addMenu = () => shell.querySelector<HTMLElement>(".mw-composer__start [data-compose-menu]");
@@ -166,8 +176,11 @@ export function composerMenus(c: Composer): ComposerMenus {
       // next time it opens. What was read last is shown meanwhile, and the menu is drawn again only when the list changed.
       const request = ++sourceRequest, before = JSON.stringify(c.sources ?? null);
       http()?.<{ sources: Source[] }>(route("/api/composer/sources"), { body: { layer: options.kind }, signal })
-        .then((found) => { if (request === sourceRequest) c.sources = found.sources; },
-          () => { if (request === sourceRequest) c.sources = "unavailable"; })
+        .then((found) => found.sources, () => "unavailable" as const)
+        .then(async (sources) => {
+          await pressEnd;
+          if (request === sourceRequest) c.sources = sources;
+        })
         .then(() => { if (request === sourceRequest && !signal.aborted && !c.picking && !c.typed && c.open === addMenu() && JSON.stringify(c.sources) !== before) drawAdd(false); });
     },
     openParentSources(opener) {

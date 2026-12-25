@@ -543,7 +543,7 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
       }),
       bindActionHandler(homeActions.evaluate, async (input, caller) => {
         const subjects = [...new Map(input.subjects.map(subject => [JSON.stringify([subject.kind, subject.id]), subject])).values()];
-        for (const subject of subjects) { await assertSubjectFits(subject, caller); await resolve(subject, caller); }
+        for (const subject of subjects) { await assertSubjectFits(subject, caller); await resolve(subject, { ...caller, for_model: true }); }
         const records: JudgmentRecord[] = [];
         const authority = { ...caller, ...retainActionAuthority(caller, { ...homeActions.evaluate, provider_id: HOME_PROVIDER_ID }, caller.beforeEffect) };
         for (const subject of subjects) records.push(await judgeHomeSubject(dock, authority, subject));

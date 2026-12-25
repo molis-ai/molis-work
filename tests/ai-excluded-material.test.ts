@@ -70,8 +70,10 @@ test("a document kept from AI is neither found nor read by an agent or an MCP cl
     assert.deepEqual(await found(call), both, "before it is kept back, AI finds it");
     assert.equal((await call(pagesActions.get, { id: secret.id })).document.id, secret.id);
   }
+  const { hit_id } = (await me(searchActions.query, { query: "发放", scope: "project" })).hits.find(hit => hit.subject.id === secret.id)!;
   await exclude(true);
   for (const call of [agent, outside]) {
+    assert.notEqual((await call(searchActions.open, { hit_id })).state, "ok", "nor opened from an answer it had before");
     await assert.rejects(call(knowledgeActions.read, { subject }), kept);
     await assert.rejects(call(pagesActions.subject, { subject_id: secret.id }), kept, "the owner's object reading");
     await assert.rejects(call(pagesActions.get, { id: secret.id }), kept, "the owner's own reading of the whole piece");
@@ -79,7 +81,8 @@ test("a document kept from AI is neither found nor read by an agent or an MCP cl
     assert.deepEqual(await found(call), [open.id], "search leaves it out");
     assert.deepEqual(await listed(call), [open.id], "so does the owner's list");
   }
-  // The person's own work with it is as before.
+  // The person's own work with it is as before, what AI could not open included: the search they share did not let go of it.
+  assert.equal((await me(searchActions.open, { hit_id })).state, "ok");
   assert.deepEqual(await found(me), both);
   assert.deepEqual(await listed(me), both);
   assert.equal((await me(pagesActions.get, { id: secret.id })).document.id, secret.id);
@@ -224,6 +227,14 @@ test("only what is the kept object, or is said of it, leaves an answer: what mer
   // Wherever it is: deep in the answer, wrapped in an entry, in a field of its own. A bare reference says nothing and stays.
   assert.deepEqual(given({ subject_kinds: ["goal"] }, { board: { columns: [{ name: "a", goals: [{ goal_id: goal.id, title: "goes" }, { goal_id: "g", title: "stays" }] }], active: { goal_id: goal.id, title: "goes" } }, due: [{ late: true, item: { id: goal.id, title: "goes" } }], points_at: goal }),
     { board: { columns: [{ name: "a", goals: [{ goal_id: "g", title: "stays" }] }], active: null }, due: [], points_at: goal });
+  // Inside another object's record it is what that object points at: by its name, without a word of it, whatever shape the pointer has.
+  const flow = { workflow: { id: "flow", start: { watch: { owner: "pages", ...page, title: "名字", excerpt: "goes" } }, sources: [{ plugin_id: "pages", subject: page, open: { surface_id: "s", id: page.id }, quote: "goes" }], cites: [page] } };
+  assert.deepEqual(given({ subject_kinds: ["workflow"] }, flow), { workflow: { id: "flow", start: { watch: { owner: "pages", ...page, title: "名字" } }, sources: [{ plugin_id: "pages", subject: page, open: { surface_id: "s", id: page.id } }], cites: [page] } });
+  assert.deepEqual(given({}, { items: [{ id: "spark", text: "stays", source: { ...page, title: "名字", text: "goes" } }], links: [page] }), { items: [{ id: "spark", text: "stays", source: { ...page, title: "名字" } }], links: [page] });
+  // A command is refused for any of the things it acts on, not for what it points at or what a text mentions.
+  const command = (input: unknown) => given({ subject_kinds: ["pages_document"] }, {}, input, "command");
+  for (const input of [{ item_id: page.id }, { ids: ["a", page.id] }, { entries: [page.id] }, { refs: [{ id: page.id }] }, { change: { parent_id: page.id } }]) assert.throws(() => command(input), kept, JSON.stringify(input));
+  for (const input of [{ id: "a", links: [page] }, { id: "a", body: { type: "doc", content: [{ type: "mention", attrs: { id: page.id } }] } }, { id: "a", title: page.id }, { goal_id: goal.id }]) assert.deepEqual(command(input), {}, JSON.stringify(input));
   // A hit of another project is kept back there, not here.
   assert.deepEqual(given({}, { hits: [{ hit_id: "1", project_id: "q", subject: elsewhere }, { hit_id: "2", project_id: "p", subject: elsewhere }] }), { hits: [{ hit_id: "2", project_id: "p", subject: elsewhere }] });
   const untouched = { items: [{ goal_id: "g" }] };
@@ -254,7 +265,7 @@ test("a goal's deliverables are listed to AI though one of them is kept from it:
   assert.deepEqual(new Map(listed.map(item => [item.reference.version_uuid, item.title === null])), new Map([[keptId, true], [openId, false]]));
 });
 
-test("AI changes nothing of a document kept from it, whose answer would hold it; the person does as before", { timeout: 90_000 }, async t => {
+test("AI changes nothing of a document kept from it, one by one or many at once; the person does as before", { timeout: 90_000 }, async t => {
   const { me, agent, secret, open, exclude } = await world(t);
   await exclude(true);
   const change = { id: secret.id, starred: true, read_version: secret.version };
@@ -262,6 +273,39 @@ test("AI changes nothing of a document kept from it, whose answer would hold it;
   assert.equal((await me(pagesActions.get, { id: secret.id })).document.version, secret.version, "nothing was written");
   assert.equal((await me(pagesActions.update, change)).document.starred, true);
   assert.equal((await agent(pagesActions.update, { id: open.id, starred: true, read_version: open.version })).document.starred, true, "and it goes on with the others");
+});
+
+test("AI saves back whole what points at a kept document, and the person loses nothing; a batch that holds a kept one is refused whole", { timeout: 120_000 }, async t => {
+  const f = await serveHomeRuntime(t), project = await f.project("引用", ["pages", "workflows", "work-brief", "todo"].map(builtinPluginUuid));
+  const client = f.host.actionClient(project.reference), person = await f.host.localPersonContext(project.reference), agent: ActionCallContext = { ...person, actor_id: "agent:assistant", audience: "agent", principal: { kind: "assistant" } };
+  // The owners' own shapes, as an Agent gets and gives them.
+  const run = async (caller: ActionCallContext, capability_id: string, input: unknown) => await client.invoke(caller, { capability_id } as never, input as never) as never;
+  const keep = async (subject: { kind: string; id: string }) => {
+    await untilSetup(async () => (await client.invoke(person, knowledgeManageActions.cards, { subjects: [subject] }) as { cards: unknown[] }).cards.length || undefined, `${subject.kind} is listed`);
+    await client.invoke(person, knowledgeManageActions.exclude, { subject, excluded: true });
+  };
+  const document = (await run(person, "pages.create", { title: "薪酬方案", body: body(SECRET) }) as { document: { id: string } }).document, subject = { kind: "pages_document", id: document.id };
+  await run(person, "workflows.create", { title: "盯文档", steps: [], start: { watch: { owner: builtinPluginUuid("pages"), ...subject, title: "薪酬方案" } } });
+  const brief_id = (await run(person, "work-brief.briefs.save", { title: "简报", new_topic: true, request_id: randomUUID(), draft: { claims: [{ text: "结论", cites: [subject] }] } }) as { brief: { brief_id: string } }).brief.brief_id;
+  await keep(subject);
+
+  type Flow = { workflow_id: string; revision: number; steps: unknown[]; start: unknown };
+  const id = (await run(person, "workflows.list", {}) as { items: { workflow_id: string }[] }).items[0]!.workflow_id, flow = async (caller: ActionCallContext) => (await run(caller, "workflows.get", { id }) as { workflow: Flow }).workflow;
+  const mine = await flow(person), given = await flow(agent);
+  await run(agent, "workflows.update", { id, revision: given.revision, title: "盯着文档", steps: given.steps, start: given.start });
+  assert.deepEqual((await flow(person)).start, mine.start);
+
+  type Claim = { claim_id: string; text: string; cites: { subject: unknown }[] };
+  const claims = async (caller: ActionCallContext) => (await run(caller, "work-brief.briefs.get", { brief_id }) as { version: { claims: Claim[] } }).version.claims;
+  const theirs = await claims(agent);
+  await run(agent, "work-brief.briefs.save", { brief_id, request_id: randomUUID(), draft: { claims: theirs.map(claim => ({ claim_id: claim.claim_id, text: `${claim.text}。`, cites: claim.cites.map(cite => cite.subject) })) } });
+  assert.deepEqual((await claims(person)).map(claim => [claim.text, claim.cites.map(cite => cite.subject)]), [["结论。", [subject]]]);
+
+  const [first, second] = [await run(person, "todo.items.create", { title: "甲" }), await run(person, "todo.items.create", { title: "乙" })] as { item: { id: string } }[], ids = [first!.item.id, second!.item.id];
+  await keep({ kind: "todo_item", id: ids[0]! });
+  await assert.rejects(run(agent, "todo.items.batch", { ids, change: { status: "done" } }), kept);
+  for (const one of ids) assert.equal((await run(person, "todo.items.get", { id: one }) as { item: { status: string } }).item.status, "open");
+  assert.equal((await run(agent, "todo.items.batch", { ids: [ids[1]], change: { status: "done" } }) as { items: unknown[] }).items.length, 1);
 });
 
 test("the Assistant is not given a document kept from AI, neither as the one open beside it nor as one picked with @", { timeout: 90_000 }, async t => {

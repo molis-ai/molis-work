@@ -5,6 +5,8 @@ import { ASSISTANT_LINE_ACTIONS, ASSISTANT_TASK_TABLE_ACTION, ASSISTANT_WORK_KIN
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { BACKGROUND_TASKS_OUTPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, TASK_SERVES_RELATION, type ActionCallContext, type BackgroundTaskCollection, type TaskServesResult, type WorkEventCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
+import type { BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
+import { workPathOf } from "@molis-ai/molis-work-contracts/services/work-line";
 import { isWorkEventSource } from "@molis-ai/molis-work-service-mainline";
 import { isProjectReadQuery } from "@molis-ai/molis-work-plugin-sdk";
 
@@ -41,6 +43,11 @@ function harness() {
     { work: base("drafting", "起草通知", 41), state: "completed" },
     { work: base("for-drafting", "核对名单", 42, { ...delegated("p-5"), serves: [{ kind: ASSISTANT_WORK_KIND, id: "drafting" }] }), state: "running" },
   ];
+  const settled: ReturnType<AssistantLineSource["settled"]> = [
+    { work: works.find(one => one.work.work_id === "plan")!.work, note: { note_id: "n1", at: at(44), by: "person", text: "几点开放？", said: ["18:30"] } },
+    { work: works.find(one => one.work.work_id === "plan")!.work, note: { note_id: "n2", at: at(45), by: "person", text: "给场地方发信", decision: "approve" } },
+    { work: works.find(one => one.work.work_id === "plan")!.work, note: { note_id: "n3", at: at(46), by: "assistant", text: "场地方周五回信" } },
+  ];
   const placed: Array<{ work_id: string; to: { serves: unknown[]; line_event: boolean } }> = [], stopped: string[] = [], asked: string[] = [], tables: string[] = [], decided: Array<{ work_id: string; review_id: string; version: string; decision: string; note?: string }> = [];
   const source: AssistantLineSource = {
     works: async project => { asked.push(project); return project === "p1" ? works : []; },
@@ -54,13 +61,16 @@ function harness() {
     stop: async workId => { stopped.push(workId); },
     decide: async (workId, input) => { decided.push({ work_id: workId, ...input }); },
     // The project's whole table as the person reads it: the Assistant's rows and another provider's, with what can be done to them.
-    table: async project => { tables.push(project); return { issues: [{ source: { capability_id: "broken.tasks", provider_id: "broken" }, title: "坏掉的提供方", code: "broken.secret_detail" }], tasks: [
+    line: async project => { tables.push(project); const table: BackgroundTasksReadResult = { issues: [{ source: { capability_id: "broken.tasks", provider_id: "broken" }, title: "坏掉的提供方", code: "broken.secret_detail" }], tasks: [
       { id: "row-1", source: { capability_id: "coding.background.tasks", provider_id: "coding" }, origin: { surface: builtinPluginUuid("coding"), title: "Coding", icon: "code" }, subject: { kind: "coding_session", id: "s1" }, title: "修登录",
         state: "running", step: { text: "跑了 3 项" }, details: [], waiting: false, updated_at: at(48), executor: { kind: "plugin", label: "Coding" }, serves: [{ kind: "coding_session", id: "s1" }], scope: "project",
         commands: [{ role: "stop", action: { capability_id: "coding.background.stop", provider_id: "coding" }, input: { session_id: "s1", task_id: "t1" }, summary: "停止 dev server" }], decisions: [], open: null },
       { id: "row-2", source: { capability_id: "assistant.background.tasks", provider_id: "system.assistant.rules" }, origin: { surface: "assistant", title: "助理", icon: "assistant" }, subject: subject("tracked"), title: "整理访谈",
         state: "approval", details: [], waiting: true, updated_at: at(47), executor: { kind: "assistant", label: "助理" }, serves: [subject("tracked")], scope: "project", commands: [],
-        decisions: [{ id: "r1", ask: "把访谈整理成三段", changes: [{ label: "标题", value: "访谈纪要" }], answers: [{ role: "approve", action: { capability_id: "assistant.background.decide", provider_id: "system.assistant.rules" }, input: { work_id: "tracked", review_id: "r1", version: "v-r1", decision: "approve" }, summary: "同意" }] }], open: null }] }; },
+        decisions: [{ id: "r1", ask: "把访谈整理成三段", changes: [{ label: "标题", value: "访谈纪要" }], answers: [{ role: "approve", action: { capability_id: "assistant.background.decide", provider_id: "system.assistant.rules" }, input: { work_id: "tracked", review_id: "r1", version: "v-r1", decision: "approve" }, summary: "同意" }] }], open: null }] };
+      return { table, path: workPathOf({ events: [], tasks: table.tasks, mainline: { groups: [{ group_id: "now", items: [{ item_id: "it-1", pinned: false }, { item_id: "it-2", pinned: false }] }], first: null },
+        itemOf: one => one.id === "tracked" ? "it-1" : undefined, completes: new Set(), putOffs: [], now: WINDOW.now, dayOf: value => value.slice(0, 10) }) }; },
+    settled: project => project === "p1" ? settled : [],
   };
   const registration = assistantLineRegistration(() => source);
   let effects = 0;
@@ -73,7 +83,7 @@ function harness() {
   const person: ActionCallContext = { actor_id: "local-person", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
   const invoke = <T>(capability: string, input: unknown, caller: ActionCallContext = person) =>
     actions.invoke(caller, { capability_id: capability, provider_id: "system.assistant.rules" }, input) as Promise<T>;
-  return { registration, actions, invoke, works, placed, stopped, asked, decided, tables, effects: () => effects };
+  return { registration, actions, invoke, works, settled, placed, stopped, asked, decided, tables, effects: () => effects };
 }
 const subject = (id: string) => ({ kind: ASSISTANT_WORK_KIND, id });
 installHostUiText();
@@ -93,7 +103,7 @@ test("WLN-37 WLN-39: the Assistant's events and task rows are worded in the read
   assert.equal(step(en, "errand").commands[0]!.summary, "Stop “查一下汇率”", "the person's own words stay as written");
   const text = JSON.stringify(en);
   for (const own of ["查一下汇率", "整理访谈", "发布计划", "补发布说明", "先问预算", "把访谈整理成三段", "访谈纪要", "三段", "改 notes.md", "标题", "正文", "严格的编辑", "起草通知", "核对名单"]) assert.ok(text.includes(own) || !own, own);
-  assert.doesNotMatch(text.replace(/今天周几|查一下汇率|整理访谈|季度报告|发布计划|补发布说明|先问预算|把访谈整理成三段|访谈纪要|三段|改 notes\.md|标题|正文|严格的编辑|查了天气|起草通知|核对名单/g, ""), /[\u4e00-\u9fff]/, "nothing the Host words is left in Chinese");
+  assert.doesNotMatch(text.replace(/今天周几|查一下汇率|整理访谈|季度报告|发布计划|补发布说明|先问预算|把访谈整理成三段|访谈纪要|三段|改 notes\.md|标题|正文|严格的编辑|查了天气|起草通知|核对名单|几点开放？|给场地方发信|场地方周五回信/g, ""), /[\u4e00-\u9fff]/, "nothing the Host words is left in Chinese");
 });
 
 test("WLN-37: the Assistant registers its events and tasks by the same typed actions as any plugin, on its own provider", () => {
@@ -113,12 +123,32 @@ test("WLN-37 WLN-38: a conversation is on the line while something in it is unde
   const { invoke } = harness();
   const answer = await invoke<WorkEventCollection>("assistant.events", WINDOW);
   assert.equal(answer.source.surface, "assistant");
-  assert.deepEqual(answer.events.map(event => [event.subject.id, event.placement, event.state, event.needs_attention]),
+  assert.deepEqual(answer.events.filter(event => !event.along_the_way).map(event => [event.subject.id, event.placement, event.state, event.needs_attention]),
     [["chat", "occurred", "done", false], ["report", "occurred", "done", false], ["plan", "active", "answer", false], ["tracked", "active", "approval", false], ["drafting", "active", "done", false]]);
   assert.deepEqual(answer.events.filter(event => event.event_kind === "work-finished").map(event => event.subject.id), ["chat", "report", "drafting"]);
   // Later windows keep ongoing work, but leave completed conversations behind.
   const later = await invoke<WorkEventCollection>("assistant.events", { from: "2026-11-15T00:00:00.000Z", to: "2026-11-16T00:00:00.000Z", now: "2026-11-15T09:00:00.000Z" });
-  assert.deepEqual(later.events.map(event => event.subject.id), ["plan", "tracked", "drafting"]);
+  assert.deepEqual(later.events.filter(event => !event.along_the_way).map(event => event.subject.id), ["plan", "tracked", "drafting"]);
+});
+
+// Decision 78 / specs/work-mainline §4.1: the project's board says which conversations still have steps left.
+test("a conversation whose round ended with steps left on its board stays on the line, stopped; one that only chatted does not", async () => {
+  const { invoke, works } = harness();
+  Object.assign(works.find(one => one.work.work_id === "report")!, { in_hand: true });
+  const { events } = await runWithLocale("zh", () => invoke<WorkEventCollection>("assistant.events", { from: "2026-11-15T00:00:00.000Z", to: "2026-11-16T00:00:00.000Z", now: "2026-11-15T09:00:00.000Z" }));
+  const report = events.find(event => event.subject.id === "report")!;
+  assert.deepEqual([report.placement, report.state, report.event_kind, report.needs_attention, report.summary], ["active", "paused", undefined, false, "还有步骤没做完"]);
+  assert.equal(events.some(event => event.subject.id === "chat"), false);
+});
+
+test("S-49 what the person answered and decided is told to the person alone, about the conversation, as something behind now", async () => {
+  const { invoke } = harness();
+  const passed = async (caller?: Partial<ActionCallContext>) => (await runWithLocale("zh", () => invoke<WorkEventCollection>("assistant.events", WINDOW, { actor_id: "local-person", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], ...caller })))
+    .events.filter(event => event.along_the_way);
+  assert.deepEqual((await passed()).map(event => [event.event_id, event.subject.id, event.placement, event.title, event.summary]), [
+    ["plan:n1", "plan", "occurred", "几点开放？ 你定：18:30", ""], ["plan:n2", "plan", "occurred", "你同意了：给场地方发信", ""], ["plan:n3", "plan", "occurred", "场地方周五回信", "助理记的"]]);
+  for (const [audience, principal] of [["agent", { kind: "assistant" }], ["mcp", { kind: "mcp_client", client_id: "test-client" }], ["workflow", { kind: "workflow", workflow_id: "test-workflow" }]] as const)
+    assert.deepEqual(await passed({ audience, principal }), [], audience);
 });
 
 // PWA-138: task rows are the real works, with the owner's own controls.
@@ -234,7 +264,8 @@ test("S-49 WLN-39: the Assistant's own round reads its project's task table as a
   assert.deepEqual([T.action.audiences, T.action.kind, T.action.effect, T.action.scope], [["agent"], "query", "read", "project"], "offered to Agents only, a read, in a project");
   const round = (more: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "local-person", project_id: "p1", audience: "agent", principal: { kind: "assistant" }, permissions: [], skill_round: { consumer: "assistant", named: [] }, ...more });
   const table = await invoke<{ tasks: Array<Record<string, unknown>>; unreadable: string[] }>(T.capability_id, {}, round());
-  assert.deepEqual(table, { unreadable: ["坏掉的提供方"], tasks: [
+  assert.deepEqual(table, { unreadable: ["坏掉的提供方"], line: { now: [{ subject: subject("tracked"), title: "整理访谈", work_item_id: "it-1", why: "asked" }],
+    ahead: [{ subject: { kind: "coding_session", id: "s1" }, title: "修登录", how: "running" }], quiet: ["it-2"] }, tasks: [
     { subject: { kind: "coding_session", id: "s1" }, title: "修登录", state: "running", step: "跑了 3 项", waiting: false, who: "Coding", from: "Coding", serves: [{ kind: "coding_session", id: "s1" }], asks: [], updated_at: at(48) },
     { subject: subject("tracked"), title: "整理访谈", state: "approval", waiting: true, who: "助理", from: "助理", serves: [subject("tracked")], asks: ["把访谈整理成三段"], updated_at: at(47) }] });
   const copy = JSON.stringify(table);

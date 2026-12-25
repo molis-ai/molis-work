@@ -25,6 +25,7 @@ import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import type { LocalProjectDatabase } from "./project-database-schema.js";
 import { currentProjectPluginState, projectPluginPlatform } from "./project-plugin-state.js";
 import { captureRuntimeStageOwner, projectHomeRailOrder, projectHomeStageLocation, type RuntimeStageOwner } from "./project-plugin-stages.js";
+import { manifestWordResolver, pluginDisplayName, pluginPackageText } from "./ui-text-provider.js";
 
 export type SurfaceHomeCatalogReader = <Result>(operation: (catalog: MolisWorkProjectCatalog) => Result) => Result | undefined;
 
@@ -146,8 +147,8 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
     const contribution = active ? platform?.supervisor.contribution(id) : undefined;
     const slots = contribution?.views?.flatMap(view => view.descriptor.slots) ?? [];
     const directory: PluginDirectoryEntry = exact
-      ? { plugin_id: id, ...projectDirectoryWords(exact) }
-      : { plugin_id: id, name: stage?.manifest.name ?? t.text("workbench.immersive-shell.plugin"), ui: { views: [] } };
+      ? { plugin_id: id, ...projectDirectoryWords(exact, manifestWordResolver(pluginPackageText(exact, ports.homeDirectory))) }
+      : { plugin_id: id, name: stage ? pluginDisplayName(stage.manifest, null) : t.text("workbench.immersive-shell.plugin"), ui: { views: [] } };
     const words = pluginTextOwner(exact ?? stage?.manifest ?? { plugin_uuid: id });
     return [{ record: removed ? { ...record, state: "disabled" as const } : record, installation, route, directory, presentation: exact?.presentation, slots, words, forms, enable, unavailable }];
   });

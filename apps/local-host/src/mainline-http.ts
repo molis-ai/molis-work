@@ -1,8 +1,9 @@
+import { workLineWindow } from "@molis-ai/molis-work-contracts/services/work-line";
 import { randomUUID } from "node:crypto";
 import type { HostPersonEntry } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
-  ActionError,
+  ActionError, isItemPartAction,
   type defineWorkEventsAction,
   type ActionDefinition, type ActionReference, type ActionSubject, type BoundActionClient, type OpenTarget,
 } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -45,6 +46,8 @@ export interface MainlineItemDisplay {
 
 export interface MainlineSourceDisplay extends MainlineItemSource {
   readonly label: string;
+  /** What making one is called, in its plugin's own words. */
+  readonly create_title?: string;
 }
 
 export interface MainlineContentEntry {
@@ -91,8 +94,11 @@ async function resolveSourceItem(client: BoundActionClient, projectId: string, i
   }
 }
 
-async function sourceDisplayLabels(host: HostPersonEntry, project: LocalHostProjectReference, client: BoundActionClient, sources: readonly MainlineItemSource[]): Promise<MainlineSourceDisplay[]> {
-  if (!sources.length) return [];
+/** What a plugin here makes from a name alone, for `placement.create`: its station, and what one is called in the reader's language. */
+export interface MainlineMakeDisplay { readonly station: string; readonly label: string; readonly icon: string }
+
+/** What a matter can become, and what can be made straight into it. A kind an item can become is not offered twice. */
+async function creationDisplay(host: HostPersonEntry, project: LocalHostProjectReference, client: BoundActionClient, sources: readonly MainlineItemSource[]): Promise<{ sources: MainlineSourceDisplay[]; makes: MainlineMakeDisplay[] }> {
   const [discovered, projectReaders] = await Promise.all([
     client.discover().catch(() => []),
     projectActionLocaleReaders(host, project),
@@ -105,7 +111,18 @@ async function sourceDisplayLabels(host: HostPersonEntry, project: LocalHostProj
       titlesByOwner.set(view.provider.provider_id, providerTitle);
     }
   }
-  return sources.map((source) => ({ ...source, label: titlesByOwner.get(source.owner) ?? source.kind }));
+  const becomes = new Set(sources.filter((source) => source.create).map((source) => source.kind));
+  return {
+    sources: sources.map((source) => {
+      const making = source.create ? discovered.find((view) => view.provider.plugin_id === source.owner && isItemPartAction(view, "create", source.kind, source.date)) : undefined, create_title = making && (words.verbs.get(making)?.title ?? making.action.title);
+      return { ...source, label: titlesByOwner.get(source.owner) ?? source.kind, ...(create_title ? { create_title } : {}) };
+    }),
+    makes: discovered.flatMap((view) => {
+      const station = view.action.workflow_content;
+      return station?.role === "create" && view.availability.available && !view.action.subject_kinds.some((kind) => becomes.has(kind))
+        ? [{ station: station.id, label: words.verbs.get(view)?.title ?? station.title, icon: station.icon }] : [];
+    }),
+  };
 }
 
 async function describeEntry(client: BoundActionClient, projectId: string, subject: ActionSubject, origin: MainlineContentEntry["origin"]): Promise<MainlineContentEntry> {
@@ -136,9 +153,9 @@ type ReadForms = (subjects: ActionSubject[]) => Promise<Map<string, ItemForm>>;
 
 async function handleItemsView(response: ServerResponse, host: HostPersonEntry, project: LocalHostProjectReference, client: BoundActionClient, forms: ReadForms): Promise<void> {
   const result = await client.invoke(mainlineItemActions.read, { counts: true });
-  const [resolved, sources] = await Promise.all([
+  const [resolved, { sources, makes }] = await Promise.all([
     Promise.all(result.mainline.items.map((item) => resolveSourceItem(client, project.project_id, item))),
-    sourceDisplayLabels(host, project, client, result.sources),
+    creationDisplay(host, project, client, result.sources),
   ]);
   const presentations = await forms(resolved.flatMap(item => item.source && item.state === "ok" ? [item.source] : []));
   const byId = new Map(resolved.map(item => [item.item_id, item]));
@@ -152,6 +169,8 @@ async function handleItemsView(response: ServerResponse, host: HostPersonEntry, 
     counts: result.counts ?? { items: {}, groups: {} },
     resolved: Object.fromEntries(resolved.map(entry => [entry.item_id, entry.source && entry.state === "ok" ? { ...entry, presentation: presentations.get(subjectKey(entry.source)) } : entry])),
     task_items: taskItems,
+    makes,
+    subject_items: Object.fromEntries((result.counts?.subject_items ?? []).map(({ subject, item_id }) => [subjectKey(subject), item_id])),
   });
 }
 
@@ -253,6 +272,9 @@ const ROUTES = new Map<string, ActionDefinition>([
   ["items/subject", mainlineItemActions.subject as ActionDefinition],
   ["items/create", mainlineItemActions.create as ActionDefinition],
   ["items/convert", mainlineItemActions.convert as ActionDefinition],
+  ["items/detach", mainlineItemActions.detach as ActionDefinition],
+  ["first", mainlineItemActions.first as ActionDefinition],
+  ["objects/complete", mainlineItemActions.completeObject as ActionDefinition],
   ["items/rename", mainlineItemActions.rename as ActionDefinition],
   ["items/move", mainlineItemActions.move as ActionDefinition],
   ["items/complete", mainlineItemActions.complete as ActionDefinition],
@@ -268,10 +290,9 @@ const ROUTES = new Map<string, ActionDefinition>([
   ["holds/create", mainlineItemActions.holdsCreate as ActionDefinition],
 ]);
 
-const DAY = 86_400_000;
-const workbenchLineWindow = (now = Date.now()) => ({
-  from: new Date(now - 30 * DAY).toISOString(), to: new Date(now + 2 * DAY).toISOString(), now: new Date(now).toISOString(),
-});
+
+/** Enough for a page to know whether what it shows of the matters is still so. */
+export interface MainlineSummary { readonly revision: string; readonly has_items: boolean; readonly current: string | null; readonly source_kinds: readonly string[] }
 
 export function mainlineAttention(
   request: IncomingMessage,
@@ -281,12 +302,12 @@ export function mainlineAttention(
 ): {
   line(item?: string | null, slice?: { plugin: string; partition: string | null; now: string }): Promise<WorkLineReadResult & { read_at: string }>;
   contains(subject: ActionSubject, signal: AbortSignal): Promise<{ on_line: boolean }>;
-  summary(): Promise<{ has_items: boolean; current: string | null; source_kinds: string[] }>;
+  summary(): Promise<MainlineSummary>;
 } | null {
   if (pluginPageRequest(request)) return null;
   return {
     line: async (item, slice) => {
-      const window = { ...workbenchLineWindow(slice ? Date.parse(slice.now) : Date.now()), ...(item ? { item } : {}),
+      const window = { ...workLineWindow(slice ? Date.parse(slice.now) : Date.now()), ...(item ? { item } : {}),
         ...(slice ? { source_plugin_uuid: slice.plugin, source_partition_id: slice.partition } : {}) };
       const line = await (presentReviews && webManagementAuthenticated(request)
         ? invokePersonPageAction(host, project, mainlineActions.line, window)
@@ -294,10 +315,10 @@ export function mainlineAttention(
       return { ...line, read_at: window.now };
     },
     contains: (subject, signal) => bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS, { signal })
-      .invoke(mainlineActions.contains, { subject, window: workbenchLineWindow() }),
+      .invoke(mainlineActions.contains, { subject, window: workLineWindow() }),
     summary: async () => {
       const state = await bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS).invoke(mainlineItemActions.read, {});
-      return { has_items: state.mainline.items.length > 0, current: state.mainline.current, source_kinds: state.sources.map(source => source.kind) };
+      return { revision: state.mainline.revision, has_items: state.mainline.items.length > 0, current: state.mainline.current, source_kinds: state.sources.map(source => source.kind) };
     },
   };
 }
@@ -314,7 +335,7 @@ async function wholeEventText(host: HostPersonEntry, project: LocalHostProjectRe
   const actions = bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS, { signal });
   const view = (await actions.discover()).find(one => isWorkEventSource(one) && one.availability.available && one.capability_id === source.capability_id && one.provider.provider_id === source.provider_id);
   if (!view) return undefined;
-  const { events } = await actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id } as unknown as ReturnType<typeof defineWorkEventsAction>, workbenchLineWindow());
+  const { events } = await actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id } as unknown as ReturnType<typeof defineWorkEventsAction>, workLineWindow());
   const found = events.find(one => one.event_id === event_id);
   return found && [title, found.content, typeof address === "string" ? address : ""].filter(Boolean).join("\n");
 }

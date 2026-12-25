@@ -54,7 +54,7 @@ function openPage(t: { after(run: () => void): void }, options: { front?: string
     ...(options.system ? { molisWorkSystemNotices: { state: async () => "on", pressed: async () => null, onPressed: async () => () => {}, ...options.system } } : {}),
     molisWorkRequest: async (_path: string, { body }: { body: Record<string, unknown> }) => { if (body) sent.push(structuredClone(body)); return options.answer?.(body) ?? {}; },
   });
-  const page = createNotifications({ host: { openItem: (...to: unknown[]) => { opened.push(to); } }, session, display, panel, openWork() {}, openDiscussion() {}, openObject: () => place.object, openOnItsPage() {}, changed() {}, putAway: () => undefined });
+  const page = createNotifications({ host: { openItem: (...to: unknown[]) => { opened.push(to); } }, session, display, panel, openWork() {}, openDiscussion() {}, standsOpen: (id: string) => id === place.object, openOnItsPage() {}, changed() {}, putAway: () => undefined });
   t.after(() => lifetime.abort());
   const read = (items: PersonNotification[] | null, started = performance.now()) => document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: { started, notifications: items && { items, put_off: [] } } }));
   return { page, read, you, count, tile, plugins, discussion, settings, card, key, display, panel, session, sent, opened, place, document, lifetime, settingsPathOf,
@@ -71,9 +71,11 @@ test("the number counts what interrupts until it is seen, and what waits until i
   home.session.curId = "w1"; home.panel.hidden = false; home.page.look();
   assert.equal(home.count.textContent, "1", "the conversation it waits in is open");
   home.place.front = TODO; home.page.look();
-  assert.deepEqual([home.count.textContent, home.count.hidden], ["", true], "the plugin's page is in front");
-  home.place.front = "home"; home.panel.hidden = true; home.page.look();
-  assert.equal(home.count.textContent, "2", "and it counts again once the person has moved on");
+  assert.equal(home.count.textContent, "1", "the list it stands in is in front, and does not say that its time came");
+  home.place.object = reminder().open!.id; home.page.look();
+  assert.deepEqual([home.count.textContent, home.count.hidden], ["", true], "the object itself is open");
+  home.place.front = "home"; home.place.object = undefined; home.panel.hidden = true; home.page.look();
+  assert.equal(home.count.textContent, "1", "it was seen there; the approval counts again once the person has moved on");
   home.read([notice({ channel_id: "confirm", level: "strong", waits: true, unseen: false, asks: ["r0", "r1"], open: { surface: "coding", project_id: "p" } })]);
   assert.equal(home.count.textContent, "1");
   home.card.hidden = false; home.page.look();
@@ -147,10 +149,11 @@ test("what stands in a desktop window behind another app is not seen, and is onc
 
 test("where the system shows the banners, the window takes only those the person has in front of them", async t => {
   const home = openPage(t, { system: {}, front: TODO });
-  home.windowActive(true);
-  const here = reminder({ banner: true }), away = notice({ level: "strong", work_id: "w2", banner: true }), quiet = notice({ level: "strong", work_id: "w3", held: true });
-  home.read([here, away, quiet]); await settled(); await settled();
-  assert.deepEqual(home.sent, [{ banners: [here.notification_id, quiet.notification_id] }], "so that they pop up nowhere, what is quiet on this page included; the other one is left to the system");
+  home.windowActive(true); home.place.object = reminder().open!.id;
+  const here = reminder({ banner: true }), listed = reminder({ banner: true, open: { surface: TODO, id: "t9", project_id: "p" } }), away = notice({ level: "strong", work_id: "w2", banner: true }), quiet = notice({ level: "strong", work_id: "w3", held: true });
+  home.read([here, listed, away, quiet]); await settled(); await settled();
+  assert.deepEqual(home.sent, [{ state: "seen", notification_id: here.notification_id }, { banners: [quiet.notification_id] }],
+    "what is open here is seen and what is quiet on this page is taken, so that they pop up nowhere; the others are left to the system, one that only stands in the list in front too");
 
   const never = openPage(t, { system: { state: async () => { never.asked++; return "unasked"; } } });
   never.windowActive(false);
@@ -297,7 +300,7 @@ test("a banner shows only what this window was given, one at a time, and passes 
   let items: PersonNotification[] = [first, taken, seen, last];
   const asked: unknown[] = [], lifetime = new AbortController();
   t.after(() => lifetime.abort());
-  const show = createBanners({ signal: lifetime.signal, items: () => items, inFront: () => false, go() {}, change: async (body: object) => { asked.push(structuredClone(body)); return { banners: [first, seen, last].map(one => one.notification_id) }; } });
+  const show = createBanners({ here: () => "p", signal: lifetime.signal, items: () => items, inFront: () => false, go() {}, change: async (body: object) => { asked.push(structuredClone(body)); return { banners: [first, seen, last].map(one => one.notification_id) }; } });
   const place = parts[0]!, shown = () => place.children.map(node => node.innerHTML.match(/第一条|领走|看过|最后一条/u)?.[0]);
   await show(items);
   assert.deepEqual([asked.length, shown()], [0, []], "a page nobody sees asks for none");

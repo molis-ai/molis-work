@@ -45,6 +45,11 @@ function operationEnded(operation: ScheduleOperation, dueAt: string, end: { stat
     ? { ...common, channel_id: "done", title: { key: "schedule.notification.operation-succeeded", args }, body: end.result?.trim() ? end.result : { key: "schedule.notification.operation-ended" } }
     : { ...common, channel_id: "failed", title: { key: "schedule.notification.operation-failed", args }, ...why(end.problem) };
 }
+const unsureKey = (operation: ScheduleOperation, dueAt: string) => `unsure:${operation.operation_id}:${dueAt}:`;
+/** Whether it took effect is not known, and its times wait until the person says. `at`: each time it comes to this is told, a retry's too. */
+const operationUnsure = (operation: ScheduleOperation, dueAt: string, at: string): PluginNotificationPost => ({ channel_id: "failed", key: unsureKey(operation, dueAt) + at,
+  title: { key: "schedule.notification.operation-unsure", args: textArgs({ plugin: operation.plugin_title, title: operation.title }) }, body: { key: "schedule.notification.operation-unsure-body" },
+  open: { surface: SCHEDULE_PLUGIN_ID, id: operation.operation_id, title: operation.title } });
 
 /** An operation's answer as the person reads it: its text, or the value as it came. */
 function resultText(value: unknown): string {
@@ -270,12 +275,15 @@ export class ScheduleRuntime {
     const own = new AbortController(), signal = AbortSignal.any([authority.signal, own.signal]);
     this.#running.set(id, own);
     try {
-      const operation = await this.write(authority, (tx, touched) => {
-        const now = getOperation(tx, id), run = now && getRun(tx, id, dueAt);
+      const operation = await this.write(authority, (tx, touched, notify) => {
+        const now = getOperation(tx, id), run = now && getRun(tx, id, dueAt), at = stamp();
         if (now && retry && run?.state === "retry") { endRun(tx, id, dueAt, { state: "starting" }, stamp()); return now; }
         if (now?.enabled && !retry && !this.unknownIds(tx).has(id) && beginRun(tx, id, dueAt, stamp())) return now;
         // Begun before and cut off: it may have taken effect.
-        if (run?.state === "starting") endRun(tx, id, dueAt, { state: "unknown", problem: { text_key: "schedule.run.interrupted" } }, stamp());
+        if (now && run?.state === "starting") {
+          endRun(tx, id, dueAt, { state: "unknown", problem: { text_key: "schedule.run.interrupted" } }, at);
+          notify(operationUnsure(now, dueAt, at));
+        }
         touched("operation", id);
         return null;
       });
@@ -303,8 +311,10 @@ export class ScheduleRuntime {
       await this.write(authority, (tx, touched, notify) => {
         touched("operation", id);
         if (!getOperation(tx, id)) return;
-        endRun(tx, id, dueAt, end, stamp());
-        if (end.state === "failed" || end.state === "succeeded" && operation.notify_done) notify(operationEnded(operation, dueAt, end));
+        const at = stamp();
+        endRun(tx, id, dueAt, end, at);
+        if (end.state === "unknown") notify(operationUnsure(operation, dueAt, at));
+        else if (end.state === "failed" || operation.notify_done) notify(operationEnded(operation, dueAt, end));
       });
     } finally { this.#running.delete(id); }
   }
@@ -335,6 +345,8 @@ export class ScheduleRuntime {
       else endRun(tx, operation.operation_id, dueAt, { state: "skipped" }, at);
       touched("operation", operation.operation_id);
     });
+    // Decided: that it waits for the person is over, also when taking it down does not work. What other times came to stands.
+    await this.services.notifications!.settle({ id: operation.operation_id, key_prefix: unsureKey(operation, dueAt) }).catch(() => undefined);
   }
 
   // ---- Notices and starting again ----------------------------------------------------------------------------------------------
@@ -365,6 +377,7 @@ export class ScheduleRuntime {
         endRun(tx, run.timer_id, run.due_at, { state: operation ? "unknown" : "failed", problem }, at);
         const task = operation ? null : getTask(tx, run.timer_id);
         if (task) notify(notOpened(task, run.due_at, problem));
+        if (operation) notify(operationUnsure(operation, run.due_at, at));
         ended++;
       }
       for (const task of listTasks(tx)) touched("task", task.task_id);

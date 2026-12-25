@@ -37,6 +37,16 @@ test("one occurrence is told once: saying it again, even after a restart or afte
   assert.equal(heard.times, 2, "only the first telling and putting it away are news to a page");
 });
 
+test("what is over about an object can be one thing said about it: the rest stands", t => {
+  const { all, texts } = setup(t);
+  all.post(occurrence({ key: "own:result:1", object_id: "42", content: { text: "Done" } }));
+  all.post(occurrence({ key: "own:unsure:2", object_id: "42", content: { text: "Unsure" } }));
+  all.close({ owner_id: OWNER, object_id: "42", key_prefix: "own:unsure:" }, "over");
+  assert.deepEqual(texts(), ["Done"]);
+  all.close({ owner_id: OWNER, object_id: "42" }, "over");
+  assert.deepEqual(texts(), []);
+});
+
 test("what still waits is there again when its owner said too early that it was over, unless the person put it away; news is not", t => {
   const { all, texts } = setup(t), ask = occurrence({ key: "ask", waits: true, content: { text: "Approve?" } });
   const { notification_id } = all.post(ask); all.post(occurrence());

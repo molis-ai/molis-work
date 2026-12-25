@@ -25,6 +25,7 @@ export interface BriefEvent {
   title: string;
   summary: string;
   occurred_at: string;
+  scheduled_at?: string;
   placement: "occurred" | "active" | "today";
   needs_attention: boolean;
   /** Where opening it goes: a plugin's page, or one item on it. */
@@ -95,7 +96,9 @@ function briefLine(input: ProjectBriefInput): BriefLine | null {
   const current = focused ?? currentBriefItem(live);
   if (current) return { kind: "current", title: current.title, detail: (focused && input.current_detail) || current.next_hint || null };
   const quiet = (input.events ?? []).filter(event => !event.needs_attention).sort((a, b) => b.occurred_at.localeCompare(a.occurred_at));
-  const ahead = quiet.find(event => event.placement !== "occurred");
+  // Of what has a day, the nearest; then what is under way, the latest first.
+  const day = (event: BriefEvent) => event.scheduled_at === undefined ? Infinity : Date.parse(event.scheduled_at);
+  const ahead = quiet.filter(event => event.placement !== "occurred").sort((a, b) => day(a) === day(b) ? 0 : day(a) - day(b))[0];
   if (ahead) return { kind: "next", title: ahead.title };
   if (live.length) return { kind: "all-done", total: live.length };
   const last = quiet.find(event => event.recent);

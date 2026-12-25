@@ -11,6 +11,7 @@ import { isSurfaceFallbackReader } from "@molis-ai/molis-work-service-surfaces";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
 import { invokeAutomationRecommendation, type AutomationOfferHooks } from "./automation-recommendations.js";
 import { matchingActions } from "./local-host-project-line.js";
+import type { MainlineSummary } from "./mainline-http.js";
 import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { HostActionClients, HostProjects } from "./project-host-ports.js";
@@ -28,7 +29,7 @@ export interface AttentionSources {
   boardCursor?(): number;
   mainline?: {
     line(item?: string | null, slice?: { plugin: string; partition: string | null; now: string }): Promise<{ table: unknown }>;
-    summary?(): Promise<{ has_items: boolean; current: string | null; source_kinds?: string[] }>;
+    summary?(): Promise<MainlineSummary>;
   } | null;
   personalAccess?(): readonly unknown[];
 }

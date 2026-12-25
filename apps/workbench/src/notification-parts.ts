@@ -35,11 +35,14 @@ function words(ref: OwnedTextRef, className: string): string {
 }
 
 export const noticeFrom = ({ from, kind }: Pick<PersonNotification, "from" | "kind">): string => [from, kind].filter(Boolean).join(" · ");
+/** The same with the project before it, where that is not the one the person is in: pressing it takes them there. */
+export const noticePlace = (notice: Pick<PersonNotification, "from" | "kind" | "space" | "partition_id">, here?: string): string =>
+  [notice.partition_id === here ? undefined : notice.space, noticeFrom(notice)].filter(Boolean).join(" · ");
 
-/** One notification: what it says, who says it and when. `glyph` is the plugin's own, when it comes from one. */
-export function renderNoticeRow(notice: PersonNotification, glyph = icon(KIND_GLYPH[notice.channel_id] ?? "bell")): string {
+/** One notification: what it says, who says it and when. `glyph` is the plugin's own, when it comes from one; `here` is the project of the page it is shown on. */
+export function renderNoticeRow(notice: PersonNotification, glyph = icon(KIND_GLYPH[notice.channel_id] ?? "bell"), here?: string): string {
   return `<div class="notice-row" role="listitem" data-notice="${escapeHtml(notice.notification_id)}"${notice.unseen ? " data-unseen" : ""}><button type="button" class="notice-row__main" data-notice-open>${glyph}<span class="notice-row__words">${
-    words(notice.text, "notice-row__text")}${notice.detail ? words(notice.detail, "notice-row__detail") : ""}<span class="notice-row__from">${escapeHtml(noticeFrom(notice))}</span></span><time datetime="${
+    words(notice.text, "notice-row__text")}${notice.detail ? words(notice.detail, "notice-row__detail") : ""}<span class="notice-row__from">${escapeHtml(noticePlace(notice, here))}</span></span><time datetime="${
     escapeHtml(notice.arrived_at)}">${escapeHtml(shortTime(notice.arrived_at))}</time>${notice.unseen ? `<span class="mw-sr-only">${t("workbench.notification.unseen")}</span>` : ""}</button><button type="button" class="notice-row__more" data-notice-more aria-haspopup="menu" aria-label="${
     t("workbench.notification.row-more", { title: say.text(notice.text) })}">${icon("more")}</button></div>`;
 }

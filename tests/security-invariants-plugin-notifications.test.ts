@@ -8,6 +8,7 @@ import { createHostPermissions, createPluginPlatform, DEMO_PROJECT_ID, hostEnabl
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
+import { tellReminder } from "../apps/local-host/dist/notifications/reminders.js";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { partitionDatabasePath } from "@molis-ai/molis-work-module-projects";
 import { ensureStorageSpace, openSqliteConnection } from "@molis-ai/molis-work-storage";
@@ -87,7 +88,9 @@ function fixture(t: TestContext, projectId = DEMO_PROJECT_ID, options: { readonl
   const turnOff = (pluginId: string, permission: string) => permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: projectId },
     { scope: { kind: "partition", partitionId: projectId }, subjectKey: `plugin:${pluginId}`, capability: capability.service(permission), enabled: false });
   const told = () => withPersonNotices(directory, false, ({ all }) => all.current()) ?? [];
-  return { start, turnOff, told };
+  const remind = (plugin_id: string, id: string) => withPersonNotices(directory, true, notices => tellReminder(notices, { partition_id: projectId, plugin_id, install_id: plugin_id, entry_key: id, due_at: "2026-12-24T09:00:00.000Z",
+    late: false, source: "plugin", title: "周报", open: { surface: plugin_id, id } }));
+  return { start, turnOff, told, remind };
 }
 
 test("SLIM-20-L1o the person's words are kept whole; who says it, where and at which level is the platform's word", async t => {
@@ -114,6 +117,11 @@ test("SYS-15-N1: a notification follows its committed business record, once for 
   });
   await b.invoke(async () => { await b.notifications!.send(about(b.id)); });
   assert.equal(a.count(), 1);
+  // One thing about the object is over, then the object is, its reminder with it.
+  f.remind(a.id, "42");
+  await a.invoke(async () => { await a.notifications!.send({ ...about(a.id), key: "unsure:1" }); await a.notifications!.settle({ id: "42", key_prefix: "unsure:" }); });
+  assert.deepEqual(f.told().filter(row => row.owner_id === a.id).map(row => row.key.split(":")[0]).sort(), ["own", "reminder"]);
+  await assert.rejects(a.invoke(async () => { await a.notifications!.settle({ id: "42", key_prefix: "" }); }), { code: "actions.input_invalid" });
   await a.invoke(async () => { await a.notifications!.settle({ id: "42" }); });
   assert.deepEqual(f.told().map(row => row.owner_id), [b.id], "another plugin's about an object of the same id stands");
 });

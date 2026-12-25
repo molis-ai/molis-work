@@ -19,6 +19,7 @@ import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { gitHomeHost } from "./fixtures/git-home-host.js";
 import { openTestHome, serveTestHost, type TestHome } from "./fixtures/test-home.js";
 import { roundEvent, roundSourceTexts } from "./fixtures/round-parts.js";
+import { untilPasses } from "./fixtures/until-passes.js";
 
 function limit(home: Pick<TestHome, "host">, activeDelegations: number) {
   const settings = home.host.assistantStore!().preferences;
@@ -98,7 +99,7 @@ for (const changed of ["nothing", "its grant", "leave to start rounds"] as const
       scope: PERSONAL_SPACE_PROJECT_ID, request_id: randomUUID(), text: "SURVEY_SHARED 核对两地的报价",
     });
     assert.equal(sent.outcome, "started");
-    await step.waitFor(() => assert.equal(surveys, 1), { timeout: 15_000 });
+    await untilPasses(() => assert.equal(surveys, 1), { timeout: 15_000 });
     const records = openCharacters(homeDirectory, LOCAL_PERSON_ACTOR_ID);
     const member = (() => {
       try {
@@ -112,7 +113,7 @@ for (const changed of ["nothing", "its grant", "leave to start rounds"] as const
       character, request_id: randomUUID(), text: "CHARACTER_SHARED 核对两地运费",
     });
     const readDirect = () => f.web.get<AssistantWorkView>(assistant + "/works/" + direct.work.work_id);
-    await step.waitFor(async () => {
+    await untilPasses(async () => {
       const view = await readDirect();
       assert.equal(view.rounds[0]?.phase, "completed");
       assert.deepEqual(view.rounds[0]?.character?.ref, character);
@@ -134,7 +135,7 @@ for (const changed of ["nothing", "its grant", "leave to start rounds"] as const
     });
     ref = start.run.ref;
     const adapter = host.adapter("prologue"), port = adapter.subagents!;
-    await step.waitFor(async () => {
+    await untilPasses(async () => {
       assert.equal((await adapter.read(ref)).phase, "completed");
       assert.equal((await port.list(ref)).filter(child => child.queued).length, 3);
     }, { timeout: 15_000 });
@@ -161,7 +162,7 @@ for (const changed of ["nothing", "its grant", "leave to start rounds"] as const
     const cancelled = await f.web.post<AssistantWorkView>(assistant + "/works/" + pending.work_id + "/control", { kind: "stop" });
     assert.equal(cancelled.work.state, "stopped");
     hold.resolve();
-    await step.waitFor(async () => {
+    await untilPasses(async () => {
       const rows = await port.list(ref);
       assert.equal(rows.find(child => child.subagent_id === stopped)?.state, "cancelled");
       assert.ok(rows.find(child => child.subagent_id === keep)?.queued);
@@ -183,7 +184,7 @@ for (const changed of ["nothing", "its grant", "leave to start rounds"] as const
       if (!replaced) f.host.permissions!.service.recordGrant({ principal: { kind: "human", entry: "workbench" }, project_id: reference.project_id },
         { scope: { kind: "partition", partitionId: reference.project_id }, subjectKey: `plugin:${builtinPluginUuid("coding")}`, capability: "action:agent.run.start", origin: "explicit_grant", effect: "deny" });
       limit(f, 1);
-      await step.waitFor(async () => {
+      await untilPasses(async () => {
         const children = await port.list(ref);
         for (const id of [keep, retry]) {
           const row = children.find(item => item.subagent_id === id)!;
@@ -211,7 +212,7 @@ for (const changed of ["nothing", "its grant", "leave to start rounds"] as const
     const stop = { action: "stop", request_id: randomUUID(), child_run: earlier };
     await f.web.post(command, stop);
     await f.web.post(command, { action: "retry", request_id: randomUUID(), child_run: earlier });
-    await step.waitFor(async () => {
+    await untilPasses(async () => {
       const row = (await port.list(ref)).find(child => child.subagent_id === retry);
       assert.ok(row?.queued);
       assert.notEqual(row.child_run?.run_id, earlier.run_id);
@@ -219,7 +220,7 @@ for (const changed of ["nothing", "its grant", "leave to start rounds"] as const
     await f.web.post(command, stop);
     assert.equal(children.length, 0);
     limit(f, 1);
-    await step.waitFor(async () => {
+    await untilPasses(async () => {
       const rows = await port.list(ref);
       assert.equal(rows.find(child => child.subagent_id === keep)?.state, "completed");
       assert.equal(rows.find(child => child.subagent_id === retry)?.state, "completed");
@@ -233,7 +234,7 @@ for (const changed of ["nothing", "its grant", "leave to start rounds"] as const
 
 for (const source of ["instruction", "brief", "missing", "person", "parked", "corrected", "yield"] as const) test("Coding supplies only an assigned fact to the waking child: " + source, { timeout: 180_000 }, async t => {
   // Each thing is waited for until it is so. A slow computer takes longer; only the limit above says it never came.
-  const reach = (check: () => unknown) => t.waitFor(check, { timeout: 175_000 });
+  const reach = (check: () => unknown) => untilPasses(check, { timeout: 175_000 });
   const plugin = builtinPluginUuid("coding");
   const f = await gitHomeHost(t, { plugins: [builtinPluginUuid("git"), plugin], pluginManifests: [codingManifest], host: { completeText: undefined } });
   const { web } = await serveTestHost(t, { home: f.home, host: f.host });
@@ -467,7 +468,7 @@ for (const scenario of ["execute", "replaced", "parallel", "early", "moved", "si
     ...(worktree ? { intent: "parallel", writer_assignments: [{ worktree_id: worktree, task: "Check public API" }] } : { intent: "execute" }),
     provider_id: "local-only", model_id: "fixture-model",
   });
-  await t.waitFor(() => assert.ok(delegated), { timeout: 10_000 });
+  await untilPasses(() => assert.ok(delegated), { timeout: 10_000 });
   const inputId = randomUUID();
   const { receipt } = await web.post<{ receipt: { input_id: string } }>(path + "/control", {
     kind: "steer", run_id: ref.run_id, mode: "after-run", key: "send." + inputId, text: note,
@@ -475,7 +476,7 @@ for (const scenario of ["execute", "replaced", "parallel", "early", "moved", "si
   });
   hold.resolve();
   const read = () => adapter.readSession({ runtime_id: "prologue", session_id: ref.session_id });
-  await t.waitFor(async () => {
+  await untilPasses(async () => {
     assert.equal((await adapter.read(ref)).phase, "completed");
     assert.ok((await adapter.subagents!.list(ref))[0]?.queued);
     assert.ok((await read()).queued_inputs?.some(one => one.input_id === receipt.input_id));
@@ -507,7 +508,7 @@ for (const scenario of ["execute", "replaced", "parallel", "early", "moved", "si
     const wait = (await adapter.collaboration!.read(f.projectId, ref.session_id))[0]?.wait;
     assert.ok(wait?.background_subtasks);
     const next = await web.post<{ run: { ref: AgentRunRef } }>(path + "/queued", { action: "start", wait_id: wait.wait_id });
-    await t.waitFor(async () => assert.equal((await adapter.read(next.run.ref)).phase, "completed"), { timeout: 10_000 });
+    await untilPasses(async () => assert.equal((await adapter.read(next.run.ref)).phase, "completed"), { timeout: 10_000 });
     const prior = (await adapter.read(ref)).frozen, resumed = (await adapter.read(next.run.ref)).frozen;
     assert.equal(resumed.role_id, prior.role_id);
     assert.equal(resumed.execution, "read-only");
@@ -518,7 +519,7 @@ for (const scenario of ["execute", "replaced", "parallel", "early", "moved", "si
     return;
   }
   limit(f, 1);
-  await t.waitFor(async () => {
+  await untilPasses(async () => {
     assert.equal((await adapter.subagents!.list(ref))[scenario === "sibling" ? 1 : 0]?.state, "completed");
     assert.equal(attempts, 1);
     if (replace) assert.equal(refused, "agent.collaboration_unknown");
@@ -572,17 +573,17 @@ test("stopping the only background child leaves the Coding conversation usable",
   const path = base + "/sessions/" + session.session_id;
   const start = { workspace_id: f.workspaceId, intent: "execute", provider_id: "local-only", model_id: "fixture-model" };
   const { run: { ref } } = await web.post<{ run: { ref: AgentRunRef } }>(path + "/runs", { task: "Check the module", ...start });
-  await t.waitFor(async () => { assert.equal((await adapter.read(ref)).phase, "completed"); assert.ok((await adapter.subagents!.list(ref))[0]?.queued); }, { timeout: 40_000 });
+  await untilPasses(async () => { assert.equal((await adapter.read(ref)).phase, "completed"); assert.ok((await adapter.subagents!.list(ref))[0]?.queued); }, { timeout: 40_000 });
   const child = (await adapter.subagents!.list(ref))[0]!;
   await web.post(path + "/runs/" + ref.run_id + "/subagents/" + child.subagent_id, { action: "stop", request_id: randomUUID(), child_run: child.child_run });
-  await t.waitFor(async () => {
+  await untilPasses(async () => {
     const runs = (await adapter.readSession({ runtime_id: "prologue", session_id: ref.session_id })).runs;
     assert.equal(runs.length, 2, "the wait is taken up once");
     assert.equal((await adapter.read(runs.at(-1)!)).phase, "completed");
   }, { timeout: 30_000 });
   // Refused only while the round that just ended is still being filed (coding.server.busy), never for the wait.
-  await t.waitFor(() => web.post(path + "/runs", { task: "Please check the docs instead", ...start }), { timeout: 20_000 });
-  await t.waitFor(async () => assert.equal((await adapter.readSession({ runtime_id: "prologue", session_id: ref.session_id })).runs.length, 3), { timeout: 20_000 });
+  await untilPasses(() => web.post(path + "/runs", { task: "Please check the docs instead", ...start }), { timeout: 20_000 });
+  await untilPasses(async () => assert.equal((await adapter.readSession({ runtime_id: "prologue", session_id: ref.session_id })).runs.length, 3), { timeout: 20_000 });
 });
 
 // The person stops the reply, not the work it handed out: a running and a queued sub-task go on, their results come back to the same
@@ -636,42 +637,42 @@ for (const then of ["wait", "message", "no-step", "stop-subtasks", "second-step"
   const rounds = async () => (await adapter.readSession({ runtime_id: "prologue", session_id: ref.session_id })).runs;
   const parts = () => adapter.subagents!.list(ref);
   const queued = async () => (await web.get<{ session: { queued: { wait_id: string; waiting_for: string; note?: string } | null } }>(path)).session.queued;
-  await t.waitFor(async () => { assert.ok(replying); assert.deepEqual(started, ["FIRST_PART"]); assert.equal((await parts()).length, 2); }, { timeout: 40_000 });
+  await untilPasses(async () => { assert.ok(replying); assert.deepEqual(started, ["FIRST_PART"]); assert.equal((await parts()).length, 2); }, { timeout: 40_000 });
 
   assert.deepEqual(await web.post(path + "/control", { kind: "stop", run_id: ref.run_id }), { accepted: true });
-  await t.waitFor(async () => assert.equal((await adapter.read(ref)).phase, "stopped"), { timeout: 10_000 });
+  await untilPasses(async () => assert.equal((await adapter.read(ref)).phase, "stopped"), { timeout: 10_000 });
   assert.deepEqual((await parts()).map(part => [part.state, Boolean(part.queued)]), [["running", false], ["running", true]], "neither part was stopped with the reply");
-  await t.waitFor(async () => assert.equal((await queued())?.waiting_for, then === "no-step" ? undefined : "subtasks"), { timeout: 10_000 });
+  await untilPasses(async () => assert.equal((await queued())?.waiting_for, then === "no-step" ? undefined : "subtasks"), { timeout: 10_000 });
   assert.equal((await queued())?.note, undefined);
   const first = (await queued())?.wait_id;
   if (then === "no-step") {
     held.FIRST_PART.resolve(); held.SECOND_PART.resolve();
-    await t.waitFor(async () => assert.deepEqual((await parts()).map(part => part.state), ["completed", "completed"]), { timeout: 20_000 });
+    await untilPasses(async () => assert.deepEqual((await parts()).map(part => part.state), ["completed", "completed"]), { timeout: 20_000 });
     assert.equal((await rounds()).length, 1);
   }
 
   if (then === "stop-subtasks") {
     const { wait_id } = (await queued())!;
     assert.deepEqual(await web.post(path + "/queued", { action: "stop-subtasks", wait_id }), { stopped: 2 });
-    await t.waitFor(async () => assert.deepEqual((await parts()).map(part => part.state), ["cancelled", "cancelled"]), { timeout: 10_000 });
+    await untilPasses(async () => assert.deepEqual((await parts()).map(part => part.state), ["cancelled", "cancelled"]), { timeout: 10_000 });
     assert.equal(await queued(), null);
     assert.deepEqual(started, ["FIRST_PART"], "the queued part never ran");
-    await t.waitFor(async () => assert.deepEqual((await adapter.conversationBoard!.read({ runtime_id: "prologue", session_id: ref.session_id })).tasks.filter(task => task.parent)
+    await untilPasses(async () => assert.deepEqual((await adapter.conversationBoard!.read({ runtime_id: "prologue", session_id: ref.session_id })).tasks.filter(task => task.parent)
       .map(task => task.state), ["held", "held"], "a stopped part's step is nobody's work under way"), { timeout: 10_000 });
   }
   if (then !== "wait") {
     // Refused only while the round that just ended is still being filed (coding.server.busy).
-    await t.waitFor(() => web.post(path + "/runs", { task: "Please check the docs instead", ...start }), { timeout: 20_000 });
+    await untilPasses(() => web.post(path + "/runs", { task: "Please check the docs instead", ...start }), { timeout: 20_000 });
     if (then === "message") {
       // A part that ends while the person's own round is written comes back after it, never into a second round beside it.
-      await t.waitFor(() => assert.equal(told.length, 1), { timeout: 20_000 });
+      await untilPasses(() => assert.equal(told.length, 1), { timeout: 20_000 });
       assert.ok(told[0]!.includes("Please check the docs instead"));
       held.FIRST_PART.resolve();
-      await t.waitFor(async () => assert.equal((await parts())[0]!.state, "completed"), { timeout: 20_000 });
+      await untilPasses(async () => assert.equal((await parts())[0]!.state, "completed"), { timeout: 20_000 });
       assert.equal((await rounds()).length, 2);
       aside.resolve();
     }
-    await t.waitFor(async () => assert.equal((await adapter.read((await rounds())[1]!)).phase, "completed"), { timeout: 20_000 });
+    await untilPasses(async () => assert.equal((await adapter.read((await rounds())[1]!)).phase, "completed"), { timeout: 20_000 });
     if (then === "stop-subtasks") {
       assert.equal((await rounds()).length, 2, "stopping the sub-tasks started no round of its own");
       assert.equal(told.length, 1);
@@ -685,14 +686,14 @@ for (const then of ["wait", "message", "no-step", "stop-subtasks", "second-step"
     for (const id of [first, shown]) assert.equal((await adapter.collaboration!.read(f.projectId, ref.session_id, id))[0]!.wait?.wait_id, id);
     assert.deepEqual(await web.post(path + "/queued", { action: "stop-subtasks" }), { stopped: 3 });
     assert.equal(await queued(), null);
-    await t.waitFor(() => web.post(path + "/runs", { task: "And the changelog", ...start }), { timeout: 20_000 });
-    await t.waitFor(async () => assert.equal((await adapter.read((await rounds()).at(-1)!)).phase, "completed"), { timeout: 20_000 });
+    await untilPasses(() => web.post(path + "/runs", { task: "And the changelog", ...start }), { timeout: 20_000 });
+    await untilPasses(async () => assert.equal((await adapter.read((await rounds()).at(-1)!)).phase, "completed"), { timeout: 20_000 });
     assert.equal((await rounds()).length, 3, "neither wait started a round");
     assert.equal(told.length, 2);
     return;
   }
   for (const part of Object.values(held)) part.resolve();
-  await t.waitFor(async () => {
+  await untilPasses(async () => {
     assert.deepEqual((await parts()).map(part => part.state), ["completed", "completed"]);
     for (const part of ["FIRST_PART", "SECOND_PART", ...(bothSteps ? ["LATER_PART"] : [])]) assert.ok(told.some(messages => messages.includes(part + " is done.")), part + " came back; waiting: " + JSON.stringify(await queued()));
     assert.equal((await adapter.read((await rounds()).at(-1)!)).phase, "completed");
@@ -750,11 +751,11 @@ test("P1-10: surviving running and queued subagents block Coding archive and are
   const start = { workspace_id: f.workspaceId, intent: "execute", provider_id: "local-only", model_id: "fixture-model" };
   const { run: { ref } } = await web.post<{ run: { ref: AgentRunRef } }>(path + "/runs", { task: "Run two parts", ...start });
   const parts = () => adapter.subagents!.list(ref);
-  await t.waitFor(async () => { assert.ok(replying1); assert.deepEqual(started, ["FIRST_PART"]); assert.equal((await parts()).length, 2); }, { timeout: 40_000 });
+  await untilPasses(async () => { assert.ok(replying1); assert.deepEqual(started, ["FIRST_PART"]); assert.equal((await parts()).length, 2); }, { timeout: 40_000 });
 
   // Stop only the parent reply, leaving one running child and one queued child alive.
   assert.deepEqual(await web.post(path + "/control", { kind: "stop", run_id: ref.run_id }), { accepted: true });
-  await t.waitFor(async () => assert.equal((await adapter.read(ref)).phase, "stopped"), { timeout: 10_000 });
+  await untilPasses(async () => assert.equal((await adapter.read(ref)).phase, "stopped"), { timeout: 10_000 });
   assert.deepEqual((await parts()).map(part => [part.state, Boolean(part.queued)]), [["running", false], ["running", true]]);
 
   // 1. Coding archive route must refuse with coding.server.stop-before-archive while subagents are running/queued.
@@ -780,9 +781,9 @@ test("P1-10: surviving running and queued subagents block Coding archive and are
   const { session: session2 } = await web.post<{ session: { session_id: string } }>(base + "/sessions", {});
   const path2 = base + "/sessions/" + session2.session_id;
   const { run: { ref: ref2 } } = await web.post<{ run: { ref: AgentRunRef } }>(path2 + "/runs", { task: "Run project-removal part", ...start });
-  await t.waitFor(async () => { assert.ok(replying2); assert.ok(started.includes("THIRD_PART")); assert.equal((await adapter.subagents!.list(ref2)).length, 2); }, { timeout: 40_000 });
+  await untilPasses(async () => { assert.ok(replying2); assert.ok(started.includes("THIRD_PART")); assert.equal((await adapter.subagents!.list(ref2)).length, 2); }, { timeout: 40_000 });
   assert.deepEqual(await web.post(path2 + "/control", { kind: "stop", run_id: ref2.run_id }), { accepted: true });
-  await t.waitFor(async () => assert.equal((await adapter.read(ref2)).phase, "stopped"), { timeout: 10_000 });
+  await untilPasses(async () => assert.equal((await adapter.read(ref2)).phase, "stopped"), { timeout: 10_000 });
   assert.deepEqual((await adapter.subagents!.list(ref2)).map(part => [part.state, Boolean(part.queued)]), [["running", false], ["running", true]]);
   await adapter.sessionLifecycle!.removeProject(f.projectId);
   held.THIRD_PART.resolve();
@@ -832,18 +833,18 @@ test("P2-2a: stop-subtasks cancels an older background_subtasks wait even when a
   const start = { workspace_id: f.workspaceId, intent: "execute", provider_id: "local-only", model_id: "fixture-model" };
   const { run: { ref } } = await web.post<{ run: { ref: AgentRunRef } }>(path + "/runs", { task: "Start background part", ...start });
   const parts = () => adapter.subagents!.list(ref);
-  await t.waitFor(async () => { assert.ok(replying && childStarted); assert.equal((await parts()).length, 1); }, { timeout: 40_000 });
+  await untilPasses(async () => { assert.ok(replying && childStarted); assert.equal((await parts()).length, 1); }, { timeout: 40_000 });
   assert.deepEqual(await web.post(path + "/control", { kind: "stop", run_id: ref.run_id }), { accepted: true });
-  await t.waitFor(async () => assert.equal((await adapter.read(ref)).phase, "stopped"), { timeout: 10_000 });
-  const bgWaitId = await t.waitFor(async () => {
+  await untilPasses(async () => assert.equal((await adapter.read(ref)).phase, "stopped"), { timeout: 10_000 });
+  const bgWaitId = await untilPasses(async () => {
     const view = (await adapter.collaboration!.read(f.projectId, ref.session_id))[0];
     assert.ok(view?.wait?.background_subtasks);
     return view.wait.wait_id;
   }, { timeout: 10_000 });
 
   // Send Round 2 beside the open background_subtasks wait; Round 2 arms a newer non-subtask board-wait above it.
-  await t.waitFor(() => web.post(path + "/runs", { ...start, intent: "execute", task: "Arm non-subtask wait" }), { timeout: 20_000 });
-  const newerWaitId = await t.waitFor(async () => {
+  await untilPasses(() => web.post(path + "/runs", { ...start, intent: "execute", task: "Arm non-subtask wait" }), { timeout: 20_000 });
+  const newerWaitId = await untilPasses(async () => {
     const runs = (await adapter.readSession({ runtime_id: "prologue", session_id: ref.session_id })).runs;
     assert.equal(runs.length, 2);
     assert.equal((await adapter.read(runs[1]!)).phase, "completed");
@@ -855,7 +856,7 @@ test("P2-2a: stop-subtasks cancels an older background_subtasks wait even when a
 
   // stop-subtasks must still find and cancel the older background_subtasks wait beneath the newer non-subtask wait.
   assert.deepEqual(await web.post(path + "/queued", { action: "stop-subtasks" }), { stopped: 1 });
-  await t.waitFor(async () => assert.deepEqual((await parts()).map(part => part.state), ["cancelled"]), { timeout: 10_000 });
+  await untilPasses(async () => assert.deepEqual((await parts()).map(part => part.state), ["cancelled"]), { timeout: 10_000 });
   const after = (await adapter.collaboration!.read(f.projectId, ref.session_id))[0];
   assert.equal(after?.wait?.wait_id, newerWaitId, "newer non-subtask wait remains open");
   assert.equal(after?.waits, undefined, "older background_subtasks wait was cancelled");

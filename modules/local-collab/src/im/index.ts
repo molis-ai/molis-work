@@ -552,6 +552,13 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
       ORDER BY m.sequence`).all() as unknown as ImUnread[]).map(row => ({ ...row })),
     assertRoomMember: (roomId: string, memberId: string): void => { assertRoomMember(db, roomId, memberId); },
     discussionProject,
+    /** One message of a project's room, for the person this Home belongs to. */
+    messageIn(projectId: string, messageId: string): { message_id: string; thread_id: string | null; author: string; body: string } | undefined {
+      const row = db.prepare(`SELECT m.id AS message_id, m.thread_id, a.display_name AS author, CASE WHEN m.body <> '' THEN m.body ELSE COALESCE(shared.body, '') END AS body
+        FROM im_messages m JOIN im_rooms r ON r.id = m.room_id JOIN mw_members a ON a.id = m.author_id LEFT JOIN im_messages shared ON shared.id = m.shared_message_id
+        WHERE r.project_id = ? AND m.id = ?`).get(projectId, messageId) as { message_id: string; thread_id: string | null; author: string; body: string } | undefined;
+      return row && { ...row };
+    },
     discussionReferences(projectId: string, roomId: string, session: ImSession, views: readonly DiscussionMessagePart[]) {
       const member = identity.requireMember(requireSession(session));
       if (discussionProject(roomId, member.id) !== projectId) throw new ActionError("actions.forbidden", "Discussion project mismatch", { text_key: "workbench.local-collab.error.discussion-moved" });

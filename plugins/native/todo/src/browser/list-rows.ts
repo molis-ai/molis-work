@@ -173,7 +173,9 @@ function personHead(page: TodoPage, person: TodoWaitingPerson, head: HTMLElement
   head.classList.add("todo-person");
   who.append(...head.childNodes, facts);
   head.insertAdjacentHTML("afterbegin", renderAvatar({ label: person.who || "?" }));
-  facts.append(...[person.contact ? uiText.text("todo.person.by-mail") : "", uiText.text("todo.person.count", { count: person.total }), days ? uiText.text("todo.person.longest", { count: days }) : ""]
+  // Two people may have one name: then the address is what tells them apart.
+  const namesake = [...page.state.people.values()].some(other => other.key !== person.key && other.who === person.who);
+  facts.append(...[person.contact ? namesake ? person.contact.address : uiText.text("todo.person.by-mail") : "", uiText.text("todo.person.count", { count: person.total }), days ? uiText.text("todo.person.longest", { count: days }) : ""]
     .filter(Boolean).map(text => make("span", "", text)));
   if (person.contact) facts.title = person.contact.address;
   head.append(who);

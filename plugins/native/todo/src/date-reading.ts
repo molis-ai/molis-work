@@ -26,21 +26,33 @@ export type TodoDateExpression = TodoDateWhen & {
   readonly ambiguity: string | null;
 };
 
-const int = (value: unknown, min: number, max: number): number | null =>
-  typeof value === "number" && Number.isInteger(value) && value >= min && value <= max ? value : null;
+/** A whole number, also one written as text: some models hand every part of a form over as text. */
+const whole = (value: unknown): number | null => {
+  const number = typeof value === "string" && /^[+-]?\d{1,9}$/u.test(value.trim()) ? Number(value) : value;
+  return typeof number === "number" && Number.isSafeInteger(number) ? number : null;
+};
+const int = (value: unknown, min: number, max: number): number | null => { const number = whole(value); return number !== null && number >= min && number <= max ? number : null; };
+/** `HH:MM`, also given as `8:30` or with seconds. Null when no time is given, undefined when what is given names none. */
+const clock = (value: unknown): string | null | undefined => {
+  if (value === null || value === undefined || (typeof value === "string" && !value.trim())) return null;
+  const given = typeof value === "string" ? /^(\d{1,2}):(\d{2})(?::\d{2})?$/u.exec(value.trim()) : null, time = given && `${given[1]!.padStart(2, "0")}:${given[2]}`;
+  return isTodoTime(time) ? time : undefined;
+};
 const note = (value: unknown): string | null => typeof value === "string" && value.trim() ? [...value.trim()].slice(0, 200).join("") : null;
 
-/** The model's expression checked for shape; anything else is no expression. */
+/** The model's expression checked for shape; anything else is no expression. Nor is one whose time cannot be read: the day alone would pass for all of it. */
 export function todoDateExpression(value: unknown): TodoDateExpression | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as Record<string, unknown>;
-  const extra = { time: isTodoTime(raw.time) ? raw.time : null, ambiguity: note(raw.ambiguity) };
-  const offset = typeof raw.offset === "number" && Number.isSafeInteger(raw.offset) ? raw.offset : null;
+  const time = clock(raw.time);
+  if (time === undefined) return null;
+  const extra = { time, ambiguity: note(raw.ambiguity) };
+  const offset = whole(raw.offset);
   const weekday = int(raw.weekday, 1, 7), day = int(raw.day, 1, 31), month = int(raw.month, 1, 12);
   switch (raw.kind) {
     case "date": {
-      const year = raw.year === null || raw.year === undefined ? null : int(raw.year, 1900, 2999);
-      if (month === null || day === null || (raw.year !== null && raw.year !== undefined && year === null)) return null;
+      const said = raw.year !== null && raw.year !== undefined && raw.year !== "", year = said ? int(raw.year, 1900, 2999) : null;
+      if (month === null || day === null || (said && year === null)) return null;
       return { kind: "date", year, month, day, ...extra };
     }
     case "days": return offset === null ? null : { kind: "days", offset, ...extra };
@@ -167,35 +179,32 @@ export const replyFlags = ({ json_invalid, truncated }: Pick<PluginModelResult, 
   ({ ...(json_invalid ? { json_invalid } : {}), ...(truncated ? { truncated } : {}) });
 
 const bool = { type: "boolean" } as const;
-const clock = { type: "string", pattern: "^(?:[01]\\d|2[0-3]):[0-5]\\d$" } as const;
-const optTime = nullable(clock), optDate = nullable({ type: "string", format: "date" });
-const offsetSchema = { type: "integer" } as const;
-const weekdaySchema = { type: "integer", minimum: 1, maximum: 7 } as const;
-const daySchema = { type: "integer", minimum: 1, maximum: 31 } as const;
 const materialIdx = { type: "integer", minimum: 1 } as const;
 
-const whenSchema = { anyOf: [
-  object({ kind: { enum: ["date"] }, year: nullable({ type: "integer", minimum: 1900, maximum: 2999 }), month: { type: "integer", minimum: 1, maximum: 12 }, day: daySchema, time: optTime }, ["kind", "month", "day"]),
-  object({ kind: { enum: ["days"] }, offset: offsetSchema, time: optTime }, ["kind", "offset"]),
-  object({ kind: { enum: ["week"] }, offset: offsetSchema, weekday: weekdaySchema, time: optTime }, ["kind", "offset", "weekday"]),
-  object({ kind: { enum: ["weekday"] }, weekday: weekdaySchema, time: optTime }, ["kind", "weekday"]),
-  object({ kind: { enum: ["month"] }, offset: offsetSchema, day: { anyOf: [daySchema, { enum: ["last"] }] }, time: optTime }, ["kind", "offset", "day"]),
-  object({ kind: { enum: ["month_day"] }, day: daySchema, time: optTime }, ["kind", "day"]),
-  object({ kind: { enum: ["time"] }, time: clock }),
-] } as const;
+/**
+ * One shape for every form, each part free to be left out: a schema refuses the whole answer, and one empty part of one date must not cost the
+ * person every to-do in it. Which parts a form needs is `todoDateExpression`'s to say; what it cannot read is no date.
+ */
+const part = { anyOf: [{ type: "integer" }, text, { type: "null" }] } as const;
+const whenSchema = object({
+  kind: { enum: ["date", "days", "week", "weekday", "month", "month_day", "time"], description: "date: month and day, and the year when stated. days: offset. week: offset and weekday. weekday: weekday. month: offset and day. month_day: day. time: time alone." },
+  year: part, month: part, day: { ...part, description: "The day of the month, or \"last\" in a month form." }, offset: part, weekday: { ...part, description: "1 is Monday and 7 is Sunday." },
+  time: nullable({ ...text, description: "HH:MM on a 24-hour clock." }),
+}, []);
 
 export const TODO_DATES_REPLY_SCHEMA = object({ dates: array(object({
   phrase: text, when: whenSchema, by: bool, remind: bool, ambiguity: nullable(text),
 }, ["phrase", "when"])) });
 export type TodoDatesReply = InferActionInput<typeof TODO_DATES_REPLY_SCHEMA>;
 
-const changes = object({ title: nullable(text), due_date: optDate, due_time: optTime, planned_date: optDate, notes: nullable(text) }, []);
+/** The same holds here: only what a candidate is and what it is called are required, and each date is checked when it is read. */
+const changes = object({ title: nullable(text), due_date: nullable(text), due_time: nullable(text), planned_date: nullable(text), notes: nullable(text) }, []);
 const candidate = object({
   ref: text, kind: { enum: ["request", "commitment", "waiting", "suggestion"] }, title: { ...text, pattern: "\\S" }, why: text,
-  owner: object({ who: text, stated: bool }), due: nullable(object({ phrase: nullable(text), date: optDate, time: optTime, when: nullable(whenSchema), ambiguity: nullable(text) }, [])),
-  suggested_date: optDate, topic: nullable(text), waiting: nullable(object({ who: text, what: text, address: nullable(text) }, ["who", "what"])),
+  owner: object({ who: text, stated: bool }), due: nullable(object({ phrase: nullable(text), date: nullable(text), time: nullable(text), when: nullable(whenSchema), ambiguity: nullable(text) }, [])),
+  suggested_date: nullable(text), topic: nullable(text), waiting: nullable(object({ who: text, what: text, address: nullable(text) }, [])),
   evidence: array(object({ material: materialIdx, excerpt: text })), uncertain: array(text), depends_on: array(text),
-  existing: nullable(object({ id: text, relation: { enum: ["same", "update", "conflict", "maybe_done"] }, changes, reason: text }, ["id", "relation"])),
+  existing: nullable(object({ id: text, relation: { enum: ["same", "update", "conflict", "maybe_done"] }, changes, reason: text }, [])),
 }, ["kind", "title"]);
 
 export const TODO_ORGANIZE_REPLY_SCHEMA = object({ candidates: array(candidate), reference_only: array(object({ material: materialIdx, summary: text })) });
@@ -215,19 +224,22 @@ export const todoDateActions = {
   }),
 };
 
-export function readQuickDates(reply: TodoDatesReply, line: string, now: Date): TodoQuickRead {
+/** `raw`: the reply as it came, shown when a date the line does have was given in a form nothing can be read from. */
+export function readQuickDates(reply: TodoDatesReply, line: string, now: Date, raw?: string): TodoQuickRead {
   const parts: TodoQuickPart[] = [];
+  let unread = false;
   for (const value of reply.dates) {
     const phrase = value.phrase.trim();
     if (!phrase || !line.includes(phrase)) continue;
     const expression = todoDateExpression({ ...value.when, ambiguity: value.ambiguity });
     const field: TodoQuickPart["field"] = value.remind === true ? "remind_at" : value.by === true ? "due_date" : "planned_date";
+    if (!expression) unread = true;
     if (!expression || (expression.kind === "time" && field !== "remind_at") || parts.some(other => other.field === field)) continue;
     const reading = resolveTodoDate(expression, now);
     if (!reading) continue;
     parts.push({ field, phrase, date: reading.date, time: field === "remind_at" ? reading.time ?? MORNING : reading.time, note: expression.ambiguity });
   }
-  return { parts };
+  return { parts, ...(unread && raw !== undefined ? { raw_reply: raw } : {}) };
 }
 
 export function createTodoDateHandlers(ports: { complete?: TodoModelCall; modelAvailability(): ActionAvailability; now?(): Date }): ActionHandlerBinding[] {
@@ -238,6 +250,6 @@ export function createTodoDateHandlers(ports: { complete?: TodoModelCall; modelA
     const reply = await ports.complete(prompt, { signal: caller.signal, output: { schema: TODO_DATES_REPLY_SCHEMA, name: "todo_dates" } });
     await caller.beforeEffect();
     if (reply.json_invalid || reply.truncated) return { parts: [], raw_reply: reply.text, ...replyFlags(reply) };
-    return readQuickDates(reply.value as TodoDatesReply, input.text, now);
+    return readQuickDates(reply.value as TodoDatesReply, input.text, now, reply.text);
   }, { availability: caller => actionAvailabilityForCaller(caller, ports.modelAvailability()) })];
 }

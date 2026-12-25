@@ -55,7 +55,7 @@ test("BLIND-25: unified bottom conversation, info-rail topic switcher, right-rai
   assert.match(DISCUSSION_UNIFIED_STYLES, /\.mw-disc-unread-dot\{[^}]*background:var\(--accent\)/);
   assert.doesNotMatch(DISCUSSION_UNIFIED_STYLES, /var\(--amber\)|var\(--warn\)/, "discussion styles never use amber");
 
-  // 5. Sending to the discussion from the composer is exercised in the browser (discussion-unified.e2e) and the assistant's own modules.
+  // 5. Sending to the discussion from the composer is exercised in the browser (discussion-sending.e2e) and the assistant's own modules.
 });
 
 /** DOM members used by the discussion and authorization pages. */

@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { countsOnBadge, type NotificationPage, type PersonNotification, type PersonNotifications, type SystemNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import { runWithRegisteredText } from "@molis-ai/molis-work-host-base";
@@ -32,28 +33,34 @@ export function earlierNotifications(home: string, cursor: string | null): { ite
   }) ?? { items: [], next_cursor: null };
 }
 
-/** The same for the system's own banners and the number on the Dock. `spaceName` names a project; the person's own space has no name of its own. */
-export async function systemNotifications({ items }: PersonNotifications, spaceName: (partition: string) => Promise<string | null>, now = Date.now()): Promise<SystemNotifications> {
+/** The same for the system's own banners and the number on the Dock. */
+export function systemNotifications({ items }: PersonNotifications, now = Date.now()): SystemNotifications {
   const due = items.filter(one => one.banner && one.unseen).map(one => ({ one, left: Date.parse(one.arrived_at) + WINDOWS_FIRST_MS - now }));
   const early = due.filter(({ left }) => left > 0).map(({ left }) => left);
   return {
     badge: items.filter(countsOnBadge).length, standing: items.filter(one => one.level === "strong" && one.unseen).map(one => one.notification_id),
-    banners: await Promise.all(due.filter(({ left }) => left <= 0).map(async ({ one }) => ({ notification_id: one.notification_id, partition_id: one.partition_id, title: say.text(one.text),
-      subtitle: [one.partition_id === null ? null : await spaceName(one.partition_id), one.from, one.kind].filter(Boolean).join(" · "), body: one.detail ? say.text(one.detail) : "" }))),
+    banners: due.filter(({ left }) => left <= 0).map(({ one }) => ({ notification_id: one.notification_id, partition_id: one.partition_id, title: say.text(one.text),
+      subtitle: [one.space, one.from, one.kind].filter(Boolean).join(" · "), body: one.detail ? say.text(one.detail) : "" })),
     ...(early.length ? { again_ms: Math.min(...early) } : {}),
   };
 }
 
-/** Whether the space it was said in can be opened, and its plugin is on there. A plugin turned on again, or a project taken back, shows it again. */
-function standsThere(home: string): (notice: StoredNotice) => boolean {
+/** The space it was said in: whether that can be opened and its plugin is on there, and its name. A plugin turned on again, or a project taken back, shows it again. */
+function spacesOf(home: string) {
   const spaces = new Map<string, ReturnType<typeof readPartitionReachSync>>(), manifests = new Map(installedPluginDeclarations(home).map(({ plugin_id, manifest }) => [plugin_id, manifest]));
-  return ({ partition_id, owner_id }) => {
-    if (partition_id === null) return true;
+  const spaceOf = (partition_id: string) => {
     if (!spaces.has(partition_id)) spaces.set(partition_id, readPartitionReachSync(home, partition_id));
-    const space = spaces.get(partition_id);
-    // A Home that keeps no projects has none to be put away.
-    if (space === undefined) return true;
-    return space !== null && !space.recycled && (!manifests.has(owner_id) || partitionReachesPlugin(owner_id, manifests.get(owner_id) ?? undefined, space.reachable, space.disabled));
+    return spaces.get(partition_id);
+  };
+  return {
+    stands({ partition_id, owner_id }: StoredNotice): boolean {
+      if (partition_id === null) return true;
+      const space = spaceOf(partition_id);
+      // A Home that keeps no projects has none to be put away.
+      if (space === undefined) return true;
+      return space !== null && !space.recycled && (!manifests.has(owner_id) || partitionReachesPlugin(owner_id, manifests.get(owner_id) ?? undefined, space.reachable, space.disabled));
+    },
+    nameOf: ({ partition_id }: StoredNotice): string | undefined => partition_id === null || partition_id === PERSONAL_SPACE_PROJECT_ID ? undefined : spaceOf(partition_id)?.name,
   };
 }
 
@@ -73,13 +80,13 @@ function readable(home: string): (ref: OwnedTextRef) => OwnedTextRef {
 
 function shown(home: string, notices: readonly (StoredNotice & Pick<PersonNotification, "asks">)[], banner: (notice: StoredNotice) => Partial<Pick<PersonNotification, "banner" | "held">>): PersonNotification[] {
   if (!notices.length) return [];
-  const groups = new Map(notificationKinds(home).map(group => [group.owner_id, group])), stands = standsThere(home), read = readable(home);
+  const groups = new Map(notificationKinds(home).map(group => [group.owner_id, group])), spaces = spacesOf(home), read = readable(home);
   return notices.flatMap((notice): PersonNotification[] => {
     const { level, content } = notice, group = groups.get(notice.owner_id), by = content.by === undefined ? group : groups.get(content.by);
-    if (level === "off" || group === undefined || group.plugin === "off" || !stands(notice)) return [];
-    const kind = group.kinds.find(one => one.channel_id === notice.channel_id), { text, detail } = noticeWords(content);
+    if (level === "off" || group === undefined || group.plugin === "off" || !spaces.stands(notice)) return [];
+    const kind = group.kinds.find(one => one.channel_id === notice.channel_id), { text, detail } = noticeWords(content), space = spaces.nameOf(notice);
     return [{ notification_id: notice.notification_id, owner_id: notice.owner_id, channel_id: notice.channel_id, partition_id: notice.partition_id, level,
-      unseen: notice.state === "new", ...(notice.waits ? { waits: true } : {}), arrived_at: notice.arrived_at, from: by?.name ?? group.name, ...(kind ? { kind: kind.name } : {}),
+      unseen: notice.state === "new", ...(notice.waits ? { waits: true } : {}), arrived_at: notice.arrived_at, from: by?.name ?? group.name, ...(kind ? { kind: kind.name } : {}), ...(space === undefined ? {} : { space }),
       text: read(text), ...(detail ? { detail: read(detail) } : {}), ...(notice.work_id === undefined ? {} : { work_id: notice.work_id }), ...(content.open ? { open: content.open } : {}),
       ...(content.settings_path === undefined ? {} : { settings_path: content.settings_path }), ...(notice.asks?.length ? { asks: notice.asks } : {}), banner: false, ...banner(notice) }];
   });

@@ -10,6 +10,7 @@ import { registerBrowserSurfaces } from "../apps/local-host/dist/browser/browser
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { untilPasses } from "./fixtures/until-passes.js";
 
 const CODING = builtinPluginUuid("coding"), base = `/api/plugins/${CODING}`;
 const SURFACE = ["surface-list", "surface-observe", "surface-act"];
@@ -117,7 +118,7 @@ test("S-surface-round a sub-task of a Coding round is never offered the side pan
     return { name: "delegate-work", input: { subagent: { instruction: "Say what the page shows", tools: ["read", ...SURFACE], ...(character ? { character } : {}), background: true, idempotencyKey: to } } };
   });
   assert.deepEqual(panelTools(requests()[0]!), SURFACE, "the round that hands work out has it");
-  await t.waitFor(() => assert.ok(child.length >= 2, "both sub-tasks ran"), { timeout: 20_000 });
+  await untilPasses(() => assert.ok(child.length >= 2, "both sub-tasks ran"), { timeout: 20_000 });
   for (const request of child) assert.deepEqual(panelTools(request), [], "asked for by name, it is still not given");
 });
 

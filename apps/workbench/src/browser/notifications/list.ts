@@ -32,7 +32,7 @@ export function createNoticeList(page: NotificationsPage) {
     const group = body.querySelector<HTMLElement>(`[data-notice-group="${id}"]`)!, box = group.querySelector<HTMLElement>("[data-notice-rows]")!;
     const kept = new Map([...box.children].map(node => [(node as HTMLElement).dataset.notice!, node as HTMLElement]));
     for (const [at, notice] of notices.entries()) {
-      const html = renderNoticeRow(notice, glyphOf(notice));
+      const html = renderNoticeRow(notice, glyphOf(notice), page.here());
       let node = kept.get(notice.notification_id);
       kept.delete(notice.notification_id);
       if (!node || node.dataset.drawn !== html) {

@@ -1,15 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import os from "node:os";
 import path from "node:path";
-import { composeProjectBrief, summarizeProjectBrief, type BriefEvent, type BriefProgressItem, type ProjectBriefInput, type ProjectBriefModel, type ProjectBriefSummary } from "@molis-ai/molis-work-app-workbench";
+import { composeProjectBrief, type BriefEvent, type BriefProgressItem, type ProjectBriefInput, type ProjectBriefModel, type ProjectBriefSummary } from "@molis-ai/molis-work-app-workbench";
 import { projectGuidanceActions as guidanceActions, type AddProjectGuidanceInput, type DecideProjectGuidanceProposalInput, type UpdateProjectGuidanceInput } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { ActionError, isResumeSummaryAction, type BoundActionClient, type ResumeSummary, type ResumeSummaryInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { localizeWebErrorMessage, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { collectPages } from "@molis-ai/molis-work-plugin-sdk";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { assertVersionedFileWritable, type VersionedFile } from "@molis-ai/molis-work-storage";
 import { projectOrNull } from "./catalog-lookup.js";
@@ -153,8 +151,8 @@ interface ProjectArrivalHttpPorts {
   renderBrief(model: ProjectBriefModel): string;
 }
 
-/** A reader that does not answer in time is as good as unreadable: the sheet says so and the project still opens. */
-const READ_TIMEOUT_MS = 8_000;
+/** A reader that does not answer in time is as good as unreadable: the line says so and the project still opens. The first read after the Host starts also opens the project, so it is given the time that takes; nothing on the page waits for it. */
+const READ_TIMEOUT_MS = 15_000;
 /** Looking from project to project and back asks the same questions; one answer is good for a few seconds. */
 const BRIEF_TTL_MS = 5_000;
 /** Reading a project opens it, which is not free: however quickly the person moves down the list, only this many are read at once. */
@@ -198,38 +196,32 @@ function oneLine(value: string): string {
   return cutWithEllipsis(value.replace(/\s+/gu, " ").trim(), 140, { trimEnd: true });
 }
 
-/** The workspace path as the person knows it: from their home folder. */
-function tildePath(value: string): string {
-  const home = os.homedir();
-  return value === home ? "~" : value.startsWith(`${home}/`) ? `~${value.slice(home.length)}` : value;
-}
-
 export function createProjectArrivalHttp(ports: ProjectArrivalHttpPorts) {
   const cache = new Map<string, { at: number; value: ProjectBriefResponse }>();
   const inflight = new Map<string, { result: Promise<ProjectBriefResponse | null>; stop: AbortController; readers: number }>();
   const limited = createReadLimiter(MAX_CONCURRENT_READS);
 
+  const briefResponse = (input: ProjectBriefInput): ProjectBriefResponse => {
+    const model = composeProjectBrief(input);
+    if (!model) throw new ActionError("actions.service_unavailable", "No reader answered for the project summary", { text_key: "workbench.project-arrival-http.can-t-read-project-summary-right-now" });
+    return { html: ports.renderBrief(model), summary: model.summary };
+  };
+
   async function readBrief(homeDirectory: string | undefined, projectId: string, connection: AbortSignal): Promise<ProjectBriefResponse | null> {
     connection.throwIfAborted();
-    const found = await ports.withCatalog({ homeDirectory }, catalog => {
-      const project = projectOrNull(catalog, projectId);
-      if (!project) return null;
-      const workspace = catalog.listWorkspaceDirectory(project.project_id)[0] ?? null;
-      return { project, workspace_path: workspace?.canonical_path ?? null };
-    });
-    if (!found) {
+    const project = await ports.withCatalog({ homeDirectory }, catalog => projectOrNull(catalog, projectId));
+    if (!project) {
       // The personal space is made the first time it is opened; until then it has nothing to read.
       if (projectId !== PERSONAL_SPACE_PROJECT_ID) return null;
-      const model = composeProjectBrief({ project_id: projectId, name: uiText.text("workbench.project-arrival-http.personal-space"), personal: true, demo: false, opened_at: null, description: null, progress: [], events: [], workspace_path: null, now: new Date().toISOString() });
-      return { html: ports.renderBrief(model), summary: summarizeProjectBrief(model, [], []) };
+      return briefResponse({ project_id: projectId, personal: true, opened_at: null, description: null, progress: [], events: [], now: new Date().toISOString() });
     }
-    const { project } = found, personal = isPersonalSpace(project), now = new Date();
+    const personal = isPersonalSpace(project), now = new Date();
     const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
     const signal = AbortSignal.any([connection, AbortSignal.timeout(READ_TIMEOUT_MS)]);
     const actions = bindLocalWebActions(ports.localHost, reference, LOCAL_OWNER_PERMISSIONS, { signal });
     const remembered = readProjectArrival(homeDirectory).projects[project.project_id];
-    // The brief's track comes from the plugins that publish progress in their resume summary (`progress`); a summary without it names
-    // no counts or times, so the brief invents none. Several publishers: the first by provider id, so the brief does not change with
+    // What the project is on comes from the plugins that publish progress in their resume summary (`progress`); a summary without it
+    // names nothing in progress, so the brief says nothing of it. Several publishers: the first by provider id, so the brief does not change with
     // discovery order.
     const readResume = async (): Promise<{ items: BriefProgressItem[]; detail: string | null; focusId?: string } | null> => {
       const views = (await lookingForArea(() => actions.declaredMatching(definition => isResumeSummaryAction(definition.action))))
@@ -241,7 +233,10 @@ export function createProjectArrivalHttp(ports: ProjectArrivalHttpPorts) {
         return settleBriefRead(read({}).then(summary => ({ summary, read })));
       }));
       const source = sources.flatMap(entry => entry.ok ? [entry.value] : []).find(entry => entry.summary.progress);
-      if (!source?.summary.progress) return null;
+      if (!source?.summary.progress) {
+        if (sources.some(entry => !entry.ok)) throw new ActionError("actions.service_unavailable", "Project progress was not read", { text_key: "workbench.project-arrival-http.can-t-read-project-summary-right-now" });
+        return null;
+      }
       const progress = await collectPages(async page => {
         const next = page.cursor == null ? source.summary : await source.read(page);
         if (!next.progress) throw new ActionError("actions.output_invalid", "Project summary has no progress field", { text_key: "common.error.internal" });
@@ -262,24 +257,19 @@ export function createProjectArrivalHttp(ports: ProjectArrivalHttpPorts) {
       // The introduction the person accepted at creation is kept here; a project made another way may carry long-term notes instead.
       remembered?.description || personal ? Promise.resolve({ ok: false as const }) : settleBriefRead(actions.invoke(pinnedProjectGuidanceRead, {})),
     ]);
-    const progressList: BriefProgressItem[] | null = resume.ok && resume.value !== null ? resume.value.items : null;
+    const progressList: BriefProgressItem[] | null = resume.ok ? resume.value?.items ?? [] : null;
     const eventList: BriefEvent[] | null = events.ok ? events.value.events.map(briefEvent) : null;
     const detail = resume.ok && resume.value !== null ? resume.value.detail : null;
     const context = guidance.ok ? guidance.value.entries.find(entry => entry.active && entry.kind === "context") : undefined;
-    const input: ProjectBriefInput = {
-      project_id: project.project_id,
-      name: personal ? uiText.text("workbench.project-arrival-http.personal-space") : project.display_name,
-      personal, demo: false,
+    return briefResponse({
+      project_id: project.project_id, personal,
       opened_at: remembered?.last_opened_at ?? null,
       description: remembered?.description ?? (context ? descriptionFromSummary(context.content) : null),
       progress: progressList, events: eventList,
       current_id: resume.ok ? resume.value?.focusId : undefined,
       current_detail: detail ? oneLine(detail) : null,
-      workspace_path: found.workspace_path ? tildePath(found.workspace_path) : null,
       now: now.toISOString(),
-    };
-    const model = composeProjectBrief(input);
-    return { html: ports.renderBrief(model), summary: summarizeProjectBrief(model, eventList, progressList) };
+    });
   }
 
   return async function handleProjectArrivalHttp(request: IncomingMessage, response: ServerResponse, url: URL, homeDirectory: string | undefined): Promise<boolean> {

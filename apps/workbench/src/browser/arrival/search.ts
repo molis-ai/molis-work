@@ -22,4 +22,5 @@ declare global {
     itemTabs: entries.filter((entry) => entry.accepts_objects).map((entry) => entry.id),
     setMobileView: () => {},
     noteSearchActivity: () => {},
+    createProject: (name) => location.assign("/onboarding?mode=new-project&name=" + encodeURIComponent(name)),
   });

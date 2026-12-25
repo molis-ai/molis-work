@@ -57,12 +57,15 @@ export function syncScheduler(run: () => void, inflight: () => boolean, retryDel
 
 export interface SyncItemFailure { key: string; direction: 'upload' | 'download'; reason: string; revision: number; automatic: boolean }
 
+/** A received copy whose attachments did not all fit in one round. The next round goes on with them, so nobody has to look at it. */
+const STILL_TRANSFERRING = "(automatic=1 AND reason='sync.attachment_pending')";
+
 /** Settings needs metadata only, grouped by the exact selected, available identities. */
 export function readSyncFailures(connection: import('node:sqlite').DatabaseSync, namespaces: readonly string[]) {
   const groups = new Map<string, SyncItemFailure[]>();
   if (!namespaces.length) return groups;
   const rows = connection.prepare(`SELECT namespace,key,direction,reason,revision,automatic FROM sync_failures
-    WHERE namespace IN (SELECT value FROM json_each(?)) ORDER BY namespace,key,direction`).iterate(JSON.stringify(namespaces));
+    WHERE namespace IN (SELECT value FROM json_each(?)) AND NOT ${STILL_TRANSFERRING} ORDER BY namespace,key,direction`).iterate(JSON.stringify(namespaces));
   for (const row of rows) {
     const namespace = String(row.namespace);
     let items = groups.get(namespace);
@@ -84,9 +87,10 @@ export function syncItemFailures(home: string, authorize: () => void, protection
     cursor: (namespace: string) => db(c => Number(c.prepare('SELECT cursor FROM sync_stream_cursors WHERE namespace=?').get(namespace)?.cursor ?? 0)),
     keys: (namespace: string) => db(c => c.prepare('SELECT DISTINCT key FROM sync_failures WHERE namespace=?').all(namespace).map(row => String(row.key))),
     summary: (namespace: string) => db(c => {
-      const rows = c.prepare('SELECT reason,(SELECT COUNT(*) FROM sync_failures WHERE namespace=?1) AS total,(SELECT COUNT(*) FROM sync_failures WHERE namespace=?1 AND automatic=1) AS automatic FROM sync_failures WHERE namespace=?1 ORDER BY key,direction LIMIT 3').all(namespace);
-      const automatic = Number(rows[0]?.automatic ?? 0);
-      return { count: Number(rows[0]?.total ?? 0), reasons: rows.map(row => String(row.reason)), ...(automatic ? { automatic } : {}) };
+      const count = (which: string) => Number(c.prepare(`SELECT COUNT(*) AS n FROM sync_failures WHERE namespace=? AND ${which}`).get(namespace)!.n);
+      const failed = `NOT ${STILL_TRANSFERRING}`, automatic = count(`${failed} AND automatic=1`);
+      const reasons = c.prepare(`SELECT reason FROM sync_failures WHERE namespace=? AND ${failed} ORDER BY key,direction LIMIT 3`).all(namespace).map(row => String(row.reason));
+      return { transferring: count(STILL_TRANSFERRING), failed: { count: count(failed), reasons, ...(automatic ? { automatic } : {}) } };
     }),
     deferred: (namespace: string, dependencyChanged = false): SyncEvent[] => {
       pin(namespace);
@@ -556,7 +560,8 @@ async function syncCollection(ctx: CycleContext, registration: SyncRegistration)
     check();
     if (!drained) problems.push({ collection: registration.title, namespace, code: 'sync.round_incomplete' });
     if (ctx.quotaFull && !ctx.readOnly && registration.withReplica(r => r.counts().pending) > 0) problems.push({ collection: registration.title, namespace, code: 'sync.quota_full' });
-    const failed = itemFailures.summary(namespace);
+    const { transferring, failed } = itemFailures.summary(namespace);
+    if (transferring && !problems.some(problem => problem.namespace === namespace && problem.code === 'sync.attachment_pending')) problems.push({ collection: registration.title, namespace, code: 'sync.attachment_pending' });
     if (failed.count) problems.push({ collection: registration.title, namespace, code: 'sync.items_need_attention', details: failed });
   } catch (error) {
     state.assert(); // Revocation aborts the whole cycle; an owner format error does not block unrelated collections.

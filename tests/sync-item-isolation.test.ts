@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import test from 'node:test';
 import {DatabaseSync} from 'node:sqlite';
 import {mkdtempSync,rmSync,readFileSync} from 'node:fs';
@@ -8,6 +9,7 @@ import {PersonalSync,SYNC_STORE_BASELINE,syncNamespace} from '@molis-ai/molis-wo
 import { bindDatabaseSpace, ensureStorageSpace, personalStorageSpace, openBaselineHomeSqlite } from '@molis-ai/molis-work-storage';
 
 import {createSyncItemFixture as fixture} from './fixtures/sync-items.js';
+import {syncRoundResponse} from './fixtures/sync-round.js';
 
 test('PCSYNC-14 bad incoming content is durable and does not block another asset; retry revisits only its head',async t=>{
  const f=fixture(t);f.events.push({operationId:'a:1',key:'broken',base:0,revision:1,value:'recovered'},{operationId:'a:2',key:'healthy',base:0,revision:2,value:'good'});
@@ -161,4 +163,31 @@ test('S-33 what only the person can settle does not keep the short interval',asy
 test('a round carries many small changes in few requests',async t=>{
  const f=fixture(t);f.repair();for(let n=0;n<100;n++)f.edit('small-'+n,'value '+n);
  await f.client.run();assert.equal(f.events.length,100);assert.equal(f.client.status().error,null,'more than 40 of them, in one round');
+});
+test('received items whose attachments take several rounds are on their way, not something to look at',async t=>{
+ const home=mkdtempSync(join(tmpdir(),'sync-many-attachments-'));t.after(()=>rmSync(home,{recursive:true,force:true}));
+ const space=personalStorageSpace('https://auth.example.test','work','alice');ensureStorageSpace(home,space);
+ const selection={plugin_uuid:'30ac5619-cf4d-4d32-84fd-5da9c840d5bb',collection_id:'files'};
+ const files=Array.from({length:40},(_,index)=>{const bytes=Buffer.from('file '+index);return{bytes,ref:{size:bytes.length,digest:createHash('sha256').update(bytes).digest('hex')}};});
+ const events=files.map(({ref},index)=>({key:'file-'+index,base:0,operationId:'remote:'+index,revision:index+1,value:{},attachments:[ref]}));
+ const received=new Map<string,unknown>();
+ const client=new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',authority:{signal:new AbortController().signal,assertCurrent(){},async accessToken(){return 'synthetic';}},
+  registrations:[{selection,title:'Files',async refresh(){},async prepare(){},
+   content:{encode(value){return{value,blobs:[]};},async decode(key,_value,read){return Buffer.from(await read(files[Number(key.slice(5))]!.ref)).toString();}},
+   withReplica:run=>run({cursor:()=>0,next:()=>null,receive(item){received.set(item.key,item.value);},acknowledge(){},counts:()=>({pending:0,conflicts:0}),conflicts:()=>[],resolve(){}})}],
+  fetch:async input=>{const url=new URL(String(input));
+   if(url.pathname==='/v1/round')return syncRoundResponse({spaceId:space.spaceId,revision:1,selections:[selection]},events.length);
+   if(url.pathname==='/v1/changes'){const rest=events.filter(event=>event.revision>Number(url.searchParams.get('after')));return Response.json({events:rest.slice(0,20),more:rest.length>20});}
+   const {bytes,ref}=files.find(file=>file.ref.digest===url.searchParams.get('digest'))!;
+   return url.pathname==='/v1/blobs/status'?Response.json({...ref,ready:true,parts:[{part:0,checksum:ref.digest}]}):new Response(bytes);
+  }});t.after(()=>client.close());
+ let rounds=0;
+ for(await client.run();client.status().error!==null;await client.run()){
+  assert.ok(++rounds<6,'each round goes on from the last');
+  const status=client.status();
+  assert.deepEqual(status.error!.map(problem=>problem.code),['sync.attachment_pending']);
+  assert.deepEqual(status.collections[0]!.failures,[]);assert.equal(status.progress.failures,0);assert.equal(status.progress.complete,false);
+ }
+ assert.ok(rounds>0,'forty files do not fit in one round');
+ assert.deepEqual([...received.values()].sort(),files.map(file=>file.bytes.toString()).sort());
 });

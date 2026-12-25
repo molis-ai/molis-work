@@ -647,10 +647,8 @@ export const WORKSPACE_PACKAGES = [
   entry("horizontal/plugin-studio", "@molis-ai/molis-work-contracts/platform/plugin-builder", {
     maturity: "slice",
     capabilities: ["plugin-builder.ui.v1"],
-    // The build checks a draft's interface words with the checker the plugin command line packs with.
-    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage", "@molis-ai/molis-work-translation-check"],
-    // The draft build bundles with esbuild in-process; nothing a draft declares is ever run (C-10).
-    extraDependencies: { esbuild: "^0.28.2" }
+    // The build bundles a draft as the plugin command line does, and checks its interface words with the same checker.
+    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-cli", "@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage", "@molis-ai/molis-work-translation-check"]
   }),
   entry("horizontal/sessions", "@molis-ai/molis-work-contracts/services/sessions", {
     maturity: "slice",

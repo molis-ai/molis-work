@@ -41,10 +41,7 @@
   },
   "dependencies": {
     "@molis-ai/molis-work-contracts": "workspace:*",
-    "@molis-ai/molis-work-plugin-sdk": "workspace:*",
-    "micromark": "^4.0.2",
-    "micromark-extension-gfm": "^3.0.0",
-    "sanitize-html": "^2.18.2"
+    "@molis-ai/molis-work-plugin-sdk": "workspace:*"
   },
   "molis-work": {
     "maturity": "production",
@@ -55,11 +52,6 @@
     "registration": "./registration",
     "extraWorkspaceDependencies": [
       "@molis-ai/molis-work-plugin-sdk"
-    ],
-    "extraDependencies": {
-      "micromark": "^4.0.2",
-      "micromark-extension-gfm": "^3.0.0",
-      "sanitize-html": "^2.18.2"
-    }
+    ]
   }
 }

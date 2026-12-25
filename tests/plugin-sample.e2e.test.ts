@@ -343,14 +343,14 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     `], { cwd: project, encoding: "utf8" });
     assert.equal(author.status, 0, author.stderr);
     assert.deepEqual(JSON.parse(author.stdout), { plugin: pluginId, runtime: false });
-    // B27SRC-03: /highlight loads from the same offline install (a CR ends a line comment); /rich-text needs the optional peers it names.
+    // B27SRC-03: /highlight and /rich-text load from the same offline install (a CR ends a line comment).
     const subpaths = spawnSync(process.execPath, ["--input-type=module", "-e", `
       import { codeTokens } from "@molis-ai/molis-work-plugin-sdk/highlight";
-      let richText = "loaded"; try { await import("@molis-ai/molis-work-plugin-sdk/rich-text"); } catch (error) { richText = error.code; }
-      console.log(JSON.stringify({ comment: codeTokens("// a\\rb", "ts")[0], richText }));
+      import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
+      console.log(JSON.stringify({ comment: codeTokens("// a\\rb", "ts")[0], richText: renderRichText("**a**") }));
     `], { cwd: project, encoding: "utf8" });
     assert.equal(subpaths.status, 0, subpaths.stderr);
-    assert.deepEqual(JSON.parse(subpaths.stdout), { comment: ["comment", "// a"], richText: "ERR_MODULE_NOT_FOUND" });
+    assert.deepEqual(JSON.parse(subpaths.stdout), { comment: ["comment", "// a"], richText: "<p><strong>a</strong></p>" });
     // B58-01: the public plain-text child view and browser controller load with only the two packed public packages.
     const childView = spawnSync(process.execPath, ["--input-type=module", "-e", `
       import { renderSubtaskConversation } from "@molis-ai/molis-work-plugin-sdk/ui";

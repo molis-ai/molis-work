@@ -2,14 +2,13 @@ import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { copyFile, type FileHandle, lstat, mkdir, mkdtemp, open, readdir, readFile, readlink, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OwnedTextRef, TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
+import { bundlePluginEntry, inside, PLUGIN_ENTRIES, type BundleProblem, type BundleProblemCode } from "@molis-ai/molis-work-plugin-cli/bundle";
 import { manifestAdvisories, manifestSvgIconPaths, parseJson, parsePluginManifest, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginLocaleFilePaths, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { build, type Message, type Plugin } from "esbuild";
 
 export const studioErrors = defineErrorCodes("plugin_builder", {
   /** C-03: a file, link or import leaves the draft's real directory. */
@@ -69,8 +68,7 @@ export interface StudioBuildInput {
 
 /** Stable reasons a build message gives; callers and tests branch on these, never on the words. */
 export type StudioBuildCode =
-  | "compile" | "entry_missing" | "manifest_missing" | "import_outside_draft" | "import_outside_platform" | "platform_import_unresolved"
-  | "package_scripts_not_run" | "package_json_invalid" | "tsconfig_ignored" | "path_escape" | "draft_changed" | "draft_unreadable" | "interface_text";
+  | BundleProblemCode | "entry_missing" | "manifest_missing" | "package_scripts_not_run" | "package_json_invalid" | "tsconfig_ignored" | "path_escape" | "draft_changed" | "draft_unreadable" | "interface_text";
 
 /** `file` is relative to the draft (or `<platform package>/…` for a platform package's file); no message carries an absolute path. */
 export interface StudioBuildMessage { code: StudioBuildCode; file?: string; line?: number; text: string; message?: OwnedTextRef; /** What exactly is wrong, in English, for whoever writes the plugin. */ detail?: string }
@@ -89,30 +87,8 @@ export interface StudioBuildResult<Failure = StudioBuildFailure> {
   warnings: (StudioBuildMessage | (ManifestAdvisory & { text?: string }))[];
 }
 
-/** Entry points a standard plugin has; the client one is optional. */
-const ENTRIES = [["src/index.ts", "index.mjs"], ["src/client.ts", "client.mjs"]] as const;
-/** The two platform packages every plugin may import; they resolve from the Studio's own installation, not the draft. */
-const PLATFORM_PACKAGES = ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-contracts"];
 /** Not copied: a repository's history is no part of a plugin and is never bundled. */
 const NOT_COPIED = new Set([".git"]);
-const studioDirectory = dirname(fileURLToPath(import.meta.url));
-
-function inside(root: string, path: string): boolean {
-  const rel = relative(root, path);
-  return rel === "" || (!isAbsolute(rel) && rel !== ".." && !rel.startsWith(".." + sep));
-}
-
-/**
- * The import rule (C-03), on real paths: a draft's file may reach the draft only (platform packages come in by name, which `containment`
- * resolves from the Studio's own installation); a platform package's file may reach the platform packages only. Returns the refusal, if any.
- */
-export function importRefusal(rule: { draft: string; platforms: readonly string[]; importer: string; target: string }): StudioBuildCode | undefined {
-  if (rule.platforms.some(directory => inside(directory, rule.importer))) {
-    return rule.platforms.some(directory => inside(directory, rule.target)) ? undefined : "import_outside_platform";
-  }
-  return inside(rule.draft, rule.target) ? undefined : "import_outside_draft";
-}
-
 /**
  * How a directory's entries are reached while it is copied. Linux pins each directory by an open descriptor and reaches its entries through
  * `/proc/self/fd/<n>/`, so no component above an entry can be swapped for a link mid-copy; Darwin has no such path but refuses an open
@@ -237,61 +213,6 @@ async function packageNotes(root: string): Promise<StudioBuildMessage[]> {
   });
 }
 
-/** The real directories of the platform packages, found from the Studio's own installation: their files may import each other. */
-let platformRoots: Promise<{ name: string; root: string }[]> | undefined;
-function platformPackageRoots(): Promise<{ name: string; root: string }[]> {
-  platformRoots ??= Promise.all(PLATFORM_PACKAGES.map(async name => {
-    let directory = dirname(fileURLToPath(import.meta.resolve(name, `file://${studioDirectory}/`)));
-    for (;;) {
-      const found = await readFile(join(directory, "package.json"), "utf8").then(text => (JSON.parse(text) as { name?: string }).name === name, () => false);
-      if (found) return { name, root: await realpath(directory) };
-      const parent = dirname(directory);
-      if (parent === directory) throw new Error(`Platform package directory not found: ${name}`);
-      directory = parent;
-    }
-  }));
-  // A failure is not kept: the next build looks again.
-  return platformRoots.catch(error => {
-    platformRoots = undefined;
-    throw error;
-  });
-}
-
-const refused = (code: StudioBuildCode) => ({ errors: [{ text: "Studio import refused", detail: { code } }] });
-
-/** Second C-03 line: whatever esbuild resolves must pass `importRefusal`. Nothing else is read. */
-function containment(root: string): Plugin {
-  return { name: "studio-containment", setup(builder) {
-    builder.onResolve({ filter: /.*/ }, async args => {
-      if (args.kind === "entry-point" || args.pluginData === "contained") return undefined;
-      const platform = PLATFORM_PACKAGES.find(name => args.path === name || args.path.startsWith(name + "/"));
-      if (platform) {
-        try { return { path: fileURLToPath(import.meta.resolve(args.path, `file://${studioDirectory}/`)) }; }
-        catch { return refused("platform_import_unresolved"); }
-      }
-      if (args.path.startsWith("node:")) return { path: args.path, external: true };
-      // A relative or absolute path out of the copy names a file the copy does not have; say why rather than "could not resolve".
-      if ((args.path.startsWith(".") || isAbsolute(args.path)) && inside(root, args.importer) && !inside(root, resolve(args.resolveDir, args.path))) {
-        return refused("import_outside_draft");
-      }
-      const resolved = await builder.resolve(args.path, { kind: args.kind, resolveDir: args.resolveDir, pluginData: "contained" });
-      if (resolved.errors.length) return undefined;
-      // A builtin without the `node:` prefix (`fs`): esbuild marks it external on the node entry; it is not a file anywhere.
-      if (resolved.external) return resolved;
-      const real = await realpath(resolved.path).catch(() => resolved.path);
-      const code = importRefusal({ draft: root, platforms: (await platformPackageRoots()).map(item => item.root), importer: args.importer, target: real });
-      if (code) return refused(code);
-      return resolved;
-    });
-  } };
-}
-
-/**
- * esbuild reads `tsconfig.json` on its own, outside any plugin: the ones in every parent directory and whatever `extends` names, even
- * from `tsconfigRaw`. So the draft's own tsconfig.json is ignored and every draft compiles with this fixed setting.
- */
-const TSCONFIG = "{}";
-
 /** Where `out` really is, checked before anything is created: neither it nor the draft may hold the other, links included. */
 async function outputPath(draft: string, requested: string): Promise<string> {
   const target = resolve(requested);
@@ -321,16 +242,14 @@ export async function buildDraft(input: StudioBuildInput): Promise<StudioBuildRe
   const out = await outputPath(draft, input.out);
   const stage = await mkdtemp(join(dirname(out), `.${basename(out)}.build-`));
   // The copy's parents are the Host's own temporary directories, so the package.json files esbuild reads up the tree are never the
-  // person's; the copy's own package.json is the draft's and only feeds esbuild's resolution, which `containment` keeps in the copy.
+  // person's; the copy's own package.json is the draft's and only feeds esbuild's resolution, which `bundlePluginEntry` keeps in the copy.
   const workspace = await realpath(await mkdtemp(join(tmpdir(), "molis-work-studio-build-")));
   const root = join(workspace, "draft");
-  const platforms = await platformPackageRoots();
-  const local = localPaths([[root, ""], [draft, ""], [resolve(input.root), ""], ...platforms.map(item => [item.root, item.name] as [string, string])]);
   try {
     let result: StudioBuildResult, failure: unknown;
     try {
       await snapshot({ draft, aliases: [...new Set([draft, resolve(input.root)])], signal }, "", root);
-      result = await bundle(root, stage, platforms, signal);
+      result = await bundle(root, stage, signal);
     } catch (error) {
       if (signal?.aborted) throw signal.reason;
       if (!(error instanceof ActionError)) throw error;
@@ -340,10 +259,6 @@ export async function buildDraft(input: StudioBuildInput): Promise<StudioBuildRe
         : error.code === "plugin_builder.build_draft_unreadable" ? "draft_unreadable" : "path_escape";
       result = { ok: false, outputs: [], version: "", errors: [{ code, ...(typeof path === "string" ? { file: path } : {}), text_key: error.text_key ?? "common.error.invalid", text_args: error.text_args }], warnings: [] };
     }
-    for (const item of result.warnings) {
-      if (!("message" in item)) item.text = local(item.text);
-    }
-    for (const item of result.errors) if (item.detail !== undefined) item.detail = local(item.detail);
     result.version = await contentVersion(stage, result.outputs);
     await writeFile(join(stage, "build-result.json"), JSON.stringify(result, null, 2));
     // The last point a cancelled or revoked call stops at: past it the build replaces `out`.
@@ -365,55 +280,42 @@ async function contentVersion(out: string, outputs: readonly string[]): Promise<
   return hash.digest("hex").slice(0, 16);
 }
 
-/** Rewrites the build's own absolute paths in a message: the copy and the draft become draft-relative, a platform package its name. */
-function localPaths(pairs: readonly [string, string][]): (text: string) => string {
-  const ordered = [...pairs].sort((a, b) => b[0].length - a[0].length);
-  return text => ordered.reduce((current, [path, name]) =>
-    current.split(path + sep).join(name ? name + "/" : "").split(path).join(name || "."), text);
+/** The first of these the draft has, a link among them included: what a link leads to is judged where it is read. */
+async function firstFile(root: string, candidates: readonly string[]): Promise<string | undefined> {
+  for (const candidate of candidates) if (await lstat(join(root, candidate)).catch(() => null)) return candidate;
+  return undefined;
 }
 
-async function bundle(root: string, out: string, platforms: readonly { name: string; root: string }[], signal?: AbortSignal): Promise<StudioBuildResult> {
+/** What the person reads for a refused import or a compile error; what the compiler said goes along for whoever writes the plugin. */
+function buildFailure({ code, text, file, line, imported }: BundleProblem): StudioBuildFailure {
+  const text_key = code === "platform_import_unresolved" ? "workbench.plugin-studio.error.import-missing"
+    : code === "import_outside_draft" ? "workbench.plugin-studio.error.import-outside"
+    : code === "import_private_package" ? "workbench.plugin-cli.error.private-package"
+    : code === "import_outside_platform" ? "workbench.plugin-cli.error.platform-import" : "workbench.plugin-studio.error.compile";
+  const text_args: TextArgs | undefined = code === "import_private_package" ? { name: imported ?? "" } : code === "import_outside_platform" ? { file: imported ?? "" } : undefined;
+  return { code, text_key, ...(text_args ? { text_args } : {}), ...(file === undefined ? {} : { file }), ...(line === undefined ? {} : { line }), 
+    // A whole path is one of this computer's, which no report carries.
+    detail: imported === undefined || isAbsolute(imported) ? text : `${text}: ${imported}` };
+}
+
+async function bundle(root: string, out: string, signal?: AbortSignal): Promise<StudioBuildResult> {
   const notes = await packageNotes(root);
   const ignored: StudioBuildMessage[] = (await lstat(join(root, "tsconfig.json")).catch(() => null))
     ? [{ code: "tsconfig_ignored", file: "tsconfig.json",
       text: "Build ignores tsconfig.json and compiles with the platform settings",
       message: { owner: "workbench", key: "workbench.plugin-studio.warning.tsconfig-ignored" } }] : [];
   const result: StudioBuildResult = { ok: true, outputs: [], version: "", errors: [], warnings: [...notes, ...ignored] };
-  // esbuild names files relative to the copy; a platform package's file comes out as `../…`, named here by its package instead.
-  const fileOf = (file: string): string | undefined => {
-    const absolute = resolve(root, file);
-    if (inside(root, absolute)) return relative(root, absolute);
-    const owner = platforms.find(item => inside(item.root, absolute));
-    return owner ? `${owner.name}/${relative(owner.root, absolute)}` : undefined;
-  };
-  const message = (m: Pick<Message, "text" | "location" | "detail">): StudioBuildMessage => {
-    const file = m.location ? fileOf(m.location.file) : undefined;
-    const code = (m.detail as { code?: StudioBuildCode } | undefined)?.code ?? "compile";
-    return { code, text: m.text, ...(file !== undefined ? { file, line: m.location!.line } : {}) };
-  };
-  for (const [entry, output] of ENTRIES) {
+  for (const { output, sources, target } of PLUGIN_ENTRIES) {
     signal?.throwIfAborted();
-    if (!(await lstat(join(root, entry)).catch(() => null))) {
-      if (entry === "src/index.ts") result.errors.push({ code: "entry_missing", file: entry, text_key: "workbench.plugin-studio.error.entry-missing" });
+    const source = await firstFile(root, sources);
+    if (!source) {
+      if (output === PLUGIN_PACKAGE_FILES.entry) result.errors.push({ code: "entry_missing", file: sources.at(-1)!, text_key: "workbench.plugin-studio.error.entry-missing" });
       continue;
     }
-    const built = await build({ entryPoints: [join(root, entry)], absWorkingDir: root, outfile: join(out, output), bundle: true, format: "esm",
-      platform: entry === "src/index.ts" ? "node" : "browser", target: entry === "src/index.ts" ? "node24" : "es2022", write: true,
-      logLevel: "silent", tsconfigRaw: TSCONFIG, plugins: [containment(root)] }).catch((error: { errors?: Message[]; warnings?: Message[] }) => {
-      for (const failure of error.errors ?? [{ text: "Compilation failed", location: null, detail: undefined }]) {
-        const { code, file, line, text } = message(failure);
-        const text_key = code === "platform_import_unresolved" ? "workbench.plugin-studio.error.import-missing"
-          : code === "import_outside_draft" ? "workbench.plugin-studio.error.import-outside"
-          : code === "import_outside_platform" ? "common.error.invalid" : "workbench.plugin-studio.error.compile";
-        result.errors.push({ code, text_key, ...(file === undefined ? {} : { file, line }), detail: text });
-      }
-      result.warnings.push(...(error.warnings ?? []).map(message));
-      return null;
-    });
-    if (built) {
-      result.outputs.push(output);
-      result.warnings.push(...built.warnings.map(message));
-    }
+    const { code, problems, warnings } = await bundlePluginEntry(root, source, target);
+    result.errors.push(...problems.map(buildFailure));
+    result.warnings.push(...warnings.map(({ code: kind, text, file, line }) => ({ code: kind, text, ...(file === undefined ? {} : { file }), ...(line === undefined ? {} : { line }) })));
+    if (code) { await writeFile(join(out, output), code); result.outputs.push(output); }
   }
   // The Manifest, its words and its Agent prompt bodies (`prompts/<id>.md`) go into the package as written; a link is not a file and is not
   // copied. Nor is a linked `locales/` or `prompts/` folder read (C-03): the folder itself must be a real folder whose real path stays in the draft.
@@ -430,7 +332,7 @@ async function bundle(root: string, out: string, platforms: readonly { name: str
   if (result.outputs.includes(PLUGIN_PACKAGE_FILES.manifest)) {
     const authored = parseJson<unknown>(await readFile(join(out, PLUGIN_PACKAGE_FILES.manifest), "utf8").catch(() => null), null);
     const files = new Map<string, string>();
-    for (const [, file] of ENTRIES) {
+    for (const { output: file } of PLUGIN_ENTRIES) {
       if (!result.outputs.includes(file)) continue;
       const source = await readFile(join(out, file), "utf8").catch(() => null);
       if (source !== null) files.set(file, source);
@@ -511,5 +413,5 @@ async function collectPackageFiles(root: string): Promise<Set<string>> {
       if ((await safeEntry(realRoot, svgPath))?.isFile()) declaredSvgIcons.push(svgPath);
     }
   }
-  return new Set(["manifest.json", ...await listed("locales", ".json"), ...await listed("prompts", ".md"), ...await listedTree("skills"), ...declaredSvgIcons]);
+  return new Set([PLUGIN_PACKAGE_FILES.manifest, PLUGIN_PACKAGE_FILES.style, ...await listed("locales", ".json"), ...await listed("prompts", ".md"), ...await listedTree("skills"), ...declaredSvgIcons]);
 }

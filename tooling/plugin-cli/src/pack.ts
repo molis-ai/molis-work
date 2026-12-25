@@ -1,8 +1,6 @@
 import { constants, existsSync } from "node:fs";
 import { lstat, mkdir, open, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   declaresOnly, PLUGIN_PACKAGE_FILES, pluginErrors,
@@ -15,6 +13,7 @@ import {
   parsePluginManifest, parsePluginPackageManifest, skillFromFolder, type ManifestAdvisory,
 } from "@molis-ai/molis-work-plugin-sdk";
 import type { TranslationIssue } from "@molis-ai/molis-work-translation-check";
+import { bundlePluginEntry, inside, PLUGIN_ENTRIES, type BundleProblem } from "./bundle.js";
 
 // ── Shared path, file-reading, and UTF-8 helpers ──────────────────────────────────────────────────
 
@@ -22,11 +21,6 @@ const packageMiB = SKILL_LIMITS.packageBytes / (1024 * 1024);
 // Authored sources do not count towards the package limit. A partial scan still checks every declared locale.
 const MAX_SOURCE_BYTES = 64 * 1024 * 1024;
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
-
-function inside(root: string, candidate: string): boolean {
-  const rel = relative(root, candidate);
-  return rel === "" || (!isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`));
-}
 
 function decodeUtf8(bytes: Uint8Array, file: string, message: string): string {
   try { return utf8Decoder.decode(bytes); }
@@ -101,149 +95,18 @@ async function readFileOrNull(read: Awaited<ReturnType<typeof packageFileReader>
   }
 }
 
-// ── Plugin entry bundling (C-03 containment) ──────────────────────────────────────────────────────
+// ── Plugin entry bundling ─────────────────────────────────────────────────────────────────────────
 
-const PLATFORM_PACKAGES = ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-contracts"] as const;
-const matchPlatformPackage = (specifier: string): (typeof PLATFORM_PACKAGES)[number] | undefined =>
-  PLATFORM_PACKAGES.find(name => specifier === name || specifier.startsWith(`${name}/`));
-const cliDirectory = dirname(fileURLToPath(import.meta.url));
-const requireHere = createRequire(import.meta.url);
-
-interface EsbuildBuildResult { outputFiles?: Array<{ text: string }>; }
-interface EsbuildOnResolveArgs { path: string; importer: string; resolveDir: string; kind: string; pluginData?: unknown; }
-interface EsbuildPlugin {
-  name: string;
-  setup(builder: {
-    onResolve(options: { filter: RegExp }, cb: (args: EsbuildOnResolveArgs) => unknown): void;
-    resolve(path: string, options: { kind: string; resolveDir: string; pluginData?: unknown }): Promise<{ path: string; external?: boolean; errors: unknown[] }>;
-  }): void;
-}
-interface EsbuildApi { build(options: Record<string, unknown>): Promise<EsbuildBuildResult>; }
-
-let cachedEsbuild: EsbuildApi | undefined;
-function loadEsbuild(): EsbuildApi {
-  cachedEsbuild ??= requireHere("esbuild") as EsbuildApi;
-  return cachedEsbuild;
-}
-
-async function findPackageRoot(startFile: string, expectedName: string): Promise<string | null> {
-  let dir = dirname(startFile);
-  for (;;) {
-    try {
-      const parsed = JSON.parse(await readFile(join(dir, "package.json"), "utf8")) as { name?: unknown };
-      if (parsed.name === expectedName) return await realpath(dir);
-    } catch { /* walk up to enclosing package.json */ }
-    const parent = dirname(dir);
-    if (parent === dir) return null;
-    dir = parent;
+/** What an author reads when an entry cannot be bundled (`bundle.ts` says why); what the compiler said, line by line, goes along. */
+function bundleRefusal(source: string, problems: readonly BundleProblem[]): ActionError {
+  const refusal = problems.find(problem => problem.code !== "compile"), name = refusal?.imported ?? source, details = { problems };
+  switch (refusal?.code) {
+    case "import_private_package": return pluginErrors.package_invalid("Plugin imports a private platform package", { key: "workbench.plugin-cli.error.private-package", args: { name } }, details);
+    case "platform_import_unresolved": return pluginErrors.package_invalid("Cannot resolve the platform package entry", { key: "workbench.plugin-cli.error.package-missing", args: { name } }, details);
+    case "import_outside_platform": return pluginErrors.package_invalid("Platform import outside trusted package roots", { key: "workbench.plugin-cli.error.platform-import", args: { file: name } }, details);
+    case "import_outside_draft": return pluginErrors.package_invalid("Import resolves outside the plugin project", { key: "workbench.plugin-cli.error.outside-project", args: { file: name } }, details);
+    default: return pluginErrors.package_invalid("Failed to bundle plugin entry", { key: "workbench.plugin-cli.error.bundle-failed", args: { file: source } }, details);
   }
-}
-
-async function resolvePackageRoot(pkg: string, base: string, within?: string): Promise<string | null> {
-  let resolved: string;
-  try { resolved = fileURLToPath(import.meta.resolve(pkg, base)); } catch { return null; }
-  const realEntry = await realpath(resolved).catch(() => null);
-  if (!realEntry || (within && !inside(within, realEntry))) return null;
-  const pkgRoot = await findPackageRoot(realEntry, pkg);
-  return pkgRoot && (!within || inside(within, pkgRoot)) ? pkgRoot : null;
-}
-
-function resolvePlatformSpecifier(specifier: string, projectDir: string): string {
-  for (const base of [pathToFileURL(join(cliDirectory, "package.json")).href, pathToFileURL(join(projectDir, "package.json")).href]) {
-    try { return fileURLToPath(import.meta.resolve(specifier, base)); } catch { /* try next resolver root */ }
-  }
-  throw pluginErrors.package_invalid("Cannot resolve the platform package entry", { key: "workbench.plugin-cli.error.package-missing", args: { name: specifier } });
-}
-
-async function resolvePlatformRoots(realRoot: string): Promise<Map<string, string>> {
-  const roots = new Map<string, string>();
-  const cliBase = pathToFileURL(join(cliDirectory, "package.json")).href;
-  const projectBase = pathToFileURL(join(realRoot, "package.json")).href;
-  for (const pkg of PLATFORM_PACKAGES) {
-    const pkgRoot = (await resolvePackageRoot(pkg, cliBase)) ?? (await resolvePackageRoot(pkg, projectBase, realRoot));
-    if (pkgRoot) roots.set(pkg, pkgRoot);
-  }
-  return roots;
-}
-
-/**
- * Bundles a plugin entrypoint (`index.mjs`/`src/index.ts` or `client.mjs`/`src/client.ts`) into a self-contained ESM
- * module so `ExtensionHost` and `srcdoc` frames never hit bare `ERR_MODULE_NOT_FOUND` on `@molis-ai/molis-work-{plugin-sdk,contracts}`.
- * Enforces `C-03` containment so direct and transitive imports never escape `directory` or bundle private `@molis-ai/*` packages.
- */
-async function bundlePluginEntry(directory: string, entryRelativePath: string, target: "node" | "browser"): Promise<Buffer> {
-  const realRoot = await realpath(directory);
-  const realEntry = await realpath(join(realRoot, entryRelativePath));
-  if (!inside(realRoot, realEntry)) {
-    throw pluginErrors.package_invalid("Plugin entry resolves outside the project", { key: "workbench.plugin-cli.error.outside-project", args: { file: entryRelativePath } });
-  }
-  const platformRoots = await resolvePlatformRoots(realRoot);
-  const platformRootList = [...platformRoots.values()];
-  const insidePlatform = (candidate: string) => platformRootList.some(root => inside(root, candidate));
-  // esbuild returns each resolver's detail with its error. Keep the refusal intact without reading the formatted build log.
-  const blocked = (error: ActionError) => ({ errors: [{ text: error.message, detail: error }] });
-  const outsidePlatform = (file: string) => blocked(pluginErrors.package_invalid("Platform import outside trusted package roots", {
-    key: "workbench.plugin-cli.error.platform-import", args: { file },
-  }));
-  const outsideProject = (file: string) => blocked(pluginErrors.package_invalid("Import resolves outside the plugin project", {
-    key: "workbench.plugin-cli.error.outside-project", args: { file },
-  }));
-  const containment: EsbuildPlugin = {
-    name: "molis-plugin-cli-containment",
-    setup(builder) {
-      builder.onResolve({ filter: /.*/ }, async args => {
-        if (args.kind === "entry-point" || args.pluginData === "contained") return undefined;
-        const platformPkg = matchPlatformPackage(args.path);
-        if (platformPkg) {
-          try {
-            const trustedRoot = platformRoots.get(platformPkg);
-            if (!trustedRoot) return outsidePlatform(args.path);
-            const targetPath = resolvePlatformSpecifier(args.path, realRoot);
-            const realTarget = await realpath(targetPath).catch(() => null);
-            if (!realTarget || !inside(trustedRoot, realTarget)) return outsidePlatform(args.path);
-            return { path: realTarget };
-          } catch (error) {
-            return error instanceof ActionError ? blocked(error) : { errors: [{ text: "Platform package resolution failed" }] };
-          }
-        }
-        if (args.path.startsWith("@molis-ai/")) {
-          return blocked(pluginErrors.package_invalid("Plugin imports a private platform package", { key: "workbench.plugin-cli.error.private-package", args: { name: args.path } }));
-        }
-        if (args.path.startsWith("node:")) return { path: args.path, external: true };
-        const realImporter = args.importer ? await realpath(args.importer).catch(() => args.importer) : realEntry;
-        const fromPlatform = insidePlatform(realImporter);
-        if (!fromPlatform && (args.path.startsWith(".") || isAbsolute(args.path)) && !inside(realRoot, resolve(args.resolveDir, args.path))) {
-          return outsideProject(args.path);
-        }
-        const resolved = await builder.resolve(args.path, { kind: args.kind, resolveDir: args.resolveDir, pluginData: "contained" });
-        if (resolved.errors.length || resolved.external) return resolved;
-        const realTarget = await realpath(resolved.path).catch(() => resolved.path);
-        if (fromPlatform) {
-          if ((args.path.startsWith(".") || isAbsolute(args.path)) && !insidePlatform(realTarget)) return outsidePlatform(args.path);
-          return { ...resolved, path: realTarget };
-        }
-        // C-03: direct and transitive plugin imports (including anything under node_modules) must resolve inside realRoot.
-        if (!inside(realRoot, realTarget)) return outsideProject(args.path);
-        return { ...resolved, path: realTarget };
-      });
-    },
-  };
-  let built: EsbuildBuildResult;
-  try {
-    built = await loadEsbuild().build({
-      entryPoints: [realEntry], absWorkingDir: realRoot, bundle: true, write: false, format: "esm",
-      platform: target === "node" ? "node" : "browser", target: target === "node" ? "node24" : "es2022",
-      treeShaking: false, logLevel: "silent", tsconfigRaw: "{}", plugins: [containment],
-    });
-  } catch (error) {
-    if (error instanceof Error && "errors" in error && Array.isArray(error.errors)) {
-      for (const issue of error.errors) if (issue.detail instanceof ActionError) throw issue.detail;
-    }
-    throw pluginErrors.package_invalid("Failed to bundle plugin entry", { key: "workbench.plugin-cli.error.bundle-failed", args: { file: entryRelativePath } });
-  }
-  const output = built.outputFiles?.[0]?.text;
-  if (typeof output !== "string") throw pluginErrors.package_invalid("Plugin bundler produced no output", { key: "common.error.invalid" });
-  return Buffer.from(output, "utf8");
 }
 
 // ── Manifest and locale validation ────────────────────────────────────────────────────────────────
@@ -364,25 +227,24 @@ export async function preparePluginProject(directory: string, mode: "pack" | "in
   const manifestFile = await file(PLUGIN_PACKAGE_FILES.manifest);
   const manifest = parsePluginPackageManifest(JSON.parse(Buffer.from(manifestFile.content_base64, "base64").toString("utf8")) as unknown);
   const authoredSources = new Map<string, string>();
-  const resolveEntry = async (packagedPath: string, tsFallback: string, target: "node" | "browser", required: boolean): Promise<{ path: string; content_base64: string } | null> => {
-    const direct = await readFileOrNull(read, packagedPath);
-    const sourcePath = direct !== null ? packagedPath : (await readFileOrNull(read, tsFallback)) !== null ? tsFallback : null;
-    if (sourcePath === null) {
-      if (required) await read(packagedPath);
-      return null;
-    }
-    const raw = direct ?? (await read(sourcePath));
-    authoredSources.set(packagedPath, raw.toString("utf8"));
-    const bundled = await bundlePluginEntry(directory, sourcePath, target);
-    if (bundled.byteLength > SKILL_LIMITS.packageBytes) throw pluginErrors.package_invalid("Bundled entry exceeds the package size limit", { key: "workbench.plugin-cli.error.entry-limit", args: { file: packagedPath, limit: packageMiB } });
-    return { path: packagedPath, content_base64: bundled.toString("base64") };
-  };
   const files: PluginPackageBundle["payload"]["files"] = [manifestFile];
   if (!declaresOnly(manifest)) {
-    const entry = await resolveEntry(PLUGIN_PACKAGE_FILES.entry, "src/index.ts", "node", true);
-    if (entry) files.push(entry);
-    const client = await resolveEntry(PLUGIN_PACKAGE_FILES.client, "src/client.ts", "browser", false);
-    if (client) files.push(client);
+    for (const { output, sources, target } of PLUGIN_ENTRIES) {
+      let source: string | undefined;
+      for (const candidate of sources) {
+        const text = source === undefined ? await readFileOrNull(read, candidate) : null;
+        if (text) { source = candidate; authoredSources.set(output, text.toString("utf8")); }
+      }
+      if (source === undefined) {
+        // Asked for by its own name, so that the refusal says which file is missing. Only the page's entry may be left out.
+        if (output === PLUGIN_PACKAGE_FILES.entry) await read(output);
+        continue;
+      }
+      const { code, problems } = await bundlePluginEntry(directory, source, target);
+      if (!code) throw bundleRefusal(source, problems);
+      if (code.byteLength > SKILL_LIMITS.packageBytes) throw pluginErrors.package_invalid("Bundled entry exceeds the package size limit", { key: "workbench.plugin-cli.error.entry-limit", args: { file: output, limit: packageMiB } });
+      files.push({ path: output, content_base64: Buffer.from(code).toString("base64") });
+    }
     // The pages' stylesheet sits in the project where it sits in the package, and is packed as written: plain CSS in UTF-8.
     const style = await readFileOrNull(read, PLUGIN_PACKAGE_FILES.style);
     if (style !== null) {

@@ -188,22 +188,15 @@ function writeKeychain(keyB64: string): boolean {
     // -T /usr/bin/security：信任 security CLI 本身，后续 `security
     // find-generic-password` 读取才不会每次弹授权框。空信任列表（-T ""）会让
     // 每次读取都弹窗。security CLI 与 0600 的 install key 文件同属本地用户信任域。
-    execFileSync(
-      "security",
-      [
-        "add-generic-password",
-        "-a",
-        KEYCHAIN_ACCOUNT,
-        "-s",
-        KEYCHAIN_SERVICE,
-        "-w",
-        keyB64,
-        "-T",
-        "/usr/bin/security",
-      ],
-      { encoding: "utf8", stdio: "ignore", env: hostChildEnvironment(process.env), shell: false },
-    );
-    return true;
+    //
+    // The key goes in on standard input (`security -i` reads commands there): an argument is visible to every user of this
+    // Mac in `ps` and stays in process logs. Nothing in this line needs quoting: the key is base64, the rest is fixed.
+    execFileSync("security", ["-i"], {
+      input: `add-generic-password -a ${KEYCHAIN_ACCOUNT} -s ${KEYCHAIN_SERVICE} -w ${keyB64} -T /usr/bin/security\n`,
+      encoding: "utf8", stdio: ["pipe", "ignore", "ignore"], env: hostChildEnvironment(process.env), shell: false,
+    });
+    // Only a key that reads back is used: ciphertext made with one the Keychain did not keep could never be opened again.
+    return readKeychainService(KEYCHAIN_SERVICE) === keyB64;
   } catch {
     return false;
   }

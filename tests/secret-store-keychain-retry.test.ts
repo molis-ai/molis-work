@@ -133,6 +133,40 @@ test("Keychain failure does not block another Home or cache ordinary environment
   }, "exit 36");
 });
 
+test("a new master key reaches the Keychain on standard input, never as an argument, and only one that reads back is used",
+  { skip: process.platform !== "darwin" }, () => withKeychainFixture(({ root }) => {
+    process.env.MOLIS_WORK_ENCRYPTION_KEY = "";
+    const seen = join(root, "seen"), item = join(root, "item"), bin = join(root, "bin", "security");
+    // Finds the item once it is there; `-i` runs the command it reads, as add-only as the real one.
+    const install = (add: string) => writeFileSync(bin, `#!/bin/sh
+printf '%s\\n' "$*" >> '${seen}'
+case "$1" in
+  -i) read -r line; printf '%s\\n' "$line" > '${root}/line'; set -- $line; [ ! -e '${item}' ] || exit 45; ${add} ;;
+  find-generic-password) [ -e '${item}' ] || exit 44; while read -r key; do printf '%s\\n' "$key"; done < '${item}' ;;
+  *) exit 2 ;;
+esac
+`, { mode: 0o700 });
+    install(`printf '%s\\n' "$7" > '${item}'`);
+    resetSecretStoreCache();
+    const home = join(root, "new-home");
+    const store = runWithMolisWorkHome(home, createFileSecretStore);
+    store.put("fixture", "credential");
+    assert.equal(store.backend().kind, "keychain+aes-gcm");
+    const key = readFileSync(item, "utf8").trim();
+    assert.equal(Buffer.from(key, "base64").length, 32);
+    assert.equal(readFileSync(join(root, "line"), "utf8").trim(),
+      `add-generic-password -a install-master-key -s com.molis.work.feed.secretstore -w ${key} -T /usr/bin/security`);
+    assert.equal(readFileSync(seen, "utf8").includes(key), false, "no argument carries the key");
+    resetSecretStoreCache();
+    assert.equal(runWithMolisWorkHome(home, createFileSecretStore).get("fixture"), "credential");
+
+    rmSync(item);
+    install("exit 0");
+    resetSecretStoreCache();
+    const other = join(root, "unkept-home");
+    assert.equal(runWithMolisWorkHome(other, createFileSecretStore).backend().kind, "aes-gcm-file");
+  }, "exit 44"));
+
 test("lazy credentials preserve their Home and only unlock an existing credential", { skip: process.platform !== "darwin" }, () =>
   withKeychainFixture(({ home, root, calls, allow }) => {
     const lazy = runWithMolisWorkHome(home, createLazyFileSecretStore);

@@ -122,7 +122,7 @@ export { onRoundStopped } from "./adapters/prologue-round-over.js";
 export { runtimeFailureClass, usageFactDetail } from "./adapters/prologue-effects.js";
 export { screenModelMaterial } from "./adapters/prologue-common.js";
 export { boundReferenceKinds, type ReferenceKindCandidate, type ReferenceKindProblem, type ReferenceKindsFor } from "./adapters/prologue-model-switch.js";
-export { resolveModelHostname, resolveSystemAddressRecords } from "./adapters/node-model-dns.js";
+export { resolveModelHostname } from "./adapters/node-model-dns.js";
 export type { PrologueUsageReceipt } from "./adapters/prologue-stream.js";
 export type { PrologueNodeAdapterOptions } from "./adapters/prologue-node.js";
 export type { ManagedModelRetryControl, ManagedModelRetryFailure, ManagedResponseObserver, ManagedResponseSnapshot } from "./adapters/prologue-managed-metadata.js";

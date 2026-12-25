@@ -11,7 +11,8 @@ import { ACTION_QUERY_CHECKER, FILE_PRESENT_CHECKER } from "./prologue-checkers.
 import { READ_ROLE_PROMPT, rolePromptDelivery } from "./prologue-model-switch.js";
 import { BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ, BOARD_IDS, CHECKPOINT, CONFIRMED_PLAN, GOAL_OPEN, PLAN_OPEN, PLAN_SNAPSHOT, SESSION_HANDOFF, hostNote, ROLE_POINTER, DESKTOP_GUIDANCE, SURFACE_GUIDANCE, SURFACE_UNAVAILABLE, TASKBOARD_PROMPT } from "../run-prompts.js";
 import { boardFocus, boardFocusText, hasFollowed } from "./prologue-plan-progress.js";
-import { conversationBoardPort, goalOf, keepToSteps } from "./prologue-board-view.js";
+import { conversationBoardPort } from "./prologue-board-view.js";
+import { goalOf, keepToSteps } from "./prologue-goal.js";
 import { isWorkPart } from "./prologue-work-graphs.js";
 import { composePrompt, fillPrompt, instructionBudgetText, type InstructionPart } from "@molis-ai/molis-work-service-prompts";
 import { OPENING, materialOpening, recordOpening } from "../rounds/openings.js";

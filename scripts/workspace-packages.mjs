@@ -408,6 +408,7 @@ export const WORKSPACE_PACKAGES = [
       "agent.run.start"
     ],
     extraWorkspaceDependencies: [
+      "@molis-ai/molis-work-host-base",
       "@molis-ai/molis-work-plugin-sdk",
       "@molis-ai/molis-work-service-code-intelligence",
       "@molis-ai/molis-work-service-prompts",
@@ -475,7 +476,6 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-host-base",
       "@molis-ai/molis-work-plugin-runtime",
       "@molis-ai/molis-work-plugin-sdk",
-      "@molis-ai/molis-work-service-agent-host",
       "@molis-ai/molis-work-storage"
     ],
     // The document parsers, each run in a worker of this package.

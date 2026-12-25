@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { characterIdOf, type CharacterChoiceRef, type CharacterRoleCatalog, type PluginCharacterRef } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -12,7 +13,7 @@ import {
   STUDIO_LEAD, STUDIO_MEMBERS, type StudioAgentPort, type StudioCall, type StudioDraftWork, studioDraftInstallId, studioErrors, studioMember, type StudioMember, type StudioRound, type StudioSandboxRef,
   type StudioSpeaker, studioStandardsText,
 } from "@molis-ai/molis-work-plugin-studio";
-import { type AgentHost, type AgentRoundCalls, type AgentStartAuthority, type DispatchConversation, type DispatchSlots, goOn, PluginDispatches, PROLOGUE_RUNTIME_ID } from "@molis-ai/molis-work-service-agent-host";
+import { type AgentHost, type AgentRoundCalls, type AgentStartAuthority, type DispatchConversation, type DispatchSlots, goOn, mayGoOnAlone, PluginDispatches, PROLOGUE_RUNTIME_ID } from "@molis-ai/molis-work-service-agent-host";
 import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { systemSkillPacks } from "../agent-definitions/host-methods.js";
 import { homePrompts } from "../agent-definitions/instructions.js";
@@ -34,6 +35,8 @@ export interface PluginStudioAgentPorts {
   /** The Home's one budget of what runs at once, and the person's limits on what a part is handed. */
   readonly hands: { slots(): DispatchSlots; limits(): { materials: number; followUps: number } };
   readonly continuations: Pick<AgentContinuationStarts, "serve">;
+  /** Brings up again the helpers of an owner that waited for their turn (`plugin-subagent-recovery.ts`). `authorize`: for the round of that session. */
+  recoverHelpers(owner: AgentSessionOwner & { readonly signal: AbortSignal; assertActive(): void }, authorize: (session_id: string) => Promise<AgentStartAuthority>): void;
   /** A member's part is over: what its conversation kept running (its sandbox) goes. */
   memberOver(sandbox: StudioSandboxRef): Promise<void>;
 }
@@ -58,6 +61,8 @@ interface Bound {
 interface Opened { readonly member?: { readonly role: StudioMember; readonly session_id: string }; readonly words?: string; readonly person?: boolean; readonly call?: StudioCall }
 
 const failing = repeatingFailure("plugin-studio", "dispatch_failed"), clearing = repeatingFailure("plugin-studio", "member_sandbox_not_cleared");
+/** What the Studio's conversations belong to: a platform Agent of the personal space. */
+const STUDIO = { project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: PLUGIN_STUDIO_AGENT_OWNER };
 const closed = () => new ActionError("actions.host_closed", "Studio agent host closed", { text_key: "common.error.unavailable" });
 const gone = (build_uuid: string) => studioErrors.draft_missing("The draft was deleted", { key: "workbench.plugin-studio.error.draft-missing" }, { build_uuid });
 const refOf = ({ role_id }: StudioMember): PluginCharacterRef => ({ kind: "plugin", plugin_id: PLUGIN_STUDIO_AGENT_OWNER, role_id });
@@ -87,7 +92,8 @@ function memberTitle({ role_id, name }: StudioMember, locale: string | null): st
  */
 export class PluginStudioRounds implements StudioAgentPort {
   readonly #bound = new Map<string, Bound>();
-  readonly #speakers = new Map<string, StudioSpeaker>();
+  /** The round a Studio action is being called in, for as long as the call runs. A session somebody names says nothing. */
+  readonly #speaking = new AsyncLocalStorage<StudioSpeaker>();
 
   constructor(private readonly ports: PluginStudioAgentPorts) {}
 
@@ -138,7 +144,7 @@ export class PluginStudioRounds implements StudioAgentPort {
     } else await adapter.control(run, control);
   }
 
-  speaker(session: string | undefined): StudioSpeaker | undefined { return session === undefined ? undefined : this.#speakers.get(session); }
+  speaker(): StudioSpeaker | undefined { return this.#speaking.getStore(); }
 
   async setGoal(session_id: string, description: string): Promise<void> {
     const { conversation } = this.ports.agentHost.adapter(PROLOGUE_RUNTIME_ID);
@@ -148,9 +154,9 @@ export class PluginStudioRounds implements StudioAgentPort {
 
   async end(buildUuid: string, sessionId: string | null): Promise<void> {
     const bound = this.#bound.get(buildUuid), session = sessionId ?? bound?.session_id;
+    const told: string[] = session ? [session] : [];
     bound?.revoked.abort();
     this.#bound.delete(buildUuid);
-    for (const [id, speaker] of this.#speakers) if (speaker.build_uuid === buildUuid) this.#speakers.delete(id);
     for (const off of bound?.watched.values() ?? []) off();
     try {
       if (!session) return;
@@ -166,8 +172,12 @@ export class PluginStudioRounds implements StudioAgentPort {
       };
       await away(session);
       await handouts?.load(session);
-      for (const { part_id } of handouts?.of(session) ?? []) await away(part_id).catch(error => { failing.failed(part_id, error); });
-    } finally { bound?.over.abort(); }
+      for (const { part_id } of handouts?.of(session) ?? []) { told.push(part_id); await away(part_id).catch(error => { failing.failed(part_id, error); }); }
+    } finally {
+      bound?.over.abort();
+      // Nobody is asked anything about a draft that is gone.
+      for (const id of told) tellPart(this.ports.homeDirectory, STUDIO, { ...(id === session ? { id } : {}), title: "" }, { id, title: "" }, null);
+    }
   }
 
   /** A draft's folder is still one its team works in: what a command, a helper or a wait of theirs that goes on is held to (`hostConditionChecks`). */
@@ -193,7 +203,7 @@ export class PluginStudioRounds implements StudioAgentPort {
     const known = this.#bound.get(draft.build_uuid);
     if (known) { known.session_id ??= session_id; return known; }
     const { agentHost, hands, continuations, homeDirectory } = this.ports;
-    const owner = { project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: PLUGIN_STUDIO_AGENT_OWNER, install_id: studioDraftInstallId(draft.build_uuid), actor_id: LOCAL_PERSON_ACTOR_ID };
+    const owner = { ...STUDIO, install_id: studioDraftInstallId(draft.build_uuid), actor_id: LOCAL_PERSON_ACTOR_ID };
     const bound: Bound = { draft, owner, revoked: new AbortController(), over: new AbortController(), session_id, locale: null, watched: new Map() };
     this.#bound.set(draft.build_uuid, bound);
     // A runtime that keeps no task graph has nothing to hand out on: the creation assistant works alone there.
@@ -205,9 +215,14 @@ export class PluginStudioRounds implements StudioAgentPort {
       onward: (_round, start) => start(),
       tell: (of, part, news) => tellPart(homeDirectory, owner, of, part, news) }, bound.over.signal);
     agentHost.bindDispatches(owner, dispatches, bound.over.signal);
-    const withdraw = continuations.serve(owner, async request => await dispatches.carries(request.session_id) ? dispatches.goOn(request)
-      : goOn(agentHost, request, owner, this.#authority(bound, {})));
+    const withdraw = continuations.serve(owner, async request => mayGoOnAlone(request, PLUGIN_STUDIO_AGENT)
+      ?? (await dispatches.carries(request.session_id) ? dispatches.goOn(request) : goOn(agentHost, request, owner, this.#authority(bound, {}))));
     bound.over.signal.addEventListener("abort", withdraw, { once: true });
+    // Helpers that were still waiting for their turn when the Home closed come up again with the draft, each under the round that called it.
+    this.ports.recoverHelpers({ ...owner, signal: bound.over.signal, assertActive }, async session => {
+      const part = await dispatches.carries(session) ? dispatches.dispatches.scene.conversation(session) : undefined;
+      return this.#authority(bound, part ? this.#asMember(bound, part) : {});
+    });
     return bound;
   }
 
@@ -231,8 +246,8 @@ export class PluginStudioRounds implements StudioAgentPort {
       const scene = bound.dispatches.dispatches.scene;
       const look = async () => {
         if (!OVER.has(await scene.state(scene.conversation(part.id) ?? part)) || !bound.watched.has(part.id)) return;
-        off();
         await this.ports.memberOver({ build_uuid: bound.draft.build_uuid, conversation: part.id });
+        off();
         clearing.worked(part.id);
       };
       const looked = () => { void look().catch(error => { clearing.failed(part.id, error); }); };
@@ -278,11 +293,9 @@ export class PluginStudioRounds implements StudioAgentPort {
       resolveCharacter: snapshot, readCharacter: ref => snapshot(ref as CharacterChoiceRef),
       roleSkills: roundRoleSkills({ client: this.ports.homeActionClient(), plugin: { ...this.#context(call_id, locale), permissions: [SKILLS_READ_PERMISSION] }, named: [], consumer: "agent" }),
       actions: async (runtimeId, round = {}) => {
-        if (round.session && bound.session_id) {
-          const { member } = opened;
-          this.#speakers.set(round.session.session_id, { build_uuid: draft.build_uuid, session_id: bound.session_id, member: member ? { role_id: member.role.role_id, session_id: member.session_id } : null, words: opened.words ?? null });
-        }
-        return this.#actions(bound, (role ?? STUDIO_LEAD).actions, skills, this.#context(call_id, locale, runtimeId, round.session), round);
+        const { member } = opened, speaker = bound.session_id === null ? undefined
+          : { build_uuid: draft.build_uuid, session_id: bound.session_id, member: member ? { role_id: member.role.role_id, session_id: member.session_id } : null, words: opened.words ?? null };
+        return this.#actions(bound, speaker, (role ?? STUDIO_LEAD).actions, skills, this.#context(call_id, locale, runtimeId, round.session), round);
       },
     };
   }
@@ -296,7 +309,7 @@ export class PluginStudioRounds implements StudioAgentPort {
    * What a round may call: the Studio's actions its role names, each on this draft alone, and the development Skills the role works by. None
    * is asked about: they reach the draft, its build and its sandbox, and nothing else of the person's (S-studio-sandbox-contained).
    */
-  #actions(bound: Bound, named: readonly string[], skills: readonly SkillRef[], context: ActionCallContext, { validate, skillRound }: AgentRoundCalls): AgentActionClient {
+  #actions(bound: Bound, speaker: StudioSpeaker | undefined, named: readonly string[], skills: readonly SkillRef[], context: ActionCallContext, { validate, skillRound }: AgentRoundCalls): AgentActionClient {
     const client = this.ports.homeActionClient(), { build_uuid } = bound.draft, { done, materials_action } = PLUGIN_STUDIO_AGENT.conversation!;
     let auto_chars: number | undefined;
     const studio = (reference: ActionReference) => reference.provider_id === PLUGIN_STUDIO_PROVIDER_ID && named.includes(reference.capability_id);
@@ -337,7 +350,8 @@ export class PluginStudioRounds implements StudioAgentPort {
       direct: view => studio(viewed(view)),
       invoke: async (reference: ExactActionReference, input, signal) => {
         await permitted(reference, input);
-        const answer = await client.invoke(calling(reference, signal), own(reference) ? { ...reference, provider_id: PLUGIN_STUDIO_PROVIDER_ID } : reference, input);
+        const call = () => client.invoke(calling(reference, signal), own(reference) ? { ...reference, provider_id: PLUGIN_STUDIO_PROVIDER_ID } : reference, input);
+        const answer = await (speaker ? this.#speaking.run(speaker, call) : call());
         return lists(reference) ? { ...answer as object, skills: (answer as { skills: readonly { ref: SkillRef }[] }).skills.filter(({ ref }) => chapter(ref)) } : answer;
       },
     };

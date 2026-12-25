@@ -60,6 +60,14 @@ test("QA reads and uses the sandbox page, and its browser reaches neither the wo
     `new Promise(done => { const at = new WebSocket("${other.replace("http", "ws")}"); at.onopen = () => done("reached"); at.onerror = () => done("refused"); })`]) assert.equal(await shown.evaluate(how), "refused", how);
   assert.equal(reached, 0, "nothing left the browser");
 
+  // A part that is over takes its page with it while another draft's is still looked at.
+  const open = async () => ((await (await shown.session()).send("Target.getTargets")) as { targetInfos: { type: string }[] }).targetInfos.filter(({ type }) => type === "page").length, before = await open();
+  await browser.page("another").ensure();
+  assert.equal(await open(), before + 1);
+  await browser.closePage("another");
+  for (let i = 0; i < 100 && await open() > before; i++) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(await open(), before);
+
   // Its profile goes with it.
   const temporary = () => readdirSync(realpathSync(tmpdir())).filter(name => name.startsWith("molis-work-studio-qa-")).length, held = temporary();
   await qa.clear({ build_uuid: draft.build_uuid });

@@ -333,13 +333,13 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
   const browser = () => requirePort(ports.browser, () => studioErrors.sandbox_unavailable("Studio QA browser unavailable", { key: "common.error.unavailable" }));
   const agent = () => requirePort(ports.agent, () => studioErrors.agent_unavailable("Studio agent service unavailable", { key: "common.error.unavailable" }));
   /** The round of this draft the call is made in, if it is made in one. */
-  const speakerIn = (caller: ActionExecutionContext, buildId: string) => {
-    const speaker = ports.agent?.()?.speaker(caller.runtime_session_id);
+  const speakerIn = (buildId: string) => {
+    const speaker = ports.agent?.()?.speaker();
     return speaker?.build_uuid === buildId ? speaker : undefined;
   };
   /** The sandbox the caller works in: a member's own, or the draft's for everyone else. */
   const sandboxed = (caller: ActionExecutionContext, buildId: string): SandboxDraftRef => {
-    const item = drafts.get(buildId), conversation = speakerIn(caller, item.build_uuid)?.member?.session_id;
+    const item = drafts.get(buildId), conversation = speakerIn(item.build_uuid)?.member?.session_id;
     return { build_uuid: item.build_uuid, plugin_uuid: item.plugin_uuid, build: drafts.folders(item.build_uuid).build, locale: caller.locale ?? null, ...(conversation ? { conversation } : {}) };
   };
   const stateOf = (buildId: string) => qa.state(buildId, drafts.version(buildId));
@@ -349,7 +349,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
   });
   /** QA's own page of this draft on its latest build: the sandbox starts it when it does not run yet. */
   const qaPage = async (caller: ActionExecutionContext, buildId: string) => {
-    if (speakerIn(caller, buildId)?.member?.role_id !== PLUGIN_STUDIO_QA_ROLE_ID) throw studioErrors.qa_only("Only QA uses this browser", { key: "workbench.plugin-studio.error.qa-only" });
+    if (speakerIn(buildId)?.member?.role_id !== PLUGIN_STUDIO_QA_ROLE_ID) throw studioErrors.qa_only("Only QA uses this browser", { key: "workbench.plugin-studio.error.qa-only" });
     const own = sandboxed(caller, buildId), preview = await sandbox().preview(own, caller.signal);
     if (!preview.ok || !preview.preview_url || !preview.has_client) {
       throw studioErrors.qa_browser_page(preview.problems.map(({ text }) => text).join("\n") || "The draft has no page: src/client.ts is missing", { key: "workbench.plugin-studio.error.qa-browser-page" }, { problems: preview.problems });
@@ -383,7 +383,10 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       }
       guard.assertCurrent();
       await guard.beforeEffect();
-      return drafts.remove(input.build_uuid, guard);
+      const removed = await drafts.remove(input.build_uuid, guard);
+      // The person's own preview may have started meanwhile. No other can from here on: the draft is gone.
+      await ports.sandbox?.()?.clear(input.build_uuid).catch(() => undefined);
+      return removed;
     })),
     defineAction(pluginStudioActions.build, async (caller, input) => {
       caller.signal?.throwIfAborted();
@@ -411,13 +414,13 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       await caller.beforeEffect();
       return port.resume(workOn(item), sessionId, callOf(caller));
     })),
-    defineAction(pluginStudioActions.sessionMaterials, (_caller, input) => {
-      const speaker = agent().speaker(input.session.session_id);
+    defineAction(pluginStudioActions.sessionMaterials, () => {
+      const speaker = agent().speaker();
       if (!speaker) throw studioErrors.draft_missing("The session belongs to no draft", { key: "workbench.plugin-studio.error.draft-missing" });
       return { materials: roundMaterials(drafts.get(speaker.build_uuid), stateOf(speaker.build_uuid)) };
     }),
     defineAction(pluginStudioActions.requirementsSave, async (caller, input) => {
-      const { build_uuid } = drafts.get(input.build_uuid), speaker = speakerIn(caller, build_uuid);
+      const { build_uuid } = drafts.get(input.build_uuid), speaker = speakerIn(build_uuid);
       // The team never moves its own goal: a turn it went on with by itself, or a member's, leaves the list as it is.
       if (!speaker || speaker.member || speaker.words === null) {
         throw studioErrors.requirements_locked("The requirement list changes only in a turn that began with a message, by the creation assistant", { key: "workbench.plugin-studio.error.requirements-locked" });
@@ -429,7 +432,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     }),
     defineAction(pluginStudioActions.requirementsGet, (_caller, input) => stateOf(drafts.get(input.build_uuid).build_uuid)),
     defineAction(pluginStudioActions.qaRecord, async (caller, input) => {
-      const { build_uuid } = drafts.get(input.build_uuid), speaker = speakerIn(caller, build_uuid);
+      const { build_uuid } = drafts.get(input.build_uuid), speaker = speakerIn(build_uuid);
       if (speaker?.member?.role_id !== PLUGIN_STUDIO_QA_ROLE_ID) throw studioErrors.qa_only("Only QA records what QA found", { key: "workbench.plugin-studio.error.qa-only" });
       const { version, requirements } = stateOf(build_uuid), known = new Set(requirements.map(item => item.requirement_id));
       const unfounded = (reason: string) => studioErrors.qa_unfounded(reason, { key: "workbench.plugin-studio.error.qa-unfounded" }, { version });
@@ -457,8 +460,8 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       await caller.beforeEffect();
       return browser().download(caller.signal);
     }),
-    defineAction(pluginStudioActions.qaCheck, (_caller, input) => {
-      const speaker = agent().speaker(input.session.session_id);
+    defineAction(pluginStudioActions.qaCheck, () => {
+      const speaker = agent().speaker();
       return { status: speaker ? studioQaVerdict(stateOf(speaker.build_uuid)) : "continue" as const };
     }),
     defineAction(pluginStudioActions.sessionGet, async (_caller, input) => {

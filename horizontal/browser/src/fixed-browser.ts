@@ -46,7 +46,7 @@ export async function fetchFixedBrowser(root: string, release: FixedBrowserRelea
   const part = path.join(root, `.${randomUUID()}`), zip = `${part}.zip`;
   try {
     const response = await (options.fetch ?? fetch)(archive.url, { redirect: "error", ...(signal ? { signal } : {}) });
-    if (!response.ok || !response.body) throw browserErrors.fetch_failed(`The browser's publisher answered ${response.status}`, { key: "workbench.plugin-studio.error.qa-browser-download-failed" });
+    if (!response.ok || !response.body) throw browserErrors.fetch_failed(`The browser's publisher answered ${response.status}`, { key: "workbench.side-panel-browser.problem-download" });
     const hash = createHash("sha256");
     let read = 0;
     const measured = new Transform({ transform(chunk: Buffer, _encoding, done) {
@@ -67,13 +67,13 @@ export async function fetchFixedBrowser(root: string, release: FixedBrowserRelea
   }
 }
 
-const mismatch = () => browserErrors.fetch_failed("The downloaded browser is not the one its publisher published", { key: "workbench.plugin-studio.error.qa-browser-download-failed" });
+const mismatch = () => browserErrors.fetch_failed("The downloaded browser is not the one its publisher published", { key: "workbench.side-panel-browser.problem-download" });
 
 /** With the system's own unpacker: an app bundle holds links and program bits, which must come out as they were packed. */
 async function unpack(zip: string, into: string, platform: string, signal?: AbortSignal): Promise<void> {
   const [program, args] = platform === "darwin" ? ["/usr/bin/ditto", ["-x", "-k", zip, into]] as const
     : platform === "win32" ? [path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe"), ["-xf", zip, "-C", into]] as const
       : [resolveLocalExecutable("unzip", process.env.PATH ?? ""), ["-q", zip, "-d", into]] as const;
-  if (!program) throw browserErrors.fetch_failed("This computer has no unzip to unpack the browser with", { key: "workbench.plugin-studio.error.qa-browser-download-failed" });
+  if (!program) throw browserErrors.fetch_failed("This computer has no unzip to unpack the browser with", { key: "workbench.side-panel-browser.problem-download" });
   await promisify(execFile)(program, [...args], { env: hostChildEnvironment(process.env), shell: false, ...(signal ? { signal } : {}) });
 }

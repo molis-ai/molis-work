@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+import { AGENT_ROUNDS_ALONE } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { finishSteps } from "./fixtures/board-report.js";
 import { act, handTo, openStep, saidIn, studioWorld, type StudioBody, type StudioTurn } from "./fixtures/studio-world.js";
 
@@ -129,8 +131,29 @@ test("114-1 deleting a draft while its team works stops every member and leaves 
   for (const folder of [folders.draft, folders.build]) assert.equal(existsSync(folder), false);
   assert.deepEqual([...world.sandboxes.keys()], []);
   assert.equal(world.rounds.holdFolder(folders.draft), undefined);
-  assert.equal(world.rounds.speaker(part!.part_id), undefined);
   assert.equal(world.slots.reserved(part!.part_id), false, "its place is the next one's");
+});
+
+test("114-1 a team goes on by itself only so far, and not at all once the person stopped it", { timeout: 60_000 }, async t => {
+  const world = await studioWorld(t, { lead: [() => "Nothing to do yet."] });
+  const { build_uuid } = await world.draft("Endless"), { session_id } = await world.send(build_uuid, "Wait");
+  await world.until(async () => (await world.session(build_uuid)).latest_run?.ended_at);
+  const goOn = [...world.starters.values()][0]!, request = { runtime_id: "prologue", project_id: "personal", session_id, owner: { plugin_id: "", install_id: "" }, request_key: "k", wait_id: "w", taskboard_id: "b", node_id: "n" };
+  assert.deepEqual(await goOn({ ...request, rounds_alone: AGENT_ROUNDS_ALONE }), { refused: { code: "agent.auto_round_cap" } });
+  assert.deepEqual(await goOn({ ...request, rounds_alone: 0, stopped: true }), { refused: { code: "agent.stopped_by_person" } });
+  assert.equal(world.calls.length, 1, "no model call");
+});
+
+test("114-1 what a member asked is asked no more once the draft is deleted", { timeout: 60_000 }, async t => {
+  const world = await studioWorld(t, {
+    lead: [() => openStep("server"), () => handTo("backend", "Write it"), () => "Handed out."],
+    backend: [() => ({ name: "ask-user", input: { purpose: "person", why: "Which one?" } })],
+  });
+  const standing = () => withPersonNotices(world.home, false, ({ all }) => all.standing("system.platform", "part:").length), { build_uuid } = await world.draft("Asks");
+  await world.send(build_uuid, "Make it");
+  await world.until(() => standing() === 1);
+  await world.call("drafts.delete", { build_uuid });
+  assert.equal(standing(), 0);
 });
 
 test("114-1 each member works with the model and the rules the person chose for it, and the rest as the creation assistant does", { timeout: 90_000 }, async t => {

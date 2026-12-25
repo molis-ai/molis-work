@@ -16,7 +16,8 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, DispatchSlots }
 import { createPermissionService, memoryPermissionDatabase } from "@molis-ai/molis-work-service-permissions";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
-import { agentContinuationStarts } from "../../apps/local-host/dist/agent-continuation-starts.js";
+import { type AgentContinuationStarts, agentContinuationStarts } from "../../apps/local-host/dist/agent-continuation-starts.js";
+import { recoverPluginSubagents } from "../../apps/local-host/dist/plugin-subagent-recovery.js";
 import { HostAuthorization } from "../../apps/local-host/dist/project-host-authorization.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./cognia-model-response.js";
 import { simulatedPrincipal } from "./principals.js";
@@ -65,6 +66,7 @@ export async function studioWorld(t: TestContext, script: Partial<Record<string,
   const queue = new AgentReviewQueue({ permissions }), asked: string[] = [];
   queue.observeWaiting((request, waiting) => { if (waiting) asked.push(request.document.kind); });
   let limit = 3, limitChanged = () => {};
+  const starters = new Map<string, Parameters<AgentContinuationStarts["serve"]>[1]>();
   const sandboxes = new Map<string, string>(), cleared: string[] = [];
   const keyOf = ({ build_uuid, conversation }: StudioSandboxRef) => conversation ? `${build_uuid}/${conversation}` : build_uuid;
   const drafts = new StudioDrafts(home, partition);
@@ -88,7 +90,8 @@ export async function studioWorld(t: TestContext, script: Partial<Record<string,
     host.register(adapter);
     service = new ActionService();
     const made = rounds = new PluginStudioRounds({ homeDirectory: home, agentHost: host, ready: async () => {}, homeActionClient: () => service, lifecycle: () => running ? "running" : "closed",
-      continuations: agentContinuationStarts(host), hands: { slots: () => slots, limits: () => ({ materials: 3, followUps: 2 }) }, memberOver: ref => sandbox.reset(ref) });
+      continuations: { serve: (owner, starter) => { starters.set(owner.install_id, starter); return agentContinuationStarts(host).serve(owner, starter); } }, hands: { slots: () => slots, limits: () => ({ materials: 3, followUps: 2 }) }, memberOver: ref => sandbox.reset(ref),
+      recoverHelpers: (caller, authorize) => recoverPluginSubagents(caller, host, Promise.resolve(), () => ({ dispatchSlots: () => slots }) as never, authorize) });
     service.registerProvider(pluginStudioActionProvider(home, partition, { agent: () => made, sandbox: () => sandbox }));
     registerEmptySkillCatalog(service);
   };
@@ -99,7 +102,7 @@ export async function studioWorld(t: TestContext, script: Partial<Record<string,
   const call = <T>(capability_id: string, input: object, caller = person) => service.invoke(caller, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: `plugin_builder.${capability_id}` }, input) as Promise<T>;
   const session = (build_uuid: string) => adapter.readSession({ runtime_id: "prologue", session_id: drafts.session(build_uuid)! });
   return {
-    home, calls, failures, asked, sandboxes, cleared, drafts, permissions, call, person,
+    home, calls, starters, failures, asked, sandboxes, cleared, drafts, permissions, call, person,
     get adapter() { return adapter; }, get rounds() { return rounds; }, get service() { return service; }, get host() { return host; }, get slots() { return slots; },
     allow(count: number) { limit = count; limitChanged(); },
     async draft(title: string): Promise<StudioDraft> { const { draft } = await call<{ draft: StudioDraft }>("drafts.create", { title }); titles.set(draft.build_uuid, title); return draft; },

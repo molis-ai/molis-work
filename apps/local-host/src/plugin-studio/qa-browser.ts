@@ -33,9 +33,10 @@ class PreviewListener {
 
   #open() {
     return this.#listening ??= new Promise<{ server: http.Server; origin: string }>((resolve, reject) => {
-      const asset = createFrameAssets(), locale = this.locale();
+      const asset = createFrameAssets();
       const server = trackHostListener(http.createServer((request, response) => {
         const refuse = () => { response.writeHead(404, { "cache-control": "no-store" }); response.end(); };
+        const locale = this.locale();
         void runWithLocale(isWebLocale(locale) ? locale : "en", async () => {
           // A name that only resolves here is another site's (DNS rebinding), and a page elsewhere on this computer sends its own origin.
           if (request.headers.host !== new URL(origin).host || request.method === "POST" && request.headers.origin !== origin) return refuse();
@@ -101,15 +102,22 @@ export class StudioQaBrowser implements StudioQaBrowserPort {
 
   async clear(sandbox: StudioSandboxRef): Promise<void> {
     const key = keyOf(sandbox), gone = [...this.#shown].filter(([id]) => id === key || sandbox.conversation === undefined && id.startsWith(`${sandbox.build_uuid}/`));
-    for (const [id, shown] of gone) { this.#shown.delete(id); await shown.driver.close(); }
+    if (!gone.length) return;
+    for (const [id] of gone) this.#shown.delete(id);
+    const running = await this.#browser?.catch(() => undefined);
+    await Promise.all(gone.map(async ([id, shown]) => {
+      await shown.driver.close().catch(error => hostLog.warn("plugin-studio", "qa_page_close_failed", error));
+      await running?.host.closePage(id);
+    }));
     // The process goes with its last page: it holds a profile and memory for nobody.
-    if (gone.length && !this.#shown.size) await this.#stop();
+    if (!this.#shown.size) await this.#stop();
   }
 
   async close(): Promise<void> {
     this.#closed = true;
-    for (const shown of this.#shown.values()) await shown.driver.close();
+    const shown = [...this.#shown.values()];
     this.#shown.clear();
+    await Promise.allSettled(shown.map(({ driver }) => driver.close()));
     await this.#stop();
     await this.#preview.close();
   }
@@ -146,6 +154,8 @@ export class StudioQaBrowser implements StudioQaBrowserPort {
       const result = await page.navigate(url);
       if (result?.problem) throw unavailable(`The preview did not load (${result.problem.detail})`);
       await this.#drawn(page, signal);
+      // Its part ended while the page opened: nobody would close this one.
+      if (this.#shown.get(key) !== shown) { await page.close(); throw unavailable("The page was closed"); }
       shown.address = url;
       return shown;
     } catch (error) {

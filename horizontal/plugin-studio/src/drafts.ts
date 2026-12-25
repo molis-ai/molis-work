@@ -211,12 +211,6 @@ export class StudioDrafts {
     return { bundle: { payload: { manifest, files } }, build_ok: report.ok };
   }
 
-  /** The draft whose conversation this is. */
-  ofSession(sessionId: string): StudioDraft | undefined {
-    const found = this.db(db => db.reader.prepare(`SELECT ${COLUMNS} FROM plugin_studio_drafts WHERE build_uuid = (SELECT build_uuid FROM plugin_studio_sessions WHERE session_id = ?)`).get(sessionId));
-    return found ? row(found) : undefined;
-  }
-
   /** The latest build that worked, by its content: what the sandbox runs and what QA's findings are about. */
   version(buildUuid: string): string | null {
     const report = parseJson<Partial<StudioBuildResult> | null>(readFileOrNull(join(this.folders(buildUuid).build, "build-result.json")), null);

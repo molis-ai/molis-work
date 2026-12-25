@@ -69,8 +69,8 @@ export function endPartsOfTurnedOff(home: string, host: AgentHost, takers: Dispa
 
 /** A successfully started installation may reclaim only its own unopened SDK children.
  * Neither a page read nor an activation starts the model runtime. Reopen authority at admission. */
-export function recoverPluginSubagents(caller: HostPluginCaller, host: AgentHost, started: Promise<void>,
-  store: SharedAssistantStore, authorize: () => Promise<AgentStartAuthority>) {
+export function recoverPluginSubagents(caller: Pick<HostPluginCaller, "project_id" | "plugin_id" | "install_id" | "actor_id" | "signal" | "assertActive">, host: AgentHost, started: Promise<void>,
+  store: SharedAssistantStore, authorize: (session_id: string) => Promise<AgentStartAuthority>) {
   const { project_id, plugin_id, install_id, actor_id, signal } = caller;
   if (!project_id) return;
   void started.then(async () => {
@@ -97,7 +97,7 @@ export function recoverPluginSubagents(caller: HostPluginCaller, host: AgentHost
         if (owner.actor_id !== actor_id || owner.project_id !== project_id || owner.install_id !== install_id || owner.plugin_id !== plugin_id
           || session.checkpoint_busy || session.recovery || !session.runs.some(run => run.run_id === parent_run.run_id))
           throw new Error("Original session cannot resume");
-        const parent = await adapter.read(parent_run), authority = await authorize();
+        const parent = await adapter.read(parent_run), authority = await authorize(parent_run.session_id);
         const execution = sessionSubagentExecution(host, authority, session, parent);
         const slot = await execution.childSlot?.(child_run.session_id);
         if (!slot || slot.reservation !== reservation || await port.admission?.(parent_run, child_run) !== reservation)

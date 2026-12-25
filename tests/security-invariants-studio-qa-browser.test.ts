@@ -65,7 +65,7 @@ test("S-studio-qa-browser: the preview listener serves the sandbox's signed addr
   await sandbox.reset({ build_uuid: draft.build_uuid, conversation: "qa" });
   assert.equal((await get(origin + preview.preview_url!)).status, 404, "the address goes with the sandbox");
   await qa.close();
-  await assert.rejects(get(origin + "/assets/molis-work-plugin-frame.js"), { code: "ECONNREFUSED" });
+  await assert.rejects(get(origin + "/assets/molis-work-plugin-frame.js"), ({ code }: { code?: string }) => code === "ECONNREFUSED" || code === "ECONNRESET", "nothing answers there any more");
 });
 
 test("S-studio-qa-browser: only QA looks and acts, only on its own draft, and only the person may download a browser", { timeout: 60_000 }, async t => {
@@ -78,9 +78,9 @@ test("S-studio-qa-browser: only QA looks and acts, only on its own draft, and on
   draft = (await world.draft("Mine")).build_uuid; other = (await world.draft("Theirs")).build_uuid;
   await world.send(draft, "Make it");
   await world.until(() => told.length === 3, 30_000);
-  assert.match(told[0]!, /actions\.|not (?:found|available)/iu);
+  assert.match(told[0]!, /actions\.missing/u);
   assert.match(told[1]!, /draft_missing/u);
-  assert.match(told[2]!, /actions\.|not (?:found|available)/iu);
+  assert.match(told[2]!, /actions\.missing/u);
   for (const audience of ["agent", "workflow", "mcp"] as const) await assert.rejects(world.call("qa.browser.download", {}, { ...world.person, audience, principal: { kind: "system" } }), { code: "actions.forbidden" }, audience);
 });
 

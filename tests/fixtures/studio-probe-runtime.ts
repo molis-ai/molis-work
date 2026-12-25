@@ -61,5 +61,5 @@ export function registerEmptySkillCatalog(service: ActionService): void {
 export function studioProbeRounds(home: string, agentHost: AgentHost, service: PluginStudioAgentPorts["homeActionClient"]): PluginStudioRounds {
   const alone = (): DispatchSlots => { throw new Error("nothing is handed out here"); };
   return new PluginStudioRounds({ homeDirectory: home, agentHost, ready: async () => {}, homeActionClient: service, lifecycle: () => "running", continuations: { serve: () => () => {} },
-    hands: { slots: alone, limits: () => ({ materials: 0, followUps: 0 }) }, memberOver: async () => {} });
+    hands: { slots: alone, limits: () => ({ materials: 0, followUps: 0 }) }, recoverHelpers: () => {}, memberOver: async () => {} });
 }

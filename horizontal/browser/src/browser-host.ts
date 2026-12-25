@@ -72,6 +72,13 @@ export class BrowserHost {
 
   existingPage(projectId: string): BrowserPage | undefined { return this.pages.get(projectId); }
 
+  /** Closes a page nobody needs any more. The browser goes on for the others; asked for again, it is a new page. */
+  async closePage(projectId: string): Promise<void> {
+    const page = this.pages.get(projectId);
+    this.pages.delete(projectId);
+    await page?.close();
+  }
+
   get engineName(): string | null { return this.engine; }
   get hostProblem(): BrowserPageProblem | null { return this.problem; }
   get uploadsRoot(): string { return this.uploadDir; }

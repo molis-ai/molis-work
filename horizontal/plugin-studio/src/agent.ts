@@ -62,8 +62,8 @@ export interface StudioAgentPort {
   resume(draft: StudioDraftWork, session_id: string, call: StudioCall): Promise<{ session_id: string; run_id: string | null }>;
   read(sessionId: string): Promise<AgentSessionView>;
   control(run: { session_id: string; run_id: string }, control: AgentRunControl, call?: Pick<StudioCall, "beforeEffect" | "signal">): Promise<void>;
-  /** Who is calling, for a call made in a round of a draft: the Host's own record of the round, never the caller's word. */
-  speaker(runtimeSessionId: string | undefined): StudioSpeaker | undefined;
+  /** Which round the action that runs now was called in: the Host's own record of the call, never a session the caller names. */
+  speaker(): StudioSpeaker | undefined;
   /** What the draft's conversation works towards, until the check of `team.ts` says it is reached. */
   setGoal(sessionId: string, description: string): Promise<void>;
   /** Ends a draft's work for good: what it may do goes first, then its rounds and its members' stop and their conversations are put away. */

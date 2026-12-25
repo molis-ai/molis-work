@@ -20,6 +20,7 @@ import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { memoryRuntime, recordMemoryUsage, registerMemoryHost } from "./memory/memory-host.js";
 import { preflightMemoryHome, prepareMemoryHome } from "./memory/memory-plugin-scene.js";
 import { agentContinuationStarts } from "./agent-continuation-starts.js";
+import { recoverPluginSubagents } from "./plugin-subagent-recovery.js";
 import { pluginStudioQaBrowserFor } from "./plugin-studio/qa-browser.js";
 import { PluginStudioRounds, registerPluginStudioRounds } from "./plugin-studio/rounds.js";
 import { pluginStudioSandboxFor } from "./plugin-studio/sandbox.js";
@@ -213,6 +214,7 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
     const unregisterStudio = registerPluginStudioRounds(localHost, new PluginStudioRounds({ homeDirectory: storageHome, agentHost: service.agentHost,
       ready: () => service.ready, homeActionClient: () => localHost.homeActionClient(), lifecycle: () => localHost.lifecycle(), continuations: agentContinuationStarts(service.agentHost),
       hands: { slots: () => handedOut().dispatchSlots(LOCAL_PERSON_ACTOR_ID), limits: () => { const { materialsPerSend, followUps } = handedOut().preferences.budgets(LOCAL_PERSON_ACTOR_ID); return { materials: materialsPerSend, followUps }; } },
+      recoverHelpers: (caller, authorize) => recoverPluginSubagents(caller, service.agentHost, Promise.resolve(), localHost.assistantStore!, authorize),
       memberOver: async sandbox => { await pluginStudioQaBrowserFor(storageHome).clear(sandbox); await studioSandbox.reset(sandbox); } }));
     const unbind = bindPrologueInference(storageHome, service.inference);
     const unbindHistory = bindSavedHistory(storageHome, service.savedHistory);

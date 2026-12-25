@@ -2,11 +2,39 @@ use crate::error::{ApiResult, Failure};
 use crate::validation::string;
 use serde_json::{Value, json};
 use wasm_bindgen::JsValue;
-use worker::{Bucket, D1Database, Env};
+use worker::{Bucket, D1Database, D1Result, Env};
 
 /// The parent head `p` belongs to a collection the Host declared with `cascade_children`
 /// in this space's policy. Never inferred from a package or collection name.
 const CASCADE_PARENT: &str = "EXISTS(SELECT 1 FROM sync_policy pol,json_each(pol.cascades) n WHERE pol.space=p.space AND n.value=p.namespace)";
+
+// Cloudflare allows 1,000 D1 queries and other subrequests in one run of a paid Worker. Counting every statement:
+// a pass is 9 (`prune` 4, `enqueue` 5), a queued generation 7 at most (two notes, list, delete, three to close it),
+// and the rest (schema, rate windows, the orphan scan) stays under 60.
+const RUN_BUDGET: usize = 1_000;
+const PASS_COST: usize = 9;
+const ROUND: usize = 20;
+const ROUND_COST: usize = 1 + 7 * ROUND;
+const SCHEDULED_ROUNDS: usize = 4;
+const SCHEDULED_PASSES: usize = (RUN_BUDGET - 60 - SCHEDULED_ROUNDS * ROUND_COST) / PASS_COST;
+
+/// Runs `step` until it answers that nothing is left, `limit` times at most.
+async fn repeat(limit: usize, mut step: impl AsyncFnMut() -> ApiResult<bool>) -> ApiResult<()> {
+    for _ in 0..limit {
+        if !step().await? {
+            break;
+        }
+    }
+    Ok(())
+}
+
+fn changes(results: &[D1Result]) -> ApiResult<usize> {
+    let mut total = 0;
+    for result in results {
+        total += result.meta()?.and_then(|meta| meta.changes).unwrap_or(0);
+    }
+    Ok(total)
+}
 
 /** Claim first: restoring a deleted head and purging it compete on the same D1 row. */
 pub(crate) async fn claim(
@@ -40,7 +68,7 @@ async fn cascade_expired_projects(
     db: &D1Database,
     scope: Option<&str>,
     team: Option<&super::Team>,
-) -> ApiResult<()> {
+) -> ApiResult<usize> {
     let scope = scope.map_or(JsValue::NULL, JsValue::from_str);
     let args = [scope.clone(), scope];
     let mark_children = format!(
@@ -82,7 +110,7 @@ async fn cascade_expired_projects(
           ON e.space=cascaded.space AND e.namespace=cascaded.namespace AND e.key=cascaded.key
       )"
     );
-    crate::team_access::batch(
+    let results = crate::team_access::batch(
         db,
         team,
         vec![
@@ -91,14 +119,18 @@ async fn cascade_expired_projects(
         ],
     )
     .await?;
-    Ok(())
+    changes(&results)
 }
 // Each pass admits a bounded number of keys. Claim and prune in one D1 batch so a racing
 // restore either commits first or sees a purged tombstone, never a partially pruned history.
-async fn prune(db: &D1Database, scope: Option<&str>, team: Option<&super::Team>) -> ApiResult<()> {
+async fn prune(
+    db: &D1Database,
+    scope: Option<&str>,
+    team: Option<&super::Team>,
+) -> ApiResult<usize> {
     let scope_val = scope.map_or(JsValue::NULL, JsValue::from_str);
     let args = [scope_val.clone(), scope_val];
-    crate::team_access::batch(db,team,vec![
+    let results = crate::team_access::batch(db,team,vec![
         db.prepare("UPDATE sync_heads SET purged_at=unixepoch()*1000 WHERE (space,namespace,key) IN (
             SELECT space,namespace,key FROM sync_heads INDEXED BY sync_heads_expiry
             WHERE deleted_at<=unixepoch()*1000-2592000000 AND purged_at IS NULL
@@ -115,18 +147,17 @@ async fn prune(db: &D1Database, scope: Option<&str>, team: Option<&super::Team>)
               ON e.space=pending.space AND e.namespace=pending.namespace AND e.key=pending.key AND e.revision<>pending.revision
         )").bind(&args)?,
     ]).await?;
-    cascade_expired_projects(db, scope, team).await?;
-    Ok(())
+    Ok(changes(&results)? + cascade_expired_projects(db, scope, team).await?)
 }
 async fn enqueue(
     db: &D1Database,
     scope: Option<&str>,
     team: Option<&super::Team>,
-) -> ApiResult<()> {
+) -> ApiResult<usize> {
     // Replaced long-lived owner graphs remain protected for 30 days from replacement, while
     // intermediate continuous edits expire after their 24-hour retention window.
     // Pinned conflict branches and deleted heads keep their complete retained body for 30 days.
-    crate::team_access::batch(db,team,vec![db.prepare("DELETE FROM sync_events WHERE revision IN (
+    let expired = crate::team_access::batch(db,team,vec![db.prepare("DELETE FROM sync_events WHERE revision IN (
         SELECT r.revision FROM sync_version_retention r INDEXED BY sync_version_retention_deadline
         CROSS JOIN sync_events e ON e.revision=r.revision
         CROSS JOIN sync_heads h ON h.space=r.space AND h.namespace=r.namespace AND h.key=r.key
@@ -141,7 +172,7 @@ async fn enqueue(
     // Enqueue new and interrupted claims together without a D1 round-trip per generation.
     let scope = scope.map_or(JsValue::NULL, JsValue::from_str);
     let args = [scope.clone(), scope];
-    crate::team_access::batch(db,team,vec![
+    let queued = crate::team_access::batch(db,team,vec![
         db.prepare("DELETE FROM sync_receipts WHERE rowid IN (
             SELECT rowid FROM sync_receipts WHERE expires_at<=unixepoch()*1000 AND (? IS NULL OR space=?)
             ORDER BY expires_at LIMIT 20)").bind(&args)?,
@@ -158,11 +189,17 @@ async fn enqueue(
               AND NOT EXISTS(SELECT 1 FROM sync_gc_jobs j WHERE j.space=b.space AND j.digest=b.digest AND j.generation=b.generation)
             ORDER BY b.created_at LIMIT 20").bind(&args)?,
     ]).await?;
-    Ok(())
+    Ok(changes(&expired)? + changes(&queued)?)
 }
-async fn collect(db: &D1Database, bucket: &Bucket, scope: Option<&str>) -> ApiResult<usize> {
-    let jobs=db.prepare("SELECT space,digest,generation FROM sync_gc_jobs WHERE state='pending' AND (? IS NULL OR space=?) ORDER BY attempts,space,digest LIMIT 20")
-        .bind(&[scope.map_or(JsValue::NULL,JsValue::from_str),scope.map_or(JsValue::NULL,JsValue::from_str)])?.all().await?.results::<Value>()?;
+/// Deletes one round of queued generations. Answers how many it took on and how many are gone.
+async fn collect(
+    db: &D1Database,
+    bucket: &Bucket,
+    scope: Option<&str>,
+) -> ApiResult<(usize, usize)> {
+    let jobs=db.prepare("SELECT space,digest,generation FROM sync_gc_jobs WHERE state='pending' AND (? IS NULL OR space=?) ORDER BY attempts,space,digest LIMIT ?")
+        .bind(&[scope.map_or(JsValue::NULL,JsValue::from_str),scope.map_or(JsValue::NULL,JsValue::from_str),JsValue::from_f64(ROUND as f64)])?.all().await?.results::<Value>()?;
+    let taken = jobs.len();
     let mut completed = 0;
     for job in jobs {
         let (space, digest, generation) = (
@@ -183,7 +220,7 @@ async fn collect(db: &D1Database, bucket: &Bucket, scope: Option<&str>) -> ApiRe
             db.prepare("UPDATE sync_gc_jobs SET last_error='SYNC_GC_FAILED' WHERE space=? AND digest=? AND generation=?").bind(&args)?.run().await?;
         }
     }
-    Ok(completed)
+    Ok((taken, completed))
 }
 async fn collect_generation(
     db: &D1Database,
@@ -230,12 +267,26 @@ pub(crate) async fn sweep(
         .run()
         .await?;
     let bucket = env.bucket("FILES")?;
-    prune(&db, scope, team).await?;
-    enqueue(&db, scope, team).await?;
+    // A space's own request makes one pass. The hourly run serves every space at once, so it goes on until nothing is due.
+    let (passes, rounds) = if scope.is_none() {
+        (SCHEDULED_PASSES, SCHEDULED_ROUNDS)
+    } else {
+        (1, 1)
+    };
+    repeat(passes, async || {
+        Ok(prune(&db, scope, team).await? + enqueue(&db, scope, team).await? > 0)
+    })
+    .await?;
     if scope.is_none() {
         scan_orphans(&db, &bucket).await?;
     }
-    let collected = collect(&db, &bucket, scope).await?;
+    let mut collected = 0;
+    repeat(rounds, async || {
+        let (taken, completed) = collect(&db, &bucket, scope).await?;
+        collected += completed;
+        Ok(taken == ROUND)
+    })
+    .await?;
     Ok(json!({"collected":collected}))
 }
 async fn scan_orphans(db: &D1Database, bucket: &Bucket) -> ApiResult<()> {
@@ -291,4 +342,33 @@ pub(crate) async fn admit_maintenance(db: &D1Database, bucket: &str) -> ApiResul
         return Err(Failure(429, "SYNC_RATE_LIMITED"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures_util::FutureExt;
+
+    #[test]
+    fn a_scheduled_run_goes_on_until_nothing_is_due_or_its_budget_ends() {
+        let run = |limit, due: usize| {
+            let mut left = due;
+            let mut passes = 0;
+            repeat(limit, async || {
+                let changed = left > 0;
+                left = left.saturating_sub(ROUND);
+                passes += 1;
+                Ok(changed)
+            })
+            .now_or_never()
+            .unwrap()
+            .unwrap();
+            (left, passes)
+        };
+        assert_eq!(run(SCHEDULED_PASSES, 0), (0, 1));
+        assert_eq!(run(SCHEDULED_PASSES, 410), (0, 22));
+        assert_eq!(run(1, 410), (390, 1));
+        assert_eq!(run(SCHEDULED_PASSES, usize::MAX).1, SCHEDULED_PASSES);
+        const { assert!(SCHEDULED_PASSES >= 40) };
+    }
 }

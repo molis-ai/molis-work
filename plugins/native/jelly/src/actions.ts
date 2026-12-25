@@ -3,7 +3,7 @@ import { ActionError, bindActionHandler, bindWorkflowContentHandlers, defineSear
 import { pageSize, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { arraySchema as array, bindDirectoryListHandler, canonicalJsonText, compareCodeUnits, createActionDefinition, liveMarks, mergeLine, mergeLines, nullableSchema as nullable, objectSchema as object, pageCaller, pageCursor, recurrenceRuleSchema as rule, subjectContextPage, workflowListCursor, type ActionShape, type InferActionInput, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
-import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { safeExternalHref, t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assertJellyDateRange, changeJellySeries, isJellyFailure, JELLY_UNCATEGORIZED_ID, jellyAddDays, jellyAssert, jellyDaysBetween, jellyErrors, pickOccurrence } from "./calendar.js";
 import { JELLY_PLUGIN_ID, type JellyCategory, type JellyItem, type JellyNote, type JellyOccurrence, type JellyRestoreReceipt, type JellyRestoreRows, type JellySeries } from "./contract.js";
 import type { JellyRowKind, JellyRows, JellyStore, JellyStores } from "./store.js";
@@ -121,7 +121,7 @@ export function createJellySearchHandlers(withStore: <T>(run: (store: JellyStore
 }
 
 /** Jelly as a place content can be handed to: it arrives as a note (灵光's 「转成 Jelly 笔记」, a workflow step). */
-const station = defineWorkflowContentActions({ id: "jelly", title: "Jelly 随手记", icon: "note", subject_kind: JELLY_NOTE_SUBJECT_KIND,
+const station = defineWorkflowContentActions({ id: "jelly", title: "Jelly 随手记", title_text: { key: "jelly.content.caption" }, icon: "note", subject_kind: JELLY_NOTE_SUBJECT_KIND,
   read_permissions: ["jelly:read"], write_permissions: ["jelly:read", "jelly:write"] });
 export const jellyContentActions = { ...station, receive: { ...station.receive, action: { ...station.receive.action, invalidates: [] } } };
 
@@ -146,7 +146,8 @@ export function createJellyContentHandlers(stores: JellyStores, ui: JellyRefresh
       const existing = store.get("note", noteId);
       if (existing) return { note: existing, created: false };
       const now = new Date().toISOString();
-      const sourceLine = url ? (tryUiText("jelly.content.source-url", { value: url }) ?? `来源：${url}`) : "";
+      // Only an address a person can open: the platform's own marks which object it came from, for a station that keeps one record per source.
+      const sourceLine = safeExternalHref(url) ? (tryUiText("jelly.content.source-url", { value: url! }) ?? `来源：${url}`) : "";
       const fromLine = source ? (tryUiText("jelly.content.from-source", { value: source }) ?? `来自：${source}`) : "";
       const bodyText = [body, sourceLine, fromLine].filter(part => part?.trim()).join("\n\n");
       const note = store.insert("note", { id: noteId, title: noteTitle, body: bodyText, day: null, revision: 1, created_at: now, updated_at: now, other_title: null, body_marks: [] });

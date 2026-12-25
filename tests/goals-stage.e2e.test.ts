@@ -420,6 +420,12 @@ test("long titles on a Goal keep the original progress link and the fixed versio
   const pages = await pluginFrameBrowser(t, b, plugin_id);
   await pages.waitFor("document.querySelector('[data-pages-editor] .ProseMirror')?.textContent === '已确认的范围'", 15_000);
   await open();
+  // A note left half-written: what the person does to the inputs meanwhile must not take it away.
+  await goals.click("[data-record-menu] > summary");
+  await goals.click("[data-event-form-open=note]");
+  await goals.waitFor("document.activeElement?.name === 'note'");
+  await goals.frameCommand("Input.insertText", { text: "还没写完的一段" });
+  await goals.click("[data-event-form=note] [data-event-back]");
   await goals.click("[data-goal-materials-entry]");
   const link = "[data-event-reader-root] [data-placement-input-fixed] a";
   await goals.waitFor(`document.querySelector('${link}')?.checkVisibility()`);
@@ -433,6 +439,7 @@ test("long titles on a Goal keep the original progress link and the fixed versio
   await closedRow("输入2 份");
   assert.ok(before > 0 && Math.abs(await place() - before) < 80, "the list stays where the person pressed");
   await goals.waitFor(`!document.querySelector('[data-placement-input-accept]') && document.querySelector('${link}')?.checkVisibility()`);
+  assert.equal(await goals.evaluate("document.querySelector('[data-event-form=note] [name=note]').value"), "还没写完的一段");
   await goals.click(link);
   const detail = "document.querySelector('[data-artifact-detail] [data-artifact-id]')";
   await b.waitFor(`document.body.dataset.desktopSurface === 'artifacts' && ${detail}?.checkVisibility() && ${detail}.querySelector('h1')`, 15_000);

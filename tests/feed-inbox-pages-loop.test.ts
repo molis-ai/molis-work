@@ -18,7 +18,7 @@ import { inboxActions } from "@molis-ai/molis-work-plugin-inbox";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
 import type { PagesGenerationRecord } from "@molis-ai/molis-work-plugin-pages/contract";
-import { hostCompleteText } from "@molis-ai/molis-work-service-models";
+import { hostCompleteText } from "@molis-ai/molis-work-service-models/testing";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { workbench as inboxWorkbench } from "@molis-ai/molis-work-plugin-inbox/registration";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";

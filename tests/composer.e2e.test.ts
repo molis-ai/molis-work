@@ -247,7 +247,7 @@ test("a source list that arrives while a row of ＋ is pressed waits for the pre
   await c.page.wait("document.querySelector('[data-composer-source]') && typeof globalThis.sourcesArrive === 'function'");
   const at = await c.page.evaluate<{ x: number; y: number }>("(() => { const row = document.querySelector('[data-composer-source]').getBoundingClientRect(); return { x: row.x + row.width / 2, y: row.y + row.height / 2 }; })()");
   const opened = async () => {
-    await c.page.wait("document.querySelector('[data-composer-query]')", 5_000);
+    await c.page.wait("document.querySelector('[data-composer-query]')");
     assert.doesNotMatch(await c.page.evaluate<string>("document.querySelector('[data-composer-query]').closest('[data-compose-menu]').textContent"), /新来源/);
   };
   const arrive = "globalThis.sourcesArrive(); await new Promise(resolve => setTimeout(resolve, 100));";

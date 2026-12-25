@@ -16,7 +16,7 @@ import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/p
 import { blueprintProvider, type AdoptionAccess, type ContentOwner } from "@molis-ai/molis-work-service-blueprints";
 import { workflowsActions } from "@molis-ai/molis-work-plugin-workflows";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { hostWithProject, states } from "./fixtures/scene-adoption.js";
+import { adopt, hostWithProject, role, states } from "./fixtures/scene-adoption.js";
 
 // 118-4: a project read as a setup, kept by the person, and started from again through a real Host.
 
@@ -91,6 +91,16 @@ test("118-4 a project is read as it stands, saved under a name, and another proj
   assert.deepEqual(new Set(Object.values(states(undone.undo.steps as never))), new Set(["restored", "detached"]), JSON.stringify(undone.undo.steps));
   assert.deepEqual([(await second.inside.invoke(characterRoleActions.list, {})).members.length, await skills(second.inside) === "off"], [0, false]);
   assert.equal((await first.inside.invoke(characterRoleActions.list, {})).members.length, 1, "the other project keeps its own");
+});
+
+test("118-4 a role the person turned off in the project is said to be off: neither claimed as in use nor made a second time", { timeout: 120_000 }, async t => {
+  const { user, web, project } = await hostWithProject(t), blueprint: Blueprint = { title: { literal: "带编辑" }, parts: [{ part_id: "editor", required: false, layer: "project", proposal: role() }], steps: [] };
+  assert.deepEqual((await adopt(user, blueprint, "one")).decisions, { editor: "create" });
+  const roles = async () => (await user.invoke(characterRoleActions.list, {})).members.map(one => [one.role.current.member_id, one.role.state] as const), [[member_id]] = await roles() as [readonly [string, string]];
+  await web.post(`/projects/${project.project_id}/api/platform/characters/members/${member_id}/state`, { state: "disabled" });
+  const again = await adopt(user, blueprint, "two");
+  assert.deepEqual([again.decisions, states(again.applied.steps)], [{ editor: "owner_disabled" }, { editor: "owner_disabled" }]);
+  assert.deepEqual(await roles(), [[member_id, "disabled"]]);
 });
 
 test("118-4 a plugin from outside brings its own project setting along, also where the very press that opens it sets it up", { timeout: 120_000 }, async t => {

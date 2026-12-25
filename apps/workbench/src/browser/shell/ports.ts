@@ -77,6 +77,8 @@ export interface SearchHost extends PageHost {
   openPluginRecord?(plugin: string, id: string): void;
   openPlugin?(plugin: string, view?: string): void;
   askAssistant?(words: string): void;
+  /** Makes a project with the words that found nothing (the project list). */
+  createProject?(name: string): void;
   showToast?: ShowToast;
   setMobileView(view: string): void;
   noteSearchActivity(delay?: number): void;

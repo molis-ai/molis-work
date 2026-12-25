@@ -44,17 +44,20 @@ type Popover = [HTMLElement | null, (open: boolean) => void, ...(HTMLElement | n
 
 function buildReceiverAndControls(opts: Options, leaveDiscussion: () => void, startNew: () => void, openConversation: () => boolean) {
   const { display, session, targeting, heading, switchTo, input, readText, getWork, scopeLabel, choices, openSendTo, materials, setPanel, setWorks, island, paintAim, info } = opts;
+  /** On the project list, once something is written for a new conversation: the space it is about. */
+  const spaceNow = () => !input.value.trim() && !opts.editorState.sending ? null : opts.host.spaces?.().find(one => one.current) ?? null;
   const receiverNow = () => {
     const work = getWork();
-    const open = globalThis.molisBarReceivers?.front() || session.project ? openSendTo : openConversation;
+    const open = globalThis.molisBarReceivers?.front() || session.project || opts.host.spaces ? openSendTo : openConversation;
     if (display.discussionMode) {
       return { open, icon: "message" as const, label: globalThis.molisWorkDiscussion?.address() ?? readText("workbench.discussion.main-title"), reset: () => { leaveDiscussion(); input.focus(); }, resetLabel: readText("workbench.assistant-dock.ask-assistant-instead") };
     }
     const place = session.project && targeting.nextScope !== "project" ? readText("workbench.assistant-island.personal") + " · " : "";
     const about = heading.eventOf();
     if (about && !work?.reply_target) return { open, icon: "sparkles" as const, label: about.title, reset: () => { void switchTo(null); input.focus(); }, resetLabel: readText("workbench.assistant-dock.start-new-work-instead") };
-    if (!work && !place && !globalThis.molisBarReceivers?.front() && targeting.nextExec === "assistant" && !targeting.nextChar) return null;
-    if (!work) return { open, icon: "sparkles" as const, label: place + (targeting.nextExec !== "assistant" ? choices.executorOffer(targeting.nextExec)?.title || choices.executorIssue() : targeting.nextChar ? targeting.nextChar.title : readText("workbench.common.assistant")) };
+    const space = work ? null : spaceNow();
+    if (!work && !place && !globalThis.molisBarReceivers?.front() && targeting.nextExec === "assistant" && !targeting.nextChar) return space && { open: openSendTo, icon: "folder" as const, label: space.label };
+    if (!work) return { open, icon: "sparkles" as const, label: (space ? space.label + " · " : "") + place + (targeting.nextExec !== "assistant" ? choices.executorOffer(targeting.nextExec)?.title || choices.executorIssue() : targeting.nextChar ? targeting.nextChar.title : readText("workbench.common.assistant")) };
     const where = work.scope?.project_id !== session.project?.id ? scopeLabel(work.scope, work.scope_title) : "";
     const to = work.executor.kind === "plugin" ? work.executor.title : choices.chosenCharacter()?.title || (globalThis.molisBarReceivers?.front() ? readText("workbench.common.assistant") : "");
     const destination = work.reply_target ? readText("workbench.assistant-composer.original-comment-title", { title: work.reply_target.title }) : where;
@@ -64,7 +67,7 @@ function buildReceiverAndControls(opts: Options, leaveDiscussion: () => void, st
   const controlsNow = (): ComposerControl[] => {
     // The picker is part of the discussion's place on the right, which the list of projects does not have.
     if (display.discussionMode) return !document.querySelector("[data-discussion-object-dialog]") ? [] : [{ kind: "button", id: "object", icon: "package", label: readText("workbench.discussion.add-object"), run: () => void globalThis.molisWorkDiscussion?.addObject() }];
-    const work = getWork(), list: ComposerControl[] = [], needsTo = Boolean(session.project) && !receiverNow();
+    const work = getWork(), list: ComposerControl[] = [], needsTo = (Boolean(session.project) || Boolean(opts.host.spaces)) && !receiverNow();
     const page = materials.pageToAdd();
     if (page) list.push({ kind: "button", id: "page:" + page.key, icon: "file", label: readText("workbench.assistant-composer.quote-page"), title: page.title, disabled: page.disabled, run: () => { page.add(); input.focus(); } });
     list.push({ kind: "button", id: "conversations", icon: "message", label: readText("workbench.assistant-composer.switch-conversation"), run: () => { setPanel(true); setWorks(true, "add"); } });
@@ -274,6 +277,8 @@ export function createComposer(options: Options) {
   /** False when nothing took them. */
   const addFiles = (chosen: File[]): boolean => { toAssistant(); if (island.dataset.receiver === "discussion") return false; if (editorState.boundPage) { host.showToast?.(readText("workbench.side-panel-browser.files-were-not-given-page"), true); return false; } composer?.attach(chosen); return !!composer; };
   globalThis.molisBarReceiverChanged = syncComposer; session.signal.addEventListener("abort", () => { if (globalThis.molisBarReceiverChanged === syncComposer) globalThis.molisBarReceiverChanged = undefined; }, { once: true });
+  // The tag that names the space comes with the first words, and goes with the last.
+  if (host.spaces) input.addEventListener("input", () => syncComposer(), { signal: session.signal });
   bindComposerEvents(options, createImeGuard(), openConversation);
   return { syncComposer, askAssistant, stripPending: () => (composer && !editorState.boundPage ? composer.materials() : []).map((one) => ({ kind: one.kind === "attachment" ? attachments.get(draftHere!)?.material(one.ref)?.kind || "file" : "object", title: one.title })),
     hasPending: (id: string) => { const draft = drafts.draftAdapters.get(id); return !!draft && (materials.hasPicks(draft) || (draft === draftHere ? Boolean(composer?.files().length || composer?.materials().length) : withFiles.has(draft))); },

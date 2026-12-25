@@ -294,7 +294,7 @@
     "workflows.ready.no-review": "Pick what to show you",
     "workflows.ready.path-unset": "Choose which results take each path",
     "workflows.ready.role-gone": "“{role}” cannot be given this now. Choose another role",
-    "workflows.ready.role-missing": "No role here is called “{role}”. Pick who does this",
+    "workflows.ready.role-missing": "“{role}” does not match exactly one role here. Pick who does this",
     "workflows.ready.rule-gone": "This rule is gone. Pick another.",
     "workflows.ready.rule-unavailable": "This rule isn’t available right now",
     "workflows.ready.value-apart": "The result it needs is on a path that may not be taken. Choose another.",

@@ -5,6 +5,7 @@ import { folderName, type AskHost } from "./ask.js";
 import { historyOf } from "./talk.js";
 import { codeRootFile } from "@molis-ai/molis-work-contracts/services/materials";
 import { failureText, type Choices } from "./state.js";
+import { skillName } from "../../setup-parts.js";
 
 /** How far the person's yes has come: the scene part by part, then what they brought, then ready to go in. */
 export interface Adopting {
@@ -35,6 +36,8 @@ const partsOf = <K extends Kind>(preview: BlueprintAdoptionPreviewResult, kind: 
 export const possible = (part: BlueprintPreviewPart) => part.decision !== "skip" && part.decision !== "needs_install";
 export const chosenParts = (preview: BlueprintAdoptionPreviewResult, choices: Choices) => preview.parts.filter(part => possible(part) && !choices.left.has(part.part_id)).map(part => part.part_id);
 const named = (host: AskHost, part: BlueprintPreviewPart, own: TextRef | OwnedTextRef | undefined) => host.words((part.title ?? own ?? { literal: part.part_id }) as Parameters<AskHost["words"]>[0]);
+/** Its name, and for a Skill what it is set to: one a scene turns off is never said as if it came along. */
+const setAs = (host: AskHost, part: BlueprintPreviewPart) => part.proposal.kind === "skill" ? skillName(named(host, part, part.proposal.name), part.proposal.state, say) : named(host, part, undefined);
 
 /** The to-dos found in what the person brought. Each says where it came from; the ones they leave out are not kept anywhere. */
 export const draftsOf = ({ selection }: AskHost) => (selection.journey!.drafts?.batches ?? []).flatMap(batch => batch.snapshot?.candidates ?? []).filter(one => !one.decision);
@@ -103,14 +106,21 @@ function planText(host: PlanHost, preview: BlueprintAdoptionPreviewResult): stri
     : sentence(say("workbench.arrange.plan.called", { name: FIRST, where: SECOND }), editable("ob-title-word", host.title(), say("workbench.arrange.plan.name")), place);
   return `<div class="ob-plan"${host.adopting().state === "idle" ? "" : " inert"}><p>${where}</p><p>${plugins.length ? `${esc(say("workbench.arrange.plan.plugins", { n: plugins.length }))} ${plugins.map(part => chip({ label: named(host, part, part.proposal.name) })).join(" ")} ${
     token(say("workbench.arrange.plan.what"), opens("ob-what", "dialog"))}` : esc(say("workbench.arrange.plan.no-plugins"))}</p>${roles.length ? `<p>${esc(say("workbench.arrange.plan.roles", { roles: list(roles.map(part => named(host, part, part.proposal.template.title))) }))}</p>` : ""}${
-    others.length ? `<p>${esc(say("workbench.arrange.plan.others", { items: list(others.map(part => named(host, part, undefined))) }))}</p>` : ""}${materialsLine(host)}${codeLine(host)}${savedPick(host) ? leftBehind(preview) : `<p>${sentence(say("workbench.arrange.plan.first", { task: FIRST }), editable("ob-first-word", host.firstTask(), say("workbench.arrange.plan.first-name")))}</p>`}${
+    others.length ? `<p>${esc(say("workbench.arrange.plan.others", { items: list(others.map(part => setAs(host, part))) }))}</p>` : ""}${materialsLine(host)}${codeLine(host)}${savedPick(host) ? leftBehind(preview) : `<p>${sentence(say("workbench.arrange.plan.first", { task: FIRST }), editable("ob-first-word", host.firstTask(), say("workbench.arrange.plan.first-name")))}</p>`}${
     accounts.length || missing.length || absent("owner_disabled").length || gaps.length ? `<p class="ob-quiet">${[...accounts,
       ...missing.map(part => say("workbench.arrange.plan.missing", { name: named(host, part, part.proposal.kind === "plugin" ? part.proposal.name : undefined) })), ...absent("owner_disabled").map(part => say("workbench.arrange.plan.switched-off", { name: named(host, part, part.proposal.kind === "plugin" ? part.proposal.name : undefined) })), ...gaps].map(esc).join("<br>")}</p>` : ""}</div>`;
 }
 
-const whatLayer = (host: PlanHost, preview: BlueprintAdoptionPreviewResult) => layer("ob-what", say("workbench.arrange.plan.what-title"), layerHead(say("workbench.arrange.plan.what-title")) + partsOf(preview, "plugin").filter(part => possible(part) && !part.proposal.put_away).map(part =>
-  layerRow({ label: named(host, part, part.proposal.name), note: part.summary ? host.words(part.summary as Parameters<AskHost["words"]>[0]) : undefined, checked: !host.choices.left.has(part.part_id), attrs: { "data-part": part.part_id, id: "ob-part-" + part.part_id } })).join("")
-  + partsOf(preview, "role").filter(possible).map(part => layerRow({ label: named(host, part, part.proposal.template.title), note: say("workbench.arrange.plan.role"), checked: !host.choices.left.has(part.part_id), attrs: { "data-part": part.part_id, id: "ob-part-" + part.part_id } })).join(""));
+/** What comes with this, each to be left out by itself. Content says what is in it in its owner's words: what has to be picked again, and what stays off until the person turns it on. */
+function whatLayer(host: PlanHost, preview: BlueprintAdoptionPreviewResult): string {
+  const row = (part: BlueprintPreviewPart, own: TextRef | undefined, note: string | undefined) => layerRow({ label: named(host, part, own), note, checked: !host.choices.left.has(part.part_id), attrs: { "data-part": part.part_id, id: "ob-part-" + part.part_id } });
+  const words = (ref: TextRef | OwnedTextRef | undefined) => ref && host.words(ref as Parameters<AskHost["words"]>[0]);
+  return layer("ob-what", say("workbench.arrange.plan.what-title"), layerHead(say("workbench.arrange.plan.what-title")) + [
+    ...partsOf(preview, "plugin").filter(part => possible(part) && !part.proposal.put_away).map(part => row(part, part.proposal.name, words(part.summary))),
+    ...partsOf(preview, "role").filter(possible).map(part => row(part, part.proposal.template.title, say("workbench.arrange.plan.role"))),
+    ...partsOf(preview, "content").filter(possible).map(part => row(part, part.proposal.name, [words(part.proposal.kind_name), ...part.proposal.lines ?? []].filter(Boolean).join("\n"))),
+  ].join(""));
+}
 function todosLayer(host: PlanHost): string {
   const kept = new Set(keptDrafts(host));
   return layer("ob-todos", say("workbench.arrange.plan.todos-title"), layerHead(say("workbench.arrange.plan.todos-title")) + draftsOf(host).map(one => layerRow({ label: one.title, note: one.evidence,
@@ -187,7 +197,7 @@ function tidyText(host: PlanHost, preview: BlueprintAdoptionPreviewResult): stri
   const { choices } = host, list = (items: readonly string[]) => globalThis.format.list([...items]), space = host.space();
   const away = partsOf(preview, "plugin").filter(part => part.proposal.put_away && possible(part)), added = preview.parts.filter(part => possible(part) && part.proposal.kind !== "connection" && !(part.proposal.kind === "plugin" && part.proposal.put_away));
   const gone = new Set(away.map(part => part.proposal.plugin_uuid)), stay = [...(space?.plugins ?? []).filter(plugin => !gone.has(plugin.plugin_uuid)).map(plugin => plugin.name), ...(space?.roles ?? [])];
-  const name = (part: BlueprintPreviewPart) => named(host, part, part.proposal.kind === "plugin" ? part.proposal.name : part.proposal.kind === "role" ? part.proposal.template.title : undefined);
+  const name = (part: BlueprintPreviewPart) => part.proposal.kind === "plugin" ? named(host, part, part.proposal.name) : part.proposal.kind === "role" ? named(host, part, part.proposal.template.title) : setAs(host, part);
   const change = (part: BlueprintPreviewPart, off: string) => token(choices.left.has(part.part_id) ? off : name(part), { "data-part": part.part_id, id: "ob-part-" + part.part_id, title: say("workbench.arrange.press-to-change") });
   const gaps = [...accountLines(host, preview), ...host.selection.journey!.arrangement?.proposal?.gaps ?? []];
   return `<div class="ob-plan"${host.adopting().state === "idle" ? "" : " inert"}>${added.length ? `<p><b>${esc(say("workbench.arrange.tidy.add"))}</b> ${added.map(part => change(part, say("workbench.arrange.tidy.not-adding", { name: name(part) }))).join(" · ")}</p>` : ""}${

@@ -294,7 +294,7 @@
     "workflows.ready.no-review": "確認する内容を選んでください",
     "workflows.ready.path-unset": "どの結果で進むか選ばれていない分岐があります",
     "workflows.ready.role-gone": "「{role}」には今は任せられません。別の役割を選んでください",
-    "workflows.ready.role-missing": "このプロジェクトに「{role}」という役割がありません。担当を選んでください",
+    "workflows.ready.role-missing": "「{role}」に当たる役割をここで一つに決められません。担当を選んでください",
     "workflows.ready.rule-gone": "この判断ルールはなくなりました。別のルールを選んでください",
     "workflows.ready.rule-unavailable": "この判断ルールは今使えません",
     "workflows.ready.value-apart": "必要な結果は、進むとは限らない分岐の中にあります。別の結果を選んでください",

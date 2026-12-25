@@ -45,7 +45,7 @@ A workflow is an ordered list of steps. The person starts it once and it goes on
 - **A run synced from another computer can only be read.** A run still open here is never replaced by another computer's copy.
 - Text is never cut on its way to the model, to the next step or into a send.
 - Each step is reported to the work records (`<plugin_uuid>.step`); a report that fails changes nothing.
-- **A workflow that goes to another project takes its steps, judgments and written words.** The objects and accounts picked here, what it watches and starting by itself stay behind. A role is looked up by name there; when none is called that, the step says so (`role` without `ref`) and the workflow does not run until the person picks one. The Assistant never does it in the role's place.
+- **A workflow that goes to another project takes its steps, judgments and written words.** The objects and accounts picked here, what it watches and starting by itself stay behind. A role is looked up by name there; unless exactly one that is turned on is called that, the step says so (`role` without `ref`) and the workflow does not run until the person picks one. The Assistant never does it in the role's place.
 - A published version holds the title and steps only. Opening it again gives the steps new ids and starts nothing.
 
 ## Development requirements

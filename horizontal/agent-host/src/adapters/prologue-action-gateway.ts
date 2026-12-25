@@ -532,7 +532,7 @@ export function prologueActionGateway(
     ...deliveryExecutors(gateway.client.deliver, guarded, feedback),
     ...memoryExecutors(reader, gateway.client.memory, guarded, feedback),
     [GATEWAY_TOOLS.change]: changeExecutor(gateway, feedback, runSignal, reviews ?? (args => current(args, true)), refused, results),
-    // A change that says how it is undone, which the person lets run without asking: it runs now and can be taken back.
+    // A change the round may make without asking the person: it runs now. Only one that says how it is undone is told it can be taken back.
     [GATEWAY_TOOLS.direct]: guarded(async (args, execution) => {
       if (!gateway.operate) throw toolFeedback(new ActionError("actions.forbidden", feedback("readOnly"), { text_key: "common.error.forbidden" }));
       const parsed = parseCapability(feedback, args);
@@ -542,7 +542,7 @@ export function prologueActionGateway(
       await held?.control.beforeEffect();
       held?.control.assertCurrent();
       const output = await invokeGatewayAction(feedback, gateway.client, parsed, view, execution, held);
-      return JSON.stringify({ result: JSON.parse(output), note: feedback("undo") });
+      return JSON.stringify({ result: JSON.parse(output), ...(view.action.undo ? { note: feedback("undo") } : {}) });
     }),
   };
   const tools: RoundTool[] = [...gatewayToolDefinitions(timeoutMs, declared.concurrentRead, gateway.client.delegate)];

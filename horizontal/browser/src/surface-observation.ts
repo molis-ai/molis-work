@@ -13,7 +13,16 @@ const VIEWPORT_TEXT_PREVIEW_UNITS = 6_000;
 const ELEMENT_PREVIEW_LIMIT = 300;
 const encoder = new TextEncoder();
 
-type FrameTreeNode = { frame?: { id?: string; securityOrigin?: string }; childFrames?: FrameTreeNode[] };
+export type FrameTreeNode = { frame?: { id?: string; securityOrigin?: string }; childFrames?: FrameTreeNode[] };
+
+/**
+ * The frame a look reads and an act lands in: the page's own, or for a page that only frames another document (`framed`), that document. Such
+ * a page fills its window with the one frame, so a place in the one is the same place in the other.
+ */
+export function contentFrame(tree: FrameTreeNode | undefined, framed: boolean): string | undefined {
+  const drawn = framed && tree?.childFrames?.length === 1 ? tree.childFrames[0] : tree;
+  return typeof drawn?.frame?.id === "string" && drawn.frame.id ? drawn.frame.id : undefined;
+}
 
 interface CollectedFrame {
   readonly id: string;
@@ -48,7 +57,7 @@ async function isolatedContext(session: BrowserSurfaceSession, frameId: string, 
 export async function surfaceValue(session: BrowserSurfaceSession, expression: string): Promise<unknown> {
   const tree = await session.send("Page.getFrameTree") as { frameTree?: FrameTreeNode };
   session.assertCurrent();
-  const frameId = tree.frameTree?.frame?.id;
+  const frameId = contentFrame(tree.frameTree, session.framed);
   if (!frameId) throw browserErrors.load_failed("Missing frame ID for browser evaluation", { key: "common.error.invalid" });
   const contextId = await isolatedContext(session, frameId, "molis-surface-eval");
   const result = await session.send("Runtime.evaluate", { contextId, expression, returnByValue: true, awaitPromise: true });
@@ -81,7 +90,7 @@ export async function withSurfaceField<T>(session: BrowserSurfaceSession, use: (
  */
 export async function withSurfaceFocus<T>(session: BrowserSurfaceSession, use: (field: SurfaceField | null) => T | Promise<T>): Promise<T> {
   const frame = await session.send("Page.getFrameTree") as { frameTree?: FrameTreeNode }; session.assertCurrent();
-  const frameId = frame.frameTree?.frame?.id;
+  const frameId = contentFrame(frame.frameTree, session.framed);
   if (!frameId) throw browserErrors.load_failed("Missing frame ID for focus check", { key: "common.error.invalid" });
   const contextId = await isolatedContext(session, frameId, "molis-surface-focus");
   const focus = await session.send("Runtime.evaluate", { contextId,
@@ -262,6 +271,7 @@ async function screenshot(round: BrowserSurfaceRound, session: BrowserSurfaceSes
 }
 
 function textObservation(reference: ReturnType<BrowserSurfaceRound["beginObservation"]>, original: string, preview = original): Uint8Array {
+  if (reference.whole) return encoder.encode(original);
   const sample = cutHead(preview, OBSERVATION_PREVIEW_UNITS);
   if (sample === original) return encoder.encode(sample);
   reference.retain(original);

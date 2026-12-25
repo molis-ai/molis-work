@@ -2,8 +2,8 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { endHandedOut, PluginDispatches, sessionSubagentExecution, type AgentHost, type AgentStartAuthority, type DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentSessionOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
+import { isPlatformAgent } from "./agent-definitions/builtin-agents.js";
 import type { SharedAssistantStore } from "./assistant/assistant-store.js";
 import { onwardHanded } from "./assistant/executor-handed.js";
 import { ownAsksOver, tellPart } from "./notifications/parts.js";
@@ -33,7 +33,7 @@ export function bindPluginDispatches(caller: HostPluginCaller, project_id: strin
 
 /**
  * What a plugin handed to others ends where the record says it is off, whatever turned it off and whether or not it ran then (C-09): looked at as the Host
- * starts and each time a plugin of this Home changed. One of them holds up none of the others. The Assistant is part of the platform and never off.
+ * starts and each time a plugin of this Home changed. One of them holds up none of the others. The platform's own Agents are never off.
  */
 export function endPartsOfTurnedOff(home: string, host: AgentHost, takers: DispatchTakers, ended: AbortSignal): void {
   const adapter = host.adapter("prologue"), boards = adapter.collaboration?.boards;
@@ -53,7 +53,7 @@ export function endPartsOfTurnedOff(home: string, host: AgentHost, takers: Dispa
   };
   const look = async (): Promise<void> => {
     try {
-      const plugins = existingPartitionPluginHost(home), isOff = (plugin_id: string, project_id: string) => plugin_id !== ASSISTANT_PLUGIN_ID && !plugins!.isOn(plugin_id, project_id);
+      const plugins = existingPartitionPluginHost(home), isOff = (plugin_id: string, project_id: string) => !isPlatformAgent(plugin_id) && !plugins!.isOn(plugin_id, project_id);
       if (plugins) ownAsksOver(home, isOff);
       if (plugins) await Promise.all((await boards.handouts.givers()).map(async owner => {
         const off = () => isOff(owner.plugin_id, owner.project_id);
@@ -69,8 +69,8 @@ export function endPartsOfTurnedOff(home: string, host: AgentHost, takers: Dispa
 
 /** A successfully started installation may reclaim only its own unopened SDK children.
  * Neither a page read nor an activation starts the model runtime. Reopen authority at admission. */
-export function recoverPluginSubagents(caller: HostPluginCaller, host: AgentHost, started: Promise<void>,
-  store: SharedAssistantStore, authorize: () => Promise<AgentStartAuthority>) {
+export function recoverPluginSubagents(caller: Pick<HostPluginCaller, "project_id" | "plugin_id" | "install_id" | "actor_id" | "signal" | "assertActive">, host: AgentHost, started: Promise<void>,
+  store: () => Pick<ReturnType<SharedAssistantStore>, "dispatchSlots">, authorize: (session_id: string) => Promise<AgentStartAuthority>) {
   const { project_id, plugin_id, install_id, actor_id, signal } = caller;
   if (!project_id) return;
   void started.then(async () => {
@@ -97,7 +97,7 @@ export function recoverPluginSubagents(caller: HostPluginCaller, host: AgentHost
         if (owner.actor_id !== actor_id || owner.project_id !== project_id || owner.install_id !== install_id || owner.plugin_id !== plugin_id
           || session.checkpoint_busy || session.recovery || !session.runs.some(run => run.run_id === parent_run.run_id))
           throw new Error("Original session cannot resume");
-        const parent = await adapter.read(parent_run), authority = await authorize();
+        const parent = await adapter.read(parent_run), authority = await authorize(parent_run.session_id);
         const execution = sessionSubagentExecution(host, authority, session, parent);
         const slot = await execution.childSlot?.(child_run.session_id);
         if (!slot || slot.reservation !== reservation || await port.admission?.(parent_run, child_run) !== reservation)

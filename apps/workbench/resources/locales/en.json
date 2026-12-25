@@ -818,6 +818,20 @@
     "workbench.capability-library.system-plugin-studio--plugin_builder-session-control.description": "Pause, resume, stop or cancel the current turn, or switch to another configured model for subsequent work. Only the person may answer a pending question.",
     "workbench.capability-library.system-plugin-studio--plugin_builder-session-send.title": "Send to the creation assistant",
     "workbench.capability-library.system-plugin-studio--plugin_builder-session-send.description": "Start a turn with the person's message for this draft. The first turn creates the conversation. The creation assistant writes code only in this draft's folder and checks it in an isolated sandbox.",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-session-continue.title": "Go on with a draft",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-session-continue.description": "Take up a draft again after a restart: what the team had left goes on, and an interrupted turn starts from where it stopped. Until you send a message or choose to go on, a draft does nothing by itself.",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-requirements-save.title": "Save the requirement list",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-requirements-save.description": "Write down everything this draft must do. An entry left word for word keeps its result, and a reworded one counts as new. Only the creation assistant can write it, in a turn you started.",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-requirements-get.title": "Read the requirement list",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-requirements-get.description": "Read what this draft must do and what QA recorded for each entry on the latest build. No result means nobody has checked it yet.",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-qa-record.title": "Record what QA found",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-qa-record.description": "QA records how the latest build did on each requirement, with evidence. A pass counts only for a build QA ran in its own sandbox.",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-qa-browser-look.title": "Look at the sandbox page",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-qa-browser-look.description": "QA reads the text and controls of this draft's page in a browser that can open only the sandbox preview.",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-qa-browser-act.title": "Use the sandbox page",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-qa-browser-act.description": "QA clicks, types or presses keys on this draft's sandbox page. Only sandbox data changes.",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-qa-browser-download.title": "Download a browser for checking pages",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-qa-browser-download.description": "When this computer has no Chrome or Edge, download one fixed version, verify its checksum and use it only to check draft pages.",
     "workbench.capability-library.system-plugin-studio--plugin_builder-settings-reset.title": "Restore the default development standards",
     "workbench.capability-library.system-plugin-studio--plugin_builder-settings-reset.description": "Reset the person's advanced studio settings to the built-in development standards.",
     "workbench.capability-library.system-plugin-studio--plugin_builder-settings-save.title": "Save advanced studio settings",
@@ -2989,6 +3003,13 @@
     "workbench.plugin-studio.error.build-first": "There’s no build to package yet. Check the startup file and plugin description, then build again.",
     "workbench.plugin-studio.error.package-changed": "The build changed during packaging. Create the package again.",
     "workbench.plugin-studio.error.build-failed": "The last build failed. Fix the errors and build again.",
+    "workbench.plugin-studio.error.interface-text": "Some interface text is missing or doesn't match. Check the marked file.",
+    "workbench.plugin-studio.error.requirements-locked": "The requirement list can be changed only by the creation assistant, in a turn you started.",
+    "workbench.plugin-studio.error.qa-only": "Only QA can record check results.",
+    "workbench.plugin-studio.error.qa-unfounded": "This result wasn't found on the latest build. Check the latest build first.",
+    "workbench.plugin-studio.error.requirement-unknown": "This entry isn't on the requirement list.",
+    "workbench.plugin-studio.error.qa-browser-missing": "This computer has no usable browser, so pages can't be checked yet.",
+    "workbench.plugin-studio.error.qa-browser-page": "This draft's page couldn't be opened. Build it and start it in the sandbox first.",
     "workbench.plugin-studio.error.build-required": "Build this draft before trying it out.",
     "workbench.plugin-studio.error.description-invalid": "The plugin description couldn’t be read. Check the description file and build again.",
     "workbench.plugin-studio.error.owner-only": "Open the studio yourself to do this.",
@@ -11202,6 +11223,7 @@
     "workbench.side-panel-browser.page-asks-file": "The page asks for a file",
     "workbench.side-panel-browser.page-asks-input": "The page asks for input",
     "workbench.side-panel-browser.page-crashed": "The page crashed",
+    "workbench.side-panel-browser.problem-download": "The browser wasn't downloaded. Try again later.",
     "workbench.side-panel-browser.problem-not-found": "No supported browser was found. Install Google Chrome, Chromium, or Microsoft Edge and try again.",
     "workbench.side-panel-browser.problem-start-failed": "The browser could not start. Try again.",
     "workbench.side-panel-browser.problem-start-closed": "The browser service is closed.",
@@ -15725,7 +15747,13 @@
     },
     "workbench.material.warning.word-note": "Word conversion note: {message}",
     "workbench.material.warning.empty-body": "No readable text could be extracted.",
-    "workbench.material.warning.ignored-metadata": "{name}: Ignored {count} system metadata files.",
+    "workbench.material.warning.ignored-metadata": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{name}: Ignored {count} system metadata file.",
+        "other": "{name}: Ignored {count} system metadata files."
+      }
+    },
     "workbench.material.issue.pdf-page-no-text": "Page {page} has no readable text layer; scanned pages must be converted to text first.",
     "workbench.material.issue.pdf-text-limit": "PDF text reached the extraction capacity limit; remaining content was not extracted.",
     "workbench.material.issue.pdf-page-limit": "PDF exceeds {max} pages; remaining pages were not extracted.",
@@ -15768,10 +15796,6 @@
     "workbench.agent-evaluation.source-title": "Evaluation",
     "workbench.agent-judgment-rules.source-title": "Judgment rules",
     "workbench.agent-projects.source-title": "Project guidance",
-    "workbench.agent-plugin-studio-role.plugin-builder.name": "Plugin Builder",
-    "workbench.agent-plugin-studio-role.plugin-builder.purpose": "Works with you to write plugins in a draft folder and check them in an isolated sandbox",
-    "workbench.agent-plugin-studio-role.plugin-reviewer.name": "Plugin Reviewer",
-    "workbench.agent-plugin-studio-role.plugin-reviewer.purpose": "Reads the draft read-only and flags issues without modifying files",
     "workbench.prompt-overrides.workspace-name": "Prompts",
     "workbench.plugin-studio.warning.package-json-invalid": "package.json is not valid JSON and was ignored during build.",
     "workbench.plugin-studio.warning.package-scripts-not-run": "{script} will not be executed, and package.json is not included in the built package.",
@@ -15812,13 +15836,31 @@
     "workbench.connectors.status.capabilities-note": "Plugin operations on specific sources, models, or records remain governed by the plugin's current configuration and action catalog.",
     "workbench.connectors.status.other-project": "Check caller permissions inside the project that owns this connection.",
     "workbench.connectors.usage.installation": "All requests from this plugin installation use this account.",
-    "workbench.connectors.usage.records": "{count} record(s) in project “{project}” use this account.",
+    "workbench.connectors.usage.records": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} record in project “{project}” uses this account.",
+        "other": "{count} records in project “{project}” use this account."
+      }
+    },
     "workbench.browser.step.blank-page": "blank page",
     "workbench.browser.step.click-label": "Click “{label}” on {origin}",
     "workbench.browser.step.click-point": "Click ({x}, {y}) on {origin}",
     "workbench.browser.step.press": "Press {label} on {origin}",
-    "workbench.browser.step.type-field": "Type {count} character(s) into “{field}” on {origin}",
-    "workbench.browser.step.type": "Type {count} character(s) on {origin}",
+    "workbench.browser.step.type-field": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Type {count} character into “{field}” on {origin}",
+        "other": "Type {count} characters into “{field}” on {origin}"
+      }
+    },
+    "workbench.browser.step.type": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Type {count} character on {origin}",
+        "other": "Type {count} characters on {origin}"
+      }
+    },
     "workbench.browser.step.open": "Open {target}",
     "workbench.browser.step.wait": "Wait on page ({seconds} s)",
     "workbench.browser.step.upload": "Upload {file} to {origin}",
@@ -15864,8 +15906,20 @@
     "workbench.computer.inject.scroll": "Scroll in “{app}”",
     "workbench.computer.inject.drag": "Drag from ({x}, {y}) to ({toX}, {toY}) in “{app}”",
     "workbench.computer.inject.key": "Press {keys} in “{app}”",
-    "workbench.computer.inject.type-field": "Type {count} character(s) into “{field}” in “{app}”",
-    "workbench.computer.inject.type": "Type {count} character(s) in “{app}”",
+    "workbench.computer.inject.type-field": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Type {count} character into “{field}” in “{app}”",
+        "other": "Type {count} characters into “{field}” in “{app}”"
+      }
+    },
+    "workbench.computer.inject.type": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Type {count} character in “{app}”",
+        "other": "Type {count} characters in “{app}”"
+      }
+    },
     "workbench.computer.inject.menu": "Choose menu {path} in “{app}”",
     "workbench.computer.inject.wait": "Wait in “{app}” ({seconds} s)",
     "workbench.computer.inject.upload": "Pass local file {file} to “{app}”",
@@ -15911,10 +15965,22 @@
     "workbench.installer.uninstall.change-runtime": "Remove {tool} integration created by Molis Work",
     "workbench.installer.uninstall.change-web-service": "Stop and remove the Molis Work background web service",
     "workbench.installer.uninstall.change-asset": "Remove Molis Work {kind}",
-    "workbench.installer.uninstall.change-projects": "Permanently delete {count} user project(s) and the catalog",
+    "workbench.installer.uninstall.change-projects": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Permanently delete {count} user project and the catalog",
+        "other": "Permanently delete {count} user projects and the catalog"
+      }
+    },
     "workbench.installer.uninstall.change-agent-runtime": "Erase agent data and secrets while keeping the mutex lock skeleton",
     "workbench.installer.uninstall.change-data": "Permanently delete {name} generated by Molis Work",
-    "workbench.installer.uninstall.confirm-purge": "Permanently erase {count} user project(s) and secrets in {path}, keeping only the lock skeleton; you must supply the exact same directory and project count again.",
+    "workbench.installer.uninstall.confirm-purge": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Permanently erase {count} user project and secrets in {path}, keeping only the lock skeleton; you must supply the exact same directory and project count again.",
+        "other": "Permanently erase {count} user projects and secrets in {path}, keeping only the lock skeleton; you must supply the exact same directory and project count again."
+      }
+    },
     "workbench.installer.uninstall.confirm-keep": "Uninstall Molis Work program files and owned integrations while keeping user projects, catalog, backups, and logs.",
     "workbench.installer.uninstall.no-change": "No Molis Work program files or integrations to uninstall.",
     "workbench.installer.uninstall.preview-purge": "Permanent purge preview generated; this requires a separate confirmation from standard uninstall.",
@@ -15976,8 +16042,20 @@
     "workbench.characters.untitled": "Untitled role",
     "workbench.characters.agent-label": "AI tool",
     "workbench.characters.actions-kept-unavailable-short": "Unavailable capability",
-    "workbench.characters.selected-actions-count": "{count} selected capabilities",
-    "workbench.characters.selected-skills-count": "{count} selected skills",
+    "workbench.characters.selected-actions-count": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} selected capability",
+        "other": "{count} selected capabilities"
+      }
+    },
+    "workbench.characters.selected-skills-count": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} selected skill",
+        "other": "{count} selected skills"
+      }
+    },
     "workbench.projects.default-location": "Default location",
     "workbench.artifacts.source-library": "Artifacts",
     "common.connection-slot.auth-oauth": "OAuth",

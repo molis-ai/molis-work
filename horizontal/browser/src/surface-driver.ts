@@ -2,7 +2,7 @@ import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/acti
 import type { HostSurfaceContext, HostSurfaceDriver, HostSurfaceExpectedTarget } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import type { BrowserPage } from "./browser-host.js";
 import { browserErrors } from "./errors.js";
-import { BrowserSurfaceRound, OBSERVATION_ID_PREFIX } from "./surface-round.js";
+import { BrowserSurfaceRound, OBSERVATION_ID_PREFIX, type SurfaceReading } from "./surface-round.js";
 import { observeBrowserSurface, withSurfaceField } from "./surface-observation.js";
 import { performBrowserSurface } from "./surface-input.js";
 
@@ -10,7 +10,7 @@ import { performBrowserSurface } from "./surface-input.js";
  * The shared side-panel page admits one exact round: the first that looks, once nothing stands in its way, until that round ends or, no
  * longer allowed here, another asks. An old cleanup never looks up a replacement by session id.
  */
-export function createBrowserSurfaceDriver(page: BrowserPage, blocked: (origin: string) => boolean = () => false, enabled: () => boolean = () => true): HostSurfaceDriver {
+export function createBrowserSurfaceDriver(page: BrowserPage, blocked: (origin: string) => boolean = () => false, enabled: () => boolean = () => true, reading: SurfaceReading = {}): HostSurfaceDriver {
   let active: BrowserSurfaceRound | undefined, closed = false;
   const released = new WeakSet<HostSurfaceContext>();
   const releasing = new Set<Promise<void>>();
@@ -28,7 +28,7 @@ export function createBrowserSurfaceDriver(page: BrowserPage, blocked: (origin: 
       if (active && active.context !== context && !active.context.withdrawn?.()) throw browserErrors.busy("Another round holds the browser", { key: "workbench.prologue.error.surface-busy" });
     };
     assertFree();
-    const asking = active?.context === context ? active : new BrowserSurfaceRound(page, context, enabled, blocked);
+    const asking = active?.context === context ? active : new BrowserSurfaceRound(page, context, enabled, blocked, reading);
     await asking.ready(); requireSynchronous(expected?.assertCurrent()); asking.assertCurrent(); assertFree();
     if (active?.context === context) return active;
     const last = active;

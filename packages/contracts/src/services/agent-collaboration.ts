@@ -309,7 +309,8 @@ export interface AgentHandoutSession {
   /** What its plugin's page knows it by, as its latest round said (`AgentStartInput.session_item`). */
   readonly item_id?: string;
   /** Its rounds, oldest first: the plugin's role each ran in, and the words it was started with (`person`: theirs). One it went on with by itself (`by_itself`) has none. `given_up`: when something the conversation waited for was given up, with that its latest round. */
-  readonly rounds: readonly { readonly run_id: string; readonly role_id: string; readonly by_itself?: true; readonly given_up?: string; readonly given?: { readonly text: string; readonly person: boolean } }[];
+  readonly rounds: readonly { readonly run_id: string; readonly role_id: string; readonly by_itself?: true; readonly given_up?: string; readonly given?: { readonly text: string; readonly person: boolean };
+    /** Whose work it is (`AgentStartExecution.pieces_of_work`). */ readonly pieces_of_work?: readonly import("../platform/actions.js").PieceOfWork[] }[];
 }
 
 /** The durable record of what conversations handed out. Reads are synchronous over what `load` brought in: a guard asks in the tick it writes in. */

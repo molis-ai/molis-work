@@ -2,36 +2,31 @@ import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
-import { ACTION_ERROR_TEXT_KEYS, type ActionCallContext, ActionError, type ActionExecutionContext, type ActionReference, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, ActionError, type ActionExecutionContext, type ActionSchema, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginContribution, type PluginDefinition, pluginErrors, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import type { AgentActionClient, AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { stageContributionId, stageDataAction, stageObjectAction, stageOpeningView } from "@molis-ai/molis-work-app-workbench";
-import { currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
+import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { pluginHoldsNow, pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { actionErrorKind, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_INSTALL_ID, PLUGIN_STUDIO_PROMPTS, PLUGIN_STUDIO_ROLE_ID, PLUGIN_STUDIO_STANDARDS, type StudioAgentPort, studioErrors, type StudioRound, type StudioSandboxCall, type StudioSandboxPort, type StudioSandboxPreview, type StudioSandboxProblem, type StudioSandboxReport, studioStandardsText } from "@molis-ai/molis-work-plugin-studio";
-import { type AgentHost, type AgentStartAuthority, PROLOGUE_RUNTIME_ID } from "@molis-ai/molis-work-service-agent-host";
+import type { StudioSandboxCall, StudioSandboxPort, StudioSandboxPreview, StudioSandboxProblem, StudioSandboxRef, StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { readSnapshotFile, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { createPluginUiClient, type PluginTextReader, UiHost } from "@molis-ai/molis-work-ui-host";
-import { type ExtensionHost, homeExtensionHost } from "./extension-host/extension-host.js";
-import { codePackageDefinition, installedLocalePacks } from "./installed-code-definition.js";
-import type { InstalledRelease } from "./installed-release.js";
-import type { HostActionClient } from "./local-host-project-line.js";
-import { carriedPermissions } from "./plugin-callers.js";
-import { openPartitionPluginDatabase } from "./plugin-home-database-client.js";
+import { type ExtensionHost, homeExtensionHost } from "../extension-host/extension-host.js";
+import { codePackageDefinition, installedLocalePacks } from "../installed-code-definition.js";
+import type { InstalledRelease } from "../installed-release.js";
+import { carriedPermissions } from "../plugin-callers.js";
+import { openPartitionPluginDatabase } from "../plugin-home-database-client.js";
 import { actionErrorTextArgs, homeBinding, homeTablesKey, hostLog, pluginRefusalWords, readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { settledInvalidation } from "./plugin-route-operations.js";
-import { stageReadInput, stageRequest } from "./plugin-stage-data-http.js";
-import { modelRoundLocale, replyLanguage } from "./product-home.js";
-import { invalidationTarget } from "./shell-events.js";
-import { isWebLocale } from "./web-locale.js";
+import { settledInvalidation } from "../plugin-route-operations.js";
+import { stageReadInput, stageRequest } from "../plugin-stage-data-http.js";
+import { invalidationTarget } from "../shell-events.js";
 
 /**
- * The folder under `plugin-packages/` where the Studio's sandbox stages a draft's build (`plugin-studio-sandbox.ts`). It is inside the
+ * The folder under `plugin-packages/` where the Studio's sandbox stages a draft's build (`plugin-studio/sandbox.ts`). It is inside the
  * ExtensionHost's code root, so no root is widened; every reader of the Home's kept packages skips it by this name, so a sandboxed build
  * is never taken for an installed plugin.
  */
@@ -106,8 +101,13 @@ export interface StudioSandboxPreviewHandle {
 interface DraftQueue { tail: Promise<unknown> }
 
 interface Running {
+  /** Which sandbox this is (`sandboxKey`). */
+  readonly key: string;
+  readonly buildUuid: string;
   readonly instanceId: string;
   readonly buildDigest: string;
+  /** The build's own version (`StudioBuildResult.version`). */
+  readonly version: string;
   readonly clientSha256?: string;
   readonly title: string;
   readonly code: string;
@@ -132,6 +132,9 @@ function announceChange(running: Running, { topics, subjects, revision }: Invali
   };
   for (const changed of running.followers) changed(frame);
 }
+
+/** The draft's own sandbox, or that of one member's conversation about it: what one of them tests never clears another's. */
+const sandboxKey = ({ build_uuid, conversation }: StudioSandboxRef): string => conversation === undefined ? build_uuid : `${build_uuid}/${conversation}`;
 
 const homeKey = (home: string) => createHash("sha256").update(home).digest("hex").slice(0, 16);
 
@@ -234,10 +237,10 @@ async function stopRunningSandbox(running: Running): Promise<void> {
   finally { running.release(); }
 }
 
-function parseDraftBuildManifest(draft: Parameters<StudioSandboxPort["start"]>[0]): { ok: true; manifest: PluginManifest } | { ok: false; report: StudioSandboxReport } {
+function parseDraftBuildManifest(draft: Parameters<StudioSandboxPort["start"]>[0]): { ok: true; manifest: PluginManifest; version: string } | { ok: false; report: StudioSandboxReport } {
   const failed = (problem: StudioSandboxProblem): { ok: false; report: StudioSandboxReport } => ({ ok: false, report: { ok: false, problems: [problem], actions: [], views: [] } });
-  let result: { ok?: unknown } | undefined;
-  try { result = JSON.parse(readFileSync(join(draft.build, "build-result.json"), "utf8")) as { ok?: unknown }; }
+  let result: { ok?: unknown; version?: unknown } | undefined;
+  try { result = JSON.parse(readFileSync(join(draft.build, "build-result.json"), "utf8")) as { ok?: unknown; version?: unknown }; }
   catch { return failed(problemOf("build-missing", "workbench.plugin-studio.error.build-required", draft.locale)); }
   if (result?.ok !== true) return failed(problemOf("build-failed", "workbench.plugin-studio.error.build-failed", draft.locale));
   let manifest: PluginManifest;
@@ -257,7 +260,7 @@ function parseDraftBuildManifest(draft: Parameters<StudioSandboxPort["start"]>[0
       : failed(problemOf("manifest-invalid", "workbench.plugin-studio.error.description-invalid", draft.locale, error));
   }
   if (manifest.plugin_uuid !== draft.plugin_uuid) return failed(problemOf("plugin-uuid-changed", "workbench.plugin-studio.error.wrong-draft", draft.locale));
-  return { ok: true, manifest };
+  return { ok: true, manifest, version: String(result.version) };
 }
 
 function stageDraftDefinition(draftBuild: string, code: string, manifest: PluginManifest, extensionHost: () => Promise<ExtensionHost>): { definition: PluginDefinition; clientSha256?: string } {
@@ -275,7 +278,7 @@ function stageDraftDefinition(draftBuild: string, code: string, manifest: Plugin
 }
 
 function createSandboxRunning(
-  draft: Parameters<StudioSandboxPort["start"]>[0], manifest: PluginManifest, code: string, data: string, buildDigest: string,
+  draft: Parameters<StudioSandboxPort["start"]>[0], { manifest, version }: { manifest: PluginManifest; version: string }, code: string, data: string, buildDigest: string,
   staged: { definition: PluginDefinition; clientSha256?: string },
 ): { running: Running; attachServices: () => void } {
   const install_id = `${STUDIO_SANDBOX_PARTITION}:${draft.build_uuid}`, installation_generation = randomUUID();
@@ -292,7 +295,7 @@ function createSandboxRunning(
     },
   };
   running = {
-    instanceId: randomUUID(), buildDigest, ...(staged.clientSha256 ? { clientSha256: staged.clientSha256 } : {}),
+    key: sandboxKey(draft), buildUuid: draft.build_uuid, instanceId: randomUUID(), buildDigest, version, ...(staged.clientSha256 ? { clientSha256: staged.clientSha256 } : {}),
     title: manifest.name || draft.plugin_uuid, code, data, definition: staged.definition, context, contribution: undefined, invalidated: [], followers: new Set(), ended: new AbortController(), active: true,
     release: () => { running!.active = false; running!.ended.abort(); for (const item of releases.splice(0)) { try { item(); } catch { /* released with the sandbox */ } } },
   };
@@ -321,10 +324,18 @@ function createSandboxRunning(
   return { running: current, attachServices };
 }
 
+/** What the draft's Manifest declares the action takes. The extension process offers no action the Manifest does not declare. */
+const declaredInput = (manifest: PluginManifest, capabilityId: string): ActionSchema =>
+  manifest.actions?.find(action => action.capability_id === capabilityId)?.action?.input_schema ?? {};
+
 async function invokeRunningSandbox(running: Running, locale: string | null, call: StudioSandboxPageCall, signal?: AbortSignal): Promise<StudioSandboxCall> {
   if (call.provider_id !== undefined && call.provider_id !== running.context.provider_id) return { ok: false, error: problemOf("actions.forbidden", "common.error.forbidden", locale), invalidated: [] };
   const handler = (running.contribution?.actions ?? []).find(item => item.capability_id === call.capability_id);
   if (!handler) return { ok: false, error: problemOf("action-missing", "common.error.not-found", locale), invalidated: [] };
+  // The input is held to the action's own contract as an installed call's is (kernel `assertActionInput`): what it refuses after installing it refuses here.
+  let input: unknown;
+  try { input = assertActionInput(declaredInput(running.definition.manifest, call.capability_id), call.input); }
+  catch (error) { return { ok: false, error: problemOf(error instanceof ActionError ? error.code : "action-failed", "common.error.invalid", locale, error, running.definition), invalidated: [] }; }
   const from = running.invalidated.length;
   const context: ActionExecutionContext = {
     actor_id: LOCAL_PERSON_ACTOR_ID, project_id: STUDIO_SANDBOX_PARTITION, audience: "user", principal: { kind: "system" },
@@ -335,8 +346,8 @@ async function invokeRunningSandbox(running: Running, locale: string | null, cal
   };
   running.page = call.page;
   try {
-    const output = await raced(Promise.resolve(handler.handle(context, call.input)), signal);
-    const settled = settledInvalidation(running.definition.manifest, handler.capability_id, call.input, output);
+    const output = await raced(Promise.resolve(handler.handle(context, input)), signal);
+    const settled = settledInvalidation(running.definition.manifest, handler.capability_id, input, output);
     if (settled && running.active) announceChange(running, settled.target);
     return { ok: true, output, invalidated: running.invalidated.slice(from) };
   } catch (error) {
@@ -383,44 +394,50 @@ class StudioSandbox implements StudioSandboxPort {
     return this.#dataRoot ??= realpathSync(mkdtempSync(join(this.#tempParent, this.#prefix)));
   }
 
-  #queued<T>(buildUuid: string, work: (queue: DraftQueue) => Promise<T>): Promise<T> {
+  #queued<T>(sandbox: StudioSandboxRef, work: (queue: DraftQueue) => Promise<T>): Promise<T> {
+    try { checkSandboxBuildUuid(sandbox.build_uuid); } catch (error) { return Promise.reject(error); }
+    return this.#onQueue(sandboxKey(sandbox), work);
+  }
+
+  #onQueue<T>(key: string, work: (queue: DraftQueue) => Promise<T>): Promise<T> {
     if (this.#closed) return Promise.reject(stopped());
-    checkSandboxBuildUuid(buildUuid);
-    const queue = this.#queues.get(buildUuid) ?? { tail: Promise.resolve() };
+    const queue = this.#queues.get(key) ?? { tail: Promise.resolve() };
     const next = queue.tail.catch(() => undefined).then(() => work(queue));
     queue.tail = next;
-    this.#queues.set(buildUuid, queue);
-    void next.finally(() => { if (this.#queues.get(buildUuid)?.tail === next) this.#queues.delete(buildUuid); }).catch(() => undefined);
+    this.#queues.set(key, queue);
+    void next.finally(() => { if (this.#queues.get(key)?.tail === next) this.#queues.delete(key); }).catch(() => undefined);
     return next;
   }
 
   start(draft: Parameters<StudioSandboxPort["start"]>[0], signal?: AbortSignal): Promise<StudioSandboxReport> {
-    return raced(this.#queued(draft.build_uuid, queue => this.#start(draft, queue, signal)), signal);
+    return raced(this.#queued(draft, queue => this.#start(draft, queue, signal)), signal);
   }
 
   invoke(draft: Parameters<StudioSandboxPort["invoke"]>[0], call: Parameters<StudioSandboxPort["invoke"]>[1], signal?: AbortSignal): Promise<StudioSandboxCall> {
-    return raced(this.#queued(draft.build_uuid, async queue => {
+    const key = sandboxKey(draft);
+    return raced(this.#queued(draft, async queue => {
       signal?.throwIfAborted();
-      if (this.#queues.get(draft.build_uuid) !== queue || !this.#running.get(draft.build_uuid)?.contribution) {
+      if (this.#queues.get(key) !== queue || !this.#running.get(key)?.contribution) {
         const report = await this.#start(draft, queue, signal);
         if (!report.ok) return { ok: false, error: report.problems[0] ?? problemOf("not-started", "workbench.plugin-studio.error.start-failed", draft.locale), invalidated: [] };
       }
       signal?.throwIfAborted();
-      const running = this.#running.get(draft.build_uuid);
+      const running = this.#running.get(key);
       if (!running?.contribution) return { ok: false, error: resetProblem(draft.locale), invalidated: [] };
       return invokeRunningSandbox(running, draft.locale, call, signal);
     }), signal);
   }
 
   preview(draft: Parameters<StudioSandboxPort["preview"]>[0], signal?: AbortSignal): Promise<StudioSandboxPreview> {
-    return raced(this.#queued(draft.build_uuid, async queue => {
+    const key = sandboxKey(draft);
+    return raced(this.#queued(draft, async queue => {
       signal?.throwIfAborted();
-      let current = this.#queues.get(draft.build_uuid) === queue ? this.#running.get(draft.build_uuid) : undefined;
+      let current = this.#queues.get(key) === queue ? this.#running.get(key) : undefined;
       const nextDigest = existsSync(draft.build) ? stagedBuildDigest(draft.build) : null;
       if (!current?.contribution || !current.active || nextDigest === null || current.buildDigest !== nextDigest) {
         const report = await this.#start(draft, queue, signal);
         if (!report.ok) return failedSandboxPreview(draft, report.problems);
-        current = this.#running.get(draft.build_uuid);
+        current = this.#running.get(key);
       }
       signal?.throwIfAborted();
       if (!current?.contribution || !current.active) return failedSandboxPreview(draft, [resetProblem(draft.locale)]);
@@ -428,7 +445,7 @@ class StudioSandbox implements StudioSandboxPort {
       const client_url = sandboxClientUrl(draft.build_uuid, current.instanceId, current.clientSha256);
       return {
         ok: true, problems: [], build_uuid: draft.build_uuid, plugin_uuid: draft.plugin_uuid,
-        instance_id: current.instanceId, has_client: Boolean(current.clientSha256), preview_url,
+        version: current.version, instance_id: current.instanceId, has_client: Boolean(current.clientSha256), preview_url,
         ...(client_url ? { client_url } : {}),
         actions: (current.contribution.actions ?? []).map(({ capability_id }) => ({ capability_id })),
         views: (current.contribution.views ?? []).map(view => view.descriptor.contribution_id),
@@ -438,8 +455,8 @@ class StudioSandbox implements StudioSandboxPort {
 
   readPreviewClient(buildUuid: string, instanceId: string | null, version: string | null, key: string | null): Buffer | null {
     if (!isUuid(buildUuid) || !instanceId || !version || !key) return null;
-    const running = this.#running.get(buildUuid);
-    if (!running || !running.active || running.instanceId !== instanceId || running.clientSha256 !== version) return null;
+    const running = this.#instance(buildUuid, instanceId);
+    if (!running?.active || running.clientSha256 !== version) return null;
     if (!sameSecretHex(studioSandboxClientKey(buildUuid, instanceId, version), key)) return null;
     try {
       const bytes = readSnapshotFile(join(running.code, PLUGIN_PACKAGE_FILES.client), MAX_STAGED_FILE_BYTES);
@@ -447,11 +464,16 @@ class StudioSandbox implements StudioSandboxPort {
     } catch { return null; }
   }
 
+  /** An address names a draft and one instance of it, whichever of the draft's sandboxes that runs in. */
+  #instance(buildUuid: string, instanceId: string): Running | undefined {
+    return [...this.#running.values()].find(running => running.buildUuid === buildUuid && running.instanceId === instanceId);
+  }
+
   /** The running instance a preview address was signed for; a reset or a new start leaves none (C-09). */
   #previewed(buildUuid: string, instanceId: string | null, key: string | null): Running | null {
     if (!isUuid(buildUuid) || !instanceId || !key || !sameSecretHex(studioSandboxPreviewKey(buildUuid, instanceId), key)) return null;
-    const running = this.#running.get(buildUuid);
-    return running?.active && running.contribution && running.instanceId === instanceId ? running : null;
+    const running = this.#instance(buildUuid, instanceId);
+    return running?.active && running.contribution ? running : null;
   }
 
   readPreviewMeta(buildUuid: string, instanceId: string | null, key: string | null): StudioSandboxPreviewMeta | null {
@@ -477,8 +499,9 @@ class StudioSandbox implements StudioSandboxPort {
   }
 
   async #onPreviewed<T>(buildUuid: string, instanceId: string | null, key: string | null, work: (running: Running) => Promise<T>, signal?: AbortSignal): Promise<T | null> {
-    if (!this.#previewed(buildUuid, instanceId, key)) return null;
-    return raced(this.#queued(buildUuid, async () => {
+    const shown = this.#previewed(buildUuid, instanceId, key);
+    if (!shown) return null;
+    return raced(this.#onQueue(shown.key, async () => {
       signal?.throwIfAborted();
       const running = this.#previewed(buildUuid, instanceId, key);
       return running && work(running);
@@ -492,15 +515,30 @@ class StudioSandbox implements StudioSandboxPort {
     return { ended: running.ended.signal, stop: () => { running.followers.delete(changed); } };
   }
 
-  async reset(buildUuid: string): Promise<void> {
-    checkSandboxBuildUuid(buildUuid);
-    this.#queues.delete(buildUuid);
-    const running = this.#running.get(buildUuid);
-    if (running) await this.#remove(buildUuid, running);
+  async reset(sandbox: StudioSandboxRef): Promise<void> {
+    checkSandboxBuildUuid(sandbox.build_uuid);
+    await this.#drop(sandboxKey(sandbox));
   }
 
-  async #remove(buildUuid: string, running: Running): Promise<void> {
-    if (this.#running.get(buildUuid) === running) this.#running.delete(buildUuid);
+  running(sandbox: StudioSandboxRef): string | null {
+    const running = this.#running.get(sandboxKey(sandbox));
+    return running?.active && running.contribution ? running.version : null;
+  }
+
+  async clear(buildUuid: string): Promise<void> {
+    checkSandboxBuildUuid(buildUuid);
+    const ofDraft = (key: string) => key === buildUuid || key.startsWith(`${buildUuid}/`);
+    await Promise.all([...new Set([...this.#running.keys(), ...this.#queues.keys()])].filter(ofDraft).map(key => this.#drop(key)));
+  }
+
+  async #drop(key: string): Promise<void> {
+    this.#queues.delete(key);
+    const running = this.#running.get(key);
+    if (running) await this.#remove(running);
+  }
+
+  async #remove(running: Running): Promise<void> {
+    if (this.#running.get(running.key) === running) this.#running.delete(running.key);
     const stopping = stopRunningSandbox(running);
     this.#stopping.add(stopping);
     try { await stopping; } finally { this.#stopping.delete(stopping); }
@@ -512,7 +550,7 @@ class StudioSandbox implements StudioSandboxPort {
   async close(): Promise<void> {
     this.#closed = true;
     this.#queues.clear();
-    await Promise.allSettled([...this.#stopping, ...Array.from(this.#running.keys(), id => this.reset(id))]);
+    await Promise.allSettled([...this.#stopping, ...Array.from(this.#running.keys(), key => this.#drop(key))]);
     this.clearLeftovers();
   }
 
@@ -529,13 +567,14 @@ class StudioSandbox implements StudioSandboxPort {
   async #start(draft: Parameters<StudioSandboxPort["start"]>[0], queue: DraftQueue, signal?: AbortSignal): Promise<StudioSandboxReport> {
     const failed = (problem: StudioSandboxProblem): StudioSandboxReport => ({ ok: false, problems: [problem], actions: [], views: [] });
     const reset = () => failed(resetProblem(draft.locale));
+    const key = sandboxKey(draft);
     signal?.throwIfAborted();
-    if (this.#queues.get(draft.build_uuid) !== queue) return reset();
-    const previous = this.#running.get(draft.build_uuid);
+    if (this.#queues.get(key) !== queue) return reset();
+    const previous = this.#running.get(key);
     if (previous) {
-      await this.#remove(draft.build_uuid, previous);
+      await this.#remove(previous);
       signal?.throwIfAborted();
-      if (this.#queues.get(draft.build_uuid) !== queue) return reset();
+      if (this.#queues.get(key) !== queue) return reset();
     }
     const parsed = parseDraftBuildManifest(draft);
     if (!parsed.ok) return parsed.report;
@@ -547,24 +586,24 @@ class StudioSandbox implements StudioSandboxPort {
     let staged: { definition: PluginDefinition; clientSha256?: string };
     try { staged = stageDraftDefinition(draft.build, code, parsed.manifest, this.options.extensionHost ?? (() => homeExtensionHost(this.#home))); }
     catch (error) { discardSandboxDirs({ code, data }); return failed(problemOf("stage-failed", "workbench.plugin-studio.error.stage-failed", draft.locale, error)); }
-    const { running: current, attachServices } = createSandboxRunning(draft, parsed.manifest, code, data, buildDigest, staged);
-    this.#running.set(draft.build_uuid, current);
+    const { running: current, attachServices } = createSandboxRunning(draft, parsed, code, data, buildDigest, staged);
+    this.#running.set(key, current);
     try {
       attachServices();
       const contribution = await staged.definition.start(current.context);
-      if (this.#running.get(draft.build_uuid) !== current) {
-        await this.#remove(draft.build_uuid, current);
+      if (this.#running.get(key) !== current) {
+        await this.#remove(current);
         return reset();
       }
       Object.assign(current, { contribution });
       return {
-        ok: true, problems: [],
+        ok: true, version: parsed.version, problems: [],
         actions: (contribution.actions ?? []).map(({ capability_id }) => ({ capability_id })),
         views: (contribution.views ?? []).map(view => view.descriptor.contribution_id),
       };
     } catch (error) {
       try { return failed(problemOf("start-failed", "workbench.plugin-studio.error.start-failed", draft.locale, error, staged.definition)); }
-      finally { await this.#remove(draft.build_uuid, current); }
+      finally { await this.#remove(current); }
     }
   }
 }
@@ -595,120 +634,3 @@ export async function closePluginStudioSandbox(home: string): Promise<void> {
   sandboxes.drop(home, sandbox);
   await sandbox.close();
 }
-
-export interface PluginStudioAgentPorts {
-  readonly homeDirectory: string;
-  readonly agentHost: Pick<AgentHost, "createSession" | "start" | "adapter">;
-  /** Starts the Agent runtime when it has not started yet. */
-  ready(): Promise<void>;
-  homeActionClient(): HostActionClient;
-  lifecycle(): string;
-}
-
-const sameStudioAction = (a: ActionReference, b: ExactActionReference) =>
-  a.capability_id === b.capability_id && a.provider_id === b.provider_id;
-const studioAgentClosed = () => new ActionError("actions.host_closed", "Studio agent host closed", { text_key: "common.error.unavailable" });
-
-/** The round's actions: only the Studio's own it names, each only for this round's draft. */
-function roundActions(ports: PluginStudioAgentPorts, round: StudioRound, runtimeId: string, callId: string,
-  validate: (() => void | Promise<void>) | undefined, session: AgentSessionRef | undefined): AgentActionClient {
-  const client = ports.homeActionClient();
-  const context = (signal?: AbortSignal): ActionCallContext => ({
-    actor_id: `agent:${runtimeId}`, call_id: callId, project_id: null, audience: "agent", principal: { kind: "system" },
-    permissions: [], ...(round.locale ? { locale: round.locale } : {}), ...(signal ? { signal } : {}),
-    ...(session ? { runtime_session_id: session.session_id, audit_actor_id: `agent:${runtimeId}:${session.session_id}` } : {}),
-  });
-  const named = (reference: ActionReference) => round.action_tools.some(tool => sameStudioAction(reference, tool));
-  const ownDraft = (input: unknown) => {
-    const buildUuid = input && typeof input === "object" ? (input as { build_uuid?: unknown }).build_uuid : undefined;
-    if (buildUuid !== round.build_uuid) throw new ActionError("plugin_builder.draft_missing", "Studio round cannot access another draft", { kind: "not_found", text_key: "workbench.plugin-studio.error.round-draft" });
-  };
-  const current = async () => { await validate?.(); if (ports.lifecycle() !== "running") throw studioAgentClosed(); };
-  return {
-    discover: async () => { await current(); return (await client.discover(context())).filter(view => named({ ...view, provider_id: view.provider.provider_id })); },
-    discoverOne: async reference => {
-      await current();
-      if (!named(reference)) return undefined;
-      return client.discoverOne ? client.discoverOne(context(), reference) : (await client.discover(context())).find(view => named({ ...view, provider_id: view.provider.provider_id }) && view.capability_id === reference.capability_id);
-    },
-    check: async (reference, input) => { await current(); if (!named(reference)) throw studioAgentClosed(); ownDraft(input); },
-    invoke: async (reference, input, signal) => {
-      if (!named(reference)) throw new ActionError("actions.missing", "Action not available to this Studio round", { kind: "not_found", text_key: "common.error.not-found" });
-      ownDraft(input);
-      await current();
-      return client.invoke(context(signal), reference, input);
-    },
-  };
-}
-
-/** The Studio's builder rounds, run on the Home's Agent Host. */
-export function pluginStudioAgentPort(ports: PluginStudioAgentPorts): StudioAgentPort {
-  const runtimeId = PROLOGUE_RUNTIME_ID;
-  const authority = (round: StudioRound): AgentStartAuthority => {
-    const callId = round.call_id ?? currentCallId() ?? newCallId();
-    const locale = round.locale && isWebLocale(round.locale) ? round.locale : modelRoundLocale(ports.homeDirectory);
-    const { signal, beforeEffect } = round;
-    return {
-      call_id: callId, reply_language: replyLanguage(locale), manifest: PLUGIN_STUDIO_AGENT, prompts: PLUGIN_STUDIO_PROMPTS,
-      base_settings: { declaration: PLUGIN_STUDIO_STANDARDS, body: studioStandardsText(round.settings) },
-      authorizedDirectories: [round.directory],
-      // The original call's checks, run again right before the round is handed to the runtime: a cancelled or revoked send starts nothing.
-      beforeStart: async () => { signal?.throwIfAborted(); await beforeEffect?.(); signal?.throwIfAborted(); },
-      assertBeforeStart: () => { signal?.throwIfAborted(); if (ports.lifecycle() !== "running") throw studioAgentClosed(); },
-      assertBeforeDispatch: () => { if (ports.lifecycle() !== "running") throw studioAgentClosed(); },
-      actions: async (id, { validate, session } = {}) => roundActions(ports, round, id, callId, validate, session),
-    };
-  };
-  return {
-    async send(round) {
-      await ports.ready();
-      const owner = { project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: PLUGIN_STUDIO_AGENT_OWNER, install_id: PLUGIN_STUDIO_INSTALL_ID, actor_id: round.actor_id };
-      const directory = { canonical_path: round.directory, realpath_verified: true };
-      const held = authority(round);
-      const session = round.session_id ? { runtime_id: runtimeId, session_id: round.session_id }
-        : await ports.agentHost.createSession(runtimeId, { ...owner, title: round.title, role_id: PLUGIN_STUDIO_ROLE_ID }, held);
-      const { agent } = round.settings;
-      const handle = await ports.agentHost.start(runtimeId, {
-        ...owner, session, role_id: PLUGIN_STUDIO_ROLE_ID, directory, task: round.task, session_title: round.title,
-        action_tools: round.action_tools.map(tool => ({ ...tool })), text_materials: round.materials.map(material => ({ ...material })),
-        budget: { max_turns: agent.max_turns },
-        ...(agent.model ? { model_selection: { ...agent.model } } : {}), ...(agent.reasoning_effort ? { reasoning_effort: agent.reasoning_effort } : {}),
-      }, held);
-      return { session_id: session.session_id, run_id: handle.ref.run_id };
-    },
-    async read(sessionId) {
-      await ports.ready();
-      return ports.agentHost.adapter(runtimeId).readSession({ runtime_id: runtimeId, session_id: sessionId });
-    },
-    async control(run, control, call = {}) {
-      await ports.ready();
-      const adapter = ports.agentHost.adapter(runtimeId);
-      // The same guards as the Agent Host's own run control (`agent.run.control`): the caller's check right before the runtime acts, and a
-      // model switch only on a runtime that can make it under the original call's authority.
-      if (control.kind === "switch-model" && !adapter.withEffect) throw studioErrors.agent_unavailable("Runtime cannot switch models under the original call authority", { key: "workbench.agent-host.error.switch-unavailable" });
-      call.signal?.throwIfAborted();
-      await call.beforeEffect?.();
-      if (ports.lifecycle() !== "running") throw studioAgentClosed();
-      if (control.kind === "switch-model" && call.beforeEffect) {
-        await adapter.withEffect!({ beforeEffect: call.beforeEffect, assert_current: () => { call.signal?.throwIfAborted(); } }, () => adapter.control(run, control));
-      } else await adapter.control(run, control);
-    },
-    async end(sessionId) {
-      await ports.ready();
-      const adapter = ports.agentHost.adapter(runtimeId), session = { runtime_id: runtimeId, session_id: sessionId };
-      // Archiving ends the conversation first: its round stops and its unfinished work is cancelled. A runtime without archiving gets
-      // its latest round cancelled.
-      if (adapter.sessionLifecycle) { await adapter.sessionLifecycle.archive(session); return; }
-      const view = await adapter.readSession(session);
-      if (view.latest_run) await adapter.control(view.latest_run.ref, { kind: "cancel" }).catch(() => undefined);
-    },
-  };
-}
-
-/** The port each running Host lends the Studio's actions, once its Agent service is up. */
-const studioAgentPorts = new WeakMap<object, StudioAgentPort>();
-export function registerPluginStudioAgent(host: object, port: StudioAgentPort): () => void {
-  studioAgentPorts.set(host, port);
-  return () => { if (studioAgentPorts.get(host) === port) studioAgentPorts.delete(host); };
-}
-export const pluginStudioAgentFor = (host: object): StudioAgentPort | undefined => studioAgentPorts.get(host);

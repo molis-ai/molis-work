@@ -187,8 +187,8 @@ export const datasetActions = {
   placementPut: tableChange(defineObjectPutAction("dataset.placement.put", ["dataset"], "数据表", write), "subject.id"),
   placementRemove: tableChange(defineObjectRemoveAction("dataset.placement.remove", ["dataset"], "数据表", write)),
 };
-/** A table is a workflow content station: it hands its CSV on, and makes a new table from CSV it receives (a form's responses). */
-const contentActions = defineWorkflowContentActions({ id: "dataset", title: "数据表", icon: "database", create: { title: "数据表", title_text: { key: "dataset.create.kind-title" } }, subject_kind: "dataset", append: true, summary: true,
+/** A table is a workflow content station: it hands its CSV on, and makes a new table from CSV it receives (a form's responses). It takes nothing else. */
+const contentActions = defineWorkflowContentActions({ id: "dataset", title: "数据表", icon: "database", create: { title: "数据表", title_text: { key: "dataset.create.kind-title" } }, subject_kind: "dataset", receive: "table", append: true, summary: true,
   read_permissions: ["dataset:read"], write_permissions: ["dataset:read", "dataset:write"] });
 // An append, and a delivery to a table that already takes that source, change the table and their shared answer has no place for the new version:
 // they declare no result of their own.

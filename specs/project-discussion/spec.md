@@ -347,7 +347,7 @@ AI 只准备供人核对的内容。发布、指派、发起确认、覆盖业�
 pnpm --filter @molis-ai/molis-work-app-workbench run build
 pnpm --filter @molis-ai/molis-work-app-local-host run build
 node --test tests/im-domain.test.ts tests/im-local-project.test.ts tests/security-invariants-im-discussion-surfaces.test.ts
-node --test tests/discussion-unified.test.ts tests/discussion-unified.e2e.test.ts
+node --test tests/discussion-unified.test.ts tests/discussion-unified.e2e.test.ts tests/discussion-reading.e2e.test.ts tests/discussion-sending.e2e.test.ts
 node --test tests/cloud-im-search.test.ts tests/security-invariants-team-discussion.test.ts
 pnpm t1
 ```

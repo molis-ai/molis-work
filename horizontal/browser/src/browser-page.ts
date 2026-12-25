@@ -59,6 +59,8 @@ export interface BrowserPage {
   reload(): Promise<void>;
   stop(): Promise<void>;
   closePopup(): Promise<void>;
+  /** Closes the page and every window it opened. It is not used again (`BrowserHost.closePage`). */
+  close(): Promise<void>;
   input(message: Extract<BrowserClientMessage, { type: "mouse" | "key" | "text" | "compose" }>): Promise<void>;
   selectedText(): Promise<string>;
   /** The words selected on the page, or the link that has its focus; null when there is neither. */
@@ -678,6 +680,13 @@ export function createBrowserPage(projectId: string, host: BrowserHost): Browser
     },
     async stop() { const top = topLayer(state); if (top) await state.connection!.send("Page.stopLoading", {}, top.sessionId).catch(() => undefined); },
     async closePopup() { if (state.stack.length >= 2) await state.connection!.send("Target.closeTarget", { targetId: topLayer(state)!.targetId }).catch(() => undefined); },
+    async close() {
+      const { connection, stack } = state;
+      for (const off of state.unsubscribe.splice(0)) off();
+      removeGivenFiles(state, state.given.keys());
+      state.stack = [];
+      await Promise.all(stack.map(({ targetId }) => connection?.send("Target.closeTarget", { targetId }).catch(() => undefined)));
+    },
     input: message => dispatchPageInput(state, message),
     async selectedText() { const value = await evaluatePage(state, "String(getSelection?.() ?? '')"); return typeof value === "string" ? value : ""; },
     async inHand() {

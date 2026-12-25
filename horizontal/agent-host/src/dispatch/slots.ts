@@ -7,6 +7,8 @@ export interface DispatchSlotsPorts {
   /** How many run at once: the person's one setting, for every AI. */
   limit(): number;
   onLimit(changed: () => void): () => void;
+  /** Runs what a turn has come for apart from whatever ended just then and gave its place up: nothing of that call is this one's. */
+  apart(run: () => void): void;
   /** Whoever shows it reads it again. `helperOf`: it is a sub-task under a round of that conversation; null when nobody shows those. */
   changed(id: string, helperOf?: string | null): void;
   readonly failures: { failed(key: string, error: unknown): void; worked(key: string): void };
@@ -67,7 +69,7 @@ export class DispatchSlots {
         if (this.#waiting.get(id) !== wake) continue;
         this.#waiting.delete(id);
         this.#active.add(id);
-        wake.grant();
+        this.ports.apart(() => wake.grant());
       }
     } catch (error) { this.ports.failures.failed("home", error); }
   }

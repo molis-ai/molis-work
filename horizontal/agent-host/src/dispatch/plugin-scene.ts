@@ -16,7 +16,7 @@ import { roleWorksInFolder, sessionSubagentExecution } from "../run-start.js";
 import { Dispatches } from "./dispatch.js";
 import { eachRound, openPart, openThere, replyIn, rolesFor, standingThere, standsAt, stopAll, stopThere, takenState } from "./hand-over.js";
 import { callerTells, newsHere, newsOfPart } from "./news.js";
-import { calledBy, checked, handoutChanged, handoutOf, inHandoutEffect, lastBegun, nextOf, openSteps, partSteps, unstartedOf, worksFor, theirOwn } from "./parts.js";
+import { calledBy, checked, handoutChanged, handoutOf, inHandoutEffect, lastBegun, nextOf, openSteps, partSteps, unstartedOf, workOfRound, worksFor, theirOwn } from "./parts.js";
 import { tellsOf, type DispatchConversation, type DispatchInput, type DispatchScene, type DispatchTaken, type DispatchTakers, type HandedBackNow } from "./port.js";
 import { dispatchRole } from "./roles.js";
 
@@ -49,8 +49,13 @@ export interface PluginDispatchPorts {
    * platform tells the person that as well, in the plugin's name. `changed`: one began, or stands otherwise than before, and its pages read them again.
    */
   readonly answered?: { changed(): void };
-  /** What it may start now, outside any call of its own. */
-  authorize(): Promise<AgentStartAuthority>;
+  /** What it may start now, outside any call of its own. `part`: for a round of that part, whose role may have rules of its own. */
+  authorize(part?: DispatchConversation): Promise<AgentStartAuthority>;
+  /**
+   * What the person chose for the role a part works as (its model, its effort, its budget), over what the round that handed it out runs with.
+   * Read as each of its rounds starts, never from what a model said. Absent, or nothing chosen: as that round.
+   */
+  chosenFor?(part: DispatchConversation): Pick<AgentStartRequest, "model_selection" | "reasoning_effort" | "budget"> | undefined;
   /**
    * Has a round of a part start, as far as the work it is for may still go on: `undefined`, with nothing started, once what another plugin handed over
    * (S-executor-handed) was stopped or taken back. `round`: that of the conversation the part works for.
@@ -78,8 +83,8 @@ const STATES: Partial<Record<AgentRunPhase, string>> = { "awaiting-input": "wait
 /**
  * The conversations of any plugin whose rounds the platform starts, as they hand work to roles (dispatch/port.ts). A part is a session of the
  * plugin's own: the platform opens it, starts each of its rounds and goes on with it by itself; the plugin declares nothing for it and never
- * has to know it. It works where the round that handed it out worked, on that round's model, as the role that was named, with no tool that
- * round did not have. What is kept is on the sessions themselves (`handed_out`, `handed_from`) and on the boards. A part whose role works in
+ * has to know it. It works where the round that handed it out worked, on that round's model unless the person chose another for the role
+ * (`chosenFor`), as the role that was named, with no tool that round did not have. What is kept is on the sessions themselves (`handed_out`, `handed_from`) and on the boards. A part whose role works in
  * another plugin is that plugin's conversation: it runs its own rounds, and only what is started, answered or stopped from here goes through it.
  */
 export class PluginDispatches {
@@ -485,15 +490,27 @@ export class PluginDispatches {
     return this.#adapter.read({ session_id: handout.instruction_session, run_id: handout.instruction_run });
   }
 
+  /**
+   * Whose work a round is that a part is handed, or called back for (`request`): that of the round that did it, whatever is going on when its turn comes. One that
+   * goes on from another, or takes up the answer to its question, has it from there (`AgentHost.start`). What the person asks of the part in their own words is theirs.
+   */
+  async #forWork(part: DispatchConversation, { person, request }: Pick<PartStart, "person" | "request">): Promise<Pick<AgentStartAuthority, "pieces_of_work">> {
+    const handout = handoutOf(this.#boards, this.dispatches.scene.parentOf(part), part), from = person || request === undefined || !handout ? undefined : calledBy(handout);
+    if (!from) return {};
+    await this.#boards.handouts.load(from.session_id);
+    const pieces_of_work = workOfRound(this.#boards.handouts, from);
+    return pieces_of_work ? { pieces_of_work } : {};
+  }
+
   /** What a round of a part starts under: what the round that handed it out had, and nothing more, checked again for as long as it runs. `taken`: the runtime took the round. */
   async #under(part: DispatchConversation, also: PartStart = {}) {
     const { starts } = this.dispatches, { owner, slots } = this.ports, { check, accepted } = await starts.guardRound(part, also.person !== undefined);
     const round = await this.#handedIn(part), { frozen } = round;
     // What the call that handed it out carried is that call's: the person's words in it, what a schedule or an outside task told it, who made it,
-    // and the side panel, which no part has (S-surface-round).
-    const { original_input: _words, round_instructions: _told, executor_task: _task, startedBy: _starter, sidePanel: _panel, ...authority } = await this.ports.authorize();
+    // whose work that call was, and the side panel, which no part has (S-surface-round).
+    const { original_input: _words, round_instructions: _told, executor_task: _task, startedBy: _starter, sidePanel: _panel, pieces_of_work: _of, ...authority } = await this.ports.authorize(part);
     const current = (purpose?: "stop-record") => { this.ports.assertActive(); check(purpose); };
-    const under: AgentStartAuthority = { ...authority, within: frozen, ...(authority.actions ? { actions: async (runtime, round) => ({ ...withinCharacter(await authority.actions!(runtime, round), frozen.character), reader: "work" as const }) } : {}),
+    const under: AgentStartAuthority = { ...authority, ...await this.#forWork(part, also), within: frozen, ...(authority.actions ? { actions: async (runtime, round) => ({ ...withinCharacter(await authority.actions!(runtime, round), frozen.character), reader: "work" as const }) } : {}),
       ...(also.task_instruction ? { task_instruction: also.task_instruction } : {}),
       ...(also.person ? { original_input: { ...also.person, install_id: owner.install_id } } : {}),
       assertBeforeStart: () => {
@@ -510,7 +527,7 @@ export class PluginDispatches {
   async #start(part: DispatchConversation, told: PartTold, also: PartStart = {}): Promise<AgentRunHandle> {
     return this.#begin(part, also, async () => {
       const { round, authority, taken } = await this.#under(part, also), { role } = part;
-      const handle = await this.host.start(RUNTIME, { ...this.ports.owner, session: this.#ref(part.id), session_title: part.title, ...startedLike(round, withDefaults(authority.manifest).conversation),
+      const handle = await this.host.start(RUNTIME, { ...this.ports.owner, session: this.#ref(part.id), session_title: part.title, ...startedLike(round, withDefaults(authority.manifest).conversation), ...this.ports.chosenFor?.(part),
         ...(role ? { character: dispatchRole(authority.roles?.() ?? null, role.id).ref } : {}), ...(round.frozen.action_gateway ? { action_gateway: true } : {}), ...told }, authority);
       await taken(handle.ref);
       return handle;
@@ -520,7 +537,7 @@ export class PluginDispatches {
   /** The same of a part in another plugin: its own settings, folder and tools are that plugin's, and so is every check of them. */
   async #startThere(part: DispatchConversation, taken: DispatchTaken, given: Omit<Parameters<DispatchTakers["start"]>[2], "caller_tells">,
     also: Pick<PartStart, "request" | "person">, assertCurrent: () => void): Promise<AgentRunRef> {
-    const { check, accepted } = await this.dispatches.starts.guardRound(part, also.person !== undefined), before = (await this.#adapter.readSession(this.#ref(part.id))).latest_run?.ref.run_id;
+    const { check, accepted } = await this.dispatches.starts.guardRound(part, also.person !== undefined), before = (await this.#adapter.readSession(this.#ref(part.id))).latest_run?.ref.run_id, work = await this.#forWork(part, also);
     const current = () => {
       this.ports.assertActive(); check(); assertCurrent();
       if (!also.person && this.#conversation(part.id)?.held === "stopped") throw handoutChanged("The person stopped it");
@@ -528,7 +545,7 @@ export class PluginDispatches {
     current();
     if (also.request) this.#sent.add(also.request);
     let run_id: string;
-    try { ({ run_id } = await this.#begin(part, also, () => this.ports.takers!.start(part.space, taken, { ...given, caller_tells: tellsOf(also.person !== undefined) }, current))); }
+    try { ({ run_id } = await this.#begin(part, also, () => this.ports.takers!.start(part.space, taken, { ...given, ...work, caller_tells: tellsOf(also.person !== undefined) }, current))); }
     catch (error) {
       // Refused there before anything ran: it was not sent after all.
       if (also.request && (await this.#adapter.readSession(this.#ref(part.id)).catch(() => undefined))?.latest_run?.ref.run_id === before) this.#sent.delete(also.request);
@@ -707,7 +724,9 @@ export class PluginDispatches {
       latestRun: of => handouts.session(of.id)?.rounds.at(-1)?.run_id,
       authority: () => ports.authorize(),
       callBack: async (parent, run, id, input, assertCurrent) => {
-        const [session, round, authority] = await Promise.all([adapter.readSession(this.#ref(parent.id)), adapter.read(run), ports.authorize()]), execution = sessionSubagentExecution(host, authority, session, round);
+        const [session, round, authority] = await Promise.all([adapter.readSession(this.#ref(parent.id)), adapter.read(run), ports.authorize()]);
+        // Like a role that is called back: it is the work of the round that does it.
+        const execution = sessionSubagentExecution(host, authority, session, round, workOfRound(handouts, { session_id: parent.id, run_id: handouts.session(parent.id)?.rounds.at(-1)?.run_id }) ?? []);
         return adapter.subagents!.command!(run, id, input, { actor_id: owner.actor_id, execution: { ...execution, assertBeforeStart: () => { assertCurrent(); execution.assertBeforeStart?.(); } } });
       },
     };

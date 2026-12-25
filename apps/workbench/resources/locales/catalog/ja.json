@@ -954,6 +954,7 @@
     "workbench.catalog-board.ex.ix-cap-op-unknown": "操作カード · 結果不明（確認のみ）",
     "workbench.catalog-board.ex.ix-cap-opt-multi": "選択グループ · 短い複数選択",
     "workbench.catalog-board.ex.ix-cap-opt-rich": "選択グループ · 説明と推奨付き",
+    "workbench.catalog-board.ex.ix-cap-q-answers": "質問フォーム · すべて回答案つき。1 問 1 行、その場で変更",
     "workbench.catalog-board.ex.ix-cap-q-done": "質問フォーム · 送信済み",
     "workbench.catalog-board.ex.ix-cap-q-expired": "質問フォーム · 期限切れ（下書き保持）",
     "workbench.catalog-board.ex.ix-cap-q-long": "質問フォーム · 質問が一文で書かれている場合",

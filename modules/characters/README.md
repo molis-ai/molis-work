@@ -8,6 +8,8 @@ An imported role retains the selected local source files. Native launches resolv
 
 Deleting a project clears its memberships, the plugins' roles turned off in it, defaults, adoption receipts and native run records. The personal originals stay in the Home library.
 
+A scene that brings a role into a project looks in the person's library first: an active original with the same name and content becomes the project's role, so using one scene in two projects leaves one original. Taking the adoption back removes the project's role and leaves that original.
+
 ## Development requirements
 
 - Owns: personal role records, project memberships and defaults, and native run records.

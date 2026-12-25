@@ -1,4 +1,4 @@
-import { isTerminalAgentPhase, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentSubagentCommand, type AgentSubagentControl, type AgentSubagentConversation, type AgentSubagentRequestResult, type AgentSubagentsCapability, type AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentRoundMessages, isTerminalAgentPhase, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentSubagentCommand, type AgentSubagentControl, type AgentSubagentConversation, type AgentSubagentRequestResult, type AgentSubagentsCapability, type AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { refusalWords, savedRefusalWords } from "../adapters/prologue-refusals.js";
 import type { DispatchConversation } from "./port.js";
@@ -31,17 +31,7 @@ export function withParts(native: AgentSubagentsCapability | undefined, adapter:
   };
   const conversation = async (run: AgentRunRef, found: Awaited<ReturnType<typeof handed>>[number]): Promise<AgentSubagentConversation> => {
     const rounds = await runs(found.part), latest = rounds.at(-1);
-    const messages = rounds.flatMap(round => {
-      const opening = round.turns.find(turn => turn.kind === "user" && !turn.steer), given = round.frozen.continued_from ? undefined : round.original_input;
-      return round.turns.flatMap(turn => {
-        const at = { ...turn, turn_id: `${round.ref.run_id}:${turn.turn_id}`, run: round.ref };
-        if (turn.kind === "system") return [];
-        if (turn !== opening) return [turn.steer?.original ? { ...at, text: turn.steer.original.text } : at];
-        // What it was handed is said by nobody in it; what the person told it is theirs. A round it went on with by itself opens with neither.
-        return given ? [{ ...at, kind: given.written_by === "person" ? "user" as const : "notice" as const, text: given.text }] : [];
-      });
-    });
-    return { child: view(run, found, rounds), messages, phase: latest?.phase ?? "running", questions: latest && !isTerminalAgentPhase(latest.phase) ? [...latest.awaiting_input] : [], approvals: await of.approvals(latest?.ref) };
+    return { child: view(run, found, rounds), messages: agentRoundMessages(rounds), phase: latest?.phase ?? "running", questions: latest && !isTerminalAgentPhase(latest.phase) ? [...latest.awaiting_input] : [], approvals: await of.approvals(latest?.ref) };
   };
   const result = async (run: AgentRunRef, id: string, request: string): Promise<AgentSubagentRequestResult | undefined> => {
     const found = await one(run, id), started = found && (await runs(found.part)).find(round => round.original_input?.ref.input_id === request);

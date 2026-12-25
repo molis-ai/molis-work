@@ -3,6 +3,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { WORKFLOWS_PLUGIN_ID } from "./errors.js";
 import { WORKFLOWS_UI_CONTRIBUTION_ID } from "./ui.js";
 import { WORKFLOWS_ACTIONS, workflowPublication } from "./actions.js";
+import { CARRIED_SCHEMA, CARRIED_TYPE } from "./carried.js";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { workflowsSync } from "./replication.js";
 import { WORKFLOWS_DATABASE } from "./store.js";
@@ -44,6 +45,10 @@ const ACTION_TEXT = {
   "workflows.auto.wake": ["workflows.actions.auto-wake.title", "workflows.actions.auto-wake.description"],
   "workflows.runs.begin": ["workflows.actions.runs-begin.title", "workflows.actions.runs-begin.description"],
   "workflows.runs.carry-on": ["workflows.actions.runs-carry-on.title", "workflows.actions.runs-carry-on.description"],
+  "workflows.carried.offer": ["workflows.actions.carried-offer.title", "workflows.actions.carried-offer.description"],
+  "workflows.carried.adopt": ["workflows.actions.carried-adopt.title", "workflows.actions.carried-adopt.description"],
+  "workflows.carried.read": ["workflows.actions.carried-read.title", "workflows.actions.carried-read.description"],
+  "workflows.carried.revert": ["workflows.actions.carried-revert.title", "workflows.actions.carried-revert.description"],
   "workflows.usages": ["workflows.actions.usages.title", "workflows.actions.usages.description"],
   "workflows.search.entries": ["workflows.actions.search-entries.title", "workflows.actions.search-entries.description"],
   "workflows.subject.read": ["workflows.actions.subject-read.title", "workflows.actions.subject-read.description"],
@@ -83,6 +88,9 @@ export const workflowsManifest: PluginManifest = {
   // Each step is reported to the work records as this installation (specs/observation-collection/design.md §4「工作流」).
   capabilities: { provides: [] },
   actions: localizeManifestActions(WORKFLOWS_ACTIONS, ACTION_TEXT),
+  // A workflow goes along with a saved setup, and comes in with one or with a scene package.
+  adopts: [{ type: CARRIED_TYPE, title: { key: "workflows.directory.name" }, schema: CARRIED_SCHEMA, adopt: { capability_id: "workflows.carried.adopt" }, read: { capability_id: "workflows.carried.read" },
+    revert: { capability_id: "workflows.carried.revert" }, offer: { capability_id: "workflows.carried.offer" } }],
   databases: { partition: WORKFLOWS_DATABASE },
   routes: [
     { route_id: "workflows.list", method: "GET", path: "/workflows" },

@@ -5,7 +5,7 @@ import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { InteractionValues, InteractionPicked, InteractionClientHost, InteractionClient } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 
 
-/* The client is three self-contained functions (no imports, no module state), so a plugin's browser factory can embed
+/* The client is a few self-contained functions (no imports, no module state), so a plugin's browser factory can embed
  * them as strings (INTERACTION_CLIENT_SCRIPT) the way the other design-system clients are; each stays under the
  * function-size gate. `createInteractionClient` is the one a TypeScript consumer calls. */
 
@@ -287,24 +287,83 @@ export function interactionReferences(host: InteractionClientHost, fields: Retur
   return { input, click, key, focusOut, stop: () => { clearTimeout(timer); ++asked; } };
 }
 
+/**
+ * The one-line answers of an `answers` card: pressing one opens its control in place, one at a time, and the line says what the
+ * control holds now. Picking a single choice or pressing Enter in a one-line field settles it: the control folds away and focus
+ * goes back to the line. In a single choice an own answer and a pick replace each other. On any other card there is nothing to do.
+ */
+export function interactionAnswers(root: HTMLElement, fields: ReturnType<typeof interactionFields>) {
+  const all = <T extends Element = HTMLElement>(scope: ParentNode, selector: string) => [...scope.querySelectorAll<T>(selector)];
+  const text = (scope: ParentNode, selector: string) => scope.querySelector(selector)?.textContent?.trim() ?? "";
+  const lines = all(root, "[data-ix-asked]");
+  const askOf = (node: Element | null) => node?.closest<HTMLElement>("[data-ix-asked]") ?? null;
+  const buttonOf = (ask: HTMLElement) => ask.querySelector<HTMLButtonElement>("[data-ix-ask]")!;
+  const held = (ask: HTMLElement): string => {
+    const typed = (selector: string) => ask.querySelector<HTMLInputElement>(selector)?.value.trim() ?? "";
+    const options = fields.optionsOf(ask), chips = all(ask, "[data-ix-picked] [data-ix-reference]");
+    if (!options.length && !chips.length) {
+      const value = typed("[data-ix-part=date]") || typed("[data-ix-value]");
+      return [value, value && (text(ask, "[data-ix-weekday]") || text(ask, ".mw-ix-unit")), typed("[data-ix-part=time]")].filter(Boolean).join(" ");
+    }
+    const items = [...options.filter(fields.checked).map(option => text(option, ".mw-ix-option__title, .mw-choice__label")), typed("[data-ix-other]"), ...chips.map(chip => text(chip, "span"))].filter(Boolean);
+    return items.length > 1 ? new Intl.ListFormat(root.ownerDocument.documentElement.lang || undefined, { style: "narrow", type: "conjunction" }).format(items) : items[0] ?? "";
+  };
+  const refresh = () => { for (const ask of lines) { const slot = ask.querySelector("[data-ix-answer]")!, now = held(ask); if (slot.textContent !== now) slot.textContent = now; } };
+  const open = (ask: HTMLElement | null) => {
+    for (const line of lines) {
+      const on = line === ask;
+      buttonOf(line).ariaExpanded = String(on);
+      line.querySelector<HTMLElement>(".mw-ix-ask__more")!.inert = !on;
+      if (on) delete line.dataset.settled;
+    }
+  };
+  /** Folds the line this node is in and gives focus back to it; false when the node is in none that is open. */
+  const settle = (node: Element) => {
+    const ask = askOf(node);
+    if (!ask || buttonOf(ask).ariaExpanded !== "true") return false;
+    open(null);
+    ask.dataset.settled = "";
+    buttonOf(ask).focus({ preventScroll: true });
+    return true;
+  };
+  const click = (target: Element) => {
+    const button = target.closest<HTMLButtonElement>("[data-ix-ask]");
+    if (button && !button.disabled) open(button.ariaExpanded === "true" ? null : askOf(button));
+    return Boolean(button);
+  };
+  /** The other half of a single choice gives way to the one just used. */
+  const replaced = (control: HTMLElement) => {
+    const ask = askOf(control), group = ask?.querySelector("[data-ix-options]"), other = ask?.querySelector<HTMLInputElement>("[data-ix-other]");
+    if (!group || !other || group.hasAttribute("data-ix-multiple")) return;
+    if (control !== other) other.value = "";
+    else if (other.value.trim()) for (const option of fields.optionsOf(ask!)) fields.mark(option, false);
+  };
+  const openField = (id: string | undefined) => { const ask = lines.find(line => line.querySelector<HTMLElement>("[data-ix-field]")?.dataset.ixField === id); if (ask) open(ask); };
+  return { click, settle, replaced, refresh, openField };
+}
+
 /** Turns the card's events into the host's callbacks. Keeps no values: the consumer owns them. */
 export function assembleInteractionClient(fieldsFactory: typeof interactionFields, calendarFactory: typeof interactionCalendar, referencesFactory: typeof interactionReferences,
-  root: HTMLElement, host: InteractionClientHost, tailFactory: typeof createImeGuard): InteractionClient {
+  answersFactory: typeof interactionAnswers, root: HTMLElement, host: InteractionClientHost, tailFactory: typeof createImeGuard): InteractionClient {
   const tail = tailFactory();
   const fields = fieldsFactory(root);
+  const answers = answersFactory(root, fields);
+  /** An arrow key moves the pick and leaves the choice open; a press settles it. */
+  let moving = false;
   const q = <T extends Element = HTMLElement>(scope: ParentNode, selector: string) => scope.querySelector<T>(selector);
   const all = <T extends Element = HTMLElement>(scope: ParentNode, selector: string) => [...scope.querySelectorAll<T>(selector)];
   const emit = (control: HTMLElement) => {
     const field = fields.fieldOf(control);
     if (!field) return;
     const id = fields.fieldId(field);
+    answers.refresh();
     host.onChange?.({ field: id, ...(control.dataset.ixPart ? { part: control.dataset.ixPart } : {}), value: fields.read()[id]! });
   };
   const calendar = calendarFactory(input => { fields.refreshWeekday(input.closest<HTMLElement>("[data-ix-date]")); emit(input); });
   const references = referencesFactory(host, fields, emit);
   const onClick = (event: Event) => {
     const target = event.target instanceof Element ? event.target : null;
-    if (!target || calendar.click(target) || references.click(target)) return;
+    if (!target || answers.click(target) || calendar.click(target) || references.click(target)) return;
     const button = target.closest<HTMLButtonElement>("button");
     if (!button || button.disabled || !root.contains(button)) return;
     const step = button.closest<HTMLButtonElement>("[data-ix-step]");
@@ -330,12 +389,14 @@ export function assembleInteractionClient(fieldsFactory: typeof interactionField
       const group = option.closest<HTMLElement>("[data-ix-options]");
       if (group?.hasAttribute("data-ix-multiple")) fields.mark(option, !fields.checked(option));
       else { for (const other of fields.optionsOf(fields.fieldOf(option)!)) fields.mark(other, other === option); if (group) fields.roving(group); }
+      answers.replaced(option);
       emit(option);
+      if (!moving && !group?.hasAttribute("data-ix-multiple")) answers.settle(option);
     }
   };
   // Typing reports a field's change; a reference search box only searches.
   const typed = (input: EventTarget | null) => (input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement) && input;
-  const report = (input: HTMLInputElement | HTMLTextAreaElement) => { if (!references.input(input) && input.closest("[data-ix-field]")) emit(input); };
+  const report = (input: HTMLInputElement | HTMLTextAreaElement) => { if (!references.input(input) && input.closest("[data-ix-field]")) { answers.replaced(input); emit(input); } };
   const onInput = (event: Event) => {
     const input = typed(event.target);
     if (!input) return;
@@ -360,9 +421,12 @@ export function assembleInteractionClient(fieldsFactory: typeof interactionField
       const at = radios.indexOf(radio), forward = key.key === "ArrowDown" || key.key === "ArrowRight";
       const to = key.key === "Home" ? 0 : key.key === "End" ? radios.length - 1 : (at + (forward ? 1 : -1) + radios.length) % radios.length;
       radios[to]!.focus();
+      moving = true;
       radios[to]!.click();
+      moving = false;
       return;
     }
+    if (key.key === "Escape" && answers.settle(target)) { key.preventDefault(); return; }
     const form = target.closest<HTMLFormElement>("[data-ix-form]");
     // keyCode 229 is the Enter that confirms an input-method candidate in WebKit, where isComposing is already false.
     if (key.key !== "Enter" || tail.isActive(key) || !form) return;
@@ -370,6 +434,7 @@ export function assembleInteractionClient(fieldsFactory: typeof interactionField
     // Plain Enter in a single-line field moves on instead of answering early.
     if (target instanceof HTMLInputElement) {
       key.preventDefault();
+      if (answers.settle(target)) return;
       const order = all(form, "[data-ix-focus], [data-ix-part=time], [data-ix-other]");
       const next = order[order.indexOf(target) + 1];
       // A group is not itself a control: land on the pick (or the first option) inside it.
@@ -391,9 +456,9 @@ export function assembleInteractionClient(fieldsFactory: typeof interactionField
   return {
     get composing() { return tail.active(); },
     read: fields.read,
-    write: values => fields.write(values, tail.active()),
-    showErrors: fields.showErrors,
-    focusField: fields.focusField,
+    write: values => { fields.write(values, tail.active()); answers.refresh(); },
+    showErrors: (errors, options) => { if (options?.focus) answers.openField(Object.keys(errors)[0]); fields.showErrors(errors, options); },
+    focusField: id => { answers.openField(id); fields.focusField(id); },
     destroy() {
       tail.reset();
       calendar.close();
@@ -404,11 +469,11 @@ export function assembleInteractionClient(fieldsFactory: typeof interactionField
 }
 /** What a TypeScript consumer calls. */
 export const createInteractionClient = (root: HTMLElement, host: InteractionClientHost = {}): InteractionClient =>
-  assembleInteractionClient(interactionFields, interactionCalendar, interactionReferences, root, host, createImeGuard);
+  assembleInteractionClient(interactionFields, interactionCalendar, interactionReferences, interactionAnswers, root, host, createImeGuard);
 /** The same client as a script expression, for a browser factory that cannot import: `(…)(root, host)`. */
-export const INTERACTION_CLIENT_SCRIPT = `((fields, calendar, refs, assemble, tail) => (root, host) => assemble(fields, calendar, refs, root, host, tail))(${interactionFields.toString()}, ${interactionCalendar.toString()}, ${interactionReferences.toString()}, ${assembleInteractionClient.toString()}, ${createImeGuard.toString()})`;
+export const INTERACTION_CLIENT_SCRIPT = `((fields, calendar, refs, answers, assemble, tail) => (root, host) => assemble(fields, calendar, refs, answers, root, host, tail))(${interactionFields.toString()}, ${interactionCalendar.toString()}, ${interactionReferences.toString()}, ${interactionAnswers.toString()}, ${assembleInteractionClient.toString()}, ${createImeGuard.toString()})`;
 /**
  * The same client without the calendar popover (about a third of the script), for a page whose cards draw no calendar:
  * a date is typed, its weekday still shows. A page takes the full script in the change that opens a calendar on it.
  */
-export const INTERACTION_CLIENT_SCRIPT_TYPED_DATES = `((fields, refs, assemble, tail) => (root, host) => assemble(fields, () => ({ click: () => false, key: () => false, focusOut() {}, close() {} }), refs, root, host, tail))(${interactionFields.toString()}, ${interactionReferences.toString()}, ${assembleInteractionClient.toString()}, ${createImeGuard.toString()})`;
+export const INTERACTION_CLIENT_SCRIPT_TYPED_DATES = `((fields, refs, answers, assemble, tail) => (root, host) => assemble(fields, () => ({ click: () => false, key: () => false, focusOut() {}, close() {} }), refs, answers, root, host, tail))(${interactionFields.toString()}, ${interactionReferences.toString()}, ${interactionAnswers.toString()}, ${assembleInteractionClient.toString()}, ${createImeGuard.toString()})`;

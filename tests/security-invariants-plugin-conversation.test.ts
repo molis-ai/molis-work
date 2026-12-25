@@ -4,15 +4,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ensureSystemAgentService, existingPartitionPluginHost } from "@molis-ai/molis-work-app-local-host";
-import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, WORK_EXECUTOR_ROLES, workExecutorRoleOf, type ActionCallContext, type ActionDefinition, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginCharacterRef } from "@molis-ai/molis-work-contracts/modules/characters";
-import type { PluginAgentRunResult, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { type AgentConversationDeclaration, type AgentManifest, CONVERSATION_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import type { PluginAgentRunResult, PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { type AgentConversationDeclaration, type AgentManifest, CONVERSATION_HOST_TOOLS, takenWorkKind } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { agentHostCapabilities, type AgentRunRef, type AgentRunView, type AgentSessionRef, type AgentStartInput } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentCollaborationWait } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentConversationActions } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import { AgentHost, AgentReviewQueue, type AgentStartAuthority, createPrologueNodeAdapter, goOn, nextRound, withDefaults } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { pluginWorkAnswers } from "../apps/local-host/dist/plugin-work-answers.js";
 import { agentPrompt, bodiesOf, declarationsOf, declaredPrompts } from "./fixtures/agent-prompts.js";
 import { roundMaterialText } from "./fixtures/round-parts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -573,6 +575,12 @@ const FIELDS: Record<Field, { says: AgentConversationDeclaration; role?: object;
     assert.deepEqual([home.rounds.length, (await home.session()).runs.length], [4, 1]);
     // What the person queued themselves is not a round alone.
     assert.ok("run" in await home.plugins().continueRound({ ...asks.calls[0]!.arguments[0], queued: true }));
+  } },
+  // How it is worked on is `security-invariants-takes-work`: here, what of it the platform publishes in the plugin's name.
+  takes_work: { says: { takes_work: { role_ids: ["keeper"] } }, async sees(f) {
+    const published = (agent: AgentManifest) => pluginWorkAnswers({ homeDirectory: f.root, manifest: { plugin_uuid: owner.plugin_id, agent } as PluginManifest, caller: {} as HostPluginCaller, actions: () => undefined, agents: () => undefined })?.definitions.map(one => [workExecutorRoleOf(one.action), one.action.subject_kinds]);
+    assert.deepEqual(published(f.authority.manifest), WORK_EXECUTOR_ROLES.map(role => [role, [takenWorkKind(owner.plugin_id)]]));
+    assert.equal(published({ ...f.authority.manifest, conversation: {} }), undefined);
   } },
 };
 

@@ -504,6 +504,11 @@ interface AgentFrozenStartFields {
   auto_skills?: false;
   /** One call of its plugin's owned the round (`services.agents.run`): it could not wait past that call, and nothing goes on from it by itself. */
   one_call?: true;
+  /**
+   * The platform took this round's work for the plugin (`agent.conversation.takes_work`), and whoever handed it over tells the person these things
+   * of it itself, and of what goes on from it (`continued_from`: that round has it from this one); the platform tells the rest. Absent on every other round.
+   */
+  caller_tells?: import("../platform/work-schedule-types.js").WorkExecutorTelling[];
   /** The language the round was told to reply in (`AgentStartAuthority.reply_language`); absent when it was told none. */
   reply_locale?: UiLanguageTag;
   /**
@@ -543,7 +548,18 @@ export interface AgentSessionOwner {
 export interface AgentCreateSessionInput { title: string; role_id?: string }
 
 /** The Host's request to a runtime: the plugin's input and who it is for, from the call. Host and adapters only. */
-export type AgentCreateSessionRequest = AgentCreateSessionInput & AgentSessionOwner;
+export type AgentCreateSessionRequest = AgentCreateSessionInput & AgentSessionOwner & {
+  /** The folder its first round works in, when that is said before there is a round. */
+  directory?: AgentWorkingDirectory;
+  /** What counts as done for the work it was opened for, in words: told to each of its rounds but one the person opens in their own words. */
+  done_when?: string;
+};
+
+/**
+ * How a conversation's next round starts, as long as `after` is the latest one somebody started (null: nobody did yet). Those it went on with by
+ * itself in between leave it standing: they are of the work before. The one somebody starts next uses it, and says it from then on.
+ */
+export interface AgentSessionNext { after: string | null; role_id?: string; directory?: AgentWorkingDirectory }
 
 /**
  * The role as the Host froze it, taken from the Plugin's own declarations.
@@ -786,6 +802,8 @@ export interface AgentFrozenRole {
   side_panel?: () => boolean;
   /** The round belongs to one call of its plugin's (`frozen.one_call`). */
   one_call?: true;
+  /** Trusted Host composition only: `frozen.caller_tells`. */
+  caller_tells?: import("../platform/work-schedule-types.js").WorkExecutorTelling[];
   /** Who starts the round: the person, or a job of the plugin with nobody there: with `side_panel`, only as it goes on from a round that had it. */
   started_by?: "person" | "job";
   /** Trusted Host composition only: where the round works, frozen into its record (`directories`). */

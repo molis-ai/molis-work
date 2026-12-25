@@ -156,7 +156,7 @@ test("120-3: a Goal lists the conversations that worked on it, how each stands, 
   await goals.waitFor(`${first}.includes('已结束')`);
   assert.equal(await goals.evaluate("window.shownArticle.isConnected"), true);
   assert.equal(await goals.evaluate("[...document.querySelectorAll('[data-event-form=\"type\"] input[data-new-id]')].map(one => one.value.replace(/-[0-9a-f]{8}$/, '')).join()"), "type,field", "what a new record template would be called is given by the page, once");
-  // What is not in the Goal's document is read beside it: a deliverable proposed since the closure form was last open is listed when it opens again.
+  // A deliverable proposed since is new in the Goal itself: the page says it waits, and the closure form lists it when it opens again.
   const form = "document.querySelector('[data-event-form=\"closure\"]')", closure = "[data-event-form-open='closure']";
   await goals.evaluate(`document.querySelector("${closure}").click()`);
   await goals.waitFor(`${form}.querySelector('[data-closure-deliverables]').dataset.loadedFor === 'FIRST'`);
@@ -168,11 +168,10 @@ test("120-3: a Goal lists the conversations that worked on it, how each stands, 
     source: { module: "plugins", plugin_id: GOALS_PLUGIN_ID, object_type: "goal", id: "FIRST", version: null, scope }, target: { module: "artifacts", id: "9e41426d-e76b-45fb-94d4-34ea215a1571", version: null, scope } });
   library.close();
   moved();
-  await goals.waitFor(`!${form}.querySelector('[data-closure-deliverables]').dataset.loadedFor`);
+  await goals.waitFor("document.querySelector('[data-goal-deliverables-entry]')?.textContent === '交付物1 份待确认'");
   await goals.evaluate(`document.querySelector("${closure}").click()`);
   await goals.waitFor(`${form}.innerText.includes('这是验收时用的版本')`);
   await goals.evaluate(`${form}.querySelector('[data-event-back]').click()`);
-  assert.equal(await goals.evaluate("window.shownArticle.isConnected"), true);
   await b.evaluate("window.opened = []; document.addEventListener('molis:assistant-open', event => window.opened.push(event.detail))");
   await goals.click("[data-goal-conversation='w1']");
   await b.waitFor("window.opened.length");

@@ -139,8 +139,6 @@ export interface RefreshParts {
   bindGoalEventDocument(): void;
   /** Reads again which conversations worked on the Goal on show; a document drawn again does so itself. */
   readConversations(): void;
-  /** The deliverables a closure form lists are read beside the document too: what the AI proposes is in none of it. */
-  readDeliverables(): void;
   openEventReader(name: string): void;
   setGoalFactor(factor: string, persist?: boolean, updateHash?: boolean): boolean;
 }
@@ -224,7 +222,7 @@ export function pageRefresh(context: RefreshContext) {
     const html = await readGoalView({ route_kind: "document", view: documentCollection, goal_id: id }, signal), { drawn } = page;
     scope.assertCurrent(signal);
     // Nothing of the Goal is new, as when only a conversation about it moved on: what the person selected or opened in it stays.
-    if (drawn?.id === id && drawn.html === html && drawn.generation === page.documentReplaceGeneration && shownGoalId() === id) { parts().readConversations(); parts().readDeliverables(); return; }
+    if (drawn?.id === id && drawn.html === html && drawn.generation === page.documentReplaceGeneration && shownGoalId() === id) { parts().readConversations(); return; }
     const next = new DOMParser().parseFromString(html, "text/html").querySelector("[data-goal-view]") ?? undefined;
     if (!next || next.getAttribute("data-goal-view") !== id) return;
     const surface = goalSurface();

@@ -71,6 +71,7 @@ export function renderGoalEventDocument(
   // What the assistant or a workflow linked waits for the person, so the closed row says how many do.
   const versions = item.artifact_inputs ?? [], materials = bound.length + versions.length;
   const waiting = bound.filter((binding) => binding.state === "proposed").length + versions.filter((version) => version.proposed).length;
+  const handedIn = item.artifact_outputs ?? 0, proposed = item.artifact_proposed_outputs?.length ?? 0;
   const fact = (attrs: string, label: string, value: string) => `<button type="button" class="goal-info-requirements" ${attrs}><span>${label}</span><span>${value}</span>${icon("chevron-right")}</button>`;
   return `<article class="goal-event-document" data-goal-view="${goalId}" data-goal-event-document data-event-work="${doc?.state.owner ? "true" : "false"}" data-agreement-version="${state?.agreement.version ?? 0}" data-observed-cursor="${state?.observed_event_cursor ?? 0}" data-goal-event-cursor="${state?.goal_event_cursor ?? 0}"${selected ? "" : " hidden"}>
     <aside class="goal-workspace-hero" aria-label="${uiText("goals.event-document-ui.goal-info")}">
@@ -89,7 +90,8 @@ export function renderGoalEventDocument(
           <div class="goal-doc-facts">
           ${fact("data-event-reader=\"requirements\" data-goal-requirement-progress", uiText("goals.event-document-ui.completion-requirement"), doc?.acceptance && rows.length ? uiText("goals.event-document-ui.done-total-satisfied", { done: rows.filter((requirement) => requirement.satisfied).length, total: rows.length }) : rows.length ? uiText("goals.event-document-ui.count", { count: rows.length }) : uiText("goals.event-document-ui.not-defined"))}
           ${fact("data-event-reader=\"description\" data-goal-materials-entry", uiText("goals.event-document-ui.inputs"), waiting ? uiText("goals.event-document-ui.count-inputs-waiting", { count: materials, waiting }) : materials ? uiText("goals.event-document-ui.count", { count: materials }) : uiText("goals.event-document-ui.create-link"))}
-          ${item.artifact_outputs ? fact("data-event-reader=\"requirements\" data-goal-deliverables-entry", uiText("goals.event-document-ui.deliverable"), uiText("goals.event-document-ui.count", { count: item.artifact_outputs })) : ""}
+          ${handedIn || proposed ? fact("data-event-reader=\"requirements\" data-goal-deliverables-entry", uiText("goals.event-document-ui.deliverable"), !proposed ? uiText("goals.event-document-ui.count", { count: handedIn })
+            : handedIn ? uiText("goals.event-document-ui.count-deliverables-waiting", { count: handedIn, waiting: proposed }) : uiText("goals.event-document-ui.deliverables-waiting", { waiting: proposed })) : ""}
           ${state?.pending_decisions.length ? fact("data-event-form-open=\"decision\" data-goal-attention-entry", uiText("goals.event-document-ui.decisions"), uiText("goals.event-document-ui.count-awaiting-decision", { count: state.pending_decisions.length })) : ""}
           ${fact("data-event-reader=\"description\" data-goal-requirements-entry", uiText("goals.event-document-ui.goal-requirements"), "")}
           </div>

@@ -13,7 +13,7 @@ import { withConnectorConnections } from "@molis-ai/molis-work-service-connector
 import { LocalSqliteStorage, createFileSecretStore, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions, MEMORY_UNFILED, type MemoryListResponse } from "@molis-ai/molis-work-contracts/services/memory";
 import { grantMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { asideReply } from "./fixtures/background-calls.js";
@@ -67,7 +67,7 @@ for (const readAction of [memoryActions.list, memoryActions.recall]) test(`produ
           assert.ok(input.tools?.some(tool => tool.name === "read-capability"), "a Coding round reads through the platform's gateway");
           if (round === 0) { firstRequest.resolve(); await releaseFirst.promise; }
           reply = cogniaScriptedResponse({ name: "read-capability", input: { capability_id: readAction.capability_id, provider_id: MEMORY_PROVIDER_ID,
-            input: readAction.capability_id === "memory.list" ? {} : { query: "项目约定" } } });
+            input: readAction.capability_id !== "memory.list" ? { query: "项目约定" } : round === 0 ? {} : { card_id: MEMORY_UNFILED } } });
         }
       }
       response.writeHead(200, { "content-type": "text/event-stream" }); response.end(await reply.text());
@@ -162,6 +162,10 @@ for (const readAction of [memoryActions.list, memoryActions.recall]) test(`produ
   const toolResults = (index: number) => requests[index]!.flatMap(request => request.messages.flatMap(message =>
     Array.isArray(message.content) ? message.content.filter(block => block.type === "tool_result") : []));
   assert.ok(toolResults(0).length > 0, "the real action result reached the next HTTP model request");
+  if (readAction.capability_id === "memory.list") {
+    const answers = toolResults(0).map(block => (JSON.parse(String(block.content)) as Partial<MemoryListResponse>).directory);
+    assert.deepEqual(answers.map(one => one?.unfiled), [0], "asked for no card, it is told which there are, and of this one nothing");
+  }
   assert.ok(!JSON.stringify(requests[0]).includes(SENTINEL), "turning it on must not disclose to the old round what it was not bound to");
   assert.ok(!JSON.stringify(oldView).includes(SENTINEL), "the old Run's visible tool output must not disclose the source either");
 
@@ -176,9 +180,8 @@ for (const readAction of [memoryActions.list, memoryActions.recall]) test(`produ
   assert.ok(nextView.activity.some(item => item.name === "read-capability" && item.target === readAction.capability_id && item.state === "completed"), "the new Run must execute the same granted action successfully");
   // A Run's read tool answers with a bounded receipt and budget, never the body (spec「C1 独审后的合同收束」): the body reaches the model
   // only through the Run's Context, which the next assertion checks.
-  const receipts = toolResults(1).map(block => JSON.parse(String(block.content)) as { receiptId?: unknown; outcome?: unknown });
-  assert.ok(receipts.length > 0 && receipts.every(receipt => typeof receipt.receiptId === "string" && (receipt.outcome === "queued" || receipt.outcome === "none")),
-    "the newly authorized read Action answers with its bounded receipt");
+  const receipt = JSON.parse(String(toolResults(1).at(-1)!.content)) as { receiptId?: unknown; outcome?: unknown };
+  assert.ok(typeof receipt.receiptId === "string" && (receipt.outcome === "queued" || receipt.outcome === "none"), "the newly authorized read Action answers with its bounded receipt");
   assert.ok(!JSON.stringify(toolResults(1)).includes(SENTINEL), "the read tool's answer carries no memory body");
   assert.ok(JSON.stringify(requests[1]).includes(SENTINEL), "the real next HTTP context carries the authorized memory");
   const after = await memory.invoke(memoryActions.list, {});

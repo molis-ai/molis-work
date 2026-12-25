@@ -6,7 +6,7 @@ import { HARD_SECRET_PATTERNS, redactText, screenInbound, createPrologueError, i
 import { type AgentMemoryCaller, type AgentMemoryDraftNote, type AgentMemoryFormationContext, type AgentMemoryMutation, type AgentMemoryChange, type AgentMemoryExecutionControl, type AgentMemoryCapability, type AgentMemoryEntry, type AgentMemoryMeta, isTerminalAgentPhase, type AgentActionClient, type AgentFrozenRole, type AgentRecalledMemory, type AgentStartExecution } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isDeepStrictEqual } from "node:util";
 import { ActionError, exactBoundActionView, requireSynchronous, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MEMORY_PROVIDER_ID, memoryActions, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_PROVIDER_ID, memoryActions, type MemoryListResponse, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { prologuePhaseOf } from "./prologue-stream.js";
 import type { RunRecord } from "./prologue-run-store.js";
 
@@ -324,8 +324,8 @@ export function createRunMemoryBinding(recipe: AgentRecalledMemory | undefined, 
     invoke: async (reference, input, signal, memorySelection, review, holdRead, step) => {
       if (reference.provider_id === MEMORY_PROVIDER_ID && reference.capability_id === memoryActions.write.capability_id) {
         // The service validates the full receipt. The model needs the decision and identity, never UI explanations or a second copy of the text.
-        const { outcome, memory, candidate, change_id } = await base.invoke(reference, input, signal, memorySelection, review, holdRead, step) as MemoryWriteResult;
-        return { outcome, change_id,
+        const { outcome, memory, candidate, change_id, incognito } = await base.invoke(reference, input, signal, memorySelection, review, holdRead, step) as MemoryWriteResult;
+        return { outcome, change_id, ...(incognito ? { incognito } : {}),
           memory: memory && { memory_id: memory.memory_id, spaces: memory.spaces, version: memory.version },
           candidate: candidate && { candidate_id: candidate.candidate_id, spaces: candidate.spaces, version: candidate.version, basis: candidate.basis } };
       }
@@ -340,8 +340,10 @@ export function createRunMemoryBinding(recipe: AgentRecalledMemory | undefined, 
         throw new ActionError("actions.unavailable", "Memory capability unavailable or changed", { text_key: "common.error.unavailable" });
       assertCurrent();
       // The ActionService still validates its original body-bearing output before this tool-only projection.
-      const result = await base.invoke(reference, input, signal, { assert_current: assertCurrent }) as { items: Identity[] };
-      return expand(result.items, signal);
+      const result = await base.invoke(reference, input, signal, { assert_current: assertCurrent }) as { items: Identity[]; directory?: MemoryListResponse["directory"] };
+      // Asked for no card and no words, the answer is the directory: what the cards are called and when to look, no memory's text.
+      const { items, directory } = result;
+      return directory && !items.length ? { directory } : { ...(directory ? { directory } : {}), ...await expand(items, signal) };
     },
   });
   return {

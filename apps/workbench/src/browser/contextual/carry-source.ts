@@ -132,6 +132,12 @@ const onWords = (target: Element, { clientX: x, clientY: y }: MouseEvent) => !ta
   });
 const LIFT = 6;
 
+/**
+ * A drag of the words in hand begins. Its document says them once more first: they stay selected there while the person turns to another
+ * part of the workbench, which has let go of them by then.
+ */
+export const carriesWords = (step: CarryStep | CarryPut) => step.phase === "start" && !step.row && !step.link;
+
 /** M on the bar asks where what is in hand can go (DESIGN: every drag has a keyboard route): the bar it was pressed on. */
 export function barAsking(event: KeyboardEvent): HTMLElement | null {
   if (event.key.toLowerCase() !== "m" || event.metaKey || event.ctrlKey || event.altKey || event.repeat || event.isComposing) return null;
@@ -282,9 +288,10 @@ export function reportCarry(say: (step: CarryStep | CarryPut, from?: Element) =>
       if (!(from.isConnected ? from : rowNow?.(row.id) ?? from).dispatchEvent(new CustomEvent<SurfaceCarryOut>(SURFACE_CARRY_OUT_EVENT, { bubbles: true, cancelable: true, detail: { items } }))) cancel();
     };
     try { root.setPointerCapture(pointer); } catch { return; }
-    style.setProperty("-webkit-user-select", "none");
     const { x, y } = where(start);
     say({ phase: "start", x, y, ...named }, from);
+    // Only now: words that cannot be selected are read as none, and the start says them.
+    style.setProperty("-webkit-user-select", "none");
     listen("pointermove", event => {
       if (!event.isTrusted || event.pointerId !== pointer) return;
       const { x, y, pressed } = where(event);

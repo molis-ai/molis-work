@@ -111,7 +111,8 @@ function selectionPage(t: TestContext) {
     closest(selector: string) { return selector === "[data-assistant-context]" ? this : null; }
     querySelectorAll() { return []; }
   }
-  const document = new Surface();
+  const document = Object.assign(new Surface(), { createElement: () => ({}), head: { append() {} } });
+  Object.assign(window, { setInterval });
   const dragged: unknown[] = [];
   const sides = ["notes", "related"].map(sideBody => ({
     isConnected: true, getClientRects: () => [{}], getBoundingClientRect: () => ({ left: 900, top: 100 }),
@@ -134,6 +135,7 @@ function selectionPage(t: TestContext) {
     matchMedia: () => ({ matches: false }), innerWidth: 1280, t: { text: pageText("zh") }, listArg,
     File, getSelection: () => passage ? { anchorNode: document, focusNode: document, rangeCount: 1, toString: () => passage,
       getRangeAt: () => ({ startContainer: document, getBoundingClientRect: () => null }) } : null,
+    Node: Surface,
     molisWorkRequest(path: string, { body, signal }: { body: typeof requests[number]["body"]; signal?: AbortSignal }) {
       const pending = Promise.withResolvers<unknown>();
       requests.push({ path, body, signal, fail: () => pending.reject(new Error("offline")), reply(title, origin, also = []) {
@@ -194,6 +196,23 @@ test("119-4: a press on words just selected says them first, so a drag begun at 
   assert.deepEqual(page.requests.map(request => request.body.focus.selection_text), ["first", "second"]);
   await page.tick(200);
   assert.equal(page.requests.length, 2, "and they are not read again while the drag goes on");
+});
+
+test("119-4: an answer that comes after the words were let go somewhere does not bring their bar back; put back, it does", async t => {
+  const page = selectionPage(t);
+  const step = (detail: object) => page.document.dispatchEvent(new CustomEvent("molis:context-carry", { detail }));
+  for (const [words, phase, stands] of [["first", "drop", false], ["second", "cancel", true]] as const) {
+    page.select(words);
+    await page.tick(120);
+    step({ phase: "start", x: 0, y: 0 });
+    await page.tick(350);
+    step({ phase, x: 9, y: 9 });
+    const judge = page.requests.at(-1)!;
+    assert.ok(judge.path.endsWith("/judge") && judge.body.focus.selection_text === words);
+    judge.reply("make");
+    await page.tick(0);
+    assert.equal(Boolean(page.shown), stands, phase);
+  }
 });
 
 test("119-2: a creation entry only the row before held is not listed under 全部操作; a proposal waiting for its card is", async t => {

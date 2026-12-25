@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { act, backTo, below, bottom, bottomInput, bottomNotice, colleague, conclusions, connect, decided, discussion, dockLists, highlighted, hold, holdAnswer, holdOffers, homes, live, loseAnswer, noteForm, noteSave, noteText, noticeButton, pause, pointOf, press, rail, railInput, railNotice, reload, returnToBottom, said, saveDrafts, secondWindow, side, stepFirst, stepSend, stepTitle, tick, topicTitles, unreadableAfter, write, type Page } from "./fixtures/discussion-page.js";
+import { holdWords } from "./fixtures/hold-words.js";
 
 test("IM-05 a lost answer to a quoted reply is checked under its own receipt after a restart, and stays one message", { timeout: 90_000 }, async t => {
   const page = await discussion(t), kim = await colleague(t, page);
@@ -1071,6 +1072,7 @@ test("IM-05 a line dragged out of a preview waits in the discussion's draft with
     })()`);
     const start = await page.evaluate<{ x: number; y: number }>("(() => { const box = getSelection().getRangeAt(0).getBoundingClientRect(); return { x: box.left + 20, y: box.top + box.height / 2 }; })()");
     await mouse("mousePressed", start);
+    await holdWords();
     const end = await middle(to);
     for (let step = 1; step <= 10; step++) await mouse("mouseMoved", { x: start.x + (end.x - start.x) * step / 10, y: start.y + (end.y - start.y) * step / 10 });
     return end;

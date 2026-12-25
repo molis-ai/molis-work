@@ -30,6 +30,8 @@ type Result = { consumed: false } | (AssistantSendResult & { consumed: boolean }
 interface Options {
   /** The box is this conversation's from now on, before anything of it has been read: what is sent next must be what it shows. */
   entered: () => void;
+  /** Saying something new leaves the card they were brought to: their words land at the newest. */
+  leaveCard: () => void;
   /** The person's words were taken: what their terminal printed went along. */
   said: () => void;
   inPartition(id: string, path: string): string; drafts: ReturnType<typeof createDrafts>; paintList: () => void;
@@ -164,7 +166,7 @@ function createReceiptStore(
 }
 
 export function createSend(options: Options) {
-  const { entered, said, inPartition, drafts, paintList, showError, readText, getWork, choices, materials, targeting, heading, scoped, tray, host, remember, setPanel, conversation, store, api, session, reload, streaming, renderer, poll } = options;
+  const { entered, leaveCard, said, inPartition, drafts, paintList, showError, readText, getWork, choices, materials, targeting, heading, scoped, tray, host, remember, setPanel, conversation, store, api, session, reload, streaming, renderer, poll } = options;
   const page = crypto.randomUUID();
   const receipts = createReceiptStore(options, page);
   const detached = (intent: Intent) => !!intent.work && !!intent.owner && drafts.draftAdapters.get(intent.work) !== intent.owner;
@@ -227,7 +229,7 @@ export function createSend(options: Options) {
     const consumed = intent.target === target && intent.route === route;
     const here = () => receipts.sendTarget() === intent.target && receipts.unsentSlot() === intent.unsentKey && host.route("/api/assistant/send") === intent.route;
     session.problem = null; setPanel(true);
-    if (drafted) { conversation.pending.start(intent.body.submission_id, intent.body.request_id, text, here); if (conversation.nearBottom()) conversation.scrollOwner()?.pin(); }
+    if (drafted) { leaveCard(); conversation.pending.start(intent.body.submission_id, intent.body.request_id, text, here); if (conversation.nearBottom()) conversation.scrollOwner()?.pin(); }
     if (extra.before) {
       try { const revision = await extra.before; if (!extra.projectOnce) intent.body.draft_revision = revision; }
       catch (error) { conversation.pending.settle(intent.body.submission_id); throw beforeSendFailure(error, readText); }

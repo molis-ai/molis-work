@@ -653,6 +653,12 @@ test("an SDK child's approval card is given the room to stand whole, under what 
   assert.ok(foot > head);
   await evaluate(`window.molisFollow(${thread}).pin()`);
   assert.equal(await rest(), foot);
+  // Someone who went back a little and pressed in the card keeps their place when the list is drawn again: it asks about the same card.
+  const near = await wheel(-60);
+  await click(`${list} textarea`);
+  await evaluate(`(() => { const deck=document.querySelector(".assistant-task-record [data-agent-review-deck]"); deck.replaceWith(deck.cloneNode(true)); })()`);
+  assert.equal(await rest(), near);
+  await evaluate(`window.molisFollow(${thread}).toLatest()`);
   await windowHeight(960);
   await seen(first.review_id);
   await decide(first);
@@ -693,7 +699,7 @@ const talkWheel = async (page: NonNullable<Awaited<ReturnType<typeof openNotes>>
 
 test("a card waiting in the conversation itself stands whole, the next one comes to whoever stayed, and a reader is left alone", { timeout: 150_000 }, async t => {
   // The words that come with each note stand under its card: a few, or more than the window holds.
-  const said = ["我来帮你写这条笔记。", "", "", "再写一条短的。", ""], notes = said.map(() => Promise.withResolvers<void>());
+  const said = ["我来帮你写这条笔记。", "", "", "再写一条短的。", "", ""], notes = said.map(() => Promise.withResolvers<void>());
   t.after(() => { for (const note of notes) note.resolve(); });
   let turns = 0;
   const page = await openNotes(t, async (body, write) => {
@@ -706,7 +712,7 @@ test("a card waiting in the conversation itself stands whole, the next one comes
     return reply([undefined, write(LONG_NOTE)], said[at] || Array.from({ length: 30 }, (_, line) => `第 ${at + 1} 条第 ${line + 1} 段说明。`).join("\n\n"));
   });
   if (!page) return;
-  const { evaluate, waitFor, click, height, watch, still, row } = page;
+  const { evaluate, waitFor, click, command, sessionId, height, watch, still, row } = page;
   const follow = () => evaluate<string>(`${TALK}.dataset.follow`);
   const lower = (than: number) => waitFor(`!document.querySelector("${CARD}") && document.querySelector(".assistant-panel").offsetHeight < ${than}`, 15_000);
   await waitFor(`document.querySelector("${row}")?.offsetWidth > 0`, 30_000);
@@ -762,7 +768,19 @@ test("a card waiting in the conversation itself stands whole, the next one comes
   await waitFor(WHOLE, 20_000);
   await still();
   await click(APPROVE);
-  await waitFor(`${TALK}.dataset.follow === "following" && ${TALK}.innerText.includes("写好了。")`, 20_000);
+  await waitFor(`!document.querySelector("${CARD}") && ${TALK}.dataset.follow === "following"`, 15_000);
+
+  // Saying something new is leaving the card: the words are in view at the newest, and the card is a press away.
+  notes[5]!.resolve();
+  await waitFor(WHOLE, 20_000);
+  await click("[data-assistant-composer] .mw-composer__input");
+  await command("Input.insertText", { text: "先说一句别的" }, sessionId);
+  await click("[data-assistant-composer] [data-composer-send]");
+  await waitFor(`(() => { const mine=[...${TALK}.querySelectorAll(".assistant-msg--user")].at(-1), at=mine?.getBoundingClientRect(), own=${TALK}.getBoundingClientRect();
+    return mine?.innerText.includes("先说一句别的") && at.top >= own.top && at.bottom <= own.bottom && ${TALK}.dataset.follow === "following"; })()`, 15_000);
+  await click(STEP);
+  await waitFor(WHOLE, 15_000);
+  await click(APPROVE);
   await lower(alone);
 });
 

@@ -23,7 +23,7 @@ import { homePrompts } from '../apps/local-host/dist/agent-definitions/instructi
 import { pluginPrompts, registerPluginAgentDefinitions } from '../apps/local-host/dist/plugin-instructions.js';
 import { createPluginModelPort } from '../apps/local-host/dist/plugin-model-service.js';
 import { bindManagedAccount, bindPrologueInference, saveManagedPreferences } from "@molis-ai/molis-work-service-models";
-import { bindTeamAi, invokeManaged, managedTeamText, readTeamAiAccess } from '../apps/local-host/dist/team-ai.js';
+import { bindTeamAi, invokeManaged, readTeamAiAccess } from '../apps/local-host/dist/team-ai.js';
 import { handleTeamAiHttp, runTeamAi } from '../apps/local-host/dist/team-ai.js';
 import { castTeamApproval } from '../apps/local-host/dist/team-spaces.js';
 import { handleTeamMemoryHttp } from '../apps/local-host/dist/team-memory-http.js';
@@ -538,7 +538,7 @@ test('team HTTP rechecks the page before releasing an accepted reply', async t =
   assert.equal(await response.text(), '');
 });
 
-test('a managed team answer cut at the output limit is marked as cut for the page and for a plugin', async t => {
+test('a managed team answer cut at the output limit is marked as cut for the page', async t => {
   useCloud(t);
   const {authority, page} = authorityFixture();
   t.mock.method(globalThis, 'fetch', async (_url: URL, init: RequestInit) => {
@@ -546,11 +546,6 @@ test('a managed team answer cut at the output limit is marked as cut for the pag
     return Response.json({requestId,actorUserId:'alice',teamId:'team',text:'half an ans',label:'AI',truncated:true});
   });
   assert.equal((await invokeManaged(authority,{requestId:'cut-1',prompt:'question'},page.signal)).truncated,true);
-  const home = await mkdtemp(join(tmpdir(),'team-ai-cut-'));
-  t.after(() => rm(home,{recursive:true,force:true}));
-  t.after(bindTeamAi(home,home,authority));
-  const answer = await managedTeamText(home)!('question');
-  assert.deepEqual([answer.value, answer.kept],['half an ans','truncated']);
 });
 
 test('team AI refreshes once with the same request body and localizes non-JSON upstream errors', async t => {

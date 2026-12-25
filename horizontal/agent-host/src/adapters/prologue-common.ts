@@ -296,3 +296,15 @@ export function pushUniqueReceipt<T extends { readonly receiptRef: { readonly ki
 ): void {
   if (!events.some(saved => same(saved.receiptRef, event.receiptRef))) events.push(event);
 }
+
+/** Coalesces concurrent async refreshes per key (e.g. per project). */
+export function createSingleFlightRefresh(run: (key: string) => Promise<void>): (key: string) => Promise<void> {
+  const refreshing = new Map<string, Promise<void>>();
+  return key => {
+    const previous = refreshing.get(key);
+    if (previous) return previous;
+    const pending = run(key).finally(() => { refreshing.delete(key); });
+    refreshing.set(key, pending);
+    return pending;
+  };
+}

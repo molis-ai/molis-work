@@ -249,28 +249,33 @@ export function planConnectionCheck(catalog: ModelCatalog, home: string | undefi
 
 interface CheckWords { key: string; args?: { status: number } }
 
-/** Why a check failed, in words the person can act on: from the error's code only, never its text. */
-function checkWords(error: unknown): CheckWords {
+/** Why a check failed, in words the person can act on: from the error's code only, never its text. Shared by saving and by "test". */
+function checkWords(error: unknown, saving: boolean): CheckWords {
   const { sdk_code: code, status = 0, reason: why } = error instanceof PrologueInferenceError ? error : {};
-  return code === "MODEL_HTTP_ERROR" ? httpReason(status, why)
-    : code === "MODEL_CONNECTION_REFUSED" ? { key: "workbench.model-provider-setup.error.save-offline" }
-    : code === "MODEL_HOST_NOT_FOUND" ? { key: "workbench.model-provider-setup.error.save-address" }
-    : code === "MODEL_NETWORK_FAILED" ? { key: "workbench.model-provider-setup.error.save-network" }
-    : code === "MODEL_KEYLESS_REMOTE" ? { key: "workbench.model-provider-setup.error.save-local" }
-    : code === "MODEL_RESPONSE_INVALID" ? { key: "workbench.model-provider-setup.error.save-format" }
-    : code === "MODEL_TIMEOUT" ? { key: "workbench.model-provider-setup.error.save-timeout" }
-    : { key: "workbench.model-provider-setup.error.save-check" };
+  return code === "MODEL_HTTP_ERROR" ? httpReason(status, why, saving)
+    : code === "MODEL_CONNECTION_REFUSED" ? { key: saving ? "workbench.model-provider-setup.error.save-offline" : "workbench.model-provider-setup.could-not-connect-nothing-listening-there-check-base" }
+    : code === "MODEL_HOST_NOT_FOUND" ? { key: saving ? "workbench.model-provider-setup.error.save-address" : "workbench.model-provider-setup.host-address-could-not-be-found-check-base" }
+    : code === "MODEL_NETWORK_FAILED" ? { key: saving ? "workbench.model-provider-setup.error.save-network" : "workbench.model-provider-setup.could-not-connect-address-check-base-url-network" }
+    : code === "MODEL_KEYLESS_REMOTE" ? { key: saving ? "workbench.model-provider-setup.error.save-local" : "workbench.model-provider-setup.keyless-service-only-reaches-this-machine" }
+    : code === "MODEL_RESPONSE_INVALID" ? { key: saving ? "workbench.model-provider-setup.error.save-format" : "workbench.model-provider-setup.service-answered-but-not-api-format-check-base" }
+    : code === "MODEL_TIMEOUT" ? { key: saving ? "workbench.model-provider-setup.error.save-timeout" : "workbench.model-provider-setup.no-response-came-back-check-address-network-then" }
+    : { key: saving ? "workbench.model-provider-setup.error.save-check" : "workbench.model-provider-setup.error.check-failed" };
 }
 
-function httpReason(status: number, why: string | undefined): CheckWords {
-  if (why === "key_rejected") return { key: "workbench.model-provider-setup.error.save-key", args: { status } };
-  if (why === "permission_denied") return { key: "workbench.model-provider-setup.error.save-permission", args: { status } };
-  if (why === "quota_exhausted") return { key: "workbench.model-provider-setup.error.save-quota", args: { status } };
-  if (status === 404) return { key: "workbench.model-provider-setup.error.save-not-found" };
-  if (status === 400 || status === 422) return { key: "workbench.model-provider-setup.error.save-request", args: { status } };
-  if (why === "rate_limited") return { key: "workbench.model-provider-setup.error.save-limit" };
-  if (status >= 500) return { key: "workbench.model-provider-setup.error.save-service", args: { status } };
-  return { key: "workbench.model-provider-setup.error.save-refused", args: { status } };
+function httpReason(status: number, why: string | undefined, saving: boolean): CheckWords {
+  if (why === "key_rejected") return { key: saving ? "workbench.model-provider-setup.error.save-key" : "workbench.model-provider-setup.service-rejected-api-key-status-check-key-correct", args: { status } };
+  if (why === "permission_denied") return { key: saving ? "workbench.model-provider-setup.error.save-permission" : "workbench.model-provider-setup.service-denied-model-permission-status", args: { status } };
+  if (why === "quota_exhausted") return { key: saving ? "workbench.model-provider-setup.error.save-quota" : "workbench.model-provider-setup.service-says-quota-used-up-status", args: { status } };
+  if (status === 404) return { key: saving ? "workbench.model-provider-setup.error.save-not-found" : "workbench.model-provider-setup.service-could-not-find-address-model-404-check" };
+  if (status === 400 || status === 422) return { key: saving ? "workbench.model-provider-setup.error.save-request" : "workbench.model-provider-setup.service-did-not-accept-request-status-model-id", args: { status } };
+  if (why === "rate_limited") return { key: saving ? "workbench.model-provider-setup.error.save-limit" : "workbench.model-provider-setup.service-says-there-too-many-requests-quota-used" };
+  if (status >= 500) return { key: saving ? "workbench.model-provider-setup.error.save-service" : "workbench.model-provider-setup.service-had-error-status-try-again-later", args: { status } };
+  return { key: saving ? "workbench.model-provider-setup.error.save-refused" : "workbench.model-provider-setup.service-refused-request-status", args: { status } };
+}
+
+export function modelCheckProblem(error: unknown): string {
+  const { key, args } = checkWords(error, false);
+  return uiText.text(key, args);
 }
 
 /**
@@ -280,7 +285,7 @@ function httpReason(status: number, why: string | undefined): CheckWords {
 export async function verifyModelConnection(selection: ResolvedModelSelection, options: { home?: string; signal?: AbortSignal } = {}): Promise<void> {
   try { await testConfiguredModel(selection, options); }
   catch (error) {
-    throw modelProviderCheckErrors[modelCheckReason(error)]("Model check failed before saving", checkWords(error));
+    throw modelProviderCheckErrors[modelCheckReason(error)]("Model check failed before saving", checkWords(error, true));
   }
 }
 

@@ -51,8 +51,10 @@ test("what a conversation did with memories goes along with the conversation in 
     await waitWork(browser, first, view => view.work.state === "completed");
     await browser.evaluate(`document.dispatchEvent(new CustomEvent("molis:side-open", { cancelable: true, detail: { tab: "memory", target: { view: "round", work_id: ${JSON.stringify(first)} } } }))`);
     await until(first); await browser.waitFor(shown);
-    // A new conversation has nothing yet: the block of the one before is not left standing beside it.
-    await browser.evaluate(`document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { new: true } }))`); await browser.waitFor(`!(${shown})`);
+    // A new conversation has nothing yet: what the one before did is not left standing beside it, and nothing there acts on it.
+    await browser.evaluate(`document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { new: true } }))`);
+    await browser.waitFor(`document.querySelector('[data-side-memory] .memory-none')?.textContent === ${JSON.stringify(say("round-none"))}`);
+    assert.deepEqual([await browser.evaluate(shown), asked.length], [true, 1]);
     await send("再看一件"); await browser.waitFor(`(${CURRENT_WORK}) && (${CURRENT_WORK}) !== ${JSON.stringify(first)}`);
     const second = await browser.evaluate<string>(CURRENT_WORK);
     await waitWork(browser, second, view => view.work.state === "completed");
@@ -66,5 +68,9 @@ test("what a conversation did with memories goes along with the conversation in 
     await browser.evaluate(`document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id: ${JSON.stringify(second)} } }))`); await browser.waitFor(`(${CURRENT_WORK}) === ${JSON.stringify(second)}`);
     await new Promise(resolve => setTimeout(resolve, 300));
     assert.deepEqual([asked.length, await browser.evaluate(shown)], [count, true]);
+    // All of this was on the list of projects, which has no memory page of its own: it opens in the personal space.
+    await browser.navigate(() => browser.click("[data-side-memory] [data-memory-act=all]"));
+    await browser.waitFor(`document.querySelector('[data-memory-page] h1')`);
+    assert.match(await browser.evaluate<string>("location.pathname"), /^\/projects\/personal\//u);
   } finally { close(); }
 });

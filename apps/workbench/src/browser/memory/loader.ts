@@ -31,11 +31,7 @@ const shown = (root: HTMLElement, target?: SideTarget | null, along = false) => 
   void load().then(() => { if (last === wanted) (show ??= globalThis.molisMemorySide!(root))(wanted, along); }, error => { if (last === wanted) tell(molisWorkRequest.text(error), "alert"); });
 };
 /** What a conversation did with memories goes along with the conversation in front; anything else shown here is not about one. */
-const follow = (root: HTMLElement, next: RoundTarget | { view: "round"; none: string }) => {
-  if (last?.view !== "round" || carrierOf(last) !== carrierOf(next)) return;
-  if ("none" in next) document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "memory", close: true }, cancelable: true }));
-  else shown(root, next, true);
-};
+const follow = (root: HTMLElement, next: RoundTarget) => { if (last?.view === "round" && carrierOf(last) === carrierOf(next)) shown(root, next, true); };
 if (root) {
   document.addEventListener("molis:side-shown", event => {
     const { detail } = event as SideShown<SideTarget>;

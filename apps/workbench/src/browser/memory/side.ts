@@ -1,4 +1,5 @@
 import { formatLocalDate } from "@molis-ai/molis-work-contracts/platform/local-date";
+import { objectLink } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MemoryBoard, MemoryBoardRow, MemoryCard, MemoryConversation, MemoryCardGuide, MemoryCardReader, MemoryCategory, MemoryHistoryResponse, MemoryItem, MemoryRevisionView, MemoryRound, MemorySessionTarget, MemoryTidied } from "@molis-ai/molis-work-contracts/services/memory";
@@ -109,7 +110,7 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget, along?:
       }
       if (one.view === "card") { const { readers } = await read<{ readers: MemoryCardReader[] }>("/card-readers?card=" + encodeURIComponent(one.id)); if (mine === turn) at.readers = readers; }
       if (one.view === "tidied") { const tidied = await read<MemoryTidied>("/tidied"); if (mine === turn) at.tidied = tidied; }
-      if (one.view === "round") { const read = "work_id" in one ? await readWork(one.work_id) : { round: await readSession(one.session), session: one.session }; if (mine === turn) Object.assign(at, read); }
+      if (one.view === "round") { const read = "none" in one ? { round: { used: new Map(), left: new Map(), noted: [], own: [] }, session: undefined } : "work_id" in one ? await readWork(one.work_id) : { round: await readSession(one.session), session: one.session }; if (mine === turn) Object.assign(at, read); }
       if (mine === turn) at.failure = undefined;
     } catch (error) { if (mine === turn) at.failure = error; }
     if (mine === turn) paint();
@@ -286,6 +287,8 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget, along?:
     pair: arg => { const [id, keep] = arg.split(" "); void after(send(`/pairs/${encodeURIComponent(id)}/resolve`, { keep })); },
     "undo-did": id => void undoChange(id).then(done => { if (done) void load(); }),
     tidy: () => void after(send("/upkeep", {}), say("workbench.memory-page.tidied-now")),
+    // Where there is no workbench, as on the list of projects, the page is opened in the personal space.
+    all: () => { if (!document.querySelector("[data-work-surface=memory]")) location.assign(objectLink(PERSONAL_SPACE_PROJECT_ID, { surface: "memory" })); },
     settings: () => { if (document.dispatchEvent(new CustomEvent("molis-work:open-settings-section", { detail: { section: "memory" }, cancelable: true }))) location.assign("/settings/memory"); },
     "open-to": card => { const reader = shown?.round?.reader; if (reader) void after(send("/card-readers", { card_id: card, reader: reader.reader, opens: true }), say("workbench.memory-page.opened-to", { name: reader.name })); },
     remove: id => void changeCards({ action: "remove", id }, say(target()?.view === "card" ? "workbench.memory-page.card-removed" : "workbench.memory-page.category-removed"), { action: "restore", id }),

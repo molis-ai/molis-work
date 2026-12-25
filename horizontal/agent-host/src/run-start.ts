@@ -583,7 +583,8 @@ export async function backgroundReturnGuard(adapter: AgentRuntimeAdapter, sessio
 /** A child of an earlier round goes on under what that round was given, its memory recipe included. */
 export function sessionSubagentExecution(host: AgentHost, authority: AgentStartAuthority, session: AgentSessionView,
   { frozen, memory_scene, class_restrictions }: Pick<AgentRunView, "frozen" | "memory_scene" | "class_restrictions">): AgentStartExecution {
-  const handed = Boolean(host.adapter(session.session.runtime_id).collaboration?.boards?.handouts.session(session.session.session_id)?.handed_from);
+  // One another plugin took works by that plugin's own rules, as any conversation of it.
+  const from = host.adapter(session.session.runtime_id).collaboration?.boards?.handouts.session(session.session.session_id)?.handed_from, handed = from !== undefined && !from.taken_as;
   return {
     ...subagentExecution(authority, session.session.runtime_id, { ...frozen, handed }, session.owner, undefined,
       memory_scene && class_restrictions ? { current_scene: memory_scene, class_restrictions } : undefined),

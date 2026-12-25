@@ -17,7 +17,7 @@ import {
   type CoveragePlanEntry, type ObservationEnvironment, type PluginPurge,
 } from "@molis-ai/molis-work-service-observation";
 import { createLazyFileSecretStore } from "@molis-ai/molis-work-storage";
-import { invalidateExecutorOffers } from "./assistant/assistant-executor.js";
+import { invalidateExecutorOffers } from "./work-executor.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { modelBillingLookup } from "@molis-ai/molis-work-service-models";

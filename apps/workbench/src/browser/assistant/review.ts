@@ -4,8 +4,8 @@ import type { createSideKit } from "./side-kit.js";
 type Decision = "approve" | "reject";
 interface ReviewControl<T> {
   current(): boolean;
-  /** `remember`: the person also keeps this tool allowed for good, where the review offers it (`remember_tool`). */
-  decide(decision: Decision, version: string, remember?: "permanent"): Promise<T>;
+  /** `remember`: the person also keeps this allowed for good, where the review offers it (`remember_tool`). `folder`: where they picked on the card. */
+  decide(decision: Decision, version: string, more: { remember?: "permanent"; folder?: string }): Promise<T>;
   refresh(next: T): void;
   error(error: unknown): void;
   permission?(trigger: HTMLElement, reviewId: string, version: string): void;
@@ -69,7 +69,8 @@ export function createReview({ kit, bindReviewCode }: Options) {
         row.ariaBusy = "true";
         buttons().forEach((button) => { button.ariaDisabled = "true"; });
         try {
-          const next = await control.decide(decision, review.version, remember);
+          const folder = decision === "approve" ? card.querySelector<HTMLSelectElement>("[data-assistant-folder]")?.value : undefined;
+          const next = await control.decide(decision, review.version, { ...(remember ? { remember } : {}), ...(folder ? { folder } : {}) });
           if (current()) control.refresh(next);
         } catch (error) {
           if (!current()) return;

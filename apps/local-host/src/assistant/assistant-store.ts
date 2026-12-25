@@ -74,8 +74,8 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "pending_contr
    * what it was asked to deliver, and when the person took it back. Which work asked and its follow-ups are on the graph; under which
    * permissions it was handed out, and input that waits for its turn, are in that work's own record of its hand-outs.
    */
-  /** `requirements`: how many item-by-item requirements were hung on it when it was handed over (`modules/acceptance` keeps them). */
-  delegated_by?: { taskboard_id: string; node_id: string; title: string; acceptance: string; taken_back_at?: string; requirements?: number; origin_character?: { character_id: string; title: string } };
+  /** `requirements`: how many item-by-item requirements were hung on it when it was handed over (`modules/acceptance` keeps them). `taken`: it went to that plugin, as that role of the plugin's. */
+  delegated_by?: { taskboard_id: string; node_id: string; title: string; acceptance: string; taken_back_at?: string; requirements?: number; taken?: { plugin_id: string; role: { id: string; character_id: string } }; origin_character?: { character_id: string; title: string } };
   /** Half-written answers to the questions its rounds wait on, by pending id, as the question card's fields hold them. Never shown as the work. */
   question_drafts?: Record<string, Record<string, unknown>>;
   /** The person's explicit choice to hold automatic continuation; the SDK still owns the actual wait. */

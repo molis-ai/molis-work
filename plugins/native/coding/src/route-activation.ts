@@ -9,7 +9,7 @@ import { codingRouteEntry, type CodingBeforeWrite } from "./route-entry.js";
 import type { CodingExecution } from "./routes.js";
 import { summaryCache } from "./session-window.js";
 import { writeCheckCache } from "./writers.js";
-import type { CodingEnvironmentReadiness } from "./executor.js";
+import type { CodingEnvironmentReadiness } from "./git-actions.js";
 import type { WorkspaceEntry } from "./materials.js";
 import { startRound } from "./start-round.js";
 import { codingWaits } from "./waits.js";

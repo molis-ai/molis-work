@@ -17,7 +17,7 @@ import { codingStoreErrors, nextUpdatedAt, tellSessionChanged, type CodingSessio
 import { queuedByPerson } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { CodingWaitView } from "./waits.js";
 import { stateFromStatus, type CodingSessionState, sessionState } from "./projection.js";
-import { inspectCodingEnvironment } from "./executor.js";
+import { inspectCodingEnvironment } from "./git-actions.js";
 import { ActionError, defineErrorCodes, searchRevisionOf, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRouteBinding, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";

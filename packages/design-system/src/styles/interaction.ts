@@ -71,8 +71,15 @@ export const INTERACTION_QUESTION_STYLES = `
 .mw-ix-fields:disabled { opacity: .72; }
 /* A field: label beside the control when the card is wide enough, above it when not. */
 .mw-ix-row { position: relative; isolation: isolate; display: grid; gap: 6px; min-width: 0; }
-@container mw-ix (min-width: 520px) { .mw-ix-row { grid-template-columns: 84px minmax(0, 1fr); gap: 14px; } .mw-ix-label { padding-top: 6px; } }
-.mw-ix-label { display: grid; align-content: start; gap: 2px; color: var(--ink); font-weight: var(--weight-control, 500); }
+.mw-ix-label { display: grid; align-content: start; gap: 2px; min-width: 0; color: var(--ink); font-weight: var(--weight-control, 500); overflow-wrap: anywhere; }
+/* An Agent often writes a whole sentence as the label. Label column, gap and control fill the line exactly, so a label that asks for more
+   than its 84px takes the line and the control wraps under it. Its words ask for 84px less than they need: a name of two short lines stays beside. */
+@container mw-ix (min-width: 520px) {
+  .mw-ix-row { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+  .mw-ix-label { flex: 1 0 auto; min-width: 84px; max-width: 100%; padding-top: 6px; }
+  .mw-ix-label > :first-child { max-width: 100%; margin-inline-end: -84px; }
+  .mw-ix-row > .mw-ix-control { flex: 999 1 calc(100% - 99px); }
+}
 .mw-ix-optional { color: var(--muted); font-size: 11px; font-weight: var(--weight-body, 400); }
 .mw-ix-row:not(:has([aria-checked="true"])) [data-ix-clear] { display: none; }
 .mw-ix-control { display: grid; gap: 6px; min-width: 0; justify-items: start; }
@@ -257,7 +264,8 @@ export const INTERACTION_TRACE_STYLES = `
 .mw-ix-evidence dl { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 4px 12px; margin: 8px 0 0; font-family: var(--font-mono, monospace); font-size: 11px; }
 .mw-ix-evidence dt { color: var(--faint); }
 .mw-ix-evidence dd { margin: 0; color: var(--ink-soft); overflow-wrap: anywhere; }
-.mw-ix-refreshed { color: var(--accent); font-size: 11px; font-weight: var(--weight-body, 400); }
+/* Takes the label's width without adding to it: a value refreshed in the background never moves the control under the label. */
+.mw-ix-refreshed { width: 0; min-width: 100%; color: var(--accent); font-size: 11px; font-weight: var(--weight-body, 400); }
 /* A question the field raises before it changes. */
 .mw-ix-notice { display: grid; gap: 8px; width: 100%; padding: 10px 12px; border-radius: var(--r-control, 8px); background: var(--accent-soft); color: var(--ink); font-size: 12px; }
 .mw-ix-notice:not([hidden]) { animation: craft-rise var(--dur-move) var(--ease-quint); }

@@ -1,10 +1,10 @@
 /**
- * A model's `board-report` on a step of its conversation's board: the board the round was told is its own, at the version it last read.
+ * A model's `board-report` on a step of its conversation's board: the board it was last told is its own (what earlier rounds were told is there too), at the version it last read.
  * `messages` is what the model was sent. A round is kept to its own steps, so it reports each one finished, or blocked with what it waits
  * for, before its last words.
  */
 export const boardReport = (messages: string, node: string, state: string, note: string) => ({ name: "board-report", input: {
-  board: /Conversation board: ([\w-]+)/.exec(messages)?.[1] ?? "", version: Math.max(0, ...[...messages.matchAll(/board (?:[\w-]+ )?at version (\d+)/g)].map(at => Number(at[1]))), node, state, note } });
+  board: [...messages.matchAll(/Conversation board: ([\w-]+)/g)].at(-1)?.[1] ?? "", version: Math.max(0, ...[...messages.matchAll(/board (?:[\w-]+ )?at version (\d+)/g)].map(at => Number(at[1]))), node, state, note } });
 
 type Block = { readonly type?: string; readonly text?: string; readonly content?: string | readonly Block[] };
 /**

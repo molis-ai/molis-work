@@ -65,7 +65,7 @@ const beside = (title: string, rows: readonly string[]): string => rows.length ?
 const byTarget = (links: readonly Link[]): Link[] => [...new Map(links.map(link => [link.material_id ?? link.target, link])).values()];
 const aside = (html: string): string => html ? `<aside class="cognia-aside">${html}</aside>` : "";
 /** A reply that cites nothing is the person's to check, so it says so before its text. */
-const uncitedNote = (replaces = false): string => `<div class="cognia-note" data-wait role="status">${icon("alert")}<span>${uiText("cognia.draft.uncited-note")}${replaces ? ` ${uiText("cognia.draft.uncited-ends-recheck")}` : ""}</span></div>`;
+const uncitedNote = (replaces = false): string => `<div class="cognia-note" data-wait role="status">${icon("alert")}<span>${uiText("cognia.draft.uncited-note")}${replaces ? `<br>${uiText("cognia.draft.uncited-ends-recheck")}` : ""}</span></div>`;
 const downloadUrl = (page: CogniaPage, material: Material): string => libraryUrl(page.host, `/materials/${encodeURIComponent(material.id)}/download?revision=${material.revision}`);
 
 /** A text whose first heading only repeats the title does not say it twice. */

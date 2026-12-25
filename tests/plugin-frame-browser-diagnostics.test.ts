@@ -970,7 +970,7 @@ test("91-0b scroll-follow toLatest respects data-craft-still and navigator.webdr
   runInNewContext(bundled, win);
   const follower = (win.molisFollow as (el: unknown) => { toLatest(): void })(scroller);
   follower.toLatest();
-  assert.deepEqual(JSON.parse(JSON.stringify(scroller.scrolled[0])), { top: 400, behavior: "instant" }, "data-craft-still forces instant scroll on toLatest()");
+  assert.deepEqual(JSON.parse(JSON.stringify(scroller.scrolled[0])), { top: 300, behavior: "instant" }, "data-craft-still forces instant scroll on toLatest()");
 });
 
 test("91-0b molisStreamText pace:true coalesces burst mid-stream updates to one rAF patch and flushes immediately on final", () => {

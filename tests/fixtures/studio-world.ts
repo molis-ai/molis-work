@@ -99,7 +99,7 @@ export async function studioWorld(t: TestContext, script: Partial<Record<string,
     service = new ActionService();
     const made = rounds = new PluginStudioRounds({ homeDirectory: home, agentHost: host, ready: async () => {}, homeActionClient: () => service, lifecycle: () => running ? "running" : "closed",
       continuations: { serve: (owner, starter) => { starters.set(owner.install_id, starter); return agentContinuationStarts(host).serve(owner, starter); } }, hands: { slots: () => slots, limits: () => ({ materials: 3, followUps: 2 }) }, memberOver: ref => sandbox.reset(ref),
-      recoverHelpers: (caller, authorize) => recoverPluginSubagents(caller, host, Promise.resolve(), () => ({ dispatchSlots: () => slots }) as never, authorize) });
+      recoverHelpers: (caller, authorize) => recoverPluginSubagents(caller, host, Promise.resolve(), () => ({ dispatchSlots: () => slots }), authorize) });
     service.registerProvider(pluginStudioActionProvider(home, partition, { agent: () => made, sandbox: () => sandbox }));
     registerEmptySkillCatalog(service);
   };

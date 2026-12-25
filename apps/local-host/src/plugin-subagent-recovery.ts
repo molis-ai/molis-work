@@ -70,7 +70,7 @@ export function endPartsOfTurnedOff(home: string, host: AgentHost, takers: Dispa
 /** A successfully started installation may reclaim only its own unopened SDK children.
  * Neither a page read nor an activation starts the model runtime. Reopen authority at admission. */
 export function recoverPluginSubagents(caller: Pick<HostPluginCaller, "project_id" | "plugin_id" | "install_id" | "actor_id" | "signal" | "assertActive">, host: AgentHost, started: Promise<void>,
-  store: SharedAssistantStore, authorize: (session_id: string) => Promise<AgentStartAuthority>) {
+  store: () => Pick<ReturnType<SharedAssistantStore>, "dispatchSlots">, authorize: (session_id: string) => Promise<AgentStartAuthority>) {
   const { project_id, plugin_id, install_id, actor_id, signal } = caller;
   if (!project_id) return;
   void started.then(async () => {

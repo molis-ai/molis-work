@@ -1,6 +1,6 @@
 {
-  "revision": "a4db348b80b5716614db70c661e2d25814bfddb4",
-  "generatedAt": "2026-12-25T11:38:19Z",
+  "revision": "a9a6d216fd121b4c806f6a3746983d1aa45939d5",
+  "generatedAt": "2026-12-25T11:48:26Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 0,
@@ -8928,7 +8928,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/a4db348b80b5716614db70c661e2d25814bfddb4/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/a9a6d216fd121b4c806f6a3746983d1aa45939d5/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10074,10 +10074,6 @@
       "title": "样稿部件脚本恢复可用：换成现行部件，并加一条真跑脚本的用例"
     },
     {
-      "number": 4041,
-      "title": "124-6 后续 · 目标页看得见别人提议的成果版本，能认可也能移除"
-    },
-    {
       "number": 4043,
       "title": "全仓补充审查修复：同步、外部服务、团队 AI 与云端、桌面、Coding、包归位"
     },
@@ -10092,6 +10088,10 @@
     {
       "number": 4046,
       "title": "按着时不重画、浏览器画面不停住、没能开始说清原因；偶尔变红的用例查清修好"
+    },
+    {
+      "number": 4048,
+      "title": "124-6 后续 · 目标页看得见别人提议的交付物，能认可也能移除"
     },
     {
       "number": 4049,
@@ -10112,6 +10112,10 @@
     {
       "number": 4053,
       "title": "Pages 文档给谁当文字读都一样：标题、列表和表格都在"
+    },
+    {
+      "number": 4054,
+      "title": "目标页没有新内容时不再重画，存完决策后点时间线不再落空"
     }
   ]
 }

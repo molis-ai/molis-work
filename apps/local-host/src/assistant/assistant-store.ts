@@ -18,6 +18,7 @@ import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-
 import { AssistantRelations } from "./assistant-relations.js";
 import { AssistantUsageLedger } from "./assistant-usage-ledger.js";
 import type { AssistantCardChoice, AssistantRoundResult, AssistantCharacter, AssistantContextSnapshot, AssistantHandoffFact, AssistantHandoffPreview, AssistantUnsettledChange, AssistantExecutor, AssistantMaterial, AssistantSurfaceRef, AssistantWork, AssistantUndoable } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { MemoryConversation } from "@molis-ai/molis-work-contracts/services/memory";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
@@ -85,6 +86,8 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "pending_contr
   continuation_hold?: "input" | "paused" | "stopped";
   /** 「每步先问我」 turned on before the work had a conversation: its next round puts it on that one, which keeps it from then on (`step_pause_mode`). */
   ask_each_step?: true;
+  /** 无痕 (116-3) of a work with no conversation of its own to keep it on: not started yet, or carried in a plugin's. */
+  remembering?: MemoryConversation;
 }
 
 /** Preserve the original action separately from both its display label and the command that undoes it. */
@@ -466,7 +469,7 @@ export class AssistantStore extends AssistantStoreEntries {
   }
 
   /** Optimistic: a caller holding an older revision gets a conflict instead of overwriting a newer change. */
-  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "title_is_words" | "terminal_hidden" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "held_drafts" | "archived" | "executor" | "pending_handover" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "stopped_reply" | "serves" | "line_event" | "ask_each_step" | "handoff_preview">>, touch = true): StoredWork {
+  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "title_is_words" | "terminal_hidden" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "held_drafts" | "archived" | "executor" | "pending_handover" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "stopped_reply" | "serves" | "line_event" | "ask_each_step" | "remembering" | "handoff_preview">>, touch = true): StoredWork {
     const current = this.get(actorId, workId);
     if (expected !== null && current.revision !== expected) throw assistantErrors.conflict("Work revision changed", { key: "workbench.assistant.error.refresh-work" });
     if (Object.hasOwn(patch, "session_id")) {

@@ -15,7 +15,7 @@ import { gitActions, gitManifest, GIT_ACTIONS } from "@molis-ai/molis-work-plugi
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { workspaceFileSubjectId, workspaceFolderRevision, workspaceReadActions, WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { materialOriginActions } from "@molis-ai/molis-work-contracts/modules/projects";
-import { materialsActions, materialsFileSource, type MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { materialsActions, materialsFileSource, type MaterialsCaptureResult, type MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { ActionError, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type PermissionCheckRequest } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { HOST_WORKSPACE_CHANGED_EVENT, type PluginDefinition, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -674,6 +674,33 @@ test("S-workspace-credential-read C-03: non-direct-human workspace file reads, d
     (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden" && error.details?.floor === "C-09",
     "disabled external MCP client is refused by UPS C-09 on ordinary README.md",
   );
+
+  // 8. A snapshot the person took of a credential file is read back by them alone, also once its folder has left the project. The second
+  // folder is itself on the list (`~/.ssh`), which neither the path inside it nor the snapshot's own text shows.
+  const linked = join(root, ".ssh");
+  await mkdir(linked);
+  await writeFile(join(linked, "deploy"), rsaSecret);
+  const changeFolders = (change: { kind: "add"; workspace_path: string } | { kind: "remove"; workspace_id: string }) => run({ homeDirectory: home }, item =>
+    item.changeDirectories({ project_id: projectId, actor_id: "web-user", change, expected_revision: item.projectDirectories(projectId).revision }));
+  await changeFolders({ kind: "add", workspace_path: linked });
+  const keys = (await run({ homeDirectory: home }, item => item.listWorkspaceDirectory(projectId))).find(item => item.canonical_path === linked)!;
+  const capturing = { ...directHuman, permissions: ["artifact:read", "artifact:write", "storage:private", "workspace:read"] };
+  const capture = async (workspace_id: string, name: string, text: string, range = {}) => (await client.invoke(capturing, materialsActions.capture,
+    { workspace_id, path: [name], fingerprint: createHash("sha256").update(text).digest("hex"), ...range }) as MaterialsCaptureResult).ref;
+  const kept = [await capture(workspace.workspace_id, ".env", envSecret), await capture(keys.workspace_id, "deploy", rsaSecret), await capture(keys.workspace_id, "deploy", rsaSecret, { start: 0, end: 5 })];
+  const ordinary = await capture(workspace.workspace_id, "README.md", "ordinary readme\n");
+  for (const when of ["linked", "no longer linked"] as const) {
+    if (when === "no longer linked") await changeFolders({ kind: "remove", workspace_id: keys.workspace_id });
+    for (const [label, caller] of nonHumans) {
+      // A snapshot belongs to the person it was taken by, so these calls are made in their name, as the Assistant's and a plugin's are.
+      const inTheirName = { ...caller, actor_id: directHuman.actor_id };
+      for (const ref of kept) for (const mode of ["text", "head"] as const) {
+        await assert.rejects(client.invoke(inTheirName, materialsActions.read, { ref, mode }), isC03Forbidden, `${label} reading the ${when} snapshot ${ref.subject.id} (${mode})`);
+      }
+      assert.equal((await client.invoke(inTheirName, materialsActions.read, { ref: ordinary, mode: "text" }) as MaterialsReadResult).text, "ordinary readme\n", label);
+    }
+    for (const ref of kept) assert.ok((await client.invoke(directHuman, materialsActions.read, { ref, mode: "text" }) as MaterialsReadResult).text, `the person reads the ${when} snapshot ${ref.subject.id}`);
+  }
 
   // Direct human reads are unaffected by the assistant's explicit deny.
   const humanStillReads = await client.invoke(directHuman, readFile, { workspace_id: workspace.workspace_id, path: ["README.md"], kind: "text" }) as { outcome: string; text?: string };

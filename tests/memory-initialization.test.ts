@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
+import { openAccess } from "./fixtures/memory-service-home.js";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_PERMISSIONS, memoryActions, type MemoryPrefs } from "@molis-ai/molis-work-contracts/services/memory";
 import { acquireStorageOwner, openHomeSqliteDatabase, homeSqlitePath } from "@molis-ai/molis-work-storage";
@@ -22,10 +23,9 @@ import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 const PROJECT_A = "project-onboarding-08c01264-6d29-48fb-a16c-4a27c71fac38";
 const person: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PROJECT_A, consumer: "ui", person: true };
 const worker: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PROJECT_A, consumer: "agent" };
-const automatic = { scope: "project" as const, text: "以后周报把风险放在前面", kind: "convention" as const,
+const automatic = { text: "以后周报把风险放在前面", kind: "convention" as const,
   basis: "repeated" as const, why: "两项独立工作中重复提出", from: "extraction" as const };
-const originalPrefs = { enabled: true, task_recall: true, form: true, auto: true, auto_merge: true, learn_from_work: true, learn_from_ui: true,
-  consumers: { assistant: true, agent: true, ui: true, plugin: true, mcp: false }, plugins: {}, class_restrictions: [] };
+const originalPrefs = { enabled: true, task_recall: true, form: true, auto: true, auto_merge: true, learn_from_work: true, learn_from_ui: true };
 
 function scratch(t: TestContext) {
   const home = mkdtempSync(join(tmpdir(), "molis-memory-initialization-"));
@@ -51,7 +51,7 @@ async function open(home: string) {
   const agents = ensureSystemAgentService(host, home, withCatalog);
   await agents.ready;
   const ledger = openMemoryLedger({ homeDirectory: home });
-  const service = new MemoryService({ ledger, backend: prologueMemoryBackend(async () => agents.agentHost.adapter("prologue").memory!) });
+  const service = new MemoryService({ access: openAccess, ledger, backend: prologueMemoryBackend(async () => agents.agentHost.adapter("prologue").memory!) });
   const actions = bindActionClient(host.homeActionClient(), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null,
     audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
   return { host, withCatalog, service, ledger, actions, adapter: agents.agentHost.adapter("prologue"), close: async () => { ledger.close(); await host.close(); } };
@@ -94,42 +94,40 @@ async function learnedAutomatic(home: string, env: Awaited<ReturnType<typeof ope
 }
 
 // MEM-24: the existing write gate, public actions and actual SDK persistence consume the initialized choice.
-test("a new Home is reviewed; manual saving and reading work, and a later saved choice survives restart", async t => {
+test("a new Home notes things by itself; saving and reading work, and a later saved choice survives restart", async t => {
   const home = scratch(t);
   await createProject(home);
   let env = await open(home);
   try {
     const prefs = await env.actions.invoke(memoryActions.prefs, { scope: "personal" });
-    assert.equal(prefs.prefs.auto, false);
+    assert.equal(prefs.prefs.auto, true);
     assert.equal(prefs.prefs.form, true);
     const foreignHome = join(home, "unrelated-home");
     assert.throws(() => ensureSystemAgentService(env.host, foreignHome), { code: "actions.home_mismatch" });
     assert.equal(existsSync(foreignHome), false, "a rejected Home binding does not initialize its target");
-    assert.equal(env.service.prefsFor(LOCAL_PERSON_ACTOR_ID, "project", PROJECT_A).auto, false);
+    assert.equal(env.service.prefsFor(LOCAL_PERSON_ACTOR_ID, "project", PROJECT_A).auto, true);
     assert.equal((await env.service.offer(worker, automatic)).outcome, "candidate");
     assert.equal((await env.service.list(person)).items.length, 0);
-    const saved = await env.actions.invoke(memoryActions.write, { scope: "personal", text: "周报先写风险", kind: "preference" });
+    const saved = await env.actions.invoke(memoryActions.write, { spaces: ["*"], text: "周报先写风险", kind: "preference" });
     assert.equal(saved.outcome, "written");
     assert.equal((await env.service.recall(worker, { query: "周报风险" })).items.length, 1);
-    await env.actions.invoke(memoryActions.savePrefs, { scope: "personal", prefs: { auto: true, consumers: { agent: false } as unknown as MemoryPrefs["consumers"] } });
+    await env.actions.invoke(memoryActions.savePrefs, { scope: "personal", prefs: { auto: true, task_recall: false } });
     assert.equal((await env.service.recall(worker, { query: "周报风险" })).items.length, 0);
     await env.close(); env = await open(home);
     assert.equal((await env.actions.invoke(memoryActions.prefs, { scope: "personal" })).prefs.auto, true);
     assert.equal((await env.service.recall(worker, { query: "周报风险" })).items.length, 0);
-    assert.equal((await env.actions.invoke(memoryActions.list, { scope: "personal" })).items.length, 1);
+    assert.equal((await env.actions.invoke(memoryActions.list, { spaces: ["*"] })).items.length, 1);
   } finally { await env.close(); }
 });
 
 // RAC-2372 MEM-24: current complete saved choices survive restart; no adoption or missing-field conversion.
-test("current complete saved preferences retain automatic writing, project overrides and plugin restrictions after restart", async t => {
+test("current complete saved preferences retain automatic writing and project overrides after restart", async t => {
   const home = scratch(t);
   const saved = openMemoryLedger({ homeDirectory: home });
   saved.transaction(() => {
-    saved.savePrefs(LOCAL_PERSON_ACTOR_ID, "personal", { ...originalPrefs, auto: false, consumers: { ...originalPrefs.consumers, assistant: false } });
-    saved.savePrefs(LOCAL_PERSON_ACTOR_ID, "project-default", { ...originalPrefs, consumers: { ...originalPrefs.consumers, mcp: true, agent: false },
-      plugins: { blocked: { allowed: false, kinds: ["convention"] } } });
-    saved.savePrefs(LOCAL_PERSON_ACTOR_ID, `project:${PROJECT_A}`, { ...originalPrefs, consumers: { ...originalPrefs.consumers, mcp: true },
-      plugins: { blocked: { allowed: false, kinds: ["convention"] }, limited: { allowed: true, kinds: ["preference"] } } });
+    saved.savePrefs(LOCAL_PERSON_ACTOR_ID, "personal", { ...originalPrefs, auto: false });
+    saved.savePrefs(LOCAL_PERSON_ACTOR_ID, "project-default", { ...originalPrefs, learn_from_ui: false });
+    saved.savePrefs(LOCAL_PERSON_ACTOR_ID, `project:${PROJECT_A}`, { ...originalPrefs, auto_merge: false });
   });
   saved.close();
   await createProject(home);
@@ -141,9 +139,9 @@ test("current complete saved preferences retain automatic writing, project overr
     if (!prompt.includes('"destinations":')) return "完成。";
     const data = parseFencedMaterials<{
       sources: Array<{ id: string; text: string }>;
-      destinations: Array<{ scope: string; replacement?: string; slots: Record<string, string> }>;
+      destinations: Array<{ replacement?: string; slots: Record<string, string> }>;
     }>(prompt);
-    const slot = data.destinations.find(destination => destination.scope === "project" && !destination.replacement)?.slots.convention;
+    const slot = data.destinations.find(destination => !destination.replacement)?.slots.convention;
     assert.ok(slot); assert.equal(data.sources.length, 2);
     assert.deepEqual(data.sources.map(source => source.text), [automatic.text, automatic.text]);
     extractionCalls++;
@@ -158,10 +156,9 @@ test("current complete saved preferences retain automatic writing, project overr
       assert.equal(extractionCalls, 1, "the public extractor makes one real HTTP request; restart does not relearn the original");
       assert.equal((await env.service.recall(worker, { query: "周报风险" })).items.length, 1);
       assert.equal((await env.service.recall({ ...worker, project_id: "project-b" }, { query: "周报风险" })).items.length, 0);
-      assert.equal((await env.service.recall({ ...worker, consumer: "plugin", plugin_id: "blocked" }, { query: "周报风险" })).items.length, 0);
-      assert.equal((await env.service.recall({ ...worker, consumer: "plugin", plugin_id: "limited" }, { query: "周报风险" })).items.length, 0);
       assert.equal(env.service.prefsFor(LOCAL_PERSON_ACTOR_ID, "personal", null).auto, false);
-      assert.equal(env.service.assistantPrefs(LOCAL_PERSON_ACTOR_ID).use_personal, false);
+      const project = env.service.prefsFor(LOCAL_PERSON_ACTOR_ID, "project", PROJECT_A);
+      assert.deepEqual([project.auto, project.auto_merge, project.learn_from_ui], [true, false, true]);
     } finally { await env.close(); }
   }
 });
@@ -195,7 +192,7 @@ test("a nonempty Home without a ledger is refused before creating its owner dire
 });
 
 // MEM-24/MEM-40: three supported product entrances plus late Home binding refuse before SDK writes or inference binding.
-for (const shape of ["missing-ledger", "wrong-version", "missing-prefs", "partial-prefs", "six-field-prefs"] as const) {
+for (const shape of ["missing-ledger", "wrong-version", "missing-prefs", "partial-prefs", "five-switch-prefs"] as const) {
   test(`an existing Home with ${shape} is refused without interpreting it as a new user`, async t => {
     const home = scratch(t);
     mkdirSync(join(home, "agent-runtime"), { recursive: true }); writeFileSync(join(home, "agent-runtime", "existing"), "keep SDK bytes");
@@ -205,7 +202,7 @@ for (const shape of ["missing-ledger", "wrong-version", "missing-prefs", "partia
         ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, "personal", { auto: true } as unknown as MemoryPrefs);
         ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, "project-default", originalPrefs);
       }
-      if (shape === "six-field-prefs") {
+      if (shape === "five-switch-prefs") {
         const { enabled: _enabled, task_recall: _task, ...prior } = originalPrefs;
         ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, "personal", prior as unknown as MemoryPrefs);
         ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, "project-default", prior as unknown as MemoryPrefs);
@@ -258,21 +255,19 @@ test("a refused Web startup leaves no polling task that writes to the Home later
   assert.deepEqual(after, before);
 });
 
-test("creating a new catalog first initializes reviewed settings before its first Home write", async t => {
+test("creating a new catalog first initializes the settings before its first Home write", async t => {
   const home = scratch(t);
   await withMolisWorkProjectCatalog({ homeDirectory: home }, () => undefined);
   const env = await open(home);
-  try { assert.equal((await env.actions.invoke(memoryActions.prefs, { scope: "personal" })).prefs.auto, false); }
+  try { assert.equal((await env.actions.invoke(memoryActions.prefs, { scope: "personal" })).prefs.auto, true); }
   finally { await env.close(); }
 });
 
-test("current profiles require every switch and consumer, and only current plugin rules", () => {
+test("current profiles require every switch and nothing else", () => {
   assert.equal(isCompletePrefs(originalPrefs), true);
-  assert.equal(isCompletePrefs({ ...originalPrefs, consumers: { agent: false } }), false);
   assert.equal(isCompletePrefs({ ...originalPrefs, learn_from_ui: undefined }), false);
-  assert.equal(isCompletePrefs({ ...originalPrefs, plugins: { writer: { allowed: true } } }), false);
-  assert.equal(isCompletePrefs({ ...originalPrefs, plugins: { writer: { allowed: true, kinds: ["unknown"] } } }), false);
-  assert.equal(isCompletePrefs({ ...originalPrefs, plugins: { writer: { allowed: false, kinds: ["convention"] } } }), true);
+  assert.equal(isCompletePrefs({ ...originalPrefs, learn_from_ui: "yes" }), false);
+  assert.equal(isCompletePrefs({ ...originalPrefs, consumers: { agent: false } }), false, "who may use memories is not a memory setting");
 });
 
 function aliasedHome() {
@@ -293,10 +288,10 @@ test("the public Host constructor accepts a Home alias and preserves one owner a
   await agents.ready;
   const client = () => bindActionClient(host!.homeActionClient(), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null,
     audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
-  const saved = await client().invoke(memoryActions.write, { scope: "personal", text: "Home 别名保持原记忆", kind: "convention" });
+  const saved = await client().invoke(memoryActions.write, { spaces: ["*"], text: "Home 别名保持原记忆", kind: "convention" });
   await host.close(); host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   await ensureSystemAgentService(host, alias).ready;
-  const items = (await client().invoke(memoryActions.list, { scope: "personal" })).items;
+  const items = (await client().invoke(memoryActions.list, { spaces: ["*"] })).items;
   assert.equal(items.length, 1); assert.equal(items[0]!.memory_id, saved.memory!.memory_id); assert.equal(items[0]!.text, saved.memory!.text);
 });
 

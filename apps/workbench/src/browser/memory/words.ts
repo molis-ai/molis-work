@@ -1,0 +1,46 @@
+import { MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
+import type { MemoryBoard, MemoryBoardRow, MemoryCard, MemoryCategory } from "@molis-ai/molis-work-contracts/services/memory";
+import { escapeHtml, icon, renderButton, renderToggle, type MwButtonOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { say } from "./store.js";
+
+export const UNFILED = "unfiled";
+export const e = (value: unknown) => escapeHtml(value);
+/** A button of these pages: what it does is in `data-memory-act`, on what in `data-memory-arg`. */
+export const act = (label: string, name: string, arg = "", options: Partial<MwButtonOptions> = {}) =>
+  renderButton({ label, size: "sm", variant: "secondary", ...options, attrs: { "data-memory-act": name, "data-memory-arg": arg, ...options.attrs } });
+export const glyphAct = (label: string, glyph: NonNullable<MwButtonOptions["icon"]>, name: string, arg = "", options: Partial<MwButtonOptions> = {}) =>
+  act(label, name, arg, { variant: "ghost", icon: glyph, iconOnly: true, ...options });
+/** One choice out of a few, side by side. */
+export const segments = (label: string, name: string, options: ReadonlyArray<readonly [value: string, label: string]>, value: string) =>
+  `<div class="mw-toggle-group memory-segments" role="group" aria-label="${e(label)}">${options.map(([one, words]) => renderToggle({ label: words, pressed: one === value, attrs: { "data-memory-act": name, "data-memory-arg": one } })).join("")}</div>`;
+export { icon };
+
+export const shortDay = (iso: string) => globalThis.format.date(new Date(iso).toISOString(), "month-day");
+export const untilText = (iso: string) => say("workbench.memory-page.until", { date: shortDay(iso) });
+export const guessed = (row: Pick<MemoryBoardRow, "source" | "basis">) => row.source === "auto" && row.basis === "inferred";
+/** The one thing a row says beside its words, when there is something to say. */
+export function tagOf(row: MemoryBoardRow): string {
+  if (row.expires_at) return untilText(row.expires_at);
+  if (row.check_first) return say("workbench.memory-page.check-first");
+  if (row.character) return say("workbench.memory-page.only-for", { name: row.character.title });
+  if (guessed(row)) return say("workbench.memory-page.guessed");
+  return row.source === "auto" ? say("workbench.memory-page.noted") : "";
+}
+
+export type PlaceMode = "everywhere" | "personal" | "projects";
+export const placeMode = (spaces: readonly string[]): PlaceMode => spaces.includes(MEMORY_EVERYWHERE) ? "everywhere" : spaces.includes(PERSONAL_SPACE_PROJECT_ID) ? "personal" : "projects";
+export const spacesOf = (mode: Exclude<PlaceMode, "projects">) => [mode === "everywhere" ? MEMORY_EVERYWHERE : PERSONAL_SPACE_PROJECT_ID];
+
+export const cardsById = (board: MemoryBoard): Map<string, { card: MemoryCard; category: MemoryCategory }> =>
+  new Map(board.categories.flatMap(category => category.cards.map(card => [card.card_id, { card, category }] as const)));
+/** Where a card is, for a list that is not already in its category. */
+export const cardPath = ({ card, category }: { card: MemoryCard; category: MemoryCategory }) => say("workbench.memory-page.card-path", { category: category.name, card: card.name });
+/** The cards a memory is on that are still there. */
+export const onCards = (row: Pick<MemoryBoardRow, "cards">, cards: ReturnType<typeof cardsById>) => row.cards.flatMap(id => cards.get(id) ?? []);
+
+const STATE_REASONS: Record<string, string> = { person: "workbench.memory-page.away-person", assistant: "workbench.memory-page.away-assistant", expired: "workbench.memory-page.away-expired",
+  unused: "workbench.memory-page.away-unused", "basis-gone": "workbench.memory-page.away-basis" };
+/** Why one was put away. */
+export const awayWords = (row: Pick<MemoryBoardRow, "state_reason">) => say(STATE_REASONS[row.state_reason ?? ""] ?? "workbench.memory-page.away-person");
+/** Past its day. It is given another day before anything else is done with it. */
+export const isOver = (row: Pick<MemoryBoardRow, "expires_at">) => !!row.expires_at && Date.parse(row.expires_at) <= Date.now();

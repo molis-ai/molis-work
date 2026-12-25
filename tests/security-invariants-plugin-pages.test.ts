@@ -967,15 +967,13 @@ test("RAC-2743 RAC-2744 S-47 the same factory follows replaced, added, removed a
 });
 
 
-test("A4-M S-47 memory settings retain only their four declared session navigation parameters", () => {
-  assert.equal(openSettingsAddress("/settings/memory?memory_session_kind=assistant&memory_session_id=work-1&session_ref=forged&scope=all&evil=1#raw"),
-    "/settings/memory?memory_session_kind=assistant&memory_session_id=work-1");
-  assert.equal(openSettingsAddress("/projects/p1/settings/memory?memory_session_kind=coding&memory_session_plugin=4195638c-0ef3-4d89-9f95-e97baad5e8c8&memory_session_provider=4195638c-0ef3-4d89-9f95-e97baad5e8c8&memory_session_id=session-1&actor=forged&scope=all&evil=1#raw"),
-    "/projects/p1/settings/memory?memory_session_kind=coding&memory_session_plugin=4195638c-0ef3-4d89-9f95-e97baad5e8c8&memory_session_provider=4195638c-0ef3-4d89-9f95-e97baad5e8c8&memory_session_id=session-1");
-  assert.deepEqual(PROJECT_SETTINGS_QUERY_EXTRAS.memory?.split(" "), ["memory_session_kind", "memory_session_id", "memory_session_plugin", "memory_session_provider"], "the project memory declaration adds the exact four session navigation names");
-  assert.deepEqual(PLATFORM_SETTINGS_QUERY.memory?.split(" "), ["memory_session_kind", "memory_session_id", "memory_session_plugin", "memory_session_provider"]);
-  // Another dialog page reads its own names only; the memory session names do not follow the person there.
-  assert.equal(openSettingsAddress("/settings/models?memory_session_kind=assistant&memory_session_id=work-1&memory_session_plugin=4195638c-0ef3-4d89-9f95-e97baad5e8c8&memory_session_provider=p&evil=1"), "/settings/models");
+test("A4-M S-47 the memory settings take no conversation from their address, nor does any other settings page", () => {
+  const named = "memory_session_kind=coding&memory_session_plugin=4195638c-0ef3-4d89-9f95-e97baad5e8c8&memory_session_provider=4195638c-0ef3-4d89-9f95-e97baad5e8c8&memory_session_id=session-1";
+  // What a conversation did with memories is shown beside it, asked with that conversation's own binding.
+  assert.equal(openSettingsAddress(`/settings/memory?${named}&session_ref=forged&scope=all&evil=1#raw`), "/settings/memory");
+  assert.equal(openSettingsAddress(`/projects/p1/settings/memory?${named}&actor=forged&scope=all&evil=1#raw`), "", "opened by its section alone: nothing of the address goes along");
+  assert.deepEqual([PROJECT_SETTINGS_QUERY_EXTRAS.memory, PLATFORM_SETTINGS_QUERY.memory ?? ""], [undefined, ""]);
+  assert.equal(openSettingsAddress(`/settings/models?${named}&evil=1`), "/settings/models");
 });
 
 test("S-skill-authoring a plugin page cannot call the authored Skills routes through its page authority", async t => {

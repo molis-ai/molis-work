@@ -1,8 +1,7 @@
-// The settings cover passes its own search string. The workbench URL can name a different session.
 type Client = typeof import("./entry.js");
 declare global {
   var molisWorkMemorySettings: Client;
-  var molisWorkBindMemorySettings: (container?: HTMLElement | Document, context?: { search: string }) => void;
+  var molisWorkBindMemorySettings: (container?: HTMLElement | Document) => void;
 }
 
 let loading: Promise<Client> | undefined;
@@ -14,13 +13,13 @@ function loadClient() {
     script.onerror = () => {
       loading = undefined;
       script.remove();
-      reject(new Error(globalThis.t.text("workbench.settings-memory.reading-did-not-finish-reload-try-again")));
+      reject(new Error(globalThis.t.text("common.child.view-code-not-fetched")));
     };
     document.head.append(script);
   }));
 }
 
-function bind(root: HTMLElement, search: string) {
+function bind(root: HTMLElement) {
   if (root.dataset.memoryBound) return;
   root.dataset.memoryBound = "loading";
   void loadClient().then(
@@ -29,23 +28,28 @@ function bind(root: HTMLElement, search: string) {
         delete root.dataset.memoryBound;
         return;
       }
-      client.mount(root, search);
+      client.mount(root);
       root.dataset.memoryBound = "1";
     },
     (failure) => {
       delete root.dataset.memoryBound;
-      if (!root.isConnected) return;
-      const error = root.querySelector<HTMLElement>("[data-memory-error]")!;
+      const error = root.querySelector<HTMLElement>("[data-memory-error]");
+      if (!error) return;
       globalThis.molisWorkRequest.show(error, failure);
       error.hidden = false;
-      root.querySelector("[data-memory-reload]")!.addEventListener("click", () => bind(root, search), { once: true });
+      const again = document.createElement("button");
+      again.type = "button";
+      again.className = "mw-btn mw-btn--secondary mw-btn--sm";
+      again.textContent = globalThis.t.text("common.control.retry");
+      again.addEventListener("click", () => { error.hidden = true; bind(root); }, { once: true });
+      error.append(" ", again);
     },
   );
 }
 
-globalThis.molisWorkBindMemorySettings = (container = document, context = location) => {
-  if (container instanceof HTMLElement && container.matches("[data-memory-settings]")) bind(container, context.search);
-  else container.querySelectorAll<HTMLElement>("[data-memory-settings]").forEach((root) => bind(root, context.search));
+globalThis.molisWorkBindMemorySettings = (container = document) => {
+  if (container instanceof HTMLElement && container.matches("[data-memory-settings]")) bind(container);
+  else container.querySelectorAll<HTMLElement>("[data-memory-settings]").forEach(bind);
 };
 const start = () => globalThis.molisWorkBindMemorySettings();
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);

@@ -323,6 +323,7 @@ test("a conversation goes on in a fresh session with its board, goal, pause and 
   const next = await adapter.conversation!.continue(c.session);
   assert.notEqual(next.session_id, c.session.session_id);
   assert.deepEqual(await adapter.conversation!.continue(c.session), next, "asked again, it is the same session");
+  assert.deepEqual(adapter.collaboration!.boards!.handouts.answersTo(next.session_id), [[c.session.session_id]], "one conversation still, known by the session it began in");
   assert.equal((await adapter.sessionLifecycle!.read(c.session)).view.state, "archived");
   await c.restart();
   const state = await c.at.adapter.conversation!.read(next);
@@ -412,9 +413,12 @@ test("a conversation branches off after a finished round: the branch sees its hi
   assert.deepEqual((await adapter.conversation!.read(branch)).forked_from, origin);
   assert.deepEqual((await adapter.readSession(branch)).forked_from, origin);
   assert.equal((await adapter.readSession(c.session)).forked_from, undefined);
+  const line = [[branch.session_id, c.session.session_id]];
+  assert.deepEqual(adapter.collaboration!.boards!.handouts.answersTo(branch.session_id), line, "what was chosen for the conversation it came from is found too");
   // After a restart the branch still says where it came from, and its carried-over rounds need no checking before it goes on.
   await c.restart();
   assert.deepEqual((await c.at.adapter.readSession(branch)).forked_from, origin);
+  assert.deepEqual(c.at.adapter.collaboration!.boards!.handouts.answersTo(branch.session_id), line);
   assert.equal((await ended(c.at.adapter, await c.start("接着第一问说", branch))).phase, "completed");
   assert.match(c.seen.at(-1)!, /第一问/, "the branch carries the history up to the round it branched after");
   assert.doesNotMatch(c.seen.at(-1)!, /第二问/, "and nothing after it");

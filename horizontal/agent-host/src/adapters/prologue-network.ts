@@ -121,6 +121,27 @@ export async function actionReaches(client: AgentActionClient, view: ActionView 
 const COMMAND_TOOLS: ReadonlySet<string> = new Set(["run-command", "start-command"]);
 const MCP_RESOURCE_TOOLS: ReadonlySet<string> = new Set(["list-mcp-resources", "read-mcp-resource"]);
 
+/**
+ * What a sub-task, or a part that was handed out, works for; `null` for a conversation of its own, and what another plugin took is that once
+ * the one that handed it out is deleted. `undefined`: it works for one that cannot be told.
+ */
+export const worksFor = ({ parent_run, handed_from }: Pick<SessionIndex, "parent_run" | "handed_from">, conversationOf: (board: string) => string | null | undefined) => {
+  if (parent_run || !handed_from) return parent_run?.session_id ?? null;
+  const of = conversationOf(handed_from.board);
+  return of === null && !handed_from.taken_as ? undefined : of;
+};
+
+/** The conversations of the person's a session answers to (`AgentHandoutsPort.answersTo`). */
+export function answersTo(index: Pick<SessionIndexStore, "peek">, conversationOf: (board: string) => string | null | undefined, sessionId: string): string[][] {
+  const found: string[][] = [];
+  for (let at: string | null | undefined = sessionId; at; ) {
+    const held = index.peek(at), up = held ? worksFor(held, conversationOf) : null;
+    if (!up || held!.handed_from?.taken_as) found.push([held?.conversation ?? at, ...held?.branch_of ?? []]);
+    at = up;
+  }
+  return found;
+}
+
 export function createRoundNetwork(deps: {
   readonly permissions: UnifiedPermissionService;
   readonly index: Pick<SessionIndexStore, "peek" | "read" | "update">;
@@ -133,12 +154,7 @@ export function createRoundNetwork(deps: {
 }): RoundNetwork {
   const { permissions, index, state } = deps;
   const askedBy = new AsyncLocalStorage<{ readonly session: string | undefined }>();
-  /** What a sub-task, or a part that was handed out, works for; `null` for a conversation of its own, and what another plugin took is that once the one that handed it out is deleted. */
-  const above = ({ parent_run, handed_from }: Pick<SessionIndex, "parent_run" | "handed_from">) => {
-    if (parent_run || !handed_from) return parent_run?.session_id ?? null;
-    const of = deps.conversationOf(handed_from.board);
-    return of === null && !handed_from.taken_as ? undefined : of;
-  };
+  const above = (at: Pick<SessionIndex, "parent_run" | "handed_from">) => worksFor(at, deps.conversationOf);
   /** The session the person sees: a sub-task and a part answer to the conversation they work for. One that cannot be told is none. */
   const conversationOf = (sessionId: string) => {
     for (let at = index.peek(sessionId); at; ) {

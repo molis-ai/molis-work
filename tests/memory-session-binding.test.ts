@@ -5,14 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import { openAccess, STORE } from "./fixtures/memory-service-home.js";
 import { AssistantStore, DEMO_PROJECT_ID, isPreinstalledDefinition } from "@molis-ai/molis-work-app-local-host";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { inspectMemoryForgetting } from "./fixtures/memory-forgetting.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
+import { MEMORY_PROVIDER_ID, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 
 test("A4-M binding: Coding accepts one execution identity and retains it after a competing first binding and reopen", async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-session-binding-coding-"));
@@ -55,28 +55,11 @@ test("A4-M binding: Assistant's own session is single-assignment without freezin
   assert.deepEqual(store.get("person", work.work_id), executor);
 });
 
-test("global Assistant memory settings redirect only the person's work to its stored partition", async t => {
-  const f = await serveHomeRuntime(t), personal = await f.personal(), project = await f.project("Atlas");
-  const store = f.host.assistantStore!();
-  const get = (id: string, credential: string = f.token) => fetch(f.origin + "/settings/memory?" + new URLSearchParams({
-    memory_session_kind: "assistant", memory_session_id: id, project: "ignored",
-  }), { redirect: "manual", headers: { "x-molis-work-control-token": credential } });
-  for (const space of [personal, project]) {
-    const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, scope: space.project_id, project_ref: space.reference, title: "Draft", origin: null });
-    const response = await get(work.work_id);
-    assert.equal(response.status, 302);
-    assert.equal(response.headers.get("location"), `/projects/${space.project_id}/settings/memory?memory_session_kind=assistant&memory_session_id=${work.work_id}`);
-    const refused = await get(work.work_id, "invalid");
-    assert.equal(refused.status, 403);
-    assert.equal(refused.headers.get("location"), null);
-  }
-  const other = store.create({ actor_id: "another-person", scope: project.project_id, project_ref: project.reference, title: "Private", origin: null });
-  for (const id of [other.work_id, "missing-work"]) {
-    const response = await get(id);
-    assert.equal(response.status, 404);
-    assert.equal(response.headers.get("location"), null);
-  }
-});
+/** Several at once: the person's own Action, on a project's page. */
+async function batchIn(f: Awaited<ReturnType<typeof import("./fixtures/coding-product-host.js").codingProductHost>>, { operation_id, ...input }: { action: string; operation_id: string; items: { memory_id: string; expected_version: number }[] }) {
+  const ref = { project_id: f.project.project_id, storage_key: f.project.database_path };
+  return await f.host.actionClient(ref).invoke({ ...await f.host.localPersonContext(ref), memory_operation_id: operation_id }, { capability_id: memoryActions.batch.capability_id, provider_id: MEMORY_PROVIDER_ID }, input) as { complete: boolean; items: unknown[] };
+}
 
 test("a Home Assistant session writes partition memory in the personal space and an ordinary project cannot read it", { timeout: 60_000 }, async t => {
   const { codingProductHost } = await import("./fixtures/coding-product-host.js");
@@ -87,10 +70,10 @@ test("a Home Assistant session writes partition memory in the personal space and
   assert.deepEqual(work.scope, { kind: "project", project_id: personalPartition.project_id });
   const path = `/api/memory/sessions/assistant/${work.work_id}`;
   const saved = await f.web.post<import("@molis-ai/molis-work-contracts/services/memory").MemoryWriteResult>(`/projects/${personalPartition.project_id}` + path + "/items", {
-    scope: "project", text: "个人空间的草稿按日期归档。", kind: "preference", classification: { scenes: ["assistant"], lifecycle: "session" }, operation_id: crypto.randomUUID(),
+    text: "个人空间的草稿按日期归档。", kind: "preference", classification: { scenes: ["assistant"], lifecycle: "session" }, operation_id: crypto.randomUUID(),
   });
   assert.equal(saved.outcome, "written");
-  const page = path + "/page?input=" + encodeURIComponent(JSON.stringify({ scope: "project" }));
+  const page = path + "/page?input=" + encodeURIComponent(JSON.stringify({ spaces: [personalPartition.project_id] }));
   await assert.rejects(f.web.get(page), { code: "memory.scope" }, "the global route cannot bind a partition session");
   const mine = await f.call<{ items: { memory_id: string }[] }>(personalPartition.project_id, page);
   assert.equal(mine.status, 200, JSON.stringify(mine.body));
@@ -119,7 +102,7 @@ test("A4-M protected Coding and Assistant manage only their canonical Session an
   assert.notEqual((await f.call(project, `/api/memory/sessions/coding/4195638c-0ef3-4d89-9f95-e97baad5e8c8/${started.body.run.ref.session_id}/overview?scope=project`)).status, 200);
   const classification = { scenes: ["coding"], lifecycle: "session" };
   const save = await f.call<import("@molis-ai/molis-work-contracts/services/memory").MemoryWriteResult>(project, base + "/items", {
-    scope: "project", text: "本会话完整正文", kind: "preference", classification, expires_at: "2099-01-01T00:00:00.000Z", operation_id: crypto.randomUUID(),
+    text: "本会话完整正文", kind: "preference", classification, expires_at: "2099-01-01T00:00:00.000Z", operation_id: crypto.randomUUID(),
     // A Session named in the body is dropped before the Service (W1-b): the memory binds to the route's canonical Session, never "raw".
     session_ref: { kind: "session", id: "raw", revision: 1 } });
   assert.equal(save.status, 200, JSON.stringify(save.body)); assert.equal(save.body.outcome, "written"); const memory = save.body.memory!;
@@ -132,7 +115,7 @@ test("A4-M protected Coding and Assistant manage only their canonical Session an
     expected_version: edit.body.memory.version, kind: "preference", classification: { scenes: ["coding"], lifecycle: "long-term" }, operation_id: crypto.randomUUID() });
   assert.equal(long.status, 200, JSON.stringify(long.body)); assert.equal(long.body.memory.memory_id, memory.memory_id); assert.equal(long.body.memory.text, edit.body.memory.text);
   assert.equal(long.body.memory.expires_at, memory.expires_at); assert.equal(long.body.memory.state, edit.body.memory.state);
-  const page = await f.call<{ items: Array<{ memory_id: string }> }>(project, base + "/page?input=" + encodeURIComponent(JSON.stringify({ scope: "project" })));
+  const page = await f.call<{ items: Array<{ memory_id: string }> }>(project, base + "/page?input=" + encodeURIComponent(JSON.stringify({ spaces: [project] })));
   assert.equal(page.status, 200, JSON.stringify(page.body)); assert.equal(page.body.items.some(one => one.memory_id === memory.memory_id), false);
   const again = await f.call<{ memory: typeof memory }>(project, base + "/change", { action: "reclassify", memory_id: memory.memory_id,
     expected_version: long.body.memory.version, kind: "preference", classification, operation_id: crypto.randomUUID() });
@@ -141,15 +124,15 @@ test("A4-M protected Coding and Assistant manage only their canonical Session an
   assert.equal(sent.status, 200, JSON.stringify(sent.body)); const aid = sent.body.work.work_id, assistant = `/api/memory/sessions/assistant/${aid}`;
   await untilSetup(async () => { const read = await f.call<import("@molis-ai/molis-work-contracts/services/assistant").AssistantWorkView>(project, `/api/assistant/works/${aid}`);
     return read.body.work.state === "completed" ? read : undefined; }, "Assistant actual run completed");
-  const assistantPage = await f.call<{ items: Array<{ memory_id: string }> }>(project, assistant + "/page?input=" + encodeURIComponent(JSON.stringify({ scope: "project" })));
+  const assistantPage = await f.call<{ items: Array<{ memory_id: string }> }>(project, assistant + "/page?input=" + encodeURIComponent(JSON.stringify({ spaces: [project] })));
   assert.equal(assistantPage.status, 200, JSON.stringify(assistantPage.body)); assert.equal(assistantPage.body.items.length, 0);
   assert.notEqual((await f.call(project, assistant + `/items/${memory.memory_id}/history`)).status, 200);
   const own = await f.call<import("@molis-ai/molis-work-contracts/services/memory").MemoryWriteResult>(project, assistant + "/items", {
-    scope: "personal", text: "助理本会话保留内容", kind: "preference", classification: { scenes: ["assistant"], lifecycle: "session" }, operation_id: crypto.randomUUID() });
+    spaces: ["*"], text: "助理本会话保留内容", kind: "preference", classification: { scenes: ["assistant"], lifecycle: "session" }, operation_id: crypto.randomUUID() });
   assert.equal(own.status, 200, JSON.stringify(own.body)); assert.equal(own.body.outcome, "written");
   const overview = await f.call<{ changes: Array<{ memory_id: string | null }> }>(project, assistant + "/overview?scope=project");
-  const batch = await f.call(project, "/api/memory/batch", { scope: "project", action: "disable", operation_id: crypto.randomUUID(), items: [{ memory_id: memory.memory_id, expected_version: again.body.memory.version }] });
-  assert.ok(overview.status === 200 && !overview.body.changes.some(one => one.memory_id === memory.memory_id) && batch.status !== 200,
+  const batch = await batchIn(f, { action: "disable", operation_id: crypto.randomUUID(), items: [{ memory_id: memory.memory_id, expected_version: again.body.memory.version }] }).then(() => null, (error: { code?: string }) => error.code);
+  assert.ok(overview.status === 200 && !overview.body.changes.some(one => one.memory_id === memory.memory_id) && batch === "memory.forbidden",
     JSON.stringify({ overview: overview.body, batch }));
   const ref = { project_id: project, storage_key: f.project.database_path };
   await f.host.actionClient(ref).invoke(await f.host.localPersonContext(ref), { capability_id: "coding.sessions.update", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id: id, archive: true });
@@ -160,7 +143,7 @@ test("A4-M protected Coding and Assistant manage only their canonical Session an
   assert.equal(cleared.status, 200, JSON.stringify(cleared.body)); assert.equal(cleared.body.complete, true);
   assert.deepEqual(cleared.body.items.map(item => item.memory_id), [memory.memory_id]);
   assert.notEqual((await f.call(project, assistant + "/clear", originalClear)).status, 200);
-  const remaining = await f.call<{ items: { memory_id: string }[] }>(project, assistant + "/page?input=" + encodeURIComponent(JSON.stringify({ scope: "personal" })));
+  const remaining = await f.call<{ items: { memory_id: string }[] }>(project, assistant + "/page?input=" + encodeURIComponent(JSON.stringify({ spaces: ["*"] })));
   assert.equal(remaining.status, 200, JSON.stringify(remaining.body)); assert.deepEqual(remaining.body.items.map(item => item.memory_id), [own.body.memory!.memory_id]);
 });
 
@@ -173,7 +156,7 @@ test("A4-M global selected-remove and scope-clear retain their existing person s
     task: "检查当前目录，不改文件。", intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
   assert.equal(run.status, 200, JSON.stringify(run.body)); await f.ended(run.body.run.ref);
   const write = async (text: string, lifecycle: "session" | "long-term" = "session") => {
-    const result = await f.call<import("@molis-ai/molis-work-contracts/services/memory").MemoryWriteResult>(project, base + "/items", { scope: "project", text, kind: "preference",
+    const result = await f.call<import("@molis-ai/molis-work-contracts/services/memory").MemoryWriteResult>(project, base + "/items", { text, kind: "preference",
       classification: { scenes: ["coding"], lifecycle }, operation_id: crypto.randomUUID() });
     assert.equal(result.status, 200, JSON.stringify(result.body)); return result.body.memory!;
   };
@@ -181,7 +164,7 @@ test("A4-M global selected-remove and scope-clear retain their existing person s
   const { LOCAL_PERSON_ACTOR_ID } = await import("@molis-ai/molis-work-contracts/platform/actions");
   const raw = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue").memory!.withCaller({ actor_id: LOCAL_PERSON_ACTOR_ID,
     project_id: project, person: true, consumer: "ui", current_scene: "common", purpose: "management" });
-  const rows = () => raw.list("project", project);
+  const rows = () => raw.list(STORE.scope, STORE.owner);
   const single = await write("Global ordinary single Session removal"), singleOp = crypto.randomUUID();
   const removed = await f.call<{ memory: unknown }>(project, "/api/memory/change", { action: "remove", memory_id: single.memory_id,
     expected_version: single.version, operation_id: singleOp });
@@ -191,37 +174,36 @@ test("A4-M global selected-remove and scope-clear retain their existing person s
   assert.equal(singleFact.selection_mode, "related"); assert.deepEqual(singleFact.memories, [{ memory_id: single.memory_id, version: single.version }]);
   const keep = await write("Unselected Session identity survives selected batch"), long = await write("Unselected long-term survives selected batch", "long-term");
   const outside = await f.call<import("@molis-ai/molis-work-contracts/services/memory").MemoryWriteResult>(project, "/api/memory/items", {
-    scope: "personal", text: "Personal outside project scope remains", kind: "preference", operation_id: crypto.randomUUID() });
+    spaces: ["*"], text: "Personal outside project scope remains", kind: "preference", operation_id: crypto.randomUUID() });
   assert.equal(outside.status, 200, JSON.stringify(outside.body));
   const selected = await write("Global selected Session removal");
-  const applied = await f.call<{ complete: boolean; items: unknown[] }>(project, "/api/memory/batch", {
-    scope: "project", action: "remove", operation_id: crypto.randomUUID(), items: [{ memory_id: selected.memory_id, expected_version: selected.version }] });
-  assert.equal(applied.status, 200, JSON.stringify(applied.body)); assert.equal(applied.body.complete, true);
-  assert.deepEqual(applied.body.items, [{ memory_id: selected.memory_id, outcome: "completed", forgetting: "accepted", cleanup: "complete" }]);
+  const applied = await batchIn(f, {
+    action: "remove", operation_id: crypto.randomUUID(), items: [{ memory_id: selected.memory_id, expected_version: selected.version }] });
+  assert.equal(applied.complete, true);
+  assert.deepEqual(applied.items, [{ memory_id: selected.memory_id, outcome: "completed", forgetting: "accepted", cleanup: "complete" }]);
   const afterBatch = await rows(); assert.equal(afterBatch.some(one => one.memory_id === selected.memory_id), false);
   assert.ok(afterBatch.some(one => one.memory_id === keep.memory_id)); assert.ok(afterBatch.some(one => one.memory_id === long.memory_id));
   const batchFact = inspectMemoryForgetting(f.home).decisions.find(one => one.memories.some(item => item.memory_id === selected.memory_id))!;
   assert.equal(batchFact.selection_mode, "related"); assert.deepEqual(batchFact.memories, [{ memory_id: selected.memory_id, version: selected.version }]);
   const old = await write("Previously selected non-session memory", "long-term");
-  const disable = { scope: "project", action: "disable", operation_id: crypto.randomUUID(), items: [{ memory_id: old.memory_id, expected_version: old.version }] };
+  const disable = { action: "disable", operation_id: crypto.randomUUID(), items: [{ memory_id: old.memory_id, expected_version: old.version }] };
   const moved = await f.call<import("@molis-ai/molis-work-contracts/services/memory").MemoryChangeResult>(project, base + "/change", { action: "reclassify", memory_id: old.memory_id,
     expected_version: old.version, kind: "preference", classification: { scenes: ["coding"], lifecycle: "session" }, operation_id: crypto.randomUUID() });
   assert.equal(moved.status, 200, JSON.stringify(moved.body));
   for (let retry = 0; retry < 2; retry++) {
-    const refused = await f.call<{ code: string }>(project, "/api/memory/batch", disable);
-    assert.equal(refused.status, 403, JSON.stringify(refused.body)); assert.equal(refused.body.code, "memory.forbidden");
+    await assert.rejects(batchIn(f, disable), { code: "memory.forbidden" });
   }
   assert.equal((await rows()).find(one => one.memory_id === old.memory_id)!.version, moved.body.memory!.version);
   const later = await write("Global scope Session removal");
-  assert.equal((await rows()).length, 4);
-  const scope = await f.call<{ removed: number; complete: boolean; items: Array<{ memory_id: string; outcome: string }> }>(project, "/api/memory/clear", { scope: "project", operation_id: crypto.randomUUID() });
+  assert.equal((await rows()).length, 5, "the four in the project and the one used everywhere");
+  const scope = await f.call<{ removed: number; complete: boolean; items: Array<{ memory_id: string; outcome: string }> }>(project, "/api/memory/clear", { spaces: [project], operation_id: crypto.randomUUID() });
   assert.equal(scope.status, 200, JSON.stringify(scope.body)); assert.equal(scope.body.complete, true); assert.equal(scope.body.removed, 4);
   assert.deepEqual(scope.body.items.map(one => one.memory_id).sort(), [keep.memory_id, long.memory_id, old.memory_id, later.memory_id].sort());
-  assert.ok(scope.body.items.every(one => one.outcome === "completed")); assert.deepEqual(await rows(), []);
-  assert.ok((await raw.list("user", LOCAL_PERSON_ACTOR_ID)).some(one => one.memory_id === outside.body.memory!.memory_id));
+  assert.ok(scope.body.items.every(one => one.outcome === "completed")); assert.deepEqual((await rows()).map(one => one.memory_id), [outside.body.memory!.memory_id]);
+  assert.ok((await rows()).some(one => one.memory_id === outside.body.memory!.memory_id));
   const facts = inspectMemoryForgetting(f.home).decisions;
   assert.ok([keep, long, later].every(item => facts.some(one => one.selection_mode === "related" && one.memories.some(ref => ref.memory_id === item.memory_id && ref.version === item.version))));
-  const after = await f.call<{ items: unknown[] }>(project, base + "/page?input=" + encodeURIComponent(JSON.stringify({ scope: "project" })));
+  const after = await f.call<{ items: unknown[] }>(project, base + "/page?input=" + encodeURIComponent(JSON.stringify({ spaces: [project] })));
   assert.equal(after.status, 200, JSON.stringify(after.body)); assert.deepEqual(after.body.items, []);
 });
 
@@ -236,7 +218,7 @@ test("bound single remove replays the same complete HTTP body, refuses other Ses
   };
   const own = await open("Single remove original owner"), other = await open("Other business owner");
   const saved = await f.call<import("@molis-ai/molis-work-contracts/services/memory").MemoryWriteResult>(project, own + "/items", {
-    scope: "project", text: "An exactly retriable Session single removal", kind: "preference", classification: { scenes: ["coding"], lifecycle: "session" }, operation_id: crypto.randomUUID() });
+    text: "An exactly retriable Session single removal", kind: "preference", classification: { scenes: ["coding"], lifecycle: "session" }, operation_id: crypto.randomUUID() });
   assert.equal(saved.status, 200, JSON.stringify(saved.body)); const memory = saved.body.memory!;
   const body = { action: "remove", memory_id: memory.memory_id, expected_version: memory.version, operation_id: crypto.randomUUID() };
   const first = await f.call(project, own + "/change", body); assert.equal(first.status, 200, JSON.stringify(first.body));
@@ -264,7 +246,7 @@ test(`bound single remove resumes ${failure} after reopening without forgotten r
   const session = await f.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "coding", role_id: "coding", title: failure });
   const who: import("@molis-ai/molis-work-service-memory").MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui", person: true, current_scene: "coding", purpose: "management", session_id: session.session_id,
     operation_id: "original-bound-remove", memory_session: { session, current_scene: "coding", target: { kind: "coding", id: "business", project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" } } };
-  const saved = (await base.write({ ...who, operation_id: "seed" }, { scope: "project", text: `Only original fixed ${failure}`, kind: "preference", classification: { scenes: ["coding"], lifecycle: "session" } })).memory!;
+  const saved = (await base.write({ ...who, operation_id: "seed" }, { text: `Only original fixed ${failure}`, kind: "preference", classification: { scenes: ["coding"], lifecycle: "session" } })).memory!;
   const request = { action: "remove" as const, memory_id: saved.memory_id, expected_version: saved.version }; let fault = true;
   const backend = observeMemoryBackend(f.raw(), bound => ({ ...bound, remove: async input => {
     if (failure === "accepted-before-sdk-cleanup" && fault) { fault = false; throw new Error("accepted original SDK cleanup interrupted"); } return bound.remove(input);
@@ -273,19 +255,19 @@ test(`bound single remove resumes ${failure} after reopening without forgotten r
   t.mock.method(f.ledger(), "saveChange", (...args: Parameters<typeof save>) => { save(...args);
     if (failure === "record-not-written" && args[0].kind === "removed" && fault) { fault = false; throw new Error("the last line could not be written"); }
   });
-  const service = new MemoryService({ ledger: f.ledger(), backend });
+  const service = new MemoryService({ access: openAccess, ledger: f.ledger(), backend });
   await assert.rejects(service.change(who, request), { code: "memory.unavailable" }); assert.equal(fault, false);
   assert.equal(f.ledger().removed(saved.memory_id), false, "the removal and the line saying so are one commit");
   assert.equal(f.ledger().forgetting.read().decisions.length, 1); assert.deepEqual(f.ledger().revisions(saved.memory_id), []);
   await f.close(); const reopened = await f.open();
   const result = await reopened.change(who, request); assert.equal(result.memory, null);
-  assert.equal((await f.raw(who).list("project", "project-a")).some(one => one.memory_id === saved.memory_id), false);
+  assert.equal((await f.raw(who).list()).some(one => one.memory_id === saved.memory_id), false);
   assert.equal(f.ledger().changesOf(saved.memory_id).filter(one => one.kind === "removed").length, 1);
   assert.deepEqual((await reopened.change(who, request)), result);
   await assert.rejects(reopened.change({ ...who, memory_session: { ...who.memory_session!, target: { ...who.memory_session!.target, id: "other-business" } } }, request), { code: "memory.conflict" });
 });
 
-test("accepted bound removal is discoverable on its bound page, the reopened Home finishes it, and only its original request is answered again", { timeout: 60_000 }, async t => {
+test("accepted bound removal is told in the settings, the reopened Home finishes it, and only its original request is answered again", { timeout: 60_000 }, async t => {
   const { codingProductHost } = await import("./fixtures/coding-product-host.js"), { cogniaModelResponse } = await import("./fixtures/cognia-model-response.js");
   const { ensureSystemAgentService, MolisWorkLocalHost, workspaceRefFor } = await import("@molis-ai/molis-work-app-local-host");
   const { withMolisWorkProjectCatalog } = await import("@molis-ai/molis-work-app-desktop"), { createSingleHomeTestWebServer } = await import("./fixtures/local-web-core.js");
@@ -296,7 +278,7 @@ test("accepted bound removal is discoverable on its bound page, the reopened Hom
   const run = await f.call<{ run: { ref: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunRef } }>(project, coding + `/sessions/${id}/runs`, {
     task: "检查当前目录，不改文件。", intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
   assert.equal(run.status, 200, JSON.stringify(run.body)); await f.ended(run.body.run.ref);
-  const saved = await f.call<import("@molis-ai/molis-work-contracts/services/memory").MemoryWriteResult>(project, base + "/items", { scope: "project", text: "Accepted original removal retained for explicit continuation", kind: "preference", classification: { scenes: ["coding"], lifecycle: "session" }, operation_id: crypto.randomUUID() });
+  const saved = await f.call<import("@molis-ai/molis-work-contracts/services/memory").MemoryWriteResult>(project, base + "/items", { text: "Accepted original removal retained for explicit continuation", kind: "preference", classification: { scenes: ["coding"], lifecycle: "session" }, operation_id: crypto.randomUUID() });
   assert.equal(saved.status, 200, JSON.stringify(saved.body)); const memory = saved.body.memory!, body = { action: "remove", memory_id: memory.memory_id, expected_version: memory.version, operation_id: crypto.randomUUID() };
   const capability = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue").memory!, bind = capability.withCaller.bind(capability); let refuse = true;
   type Capability = import("@molis-ai/molis-work-contracts/services/agent-host").AgentMemoryCapability;
@@ -306,8 +288,8 @@ test("accepted bound removal is discoverable on its bound page, the reopened Hom
   const failed = await f.call(project, base + "/change", body); fault.mock.restore(); assert.notEqual(failed.status, 200); assert.equal(refuse, false);
   const fact = inspectMemoryForgetting(f.home).decisions.find(one => one.operation_id === body.operation_id)!;
   assert.equal(fact.selection_mode, "related"); assert.deepEqual(fact.memories, [{ memory_id: memory.memory_id, version: memory.version }]);
-  const bound = await f.call<{ items: Array<{ kind: string; operation_id: string; request?: unknown }> }>(project, base + "/operations");
-  assert.equal(bound.status, 200, JSON.stringify(bound.body)); assert.equal(bound.body.items.find(one => one.operation_id === body.operation_id)?.kind, "remove");
+  const left = await f.call<{ unfinished: number }>(project, "/api/memory/choices?scope=project");
+  assert.deepEqual([left.status, left.body.unfinished], [200, 1], "the settings say that something is not removed yet");
   await f.close(); await f.close();
   const host: InstanceType<typeof MolisWorkLocalHost> = new MolisWorkLocalHost({ homeDirectory: f.home,
     workspacesFor: projectId => withMolisWorkProjectCatalog({ homeDirectory: f.home }, catalog => catalog.listWorkspaceDirectory(projectId)),
@@ -327,7 +309,7 @@ test("accepted bound removal is discoverable on its bound page, the reopened Hom
     assert.equal(response.status, 200, path); return await response.json() as T;
   };
   // Nobody asks again: the Host carries on with the accepted removal once the store is there, as the person and under the original operation.
-  await untilSetup(async () => (await read<{ items: unknown[] }>(prefix + "/api/memory/operations?scope=project")).items.length === 0 || undefined, "the accepted removal is finished after the restart");
+  await untilSetup(async () => (await read<{ unfinished: number }>(prefix + "/api/memory/choices?scope=project")).unfinished === 0 || undefined, "the accepted removal is finished after the restart");
   const continued = await web.post<{ memory: unknown }>(prefix + "/api/memory/change", body); assert.equal(continued.memory, null);
   assert.deepEqual((await web.post<{ memory: unknown }>(prefix + base + "/change", body)).memory, null);
   // Only the original request continues: the same operation cannot change its action. The version it saw is only what it observed
@@ -352,9 +334,9 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   const parseExtraction = (request: { messages: Array<{ content: string | Array<{ type: string; text?: string }> }> }) => {
     const content = request.messages.at(-1)!.content;
     const prompt = typeof content === "string" ? content : content.map(block => block.text ?? "").join("\n");
-    const data = extractFencedMaterials(prompt)?.data as { sources?: Array<{ id: string; text: string }>; destinations?: Array<{ scope: string; replacement?: string; slots: Record<string, string> }> } | undefined;
+    const data = extractFencedMaterials(prompt)?.data as { sources?: Array<{ id: string; text: string }>; destinations?: Array<{ replacement?: string; slots: Record<string, string> }> } | undefined;
     return data?.sources && data?.destinations
-      ? data as { sources: Array<{ id: string; text: string }>; destinations: Array<{ scope: string; replacement?: string; slots: Record<string, string> }> }
+      ? data as { sources: Array<{ id: string; text: string }>; destinations: Array<{ replacement?: string; slots: Record<string, string> }> }
       : undefined;
   };
 
@@ -362,7 +344,7 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
     const data = parseExtraction(request);
     if (!data) return cogniaModelResponse("已读。");
     extractions++;
-    const slot = data.destinations.find(item => item.scope === "project" && !item.replacement)?.slots.convention;
+    const slot = data.destinations.find(item => !item.replacement)?.slots.convention;
     assert.ok(slot, "project convention extraction slot exists");
     return cogniaModelResponse(JSON.stringify({
       drafts: [{
@@ -377,6 +359,8 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   const project = f.project.project_id;
   const projectRef = { project_id: project, storage_key: f.project.database_path };
   const codingPrefix = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+  // Asked about each: whose suggestion is seen where is what this looks at.
+  assert.equal((await f.call(project, "/api/memory/prefs", { scope: "project", preset: "reviewed" })).status, 200);
   const system = ensureSystemAgentService(f.host, f.home);
   await system.ready;
   const schedule = system.agentHost.adapter("prologue").schedule!;
@@ -432,7 +416,7 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   assert.equal((await waitTask(altQueued.task_key)).state, "done");
   assert.equal(extractions, 2, "both plugins formed memories through real durable learning");
 
-  // 2. Cross-plugin pending candidate isolation: Alt Coder repeating Coding's still-pending wish NEVER receives Coding's runtime session_id in its callback and fails closed.
+  // 2. Cross-plugin isolation: Alt Coder repeating what was said to Coding is drawn out of its own message alone, and NEVER receives Coding's runtime session_id in its callback.
   const altSameRes = await f.call<{ session_id: string; runtime_session_id: string; run: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunRef }>(
     project, `${altPrefix}/sessions/alt-cross-check/runs`,
     { task: codingWish, directory: f.directory, original_input: { input_id: randomUUID(), text: codingWish } },
@@ -444,8 +428,8 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
     { capability_id: ALT_CODER_ACTIONS.learn.capability_id, provider_id: altProviderId },
     { session_id: altSameText.run.session_id, run_id: altSameText.run.run_id }) as { outcome: string; task_key: string | null };
   assert.equal(altCrossQueued.outcome, "queued");
-  assert.equal((await waitTask(altCrossQueued.task_key!)).state, "failed", "mixed-owner pending source refuses whole formation without dropping sources");
-  assert.equal(extractions, 2, "mixed-owner formation dispatches zero model extraction");
+  assert.equal((await waitTask(altCrossQueued.task_key!)).state, "done");
+  assert.equal(extractions, 3, "what waits from Coding is not part of it");
   assert.equal(alt.checkedSourceSessions.includes(codingRun.body.run.ref.session_id), false, "Alt Coder callback never sees Coding's runtime session_id");
 
   // 3. Exact provider disambiguation on protected session memory HTTP routes (even with identical scene and identical business session_id!).
@@ -494,12 +478,12 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
 
   // Write distinct session-scoped memories in both plugins under the SAME colliding business session_id.
   const codingMem = await f.call<import("@molis-ai/molis-work-contracts/services/memory").MemoryWriteResult>(project, codingBase + "/items", {
-    scope: "project", text: "Coding 独占会话记忆", kind: "preference",
+    text: "Coding 独占会话记忆", kind: "preference",
     classification: { scenes: ["coding"], lifecycle: "session" }, operation_id: randomUUID(),
   });
   assert.equal(codingMem.status, 200, JSON.stringify(codingMem.body));
   const altMem = await f.call<import("@molis-ai/molis-work-contracts/services/memory").MemoryWriteResult>(project, altBase + "/items", {
-    scope: "project", text: "Alt Coder 独占会话记忆", kind: "preference",
+    text: "Alt Coder 独占会话记忆", kind: "preference",
     classification: { scenes: ["coding"], lifecycle: "session" }, operation_id: randomUUID(),
   });
   assert.equal(altMem.status, 200, JSON.stringify(altMem.body));
@@ -510,9 +494,8 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
     projectExists: async () => true,
     deletingProject: () => undefined,
     forgettingPhase: () => { throw new Error("not read by session-only purge authorization"); },
-    prefsFor: () => { throw new Error("not read by session-only purge authorization"); },
-    owners: () => [],
-    candidateOwners: () => [],
+    prefsIn: () => { throw new Error("not read by session-only purge authorization"); },
+    cards: () => ({ access: () => "usual", inFull: false }), lastKnown: () => ({ spaces: [] }), bindableSpaces: () => { throw new Error("not read by session-only purge authorization"); },
   };
   const runtimePolicy = memoryRuntimePolicy(() => policyOwner);
   const codingCaller = {
@@ -528,7 +511,7 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   const purgeReq = {
     appId: "io.molis.work", action: "write", operation: "delete", origin: "app",
     context: { consumer: "ui", currentScene: "coding", purpose: "management", sessionRef: { kind: "session", id: codingRun.body.run.ref.session_id, revision: 1 } },
-    scopes: [{ scope: "project", owner: project }],
+    scopes: [STORE],
     purgeSelection: { kind: "session", sessionRef: { kind: "session", id: codingRun.body.run.ref.session_id, revision: 1 }, operationId: "op-1" },
   } as Parameters<typeof runtimePolicy.authorize>[1];
   assert.equal((await runtimePolicy.authorize(codingCaller, purgeReq, { owner:
@@ -544,7 +527,7 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   assert.equal(altCleared.body.complete, true);
   assert.deepEqual(altCleared.body.items.map(item => item.memory_id).sort(), [altMem.body.memory!.memory_id, acceptedAlt.body.memory.memory_id].sort(), "Alt Coder also clears the long-term memory learned in its session");
   assert.notEqual((await f.call(project, codingBase + "/clear", altClear)).status, 200, "Coding cannot replay Alt Coder's confirmed command");
-  const codingAfterClear = await f.call<{ items: Array<{ memory_id: string }> }>(project, codingBase + "/page?input=" + encodeURIComponent(JSON.stringify({ scope: "project" })));
+  const codingAfterClear = await f.call<{ items: Array<{ memory_id: string }> }>(project, codingBase + "/page?input=" + encodeURIComponent(JSON.stringify({ spaces: [project] })));
   assert.equal(codingAfterClear.status, 200);
   assert.equal(codingAfterClear.body.items.some(item => item.memory_id === codingMem.body.memory!.memory_id), true, "Coding's colliding session memory survives Alt Coder clear");
 

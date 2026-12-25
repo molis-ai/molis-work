@@ -1,20 +1,23 @@
 import { isDeepStrictEqual } from "node:util";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import type { AgentMemoryMeta, AgentMemorySourceRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { MEMORY_EVERYWHERE } from "@molis-ai/molis-work-contracts/services/memory";
 import type {
   MemoryApplies, MemoryApproval, MemoryBasis, MemoryCandidate, MemoryCandidateRecord,
   MemoryChangeKind, MemoryChangeRecord, MemoryEvidence, MemoryEvidenceInput, MemoryItem,
-  MemoryKind, MemoryLedgerPort, MemoryMetaRecord, MemoryRevision, MemoryScope, MemorySource,
+  MemoryKind, MemoryLedgerPort, MemoryMetaRecord, MemoryRevision, MemorySource, MemorySpaces,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { basisReason } from "./change-content.js";
 import { candidateView, disableEarlierContentUndo, formatOrigin, fromAppliesWhen, fromEntryMeta, suggestionFromMemory, suggestionWithWords, toEntryMeta } from "./facts.js";
 import type { MemoryPromotionApi } from "./forgetting.js";
 import type { MemoryOperations } from "./operations.js";
-import { assertFormationFacts, assertManagedMemorySession, belongsToMemorySession, CANDIDATE_TTL_MS, candidateExpired, callerClassAllowed, newMemoryClassification } from "./policy.js";
-import { consumerAccess, type MemoryPreferencesApi } from "./preferences.js";
-import type { Located, MemoryScopeCommandsApi } from "./scope-commands.js";
+import { assertFormationFacts, assertManagedMemorySession, belongsToMemorySession, CANDIDATE_TTL_MS, candidateExpired, drawnMeta, newMemoryClassification } from "./policy.js";
+import type { MemoryPreferencesApi } from "./preferences.js";
+import type { MemoryCardsApi } from "./cards.js";
+import { viewedSpaces, type Located, type MemoryScopeCommandsApi } from "./scope-commands.js";
 import { learnedInSession } from "./forgetting.js";
-import { isErrorCode, memoryErrors, optSignal, personOnly, placeOf, refusedAsNothing, sdkScope, vendorKeyRefused, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemorySourceSession } from "./support.js";
+import { readableBy, sameSpaces, spaceOf, usedIn } from "./spaces.js";
+import { isErrorCode, memoryErrors, optSignal, personOnly, refusedAsNothing, vendorKeyRefused, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemorySourceSession } from "./support.js";
 import { suggestionFingerprint } from "./storage/memory-ledger.js";
 import { looksLikeInstruction, sameText, sameWords } from "./text.js";
 
@@ -22,11 +25,16 @@ const PENDING_PER_WORK = 3;
 /** The same words already suggested; a correction only counts against another correction of the same memory. */
 export const sameSuggestion = (note: MemoryCandidateRecord, text: string, supersedes: string | null | undefined): boolean =>
   note.fingerprint === suggestionFingerprint(text) && (!supersedes || note.supersedes === supersedes);
-const expiryOperation = (scope: MemoryScope, owner: string, candidate: string) => `candidate-expiry:${scope}:${owner}:${candidate}`;
+const expiryOperation = (candidate: string) => `candidate-expiry:${candidate}`;
 
 export interface ProposalInput {
-  scope: MemoryScope; text: string; kind: MemoryKind; applies?: MemoryApplies; basis: MemoryBasis; why: string;
+  /** The one Character it is for; only the space it is suggested from otherwise. */
+  character_id?: string | null; text: string; kind: MemoryKind; applies?: MemoryApplies; basis: MemoryBasis; why: string;
   from: MemoryCandidate["from"]; hold_reason?: string | null; supersedes?: string | null; evidence?: MemoryEvidenceInput[];
+  /** The card it goes on once accepted. */
+  card_id?: string | null;
+  /** The card to make for it once accepted, beside one that is there. Not with `card_id`. */
+  new_card?: { beside: string; name: string; keeps: string; open_when: string };
 }
 export interface ProposalOptions {
   gate?: boolean; classificationMeta?: Pick<AgentMemoryMeta, "classification" | "session_ref" | "namespace">;
@@ -34,10 +42,11 @@ export interface ProposalOptions {
 }
 
 export interface MemoryCandidatesApi {
-  records(caller: MemoryCaller, scope: MemoryScope, owner: string, canonical?: Map<string, MemoryBackendCandidate>, listed?: readonly MemoryBackendCandidate[]): Promise<MemoryCandidateRecord[]>;
+  records(caller: MemoryCaller, canonical?: Map<string, MemoryBackendCandidate>, listed?: readonly MemoryBackendCandidate[]): Promise<MemoryCandidateRecord[]>;
   settle(caller: MemoryCaller, record: MemoryCandidateRecord, state: "discarded" | "expired"): Promise<MemoryCandidateRecord>;
-  expire(caller: MemoryCaller, scope: MemoryScope, owner: string): Promise<void>;
-  list(caller: MemoryCaller, filter?: { scope?: MemoryScope | "all"; work_id?: string; anywhere?: boolean }): Promise<MemoryCandidate[]>;
+  expire(caller: MemoryCaller): Promise<void>;
+  /** `spaces`: only those used in one of them. The space the caller works in when absent; the person's own calls see all. */
+  list(caller: MemoryCaller, filter?: { spaces?: MemorySpaces; work_id?: string }): Promise<MemoryCandidate[]>;
   propose(caller: MemoryCaller, input: ProposalInput, options?: ProposalOptions): Promise<MemoryCandidate>;
   accept(caller: MemoryCaller, candidateId: string, input?: { text?: string; expected_version?: number }): Promise<{ candidate: MemoryCandidate; memory: MemoryItem | null }>;
   discard(caller: MemoryCaller, candidateId: string, expectedVersion?: number): Promise<{ candidate: MemoryCandidate }>;
@@ -47,27 +56,28 @@ export interface MemoryCandidatesApi {
 /** SDK candidate facts, conditional proposal/accept/discard/expiry decisions and ledger projections. */
 export function createMemoryCandidates(ports: {
   backend: MemoryBackendPort; ledger: MemoryLedgerPort; operations: MemoryOperations;
-  scopes: MemoryScopeCommandsApi; preferences: MemoryPreferencesApi; promotions: MemoryPromotionApi;
+  scopes: MemoryScopeCommandsApi; cards: MemoryCardsApi; preferences: MemoryPreferencesApi; promotions: MemoryPromotionApi;
   sourceSession?: MemorySourceSession; beforeEffect?(): void | Promise<void>;
   bindEditTargets?(ids: readonly string[], effect?: "local_write" | "destructive"): void;
   now(): Date; date(at?: string): string;
-  isForgotten(scope: MemoryScope, owner: string, kind: "memory" | "memory-candidate", id: string): boolean;
-  recordChange(caller: MemoryCaller, input: { kind: MemoryChangeKind; scope: MemoryScope; owner: string; project_id?: string | null; memory_id: string | null; text: string;
+  isForgotten(kind: "memory" | "memory-candidate", id: string): boolean;
+  recordChange(caller: MemoryCaller, input: { kind: MemoryChangeKind; spaces: MemorySpaces; memory_id: string | null; text: string;
     by: "person"; rule: string | null; policy?: undefined; trigger_evidence?: MemoryEvidence[]; reason: string | null; undo: null; applied_version?: number;
-    content?: MemoryChangeRecord["content"] }): MemoryChangeRecord;
+    content?: MemoryChangeRecord["content"]; memory_kind: MemoryChangeRecord["memory_kind"] }): MemoryChangeRecord;
 }): MemoryCandidatesApi {
-  const records = async (caller: MemoryCaller, scope: MemoryScope, owner: string, canonical?: Map<string, MemoryBackendCandidate>,
+  const records = async (caller: MemoryCaller, canonical?: Map<string, MemoryBackendCandidate>,
     listed?: readonly MemoryBackendCandidate[]): Promise<MemoryCandidateRecord[]> => {
-    const backend = ports.backend.withCaller(caller);
+    // Read as management, which the store narrows by nothing: whoever asks takes only what its spaces allow.
+    const backend = ports.backend.withCaller(caller.person ? caller : { ...caller, purpose: "management", screened: true });
     const read = <T>(rows: Promise<readonly T[]>) => caller.person ? rows : refusedAsNothing(rows);
-    const held = new Map((listed ?? await read(backend.candidates.list(scope, owner))).map(item => [item.candidate_id, item]));
+    const held = new Map((listed ?? await read(backend.candidates.list())).map(item => [item.candidate_id, item]));
     let formal: Map<string, MemoryBackendEntry> | undefined;
     const out: MemoryCandidateRecord[] = [];
-    for (const note of ports.ledger.candidates(caller.actor_id).filter(item => item.scope === scope && item.owner === owner)) {
-      if (ports.isForgotten(scope, owner, "memory-candidate", note.candidate_id)) continue;
+    for (const note of ports.ledger.candidates(caller.actor_id)) {
+      if (ports.isForgotten("memory-candidate", note.candidate_id)) continue;
       let found = held.get(note.candidate_id);
       if (!found && note.state === "pending" && (!caller.person || caller.memory_session)) {
-        try { found = await backend.candidates.get({ scope, owner, candidate_id: note.candidate_id, ...optSignal(caller.signal) }); }
+        try { found = await backend.candidates.get({ candidate_id: note.candidate_id, ...optSignal(caller.signal) }); }
         catch (error) {
           caller.signal?.throwIfAborted();
           if (isErrorCode(error, "MEMORY_SCOPE_DENIED")) continue;
@@ -81,7 +91,7 @@ export function createMemoryCandidates(ports: {
         continue;
       }
       if (note.state !== "pending") { if (!caller.memory_session) out.push(note); continue; }
-      formal ??= new Map((await read(backend.list(scope, owner))).map(entry => [entry.memory_id, entry]));
+      formal ??= new Map((await read(backend.list())).map(entry => [entry.memory_id, entry]));
       const kept = formal.get(note.candidate_id);
       if (kept) {
         if (!belongsToMemorySession(caller, kept.meta)) continue;
@@ -94,8 +104,8 @@ export function createMemoryCandidates(ports: {
   };
 
   const settle = async (caller: MemoryCaller, record: MemoryCandidateRecord, state: "discarded" | "expired"): Promise<MemoryCandidateRecord> => {
-    caller = ports.operations.caller(caller.person && caller.project_id === null ? { ...caller, project_id: record.project_id } : caller);
-    const where = { scope: record.scope, owner: record.owner, candidate_id: record.candidate_id, ...ports.operations.candidate(caller, record, state) };
+    caller = ports.operations.caller(caller);
+    const where = { candidate_id: record.candidate_id, ...ports.operations.candidate(caller, record, state) };
     await ports.backend.withCaller(caller).candidates.close(where);
     const next: MemoryCandidateRecord = { ...record, state, version: where.expected_version + 1 };
     ports.ledger.saveCandidate(next);
@@ -105,9 +115,8 @@ export function createMemoryCandidates(ports: {
   const ownCandidate = async (caller: MemoryCaller, candidateId: string, canonical = new Map<string, MemoryBackendCandidate>()): Promise<MemoryCandidateRecord> => {
     const note = ports.ledger.candidates(caller.actor_id).find(item => item.candidate_id === candidateId);
     if (!note) throw memoryErrors.not_found("Suggestion not found", { key: "workbench.memory.error.suggestion-missing" });
-    const holder = caller.person && caller.project_id === null ? { ...caller, project_id: note.project_id } : caller;
-    const record = (await records(holder, note.scope, note.owner, canonical)).find(item => item.candidate_id === candidateId);
-    if (!record) throw memoryErrors.not_found("Suggestion not found", { key: "workbench.memory.error.suggestion-missing" });
+    const record = (await records(caller, canonical)).find(item => item.candidate_id === candidateId);
+    if (!record || caller.person && !usedIn(record.spaces, viewedSpaces(caller, undefined))) throw memoryErrors.not_found("Suggestion not found", { key: "workbench.memory.error.suggestion-missing" });
     const held = canonical.get(candidateId);
     if (held) assertManagedMemorySession(caller, held.meta);
     return record;
@@ -117,10 +126,10 @@ export function createMemoryCandidates(ports: {
     candidates: ReadonlyMap<string, MemoryBackendCandidate>, text: string, resume: boolean): MemoryCandidateRecord[] => {
     const pending: MemoryCandidateRecord[] = [];
     for (const note of ports.ledger.candidates(caller.actor_id)) {
-      if (note.candidate_id === record.candidate_id || note.state !== "pending" || note.scope !== record.scope || note.owner !== record.owner
+      if (note.candidate_id === record.candidate_id || note.state !== "pending" || !sameSpaces(note.spaces, record.spaces) || note.character_id !== record.character_id
         || note.kind !== record.kind || note.formal_expires_at !== record.formal_expires_at || note.supersedes !== record.supersedes
       ) continue;
-      if (ports.isForgotten(note.scope, note.owner, "memory-candidate", note.candidate_id)) continue;
+      if (ports.isForgotten("memory-candidate", note.candidate_id)) continue;
       const twin = candidates.get(note.candidate_id), operation = ports.operations.find(caller, `discarded:${note.candidate_id}`);
       if (!twin) { if (resume && operation) pending.push(note); continue; }
       if (!sameWords(twin.text, text) || !isDeepStrictEqual(fromAppliesWhen(twin.meta.applies_when), record.applies) || !isDeepStrictEqual(twin.replacement, original.replacement)
@@ -132,33 +141,31 @@ export function createMemoryCandidates(ports: {
     return pending;
   };
 
-  const admitProposal = async (caller: MemoryCaller, where: ReturnType<typeof placeOf>, input: ProposalInput, options: ProposalOptions): Promise<MemoryCandidate> => {
+  const admitProposal = async (caller: MemoryCaller, here: string, input: ProposalInput, options: ProposalOptions): Promise<MemoryCandidate> => {
     caller.signal?.throwIfAborted();
-    ports.preferences.assertFormation(caller.actor_id, where, input.from, options.gate === true);
-    const text = input.text.trim();
+    ports.preferences.assertFormation(caller.actor_id, here, input.from, options.gate === true);
+    const text = input.text.trim(), new_card = input.new_card ? ports.cards.proposed(caller, input.new_card) : null;
     if (!text) throw memoryErrors.invalid("Memory text is empty", { key: "workbench.memory.error.text-required" });
     const candidateCaller: MemoryCaller = { ...caller, purpose: "management", source_use: caller.source_use ?? "explicit",
-      candidate_access: { purpose: "proposal-check", operation_id: caller.operation_id!, scope: sdkScope(input.scope), owner: where.owner } };
+      candidate_access: { purpose: "proposal-check", operation_id: caller.operation_id! } };
     const canonical = new Map<string, MemoryBackendCandidate>();
-    let earlier = (await records(candidateCaller, input.scope, where.owner, canonical)).filter(note => {
+    // A suggestion made for another project is none of this one's business, and neither its limit nor its reminder.
+    const earlier = (await records(candidateCaller, canonical)).filter(note => {
       const live = canonical.get(note.candidate_id);
-      return !live || !candidateExpired(live, ports.now().getTime());
+      return sameSpaces(note.spaces, [here]) && (!live || !candidateExpired(live, ports.now().getTime()));
     });
     const work = caller.work ?? null;
-    if (options.sources && !ports.promotions.sourceAllowed(caller.actor_id, input.scope, where.owner, options.sources))
+    if (options.sources && !ports.promotions.sourceAllowed(caller.actor_id, options.sources))
       throw memoryErrors.forbidden("Forgotten source cannot form a new memory", { key: "workbench.memory.error.source-forgotten" });
     const replay = ports.operations.find(caller, "propose");
-    const prior = options.combines ? (await ports.backend.withCaller(candidateCaller).candidates.list(input.scope, where.owner)).find(item => item.candidate_id === options.combines) : undefined;
+    const prior = options.combines ? (await ports.backend.withCaller(candidateCaller).candidates.list()).find(item => item.candidate_id === options.combines) : undefined;
     const combines = prior?.sources?.length && options.sources
       && prior.sources.every(old => options.sources!.some(ref => ref.event_id === old.event_id && ref.version === old.version))
       && options.sources.some(ref => !prior.sources!.some(old => old.event_id === ref.event_id))
       && earlier.some(note => note.candidate_id === prior.candidate_id && sameText(note.text, text) && note.kind === input.kind && isDeepStrictEqual(note.applies, input.applies ?? {}));
     if (options.combines && !combines && !replay) throw memoryErrors.conflict("Combining sources requires a current suggestion and an independent original", { key: "common.error.conflict" });
-    const kept = ports.scopes.located(caller, input.scope, where.owner);
-    const formal = caller.person ? await kept : await refusedAsNothing(kept);
-    const prefs = ports.scopes.prefsAt(caller.actor_id, where), keptMeta = new Map(formal.map(located => [located.entry.memory_id, located.entry.meta]));
-    earlier = earlier.filter(note => caller.person || callerClassAllowed(prefs, caller, input.scope,
-      canonical.get(note.candidate_id)?.meta ?? (note.memory_id ? keptMeta.get(note.memory_id) : undefined) ?? { kind: note.kind, classification: null }, "formation"));
+    const kept = ports.scopes.located(caller, { deciding: true });
+    const formal = (caller.person ? await kept : await refusedAsNothing(kept)).filter(located => usedIn(located.meta.spaces, [here, MEMORY_EVERYWHERE]));
     // Clearing what a session learned does not say no to it: an accepted one, or its twin, may be suggested again. One turned down names no memory.
     const cleared = (item: MemoryCandidateRecord) => !!item.memory_id && ports.ledger.removed(item.memory_id);
     const alreadySuggested = (item: MemoryCandidateRecord) => item.state !== "expired" && !cleared(item) && !(combines && item.candidate_id === options.combines) && sameSuggestion(item, text, input.supersedes);
@@ -170,24 +177,22 @@ export function createMemoryCandidates(ports: {
     const formalExpiry = options.formal_expires_at === undefined ? target?.meta.expires_at ?? null : options.formal_expires_at;
     if (formalExpiry !== null && !Number.isFinite(Date.parse(formalExpiry))) throw memoryErrors.invalid("Invalid expiry for the proposed memory", { key: "workbench.settings-memory.choose-valid-expiry-time" });
     const retained: AgentMemoryMeta = options.classificationMeta ?? target?.entry.meta ?? newMemoryClassification(caller, formalExpiry);
-    const mark = ports.operations.begin(caller, "propose", { kind: "propose", scope: input.scope, owner: where.owner, expected_version: 0,
+    const mark = ports.operations.begin(caller, "propose", { kind: "propose", expected_version: 0,
       ...(input.supersedes ? { memory_id: input.supersedes } : {}), formal_expires_at: formalExpiry });
     const at = mark.at;
     const evidence = input.evidence ?? [{ kind: "work" as const, text: input.why.trim().slice(0, 200), ...(work ? { ref: { kind: "work", id: work.work_id } } : {}), at }];
     const facts = { kind: input.kind, source: "accepted" as MemorySource, basis: input.basis, evidence, applies: input.applies ?? {}, expires_at: null, approved_by: { by: "person" } as MemoryApproval,
-      plugin_id: caller.consumer === "plugin" ? caller.plugin_id ?? null : null };
-    ports.preferences.assertFormation(caller.actor_id, where, input.from, options.gate === true);
+      spaces: [here], character_id: input.character_id ?? null, plugin_id: caller.consumer === "plugin" ? caller.plugin_id ?? null : null };
+    ports.preferences.assertFormation(caller.actor_id, here, input.from, options.gate === true);
     const classified = toEntryMeta({ ...facts, plugin_id: retained.namespace ?? facts.plugin_id }, retained);
-    if (!caller.person && !callerClassAllowed(ports.scopes.prefsAt(caller.actor_id, where), caller, input.scope, classified, "formation"))
-      throw memoryErrors.forbidden("Suggestions disabled for this memory class", { key: "workbench.memory.error.class-off" });
     const why = input.why.trim().slice(0, 300);
-    const held = await ports.backend.withCaller(candidateCaller).candidates.propose({ scope: input.scope, owner: where.owner, text, origin: why || `Suggestion · ${input.from}`, tags: [input.from, input.kind],
+    const held = await ports.backend.withCaller(candidateCaller).candidates.propose({ text, origin: why || `Suggestion · ${input.from}`, tags: [input.from, input.kind],
       meta: { ...classified, expires_at_ms: Math.min(formalExpiry ? Date.parse(formalExpiry) : Infinity, Date.parse(at) + CANDIDATE_TTL_MS) },
       ...(options.sources?.length ? { sources: [...options.sources] } : {}), expected_version: 0, operation_id: mark.operation_id, ...optSignal(caller.signal) });
     const record: MemoryCandidateRecord = { candidate_id: held.candidate_id, version: held.version,
-      ...(held.sources?.length ? { source_refs: held.sources.map(({ event_id, version }) => ({ event_id, version })) } : {}), actor_id: caller.actor_id, owner: where.owner, scope: input.scope,
-      project_id: where.project, formal_expires_at: formalExpiry, kind: input.kind, text, applies: input.applies ?? {}, basis: input.basis, why, ...(why ? { why_in_origin: true as const } : {}),
-      from: input.from, work, hold_reason: input.hold_reason ?? looksLikeInstruction(text), supersedes: input.supersedes ?? null, state: "pending", created_at: at, memory_id: null };
+      ...(held.sources?.length ? { source_refs: held.sources.map(({ event_id, version }) => ({ event_id, version })) } : {}), actor_id: caller.actor_id, spaces: [here], character_id: input.character_id ?? null,
+      formal_expires_at: formalExpiry, kind: input.kind, text, applies: input.applies ?? {}, basis: input.basis, why, ...(why ? { why_in_origin: true as const } : {}),
+      from: input.from, work, hold_reason: input.hold_reason ?? looksLikeInstruction(text), supersedes: input.supersedes ?? null, card_id: new_card ? null : input.card_id ?? null, new_card, state: "pending", created_at: at, memory_id: null };
     ports.ledger.transaction(() => {
       if (ports.operations.find(caller, "propose")?.phase === "committed") return;
       ports.ledger.saveCandidate(record);
@@ -199,74 +204,68 @@ export function createMemoryCandidates(ports: {
   return {
     records,
     settle,
-    expire: async (caller, scope, owner) => {
-      const canonical = new Map<string, MemoryBackendCandidate>(), listed = await ports.backend.withCaller(caller).candidates.list(scope, owner);
+    expire: async caller => {
+      const canonical = new Map<string, MemoryBackendCandidate>(), listed = await ports.backend.withCaller(caller).candidates.list();
       const noted = new Set(ports.ledger.candidates(caller.actor_id).map(note => note.candidate_id));
-      for (const record of await records(caller, scope, owner, canonical, listed)) {
-        const waiting = canonical.get(record.candidate_id), expiring = ports.operations.child({ ...caller, operation_id: expiryOperation(scope, owner, record.candidate_id) }, "expire");
+      for (const record of await records(caller, canonical, listed)) {
+        const waiting = canonical.get(record.candidate_id), expiring = ports.operations.child({ ...caller, operation_id: expiryOperation(record.candidate_id) }, "expire");
         const due = record.state === "pending" && (waiting ? candidateExpired(waiting, ports.now().getTime())
           : ports.operations.find(expiring, `expired:${record.candidate_id}`) !== undefined);
         if (!due) continue;
         await ports.beforeEffect?.(); caller.signal?.throwIfAborted();
-        if (ports.isForgotten(scope, owner, "memory-candidate", record.candidate_id)) continue;
+        if (ports.isForgotten("memory-candidate", record.candidate_id)) continue;
         await settle(expiring, record, "expired");
       }
       // One formed again after the person turned it down, or beside its twin, was never noted: it lapses all the same.
-      for (const entry of listed) if (!noted.has(entry.candidate_id) && candidateExpired(entry, ports.now().getTime()) && !ports.isForgotten(scope, owner, "memory-candidate", entry.candidate_id)) {
+      for (const entry of listed) if (!noted.has(entry.candidate_id) && candidateExpired(entry, ports.now().getTime()) && !ports.isForgotten("memory-candidate", entry.candidate_id)) {
         await ports.beforeEffect?.(); caller.signal?.throwIfAborted();
-        await ports.backend.withCaller(caller).candidates.close({ scope, owner, candidate_id: entry.candidate_id, expected_version: entry.version,
-          operation_id: `${expiryOperation(scope, owner, entry.candidate_id)}:unnoted`, ...optSignal(caller.signal) });
+        await ports.backend.withCaller(caller).candidates.close({ candidate_id: entry.candidate_id, expected_version: entry.version,
+          operation_id: `${expiryOperation(entry.candidate_id)}:unnoted`, ...optSignal(caller.signal) });
       }
     },
     list: async (caller, filter = {}) => {
+      // A waiting suggestion is read as management by the store, which asks nothing about spaces, so what another space holds is left out here.
       if (!caller.person && caller.purpose === "task") caller = { ...caller, purpose: "management", source_use: undefined };
-      const anywhere = filter.anywhere === true && caller.person === true;
-      const owners = new Map(ports.scopes.scopesFor(caller, filter.scope && filter.scope !== "all" ? [filter.scope] : undefined, true).map(where => [`${where.scope}:${where.owner}`, where]));
-      if (anywhere) for (const note of ports.ledger.candidates(caller.actor_id)) owners.set(`${note.scope}:${note.owner}`, { scope: note.scope, owner: note.owner, project: note.project_id });
-      const out: MemoryCandidate[] = [], targets: Array<{ scope: MemoryScope; owner: string; project: string | null; entry: MemoryBackendCandidate }> = [];
-      for (const where of owners.values()) {
-        if (!caller.person && !consumerAccess(ports.scopes.prefsAt(caller.actor_id, where), caller.consumer, caller.plugin_id).allowed) continue;
-        const holder = anywhere ? { ...caller, project_id: where.project } : caller, canonical = new Map<string, MemoryBackendCandidate>();
-        for (const record of await records(holder, where.scope, where.owner, canonical)) {
-          if (record.state !== "pending" || filter.work_id && record.work?.work_id !== filter.work_id) continue;
-          const live = canonical.get(record.candidate_id);
-          if (!live || candidateExpired(live, ports.now().getTime())) continue;
-          targets.push({ scope: where.scope, owner: where.owner, project: where.project ?? null, entry: live });
-          out.push(candidateView(record));
-        }
+      const wanted = caller.person ? viewedSpaces(caller, filter.spaces) : [spaceOf(caller)];
+      if (!caller.person && !ports.scopes.boundSpaces(caller).includes(spaceOf(caller))) return [];
+      const out: MemoryCandidate[] = [], canonical = new Map<string, MemoryBackendCandidate>();
+      for (const record of await records(caller, canonical)) {
+        if (record.state !== "pending" || filter.work_id && record.work?.work_id !== filter.work_id || !usedIn(record.spaces, wanted)) continue;
+        const live = canonical.get(record.candidate_id), facts = live && fromEntryMeta({ ...live, memory_id: live.candidate_id, updated_at_ms: live.created_at_ms });
+        if (!live || !facts || candidateExpired(live, ports.now().getTime())) continue;
+        if (!caller.person && (!sameSpaces(facts.spaces, [spaceOf(caller)]) || !readableBy(caller, facts))) continue;
+        out.push(candidateView(record));
       }
       caller.signal?.throwIfAborted();
-      if (!caller.person && targets.some(row => {
-        const prefs = ports.scopes.prefsAt(caller.actor_id, row);
-        return !consumerAccess(prefs, caller.consumer, caller.plugin_id).allowed || !callerClassAllowed(prefs, caller, row.scope, row.entry.meta, caller.source_use ? "formation" : "task");
-      })) throw memoryErrors.forbidden("Memory class permissions changed during read", { key: "workbench.memory.error.access-changed" });
-      return out.filter(item => ![...owners.values()].some(where => ports.isForgotten(where.scope, where.owner, "memory-candidate", item.candidate_id)))
+      if (!caller.person && !ports.scopes.boundSpaces(caller).includes(spaceOf(caller)))
+        throw memoryErrors.forbidden("Memory access changed during read", { key: "workbench.memory.error.access-changed" });
+      return out.filter(item => !ports.isForgotten("memory-candidate", item.candidate_id))
         .sort((a, b) => compareCodeUnits(a.created_at, b.created_at));
     },
     propose: async (caller, input, options = {}) => {
       assertFormationFacts(input.basis, input.evidence);
-      const who = ports.operations.caller({ ...caller }), where = placeOf(who, input.scope);
+      const who = ports.operations.caller({ ...caller });
       const request = structuredClone(input), conditions = structuredClone(options);
-      return ports.ledger.withProposalIntake(where.scope, where.owner, () => admitProposal(who, where, request, conditions));
+      return ports.ledger.withProposalIntake(who.actor_id, () => admitProposal(who, spaceOf(who), request, conditions));
     },
     accept: async (caller, candidateId, input = {}) => {
       caller = ports.operations.caller(caller);
       personOnly(caller, "Only the person can accept a memory suggestion");
       const candidateScope = new Map<string, MemoryBackendCandidate>();
       let record = await ownCandidate(caller, candidateId, candidateScope);
-      ports.preferences.assertEnabled(caller.actor_id, { ...record, project: record.project_id });
+      ports.preferences.assertEnabled(caller.actor_id, record.spaces);
       const original = ports.operations.find(caller, `accept:${candidateId}`);
       if (record.state !== "pending" && !original) throw memoryErrors.invalid("Suggestion is no longer pending",
         { key: record.state === "accepted" ? "workbench.memory.error.already-kept" : "workbench.memory.error.suggestion-missing" });
-      const holder: MemoryCaller = { ...caller, project_id: record.project_id ?? caller.project_id, work: record.work };
+      const holder: MemoryCaller = { ...caller, work: record.work };
       const candidate = candidateScope.get(candidateId);
       if (!candidate && !original) throw memoryErrors.conflict("Suggestion no longer available", { key: "workbench.memory.error.suggestion-missing" });
-      const backend = ports.backend.withCaller(holder), entries = await ports.scopes.located(holder, record.scope, record.owner);
+      const backend = ports.backend.withCaller(holder), entries = (await ports.scopes.located(holder)).filter(one => sameSpaces(one.meta.spaces, record.spaces) && one.meta.character_id === record.character_id || one.entry.memory_id === record.supersedes || one.entry.memory_id === record.memory_id);
       // An earlier attempt settled it, on its own or into the memory it replaces: the suggestion's words are that memory's now.
       const settled = candidate ? undefined : entries.find(located => located.entry.memory_id === (original?.memory_id ?? record.memory_id));
       if (settled) record = suggestionFromMemory(record, settled.entry);
       const text = typeof input.text === "string" && input.text.trim() ? input.text.trim() : record.text;
-      ports.preferences.assertEnabled(caller.actor_id, { ...record, project: record.project_id });
+      ports.preferences.assertEnabled(caller.actor_id, record.spaces);
       if (original?.phase === "committed") {
         const current = entries.find(one => one.entry.memory_id === original.result?.memory_id);
         if (!current || current.entry.version !== original.result?.memory_version || current.entry.text !== text
@@ -276,8 +275,8 @@ export function createMemoryCandidates(ports: {
         ports.bindEditTargets?.([current.entry.memory_id]);
         for (const twin of duplicateSuggestions(holder, record, candidate ?? current.entry, candidateScope, text, true))
           await settle(holder, { ...twin, memory_id: current.entry.memory_id }, "discarded");
-        if (ports.isForgotten(record.scope, record.owner, "memory", current.entry.memory_id)) throw memoryErrors.conflict("Accepted memory was deleted", { key: "workbench.memory.error.forgotten" });
-        return { candidate: candidateView(record), memory: ports.scopes.item(current) };
+        if (ports.isForgotten("memory", current.entry.memory_id)) throw memoryErrors.conflict("Accepted memory was deleted", { key: "workbench.memory.error.forgotten" });
+        return { candidate: candidateView(record), memory: ports.scopes.item(caller, current) };
       }
       // Only the words the person changed: the suggestion itself was checked when it was made.
       if (text !== record.text && (await backend.screen?.(text))?.vendor_key) throw vendorKeyRefused("Accepted words carry a provider key");
@@ -288,33 +287,35 @@ export function createMemoryCandidates(ports: {
             && isDeepStrictEqual(located.meta.applies, record.applies) && sameWords(located.entry.text, text));
       if ((original?.memory_id || candidate?.replacement) && !target) throw memoryErrors.conflict("Original suggestion target is unreadable", { key: "workbench.memory.error.check-result" });
       if (target) ports.bindEditTargets?.([target.entry.memory_id]);
-      const decision = ports.operations.begin(caller, `accept:${candidateId}`, { kind: "accept", asks: true, scope: record.scope, owner: record.owner,
+      const decision = ports.operations.begin(caller, `accept:${candidateId}`, { kind: "accept", asks: true,
         candidate_id: candidateId, ...(target ? { memory_id: target.entry.memory_id } : {}), expected_version: input.expected_version ?? record.version });
       if (input.expected_version !== undefined && input.expected_version !== decision.expected_version) throw memoryErrors.conflict("Retry changed the original suggestion version", { key: "workbench.memory.error.suggestion-changed" });
-      const at = decision.at, origin = formatOrigin(holder, record.scope, "accepted", ports.date(at), { why: record.why });
+      const at = decision.at, origin = formatOrigin({ ...holder, project_id: record.spaces[0]! }, record.spaces, "accepted", ports.date(at), { why: record.why });
       if (!target && record.formal_expires_at === undefined) throw memoryErrors.invalid("Suggestion lacks a retention decision", { key: "workbench.memory.error.suggestion-retention" });
       const formalExpiry = record.formal_expires_at === undefined ? target?.meta.expires_at ?? null : record.formal_expires_at;
       const held = candidate?.meta ?? (original ? entries.find(one => one.entry.memory_id === candidateId)?.entry.meta : undefined);
+      const added = record.new_card ? ports.cards.accepted(caller.actor_id, record.new_card, candidateId) : undefined, card = added ?? ports.cards.chosen(caller, record.card_id);
       const facts = { kind: record.kind, source: "accepted" as MemorySource, basis: record.basis,
         evidence: [{ kind: "work" as const, text: record.why.slice(0, 200), ...(record.work ? { ref: { kind: "work", id: record.work.work_id } } : {}), at }],
-        applies: record.applies, expires_at: formalExpiry, approved_by: { by: "person" } as MemoryApproval, plugin_id: target?.meta.plugin_id ?? held?.namespace ?? null };
+        applies: record.applies, expires_at: formalExpiry, approved_by: { by: "person" } as MemoryApproval,
+        spaces: target?.meta.spaces ?? (card?.everywhere ? [MEMORY_EVERYWHERE] : record.spaces), character_id: target?.meta.character_id ?? record.character_id, plugin_id: target?.meta.plugin_id ?? held?.namespace ?? null };
       let located: Located, change: MemoryChangeKind, revision: MemoryRevision;
       if (target) {
         const meta: MemoryMetaRecord = { ...target.meta, ...facts,
           evidence: [...new Map([...target.meta.evidence, ...facts.evidence].map(item => [JSON.stringify(item), item])).values()].slice(-6), updated_at: at };
         const targetCondition = ports.operations.formal(caller, target, `accept-target:${candidateId}`, candidate?.replacement?.expected_version);
-        const entry = await backend.candidates.settleInto({ scope: record.scope, owner: record.owner, candidate_id: candidateId,
+        const entry = await backend.candidates.settleInto({ candidate_id: candidateId,
           candidate_expected_version: decision.expected_version!, operation_id: decision.operation_id, ...optSignal(caller.signal),
-          target: { memory_id: target.entry.memory_id, expected_version: targetCondition.expected_version, change: { text, meta: toEntryMeta(meta, target.entry.meta) } }, by: { by: "person" } });
+          target: { memory_id: target.entry.memory_id, expected_version: targetCondition.expected_version, change: { text, meta: toEntryMeta(meta, drawnMeta(target.entry.meta, { expires_at: formalExpiry, check_first: record.check_first })) } }, by: { by: "person" } });
         revision = { version: entry.version, change: "replaced", by: "person", at };
-        located = { scope: record.scope, owner: record.owner, project: record.project_id, entry, meta: fromEntryMeta({ ...entry, scope: record.scope, owner: record.owner })! };
+        located = { entry, meta: fromEntryMeta(entry)! };
         change = "replaced";
       } else {
-        const entry = await backend.candidates.accept({ scope: record.scope, owner: record.owner, candidate_id: candidateId,
-          expected_version: decision.expected_version!, operation_id: decision.operation_id, ...optSignal(caller.signal), text, origin, meta: toEntryMeta(facts, held) });
+        const entry = await backend.candidates.accept({ candidate_id: candidateId,
+          expected_version: decision.expected_version!, operation_id: decision.operation_id, ...optSignal(caller.signal), text, origin, meta: toEntryMeta(facts, held && drawnMeta(held, { expires_at: formalExpiry, check_first: record.check_first })) });
         if (entry.version !== decision.expected_version! + 1) throw memoryErrors.conflict("A later revision superseded the accepted suggestion", { key: "workbench.memory.error.memory-changed" });
         revision = { version: entry.version, change: "created", by: "person", at };
-        located = { scope: record.scope, owner: record.owner, project: record.project_id, entry, meta: fromEntryMeta({ ...entry, scope: record.scope, owner: record.owner })! };
+        located = { entry, meta: fromEntryMeta(entry)! };
         change = "accepted";
       }
       if (change === "accepted" && located.entry.memory_id !== candidateId)
@@ -327,15 +328,17 @@ export function createMemoryCandidates(ports: {
         ports.ledger.addRevision(located.entry.memory_id, revision);
         if (change === "replaced") disableEarlierContentUndo(ports.ledger, located.entry.memory_id, located.entry.version);
         for (const twin of duplicates) ports.operations.candidate(holder, twin, "discarded");
-        ports.recordChange(holder, { kind: change, scope: record.scope, owner: record.owner, project_id: record.project_id, memory_id: located.entry.memory_id, text: located.entry.text,
+        ports.recordChange(holder, { kind: change, spaces: located.meta.spaces, memory_kind: located.meta.kind, memory_id: located.entry.memory_id, text: located.entry.text,
           applied_version: located.entry.version, by: "person", rule: null,
           reason: basisReason(record.why), content: { reason: "basis" }, undo: null });
         ports.ledger.saveCandidate(kept);
+        added?.make();
+        if (card) ports.cards.file(caller.actor_id, card.card_id, [located.entry.memory_id]);
       });
       // Not turned down: the same words became this memory, and are forgotten with it.
       for (const twin of duplicates) await settle(holder, { ...twin, memory_id: located.entry.memory_id }, "discarded");
-      if (ports.isForgotten(record.scope, record.owner, "memory", located.entry.memory_id)) throw memoryErrors.conflict("Accepted memory was deleted", { key: "workbench.memory.error.forgotten" });
-      return { candidate: candidateView(kept), memory: ports.scopes.item(located) };
+      if (ports.isForgotten("memory", located.entry.memory_id)) throw memoryErrors.conflict("Accepted memory was deleted", { key: "workbench.memory.error.forgotten" });
+      return { candidate: candidateView(kept), memory: ports.scopes.item(caller, located) };
     },
     discard: async (caller, candidateId, expectedVersion) => {
       caller = ports.operations.caller(caller);

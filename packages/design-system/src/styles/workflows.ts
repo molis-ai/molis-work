@@ -56,6 +56,24 @@ export const STAGE_DETAIL_BAR_STYLES = `
   ${SCROLL_SEAM_STYLES}
 `;
 
+/** The bar that appears while several rows are selected; it comes with the stage, and on its own to a platform page. */
+export const SELECTION_BAR_STYLES = `
+  /* While rows are selected: how many, what can be done to them all, and the way out. It stays at the foot of its list. */
+  .mw-selection-bar {
+    position: sticky; inset-block-end: 8px; z-index: 2; display: flex; align-items: center; gap: 4px;
+    margin: auto 8px 8px; min-height: 44px; padding: 4px 4px 4px 12px;
+    border: 1px solid var(--line-strong); border-radius: var(--r-card, 12px);
+    background: var(--popover, var(--paper)); box-shadow: var(--lift-2); color: var(--ink);
+    font-size: 13px; line-height: 20px; white-space: nowrap;
+    animation: craft-rise var(--dur-move) var(--ease-quint) both;
+    &[hidden] { display: none; }
+  }
+  .mw-selection-bar__count { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: var(--weight-control, 500); font-variant-numeric: tabular-nums; }
+  .mw-selection-bar__actions { display: flex; flex: none; align-items: center; gap: 4px; }
+  .mw-selection-bar__clear { flex: none; margin-inline-start: 4px; padding-inline-start: 4px; border-inline-start: 1px solid var(--line); }
+  @media (prefers-reduced-motion: reduce) { .mw-selection-bar { animation: none; } }
+  [data-craft-still] .mw-selection-bar { animation: none; }
+`;
 export const LIST_STAGE_STYLES = `
   .mw-stage-list-detail {
     container: list-stage / inline-size; position: relative; display: flex; min-width: 0; min-height: 0; block-size: 100%;
@@ -100,22 +118,7 @@ export const LIST_STAGE_STYLES = `
   }
   .mw-stage-list-detail [aria-multiselectable="true"] > [aria-selected="true"] { background: var(--nav-active); }
 
-  /* While rows are selected: how many, what can be done to them all, and the way out. It stays at the foot of its list. */
-  .mw-selection-bar {
-    position: sticky; inset-block-end: 8px; z-index: 2; display: flex; align-items: center; gap: 4px;
-    margin: auto 8px 8px; min-height: 44px; padding: 4px 4px 4px 12px;
-    border: 1px solid var(--line-strong); border-radius: var(--r-card, 12px);
-    background: var(--popover, var(--paper)); box-shadow: var(--lift-2); color: var(--ink);
-    font-size: 13px; line-height: 20px; white-space: nowrap;
-    animation: craft-rise var(--dur-move) var(--ease-quint) both;
-    &[hidden] { display: none; }
-  }
-  .mw-selection-bar__count { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: var(--weight-control, 500); font-variant-numeric: tabular-nums; }
-  .mw-selection-bar__actions { display: flex; flex: none; align-items: center; gap: 4px; }
-  .mw-selection-bar__clear { flex: none; margin-inline-start: 4px; padding-inline-start: 4px; border-inline-start: 1px solid var(--line); }
-  @media (prefers-reduced-motion: reduce) { .mw-selection-bar { animation: none; } }
-  [data-craft-still] .mw-selection-bar { animation: none; }
-`;
+${SELECTION_BAR_STYLES}`;
 
 /** A window that is not in front. */
 export const RESTING_STATE_STYLES = `

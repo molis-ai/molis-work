@@ -13,7 +13,7 @@ test("Memory retries preserve their operation identity while HTTP calls and auth
   t.mock.method(MemoryService.prototype, "write", function(this: MemoryService, ...args: Parameters<MemoryService["write"]>) {
     seen.push(args[0]); return write.apply(this, args);
   });
-  const operation_id = randomUUID(), body = { operation_id, scope: "personal", text: "Keep summaries concise.", kind: "preference" };
+  const operation_id = randomUUID(), body = { operation_id, spaces: ["*"], text: "Keep summaries concise.", kind: "preference" };
   const first = await env.request("/api/memory/items", { method: "POST", body });
   const saved = await first.json() as MemoryWriteResult;
   assert.equal(first.status, 200, JSON.stringify(saved)); assert.ok(saved.memory);
@@ -30,7 +30,7 @@ test("Memory retries preserve their operation identity while HTTP calls and auth
   const unprivileged = bindActionClient(env.host.homeActionClient(), () => ({ ...person(MEMORY_PERMISSIONS), audience: "agent", principal: { kind: "assistant" }, call_id: "unprivileged-command" }));
   // A runtime caller without its Run's memory snapshot is refused before the Service; it never reaches a write as a person.
   const reached = seen.length;
-  await assert.rejects(unprivileged.invoke(memoryActions.write, { scope: "personal", text: "May not claim a person." }),
+  await assert.rejects(unprivileged.invoke(memoryActions.write, { spaces: ["*"], text: "May not claim a person." }),
     { code: "memory.unavailable", text_key: "workbench.memory.error.run-expired" });
   assert.equal(seen.length, reached, "the refused runtime command does not reach the memory Service");
   const changed = await env.request("/api/memory/items", { method: "POST", body: { ...body, text: "Changed command must be rejected." } });
@@ -56,14 +56,14 @@ test("invalid HTTP Memory identities fail before dispatch and an aborted request
     catch (error) { settled(error); throw error; }
   });
   for (const operation_id of ["", "../target", 1, {}, "a".repeat(1000)]) {
-    const reply = await env.request("/api/memory/items", { method: "POST", body: { operation_id, scope: "personal", text: "Must not be saved." } });
+    const reply = await env.request("/api/memory/items", { method: "POST", body: { operation_id, spaces: ["*"], text: "Must not be saved." } });
     assert.notEqual(reply.status, 200);
     assert.equal((await reply.json() as { code: string }).code, "memory.invalid");
   }
   assert.equal(calls, 0);
   const controller = new AbortController();
   const request = env.request("/api/memory/items", { method: "POST", signal: controller.signal,
-    body: { operation_id: randomUUID(), scope: "personal", text: "Cancelled before saving." } });
+    body: { operation_id: randomUUID(), spaces: ["*"], text: "Cancelled before saving." } });
   const rejected = assert.rejects(request, /abort/i);
   const caller = await held; controller.abort(); await rejected;
   if (!caller.signal!.aborted) await new Promise<void>(resolve => caller.signal!.addEventListener("abort", () => resolve(), { once: true }));

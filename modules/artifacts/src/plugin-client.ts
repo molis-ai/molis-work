@@ -1,4 +1,4 @@
-import type { ArtifactsApplicationApi, ArtifactVersionRecord, ProcessItemRecord, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { PERSON_ONLY_ITEM, type ArtifactsApplicationApi, type ArtifactVersionRecord, type ProcessItemRecord, type ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { bindActionHandler, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionRegistryPort, type ActionSchema, type InferActionInput, type SyncActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginArtifactClient, PluginConsumableVersion, PluginManifest, PluginProcessItemClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -20,6 +20,8 @@ export interface PluginArtifactOperationsInput {
   authorize(permission: "artifact:read" | "artifact:write"): void;
   /** Throws once the original caller of the action this runs for is cancelled or no longer authorized; asked right before a write. */
   assertCallerCurrent(): void;
+  /** Whether the person is acting directly (`isDirectHuman`) in the call this runs for. Not given: never, so an item kept to them is refused. */
+  personActs?(): boolean;
   assertInput(schema: ActionSchema, value: unknown): void;
   /** Reads the body of an asset-backed version (`contentAssetOf`) as this plugin: JSON when JSON, else bytes. */
   keptContent?(version: ArtifactVersionRecord): Promise<unknown>;
@@ -72,7 +74,7 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
   };
   process: Omit<PluginProcessItemClient, "record"> & { record(value: PluginArtifactActionInput<"record">): ReturnType<PluginProcessItemClient["record"]> };
 } {
-  const { api, process, project_id, actor_id, author, authorize, assertCallerCurrent, assertInput, keptContent } = input;
+  const { api, process, project_id, actor_id, author, authorize, assertCallerCurrent, personActs, assertInput, keptContent } = input;
   const boundActor = { actor_id };
   const { plugin_uuid, artifacts, process_items, permissions } = input.manifest;
   const manifest = structuredClone({ plugin_uuid, artifacts, process_items, permissions });
@@ -108,6 +110,9 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
       if (problem) {
         const { message, text_key } = UNCONSUMABLE[problem];
         throw pluginArtifactErrors.plugin_incompatible(message, { key: text_key }, { reason: problem });
+      }
+      if (item?.metadata[PERSON_ONLY_ITEM] === true && !personActs?.()) {
+        throw pluginArtifactErrors.plugin_denied("Process item is kept to the person acting directly", { key: "common.error.forbidden" }, { floor: "C-03" });
       }
       return artifact;
     },
@@ -215,7 +220,7 @@ export function createPluginArtifactClient(input: Omit<PluginArtifactOperationsI
   };
   const operations = createPluginArtifactOperations({
     api: input.api, process: input.process, manifest, project_id: input.project_id, actor_id,
-    author: input.author, assertInput: input.assertInput, assertCallerCurrent: input.assertCallerCurrent,
+    author: input.author, assertInput: input.assertInput, assertCallerCurrent: input.assertCallerCurrent, personActs: input.personActs,
     authorize: permission => context.requireGrant(permission), ...(input.keptContent ? { keptContent: input.keptContent } : {}),
   });
   const providerId = `sdk.artifacts.${context.install_id}`;

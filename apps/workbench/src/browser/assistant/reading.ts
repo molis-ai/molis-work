@@ -4,7 +4,7 @@ import { WEB_SEARCH_QUOTA_EXHAUSTED } from "@molis-ai/molis-work-contracts/servi
 import type { AssistantActivity, AssistantRoundMemory, AssistantRoundResult, AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import { madeVerb, readTurn, renderTurn, type ReadingOutcome, type ReadingStep, type ReadingTurn } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { escapeHtml, type MwMadeRow, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { activityLine, failureWords, memoryScope, stepIcon, stepName } from "./process.js";
+import { activityLine, failureWords, memoryPlace, stepIcon, stepName } from "./process.js";
 import type { Round } from "./types.js";
 
 /**
@@ -121,7 +121,8 @@ function stepOf(round: Round, item: AssistantActivity, waiting: boolean, shown: 
 function memoryStep(round: Round): ReadingStep[] {
   const { used = [], omitted = [], uncertain = [], unverified, recording_error } = round.memories_used ?? {};
   if (!(used.length || omitted.length || uncertain.length || unverified || recording_error)) return [];
-  const line = (item: AssistantRoundMemory) => `<p class="assistant-activity assistant-memory" title="${escapeHtml(item.origin || "")}"><span class="assistant-memory-scope">${escapeHtml(memoryScope(item.scope))}</span>${escapeHtml(item.content_changed ? say("workbench.assistant-process.memory-updated-old-text-hidden") : item.text)}</p>`;
+  // Each opens beside the conversation, where it can be changed or forgotten.
+  const line = (item: AssistantRoundMemory) => `<p class="assistant-activity assistant-memory"><span class="assistant-memory-scope">${escapeHtml(memoryPlace(item.spaces))}</span><button type="button" class="assistant-memory-open" data-memory-open="${escapeHtml(item.memory_id)}">${escapeHtml(item.content_changed ? say("workbench.assistant-process.memory-updated-old-text-hidden") : item.text)}</button></p>`;
   const note = (key: string) => `<p class="assistant-memory-omitted">${escapeHtml(say(key))}</p>`;
   const detail = used.map(line).join("") + (uncertain.length || unverified ? note("workbench.assistant-process.memory-delivery-unconfirmed") + uncertain.map(line).join("") : "")
     + (recording_error ? note("workbench.assistant-process.turn-reference-not-saved") : "")

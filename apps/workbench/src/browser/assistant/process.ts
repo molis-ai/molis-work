@@ -1,3 +1,4 @@
+import { MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { WEB_SEARCH_QUOTA_EXHAUSTED } from "@molis-ai/molis-work-contracts/services/web-search";
 import type { AssistantActivity } from "@molis-ai/molis-work-contracts/services/assistant";
 import { formatClock, type setText } from "./stage.js";
@@ -72,7 +73,7 @@ function activityParts(item: AssistantActivity): [string, string] {
   return [capital(verb(item)) + what, " — " + globalThis.t.text(reason)];
 }
 
-export const memoryScope = (scope: string) => globalThis.t.text(scope === "personal" ? "workbench.assistant-process.personal" : scope === "character" ? "workbench.assistant-process.role" : "workbench.assistant-process.project");
+export const memoryPlace = (spaces: readonly string[]) => globalThis.t.text(spaces.includes(MEMORY_EVERYWHERE) ? "workbench.settings-memory.where-everywhere" : spaces.includes(PERSONAL_SPACE_PROJECT_ID) ? "workbench.assistant-process.personal" : "workbench.assistant-process.project");
 /** Why a step did not happen, in the person's words: from what was recorded with it, never from the owner's own message, which is for its developers. */
 export function failureWords(item: AssistantActivity): string {
   const kind = item.failure?.kind, reason = REASONS[item.reason!];

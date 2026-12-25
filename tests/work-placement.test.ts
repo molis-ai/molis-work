@@ -398,6 +398,25 @@ test("S-placement-conversion-source: caller URLs cannot bind a conversion to ano
   assert.equal(datasets.get(firstSurvey.object.id).rows.length, 2);
 });
 
+test("a message or a note is never read as a table: only content handed over by whoever has a table reaches a station of tables", async t => {
+  const f = fixture();
+  const home = await mkdtemp(join(tmpdir(), "placement-prose-"));
+  const datasets = openDatasetStore(home, "q4");
+  t.after(async () => { datasets.close(); await rm(home, { recursive: true, force: true }); });
+  f.actions.registerProvider({
+    provider: { provider_id: datasetManifest.plugin_uuid, title: datasetManifest.name, kind: "plugin", project_id: "q4" },
+    definitions: Object.values(datasetContentActions), handlers: createDatasetContentHandlers(ownPartitionStores(run => run(datasets))),
+  });
+  f.notes.set("letter", { id: "letter", project: "q4", title: "放映合作", body: "你好\n手上有折叠椅、幕布，还有音响。", version: 1 });
+  const source = { kind: "note", id: "letter", project_id: "q4" };
+  const convert = (request_id: string, payload?: { title: string; body: string }) => f.service.convert({ source, request_id, to: { station: "dataset" }, to_project_id: "q4", ...(payload ? { payload } : {}) });
+  await assert.rejects(convert("prose"), { code: "placement.target_unavailable" });
+  assert.deepEqual(datasets.list(), []);
+  assert.deepEqual((await f.service.describe(source)).associations, []);
+  const table = await convert("table", { title: "器材", body: "名称,数量\n折叠椅,200" });
+  assert.deepEqual(datasets.get(table.object.id).columns.map(column => column.name), ["名称", "数量"]);
+});
+
 test("Goals keeps a Goal's materials: bind once, list both ways, release keeps history", async () => {
   const records: import("@molis-ai/molis-work-plugin-goals/contract").GoalInputBindingRecord[] = [];
   const inputs = { list: () => records, accept: (id: string, by: string) => { const row = records.find(item => item.binding_id === id); if (row?.state !== "proposed") return false; Object.assign(row, { state: "confirmed", created_by: by }); return true; }, register: (record: typeof records[number]) => { records.push(record); },

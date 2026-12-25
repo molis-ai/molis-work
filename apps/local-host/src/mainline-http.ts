@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { HostPersonEntry } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
-  ActionError, isItemPartAction,
+  ActionError, isItemPartAction, receivesText,
   type defineWorkEventsAction,
   type ActionDefinition, type ActionReference, type ActionSubject, type BoundActionClient, type OpenTarget,
 } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -365,7 +365,7 @@ async function handleReceiveRoutes(request: IncomingMessage, response: ServerRes
         const stations = new Map<string, { station: string; title: string; icon: string }>();
         for (const view of views) {
           const station = view.action.workflow_content;
-          if (station?.role === "receive" && station.id !== PLATFORM_RECEIVE_STATION && view.availability.available && !stations.has(station.id)) {
+          if (station && receivesText(station) && station.id !== PLATFORM_RECEIVE_STATION && view.availability.available && !stations.has(station.id)) {
             stations.set(station.id, { station: station.id, title: receiverTitle(words, view), icon: station.icon });
           }
         }

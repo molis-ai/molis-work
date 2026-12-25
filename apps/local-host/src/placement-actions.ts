@@ -379,7 +379,7 @@ export async function handlePlacementHttp(request: IncomingMessage, response: Se
   const route = match[1]!;
   const read = route === "spaces" || route === "related";
   if (request.method !== (read ? "GET" : "POST")) { sendJson(response, 405, { error: "Method not allowed" }); return true; }
-  const disconnected = requestAbortSignal(request, response);
+  const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Placement request closed", { text_key: "common.error.cancelled" }));
   try {
     const client = actions();
     if (route === "spaces") sendJson(response, 200, await client.invoke(placementActions.spaces, {}));
@@ -392,12 +392,14 @@ export async function handlePlacementHttp(request: IncomingMessage, response: Se
       const body = await readBody(request) as Record<string, unknown>;
       const page = pluginPageRequest(request);
       const control = page ? pluginRouteControl(page.signal, page.assertCurrent) : undefined;
+      // Someone who closed what asked for it gets neither the rest of a target list nor a conversion, which may be waiting for a model.
+      const live = () => pluginRouteControl(page ? AbortSignal.any([disconnected.signal, page.signal]) : disconnected.signal, () => page?.assertCurrent());
       const result = route === "describe" ? await client.invoke(placementActions.describe, { object: page ? page.ownedObject(body.object as PlacedObject) : body.object as PlacedObject }, control)
         : route === "link" ? await client.invoke(placementActions.link, { object: body.object as PlacedObject, project_id: String(body.project_id ?? "") })
         : route === "unlink" ? await client.invoke(placementActions.unlink, { key: String(body.key ?? "") })
         : route === "attach-targets" ? await client.invoke(placementAttachActions.targets, { project_id: String(body.project_id ?? ""), object: body.object as PlacedObject,
           ...(typeof body.target_kind === "string" ? { target_kind: body.target_kind } : {}), ...(typeof body.cursor === "string" ? { cursor: body.cursor } : {}),
-          ...(typeof body.page_size === "number" ? { page_size: body.page_size } : {}) }, pluginRouteControl(page ? AbortSignal.any([disconnected.signal, page.signal]) : disconnected.signal, () => page?.assertCurrent()))
+          ...(typeof body.page_size === "number" ? { page_size: body.page_size } : {}) }, live())
         : route === "move" ? await client.invoke(placementActions.move, { object: body.object as PlacedObject, to_project_id: String(body.to_project_id ?? "") })
         : route === "copy" ? await client.invoke(placementActions.copy, { object: body.object as PlacedObject, to_project_id: String(body.to_project_id ?? ""), request_id: String(body.request_id ?? "") })
         : route === "attach" ? await client.invoke(placementAttachActions.attach, { object: body.object as PlacedObject, project_id: String(body.project_id ?? ""),
@@ -405,7 +407,7 @@ export async function handlePlacementHttp(request: IncomingMessage, response: Se
           ...(body.mode === "live" || body.mode === "fixed" ? { mode: body.mode } : {}),
           ...(body.material_ref && typeof body.material_ref === "object" ? { material_ref: body.material_ref as MaterialRef } : {}) })
         : route === "create" ? await client.invoke(placementAttachActions.create, body as unknown as PlacementCreateRequest)
-        : await client.invoke(placementActions.convert, { ...body as unknown as PlacementConvertRequest, ...(page ? { source: page.ownedObject(body.source as PlacedObject) } : {}) }, control);
+        : await client.invoke(placementActions.convert, { ...body as unknown as PlacementConvertRequest, ...(page ? { source: page.ownedObject(body.source as PlacedObject) } : {}) }, live());
       page?.assertCurrent(); sendJson(response, 200, result);
     }
   } catch (error) {

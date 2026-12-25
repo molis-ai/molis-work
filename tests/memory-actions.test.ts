@@ -266,7 +266,7 @@ test("memory is one system.memory provider in the shared directory: the person m
   const viaTool = (editor: ActionCallContext) => memoryHostFor(host)!.withExecution({ beforeEffect: async () => {}, assert_current: () => {} }, () => {}, editor);
   const toolCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "assistant" as const, current_scene: "assistant", work: { work_id: "work-erase", title: "抹掉密码" },
     spaces: ["*", "personal"] };
-  const safe = (await asPerson.invoke(memoryActions.write, { spaces: ["*"], text: "保险箱密码 8812-0365" })).memory!;
+  const safe = (await asPerson.invoke(memoryActions.write, { spaces: ["*"], text: "保险箱密码 8812-0365", applies: { task: "开 8812-0365 的保险箱" } })).memory!;
   const before = inspectMemoryForgetting(home).decisions;
   for (const [label, editor] of [["another person's call", { ...assistantContext, actor_id: "another-person" }],
     ["a plugin's call", { ...assistantContext, principal: { kind: "plugin", plugin_uuid: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" } }]] as const) {
@@ -276,7 +276,7 @@ test("memory is one system.memory provider in the shared directory: the person m
     assert.deepEqual(inspectMemoryForgetting(home).decisions, before, label);
   }
   const byTool = await viaTool(assistantContext).change({ ...toolCaller, operation_id: crypto.randomUUID() }, { memory_id: safe.memory_id, action: "erase", passage: "8812-0365" });
-  assert.deepEqual([byTool.memory!.text, byTool.change.by], ["保险箱密码 ••••", "assistant"]);
+  assert.deepEqual([byTool.memory!.text, byTool.memory!.applies.task, byTool.change.by], ["保险箱密码 ••••", "开 •••• 的保险箱", "assistant"]);
   assert.deepEqual((await asPerson.invoke(memoryActions.history, { memory_id: byTool.memory!.memory_id })).revisions.map(item => [item.change, item.by]), [["created", "assistant"]],
     "the copy's first version is the Assistant's, as its change is");
   assert.ok((await asPerson.invoke(memoryActions.list, {})).items.every(item => !item.text.includes("8812-0365")));

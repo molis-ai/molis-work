@@ -1,7 +1,7 @@
 import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_WORK_STATE_TRAITS, type AssistantSendInput, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { openSide as openMemory } from "../memory/open.js";
+import { followSide as followMemory, openSide as openMemory } from "../memory/open.js";
 import { createNotifications } from "../notifications/state.js";
 import { createAttentionObjects } from "./attention-objects.js";
 import { watchAutomationOffers } from "./automation-offers.js";
@@ -259,7 +259,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const showWork = async (id: string | null, about: string | null = null) => {
     if (id && !about) about = session.eventTabs.find((one) => heading.aboutEvent(one.subject)?.work_id === id)?.key || null;
     recipients.closeSendTo(false); choices.closeRolePicker(); renderer.resetPages(); records.reset(); reading.leave(); conversation.reset();
-    session.curEvent = about; session.curId = id; remember(); session.problem = null; lifecycle.clearTransient(); session.view = null; targeting.pendingChar = undefined;
+    session.curEvent = about; session.curId = id; followMemory(id ? { view: "round", work_id: id } : { view: "round", none: "assistant" }); remember(); session.problem = null; lifecycle.clearTransient(); session.view = null; targeting.pendingChar = undefined;
     follower.stop(); if (!layout.spacious()) display.drawerOpen = false;
     thread.querySelectorAll<HTMLElement>(":scope > [data-round], :scope > [data-withdrawn], :scope > .assistant-problem").forEach((node) => node.remove());
     thread.querySelectorAll<HTMLElement>(":scope > [data-review]").forEach(conversation.removeReview);

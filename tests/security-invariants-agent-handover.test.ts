@@ -466,6 +466,8 @@ test("S-agent-handover any plugin's Agent hands a part to any plugin that takes 
   await assert.rejects(talk.setNetwork!(there, "on"), { text_key: "workbench.agent-network.error.follows" });
   assert.deepEqual(await at(), ["off", "off"]);
   assert.deepEqual(w.adapter.collaboration!.boards!.handouts.answersTo(part!.part_id), [[part!.part_id], [w.session.session_id]], "it is a conversation there, and of the one it came from: 无痕 of either holds");
+  await w.adapter.sessionLifecycle!.remove(w.session);
+  assert.deepEqual(w.adapter.collaboration!.boards!.handouts.answersTo(part!.part_id), [[part!.part_id, w.session.session_id]], "that one deleted, what was chosen for it holds here until the person chooses here");
   assert.deepEqual([w.failures, await lasting(w)], [[], []]);
 });
 

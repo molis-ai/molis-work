@@ -16,7 +16,7 @@ import type { AgentHost, AgentRoundCalls, AgentStartAuthority } from "./index.js
 import { workOfRound } from "./dispatch/parts.js";
 import { withinCharacter } from "./rounds/character-scope.js";
 import { type AgentDeclaration, type AgentRole, completed, type Completed } from "./rounds/declaration.js";
-import { roundMemory } from "./rounds/memory.js";
+import { roundLookups, roundMemory, type RoundLookups } from "./rounds/memory.js";
 import { randomUUID } from "node:crypto";
 
 /**
@@ -588,7 +588,8 @@ export function sessionSubagentExecution(host: AgentHost, authority: AgentStartA
   const handouts = host.adapter(session.session.runtime_id).collaboration?.boards?.handouts, from = handouts?.session(session.session.session_id)?.handed_from, handed = from !== undefined && !from.taken_as;
   return {
     ...subagentExecution(authority, session.session.runtime_id, { ...frozen, handed, pieces_of_work: pieces_of_work ?? (handouts && workOfRound(handouts, ref)) ?? [] }, session.owner, undefined,
-      memory_scene && memory_spaces ? { current_scene: memory_scene, spaces: [...memory_spaces] } : undefined),
+      memory_scene && memory_spaces ? { current_scene: memory_scene, spaces: [...memory_spaces] } : undefined,
+      roundLookups(memory_spaces ? ids => authority.assertMemories?.({ session_id: session.session.session_id, spaces: memory_spaces, ...(frozen.character ? { character: { id: frozen.character.character_id, title: frozen.character.title } } : {}) }, ids) : undefined)),
     ...sessionBinding(host, authority, session, frozen.role_id),
     revocationSignal: authority.revocationSignal,
   };
@@ -597,7 +598,7 @@ export function sessionSubagentExecution(host: AgentHost, authority: AgentStartA
 /** Current Host authority, never the parent's Work-specific tool closures. `context`: the parent turn's, which a child started in it works on too. */
 export function subagentExecution(given: AgentStartAuthority, runtimeId: string,
   parent: Pick<AgentFrozenStart, "role_id" | "execution" | "host_tools" | "character"> & { readonly handed?: boolean; readonly pieces_of_work?: AgentRoundCalls["pieces_of_work"] }, owner: { actor_id: string; project_id: string },
-  context?: PluginContextReader, memory?: AgentRoundCalls["memory"]): AgentStartExecution {
+  context?: PluginContextReader, memory?: AgentRoundCalls["memory"], lookups?: RoundLookups): AgentStartExecution {
   const authority = completed(given), forWork = parent.pieces_of_work ? { pieces_of_work: parent.pieces_of_work } : {};
   const assertParent = () => {
     const role = authority.manifest.roles.find(one => one.role_id === parent.role_id);
@@ -632,7 +633,7 @@ export function subagentExecution(given: AgentStartAuthority, runtimeId: string,
     beforeStart: async () => { await authority.beforeStart?.(); assertParent(); },
     assertBeforeStart: () => { requireSynchronous(authority.assertBeforeStart?.(), "Final authorization check must be synchronous"); assertParent(); },
     beforeDispatch: async () => { const fence = await authority.beforeDispatch?.(); assertParent(); return () => { requireSynchronous(fence?.(), "Final dispatch check must be synchronous"); assertParent(); }; },
-    assertBeforeDispatch: () => { requireSynchronous(authority.assertBeforeDispatch?.()); assertParent(); },
+    assertBeforeDispatch: () => { requireSynchronous(authority.assertBeforeDispatch?.()); lookups?.assertCurrent(); assertParent(); },
     assertSubagent,
     async subagentGateway(role, session) {
       assertSubagent(role);
@@ -646,7 +647,8 @@ export function subagentExecution(given: AgentStartAuthority, runtimeId: string,
       const { discover, invoke, check, offer, direct, prepareReview, budgetSkills } = granted;
       // It looks up what is kept as its parent does and keeps nothing: the Assistant gives its own look-up, a plugin's is the memory action under
       // the parent's recipe. A child that goes on after that is gone still has the tool, which then refuses.
-      const kept = granted.memory ?? (authority.space && memory ? await roundMemory(withinCharacter(await authority.actions(runtimeId, { session, memory, context, ...forWork }), parent.character), owner.project_id || null) : undefined);
+      const tools = granted.memory ?? (authority.space && memory ? await roundMemory(withinCharacter(await authority.actions(runtimeId, { session, memory, context, ...forWork }), parent.character), owner.project_id || null) : undefined);
+      const kept = tools && (lookups?.through(tools, "sub-task") ?? tools);
       // A child's gateway requests changes only where both it and its parent may (C-11: narrowing only, its own folder notwithstanding).
       return { operate: role.execution === "operate" && parent.execution === "operate", client: {
         discover: () => discover.call(granted), invoke: (...args) => invoke.call(granted, ...args),
@@ -658,7 +660,7 @@ export function subagentExecution(given: AgentStartAuthority, runtimeId: string,
         memory: { list: async (call, asked) => {
           if (!kept) throw new ActionError("memory.unavailable", "The look-up of this child's parent is gone", { text_key: "common.error.unavailable" });
           return kept.list(call, asked);
-        } },
+        }, ...(kept?.shown ? { shown: kept.shown } : {}) },
       } };
     },
   };

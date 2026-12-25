@@ -243,8 +243,8 @@ export class AssistantHandoff {
         project_ref: work.project_ref, scope_title: work.scope_title, work_item_id: work.work_item_id,
         handoff: { source: id, key, session_id: session.session_id, facts: facts.filter(item => item.kind !== "unknown"), checks } });
       // It goes on with what was said there, so it is kept out of memory as that was.
-      const remembering = this.source.memory.remembering(work);
-      if (remembering?.incognito) this.source.memory.setRemembering(next.work_id, remembering);
+      const remembering = this.source.memory.rememberingState(work);
+      if (remembering?.incognito || remembering?.ended_at) this.source.memory.keepRemembering(next.work_id, remembering);
     };
     await this.archive(id, caller, { commit, checking: checks.length > 0, ...(reviews.length ? { withdraw } : {}) });
     if (!next) throw changed();

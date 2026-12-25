@@ -16,7 +16,7 @@ import { roleWorksInFolder, sessionSubagentExecution } from "../run-start.js";
 import { Dispatches } from "./dispatch.js";
 import { eachRound, openPart, openThere, replyIn, rolesFor, standingThere, standsAt, stopAll, stopThere, takenState } from "./hand-over.js";
 import { callerTells, newsHere, newsOfPart } from "./news.js";
-import { calledBy, checked, handoutChanged, handoutOf, inHandoutEffect, lastBegun, nextOf, openSteps, partSteps, unstartedOf, workOfRound, worksFor, theirOwn } from "./parts.js";
+import { answering, calledBy, checked, handoutChanged, handoutOf, inHandoutEffect, lastBegun, nextOf, openSteps, partSteps, unstartedOf, workOfRound, worksFor, theirOwn } from "./parts.js";
 import { tellsOf, type DispatchConversation, type DispatchInput, type DispatchScene, type DispatchTaken, type DispatchTakers, type HandedBackNow } from "./port.js";
 import { dispatchRole } from "./roles.js";
 
@@ -683,7 +683,7 @@ export class PluginDispatches {
         const authority = await ports.authorize();
         const { id: session_id } = await this.open({ title, role_id: round.role_id }, { ...authority, assertBeforeStart: () => { requireSynchronous(authority.assertBeforeStart?.()); ports.assertMayStart(); assertCurrent(); } });
         assertCurrent();
-        await handouts.adopt(session_id, { board: parent.board, role_id: round.role_id, as: as ? { id: characterRefKey(as.ref), character_id: as.character_id, title: as.title } : null });
+        await handouts.adopt(session_id, { board: parent.board, role_id: round.role_id, as: as ? { id: characterRefKey(as.ref), character_id: as.character_id, title: as.title } : null, ...answering(this.#boards, parent) });
         return { part: this.#conversation(session_id)!, instruction_run: round.run_id };
       },
       // It never ran, and nothing shows it: what is left is an empty session of the project's, which goes with the project.

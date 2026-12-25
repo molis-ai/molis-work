@@ -8,6 +8,7 @@ import { MEMORY_PERMISSIONS, memoryActions } from "@molis-ai/molis-work-contract
 import { MemoryService } from "@molis-ai/molis-work-service-memory";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
+import { openCharacters } from "./fixtures/characters-store.js";
 import { person } from "./fixtures/home-runtime.js";
 import { pageText } from "./fixtures/page-text.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -42,6 +43,8 @@ async function opened(t: TestContext) {
 
 test("one memory is changed beside the page: its words where they stand, where it is used, how long; a refused save keeps the words and says why", { timeout: 120_000 }, async t => {
   const f = await opened(t), kept = await f.write("通知先写时间"), field = '[data-side-memory] [data-memory-edit="text"]';
+  const people = openCharacters(f.env.home, LOCAL_PERSON_ACTOR_ID); t.after(() => people.close());
+  const mina = people.service.create({ title: "米娜", instructions: "照她的口吻写。", host_tools: null }).character_id;
   await f.open(); await f.show(kept.memory_id);
   assert.ok(await f.page.evaluate(`${f.at(f.row(kept.memory_id))}.classList.contains("is-front")`), "its row in the list says it is the one open");
   const reword = async (text: string) => { await f.page.evaluate(`(() => { const node = ${f.at(field)}; node.focus(); getSelection().selectAllChildren(node); })()`); await f.page.command("Input.insertText", { text }); };
@@ -67,6 +70,11 @@ test("one memory is changed beside the page: its words where they stand, where i
   await f.page.click(f.beside("place", "everywhere"));
   for (let tries = 0; tries < 50 && (await f.stored())[0]!.spaces[0] !== "*"; tries++) await new Promise(resolve => setTimeout(resolve, 100));
   assert.deepEqual((await f.stored())[0]!.spaces, ["*"]);
+  // For one of the person's own Characters only.
+  await f.page.click(f.beside("who", mina));
+  await f.until(`${f.at(f.beside("who", mina))}?.getAttribute("aria-pressed") === "true"`);
+  for (let tries = 0; tries < 50 && !(await f.stored())[0]!.character_id; tries++) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.deepEqual((await f.stored()).map(one => [one.character_id, one.character_title, one.spaces]), [[mina, "米娜", ["*"]]]);
   await f.page.click(f.beside("keep-for", "until")); await f.until(f.at("[data-side-memory] [data-memory-date]")!);
   // Typed by hand every date on the way is one too: it counts when the box is left.
   const expiry = async () => (await f.stored())[0]!.expires_at;

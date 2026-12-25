@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bindActionClient, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey, type PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { MEMORY_PERMISSIONS, memoryActions, type MemoryCardReader, type MemoryCategory, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_PERMISSIONS, memoryActions, type MemoryBoard, type MemoryCardReader, type MemoryCategory, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { recordInstallConsent } from "@molis-ai/molis-work-app-local-host";
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
 import { recordEnabledPluginConsent } from "../apps/local-host/dist/permission-host.js";
+import { openCharacters } from "./fixtures/characters-store.js";
 import { person } from "./fixtures/home-runtime.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
@@ -50,6 +51,15 @@ test("who opens a card is shown with why, and closing one is asked at the next r
   await f.web.post("/api/memory/card-readers", { card_id: notices, reader: "assistant", opens: false });
   assert.deepEqual(await suggested(), []);
   assert.ok((await own.invoke(memoryActions.list, {})).items.some(item => item.memory_id === lives!.memory_id), "the person's own page has them all");
+});
+
+test("the person's own Characters are named for whom a memory may be kept, with no project open; one put away is not", { timeout: 60_000 }, async t => {
+  const f = await openTestHome(t), characters = async () => (await f.web.get<MemoryBoard>("/api/memory/board")).characters;
+  assert.deepEqual(await characters(), [], "there are none: that is not the same as not read");
+  const people = openCharacters(f.home, LOCAL_PERSON_ACTOR_ID); t.after(() => people.close());
+  const [mina, old] = ["米娜", "旧角色"].map(title => people.service.create({ title, instructions: "照她的口吻写。", host_tools: null }));
+  people.service.setState(old!.character_id, "disabled");
+  assert.deepEqual(await characters(), [{ id: mina!.character_id, title: "米娜" }]);
 });
 
 test("the categories a plugin asks to read are agreed at its install and nowhere else", { timeout: 60_000 }, async t => {

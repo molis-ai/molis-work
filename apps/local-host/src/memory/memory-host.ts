@@ -11,7 +11,6 @@ import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-
 import {
   isMemorySessionScene, MEMORY_EVERYWHERE, MEMORY_PROVIDER_ID, MEMORY_UNFILED, memoryActions, memoryLearningActions, type MemoryBoard, type MemoryCandidate, type MemoryCategory, type MemoryConversation, type MemoryListResponse, type MemoryOperationsPage, type MemoryPageResponse, type MemoryReaderCards, type MemoryReadersView, type MemoryRound, type MemoryTidied,
 } from "@molis-ai/molis-work-contracts/services/memory";
-import { CHARACTER_PLUGIN_ID, characterRoleActions, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { hostLog, localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import type { AgentHost, PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import {
@@ -25,6 +24,7 @@ import { assistantMemorySources, assistantMemorySourceWork, type AssistantMemory
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "../local-web-actions.js";
 import { dispatchNativePluginJsonHttp } from "../native-plugin-http.js";
 import { existingPartitionPluginHost } from "../partition-plugin-hosts.js";
+import { personRoles } from "../character-runs.js";
 import { runBackgroundWorkIn } from "../product-home.js";
 import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostPluginReach, HostProjects } from "../project-host-ports.js";
 import {
@@ -80,6 +80,8 @@ interface MemoryHost {
   readerCards(categories: readonly MemoryCategory[]): MemoryReaderCards[];
   /** The projects a memory can be used in, by name. The personal space is a choice of its own. */
   projectNames(): Promise<MemoryBoard["projects"]>;
+  /** The person's own Characters, for whom a memory can be kept; null when they cannot be read just now. */
+  characters(): MemoryBoard["characters"];
   /** Reject new business while the original runtime drains its persisted usage. */
   stopBusiness(): void;
   close(): void;
@@ -436,6 +438,9 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     readerCards: categories => readReaderCards(ports.homeDirectory, permissions, categories),
     projectNames: async () => (await Promise.all((await ports.projects?.() ?? []).filter(id => id !== PERSONAL_SPACE_PROJECT_ID)
       .map(async project_id => ({ project_id, display_name: await ports.projectTitle?.(project_id) ?? "" })))).filter(one => one.display_name),
+    characters: () => {
+      try { return personRoles(ports.homeDirectory, LOCAL_PERSON); } catch (error) { hostLog.warn("memory", "characters_unread", error); return null; }
+    },
     stopBusiness: () => {
       stopped = true;
       if (!shutdown.signal.aborted) {
@@ -615,13 +620,11 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
       }
       // The 「记忆」 page in one read, each part the person's own action.
       if (method === "GET" && parts.length === 1 && parts[0] === "board") {
-        const [{ categories }, { items }, waiting, projects, characters] = await Promise.all([
+        const host = memoryHostFor(ports.localHost)!, characters = host.characters(), [{ categories }, { items }, waiting, projects] = await Promise.all([
           call(memoryActions.cards, {}) as Promise<{ categories: MemoryBoard["categories"] }>, call(memoryActions.list, {}) as Promise<MemoryListResponse>,
           // The failed Action keeps its diagnostic; null means unread, never an empty list.
           (call(memoryActions.candidates, {}) as Promise<{ candidates: MemoryBoard["waiting"] }>).then(one => one.candidates, error => { if (abort.signal.aborted) throw error; return null; }),
-          memoryHostFor(ports.localHost)!.projectNames(),
-          (client.invoke(await context(), { capability_id: characterRoleActions.list.capability_id, provider_id: CHARACTER_PLUGIN_ID }, {}) as Promise<CharacterRoleCatalog>)
-            .then(catalog => catalog.originals.map(one => ({ id: one.ref.character_id, title: one.title })), error => { if (abort.signal.aborted) throw error; return null; }),
+          host.projectNames(),
         ]);
         return { status: 200, body: { categories, waiting, projects, characters, rows: items.map(item => ({ memory_id: item.memory_id, text: item.text, cards: item.cards, spaces: item.spaces, kind: item.kind,
           source: item.source, basis: item.basis, state: item.state, state_reason: item.state_reason, expires_at: item.expires_at, ...(item.check_first ? { check_first: true as const } : {}),

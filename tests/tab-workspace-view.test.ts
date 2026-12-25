@@ -637,7 +637,7 @@ test("global-search askRecord cancels superseded same-plugin requests and tab sw
   const flush = async () => { await new Promise<void>(resolve => setImmediate(resolve)); await new Promise<void>(resolve => setImmediate(resolve)); };
 
   // Search and click hit A, then rapidly search and click hit B in the SAME plugin P.
-  palette.open({ nodeType: 1 }, "rec");
+  palette.open({ nodeType: 1, focus() {} }, "rec");
   assert.ok(debounce);
   debounce();
   await flush();
@@ -658,7 +658,7 @@ test("global-search askRecord cancels superseded same-plugin requests and tab sw
   assert.equal(firstAsk.signal?.aborted, false);
 
   // Immediately open hit B in the same plugin before hit A finishes.
-  palette.open({ nodeType: 1 }, "rec");
+  palette.open({ nodeType: 1, focus() {} }, "rec");
   debounce!();
   await flush();
   clickHit(1);
@@ -681,7 +681,7 @@ test("global-search askRecord cancels superseded same-plugin requests and tab sw
   assert.deepEqual(toasts, [], "stale reply(false) after tab switch-away and switch-back emits no toast");
 
   // A genuine active failure still shows the record-not-shown toast once.
-  palette.open({ nodeType: 1 }, "rec");
+  palette.open({ nodeType: 1, focus() {} }, "rec");
   debounce!();
   await flush();
   clickHit(0);

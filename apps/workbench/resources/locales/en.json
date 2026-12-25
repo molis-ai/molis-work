@@ -1798,7 +1798,7 @@
     "workbench.memory-page.erase": "Erase some words",
     "workbench.memory-page.erase-do": "Erase",
     "workbench.memory-page.erase-for-good": "Earlier versions are erased too, and this cannot be undone. The conversation stays.",
-    "workbench.memory-page.erase-how": "Tap what to erase. This is how it will read.",
+    "workbench.memory-page.erase-how": "Tap what to erase. The same words go wherever they appear. This is how it will read.",
     "workbench.memory-page.erase-not": "Cancel",
     "workbench.memory-page.erase-which": "Erase which words?",
     "workbench.memory-page.erased": "Erased, in earlier versions too",
@@ -1969,6 +1969,14 @@
     },
     "workbench.memory-page.round-forget-do": "Forget for good",
     "workbench.memory-page.round-forgotten": "Forgotten",
+    "workbench.memory-page.round-not-all": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} is still here. Press again to finish",
+        "other": "{count} are still here. Press again to finish"
+      }
+    },
+    "workbench.memory-page.who-unread": "Roles could not be read just now, so this cannot be changed yet.",
     "workbench.memory-page.incognito": "Incognito",
     "workbench.memory-page.no-earlier": "Skip earlier memories too",
     "workbench.memory-page.incognito-say": "Incognito: nothing here is remembered",
@@ -9970,27 +9978,38 @@
     "workbench.settings-local-directories.recent-reads": "Recent reads",
     "workbench.settings-local-directories.withdraw": "Withdraw",
     "workbench.settings-local-directories.workflow": "Workflow",
-    "workbench.settings-memory.active": "Active",
-    "workbench.settings-memory.add": "Add",
     "workbench.settings-memory.all-kinds": "All kinds",
-    "workbench.settings-memory.all-scenes": "All scenes",
-    "workbench.settings-memory.all-sources": "All sources",
-    "workbench.settings-memory.all-states": "All states",
     "workbench.settings-memory.choose-valid-expiry-time": "Choose a valid expiry time",
-    "workbench.settings-memory.sample-scene": "Writing",
-    "workbench.settings-memory.convention": "Convention",
     "workbench.settings-memory.edit": "Edit",
     "workbench.settings-memory.export": "Export",
     "workbench.settings-memory.exported": "Exported",
     "workbench.settings-memory.file-not-memory-package": "This file is not a memory package",
-    "workbench.settings-memory.filter-memories": "Filter memories",
-    "workbench.settings-memory.imported": "Imported",
+    "workbench.settings-memory.imported-n": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} imported",
+        "other": "{count} imported"
+      }
+    },
+    "workbench.settings-memory.imported-skipped": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} already here",
+        "other": "{count} already here"
+      }
+    },
+    "workbench.settings-memory.imported-refused": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} not taken directly: waiting for you, or not allowed",
+        "other": "{count} not taken directly: waiting for you, or not allowed"
+      }
+    },
+    "workbench.settings-memory.unread": "These could not be read just now. Your settings are still there.",
     "workbench.settings-memory.incomplete-history-only-text-can-adopted": "Incomplete history; only the text can be adopted",
-    "workbench.settings-memory.kind": "Kind",
     "workbench.settings-memory.loading": "Loading…",
     "workbench.settings-memory.memory": "Memory",
     "workbench.settings-memory.more-filters": "More filters",
-    "workbench.settings-memory.my-memories": "My memories",
     "workbench.settings-memory.original-operation-needs-reconciliation-cleanup-unfinished": "The original operation needs reconciliation; cleanup is unfinished.",
     "workbench.settings-memory.personal-count": {
       "plural_arg": "count",
@@ -9999,7 +10018,6 @@
         "other": "{count} personal memories"
       }
     },
-    "workbench.settings-memory.preference": "Preference",
     "workbench.settings-memory.project-count": {
       "plural_arg": "count",
       "forms": {
@@ -10008,13 +10026,9 @@
       }
     },
     "workbench.settings-memory.project-memory": "Project memory",
-    "workbench.settings-memory.search-memories": "Search memories",
     "workbench.settings-memory.short-term-memories-need-future-expiry-time": "Short-term memories need a future expiry time",
     "workbench.settings-memory.changed-since-its-text-not-kept": "changed many times since; the text from then is not kept",
     "workbench.settings-memory.since-deleted-its-text-not-kept": "since deleted; its text is not kept",
-    "workbench.settings-memory.source": "Source",
-    "workbench.settings-memory.state": "State",
-    "workbench.settings-memory.scene": "Scene",
     "workbench.settings-models.add-model": "Add model",
     "workbench.settings-models.add-provider": "Add provider",
     "workbench.settings-models.added-model-save-use": "Added {model}. Save to use it.",
@@ -10485,8 +10499,6 @@
     "workbench.settings-row-specimens.button-hint": "The control can be a button.",
     "workbench.settings-row-specimens.list-row": "List row: search first, at most two filters, the rest behind More filters",
     "workbench.settings-row-specimens.object-row": "Object row: a mark, a name, a state; opens in place onto question rows",
-    "workbench.settings-row-specimens.sample-memory-a": "Write commit messages in Chinese, what was done first",
-    "workbench.settings-row-specimens.sample-memory-b": "No large merges on Fridays",
     "workbench.settings-row-specimens.setting-open": "A setting row opened in place onto a multiple choice",
     "workbench.settings-row-specimens.setting-row": "Setting row: a name and one sentence, one control on the right",
     "workbench.settings-row-specimens.switch-hint": "The whole row can be pressed; the switch sits on the right.",
@@ -16097,10 +16109,10 @@
     "workbench.settings-memory.how": "How it remembers",
     "workbench.settings-memory.by-itself": "Notice things",
     "workbench.settings-memory.by-itself-hint": "It notes preferences, habits and lessons as you work, and marks what it guessed. When off, it still keeps what you ask it to remember.",
-    "workbench.settings-memory.from-changes": "Learn from your edits",
-    "workbench.settings-memory.from-changes-hint": "When you make the same kind of edit a few times, it asks whether to keep it. Once doesn't count.",
-    "workbench.settings-memory.tidy": "Tidy while idle",
-    "workbench.settings-memory.tidy-hint": "Merges duplicates and puts away what hasn't been used for long. It never changes what you wrote.",
+    "workbench.settings-memory.from-changes": "Learn from your choices",
+    "workbench.settings-memory.from-changes-hint": "When you often take or skip the same kind of suggestion on a page, it asks whether to remember that. Once doesn't count.",
+    "workbench.settings-memory.tidy": "Merge duplicates",
+    "workbench.settings-memory.tidy-hint": "While idle, notes that say the same become one, and you can undo it. When off, it asks you about each pair. It never changes what you wrote.",
     "workbench.settings-memory.follow": "Set for this project",
     "workbench.settings-memory.follow-hint": "The switches above are this project's own.",
     "workbench.settings-memory.follow-again": "Follow my own settings",

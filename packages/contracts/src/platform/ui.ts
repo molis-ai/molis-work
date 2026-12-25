@@ -133,18 +133,24 @@ export interface UiStageArtifact {
   };
 }
 
+/** A version linked to the object, as one row of a list shows it. */
+export interface UiStageArtifactLink {
+  readonly version_uuid: string;
+  /** Someone else linked it and the person has yet to confirm it. */
+  readonly proposed: boolean;
+  readonly version: number | null;
+  readonly title: string | null;
+  readonly state: "available" | "unavailable" | "archived" | "missing";
+  readonly reason: string | null;
+}
+
 export interface UiStageArtifactContext {
   readonly subject_id: string;
+  /** How many versions are handed in; `items` draws them. Neither holds one that is only proposed. */
   readonly outputs: number;
-  readonly inputs: readonly {
-    readonly version_uuid: string;
-    /** Someone else linked it and the person has yet to confirm it. */
-    readonly proposed: boolean;
-    readonly version: number | null;
-    readonly title: string | null;
-    readonly state: "available" | "unavailable" | "archived" | "missing";
-    readonly reason: string | null;
-  }[];
+  /** Versions someone else proposed to hand in, which the person has yet to confirm. */
+  readonly proposed_outputs: readonly UiStageArtifactLink[];
+  readonly inputs: readonly UiStageArtifactLink[];
   readonly items: readonly UiStageArtifact[];
   readonly unavailable?: string;
 }

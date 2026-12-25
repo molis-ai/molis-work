@@ -25,9 +25,10 @@ function readStore(path: string) {
 // C-11 + SLIM-05: a Home store whose space ownership becomes foreign refuses Goals authority intact without mutating bytes while the recovery page opens safely.
 test("W3-06-F-05 W3-06-F-08 RAC-402 RAC-404 foreign-space home.db refuses Goals authority intact while its recovery page opens (C-11)", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "home-runtime-foreign-"));
-  t.after(async () => { releaseHeldHomeSqlite(home); await rm(home, { recursive: true, force: true }); });
   const { host, project, request } = await serveHomeRuntime(t, { homeDirectory: home,
     actionAvailability: projectActionAvailability((options, operation) => withCatalog(options, operation), home) });
+  // After the Host's own cleanup, which was registered first: a Host whose Home has gone never ends.
+  t.after(async () => { releaseHeldHomeSqlite(home); await rm(home, { recursive: true, force: true }); });
   const withCatalog = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
   const one = await project("A broken Home has a recovery page");
   const { db } = openHomePluginStore(home);

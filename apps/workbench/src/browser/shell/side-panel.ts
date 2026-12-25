@@ -197,8 +197,8 @@ function loadSideFrame(c: SideCtx, key: string) {
   frame.src = frame.dataset.src!;
 }
 
-function saySideShown(key: string, open: boolean, target: unknown = null, restore?: () => void) {
-  document.dispatchEvent(new CustomEvent("molis:side-shown", { detail: { tab: key, target, open, restore } }));
+function saySideShown(key: string, open: boolean, target: unknown = null, restore?: () => void, follow?: true) {
+  document.dispatchEvent(new CustomEvent("molis:side-shown", { detail: { tab: key, target, open, restore, follow } }));
 }
 
 function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; restore?: () => void; pressed?: boolean }, moved = false) {
@@ -366,9 +366,14 @@ function toggleAllSide(c: SideCtx) {
   c.save();
 }
 
-function requestSideBlock(c: SideCtx, { tab, view, target, focus, close: shut }: SideRequest) {
+function requestSideBlock(c: SideCtx, { tab, view, target, focus, close: shut, follow }: SideRequest) {
   const key = tab === "plugin" && view ? "plugin:" + view : tab;
   if (shut) return closeSideBlock(c, key!);
+  if (follow) {
+    if (!key || !sideShows(c, key)) return false;
+    saySideShown(key, true, target, undefined, true);
+    return true;
+  }
   if (key && c.views.tool(key)?.hasAttribute("data-side-context-owner")) c.ctx.sync();
   if (key) return openSideBlock(c, key, target, focus);
   if (!sideState(c).blocks.length) return false;

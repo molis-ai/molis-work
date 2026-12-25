@@ -31,6 +31,8 @@ export type PlaceMode = "everywhere" | "personal" | "projects";
 export const placeMode = (spaces: readonly string[]): PlaceMode => spaces.includes(MEMORY_EVERYWHERE) ? "everywhere" : spaces.includes(PERSONAL_SPACE_PROJECT_ID) ? "personal" : "projects";
 export const spacesOf = (mode: Exclude<PlaceMode, "projects">) => [mode === "everywhere" ? MEMORY_EVERYWHERE : PERSONAL_SPACE_PROJECT_ID];
 
+export const samePlaces = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every(space => b.includes(space));
+
 export const cardsById = (board: MemoryBoard): Map<string, { card: MemoryCard; category: MemoryCategory }> =>
   new Map(board.categories.flatMap(category => category.cards.map(card => [card.card_id, { card, category }] as const)));
 /** Where a card is, for a list that is not already in its category. */

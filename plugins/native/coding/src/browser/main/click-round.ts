@@ -8,7 +8,7 @@ import type { ClickRule } from "./helpers.js";
 import { continueRound, currentSelection, recoverAndContinue, startRound } from "./configuration.js";
 import { refreshState } from "./configuration.js";
 import { INTENT_BY_ROLE, shut } from "./helpers.js";
-import { controls } from "./helpers.js";
+import { controls, followMemory } from "./helpers.js";
 import { renderGoalFace } from "./goals.js";
 import { renderMcp } from "./helpers.js";
 import type { Page } from "./page.js";
@@ -79,6 +79,7 @@ async function archive(page: Page, target: HTMLButtonElement) {
       s.generation++;
       s.current = "";
       s.lastRun = null;
+      followMemory(page);
       root.dataset.codingDetail = "false";
       s.sessionOnShow = false;
       renderGoalFace(page);

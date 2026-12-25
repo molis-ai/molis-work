@@ -1,6 +1,6 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import {
-  compareTupleKeys, createDirectoryState, createElement, isAbort, pluginRequest, textCell,
+  afterPress, compareTupleKeys, createDirectoryState, createElement, isAbort, pluginRequest, textCell,
   type DirectoryState as BaseDirectoryState,
 } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { createPageWork, type PageWork, type SaveWatcher } from "@molis-ai/molis-work-plugin-sdk/page-work";
@@ -69,6 +69,9 @@ export interface FormPage {
   readonly one: <T extends Element = HTMLElement>(selector: string) => T | null;
   readonly list: HTMLElement | null;
   readonly rowsEl: HTMLElement;
+  /** Draws the rows once no press is on them: a row drawn again under a press takes the click with it. */
+  readonly rowsSettled: (draw: () => void) => void;
+  drawRows?: () => void;
   readonly empty: HTMLElement | null;
   readonly workspace: HTMLElement;
   readonly titleEl: HTMLElement;
@@ -119,10 +122,11 @@ export interface FormPage {
 /** Finds the page's nodes under `bench`; the state starts empty. */
 export function formPage(host: FormClientHost, request: FormRequest, bench: HTMLElement): FormPage {
   const one = <T extends Element = HTMLElement>(selector: string) => bench.querySelector<T>(selector);
+  const rowsEl = one("[data-form-rows]")!;
   return {
-    host, request, bench, one,
+    host, request, bench, one, rowsEl,
+    rowsSettled: afterPress(target => rowsEl.contains(target), host.scope.signal),
     list: one("[data-form=directory]"),
-    rowsEl: one("[data-form-rows]")!,
     empty: one("[data-form-empty]"),
     workspace: one("[data-form-stage-workspace]")!,
     titleEl: one("[data-form-editor-title]")!,

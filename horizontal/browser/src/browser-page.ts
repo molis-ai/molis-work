@@ -225,6 +225,10 @@ async function syncScreencast(page: PageState): Promise<void> {
   }, top!.sessionId).catch(() => { page.screencasting = null; });
 }
 
+/**
+ * Chrome refuses a start in the moment a navigation puts the new page in place ("Not attached to an active page"). Nothing is casting
+ * then, and the panel would keep the last picture of the page before under the new address: it is asked again once the page is there.
+ */
 const refreshScreencast = (page: PageState) => screencastStep(page, () => syncScreencast(page));
 const stopScreencast = (page: PageState) => screencastStep(page, () => endScreencast(page));
 
@@ -300,7 +304,8 @@ function listenToCdp(page: PageState, cdp: CdpConnection): void {
     }),
     cdp.on("Input.dragIntercepted", (params, sessionId) => { if (mine(sessionId)) dragBegan(page, params.data as CdpParams, sessionId!); }),
     cdp.on("Page.frameStartedLoading", (params, sessionId) => { if (isTop(sessionId) && params.frameId === topLayer(page)?.targetId) { page.loading = true; emitPageState(page); } }),
-    cdp.on("Page.frameStoppedLoading", (params, sessionId) => { if (isTop(sessionId) && params.frameId === topLayer(page)?.targetId) { page.loading = false; void readHistory(page); } }),
+    cdp.on("Page.frameStoppedLoading", (params, sessionId) => { if (isTop(sessionId) && params.frameId === topLayer(page)?.targetId) { page.loading = false; void readHistory(page); void refreshScreencast(page); } }),
+    cdp.on("Page.domContentEventFired", (_params, sessionId) => { if (isTop(sessionId)) void refreshScreencast(page); }),
     cdp.on("Page.frameNavigated", (params, sessionId) => {
       const frame = params.frame as { id: string; parentId?: string; url: string; urlFragment?: string; unreachableUrl?: string };
       if (!isTop(sessionId) || frame.parentId) return;

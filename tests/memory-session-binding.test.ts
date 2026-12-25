@@ -446,7 +446,6 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   const codingOverview = await f.call<{
     session_owner: { kind: string; id: string; plugin_id: string; provider_id: string; title: string };
     candidates: Array<{ candidate_id: string; version: number; text: string }>;
-    plugin_titles: Record<string, string>;
   }>(project, codingBase + "/overview?scope=project");
   assert.equal(codingOverview.status, 200, JSON.stringify(codingOverview.body));
   assert.deepEqual(codingOverview.body.session_owner, {
@@ -455,8 +454,6 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   assert.equal(alt.bindingCalls.length, altBindingCallsBefore, "binding Coding never probes Alt Coder");
   assert.equal(codingOverview.body.candidates.some(item => item.text === codingWish), true);
   assert.equal(codingOverview.body.candidates.some(item => item.text === altWish), false, "Coding session view never shows Alt Coder's candidate");
-  assert.equal(codingOverview.body.plugin_titles[ALT_CODER_PLUGIN_ID], ALT_CODER_NAME);
-  assert.equal(codingOverview.body.plugin_titles["4195638c-0ef3-4d89-9f95-e97baad5e8c8"], "Coding");
 
   const altOverview = await f.call<{
     session_owner: { kind: string; id: string; plugin_id: string; provider_id: string; title: string };

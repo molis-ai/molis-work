@@ -1,7 +1,8 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { serveTestHost } from "./fixtures/test-home.js";
 import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -537,4 +538,90 @@ test("CUI-21/22: a parked child can take its original answer after restarting, w
   }, { timeout: 20_000 });
   await waitFor(`!document.querySelector("${answer}") && document.querySelector(".assistant-task-record").innerText.includes("活动为 45 分钟")`);
   assert.equal(called.child, 2);
+});
+
+// The card is read after the conversation has been drawn at its end. The person sees it whole, both on opening the conversation and while following it.
+test("an SDK child's approval card comes into view whole, alone while it waits, and leaves a reader who went back in place", { timeout: 120_000 }, async t => {
+  const providerId = "3f0c7a52-41f6-4d0b-9f3f-2b1f6f0f7c11";
+  const saveNote: ActionDefinition = { capability_id: "fixture.notes.write", operation: "command", action: { title: "写笔记", description: "保存一条笔记", kind: "operation", effect: "local_write",
+    scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { text: { type: "string", title: "内容" } }, required: ["text"] } } };
+  const story = (name: string) => Array.from({ length: 30 }, (_, line) => `${name}第 ${line + 1} 段核对说明。`).join("\n\n");
+  const steps = ["第一条", "第二条", "第三条"], third = Promise.withResolvers<void>();
+  let sent = false, asked = 0;
+  t.after(() => third.resolve());
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome, prepareHome: async home => {
+    await recordingTextModel(t, home, async body => {
+      const words = userTexts(body).join("\n");
+      if (userTexts(body)[0]?.includes("SAVE_THE_NOTES")) {
+        const text = steps[asked++];
+        if (asked === 3) await third.promise;
+        return text ? reply([undefined, { name: "change-capability", input: { capability_id: saveNote.capability_id, provider_id: providerId, input: { text } } }], story(text)) : reply(undefined, "三条笔记都处理完了。");
+      }
+      if (!sent && words.includes("NOTES_PARENT")) {
+        sent = true;
+        return reply({ name: "delegate-work", input: { subagent: { instruction: "SAVE_THE_NOTES", background: true, idempotencyKey: "notes" } } });
+      }
+      return reply(undefined, "已安排记笔记。");
+    });
+  } });
+  if (!browser) return;
+  const { evaluate, waitFor, click, command, sessionId, localHost, projectId, databasePath } = browser;
+  assert.ok(localHost && projectId);
+  localHost.actionRegistry(molisWorkHostProjectReference({ projectId, databasePath })).registerProvider({ provider: { provider_id: providerId, kind: "plugin", title: "笔记" },
+    definitions: [saveNote], handlers: [{ ...saveNote, handle: () => ({ saved: true }) }] });
+  await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 960, deviceScaleFactor: 1, mobile: false }, sessionId);
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
+  await browser.navigate(() => command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/` }, sessionId));
+  await waitFor("document.querySelector('[data-assistant-composer] .mw-composer__input')", 20_000);
+  const { work } = await evaluate<AssistantSendResult>(`fetch("/projects/${projectId}/api/assistant/send",{method:"POST",headers:molisWorkControlHeaders(),body:JSON.stringify({
+    text:"NOTES_PARENT",scope:${JSON.stringify(projectId)},request_id:crypto.randomUUID()})}).then(r=>r.json())`);
+  assert.ok(work);
+  await evaluate(`document.dispatchEvent(new CustomEvent("molis:assistant-open",{detail:{work_id:${JSON.stringify(work.work_id)}}}))`);
+  const queue = localHost.ensureAgentService(browser.homeDirectory, () => { throw new Error("The web composition owns the Agent service"); }).agentHost.reviews;
+  const waiting = (count: number) => t.waitFor(() => {
+    // The parent's own proposal to hand the notes over is not what this test is about.
+    for (const review of queue.list(projectId, "pending")) if (review.run?.session_id === work.session_id) void queue.respond({ review_id: review.review_id, version: review.reference.version, actor_id: "web-user", decision: "approve" }).catch(() => undefined);
+    const review = queue.list(projectId, "pending").find(one => one.run?.session_id !== work.session_id);
+    assert.equal(asked, count); assert.ok(review);
+    return review;
+  }, { timeout: 40_000 });
+  const thread = `document.querySelector(".assistant-task-record [data-subtask-thread]")`, list = ".assistant-task-record [data-agent-review-item]";
+  const shown = () => evaluate(`(() => { const thread=${thread}, own=thread?.getBoundingClientRect();
+    return { cards:[...document.querySelectorAll("${list}")].map(card=>{const at=card.getBoundingClientRect();return [card.dataset.agentReviewItem,card.dataset.agentReviewPhase,Math.round(at.top-own.top),Math.round(own.bottom-at.bottom)]}),
+      follow:thread?.dataset.follow, left:thread && thread.scrollHeight-thread.clientHeight-thread.scrollTop, height:thread?.clientHeight, details:[...document.querySelectorAll("[data-subtask-detail]")].map(node=>node.dataset.subtaskDetail) }; })()`);
+  const whole = async (id: string) => {
+    try {
+      await waitFor(`(() => { const card=document.querySelector('${list}[data-agent-review-item="${id}"]'), at=card?.getBoundingClientRect();
+        return Boolean(card) && [at.top+6,at.bottom-6].every(y=>card.contains(document.elementFromPoint(at.x+at.width/2,y))); })()`, 15_000);
+    } catch (error) { t.diagnostic(JSON.stringify(await shown())); throw error; }
+    assert.equal(await evaluate(`document.querySelectorAll("${list}").length`), 1, "what was decided before does not stand under the card that waits");
+  };
+  const decide = (review: { review_id: string; reference: { version: string } }) => queue.respond({ review_id: review.review_id, version: review.reference.version, actor_id: "web-user", decision: "approve" });
+
+  const first = await waiting(1);
+  const row = ".assistant-board button.mw-task-line:not([data-board-group])";
+  await waitFor(`document.querySelector("${row}")?.offsetWidth > 0`, 15_000);
+  await click(row);
+  await whole(first.review_id);
+  assert.equal(await evaluate(`${thread}.scrollTop > 0`), true, "the conversation is longer than its place");
+  await decide(first);
+  const second = await waiting(2);
+  await whole(second.review_id);
+
+  // Someone who went back to read is left there; the card is where they come back to.
+  await decide(second);
+  await waitFor(`document.querySelectorAll("${list}").length === 2`, 15_000);
+  const at = await evaluate<{ x: number; y: number }>(`(() => { const box=${thread}.getBoundingClientRect(); return {x:box.x+box.width/2,y:box.y+box.height/2}; })()`);
+  await command("Input.dispatchMouseEvent", { type: "mouseWheel", ...at, deltaX: 0, deltaY: -900 }, sessionId);
+  await waitFor(`${thread}.dataset.follow === "detached"`);
+  // The wheel's own scroll has come to rest before the place is read.
+  const place = await evaluate<number>(`new Promise(done => { const thread=${thread}; let last=-1, still=0;
+    (function look() { still = thread.scrollTop === last ? still+1 : 0; last = thread.scrollTop; if (still > 10) done(last); else requestAnimationFrame(look); })(); })`);
+  third.resolve();
+  const last = await waiting(3);
+  await waitFor(`document.querySelector('${list}[data-agent-review-item="${last.review_id}"]')`, 15_000);
+  await evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))");
+  assert.equal(await evaluate(`${thread}.scrollTop`), place);
+  await decide(last);
+  await waitFor(`document.querySelectorAll("${list}").length === 3`, 15_000);
 });

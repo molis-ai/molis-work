@@ -4,13 +4,18 @@ import { childPlaces } from "./over-frame.js";
 import type { FrameDown, FrameScope, FrameUp, SurfaceSlotDown, SurfaceSlotUp } from "./types.js";
 
 /**
- * The room a review card takes in the page. A conversation that follows its newest line has grown by it, and nothing it says changed to tell it: without
- * this the card stands cut off at its foot until something else is drawn there, and then moves up under the person about to press it.
+ * A conversation that follows its newest line has grown by a review card, and nothing it says changed to tell it: without this the card
+ * stands cut off at its foot until something else is drawn there, and then moves up under the person about to press it.
  */
+export function keepLatest(card: HTMLElement): void {
+  const conversation = card.closest<HTMLElement>("[data-follow=following]");
+  if (conversation) window.molisFollow?.(conversation).pin();
+}
+
+/** The room a review card takes in the page. */
 function takeRoom(element: HTMLElement, height: number): void {
   element.style.height = Math.max(0, height) + "px";
-  const conversation = element.closest<HTMLElement>("[data-follow=following]");
-  if (conversation) window.molisFollow?.(conversation).pin();
+  keepLatest(element);
 }
 
 /** The page owns only the empty slot. Review text, controls and receipts never cross this channel. */

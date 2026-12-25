@@ -18,7 +18,7 @@ import type { AssistantTaskPage } from "./assistant/subtask-entry.js";
 import { pageDraftStore } from "./browser-utils.js";
 import { pageDialogs } from "./plugin-frame/dialogs.js";
 import { openReviewPermission } from "./plugin-frame/review-permission.js";
-import type { HostReviewFactory } from "./plugin-frame/review-slots.js";
+import { type HostReviewFactory, keepLatest } from "./plugin-frame/review-slots.js";
 import type { FrameScope } from "./plugin-frame/types.js";
 import { subscribeShellEvents } from "./shell-event-stream.js";
 
@@ -132,7 +132,13 @@ export function assistantSubtaskReviews(ports: AssistantSubtaskReviewFactories &
         permission: (trigger, reviewId, version) => openReviewPermission(trigger, reviewId, version, lifetime, route, () => ({})),
         decide: (input, signal) => ports.api(ports.sdkPath(view.target) + "/reviews/" + encodeURIComponent(input.review_id), { ...input, child_run: childRun }, signal),
         onDecision: () => { if (lifetime.alive && lifetime.visible) ports.refresh(); } });
-      update = () => { if (lifetime.alive) void show(content, [{ run_id: childRun.run_id }], null, null, { limit: 20 }, { lifetime, signal: lifetime.signal }).catch(error); };
+      update = () => {
+        if (!lifetime.alive) return;
+        // A card that waits stands alone: what was decided before is listed under it, and would push its head out of view. It is listed again once nothing waits.
+        const limit = children.get(key(view.target, view.binding))?.conversation.phase === "awaiting-review" ? 0 : 20;
+        // The list is read after the conversation was drawn and brought to its end.
+        void show(content, [{ run_id: childRun.run_id }], null, null, { limit }, { lifetime, signal: lifetime.signal }).then(() => keepLatest(content)).catch(error);
+      };
     }
     return { update, destroy: () => lifetime.dispose() };
   };

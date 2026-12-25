@@ -191,5 +191,6 @@ test("S-acceptance-person-decides B-1: the workbench page's own request and its 
   assert.deepEqual(passes(page), [true, false]);
   assert.deepEqual(passes({ ...page, "x-molis-context-page": "p" }), [false, true]);
   const refused: Record<string, string>[] = [{ "x-molis-plugin-page": "p" }, { "x-molis-home-page": "p" }, { origin: "http://127.0.0.1:5000" }, { "sec-fetch-site": "cross-site" }, { "x-molis-work-page-session": "another" }];
-  for (const more of refused) for (const card of [{}, { "x-molis-context-page": "p" }]) assert.deepEqual(passes({ ...page, ...card, ...more }), [false, false], JSON.stringify({ ...card, ...more }));
+  const cards: Record<string, string>[] = [{}, { "x-molis-context-page": "p" }];
+  for (const more of refused) for (const card of cards) assert.deepEqual(passes({ ...page, ...card, ...more }), [false, false], JSON.stringify({ ...card, ...more }));
 });

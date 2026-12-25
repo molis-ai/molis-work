@@ -1,4 +1,5 @@
 import type { PluginIntegrationDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { existsSync, mkdirSync } from "node:fs";
 import { ActionError, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AGENT_ROUNDS_ALONE, type AgentContinuationStartAnswer, type AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
@@ -28,7 +29,7 @@ import {
   notePartitionStore, openPluginInstance, type PartitionHostState, type PartitionOpener, type PartitionPeer,
   PartitionPeers, type PartitionPluginInstance, partitionMembersOf, partitionPluginFailure, reconcile,
   releasePartition, runningPlatform, runningPlatforms, type StartInstance, startPartitionPlugin,
-  startPartitionServices, stopPartitionPlugin, syncInstalledEntries,
+  startPartitionServices, stopPartitionPlugin, syncInstalledEntries, switchedOnIn,
 } from "./partition-plugin-runtime.js";
 import { inPluginChangeRound } from "./partition-plugin-scope.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
@@ -224,6 +225,11 @@ export class PartitionPluginHost {
   }
 
   /** The plugins run as their own (plugin, partition) instance (every available installation and the fixtures, in one table). */
+  /** Whether this plugin is on in that partition, whether or not it runs: installed, a member of it, and not switched off. One being installed there is not told of as off. */
+  isOn(pluginId: string, partitionId: string): boolean {
+    return this.state.installing.has(JSON.stringify([pluginId, partitionId])) || this.plugins().includes(pluginId) && switchedOnIn(this.state, pluginId, partitionId);
+  }
+
   plugins(): readonly string[] {
     syncInstalledEntries(this.state);
     return [...this.state.entries.keys()];
@@ -286,7 +292,7 @@ export class PartitionPluginHost {
    * that is off, gone or stopping, or whose grant ended, starts nothing now and leaves no record: the session stays ready and is asked
    * about again once the plugin runs (C-09). Any other failure is a refusal the person sees.
    */
-  async continueRound({ owner, project_id, rounds_alone, queued, stopped, ...session }: AgentContinuationStartRequest): Promise<AgentContinuationStartAnswer> {
+  async continueRound({ owner, project_id, rounds_alone, queued, stopped, ...session }: AgentContinuationStartRequest, agents?: Pick<AgentHost, "dispatches">): Promise<AgentContinuationStartAnswer> {
     // Turned on just now, it runs before the partition's record says so: asked again once that is saved, and then only if it was.
     if (this.state.installing.has(JSON.stringify([owner.plugin_id, project_id]))) return { later: { code: "actions.plugin_unavailable", again: true } };
     let lease: PartitionPluginLease | undefined;
@@ -297,6 +303,9 @@ export class PartitionPluginHost {
       const agent = platform.supervisor.manifest(owner.plugin_id)?.agent;
       if (stopped) return { refused: { code: "agent.stopped_by_person" } };
       if (!queued && rounds_alone >= (agent ? withDefaults(agent).conversation.rounds_alone : AGENT_ROUNDS_ALONE)) return { refused: { code: "agent.auto_round_cap" } };
+      // What the plugin's Agent handed to a role is a conversation the platform carries on; the plugin is only woken for its grant.
+      const parts = agents?.dispatches({ project_id, ...owner });
+      if (await parts?.carries(session.session_id)) return await parts!.goOn(session);
       const answer = await platform.continueRound(owner, { runtime_id: session.runtime_id, session_id: session.session_id, request_key: session.request_key, wait_id: session.wait_id });
       if (!isContinuationAnswer(answer)) throw new TypeError("The plugin's onContinue did not say what came of the start");
       return answer;

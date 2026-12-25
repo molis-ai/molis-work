@@ -6,7 +6,10 @@ import { executorHandedActions, type ExecutorHandedWork } from "@molis-ai/molis-
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { executorHandedRegistration, handedWorksOf } from "../apps/local-host/dist/assistant/executor-handed.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
+import { finishSteps } from "./fixtures/board-report.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { CODER, coder } from "./fixtures/coder-plugin.js";
+import { openCharacters } from "./fixtures/characters-store.js";
 import { codingToolResponse } from "./fixtures/coding-sdk-runtime.js";
 import { parkedSession } from "./fixtures/parked-session.js";
 import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
@@ -23,8 +26,8 @@ const calling = (f: { readonly home: string }, project_id: string) => async <O>(
     delegated_by: GIT, permissions: ["agent:run"], beforeEffect: async () => {} } as unknown as ActionExecutionContext, { request_id: "note-1", ...input }) as O;
 const reading = (f: { readonly home: string }, project_id: string) => () => calling(f, project_id)<ExecutorHandedWork>(executorHandedActions.read, {});
 
-async function letRun(t: TestContext, parked: Awaited<ReturnType<typeof parkedSession>>) {
-  const f = await parked.open(t), project = await f.createProject("Coding", [CODING]), { workspace_id } = await setProjectDefaultFolder(f.web, project.project_id, parked.folder);
+async function letRun(t: TestContext, parked: Awaited<ReturnType<typeof parkedSession>>, beside?: ReturnType<typeof coder>["definition"]) {
+  const f = await parked.open(t, beside ? { pluginFixtures: { project: [beside] } } : {}), project = await f.createProject("Coding", [CODING, ...(beside ? [beside.manifest.plugin_uuid] : [])]), { workspace_id } = await setProjectDefaultFolder(f.web, project.project_id, parked.folder);
   const { service } = f.host.permissions!, person = PERSON, scope = { kind: "partition", partitionId: project.project_id } as const;
   await service.recordActionGrant(person as never, { scope, subjectKey: `workflow:${WORK}`, capability: "run:by-itself", source: "approval_card", coverage: { plugin_uuid: GIT, version: "v1", uses: [], asks: [] } });
   const call = calling(f, project.project_id), read = reading(f, project.project_id);
@@ -109,10 +112,96 @@ test("S-executor-handed a question it stopped on is still waited for after a res
   });
   await t.test("after a restart", async step => {
     const f = await parked.open(step), read = reading(f, page.split("/")[2]!);
-    assert.deepEqual([(await read()).state, (await read()).held, told()], ["waiting", undefined, ["asks"]]);
+    assert.deepEqual([(await read()).state, told()], ["waiting", ["asks"]]);
     const { runs } = await f.web.get<{ runs: AgentRunView[] }>(page), asked = runs.at(-1)!, [question] = asked.awaiting_input;
     await f.web.post(page + "/control", { run_id: asked.ref.run_id, kind: "answer", pending_id: question!.pending_id, pending_revision: question!.pending_revision, answers: [{ question: 0, value: "this one" }] });
     await until("it did not go on", async () => (await read()).state === "succeeded");
-    await until("the question is still told", () => told().length === 0);
+    // Nothing else tells of it here, as when the person had a check fixed: its end is told too, in place of the question.
+    await until("its end is not told", () => told().join() === "round-done");
   });
+});
+
+test("S-executor-handed stopped by the person after a restart, a round that had stopped on a question is closed with its question, and is no news to them", { timeout: 240_000 }, async t => {
+  const parked = await parkedSession(t, undefined, () => codingToolResponse("ask-user", { why: "way", questions: [{ id: "way", type: "text", prompt: "Which way?" }] }) as never);
+  const told = () => (withPersonNotices(parked.home, false, ({ all }) => all.current()) ?? []).filter(row => row.owner_id === CODING).map(row => row.channel_id);
+  let page = "";
+  await t.test("asked", async step => {
+    const { project, read, run } = await letRun(step, parked), { session_id } = await run("HANDED_OVER look at the label", {}, PERSON.principal);
+    page = `/projects/${project.project_id}/api/plugins/${CODING}/sessions/${session_id}`;
+    await until("it did not ask", async () => (await read()).state === "waiting" && told().length > 0);
+  });
+  await t.test("after a restart", async step => {
+    const f = await parked.open(step), call = calling(f, page.split("/")[2]!), read = () => call<ExecutorHandedWork>(executorHandedActions.read, {}, PERSON.principal), rounds = async () => (await f.web.get<{ runs: AgentRunView[] }>(page)).runs.map(({ phase, awaiting_input }) => [phase, awaiting_input.filter(({ answerable }) => answerable).length]);
+    assert.deepEqual([(await read()).state, await rounds()], ["waiting", [["awaiting-input", 1]]]);
+    await call(executorHandedActions.stop, {}, PERSON.principal);
+    assert.deepEqual([(await read()).state, (await rounds()).map(([, open]) => open)], ["failed", [0]]);
+    await until("its question is still told", () => told().length === 0);
+    // Coding looks at its conversations every five seconds: how the round ended is not told then either.
+    for (const last = Date.now() + 6_000; Date.now() < last; await new Promise(resolve => setTimeout(resolve, 100))) assert.deepEqual(told(), []);
+  });
+});
+
+/** Coding, handed the work, has a role of the project do it; `part` answers what the role's round asks the model. */
+async function toARole(t: TestContext, part: (messages: string) => string | Promise<string>) {
+  let role = "";
+  const rounds: string[] = [], parked = await parkedSession(t, undefined, messages => {
+    if (!messages.includes("HANDED_OVER")) return part(messages);
+    rounds.push(messages);
+    if (rounds.length === 1) return codingToolResponse("board-open", { id: "label", title: "Change the label", onFailure: "block-for-human" }) as never;
+    if (rounds.length === 2) return codingToolResponse("delegate-work", { title: "Label", brief: "CHANGE_THE_LABEL in src/label.ts", acceptance: "It says so.", role }) as never;
+    if (!messages.includes("LABEL_CHANGED")) return "Somebody is at it.";
+    const next = finishSteps(JSON.parse(messages));
+    return next ? codingToolResponse(next.name, next.input) as never : "The label is changed.";
+  });
+  const s = await letRun(t, parked), people = openCharacters(parked.home, LOCAL_PERSON_ACTOR_ID), editor = people.service.create({ title: "Editor", instructions: "You edit.", host_tools: ["read-file", "write"] });
+  role = `project:${people.service.roles.addMember(s.project.project_id, editor.character_id).current.member_id}`;
+  people.close();
+  const { session_id } = await s.run("HANDED_OVER change the label"), at = `/projects/${s.project.project_id}/api/plugins/${CODING}/sessions/${session_id}`;
+  const phases = async () => (await s.f.web.get<{ runs: AgentRunView[] }>(at)).runs.map(run => run.phase);
+  const approve = async () => { for (const review of s.f.agentHost.reviews.list(s.project.project_id, "pending")) await s.f.agentHost.reviews.respond({ review_id: review.review_id, version: review.reference.version, actor_id: LOCAL_PERSON_ACTOR_ID, decision: "approve" }); };
+  return { ...s, rounds, phases, approve };
+}
+
+test("S-executor-handed what a round handed to a role is still the work: not done while the role is at it, and what the role wrote is told with it", { timeout: 180_000 }, async t => {
+  const goes = Promise.withResolvers<void>(); let turns = 0;
+  const s = await toARole(t, async () => { if (++turns > 1) return "LABEL_CHANGED"; await goes.promise; return codingToolResponse("write", { path: "src/label.ts", text: "export const label = 1;\n" }) as never; });
+  await until("the role did not begin", () => turns === 1);
+  await until("the round that handed it on did not end", async () => (await s.phases())[0] === "completed");
+  assert.deepEqual([(await s.read()).state, (await s.read()).files], ["running", []]);
+  goes.resolve();
+  await until("it was not done", async () => { await s.approve(); return (await s.read()).state === "succeeded"; });
+  assert.deepEqual([(await s.read()).files.map(file => file.path), await s.phases()], [["src/label.ts"], ["completed", "completed"]]);
+});
+
+test("C-09 S-executor-handed S-continuation-start what a round handed to a role ends when the work is taken back, and begins no round", { timeout: 180_000 }, async t => {
+  let working = false;
+  const s = await toARole(t, () => { working = true; return new Promise(() => {}); });
+  await until("the role did not begin", () => working);
+  await until("the round that handed it on did not end", async () => (await s.phases())[0] === "completed");
+  const { session_id } = (await s.waits())!, asked = s.rounds.length, { boards } = s.f.adapter.collaboration!;
+  await boards!.handouts.load(session_id);
+  const { part_id } = boards!.handouts.of(session_id)[0]!, role = async () => (await s.f.adapter.readSession({ runtime_id: "prologue", session_id: part_id })).latest_run?.phase;
+  assert.equal(await role(), "running");
+  await s.back();
+  await until("the role is still at it", async () => await role() === "stopped" && await s.waits() === undefined);
+  assert.deepEqual([(await s.read()).state, await s.phases(), s.rounds.length], ["failed", ["completed"], asked]);
+});
+
+for (const how of ["they say no", "what let it run is taken back"] as const) test(`C-08 C-09 S-agent-handover S-unattended-work work begun with nobody there gives another plugin nothing before the person said yes themselves: ${how}`, { timeout: 180_000 }, async t => {
+  const settle = (messages: string) => { const next = finishSteps(JSON.parse(messages)); return next ? codingToolResponse(next.name, next.input) : "I leave it."; };
+  const { world, definition } = coder(), given: string[] = [], replies: Array<(messages: string) => string | Response> = [
+    () => codingToolResponse("board-open", { id: "label", title: "Change the label", onFailure: "block-for-human" }),
+    () => codingToolResponse("delegate-work", { title: "Label", brief: "Rename the label", acceptance: "It says Send", role: `plugin:${CODER}/builder` }),
+    messages => { given.push(messages); return settle(messages); }];
+  const { f, project, run, read, back } = await letRun(t, await parkedSession(t, undefined, messages => !messages.includes("HANDED_OVER") ? "I leave it." : replies.length ? replies.shift()!(messages) : settle(messages)), definition);
+  await run("HANDED_OVER change the label");
+  const pending = () => f.agentHost.reviews.list(project.project_id, "pending");
+  await until("the person was not asked", () => pending().length === 1);
+  const [card] = pending(), { document } = card!;
+  assert.ok(document.kind === "tool-operation" && document.tool === "delegate-work");
+  assert.deepEqual([card!.plugin_id, world.given, (await read()).state], [CODING, [], "waiting"], "it waits for them, and the one that handed it over is told so");
+  if (how === "they say no") await f.agentHost.reviews.respond({ review_id: card!.review_id, version: card!.reference.version, actor_id: LOCAL_PERSON_ACTOR_ID, decision: "reject" });
+  else await back();
+  await until("it did not end", async () => pending().length === 0 && ["succeeded", "failed"].includes((await read()).state));
+  assert.deepEqual([world.given, given.length, (await read()).state], [[], how === "they say no" ? 1 : 0, how === "they say no" ? "succeeded" : "failed"]);
 });

@@ -350,7 +350,7 @@ for (const literal of [false, true]) test(`scene adoption and undo resolve refus
 
   let mode: "apply" | "undo" = "apply";
   const access: AdoptionAccess = {
-    installedPlugins: () => new Map(), contentOwners: () => [], connected: async () => false,
+    installedPlugins: () => new Map(), contentOwners: () => [], offeringOwners: () => [], connected: async () => false,
     invoke: async () => assert.fail("only settings are adopted here"),
     async discover() { return discovered; },
     async read(_binding, keys) {

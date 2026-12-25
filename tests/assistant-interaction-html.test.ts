@@ -104,6 +104,22 @@ test("AC-21: a questionnaire is drawn as the shared question card, escaped, with
   assert.match(html, /data-ix-action="answer"[^>]*type="submit"|type="submit"[^>]*data-ix-action="answer"/);
 });
 
+test("118-4: only a questionnaire whose every question is prefilled becomes one line per question; a recommendation is not an answer", () => {
+  const choice = (index: number, extra: object = {}) => ({ index, prompt: `第 ${index} 题`, type: "choice" as const, required: true, multiple: false, allow_other: true,
+    options: [{ index: 0, label: "东门", recommended: true }, { index: 1, label: "放映厅" }], ...extra });
+  const ask = (...questions: ReturnType<typeof choice>[]): AgentPendingQuestion => ({ pending_id: "p3", kind: "questionnaire", prompt: "先对一下", options: [], allows_free_text: false, questions });
+  const settled = agentQuestionHtml(ask(choice(0, { default: [0] }), choice(1, { default: [1] })), say);
+  assert.equal(settled.match(/data-ix-ask /g)?.length, 2);
+  assert.match(settled, /就这样做/);
+  assert.match(settled, /只用在这一次，不改你的设置。/);
+  assert.match(agentQuestionHtml(ask(choice(0, { default: [0] }), choice(1, { default: [1] })), say, { q0: { picked: ["1"], other: "" } }), /data-ix-answer[^>]*>放映厅</, "the person's draft is what the line says");
+  for (const open of [ask(choice(0, { default: [0] }), choice(1)), ask(choice(0)), ask(choice(0, { default: [] }))]) {
+    const html = agentQuestionHtml(open, say);
+    assert.doesNotMatch(html, /data-ix-ask /, "one question without an answer keeps every control in sight");
+    assert.match(html, /提交回答/);
+  }
+});
+
 test("AC-21: a plain question offers its options and words; a question that can no longer be answered says why and offers no answer", () => {
   const plain: AgentPendingQuestion = { pending_id: "p2", kind: "clarify", prompt: "要发给谁？", options: [{ value: "team", label: "团队" }], allows_free_text: true };
   const html = agentQuestionHtml(plain, say, { text: "只发给我" });
@@ -225,9 +241,11 @@ test("AC-23: a card's controls come back as the strings its input takes; a momen
   assert.deepEqual(cardInputValues(["x"], "UTC"), {});
 });
 
+/** One round; the results given in `objects` are what it made. */
 const view = (phase: string, extra: Partial<AssistantWorkView> = {}): AssistantWorkView => ({
   work: { work_id: "w1", executor: { kind: "assistant" } }, reviews: [], cards: [], objects: [],
-  rounds: [{ run_id: "run-1", text: "整理周报", phase, awaiting_input: [], turns: [], activity: [], materials: [], context: null, started_at: "", ended_at: null }],
+  rounds: [{ run_id: "run-1", text: "整理周报", phase, awaiting_input: [], turns: [], activity: [], materials: [], context: null, started_at: "", ended_at: null,
+    made: (extra.objects ?? []).filter(object => object.relation === "result").map(({ subject, title }) => ({ subject, title, revision: null, change: "created", call_ids: [] })) }],
   ...extra } as AssistantWorkView);
 
 test("the closed Assistant side pane leaves the single-choice waiting question visible in the strip", () => {
@@ -285,6 +303,9 @@ test("AC-23, SLOT-01: the outcome slot under the latest round derives from the w
   const steps = assistantOutcomeSteps(view("completed", { objects: [made("a", "周报"), made("b", "纪要"), made("c", "附件")] }), say);
   assert.deepEqual(steps.map(step => [step.id, step.label, step.primary]), [["open:page:a", "打开「周报」", undefined], ["open:page:b", "打开「纪要」", false]]);
   assert.deepEqual(assistantOutcomeSteps(view("running"), say), []);
+  const later = view("completed", { objects: [made("a", "周报")] });
+  later.rounds.push({ ...later.rounds[0]!, run_id: "run-2", text: "讲讲这个词", made: [] });
+  assert.deepEqual(assistantOutcomeSteps(later, say), [], "what an earlier round made is not the latest round's outcome (decision 120)");
 });
 
 test("SLOT-01: the outcome slot follows whatever waits on the person; the row still shows three and folds the rest", () => {

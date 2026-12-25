@@ -1,4 +1,5 @@
 import { renderPluginTintBindings } from "../palette.js";
+import { naturalFold } from "../micro-rules.js";
 
 /**
  * Styles for the AI interaction parts (`../interaction.ts`). Kept out of PRIMITIVE_STYLES on purpose: a byte there
@@ -71,8 +72,15 @@ export const INTERACTION_QUESTION_STYLES = `
 .mw-ix-fields:disabled { opacity: .72; }
 /* A field: label beside the control when the card is wide enough, above it when not. */
 .mw-ix-row { position: relative; isolation: isolate; display: grid; gap: 6px; min-width: 0; }
-@container mw-ix (min-width: 520px) { .mw-ix-row { grid-template-columns: 84px minmax(0, 1fr); gap: 14px; } .mw-ix-label { padding-top: 6px; } }
-.mw-ix-label { display: grid; align-content: start; gap: 2px; color: var(--ink); font-weight: var(--weight-control, 500); }
+.mw-ix-label { display: grid; align-content: start; gap: 2px; min-width: 0; color: var(--ink); font-weight: var(--weight-control, 500); overflow-wrap: anywhere; }
+/* An Agent often writes a whole sentence as the label. Label column, gap and control fill the line exactly, so a label that asks for more
+   than its 84px takes the line and the control wraps under it. Its words ask for 84px less than they need: a name of two short lines stays beside. */
+@container mw-ix (min-width: 520px) {
+  .mw-ix-row { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+  .mw-ix-label { flex: 1 0 auto; min-width: 84px; max-width: 100%; padding-top: 6px; }
+  .mw-ix-label > :first-child { max-width: 100%; margin-inline-end: -84px; }
+  .mw-ix-row > .mw-ix-control { flex: 999 1 calc(100% - 99px); }
+}
 .mw-ix-optional { color: var(--muted); font-size: 11px; font-weight: var(--weight-body, 400); }
 .mw-ix-row:not(:has([aria-checked="true"])) [data-ix-clear] { display: none; }
 .mw-ix-control { display: grid; gap: 6px; min-width: 0; justify-items: start; }
@@ -84,6 +92,39 @@ export const INTERACTION_QUESTION_STYLES = `
 :is(.mw-ix-options, .mw-ix-choices, .mw-ix-refs)[aria-invalid="true"] { border-radius: var(--r-control, 8px); box-shadow: 0 0 0 1px var(--red); }
 :is(.mw-ix-options, .mw-ix-choices):focus-visible { outline: var(--focus-stroke); outline-offset: 3px; }
 ${INTERACTION_OPTION_STYLES}.mw-ix-choices .mw-choice { min-width: 0; min-height: 34px; }
+/* An answers card: one line per question, its answer on the right; pressing it opens the control in place. */
+.mw-ix-fields:has(> .mw-ix-ask) { gap: 0; }
+.mw-ix-ask + .mw-ix-ask { border-top: 1px solid var(--line); }
+.mw-ix-ask__line { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 46px; padding: 4px 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.mw-ix-ask__line:disabled { cursor: default; }
+.mw-ix-ask__line:focus-visible { outline: 0; }
+.mw-ix-ask__question { min-width: 0; color: var(--ink-soft); }
+.mw-ix-ask__answer { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 6px; max-width: 62%; min-height: 30px; padding: 3px 9px 3px 12px; border-radius: var(--r-control, 8px); box-shadow: 0 0 0 1px var(--line); font-weight: var(--weight-title, 600); overflow-wrap: anywhere; transition: background-color var(--dur-move) var(--ease-quint); }
+.mw-ix-ask__answer > span { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.mw-ix-ask__answer > span:empty::before { content: attr(data-blank); color: var(--muted); font-weight: var(--weight-body, 400); }
+.mw-ix-ask__answer > svg { flex: none; width: 13px; height: 13px; color: var(--faint); transition: transform var(--dur-move) var(--ease-quint); }
+.mw-ix-ask__line:hover:not(:disabled) .mw-ix-ask__answer { background: var(--rail); }
+.mw-ix-ask__line:focus-visible .mw-ix-ask__answer { outline: var(--focus-stroke); outline-offset: 2px; }
+.mw-ix-ask__line[aria-expanded="true"] .mw-ix-ask__answer > svg { transform: rotate(180deg); }
+.mw-ix-ask:has([aria-invalid="true"]) .mw-ix-ask__answer { box-shadow: 0 0 0 1px var(--red); }
+.mw-ix-ask[data-settled] .mw-ix-ask__answer { animation: mw-ix-settled var(--dur-moment) var(--ease-quint); }
+@keyframes mw-ix-settled { from { background: var(--accent-soft); } }
+${naturalFold(".mw-ix-ask__more", '.mw-ix-ask__line:not([aria-expanded="true"]) + .mw-ix-ask__more')}
+.mw-ix-ask__more > div { min-height: 0; overflow: hidden; }
+.mw-ix-ask__line[aria-expanded="true"] + .mw-ix-ask__more > div { overflow: visible; }
+.mw-ix-ask .mw-ix-row { display: block; padding: 2px 1px 14px; }
+.mw-ix-ask .mw-ix-label { position: absolute; width: 1px; min-width: 0; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+.mw-ix-ask .mw-ix-other > span { display: none; }
+.mw-ix-ask .mw-ix-other { width: 160px; margin: 0; }
+@container mw-ix (min-width: 380px) {
+  .mw-ix-ask .mw-ix-control { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; }
+  .mw-ix-ask .mw-ix-control > :is(.mw-ix-options, .mw-ix-text, .mw-ix-refs, .mw-ix-hint, .mw-ix-error, .mw-ix-notice) { flex-basis: 100%; }
+  .mw-ix-ask :is(.mw-ix-hint, .mw-ix-error) { text-align: right; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mw-ix-ask[data-settled] .mw-ix-ask__answer { animation: none; }
+  :is(.mw-ix-ask__answer, .mw-ix-ask__answer > svg) { transition: none; }
+}
 .mw-ix-banner { display: grid; gap: 8px; padding: 10px 12px; border-radius: var(--r-control, 8px); background: var(--rail); color: var(--ink); }
 .mw-ix-banner[data-tone="waiting"] { background: color-mix(in srgb, var(--amber) 12%, var(--paper)); }
 .mw-ix-banner[data-tone="failed"] { background: color-mix(in srgb, var(--red) 10%, var(--paper)); }
@@ -257,7 +298,8 @@ export const INTERACTION_TRACE_STYLES = `
 .mw-ix-evidence dl { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 4px 12px; margin: 8px 0 0; font-family: var(--font-mono, monospace); font-size: 11px; }
 .mw-ix-evidence dt { color: var(--faint); }
 .mw-ix-evidence dd { margin: 0; color: var(--ink-soft); overflow-wrap: anywhere; }
-.mw-ix-refreshed { color: var(--accent); font-size: 11px; font-weight: var(--weight-body, 400); }
+/* Takes the label's width without adding to it: a value refreshed in the background never moves the control under the label. */
+.mw-ix-refreshed { width: 0; min-width: 100%; color: var(--accent); font-size: 11px; font-weight: var(--weight-body, 400); }
 /* A question the field raises before it changes. */
 .mw-ix-notice { display: grid; gap: 8px; width: 100%; padding: 10px 12px; border-radius: var(--r-control, 8px); background: var(--accent-soft); color: var(--ink); font-size: 12px; }
 .mw-ix-notice:not([hidden]) { animation: craft-rise var(--dur-move) var(--ease-quint); }
@@ -294,17 +336,14 @@ export const INPUT_RECEIPTS_STYLES = `
 .mw-receipt[data-state=withdrawn] .mw-receipt__fact::before{background:none;box-shadow:inset 0 0 0 1px currentColor}
 .mw-receipt__ask,.mw-receipt__link{flex-basis:100%;padding-left:8px}
 .mw-receipt__link{min-width:0;overflow-wrap:anywhere}
+.mw-receipt__added{min-width:0;color:var(--ink-soft);overflow-wrap:anywhere}
 .mw-receipt:not([open]) .mw-receipt__link{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mw-receipt__body{display:grid;gap:8px;margin-top:8px}
 .mw-receipt__body :where(dl,dd,p,ul){margin:0}
 .mw-receipt__body dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px}
 .mw-receipt__body dd{color:var(--ink-soft);overflow-wrap:anywhere}
-.mw-receipt__facts,.mw-receipt__claimed{padding:8px 10px;border-radius:var(--r-row)}
-.mw-receipt__facts{background:var(--green-soft)}
-.mw-receipt__claimed{border:1px dashed color-mix(in srgb,var(--accent) 40%,transparent);background:var(--accent-soft)}
+.mw-receipt__facts{padding:8px 10px;border-radius:var(--r-row);background:var(--green-soft)}
 .mw-receipt__who{margin-bottom:-4px;font-weight:var(--weight-control)}
-.mw-receipt__who:has(+.mw-receipt__facts){color:var(--green)}
-.mw-receipt__claimed>.mw-receipt__who{margin-bottom:6px;color:var(--accent)}
 .mw-receipt__note{color:var(--faint);font-size:11px}
 .mw-receipt__body dt{color:var(--muted)}
 .mw-receipt__acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px}

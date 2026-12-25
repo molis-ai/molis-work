@@ -157,7 +157,7 @@ function renderInputReceiptsExample(say: CatalogSay = resolveCatalogSay()): stri
   const turns = [
     { turn_id: 't1', kind: 'user', text: say('workbench.catalog-board.ex.rc-turn-1'), steer: { id: 'steer-1', state: 'received' } },
     { turn_id: 't2', kind: 'user', text: say('workbench.catalog-board.ex.rc-turn-2'), steer: { id: 'steer-2', state: 'applied' } },
-    { turn_id: 't3', kind: 'user', text: say('workbench.catalog-board.ex.rc-turn-3'), steer: { id: 'steer-3', state: 'read' }, open: true },
+    { turn_id: 't3', kind: 'user', text: say('workbench.catalog-board.ex.rc-turn-3'), steer: { id: 'steer-3', state: 'read', read_by: 'call-3' }, open: true },
     { turn_id: 't4', kind: 'user', text: say('workbench.catalog-board.ex.rc-turn-4'), steer: { id: 'steer-4', state: 'read',
       questions: [{ pending_id: 'pend-2', state: 'open' }] } },
     { turn_id: 't5', kind: 'user', text: say('workbench.catalog-board.ex.rc-turn-5'), steer: { id: 'steer-5', state: 'read' } },
@@ -165,15 +165,15 @@ function renderInputReceiptsExample(say: CatalogSay = resolveCatalogSay()): stri
     { turn_id: 't7', kind: 'user', text: say('workbench.catalog-board.ex.rc-turn-7'), steer: { id: 'steer-7', state: 'withdrawn' } },
     { turn_id: 't8', kind: 'notice', text: say('workbench.catalog-board.ex.rc-turn-8'), steer: { id: 'steer-8', state: 'read' } },
   ];
-  const board = { nodes: [{ state: 'running', reports: [] }, { state: 'not-started', title: say('workbench.catalog-board.ex.rc-board-node'), inserted: true, origins: [{ session_id: 's', input_id: 'steer-3' }], reports: [] }] };
+  const steps = [{ id: 'step-2', title: say('workbench.catalog-board.ex.rc-board-node'), state: say('common.input-receipts.step.not-started') }];
   const script = `(()=>{const coding=document.querySelector('[data-rc-coding]'),assistant=document.querySelector('[data-rc-assistant]');if(!coding||!assistant)return;
     const readText=globalThis.t.text,ui=(${INPUT_RECEIPTS_CLIENT_SCRIPT})(readText);
-    const turns=${JSON.stringify(turns).replaceAll('<', '\\u003c')},board=${JSON.stringify(board).replaceAll('<', '\\u003c')};
+    const turns=${JSON.stringify(turns).replaceAll('<', '\\u003c')},added={run_id:'run-1',added:readBy=>readBy==='call-3'?${JSON.stringify(steps).replaceAll('<', '\\u003c')}:[],openStep(){}};
     const act={withdraw:async id=>{turns.find(turn=>turn.steer.id===id).steer.state='withdrawn';setTimeout(paint);},
       correct:async(about,text)=>{const n=turns.length+1;turns.push({turn_id:'t'+n,kind:'user',text,steer:{id:'steer-'+n,state:'received',about}});setTimeout(paint);}};
     const paint=()=>{coding.replaceChildren();assistant.replaceChildren();for(const turn of turns){
-      const node=document.createElement('article');node.dataset.kind=turn.kind;node.textContent=turn.text;const a=ui.line(coding,turn,{awaiting_input:turn.turn_id==='t1'?[{}]:[],step_board:board},act);if(a)node.append(a);coding.append(node);
-      const bubble=document.createElement('p');bubble.className='msg';bubble.dataset.kind=turn.kind;bubble.textContent=turn.text;assistant.append(bubble);const b=ui.line(assistant,turn,{awaiting_input:turn.turn_id==='t1'?[{}]:[]},act);if(b)assistant.append(b);
+      const node=document.createElement('article');node.dataset.kind=turn.kind;node.textContent=turn.text;const a=ui.line(coding,turn,{...added,awaiting_input:turn.turn_id==='t1'?[{}]:[]},act);if(a)node.append(a);coding.append(node);
+      const bubble=document.createElement('p');bubble.className='msg';bubble.dataset.kind=turn.kind;bubble.textContent=turn.text;assistant.append(bubble);const b=ui.line(assistant,turn,{...added,awaiting_input:turn.turn_id==='t1'?[{}]:[]},act);if(b)assistant.append(b);
       if(turn.open){a?.setAttribute('open','');b?.setAttribute('open','');delete turn.open;}}};
     paint();
     const steps=[{state:'read'}];
@@ -236,6 +236,16 @@ function renderInteractionExample(say: CatalogSay = resolveCatalogSay()): string
     about: say('workbench.catalog-board.ex.ix-q-about'), target: { prefix: say('workbench.catalog-board.ex.ix-prefix-for'), label: say('workbench.catalog-board.ex.ix-target-label'), version: say('workbench.catalog-board.ex.ix-ver-1') },
     evidence: { label: say('workbench.catalog-board.ex.ix-evidence-label'), rows: [['request_id', 'req-7f3a'], ['about', 'input-12'], ['pending', say('workbench.catalog-board.ex.ix-evidence-pending')]] },
     fields: fields({ minutes: errMinutes, materials: errMaterials }, say('workbench.catalog-board.ex.ix-refreshed')), footer: footer(say('workbench.catalog-board.ex.ix-note-errors', { count: 2 }), true) });
+  // Every question comes with an answer: one line each, pressed to change it in place.
+  const settled = renderInteractionQuestion({ id: 'ix-q-answers', layout: 'answers', kicker: say('workbench.catalog-board.ex.ix-q-kicker-open'), title: say('workbench.catalog-board.ex.ix-q-title'),
+    fields: fields().filter(field => ['format', 'topics', 'minutes', 'when'].includes(field.id)).map(({ hint: _hint, ...field }) => field), footer: footer(say('workbench.catalog-board.ex.ix-note-draft-local')) });
+  // An Agent writes its questions itself: a whole sentence takes the full line above its control, a short name stays beside it.
+  const sentences = renderInteractionQuestion({ id: 'ix-q-long', kicker: say('workbench.catalog-board.ex.ix-ql-kicker'), title: say('workbench.catalog-board.ex.ix-ql-title'), badge: { label: say('workbench.catalog-board.ex.ix-badge-waiting'), tone: 'waiting' },
+    fields: [
+      { id: 'origin', label: say('workbench.catalog-board.ex.ix-ql-origin'), control: { kind: 'text', value: '' } },
+      { id: 'push', label: say('workbench.catalog-board.ex.ix-ql-push'), control: { kind: 'choice', options: [{ value: 'now', label: say('workbench.catalog-board.ex.ix-ql-push-now') }, { value: 'later', label: say('workbench.catalog-board.ex.ix-ql-push-later') }] } },
+      { id: 'date', label: say('workbench.catalog-board.ex.ix-f-date'), control: { kind: 'date', value: '2026-10-15', weekday: say('workbench.catalog-board.ex.ix-wd-thu') } },
+    ], footer: { note: '', actions: [{ id: 'submit', label: say('workbench.catalog-board.ex.ix-act-submit'), variant: 'primary', type: 'submit' }] } });
   const answered = renderInteractionQuestion({ id: 'ix-q-done', kicker: say('workbench.catalog-board.ex.ix-q-kicker-done'), title: say('workbench.catalog-board.ex.ix-q-title'), badge: { label: say('workbench.catalog-board.ex.ix-badge-submitted'), tone: 'done' }, fields: [],
     answered: { rows: answeredRows, actions: [{ id: 'revise', label: say('workbench.catalog-board.ex.ix-act-revise'), variant: 'ghost' }] }, footer: footer('') });
   const expired = renderInteractionQuestion({ id: 'ix-q-expired', kicker: say('workbench.catalog-board.ex.ix-q-kicker-open'), title: say('workbench.catalog-board.ex.ix-q-title'), badge: { label: say('workbench.catalog-board.ex.ix-badge-expired'), tone: 'quiet', state: 'stale' },
@@ -286,7 +296,7 @@ function renderInteractionExample(say: CatalogSay = resolveCatalogSay()): string
         client.showErrors(errors,{focus:true});
         const count=Object.keys(errors).length;
         const note=card.querySelector('[data-ix-note]');if(note){note.textContent=count===0?copy.noteOk:count===1?copy.noteErr1:copy.noteErr2;note.dataset.tone=count?'error':''}}
-    });})()`;
+    });(${INTERACTION_CLIENT_SCRIPT})(document.querySelector('[data-ix-question="ix-q-answers"]'),{});})()`;
   return `<style>${INTERACTION_STYLES}
     .mw-ix-specimen { width: min(620px, 100%); }
     .mw-ix-specimen--wide { grid-column: 1 / -1; }
@@ -296,6 +306,8 @@ function renderInteractionExample(say: CatalogSay = resolveCatalogSay()): string
   </style>
   <div class="mw-catalog__specimens">
     ${card(say('workbench.catalog-board.ex.ix-cap-q-open'), question, true)}
+    ${card(say('workbench.catalog-board.ex.ix-cap-q-answers'), settled)}
+    ${card(say('workbench.catalog-board.ex.ix-cap-q-long'), sentences)}
     ${card(say('workbench.catalog-board.ex.ix-cap-q-done'), answered)}
     ${card(say('workbench.catalog-board.ex.ix-cap-q-expired'), expired)}
     ${card(say('workbench.catalog-board.ex.ix-cap-opt-rich'), renderInteractionOptions([{ value: 'a', label: say('workbench.catalog-board.ex.ix-opt-together'), description: say('workbench.catalog-board.ex.ix-opt-together-desc'), recommended: true, selected: true }, { value: 'b', label: say('workbench.catalog-board.ex.ix-opt-async'), description: say('workbench.catalog-board.ex.ix-opt-async-desc') }], { id: 'ix-options-demo' }))}

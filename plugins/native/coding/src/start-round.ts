@@ -5,16 +5,16 @@ import { sessionState } from "./projection.js";
 import { memoryLearningActions, type MemoryLearningOwnedSource } from "@molis-ai/molis-work-contracts/services/memory";
 import { ActionError, type ExactActionReference, defineErrorCodes, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginJobControl, PluginStartContext, PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { GIT_ACTIONS, gitAnswers } from "./executor.js";
+import { GIT_ACTIONS, gitAnswers } from "./git-actions.js";
 import { codingDraft } from "./drafts.js";
 import { projectFolders, codingActions, codingActionControl, codingJobWrite, type CodingBeforeWrite, skillSelection, mcpSources } from "./route-entry.js";
-import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, agentHostCapabilities as agent, type AgentRunView, type AgentSessionView, type AgentStartRequest, type AgentSubagentWorkspace, type AgentTextMaterial, type AgentRunRef, planTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, agentHostCapabilities as agent, type AgentRunView, type AgentSessionView, type AgentStartRequest, type AgentSubagentWorkspace, type AgentTextMaterial, type AgentRunRef, planTextMaterial, unreadMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { characterSelection, characterSkillSelection, saveCharacter, savedCharacter, savedCharacterSkills } from "./characters.js";
 import { CODING_RUN_UPDATED_EVENT } from "./events.js";
 import { resolveGoalContext } from "./goal-context.js";
 import { joinMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { codingData, taskFields, noticeFields, codingErrors, codingRefusalText, codingText, knowledgeCatalogId } from "./words.js";
-import { citationPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { codingData } from "./model-data.js";
+import { taskFields, noticeFields, codingErrors, codingRefusalText, codingText, knowledgeCatalogId } from "./words.js";
 import { planForExecution, planMaterial, type CodingFixedPlan } from "./plans.js";
 import { executionSteps } from "./active-steps.js";
 import { roundOpening } from "./round-opening.js";
@@ -110,17 +110,17 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
   };
 };
 
-/** A protected entry's exact raw words, before mentions; derived modes never create personal input. */
+/** A protected entry's exact raw words, before mentions; derived modes never create personal input. What the Host says it wrote itself stands however the task was put together from it, with materials say: it is nobody's personal input. */
 function originalForStart(body: Record<string, unknown>, beforeWrite: CodingBeforeWrite) {
   const original = beforeWrite.original_input;
-  if (!original || original.text !== body.task || body.material_notice_offsets !== undefined || body.repeat_run_id !== undefined || body.plan_revision !== undefined || body.plan_version_uuid !== undefined || body.reask !== undefined
+  if (!original || original.written_by === "person" && (original.text !== body.task || body.material_notice_offsets !== undefined) || body.repeat_run_id !== undefined || body.plan_revision !== undefined || body.plan_version_uuid !== undefined || body.reask !== undefined
     || body.continued_from !== undefined || body.continue_plan_of !== undefined || body.origin_task !== undefined || body.wait_for !== undefined || body.board_go_on !== undefined) return undefined;
   const { input_id, text, written_by, occurred_at } = original;
   return { input_id, text, written_by, occurred_at };
 }
 
-export function roleForIntent(intent: unknown): "writers" | "coordinator" | "planner" | "reviewer" | "builder" | "writer" | "reader" {
-  const role = intent === "parallel" ? "writers" : intent === "collaborate" ? "coordinator" : intent === "plan" ? "planner" : intent === "review" ? "reviewer" : intent === "execute" ? "builder" : intent === "edit" ? "writer" : intent === "discuss" ? "reader" : null;
+export function roleForIntent(intent: unknown): "writers" | "planner" | "reviewer" | "builder" | "writer" | "reader" {
+  const role = intent === "parallel" ? "writers" : intent === "plan" ? "planner" : intent === "review" ? "reviewer" : intent === "execute" ? "builder" : intent === "edit" ? "writer" : intent === "discuss" ? "reader" : null;
   if (!role) throw codingErrors.invalid("Missing or unsupported round intent", { key: "coding.server.pick-intent" });
   return role;
 }
@@ -226,7 +226,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     }
   }
   const background = body.resumes === "wait" && typeof body.background_wait_id === "string" ? body.background_wait_id : undefined;
-  // A report from an isolated writer must return to its read-only coordinator. The saved
+  // A report from an isolated writer must return to the read-only round that sent it. The saved
   // next-turn draft is for a person's later start and may select a different role.
   const previous = background && record.runtime_session_id && typeof body.origin_run_id === "string"
     ? (await codingActions(context, beforeWrite).invoke(agent.readRun, [
@@ -308,22 +308,23 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const text_materials: AgentTextMaterial[] = [];
   if (plan) text_materials.push(planMaterial(plan));
   if (goal) text_materials.push(goal.material);
+  if (typeof body.done_when === "string") text_materials.push(planTextMaterial({ material_id: "done-when", title: "What counts as done", text: body.done_when }));
   // The person's picks go as they are: the Host reads each as the round starts and puts them here, after the plan and the Goal. A live
   // file changed since it was picked is refused, as the person picked that revision (C13); one named with @ says it is read as it is now.
   // Each one that travels with its text gets the address this send's answer cites it by (CUI-11), recorded with the round's frozen material.
-  const picks = roundMaterials.length ? { materials: roundMaterials, materials_at: text_materials.length, materials_changed: "refuse" as const, materials_cite: citationPrefix() } : {};
+  const picks = roundMaterials.length ? { materials: roundMaterials, materials_at: text_materials.length, materials_changed: "refuse" as const, materials_cite: true } : {};
   if (body.executor_material !== undefined) {
     const material = body.executor_material as { material_id?: unknown; title?: unknown; text?: unknown; material_notice_offsets?: unknown } | null;
     if (!material || typeof material.material_id !== "string" || typeof material.title !== "string" || typeof material.text !== "string")
       throw new ActionError("actions.input_invalid", "Invalid executor material", { text_key: "common.error.invalid" });
     text_materials.push({ material_id: material.material_id, title: material.title, text: material.text, ...noticeFields(material.material_notice_offsets),
-      delivery: "on-demand", read_by_range: true, total_chars: material.text.length, delivered_chars: 0 });
+      delivery: "on-demand", read_by_range: true, told_once: true, total_chars: material.text.length, delivered_chars: 0 });
   }
   // 「请 AI 重新问」: the closed question and the person's draft, read here, never from the request.
   if (reask) text_materials.push(reask.material);
   // Read as Coding, given to the built-in AI: one the person turned listing off for is not handed the list this way either.
-  const catalog = await agentMayList(codingActions(context, beforeWrite), record.runtime_id)
-    ? await knowledgeCatalogMaterial(context.services?.actions, characterTools, `${record.title}\n${task.text}`, control) : null;
+  const mayList = await agentMayList(codingActions(context, beforeWrite), record.runtime_id);
+  const catalog = mayList === undefined ? unreadCatalog() : mayList ? await knowledgeCatalogMaterial(context.services?.actions, characterTools, `${record.title}\n${task.text}`, control) : null;
   if (catalog) text_materials.push(catalog);
   await beforeWrite(); beforeWrite.assert_current();
   const session = record.runtime_session_id ? { runtime_id: record.runtime_id, session_id: record.runtime_session_id }
@@ -343,7 +344,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     ...(background ? { background_wait_id: background } : {}),
     ...(typeof body.queued_wait_id === "string" ? { queued_wait_id: body.queued_wait_id } : {}),
     // Listed in the project's work by the name the person sees (a new session is named from its first task).
-    session_title: record.title,
+    session_title: record.title, session_item: record.session_id,
     queued, ...(answer ? { resume_answer: answer } : {}),
     // What the space has reaches the round through the platform's gateway; the role and its Character narrow it (decision 118).
     action_gateway: true,
@@ -380,7 +381,8 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
       ...(chosenSkills.length ? { skills: chosenSkills } : {}),
       ...(chosenMcpSources.length ? { mcp_sources: chosenMcpSources } : {}),
       ...(body.auto_skills === false ? { auto_skills: false } : {}),
-      ...(body.handed_over === true ? { handed_over: true, ...(body.asks_person === true ? { asks_person: true } : {}) } : {}),
+      ...(body.caller_tells === undefined ? {} : { caller_tells: body.caller_tells }),
+      ...(body.done_when === undefined ? {} : { done_when: body.done_when }),
       ...savedOrigin, origin_run_id: run.ref.run_id });
     receipted = true;
     return { run, ...(cleared_input_revision===undefined?{}:{cleared_input_revision}) };
@@ -499,19 +501,22 @@ export function codingMemoryLearning(activation: CodingActivation): void {
 // Merged from knowledge-tools.ts
 export type ToolControl = Pick<ActionExecutionContext, "signal" | "beforeEffect">;
 
-/** Whether the round's Agent may list project knowledge now (对外接入). A directory that cannot be read lists nothing, and the round goes on. */
-async function agentMayList(actions: Pick<PluginActionClient, "invoke">, runtimeId: string): Promise<boolean> {
+/** The catalog could not be read: the round goes on without it and is told so, and what an earlier one was given of it stands. */
+const unreadCatalog = () => unreadMaterial(knowledgeCatalogId, english.messages["coding.material.knowledge-catalog"]);
+
+/** Whether the round's Agent may list project knowledge now (对外接入); undefined when that could not be read. */
+async function agentMayList(actions: Pick<PluginActionClient, "invoke">, runtimeId: string): Promise<boolean | undefined> {
   try {
     return (await actions.invoke(agent.listActions, [runtimeId])).some(view => view.capability_id === knowledgeActions.list.capability_id
       && view.provider.provider_id === KNOWLEDGE_PROVIDER_ID && view.availability.available);
-  } catch (error) { rethrowIfCancelledOrDenied(error); return false; }
+  } catch (error) { rethrowIfCancelledOrDenied(error); return undefined; }
 }
 
 /**
  * 「项目资料目录」for a round that may list project knowledge (specs/project-knowledge §6.4, PMAT-36): the whole catalog when it is
  * small, otherwise the pieces related to the round's words, titles and briefs only, so the Agent picks what to pull with its
- * tools. Null when the round's Character names its actions and listing is not one (`character`), the plugin may not list knowledge,
- * there is none, or the listing fails: the round goes on without it.
+ * tools. Null when the round's Character names its actions and listing is not one (`character`), the plugin may not list knowledge or
+ * there is none. When the listing fails the round goes on and is told so (`unreadCatalog`).
  */
 export async function knowledgeCatalogMaterial(actions: Pick<PluginActionClient, "invoke"> | undefined, character: readonly ExactActionReference[] | null | undefined, words: string, control?: ToolControl): Promise<AgentTextMaterial | null> {
   const list = knowledgeActions.list;
@@ -524,9 +529,9 @@ export async function knowledgeCatalogMaterial(actions: Pick<PluginActionClient,
     const pieces = whole ? first.pieces : first.pieces.slice(0, KNOWLEDGE_CATALOG_RELATED);
     if (!pieces.length) return null;
     return planTextMaterial({ material_id: knowledgeCatalogId, title: english.messages["coding.material.knowledge-catalog"],
-      ...codingData("knowledge_catalog", knowledgeCatalogText({ total: first.total, whole, pieces })) });
+      ...codingData("knowledge_catalog", knowledgeCatalogText({ total: first.total, whole, pieces })), quotes: pieces.map(({ subject, revision }) => ({ subject, pin: { mode: "current", read_revision: revision } })) });
   } catch (error) {
     if (control?.signal?.aborted) throw error;
-    return null;
+    return unreadCatalog();
   }
 }

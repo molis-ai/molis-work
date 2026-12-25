@@ -47,6 +47,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { createPrologueMemoryAuthority } from "./prologue-memory-authority.js";
 import { nodeSubagentsPort } from "./prologue-subagent-continuation.js";
 import { withoutQueuedReminders } from "./prologue-execution-reminders.js";
+import { askHandout } from "./prologue-person-asks.js";
 
 /** What every stage of a round is given: the runtime, the Host's ports and the live state, and the shapes the stages hand each other. */
 
@@ -373,11 +374,12 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
   const SETTLED_WAIT_CODES: ReadonlySet<string> = new Set([
     "TASKBOARD_CONFLICT", "TASKBOARD_CONTINUATION_CONFLICT", "TASKBOARD_NOT_FOUND", "TASKBOARD_STALE_GENERATION",
   ]);
-  /** Cancel every active wait across `S1..Sk` synchronously (both board-step and session-scoped waits). */
-  const cancelConversationWaits = async (chain: readonly SessionIndex[]) => {
-    for (const entry of chain) {
-      for (const wait of deps.runtime.waits.list({ session: entry.ref.id, states: ["waiting"] })) {
-        await deps.runtime.waits.cancel(wait.ref.id, "这段对话已结束").catch((error: unknown) => {
+  /** Cancel every active wait across the given sessions synchronously (both board-step and session-scoped waits). */
+  const cancelSessionWaits = async (sessionIds: Iterable<string>) => {
+    const note = tryUiText("workbench.agent-host.board.closed-cancelled") ?? "This conversation ended and unfinished work was cancelled";
+    for (const sessionId of sessionIds) {
+      for (const wait of deps.runtime.waits.list({ session: sessionId, states: ["waiting"] })) {
+        await deps.runtime.waits.cancel(wait.ref.id, note).catch((error: unknown) => {
           const code = (error as { code?: string })?.code ?? "";
           if (SETTLED_WAIT_CODES.has(code) && deps.runtime.waits.get(wait.ref.id)?.state !== "waiting") return;
           throw error;
@@ -385,17 +387,78 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
       }
     }
   };
-  /** The round running in the conversation stops first; only then are its cells and waits cancelled (the board never stops a run). */
+  /** Stop every live or queued descendant subagent belonging to this conversation chain (`C-09`). */
+  const stopConversationSubagents = async (chain: readonly SessionIndex[]) => {
+    const owners = new Set(chain.map(entry => entry.ref.id));
+    const childSessions = new Set<string>();
+    const cancelled = new Set<string>();
+    for (;;) {
+      const all = deps.runtime.subagents.list();
+      let expanded = true;
+      while (expanded) {
+        expanded = false;
+        for (const child of all) {
+          if (owners.has(child.parentSession.id) && !owners.has(child.session.id)) {
+            owners.add(child.session.id);
+            childSessions.add(child.session.id);
+            expanded = true;
+          }
+        }
+      }
+      const active = all.filter(child => owners.has(child.parentSession.id)
+        && !cancelled.has(child.ref.id)
+        && (child.state === "running" || child.queued !== undefined));
+      if (!active.length) break;
+      await cancelSessionWaits(childSessions);
+      const isQueued = (child: typeof active[number]) =>
+        child.queued !== undefined || deps.state.childSlots.get(child.session.id)?.waiting() === true;
+      // Withdraw queued/waiting descendants from admission queues first so releasing an active sibling's slot cannot launch them.
+      for (const child of active) {
+        if (!isQueued(child)) continue;
+        const slot = deps.state.childSlots.get(child.session.id);
+        if (slot) {
+          deps.state.childSlots.delete(child.session.id);
+          slot.release();
+        }
+      }
+      const ordered = [...active].sort((a, b) => Number(isQueued(b)) - Number(isQueued(a)));
+      for (const child of ordered) {
+        cancelled.add(child.ref.id);
+        deps.state.childActionControllers.get(child.session.id)?.abort();
+        try {
+          await deps.runtime.subagents.cancel(child.ref);
+        } catch (error) {
+          const code = (error as { code?: string })?.code;
+          const current = deps.runtime.subagents.get(child.ref);
+          if (code === "SUBAGENT_NOT_RUNNING" && (!current || (current.state !== "running" && current.queued === undefined))) continue;
+          throw error;
+        } finally {
+          const slot = deps.state.childSlots.get(child.session.id);
+          if (slot) {
+            deps.state.childSlots.delete(child.session.id);
+            slot.release();
+          }
+        }
+      }
+    }
+    if (childSessions.size) await cancelSessionWaits(childSessions);
+  };
+  /** The round running in the conversation and any surviving child subagents stop first; only then are its cells and waits cancelled (the board never stops a run). */
   const end = async (ref: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSessionRef) => {
     const { index, session } = await open(ref);
     // A session the conversation went on from holds nothing any more: its board, goal and inputs are the later session's.
     if (index.continued_by) return { cancelled: [] };
     const chain = await conversationChain(index);
+    const chainIds = chain.map(entry => entry.ref.id);
     const ended = await deps.conversationBoards.end(ref.session_id, async () => {
-      const run = deps.state.liveSessions.get(ref.session_id), active = run ? deps.state.activeRuns.get(run) : undefined;
-      if (active?.live()) await active.stop?.();
+      for (const entry of chain) {
+        const run = deps.state.liveSessions.get(entry.ref.id), active = run ? deps.state.activeRuns.get(run) : undefined;
+        if (active?.live()) await active.stop?.();
+      }
+      await cancelSessionWaits(chainIds);
+      await stopConversationSubagents(chain);
     });
-    await cancelConversationWaits(chain);
+    await cancelSessionWaits(chainIds);
     if (session.state === "active") await session.closeObjective();
     return ended;
   };
@@ -483,7 +546,9 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
     create: (input, execution) => deps.effects.start(execution, async () => {
       const session = await deps.runtime.sessions.create();
       try { await deps.index.save({ schema: SESSION_INDEX_SCHEMA, ref: session.ref, title: input.title,
-        owner: { project_id: input.project_id, plugin_id: input.plugin_id, install_id: input.install_id, actor_id: input.actor_id }, attempts: [], ...(deps.network.startsOffline(input.project_id) ? { network_off: true as const } : {}) }); }
+        owner: { project_id: input.project_id, plugin_id: input.plugin_id, install_id: input.install_id, actor_id: input.actor_id }, attempts: [],
+        ...(input.role_id === undefined && input.directory === undefined ? {} : { next: { after: null, ...(input.role_id === undefined ? {} : { role_id: input.role_id }), ...(input.directory === undefined ? {} : { directory: input.directory }) } }),
+        ...(input.done_when === undefined ? {} : { done_when: input.done_when }), ...(deps.network.startsOffline(input.project_id) ? { network_off: true as const } : {}) }); }
       catch (error) {
         try {
           // Only this unpublished Session is eligible: a durable owner index is the Session acceptance point.
@@ -514,6 +579,22 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
         : { state: "run", run: { session_id: sessionId, run_id: found.run.id } };
     },
     queued: id => deps.recovery.queued(id),
+    async listOf(owner) {
+      const { found, damaged } = await deps.index.listOf(owner);
+      return { damaged, sessions: await Promise.all(found.map(async one => {
+        const { id: session_id, changed_at } = one;
+        if ("unreadable" in one) return [{ session_id, changed_at, unreadable: one.unreadable }];
+        const { index } = one;
+        // A sub-task's is its conversation's business, a part handed to a role is on the board it was handed out on, and one that went on in a later session is that one.
+        if (index.parent_run || index.continued_by || index.handed_from && !index.handed_from.taken_as) return [];
+        // One call of the plugin's (`one_call`) is no conversation: what came of it is that call's answer.
+        if (index.attempts.length && index.attempts.every(attempt => attempt.frozen.one_call)) return [];
+        try {
+          const state = (await deps.runtime.sessions.open(index.ref))?.state;
+          return state === "active" || state === "archived" ? [{ session_id, title: index.title, changed_at, ...(state === "archived" ? { archived: true as const } : {}) }] : [];
+        } catch (unreadable) { return [{ session_id, changed_at, unreadable }]; }
+      })).then(rows => rows.flat()) };
+    },
     async readStatus(id) {
       const saved = await deps.recovery.restore(id, true);
       return saved ? { owner: saved.owner, recovery: saved.recovery, latest: saved.runs.at(-1), planned: saved.planned } : undefined;
@@ -549,7 +630,7 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
       const heard = (request: ModelRequestObserved) => listen(request, () => runLineage(runtime, request.runId));
       state.modelRequests.add(heard); return () => { state.modelRequests.delete(heard); };
     },
-    listenStepAsks(listen) { state.stepAsks.add(listen); return () => { state.stepAsks.delete(listen); }; },
+    listenPersonAsks(listen) { state.personAsks.add(listen); return () => { state.personAsks.delete(listen); }; },
     unexecutedApprovalCall(run, waiting) {
       return unexecutedApprovalCallOf(runtime, run, waiting);
     },
@@ -613,7 +694,8 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
       },
       prioritize: prioritize(deps),
     },
-    collaboration: { ...deps.waitsPort.collaboration, serveStarts: starter => deps.starts.serve(starter), ownerRuns: (owner, session) => deps.starts.ownerRuns(owner, session), revise: deps.changeBoard, boards: deps.workGraphs.port },
+    collaboration: { ...deps.waitsPort.collaboration, serveStarts: starter => deps.starts.serve(starter), ownerRuns: (owner, session) => deps.starts.ownerRuns(owner, session), revise: deps.changeBoard, boards: deps.workGraphs.port,
+      ...(deps.options.reviewQueue ? { askHandout: askHandout(deps.index, deps.state, deps.options.reviewQueue) } : {}) },
     // A supplement that is to wait for the next round, or whose round has ended: the session keeps it, under its key, and gives it back while it still waits.
     queue: {
       add: async (sessionId, input) => (await openSessionOf(deps, sessionId)).queueInput(input),

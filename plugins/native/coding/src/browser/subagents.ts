@@ -40,6 +40,7 @@ export interface Child {
   readonly child_run?: AgentSubagentView["child_run"];
   readonly retry_of?: string;
   readonly budget?: AgentSubagentBudgetView;
+  readonly works_in?: AgentSubagentView["works_in"];
   readonly verdict?: { readonly status: string; readonly notes?: string; readonly revision?: number };
 }
 
@@ -49,6 +50,8 @@ export interface SubagentGroup { readonly run_id: string; readonly error?: strin
 export interface SubagentPorts extends PagePorts {
   readonly roleName: (id: string) => string;
   readonly openConversation: (session: string, run: string, child: string) => Promise<void>;
+  /** Opens the conversation of a part another plugin does, on that plugin's own page. */
+  readonly openThere: (works: NonNullable<Child["works_in"]>, title: string) => void;
   readonly openIntegration: (id: string, runId: string, child: Child) => Promise<void> | void;
   readonly usageSummary: (usage: ChildUsage) => string;
   /** A failed subtask in plain words, from its structured facts (the timeline's reading); its `error` is for developers. */
@@ -79,7 +82,7 @@ const draftKey = (id: string) => "coding-subagent-feedback:" + location.pathname
 const edits = (child: Child) => [...new Set((child.activity || []).filter(item => item.activity_kind === "file-change" && item.state === "completed" && item.target).map(item => item.target as string))];
 
 /** Subtasks of one role look alike; the directory each worked in tells them apart. */
-const heading = (panel: Panel, child: Child) => (panel.ports.roleName(child.role_id) || child.role_name) + (child.workspace_path ? text("common.punctuation.in-parens", { value: child.workspace_path.split("/").pop() ?? "" }) : "");
+const heading = (panel: Panel, child: Child) => (!child.works_in && panel.ports.roleName(child.role_id) || child.role_name) + (child.workspace_path ? text("common.punctuation.in-parens", { value: child.workspace_path.split("/").pop() ?? "" }) : "");
 
 const failureLine = (panel: Panel, child: Child) => {
   const explained = child.state !== "completed" && child.state !== "running" ? panel.ports.explainFailure(child) : null;
@@ -281,7 +284,8 @@ function childRow(panel: Panel, id: string, group: SubagentGroup, child: Child, 
   const conversation = button(panel, text("coding.subtask.open-result"), () => panel.ports.openConversation(id, group.run_id, child.subagent_id).catch(error => panel.ports.status({ error })));
   conversation.classList.add("mw-btn--ghost"); conversation.dataset.codingChildConversation = child.subagent_id;
   conversation.id = "coding-child-result-" + encodeURIComponent(JSON.stringify([id, group.run_id, child.subagent_id]));
-  row.append(summary, conversation, assignment(panel, child, opened));
+  const { works_in: there } = child;
+  row.append(summary, conversation, ...(there ? [button(panel, text("coding.sub.open-there", { plugin: there.title }), () => panel.ports.openThere(there, heading(panel, child)))] : []), assignment(panel, child, opened));
   if (child.state !== "running") row.append(compareToggle(panel, child));
   outcome(panel, row, child);
   offers(panel, row, id, group, child);
@@ -333,8 +337,8 @@ export function subagentGroups(ports: SubagentPorts): SubagentGroups {
 /** What each role is called where the page names a round's or a subtask's role. */
 export function roleNames(): Record<string, string> {
   return {
-    planner: text("coding.role.planner"), reader: text("coding.role.reader"), reviewer: text("coding.role.reviewer"), coordinator: text("coding.role.coordinator"), writers: text("coding.role.writers"),
-    builder: text("coding.role.builder"), writer: text("coding.role.writer"), "coding-reader": text("coding.role.coding-reader"), "coding-reviewer": text("coding.role.coding-reviewer"),
+    planner: text("coding.role.planner"), reader: text("coding.role.reader"), reviewer: text("coding.role.reviewer"), writers: text("coding.role.writers"),
+    builder: text("coding.role.builder"), writer: text("coding.role.writer"), "coding-reviewer": text("coding.role.coding-reviewer"),
     "coding-builder": text("coding.role.coding-builder"),
   };
 }
@@ -438,7 +442,7 @@ export function subtaskRecord(host: CodingHost, lifetime: Lifetime, content: HTM
   const handle = createSubtaskConversation(content, { get labels() { return labels(); }, source, mountDetail: (element, view, detail, submit) => {
     if (!detail.id.startsWith("approvals:")) return questions.mount(element, view, detail, submit);
     const run = JSON.parse(view.binding) as { run_id: string }, controller = new AbortController();
-    void Promise.resolve(host.showReviews?.(element, [{ run_id: run.run_id }], null, null, undefined, { lifetime, signal: controller.signal })).catch(() => {
+    void Promise.resolve(host.showReviews?.(element, [{ run_id: run.run_id }], null, null, { limit: 0 }, { lifetime, signal: controller.signal })).catch(() => {
       if (!controller.signal.aborted) element.textContent = subtaskSay("read-failed");
     });
     return { destroy: () => controller.abort() };

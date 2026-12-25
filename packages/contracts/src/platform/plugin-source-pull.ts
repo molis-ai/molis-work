@@ -148,6 +148,19 @@ export interface AccountPull {
   readonly settings?: Readonly<Record<string, string>>;
 }
 
+/** One file of an account source's item, saved into the plugin's own declared files (`owner_files`). The account is the one bound to the record. */
+export interface SourceAttachmentSave {
+  readonly slot_id: string;
+  readonly integration_id: string;
+  readonly record_key: string;
+  /** The item's `externalId` and the file's `attachment_id`, as the pull gave them. */
+  readonly item_id: string;
+  readonly attachment_id: string;
+  /** Where it goes: a path under the Manifest's `owner_files`, chosen by the plugin and never taken from the file's name. */
+  readonly file: string;
+  readonly settings?: Readonly<Record<string, string>>;
+}
+
 /** What the platform's connector returned for one pull: the provider's raw events and next cursor, or its failure. No connection is named. */
 export interface ConnectorPullReceipt {
   readonly receipt_id: string;
@@ -199,6 +212,12 @@ export interface PluginConnectorSourceClient {
   open(slot_id: string, integration_id: string): Promise<{ readonly adapter: RawEventAdapter["adapter"] }>;
   /** Concurrent actions and jobs only, never read-only. The binding is read when the pull starts and again when it ends; a change refuses it. */
   pull(request: ConnectorPullRequest, options?: Partial<SourcePullOptions>): Promise<ConnectorPullReceipt>;
+  /**
+   * Downloads one file of an item into the plugin's own files, for a plugin that declares `owner_files`; the call needs their write permission
+   * as well. The Host streams it to disk, so its size costs disk and not memory and has no limit of its own; the plugin never holds the bytes.
+   * The file appears whole or not at all: a download that ends early leaves the earlier file, or none. Refused `not_found` when it is gone.
+   */
+  saveAttachment?(request: SourceAttachmentSave, options?: { readonly signal?: AbortSignal }): Promise<{ readonly byte_length: number }>;
   /** The integration's adapter on one raw event. Pure: it reads no account. */
   adapt(request: { readonly slot_id: string; readonly integration_id: string; readonly record_key: string; readonly event: ConnectorRawEvent }): Promise<ConnectorSignalDraft>;
   /**

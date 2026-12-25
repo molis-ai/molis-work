@@ -1,15 +1,13 @@
 import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import type { AgentDelegatedWork, AgentRunRef, AgentSessionView, AgentStartExecution, AgentSubagentCommand, AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AgentAnswerControl, AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { type AgentAnswerControl, type AgentPendingQuestion, askedForFacts } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentHost, AgentStartAuthority } from "./index.js";
 import { sessionSubagentExecution } from "./run-start.js";
 import { agentErrors } from "./errors.js";
 
 export function factualQuestion(question: AgentPendingQuestion, session: string) {
-  return question.answerable && question.information?.parent_session === session
-    && (question.kind === "text" || question.questions?.every(field => ["text", "number", "date", "datetime"].includes(field.type)
-      || (field.type === "choice" && !field.multiple && field.options.length > 0)));
+  return question.answerable && question.information?.parent_session === session && askedForFacts(question);
 }
 
 /** Describe the question as frozen by the child, including whether verbatim free text is allowed. */
@@ -89,6 +87,8 @@ export async function deliverSubagentAnswer(child: AgentRunRef, answer: Omit<Age
 const stale = () => agentErrors.collaboration_unknown("Original subtask question is unavailable", { key: "workbench.prologue.error.subtask-changed" });
 const unsupported = () => agentErrors.answer_invalid("A fact must come from the original instruction or this assignment", { key: "common.error.invalid" }, { reason: "delegateFacts" });
 
+export type ChildInformation = NonNullable<Awaited<ReturnType<typeof childInformation>>>;
+
 /** Fixed-tool sessions can answer just the live information requests in their own background wake.
  * Only expose question data to the model. The Host keeps the receipts and verifies each proposed quote. */
 export async function childInformation(host: AgentHost, authority: AgentStartAuthority, session: AgentSessionView,
@@ -123,7 +123,7 @@ export async function childInformation(host: AgentHost, authority: AgentStartAut
     const proof = await execution.childSlot?.(child.session_id);
     if (!proof || proof.reservation !== await port.admission!(parent, child)) throw stale();
     const check = () => {
-      signal.throwIfAborted();
+      signal?.throwIfAborted();
       proof.assertCurrent();
       execution.assertBeforeDispatch?.();
     };

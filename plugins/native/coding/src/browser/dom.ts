@@ -62,15 +62,10 @@ export interface PagePorts {
   readonly refresh: () => Promise<unknown>;
 }
 
-/** The shared receipt of the workbench (`host.receipts`): a link from a step or a bubble to the receipt Coding's conversation drew. */
-export interface ReceiptLinks {
-  link(container: Element, inputId: string, afterOpen?: () => void, kind?: "about" | "origin"): Node | null;
-}
-
 /** Draws the Host's review cards for the runs it is given in a container (`host.showReviews`). */
 export type ShowReviews = (
   container: Element, refs: readonly { readonly run_id: string }[], sessionId?: string | null, workspaceId?: string | null,
-  scope?: { readonly runSession: string; readonly limit: number }, view?: { readonly lifetime: Lifetime; readonly signal?: AbortSignal },
+  scope?: { readonly runSession?: string; readonly limit: number }, view?: { readonly lifetime: Lifetime; readonly signal?: AbortSignal },
 ) => unknown;
 
 /** A model-facing explanation of a failure: what it was, and what to do. */
@@ -82,7 +77,7 @@ export interface FailureExplanation { readonly title: string; readonly hint: str
 /** Who the Host says made a report: a kind the page words itself, the Host's own label, and a subtask's title. */
 export type StepReportAuthor = AgentStepReportAuthor;
 
-export interface StepReport { readonly by?: StepReportAuthor; readonly note: string; readonly at_ms?: number; readonly inputs?: readonly { readonly input_id: string }[] }
+export interface StepReport { readonly by?: StepReportAuthor; readonly note: string; readonly at_ms?: number }
 
 export type BoardProgressSummary = AgentStepProgressSummary;
 
@@ -102,8 +97,6 @@ export interface StepNode {
   readonly unknown_outcome?: boolean;
   readonly owner?: AgentStepBoard["nodes"][number]["owner"];
   readonly depends_on?: readonly string[];
-  /** The supplements that asked for the step. */
-  readonly origins?: readonly { readonly input_id: string }[];
   readonly reports: readonly StepReport[];
 }
 

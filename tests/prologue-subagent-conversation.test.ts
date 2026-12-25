@@ -348,10 +348,10 @@ test("subtask original requests deliver once, continue the same child and surviv
   });
   try {
     const manifest = structuredClone(codingAgentManifest);
-    manifest.subagents!.roles = manifest.subagents!.roles.filter(one => one.role_id === "coding-reader");
+    manifest.subagents!.roles = manifest.subagents!.roles.filter(one => one.role_id === "coding-reviewer");
     const directory = { canonical_path: f.root, realpath_verified: true };
     const session = await f.adapter.createSession({ ...owner, title: "SAI parent" });
-    const parent = await f.host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Dispatch one child." }, { manifest, prompts: codingPrompts, authorizedDirectories: [f.root] });
+    const parent = await f.host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Dispatch one child." }, { manifest, prompts: codingPrompts, authorizedDirectories: [f.root] });
     await f.until(() => childCalls === 1);
     const [child] = await f.adapter.subagents!.list(parent.ref); assert.ok(child?.child_run);
     const port = () => f.adapter.subagents!;
@@ -498,7 +498,7 @@ test("subtask original requests deliver once, continue the same child and surviv
     assert.equal(ambiguous.messages.filter(one => one.run.run_id === run.id && one.notice === "task-unavailable").length, 2);
     assert.ok(ambiguous.messages.every(one => one.text !== nextText && one.text !== "HOOK_EXTRA_CALLER"), "ambiguous callers cannot manufacture a task description or personal text");
     assert.equal(f.requests.length, before);
-    const followup = await f.host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "PARENT_READ_RESULTS_59" }, { manifest, prompts: codingPrompts, authorizedDirectories: [f.root] });
+    const followup = await f.host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "PARENT_READ_RESULTS_59" }, { manifest, prompts: codingPrompts, authorizedDirectories: [f.root] });
     await f.until(async () => (await f.adapter.read(followup.ref)).phase === "completed");
     const currentParent = await f.adapter.read(followup.ref);
     assert.equal(currentParent.turns.filter(turn => turn.text === "PARENT_READ_RESULTS_59").length, 1);
@@ -652,17 +652,18 @@ for (const scenario of ["live", "shared", "worktree"] as const) test(`child orig
     const childPath = separate ? worktree : output;
     allowed = new Set([output, childPath]);
     await Promise.all([writeFile(join(output, "placement.txt"), "MOLIS_ORIGINAL_OUTPUT"), writeFile(join(worktree, "placement.txt"), "MOLIS_ORIGINAL_CHILD_TREE")]);
-    const manifest = structuredClone(codingAgentManifest); manifest.subagents!.roles = manifest.subagents!.roles.filter(one => one.role_id === "coding-reader");
+    const manifest = structuredClone(codingAgentManifest); manifest.subagents!.roles = manifest.subagents!.roles.filter(one => one.role_id === "coding-reviewer");
     if (separate) {
-      const coordinator = manifest.roles.find(role => role.role_id === "coordinator")!;
-      coordinator.subagent_workspaces = "required";
-      coordinator.execution = "read-only";
-      coordinator.host_tools = ["read-file", "dispatch-subagent", "await-subagents", "ask-user"];
+      const parent = manifest.roles.find(role => role.role_id === "builder")!;
+      parent.subagent_workspaces = "required";
+      parent.execution = "read-only";
+      parent.host_tools = ["read-file", "dispatch-subagent", "await-subagents", "ask-user"];
+      Object.assign(manifest.subagents!.roles[0]!, { execution: "read-only", host_tools: ["ask-user", "read-file", "list", "search"] });
     }
     const directory = { canonical_path: output, realpath_verified: true };
     const tree = { worktree_id: "original-tree", directory: { canonical_path: worktree, realpath_verified: true } };
     const session = await f.adapter.createSession({ ...owner, title: "Original question parent" });
-    const parent = await f.host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Dispatch the question child.", ...(separate ? { subagent_workspaces: [tree] } : {}) },
+    const parent = await f.host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Dispatch the question child.", ...(separate ? { subagent_workspaces: [tree] } : {}) },
       { manifest, prompts: codingPrompts, authorizedDirectories: [output], ...(separate ? { worktrees: async () => [{ worktree_id: tree.worktree_id, canonical_path: worktree }] } : {}) });
     const port = () => f.adapter.subagents!;
     await f.until(() => childCalls === 1);
@@ -766,6 +767,7 @@ for (const scenario of ["live", "shared", "worktree"] as const) test(`child orig
     assert.equal(finished.questions.length, 0);
     assert.ok(finished.messages.some(turn => turn.kind === "assistant" && turn.text === "The child recorded 45 minutes."));
     assert.ok(!finished.messages.some(turn => turn.text.includes("This answers the question you asked")), "recovery protocol text is not a person's chat turn");
+    assert.deepEqual(finished.messages.filter(turn => turn.steer?.key?.startsWith("answer.")).map(turn => [turn.kind, turn.text]), parked ? [["user", "45"]] : [], "what the person answered is");
     await f.reopen();
     assert.deepEqual(await port().checkRequest!(parent.ref, child.subagent_id, answer.request_id, owner.actor_id), accepted);
     if (resumed?.state === "applied") {
@@ -809,10 +811,10 @@ test("stopping or failing to read one SDK child leaves its sibling able to recei
     return reply(undefined,"Parent finished its original turn.");
   });
   try{
-    const manifest=structuredClone(codingAgentManifest);manifest.subagents!.roles=manifest.subagents!.roles.filter(one=>one.role_id==="coding-reader");
+    const manifest=structuredClone(codingAgentManifest);manifest.subagents!.roles=manifest.subagents!.roles.filter(one=>one.role_id === "coding-reviewer");
     const directory={canonical_path:f.root,realpath_verified:true};
     const session=await f.adapter.createSession({...owner,title:"Independent siblings"});
-    const parent=await f.host.start("prologue",{...owner,session,directory,role_id:"coordinator",task:"Dispatch A and B."},{manifest,prompts:codingPrompts,authorizedDirectories:[f.root]});
+    const parent=await f.host.start("prologue",{...owner,session,directory,role_id: "builder",task:"Dispatch A and B."},{manifest,prompts:codingPrompts,authorizedDirectories:[f.root]});
     await f.until(()=>aCalls===1&&bCalls===1);
     const children=await f.adapter.subagents!.list(parent.ref);assert.equal(children.length,2);
     const a=children.find(one=>one.task.startsWith("SAI_SIBLING_A"))!,b=children.find(one=>one.task.startsWith("SAI_SIBLING_B"))!;

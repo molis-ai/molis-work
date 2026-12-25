@@ -1,10 +1,71 @@
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { sessionSubagentExecution, type AgentHost, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
+import { endHandedOut, PluginDispatches, sessionSubagentExecution, type AgentHost, type AgentStartAuthority, type DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
+import type { AgentSessionOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import type { SharedAssistantStore } from "./assistant/assistant-store.js";
+import { onwardHanded } from "./assistant/executor-handed.js";
+import { ownAsksOver, tellPart } from "./notifications/parts.js";
+import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
+import { onPluginChanged } from "./partition-plugin-scope.js";
+import { pluginPagesFor } from "./plugin-page-authority.js";
 import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 
 const recovery = repeatingFailure("agent-host", "plugin_subagent_recovery_failed");
+
+const dispatching = repeatingFailure("agent-host", "plugin_dispatch_failed");
+
+/** The plugin's own pages in the project read its conversations again: something of them changed that no page of its did. */
+export const conversationsChanged = (homeDirectory: string, { plugin_id, project_id }: { readonly plugin_id: string; readonly project_id: string }): void =>
+  pluginPagesFor(homeDirectory).events.invalidate({ plugin_uuid: plugin_id, provider_id: plugin_id, partition_id: project_id, current: () => true }, { topics: ["self"] });
+
+/** What the Agent of a running installation hands to roles in this project, on the Home's one budget of what runs at once (dispatch/plugin-scene.ts). `takers`: the other plugins there that take work. */
+export function bindPluginDispatches(caller: HostPluginCaller, project_id: string, homeDirectory: string, host: AgentHost, store: SharedAssistantStore, assertMayStart: () => void, authorize: () => Promise<AgentStartAuthority>, takers?: DispatchTakers): void {
+  const owner = { project_id, plugin_id: caller.plugin_id, install_id: caller.install_id, actor_id: caller.actor_id }, home = store();
+  if (host.dispatches(owner) || caller.signal?.aborted) return;
+  host.bindDispatches(owner, new PluginDispatches(host, { owner, slots: home.dispatchSlots(LOCAL_PERSON_ACTOR_ID), failures: dispatching, assertActive: () => caller.assertActive(), assertMayStart, authorize, ...(takers ? { takers } : {}),
+    tell: (of, part, news, since) => tellPart(homeDirectory, owner, of, part, news, since),
+    ...(caller.declaration.manifest.agent?.conversation?.takes_work ? { answered: { changed: () => conversationsChanged(homeDirectory, owner) } } : {}),
+    onward: (round, start) => onwardHanded(homeDirectory, host.adapter("prologue"), project_id, caller.plugin_id, round, start),
+    limits: () => { const { materialsPerSend, followUps } = home.preferences.budgets(LOCAL_PERSON_ACTOR_ID); return { materials: materialsPerSend, followUps }; } }, caller.signal), caller.signal);
+}
+
+/**
+ * What a plugin handed to others ends where the record says it is off, whatever turned it off and whether or not it ran then (C-09): looked at as the Host
+ * starts and each time a plugin of this Home changed. One of them holds up none of the others. The Assistant is part of the platform and never off.
+ */
+export function endPartsOfTurnedOff(home: string, host: AgentHost, takers: DispatchTakers, ended: AbortSignal): void {
+  const adapter = host.adapter("prologue"), boards = adapter.collaboration?.boards;
+  if (!boards) return;
+  /** Each plugin that is off is looked at by itself, one look at a time: whether it is to be looked at once more after that. */
+  const looked = new Map<string, boolean>();
+  const lookAt = async (owner: AgentSessionOwner, off: () => boolean): Promise<void> => {
+    const key = JSON.stringify([owner.project_id, owner.plugin_id, owner.install_id, owner.actor_id]), looking = looked.has(key);
+    looked.set(key, looking);
+    if (looking) return;
+    try {
+      do {
+        looked.set(key, false);
+        await endHandedOut(adapter, owner, { takers, over: (of, part) => tellPart(home, owner, of, part, null), failed: (part, error) => dispatching.failed(part, error) });
+      } while (looked.get(key) && !ended.aborted && off());
+    } finally { looked.delete(key); }
+  };
+  const look = async (): Promise<void> => {
+    try {
+      const plugins = existingPartitionPluginHost(home), isOff = (plugin_id: string, project_id: string) => plugin_id !== ASSISTANT_PLUGIN_ID && !plugins!.isOn(plugin_id, project_id);
+      if (plugins) ownAsksOver(home, isOff);
+      if (plugins) await Promise.all((await boards.handouts.givers()).map(async owner => {
+        const off = () => isOff(owner.plugin_id, owner.project_id);
+        if (!ended.aborted && off()) await lookAt(owner, off);
+      }));
+      dispatching.worked("turned-off");
+    } catch (error) { if (!ended.aborted) dispatching.failed("turned-off", error); }
+  };
+  const changed = resolveHomeDirectory(home), off = onPluginChanged(which => { if (which === undefined || which === changed) setImmediate(() => { void look(); }); });
+  ended.addEventListener("abort", off, { once: true });
+  void look();
+}
 
 /** A successfully started installation may reclaim only its own unopened SDK children.
  * Neither a page read nor an activation starts the model runtime. Reopen authority at admission. */
@@ -19,7 +80,7 @@ export function recoverPluginSubagents(caller: HostPluginCaller, host: AgentHost
     if (!port?.queuedParents || !port.queueCandidates || !port.resumeQueued || !port.assertCurrent) return;
     const parents = await port.queuedParents({ project_id, plugin_id, install_id, actor_id });
     if (!parents.size || signal?.aborted) return;
-    const capacity = store().delegationCapacity(LOCAL_PERSON_ACTOR_ID);
+    const capacity = store().dispatchSlots(LOCAL_PERSON_ACTOR_ID);
     const candidates = [...port.queueCandidates(parents)].sort((a, b) => a.accepted_at - b.accepted_at);
     for (const item of candidates) {
       const { parent_run, child_run, reservation, subagent_id } = item;
@@ -46,10 +107,12 @@ export function recoverPluginSubagents(caller: HostPluginCaller, host: AgentHost
         // Verify the sealed attempt here. The SDK conditionally replaces it under its board lock.
         // The following fences must keep checking the installation, permission and slot through that replacement.
         port.assertCurrent!(parent_run, subagent_id, child_run);
-        await port.resumeQueued!(parent_run, subagent_id, child_run, { actor_id, execution: {
+        // One that works for what another plugin handed over begins only while that may still go on (S-executor-handed).
+        const begun = await host.dispatches(owner)?.onward(parent_run, async () => { await port.resumeQueued!(parent_run, subagent_id, child_run, { actor_id, execution: {
           ...execution, childSlot: async () => slot,
-          assertBeforeStart: () => { execution.assertBeforeStart?.(); check(); fence(); },
-        } });
+          assertBeforeStart: () => { execution.assertBeforeStart?.(); authority.assertMayStart?.(); check(); fence(); },
+        } }); return true; });
+        if (!begun) throw new Error("The work this sub-task is for was stopped or taken back");
         recovery.worked(key);
       };
       // A stopped sealed attempt has no live Run to release its place. Never remove a retry of the same session.

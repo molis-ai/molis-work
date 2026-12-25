@@ -73,6 +73,9 @@ async function discoverForModel(views: readonly ActionView[]) {
       if (view.availability.available) {
         assert.equal(row.description, view.action.description);
         assert.ok(row.input_schema, id);
+        // 118-4: what the entry's owner wants settled first reaches the model by field, never in the words written for a person's page.
+        const { intake, input_schema } = view.action, needs = intake && "needs" in intake ? intake.needs : undefined;
+        assert.deepEqual(row.needs, needs?.map(need => ({ field: need.field, required: Array.isArray(input_schema.required) && input_schema.required.includes(need.field), ...(need.item_kind ? { item_kind: need.item_kind } : {}) })), id);
       } else {
         assert.equal(row.available, false);
         assert.equal(row.reason, view.availability.code, id);

@@ -99,7 +99,8 @@ export async function reaskMaterial(drafts: Readonly<Record<string, unknown>>, r
   if (question.answerable !== false) throw codingReaskErrors.reask_question_open("Question still accepts answers", { key: "coding.error.question-open" });
   const reference = { run_id: runId, pending_id: pendingId, pending_revision: question.pending_revision ?? null };
   const { title, text } = questionDraftMaterial(question, drafts[JSON.stringify([runId, pendingId, question.pending_revision])]);
-  return { reference, material: planTextMaterial({ material_id: `reask-${pendingId}`, title, text }) };
+  // The answers in it were never sent, so they are this round's alone.
+  return { reference, material: planTextMaterial({ material_id: `reask-${pendingId}`, title, text, this_round_only: true }) };
 }
 
 // Merged from continuation.ts
@@ -113,8 +114,8 @@ export async function reaskMaterial(drafts: Readonly<Record<string, unknown>>, r
 /** The intent a role was started with; parallel rounds carry assignments a continuation cannot re-derive. */
 const INTENT_BY_ROLE: Record<string, string> = {
   builder: "execute", writer: "edit", reader: "discuss", planner: "plan", reviewer: "review",
-  // A coordinator or parallel round goes on with its own subtasks; the Host's record lists the finished ones so they are not sent again.
-  coordinator: "collaborate", writers: "parallel",
+  // A parallel round goes on with its own subtasks; the Host's record lists the finished ones so they are not sent again.
+  writers: "parallel",
 };
 
 interface ContinuationInput {

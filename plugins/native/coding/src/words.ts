@@ -4,7 +4,7 @@ import type { CodingSessionState } from "./projection.js";
 import { STOPPED_ROUND_MATERIAL_PREFIX, type AgentFrozenSkill, type AgentRunUsage, type AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { fencedMaterialText, type MaterialNotices, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { MaterialNotices, MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/services/models";
 
 export const codingErrors = defineErrorCodes("coding", { invalid: "invalid", cooperation_ended: "invalid" });
@@ -140,7 +140,6 @@ export function codingComposerLabels(readText: (key: string) => string, mac: boo
 const INTENT_WORDS: Record<string, string> = {
   discuss: "coding.intent.discuss",
   plan: "coding.intent.plan",
-  collaborate: "coding.intent.collaborate",
   parallel: "coding.intent.parallel",
   edit: "coding.intent.edit",
   execute: "coding.intent.execute",
@@ -174,8 +173,8 @@ const directoryWord = (material_id: string): string | undefined => {
   const id = material_id.replace(/\.\d+$/u, "");
   return Object.hasOwn(ROUND_DIRECTORY_WORDS, id) ? ROUND_DIRECTORY_WORDS[id] : undefined;
 };
-/** A directory every round is given, not a material of this one: the materials card leaves it out. */
-export const isRoundDirectory = (item: { material_id: string }): boolean => directoryWord(item.material_id) !== undefined;
+/** A directory every round is given, or the word that one could not be read, not a material of this one: the materials card leaves it out. */
+export const isRoundDirectory = (item: { material_id: string }): boolean => directoryWord(item.material_id) !== undefined || item.material_id.endsWith(":unread");
 
 /** Restore the current display language from the resource identity. */
 export function materialLabel(item: { material_id: string; title?: string }): string | undefined {
@@ -260,12 +259,6 @@ export function codingUsageSummary(usage: AgentRunUsage, readText: (text: string
   if (usage.compaction) rows.push(readText("coding.usage-line.compaction", { count: usage.compaction.recorded_calls })
     + (usage.compaction.incomplete ? readText("coding.usage-line.compaction-incomplete") : ""));
   return rows.join("\n");
-}
-
-// Merged from model-data.ts
-/** The Host supplies the role and resolves any instruction. This envelope carries only the source and its data. */
-export function codingData(source: string, data: unknown): MaterialText {
-  return fencedMaterialText({ source, data });
 }
 
 /** Only pass the coordinates, never other fields from a saved round or an incoming action. The Host checks the actual text. */

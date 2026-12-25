@@ -309,6 +309,16 @@ test("124-8 an entry that waits for an object falls due a while after its last c
   assert.deepEqual([second!.change!.works, second!.change!.others], [["run-2"], false], "a Host that was off for two days still hands it over");
   registry.settle(second!);
   assert.deepEqual([due(), registry.expired().items], [[], []]);
+  // Somebody else's change that its own work set off is told as that, and not as anyone's of their own accord; what is behind it all goes on with the wake.
+  const own = { plugin_uuid: OWNER.plugin_id, work: "run-2" }, other = { plugin_uuid: "other", work: "x" }, handed = () => { const [entry] = registry.dueNow({}, new Date(Date.parse(due()[0]!))).due, { works, led, others, behind } = entry!.change!; registry.settle(entry!); return { works, led, others, behind }; };
+  registry.changed("p1", form, [{ ...own, led: true }, other]);
+  assert.deepEqual(handed(), { works: [], led: ["run-2"], others: false, behind: [own, other] });
+  registry.changed("p1", form, [{ ...own, led: true }]); registry.changed("p1", form, [other, own]);
+  assert.deepEqual(handed(), { works: ["run-2"], led: ["run-2"], others: false, behind: [own, other] });
+  registry.changed("p1", form, [{ ...own, led: true }, other]); registry.changed("p1", form, [other]);
+  assert.deepEqual(handed(), { works: [], led: ["run-2"], others: true, behind: [own, other] });
+  registry.changed("p1", form, [other]); registry.changed("p1", form);
+  assert.deepEqual(handed(), { works: [], led: [], others: true, behind: [] }, "it would have been handed over for the one nobody's work is behind");
   // Deleted, and taken back out of the trash in time: only the last word on it counts.
   registry.changed("p1", form); registry.changed("p1", form, [], { gone: true });
   c.set("2026-12-22T08:10:00.000Z");

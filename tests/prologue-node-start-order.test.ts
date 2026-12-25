@@ -31,6 +31,9 @@ const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json"
 const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
 const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
 
+/** What a round's lifecycle reads of how it was started. */
+const ROUND = { provenance: { frozen: { execution: "operate" } }, character: { tools: [] } };
+
 test("child setup publishes each role once and restores its instructions after the resource is revoked", async t => {
   const storageRoot = await mkdtemp(join(tmpdir(), "molis-child-publication-"));
   const runtime = await createRuntime({ app: { appId: "io.molis.child", appVersion: "1.0.0" }, host: createNodeHost({ storageRoot }), preset: "local-agent" });
@@ -67,7 +70,7 @@ test("W4-06-01: refusing overlapping child directories leaves no durable plan or
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => { credentialExchanges++; return "test-only"; } });
   try {
     const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
-    const manifest = structuredClone(codingAgentManifest), role = manifest.roles.find(role => role.role_id === "coordinator")!;
+    const manifest = structuredClone(codingAgentManifest), role = manifest.roles.find(role => role.role_id === "builder")!;
     role.subagent_workspaces = "required"; role.execution = "read-only";
     role.host_tools = ["read-file", "dispatch-subagent", "await-subagents", "board-read", "board-open", "board-report"];
     const writer = codingPrompts.find(prompt => prompt.prompt_id === "coding-writer");
@@ -76,7 +79,7 @@ test("W4-06-01: refusing overlapping child directories leaves no durable plan or
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: parent, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, title: "Refused plan" });
     const plan = { source: { version_uuid: randomUUID() }, title: "Confirmed plan", steps: [{ id: "step-1", title: "Inspect", acceptance: "Report the evidence" }] };
-    await assert.rejects(host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Follow the confirmed plan.",
+    await assert.rejects(host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Follow the confirmed plan.",
       execution_plan: plan, text_materials: [{ material_id: "plan", title: plan.title, source_version_uuid: plan.source.version_uuid, text: JSON.stringify(plan) }],
       subagent_workspaces: [{ worktree_id: "outer", directory: { canonical_path: root, realpath_verified: true } }] },
     { manifest, prompts: codingPrompts, authorizedDirectories: [parent], worktrees: async () => [{ worktree_id: "outer", canonical_path: root }] }), { code: "agent.directory_unauthorized", text_key: "workbench.agent-host.error.folders-overlap" });
@@ -123,7 +126,7 @@ test("RT-1/2 C-09 the Node adapter releases each round once, including a termina
     state.heldSteps.add("round");
     watchReplyIds(state, run);
     // A caller withdrawn by the time its round ends: the round's own releases still happen, its letters are left as they were.
-    const input = { session_id: "holder", ...(registration === "withdrawn" ? { assertBeforeDispatch() { throw new Error("授权已撤回"); } } : {}) };
+    const input = { session_id: "holder", ...ROUND, ...(registration === "withdrawn" ? { assertBeforeDispatch() { throw new Error("授权已撤回"); } } : {}) };
     // Stopping and aborting are linked as in the adapter: once the round is aborted (a cancel or a trip), it is stopping.
     let aborted = false;
     const at = { session, started: { run, control: { state: "running" } }, actionController, attemptIndex: 0, stepBoard: { ref: { id: "board" } },
@@ -225,7 +228,7 @@ test("C-09 through the round's own start (`attachStartedRound`), a scope carryin
   const project = heldProject();
   const deps = { state: createRoundState(), index: { update: async () => {} }, conversationBoards: project.boards };
   let current = true, checks = 0;
-  const input = { session_id: "b", task: "把周报发给全组", assertBeforeDispatch() { checks += 1; if (!current) throw new Error("授权已撤回"); } };
+  const input = { session_id: "b", task: "把周报发给全组", ...ROUND, assertBeforeDispatch() { checks += 1; if (!current) throw new Error("授权已撤回"); } };
   const started = { run: { ref: { kind: "run", id: "run-b", revision: 1 }, state: "running" }, control: { stop() {}, steer: async () => {} }, policy: undefined };
   const at = { started, session: { ref: { kind: "session", id: "b", revision: 1 } }, root: undefined, attemptIndex: 0, actionController: new AbortController(),
     surface: { noteRun() {} }, hasActions: false, projectDirectory: "/w", plan: undefined, stepBoard: undefined, stopping: () => false,

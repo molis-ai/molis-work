@@ -130,7 +130,10 @@ function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, stat
       const owner = boards.owner(boardId);
       return owner?.kind === "project" ? boards.project.title(owner.project, sessionId) : undefined;
     },
-    lastStarted: async sessionId => lastStarted((await index.read(sessionId))?.attempts ?? []),
+    lastStarted: async (sessionId, upTo) => lastStarted((await index.read(sessionId))?.attempts ?? [], upTo),
+    async givenUp(sessionId, at) {
+      if (await index.read(sessionId)) await index.update(sessionId, saved => { const last = saved.attempts.filter(attempt => attempt.run_id && !attempt.refused).at(-1); if (last) last.given_up = at; });
+    },
   }, starts);
   starts.reads(waitsPort.due, waitsPort.kinds);
   const recordFact = (run: { readonly session_id: string; readonly run_id: string }, entry: () => { stepId: string; fact: StepFact }) => index.update(run.session_id, saved => {
@@ -360,7 +363,6 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     ...networkCommands.host,
     async prepareModelNetwork(request) {
       const isModelCall = request.channel === "model" && !request.imageDownloadOf;
-      if (isModelCall) await dispatchGuards.getStore()?.beforeModel?.();
       const idleMs = isModelCall
         ? (request.idleTimeoutMs ?? (request.timeoutMs < MAX_TIMER_MS ? undefined : dispatchGuards.getStore()?.modelIdleMs))
         : undefined;
@@ -513,7 +515,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       return { kind: "deny" as const, why: toolReply(TOOL_PROMPTS.authorityLost, active.selectPrompt) };
     }
   } });
-  const roundNetwork = network = createRoundNetwork({ permissions: options.permissions, index, state, commands: networkCommands,
+  const roundNetwork = network = createRoundNetwork({ permissions: options.permissions, index, state, commands: networkCommands, conversationOf: board => conversationBoards.conversationOf(board),
     sandboxed: () => runtime.capabilities.sandbox === "present", toolAttempt: options.toolAttempt });
   const closeNetwork = onFailureClose(() => roundNetwork.close());
   runtime.hooks.register({ id: "molis-network", event: "tool-before", blocking: true, handler: context => roundNetwork.toolVerdict(context) });

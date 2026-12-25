@@ -115,11 +115,22 @@ function worktreeChoice(value: unknown): CodingWorktreeChoice {
   return { worktree_id: tree.worktree_id, canonical_path: tree.canonical_path };
 }
 
+const INTENTS: readonly unknown[] = ["discuss", "plan", "parallel", "edit", "execute", "review"];
+
+/** What counts as done, in the words of whoever handed the session its work: kept with it, and told to each of its rounds. */
+export const doneWhenKey = (sessionId: string) => `done-when:${sessionId}`;
+
+/** What was saved for the next round, read back. A way of working there is none of any more is nothing chosen. */
+export function savedConfiguration(saved: string | null) {
+  const value = saved === null ? null : JSON.parse(saved) as { intent?: unknown };
+  return INTENTS.includes(value?.intent) ? nextConfiguration(value) : null;
+}
+
 /** The next round's saved choices, an empty model being nobody's choice; an effort that is not quick, balanced or deep is dropped, not guessed. */
 export function nextConfiguration(value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw codingErrors.invalid("Invalid next round configuration", { key: "common.error.invalid" });
   const config = value as Record<string, unknown>;
-  if (!["discuss", "plan", "collaborate", "parallel", "edit", "execute", "review"].includes(String(config.intent))) throw codingErrors.invalid("Unknown round intent", { key: "common.error.invalid" });
+  if (!INTENTS.includes(config.intent)) throw codingErrors.invalid("Unknown round intent", { key: "common.error.invalid" });
   for (const key of ["provider_id", "model_id", "workspace_id"]) {
     if (typeof config[key] !== "string" || (config[key] as string).length > 1000) throw codingErrors.invalid("Invalid model or workspace selection", { key: "common.error.invalid" });
   }

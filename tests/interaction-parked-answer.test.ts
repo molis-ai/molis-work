@@ -103,8 +103,8 @@ test("AC-07 a question asked before a restart is answered on its card after it, 
   const registry = homePrompts(fixture.home);
   const instruction = registry.inForce("system:agent-host", "question.resume");
   const wire = JSON.parse(fixture.bodies[calls]!);
-  assert.equal(JSON.stringify(wire.system).split(instruction.body).length - 1, 1);
-  assert.ok(!JSON.stringify(wire.messages).includes(instruction.body));
+  assert.ok(!JSON.stringify(wire.system).includes(instruction.body), "the system part is the same from round to round");
+  assert.equal(JSON.stringify(wire.messages).split(`${instruction.body}\\n\\n`).length - 1, 1, "said once, ahead of the Host's data and outside it");
   assert.equal(registry.uses(instruction.use.key).length, 1);
   await until(async () => (await fixture.service.read(fixture.workId)).work.state === "completed", "the next round's end");
   assert.equal((await fixture.service.read(fixture.workId)).rounds.length, 2, "one new round, after the parked one");

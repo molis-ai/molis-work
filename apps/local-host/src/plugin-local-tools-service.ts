@@ -292,11 +292,12 @@ export function projectPluginRoles(home: string, project: string, rows: PluginRu
       if (!reach) return "stopped";
       return reach.reachable.has(role.owner_id) ? row.state === "installed" ? "asleep" : "stopped" : null;
     };
+    const STANDING_RANK = { stopped: 0, asleep: 1, running: 2 } as const;
     for (const role of roles) {
       const standing = standingOf(role), key = characterRefKey(refOf(role)), held = found.get(key);
       if (!standing) continue;
-      if (!held || held.standing !== "running") found.set(key, { role, standing, twice: false });
-      else if (standing === "running") held.twice = true;
+      if (!held || STANDING_RANK[standing] > STANDING_RANK[held.standing]) found.set(key, { role, standing, twice: false });
+      else if (standing === held.standing && standing !== "stopped") held.twice = true;
     }
     return { definitions, found };
   };

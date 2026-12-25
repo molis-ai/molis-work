@@ -22,7 +22,7 @@ const SV = () => [
     d: L("看日程；建、改日程前先问你；改过的日程进日历", "Reads events; asks before creating or changing one; changes go to Calendar", "予定を読む。作成と変更は先に確認。変更はカレンダーへ"),
     use: L("日历", "Calendar", "カレンダー"), reach: L("工作日历", "Work calendar", "仕事用カレンダー") },
   { k: "feed", n: L("订阅与视频", "Feeds and video", "フィードと動画"), a: "RSS · YouTube", t: L("1 小时前", "1 hr ago", "1 時間前"),
-    d: L("盯着 3 个订阅，新文章、新视频进信息流；视频只用它自带的字幕", "Watches 3 subscriptions; new posts and videos go to the feed, using only a video's own captions", "購読 3 件を見守り、新しい記事と動画をフィードへ。動画は付属の字幕のみ"),
+    d: L("盯着 3 个订阅，新文章、新视频进信息流", "Watches 3 subscriptions; new posts and videos go to the feed", "購読 3 件を見守り、新しい記事と動画をフィードへ"),
     use: L("信息流", "The feed", "フィード"), reach: L("公开的订阅地址", "Public feed addresses", "公開フィードのアドレス") },
   ...(F().mcp === "ok" ? [{ k: "venue", n: L("场地系统", "Venue system", "会場システム"), a: "MCP", t: L("刚刚", "Just now", "たった今"),
     d: L("看空档和设备；订场地、退订前先问你", "Reads free dates and equipment; asks before booking or cancelling", "空き日と機材を読む。予約と取消は先に確認"), use: L("还没有", "Nothing yet", "まだなし"), reach: "mcp.riverside.example" }] : [])
@@ -109,23 +109,24 @@ REG.fsend = {
   }
 };
 
-/* ---- 来信附件、视频字幕：读了什么、没读什么、为什么，写在旁边 ---- */
-const art0 = ART, ARTS = () => [...art0(), ["art:5", L("布景清单，请查收", "Set list attached", "セットリストを添付します"), L("5 个附件", "5 files", "添付 5 件"), [L("附件里是布景、价格、合同和搭建录像，麻烦周四前确认。", "Attached are the set list, prices, the contract and a build video. Please confirm by Thursday.", "セット、見積、契約書、設営動画を添付しました。木曜までにご確認ください。")]], ["art:6", L("幕布怎么搭", "Putting up the screen", "スクリーンの張り方"), L("没字幕", "no captions", "字幕なし"), []]];
+/* ---- 来信附件：只存原件，问到哪个才读哪个（用户 2026-12-24）。视频只有标题和简介，不做字幕 ---- */
+const art0 = ART, ARTS = () => [...art0(), ["art:5", L("布景清单，请查收", "Set list attached", "セットリストを添付します"), L("5 个附件", "5 files", "添付 5 件"), [L("附件里是布景、价格、合同和搭建录像，麻烦周四前确认。", "Attached are the set list, prices, the contract and a build video. Please confirm by Thursday.", "セット、見積、契約書、設営動画を添付しました。木曜までにご確認ください。")]]];
 const ATT = () => [
-  ["doc", L("布景清单.pdf", "set-list.pdf", "セットリスト.pdf"), L("读完了", "Read", "読み込み済み"), "ok"],
-  ["table", L("报价.xls", "quote.xls", "見積.xls"), L("老格式，文字和数字读出来了", "Older format; text and numbers read", "古い形式。文字と数値を読み込み"), "ok"],
-  ["doc", L("合同扫描.pdf", "contract-scan.pdf", "契約書スキャン.pdf"), L("40 MB，超过 25 MB 上限，没读", "40 MB, over the 25 MB limit, not read", "40 MB、上限 25 MB 超えで未読"), ""],
-  ["play", L("搭建录像.mov", "build.mov", "設営動画.mov"), L("视频只存原件，不转文字", "Video: original kept, not transcribed", "動画は原本のみ保存（文字にしません）"), ""],
-  ["term", L("灯光控制.exe", "lights.exe", "照明制御.exe"), L("程序：不打开、不运行，只存着", "Program: never opened or run, just kept", "プログラム：開かず実行もせず、保存のみ"), ""]
+  ["doc", L("布景清单.pdf", "set-list.pdf", "セットリスト.pdf"), "1.2 MB", 1, 1],
+  ["table", L("报价.xls", "quote.xls", "見積.xls"), L("86 KB，可能带程序，不在这里打开", "86 KB, may hold a program, not opened here", "86 KB、プログラムを含むことがあるため、ここでは開きません"), 0, 1],
+  ["doc", L("合同扫描.pdf", "contract-scan.pdf", "契約書スキャン.pdf"), "40 MB", 1, 1],
+  ["play", L("搭建录像.mov", "build.mov", "設営動画.mov"), L("18 MB，视频不转文字", "18 MB, video, not transcribed", "18 MB、動画は文字にしません"), 1, 0],
+  ["term", L("灯光控制.exe", "lights.exe", "照明制御.exe"), L("3 MB，程序，不打开、不运行", "3 MB, a program, never opened or run", "3 MB、プログラム。開かず実行もしません"), 0, 0]
 ];
+/* 问一个附件：放进输入框，发出去才读；放过的不再放一次 */
+A.attask = v => { const [i, n] = ATT()[+v]; if (!S.att.some(a => a.n === n)) S.att.push({ n, i }); foot(); $("#say").focus(); };
 REG.art = {
-  meta: id => ({ t: ARTS().find(a => a[0] === id)[1], i: "mail", list: "feed", sub: { "art:3": L("视频，18 分钟", "Video, 18 min", "動画、18 分"), "art:5": L("陈默 · 昨天", "Chen Mo · yesterday", "陳黙 · 昨日"), "art:6": L("视频，7 分钟", "Video, 7 min", "動画、7 分") }[id] || "" }),
+  meta: id => ({ t: ARTS().find(a => a[0] === id)[1], i: "mail", list: "feed", sub: { "art:3": L("视频，18 分钟", "Video, 18 min", "動画、18 分"), "art:5": L("陈默 · 昨天", "Chen Mo · yesterday", "陳黙 · 昨日") }[id] || "" }),
   render(id) {
-    const l = ARTS(), i = l.findIndex(a => a[0] === id), a = l[i], vid = id === "art:3" || id === "art:6";
-    const extra = id === "art:5" ? `<div class="h2" style="margin-top:6px">${L("附件", "Attachments", "添付ファイル")}</div>${ATT().map(([ic, n, r, s]) => `<div class="nt">${I(ic)}<span class="el" style="flex:1">${n}</span><span class="low sm" style="text-align:right">${r}</span>${s ? st("ok") : ""}</div>`).join("")}<p class="low sm" style="margin-top:10px;line-height:1.7">${L("读出来的字能直接问；原件存在这台电脑的附件库里，不会自动打开。", "Ask about anything that was read. Originals are kept in this computer's attachment store and never open by themselves.", "読み込んだ内容はそのまま質問できます。原本はこのパソコンの添付ファイル庫に保存され、自動では開きません。")}</p>${bt(L("在邮箱里打开这封", "Open this email in Mail", "メールでこのメッセージを開く"), "toast", none(), "s q")}`
+    const l = ARTS(), i = l.findIndex(a => a[0] === id), a = l[i], vid = id === "art:3";
+    const extra = id === "art:5" ? `<div class="h2" style="margin-top:6px">${L("附件", "Attachments", "添付ファイル")}</div>${ATT().map(([ic, n, r, op, ask], k) => `<div class="nt">${I(ic)}<div style="flex:1;min-width:0"><div class="el">${n}</div><div class="low sm num">${r}</div></div>${ask ? bt(L("问", "Ask", "質問"), "attask", k, "s q", `aria-label="${L("问", "Ask about ", "質問：")}${n}"`) : ""}${op ? bt(L("打开", "Open", "開く"), "toast", none(), "s q", `aria-label="${L("打开", "Open ", "開く：")}${n}"`) : ""}</div>`).join("")}<p class="low sm" style="margin-top:10px;line-height:1.7">${L("原件存在这台电脑上，不会自己打开。问到哪个，助理才读哪个。", "Originals are kept on this computer and never open by themselves. The assistant reads one only when you ask about it.", "原本はこのパソコンに保存され、自動では開きません。アシスタントが読むのは、質問された添付だけです。")}</p>${bt(L("在邮箱里打开这封", "Open this email in Mail", "メールでこのメッセージを開く"), "toast", none(), "s q")}`
       : id === "art:1" ? RECHECK() : "";
-    const cap = id === "art:3" ? `<p class="low" style="font-size:13.5px">${L(`视频自带的字幕 · ${tok("cl", ["中文（作者上传）", "English（自动生成）"])}。点时间跳过去。`, `The video's own captions · ${tok("cl", ["Chinese (uploaded)", "English (auto-generated)"])}. Tap a time to jump there.`, `動画に付いている字幕 · ${tok("cl", ["中国語（投稿者）", "英語（自動生成）"])}。時刻を押すとそこへ移動します。`)}</p>${[["03:20", L("风大时把音箱往前挪，比调大音量管用。", "In wind, moving the speakers forward beats turning them up.", "風が強いときは、音量を上げるよりスピーカーを前に出すほうが効きます。")], ["07:45", L("低音会顺着水面传得很远，朝岸里摆。", "Low notes carry over water, so face them inland.", "低音は水面を遠くまで伝わるので、岸の内側へ向けます。")], ["12:10", L("开场前放一段人声，走到最后一排听一遍。", "Play a voice before opening and listen from the back row.", "開演前に声を流し、最後列で聞いてみます。")]].map(([t, x]) => `<p><button class="tok num" style="font-size:13px;margin-right:12px" data-a="toast" data-v="${none()}">${t}</button>${x}</p>`).join("")}`
-      : id === "art:6" ? `<p class="low" style="font-size:13.5px">${L("这个视频没有字幕，只留了标题和简介。", "This video has no captions, so only the title and description are kept.", "この動画には字幕がないため、タイトルと説明だけを残しています。")}</p><p>${L("简介：三个人二十分钟搭好六米幕布，地面要平。", "Description: three people, twenty minutes, a six-metre screen on level ground.", "説明：3 人で 20 分、6 メートルのスクリーンを平らな地面に張ります。")}</p>${bt(L("在 YouTube 看", "Watch on YouTube", "YouTube で見る"), "toast", none(), "s q")}` : "";
+    const cap = vid ? `<p>${a[3][0]}</p>${bt(L("在 YouTube 看", "Watch on YouTube", "YouTube で見る"), "toast", none(), "s q")}` : "";
     return `${hd(id)}<div class="sc"><article class="doc"><h1>${a[1]}</h1>${vid ? `<div class="fx" style="aspect-ratio:16/6;border-radius:14px;background:var(--mist);justify-content:center;margin-bottom:14px;color:var(--low)">${I("play")}</div>` : ""}${cap}${vid ? "" : a[3].map((p, j) => `<p>${i || j ? p : `<mark>${p}</mark>`}</p>`).join("")}</article>${extra}</div>`;
   }
 };
@@ -163,9 +164,8 @@ batch("124-1", () => ({ n: L("资料与连接", "Sources and connections", "資�
   ["mcp-bad", L("连不上", "Failed", "接続失敗"), L("错在哪一格就标在哪一格，填的都留着", "Marks the field at fault and keeps what you typed", "原因の欄に印を付け、入力内容は残す"), () => lkAt({ mq: "https://mcp.riverside.example", mcp: "bad" }, ".cnew")],
   ["mcp-ok", L("连上了", "Connected", "接続完了"), L("框清空，服务里多一行，一句话说它能做什么", "The box clears and a new service line says what it does", "入力欄が空になり、サービスに一行追加"), () => lkAt({ mcp: "ok" })],
   ["flow-unknown", L("结果不明", "Unknown result", "結果不明"), L("对外发的一步断在半路：不自己再发，先让你核对", "A send broke off midway: no automatic resend; you check first", "送信が途中で切れたら自動再送せず、先に確認してもらう"), () => { F().fu = ""; one("fsend"); }],
-  ["attach", L("来信附件", "Attachments", "添付ファイル"), L("读了哪几个、哪个没读、为什么，写在旁边", "Which were read, which weren't, and why", "読んだもの・読まなかったものとその理由"), () => one("art:5")],
-  ["captions", L("有字幕", "With captions", "字幕あり"), L("只用视频自带的，带时间，能换语言", "Only the video's own, with times and languages", "動画に付いている字幕だけ。時刻と言語切替つき"), () => one("art:3")],
-  ["no-captions", L("没字幕", "Without", "字幕なし"), L("直说只留了标题和简介，不转录音", "Says only the title and description were kept; no transcription", "タイトルと説明だけ残したと伝え、文字起こしはしない"), () => one("art:6")],
+  ["attach", L("来信附件", "Attachments", "添付ファイル"), L("只存原件，列名字和大小；能打开，也能问", "Originals only, with name and size; open one or ask about it", "原本だけを保存し、名前とサイズを表示。開くことも質問もできる"), () => one("art:5")],
+  ["attach-ask", L("问一个附件", "Asking about one", "添付を質問"), L("点「问」放进输入框，发出去才读这一个", "Ask puts it in the message box; it is read only once you send", "「質問」で入力欄に入り、送信して初めて読む"), () => { one("art:5"); A.attask(0); }],
   ["recheck", L("资料变了", "Source changed", "資料が変わった"), L("照旧版写的地方按在哪分好，逐条定，看完有交代", "Places written from the old version, grouped, decided one by one", "古い版をもとに書いた箇所を場所ごとに並べ、1 件ずつ決める"), () => { F().rn = 0; [0, 1, 2, 3].forEach(i => { delete F()["re" + i]; }); one("art:1"); }],
   ["recheck-none", L("没受影响", "Nothing affected", "影響なし"), L("新版没碰到照它写过的地方，也说一声", "Says so when nothing written from it is affected", "影響がないときもひとこと伝える"), () => { F().rn = 1; one("art:1"); }]
 ] }));

@@ -217,7 +217,7 @@ test("The page hands off the selected spark and recent discussion as sourced mat
     assert.deepEqual(page.offers.map(({ purpose, text }) => [purpose, text]), [["suggest", ""], ["delegate", request]]);
     for (const offer of page.offers) {
       assert.equal(offer.source.surface, LINGGUANG_PLUGIN_ID);
-      assert.deepEqual(offer.object, { kind: "lingguang_spark", id: selected.id, title: selected.title, version: selected.updated_at + ":inbox" });
+      assert.deepEqual(offer.object, { kind: "lingguang_spark", id: selected.id, title: selected.title, version: selected.updated_at });
       assert.equal(offer.materials?.length, 2);
       const [idea, discussion] = offer.materials!;
       assert.equal(idea!.text, selected.title + "\n" + selected.body);

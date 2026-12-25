@@ -219,14 +219,12 @@ const FACT = { received: "common.input-receipts.fact.received", applied: "common
  * runtime projects from its ledger (`projectInputReceipts`); Coding keeps no copy. The ledger's fact and the person's words
  * are kept apart, said in the shared receipt's words (`common.input-receipts.*`, BL-158). Whatever the person or the
  * model wrote goes in a fenced block, so it reads as quoted material on the page and to a later model, never as the report's
- * own words. "Took effect" needs an observed result and is not written here (D21). A step's report that names a supplement
- * is quoted under it the same way, with the step's key on the plan card (S1, S2…, 插入; stage 3d-2).
+ * own words. "Took effect" needs an observed result and is not written here (D21).
  */
 export function codingReportInputsMarkdown(run: AgentRunView, literal: (value: string) => string): string {
   const steers = run.turns.filter(turn => personalSupplement(turn) !== undefined);
   if (!steers.length) return "";
   const number = new Map(steers.map((turn, index) => [turn.steer!.id, index + 1]));
-  const reports = (run.step_board?.nodes ?? []).flatMap((node, index) => node.reports.map(report => ({ step: node.inserted ? codingText("coding.report.doc.inputs-inserted") : `S${index + 1}`, report })));
   const entries = steers.map((turn, index) => {
     const steer = turn.steer!;
     const lines = [codingText("coding.report.doc.inputs-entry", { index: index + 1, fact: codingText(FACT[steer.state]) })];
@@ -236,7 +234,6 @@ export function codingReportInputsMarkdown(run: AgentRunView, literal: (value: s
     const open = steer.questions?.filter(question => question.state === "open" || question.state === "unresolved").length ?? 0;
     if (open) lines.push(codingText("coding.report.doc.inputs-open-questions", { count: open }));
     lines.push(codingText("coding.report.doc.inputs-words"), literal(personalSupplement(turn)!));
-    for (const { step, report } of reports.filter(each => each.report.inputs?.some(one => one.input_id === steer.id))) lines.push(codingText("coding.report.doc.inputs-step-report", { step }), literal(report.note));
     return lines.join("\n");
   });
   return [`## ${codingText("coding.report.doc.inputs-heading")}`, codingText("coding.report.doc.inputs-note"),

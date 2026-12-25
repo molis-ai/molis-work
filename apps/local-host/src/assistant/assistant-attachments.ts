@@ -9,14 +9,15 @@ import { forgetOwnedAttachments, conversationAttachmentFile, keepConversationFil
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { ActionError, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { agentPickReadsMaterials } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { roleInput, type RoleInput, readWorkSubject, workPartition, type AssistantServicePorts } from "./assistant-service-shared.js";
+import { roleInput, type RoleInput, readWorkSubject, workPartition, workReference, type AssistantServicePorts } from "./assistant-service-shared.js";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { readPickedMaterials, type AgentMaterialReaders, type AgentPickFailure, type AgentPickText } from "@molis-ai/molis-work-service-agent-host";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { parseWorkspaceFileSubjectId, WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
+import { localizeActionErrorResponse, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 
 /** One readable chunk of a long text attachment (aligned with `assistant-round-materials` part sizing). */
 export const ATTACHMENT_CHUNK_CHARS = MATERIAL_PART_UNITS;
@@ -420,7 +421,10 @@ export async function readPickedPiece(actions: { invoke(definition: { capability
   // The knowledge service owns the page size. PMAT-42 supplies its ref and offset for the remaining text.
   const read = await actions.invoke({ capability_id: reader.capability_id, provider_id: KNOWLEDGE_PROVIDER_ID },
     { subject: material.reference.subject }).catch((error: unknown) => {
-    throw assistantErrors.invalid("The selected knowledge source could not be read", words, { source_code: error instanceof ActionError ? error.code : undefined });
+    // Its owner's own sentence says what to do about it (a file not downloaded yet, one with a password).
+    const why = resolveActionErrorText(error);
+    throw assistantErrors.invalid("The selected knowledge source could not be read", why ? { key: "workbench.assistant.error.material-unread", args: { title: material.title, why } } : words,
+      { source_code: error instanceof ActionError ? error.code : undefined });
   }) as KnowledgeReadResponse;
   return { ...material, title: read.title || material.title, object: { kind: read.subject.kind, id: read.subject.id, version: read.revision, title: read.title || material.title },
     reading: { source: "project-knowledge", subject: read.ref ?? read.subject, remaining: read.remaining, excerpt: read.owner_truncated || read.remaining > 0,
@@ -535,6 +539,24 @@ function personReaders(picked: readonly AssistantMaterial[], scope: Required<Pic
       if (!found || found === "moved") throw assistantErrors.scope("Selected source cannot be resolved in this project", { key: "workbench.assistant-source.unavailable" });
       return found;
     },
+  };
+}
+
+/**
+ * Reads again, as the person, a source an earlier round of this work was told of (`AgentStartAuthority.sourceStands`): its owner refuses one
+ * that is gone, and the knowledge service one that is archived or excluded. Only whether it answers counts, so no reading is recorded.
+ */
+export function sourceStands(work: StoredWork, ports: AssistantServicePorts): (ref: MaterialRef) => Promise<unknown> {
+  let actions: ReturnType<NonNullable<AssistantServicePorts["scopeActions"]>> | undefined;
+  return async ref => {
+    if (ref.subject.kind === CONVERSATION_ATTACHMENT_SUBJECT_KIND) {
+      if (!ports.attachments?.holds(ref)) throw assistantErrors.not_found("The attached file is gone", { key: "workbench.assistant-source.unavailable" });
+      return ref;
+    }
+    if (agentPickReadsMaterials(ref)) return personReaders([], { project_ref: workReference(work) }, ports).materials({ ref, mode: "head" });
+    const client = await (actions ??= ports.scopeActions?.(work));
+    if (!client) throw assistantErrors.scope("No reader for the source", { key: "workbench.assistant-source.unavailable" });
+    return client.invoke({ capability_id: knowledgeActions.outline.capability_id, provider_id: KNOWLEDGE_PROVIDER_ID }, { subject: ref.subject });
   };
 }
 

@@ -722,7 +722,7 @@ test("BL-051, BL-182: subagent attempt budget tracking, exhaustion guard, +3 bud
       parentDispatched = true;
       const sysText = JSON.stringify((req as { system?: unknown }).system ?? "");
       const character = sysText.match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)?.[0];
-      assert.ok(character, `missing child character in coordinator system prompt: ${sysText.slice(0, 300)}`);
+      assert.ok(character, `missing child character in the system prompt: ${sysText.slice(0, 300)}`);
       return cogniaScriptedResponse({
         name: "delegate-work",
         input: { subagent: {
@@ -743,7 +743,7 @@ test("BL-051, BL-182: subagent attempt budget tracking, exhaustion guard, +3 bud
   const created = await call<{ session: { session_id: string } }>(project.project_id, `${CODING_PREFIX}/sessions`, {});
   const sid = created.body.session.session_id;
   const started = await call<{ run: { ref: AgentRunRef } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs`, {
-    task: "派发子任务检查导出模块", intent: "collaborate", workspace_id: workspaceId, provider_id: "fixture", model_id: "fixture-model",
+    task: "派发子任务检查导出模块", intent: "execute", workspace_id: workspaceId, provider_id: "fixture", model_id: "fixture-model",
   });
   assert.equal(started.status, 200, JSON.stringify(started.body));
 

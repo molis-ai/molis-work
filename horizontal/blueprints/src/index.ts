@@ -1,8 +1,9 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { ActionError, bindActionHandler, type ActionCallContext, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
-import { assertDirectLocalPerson } from "@molis-ai/molis-work-plugin-sdk";
+import { assertDirectLocalPerson, inspectBlueprint } from "@molis-ai/molis-work-plugin-sdk";
 import { BLUEPRINTS_PROVIDER_ID, blueprintActions, blueprintsErrors, type BlueprintAdoptionTarget, type BlueprintDraftResult, type BlueprintDraftSaveInput, type BlueprintLibraryInput, type BlueprintLibraryPack, type BlueprintLibraryResult } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { AdoptionExecution, assertCurrent, previewForReader, previewScene, type AdoptionProgress } from "./adopt.js";
+import { captureSpace, setupRow } from "./capture.js";
 import type { AdoptionAccess, ContentBinding, ContentOwner } from "./owners.js";
 import type { SettingsAccess } from "./settings-owner.js";
 import { AdoptionStore, pluginsOpened, type SceneSnapshot } from "./store.js";
@@ -37,7 +38,7 @@ export interface BlueprintHostPorts {
   readonly home: string;
   readonly locale: () => string;
   readonly access: (caller: ActionExecutionContext, projectId: string | null, preview?: BlueprintAdoptionTarget) => Promise<AdoptionAccess>;
-  /** The scenes that packages on this computer carry, in the reader's language. */
+  /** The scenes that packages on this computer carry, in the reader's language. The person's own saved ones are kept here. */
   readonly packs: (caller: ActionExecutionContext) => readonly SceneSnapshot[];
   readonly projectExists: (projectId: string) => Promise<boolean>;
   readonly ensureProject: (caller: ActionExecutionContext, id: string, displayName: string) => Promise<void>;
@@ -82,10 +83,11 @@ export function blueprintProvider(host: BlueprintHostPorts): ActionProviderRegis
       assertAdopter(caller);
       const one = "adoption_id" in input && input.adoption_id !== undefined || "preview_id" in input && input.preview_id !== undefined;
       const used = one ? undefined : store.scenesInUse(caller);
-      const packs = one ? [] : host.packs(caller).flatMap(({ source, blueprint }): BlueprintLibraryPack[] => source.kind === "package" ? [{
-        source, title: blueprint.title, work: blueprint.purpose.work, first_task: blueprint.example_task.input, part_ids: blueprint.parts.map(part => part.part_id),
-        plugins: pluginsOpened(blueprint),
-        ...(blueprint.place && { place: blueprint.place }), ...(blueprint.ask && { ask: blueprint.ask }), ...(used!.has(source.plugin_id) && { in_use: true }) }] : []);
+      const packs = one ? [] : [...store.setups(caller).map(setup => setupRow(setup, used!.has(setup.source.setup_id))),
+        ...host.packs(caller).flatMap(({ source, blueprint }): BlueprintLibraryPack[] => source.kind === "package" ? [{
+        source, title: blueprint.title, ...(blueprint.purpose && { work: blueprint.purpose.work }), ...(blueprint.example_task && { first_task: blueprint.example_task.input }),
+        part_ids: blueprint.parts.map(part => part.part_id), plugins: pluginsOpened(blueprint),
+        ...(blueprint.place && { place: blueprint.place }), ...(blueprint.ask && { ask: blueprint.ask }), ...(used!.has(source.plugin_id) && { in_use: true }) }] : [])];
       const library: BlueprintLibraryResult = { packs, ...store.library(caller, input) }, target = library.adoptions[0]?.target;
       if (library.preview) previewForReader(library.preview);
       if (library.preview?.target.kind === "new_project" && target?.kind === "project") {
@@ -99,12 +101,32 @@ export function blueprintProvider(host: BlueprintHostPorts): ActionProviderRegis
       return store.saveDraft(caller, input, caller.locale ?? host.locale());
     }),
     bindActionHandler(a.draftRead, (input, caller) => { assertCurrent(caller); return { draft: store.draft(caller, input.draft_id) }; }),
+    bindActionHandler(a.setupCapture, async (_input, caller) => {
+      assertAdopter(caller);
+      if (!caller.project_id) throw new ActionError("actions.project_required", "Only a space can be read as a setup", { text_key: "common.error.project-required" });
+      return captureSpace(await host.access(caller, caller.project_id), caller);
+    }),
+    bindActionHandler(a.setupSave, async (input, caller) => {
+      assertAdopter(caller);
+      const { title, parts } = input.blueprint;
+      // What the person saw is what is kept: nothing of it is read again, and nothing that is theirs alone can be in it.
+      if (inspectBlueprint(input.blueprint, { source: "draft" }).length || !("literal" in title) || !title.literal.trim() || parts.some(({ proposal }) => proposal.kind === "connection"))
+        throw new ActionError("actions.input_invalid", "A setup needs a name and at least one part, and carries no connection", { text_key: "common.error.invalid" });
+      await caller.beforeEffect(); assertCurrent(caller);
+      return store.saveSetup(caller, input, caller.locale ?? host.locale());
+    }),
+    bindActionHandler(a.setupRead, (input, caller) => { assertAdopter(caller); return store.setup(caller, input.setup_id); }),
+    bindActionHandler(a.setupDelete, async (input, caller) => {
+      assertAdopter(caller);
+      await caller.beforeEffect(); assertCurrent(caller);
+      return store.deleteSetup(caller, input.setup_id);
+    }),
     bindActionHandler(a.preview, async (input, caller) => {
       assertAdopter(caller);
       if (input.target.kind === "current_project" && !caller.project_id) throw new ActionError("actions.project_required", "Blueprint preview requires a project", { text_key: "workbench.blueprints.error.target-project-required" });
       const { source } = input;
       // What was drafted outside every project may land in the person's own space as well as in a project it makes.
-      const scene = source.kind === "draft" ? caller.project_id === PERSONAL_SPACE_PROJECT_ID && store.draftOutside(caller, source.draft_id) || store.draft(caller, source.draft_id)
+      const scene = source.kind === "saved" ? store.setup(caller, source.setup_id) : source.kind === "draft" ? caller.project_id === PERSONAL_SPACE_PROJECT_ID && store.draftOutside(caller, source.draft_id) || store.draft(caller, source.draft_id)
         : host.packs(caller).find(pack => pack.source.kind === "package" && pack.source.plugin_id === source.plugin_id);
       if (!scene) throw blueprintsErrors.part_unsupported("Scene package is not on this computer", { key: "workbench.blueprints.error.package-unavailable" });
       const access = await host.access(caller, input.target.kind === "current_project" ? caller.project_id : null, input.target);
@@ -117,5 +139,5 @@ export function blueprintProvider(host: BlueprintHostPorts): ActionProviderRegis
     bindActionHandler(a.remove, (input, caller) => undo("remove", caller, input)),
   ];
   return { provider: { provider_id: BLUEPRINTS_PROVIDER_ID, kind: "system", title: "Blueprint adoption", title_text: { owner: "workbench", key: "workbench.provider.blueprints" } },
-    definitions: [a.library, a.draftSave, a.draftRead, a.preview, a.apply, a.read, a.revert, a.remove], handlers };
+    definitions: [a.library, a.draftSave, a.draftRead, a.preview, a.apply, a.read, a.revert, a.remove, a.setupCapture, a.setupSave, a.setupRead, a.setupDelete], handlers };
 }

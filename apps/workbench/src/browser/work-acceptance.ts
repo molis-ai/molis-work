@@ -336,7 +336,9 @@ function mountEventCard(
       const to = event.open && event.open.kind !== "surface" && event.open.id ? { surface: event.open.surface, id: event.open.id, title: event.open.title } : event.subject;
       const address = location.origin + objectLink(document.body.dataset.projectId ?? "", to);
       shelf = "busy"; paint();
-      void request(host.route("/api/mainline/receive"), { body: { station, source: { kind: event.subject.kind, id: event.subject.id }, title: event.title, text: [event.title, event.content, address].filter(Boolean).join("\n") } })
+      void request(host.route("/api/mainline/receive"), { body: { station, source: { kind: event.subject.kind, id: event.subject.id }, title: event.title, text: [event.title, event.content, address].filter(Boolean).join("\n"),
+        // A long text is not on the line: the Host asks the event's owner for the whole of it.
+        event: { source: event.source, event_id: event.event_id, address } } })
         .then((answer) => {
           shelf = "done"; placed = station;
           const went = station === PLATFORM_RECEIVE_STATION ? { kind: "shelf" as const } : placeOfObject((answer as { open?: { surface?: string; project_id?: string } } | null)?.open, document.body.dataset.projectId ?? null);
@@ -354,8 +356,9 @@ function mountEventCard(
     const owners = Boolean(event?.needs_attention) && body.childElementCount > 0, home = owners ? askBody : rest ?? now;
     if (body.parentElement !== home) { if (owners) askBody.append(body); else if (rest) rest.prepend(body); else facts.after(body); }
     const slim = composed && !body.querySelector(".mw-presentation:not(.mw-presentation--chip)");
-    const done = event?.wing === "done", offer = done ? renderCardResult({ id: line.keyOf(card.subject), preview: slim ? event.content.trim() : "", open: Boolean(event.open), shelf, placed, choosing, ...(receivers.targets ? { targets: receivers.targets } : {}) }) : "";
-    if (done && !receivers.asked && request) {
+    // Beside a conversation its own card only says how it stands: a round that ended was answered, and what it made is under its answer.
+    const done = event?.wing === "done", offer = done && card.composed ? renderCardResult({ id: line.keyOf(card.subject), preview: slim ? event.content.trim() : "", open: Boolean(event.open), shelf, placed, choosing, ...(receivers.targets ? { targets: receivers.targets } : {}) }) : "";
+    if (done && card.composed && !receivers.asked && request) {
       receivers.asked = true;
       void request(host.route("/api/mainline/receive/targets"), { body: {} }).then(answer => { receivers.targets = (answer as { targets?: typeof receivers.targets }).targets; paint(); }, () => { receivers.asked = false; });
     }

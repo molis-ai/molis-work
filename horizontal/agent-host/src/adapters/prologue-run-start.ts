@@ -100,6 +100,8 @@ function startInput(request: AgentStartRequest, role: FrozenRole, persona: Retur
     assertBeforeDispatch: execution?.assertBeforeDispatch,
     ...(execution?.revocationSignal ? { revocationSignal: execution.revocationSignal } : {}),
     ...(execution?.readHeldText ? { readHeldText: execution.readHeldText } : {}),
+    ...(execution?.goneSources ? { goneSources: execution.goneSources } : {}),
+    ...(execution?.delivered_questions?.length ? { delivered_questions: [...execution.delivered_questions] } : {}),
     ...(execution?.delegation ? { delegation: structuredClone(execution.delegation) } : {}),
     disposeDispatch: execution?.disposeDispatch,
     provenance,
@@ -133,6 +135,7 @@ function startInput(request: AgentStartRequest, role: FrozenRole, persona: Retur
     ...(request.background_wait_id ? { background_wait_id: request.background_wait_id } : {}),
     ...(request.queued_wait_id ? { queued_wait_id: request.queued_wait_id } : {}), ...(request.queued ? { queued: request.queued } : {}),
     ...(request.session_title ? { session_title: request.session_title } : {}),
+    ...(request.session_item ? { session_item: request.session_item } : {}),
     ...(role.side_panel ? { side_panel: role.side_panel } : {}), ...(role.started_by ? { started_by: role.started_by } : {}),
   };
 }

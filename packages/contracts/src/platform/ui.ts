@@ -807,6 +807,7 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
   /**
    * The surface that opens objects of this kind, as the plugins declare it (their search sources), or `null` when no surface
    * does or several do. A page links an object it holds only by `kind` and `id` through it, and shows plain text when it is `null`.
+   * A conversation of a plugin that takes work (`agent.conversation.takes_work`) opens on that plugin's own page.
    */
   surfaceFor(kind: string): string | null;
   /** Every kind `surfaceFor` names a surface for, in no particular order: what a page may offer to find and cite by kind. */
@@ -983,5 +984,5 @@ export type UiRequest = UiRequestCall & UiFailureView;
 
 export type ReceiptWords = {
   FACT: Record<AgentTurnSteer["state"], string>; QUESTION: Record<AgentInputQuestion["state"], string>;
-  STEP: Record<AgentStepState, string>; MARK: Partial<Record<AgentStepState, string>>;
+  STEP: Record<AgentStepState, string>;
 };

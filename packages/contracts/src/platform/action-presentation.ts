@@ -515,7 +515,7 @@ function uniqueSubjects(subjects: readonly ActionSubject[]): ActionSubject[] {
  */
 export function actionResultSubject(action: Pick<ActionDefinition["action"], "kind" | "subject_kinds" | "input_subject" | "result_subject">, input: unknown, output: unknown):
   { subject: ActionSubject; revision: string | null } | null {
-  if (action.kind === "query" || action.kind === "navigation" || action.subject_kinds.length !== 1) return null;
+  if (action.kind === "query" || action.kind === "navigation" || action.subject_kinds.length !== 1 || action.result_subject === false) return null;
   const kind = action.subject_kinds[0]!;
   const at = actionDotPathValue;
   const token = (value: unknown): string | null => typeof value === "number" && Number.isFinite(value) ? String(value) : typeof value === "string" && value ? value : null;
@@ -530,6 +530,16 @@ export function actionResultSubject(action: Pick<ActionDefinition["action"], "ki
   if (found) return { subject: { kind, id: String(found.id) }, revision: token(found.version ?? found.revision) };
   const named = action.input_subject ? at(input, action.input_subject.id) : record(input)?.id;
   return typeof named === "string" && named ? { subject: { kind, id: named }, revision: null } : null;
+}
+
+/**
+ * The object a call's input names, by what the action declares (`input_subject`, else `id`). It says what was asked for, whether or not the call
+ * ran. An action about several kinds of object, or none, names nothing here, and neither does a creation.
+ */
+export function actionInputSubject(action: Pick<ActionDefinition["action"], "subject_kinds" | "input_subject" | "result_subject">, input: unknown): ActionSubject | null {
+  if (action.subject_kinds.length !== 1 || action.result_subject === false && !action.input_subject) return null;
+  const id = actionDotPathValue(input, action.input_subject?.id ?? "id");
+  return typeof id === "string" && id ? { kind: action.subject_kinds[0]!, id } : null;
 }
 
 /**

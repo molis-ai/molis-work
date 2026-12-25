@@ -3,7 +3,8 @@ import type { PluginActionClient, PluginStartContext } from "@molis-ai/molis-wor
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
 import { codingMaterialKey, materialSelection, savedMaterials } from "./materials.js";
-import { codingData, noticeFields, requestWords } from "./words.js";
+import { codingData } from "./model-data.js";
+import { noticeFields, requestWords } from "./words.js";
 import { planExecutionTask, type CodingFixedPlan } from "./plans.js";
 import { reaskMaterial } from "./interaction-data.js";
 import { type CodingRound, lastSuccessfulCheck, readRound, roundTaskText } from "./rounds.js";
@@ -124,5 +125,7 @@ export async function roundOpening(context: PluginStartContext, actions: PluginA
     ...(line ? { continues: { line } } : {}),
     ...(resumes === "wait" || resumes === "parked_question_answered" ? { resumes } : {}) };
   const savedOrigin = reask || eventOnly ? {} : { origin_task: origin.text, ...(origin.material_notice_offsets ? { origin_material_notice_offsets: origin.material_notice_offsets } : {}) };
-  return { opening, continued_from: continued_from ?? resumedFrom, resume: resumedFrom ? "from-stop" as const : undefined, receipt, savedOrigin, reask, image_materials, selectedMaterials, carriedMentions };
+  // One that takes up a wait or an answer goes on from the round that waited or asked. Of sub-tasks that came back the Host finds that itself (`background_wait_id`).
+  const taken_up = body.resumes === undefined || body.background_wait_id !== undefined ? undefined : prior;
+  return { opening, continued_from: continued_from ?? resumedFrom ?? taken_up, resume: resumedFrom ? "from-stop" as const : undefined, receipt, savedOrigin, reask, image_materials, selectedMaterials, carriedMentions };
 }

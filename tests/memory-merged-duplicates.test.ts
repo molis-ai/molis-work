@@ -322,3 +322,142 @@ test("a contradiction with a duplicate merged the same night is asked about with
   assert.deepEqual([report.merged, report.pairs], [1, 1]);
   assert.deepEqual((await service.pairs(person(), { scope: "project" })).map(pair => [pair.kind, pair.a.memory_id, pair.b.memory_id, pair.why]), [["conflict", kept, other, "Which comes first"]]);
 });
+
+test("P2-3c an erase re-checks bindEditTargets and beforeEffect for duplicates merged in after initial target binding", async t => {
+  await t.test("non-person erase refuses late-merged twin via bindEditTargets before erase_target is minted", async sub => {
+    const f = await fixture(sub), kept = await f.seed(KEPT), twin = await f.seed(TWIN);
+    const bound: Array<{ ids: string[]; effect: string | undefined }> = [];
+    let mergedDuringCopy = false, sawTwinDelete = false;
+    const racingBackend = observeMemoryBackend(f.raw(), boundBackend => ({
+      ...boundBackend,
+      write: async input => {
+        const created = await boundBackend.write(input);
+        if (!mergedDuringCopy) {
+          mergedDuringCopy = true;
+          await f.merge(f.service(), [kept, twin]);
+        }
+        return created;
+      },
+      previewMutation: async input => {
+        if (input.memory_id === twin) sawTwinDelete = true;
+        return boundBackend.previewMutation(input);
+      },
+      tombstone: async input => {
+        if (input.memory_id === twin) sawTwinDelete = true;
+        return boundBackend.tombstone(input);
+      },
+      remove: async input => {
+        if (input.memory_id === twin) sawTwinDelete = true;
+        return boundBackend.remove(input);
+      },
+    }));
+    const guarded = new MemoryService({
+      ledger: f.ledger(),
+      backend: racingBackend,
+      bindEditTargets(ids, effect) {
+        bound.push({ ids: [...ids], effect });
+        if (ids.includes(twin)) throw Object.assign(new Error("denied"), { code: "memory.forbidden" });
+      },
+    });
+    const keptEntry = (await f.entry(kept))!;
+    await assert.rejects(
+      guarded.change(
+        { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "assistant", operation_id: "erase-toctou" },
+        { action: "erase", passage: "breaking", memory_id: kept, expected_version: keptEntry.version },
+      ),
+      (error: unknown) => {
+        const e = error as { code?: unknown; details?: Record<string, unknown> };
+        assert.equal(e.code, "memory.unavailable");
+        assert.equal(e.details?.operation_id, "erase-toctou");
+        assert.equal(e.details?.erase, "incomplete");
+        assert.equal(e.details?.cause, "memory.forbidden");
+        assert.equal(e.details?.original_memory_id, kept);
+        return true;
+      },
+    );
+    assert.deepEqual(bound, [
+      { ids: [kept], effect: "destructive" },
+      { ids: [kept, twin].sort(), effect: "destructive" },
+    ]);
+    assert.equal(sawTwinDelete, false, "denied late-merged twin must never reach previewMutation/tombstone/remove");
+    assert.deepEqual(f.ledger().forgetting.read().decisions, [], "forgetting decision must not be accepted");
+    assert.ok(await f.entry(kept), "original kept memory stays intact");
+    assert.ok(await f.entry(twin), "late-merged twin stays intact");
+  });
+
+  await t.test("beforeEffect revocation after late-merged twin binding blocks minting erase_target", async sub => {
+    const f = await fixture(sub), kept = await f.seed(KEPT), twin = await f.seed(TWIN);
+    let mergedDuringCopy = false, twinBound = false, sawTwinDelete = false;
+    const racingBackend = observeMemoryBackend(f.raw(), boundBackend => ({
+      ...boundBackend,
+      write: async input => {
+        const created = await boundBackend.write(input);
+        if (!mergedDuringCopy) {
+          mergedDuringCopy = true;
+          await f.merge(f.service(), [kept, twin]);
+        }
+        return created;
+      },
+      previewMutation: async input => {
+        if (input.memory_id === twin) sawTwinDelete = true;
+        return boundBackend.previewMutation(input);
+      },
+    }));
+    const guarded = new MemoryService({
+      ledger: f.ledger(),
+      backend: racingBackend,
+      bindEditTargets(ids) {
+        if (ids.includes(twin)) twinBound = true;
+      },
+      beforeEffect() {
+        if (twinBound) throw Object.assign(new Error("revoked"), { code: "memory.forbidden" });
+      },
+    });
+    const keptEntry = (await f.entry(kept))!;
+    await assert.rejects(
+      guarded.change(
+        { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "assistant", operation_id: "erase-revoked" },
+        { action: "erase", passage: "breaking", memory_id: kept, expected_version: keptEntry.version },
+      ),
+      (error: unknown) => {
+        const e = error as { code?: unknown; details?: Record<string, unknown> };
+        assert.equal(e.code, "memory.unavailable");
+        assert.equal(e.details?.operation_id, "erase-revoked");
+        assert.equal(e.details?.erase, "incomplete");
+        assert.equal(e.details?.cause, "memory.forbidden");
+        assert.equal(e.details?.original_memory_id, kept);
+        return true;
+      },
+    );
+    assert.equal(twinBound, true);
+    assert.equal(sawTwinDelete, false);
+    assert.deepEqual(f.ledger().forgetting.read().decisions, []);
+  });
+
+  await t.test("direct person caller re-binds late-merged twin with local_write and succeeds when permitted", async sub => {
+    const f = await fixture(sub), kept = await f.seed(KEPT), twin = await f.seed(TWIN);
+    const bound: Array<{ ids: string[]; effect: string | undefined }> = [];
+    let mergedBeforeFind = false;
+    const racingBackend = observeMemoryBackend(f.raw(), boundBackend => ({
+      ...boundBackend,
+      list: async (scope, owner) => {
+        if (!mergedBeforeFind) {
+          mergedBeforeFind = true;
+          await f.merge(f.service(), [kept, twin]);
+        }
+        return boundBackend.list(scope, owner);
+      },
+    }));
+    const guarded = new MemoryService({
+      ledger: f.ledger(),
+      backend: racingBackend,
+      bindEditTargets(ids, effect) { bound.push({ ids: [...ids], effect }); },
+    });
+    await guarded.change(person("erase-person"), { action: "erase", passage: "breaking", memory_id: kept });
+    assert.deepEqual(bound, [
+      { ids: [kept], effect: "local_write" },
+      { ids: [kept, twin].sort(), effect: "local_write" },
+    ]);
+    assert.deepEqual((await f.raw().list(project.scope, project.owner)).map(entry => entry.text), ["Release notes start with the •••• changes"]);
+  });
+});

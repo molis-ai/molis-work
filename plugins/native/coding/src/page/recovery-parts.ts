@@ -3,10 +3,15 @@ import { isRoundDirectory, materialLabels } from "../words.js";
 import { languageRow, missingLanguages } from "./code-intelligence-parts.js";
 import type {
   AgentMaterialChecklistItem,
+  AgentMaterialCite,
   AgentMaterialDeliveryMode,
+  AgentMaterialUse,
   AgentStepBoard,
   AgentStepProgressSummary,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { materialUse, mayHaveRead, type RecordedStep } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
+import { citedPositions } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import {
   renderCodingRoundMaterials,
   renderAlert,
@@ -16,7 +21,7 @@ import {
   type MwEnvCheckRowOptions,
   t as uiText,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { CodingEnvironmentFacts, CodingEnvironmentReadiness } from "../executor.js";
+import type { CodingEnvironmentFacts, CodingEnvironmentReadiness } from "../git-actions.js";
 
 export type CodingBoardProgressSummary = AgentStepProgressSummary;
 
@@ -61,17 +66,16 @@ export interface CodingRoundMaterialsRunInput {
       readonly material_ref?: { readonly subject?: { readonly kind: string; readonly id: string } };
       readonly source_version_uuid?: string;
       readonly read_revision?: string;
+      readonly cite?: AgentMaterialCite;
       readonly delivery?: AgentMaterialDeliveryMode;
       readonly total_chars?: number;
       readonly delivered_chars?: number;
       readonly overflow_materials?: readonly AgentMaterialChecklistItem[];
     }[];
   };
-  readonly activity?: readonly {
-    readonly name: string;
-    readonly state: string;
-    readonly read_material_id?: string;
-  }[];
+  readonly activity?: readonly (RecordedStep & { readonly name: string })[];
+  readonly phase?: string;
+  readonly turns?: readonly { readonly kind: string; readonly text: string }[];
 }
 
 /** Parses an inline manual step-progress percentage (`0..99`, optional trailing `%`) into a `0..0.99` fraction, or `null` when invalid. */
@@ -296,6 +300,18 @@ function wasMaterialContinuedRead(
   return Boolean(item.material_id && activity?.some(call => call.state === "completed" && call.read_material_id === item.material_id));
 }
 
+/** Of a round that is over: the materials its replies cite, and what became of each. A round still going has said nothing final of any. */
+function materialUses(run: CodingRoundMaterialsRunInput): (item: Partial<Pick<AgentMaterialChecklistItem, "material_id" | "delivery" | "subject"> & { readonly material_ref?: { readonly subject?: { readonly kind: string; readonly id: string } } }>) => AgentMaterialUse | undefined {
+  if (!run.phase || !isTerminalAgentPhase(run.phase)) return () => undefined;
+  const materials = run.frozen?.text_materials ?? [], positions = citedPositions(run.turns?.flatMap(turn => turn.kind === "assistant" ? [turn.text] : []) ?? [], materials.map(item => item.cite));
+  const cited = new Set([...positions].map(at => materials[at]!.material_id));
+  return item => {
+    const subject = item.subject ?? item.material_ref?.subject;
+    return materialUse({ delivery: item.delivery, cited: item.material_id !== undefined && cited.has(item.material_id), opened: wasMaterialContinuedRead(run.activity, item),
+      unsure: mayHaveRead(subject ? { subject } : {}, run.activity ?? []) });
+  };
+}
+
 /** A round's materials as the card lists them: the ones sent with the task, and the ones the envelope had no room for. */
 function roundMaterials(run: CodingRoundMaterialsRunInput) {
   const raw = run.frozen?.text_materials || [];
@@ -316,12 +332,20 @@ export function buildRoundMaterialsHtml(run: CodingRoundMaterialsRunInput): stri
   if (!inline.length && !overflow.length) return "";
   const pinned = uiText.text("coding.material.pinned-note");
   const items: MwCodingRoundMaterialItem[] = [];
-  const labels = materialLabels(inline);
+  const labels = materialLabels(inline), useOf = materialUses(run);
+  /** Given by reference: to be read when needed while the round goes on, and never opened once it is over. */
+  const onDemand = (item: Parameters<typeof useOf>[0], name: string): MwCodingRoundMaterialItem => {
+    const unopened = useOf(item) === "unopened";
+    return { state: "material", name, how: uiText.text(unopened ? "coding.material.delivery.unopened" : "coding.material.delivery.on-demand") + " · " + pinned,
+      statusLabel: uiText.text(unopened ? "coding.material.status.unopened" : "coding.material.status.on-demand"), statusTone: "quiet" };
+  };
   for (const [at, item] of inline.entries()) {
     const ver = item.read_revision ? " · #" + item.read_revision : "";
     const name = (labels[at] || item.material_id) + ver;
     const clipped = item.delivery === "clipped";
-    if ((clipped || item.delivery === "on-demand") && wasMaterialContinuedRead(run.activity, item)) {
+    if (useOf(item) === "cited") {
+      items.push({ state: "done", name, how: uiText.text("coding.material.delivery.cited") + " · " + pinned, statusLabel: uiText.text("coding.material.status.cited"), statusTone: "done" });
+    } else if ((clipped || item.delivery === "on-demand") && wasMaterialContinuedRead(run.activity, item)) {
       items.push({
         state: "done",
         name,
@@ -338,13 +362,7 @@ export function buildRoundMaterialsHtml(run: CodingRoundMaterialsRunInput): stri
         statusTone: "attention",
       });
     } else if (item.delivery === "on-demand") {
-      items.push({
-        state: "material",
-        name,
-        how: uiText.text("coding.material.delivery.on-demand") + " · " + pinned,
-        statusLabel: uiText.text("coding.material.status.on-demand"),
-        statusTone: "quiet",
-      });
+      items.push(onDemand(item, name));
     } else {
       items.push({
         state: "done",
@@ -366,13 +384,7 @@ export function buildRoundMaterialsHtml(run: CodingRoundMaterialsRunInput): stri
           statusLabel: uiText.text("coding.material.delivery.continued"),
           statusTone: "progress",
         }
-      : {
-          state: "material",
-          name,
-          how: uiText.text("coding.material.delivery.on-demand") + " · " + pinned,
-          statusLabel: uiText.text("coding.material.status.on-demand"),
-          statusTone: "quiet",
-        });
+      : onDemand(item, name));
   }
   const hasDeferred = overflow.length > 0 || inline.some(item => item.delivery === "clipped" || item.delivery === "on-demand");
   return renderCodingRoundMaterials({

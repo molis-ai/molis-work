@@ -607,6 +607,8 @@
     "pages.cap.artifacts-preview.title": "ドキュメントをプレビュー",
     "pages.cap.artifacts-referrers.description": "成果物ライブラリのこの固定バージョンにリンクしているドキュメントを一覧取得します。データは変更しません。",
     "pages.cap.artifacts-referrers.title": "この固定版を参照するドキュメント",
+    "pages.cap.changes.description": "アシスタントやワークフローによるドキュメントの 1 回の変更について、変更前後の文章を表示します。元に戻せる期間だけ残ります。",
+    "pages.cap.changes.title": "1 回の変更を見る",
     "pages.cap.comments-append.description": "ドキュメントの指定箇所に新しいコメントを追加します。",
     "pages.cap.comments-append.title": "コメントを追加",
     "pages.cap.comments-context.description": "コメントに紐づくドキュメントの箇所と既存の返信を読み取ります。データは変更しません。",

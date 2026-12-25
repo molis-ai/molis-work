@@ -49,7 +49,11 @@ export function replaceWindow(previous: View | null, view: View) {
   const earlier = previous.rounds.slice(0, start).filter(round => round.executor !== "plugin");
   if (!earlier.length) return view;
   const rounds = [...earlier, ...view.rounds].sort((a, b) => a.started_at.localeCompare(b.started_at));
-  return { ...view, rounds, earlier_rounds: previous.earlier_rounds };
+  // The new view has the objects of its own rounds. What the earlier ones were given and made stays with them, as it was last read.
+  const nameOf = ({ kind, id }: { kind: string; id: string }) => JSON.stringify([kind, id]), related = (object: View["objects"][number]) => object.relation + nameOf(object.subject), known = new Set(view.objects.map(related));
+  const theirs = new Set(earlier.flatMap(round => [...(round.made ?? []).map(item => nameOf(item.subject)), ...round.materials.flatMap(item => item.object ? [nameOf(item.object)] : [])]));
+  const objects = [...view.objects, ...previous.objects.filter(object => theirs.has(nameOf(object.subject)) && !known.has(related(object)))];
+  return { ...view, rounds, objects, earlier_rounds: previous.earlier_rounds };
 }
 
 interface Reader {
@@ -197,10 +201,9 @@ export function childOf(task: AgentBoardTask, view: View): Child | undefined {
     const child = view.sdk_subtasks?.children?.find(one => one.subagent_id === previous.subagent_id && one.child_run?.session_id === previous.session_id);
     if (child) return [view.work.work_id, child.parent_run.run_id, child.subagent_id];
   }
-  if (who.relation === "conversation") {
-    const work = view.delegated?.find(one => one.steps?.some(step => step.task_id === task.id && step.session_id === who.session_id));
-    if (work) return [work.work_id];
-  }
+  // A work it handed out is one of its own, whichever way the board names who does the step.
+  const work = view.delegated?.find(one => one.steps?.some(step => step.task_id === task.id && step.session_id === who.session_id));
+  if (work) return [work.work_id];
 }
 
 export function represented({ board, view }: Session, ...child: Child) {
@@ -250,7 +253,7 @@ const walk = (lines: readonly TaskLine[]): TaskLine[] => lines.flatMap(line => [
 /** Only fold preferences live here. All numbers, operations and marks are
  * recalculated together from the same version, including during reconnects. */
 export function presentBoard(state: Exclude<ConversationBoardState, { kind: "loading" }>, view: View, say: ReadText, host: Host,
-  opened: ReadonlyMap<string, boolean>, current?: string, focused?: string, hand?: BoardHand) {
+  opened: ReadonlyMap<string, boolean>, current?: string, focused?: string, hand?: BoardHand, source?: (task: AgentBoardTask) => string | undefined) {
   const offline = !verified(state), label = say("workbench.assistant-board.tasks");
   const last = state.at === undefined ? "" : globalThis.format.date(new Date(state.at).toISOString(), "time");
   const failure = state.kind === "unreadable" ? say("workbench.assistant-board.unreadable") : "";
@@ -259,14 +262,14 @@ export function presentBoard(state: Exclude<ConversationBoardState, { kind: "loa
   const retry = failure ? renderButton({ label: say("workbench.assistant-board.retry"), size: "sm", variant: "link", attrs: { "data-board-retry": true } }) : "";
   const tasks = state.view?.tasks ?? [];
   const words = boardWords(say), now = offline ? state.at ?? 0 : Date.now();
-  const raw = state.view ? conversationTaskLines(state.view, { words, worker, now, current, ...(offline || !hand ? {} : { hand }) }) : [];
+  const raw = state.view ? conversationTaskLines(state.view, { words, worker, now, current, ...(offline || !hand ? {} : { hand }), ...(source ? { source } : {}) }) : [];
   const models = new Map(tasks.map(task => [task.id, task]));
   const expansion = new Map(opened);
   for (const line of walk(raw)) {
     const task = models.get(line.id)!, who = task.holder, child = childOf(task, view);
     const name = child && childTitle(child, view) || (who?.kind === "session" && (who.relation === "self"
       ? view.work.character?.title || say("workbench.common.assistant") : who.relation === "subtask" ? who.title : who.plugin_id && host.pluginTitle?.(who.plugin_id)));
-    if (name && name !== line.name) line.attrs = { ...line.attrs, title: say("workbench.assistant-board.owner", { task: line.name, who: name }) };
+    if (name && name !== line.name) line.attrs = { ...line.attrs, title: [say("workbench.assistant-board.owner", { task: line.name, who: name }), source?.(task)].filter(Boolean).join("\n") };
     if (line.children?.length && (line.phase || !line.opens)) {
       line.opens = true;
       line.attrs = { ...line.attrs, "data-board-group": "", "aria-expanded": "true" };
@@ -325,28 +328,10 @@ function bindReadingEvents(thread: HTMLElement, signal: AbortSignal, cancel: () 
       node.open = true; node.dataset.userToggled = "";
     }
   }, { signal, capture: true });
-  thread.addEventListener("toggle", event => {
-    const details = event.target;
-    if (!(details instanceof HTMLDetailsElement) || !details.matches(".assistant-steps, .assistant-activity-fold, .assistant-activity-raw")) return;
-    const body = details.firstElementChild?.nextElementSibling;
-    if (details.open) body?.removeAttribute("hidden");
-    else body?.setAttribute("hidden", "until-found");
-  }, { signal, capture: true });
-  thread.addEventListener("focusin", event => {
-    if (event.target instanceof Element) event.target.closest<HTMLElement>("[data-mw-step]")?.setAttribute("data-step-focus", "");
-  }, { signal });
-  thread.addEventListener("focusout", event => {
-    const row = event.target instanceof Element && event.target.closest("[data-mw-step]");
-    if (!row) return;
-    const release = () => { if (!row.contains(document.activeElement)) row.removeAttribute("data-step-focus"); };
-    if (event.relatedTarget === null) queueMicrotask(release);
-    else if (!(event.relatedTarget instanceof Node) || !row.contains(event.relatedTarget)) row.removeAttribute("data-step-focus");
-  }, { signal });
   thread.addEventListener("click", event => {
     if (!(event.target instanceof Element)) return;
     const summary = event.target.closest("summary");
     if (summary?.parentElement) {
-      if (summary.parentElement.dataset.plain === "true") { event.preventDefault(); return; }
       summary.parentElement.dataset.userToggled = "";
       summary.nextElementSibling?.removeAttribute("hidden");
     }
@@ -459,6 +444,15 @@ export function readingPlaces(thread: HTMLElement, panel: HTMLElement, session: 
     if (restore && !panel.hidden && !frame && loading !== restore) void locate(restore);
     return Boolean(restore);
   };
+  /** Shows one round of the conversation in front from its first line, wherever it was left; one no longer in its history leaves the place alone. */
+  const at = (run: string) => {
+    if (!key) return;
+    cancelAnimationFrame(frame); frame = 0;
+    const top = thread.scrollTop;
+    restore = { top, run, offset: 0 };
+    follow()?.release();
+    show();
+  };
   const cancel = () => {
     if (!restore) return;
     restore = loading = undefined;
@@ -467,5 +461,5 @@ export function readingPlaces(thread: HTMLElement, panel: HTMLElement, session: 
   const read = () => { cancel(); follow()?.release(); };
   bindReadingEvents(thread, signal, cancel, remember, read);
   signal.addEventListener("abort", leave, { once: true });
-  return { leave, show, remember, read, align, reopen };
+  return { leave, show, at, remember, read, align, reopen };
 }

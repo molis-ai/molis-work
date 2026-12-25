@@ -32,20 +32,21 @@ export async function seedEntryProject(homeDirectory: string) {
   } finally { await catalog.close(); }
 }
 
-/** The actual IM HTTP/session/room/SSE owners; no replacement stream handler. */
+/**
+ * The actual IM HTTP/session/room/SSE owners; no replacement stream handler. In the order the page goes: connecting says who is signed in
+ * and answers with that person's discussion session, which everything after it uses.
+ */
 export async function openEntryEventStream(t: TestContext, origin: string, home: string, projectId: string, identityHeaders: Record<string, string> = {}) {
-  const session = await fetch(origin + "/im/api/session", { headers: identityHeaders });
-  assert.equal(session.status, 200);
-  const cookie = session.headers.get("set-cookie")!.split(";")[0]!;
-  await session.text();
-  const post = async (route: string, body: unknown) => {
-    const response = await fetch(origin + route, { method: "POST", headers: { ...entryRequestHeaders(home, origin), ...identityHeaders, cookie }, body: JSON.stringify(body) });
+  const post = async (route: string, cookie?: string) => {
+    const response = await fetch(origin + route, { method: "POST", headers: { ...entryRequestHeaders(home, origin), ...identityHeaders, ...(cookie ? { cookie } : {}) }, body: "{}" });
     assert.equal(response.status, 200, await response.clone().text());
-    return response.json() as Promise<{ room: { id: string } }>;
+    return response;
   };
-  await post("/im/api/session", { display_name: "Shutdown fixture", client_id: randomUUID() });
-  await post("/projects/" + projectId + "/api/im/connect", {});
-  const { room } = await post("/im/api/projects/" + projectId + "/room", {});
+  const cookie = (await post("/projects/" + projectId + "/api/im/connect")).headers.get("set-cookie")!.split(";")[0]!;
+  const session = await fetch(origin + "/im/api/session", { headers: { ...identityHeaders, cookie } });
+  assert.equal(session.status, 200);
+  assert.ok((await session.json() as { member: { display_name: string } | null }).member?.display_name, "the person signed in is known without giving a name");
+  const { room } = await (await post("/im/api/projects/" + projectId + "/room", cookie)).json() as { room: { id: string } };
   const response = await fetch(origin + "/im/api/rooms/" + room.id + "/events", { headers: { ...identityHeaders, cookie } });
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type") ?? "", /^text\/event-stream/);

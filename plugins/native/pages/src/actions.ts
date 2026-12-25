@@ -6,8 +6,8 @@ import { arraySchema as array, bindDirectoryListHandler, bindFileEntriesHandler,
 import type { ActionShape, InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createHash, randomUUID } from "node:crypto";
-import { DOCUMENT_GENERATION_MODE, DOCUMENT_GENERATION_PROTOCOL, FRAGMENT_ANY_OBJECT, actionAvailabilityForCaller, actionFieldValue, bindActionHandler, bindArtifactCompare, bindArtifactContinue, bindArtifactPreview, defineArtifactCompareAction, defineArtifactContinueAction, defineArtifactPinAction, defineArtifactPreviewAction, defineArtifactReferrersAction, defineFileContentAction, defineFileEntriesAction, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineSearchEntriesAction, defineSubjectContextAction, fileContentOf, linksToArtifactVersion, objectOrMissing, retainActionAuthority, sameArtifactFields } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ActionAvailability, ActionCallContext, ArtifactPinInput, ArtifactPinResult, ActionDefinition, ActionExecutionContext, ActionHandlerBinding, ActionSchema, KeptVersionReader } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_CHANGE_TEXT_SCHEMA, DOCUMENT_GENERATION_MODE, DOCUMENT_GENERATION_PROTOCOL, FRAGMENT_ANY_OBJECT, actionAvailabilityForCaller, actionFieldValue, bindActionHandler, bindArtifactCompare, bindArtifactContinue, bindArtifactPreview, defineArtifactCompareAction, defineArtifactContinueAction, defineArtifactPinAction, defineArtifactPreviewAction, defineArtifactReferrersAction, defineFileContentAction, defineFileEntriesAction, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineSearchEntriesAction, defineSubjectContextAction, fileContentOf, linksToArtifactVersion, objectOrMissing, retainActionAuthority, sameArtifactFields } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionAvailability, ActionChangeText, ActionCallContext, ArtifactPinInput, ArtifactPinResult, ActionDefinition, ActionExecutionContext, ActionHandlerBinding, ActionSchema, KeptVersionReader } from "@molis-ai/molis-work-contracts/platform/actions";
 import { IMPORTED_DOCUMENT_READ_TYPES, IMPORTED_DOCUMENT_TYPE, importedDocumentFile } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { createPagesCommentHandlers, createPagesLandingHandlers, definePagesLandingActions, pagesCommentActions } from "./comment-actions.js";
 import { assertPagesBodySize, pagesErrors } from "./document.js";
@@ -20,7 +20,7 @@ import { readPagesText } from "./schema-attrs.js";
 import type { PagesAiResult } from "./schema-attrs.js";
 import { aiInput, body, createFolderInput, createInput, createPagesDocument, files, generateInput, id, importDocumentsInput, importInput, markdownInput, pagesDelegations, requestIdentity, snapshot, text, updateFolderInput, updateInput, version } from "./action-schema.js";
 import type { CreatedPagesDocument, PagesCreate, PagesImportFile, PagesUpdate } from "./action-schema.js";
-import { comparePagesFixedVersions, fixedPagesContent, generatePagesFromMaterials, importOnboardingDocuments, pagesContentOf, pagesOnboardingDocuments, runPagesAi } from "./operations.js";
+import { changedPlaces, comparePagesFixedVersions, fixedPagesContent, generatePagesFromMaterials, importOnboardingDocuments, pagesContentOf, pagesOnboardingDocuments, runPagesAi } from "./operations.js";
 import type { PagesFixedVersion, PagesVersionChoice, PagesVersionDiffResult, PublishedPagesTemplates } from "./operations.js";
 import { buildDocx, docxFilename, DOCX_MIME_TYPE } from "./docx.js";
 import { convertImportContent } from "./import-content.js";
@@ -170,8 +170,10 @@ export const pagesActions = {
   discard: withAction(define<{ ok: true }>()("discard", "撤销新建文档", "Undo a new document with the one-use creation_token from its creation. Delete it only if unchanged since creation and free of comments. If edited, commented on, or the token is invalid or spent, keep it and explain why.", "local_write", object({ id, creation_token: creationToken }), object({ ok: { const: true } }), write),
     { delegation: pagesDelegations.discard, removes_subject: true }),
   // An edit by an agent or a workflow keeps what it replaced (change_id), so the person can take it back while nothing changed since.
-  update: withAction(define<{ document: PagesRecord; change_id?: string | null }>()("update", "修改文档", "Edit the current document. Pages can convert markdown. Assistant and workflow edits can be undone with pages.revert. For body edits, pass the version read as read_version and list the attrs.id of edited or added top-level blocks in edited_blocks. With concurrent changes, keep one-sided edits and other writers' new blocks. On a conflicting edit keep your block, then the other version with attrs.copy_of identifying its original. Omitting edited_blocks treats all differences from the current document as your edits. Omitting read_version replaces the entire body without merging. The supplied title is used as written.", "local_write", updateInput, { type: "object", properties: { document: page, change_id: { type: ["string", "null"] } }, required: ["document"] }, write),
-    { delegation: pagesDelegations.update, input_subject: { id: "id", expected_revision: "read_version" }, undo: { capability_id: "pages.revert", input: { change_id: "change_id" } } }),
+  update: withAction(define<{ document: PagesRecord; change_id?: string | null; changed_places?: number }>()("update", "修改文档", "Edit the current document. Pages can convert markdown. Assistant and workflow edits can be undone with pages.revert. For body edits, pass the version read as read_version and list the attrs.id of edited or added top-level blocks in edited_blocks. With concurrent changes, keep one-sided edits and other writers' new blocks. On a conflicting edit keep your block, then the other version with attrs.copy_of identifying its original. Omitting edited_blocks treats all differences from the current document as your edits. Omitting read_version replaces the entire body without merging. The supplied title is used as written.", "local_write", updateInput, { type: "object", properties: { document: page, change_id: { type: ["string", "null"] }, changed_places: { type: "integer", minimum: 0 } }, required: ["document"] }, write),
+    { delegation: pagesDelegations.update, input_subject: { id: "id", expected_revision: "read_version" }, undo: { capability_id: "pages.revert", input: { change_id: "change_id" } },
+      change_view: { capability_id: "pages.changes.read", input: { change_id: "change_id" }, places: "changed_places" } }),
+  change: withAction(define<ActionChangeText>()("changes.read", "查看一次修改", "Read what one assistant or workflow edit changed in a document, as Markdown before and after it. It is kept as long as the edit can be undone.", "query", object({ change_id: id }), ACTION_CHANGE_TEXT_SCHEMA, read), { audiences: ["user"] }),
   revert: withAction(define<{ document: PagesRecord }>()("revert", "撤销对文档的修改", "Undo a specific assistant or workflow edit. If the document changed again, leave it intact and explain why.", "local_write", object({ change_id: id }), object({ document: page }), write), { delegation: "confirmation-only" }),
   delete: withAction(define<{ ok: true }>()("delete", "删除文档", "Permanently delete a document from this project. This cannot be undone. Keep existing fixed artifact versions.", "destructive", object({ id }), object({ ok: { const: true } }), write), { delegation: pagesDelegations.delete, removes_subject: true }),
   createFolder: withAction(define<{ folder: PagesFolder }>()("folders.create", "新建文件夹", "Create and return a folder in this project with an optional name. No document content changes.", "local_write", createFolderInput, object({ folder }), write), { subject_kinds: [PAGES_FOLDER_KIND], invalidates: ["view:directory"], result_subject: { id: "folder.id", revision: "folder.updated_at" } }),
@@ -422,10 +424,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bind(pagesActions.docx, input => exportDocx(ports, input)),
     bind(pagesActions.get, (input) => ports.read(store => ({ document: store.get(input.id) }))),
     bind(pagesActions.addPicture, ({ src }) => ports.write(store => ({ src: store.keepPicture(src) }))),
-    bind(pagesActions.picture, ({ src }) => ports.read(store => {
-      const { media_type, bytes } = store.picture(src);
-      return { media_type, base64: Buffer.from(bytes).toString("base64") };
-    })),
+    bind(pagesActions.picture, ({ src }) => ports.read(store => store.pictureContent(src))),
     bind(pagesActions.missingPictures, ({ srcs }) => ports.read(store => ({ missing: store.missingPictures(srcs) }))),
     bind(pagesActions.create, async ({ request_id, ...rest }, caller) => {
       const asked = written(rest, caller, true), fields = await withPublishedTemplate(ports, asked);
@@ -436,8 +435,9 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       if (caller.audience === "user") return { document: store.update(input.id, written(input, caller)), change_id: null };
       const before = store.get(input.id);
       const document = store.update(input.id, written(input, caller));
-      return { document, change_id: before.version === document.version ? null : store.keepChange(before, document) };
+      return before.version === document.version ? { document, change_id: null } : { document, change_id: store.keepChange(before, document), changed_places: changedPlaces(before, document) };
     })),
+    bind(pagesActions.change, ({ change_id }) => ports.read(store => { const { title, before, after } = store.readChange(change_id); return { changes: [{ name: title, before, after }] }; })),
     bind(pagesActions.revert, (input) => ports.write(store => ({ document: store.revertChange(input.change_id) }))),
     bind(pagesActions.delete, (input) => ports.write(store => {
       store.delete(input.id);

@@ -36,7 +36,7 @@ async function board(t: TestContext, nodes: readonly (Pick<Proposal, "id"> & Par
   const add = (more: readonly (Pick<Proposal, "id"> & Partial<Proposal>)[], by?: object) => real.add({ ref, expectedVersion: real.get(ref).version, nodes: more.map(one => ({ title: one.id.toUpperCase(), onFailure: "block-for-human", dependsOn: [], assignee: session, ...one })), ...by });
   for (const one of nodes) await add([one], one.id === "work" ? {} : { madeIn: { run: "r1", modelCall: "m1" } });
   const at = () => ({ ref, expectedVersion: real.get(ref).version });
-  return { runtime, conversations, known, change: (one: AgentBoardChange) => change("s1", one, "user", () => []), between, told,
+  return { runtime, conversations, known, change: (one: AgentBoardChange) => change("s1", one, "user"), between, told,
     /** The AI takes a step up. */
     begin: (id: string) => real.report({ ...at(), nodeId: id, by: undefined, session, note: "", atMs: Date.now(), to: "running" }),
     /** The AI puts a step that was taken off back on its list. */

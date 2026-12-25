@@ -3,11 +3,11 @@ import { tryUiText, format, textArgs, listArg, say, t as uiText } from "@molis-a
 import { assistantTokenUsage } from "./assistant-usage-ledger.js";
 import { workPartition } from "./assistant-service-shared.js";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionDotPathValue, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import { directoryKey, roundMaterialId } from "./assistant-external-sessions.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { AGENT_TOOLS, ROUND_TEXT_READER, reviewText } from "@molis-ai/molis-work-service-agent-host";
-import { capabilityStepName, isAgentHostNotice, isAgentPeerNotice, type AgentActivityKind, type AgentRecoveryReport, type AgentRunView, type AgentStopCategory, type AgentToolActivity, type AgentTurnView, readReviewWords, type AgentReviewRequest, type AgentReviewDecisions, type AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { capabilityStepName, isAgentHostNotice, isAgentPeerNotice, type AgentActivityKind, type AgentRecoveryReport, type AgentRunView, type AgentStepOutcome, type AgentStopCategory, type AgentToolActivity, type AgentTurnView, readReviewWords, type AgentReviewRequest, type AgentReviewDecisions, type AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MODEL_FAILURE_TEXT_KEYS } from "@molis-ai/molis-work-contracts/services/models";
 import { PROJECT_FOLDER_QUESTION, assistantMaterialVersion, type AssistantActivity, type AssistantRecovery, type AssistantWorkState, type AssistantWorkObject, type AssistantRoundDiagnostics, type AssistantActivityFailure, type AssistantPendingReview } from "@molis-ai/molis-work-contracts/services/assistant";
 import { drawReviewDocument } from "../ui-text-provider.js";
@@ -116,10 +116,12 @@ export function roundDiagnostics(
   };
 }
 
-/** The title a change's output gives the object it made or changed (`{ id, title }` at the top or one level down). */
-export function titleIn(output: unknown, id: string): string | null {
-  const named = (value: unknown) => value && typeof value === "object" && !Array.isArray(value) && (value as { id?: unknown }).id === id
-    && typeof (value as { title?: unknown }).title === "string" && (value as { title: string }).title.trim() ? (value as { title: string }).title.trim() : null;
+/** The title a change's output gives the object it made or changed: beside the id its action declares (`at`), else `{ id, title }` at the top or one level down. */
+export function titleIn(output: unknown, id: string, at?: string): string | null {
+  const titled = (value: unknown) => { const title = value && typeof value === "object" && !Array.isArray(value) ? (value as { title?: unknown }).title : undefined; return typeof title === "string" && title.trim() ? title.trim() : null; };
+  const named = (value: unknown) => value && typeof value === "object" && (value as { id?: unknown }).id === id ? titled(value) : null;
+  const beside = at?.includes(".") ? titled(actionDotPathValue(output, at.slice(0, at.lastIndexOf(".")))) : null;
+  if (beside) return beside;
   if (named(output)) return named(output);
   if (output && typeof output === "object") for (const value of Object.values(output as Record<string, unknown>)) { const found = named(value); if (found) return found; }
   return null;
@@ -259,6 +261,11 @@ function readTarget(id: string | undefined, materials?: StoredRound["materials"]
   return `${item.title} · ${label}`;
 }
 
+/** A step whose end nobody saw: sent without an answer, or still going when its round was over. It may have happened, so it is neither done nor a failure to retry. */
+export function doubtfulStep(item: Pick<AgentToolActivity, "state" | "error_code">, ended: boolean): boolean {
+  return item.state === "unknown" || item.state === "failed" && (item.error_code === "EFFECT_RECONCILE_REQUIRED" || item.error_code === "actions.outcome_unknown") || ended && item.state === "started";
+}
+
 /** Activity in the person's terms: what was looked up, read or changed — not the tool log. */
 export function presentActivity(activity: readonly AgentToolActivity[], ended = false, materials?: StoredRound["materials"]): AssistantActivity[] {
   return activity.flatMap(item => {
@@ -270,18 +277,15 @@ export function presentActivity(activity: readonly AgentToolActivity[], ended = 
     const capabilityName = !source && !item.skill ? capabilityStepName(item) : undefined, isCapability = capabilityName !== undefined, provider = isCapability ? item.capability?.provider : undefined;
     const compaction = compactionActivityWords(item);
     const target = item.skill ? item.skill.name ?? "" : source ? readTarget(item.read_material_id, materials) : isCapability ? capabilityName : compaction ? compaction.target : item.target;
-    // Sent and not finished: it may have happened, so it is neither done nor a failure to retry.
-    const uncertain = item.state === "failed" && (item.error_code === "EFFECT_RECONCILE_REQUIRED" || item.error_code === "actions.outcome_unknown");
-    const reason = item.state === "failed" && !uncertain ? (item.failure_reason ?? failureReason(item)) : undefined;
-    // A step without a receipt is unknown when its round ends. Background child
-    // receipts arrive independently, joined by attempt in assistantChildActivity.
-    const state = uncertain || (ended && item.state === "started") ? "unknown" as const : item.state;
+    // Background child receipts arrive independently, joined by attempt in assistantChildActivity.
+    const uncertain = doubtfulStep(item, ended), reason = item.state === "failed" && !uncertain ? (item.failure_reason ?? failureReason(item)) : undefined;
+    const state = uncertain ? "unknown" as const : item.state;
     // invoke-skill can return the inline method body even when the invocation
     // itself failed. Only an actual tool error is a diagnostic in that case.
     const { detail, failure } = item.skill && !item.error_code ? {} : compaction
       ? { detail: item.state === "failed" ? compaction.output : "" }
       : failedStep(item);
-    const capability = isCapability && item.target ? { capability_id: item.target } : {};
+    const capability = isCapability && item.target ? { capability_id: item.target, ...(item.subject ? { subject: { ...item.subject } } : {}) } : {};
     // Where it went, for the page showing this conversation: read out of the plugin into it, or out of it into the plugin.
     const plugin = provider?.plugin_id && state === "completed" ? { kind: "plugin" as const, plugin_id: provider.plugin_id } : undefined, here = { kind: "assistant-composer" as const };
     const hint = plugin && verb === "read" ? { transfer_hint: { from: plugin, to: here } } : plugin && verb === "change" ? { transfer_hint: { from: here, to: plugin } } : {};
@@ -290,7 +294,7 @@ export function presentActivity(activity: readonly AgentToolActivity[], ended = 
       ? item.answers?.map(({ values }) => values.length === 1 ? values[0] : format.list.text([...values])).filter(Boolean).join("\n")
       : undefined;
     const code = state === "failed" && item.error_code ? { error_code: item.error_code } : {};
-    return [{ call_id: item.call_id, verb, ...(item.child_run ? { child_run: item.child_run, target: "" } : { target }), state, ...capability, ...hint, ...(provider ? { provider: provider.title } : {}),
+    return [{ call_id: item.call_id, verb, ...(item.child_run ? { child_run: item.child_run, target: "" } : { target }), state, ...capability, ...hint, ...(provider ? { provider: provider.title, title: item.capability!.title } : {}),
       ...(item.skill ? { skill: item.skill } : {}), ...(item.read_material_id ? { read_material_id: item.read_material_id } : {}), ...(reason ? { reason } : {}), ...(detail ? { detail } : {}), ...(failure ? { failure } : {}), ...code, ...(answer ? { answer } : {}), ...(item.answered_by_parent ? { answered_by_parent: true as const } : {}),
       ...memoryActivityResult(item),
       ...(item.at ? { at: item.at } : {}), ...(item.sequence !== undefined ? { sequence: item.sequence } : {}) }];
@@ -312,9 +316,10 @@ function failureReason(item: AgentToolActivity): AssistantActivity["reason"] {
   return undefined;
 }
 
-export function recoveryView(report: AgentRecoveryReport): AssistantRecovery {
+export function recoveryView(report: AgentRecoveryReport, steps: readonly AgentStepOutcome[] = []): AssistantRecovery {
   return { blockers: [...report.blockers], rounds: report.runs.filter(run => !run.subagent).map(run => ({ run_id: run.run_id, version: run.version, can_close: run.can_close,
-    blockers: [...run.blockers], operations: run.operations.map(operation => ({ summary: operation.summary, outcome: operation.outcome })) })) };
+    blockers: [...run.blockers], operations: run.operations.map(operation => ({ summary: operation.summary, outcome: operation.outcome })) })),
+    steps: steps.map(({ call_id, outcome }) => ({ call_id, outcome })) };
 }
 
 /**
@@ -369,8 +374,10 @@ const wholeDocument = (document: Document) => ({ label: say.text(reviewText("wor
 export function describeReview(document: Document): RawReview {
   if (unreadable(document)) return { summary: say.text(UNREADABLE), fields: document.kind === "tool-operation" ? [] : [wholeDocument(document)] };
   switch (document.kind) {
+    // Where the folder cannot be picked (a chat line), the card says which one a yes means.
     case "tool-operation": return drawReviewDocument(document, () => ({ summary: reviewWordsText(document.summary_text),
-      fields: document.fields.map(field => ({ label: reviewWordsText(field.label_text), value: field.value ?? reviewWordsText(field.value_text) })) }));
+      fields: [...document.fields.map(field => ({ label: reviewWordsText(field.label_text) + (field.opens === undefined ? "" : ` · ${field.opens}`), value: field.value ?? reviewWordsText(field.value_text) })),
+        ...(document.folders ? [{ label: say.text(reviewText("workbench.assistant-review.field.hand-folder")), value: document.folders.items.find(item => item.workspace_id === document.folders!.chosen)?.name ?? "" }] : [])] }));
     case "text-edit": {
       const change = reviewTextChange(document);
       return { summary: `${say.text(reviewText(document.exists ? "workbench.assistant-review.edit-file" : "workbench.assistant-review.create-file"))} ${document.target_path}`,
@@ -413,6 +420,7 @@ function displayReview(document: Document, raw: RawReview, titleOf: (value: stri
       const fields = document.fields.map((field): AssistantReviewField => {
         if (field.format) return { label: field.label_text, value: field.value ?? reviewWordsText(field.value_text), format: field.format };
         if (field.value_text || field.value === undefined) return { label: field.label_text, value: field.value_text ?? [] };
+        if (field.opens !== undefined) return { label: field.label_text, value: [field.value], opens: field.opens };
         const title = field.subject ? titleOf(field.value.trim()) : null;
         return { label: field.label_text, value: [title ? quoted(title) : field.value] };
       });
@@ -449,7 +457,7 @@ export function projectAssistantReview(request: AgentReviewRequest, titleOf: (va
   const { document } = request;
   const raw = describeReview(document), display = displayReview(document, raw, titleOf);
   const pending: AssistantPendingReview = { review_id: request.review_id, version: request.reference.version, reference: request.reference, decisions, kind: document.kind, run_id: request.run?.run_id ?? null, ...raw,
-    requested_at: request.requested_at };
+    requested_at: request.requested_at, ...(document.kind === "tool-operation" && document.tool === "delegate-work" ? { hand_over: document.folders ? { folders: document.folders } : {} } : {}) };
   displays.set(pending, display);
   return pending;
 }

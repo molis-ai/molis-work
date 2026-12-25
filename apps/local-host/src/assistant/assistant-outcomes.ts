@@ -1,12 +1,12 @@
 import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import { type ReviewDecision, ownerOf, afterParkedAnswer, roundAfterParkedAnswer, workPartition, RUNTIME, sessionRef, type AssistantServicePorts, type AssistantCaller, type AssistantRoundControl } from "./assistant-service-shared.js";
+import { afterParkedAnswer, type AssistantCaller, type AssistantRoundControl, type AssistantServicePorts, conversationOf, ownerOf, type ReviewDecision, roundAfterParkedAnswer, RUNTIME, sessionRef, workPartition } from "./assistant-service-shared.js";
 import { assistantWords, savedFailure, assistantErrors } from "./assistant-errors.js";
 import { isDeepStrictEqual } from "node:util";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { AGENT_QUESTION_UNAVAILABLE_KEYS, answerablePhase } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { isTerminalOrReconcilingAgentPhase, type AgentActionStep, type AgentRunRef, type AgentRuntimeAdapter, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { actionDotPathValue, actionResultSubject, type ActionSubject, declaredUndo, requireSynchronous, type ActionView, presentActionResult } from "@molis-ai/molis-work-contracts/platform/actions";
-import { folderQuestion, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { actionInputSubject, actionResultSubject, declaredChangeView, type ActionSubject, declaredUndo, requireSynchronous, type ActionView, presentActionResult } from "@molis-ai/molis-work-contracts/platform/actions";
+import { folderQuestion, type AssistantUndoable, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { identity, revisionOf } from "./assistant-relations.js";
 import { changeIdentity, type AssistantStore, type StoredRoundResult, type StoredWork } from "./assistant-store.js";
 import type { AssistantJobs } from "./assistant-jobs.js";
@@ -54,7 +54,7 @@ export interface AssistantAnswerExecution {
  * nor a creation entry's may be new: that is kept, so a later edit in the round is not taken for a change to one that was there.
  */
 function changeOf(action: ActionView["action"], { subject, revision }: { subject: ActionSubject; revision: string | null }, input: unknown): Pick<StoredRoundResult, "change" | "maybe_new"> {
-  if (actionDotPathValue(input, action.input_subject?.id ?? "id") === subject.id) return action.result_subject?.revision && revision !== null ? { change: "updated" } : {};
+  if (actionInputSubject(action, input)?.id === subject.id) return action.result_subject && action.result_subject.revision && revision !== null ? { change: "updated" } : {};
   return action.intake?.item_kind === subject.kind ? { change: "created" } : { maybe_new: true };
 }
 
@@ -101,7 +101,8 @@ export class AssistantOutcomes {
       entry.answering(run.ref.run_id, question.pending_id, question.pending_revision);
       return question;
     };
-    if (work.executor.kind === "plugin") {
+    // The person's answer is given as on the plugin's own page. What the work that handed the part out answers is marked as that work's, which only the runtime can do.
+    if (work.executor.kind === "plugin" && !fromParent) {
       const executor = await this.link.executorOf(work, undefined, { control: { beforeEffect, assert_authority_current: assertCurrent } });
       const run = work.executor.session_id ? (await executor.read(work.executor.session_id, 6)).runs.find(item => item.ref.run_id === input.run_id) : undefined;
       const pending_revision = exactRevision(input.pending_revision, questionIn(run).pending_revision);
@@ -112,15 +113,16 @@ export class AssistantOutcomes {
       execution?.accepted();
       return this.link.read(workId);
     }
-    if (!this.store.rounds(work.work_id).some(round => round.run_id === input.run_id)) throw assistantErrors.scope("Question belongs to another work", { key: "workbench.assistant.error.question-scope" });
+    const { taken, session_id } = conversationOf(work), at = { runtime_id: RUNTIME, session_id: session_id! };
+    if (!taken && !this.store.rounds(work.work_id).some(round => round.run_id === input.run_id)) throw assistantErrors.scope("Question belongs to another work", { key: "workbench.assistant.error.question-scope" });
     const adapter = host.adapter(RUNTIME);
-    const run = await adapter.read({ session_id: work.session_id!, run_id: input.run_id });
+    const run = await adapter.read({ session_id: at.session_id, run_id: input.run_id });
     const question = questionIn(run);
     const requested = folderQuestion(question.questions);
     const folder = input.workspace_id === undefined ? undefined : (() => {
       if (!requested || !question.answerable || !("holdFolder" in caller) || !caller.holdFolder)
         throw assistantErrors.scope("Only a folder question can accept a folder", { key: "common.error.forbidden" });
-      if (input.pending_revision !== question.pending_revision) throw assistantErrors.stale("This folder question changed", { key: "workbench.assistant.error.question-changed" });
+      if (input.pending_revision !== question.pending_revision) throw assistantErrors.stale("This folder question changed", { key: "workbench.agent-host.error.handout-question" });
       return caller.holdFolder(workPartition(work), input.workspace_id);
     })();
     const answers = folder && requested ? [{ question: requested.index, value: folder.folder.name }] : input.answers;
@@ -182,7 +184,7 @@ export class AssistantOutcomes {
     let receipt: string | undefined;
     const refused = await roundAfterParkedAnswer(async () => {
       assertCurrent();
-      const session = await adapter.readSession(sessionRef(work));
+      const session = await adapter.readSession(at);
       assertCurrent();
       const queued = queuedAnswerFor(session.queued_inputs, runId, pendingId);
       if (!queued || session.latest_run?.ref.run_id !== runId || (receipt && receipt !== queued.input_id)) return;
@@ -191,13 +193,13 @@ export class AssistantOutcomes {
         byHost: true, ...(fromParent ? { parent_answer: true } : {}), event: { source: "parked-answer" }, resume_answer: { run_id: runId, pending_id: pendingId, queued_input_id: receipt },
         ...(caller.reply_locale ? { reply_locale: caller.reply_locale } : {}),
       });
-    }, async () => adapter.recovery?.inspect(sessionRef(work)));
+    }, async () => adapter.recovery?.inspect(at));
     this.store.workChanged(workId);
     const view = await this.link.read(workId);
     return afterParkedAnswer(queuedAnswerFor(view.queued_inputs, runId, pendingId) ? refused : undefined, view);
   }
 
-  async decide(workId: string, input: ReviewDecision & { remember?: "permanent" }, boundary?: Parameters<AgentHost["reviews"]["respond"]>[1], subtaskRun?: AgentRunRef): Promise<AssistantWorkView> {
+  async decide(workId: string, input: ReviewDecision & { remember?: "permanent"; folder?: string }, boundary?: Parameters<AgentHost["reviews"]["respond"]>[1], subtaskRun?: AgentRunRef): Promise<AssistantWorkView> {
     const work = this.store.get(this.actorId, workId);
     await boundary?.beforeEffect?.();
     const host = await this.ports.host();
@@ -210,7 +212,7 @@ export class AssistantOutcomes {
     if (!["approve", "reject"].includes(input.decision)) throw assistantErrors.invalid("Approval decision required", { key: "workbench.assistant.error.decision-required" });
     if (input.remember && (!review.remember_tool || work.reply_target || work.archived)) throw assistantErrors.invalid("Requested standing approval is outside the original review scope", { key: "workbench.agent-review.error.remember-unsupported" });
     const receipt = await host.reviews.respond({ review_id: review.review_id, version: input.version, decision: input.decision, actor_id: this.actorId,
-      ...(input.note ? { note: String(input.note) } : {}), ...(input.remember ? { remember: input.remember } : {}) }, {
+      ...(input.note ? { note: String(input.note) } : {}), ...(input.remember ? { remember: input.remember } : {}), ...(input.folder ? { folder: input.folder } : {}) }, {
       beforeEffect: boundary?.beforeEffect,
       assertCurrent: request => {
         const current = this.store.get(this.actorId, workId);
@@ -248,8 +250,8 @@ export class AssistantOutcomes {
     if (showCard) recordAssistantResultCard(this.store, work, view, output, this.now(), step?.run_id);
     void this.link.jobs.follow(work, view, output).catch(() => undefined);
     this.spendUndos(work, view, input);
-    this.recordUndo(work, view, output);
-    const result = actionResultSubject(view.action, input, output);
+    const result = actionResultSubject(view.action, input, output), came = result ? changeOf(view.action, result, input) : {};
+    this.recordUndo(work, view, output, result && step?.run_id ? { run_id: step.run_id, ...result.subject, ...(came.change ? { change: came.change } : {}) } : undefined);
     if (!result) return;
     const { kind, id } = result.subject;
     // An action that declares its result and tells no version left the object as the work last recorded it: that version tells a later edit by the
@@ -259,11 +261,13 @@ export class AssistantOutcomes {
     const revision = result.revision ?? kept ?? null;
     this.store.relations.link(identity(work), "result", { kind, id, revision },
       `${view.provider.title} · ${view.action.title}`);
-    const title = titleIn(output, id);
+    const title = titleIn(output, id, view.action.result_subject ? view.action.result_subject.id : undefined);
     if (title) this.store.rememberObjectTitle(this.actorId, workPartition(work), result.subject, title);
     // Only the runtime says which round it was. Without its word the object stays the work's, under no round.
-    if (step?.run_id) this.store.madeInRound(work.work_id, step.run_id, { subject: result.subject, revision: result.revision, call_ids: [step.call_id],
-      ...(title ? { title } : {}), ...changeOf(view.action, result, input) });
+    if (!step?.run_id) return;
+    const seen = declaredChangeView(view, output);
+    this.store.madeInRound(work.work_id, step.run_id, { subject: result.subject, revision: result.revision, call_ids: [step.call_id],
+      ...(title ? { title } : {}), ...came, ...(seen ? { views: [{ ...seen, call_id: step.call_id }] } : {}) });
   }
 
   /**
@@ -281,14 +285,14 @@ export class AssistantOutcomes {
   }
 
   /** A change that declares how it is undone leaves that undo on its work, with the exact input its output gives. */
-  recordUndo(work: StoredWork, view: ActionView, output: unknown): void {
+  recordUndo(work: StoredWork, view: ActionView, output: unknown, made?: AssistantUndoable["made"]): void {
     const undo = declaredUndo(view, output);
     if (!undo) return;
     const adoptionId = view.provider.provider_id === AUTOMATION_ADOPTION_PROVIDER_ID ? undo.input.adoption_id : undefined;
     const undoId = typeof adoptionId === "string" ? adoptionId : randomUUID();
     if (adoptionId && this.store.undos(this.actorId, work.work_id).some(record => record.undo_id === undoId)) return;
     this.store.saveUndo(this.actorId, { undo_id: undoId, work_id: work.work_id, ...changeIdentity(view), state: "available",
-      created_at: this.now().toISOString(), ...undo });
+      created_at: this.now().toISOString(), ...(made ? { made } : {}), ...undo });
   }
 
   #undoing = new Map<string, Promise<AssistantWorkView>>();

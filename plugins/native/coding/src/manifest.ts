@@ -5,7 +5,7 @@ import { CHUNKED_JSON_POST_BYTES } from "@molis-ai/molis-work-plugin-sdk/chunked
 import { ACCEPTANCE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { SEARCH_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/search";
 import { AGENT_SIDE_PANEL_PERMISSION, CONTINUE_JOB, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { GIT_PLUGIN_ID } from "./executor.js";
+import { GIT_PLUGIN_ID } from "./git-actions.js";
 import { KNOWLEDGE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { SKILLS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/skills";
 import { PROMPT_COMMANDS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/prompt-commands";
@@ -49,14 +49,12 @@ const ROLE_WORD = {
   reviewer: "coding.role.reviewer",
   writer: "coding.role.writer",
   builder: "coding.role.builder",
-  coordinator: "coding.role.coordinator",
   writers: "coding.role.writers",
 } as const;
 
 const settingsRoles = codingAgentManifest.roles.map(role => {
   const name = ROLE_WORD[role.role_id as CodingRoleId];
   const hint = role.role_id === "writers" ? "coding.settings.role.writers"
-    : role.role_id === "coordinator" ? "coding.settings.role.coordinator"
     : role.execution === "operate" ? "coding.settings.execution.command"
     : role.execution === "text-edit" ? "coding.settings.execution.text-edit" : "coding.settings.execution.read-only";
   return { name: { key: name }, hint: { key: hint } };
@@ -237,7 +235,7 @@ export const codingManifest: PluginManifest = {
   overview_projection: { kinds: ["background_task"] },
   // What waits for an approval needs no kind here: the platform tells that for every plugin.
   notifications: { channels: [
-    { channel_id: "asks", name: "问你一句", name_text: { key: "coding.notice.asks" }, description: "AI 停下来问你，回答了才接着做", description_text: { key: "coding.notice.asks-about" }, recommended: "strong" },
+    { channel_id: "asks", name: "问你一句", name_text: { key: "coding.notice.asks" }, description: "AI 停下来问你，或等你决定接不接着做", description_text: { key: "coding.notice.asks-about" }, recommended: "strong" },
     { channel_id: "round-done", name: "这一轮办完了", name_text: { key: "coding.notice.round-done" }, description: "交给 Coding 的一轮办完了，或没办成停下了", description_text: { key: "coding.notice.round-done-about" }, recommended: "gentle" },
   ] },
   // What runs on after the call that set it off, each stopping with the activation. PG-038: an accepted round is followed until it

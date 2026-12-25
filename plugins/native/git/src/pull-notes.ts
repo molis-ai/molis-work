@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { ActionError, type ActionExecutionContext, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { unattendedWorkId } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginDatabase, PluginDatabaseTransaction, UnattendedUse } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { executorHandedActions } from "@molis-ai/molis-work-contracts/services/executor-handed";
 import type { TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
@@ -91,12 +92,8 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
       const { comment_id, number } = row, fix = row.refused ? null : await fixes.standing(row.repository, number, { kind: "note", target: comment_id }).catch(unread);
       // Whoever does it is turned off here now: it is told once that can be asked again, and holds up no other.
       if (fix === undefined) continue;
-      if (fix?.state === "running" || fix?.state === "waiting") {
-        going = true;
-        // It goes on only by their word, and holds up every later note until then. Said once each time it comes to that: the same words under the same key change nothing.
-        if (fix.held) await tell("note-stopped", `${comment_id}:held:${fix.held}`, { text_key: "git.notes.notice.held", text_args: { number } }, { text_key: "git.notes.notice.held-why", text_args: { executor: fix.executor } }, number);
-        continue;
-      }
+      // Whoever does it tells them what it waits for.
+      if (fix?.state === "running" || fix?.state === "waiting") { going = true; continue; }
       // Nothing was begun: it was refused, or this computer stopped right then.
       const refused = row.refused ?? (fix ? null : { text_key: "git.notes.unbegun" } satisfies GitReadText);
       if (refused) await tell("note-stopped", `${comment_id}:refused`, { text_key: "git.notes.notice.refused", text_args: { number } }, refused, number);
@@ -187,7 +184,7 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
 
   const itself = ({ principal, delegated_by }: ActionExecutionContext): Watch => {
     const watch = watched();
-    if (principal.kind !== "workflow" || principal.workflow_id !== NOTES_WORK || delegated_by !== undefined || !watch || !stands(watch)) throw new ActionError("actions.forbidden", "Only the work the person let run looks by itself", { text_key: "common.error.forbidden" });
+    if (principal.kind !== "workflow" || principal.workflow_id !== unattendedWorkId(GIT_PLUGIN_ID, NOTES_WORK) || delegated_by !== undefined || !watch || !stands(watch)) throw new ActionError("actions.forbidden", "Only the work the person let run looks by itself", { text_key: "common.error.forbidden" });
     return watch;
   };
   let looking: Promise<void> | undefined;

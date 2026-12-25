@@ -96,8 +96,8 @@ test("RAC-2360 RAC-2362 RAC-496 Feed's partition declaration owns the complete c
       assert.equal(name in statementsOf(baseline), false, `${name} is not the platform baseline's`);
     }
     const ownExtras = ["molis_attention_entries", "molis_attention_entries_status", "molis_overview_rows", "molis_overview_rows_remind"];
-    assert.deepEqual(Object.keys(is).sort(), [...MOVED_TABLES, ...MOVED_INDEXES, "feed_out_rules", "feed_out_rules_project_enabled_idx", "feed_judgments_waiting", "feed_new_mail", ...ownExtras].sort(),
-      "and the declaration holds the out rules, what waits to be judged, what was told, attention, overview and nothing else");
+    assert.deepEqual(Object.keys(is).sort(), [...MOVED_TABLES, ...MOVED_INDEXES, "feed_out_rules", "feed_out_rules_project_enabled_idx", "feed_judgments_waiting", "feed_new_mail", "feed_attachments", "feed_attachment_fetches", ...ownExtras].sort(),
+      "and the declaration holds the out rules, what waits to be judged, what was told, the files messages came with, attention, overview and nothing else");
     const shapeBefore = describeSqliteSchema(before as never), shapeDeclared = describeSqliteSchema(declared as never);
     // Sources may omit event times. Local observation, import and update times remain required.
     const optionalTimes = new Set(["feed_items.source_created_at", "feed_items.source_updated_at", "signals.occurred_at"]);
@@ -112,8 +112,11 @@ test("RAC-2360 RAC-2362 RAC-496 Feed's partition declaration owns the complete c
         // 91B-2: an ignored item keeps where it was, so undoing the ignoring puts it back (a column, its CHECK, and the table's CHECK).
         const ignored = current.columns.filter(column => column.name === "ignored_from" || column.name === "ignored_attention_json");
         assert.deepEqual(ignored.map(column => column.name), ["ignored_from", "ignored_attention_json"]);
-        assert.equal(current.checks.length, historical.checks.length + 3);
-        assert.deepEqual({ ...current, columns: current.columns.filter(column => column !== provider && !ignored.includes(column)),
+        // 124-5: whether the source had a text too large for one read (a column and its CHECK).
+        const omitted = current.columns.filter(column => column.name === "body_omitted");
+        assert.equal(omitted.length, 1);
+        assert.equal(current.checks.length, historical.checks.length + 4);
+        assert.deepEqual({ ...current, columns: current.columns.filter(column => column !== provider && !ignored.includes(column) && !omitted.includes(column)),
           checks: current.checks.filter(check => historical.checks.includes(check)) }, expected);
       } else assert.deepEqual(current, expected, `complete independent Feed schema for ${table}`);
     }

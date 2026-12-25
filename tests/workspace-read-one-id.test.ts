@@ -242,15 +242,22 @@ test("one read action serves everyone: the whole file is for plugins, and a call
     const status = await client.invoke(person(everything), gitActions.summary, {}) as { summary: { branch: string } | null };
     assert.equal(status.summary?.branch, "main");
 
-    // Without the project catalog the read is registered but has no directories to read from: the dependents pass on its answer.
+    // Without the project catalog the read is registered but has no directories to read from. An action that names it as a dependency passes on
+    // its answer; what Git's page reads names none, so as not to be asked at every step, and is refused with the same answer as it is called.
     // Git turned on there by the person too, so what is left to say is only that the read has no directories.
     await recordInstallConsent(bare.permissions!.service, gitManifest, "project-bare", { principal: { kind: "human", entry: "workbench" }, project_id: "project-bare" });
     await initializeBoard(bare, bareReference, { actor_id: "web-user", idempotency_key: "init" });
     const bareDirectory = await bare.actionClient(bareReference).discover({ ...person(everything), project_id: "project-bare" });
-    for (const definition of reading) {
-      const row = bareDirectory.find(item => item.capability_id === definition.capability_id);
-      assert.deepEqual(row?.availability.available, false, definition.capability_id);
-      assert.equal((row?.availability as { code?: string } | undefined)?.code, "actions.service_unavailable", definition.capability_id);
+    const inspect = bareDirectory.find(item => item.capability_id === gitActions.inspect.capability_id)?.availability;
+    assert.deepEqual([inspect?.available, (inspect as { code?: string } | undefined)?.code], [false, "actions.service_unavailable"]);
+    const inputs = { [gitActions.selectDiff.capability_id]: { workspace_id: "workspace-bare", path: ["note.txt"], side: "worktree" }, [gitActions.conflict.capability_id]: { path: "note.txt" }, [gitActions.directoryList.capability_id]: { limit: 5 },
+      [gitActions.prepareIndex.capability_id]: { workspace_id: "workspace-bare", action: "stage", operation_id: "stage-bare" },
+      [gitActions.prepareOperation.capability_id]: { workspace_id: "workspace-bare", operation_id: "merge-abort-bare", revision: "none", operation: { action: "merge-abort" } },
+      [gitActions.prepareRemoteOperation.capability_id]: { workspace_id: "workspace-bare", operation_id: "pull-bare", revision: "none", operation: { action: "pull" } } };
+    // What it prepares for approval names none either, for the same reason.
+    for (const definition of [...reading, gitActions.prepareIndex, gitActions.prepareOperation, gitActions.prepareRemoteOperation]) {
+      await assert.rejects(bare.actionClient(bareReference).invoke({ ...person(everything), project_id: "project-bare" }, definition as ActionDefinition<unknown, unknown>, inputs[definition.capability_id] ?? {}),
+        { code: "actions.service_unavailable" }, definition.capability_id);
     }
   } finally {
     await host.close(); await bare.close();

@@ -1,4 +1,4 @@
-import { decodeMaterialHTMLEntities } from "@molis-ai/molis-work-plugin-sdk";
+import { htmlText } from "@molis-ai/molis-work-plugin-sdk/html-text";
 import { lookup } from "node:dns/promises";
 import { request as httpsRequest } from "node:https";
 import { request as httpRequest } from "node:http";
@@ -146,8 +146,5 @@ export async function fetchMaterialPublicBytes(value: string, options: MaterialP
   });
 }
 export function materialHTMLArticle(html: string): { text: string; title?: string } {
-  const title = html.match(/<title[^>]*>([\s\S]*?)<\/title>/iu)?.[1];
-  const article = html.match(/<(article|main)\b[^>]*>([\s\S]*?)<\/\1>/iu)?.[2] ?? html;
-  const text = decodeMaterialHTMLEntities(article.replace(/<(script|style|nav|header|footer|noscript)\b[^>]*>[\s\S]*?<\/\1>/giu, "").replace(/<\/(?:p|div|h[1-6]|li|section)>|<br\s*\/?>/giu, "\n").replace(/<[^>]*>/gu, "")).replace(/[ \t]+/gu, " ").replace(/\n\s*\n\s*\n/gu, "\n\n").trim();
-  return { text, ...(title ? { title: decodeMaterialHTMLEntities(title) } : {}) };
+  return htmlText(html, { scripted: true, article: { without: ["nav", "header", "footer"] } });
 }

@@ -263,9 +263,9 @@ async function deliverDue(state: PartitionHostState, entry: DueEntryRecord): Pro
   const late = nowMs - Date.parse(entry.due_at) > REMINDER_LATE_MS;
   const outcome = await platform.deliverDue(entry.plugin_id, {
     entry_key: entry.entry_key, due_at: entry.due_at, source: entry.source, late, delivered_at: new Date(nowMs).toISOString(),
-    ...(entry.change ? { change: { works: entry.change.works, others: entry.change.others, ...(entry.change.gone ? { gone: true } : {}) } } : {}),
+    ...(entry.change ? { change: { works: entry.change.works, led: entry.change.led, others: entry.change.others, ...(entry.change.gone ? { gone: true } : {}) } } : {}),
     // What happens to another plugin's object is told only while the permission it is watched under stands.
-  }, entry.change && entry.change.of !== entry.plugin_id ? ACTIONS_DELEGATE_PERMISSION : undefined);
+  }, { ...(entry.change && entry.change.of !== entry.plugin_id ? { needs: ACTIONS_DELEGATE_PERMISSION } : {}), behind: entry.change?.behind ?? [] });
   if (entry.source === "plugin" && entry.entry_key === OVERVIEW_REFRESH_ENTRY_KEY) return false;
   // An overview reminder the plugin does not speak for shows its overview row; `null` says it no longer stands.
   const reminder = outcome?.reminder !== undefined ? outcome.reminder : entry.source === "overview" ? await overviewReminder(state, entry, manifest) : null;
@@ -441,7 +441,7 @@ export function holdPartitionInstall(state: PartitionHostState, pluginId: string
 }
 
 /** The switch as the catalog holds it now; a Host without a catalog, or a partition the catalog does not list, switches nothing off. */
-function switchedOnIn(state: PartitionHostState, pluginId: string, partitionId: string): boolean {
+export function switchedOnIn(state: PartitionHostState, pluginId: string, partitionId: string): boolean {
   const reach = readPartitionReachSync(state.host.home, partitionId);
   return !reach || partitionReachesPlugin(pluginId, manifestOf(state, pluginId), reach.reachable, reach.disabled, state.fixtureIds.has(pluginId));
 }

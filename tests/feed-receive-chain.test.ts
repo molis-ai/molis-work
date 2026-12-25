@@ -132,6 +132,41 @@ test("J3A-01: Sources owner refusals leave both the source and its durable event
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
+test("124-5: a first read comes in batches that all say so, and an item's text is stored by nothing on the way to the message", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "listener-batches-")), databasePath = join(directory, "project.sqlite");
+  seedDemoBoard(databasePath);
+  const store = openFeedStore(databasePath);
+  try {
+    const sourceId = createSource(store), signals = new SignalsModule(fromProjectConnection(store.db)), asked: unknown[] = [], given: unknown[] = [];
+    const letter = (id: string, cursor: unknown, body = `The whole letter ${id}`, tags = ["inbox"]): ConnectorRawEvent =>
+      ({ ...rawEvent(id, cursor), raw_event_id: `raw-${id}-${tags.join("-")}`, payload: { ...rawEvent(id).payload, body, tags } });
+    let batches = [[letter("1", { page: 2 })], [letter("2", { page: 3 })], [letter("3", { done: 1 })]];
+    const driver: ConnectorDriver = { driver_id: "batches", async health() { return { ok: true, status: "connected", message: "ready" }; },
+      async poll({ intent }): Promise<ConnectorPollResult> {
+        asked.push(intent?.sync_mode);
+        const events = batches.shift()!;
+        return { ok: true, mode: "live", events, cursor_after: events[0]!.cursor_after, ...(batches.length ? { more: true } : {}) };
+      } };
+    const listener = new ListenerHost(fromProjectConnection(store.db), connectorWith(driver), signals.commands, { afterSignalAccepted: event => { given.push(event.payload.body); } });
+    const run = (operation_id: string, sync_mode = "normal") => listener.run({ project_id: DEMO_PROJECT_ID, source_id: sourceId, connection_id: "fixture-connection", operation_id, adapter: adapter(), intent: { sync_mode } });
+    assert.equal((await run("first")).created_count, 3);
+    assert.deepEqual(asked, ["normal", "first_read", "first_read"], "the cursor of a later batch no longer tells, so the batch does");
+    assert.deepEqual(given, ["The whole letter 1", "The whole letter 2", "The whole letter 3"]);
+
+    // A label changes: a new revision, and still no copy of the text. A changed text is told from the same one.
+    batches = [[letter("1", { done: 2 }, undefined, ["inbox", "starred"])]]; await run("starred");
+    batches = [[letter("1", { done: 3 }, "Another letter", ["inbox", "starred", "edited"])]]; await run("edited");
+    const revisions = store.db.prepare("SELECT draft_json FROM signal_revisions ORDER BY signal_id, revision").all() as { draft_json: string }[];
+    assert.equal(revisions.length, 5);
+    assert.equal(new Set(revisions.map(row => (JSON.parse(row.draft_json) as { payload: { body_sha256: string } }).payload.body_sha256)).size, 4);
+    for (const table of ["signals", "signal_revisions", "listener_deliveries"]) {
+      assert.doesNotMatch(JSON.stringify(store.db.prepare(`SELECT * FROM ${table}`).all()), /whole letter|Another letter/u, table);
+    }
+    asked.length = 0; batches = [[letter("8", { page: 9 })], [letter("9", { done: 4 })]]; await run("rebuild", "rebuild_cursor");
+    assert.deepEqual(asked, ["rebuild_cursor", "catch_up"]);
+  } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
+});
+
 // J3C-01/J3C-02: dynamic provider failures are persisted with the current owner, not inferred by the test.
 test("Listener persists a failed provider pull, retains the cursor and replays without polling", async () => {
   const directory = mkdtempSync(join(tmpdir(), "listener-provider-owner-")), databasePath = join(directory, "project.sqlite");

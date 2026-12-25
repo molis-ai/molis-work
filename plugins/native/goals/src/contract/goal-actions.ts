@@ -21,13 +21,21 @@ export const goalAction = <O>() => <const S extends ActionSchema>(id: string, ti
   const audiences: ActionAudience[] = ["user", "agent", "workflow", "mcp", ...(plugins ? ["plugin" as const] : [])];
   return createActionDefinition<InferActionInput<S>, O>(id, operation, { title, description,
     audiences, ...(operation !== "query" ? { authorship: "session" as const } : {}),
-    permissions: [operation === "query" ? "goals:read" : "goals:write"], subject_kinds: ["goal"], input_schema: input, output_schema: output, ...(intake ? { intake } : {}) });
+    permissions: [operation === "query" ? "goals:read" : "goals:write"], subject_kinds: ["goal"], input_schema: input, output_schema: output,
+    // Which goal a command acts on, so the platform's records of it (what a conversation's round did, a workflow's step) name that goal.
+    ...(operation !== "query" && [input, ...(input.oneOf as readonly ActionSchema[] | undefined) ?? []].some(one => (one.properties as Record<string, ActionSchema> | undefined)?.goal_id) ? { input_subject: { id: "goal_id" } } : {}), ...(intake ? { intake } : {}) });
 };
 
 /** All these commands also change the plugin's own views. The extra topics name the slices that read their facts. */
 export function affectsGoalSlices<I, O>(definition: ActionDefinition<I, O>, ...topics: InvalidateTopic[]): ActionDefinition<I, O> {
   return { ...definition, action: { ...definition.action, invalidates: ["self", ...topics] } };
 }
+
+/** Its answer names the goal it made; an id in its input is one to give the new goal, not a goal it acts on. No version: a goal goes on by its own events from then on. */
+const creating = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => {
+  const { input_subject: _given, ...action } = definition.action;
+  return { ...definition, action: { ...action, result_subject: { id: "goal.goal_id" } } };
+};
 
 export type InitializeBoardOutput = { project_id: string; replayed: boolean; observed_event_cursor: number };
 export type { GoalCreateActionInput, GoalDecisionActionInput, GoalSplitInput } from "../action-schema.js";
@@ -168,10 +176,10 @@ export const goalEntryActions = {
     "Read all goals, relationships and structure proposals in this project. Use goals.events.list or goals.history.list for full records.", "query", object({}), boardSnapshotSchema),
   decide: affectsGoalSlices(protectedDecision(decide, eventReview), "home", "search", "mainline"),
   eventReview,
-  create: affectsGoalSlices(withPromotionRole(goalAction<CreateGoalIntentResult>()("goals.create", "创建目标", "Create a goal with its original intent, requirements and links. Creation does not complete the goal. Reuse idempotency_key on retry.", "local_write",
+  create: creating(affectsGoalSlices(withPromotionRole(goalAction<CreateGoalIntentResult>()("goals.create", "创建目标", "Create a goal with its original intent, requirements and links. Creation does not complete the goal. Reuse idempotency_key on retry.", "local_write",
     createInput,
     object({ goal: object({ goal_id: text, project_id: text, title: text, outcome: text }), replayed: boolean, observed_event_cursor: count,
-      recorded: { const: true }, completion_effect: { const: false } }), false, GOALS_START_INTAKE), "create"), "home", "search", "mainline"),
+      recorded: { const: true }, completion_effect: { const: false } }), false, GOALS_START_INTAKE), "create"), "home", "search", "mainline")),
   directoryItem: withPromotionRole(goalAction<GoalEventDirectoryItem | null>()("goals.directory.read", "读取目标目录项", "Read a goal directory summary by ID. Return null for missing, archived or trashed goals.", "query",
     object({ goal_id: goalIdField }), nullable(goalDirectoryItemSchema)), "directory.read"),
   inputsReviewSource: { ...inputSourceReview, action: { ...inputSourceReview.action, scheduling: "concurrent" as const,

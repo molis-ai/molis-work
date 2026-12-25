@@ -10,7 +10,7 @@ import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memo
 import { isIrreversible, CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView, type RetainedActionAuthority, LOCAL_PERSON_ACTOR_ID, ActionError, type ActionProvider, isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type PermissionScope, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { assertActionInput, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
-import { ASSISTANT_AGENT, ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_PROMPTS } from "./assistant-agent.js";
+import { ASSISTANT_AGENT, ASSISTANT_PROMPTS } from "./assistant-agent.js";
 import type { StoredWork } from "./assistant-store.js";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { type WebLocale, dateTimeLocale } from "../web-locale.js";
@@ -37,9 +37,9 @@ function publishResult(publish: () => void, assertCurrent: () => void, capabilit
 }
 
 function observeUnsettledCommand(view: ActionView | undefined, call: Promise<unknown>, signal: AbortSignal | undefined,
-  unsettled: ((view: Omit<ActionView, "availability">, call: Promise<unknown>) => void) | undefined): void {
+  unsettled: ((view: Omit<ActionView, "availability">, call: Promise<unknown>, step?: AgentActionStep) => void) | undefined, step?: AgentActionStep): void {
   if (!view || view.operation !== "command" || !unsettled || !signal || signal.aborted) return;
-  const left = () => unsettled(view, call);
+  const left = () => unsettled(view, call, step);
   signal.addEventListener("abort", left, { once: true });
   call.then(() => signal.removeEventListener("abort", left), () => signal.removeEventListener("abort", left));
 }
@@ -127,7 +127,7 @@ export function assistantRoundActions(
   /** Hands independent sub-tasks to separate works (absent for a delegated work: one level deep). */
   delegation?: AgentDelegation,
   /** Told of a change its owner was still running when the round stopped or ran out of time, to learn how it ended. */
-  unsettled?: (view: Omit<ActionView, "availability">, call: Promise<unknown>) => void,
+  unsettled?: (view: Omit<ActionView, "availability">, call: Promise<unknown>, step?: AgentActionStep) => void,
   /** Remember, list and forget for the person (absent when forming memories is switched off). */
   memory?: AgentMemoryTools,
   /** Changes the person wants confirmed each time even though they could be undone (action keys). */
@@ -167,7 +167,6 @@ export function assistantRoundActions(
   return {
     call_id: callId,
     manifest: ASSISTANT_AGENT,
-    rolelessSubagent: ASSISTANT_DELEGATED_ROLE_ID,
     prompts: ASSISTANT_PROMPTS,
     authorizedDirectories: [],
     // The Skills the round's role works with, listed through the round's own authorized catalog call: none where it is not offered one.
@@ -408,7 +407,7 @@ async function prepareRoundActionReview(deps: RoundActionCallBase & {
 
 async function invokeRoundAction(deps: RoundActionCallBase & {
   validate: (() => void | Promise<void>) | undefined;
-  unsettled?: (view: Omit<ActionView, "availability">, call: Promise<unknown>) => void;
+  unsettled?: (view: Omit<ActionView, "availability">, call: Promise<unknown>, step?: AgentActionStep) => void;
   dispatched?: (view: ActionView) => void;
   changed?: (view: ActionView, input: unknown, output: unknown, step?: AgentActionStep) => void;
 }, action: ActionReference, input: unknown, signal: AbortSignal | undefined, memorySelection: Parameters<NonNullable<Awaited<ReturnType<NonNullable<AgentStartAuthority["actions"]>>>["invoke"]>>[3], review: Parameters<NonNullable<Awaited<ReturnType<NonNullable<AgentStartAuthority["actions"]>>>["invoke"]>>[4], holdRead: Parameters<NonNullable<Awaited<ReturnType<NonNullable<AgentStartAuthority["actions"]>>>["invoke"]>>[5], step?: AgentActionStep) {
@@ -418,7 +417,7 @@ async function invokeRoundAction(deps: RoundActionCallBase & {
   const stoppedBeforeDispatch = (view: Omit<ActionView, "availability">) => {
     const refused = Promise.reject(Object.assign(actionCancelledBeforeDispatch("Turn stopped before dispatch", review), { text_key: "common.error.cancelled" }));
     refused.catch(() => undefined);
-    unsettled?.(view, refused);
+    unsettled?.(view, refused, step);
     return refused;
   };
   let caller: ActionCallContext;
@@ -453,7 +452,7 @@ async function invokeRoundAction(deps: RoundActionCallBase & {
   const call = accountChoice(action, input, () => service().invoke({ ...caller, account_visible, reviewed_account: review?.reviewedAccount,
     ...(holdRead && caller.skill_round ? { skill_round: { ...caller.skill_round, hold_read: holdRead } } : {}),
     ...(memorySelection ? { memory_context_selection: memorySelection } : {}), assert_authority_current: assertCurrent }, action, input), supplemented);
-  observeUnsettledCommand(view, call, signal, unsettled);
+  observeUnsettledCommand(view, call, signal, unsettled, step);
   const output = await call;
   if (view?.operation === "command" && changed && !signal?.aborted) publishResult(() => changed(view, input, output, step),
     () => requireSynchronous(assertCurrent(action, view.action.permissions), "Final authority check must be synchronous"), view.capability_id);
@@ -566,7 +565,8 @@ export function assistantContributions(views: readonly ActionView[]): AssistantC
     const commands = rows.filter(view => view.operation === "command" && view.action.effect !== "read");
     // Linked: the change names one kind of object as its result (result_subject is read with it), and that kind can be
     // read back. A result whose kind nobody reads would sit in the work as a bare identifier.
-    const named = commands.filter(view => view.action.subject_kinds.length === 1);
+    // One that answers with something else than its kind (`result_subject: false`) says so itself: neither a linked result nor a gap.
+    const other = commands.filter(view => view.action.result_subject === false), named = commands.filter(view => view.action.subject_kinds.length === 1 && !other.includes(view));
     const linked = named.filter(view => readableAnywhere.has(view.action.subject_kinds[0]!));
     const searchable = rows.some(view => Boolean((view.action as { search_source?: unknown }).search_source));
     const undescribed = rows.filter(view => !view.action.description?.trim() || view.action.description.trim() === view.action.title.trim());
@@ -575,7 +575,7 @@ export function assistantContributions(views: readonly ActionView[]): AssistantC
     const unread = kinds.filter(kind => !readableAnywhere.has(kind));
     if (unread.length && !readable.length) gaps.push({ area: "context", text: uiText.text("workbench.assistant-contributions.without-reader", { kinds: listArg(unread) }) });
     else for (const kind of unread) gaps.push({ area: "context", text: uiText.text("workbench.assistant-contributions.unreadable-kind", { kind }) });
-    const unnamed = commands.filter(view => !named.includes(view)), unreadable = named.filter(view => !linked.includes(view));
+    const unnamed = commands.filter(view => !named.includes(view) && !other.includes(view)), unreadable = named.filter(view => !linked.includes(view));
     if (unnamed.length) gaps.push({ area: "results", text: uiText.text("workbench.assistant-contributions.unnamed-result", { count: unnamed.length, examples: examples(unnamed) }) });
     if (unreadable.length) gaps.push({ area: "results", text: uiText.text("workbench.assistant-contributions.unreadable-result", { count: unreadable.length, kinds: listArg([...new Set(unreadable.flatMap(view => view.action.subject_kinds.slice(0, 1)))]), examples: examples(unreadable) }) });
     if (undescribed.length) gaps.push({ area: "capabilities", text: uiText.text("workbench.assistant-contributions.no-purpose", { count: undescribed.length, examples: examples(undescribed) }) });

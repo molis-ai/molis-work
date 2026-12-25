@@ -30,6 +30,8 @@ export interface Step {
   /** Whole-stage content instead of the two sides (the opening). */
   whole?: string;
   back?: boolean;
+  /** The person is busy on the right: the left stands back until they are done. */
+  still?: boolean;
   actions?: string;
 }
 export const primary = (label: string, action: string, o: { disabled?: boolean; attrs?: Attributes } = {}) =>
@@ -90,7 +92,7 @@ export function createStage({ app, bar: barElement, frame }: Frame, steps: Track
     const start = (next.back ? btn({ variant: "ghost", size: "lg", icon: "back", label: say("workbench.arrange.back"), cls: "arrival-back", attrs: { "data-action": "back", "aria-label": say("workbench.arrange.back") } }) : "") + (next.id ? track(steps, next.id) : "");
     const footer = start + "\0" + (next.actions ?? "");
     if (footer !== barHtml) { barHtml = footer; place(".bar-start", start); place(".bar-end", next.actions ?? ""); }
-    const html = next.whole ?? `<div class="stage-single"><div class="stage-sheet welcome onboard${next.right ? "" : " is-single"}" data-ob-view="${next.view}"><section class="welcome-q ob-left" data-scroll>${next.left}</section>${
+    const html = next.whole ?? `<div class="stage-single"><div class="stage-sheet welcome onboard${next.right ? "" : " is-single"}" data-ob-view="${next.view}"><section class="welcome-q ob-left" data-scroll${next.still ? " inert" : ""}>${next.left}</section>${
       next.right ? `<div class="welcome-scene${next.deco ? " is-deco" : ""}"><section class="ob-right" data-scroll>${next.right}</section></div>` : ""}</div></div>`;
     last = next;
     if (html === stageHtml) { if (focus) document.getElementById(focus)?.focus({ preventScroll: true }); return; }

@@ -24,8 +24,10 @@ export type AgentRoleExecution = "read-only" | "text-edit" | "operate";
 export const CONVERSATION_HOST_TOOLS = ["ask-user", "find-tools", "context-remaining", "board-read", "board-open", "board-plan", "board-revise", "board-report", "board-wait"] as const;
 /** Only a top-level run can park its step. Children may plan and revise below their own step. */
 export const CONVERSATION_CHILD_HOST_TOOLS = CONVERSATION_HOST_TOOLS.filter(tool => tool !== "board-wait");
-/** Handing sub-tasks to child roles: only a role the Manifest names as a parent of children may hold these. */
+/** Handing work out, as sub-tasks under the round or as parts to a role: a role that holds these hands out. Nothing else is declared for it. */
 export const SUBAGENT_HOST_TOOLS = ["dispatch-subagent", "await-subagents", "steer-subagent"] as const;
+/** The platform's own sub-task role, there for every role that hands out: the parent's own tools for one part of its work, never more. */
+export const HELPER_ROLE_ID = "helper";
 
 /**
  * Tools a method may name: the capability gateway and the conversation tools. A method a Plugin offers to other Agents (the
@@ -85,6 +87,7 @@ export interface AgentSubagentRoleDeclaration {
   parent_role_ids?: string[];
 }
 
+/** Child roles of a plugin's own, beside the platform's helper (`HELPER_ROLE_ID`), for a part that needs another prompt or its own folder. */
 export interface AgentSubagentsDeclaration {
   parent_role_ids: string[];
   roles: AgentSubagentRoleDeclaration[];
@@ -166,7 +169,25 @@ export interface AgentConversationDeclaration {
   rounds_alone?: number;
   /** The most tokens one round may use; it stops there. Absent: no limit. */
   max_total_tokens?: number;
+  /** Its conversations take work: the person, and any AI under their yes, can hand it some. The platform answers for it. Absent: nobody hands it any. */
+  takes_work?: AgentTakesWork;
 }
+
+/**
+ * The plugin takes work (the work-executor protocol, `WORK_EXECUTOR_PROTOCOL`). It writes nothing else for that: the platform answers the
+ * protocol's six actions in its name, over conversations of the plugin's own, under its `agent:run` permission. Each role that takes work is one
+ * way of working, called what the plugin's dictionary calls the role. A plugin that keeps conversations of its own beside the runtime's writes
+ * the six itself (`defineWorkExecutorActions`), and leaves this out.
+ */
+export interface AgentTakesWork {
+  /** The roles that take work, of `roles`. Absent: every one of them. */
+  role_ids?: string[];
+}
+/**
+ * What one of its conversations is, as a subject kind, wherever somebody keeps a link to one: another for each plugin, and nothing the plugin says, so
+ * a link to one is never taken for one of another's and always opens on that plugin's own page.
+ */
+export const takenWorkKind = (plugin_id: string): string => `agent_work_${plugin_id.toLowerCase().replaceAll("-", "_")}`;
 
 /**
  * Scene names (BL-b44-coding-scene-enum). The platform names only its own: `assistant` (the Assistant), `common` (what every

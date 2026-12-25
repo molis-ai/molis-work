@@ -1,4 +1,5 @@
 import { toldNow } from "./fixtures/told-now.js";
+import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -18,7 +19,7 @@ import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-hos
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
 import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
-import { checkLanding, landingMaterials } from "../apps/local-host/dist/assistant/assistant-external-sessions.js";
+import { afterItsPage, checkLanding, landingMaterials } from "../apps/local-host/dist/assistant/assistant-external-sessions.js";
 import { MATERIAL_PART_UNITS } from "../apps/local-host/dist/assistant/assistant-external-sessions.js";
 import { roundMaterial, roundParts } from "./fixtures/round-parts.js";
 import { titleReply } from "./fixtures/background-calls.js";
@@ -62,7 +63,7 @@ const update: ActionDefinition = { capability_id: "fixture.notes.update", operat
   output_schema: { type: "object", properties: { note } } } };
 const subject = defineSubjectContextAction("fixture.notes.subject.read", "note", "笔记", ["notes:read"]);
 
-async function fixture(t: import("node:test").TestContext, script: Array<(body: any) => Response>) {
+async function fixture(t: import("node:test").TestContext, script: Array<(body: any) => Response | Promise<Response>>) {
   const home = await mkdtemp(join(tmpdir(), "molis-continuity-"));
   const notes = new Map<string, { text: string; version: number }>();
   let next = 0;
@@ -103,13 +104,14 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const person: ActionCallContext = { actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:read", "notes:write"] };
-  const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
-    authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user"), (offer, views) => service.offers.recordOffer(work, offer, views), (view, input, output) => service.outcomes.recordResult(work, view, input, output)),
+  const ports: ConstructorParameters<typeof AssistantService>[1] = { personalSpace, host: async () => host,
+    authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user"), (offer, views) => service.offers.recordOffer(work, offer, views), (view, input, output, step) => service.outcomes.recordResult(work, view, input, output, true, step)),
     scopeActions: async () => ({ discover: async () => local.actionClient(project).discover(person), invoke: (action, input) => local.actionClient(project).invoke(person, action, input) }),
     projectTitle: async () => "Fixture project",
     // H3's owner read, as the notes plugin would answer it: the note's label while it exists.
-    readReferences: async (_projectId, picked) => picked.map(item => item.kind === "note" && notes.has(item.id) ? { label: notes.get(item.id)!.text } : null) }, "web-user");
-  return { service, store, notes, requests, project, local, async close() { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); } };
+    readReferences: async (_projectId, picked) => picked.map(item => item.kind === "note" && notes.has(item.id) ? { label: notes.get(item.id)!.text } : null) };
+  const service: AssistantService = new AssistantService(store, ports, "web-user");
+  return { service, ports, store, notes, requests, project, local, async close() { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); } };
 }
 
 const ref = (capability_id: string) => ({ capability_id, provider_id: NOTES_PLUGIN_ID });
@@ -144,9 +146,17 @@ test("a work keeps what it used and produced; an edit by hand shows as changed a
     view = await f.service.read(sent.work.work_id);
     assert.deepEqual(view.objects.filter(object => object.relation === "result").map(object => [object.state, object.recorded_revision, object.current_revision]), [["changed", "1", "2"]]);
 
+    assert.equal(view.rounds[0]!.materials[0]!.use, "given", "an object brought with its text was given whole");
+
     // Other entries can ask which works relate to the note.
     assert.deepEqual((await f.service.reads.related("project", { kind: "note", id })).map(row => [row.work_id, row.relation]), [[sent.work.work_id, "result"]]);
     assert.deepEqual(await f.service.reads.related(PERSONAL_SPACE_PROJECT_ID, { kind: "note", id }), [], "a project's objects are not another scope's");
+    // The conversation still goes by the words it was opened with: the person's own pages show them, a plugin is only told it has no name.
+    assert.deepEqual((await f.service.reads.related("project", { kind: "note", id })).map(row => [row.title, row.unnamed]), [["按背景写一份 Q4 草稿", true]]);
+    // 120-3: the object's page opens the conversation at the latest round that acted on it. What a round only started from was acted on by none.
+    const actedIn = async (noteId: string) => (await f.service.reads.related("project", { kind: "note", id: noteId })).map(row => row.acted_in);
+    assert.deepEqual(await actedIn(id), [view.rounds[0]!.run_id]);
+    assert.deepEqual([...new Set(await actedIn("bg"))], [undefined]);
 
     // Continue the same work.
     assert.equal(id, "n1");
@@ -165,6 +175,7 @@ test("a work keeps what it used and produced; an edit by hand shows as changed a
     assert.deepEqual(f.notes.get("n1"), { text: "Q4 draft + hand edit, shorter", version: 3 });
     const results = view.objects.filter(object => object.relation === "result").map(object => [object.subject.id, object.recorded_revision, object.state]);
     assert.deepEqual(results, [["n1", "3", "current"]]);
+    assert.deepEqual(await actedIn("n1"), [view.rounds[1]!.run_id], "a later round acted on it again");
 
     // The person removes what the work produced, by hand: the work says so, and nothing recreates it.
     f.notes.delete("n1");
@@ -290,10 +301,36 @@ test("an object the person moved to another project is named where it went, not 
     const objects = roundMaterial(raw, "objects");
     assert.deepEqual(objects.map(({ relation, id, state, title, moved_to }: Record<string, unknown>) =>
       [relation, id, state, title, moved_to ?? null]), states.map(state => state.slice(0, 5)));
-    assert.deepEqual(roundMaterial(raw, "object"), { title: "background", moved_to: { kind: "project", title: "Other project" } });
+    assert.deepEqual(roundMaterial(raw, "object-bg"), { title: "background", moved_to: { kind: "project", title: "Other project" } });
     assert.doesNotMatch(data, /不要在这里重新创建|do not recreate/);
     assert.match(role, /If the work's object was deleted or moved, report its state first; do not recreate it or write back old content unless explicitly asked\./);
     assert.doesNotMatch(raw, /secret plan of the other project/, "a Home object of another project is not read from here");
+  } finally { await f.close(); }
+});
+
+test("a plugin list or an object that could not be read for a round has not ended: what was told of it stands", { timeout: 60_000 }, async t => {
+  const f = await fixture(t, [() => reply(undefined, "看过了。"), () => reply(undefined, "还在。")]);
+  let failing = false;
+  const { scopeActions } = f.ports;
+  f.ports.spacePlugins = () => { if (failing) throw new Error("The list cannot be read"); return { in_use: [{ plugin_id: NOTES_PLUGIN_ID, name: "Notes", summary: "Short notes" }], can_be_added: [] }; };
+  // The note stands: the knowledge service, asked as the round starts, says so. Only its owner cannot be read.
+  f.ports.scopeActions = async (...asked) => { const actions = await scopeActions!(...asked); return { ...actions, invoke: async (reference, input) => {
+    if (reference.capability_id === knowledgeActions.outline.capability_id) return {};
+    if (failing && (input as { subject_id?: string }).subject_id === "bg") throw new Error("The note cannot be read");
+    return actions.invoke(reference, input); } }; };
+  try {
+    f.notes.set("bg", { text: "background", version: 4 });
+    const object = { kind: "note", id: "bg", version: 4, title: "background" }, context = { source: { surface: NOTES_PLUGIN_ID, title: "Notes" }, object, captured_at: new Date().toISOString() };
+    const sent = await f.service.send({ text: "看看", request_id: "req-00000141", context }, { project_ref: f.project });
+    const done = (rounds: number) => until(async () => { const v = await f.service.read(sent.work.work_id); return v.rounds.length === rounds && v.work.state === "completed"; }, `round ${rounds}`);
+    await done(1);
+    const first = JSON.stringify(f.requests.at(-1)), told = ["space", "object-bg"].map(id => roundMaterial(first, id));
+    assert.deepEqual([told[0].in_use[0].name, told[1].content], ["Notes", "background"]);
+    failing = true;
+    await f.service.send({ work_id: sent.work.work_id, text: "还在吗", request_id: "req-00000142", context }, { project_ref: f.project });
+    await done(2);
+    const second = JSON.stringify(f.requests.at(-1));
+    for (const [at, id] of ["space", "object-bg"].entries()) assert.deepEqual([roundMaterial(second, id), roundMaterial(second, `${id}:unread`)], [told[at], { unavailable: true, told_before: "stands" }], id);
   } finally { await f.close(); }
 });
 
@@ -369,4 +406,73 @@ test("decision 91 a landing keeps the selection, headings and object name whole 
     position: "selection", heading_path: headings });
   assert.equal(all.slice(split + 2), selected, "the parts joined hold the selection whole");
   assert.deepEqual(await landingMaterials({ readReferences: async () => [null] }, "project", { ...context, landing }), []);
+  // The saved object's words stay while it can be read; edits nobody saved, and a selection of no object, are lent to the round alone.
+  assert.deepEqual([parts[0]!.quotes?.map(one => one.subject), parts[0]!.this_round_only], [[{ kind: "note", id: "n1" }], undefined]);
+  const [unsaved] = await landingMaterials({ readReferences: async () => [{ label: title }] }, "project", { ...context, landing, unsaved: true });
+  assert.deepEqual([unsaved!.this_round_only, unsaved!.quotes], [true, undefined]);
+  assert.deepEqual(afterItsPage({ source: context.source, selection: { text: "x" }, captured_at: context.captured_at }), { this_round_only: true });
+});
+
+// 120-3: under each attachment the page says what the round's own record proves, and only once the round is over.
+test("120-3: an attachment says whether a reply cites it, the AI opened it or never did; what came with a later message is not judged", { timeout: 60_000 }, async t => {
+  const long = (name: string) => `${name}\n` + "一行内容\n".repeat(20_000), seen: Array<string | undefined>[] = [];
+  let f: Awaited<ReturnType<typeof fixture>>, work = "";
+  const uses = async () => (await f.service.read(work)).rounds[0]!.materials.map(item => item.use);
+  const answer = async (body: unknown) => {
+    seen.push(await uses());
+    const cited = JSON.stringify(body).match(/#ref-[\w-]+-1-L1/u)?.[0];
+    assert.ok(cited, "the short text came with an address to cite");
+    return reply(undefined, `按[票价表](${cited})写好了。`);
+  };
+  f = await fixture(t, [
+    async () => {
+      // What a message sent meanwhile brings joins the round it was given to.
+      f.store.joinRound(work, (await f.service.read(work)).rounds[0]!.run_id, { material_id: "later", kind: "text", title: "补充", explicit: true, text: "现场只收现金" });
+      return reply({ name: "read-round-text", input: { id: "material-opened", offset: 0 } });
+    },
+    answer,
+  ]);
+  try {
+    const text = (material_id: string, content: string) => ({ material_id, kind: "text" as const, title: material_id, explicit: true, text: content });
+    work = (await f.service.send({ text: "写票价说明", request_id: "req-00000901", materials: [text("cited", "成人票 60 元"), text("opened", long("场地")), text("unopened", long("往年")), text("given", "周六晚上")] }, { project_ref: f.project })).work.work_id;
+    const view = await until(async () => { const v = await f.service.read(work); return v.work.state === "completed" ? v : undefined; }, "the round's end");
+    assert.deepEqual(seen, [Array(seen[0]!.length).fill(undefined)], "nothing is settled while the round goes on");
+    const said = Object.fromEntries(view.rounds[0]!.materials.map(item => [item.material_id, item.use]));
+    assert.deepEqual(said, { cited: "cited", opened: "opened", unopened: "unopened", given: "given", later: undefined });
+  } finally { await f.close(); }
+});
+
+test("120-3: nothing is said of an attachment the record cannot settle: only its name was given, or a step read something and does not say what", { timeout: 60_000 }, async t => {
+  const long = "往年方案\n" + "一行内容\n".repeat(20_000), note = (id: string, text?: string) => ({ material_id: id, kind: "object" as const, title: id, explicit: true, object: { kind: "note", id }, ...(text ? { text } : {}) });
+  const f = await fixture(t, [
+    () => reply(undefined, "写好了。"),
+    () => reply({ name: "read-capability", input: { ...ref("fixture.notes.subject.read"), input: { subject_id: "long" } } }),
+    () => reply(undefined, "又看了一遍。"),
+  ]);
+  try {
+    f.notes.set("long", { text: long, version: 1 }); f.notes.set("named", { text: "短", version: 1 });
+    let work: string | undefined;
+    const uses = async (request_id: string) => {
+      const sent = await f.service.send({ ...(work ? { work_id: work } : {}), text: "写票价说明", request_id, materials: [note("long", long), note("named")] }, { project_ref: f.project });
+      work = sent.work.work_id;
+      const round = await until(async () => { const v = await f.service.read(work!); return v.work.state === "completed" && v.rounds.at(-1)!.run_id === sent.run_id ? v.rounds.at(-1) : undefined; }, "the round's end");
+      return Object.fromEntries(round.materials.map(item => [item.material_id, item.use]));
+    };
+    assert.deepEqual(await uses("req-00000903"), { long: "unopened", named: undefined });
+    assert.deepEqual(await uses("req-00000904"), { long: undefined, named: undefined }, "its owner was asked for a text, and the record does not name which");
+  } finally { await f.close(); }
+});
+
+test("120-3: a conversation goes by the person's words only until it is named, and says so to its object's page from the start", { timeout: 60_000 }, async t => {
+  const f = await fixture(t, [() => reply(undefined, "好。")]);
+  try {
+    f.notes.set("n1", { text: "底稿", version: 1 });
+    const words = "把和供应商吵架的事也写进去", unnamed = async () => (await f.service.reads.related("project", { kind: "note", id: "n1" })).map(row => row.unnamed);
+    // A work stands with its object before its first round is kept, and stays so when that round cannot start.
+    const early = f.store.create({ actor_id: "web-user", title: words, title_is_words: true, scope: "project", origin: null, project_ref: f.project });
+    f.store.relations.link({ work_id: early.work_id, project_id: "project" }, "origin", { kind: "note", id: "n1", revision: "1" }, "test");
+    assert.deepEqual(await unnamed(), [true]);
+    await f.service.rename(early.work_id, words);
+    assert.deepEqual(await unnamed(), [undefined], "named by the person, even with the same words, it has a name");
+  } finally { await f.close(); }
 });

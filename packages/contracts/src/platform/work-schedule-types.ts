@@ -35,7 +35,7 @@ export interface WorkEvent {
   title: string;
   /** The state word or one phrase beside the name ("due today"). */
   summary: string;
-  /** For the home and the brief; the line does not show them. */
+  /** For the home and the brief; the line does not show them. A long `content` (over 2,000 characters) is not carried there: the `summary` stands in its place. */
   content: string; facts: Array<[string, string]>;
   category: "personal" | "organization";
   /** `occurred` is behind now, `active` beside it, `today` ahead of it. */
@@ -396,16 +396,20 @@ export function runIsMissed(dueAt: string | number, now: number): boolean {
 // ── work-executors.ts ──
 
 /**
- * How a plugin takes on a work the Assistant hands it (PG-036, specs/archive/repository-anti-corruption): one action per role below, all
- * from one provider, each with its role's input and output types. The Assistant finds an executor in the project's common
- * directory by these types, never by a list or a plugin's name, and calls it only as the local person (audience `user`), through
- * the person's own client and its checks of the installation's grants. The provider's other actions and audiences stay its own.
+ * How a plugin takes on work it is handed (PG-036, specs/archive/repository-anti-corruption): one action per role below, all from one
+ * provider, each with its role's input and output types. The Host finds an executor in the project's common directory by these types, never
+ * by a list or a plugin's name, and calls it only as the local person (audience `user`), through the person's own client and its checks of
+ * the installation's grants: when the person hands a work over, and when an Agent hands a part of its own there under the person's yes
+ * (S-agent-handover). No Agent calls these itself. The provider's other actions and audiences stay its own.
  */
 export const WORK_EXECUTOR_ROLES = ["state", "session.open", "session.read", "session.update", "run.start", "run.control"] as const;
 export type WorkExecutorRole = (typeof WORK_EXECUTOR_ROLES)[number];
 
-/** A way the executor works a round (discuss, plan, execute…), offered by the executor and chosen per session. */
-export interface WorkExecutorMode { id: string; title: string }
+/**
+ * A way the executor works a round (discuss, plan, execute…), offered by the executor and chosen per session. `role_id`: the role of the
+ * plugin's own Agent it is (`agent.roles`), so that role reads as working there wherever roles are listed, and can be handed work by its id.
+ */
+export interface WorkExecutorMode { id: string; title: string; role_id: string }
 export interface WorkExecutorWorkspace { workspace_id: string; name: string; path: string }
 
 /** What the executor offers now. Workspaces and MCP servers are for an executor that has them; another leaves them out. */
@@ -421,25 +425,56 @@ export interface WorkExecutorState {
   mcp?: AgentMcpServerView[];
 }
 
-export interface WorkExecutorSessionOpen { title: string; mode?: string }
-export interface WorkExecutorSessionRef { session_id: string }
+/** A conversation to work in, opened before anything runs. What cannot be had is refused, never swapped, and leaves nothing behind. */
+export interface WorkExecutorSessionOpen {
+  title: string;
+  /** How it works: one of the executor's modes, or the role one of them is. One of the two at most; neither takes the default mode. */
+  mode?: string;
+  role_id?: string;
+  /** The folder its rounds work in, one of `workspaces`; left out, the executor's current one. */
+  workspace_id?: string;
+  /** What counts as done, in words: each round started for this work is told it, and what goes on from one. One the person opens there in their own words is not. */
+  done_when?: string;
+}
+/** `runtime_session_id`: the Agent Host session its rounds will run in, there from the start, so a step on another conversation's board can be handed to it. */
+export interface WorkExecutorSessionOpened { session_id: string; runtime_session_id: string }
 export interface WorkExecutorSessionReadInput { session_id: string; window?: number }
+/**
+ * Where the whole conversation stands, said by its executor, so nobody works it out from its rounds: `idle` before anything ran; `running`;
+ * `waiting-person`, for their answer, approval or to go on after a pause; `waiting`, for something of its own (a command, a sub-task), after
+ * which it goes on by itself; `ended`, with nothing more to come (how, its last round says); `needs-check`, when the person has to look first.
+ */
+export const WORK_EXECUTOR_SESSION_STATES = ["idle", "running", "waiting-person", "waiting", "ended", "needs-check"] as const;
+export type WorkExecutorSessionState = (typeof WORK_EXECUTOR_SESSION_STATES)[number];
 /** One session as its executor keeps it: the latest rounds, oldest first, at most `window` of them. */
 export interface WorkExecutorSession {
   session_id: string;
   title: string;
+  state: WorkExecutorSessionState;
   mode: string | null;
   runs: AgentRunView[];
-  /** The Agent Host session its rounds run in, where their confirmations wait; null before the first round. */
+  /** The Agent Host session its rounds run in, where their confirmations wait; null for one the person opened that has not run yet. */
   runtime_session_id: string | null;
   /** Original runtime queue, including the Run which left an accepted answer for continuation. */
   queued_inputs?: import("../services/agent-inputs.js").AgentQueuedInput[];
   /** An interrupted operation the person checks on the executor's own page before anything else is sent. */
   recovery: { message: string } | null;
+  /** What there is to tell the person of the latest round now, where its start left that to the caller (`WorkExecutorRunStart.caller_tells`). Null for all else: the executor tells it, or there is nothing to tell. */
+  for_caller: WorkExecutorNews | null;
   workspace_id?: string | null;
   mcp_tools?: AgentMcpToolRef[];
 }
 export interface WorkExecutorSessionUpdate { session_id: string; mode: string }
+/** What there is to tell the person of a round: that it stopped for them, with a question or until they say whether it goes on, and how it ends. Approvals are the platform's to tell. */
+export const WORK_EXECUTOR_TELLINGS = ["asks", "end"] as const;
+export type WorkExecutorTelling = (typeof WORK_EXECUTOR_TELLINGS)[number];
+/**
+ * What a round came to: it asks the person something, it is `held` until they say whether it goes on, or it ended,
+ * `unfinished` when it failed or was cut off, and when it broke off so that it has to be looked at first, which is not its end yet: how it ends then is
+ * told of its own. One that waits to go on by itself has not ended, and one the person stopped is no news to them. `key`: another for each. A caller
+ * that tells `asks` tells `held` too; of one that does not, the executor tells both.
+ */
+export interface WorkExecutorNews { key: string; what: "asks" | "held" | "done" | "unfinished" }
 /** A new round: the executor applies the session's own settings, else its defaults, and refuses in its own words when it cannot. */
 export interface WorkExecutorRunStart extends MaterialNotices {
   /** Full text carried with this request, exposed to this run alone through its range reader. */
@@ -449,16 +484,16 @@ export interface WorkExecutorRunStart extends MaterialNotices {
   /** A delegated subtask resumes only its answer: start with queued: [resume_answer.queued_input_id]. */
   resume_answer?: import("../services/agent-host-start.js").AgentStartRequest["resume_answer"];
   /**
+   * What the caller itself tells the person of this round and of what goes on from it. The executor tells the rest, as it does for a round the
+   * person starts on its page, so each thing is told by one of them, and none by nobody.
+   */
+  caller_tells?: WorkExecutorTelling[];
+  /**
    * Skills the delegating round hands this one, as exact references from the shared catalog (`skills.catalog.list@1`). What to load,
    * not who named them: a `manual` Skill here is read only if the Host bound it in `ActionCallContext.named_skills` for this call. The executor adds the session's own saved choice (specs/capability-pack/contract-design.md §2.3),
    * freezes the union or refuses the round; it never drops one silently or reads another version.
    */
   skills?: SkillSelection[];
-  /**
-   * Whoever hands it over does not hear what the round asks the person (a plugin through `executors.handed.*`): the executor tells them of a question, as
-   * for a round they started there, and of nothing else. Without it the one who handed it over does.
-   */
-  asks_person?: true;
 }
 export interface WorkExecutorRunStarted { run_id: string }
 type RoundRef = { session_id: string; run_id: string };
@@ -469,7 +504,7 @@ export interface WorkExecutorRunControlResult { accepted: boolean; receipt?: Age
 /** Each role's input and output, for a typed call through a bound client. */
 export interface WorkExecutorCalls {
   state: { input: Record<string, never>; output: WorkExecutorState };
-  "session.open": { input: WorkExecutorSessionOpen; output: WorkExecutorSessionRef };
+  "session.open": { input: WorkExecutorSessionOpen; output: WorkExecutorSessionOpened };
   "session.read": { input: WorkExecutorSessionReadInput; output: WorkExecutorSession };
   "session.update": { input: WorkExecutorSessionUpdate; output: WorkExecutorSessionUpdate };
   "run.start": { input: WorkExecutorRunStart; output: WorkExecutorRunStarted };
@@ -495,9 +530,9 @@ export interface WorkExecutorRoleContract {
   readonly output_schema: ActionSchema;
 }
 /**
- * The version each role's two types are at. The Assistant compares the whole type. Now, in stage one (CONTRACT-CHANGES §3), a shape changes
+ * The version each role's two types are at. The Host compares the whole type. Now, in stage one (CONTRACT-CHANGES §3), a shape changes
  * at the version it has, as session.read's `mcp_tools` did; from the first install outside the development machines a new shape raises its
- * number here (§4), and the Assistant follows in the same change.
+ * number here (§4), and the Host follows in the same change.
  */
 const ROLE_TYPE_VERSIONS: Readonly<Record<WorkExecutorRole, { readonly input: number; readonly output: number }>> = {
   state: { input: 1, output: 1 },
@@ -512,20 +547,22 @@ const role = (name: WorkExecutorRole, operation: "query" | "command", input_sche
 
 /** Each role at its version above. */
 export const WORK_EXECUTOR_PROTOCOL: Readonly<Record<WorkExecutorRole, WorkExecutorRoleContract>> = /* @__PURE__ */ (() => ({
-  state: role("state", "query", inputSchemaFor<WorkExecutorCalls["state"]["input"]>()(closed({})), closed({ modes: { ...list(closed({ id: MODE, title: words })), minItems: 1 }, default_mode: MODE, images: { type: "boolean" },
+  state: role("state", "query", inputSchemaFor<WorkExecutorCalls["state"]["input"]>()(closed({})), closed({ modes: { ...list(closed({ id: MODE, title: words, role_id: words })), minItems: 1 }, default_mode: MODE, images: { type: "boolean" },
     workspace_id: nullable(executorId), workspaces: list(closed({ workspace_id: executorId, name: words, path: { ...words, maxLength: 4096 } })), mcp: list({ type: "object" }) }, ["modes", "default_mode", "images"])),
-  "session.open": role("session.open", "command", inputSchemaFor<WorkExecutorSessionOpen>()(closed({ title: { type: "string" }, mode: MODE }, ["title"])), closed({ session_id: executorId })),
+  "session.open": role("session.open", "command", inputSchemaFor<WorkExecutorSessionOpen>()(closed({ title: { type: "string" }, mode: MODE, role_id: words, workspace_id: executorId, done_when: words }, ["title"])),
+    closed({ session_id: executorId, runtime_session_id: executorId })),
   // A run is an `AgentRunView` (services/agent-host); its own fields are the Agent Host's contract, not this protocol's.
   "session.read": role("session.read", "query", inputSchemaFor<WorkExecutorSessionReadInput>()(closed({ session_id: executorId, window: { type: "integer", minimum: 1 } }, ["session_id"])),
-    closed({ session_id: executorId, title: { type: "string" }, mode: nullable(MODE), runs: list({ type: "object", required: ["ref", "phase", "turns"] }),
-      runtime_session_id: nullable(executorId), recovery: nullable(closed({ message: words })), workspace_id: nullable(executorId),
+    closed({ session_id: executorId, title: { type: "string" }, state: { enum: [...WORK_EXECUTOR_SESSION_STATES] }, mode: nullable(MODE), runs: list({ type: "object", required: ["ref", "phase", "turns"] }),
+      runtime_session_id: nullable(executorId), recovery: nullable(closed({ message: words })), for_caller: nullable(closed({ key: executorId, what: { enum: ["asks", "held", "done", "unfinished"] } })), workspace_id: nullable(executorId),
       queued_inputs: list({ type: "object", required: ["input_id", "text", "source"] }),
-      mcp_tools: list({ type: "object", required: ["server", "tool", "version", "configuration_version"] }) }, ["session_id", "title", "mode", "runs", "runtime_session_id", "recovery"])),
+      mcp_tools: list({ type: "object", required: ["server", "tool", "version", "configuration_version"] }) }, ["session_id", "title", "state", "mode", "runs", "runtime_session_id", "recovery", "for_caller"])),
   "session.update": role("session.update", "command", inputSchemaFor<WorkExecutorSessionUpdate>()(closed({ session_id: executorId, mode: MODE })), closed({ session_id: executorId, mode: MODE })),
   "run.start": role("run.start", "command", inputSchemaFor<WorkExecutorRunStart>()(closed({ session_id: executorId, task: words, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA,
     material: closed({ material_id: executorId, title: words, text: words, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA }, ["material_id", "title", "text"]),
     resume_answer: closed({ run_id: executorId, pending_id: executorId, queued_input_id: executorId }),
-    skills: { type: "array", items: skillSelectionSchema }, asks_person: { const: true } }, ["session_id", "task"])), closed({ run_id: executorId })),
+    caller_tells: { type: "array", uniqueItems: true, items: { enum: [...WORK_EXECUTOR_TELLINGS] } },
+    skills: { type: "array", items: skillSelectionSchema } }, ["session_id", "task"])), closed({ run_id: executorId })),
   // A questionnaire answer's items are the Agent Host's answer shape; the executor checks them against the question it asked.
   // So its input is not held to `WorkExecutorRunControl`: the interface says more than `{ type: "object" }` does.
   "run.control": role("run.control", "command", { oneOf: [
@@ -541,13 +578,16 @@ export function workExecutorRoleOf(action: { input_type?: string; output_type?: 
   return WORK_EXECUTOR_ROLES.find(name => WORK_EXECUTOR_PROTOCOL[name].input_type === action.input_type && WORK_EXECUTOR_PROTOCOL[name].output_type === action.output_type) ?? null;
 }
 
+/** What the platform's answers for a plugin that only declares that it takes work are called (`agent.conversation.takes_work`): `agent.work.<role>`, under that plugin's own provider. */
+export const TAKEN_WORK_ACTION_PREFIX = "agent.work.";
+
 /** What a provider says about one of its role actions; the role fixes the rest. */
 export interface WorkExecutorActionOptions {
   readonly capability_id: string;
   readonly title: string;
   readonly description: string;
   readonly permissions: readonly string[];
-  /** Who else may call it. `user` is always one: the Assistant calls as the local person. */
+  /** Who else may call it. `user` is always one: the Host calls as the local person. */
   readonly audiences?: readonly ActionAudience[];
   readonly subject_kinds?: readonly string[];
   readonly scheduling?: "concurrent";

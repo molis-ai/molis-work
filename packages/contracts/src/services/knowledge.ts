@@ -38,7 +38,8 @@ export type KnowledgeMatchLayer = "title" | "summary" | "content" | "card" | "re
  */
 /**
  * A piece's ref: a short name for it in this project (`k` and seven hex digits), given beside its subject wherever a piece is
- * listed, so an agent names it without copying the subject's id (an Artifact's is itself a JSON string). Workspace files have none.
+ * listed, so an agent names it without copying the subject's id (an Artifact's is itself a JSON string). Workspace files have none, nor has
+ * a piece outside the project's knowledge, such as a mail's attachment.
  */
 export const KNOWLEDGE_REF_PATTERN = "^[kK][0-9a-fA-F]{7}$";
 export const KNOWLEDGE_REF_HEX_CHARS = 7;
@@ -92,9 +93,12 @@ export function knowledgeCatalogLine(piece: KnowledgeListEntry): string {
   const { ref, title, plugin_title, sections, brief } = piece;
   return JSON.stringify({ ref, title, plugin_title, sections, brief });
 }
-/** Data shared by knowledge consumers. The calling role owns the reading instructions. */
+/**
+ * Data shared by knowledge consumers. The calling role owns the reading instructions. The whole of it goes in one order whatever a round
+ * asks, so an unchanged catalog is the same words and is not said again; a part goes with the related pieces first.
+ */
 export function knowledgeCatalogText(catalog: { total: number; whole: boolean; pieces: readonly KnowledgeListEntry[] }): string {
-  const { total, whole, pieces } = catalog;
+  const { total, whole } = catalog, pieces = whole ? [...catalog.pieces].sort((a, b) => a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0) : catalog.pieces;
   return [JSON.stringify({ total, whole, listed: pieces.length }), ...pieces.map(knowledgeCatalogLine)].join("\n");
 }
 /** Whether a listing of up to `KNOWLEDGE_CATALOG_WHOLE_PIECES` is the project's whole catalog and short enough to give whole. */
@@ -145,7 +149,7 @@ export interface KnowledgeReadRequest { subject: KnowledgePieceName; anchor?: st
  */
 export interface KnowledgeReadResponse {
   subject: ActionSubject;
-  /** The piece's ref, to go on reading it with; null for a workspace file. */
+  /** The piece's ref, to go on reading it with; null when it has none, and `subject` names it. */
   ref: string | null;
   revision: string;
   title: string;

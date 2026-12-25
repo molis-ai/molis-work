@@ -9,7 +9,7 @@ import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 
-// 91-4 CUI-11: two same-named reviews attached to one Coding round. The round gives each an address of its own for that send, the answer's
+// 91-4 CUI-11: two same-named reviews attached to one Coding round. The round gives each an address that names that text and no other, the answer's
 // links to those lines are kept as the model wrote them, and the original is read again through the round, with today's access, when opened.
 const prefix = "/api/plugins/" + CODING_PLUGIN_ID;
 const NOV = "# 上线复盘（11 月）\n\n- 实际：推迟到 11 月 21 日（周五）上线。\n- 原因：支付回归测试未通过。\n";
@@ -22,7 +22,7 @@ const cited = (materials: readonly Cited[]) => materials.filter((item): item is 
 /** The address each material's header gives the model, in the order the materials travel. */
 const firstLines = (request: unknown) => [...JSON.stringify(request).matchAll(/\\+"first_line\\+":\\+"(#ref-[0-9a-f]+-\d+-L1)\\+",\\+"lines\\+":(\d+)/g)].map(([, line, lines]) => ({ line: line!, lines: Number(lines) }));
 
-test("CUI-11: each attached text gets this send's line address, and the answer's citations read the original back with current access", { timeout: 90_000 }, async t => {
+test("CUI-11: each attached text gets its line address, and the answer's citations read the original back with current access", { timeout: 90_000 }, async t => {
   let answer = "好";
   const host = await codingProductHost(t, () => cogniaModelResponse(answer));
   const { project, workspaceId, directory, call, ended, requests } = host, rounds = () => requests.filter(request => "tools" in request);
@@ -47,8 +47,9 @@ test("CUI-11: each attached text gets this send's line address, and the answer's
   answer = `11 月那次[推迟到周五](${nov}-L3)，原因是[支付回归未通过](${nov}-L4)；12 月[按期上线](${dec}-L3)。`;
   const second = await start("哪次延期了？为什么？");
   assert.equal(second.status, 200, JSON.stringify(second.body)); await ended(second.body.run.ref);
+  // The same two files, unchanged: the same words with the same addresses, said once and standing where the first round had them.
   const again = firstLines(rounds().at(-1)).map(item => item.line);
-  assert.equal(again.some(line => sent.some(old => old.line === line)), false, "an earlier answer's addresses do not name this send's materials");
+  assert.deepEqual(again, sent.map(item => item.line), "the same texts keep their addresses and are not said again");
   const read = await call<{ runs: Array<{ ref: AgentRunRef; turns: Array<{ kind: string; text: string }>; frozen: { text_materials: Cited[] } }> }>(project.project_id, sessionPath + "/runs");
   const run = read.body.runs.find(item => item.ref.run_id === second.body.run.ref.run_id)!;
   assert.equal(run.turns.find(turn => turn.kind === "assistant")?.text, answer);

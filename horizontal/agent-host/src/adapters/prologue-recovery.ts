@@ -4,7 +4,7 @@ import { originalInputOf } from "./prologue-model-switch.js";
 import { withoutQueuedReminders } from "./prologue-execution-reminders.js";
 import { projectHostInput, shownHostInput } from "./prologue-inputs.js";
 import { readSdkRunEvents, savedRefusal } from "./prologue-refusals.js";
-import type { AgentRecoveryReport, AgentRunRef, AgentSavedHistoryView, AgentSavedHistoryMessage, AgentHandoffWrite, AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentRecoveryReport, AgentRunRef, AgentStepOutcome, AgentSavedHistoryView, AgentSavedHistoryMessage, AgentHandoffWrite, AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentQueuedInput } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { PrologueRestoredSession, PrologueRuntimePort } from "./prologue.js";
 import type { PrologueAdapterPorts, RoundState } from "./prologue-node-kit.js";
@@ -17,6 +17,7 @@ import { createHash } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentConversationCapability, AgentForkOrigin } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import { goalObjective, goalOf } from "./prologue-board-view.js";
+import { toldBefore } from "./prologue-openings.js";
 import type { RunDeps } from "./prologue-node-port.js";
 
 const same = (left: ExactRef<string>, right: ExactRef<string>) => left.kind === right.kind && left.id === right.id && left.revision === right.revision;
@@ -207,6 +208,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
         ...(attempt.tool_refusals ? { tool_refusals: attempt.tool_refusals } : {}),
         ...(attempt.skill_read_pages ? { skill_read_pages: attempt.skill_read_pages } : {}),
         ...(attempt.capability_words ? { capability_words: attempt.capability_words } : {}),
+        ...(attempt.step_subjects ? { step_subjects: attempt.step_subjects } : {}),
         ...(attempt.switched_to ? { switched_to: attempt.switched_to } : {}),
         ...(attempt.desktop_target ? { desktop_target: attempt.desktop_target } : {}),
         ...(desktopTargets.length ? { desktop_targets: desktopTargets } : {}),
@@ -226,6 +228,25 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
   /** The recovery port: inspect, and close an interrupted round once nothing about it is left unknown. */
   const port: NonNullable<PrologueRuntimePort["recovery"]> = {
     inspect: session => inspect(session.session_id),
+    checkSteps: async run => {
+      const mine = (origin: { session?: string; run?: string; toolCall?: string } | undefined) => origin?.session === run.session_id && origin.run === run.run_id && origin.toolCall ? origin.toolCall : undefined;
+      // One a person approved is still found by its approval once its receipt is in; one that ran without asking only while it is open.
+      const effects = new Map(runtime.effects.openEffects().map(effect => [effect.ref.id, effect]));
+      for (const pending of await runtime.effects.pendings.readByOrigin({ session: run.session_id, run: run.run_id })) {
+        const effect = pending.effectRef && runtime.effects.get(pending.effectRef);
+        if (effect) effects.set(effect.ref.id, effect);
+      }
+      const found = new Map<string, AgentStepOutcome | null>();
+      for (const effect of effects.values()) {
+        const call_id = mine(effect.proposal.origin);
+        if (!call_id || effect.proposal.kind === "read" || !["reconcile-required", "completed", "failed"].includes(effect.state)) continue;
+        const { effect: now, dispatch } = await inspectReviewEffect(runtime, effect.ref);
+        const outcome = now?.state === "completed" || now?.state === "failed" ? now.state : dispatch.state === "not-dispatched" ? "not-dispatched" as const : "unknown" as const;
+        // A call id the round used twice names neither step.
+        found.set(call_id, found.has(call_id) ? null : { call_id, outcome });
+      }
+      return [...found.values()].filter(step => step !== null);
+    },
     close: async (session, runId, expectedVersion) => {
       const index = await sessionIndex.read(session.session_id);
       // The session's own round, or the interrupted round of one of its subtasks: that one closes in the child's session.
@@ -431,7 +452,7 @@ export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "stat
   return {
     async read(ref) {
       const { saved, session } = await open(ref), goal = goalOf(await session.objective()), at = (session_id: string) => ({ ...ref, session_id });
-      return { session: { ...ref }, step_pause_mode: saved.step_pause_mode ?? "auto", network: saved.network_off ? "off" : "on", ...(goal ? { goal } : {}),
+      return { session: { ...ref }, step_pause_mode: saved.step_pause_mode ?? "auto", network: await deps.network.switchedOff(ref.session_id) ? "off" : "on", ...(goal ? { goal } : {}),
         ...(saved.continues ? { continues: at(saved.continues) } : {}), ...(saved.continued_by ? { continued_by: at(saved.continued_by) } : {}),
         ...(saved.forked_from ? { forked_from: forkOrigin(ref, saved.forked_from) } : {}) };
     },
@@ -448,8 +469,9 @@ export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "stat
     },
     async setNetwork(ref, network) {
       const { saved } = await open(ref);
-      if (saved.parent_run) throw agentErrors.session_unknown("A sub-task follows its conversation's network switch", { key: "common.error.invalid" });
+      if (saved.parent_run || saved.handed_from && !saved.handed_from.taken_as) throw agentErrors.session_unknown("A sub-task follows its conversation's network switch", { key: "common.error.invalid" });
       await deps.network.setConversation(ref.session_id, network === "on");
+      if (network === "on" && await deps.network.switchedOff(ref.session_id)) throw agentErrors.review_not_permitted("The conversation that handed this work out has the network off", { key: "workbench.agent-network.error.follows" });
     },
     async continue(ref, writes) {
       const { saved, session } = await open(ref);
@@ -468,8 +490,9 @@ export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "stat
         throw error;
       });
       const ids = checkFirst.map(item => item.effect.id);
-      if (!await index.read(next.id)) await index.save({ schema: SESSION_INDEX_SCHEMA, ref: next, title: saved.title, owner: saved.owner, attempts: [], conversation, continues: saved.ref.id,
-        earlier_plan: latestPlan(saved), ...(saved.step_pause_mode ? { step_pause_mode: saved.step_pause_mode } : {}), ...(saved.network_off ? { network_off: true as const } : {}), ...(ids.length ? { handoff_effects: ids } : {}) });
+      if (!await index.read(next.id)) await index.save({ schema: SESSION_INDEX_SCHEMA, ref: next, title: saved.title, owner: saved.owner, attempts: [], conversation, continues: saved.ref.id, ...(saved.item_id === undefined ? {} : { item_id: saved.item_id }),
+        earlier_plan: latestPlan(saved), ...(saved.step_pause_mode ? { step_pause_mode: saved.step_pause_mode } : {}), ...(saved.network_off ? { network_off: true as const } : {}), ...(ids.length ? { handoff_effects: ids } : {}),
+        ...(saved.handed_out ? { handed_out: saved.handed_out } : {}), ...(saved.handed_back ? { handed_back: saved.handed_back } : {}), ...(saved.handed_from ? { handed_from: saved.handed_from } : {}) });
       await boards.moved(saved.ref.id, next.id);
       await index.update(saved.ref.id, held => { held.continued_by = next.id; });
       state.sessions.set(next.id, next);
@@ -485,8 +508,8 @@ export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "stat
       });
       try {
         const after = receipt.inherited.at(-1);
-        await index.save({ schema: SESSION_INDEX_SCHEMA, ref: branch.ref, title: saved.title, owner: saved.owner, attempts: [], ...(saved.network_off ? { network_off: true as const } : {}),
-          forked_from: { session: saved.ref.id, ...(after ? { run: after.id } : {}), inherited: receipt.inherited.map(run => run.id) } });
+        await index.save({ schema: SESSION_INDEX_SCHEMA, ref: branch.ref, title: saved.title, owner: saved.owner, attempts: [], ...(await deps.network.switchedOff(saved.ref.id) ? { network_off: true as const } : {}),
+          forked_from: { session: saved.ref.id, ...(after ? { run: after.id } : {}), inherited: receipt.inherited.map(run => run.id), told: toldBefore(saved, receipt.inherited.map(run => run.id)) } });
       } catch (error) {
         // A branch no owner record names is no one's: it goes again with the conversation it copied, as a new session would.
         try { if (!await index.read(branch.ref.id)) await effects.detach(async () => branch.purge(await branch.previewPurge())); }

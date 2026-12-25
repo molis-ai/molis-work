@@ -15,7 +15,7 @@ Read exact field types in `PluginManifest` (`@molis-ai/molis-work-contracts/plat
 - **Telling the person (`notifications.channels`)**: declare each kind (`channel_id`, `name`/`name_text`, `description`/`description_text`, `recommended`: `strong`, `gentle`, `silent` or `off`) and the permission `notifications:write`. Then `services.notifications.send({ channel_id, key, title, body?, open?: { surface, id, title } })` from a concurrent action or job of your own, after the record is committed, and `settle({ id })` when the object it opened is over or deleted (any writing action can). Never pass a level: the person chooses it for each kind. A `remind_at` in the overview needs no kind; the answer to a time of your own (`onDue`) names one ([rules and example](../../docs/platform/PLUGIN-DEVELOPMENT.md#telling-the-person-something-notifications)).
 - **Cards for the person's memory (`memory`)**: `categories[]`, each with `category_id`, `name`, `keeps` (what belongs there), `open_when` (when to read it) and its `cards[]` in the same words; `reads[]` names a category of another plugin or platform part your AI wants to read, with a `reason`. Write `keeps` and `open_when` in English for the model and give the person's language in `*_text`; say the subject, never a memory's content ([rules](../../docs/platform/PLUGIN-DEVELOPMENT.md#cards-for-the-persons-memory-memory)).
 - **A timed action the person should see**: call Schedule's `schedules.add` with `at` or `repeat` and the `local_id` of your own action. It appears in Schedule, can be turned off there, and a failure is told.
-- **Scene content (`adopts`)**: Declare the content types a scene may put in your plugin, each with your own `adopt`, `read` and optional `revert` actions and the platform's fixed envelope schemas ([rules](../../docs/platform/PLUGIN-DEVELOPMENT.md#scene-content)). Ordinary settings need only `settings_entries`.
+- **Scene content (`adopts`)**: Declare the content types a scene may put in your plugin, each with your own `adopt`, `read` and optional `revert` actions and the platform's fixed envelope schemas. Add `offer` to let that content go along when the person saves a project as a setup of their own; it leaves behind picked objects, accounts and anything that starts by itself ([rules](../../docs/platform/PLUGIN-DEVELOPMENT.md#scene-content)). Ordinary settings need only `settings_entries`.
 - **UI views, custom icons & toolbars**:
   - `file_handlers`: declare matching `extensions`/`mime_types` with `preview_view`/`import_action`/`export_action`.
   - `ui.icon`: named platform icon or package-relative `.svg` (`C-03` root containment + `C-05` sanitizer, rendered via `<img>` data URI only).
@@ -102,7 +102,7 @@ Declare the artifact type in `artifacts.produces`. In `push.kinds`, list each ob
 
 | Field | Action | Purpose |
 | --- | --- | --- |
-| `pin_action` | `defineArtifactPinAction` | Fix the current version. Include the object `kind` in `subject_kinds`. |
+| `pin_action` | `defineArtifactPinAction` | Fix the current version (the sole command for saving a fixed version; sets `input_subject: { id: "subject_id" }` and returns `{ artifact: { version_uuid }, ordinal, recovered }`, where `ordinal` is the display number). Include the object `kind` in `subject_kinds`; never add a parallel `promote` action alongside it. |
 | `preview_action` | `defineArtifactPreviewAction` | Open that version read-only. |
 | `continue_action` | `defineArtifactContinueAction` | Start a new object from that version. |
 

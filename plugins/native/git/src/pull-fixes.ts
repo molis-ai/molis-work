@@ -168,7 +168,7 @@ export function gitPullFixes(platform: GitPlatform, pulls: ReturnType<typeof git
     const row = stores().read(store => store.all(repository, number)).find(one => one.kind === kind && one.target === target);
     if (!row) return null;
     const { work, wrote } = await workOf(row);
-    return { state: work.state, held: work.held, executor: row.executor, files: wrote.map(file => file.path) };
+    return { state: work.state, executor: row.executor, files: wrote.map(file => file.path) };
   };
   return {
     taker: takerOf,
@@ -209,7 +209,9 @@ export function gitPullFixes(platform: GitPlatform, pulls: ReturnType<typeof git
       await beforeWrite();
       // Kept before it is handed over, so one that began is never lost sight of; one that was refused reads as gone.
       await stores().write(store => store.save(row, repository, number));
-      try { await directory().invoke(executorHandedActions.run, { request_id: row.request_id, plugin_id: taker.plugin_id, workspace_id: workspaceId, title, text: task, material: { title, text } }); }
+      try { await directory().invoke(executorHandedActions.run, { request_id: row.request_id, plugin_id: taker.plugin_id, workspace_id: workspaceId, title, text: task, material: { title, text },
+        // How one ends that began by itself, Git tells (`pull-notes.ts`). Of one the person had done here, whoever does it does.
+        ...(agreed ? { caller_tells: ["end"] } : {}) }); }
       catch (error) {
         // Nothing is known to have begun: what the last try left is still there to be committed. When that cannot be asked, this one stays.
         if (last && (await workOf(row).catch(() => null))?.work.state === "gone") await stores().write(store => store.save(last.row, repository, number));

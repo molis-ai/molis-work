@@ -47,14 +47,14 @@ function validateResult(action: ActionDefinition): ReturnType<typeof compileActi
   return compileActionSchema(action.action.output_schema);
 }
 
-test("SPC-C03/SPC-C07: draft and pack actions wrap the Blueprint body and preserve the selected revision", () => {
-  const { draftSave, draftRead, packSave } = blueprintActions;
+test("SPC-C03/SPC-C07: draft and saved-setup actions wrap the Blueprint body and preserve the selected revision", () => {
+  const { draftSave, draftRead, setupCapture, setupSave, setupRead, setupDelete } = blueprintActions;
   assert.deepEqual(draftSave.action.audiences, ["user", "agent"]);
   assert.deepEqual(draftRead.action.audiences, ["user", "agent"]);
   for (const definition of [draftSave, draftRead]) {
     assert.equal(actionReachesAudience(definition.action, "plugin"), false);
   }
-  assert.deepEqual(packSave.action.audiences, ["user"]);
+  for (const definition of [setupCapture, setupSave, setupRead, setupDelete]) assert.deepEqual(definition.action.audiences, ["user"], definition.capability_id);
   assertActionInput(draftSave.action.input_schema, { blueprint: body });
   assertActionInput(draftSave.action.input_schema, { expected_revision: null, blueprint: body });
   assertActionInput(draftSave.action.input_schema, { draft_id: source.draft_id, blueprint: body });
@@ -74,10 +74,15 @@ test("SPC-C03/SPC-C07: draft and pack actions wrap the Blueprint body and preser
   assert.equal(validateResult(draftSave)({ ...draft, previous: draft.draft, warnings: [{ path: "$.parts[0]", reason: "incomplete" }] }), true);
   assert.equal(validateResult(draftRead)(draft), true);
   assert.equal(validateResult(draftRead)({ draft: { ...draft.draft, source: { kind: "package", plugin_id: "scene" } } }), false);
-  assertActionInput(packSave.action.input_schema, { source });
-  assertActionInput(packSave.action.input_schema, { source: { kind: "adoption", adoption_id: adoption.adoption_id } });
-  reject(packSave.action.input_schema, { source: { ...source, adoption_id: adoption.adoption_id } }, { source, publisher_signature: "forged" });
-  assert.equal(validateResult(packSave)({ preview_id: "install-review" }), true);
+  // What a person saved from their own space says neither what it is for nor a first task; it may say how its panes stand.
+  const { purpose: _purpose, example_task: _example, ...plain } = body, saved = { source: { kind: "saved", setup_id: "setup-1" }, blueprint: { ...plain, opening: { plugins: [] } }, locale: "en" };
+  assertActionInput(setupSave.action.input_schema, { blueprint: plain });
+  assertActionInput(setupSave.action.input_schema, { setup_id: "setup-1", blueprint: body });
+  reject(setupSave.action.input_schema, { blueprint: plain, actor_id: "forged" }, { setup_id: "setup-1" });
+  assert.equal(validateResult(setupSave)({ setup: saved, previous: null }), true);
+  assert.equal(validateResult(setupSave)({ setup: { ...saved, source }, previous: null }), false, "a draft is not a saved setup");
+  assert.equal(validateResult(setupRead)(saved), true);
+  assert.equal(validateResult(setupCapture)({ blueprint: { ...plain, parts: [] }, missed: [{ kind: "role" }] }), true);
 });
 
 test("SPC-C07: preview separates verified bundled candidates from installed owner observations", () => {

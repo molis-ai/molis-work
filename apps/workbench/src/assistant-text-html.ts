@@ -1,14 +1,16 @@
 import { type AssistantPendingReview, type AssistantSavedText, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { readReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { OwnedTextRef, UiSayTool } from "@molis-ai/molis-work-contracts/platform/ui";
-import { citationHtml, citationOf, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { citationHtml, citationOf, escapeHtml, type Citation } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AssistantReviewDisplay, AssistantReviewField, AssistantReviewWords, FormattedReviewField } from "@molis-ai/molis-work-ui-host";
-import { refusedAsUnreadable, renderFullChange } from "./agent-review-diff.js";
+import { refusedAsUnreadable, renderFullChange, renderOpens } from "./agent-review-diff.js";
 
 export interface AssistantTextPorts {
   say(key: string, args?: Record<string, string | number>): string;
   objects: AssistantWorkView["objects"];
-  materials?: AssistantWorkView["rounds"][number]["materials"];
+  materials?: readonly Pick<AssistantWorkView["rounds"][number]["materials"][number], "title" | "citation">[];
+  /** Hears each citation as it is marked: which source, and which line of it. */
+  cited?(citation: Citation): void;
   language(hint: string): string;
   tokens(text: string, language: string): Array<[string | null, string]>;
 }
@@ -69,6 +71,7 @@ const link = (label: string, href: string): string => /^(https?:\/\/|mailto:)/i.
 function inlineLink(label: string, href: string, ports: AssistantTextPorts) {
   const cited = ports.materials && citationOf(href, ports.materials.map(item => item.citation));
   if (!cited) return link(label, href);
+  ports.cited?.(cited);
   const name = ports.materials![cited.index]!.title;
   return citationHtml(assistantInlineHtml(label, ports), cited, ports.say("workbench.assistant-source.preview", { name }));
 }
@@ -261,6 +264,8 @@ const REVIEW_KIND = {
   rewind: ["workbench.assistant-review.change-data", "edit"],
 } satisfies Record<Exclude<AssistantPendingReview["kind"], "step-continuation">, readonly [string, string]>;
 
+const HAND_OVER_KIND = ["workbench.assistant-review.hand-over-kind", "external"] as const;
+
 const escaped = (original: string) => escapeHtml(original).replaceAll("\r", "&#13;");
 /** The page holds only the platform's dictionary. A plugin's word stays as the Host read it: read again there, it would fall back to English. */
 const fixedWord = (ref: OwnedTextRef, words: string) => '<span' + ("key" in ref && ref.owner === "workbench" ? ' data-assistant-review-copy="' + escaped(JSON.stringify(ref)) + '"' : "") + ' translate="no">' + escaped(words) + '</span>';
@@ -276,11 +281,12 @@ export function renderAssistantReviewHtml(review: AssistantPendingReview, ports:
   if (review.kind === "step-continuation") return `<div class="assistant-card-head"><span class="assistant-card-kicker is-attention"><span class="assistant-state-ring" data-mw-state="approval" aria-hidden="true"></span>${say("workbench.assistant-review.step-asks")}</span></div><p class="assistant-card-title">${copy([review.summary])}</p>`
     + review.fields.map(field => `<p class="assistant-muted">${copy([field.value])}</p>`).join("")
     + `<div class="assistant-card-actions">${approve.available ? `<button class="mw-btn mw-btn--primary mw-btn--sm" type="button" data-assistant-decision="approve">${say("workbench.assistant-review.step-go-on")}</button>` : ""}${reject.available ? `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-assistant-decision="reject">${say("workbench.assistant-review.step-not-now")}</button>` : ""}</div>${hint("workbench.agent-review.step-continue-hint")}`;
-  const [kind, kindIcon] = REVIEW_KIND[review.kind];
+  const { hand_over: handing } = review, [kind, kindIcon] = handing ? HAND_OVER_KIND : REVIEW_KIND[review.kind];
   const fields: readonly AssistantReviewField[] = display?.fields ?? review.fields.map(field => field.format ? { label: [field.label], value: field.value, format: field.format } : { label: [field.label], value: [field.value] });
   let html = `<div class="assistant-card-head"><span class="assistant-card-kicker is-attention"><span class="assistant-state-ring" data-mw-state="approval" aria-hidden="true"></span>${say("workbench.assistant-review.confirm-before-running")}</span><span class="assistant-card-badge"><span data-assistant-review-glyph="${kindIcon}"></span>${say(kind)}</span></div><p class="assistant-card-title">${copy(display?.summary ?? [review.summary])}</p>`;
   const plain = fields.filter(field => !field.format);
-  if (plain.length) html += `<dl class="assistant-fields">${plain.map(field => `<dt>${copy(field.label)}</dt><dd>${copy(field.value)}</dd>`).join("")}</dl>`;
+  if (plain.length) html += `<dl class="assistant-fields">${plain.map(field => `<dt>${copy(field.label)}</dt><dd>${field.opens === undefined ? copy(field.value) : renderOpens(field.opens, String(field.value[0]), escaped)}</dd>`).join("")}</dl>`;
+  if (handing?.folders && approve.available) html += `<label class="mw-field"><span class="mw-field__label">${say("workbench.assistant-review.field.hand-folder")}</span><select class="mw-select" data-assistant-folder translate="no">${handing.folders.items.map(({ workspace_id, name }) => `<option value="${escaped(workspace_id)}"${workspace_id === handing.folders!.chosen ? " selected" : ""}>${escaped(name)}</option>`).join("")}</select></label>`;
   const pages = review.kind === "text-edit" ? fields.flatMap(field => field.format === "diff" ? [{ label: readReviewWords(field.label, read), value: field.value }] : []) : [];
   if (pages.length) {
     html += assistantCodeHtml(pages[0]!.value, "diff", ports, true);
@@ -294,9 +300,9 @@ export function renderAssistantReviewHtml(review: AssistantPendingReview, ports:
   }
   const exact = fields.filter((field): field is FormattedReviewField => field.format === "exact");
   if (exact.length) html += `<details class="assistant-exact"><summary>${say("workbench.assistant-review.exact-arguments-capability")}</summary>${exact.map(field => `<p class="assistant-muted">${copy(field.label)}</p><pre><span translate="no">${escaped(field.value)}</span></pre>`).join("")}</details>`;
-  const choices = (approve.available ? `<button class="mw-btn mw-btn--primary mw-btn--sm" type="button" data-assistant-decision="approve">${say("workbench.assistant-review.allow-run")}</button>` : "")
-    + (review.remember_tool && approve.available ? `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-assistant-decision="approve" data-assistant-remember>${say("workbench.assistant-review.allow-remember-tool")}</button>` : "")
-    + (reject.available ? `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-assistant-decision="reject">${say("workbench.agent-review.reject")}</button>` : "")
+  const choices = (approve.available ? `<button class="mw-btn mw-btn--primary mw-btn--sm" type="button" data-assistant-decision="approve">${say(handing ? "workbench.agent-review.hand-once" : "workbench.assistant-review.allow-run")}</button>` : "")
+    + (review.remember_tool && approve.available ? `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-assistant-decision="approve" data-assistant-remember>${say(handing ? "workbench.agent-review.hand-always" : "workbench.assistant-review.allow-remember-tool")}</button>` : "")
+    + (reject.available ? `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-assistant-decision="reject">${say(handing ? "workbench.agent-review.hand-no" : "workbench.agent-review.reject")}</button>` : "")
     + (review.permission_available && approve.available ? `<button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-assistant-permission-open="${escaped(review.review_id)}">${say("workbench.authorization.choose")}</button>` : "");
-  return html + `<div class="assistant-card-actions">${choices}</div>${hint("workbench.assistant-review.decision-hint")}`;
+  return html + `<div class="assistant-card-actions">${choices}</div>${hint(!handing ? "workbench.assistant-review.decision-hint" : review.remember_tool ? "workbench.assistant-review.hand-over-hint" : "workbench.assistant-review.hand-over-folder-hint")}`;
 }

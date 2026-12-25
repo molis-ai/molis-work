@@ -1,0 +1,164 @@
+import type { AssistantChanges, AssistantRecovery, AssistantWork, AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
+import { bindReadingChanges } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
+import { compareChange, renderDiff, type DiffViewLabels } from "@molis-ai/molis-work-plugin-sdk/diff-view";
+import { bindDiffFolds } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { escapeHtml, icon, renderMenuItem, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { presentationWord } from "../project-home-render.js";
+import type { ReadingContext, StepAnswer } from "./reading.js";
+import type { createSideKit } from "./side-kit.js";
+import { el, moveFocusByArrow, workApiPath } from "./stage.js";
+import type { Api, Host, ReadText, Session, Store, Subject, View } from "./types.js";
+
+/** What pressing a name does in this project's conversations: `mix` looks at what was given and opens what was made (decision 120). */
+export type OpeningChoice = "mix" | "peek" | "open";
+export const OPENING_CHOICES: readonly OpeningChoice[] = ["mix", "peek", "open"];
+
+interface Options {
+  thread: HTMLElement; panel: HTMLElement; session: Session; api: Api; host: Host; readText: ReadText; store: Store;
+  kit: Pick<ReturnType<typeof createSideKit>, "surfaceName" | "objectGlyph">;
+  showObject(object: Pick<AssistantWorkObject, "subject" | "title" | "open">): void;
+  adoptView(id: string, view: View): boolean; reload(): Promise<void>; render(): void;
+  /** The person is about to read something here: the page lets go of the end of the conversation. */
+  release(): void;
+}
+
+const sameSubject = (a: Subject, b: Subject) => a.kind === b.kind && a.id === b.id;
+const DIFF_WORDS: DiffViewLabels = { insert: "workbench.settings-web-service.add", delete: "common.control.delete", same: "workbench.kit.diff-same", reveal: "workbench.kit.diff-reveal", identical: "workbench.kit.diff-identical",
+  coarse: "workbench.kit.diff-coarse", partial: "workbench.kit.diff-partial", mismatch: "workbench.kit.diff-mismatch", created: "workbench.kit.diff-created", removed: "workbench.kit.diff-removed", comment_before: "workbench.kit.diff-comment-line", comment_after: "workbench.kit.diff-comment-line" };
+const SIDE = { workspace_id: "", workspace_name: "", path: "", source_plugin_id: "", content_version: 0 };
+
+/**
+ * What can be done with the things a round was given, made or left undecided, wherever the conversation names them. Looking at one, placing it and
+ * handing it over go through the position's own guarded list (`/surfaces`); opening it is the page's ordinary way there.
+ */
+export function createTurnActs(options: Options) {
+  const { thread, panel, session, api, host, readText, store, kit, showObject, adoptView, reload, render, release } = options;
+  const asked = new Map<string, StepAnswer>(), dismissedAiRead = new Set<string>();
+  let listed: ReturnType<NonNullable<NonNullable<Host["positions"]>["objects"]>> | undefined, listedWork: string | null = null, signature = "";
+  const work = (): AssistantWork | undefined => session.view?.work.work_id === session.curId ? session.view?.work : undefined;
+  const here = () => { const current = work(); return !!current && !!host.positions?.objects && current.scope.project_id === session.project?.id; };
+
+  /** Follows the conversation in front: another one's objects are never asked for, and one whose objects changed is read again when next asked. */
+  const sync = () => {
+    const id = here() ? session.curId : null;
+    if (id !== listedWork) {
+      listed?.destroy(); listed = undefined; listedWork = id; signature = "";
+      if (id) { const path = "/api/assistant" + workApiPath(id, "/surfaces"); listed = host.positions!.objects!(thread, (body, signal) => host.positionRead!(path, body, signal), () => ({})); }
+    }
+    const next = listed ? JSON.stringify((session.view!.objects ?? []).map(object => [object.subject, object.relation, object.current_revision, object.state])) : "";
+    if (next !== signature) { signature = next; listed?.invalidate(); }
+  };
+
+  /** For all of the project's conversations: the ones beside a work item too. */
+  const choiceKey = () => "molis.assistant.opening" + (session.project ? ":" + session.project.id : "");
+  const choice = (): OpeningChoice => { const kept = store.get(choiceKey()) as OpeningChoice | null; return kept && OPENING_CHOICES.includes(kept) ? kept : "mix"; };
+  const choose = (next: OpeningChoice) => { store.set(choiceKey(), next === "mix" ? null : next); };
+
+  /** An object by the round's own record of it: its owner says now what it is called and where it opens. */
+  const objectOf = (subject: Subject) => session.view?.objects.find(object => sameSubject(object.subject, subject) && object.open) ?? session.view?.objects.find(object => sameSubject(object.subject, subject));
+  const peek = async (subject: Subject, trigger: HTMLElement) => {
+    release();
+    try { if (await listed?.act("peek", subject, trigger)) return; } catch (error) { host.showToast?.(error, true); return; }
+    // Its owner offers no look, or this page belongs to another project: the thing itself is what there is to see.
+    const object = objectOf(subject);
+    if (object?.open) showObject(object); else host.showToast?.(readText("workbench.assistant-reading.no-look"), true);
+  };
+  const open = (subject: Subject, trigger: HTMLElement, from: "given" | "made") => {
+    const object = objectOf(subject), way = choice();
+    if (way === "peek" || way === "mix" && from === "given" || !object?.open) return peek(subject, trigger);
+    showObject(object);
+  };
+
+  // ── the row's other actions ──
+  const menu = el("div", "mw-menu mw-anchored-menu assistant-made-menu"); menu.popover = "auto"; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", readText("workbench.assistant-dock.more"));
+  panel.append(menu);
+  let from: HTMLElement | undefined, menuTurn = 0;
+  menu.addEventListener("toggle", event => { if ((event as ToggleEvent).newState === "closed") { from?.setAttribute("aria-expanded", "false"); if (menu.contains(document.activeElement) || document.activeElement === document.body) from?.focus({ preventScroll: true }); from = undefined; } });
+  menu.addEventListener("keydown", event => {
+    if (event.key === "Tab") { menu.hidePopover(); return; }
+    if ((event.key === "ArrowDown" || event.key === "ArrowUp") && moveFocusByArrow([...menu.querySelectorAll<HTMLElement>("[role=menuitem]:not(:disabled)")], document.activeElement, event.key)) event.preventDefault();
+  });
+  const undoOf = (run: string, subject: Subject) => session.view?.undoable?.filter(one => one.state === "available" && one.made?.run_id === run && sameSubject(one.made, subject)).at(-1);
+  const takeBack = async (undo: string) => {
+    const current = work();
+    if (!current) return;
+    try {
+      const next = await api(workApiPath(current.work_id, "/undo/" + encodeURIComponent(undo)), "POST", {}), taken = next.undoable?.find(one => one.undo_id === undo);
+      if (taken?.state === "undone" && taken.capability_id) window.dispatchEvent(new CustomEvent("molis:assistant-effect", { detail: { work_id: current.work_id, capability_id: taken.capability_id } }));
+      host.showToast?.(taken?.state === "undone" ? readText("workbench.assistant-island.undone") : taken?.detail || readText("workbench.assistant-island.could-not-undo"), taken?.state !== "undone");
+      adoptView(current.work_id, next);
+    } catch (error) { host.showToast?.(error, true); }
+  };
+  const openMenu = async (button: HTMLElement, subject: Subject, run: string) => {
+    if (from === button) { menu.hidePopover(); return; }
+    const turn = ++menuTurn, object = objectOf(subject);
+    button.setAttribute("aria-busy", "true");
+    const offers = await listed?.offers(subject).catch(() => []) ?? [];
+    button.removeAttribute("aria-busy");
+    if (turn !== menuTurn || !button.isConnected) return;
+    const rows: [label: string, glyph: PluginIconName, run: () => unknown][] = [], direct = choice() !== "peek";
+    if (object?.open && !direct) rows.push([readText("workbench.assistant-reading.open-now"), "external", () => showObject(object)]);
+    if (offers.includes("peek") && direct) rows.push([readText("workbench.assistant-reading.look"), "eye", () => peek(subject, button)]);
+    for (const kind of ["place", "hand_off"] as const) if (offers.includes(kind)) rows.push([presentationWord(kind), kind === "place" ? "folder" : "arrow", () => listed?.act(kind, subject, button).catch(error => host.showToast?.(error, true))]);
+    // The latest is taken back first: the words are of that one, not of how the round came to the object.
+    const undo = undoOf(run, subject);
+    if (undo) rows.push([readText(undo.made?.change === "created" ? "workbench.assistant-reading.undo-created" : "workbench.assistant-reading.undo-updated"), "undo", () => takeBack(undo.undo_id)]);
+    if (!rows.length) { host.showToast?.(readText("workbench.assistant-reading.no-more")); return; }
+    menu.innerHTML = rows.map(([label, glyph], index) => renderMenuItem({ label, iconName: glyph, attrs: { "data-act": String(index) } })).join("");
+    menu.onclick = event => { const at = (event.target as Element).closest<HTMLElement>("[data-act]")?.dataset.act; if (at === undefined) return; menu.hidePopover(); void rows[Number(at)]![2](); };
+    from = button; button.setAttribute("aria-expanded", "true"); menu.showPopover();
+    const box = button.getBoundingClientRect(), { offsetWidth: width, offsetHeight: height } = menu;
+    menu.style.left = Math.max(8, Math.min(innerWidth - width - 8, box.right - width)) + "px";
+    menu.style.top = (box.bottom + height + 12 > innerHeight ? Math.max(8, box.top - height - 4) : box.bottom + 4) + "px";
+    menu.querySelector<HTMLElement>("[role=menuitem]")?.focus({ preventScroll: true });
+  };
+
+  // ── what became of a step nobody saw end ──
+  const check = async (button: HTMLElement) => {
+    const current = work(), run = button.closest<HTMLElement>("[data-round]")?.dataset.round, call = button.dataset.checkStep!;
+    if (!current || !run || asked.get(run + ":" + call) === "checking") return;
+    const id = current.work_id, key = run + ":" + call;
+    asked.set(key, "checking"); render();
+    try {
+      const { steps } = await api<AssistantRecovery>(workApiPath(id, "/recovery"), "POST", { check: run });
+      // An id the round used for two calls names neither of them.
+      const twice = (session.view?.rounds.find(round => round.run_id === run)?.activity.filter(item => item.call_id === call).length ?? 0) > 1;
+      const outcome = twice ? "unknown" : steps.find(step => step.call_id === call)?.outcome ?? "unknown";
+      // Said where the question was. The Host keeps it with the step too, where the step is an action's: the round is read again for that.
+      asked.set(key, outcome === "unknown" ? "no-word" : outcome === "not-dispatched" ? "not-run" : outcome);
+      if (session.curId === id && outcome !== "unknown") await reload();
+    } catch (error) { asked.delete(key); if (session.curId === id) host.showToast?.(error, true); }
+    finally { if (session.curId === id) render(); }
+  };
+
+  const subjectAt = (node: HTMLElement): Subject => ({ kind: node.dataset.madeKind!, id: node.dataset.madeId! });
+  thread.addEventListener("click", event => {
+    const target = event.target as Element, button = target.closest?.<HTMLElement>("[data-check-step],[data-ai-permit-skip],[data-made-open],[data-made-more]");
+    if (!button || !thread.contains(button)) return;
+    if (button.dataset.checkStep !== undefined) { void check(button); return; }
+    if (button.dataset.aiPermitSkip !== undefined) { dismissedAiRead.add(button.dataset.aiPermitSkip); render(); return; }
+    if (button.dataset.madeOpen !== undefined) { void open(subjectAt(button), button, "made"); return; }
+    void openMenu(button, subjectAt(button), button.closest<HTMLElement>("[data-round]")?.dataset.round ?? "");
+  }, { signal: session.signal });
+
+  const difference = ({ before, after }: { before: string; after: string }) => renderDiff({ view: { ...compareChange(null, { before: SIDE, after: SIDE }, { before, after }), mode: "unified" }, sides: false, fold_context: 2, labels: DIFF_WORDS,
+    primitives: { escape: escapeHtml, icon: name => icon(name as PluginIconName), text: (key, values) => readText(key, values) } });
+  const changes = bindReadingChanges(thread, {
+    opening: release,
+    async read(id, signal) {
+      const current = work(), [, run, ...rest] = id.slice(0, id.lastIndexOf("@")).split(":"), made = session.view?.rounds.find(round => round.run_id === run)?.made?.find(one => `${one.subject.kind}:${one.subject.id}` === rest.join(":"));
+      if (!current || !made) return "";
+      const query = new URLSearchParams({ run: run!, kind: made.subject.kind, id: made.subject.id });
+      const read = await api<AssistantChanges>(workApiPath(current.work_id, "/changes?" + query), "GET", undefined, undefined, signal);
+      return read.changes.map(change => (read.changes.length > 1 ? `<p class="assistant-change-name">${escapeHtml(change.name)}</p>` : "") + difference(change)).join("");
+    },
+    words: { open: readText("workbench.assistant-reading.see-changes"), close: readText("workbench.assistant-reading.hide-changes"), loading: readText("workbench.assistant-tabs.loading"),
+      failed: error => molisWorkRequest.text(error, readText("workbench.assistant-reading.changes-failed")), empty: readText("workbench.assistant-reading.no-changes") },
+  });
+  bindDiffFolds(thread, { signal: session.signal });
+  session.signal.addEventListener("abort", () => { changes.dispose(); listed?.destroy(); menu.remove(); }, { once: true });
+
+  return { sync, peek, open, choice, choose, canPeek: here,
+    clear: () => { listed?.clear(); if (menu.matches(":popover-open")) menu.hidePopover(); },
+    reading: (reports: ReadonlyMap<string, readonly string[]>): ReadingContext => ({ objects: session.view?.objects ?? [], surface: kit.surfaceName, glyph: kit.objectGlyph, asked, undone: (run, subject) => session.view?.undoable?.filter(one => one.state === "undone" && one.made?.run_id === run && sameSubject(one.made, subject)).length ?? 0, reports, dismissedAiRead }) };
+}

@@ -127,6 +127,7 @@ function definitionProblems(raw: unknown, seen: Set<string>): string[] {
     ...resultItemsProblems(key, raw.operation, action),
     ...trustedDecisionProblems(key, raw.operation, action),
     ...undoProblems(key, raw.operation, action),
+    ...changeViewProblems(key, raw.operation, action),
     ...searchSourceDeclarationProblems(key, action, raw.operation, protocolSchemaFits),
     ...directoryListDeclarationProblems(key, action, raw.operation, protocolSchemaFits),
     ...composerSourceDeclarationProblems(key, action, raw.operation, canonicalSchema),
@@ -429,6 +430,13 @@ function undoProblems(key: string, operation: unknown, a: ActionBody): string[] 
     return [`Action ${key} undo must be a reversible command declaring a same-provider undo capability_id and output paths for its input`];
   }
   return [];
+}
+
+function changeViewProblems(key: string, operation: unknown, a: ActionBody): string[] {
+  if (a.change_view === undefined) return [];
+  const shown = a.change_view, fields = isRecord(shown) && isRecord(shown.input) ? Object.values(shown.input) : [];
+  return operation === "command" && isRecord(shown) && isId(shown.capability_id) && fields.length && fields.every(isOutputPath) && (shown.places === undefined || isOutputPath(shown.places)) ? []
+    : [`Action ${key} change_view must be on a command and declare a same-provider query capability_id and output paths for its input (and places)`];
 }
 
 // ---- workflow content stations, and the operation an action's kind implies -------------------------------------------------

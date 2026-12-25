@@ -18,6 +18,7 @@ import { codingPrompts, registeredCodingPrompts } from "./fixtures/shipped-promp
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { resolvedPrompt } from "./fixtures/agent-prompts.js";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
+import { roundOpening } from "./fixtures/round-parts.js";
 
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
@@ -194,6 +195,15 @@ test("2A-2 replies that move nothing forward stop the round with its reason, and
   const done = await ended(adapter, await c.start("换一种写法"));
   assert.equal(done.phase, "completed", done.stop_reason);
   assert.deepEqual(await states(adapter, c.session), { draft: "done" });
+});
+
+test("2A-2 the file a round writes for a step does not make its own report on that step stale", { timeout: 60_000 }, async t => {
+  const c = await conversation(t, [() => openTask("note", "写便条"), () => ({ name: "write", input: { path: "note.txt", text: "明天见" } }), finish("note"), () => "写好了。"]);
+  const run = await c.start("写张便条");
+  await until(async () => { for (const review of c.queue.list("project", "pending")) await c.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "user" }); return c.seen.length >= 3; });
+  const done = await ended(c.at.adapter, run);
+  assert.equal(done.phase, "completed", done.stop_reason);
+  assert.deepEqual([c.seen.length, await states(c.at.adapter, c.session)], [4, { note: "done" }], "reported once, with the version it read before it wrote");
 });
 
 test("2A-2 a round has no turn limit unless its caller gives one", { timeout: 60_000 }, async t => {
@@ -417,12 +427,23 @@ test("a conversation branches off after a finished round: the branch sees its hi
   for (const gone of [c.session, another]) await assert.rejects(c.at.adapter.conversation!.read(gone), { code: "agent.session_unknown" });
 });
 
+test("a branch from an earlier round is told that what was open then is not any more, however often it changed after that round", { timeout: 60_000 }, async t => {
+  const c = await conversation(t, Array.from({ length: 4 }, () => () => "看到了。")), page = (text: string) => ({ text_materials: [{ material_id: "page", title: "Current page", text }] });
+  const first = await ended(c.at.adapter, await c.start("现在开着什么", undefined, page("PAGE_A is open")));
+  for (const text of ["PAGE_B is open", "PAGE_C is open"]) await ended(c.at.adapter, await c.start("现在呢", undefined, page(text)));
+  const branch = await c.at.adapter.conversation!.fork(c.session, first.ref.run_id);
+  await ended(c.at.adapter, await c.start("还开着吗", branch));
+  const said = c.seen.at(-1)!;
+  assert.ok(said.includes("PAGE_A is open") && !said.includes("PAGE_B is open"));
+  assert.match(roundOpening(said, "given:page")!, /^Nothing is given under this name now\./);
+});
+
 test("handing the next step to a sub-task waits for the person's yes too", { timeout: 60_000 }, async t => {
-  // The coordinator hands its second step to a child role, whose character is offered to it by id.
+  // The round hands its second step to a child role, whose character is offered to it by id.
   const handOut = (seen: string) => ({ name: "dispatch-subagent", input: { idempotencyKey: "send", instruction: "发出去", character: /molis-child-[0-9a-f-]{36}/.exec(seen)![0] } });
   const c = await conversation(t, [() => openTask("draft", "写提醒"), finish("draft"), handOut, () => "先停在这里。"]);
   await c.at.adapter.conversation!.setStepPause(c.session, "ask_before_next_step");
-  const run = await c.start("开始吧", c.session, { role_id: "coordinator" });
+  const run = await c.start("开始吧", c.session, { role_id: "builder" });
   const review = await until(() => c.queue.list("project", "pending")[0]);
   assert.deepEqual(review.document, { kind: "step-continuation", finished: { cell_id: "draft", title: "写提醒" }, next: { cell_id: "send", title: "发出去" } });
   await c.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "reject", actor_id: "user" });
@@ -653,7 +674,7 @@ test("2A-2: conversation end cancels S1..Sk waits synchronously and remove keeps
   adapter = await open();
 });
 
-test("P2-2a: a failed run start after stageMaterials and roundFocus revokes every staged textResource", { timeout: 60_000 }, async t => {
+test("P2-2a: a failed run start after its openings were staged revokes every staged textResource", { timeout: 60_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-conv-revoke-")), home = await mkdtemp(join(tmpdir(), "molis-conv-revoke-home-"));
   const appId = "0f5d2b0e-6f0c-4c53-9c0b-7d2f5c0a4a13", storageRoot = join(root, "runtime");
   const script: Turn[] = [() => openTask("step-1", "先开一个任务"), report("step-1", "blocked", "等资料"), () => "开好了。"];
@@ -698,7 +719,8 @@ test("P2-2a: a failed run start after stageMaterials and roundFocus revokes ever
     async beforeStart() {
       const freshLabels = (await activeResources()).filter((record: { id: string }) => !beforeIds.has(record.id))
         .map((record: { metadata?: { label?: string } }) => record.metadata?.label);
-      if (freshLabels.includes("agent-material") && freshLabels.includes("agent-boards") && freshLabels.includes("agent-board-focus")) {
+      // Which boards there are has not changed since the first round, so that text is not stored again.
+      if (freshLabels.includes("agent-material") && !freshLabels.includes("agent-boards") && freshLabels.includes("agent-board-focus")) {
         sawBothStaged = true;
         throw Object.assign(new Error("start refused after staging"), { code: "actions.revoked" });
       }
@@ -726,7 +748,7 @@ test("R-2B: parallel board-open/dispatch-subagent calls after the same finished 
   let nodes = [{ id: "draft", title: "写提醒", state: "succeeded", endedAtMs: 2_000, assignee: { kind: "session", id: "session-1" } }];
   const conversationBoards = { read: async () => ({ nodes }) } as never;
   const index = { read: async (id: string) => (id === "session-1" ? savedSession : undefined) } as never;
-  const state = { heldSteps: new Set<string>(), stepAsks: new Set(), stepLets: new Map(), activeRuns: new Map<string, { signal: AbortSignal; assertAuthority(): void; steer(): Promise<void> }>() };
+  const state = { heldSteps: new Set<string>(), personAsks: new Set(), stepLets: new Map(), activeRuns: new Map<string, { signal: AbortSignal; assertAuthority(): void; steer(): Promise<void> }>() };
   const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
   try {
     registerStepPause({ runtime, index, conversationBoards, state: state as never, queue });

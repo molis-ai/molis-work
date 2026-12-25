@@ -269,11 +269,11 @@ test("W2-18-HANDBACK-ARM-FAILED-01: a hand-out whose wait cannot be armed takes 
       },
     },
   };
-  const works = createWorkWaits(runtime as never, "work", async () => true, () => {});
+  const works = createWorkWaits(runtime as never, "work", () => {}, { read: async () => undefined });
   const part = (id: string) => ({ node: id, add: async () => { nodes.push({ id, state: "ready", assignee: { kind: "session", id: `s-${id}` } }); },
     remove: async () => { nodes.splice(nodes.findIndex(node => node.id === id), 1); } });
-  await works.handOut("g", part("p-1"), "等交出去的子任务都结束");
-  await assert.rejects(works.handOut("g", part("p-2"), "等交出去的子任务都结束"), /refused/);
+  await works.handOut("g", "work", part("p-1"), "等交出去的子任务都结束");
+  await assert.rejects(works.handOut("g", "work", part("p-2"), "等交出去的子任务都结束"), /refused/);
   assert.equal(nodes.some(node => node.id === "p-2"), false, "the step nothing would wait for is taken back");
   assert.deepEqual(armed.at(-1), ["p-1"], "the work waits again for what it waited for");
   assert.equal(waits.filter(wait => wait.state === "waiting").length, 1);
@@ -360,4 +360,164 @@ test("RT-2 a terminal round keeps checker authority for a waiting call and relea
     assert.deepEqual(denied, { status: "unknown", refused: { code: "agent.collaboration_check_refused" } }, type);
     checks.close();
   }
+});
+
+test("P1-6: nativeBack uses delivery receipts rather than clock comparisons for settled children and open questions", async () => {
+  const parentSession = { kind: "session" as const, id: "s-parent", revision: 1 };
+  const childSession = { kind: "session" as const, id: "s-child", revision: 1 };
+  const parentRun1 = { kind: "run" as const, id: "r-parent-1", revision: 1 };
+  const parentRun2 = { kind: "run" as const, id: "r-parent-2", revision: 1 };
+  const childRun = { kind: "run" as const, id: "r-child-1", revision: 1 };
+  const childRef = { kind: "subagent" as const, id: "sub-1", revision: 1 };
+  const injectRef = { kind: "envelope" as const, id: "env-1", revision: 1 };
+  let childState: "running" | "completed" = "running";
+  let deliveredToRun1 = false, unreadIn: string | undefined;
+  let attempts: Array<{ run_id?: string; refused?: { code: string; at: string }; stop_intent?: "stopped" | "cancelled"; delivered_questions?: string[] }> = [];
+  // Clock-skewed / equal timestamps: both settledAtMs and preparedAtMs are strictly earlier than last.startedAtMs.
+  const rootNode = {
+    id: "work",
+    state: "running",
+    generation: 1,
+    assignee: parentSession,
+    attempts: [
+      { state: "settled", run: parentRun1, session: parentSession, startedAtMs: 1_000 },
+      { state: "settled", run: parentRun2, session: parentSession, startedAtMs: 5_000 },
+    ],
+  };
+  const childNode = {
+    id: "n-child",
+    parent: "work",
+    state: "running",
+    generation: 1,
+    assignee: childSession,
+    attempts: [{ state: "settled", run: childRun, session: childSession, startedAtMs: 1_000, settledAtMs: 2_000 }],
+  };
+  const pending = {
+    ref: { kind: "pending" as const, id: "pend-1", revision: 1 },
+    kind: "text",
+    purpose: "information",
+    questionParent: { session: parentSession.id },
+    origin: { session: childSession.id, run: childRun.id },
+    preparedAtMs: 1_500,
+  };
+  const envelope = {
+    ref: injectRef,
+    from: childSession,
+    to: parentSession,
+    kind: "inject",
+    audience: "agents",
+    body: "child report",
+    attachments: [
+      { kind: "subagent-child", id: childRef.id, version: 1 },
+      { kind: "subagent-parent-run", id: parentRun1.id, version: 1 },
+      { kind: "subagent-result", id: childRun.id, version: 1, summary: "done" },
+    ],
+  };
+  const runtime = {
+    readClock: async () => ({ wallTimeMs: 6_000 }),
+    subagents: {
+      subscribe: () => () => {},
+      list: () => [{
+        ref: childRef,
+        parentSession,
+        parentRun: parentRun1,
+        session: childSession,
+        run: childRun,
+        attempts: [childRun],
+        state: childState,
+        authority: { board: { kind: "task-board" as const, id: "g", revision: 1 }, node: "n-child", generation: 1 },
+      }],
+    },
+    effects: {
+      pendings: {
+        subscribe: () => () => {},
+        openOf: (sessionId: string) => sessionId === childSession.id && childState === "running" ? [pending] : [],
+      },
+    },
+    delivery: { get: () => envelope },
+    sessions: {
+      open: async () => ({
+        terminalRuns: async () => [parentRun1, parentRun2],
+        replay: async (run: { id: string }) => run.id === parentRun1.id && deliveredToRun1
+          || run.id === unreadIn ? [{ type: "prompt", role: "user", source: "peer", text: "child report", injection: injectRef, ...(run.id === unreadIn ? { unread: true } : {}) }] : [],
+        readRunProgress: async () => [],
+      }),
+    },
+    boards: { get: () => ({ nodes: [rootNode, childNode] }), subscribe: () => () => {} },
+    waits: { list: () => [], get: () => undefined },
+  };
+  const works = createWorkWaits(runtime as never, "work", () => {}, {
+    read: async () => ({ attempts }) as never,
+  });
+
+  // 1. Open information question with preparedAtMs < last.startedAtMs is returned until durably receipted.
+  assert.equal((await works.returned("g")).length, 1, "unreceipted question earlier than last.startedAtMs still wakes");
+  // Refused or cancelled attempts do not count as delivery receipts.
+  attempts = [
+    { run_id: parentRun1.id, refused: { code: "AGENT_START_INVALID", at: "2026-12-24T00:00:00Z" }, delivered_questions: ["pend-1"] },
+    { run_id: parentRun2.id, stop_intent: "cancelled", delivered_questions: ["pend-1"] },
+  ];
+  assert.equal((await works.returned("g")).length, 1, "refused/cancelled attempt does not suppress open question");
+  attempts = [{ run_id: parentRun2.id, delivered_questions: ["pend-1"] }];
+  assert.deepEqual(await works.returned("g"), [], "accepted delivery receipt suppresses duplicate wake");
+
+  // 2. Settled child with settledAtMs < last.startedAtMs wakes until a verified peer notice appears in any session run.
+  childState = "completed";
+  assert.equal((await works.returned("g")).length, 1, "undelivered settled child earlier than last.startedAtMs still wakes");
+  deliveredToRun1 = true;
+  assert.deepEqual(await works.returned("g"), [], "verified peer notice in an earlier run suppresses duplicate wake even when last.run is newer");
+
+  // 3. A letter the latest run had no room for was heard by nobody; the run after it reads it, so it wakes once.
+  deliveredToRun1 = false; unreadIn = parentRun2.id;
+  assert.equal((await works.returned("g")).length, 1, "a letter the latest run did not read still wakes");
+  unreadIn = parentRun1.id;
+  assert.deepEqual(await works.returned("g"), [], "one that was not read by the run before is read by the latest");
+});
+
+test("P1-7: delegated part receives its parent board as Conversation board and rewrites board-read, board-report, board-revise, and board-plan when naming its own board", { timeout: 60_000 }, async t => {
+  let ownBoard = "", projectBoard = "", parentBoard = "", partNode = "";
+  const seenPrompts: string[] = [];
+  const versionOf = (body: string) => Number([...body.matchAll(/at version (\d+)/gu)].at(-1)?.[1] ?? 0);
+  let callIndex = 0;
+  const w = await world(t, () => Array.from({ length: 10 }, () => (body: string) => {
+    seenPrompts.push(body);
+    callIndex++;
+    // Round 1 runs directly on `part` before delegation so we learn its own empty conversation board ID.
+    if (callIndex === 1) {
+      ownBoard = /Conversation board: ([\w-]+)/u.exec(body)![1]!;
+      projectBoard = /Project board: ([\w-]+)/u.exec(body)![1]!;
+      return reply(undefined, "Ready.");
+    }
+    // Round 2 runs on the delegated part step on `parentBoard` and deliberately passes `ownBoard` to all 4 board tools.
+    if (callIndex === 2) {
+      assert.equal([...body.matchAll(/Conversation board: ([\w-]+)/gu)].at(-1)?.[1], parentBoard, "delegated part prompt names parent work board, below the one it was told before");
+      return reply({ name: "board-plan", input: { board: ownBoard, nodes: [{ id: "step-a", title: "Step A" }] } });
+    }
+    if (callIndex === 3) return reply({ name: "board-read", input: { board: ownBoard } });
+    if (callIndex === 4) {
+      assert.ok(body.includes("step-a") && body.includes(partNode), "board-read on ownBoard was rewritten to parentBoard");
+      return reply({ name: "board-report", input: { board: ownBoard, version: versionOf(body), node: "step-a", state: "running", note: "working" } });
+    }
+    if (callIndex === 5) return reply({ name: "board-report", input: { board: ownBoard, version: versionOf(body), node: "step-a", state: "failed", note: "failed once" } });
+    if (callIndex === 6) return reply({ name: "board-revise", input: { board: ownBoard, version: versionOf(body), node: "step-a", change: "abandon", note: "skipping failed step" } });
+    if (callIndex === 7) return reply({ name: "board-read", input: { board: projectBoard } });
+    if (callIndex === 8) {
+      const lastMsg = JSON.stringify(JSON.parse(body).messages.at(-1));
+      assert.ok(!lastMsg.includes("step-a") && lastMsg.includes(parentBoard), "project board read is not rewritten to parentBoard");
+      return reply(undefined, "Part finished.");
+    }
+    return reply(undefined, "Done.");
+  }));
+  parentBoard = w.taskboard_id;
+  // Learn `part`'s own conversation board ID before handing it a delegated step on `parentBoard`.
+  assert.equal((await w.ended((await w.start("Learn own board", w.part)).ref)).phase, "completed");
+  assert.ok(ownBoard && ownBoard !== parentBoard, "part has its own distinct conversation board");
+  partNode = "p-rewrite";
+  await w.works.add({ taskboard_id: parentBoard, node_id: partNode, session_id: w.part.session_id, title: "Delegated part" });
+  const outcome = await w.ended((await w.start("Run delegated part", w.part)).ref);
+  assert.equal(outcome.phase, "completed", outcome.stop_reason);
+  await until("delegated part step succeeds", async () => (await w.read()).find(cell => cell.node_id === partNode)?.state === "succeeded");
+  const cells = await w.read();
+  assert.equal(cells.find(cell => cell.node_id === "step-a")?.state, "failed");
+  assert.equal(cells.find(cell => cell.node_id === partNode)?.state, "succeeded");
 });

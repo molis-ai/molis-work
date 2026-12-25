@@ -5,10 +5,10 @@ import { workReference } from "./assistant-service-shared.js";
 import path from "node:path";
 import { createPermissionService, memoryPermissionDatabase, type LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { activePermissionService, homePermissionServiceFor } from "../permission-host.js";
-import { DelegationCapacity } from "./assistant-delegation-capacity.js";
+import { DispatchSlots } from "@molis-ai/molis-work-service-agent-host";
 import { AssistantSettingRecords } from "./assistant-setting-records.js";
 import { AssistantActionPolicies, AssistantPermissionTransitions, AssistantRequests, AssistantObservedStates } from "./assistant-requests.js";
-import type { ActionCallContext, ActionResultPresentation, ActionView, EffectClass, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionCallContext, ActionResultPresentation, ActionView, DeclaredChangeView, EffectClass, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantThreadRound } from "./assistant-threads.js";
 import { randomUUID } from "node:crypto";
 import { AssistantFollowUpRecords } from "./assistant-followups.js";
@@ -21,7 +21,7 @@ import type { AssistantCardChoice, AssistantRoundResult, AssistantCharacter, Ass
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
-import { eachListener } from "@molis-ai/molis-work-host-base";
+import { eachListener, repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { attentionChanged } from "../attention-reader.js";
 import { NOTIFICATION_HOME_TABLES } from "@molis-ai/molis-work-service-notifications";
 import { type NoticeChannel, type NoticeSource, PersonNotices } from "../notifications/person-notices.js";
@@ -62,6 +62,8 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "pending_contr
   project_ref: LocalHostProjectReference;
   /** The person named this work themselves: an automatic title never replaces theirs. */
   renamed?: true;
+  /** Its title is still the words it was asked with, until the text model or the person names it: the conversation's own, so no plugin is given them. */
+  title_is_words?: true;
   /**
    * Set when the automatic title is a model answer kept although it is not all it was asked to be (decision 70): no structured `title`
    * field came back (`structure_invalid`), or the reply was cut off. Cleared when the person renames the work. Never shown as the title.
@@ -69,14 +71,13 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "pending_contr
   title_kept?: "structure_invalid" | "truncated" | "cancelled";
   /** The work's own task graph (its rounds and the parts it hands out stand on it), from its first round on. */
   taskboard_id?: string;
-  /** Accepted payload for the board step's first attempt. Never part of the public work view. */
-  pending_delegation?: import("./assistant-delegation-capacity.js").PendingDelegation;
   /**
    * On a delegated work: the step it was handed out as on its delegating work's graph, that work's title when it asked,
-   * what it was asked to deliver, and when the person took it back. Which work asked and its follow-ups are on the graph.
+   * what it was asked to deliver, and when the person took it back. Which work asked and its follow-ups are on the graph; under which
+   * permissions it was handed out, and input that waits for its turn, are in that work's own record of its hand-outs.
    */
-  /** `requirements`: how many item-by-item requirements were hung on it when it was handed over (`modules/acceptance` keeps them). */
-  delegated_by?: { taskboard_id: string; node_id: string; instruction_run?: string; parent_version?: string; child_version?: string; title: string; acceptance: string; taken_back_at?: string; requirements?: number; origin_character?: { character_id: string; title: string } };
+  /** `requirements`: how many item-by-item requirements were hung on it when it was handed over (`modules/acceptance` keeps them). `taken`: it went to that plugin, as that role of the plugin's. */
+  delegated_by?: { taskboard_id: string; node_id: string; title: string; acceptance: string; taken_back_at?: string; requirements?: number; taken?: { plugin_id: string; role: { id: string; character_id: string } }; origin_character?: { character_id: string; title: string } };
   /** Half-written answers to the questions its rounds wait on, by pending id, as the question card's fields hold them. Never shown as the work. */
   question_drafts?: Record<string, Record<string, unknown>>;
   /** The person's explicit choice to hold automatic continuation; the SDK still owns the actual wait. */
@@ -115,11 +116,6 @@ export interface StoredRound {
   no_folder?: { default: true } | { default?: undefined; workspace_id: string; name: string };
   /** Graph node IDs of the endings included when this round started. Providers may reuse the same job ID. */
   delivered_jobs?: string[];
-  /** What sub-tasks handed this round: endings whose results reached it (in its opening materials, or read by the round before) and the
-   * questions in those materials (`questionReceipt`). */
-  delivered_delegations?: string[];
-  /** Endings this round was told to check because their result could not be read yet: still to hand over, and tried once more by itself. */
-  unread_delegations?: string[];
   run_id: string;
   /** This run received a separate handover material; its first user turn displays `text`. */
   handover?: true;
@@ -147,7 +143,9 @@ export interface StoredRound {
  * A round's result as kept. `maybe_new`: the step that brought it in neither named it nor is a creation entry (`intake`), so it may have
  * been made then. A later edit in the round does not say it was there before. Never shown.
  */
-export type StoredRoundResult = AssistantRoundResult & { maybe_new?: true };
+export type StoredRoundResult = Omit<AssistantRoundResult, "changed"> & { maybe_new?: true;
+  /** How each edit is read back, as its action declares it (`change_view`), by the step that made it. */
+  views?: Array<DeclaredChangeView & { call_id: string }> };
 
 /** A card as stored: the public view's facts plus the exact reference and input it runs. */
 export interface StoredCard {
@@ -359,9 +357,14 @@ class AssistantStoreEntries {
 }
 
 export class AssistantStore extends AssistantStoreEntries {
-  #capacity?: DelegationCapacity;
-  /** One pool for this Host, even if a plugin starts before the assistant is opened. */
-  delegationCapacity(person: string) { return this.#capacity ??= new DelegationCapacity(this, person); }
+  #slots?: DispatchSlots;
+  /** One pool for this Host, for every AI: the person's one setting is kept here, and a plugin may start before the Assistant is opened. */
+  dispatchSlots(person: string) {
+    return this.#slots ??= new DispatchSlots({ limit: () => this.preferences.budgets(person).activeDelegations,
+      onLimit: changed => this.preferences.onBudgetsChanged(actor => { if (actor === person) changed(); }),
+      changed: (id, helperOf) => { if (helperOf === undefined) this.workChanged(id); else if (helperOf !== null) this.subtasksChanged(helperOf); },
+      failures: repeatingFailure("agent-host", "dispatch_slots_unavailable") });
+  }
   /** What each work started from, used, produced and handed to: Context Ledger edges in this same database. */
   readonly relations: AssistantRelations;
   readonly requests: AssistantRequests;
@@ -381,7 +384,7 @@ export class AssistantStore extends AssistantStoreEntries {
     this.requests = new AssistantRequests(db, now);
     this.usage = new AssistantUsageLedger(db);
     this.followUps = new AssistantFollowUpRecords(db, workId => this.emitChange(workId));
-    this.observed = new AssistantObservedStates(db);
+    this.observed = new AssistantObservedStates(db, now);
     this.notices = new PersonNotices(db, now);
   }
 
@@ -405,11 +408,11 @@ export class AssistantStore extends AssistantStoreEntries {
     return row && readStoredWork(row.body);
   }
 
-  create(input: { handoff?: StoredWork["handoff"]; character?: AssistantCharacter; actor_id: string; title: string; scope: PartitionId; scope_title?: string; origin: AssistantSurfaceRef | null; project_ref: LocalHostProjectReference; executor?: AssistantExecutor;
+  create(input: { title_is_words?: true; handoff?: StoredWork["handoff"]; character?: AssistantCharacter; actor_id: string; title: string; scope: PartitionId; scope_title?: string; origin: AssistantSurfaceRef | null; project_ref: LocalHostProjectReference; executor?: AssistantExecutor;
     report?: StoredWork["report"]; delegated_by?: StoredWork["delegated_by"]; work_item_id?: string; serves?: StoredWork["serves"]; line_event?: true; scheduled_by?: string; told_as?: StoredWork["told_as"]; arrangement?: StoredWork["arrangement"]; handed_by?: string; handed_for?: StoredWork["handed_for"] }): StoredWork {
     const at = this.now().toISOString();
     if (input.project_ref.project_id !== input.scope) throw assistantErrors.scope("Work partition does not match project", { key: "common.error.forbidden" });
-    const work: StoredWork = { work_id: `work-${randomUUID()}`, revision: 1, title: input.title, scope: { kind: "project", project_id: input.scope }, origin: input.origin ? structuredClone(input.origin) : null,
+    const work: StoredWork = { work_id: `work-${randomUUID()}`, revision: 1, title: input.title, ...(input.title_is_words ? { title_is_words: true as const } : {}), scope: { kind: "project", project_id: input.scope }, origin: input.origin ? structuredClone(input.origin) : null,
       ...(input.character ? { character: structuredClone(input.character) } : {}),
       ...(input.scope_title ? { scope_title: input.scope_title } : {}),
       ...(input.report ? { report: structuredClone(input.report) } : {}),
@@ -448,12 +451,6 @@ export class AssistantStore extends AssistantStoreEntries {
       .map(work => work.executor ? work : { ...work, executor: { kind: "assistant" as const } });
   }
 
-  pendingDelegations(actorId: string): StoredWork[] {
-    return this.db.prepare(`SELECT body FROM assistant_works WHERE actor_id=? AND archived=0
-      AND json_type(body,'$.pending_delegation')='object' ORDER BY json_extract(body,'$.pending_delegation.accepted_at'), rowid`)
-      .all(actorId).map(row => readStoredWork(row.body));
-  }
-
   /** Newest works first, within one list. Tied timestamps have a stable order even if the anchor is archived. */
   workPage(actorId: string, request: PageRequest & { archived?: boolean }): Page<StoredWork> {
     // §7 C2: the former first-screen size is a page default. Every remaining work has a cursor.
@@ -467,7 +464,7 @@ export class AssistantStore extends AssistantStoreEntries {
   }
 
   /** Optimistic: a caller holding an older revision gets a conflict instead of overwriting a newer change. */
-  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "terminal_hidden" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "held_drafts" | "archived" | "executor" | "pending_handover" | "character" | "taskboard_id" | "pending_delegation" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "stopped_reply" | "serves" | "line_event" | "ask_each_step" | "handoff_preview">>, touch = true): StoredWork {
+  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "title_is_words" | "terminal_hidden" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "held_drafts" | "archived" | "executor" | "pending_handover" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "stopped_reply" | "serves" | "line_event" | "ask_each_step" | "handoff_preview">>, touch = true): StoredWork {
     const current = this.get(actorId, workId);
     if (expected !== null && current.revision !== expected) throw assistantErrors.conflict("Work revision changed", { key: "workbench.assistant.error.refresh-work" });
     if (Object.hasOwn(patch, "session_id")) {
@@ -511,8 +508,9 @@ export class AssistantStore extends AssistantStoreEntries {
     // else to it (deleted it, published it) is not one the entry speaks for, and one that tells no revision does not unsay the last. An edit after
     // steps that left it as it was (a snapshot, a run) turns the entry into that edit's alone.
     const joined = (one: StoredRoundResult): StoredRoundResult => {
-      const { change, revision, call_ids, maybe_new: _new, ...named } = result, turned = !one.change && !one.maybe_new && change === "updated";
-      return { ...one, ...named, ...(turned ? { change } : {}), revision: revision ?? one.revision,
+      const { change, revision, call_ids, maybe_new: _new, views, ...named } = result, turned = !one.change && !one.maybe_new && change === "updated";
+      const seen = turned ? views : views ? [...one.views ?? [], ...views] : one.views;
+      return { ...one, ...named, ...(turned ? { change } : {}), ...(seen ? { views: seen } : {}), revision: revision ?? one.revision,
         call_ids: turned ? call_ids : one.change && !change ? one.call_ids : [...one.call_ids, ...call_ids] };
     };
     const next = same ? made.map(one => one === same ? joined(one) : one) : [...made, result];
@@ -531,6 +529,15 @@ export class AssistantStore extends AssistantStoreEntries {
     const rows = last === undefined ? this.db.prepare("SELECT body FROM assistant_rounds WHERE work_id=? ORDER BY position").all(workId)
       : this.db.prepare("SELECT body FROM assistant_rounds WHERE work_id=? ORDER BY position DESC LIMIT ?").all(workId, last).reverse();
     return rows.map(row => JSON.parse(String(row.body)) as StoredRound);
+  }
+
+  /** The latest round of a work with a step that made this object or acted on it, as the round itself recorded it (`made`). */
+  actedIn(workId: string, subject: { kind: string; id: string }): string | undefined {
+    const rows = this.db.prepare("SELECT run_id, json_extract(body,'$.made') AS made FROM assistant_rounds WHERE work_id=? AND json_extract(body,'$.made') IS NOT NULL ORDER BY position DESC").iterate(workId);
+    for (const row of rows) {
+      if ((JSON.parse(String(row.made)) as StoredRoundResult[]).some(item => item.subject.kind === subject.kind && item.subject.id === subject.id)) return String(row.run_id);
+    }
+    return undefined;
   }
 
   /** A saved work or delegated part may have jobs on its graph when the Host starts. */
@@ -581,7 +588,7 @@ export class AssistantStore extends AssistantStoreEntries {
   close(): void {
     if (this.closed) return;
     this.closed = true;
-    this.#capacity?.close();
+    this.#slots?.close();
     this.changes.clear();
     this.policies.close();
     this.ownedPermissions?.close();

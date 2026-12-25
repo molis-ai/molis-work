@@ -12,8 +12,8 @@ function receiptsWith(answer: { next: () => unknown }) {
   const sent: { session: string; key: string }[] = [], landed: { readonly id: string; readonly text: string }[] = [];
   const receipts = inputReceipts({
     api: (async (path: string, _method: string, body: { key: string }) => { sent.push({ session: decodeURIComponent(path.split("/")[2]!), key: body.key }); return answer.next(); }) as never,
-    q: (() => null) as never, translate: ((key: string) => key) as never, refresh: () => {}, show: () => {}, find: () => null,
-    landed: one => { landed.push(one); }, identified: () => {}, receipts: {} as never,
+    translate: ((key: string) => key) as never, refresh: () => {}, show: () => {}, find: () => null,
+    landed: one => { landed.push(one); }, identified: () => {},
   });
   return { receipts, sent, landed };
 }

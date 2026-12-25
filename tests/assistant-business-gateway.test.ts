@@ -33,7 +33,7 @@ import { DatabaseSync } from "node:sqlite";
 import { AGENT_TOOLS, AgentReviewQueue, agentActions, capabilityDirectory, createPrologueNodeAdapter, subjectReaderDirectory } from "@molis-ai/molis-work-service-agent-host";
 import { isAgentTool, prologueActionGateway, RUNTIME_TOOLS_NOT_OFFERED } from "@molis-ai/molis-work-service-agent-host/testing";
 import { ActionService, attachNonBlockingCall, assertActionInput, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
-import { ActionError, actionErrorFromAvailability, defineSubjectContextAction, PERSONAL_SPACE_PROJECT_ID, actionFieldLabelSource, type ActionView, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, defineSubjectContextAction, PERSONAL_SPACE_PROJECT_ID, actionFieldLabelSource, type ActionCallContext, type ActionView, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient, AgentDelivery } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_PROMPTS } from "../apps/local-host/dist/assistant/assistant-agent.js";
 import { homePrompts, AssistantService, AssistantStore, LocalHost, assistantRoundActions, installHostUiText, createMolisWorkLocalHost, drawAssistantReply, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
@@ -51,7 +51,7 @@ import { capabilityInput } from "../horizontal/agent-host/dist/adapters/prologue
 import { actionToolReview, inputFields } from "../horizontal/agent-host/dist/adapters/prologue-gateway-review.js";
 import { withObservedSdk, type ObservedSdk } from "./fixtures/observed-prologue-sdk.js";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
-import { observeRoundCatalog, roundEvent, roundMaterial, roundParts, roundPointers } from "./fixtures/round-parts.js";
+import { observeRoundCatalog, roundEvent, roundMaterial, roundParts, roundPointers, roundSourceTexts } from "./fixtures/round-parts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
@@ -585,6 +585,73 @@ test("a round says what it made: two rounds that touch one document each say so,
   } finally { await f.close(); }
 });
 
+test("what a turn's edits did is read back from their owner, those in a row as one, and only for a turn that changed the object (134-4)", { timeout: 60_000 }, async t => {
+  const provider_id = "51356ef3-5972-4da7-acd6-9636384c01f1", at = { provider_id }, text = { type: "string" } as const;
+  const shared = { scope: "project", permissions: ["documents:write"], subject_kinds: ["fixture_document"] } as const;
+  const edit: ActionDefinition = { capability_id: "fixture.documents.edit", operation: "command", action: { ...shared, title: "Edit", description: "Edit", kind: "operation", effect: "local_write", audiences: ["agent"],
+    input_schema: { type: "object", properties: { id: text } }, output_schema: { type: "object", properties: { document: { type: "object", properties: { id: text, version: { type: "integer" } } }, change: text, places: { type: "integer" } } },
+    result_subject: { id: "document.id", revision: "document.version" }, change_view: { capability_id: "fixture.documents.change", input: { change: "change" }, places: "places" } } };
+  const change: ActionDefinition = { capability_id: "fixture.documents.change", operation: "query", action: { ...shared, title: "Change", description: "Change", kind: "query", effect: "read", audiences: ["user"], permissions: [],
+    input_schema: { type: "object", properties: { change: text }, required: ["change"] }, output_schema: { type: "object" } } };
+  const f = await fixture(t, [() => reply(undefined, "Done."), () => reply(undefined, "Done.")]);
+  const kept: Record<string, [string, string]> = { c1: ["one\n", "two\n"], c2: ["two\n", "three\n"], c3: ["elsewhere\n", "four\n"] };
+  f.local.actionRegistry(f.project).registerProvider({ provider: { ...at, kind: "plugin", title: "Documents" }, definitions: [edit, change], handlers: [
+    { ...edit, handle: () => ({}) }, { ...change, handle: (_context, input) => { const one = kept[(input as { change: string }).change]; if (!one) throw new ActionError("documents.not_found", "Edit was taken back", { kind: "not_found", text_key: "common.error.not-found" }); const [before, after] = one; return { changes: [{ name: "Tomorrow", before, after }] }; } }] });
+  const person: ActionCallContext = { actor_id: "web-user", project_id: f.project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
+  f.ports.scopeActions = async () => ({ discover: async () => f.local.actionClient(f.project).discover(person), invoke: (action, input) => f.local.actionClient(f.project).invoke(person, action, input) });
+  try {
+    const say = async (request_id: string, work_id?: string) => { const sent = await f.service.send({ text: "Go on", request_id, ...(work_id ? { work_id } : {}) }, { project_ref: f.project }); await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed" || undefined, "done"); return sent; };
+    const first = await say("req-change-0001"), work_id = first.work.work_id, second = await say("req-change-0002", work_id), work = f.store.get("web-user", work_id);
+    const record = (run_id: string, call_id: string, id: string, version: number, saved?: string, places?: number) => f.service.outcomes.recordResult(work, { ...edit, provider: { ...at, kind: "plugin", title: "Documents" }, availability: { available: true } }, { id },
+      { document: { id, version }, ...(saved ? { change: saved } : {}), ...(places ? { places } : {}) }, false, { run_id, call_id });
+    record(first.run_id!, "a", "d1", 2, "c1", 1); record(first.run_id!, "b", "d1", 3, "c2", 2); record(first.run_id!, "c", "d2", 2);
+    record(second.run_id!, "d", "d1", 4, "c1", 1); record(second.run_id!, "e", "d1", 5, "c3");
+    const view = await f.service.read(work_id);
+    assert.deepEqual(view.rounds.map(round => round.made!.map(item => [item.subject.id, item.change, item.changed ?? null])),
+      [[["d1", "updated", { places: 3 }], ["d2", "updated", null]], [["d1", "updated", {}]]], "how many places is said only when every edit told; an edit nobody can read back offers nothing");
+    assert.ok(!JSON.stringify(view.rounds).includes("fixture.documents.change"), "how it is read stays in the host");
+    const read = (run_id: string, id: string) => f.service.changes(work_id, { run_id, kind: "fixture_document", id });
+    assert.deepEqual((await read(first.run_id!, "d1")).changes, [{ name: "Tomorrow", before: "one\n", after: "three\n" }]);
+    assert.deepEqual((await read(second.run_id!, "d1")).changes.map(item => [item.before, item.after]), [["one\n", "two\n"], ["elsewhere\n", "four\n"]], "changed by someone else in between: two comparisons");
+    delete kept.c2;
+    assert.deepEqual((await read(first.run_id!, "d1")).changes, [{ name: "Tomorrow", before: "one\n", after: "two\n" }], "one taken back since: the edit that still stands is shown");
+    delete kept.c1;
+    await assert.rejects(read(first.run_id!, "d1"), { code: "documents.not_found" }, "none is left: its owner says why");
+    await assert.rejects(read(first.run_id!, "d2"), { code: "assistant.not_found" });
+    await assert.rejects(read("another-run", "d1"), { code: "assistant.not_found" });
+  } finally { await f.close(); }
+});
+
+test("a step says which object it was asked to act on, declined ones too, and a creation names none (134-4)", { timeout: 60_000 }, async t => {
+  const provider_id = "51356ef3-5972-4da7-acd6-9636384c01f1", at = { provider_id };
+  const define = (capability_id: string, input: ActionDefinition["action"]["input_schema"], extra: Partial<ActionDefinition["action"]> = {}): ActionDefinition => ({ capability_id, operation: "command", action: { title: capability_id, description: capability_id, kind: "operation", effect: "local_write", scope: "project",
+    audiences: ["agent"], permissions: ["documents:write"], subject_kinds: ["fixture_document"], input_schema: input, output_schema: { type: "object" }, ...extra } });
+  const text = { type: "string" } as const;
+  const rename = define("fixture.documents.rename", { type: "object", properties: { id: text, title: text } }), add = define("fixture.documents.add", { type: "object", properties: { title: text } });
+  // Its number is a folder's, and it says so: nothing takes it for a document.
+  const file = define("fixture.folders.rename", { type: "object", properties: { id: text, title: text } }, { result_subject: false });
+  const call = (action: ActionDefinition, input: Record<string, unknown>) => () => reply({ name: "change-capability", input: { capability_id: action.capability_id, ...at, input } });
+  const f = await fixture(t, [() => reply({ name: "find-capabilities", input: {} }), call(rename, { id: "d1", title: "A" }), call(rename, { id: "d1", title: "B" }), call(add, { title: "C" }), call(file, { id: "f1", title: "D" }), () => reply(undefined, "Done.")]);
+  f.local.actionRegistry(f.project).registerProvider({ provider: { ...at, kind: "plugin", title: "Documents" }, definitions: [rename, add, file],
+    handlers: [rename, add, file].map(action => ({ ...action, handle: (_context: unknown, input: unknown) => ({ id: (input as { id?: string }).id ?? "new" }) })) });
+  try {
+    const sent = await f.service.send({ text: "Rename it", request_id: "req-subject-0001" }, { project_ref: f.project }), work_id = sent.work.work_id;
+    let asked = 0;
+    const view = await until(async () => {
+      const now = await f.service.read(work_id), review = now.reviews[0];
+      if (review) await f.service.outcomes.decide(work_id, { review_id: review.review_id, version: review.version, decision: asked++ ? "approve" : "reject" });
+      return now.work.state === "completed" ? now : undefined;
+    }, "the turn ends");
+    const said = (of: typeof view) => of.rounds[0]!.activity.filter(item => item.verb === "change").map(item => [item.capability_id, item.state, item.reason ?? null, item.subject ?? null]);
+    const expected = [["fixture.documents.rename", "failed", "declined", { kind: "fixture_document", id: "d1" }], ["fixture.documents.rename", "completed", null, { kind: "fixture_document", id: "d1" }],
+      ["fixture.documents.add", "completed", null, null], ["fixture.folders.rename", "completed", null, null]];
+    assert.deepEqual(said(view), expected);
+    assert.deepEqual(view.rounds[0]!.made?.map(item => item.subject.id), ["d1", "new"], "what is not a document is not listed as one");
+    await f.reopen();
+    assert.deepEqual(said(await f.service.read(work_id)), expected, "after a restart");
+  } finally { await f.close(); }
+});
+
 test("an action the person switched off for the Assistant is neither found nor run", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
     () => reply({ name: "find-capabilities", input: {} }),
@@ -722,7 +789,7 @@ test("activity and review read in the person's terms", () => {
     { call_id: "a", name: "change-capability", activity_kind: "capability-change", target: "fixture.notes.write", capability, state: "failed", summary: "change-capability · EFFECT_NOT_AUTHORIZED", error_code: "EFFECT_NOT_AUTHORIZED", at: null },
     { call_id: "b", name: "find-capabilities", target: "Notes", state: "completed", summary: "find-capabilities", at: null },
   ]), [
-    { call_id: "a", verb: "change", target: "Notes · Save a note", provider: "Notes", state: "failed", capability_id: "fixture.notes.write", reason: "not-authorized", error_code: "EFFECT_NOT_AUTHORIZED" },
+    { call_id: "a", verb: "change", target: "Notes · Save a note", title: "Save a note", provider: "Notes", state: "failed", capability_id: "fixture.notes.write", reason: "not-authorized", error_code: "EFFECT_NOT_AUTHORIZED" },
     { call_id: "b", verb: "lookup", target: "Notes", state: "completed" },
   ]);
   // The person's “拒绝”, and an input refused before anyone was asked, read as what they were (as the stream recorded them).
@@ -890,6 +957,14 @@ test("an authorized system change losing its receipt cannot repeat or pass its d
     assert.equal(end.work.state, "needs-check");
     assert.equal(end.rounds[0]!.phase, "reconcile-required");
     assert.deepEqual(end.rounds[0]!.activity.map(item => item.state), ["unknown"]);
+    // 134-4: what checking finds names the step it is about, so the page can answer on that very step.
+    assert.deepEqual((await f.service.checkSteps(sent.work.work_id, sent.run_id!, { beforeEffect() {}, assertCurrent() {} })).steps, [{ call_id: end.rounds[0]!.activity[0]!.call_id, outcome: "unknown" }]);
+    assert.deepEqual((await f.service.recovery(sent.work.work_id)).steps, [], "only looking asks about no step");
+    // The receipts answer for every approved step of the round: only the one whose end nobody saw is kept as answered late.
+    const run = await f.adapter.read({ session_id: f.store.get("web-user", sent.work.work_id).session_id!, run_id: sent.run_id! }), doubtful = run.activity.find(item => item.capability)!;
+    f.service.dispatcher.settleSteps(f.store.get("web-user", sent.work.work_id), { ...run, activity: [{ ...doubtful, call_id: "seen", state: "completed", error_code: undefined }, { ...doubtful, call_id: "refused", state: "failed", error_code: "actions.missing" }, doubtful] },
+      ["seen", "refused", doubtful.call_id].map(call_id => ({ call_id, outcome: "completed" as const })));
+    assert.deepEqual(f.store.unsettled("web-user", sent.work.work_id).map(change => [change.step?.call_id, change.state]), [[doubtful.call_id, "completed"]]);
     assert.deepEqual(f.notes.prepare("SELECT * FROM notes").all().map(row => row.body), ["one note"]);
     assert.equal(f.requests.length, 1);
     assert.ok(!JSON.stringify(f.requests).includes("LOCAL_ONLY_AFTER_WRITE"));
@@ -1170,6 +1245,7 @@ async function lateWriteReceipt(t: TestContext, scenario: "stop" | "carry" | "re
     const change = stopped.rounds[0]!.activity.find(item => item.verb === "change")!;
     assert.deepEqual([change.state, change.reason], ["unknown", undefined]);
     assert.deepEqual(stopped.unsettled?.map(item => [item.title, item.state]), [["Slow · Save slowly", "pending"]]);
+    assert.deepEqual([stopped.unsettled![0]!.step, change.settled], [{ run_id: sent.run_id, call_id: change.call_id }, "pending"], "it says which step it was, and the step says it waits");
     const reviewId = held.reviews[0]!.review_id;
     await f.queue.refresh(f.project.project_id);
     assert.ok(f.queue.receipt(reviewId)?.effect_uncertain);
@@ -1272,6 +1348,11 @@ async function lateWriteReceipt(t: TestContext, scenario: "stop" | "carry" | "re
     }
     const settled = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.unsettled?.[0]?.state === "completed" ? v : undefined; }, "the owner's late answer");
     assert.ok(settled.unsettled![0]!.settled_at);
+    assert.equal(settled.rounds[0]!.activity.find(item => item.verb === "change")!.settled, "completed");
+    const signedIn = { beforeEffect() {}, assertCurrent() {} }, revoked = { beforeEffect() {}, assertCurrent() { throw new ActionError("test.revoked", "Signed out", { kind: "forbidden", text_key: "common.error.forbidden" }); } };
+    if (!carry) assert.deepEqual((await f.service.checkSteps(sent.work.work_id, sent.run_id!, signedIn)).steps, [{ call_id: change.call_id, outcome: "completed" }], "checking reads the same receipt");
+    await assert.rejects(f.service.checkSteps(sent.work.work_id, sent.run_id!, revoked), { code: "test.revoked" }, "C-09: nothing is asked or kept once the person may not");
+    await assert.rejects(f.service.checkSteps(sent.work.work_id, "another-run", signedIn), { code: "assistant.scope" });
     assert.equal(settled.work.state, "stopped", "the owner's late receipt does not restart this work");
     assert.equal(settled.work.archived, carry, "a late receipt preserves the original conversation's archive state");
     if (successor) {
@@ -1320,6 +1401,7 @@ async function lateWriteReceipt(t: TestContext, scenario: "stop" | "carry" | "re
     await f.service.send(nextRequest, {});
     const next = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.rounds.length === 2 && v.work.state === "completed" ? v : undefined; }, "next round");
     assert.equal(next.unsettled, undefined, "told, so no longer listed");
+    assert.equal(next.rounds.find(round => round.run_id === sent.run_id)!.activity.find(item => item.verb === "change")!.settled, "completed", "the step keeps its owner's answer after another round");
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 1, "exactly one effect");
   } finally { finish(); await f.close(); }
 }
@@ -1576,7 +1658,7 @@ test("W2-18-JOB-01: background work a round or a card starts is followed on the 
     () => reply({ name: "change-capability", input: { capability_id: "fixture.jobs.start", provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278", input: { topic: "市场" } } }),
     () => reply(undefined, "已开始研究，后台进行中。"),
     body => { assert.deepEqual(roundMaterial(JSON.stringify(body.messages), "jobs"), [{ action: { provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278", capability_id: "fixture.jobs.status" }, job_id: "job-1", state: "done" }]); return reply(undefined, "研究已完成。"); },
-    body => { assert.equal(roundMaterial(JSON.stringify(body.messages), "jobs"), undefined, "told once"); return reply({ name: "suggest-action", input: { title: "再研究一次", summary: "再开一轮研究", capability_id: "fixture.jobs.start", provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278", input: { topic: "成本" } } }); },
+    body => { assert.equal(roundSourceTexts(JSON.stringify(body.messages)).filter(text => text.includes('"material_id":"jobs"')).length, 1, "told once"); return reply({ name: "suggest-action", input: { title: "再研究一次", summary: "再开一轮研究", capability_id: "fixture.jobs.start", provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278", input: { topic: "成本" } } }); },
     () => reply(undefined, "给了一个按钮。"),
   ]);
   const jobs = jobActions(state);
@@ -1648,17 +1730,16 @@ test("same-numbered jobs are delivered once per provider, including after a temp
     const ask = async (round: number) => {
       await f.service.send({ work_id, text: "查看进度", request_id: "jobs-status-" + round }, {});
       await finished(round);
-      return roundMaterial(JSON.stringify(f.requests.at(-1).messages), "jobs");
+      return roundMaterial(JSON.stringify(f.requests.at(-1).messages), "jobs-running");
     };
+    /** How the jobs of each round ended, as its rounds were told. */
+    const endings = () => roundSourceTexts(JSON.stringify(f.requests.at(-1).messages)).filter(text => text.includes('"material_id":"jobs"')).map(text => JSON.parse(text.slice(text.indexOf("\n\n") + 2)));
     await until(async () => (await f.service.read(work_id)).jobs?.some(job => job.state === "completed"), "first result");
     const second = await ask(2);
     const job = (provider_id: string, state: string) => ({
       action: { provider_id, capability_id: "fixture.jobs.status" }, job_id: "1", state,
     });
-    assert.equal(second.length, 2);
-    assert.deepEqual(new Set(second), new Set([
-      job(research.provider.provider_id, "done"), job(accounting.provider.provider_id, "running"),
-    ]));
+    assert.deepEqual([second, endings()], [[job(accounting.provider.provider_id, "running")], [[job(research.provider.provider_id, "done")]]]);
     later.value = "failed";
     await until(async () => (await f.service.read(work_id)).jobs?.some(job => job.state === "failed"), "second result");
     const boards = f.adapter.collaboration!.boards!;
@@ -1666,12 +1747,11 @@ test("same-numbered jobs are delivered once per provider, including after a temp
     let misses = 0;
     try {
       boards.read = async () => { misses++; throw new Error("temporary board failure"); };
-      assert.equal(await ask(3), undefined);
+      assert.deepEqual([await ask(3), endings().length], [second, 1], "a board that cannot be read ends nothing: what was told stands");
+      assert.ok(roundMaterial(JSON.stringify(f.requests.at(-1).messages), "jobs-running:unread"));
       assert.ok(misses > 0);
     } finally { boards.read = read; }
-    const recovered = await ask(4);
-    assert.deepEqual(recovered, [job(accounting.provider.provider_id, "failed")]);
-    assert.equal(await ask(5), undefined);
+    for (const round of [4, 5]) assert.deepEqual([await ask(round), endings()], [undefined, [[job(research.provider.provider_id, "done")], [job(accounting.provider.provider_id, "failed")]]], "nothing runs any more, and each ending was told once");
   } finally { await f.close(); }
 });
 
@@ -1997,10 +2077,54 @@ test("a refusal under an owner's own code reaches the model with the sort its ow
     return Promise.resolve(executors["read-capability"]!({ args: { capability_id: view.capability_id, provider_id: view.provider.provider_id, input: {} } } as never)).then(() => assert.fail("refused"), (thrown: Error) => thrown.message);
   };
   const text_key = "common.error.internal";
-  assert.equal(await answer(new ActionError("notes.shut", "private diagnostic", { kind: "forbidden", text_key })), "notes.shut: forbidden");
+  const hint = GATEWAY_FEEDBACK.readDenied.body;
+  assert.equal(await answer(new ActionError("notes.shut", "private diagnostic", { kind: "forbidden", text_key })), `notes.shut: forbidden. ${hint}`);
   assert.equal(await answer(new ActionError("notes.busy", "private diagnostic", { kind: "unavailable", text_key })), "notes.busy: unavailable");
-  // A platform code already says it.
-  assert.equal(await answer(new ActionError("actions.forbidden", "private diagnostic", { text_key })), "actions.forbidden");
+  assert.equal(await answer(new ActionError("actions.forbidden", "private diagnostic", { text_key })), `actions.forbidden: ${hint}`);
+  assert.equal(await answer(new ActionError("actions.plugin_disabled", "private diagnostic", { text_key })), "actions.plugin_disabled");
+  assert.equal(await answer(new ActionError("notes.expired", "private diagnostic", { kind: "forbidden", text_key, recovery: "reconnect" })), "notes.expired: forbidden");
+  assert.equal(await answer(new ActionError("notes.try_later", "private diagnostic", { kind: "forbidden", text_key, recovery: "retry" })), "notes.try_later: forbidden");
+  assert.equal(await answer(new ActionError("notes.denied", "public explanation", { kind: "forbidden", text_key: "" })), "notes.denied: public explanation");
+});
+
+test("a refused read gives fixed tools and the gateway the same complete SDK receipt without the private diagnostic", async () => {
+  const { prologueActionTools } = await import("../horizontal/agent-host/dist/adapters/prologue-action-tools.js");
+  const view = { ...count, provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true } } as ActionView;
+  const args = { capability_id: view.capability_id, provider_id: view.provider.provider_id, input: {} };
+  for (const code of ["notes.shut", "actions.forbidden"]) {
+    const client = { discover: async () => [view], invoke: async () => {
+      throw new ActionError(code, "private diagnostic", { kind: "forbidden", text_key: "common.error.forbidden" });
+    } };
+    const fixed = prologueActionTools({ client, tools: [view] });
+    const gateway = prologueActionGateway({ client, operate: true });
+    const expected = code === "notes.shut" ? `${code}: forbidden. ${GATEWAY_FEEDBACK.readDenied.body}` : `${code}: ${GATEWAY_FEEDBACK.readDenied.body}`;
+    for (const call of [
+      () => gateway.executors["read-capability"]!({ args } as never),
+      () => fixed.executors[fixed.names[0]!]!({ args: {} } as never),
+    ]) await assert.rejects(async () => call(), { code: "HOST_RESPONSE_INVALID", safeMessage: expected, message: expected });
+  }
+});
+
+test("a denied read explains the gap only on that call, keeping other sources and restored access usable", async () => {
+  const sources = ["north", "south"].map(provider_id => ({ ...count, provider: { provider_id, kind: "plugin", title: provider_id },
+    availability: { available: true } } as ActionView));
+  const selected: string[] = [], called: string[] = [];
+  let allowed = false;
+  const { executors } = prologueActionGateway({ operate: true, feedback: feedbackFor(part => { selected.push(part.prompt_id); return undefined; }),
+    client: { discover: async () => sources, invoke: async ({ provider_id }) => {
+      called.push(provider_id);
+      if (provider_id === "north" && !allowed) throw new ActionError("notes.private", "internal diagnostic", { kind: "forbidden", text_key: "common.error.forbidden" });
+      return { count: 0 };
+    } } });
+  const read = (provider_id: string) => Promise.resolve(executors["read-capability"]!({
+    callId: `read-${called.length}`, args: { capability_id: count.capability_id, provider_id, input: {} },
+  } as never));
+  await assert.rejects(read("north"), { message: `notes.private: forbidden. ${GATEWAY_FEEDBACK.readDenied.body}` });
+  assert.deepEqual(JSON.parse(await read("south") as string), { count: 0 });
+  allowed = true;
+  assert.deepEqual(JSON.parse(await read("north") as string), { count: 0 });
+  assert.deepEqual(called, ["north", "south", "north"]);
+  assert.deepEqual(selected, [GATEWAY_FEEDBACK.readDenied.prompt_id]);
 });
 
 test("a dispatched change still waits after a minute and reports an unknown outcome if the runtime stops it", async t => {

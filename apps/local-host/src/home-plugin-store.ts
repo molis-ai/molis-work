@@ -86,7 +86,7 @@ CREATE TABLE IF NOT EXISTS assistant_unsettled (
   change_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, work_id TEXT NOT NULL, told INTEGER NOT NULL DEFAULT 0, body TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS assistant_observed (
-  actor_id TEXT NOT NULL, work_id TEXT NOT NULL, state TEXT NOT NULL, PRIMARY KEY(actor_id, work_id)
+  actor_id TEXT NOT NULL, work_id TEXT NOT NULL, state TEXT NOT NULL, seen_at TEXT NOT NULL, PRIMARY KEY(actor_id, work_id)
 );
 CREATE TABLE IF NOT EXISTS assistant_requests (
   actor_id TEXT NOT NULL, request_id TEXT NOT NULL, work_id TEXT, state TEXT NOT NULL, result TEXT, created_at TEXT NOT NULL,

@@ -1,4 +1,4 @@
-import { ASSISTANT_PROCESS_STYLES, ASSISTANT_STAGE_STYLES, DROPDOWN, MOTION_STYLES, TOUCH_TARGET_STYLES, renderMenuMotion } from "./motion-finish.js";
+import { ASSISTANT_STAGE_STYLES, DROPDOWN, MOTION_STYLES, TOUCH_TARGET_STYLES, renderMenuMotion } from "./motion-finish.js";
 import { BAR_ZONE_STYLES } from "./bar-zones.js";
 
 /** Pure Studio finish: the last layer of every Molis Work page (module name kept from the craft pass).
@@ -503,12 +503,19 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} button.assistant-attachment:hover { background: var(--nav-active); color: var(--ink); }
   ${ASSIST} .assistant-attachment .assistant-glyph-icon svg { width: 13px; height: 13px; }
   ${ASSIST} .assistant-attachment-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* What became of it, after its name: the name gives way first. */
+  ${ASSIST} .assistant-attachment[data-use] { max-width: min(320px, 100%); }
+  ${ASSIST} .assistant-attachment-use { flex: none; padding-left: 6px; border-left: 1px solid var(--line); color: var(--muted); }
+  ${ASSIST} .assistant-attachment[data-use="unopened"] .assistant-attachment-use { color: var(--ink-soft); font-weight: 500; }
+  ${ASSIST} .assistant-attachment-pair { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
+  ${ASSIST} .assistant-attachment-pair > .assistant-attachment { flex: 0 1 auto; min-width: 0; }
+  ${ASSIST} .assistant-attachment-again { flex: none; min-height: 24px; padding: 0 4px; font-size: 11px; }
   ${ASSIST} .assistant-attachment.is-draft { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone-attention, #c27c0e) 40%, transparent); }
   ${ASSIST} .assistant-attachment.is-expired { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, currentColor 50%, transparent); }
   /* Each step of the process with the glyph of what it did; one still running turns. */
   ${ASSIST} .assistant-activity { display: flex; align-items: center; gap: 6px; }
   ${ASSIST} .assistant-activity .assistant-glyph-icon svg { width: 13px; height: 13px; }
-  ${ASSIST} :is(.assistant-activity, .assistant-recovery > li)[data-state="unknown"] { color: var(--tone-attention, #b7791f); }
+  ${ASSIST} .assistant-recovery > li[data-state="unknown"] { color: var(--tone-attention, #b7791f); }
   /* Pressing gives a little everywhere in the panel, the same 130ms spring as the bar. */
   ${ASSIST} :is(.assistant-side-action, .assistant-segment, .assistant-head .dock-window-action, .assistant-control, .assistant-start, .assistant-copy):active:not(:disabled) { transform: scale(.94); }
   ${ASSIST} .assistant-head .dock-window-action { transition: background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-spring); }
@@ -592,7 +599,7 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-rich code { padding: 0 4px; border-radius: 4px; background: var(--wash); font-size: 12px; }
   ${ASSIST} .assistant-rich pre code { padding: 0; background: none; }
   ${ASSIST} :is(.assistant-activity, .assistant-round-status, .assistant-muted) { margin: 0; font-size: 12px; color: var(--muted); } ${ASSIST} .assistant-round > .mw-receipt { justify-self: end; max-width: 88%; margin-top: -8px; }
-  ${ASSIST} :is(.assistant-activity, .assistant-recovery > li)[data-state="failed"] { color: var(--danger); }
+  ${ASSIST} .assistant-recovery > li[data-state="failed"] { color: var(--danger); }
   ${ASSIST} .assistant-round-status[hidden] { display: none; } ${ASSIST} .assistant-round-status [data-retry-until] { font-variant-numeric: tabular-nums; }
   ${ASSIST} .assistant-round-status[data-phase="failed"] { color: var(--danger); }
   /* What needs the person: a question to answer, or an exact effect to allow. */
@@ -1060,4 +1067,4 @@ const STILL_RESET = `
   html[data-craft-still] *, html[data-craft-still] *::before, html[data-craft-still] *::after { transition-duration: 0s !important; transition-delay: 0s !important; }
 `;
 
-export const CRAFT_FINISH_STYLES = MOTION_STYLES + CRAFT_BASE_STYLES + TOUCH_TARGET_STYLES + ASSISTANT_STAGE_STYLES + ASSISTANT_PROCESS_STYLES + STILL_RESET;
+export const CRAFT_FINISH_STYLES = MOTION_STYLES + CRAFT_BASE_STYLES + TOUCH_TARGET_STYLES + ASSISTANT_STAGE_STYLES + STILL_RESET;

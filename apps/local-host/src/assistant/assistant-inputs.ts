@@ -1,7 +1,7 @@
 import { roundMaterialId, carriesExternalSessionInput, sentMaterial } from "./assistant-external-sessions.js";
-import { CONTINUATION_RESUME, PARKED_ANSWER, type PromptMaterial, type TaskPromptDelivery, hostSupplement, supplementMaterial, SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
+import { ASSIGNMENT, CONTINUATION_RESUME, PARKED_ANSWER, type PromptMaterial, type TaskPromptDelivery, hostSupplement, supplementMaterial, SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
 import { composePrompt } from "@molis-ai/molis-work-service-prompts";
-import { FOLDER_ANSWER, ASSIGNMENT, HAND_BACK_TRIGGER, REPORT_ONLY } from "./assistant-agent.js";
+import { FOLDER_ANSWER, HAND_BACK_TRIGGER, REPORT_ONLY } from "./assistant-agent.js";
 import { joinMaterialText, MATERIALS_NOTICE, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { isTerminalAgentPhase, type AgentRunView, type AgentSessionView, type AgentRuntimeAdapter, type AgentRunRef, type AgentOriginalInputRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -80,6 +80,8 @@ export interface SendIntent { submission_id?: string; schedule_label?: string; r
    * checks), words sent to a running round, or a plugin executor's call. From then on its effect may stand even if the answer is lost.
    */
   handed?(): void;
+  /** It came back refused with nothing started: it never left after all. */
+  unsent?(): void;
   /** An existing round acknowledged the input. A closing page can no longer change this outcome. */
   delivered?(runId: string, outcome: RoundInputOutcome): void;
   /**

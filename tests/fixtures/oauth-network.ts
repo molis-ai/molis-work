@@ -4,6 +4,7 @@ import https from "node:https";
 import { syncBuiltinESMExports } from "node:module";
 import { Readable } from "node:stream";
 import type { TestContext } from "node:test";
+import "./test-mode.ts"; // `.ts`: probe-lifecycle.mjs loads this file with plain Node, which does not map `.js` to it.
 
 /** What a stand-in answers, given the request as `sendPublicHttps` sent it. */
 export type OAuthNetworkAnswer = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }) => Response | Promise<Response>;

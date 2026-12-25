@@ -1,3 +1,4 @@
+import { SETUP_PART_STYLES } from "./setup-parts.js";
 /** The parts of the onboarding round, for its page and the component board (`onboarding-parts.ts`). */
 export const ONBOARDING_PART_STYLES = String.raw`
   .ob-mini { width: min(340px, 100%); padding: 12px 12px 0; border-radius: 14px; background: var(--desk); box-shadow: var(--lift-1); }
@@ -346,7 +347,7 @@ export const ARRIVAL_STYLES = String.raw`
     body[data-onboarding-mode] .arrival-bar .arrival-back svg { display: none; }
   }
   .is-deco .ob-right { justify-items: center; overflow: visible; }
-  ${ONBOARDING_PART_STYLES}
+  ${ONBOARDING_PART_STYLES}${SETUP_PART_STYLES}
 
   /* ───────── The hand-off between screens: a quiet stage while the next one is made ───────── */
   @media (max-width: 1180px) { .ob-spoken > h1 { font-size: 24px; } }
@@ -485,6 +486,16 @@ export const LOGIN_ENTRY_STYLES = `
 .login-sheet .account-form:has(> button[type=submit]) { min-height: 0; }
 .login-sheet .mw-field > span { color: var(--ink-soft); font-size: 13px; }
 .login-sheet .mw-field .mw-input { height: 44px; width: 100%; font-size: 14px; padding-inline: 14px; }
+.login-sheet .account-label { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.login-sheet .account-input { position: relative; }
+.login-sheet .account-input:has(> .account-reveal) .mw-input { padding-inline-end: 46px; }
+.login-sheet .account-input:has(> .account-prefix) .mw-input { padding-inline-start: 50px; }
+.login-sheet .account-prefix { position: absolute; inset-block: 0; inset-inline-start: 15px; display: flex; align-items: center; color: var(--muted); font-size: 14px; pointer-events: none; }
+.login-sheet .account-reveal {
+  position: absolute; inset-block: 0; inset-inline-end: 4px; margin-block: auto; width: 36px; height: 36px; min-height: 0; padding: 0;
+  display: flex; align-items: center; justify-content: center; color: var(--muted); background: transparent; border-color: transparent; box-shadow: none;
+}
+.login-sheet .account-reveal:hover:not(:disabled) { color: var(--ink); background: var(--surface-soft); }
 .login-sheet .account-form > button[type=submit] {
   min-height: 44px; margin-top: 6px; gap: 8px; border-radius: 9px;
   font-size: 14px; font-weight: var(--weight-control); background: var(--action); color: var(--action-ink);
@@ -514,10 +525,15 @@ export const LOGIN_ENTRY_STYLES = `
 .login-sheet .login-field .mw-input:not(:placeholder-shown) { padding-top: 14px; }
 .login-sheet .login-password { padding-right: 14px; }
 .login-password .account-back { flex: none; }
-.login-methods { margin-top: 30px; display: flex; flex-wrap: wrap; justify-content: center; align-items: start; gap: 18px; }
+.login-methods { margin-top: 30px; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 14px 18px; }
+.login-methods:not(:has(> :not([hidden]) button:not([hidden], [aria-pressed="true"]))),
+.login-methods .account-modes:not(:has(button:not([hidden], [aria-pressed="true"]))) { display: none; }
 .login-methods[data-social-only="true"] > span { display: none; }
-.login-methods .account-modes, .login-methods .account-social { display: contents; }
-.login-methods .account-modes .mw-btn[aria-pressed="true"] { display: none; }
+.login-methods .account-modes:has(button:not([hidden], [aria-pressed="true"])), .login-methods .account-social:not([hidden]) {
+  display: flex; flex: 1 0 100%; flex-wrap: wrap; justify-content: center; gap: 12px 18px;
+  margin: 0; padding: 0; border: 0; background: none; box-shadow: none;
+}
+.login-methods .account-modes [aria-pressed="true"], .login-methods .account-separator { display: none; }
 .login-methods > span { display: flex; flex: 1 0 100%; margin-bottom: 4px; gap: 14px; align-items: center; color: var(--muted); font-size: 12px; }
 .login-methods > span::before, .login-methods > span::after { content: ""; height: 1px; background: var(--control-border); opacity: .8; flex: 1; }
 .login-methods .mw-btn { display: flex; }
@@ -528,9 +544,11 @@ export const LOGIN_ENTRY_STYLES = `
 .login-methods .mw-btn:is(:hover, :focus-visible):not(:disabled) { background: var(--surface-soft); border-color: var(--muted); }
 .login-methods .mw-btn > span, .login-methods svg { display: block; width: 18px; height: 18px; }
 .login-methods [data-method] svg { stroke: none; fill: currentColor; }
+.login-sheet > .mw-disclosure { margin-top: 18px; }
 .login-sheet .account-message { margin: 8px 0 0; line-height: 20px; overflow-wrap: anywhere; color: var(--ink-soft); }
 .login-sheet .account-form:empty + .account-message { text-align: center; }
 .login-sheet .account-message[data-error] { color: var(--red); }
+.login-sheet .account-message .account-icon { margin-inline-end: 6px; vertical-align: -2px; }
 .login-sheet .account-form p { overflow-wrap: anywhere; }
 .login-sheet .account-form input[name="code"] { font-variant-numeric: tabular-nums; letter-spacing: .34em; }
 .login-sheet .account-form input[type="checkbox"] { accent-color: var(--action); margin: 0 8px 0 0; vertical-align: middle; }
@@ -549,7 +567,8 @@ export const LOGIN_ENTRY_STYLES = `
 }
 @media (pointer: coarse) {
   .login-sheet .account-back, .login-layout .opening-caption .mw-caption { min-height: 44px; }
-  .login-sheet .login-methods .mw-btn { width: calc(50% - 8px); min-height: 44px; height: auto; display: flex; gap: 8px; font-size: 13px; line-height: 1.3; border-radius: 9px; white-space: normal; }
+  .login-sheet .account-reveal { width: 44px; height: 44px; inset-inline-end: 0; }
+  .login-sheet .login-methods .mw-btn { width: calc(50% - 9px); min-height: 44px; height: auto; display: flex; gap: 8px; font-size: 13px; line-height: 1.3; border-radius: 9px; white-space: normal; }
 }
 @media (max-height: 610px) {
   .login-sheet > h2 { font-size: 22px; margin-bottom: 16px; }

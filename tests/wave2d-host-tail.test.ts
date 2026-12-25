@@ -16,7 +16,7 @@ import { homeSqlitePath, pluginLibraryFile, releaseHeldHomeSqlite } from "@molis
 import {
   createLocalOnboardingHttp, createMolisWorkLocalHost, DEMO_PROJECT_ID, installHostUiText, LocalProjectDatabase, molisWorkOnboardingStatus,
   openHomePluginStore, openProjectVersionStores, pluginInstallRecords, PluginPackageStore, projectDeletedHooksFor, readCodePackage, seedDemoBoard,
-  sendUnhandledWebError,
+  sendUnhandledWebError, withContextJourneys,
 } from "@molis-ai/molis-work-app-local-host";
 import { connectorProtocolSecrets, sourceAccountRequests } from "@molis-ai/molis-work-service-connectors/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
@@ -259,6 +259,43 @@ test("P1-26 C-09 web-connector-connections and web-onboarding refuse writes when
   );
   assert.equal(dismissRes.status(), 409);
   assert.equal(molisWorkOnboardingStatus(home, 0).first_run_required, true, "account switch prevented onboarding dismiss write");
+
+  // 3. Onboarding POST /api/onboarding/context/:id/adopt refuses mid-flight when account switches during withCatalog
+  const journeyId = randomUUID();
+  withContextJourneys(home, store => store.create(journeyId));
+  let allowAccount = true;
+  let catalogWrites = 0;
+  const handleAdoptOnboarding = createLocalOnboardingHttp({
+    cliAvailability: async () => ({}),
+    withCatalog: async (_opts, op) => {
+      // Simulate account switch occurring while catalog acquisition is in flight
+      allowAccount = false;
+      return op({
+        createProject: async () => { catalogWrites++; return {} as never; },
+        addProjectPlugin: () => { catalogWrites++; },
+      } as never);
+    },
+    renderOnboarding: () => "",
+    pageCsp: "default-src 'self'",
+  });
+  const adoptRes = fakeResponse();
+  await handleAdoptOnboarding(
+    fakeRequest("POST", { title: "Switched Mid-Flight", blank: true }),
+    adoptRes.response,
+    new URL(`http://127.0.0.1/api/onboarding/context/${journeyId}/adopt`),
+    home,
+    0,
+    host,
+    "token",
+    () => { if (!allowAccount) throw new ActionError("account.switched", "账号已切换", { text_key: "", kind: "conflict" }); },
+  );
+  assert.equal(adoptRes.status(), 409);
+  assert.equal(adoptRes.json().code, "account.switched");
+  assert.equal(catalogWrites, 0, "mid-flight account switch prevented catalog writes");
+  assert.equal(molisWorkOnboardingStatus(home, 0).first_run_required, true, "mid-flight account switch prevented onboarding completion write");
+  const persisted = withContextJourneys(home, store => store.get(journeyId));
+  assert.equal(persisted.phase, "selecting", "mid-flight account switch left journey phase untouched");
+  assert.equal(persisted.adoption, undefined, "mid-flight account switch left journey adoption untouched");
 });
 
 test("P2 sendUnhandledWebError, sendLocalWebRefusal, and project-workspace refusals do not double-localize keyed refusals", async () => {

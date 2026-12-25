@@ -267,7 +267,7 @@ test("S-50 PG-009 a review whose installation stopped while it was asked, or sto
 // below lacks the others, not vcs:run, so it still reaches the step its case is about).
 const GIT_ACTION_GRANTS = ["artifact:read", "artifact:write", "storage:private", VCS];
 const INDEX = "review:git-index", OPERATION = "review:git-operation", WORKTREE = "review:git-worktree", INTEGRATION = "review:git-integration";
-const gitReviewActions = [gitActions.prepareIndex, gitActions.prepareOperation, gitActions.operations, gitActions.results];
+const gitReviewActions = [gitActions.prepareIndex, gitActions.prepareOperation, gitActions.prepareRemoteOperation, gitActions.operations, gitActions.results];
 const writerActions = [gitActions.writersList, gitActions.writersPrepare, gitActions.integrationRead, gitActions.integrationPrepare];
 
 /**
@@ -286,7 +286,7 @@ async function openGitHost(t: TestContext, clean = false) {
   const probe = registerProbe(host.actionRegistry(reference), "project");
   t.after(() => store.close());
   return {
-    host, reference, probe, git, projectId, workspaceId, root: f.root, reviewRuntime: () => f.agent.pluginReviews.runtime(), reviews: f.agent.agentHost.reviews, worktrees: f.worktrees,
+    host, reference, probe, git, projectId, workspaceId, root: f.root, reviewRuntime: () => f.agent.pluginReviews.runtime(), reviews: f.agent.agentHost.reviews, worktrees: f.worktrees, repo: f.repo,
     stage: (revision: string, operation_id: string) => ({ workspace_id: workspaceId, files: [{ path: ["README.md"], revision }], action: "stage" as const, operation_id }),
     branch: (revision: string, operation_id: string) => ({ workspace_id: workspaceId, operation_id, revision, operation: { action: "branch-create" as const, name: "fixture-branch", checkout: false } }),
     worktree: (operation_id: string) => ({ workspace_id: workspaceId, operation_id }),
@@ -384,6 +384,9 @@ test("PG035-GIT-03 the inputs are the actions' schemas: an extra field is droppe
     ["an operation id that is too short", gitActions.prepareOperation, h.branch(revision.operation, "short")],
     ["an operation id with a path in it", gitActions.prepareOperation, h.branch(revision.operation, "../../operation")],
     ["an operation Git does not offer", gitActions.prepareOperation, { ...h.branch(revision.operation, "operation-reset"), operation: { action: "reset", hard: true } }],
+    ["a remote push sent to the local operation action", gitActions.prepareOperation, { ...h.branch(revision.operation, "operation-push-local"), operation: { action: "push", remote: "origin", set_upstream: false } }],
+    ["a remote pull sent to the local operation action", gitActions.prepareOperation, { ...h.branch(revision.operation, "operation-pull-local"), operation: { action: "pull" } }],
+    ["a remote commit-push sent to the local operation action", gitActions.prepareOperation, { ...h.branch(revision.operation, "operation-commit-push-local"), operation: { action: "commit-push", paths: ["README.md"], message: "x", remote: "origin" } }],
   ];
   for (const [label, action, input] of invalid) await assert.rejects(holder.actions.invoke(action as typeof gitActions.prepareIndex, input as never), { code: "actions.input_invalid" }, label);
   assert.deepEqual(h.reviews.list(h.projectId), [], "no refused input reached Git's review");
@@ -401,26 +404,46 @@ test("PG035-GIT-03 the inputs are the actions' schemas: an extra field is droppe
   // is always `--no-rebase`), and starts no review of its own.
   const outcome = (call: Promise<unknown>) => call.then(value => ({ value }), (error: { code?: string }) => ({ code: error.code }));
   const pull = (operation_id: string, operation: Record<string, unknown>) =>
-    outcome(holder.actions.invoke(gitActions.prepareOperation, { ...h.branch(revision.operation, operation_id), operation } as never));
+    outcome(holder.actions.invoke(gitActions.prepareRemoteOperation, { ...h.branch(revision.operation, operation_id), operation } as never));
   const plainPull = await pull("operation-pull", { action: "pull" });
   assert.ok("code" in plainPull, "the fixture repository has no upstream, so a pull stops before any review");
   assert.deepEqual(await pull("operation-rebase", { action: "pull", rebase: true }), plainPull, "a pull asking to rebase");
   assert.deepEqual(h.reviews.list(h.projectId).map(review => review.review_id), [staged.review_id], "only the staging review was started");
 });
 
-test("S-35 S-50 PG035-GIT-04 a staging review whose call is withdrawn, or whose caller stops, before it is created is never created", { timeout: 60_000 }, async t => {
+test("S-35 S-50 PG035-GIT-04 a staging, branch or push review whose call is withdrawn, or whose caller stops, before it is created is never created", { timeout: 60_000 }, async t => {
   const h = await openGitHost(t);
   const holder = await h.start("holder", [...GIT_ACTION_GRANTS, READ]);
   const revision = await h.revisions(holder.actions);
-  // The caller's own fence refuses (its route's call was withdrawn) right before the review would be created.
+  // Withdrawn or aborted already, the call is turned away before Git starts.
   await assert.rejects(holder.actions.invoke(gitActions.prepareIndex, h.stage(revision.index, "index-withdrawn"), { beforeEffect: async () => { throw new ActionError("actions.cancelled", "Call withdrawn", { text_key: "common.error.cancelled" }); } }), { code: "actions.cancelled" });
   const aborted = new AbortController(); aborted.abort();
   await assert.rejects(holder.actions.invoke(gitActions.prepareIndex, h.stage(revision.index, "index-aborted"), { signal: aborted.signal, beforeEffect: async () => {} }), { name: "AbortError" });
-  // The calling installation stops while the review reads the project's folders: its last check refuses, and no review is published.
+  // The calling installation stops while the file is read for the review: no review is published.
   h.duringRead(1, () => holder.runtime.stop(holder.install_id, { preserve_enabled: true }));
   await assert.rejects(holder.actions.invoke(gitActions.prepareIndex, h.stage(revision.index, "index-stopped")), CALLER_STOPPED);
+  // The same on the way, as the review looks up its folder: withdrawn, aborted or its caller stopped there, it is not created. Taking a file out of
+  // the index reads none from the folder, so for all three the first lookup from here on is the review's own.
+  await writeFile(join(h.repo, "other.txt"), "other\n"); h.git("add", "other.txt");
+  h.git("init", "-q", "--bare", join(h.root, "remote.git")); h.git("remote", "add", "origin", join(h.root, "remote.git"));
+  const push = (operationRevision: string, operation_id: string) => ({ workspace_id: h.workspaceId, operation_id, revision: operationRevision, operation: { action: "push" as const, remote: "origin", set_upstream: true } });
+  for (const name of ["unstage", "branch", "push"] as const) {
+    const caller = await h.start(`holder-${name}`, [...GIT_ACTION_GRANTS, READ]), { operation } = await h.revisions(caller.actions);
+    const ask = (id: string, control?: Parameters<typeof caller.actions.invoke>[2]): Promise<{ review_id: string }> => name === "unstage" ? caller.actions.invoke(gitActions.prepareIndex, { workspace_id: h.workspaceId, action: "unstage", files: [{ path: ["other.txt"] }], operation_id: id }, control)
+      : name === "branch" ? caller.actions.invoke(gitActions.prepareOperation, h.branch(operation, id), control) : caller.actions.invoke(gitActions.prepareRemoteOperation, push(operation, id), control);
+    let withdrawn = false, reached = 0;
+    h.duringRead(1, async () => { reached++; withdrawn = true; });
+    await assert.rejects(ask(`${name}-withdrawn`, { beforeEffect: async () => { if (withdrawn) throw new ActionError("actions.cancelled", "Call withdrawn", { text_key: "common.error.cancelled" }); } }), { code: "actions.cancelled" }, name);
+    const midway = new AbortController();
+    h.duringRead(1, async () => { reached++; midway.abort(); });
+    await assert.rejects(ask(`${name}-aborted`, { signal: midway.signal, beforeEffect: async () => {} }), { name: "AbortError" }, name);
+    assert.equal(reached, 2, `${name}: both ended on the way, not before Git started`);
+    h.duringRead(1, () => caller.runtime.stop(caller.install_id, { preserve_enabled: true }));
+    await assert.rejects(ask(`${name}-stopped`), CALLER_STOPPED, name);
+  }
   assert.deepEqual(h.reviews.list(h.projectId), []);
   assert.equal(h.git("show", ":README.md"), "fixture\n");
+  assert.equal(h.git("diff", "--cached", "--name-only"), "other.txt\n");
 });
 
 test("PG035-GIT-05 PG035-WRITER-05 a plugin's dependency check asks whether an action it calls is there and ready, not whether it may call it", { timeout: 60_000 }, async t => {

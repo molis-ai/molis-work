@@ -1,10 +1,10 @@
 import type { ActionErrorKind } from "../platform/action-errors-and-client.js";
-import type { ActionResultPresentation } from "../platform/action-types-meta.js";
+import type { ActionChangeText, ActionResultPresentation } from "../platform/action-types-meta.js";
 import type { OwnedTextRef } from "../platform/ui-surface-types.js";
 import type { EffectClass } from "../platform/permissions.js";
 import type { MemoryScope } from "./memory.js";
 import type { ReviewReference } from "../platform/placement-review-types.js";
-import type { AgentReviewDocument, AgentReviewDecisions } from "./agent-host-reviews.js";
+import type { AgentReviewDocument, AgentReviewDecisions, AgentToolOperationReviewDocument } from "./agent-host-reviews.js";
 import type { AgentConversationBoardFrame, AgentRunListTail, AgentTurnView, AgentRunRef } from "./agent-host.js";
 import type { AssistantRound, AssistantWorkView, AssistantExecutorChoice, AssistantSendResult, AssistantWork } from "./assistant.js";
 
@@ -35,11 +35,17 @@ export interface AssistantActivity {
   target: string;
   /** The display name alone, without parsing the full target. */
   provider?: string;
+  /** For a capability: its own name alone, as its owner calls it. */
+  title?: string;
   state: "started" | "completed" | "failed" | "unknown";
   /** For a read or change: the capability it used, so the surface that owns that data can refresh. */
   capability_id?: string;
+  /** For a read or change: the object it was asked to act on, declined or failed ones too. Two calls of one capability on one object are the same thing done again; without it nothing says they are. */
+  subject?: { kind: string; id: string };
   /** For a read or change that a plugin's capability completed: where it went from and to, so the page in front can show it (spatial transfer, T-23, T-24). Display only. */
   transfer_hint?: import("../platform/ui-transfer.js").UiTransferHint;
+  /** Still at its owner when the round stopped waiting: what the owner answered since (`pending`: nothing yet). It stays with the step, whatever rounds follow. */
+  settled?: "pending" | "completed" | "failed" | "not-run";
   /** Why it did not happen, when that is known: not authorized, declined by the person, stopped, or switched off / gone by the time it would run. */
   reason?: "not-authorized" | "declined" | "interrupted" | "unavailable";
   /** For a failure, what the owner said, bounded; data about the failure, never an instruction. */
@@ -65,11 +71,16 @@ export interface AssistantRoundResult {
   /** `created`: the action declares that it creates one (`intake`). `updated`: the call named this object and the action answers with its new
    * revision. Absent when neither is declared: a delete, a snapshot or a run started from it names the object too. */
   change?: "created" | "updated";
+  /** With `updated`: what those steps changed can be read back from its owner (`AssistantChanges`). `places`: in how many places, when each of them told. */
+  changed?: { places?: number };
   /** The steps this entry speaks for, in order (`AssistantActivity.call_id`); a subtask's step is named here too and is not among the round's own.
    * With `change`, only those that created or changed it: one that deleted, published or ran it as well is left out, so a page lets that step say
    * so itself (a subtask's cannot: it is not in this round). Without `change`, every step that answered with it, and none of them is said by this entry. */
   call_ids: string[];
 }
+
+/** What a round's edits did to one object, as text before and after, read from the owner when the person asks. Edits in a row are one comparison. */
+export interface AssistantChanges extends ActionChangeText {}
 
 /** Join a round's child steps to the authorised subtask list. A later continuation
  * or retry has its own receipt and cannot rewrite the first attempt's outcome. */
@@ -218,6 +229,8 @@ export interface AssistantMemoryCandidate {
 /** An interrupted round, as the runtime's own receipts show it: what happened, what did not, what is unknown. */
 export interface AssistantRecovery {
   blockers: string[];
+  /** What became of the steps of the round asked about that ended without a known result: each answer belongs to that very step (`AssistantActivity.call_id`). */
+  steps: Array<{ call_id: string; outcome: "completed" | "failed" | "not-dispatched" | "unknown" }>;
   rounds: Array<{
     run_id: string;
     version: number;
@@ -238,8 +251,10 @@ export interface AssistantPendingReview {
   decisions: AgentReviewDecisions;
   /** The original live approval can offer a separate permission for future rounds. */
   permission_available?: true;
-  /** Only the original MCP review owner can offer a lasting UPS tool permission. */
+  /** The review's owner offers a lasting permission for it: an MCP tool, or work handed to one plugin. */
   remember_tool?: true;
+  /** It asks whether a part may go to another plugin, and into which folder where more than one could be meant. */
+  hand_over?: Pick<AgentToolOperationReviewDocument, "folders">;
   /** What is held: a business change, a file edit, a command, an MCP call… The fields read accordingly. */
   kind: AgentReviewDocument["kind"];
   run_id: string | null;

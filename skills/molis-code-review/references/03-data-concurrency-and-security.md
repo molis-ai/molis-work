@@ -24,10 +24,10 @@
 
 1. **工作目录两层读写与插件单目录授权**：
    - 项目文件夹仅按稳定 `dir_id` 存 `dir:read:<dir_id>` / `dir:write:<dir_id>`（绝不用 inode）；文件写入**只看 `dir:write:<dir_id>`**（不看项目信任档位），只读目录对本人也拒写；任何 `local_write` 若带未解析到已登记目录的 `resourcePath`，即使持单次授权也绝不得放行。
-   - 插件经 OS 选择器获授的单目录读取统一记 `plugin:dir:<canonical_path>`（`action_as_grant`）。
+   - 插件经 OS 选择器获授的单目录读取统一记 `plugin:dir:<canonical_path>`（`action_as_grant`）。插件目录入口只做单次完整 UPS 判定并保留原始拒绝（不得吞掉非 `C-03` 拒绝）；动作指向 Git 工作树时，按工作树来源已登记项目文件夹解析授权并在每次使用时原地复核。
 2. **项目命令信任档位与精确命令放行**：
-   - 项目信任档位（`trust:workspace-auto` vs `cautious`）经 `UPS.setProjectTrustTier` 读写；没选过就是高效，「谨慎」存成拒绝；高效档只在宿主报告系统沙箱可用、命令不出沙箱也不点名额外访问时作答，唯一例外是包管理器自己的依赖下载（`command-rules.ts` 的 `downloadsDependencies` 按程序和分项参数认，不认 shell 字符串，不留长期放行），本人选过时求值带档位授权 id，自动答复记为 `agent.workspace-tier` 来源；没有可用沙箱时长期命令放行也不作答、也不提供「长期允许」（D-28），命令只在本人对这台电脑知情放行（`trust:commands-without-sandbox`，只经 `settings.command_tier.unsandboxed` 由本人改）后才能跑，撤回走撤权并停下还在跑的命令。核查任何新的命令自动答复都先看沙箱，任何给宿主同意的入口都只认本人。长期命令放行的键是 `exec:cmd:<摘要>`，摘要覆盖程序、全部参数、目录、环境变量名、时限、后台方式、是否出沙箱与点名的额外访问（`review-decisions.ts` 的 `commandPermission`）；同类命令的键是 `exec:cmd:files:<摘要>`，只让一个参数换成同目录下同后缀的真实文件，其余照样进摘要，不是可见前缀：核对实际键和参与匹配的输入，不能凭命令开头相同断定覆盖。权限目标由执行方从原提案得出，审批卡上的字段与说明不参与；绝不在 Coding 或助理私存命令白名单。
-   - 会让 AI 一轮连到外面的新入口，要在请本人批准之前和真正发出的地方都问 `RoundNetwork`（`prologue-network.ts`）；断网时没法保证不联网的（没有沙箱的命令、外部 MCP）直接拒绝，不能放过去再说明。用到网络服务的动作要在声明里写明（`external`、`external_send`、`account` 或该服务的权限），否则断网拦不住它。
+   - 项目信任档位（`trust:workspace-auto` vs `cautious`）与无沙箱知情放行（`trust:commands-without-sandbox`）全走 UPS（口径见 [`S-command-sandbox-consent.md`](../../../docs/system/security-invariants/S-command-sandbox-consent.md)）：核查任何命令自动答复先看系统沙箱，无沙箱时长期放行不作答、知情同意只认本人，撤回即停在跑命令；精确命令键（`exec:cmd:<摘要>`）与同类文件键（`exec:cmd:files:<摘要>`）由执行方从原提案得出（不凭前缀或审批卡展示文案判定覆盖），绝不在 Coding 或助理私存命令白名单。
+   - 会让 AI 一轮连到外面的新入口，要在请本人批准之前和真正发出的地方都问 `RoundNetwork`（`prologue-network.ts`）；断网时没法保证不联网的（没有沙箱的命令、外部 MCP）直接拒绝，不能放过去再说明。用到网络服务的动作要在声明里写明（`external`、`external_send`、`account` 或该服务的权限），否则断网拦不住它。macOS 沙箱命令的本机端口使用同样绑定 `RoundNetwork`（断网即停包括回合后留存的端口进程），且命令与文件工具均须跨本安装全部 Home 硬阻凭据目录（`C-02`）、侧栏浏览器只走管道不开监听端口。
    - 反过来也要看多拦：新增一次询问，要说得出守的是哪条边界（写到工作区外、密钥、对外发送、撤权）。沙箱已经守住的，或本人已经允许过、范围没变的，不再问第二次；子任务和主对话用同一套规则。
    - 新增一条自动作答，要有一条真实回合的测试（从模型发起到不出卡、执行完），只测匹配函数会漏掉没接上的调用点。认命令时先问「前面的选项会不会把它吃掉」：只认排在最前或列明选项之后的子命令，其余照问。
    - 开关类的限制要分两处查：请求批准之前，和批准之后真正发出的那一刻；两者之间本人可能改了主意。
@@ -35,29 +35,29 @@
    - `local:files`、`local:network` 存于 `home` 域，仅凭已存 allow 放行（绝不走 `scope_default`），撤销或关开关必须写同键显式 `deny` 防重装自开；`supersedes` 读旧库统一走 `plugin:read-predecessor:<uuid>`。
    - 插件使用一切宿主平台服务（`services.*` -> `service:<permission>`）**必须 100% 调 `UPS.holdsService`**（效应由宿主服务表唯一决定，绝不信插件自报效应；分区显式 `deny` 优先于 `home` allow；触及本机的服务绝不借 `use: "read"` 走默认放行）。
 4. **动作调用、工具与助理逐项策略开关**：
-   - 动作级授权 `action:<capabilityId>`、工具级 `tool:<toolName>`、助理对某动作的「停用」或「每次先确认」开关（`assistant-action-policies.ts` 写显式 `deny` 入 UPS）是否全部仅以 UPS 为唯一真值，确认 `assistant-store` 等业务库无平行策略列。
+   - 动作级授权 `action:<capabilityId>`、工具级 `tool:<toolName>`、助理对某动作的「停用」或「每次先确认」开关（写显式 `deny` 入 UPS，调用链见 `docs/system/CALL-CHAINS.md`）是否全部仅以 UPS 为唯一真值，确认业务库无平行策略列。
 5. **外部连入 MCP 客户端与向外调用的 MCP 服务**：
    - 连入客户端（`mcp_client:<clientId>`）：每个空间独立开关 `client:use`（关则该空间全拒 `C-09`）+ 提供方限定键 `capability.mcpAction(providerId, capabilityId)` + 首次访问个人空间的会话期内存授权 `lifespan: "conversation"`（绑定 `runtime_session_id`，重启即清）。
    - 向外调用的 MCP 服务（`mcp:<serverId>`）：`serverId` 严禁含冒号（防 `mcp-tool:<serverId>:<toolName>` 键注入碰撞），工具调用与撤权断连全走 UPS。
 6. **个人空间跨空间双向开关**：
-   - `space:cross` + `space:use:<partitionId | "all">` 必须唯一读写自 UPS（核查 `personal-cross-space-http.ts` 与所有消费端，确认旧 `assistant.overview_grants` 等私有矩阵零残留）；未勾选时仅拦插件调用方、对助理/工作流/外部 MCP 按既有权限放行（`D4`）。
+   - `space:cross` + `space:use:<partitionId | "all">` 必须唯一读写自 UPS（核查个人跨空间入口与所有消费端，确认无旧私有权限矩阵残留）；未勾选时仅拦插件调用方、对助理/工作流/外部 MCP 按既有权限放行（`D4`）。
    - **内容跨到别的空间或别人那里时，守住边界，也别多拦**（多拦和漏拦都算缺陷）：
      - 只有两种情况该拦：别人送来的数据给它自己开了权限；本人没有给出去的内容被别的空间或别人读到。
      - 不该拦：本人已经点了发布、分享或移动，就算同意，不再弹窗；同一空间里的读取和普通写入照常默认放行；本人多台设备同步、恢复自己的备份，照常带上已有的设置和授权；某一部分带不过去时说明缺了什么，其余照常完成。
 7. **四大用户自有资产修改权（取代版本锁）**：
    - `Skill`、`Character`、`judgment-rule`、`memory`、`prompt` 的新建/编辑/撤销/批量改动/导入覆盖，是否全部对**每一个目标资产 ID** 核验 `asset:edit:<kind>:<id>`？
    - 核查两张静态特例表未被私扩：`ASSET_MANAGE_PERMISSIONS` 仅限 `judgment-rule -> functions:manage`（且插件仅可新建/修改/停用，**删除仅限本人界面**）；`ASSISTANT_ON_REQUEST` 仅限本人直接开口的当前空间对 `assistant` 放行 `memory` `destructive`（`memory.erase`），插件/工作流/MCP/子任务一律硬拒。
-8. **外部 AI 会话读取范围**：
-   - `horizontal/sessions` 的来源读取范围（`sessions:scope:*`）与逐项目 AI 读取开关（`sessions:read`）是否 100% 持久化于 UPS，且关闭瞬间触发 `onRevoked` 掐断在途流式读取与 `@session` 引用。
+8. **外部 AI 会话读写与控制范围**：
+   - `sessions:scope:*`、`sessions:read` 与直接控制 `sessions:control` 必须分键持久化于 UPS；`sessions:control` 仅限本人面（`S-sessions-control-person`）、同一会话单写者、交接时不得预选「停原进程 vs 并行」（`S-sessions-person-decides`），撤权立即经 `onRevoked` 掐断在途读写与控制。
 9. **GUI 界面操控总开关与站点/应用「记住」授权**：
-   - 侧栏浏览器总开关（`operate:browser`）、桌面操控总开关（`operate:computer`）、通用界面操控（`operate:surface`），以及对具体网站（`browser:<origin>`）和桌面应用（`desktop_app:<bundleId>`）的不可逆操作「记住」批准（及文件上传点名批准），是否统一归入 UPS 体系？**重点排查 `browser/sites.json`、`computer` 本地配置或连接器配置是否形成了绕过 UPS 撤权链与「设置 › 权限与放行」总表的法外孤岛！**
-10. **跨时间工作委托与定时任务读取分组（`read_groups`）**：
-    - `createPrologueDelegations` 工作委托、`scheduled_task:<taskId>` 逐任务勾选的只读分组以及 `workflow:<workflowId>` 执行许可，是否全部落入 UPS、按各自独立 `taskId`/`workflowId` 隔离（严禁共用全局键），并在撤回时经 `onRevoked` 拦下排队中尚未执行的读取。
+   - 侧栏浏览器总开关（`operate:browser`）、桌面操控总开关（`operate:computer`）、通用界面操控（`operate:surface`），以及对具体网站（`browser:<origin>`）和桌面应用（`desktop_app:<bundleId>`）的不可逆操作「记住」批准（及文件上传点名批准），是否统一归入 UPS 体系？**重点排查任何本地配置文件或连接器配置是否形成了绕过 UPS 撤权链与「设置 › 权限与放行」总表的法外孤岛（已退役磁盘残件不得再被读取生效）！**
+10. **跨时间工作委托与后台/工作流执行许可**：
+    - `createPrologueDelegations` 工作委托、`assistant.scheduled.run` 只读约束与 `workflow:<plugin_uuid>:<id>` 无人值守许可，是否全部落入 UPS、按各自独立主体/工作流隔离（严禁共用全局键），并在撤回时经 `onRevoked` 拦下排队中尚未执行的读取。
 
 ### 2.2 七大高频破窗点（逐处代码排查清单）
 
 1. **严查可选参数 `permissions?: UnifiedPermissionService | undefined` 导致的生产空回退裸奔**：
-   - 用 `rg 'UnifiedPermissionService.*\?|permissions\?:'` 全仓定位所有把 UPS 标成可选类型的构造函数、处理器与适配器（如 `connectors/`、`delegations.ts`、`prologue-run.ts`、`permission-host.ts`、`kit-actions.ts` 等）。
+   - 用 `rg 'UnifiedPermissionService.*\?|permissions\?:'` 全仓定位所有把 UPS 标成可选类型的构造函数、处理器与适配器。
    - **松紧区分定性**：
      - **死卡 P0 漏洞**：凡在**生产可达路径**上，漏传或传入 `undefined` 时用 `if (permissions)` / `permissions?.check(...)` 悄悄跳过权限核验、跳过 `onRevoked` 撤权订阅或回退到私有内存放行副本的，一律按 **P0 权限旁路**检出！
      - **适当放行（仅记 P3 类型收紧备注）**：若生产宿主装配已 100% 必传真实 UPS 实例，可选签名仅服务于无 Home 的纯内存单测辅助函数，且未传时立即 `throw` fail-closed 或显式绑定 `memoryPermissionDatabase()`，则不构成安全漏洞，仅在确有必要时作为 P3 签名收紧备注，不夸大成 P0。
@@ -96,7 +96,7 @@
 ## 3. 数据归属、保存语义与预 1.0 零迁移（D6 / C-08 / 决定 69）
 
 - **单一写主人、统一分区编码与固定版本单向授权（`110` / `111`）**：
-  - 对重要 SQLite 表、本地文件与缓存找出全部读写者，核对 `docs/SSOT-MATRIX.md` 与 `tooling/gates/table-owners.json`（确认无跨包直写他人表、全部经 `packages/storage` 基于 `node:sqlite` 访问）。
+  - 静态 `node:sqlite` 边界与跨包表直写由 `pnpm boundary:check` + Health 2（`scripts/gates/table-owners.mjs`，见 [`tooling/gates/README.md`](../../../tooling/gates/README.md)）自动阻断；评审聚焦门禁盲区（动态拼接 SQL 表名、非 TS 文件与文件/缓存的多写者并发归属，对照 `docs/SSOT-MATRIX.md`）。
   - 平台级记录归 `home/home.db`，各分区（`projects/personal/` 与各项目）主库为 `molis-work.db`，有状态插件一律独立分库 `<partition>/libraries/<plugin_uuid>.db`（`WAL + synchronous=NORMAL`、懒打开连接池）。
   - **个人空间即普通分区（`110`）**：个人空间唯一编码为 `PERSONAL_SPACE_PROJECT_ID`（严禁残留 `"home"` 别名或归一化双轨），与项目一样分「本空间层」与「本人层（`project_id: null`，不入分区事件）」。
   - 严禁跨 SQLite 库 `ATTACH` 分布式提交；跨空间资产一律走**固定版本 `ArtifactReference = { version_uuid }`（固定不改原对象修订号，行 ID/版本号仅用于展示）+ Home 级不可变 `blobs/` + 项目侧 `AssetRef`「发布 + 引用」**（决定 72）；**跨空间读取权唯一以源空间的发布去向记录为真值，随同步到达的 `AssetRef` 绝不凭引用自身自动授予读取权**。
@@ -153,7 +153,7 @@
 - **登录与离线边界（`BLIND-10`）**：用户登录仍为必需，但**已登录后断网或令牌过期绝不锁死本机离线 SQLite 读写**。
 - **`C-01`（回环 / Origin / CSRF）**：Web 与内部动作网关严格校验回环来源、Origin 与鉴权令牌；桌面壳只认 Home 端口地址文件中已核验身份的回环端口。
 - **`C-02`（密钥隔离、密封凭据、地址绑定与先脱敏再截断）**：代码只传凭据引用，密钥绝不进日志、事件、报错、模型上下文或成果；外部 MCP 客户端凭据统一进密封密钥库（`129-3`，零 Home 明文凭据文件）；**先做 JSON 感知脱敏（统一 `SECRET_TOKEN_PATTERNS` / `HARD_SECRET_PATTERNS`）再做任何长度裁剪**，严防把密钥截成半截绕过脱敏正则；**密钥与服务地址强绑定（决定 84 ⑧）**——仅本人亲手修改服务地址放行，AI 或插件修改已绑密钥的服务地址一律硬拒；服务连接换密钥/OAuth 落盘前必核所读连接 `updated_at` 未变（`D6`）。
-- **`C-03`（路径解析、安装根目录护栏与关联仓库凭据禁读 `D5`）**：全部文件访问经 `realpath` + `O_NOFOLLOW` 校验边界，归档解压与草稿构建跳过软链并防压缩炸弹（`L5-01..L5-03`）；插件沙箱默认拒绝**整个安装数据根目录**（含同级他账号空间与根凭据），仅精确只读放行当前空间的 `plugin-packages/` 与随包代码根目录（代码根在同进程内只读共享，严禁存放数据或密钥）；关联项目目录内的真实 `.env`、私钥（含 `.pem`/`.key`/`id_*`）、`~/.ssh`、`.netrc`、`.git-credentials` 对 AI、工作流、插件与外部 MCP 一律由 UPS `check` 与沙箱以 `C-03` 拒绝，**本人亲手在界面打开照常放行（`D5`）**；剪贴板拖入敏感文件照收但标为敏感，对 AI 与插件不可读（`D12`）。
+- **`C-03`（路径解析、安装根目录护栏与关联仓库凭据禁读 `D5`）**：全部文件访问经 `realpath` + `O_NOFOLLOW` 校验边界，归档解压与草稿构建跳过软链并防压缩炸弹（`L5-01`、`L5-02`）；插件沙箱默认拒绝**整个安装数据根目录**（含同级他账号空间与根凭据），仅精确只读放行当前空间的 `plugin-packages/` 与随包代码根目录（代码根在同进程内只读共享，严禁存放数据或密钥）；关联项目目录内的真实 `.env`、私钥（含 `.pem`/`.key`/`id_*`）、`~/.ssh`、`.netrc`、`.git-credentials` 对 AI、工作流、插件与外部 MCP 一律由 UPS `check` 与沙箱以 `C-03` 拒绝，**本人亲手在界面打开照常放行（`D5`）**；剪贴板拖入敏感文件照收但标为敏感，对 AI 与插件不可读（`D12`）。
 - **`C-04`（SSRF、逐跳重查与联网插件宿主转发口，决定 94）**：区分本人直接粘贴 URL 与插件/AI 发起抓取的授权范围；HTTP 重定向（上限 5 跳 `L5-16`）**每一跳**均须重新解析 DNS 并阻断回环、局域网与云元数据地址，确保违规主机零请求发出；获授 `local:network` 的插件进程在 macOS（Seatbelt 仅放行转发口端口）与 Linux（`bwrap --unshare-net` + Unix 套接字只读挂载，且对 `local:files` 档遮蔽套接字总目录）均不得直连网络，必须经每 worker 独立凭证的宿主转发口按核验后的确切 IP 连接（防 DNS 重绑定），撤权即断隧道并等转发口确认吊销。
 - **`C-05`（CSP / `srcdoc` / SVG 清洗与全语种防注入）**：插件 UI 严格隔离在无同源特权的 `srcdoc` iframe；自定义 `ui.icon` 包内 SVG、`Spatial Transfer` 跨框快照（仅收纯文本、白名单图标名与受限尺寸光栅 `ImageBitmap`）严禁夹带脚本、外链或原始 HTML/SVG 注入；记忆防注入与 `C-07` 禁区词表等保留安全规则必须覆盖全部产品支持语种（含繁简中文、英文、日文）。
 - **`C-06`（受限子进程执行）**：桌面壳、MCP、VCS 与本地工具调用一律 `shell: false` 并净化敏感环境变量；Coding 本地工具经受控命令审查链执行。沙箱命令全盘可读可执行但硬拦凭据禁区（含云 CLI / GPG / Vault / Terraform / Git / Cargo 凭据），写入严格限定于工作区、自身临时目录与声明的包缓存，且凡与 `PATH` 重叠、包含或位于其下的目录一律禁止可写（决定 99 ⑧，详见 [SECURITY-INVARIANTS.md](../../../docs/system/SECURITY-INVARIANTS.md#process-environment-sanitizing-tiers-and-the-credential-file-boundary-c-03--c-06)）。

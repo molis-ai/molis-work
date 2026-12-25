@@ -262,7 +262,7 @@ test("a project's choice is what the review says and what the approved commit ca
   await writeFile(path.join(f.repo, "README.md"), "pushed\n");
   const read = await git.invoke(gitActions.inspect, { workspace_id: f.workspaceId, kind: "summary" });
   assert.ok(read.outcome === "summary");
-  const { review_id: both } = await git.invoke(gitActions.prepareOperation, { workspace_id: f.workspaceId, operation_id: "operation-both", revision: read.revision, operation: { action: "commit-push", paths: ["README.md"], message: "both", remote: "origin" } });
+  const { review_id: both } = await git.invoke(gitActions.prepareRemoteOperation, { workspace_id: f.workspaceId, operation_id: "operation-both", revision: read.revision, operation: { action: "commit-push", paths: ["README.md"], message: "both", remote: "origin" } });
   const card = reviews.get(both)!.document;
   assert.ok(card.kind === "file-changes");
   assert.deepEqual(card.fields!.slice(-2).map(field => field.value ?? (field.value_text && "key" in field.value_text ? field.value_text.key : null)), ["Molis Bot <bot@example.test>", "workbench.review.signed-ssh"]);

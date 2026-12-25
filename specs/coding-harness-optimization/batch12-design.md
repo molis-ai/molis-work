@@ -169,6 +169,8 @@ export interface OnboardingCodeRootTake {
   code_root: { workspace_id: string };
   /** The materials this round brought, by exact reference (fixed 成果 versions), at most 30. */
   materials: ReadonlyArray<{ ref: MaterialRef; title: string }>;
+  /** The first thing to do there, in the words the person agreed to; empty when there is none. Put in the box they write in, never sent. */
+  first_task: string;
 }
 export interface OnboardingTakeResult {
   /** Where the person goes on: the plugin's own item to open, or null for the plugin's page as it opens. */
@@ -183,14 +185,14 @@ export interface OnboardingTakeResult {
 
 - 新函数 `onboardingTakers(kind)`（与 `artifactProducerSources()` 同法）：本构建带的插件登记（`PLATFORM_PLUGIN_REGISTRATIONS`，已装的读已装 Manifest）加上 Home 里装上且在生效的插件；挑出声明了这个 kind 的，返回 `{ plugin_id, project_plugin_id, name, name_text?, take }`。个人注册（`personal`）与常开以外的规则不变：只列能加进项目的插件；个人注册也是项目插件（Pages、Todo 就是），声明了同一 kind 也可列。
 - 复查页：journey 读回时多一个 `takers: [{ plugin_id, name }]`（只在有代码根时给）。页面每个承接者一行勾选「把 {folder} 交给 {plugin}」，插件名取 Manifest 的显示名；默认不勾（ONB-44 不变）。一个也没有就不出这一行。（2026-12-23 起：谁能接手由引导配置的 `folder_takers` 给，journey 不再带 `takers`；放代码的文件夹在方案里用系统窗口选，见[第 118 批](../post-anticorruption-roadmap/reference/batches/118.md#batch-118-3-progress)。）
-- 采用：请求带 `take: "<plugin_id>"`（替换现在的 `coding_root: true`）。宿主只认 `onboardingTakers("code_root")` 里有的 `plugin_id`，代码根仍只从这一轮本人选的文件夹算（`codingRoot`，改名 `codeRoot`），不从请求读路径。顺序：建项目 → 加 Pages → 加这个插件（`project_plugin_id`）→ 把文件夹设为输出（本人的选择，归 Projects，由宿主写，不交给插件）→ 导入材料（现有 Pages／成果库步骤）→ 以本人身份调插件的承接动作，`request_id = onboarding:<journey>:take`，`materials` 是这一轮导入的成果版本（`journey.artifact_references`），超过 30 份只给前 30 份。
+- 采用：请求带 `take: "<plugin_id>"`（替换现在的 `coding_root: true`）和 `first_task`（2026-12-24 起，本人同意的第一件事，没有时为空），两样一起记进 `journey.adoption.take`，重试时照样交。宿主只认 `onboardingTakers("code_root")` 里有的 `plugin_id`，代码根仍只从这一轮本人选的文件夹算（`codingRoot`，改名 `codeRoot`），不从请求读路径。顺序：建项目 → 加 Pages → 加这个插件（`project_plugin_id`）→ 把文件夹设为输出（本人的选择，归 Projects，由宿主写，不交给插件）→ 导入材料（现有 Pages／成果库步骤）→ 以本人身份调插件的承接动作，`request_id = onboarding:<journey>:take`，`materials` 是这一轮导入的成果版本（`journey.artifact_references`），超过 30 份只给前 30 份。
 - 记录：`journey.adoption.take = { plugin_id, project_plugin_id, code_root }`；承接返回后 `journey.take_result = { open }`。重试时已有结果就不再调；调用失败时 journey 记失败、已建的项目与材料保留，重试从承接这一步接着做（同现有 Pages 步骤）。
 - 落点：完成后页面去 `/projects/<id>/?openPlugin=<project_plugin_id>`，有 `open` 时加 `&openItem=<item_id>&openTitle=<title>`；宿主和页面里没有 `coding` 字样。
 
 ### 7.4 Coding 怎么承接（`plugins/native/coding`）
 
 - Manifest：`onboarding: { takes: [{ kind: "code_root", capability_id: "coding.onboarding.take", version: 1 }] }`，动作在 Manifest 的 `actions` 里声明一次、在 `routes.ts` 里绑定。
-- 处理器：读 `projects.directories.get@1`，确认 `code_root.workspace_id` 是现在的输出（不是就拒 `coding.onboarding_root_mismatch`，conflict）；建一个会话（标题「从上手开始」），把 `materials` 存为这个会话下一轮的材料（`materials:<session>`，与委派建会话同法）；同一 `request_id` 重试返回同一会话（存 `onboarding:<request_id>` → session_id）。返回 `{ open: { item_id: session_id, title } }`。
+- 处理器：读 `projects.directories.get@1`，确认 `code_root.workspace_id` 是现在的输出（不是就拒 `coding.onboarding_root_mismatch`，conflict）；建一个会话（标题「从上手开始」），把 `materials` 存为这个会话下一轮的材料（`materials:<session>`，与委派建会话同法）；`first_task` 放进这个会话的输入框，等人按回车，本人在那里写过或清空过就不再放（2026-12-24）；同一 `request_id` 重试返回同一会话（存 `onboarding:<request_id>` → session_id）。返回 `{ open: { item_id: session_id, title } }`。
 - 不碰输出目录与信任：输出由宿主设，信任仍按 §3（本人选的输出即信任）。
 
 ### 7.5 对别人的影响与不做的
@@ -212,7 +214,7 @@ export interface OnboardingTakeResult {
 ### 7.7 合审条件（合同台 2026-11-13「有条件通过」，头 `93ca673772`）
 
 - **C1 权限来自声明**：上手服务调承接动作用 `bindLocalWebAction(host, ref, definition)`（`local-web-actions.ts`），只带被点名动作自己声明的权限、只能调这一个动作，与 `plugin-demo-seed.ts` 同法；`web-onboarding.ts` 的固定权限名单不加任何承接者的权限。
-- **C2 形状由 SDK 的 Manifest 检查管**：点名的动作必须是 `scope: project` 的 `command`、受众正好 `["user"]`，输入是只含 `request_id`、`code_root`、`materials` 的封闭对象，输出与 `OnboardingTakeResult` 相同；不满足就 `plugin.declaration_invalid`（与 SDK 其他声明检查同一个码）。BCD-15 覆盖这些拒绝并钉住这个码。
+- **C2 形状由 SDK 的 Manifest 检查管**：点名的动作必须是 `scope: project` 的 `command`、受众正好 `["user"]`，输入是只含 `request_id`、`code_root`、`materials`、`first_task` 的封闭对象，输出与 `OnboardingTakeResult` 相同；不满足就 `plugin.declaration_invalid`（与 SDK 其他声明检查同一个码）。BCD-15 覆盖这些拒绝并钉住这个码。
 - **C3 改掉的名字**：宿主 `codingRoot`→`codeRoot`、`CODING_PLUGIN` 删、`input.coding_root`→`input.take`、错误句改通用；存档 `adoption.coding_root`→`adoption.take`（只在本分支，不兼容）；页面 `codingPicked`／`codingFolder`／`codingChoice`／`cx-coding-root`／`data-coding-root` 改成 `take*`／`code-root`；语言键 `hand-folder-to-coding(-hint)` 换成通用句 `hand-folder-to(-hint)`，提示句不再描述某个插件；contracts `codeRootFile` 注释不点名 Coding。BCD-16 扫 `apps/local-host/src/*onboarding*`、`apps/workbench/src/scripts/context-onboarding*.ts` 与 `workbench.context-onboarding.*` 的键和文字，不分大小写不含 `coding`。
 - **采纳的非阻塞意见**：承接者多于一个时是单选组（N1，请求只带一个 `take`）；超过 30 份材料时如实说交了几份（N2）；Coding 先写 `onboarding:<request_id>` 再建会话、会话 id 由 `request_id` 推出，重试不会多建（N3）；落点 `openItem` 打不开时退回插件页（N5）。
 

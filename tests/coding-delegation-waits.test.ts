@@ -3,9 +3,9 @@ import { requestData } from "./coding-request-data.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AgentCollaborationWait } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { openWait, type AgentCollaborationWait } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { delegationStateOf, delegationViewOf, isDelegation, letterBody } from "../plugins/native/coding/dist/delegation-view.js";
-import { holdReason, openWait, waitViewOf, wakeBodyOf, waitingFor, type CodingWaitView } from "../plugins/native/coding/dist/waits.js";
+import { holdReason, waitViewOf, wakeBodyOf, waitingFor, type CodingWaitView } from "../plugins/native/coding/dist/waits.js";
 import { chinesePagePacks, withPagePacks } from "./fixtures/page-text-packs.js";
 
 const letter = (overrides: Partial<AgentSessionMessage>): AgentSessionMessage => ({

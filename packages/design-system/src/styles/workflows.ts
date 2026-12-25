@@ -168,6 +168,13 @@ export const TASK_BOARD_STYLES = `
   .mw-task-line__more { flex: none; display: grid; place-items: center; margin-inline-start: auto; padding-inline-start: 10px; opacity: 0; transition: opacity var(--dur-hover) var(--ease-quint); svg { width: 14px; height: 14px; } }
   .mw-task-line__more + .mw-task-line__note { margin-inline-start: 0; padding-inline-start: 0; }
   .mw-task-line:is(:hover, :focus-visible, [aria-expanded="true"]) > .mw-task-line__more { opacity: 1; }
+  .mw-task-source {
+    display: block; max-width: calc(100% - var(--depth, 0) * 24px - 24px); min-height: 24px; margin: 0 0 4px calc(var(--depth, 0) * 24px + 24px); padding: 2px 6px; border: 0; border-radius: var(--r-tag);
+    background: none; color: var(--muted); font: inherit; font-size: 12px; line-height: 20px; text-align: start; overflow-wrap: anywhere; cursor: pointer;
+    > span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+    &:hover { color: var(--ink); background: var(--wash); }
+    &:focus-visible { outline: var(--focus-stroke); }
+  }
   .mw-step-change {
     display: grid; gap: 6px; min-width: 0; margin: 2px 0 10px calc(var(--depth, 0) * 24px + 24px); font-size: 13px;
     > label { display: grid; grid-template-columns: minmax(64px, auto) minmax(0, 1fr); align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
@@ -175,7 +182,7 @@ export const TASK_BOARD_STYLES = `
   }
   .mw-step-change__words {
     display: flex; align-items: flex-end; gap: 6px; min-width: 0; margin: 0;
-    > textarea { flex: 1 1 auto; min-width: 0; min-height: 30px; max-height: 40vh; padding-block: 4px; resize: none; field-sizing: content; font-size: 13px; line-height: 20px; }
+    > textarea { flex: 1 1 auto; min-width: 0; min-height: 30px; padding-block: 4px; font-size: 13px; line-height: 20px; }
     > .mw-btn { flex: none; }
   }
   .mw-step-change__note { width: 100%; min-width: 0; height: 30px; font-size: 13px; }

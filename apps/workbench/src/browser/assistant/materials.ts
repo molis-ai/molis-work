@@ -315,6 +315,11 @@ export function createMaterials(options: Options) {
     const kind = tab.dataset.plugin && Object.hasOwn(declaredKinds, tab.dataset.plugin) && declaredKinds[tab.dataset.plugin], title = tab.getAttribute("title") || "";
     return { plugin_id: tab.dataset.tabOwner!, surface: tab.dataset.plugin, surface_title: title, ...(kind ? { object: { kind, id: tab.dataset.itemId!, title } } : {}) };
   };
+  /** The page says what it has open; a tab opened for one thing is that thing's, also while its page has nothing to say yet. */
+  const standsOpen = (id: string): boolean => {
+    const ctx = pageCtx();
+    return id === (ctx?.open_id ?? ctx?.object?.id) || document.querySelector<HTMLElement>(".tab-item[aria-current='page'][data-item-id]")?.dataset.itemId === id;
+  };
   const { objectKey, belongsToWork, holds, relatedWorks, pickable, forgetRelated } = createWorkObjects({ api, signal: session.signal, joined: tray.joined, open: () => Boolean(panel && !panel.hidden),
     current: () => (session.view && session.view.work.work_id === session.curId ? session.view : null), repaint: () => paintMats() });
   const executorSession = (id: string) => { const offer = id === "assistant" ? null : choices.executorOffer(id), ctx = pageCtx(); return choices.selectedPartition() === session.project?.id && offer && ctx && ctx.object && ctx.object.kind === offer.session_kind ? ctx.object.id : null; };
@@ -414,5 +419,5 @@ export function createMaterials(options: Options) {
     paintMats();
   };
   const changeMaterialProject = () => { tray.materialRevision++; tray.sel = null; lastSurface = null; tray.background = null; contextStrip?.resetPage(); forgetRelated(); loadKinds(); };
-  return { hasPicks: trayBinder.hasPicks, pickable, executorSession, surroundings, sideContext, usagePane, pageCtx, paintMats, takeMaterials, pageContext, includedSelection, sendMaterials, pageObject, pageToAdd, visible: isNodeVisible, forgetRelated, belongsToWork, changeMaterialProject, bindDraft: trayBinder.bindDraft };
+  return { hasPicks: trayBinder.hasPicks, pickable, executorSession, surroundings, sideContext, usagePane, pageCtx, standsOpen, paintMats, takeMaterials, pageContext, includedSelection, sendMaterials, pageObject, pageToAdd, visible: isNodeVisible, forgetRelated, belongsToWork, changeMaterialProject, bindDraft: trayBinder.bindDraft };
 }

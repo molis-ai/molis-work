@@ -204,6 +204,8 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
       .filter(material => material.text.includes(phrase)) : [];
     let dueDate = isTodoDate(due.date) ? due.date : null;
     let dueTime = isTodoTime(due.time) ? due.time : null;
+    // A date the material states and the model did give, in a form no day can be read from: the person is told, whatever becomes of the rest.
+    let unread = false;
     let suggested = isTodoDate(value.suggested_date) ? value.suggested_date : null;
     if (phrase && sources.length) {
       // The model's reading of the phrase decides the date, counted against the material it came from; the model's own arithmetic does not.
@@ -227,6 +229,9 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
         dueDate = null;
         dueTime = null;
         uncertain.push(todoNote("todo.organize.day-estimated", { phrase, date: suggested }));
+      } else if (due.when || cleanText(due.date)) {
+        unread = true;
+        uncertain.push(todoNote("todo.organize.day-unread", { phrase }));
       }
     }
     if (dueDate && !sources.length) {
@@ -240,13 +245,12 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
     const ownerStated = owner?.stated === true;
     // The model only marks the owner as unstated; the note is said here, once, in place of the model writing its own.
     if (!ownerStated) uncertain.push(todoNote("todo.organize.owner-unstated"));
-    const asked = value.waiting?.who !== undefined || value.waiting?.what !== undefined ? value.waiting : null;
-    const waiting = kind === "waiting" ? { who: asked ? cleanText(asked.who) : ownerWho, what: asked ? cleanText(asked.what) : title,
+    const waiting = kind === "waiting" ? { who: value.waiting?.who === undefined ? ownerWho : cleanText(value.waiting.who), what: cleanText(value.waiting?.what) || title,
       ...askedIn(evidence, materials, value.waiting?.address?.trim() ?? "", today) } : null;
     let existingLink: TodoCandidateDraft["existing"] = null;
     const match = value.existing;
     const item = match?.id === undefined ? undefined : existing.get(match.id);
-    if (match?.relation && item) {
+    if (match && item) {
       const changes: Record<string, string | null> = {};
       const protectedFields: { field: (typeof CHANGE_FIELDS)[number]; value: string | null }[] = [];
       for (const field of CHANGE_FIELDS) {
@@ -255,15 +259,18 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
         if (dueField ? !dueDate : !match.changes || !(field in match.changes)) continue;
         const next = dueField ? field === "due_date" ? dueDate : dueTime : match.changes?.[field];
         const valid = next === null || (field.endsWith("date") ? isTodoDate(next) : field === "due_time" ? isTodoTime(next) : typeof next === "string" && next.trim().length > 0);
+        if (!valid && field === "planned_date") { unread = true; uncertain.push(todoNote("todo.organize.day-unread", { phrase: cleanText(next) })); }
         if (!valid || JSON.stringify(item[field]) === JSON.stringify(next)) continue;
         if ((item.edited_fields as readonly string[]).includes(field)) protectedFields.push({ field, value: next as string | null });
         else changes[field] = next as string | null;
       }
       const closed = item.status === "done" || item.status === "cancelled";
-      let relation: NonNullable<TodoCandidateDraft["existing"]>["relation"] = match.relation;
+      let relation: NonNullable<TodoCandidateDraft["existing"]>["relation"] = match.relation ?? "same";
       if (relation === "update" && !Object.keys(changes).length) relation = protectedFields.length ? "conflict" : "same";
       if (relation === "same" && Object.keys(changes).length) relation = "update";
       if (relation === "same" && protectedFields.length) relation = "conflict";
+      // Something about it did change, only which day is not known: it is not the same thing again, which is passed over.
+      if (relation === "same" && unread) relation = "update";
       if (closed && relation !== "maybe_done") relation = Object.keys(changes).length ? "reopen" : "same";
       existingLink = { item_id: item.id, title: item.title, relation, changes, protected: protectedFields, reason: cleanText(match.reason) };
     }

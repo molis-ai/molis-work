@@ -206,7 +206,7 @@ export const jellyActions = {
   createSeries: define<{ series: JellySeries }>()("series.create", "新建重复日程", "Create a series that repeats by day, week, month, quarter or year from start_date on. Omit time_zone to follow the clock of the computer that shows it. The start and end dates give the length of each occurrence. A start_time alone makes it an hour long.", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ series: seriesInput }), object({ series: seriesSchema }), { ...changed("series"), invalidates: calendarTopics }),
   updateSeries: define<{ series: JellySeries; ended: JellySeries | null }>()("series.update", "修改重复日程",
-    "Use original_date and scope to change one occurrence, this and following occurrences, or the whole series. A new rule or time zone applies to following occurrences or all, never to one. When split, series is the new series and ended is the original through the preceding day. Mark completion only with onlyThis.", "local_write", JELLY_ITEM_SUBJECT_KIND,
+    "Use original_date and scope to change one occurrence, this and following occurrences, or the whole series. A new rule or time zone applies to following occurrences or all, never to one. Give start_time and end_time together. When split, series is the new series and ended is the original through the preceding day. Mark completion only with onlyThis.", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ id, original_date: date, scope, patch: seriesPatch }), object({ series: seriesSchema, ended: nullable(seriesSchema) }), { ...changed("series"), invalidates: [] }),
   deleteSeries: define<{ series: JellySeries | null; restore: JellyRestoreReceipt }>()("series.delete", "删除重复日程",
     "Delete one occurrence, this and following occurrences, or the entire series. Returns the remaining series or null if none remains. Keep the restore receipt for jelly.restore.", "local_write", JELLY_ITEM_SUBJECT_KIND,
@@ -239,9 +239,15 @@ const shiftEnd = (before: { start_date: string; end_date: string }, patch: { sta
   patch.start_date === undefined || patch.end_date !== undefined ? {} : { end_date: jellyAddDays(before.end_date, jellyDaysBetween(before.start_date, patch.start_date)) };
 /** How long an entry is that says only when it begins, as in the page's own form. */
 const HOUR = 60;
+/** An hour from 23:30 ends the next day, unless the last day is given too. */
+const entryEnd = ({ start_date, end_date, start_time, end_time }: { start_date: string; end_date?: string; start_time?: number | null; end_time?: number | null }) => {
+  const end = end_time ?? (start_time == null ? null : start_time + HOUR);
+  if (end === null || end < 1440) return { end_date: end_date ?? start_date, end_time: end };
+  return end_date === undefined ? { end_date: jellyAddDays(start_date, 1), end_time: end - 1440 } : { end_date, end_time: 1439 };
+};
 const newEntryBase = (input: { id?: string; title: string; kind?: "task" | "event"; category_id?: string; notes?: string; start_date: string; end_date?: string; start_time?: number | null; end_time?: number | null; reminder_minutes?: number | null; time_zone?: string | null }, now: string) => ({
   id: input.id ?? randomUUID(), title: input.title.trim(), kind: input.kind ?? "task", category_id: input.category_id ?? JELLY_UNCATEGORIZED_ID, notes: input.notes ?? "",
-  start_date: input.start_date, end_date: input.end_date ?? input.start_date, start_time: input.start_time ?? null, end_time: input.end_time ?? (input.start_time == null ? null : Math.min(input.start_time + HOUR, 1439)), reminder_minutes: input.reminder_minutes ?? null,
+  start_date: input.start_date, start_time: input.start_time ?? null, ...entryEnd(input), reminder_minutes: input.reminder_minutes ?? null,
   time_zone: input.time_zone === undefined ? homeZone() : input.time_zone, revision: 1, created_at: now, updated_at: now,
 });
 type WriteRunner = <T>(run: (store: JellyStore, now: string) => T) => Promise<T>;

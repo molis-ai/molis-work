@@ -32,13 +32,21 @@ const whole = (value: unknown): number | null => {
   return typeof number === "number" && Number.isSafeInteger(number) ? number : null;
 };
 const int = (value: unknown, min: number, max: number): number | null => { const number = whole(value); return number !== null && number >= min && number <= max ? number : null; };
+/** `HH:MM`, also given as `8:30` or with seconds. Null when no time is given, undefined when what is given names none. */
+const clock = (value: unknown): string | null | undefined => {
+  if (value === null || value === undefined || (typeof value === "string" && !value.trim())) return null;
+  const given = typeof value === "string" ? /^(\d{1,2}):(\d{2})(?::\d{2})?$/u.exec(value.trim()) : null, time = given && `${given[1]!.padStart(2, "0")}:${given[2]}`;
+  return isTodoTime(time) ? time : undefined;
+};
 const note = (value: unknown): string | null => typeof value === "string" && value.trim() ? [...value.trim()].slice(0, 200).join("") : null;
 
-/** The model's expression checked for shape; anything else is no expression. */
+/** The model's expression checked for shape; anything else is no expression. Nor is one whose time cannot be read: the day alone would pass for all of it. */
 export function todoDateExpression(value: unknown): TodoDateExpression | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as Record<string, unknown>;
-  const extra = { time: isTodoTime(raw.time) ? raw.time : null, ambiguity: note(raw.ambiguity) };
+  const time = clock(raw.time);
+  if (time === undefined) return null;
+  const extra = { time, ambiguity: note(raw.ambiguity) };
   const offset = whole(raw.offset);
   const weekday = int(raw.weekday, 1, 7), day = int(raw.day, 1, 31), month = int(raw.month, 1, 12);
   switch (raw.kind) {
@@ -216,19 +224,22 @@ export const todoDateActions = {
   }),
 };
 
-export function readQuickDates(reply: TodoDatesReply, line: string, now: Date): TodoQuickRead {
+/** `raw`: the reply as it came, shown when a date the line does have was given in a form nothing can be read from. */
+export function readQuickDates(reply: TodoDatesReply, line: string, now: Date, raw?: string): TodoQuickRead {
   const parts: TodoQuickPart[] = [];
+  let unread = false;
   for (const value of reply.dates) {
     const phrase = value.phrase.trim();
     if (!phrase || !line.includes(phrase)) continue;
     const expression = todoDateExpression({ ...value.when, ambiguity: value.ambiguity });
     const field: TodoQuickPart["field"] = value.remind === true ? "remind_at" : value.by === true ? "due_date" : "planned_date";
+    if (!expression) unread = true;
     if (!expression || (expression.kind === "time" && field !== "remind_at") || parts.some(other => other.field === field)) continue;
     const reading = resolveTodoDate(expression, now);
     if (!reading) continue;
     parts.push({ field, phrase, date: reading.date, time: field === "remind_at" ? reading.time ?? MORNING : reading.time, note: expression.ambiguity });
   }
-  return { parts };
+  return { parts, ...(unread && raw !== undefined ? { raw_reply: raw } : {}) };
 }
 
 export function createTodoDateHandlers(ports: { complete?: TodoModelCall; modelAvailability(): ActionAvailability; now?(): Date }): ActionHandlerBinding[] {
@@ -239,6 +250,6 @@ export function createTodoDateHandlers(ports: { complete?: TodoModelCall; modelA
     const reply = await ports.complete(prompt, { signal: caller.signal, output: { schema: TODO_DATES_REPLY_SCHEMA, name: "todo_dates" } });
     await caller.beforeEffect();
     if (reply.json_invalid || reply.truncated) return { parts: [], raw_reply: reply.text, ...replyFlags(reply) };
-    return readQuickDates(reply.value as TodoDatesReply, input.text, now);
+    return readQuickDates(reply.value as TodoDatesReply, input.text, now, reply.text);
   }, { availability: caller => actionAvailabilityForCaller(caller, ports.modelAvailability()) })];
 }

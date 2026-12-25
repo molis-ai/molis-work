@@ -54,7 +54,7 @@ function openPage(t: { after(run: () => void): void }, options: { front?: string
     ...(options.system ? { molisWorkSystemNotices: { state: async () => "on", pressed: async () => null, onPressed: async () => () => {}, ...options.system } } : {}),
     molisWorkRequest: async (_path: string, { body }: { body: Record<string, unknown> }) => { if (body) sent.push(structuredClone(body)); return options.answer?.(body) ?? {}; },
   });
-  const page = createNotifications({ host: { openItem: (...to: unknown[]) => { opened.push(to); } }, session, display, panel, openWork() {}, openDiscussion() {}, openObject: () => place.object, openOnItsPage() {}, changed() {}, putAway: () => undefined });
+  const page = createNotifications({ host: { openItem: (...to: unknown[]) => { opened.push(to); } }, session, display, panel, openWork() {}, openDiscussion() {}, standsOpen: (id: string) => id === place.object, openOnItsPage() {}, changed() {}, putAway: () => undefined });
   t.after(() => lifetime.abort());
   const read = (items: PersonNotification[] | null, started = performance.now()) => document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: { started, notifications: items && { items, put_off: [] } } }));
   return { page, read, you, count, tile, plugins, discussion, settings, card, key, display, panel, session, sent, opened, place, document, lifetime, settingsPathOf,

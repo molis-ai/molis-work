@@ -15,6 +15,8 @@ export function declaredChannel(manifest: Pick<PluginManifest, "notifications" |
   return channel;
 }
 
+/** What a plugin says itself is kept apart by its key from what the Host says for it. */
+const OWN_KEY = "own:";
 const invalid = (field: string) => new ActionError("actions.input_invalid", `Invalid notification field: ${field}`, { text_key: "common.error.invalid" });
 const filled = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
 
@@ -59,7 +61,7 @@ export function pluginNotificationsFor(manifest: PluginManifest, context: Plugin
   };
   // Each call waits for its own caller's check, so a later one may write first. What counts is the order they were asked in: taking down
   // reaches what was asked to be told before it, though not written yet, and nothing that was asked after it.
-  const telling = new Set<{ readonly about: string | undefined; over?: true }>(), taking = new Set<{ readonly about: string; readonly keep: string[] }>();
+  const telling = new Set<{ readonly about: string | undefined; readonly key: string; over?: true }>(), taking = new Set<{ readonly about: string; readonly keep: string[] }>();
   /** Writes once the call's effect is allowed; everything is asked again after the wait. */
   const write = async <T>(tells: boolean, run: () => T): Promise<T> => {
     const scope = currentPluginInvocation();
@@ -74,11 +76,11 @@ export function pluginNotificationsFor(manifest: PluginManifest, context: Plugin
       if (!filled(input.key)) throw invalid("key");
       const channel = declaredChannel(manifest, input.channel_id);
       const content = { text: words(input.title, "title"), ...(input.body === undefined ? {} : { detail: words(input.body, "body") }), ...target(input.open) };
-      const one: { readonly about: string | undefined; over?: true } = { about: input.open?.id }, earlier = [...taking].filter(({ about }) => about === one.about);
+      const one: { readonly about: string | undefined; readonly key: string; over?: true } = { about: input.open?.id, key: input.key }, earlier = [...taking].filter(({ about }) => about === one.about);
       telling.add(one);
       try {
         const { notification_id, outcome } = await write(true, () => withPersonNotices(home, true, notices => {
-          const receipt = notices.say({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, partition_id: projectId }, channel, content, `own:${input.key}`);
+          const receipt = notices.say({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, partition_id: projectId }, channel, content, OWN_KEY + input.key);
           if (one.over) notices.all.close({ notification_id: receipt.notification_id }, "over");
           // The same said again is not news: it goes with what was said before.
           if (receipt.outcome !== "same") for (const { keep } of earlier) keep.push(receipt.notification_id);
@@ -87,13 +89,14 @@ export function pluginNotificationsFor(manifest: PluginManifest, context: Plugin
         return Object.freeze({ notification_id, outcome });
       } finally { telling.delete(one); }
     },
-    async settle({ id }) {
+    async settle({ id, key_prefix = "" }) {
       if (!filled(id)) throw invalid("id");
-      const one = { about: id, keep: [] as string[] }, earlier = [...telling].filter(({ about }) => about === id);
+      if (typeof key_prefix !== "string") throw invalid("key_prefix");
+      const one = { about: id, keep: [] as string[] }, earlier = [...telling].filter(({ about, key }) => about === id && key.startsWith(key_prefix));
       taking.add(one);
       try {
         await write(false, () => {
-          withPersonNotices(home, false, notices => notices.all.close({ owner_id: manifest.plugin_uuid, partition_id: projectId, object_id: id, keep: one.keep }, "over"));
+          withPersonNotices(home, false, notices => notices.all.close({ owner_id: manifest.plugin_uuid, partition_id: projectId, object_id: id, key_prefix: OWN_KEY + key_prefix, keep: one.keep }, "over"));
           for (const told of earlier) told.over = true;
         });
       } finally { taking.delete(one); }

@@ -15,8 +15,8 @@ interface AttentionDetail { readonly started?: number; readonly notifications?: 
 export interface NotificationsOptions {
   readonly host: Host; readonly session: Session; readonly display: Display; readonly panel: HTMLElement | null;
   readonly openWork: (work: string) => void; readonly openDiscussion: (thread: string) => void;
-  /** The object the page in front has open, by its id. */
-  readonly openObject: () => string | undefined;
+  /** Whether the page in front has this open, by the id it is opened with. */
+  readonly standsOpen: (id: string) => boolean;
   readonly openOnItsPage: (open: NonNullable<AssistantWorkObject["open"]>, title: string, project: string) => void;
   /** What the conversations' own list marks may have changed. */
   readonly changed: () => void;
@@ -59,7 +59,7 @@ export function settingsPathOf(path: string | undefined, projectId: string | und
  * The page's one hold on the person's notifications: the number, the dots, the marks of the conversations, what counts as seen where it
  * happened, and where each one goes. The list and the banner are their own program, fetched when they are first needed.
  */
-export function createNotifications({ host, session, display, panel, openWork, openDiscussion, openObject, openOnItsPage, changed, putAway }: NotificationsOptions) {
+export function createNotifications({ host, session, display, panel, openWork, openDiscussion, standsOpen, openOnItsPage, changed, putAway }: NotificationsOptions) {
   const { signal } = session, system = globalThis.molisWorkSystemNotices, you = document.querySelector<HTMLElement>("[data-bar-you]");
   let read: PersonNotifications = { items: [], put_off: [] }, taken: unknown, detail: AttentionDetail = {}, lost = false, changedAt = -1;
   let seeing = false, tried = "", failures = 0, retryAt = 0;
@@ -84,7 +84,7 @@ export function createNotifications({ host, session, display, panel, openWork, o
     if (!at || (at.project_id ?? PERSONAL_SPACE_PROJECT_ID) !== here()) return false;
     if (at.surface === "discussion") return discussionShown() && globalThis.molisWorkDiscussion?.target().threadId === (at.id ?? "");
     // One about an object is before the person while they have that object open. A list it stands in says nothing of its time having come.
-    if (at.id !== undefined && level !== "silent" && at.id !== openObject()) return false;
+    if (at.id !== undefined && level !== "silent" && !standsOpen(at.id)) return false;
     const front = document.querySelector<HTMLElement>(".plugin-rail-items [aria-current][data-plugin-id]")?.dataset;
     return front !== undefined && (front.workSurfaceOpen === at.surface || front.pluginId === at.surface);
   };

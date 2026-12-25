@@ -27,8 +27,9 @@ What the first run showed, and the one change it led to: the prompt asked the mo
 
 | | Found | Added wrongly | Precision | Texts with no readable answer |
 | --- | --- | --- | --- | --- |
-| `deepseek-flash` | 96 of 102 (94%) | 6 | 94% | 0 |
+| `deepseek-flash` | 96 of 102 (94%) | 6 | 94% | 1 |
 | `MiniMax-M3` before | 43 of 102 (42%) | 11 | 80% | 28 |
 | `MiniMax-M3` after | 68 of 102 (67%) | 12 | 85% | 11 |
+| `MiniMax-M3` after, a date that cannot be read being told | 71 of 102 (70%) | 15 | 83% | 12 |
 
 What is left is the model's own judgement and is not patched: it takes other people's work as something the person waits for (6 of the 8 added wrongly), leaves out a stated date it finds has already passed or could be read two ways (8), and passes over requests addressed to everyone or sent by a system (3 of the 6 missed; 2 more were one failed call).

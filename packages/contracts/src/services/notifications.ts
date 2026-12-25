@@ -96,7 +96,7 @@ export type NotificationReceipt = PluginNotificationReceipt;
 export type NotificationTarget =
   | { readonly notification_id: string }
   | { readonly work_id: string; readonly channels?: readonly string[] }
-  | { readonly owner_id: string; readonly partition_id?: string | null; readonly object_id: string; /** The ids of those that still stand. */ readonly keep?: readonly string[] }
+  | { readonly owner_id: string; readonly partition_id?: string | null; readonly object_id: string; readonly key_prefix?: string; /** The ids of those that still stand. */ readonly keep?: readonly string[] }
   | { readonly owner_id: string; readonly partition_id?: string | null; readonly channel_id?: string; readonly key_prefix: string; readonly keep_prefix?: string };
 
 /** A notification as the person's own page shows it. `off` is shown nowhere, `silent` only marks the place it opens. */

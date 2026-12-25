@@ -217,6 +217,17 @@ for (const cut of ["pause", "cancel", "disable", "replace"] as const) test(`125-
   assert.deepEqual([calls, told().length], [1, 1], "never replayed on its own, and told once");
 });
 
+test("125-5 deciding about an unknown run takes down that notice only: what an earlier time came to is still there to read", async t => {
+  const bench = await scheduleBench(t), { scheduleId } = await bench.schedule({ repeat: daily("23:00"), notify_done: true }), due_at = "2026-12-15T15:00:00.000Z";
+  bench.world.operation = async () => "周一的结果";
+  await bench.at("2026-12-14T15:00:00.000Z");
+  bench.world.operation = async () => { throw new ActionError("actions.outcome_unknown", "Lost the answer", { text_key: "" }); };
+  await bench.at(due_at);
+  assert.deepEqual(bench.told.map(sent => sent.channel_id), ["done", "failed"]);
+  await bench.call(scheduleActions.recover, { operation_id: scheduleId, decision: "skip", due_at });
+  assert.deepEqual(bench.told.map(sent => [sent.channel_id, sent.body]), [["done", "周一的结果"]]);
+});
+
 test("125-4b a retry the person chose is not lost: refused while its plugin is off, unknown again if it goes before its turn or is paused", async t => {
   const bench = await scheduleBench(t), { scheduleId } = await bench.schedule({ at: "2026-12-14T23:00:00+08:00" }), due_at = "2026-12-14T15:00:00.000Z";
   const recover = (decision: string) => bench.call(scheduleActions.recover, { operation_id: scheduleId, decision, due_at }), state = async () => { const item = await bench.item(scheduleId); return [item.state, item.runs[0]!.state]; };

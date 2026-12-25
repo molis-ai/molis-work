@@ -45,8 +45,9 @@ function operationEnded(operation: ScheduleOperation, dueAt: string, end: { stat
     ? { ...common, channel_id: "done", title: { key: "schedule.notification.operation-succeeded", args }, body: end.result?.trim() ? end.result : { key: "schedule.notification.operation-ended" } }
     : { ...common, channel_id: "failed", title: { key: "schedule.notification.operation-failed", args }, ...why(end.problem) };
 }
+const unsureKey = (operation: ScheduleOperation, dueAt: string) => `unsure:${operation.operation_id}:${dueAt}:`;
 /** Whether it took effect is not known, and its times wait until the person says. `at`: each time it comes to this is told, a retry's too. */
-const operationUnsure = (operation: ScheduleOperation, dueAt: string, at: string): PluginNotificationPost => ({ channel_id: "failed", key: `unsure:${operation.operation_id}:${dueAt}:${at}`,
+const operationUnsure = (operation: ScheduleOperation, dueAt: string, at: string): PluginNotificationPost => ({ channel_id: "failed", key: unsureKey(operation, dueAt) + at,
   title: { key: "schedule.notification.operation-unsure", args: textArgs({ plugin: operation.plugin_title, title: operation.title }) }, body: { key: "schedule.notification.operation-unsure-body" },
   open: { surface: SCHEDULE_PLUGIN_ID, id: operation.operation_id, title: operation.title } });
 
@@ -344,8 +345,8 @@ export class ScheduleRuntime {
       else endRun(tx, operation.operation_id, dueAt, { state: "skipped" }, at);
       touched("operation", operation.operation_id);
     });
-    // Decided: that it waits for the person is over, also when taking it down does not work.
-    await this.services.notifications!.settle({ id: operation.operation_id }).catch(() => undefined);
+    // Decided: that it waits for the person is over, also when taking it down does not work. What other times came to stands.
+    await this.services.notifications!.settle({ id: operation.operation_id, key_prefix: unsureKey(operation, dueAt) }).catch(() => undefined);
   }
 
   // ---- Notices and starting again ----------------------------------------------------------------------------------------------

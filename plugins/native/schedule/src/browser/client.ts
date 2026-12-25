@@ -82,7 +82,7 @@ export function scheduleClient(host: ScheduleHost): void {
     paintSide();
     const item = state.draft ? null : state.detail;
     root.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: host.pluginId, surface_title: uiText.text("schedule.directory.name"),
-      ...(item?.kind === "task" ? { object: { kind: "schedule_task", id: item.id, version: item.updated_at, title: item.title } } : {}) }));
+      ...(item?.kind === "task" ? { object: { kind: "schedule_task", id: item.id, version: item.updated_at, title: item.title } } : item ? { open_id: item.id } : {}) }));
     // Whoever opened its tab may have known it by an older name.
     if (item) host.recordSelected?.(item.id, item.title);
   }

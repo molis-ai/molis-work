@@ -128,7 +128,7 @@ function createPainter(host: JellyHost, view: HTMLElement, state: JellyState, ho
     const object = entry
       ? { kind: "jelly_item", id: entry.series_id ?? entry.id, version: String(entry.revision), title: entry.title }
       : note ? { kind: "jelly_note", id: note.id, version: String(note.revision), title: noteName(note) } : null;
-    if (object) root.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: "180d8725-84a4-4575-b313-1b2bc156db5b", surface_title: "Jelly", object }));
+    if (object) root.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: "180d8725-84a4-4575-b313-1b2bc156db5b", surface_title: "Jelly", object, ...(entry?.series_id ? { open_id: entry.id } : {}) }));
     else if (contextBefore === null) root.removeAttribute("data-assistant-context");
     else root.setAttribute("data-assistant-context", contextBefore);
   }

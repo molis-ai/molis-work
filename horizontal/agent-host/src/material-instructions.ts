@@ -1,5 +1,5 @@
 import { MATERIALS_NOTICE, validMaterialNotices, type MaterialNotices, type PromptUse, fencedMaterialText, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { AGENT_TEXT_MATERIAL_CHARS, AGENT_TEXT_MATERIAL_ID_CHARS, AGENT_INLINE_MATERIAL_TITLE_CHARS, agentTextMaterialContent, planTextMaterial, type AgentStartRequest, type AgentTextMaterial, type AgentHostNoteFacts, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionRef, type AgentSessionView, type AgentTurnView, type AgentOriginalInputDraft } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_TEXT_MATERIAL_CHARS, AGENT_TEXT_MATERIAL_ID_CHARS, AGENT_INLINE_MATERIAL_TITLE_CHARS, agentTextMaterialContent, planTextMaterial, type AgentStartRequest, type AgentTextMaterial, type AgentHostNoteFacts, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionRef, type AgentSessionView, type AgentOriginalInputDraft } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { promptErrors } from "@molis-ai/molis-work-contracts/services/prompts";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { AgentPromptResolver, AgentStartAuthority } from "./index.js";
@@ -261,18 +261,6 @@ export async function conversationLines(adapter: AgentRuntimeAdapter, { continue
 export async function conversationText(adapter: AgentRuntimeAdapter, session: AgentSessionRef): Promise<string> {
   return (await conversationLines(adapter, await adapter.readSession(session)))
     .map(line => JSON.stringify(line.from === "unrecorded" ? { ...line, from: "person" } : line)).join("\n");
-}
-
-/**
- * The supplement a person's new step is for (specs/ai-input-receipts D2, stages 3d-3 and 3d-5): one input of this very
- * round, as the round's own record has it, and not one taken back. A forged id, one of another session or round, or a
- * withdrawn one is refused before anything is written: by the Host's action once the call is current, and again by the
- * runtime right before the board takes the step.
- */
-export function checkOrigin(inputId: string, turns: readonly AgentTurnView[]): void {
-  const steer = turns.find(turn => turn.steer?.id === inputId)?.steer;
-  if (!steer) throw agentErrors.input_not_origin("Step origin is not an input to this run", { key: "workbench.agent-host.error.supplement-missing" });
-  if (steer.state === "withdrawn") throw agentErrors.input_not_origin("Step origin was withdrawn", { key: "workbench.agent-host.error.supplement-withdrawn" });
 }
 
 /** Provenance is checked independently of permissions; a plugin cannot manufacture personal authorship in its start DTO. */

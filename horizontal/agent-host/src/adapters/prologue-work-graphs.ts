@@ -15,7 +15,7 @@ import { sameSessionOwner, type SessionIndexStore } from "./prologue-session-ind
 import { isPartStep } from "../dispatch/parts.js";
 import { projectQuestion } from "./prologue-questions.js";
 import { askedForFacts } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import type { AgentBackgroundTask } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentSessionOwner, AgentBackgroundTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 type Board = ReturnType<Runtime["boards"]["get"]>;
 
@@ -205,7 +205,7 @@ export function createWorkWaits(runtime: Runtime, root: string, again: Continuat
   });
   // A step has one wait. When the Host armed it for a part the SDK cannot also arm
   // its own background wait. Use the original child's board attempt and open Pending to wake that same step.
-  const nativeBack = async (graph: string, at: string) => {
+  const nativeBack = async (graph: string, at: string, asking = false) => {
     const board = runtime.boards.get(boardRef(graph)), parent = board.nodes.find(node => node.id === at);
     const last = parent?.attempts.at(-1);
     if (parent?.assignee?.kind !== "session" || !last?.run || last.session.id !== parent.assignee.id) return [];
@@ -216,7 +216,7 @@ export function createWorkWaits(runtime: Runtime, root: string, again: Continuat
         || child.queued || child.unstartedRun === child.run.id || child.state === "cancelled" || child.state === "reconcile-required") continue;
       const step = board.nodes.find(node => node.id === child.authority!.node), attempt = step?.attempts.at(-1);
       if (step?.parent !== at || attempt?.run?.id !== child.run.id || attempt.session.id !== child.session.id) continue;
-      if (child.state !== "running") settled.set(child.run.id, subagentReturn(child));
+      if (child.state !== "running") { if (!asking) settled.set(child.run.id, subagentReturn(child)); }
       else {
         const pendings = runtime.effects.pendings.openOf(child.session.id)
           .filter(item => item.origin?.run === child.run.id && item.kind !== "effect-approval"
@@ -328,7 +328,7 @@ export function createWorkWaits(runtime: Runtime, root: string, again: Continuat
     }),
     goOn,
     /** What the sub-tasks of a work brought back or ask that its round has not heard; of any other conversation, those of each of its steps. */
-    returned: async (graph: string) => stepOf(graph, root) ? nativeBack(graph, root) : (await Promise.all(runtime.boards.get(boardRef(graph)).nodes.map(({ id }) => nativeBack(graph, id)))).flat(),
+    returned: async (graph: string, asking?: boolean) => stepOf(graph, root) ? nativeBack(graph, root, asking) : (await Promise.all(runtime.boards.get(boardRef(graph)).nodes.map(({ id }) => nativeBack(graph, id, asking)))).flat(),
     /** A round of the conversation is over, or its owner is back: a sub-task that came back meanwhile moves it on. */
     look: wakeMixed,
     hold: (input => serially(input.taskboard_id, async () => {
@@ -609,20 +609,31 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
       }
     }
   }
+  /** The conversations that handed something out, and whose each is. */
+  async function* handing(project?: string): AsyncGenerator<[session: string, whose: AgentSessionOwner]> {
+    for (const ref of runtime.boards.refs()) {
+      const of = boards.owner(ref.id);
+      if (of?.kind !== "conversation" || project !== undefined && of.project !== project || !runtime.boards.get(ref).nodes.some(node => isPartStep(node.id))) continue;
+      const saved = await index.read(of.session);
+      if (saved) yield [of.session, saved.owner];
+    }
+  }
   const port: AgentConversationBoardPort = {
     handouts: { ...index.handouts,
       session: id => { const held = index.handouts.session(id), board = held && boards.boardOf(id); return held && { ...held, ...(board ? { board } : {}) }; },
       conversationOf: boards.conversationOf,
       async parents(owner) {
         const found: string[] = [];
-        for (const ref of runtime.boards.refs()) {
-          const of = boards.owner(ref.id), parts = of?.kind === "conversation" && of.project === owner.project_id ? runtime.boards.get(ref).nodes.filter(node => isPartStep(node.id)) : [];
-          if (of?.kind !== "conversation" || !parts.length) continue;
-          const saved = await index.read(of.session);
-          if (!saved || !sameSessionOwner(saved.owner, owner)) continue;
-          for (const { part_id } of index.handouts.of(of.session)) await index.read(part_id);
-          found.push(of.session);
+        for await (const [session, whose] of handing(owner.project_id)) {
+          if (!sameSessionOwner(whose, owner)) continue;
+          for (const { part_id } of index.handouts.of(session)) await index.read(part_id);
+          found.push(session);
         }
+        return found;
+      },
+      async givers() {
+        const found: AgentSessionOwner[] = [];
+        for await (const [, whose] of handing()) if (!found.some(one => sameSessionOwner(one, whose))) found.push(whose);
         return found;
       } },
     async reconcileDelegations(verify) {
@@ -648,10 +659,11 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
       return last?.session.id === session && (last.state === "running" || last.state === "dispatching"
         || node.state === "running" && last.run?.id === index.handouts.session(session)?.rounds.at(-1)?.run_id);
     })?.id,
+    stepOf: (graphId, run) => runtime.boards.get(boardRef(graphId)).nodes.find(node => node.attempts.at(-1)?.run?.id === run)?.id,
     async read(graphId) { return runtime.boards.get(boardRef(graphId)).nodes.map(node => view(graphId, node)); },
     watch(graphId, listener) { return runtime.boards.subscribe(event => { if (event.board === graphId) listener(runtime.boards.get(boardRef(graphId)).nodes.map(node => view(graphId, node))); }); },
     goOn: waits.goOn,
-    returned: waits.returned,
+    returned: graph => waits.returned(graph), asking: graph => waits.returned(graph, true),
     hold: waits.hold,
     follow: jobs.follow,
     onJobEnded: jobs.onJobEnded,
@@ -735,6 +747,8 @@ interface WaitSessions {
   title(sessionId: string): Promise<string>;
   projectTitle(boardId: string, sessionId: string): Promise<string | undefined>;
   lastStarted: AgentCollaborationPort["lastStarted"];
+  /** Something the session waits for is being given up, now. */
+  givenUp(sessionId: string, at: string): Promise<void>;
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -974,6 +988,8 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions, st
     lastStarted: (sessionId, upTo) => sessions.lastStarted(sessionId, upTo),
     async control(project, control: AgentCollaborationControl, actorId) {
       const wait = await owned(project, control.wait_id), at = await now();
+      // Written first: whoever hears that the wait is gone finds why.
+      if (control.kind === "cancel-wait") await sessions.givenUp(wait.session.id, iso(at));
       if (wait.state !== "waiting") {
         // Over already, its step held for the person: giving it up gives the step back (the person's decision, on the
         // step's record); going on is the round the person starts now, which gives it back the same way.

@@ -9,7 +9,7 @@ import { codingHistoryFolds, mountResultsIndex, mountRoundHeights } from "./resu
 import { type CodingHost, api, status, controls, sessionPath, drawComposer, draftKey, roundActive, showReviews } from "./helpers.js";
 import type { Page, Refs, State } from "./page.js";
 import { readCurrent } from "./read.js";
-import { boardVerified, changeStep, goOnBoard, openChild, tasksOf } from "./board.js";
+import { boardVerified, changeStep, goOnBoard, openChild, sourceOf, tasksOf } from "./board.js";
 import { createCodingTimeline, type CodingChangeTally } from "../../page/timeline.js";
 import { codingTimelineWords } from "../../page/timeline-words.js";
 import { createCodingTurnChanges } from "../../page/turn-changes-client.js";
@@ -402,10 +402,11 @@ function mountDraft(page: Page) {
 function mountRoundParts(page: Page) {
   const { readText, host, lifetime, q, refs, s } = page;
   refs.integrations = writerIntegration({ lifetime, translate: readText, q, api: s.ports.api, reviews: (box, workspace) => showReviews(page, box, [], null, workspace), status: s.ports.status });
-  refs.stepReports = stepReports({ ...s.ports, prepareRework: reason => refs.plans.prepareStepRework(reason), receipts: host.receipts });
-  refs.planProgress = planProgress({ ...s.ports, tasks: () => boardVerified(page) ? tasksOf(page) : undefined, running: () => roundActive(page), change: change => changeStep(page, change), goOn: () => goOnBoard(page), redraw: () => refs.hooks.drawRecords(page), roleLabel: id => s.ROLE_NAMES[id], openStep: (runId, stepId) => refs.stepReports.open(s.current, runId, stepId), from: node => refs.inputReceipts.from(node), word: state => host.receipts.step(state) });
+  refs.stepReports = stepReports({ ...s.ports, prepareRework: reason => refs.plans.prepareStepRework(reason) });
+  refs.planProgress = planProgress({ ...s.ports, tasks: () => boardVerified(page) ? tasksOf(page) : undefined, running: () => roundActive(page), change: change => changeStep(page, change), goOn: () => goOnBoard(page), redraw: () => refs.hooks.drawRecords(page), roleLabel: id => s.ROLE_NAMES[id], openStep: (runId, stepId) => refs.stepReports.open(s.current, runId, stepId), source: task => sourceOf(page, task), word: state => host.receipts.step(state) });
   refs.subagents = subagentGroups({
     openConversation: (_session, run, child) => openChild(page, run, child),
+    openThere: ({ session: { kind, id } }, title) => { const surface = host.surfaceFor?.(kind); if (surface) host.openItem(surface, id, title); },
     ...s.ports, roleName: id => s.ROLE_NAMES[id] || id || "Agent", openIntegration: refs.integrations.open, usageSummary: usage => codingUsageSummary(usage, readText),
     explainFailure: child => refs.timeline.explainFailure(child),
     prepareRework: async (id, runId, child, notes) => {
@@ -423,7 +424,7 @@ function mountRoundParts(page: Page) {
 
 /** The session's cooperation (mail, background commands) and the receipts of the words sent to a round under way. */
 function mountCooperation(page: Page) {
-  const { readText, host, input, q, refs, root, s } = page;
+  const { readText, host, input, refs, root, s } = page;
   refs.cooperationUi = cooperationClient({
     ...s.ports,
     openSession: (id, title) => { host.openItem(CODING_PLUGIN_ID, id, title || ""); return select(page, id); },
@@ -435,8 +436,8 @@ function mountCooperation(page: Page) {
     materialsChanged: async () => { await readCurrent(page); },
   });
   refs.inputReceipts = inputReceipts({
-    api: s.ports.api, translate: readText, q, refresh: s.ports.refresh, show: () => { if (page.lifetime.alive && refs.draft.owns(s.current)) renderRuns(page, s.allRuns.slice(-1), s.allRuns); },
-    find: <Found extends Element = HTMLElement>(selector: string) => root.querySelector<Found>(selector), receipts: host.receipts,
+    api: s.ports.api, translate: readText, refresh: s.ports.refresh, show: () => { if (page.lifetime.alive && refs.draft.owns(s.current)) renderRuns(page, s.allRuns.slice(-1), s.allRuns); },
+    find: <Found extends Element = HTMLElement>(selector: string) => root.querySelector<Found>(selector),
     landed: (sent, said) => { if (s.current === sent.id) status(page, said); },
     identified: (id, input) => refs.draft.identified(id, input),
   });

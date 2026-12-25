@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentBoardCell, AgentConversationBoardPort, AgentHandout, AgentUnstartedReason } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import type { AgentActionReviewControl, AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { AgentBoardCell, AgentConversationBoardPort, AgentHandout, AgentHandoutSession, AgentUnstartedReason } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import type { AgentActionReviewControl, AgentOriginalInputDraft, AgentRunRef, AgentRuntimeAdapter, AgentSessionNext } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { agentErrors } from "../errors.js";
-import type { DispatchConversation, DispatchScene } from "./port.js";
+import type { DispatchConversation, DispatchPermission, DispatchScene } from "./port.js";
 
 /** What a part's step is named: the name says the Host handed it out, whatever step it stands under. */
 export const newPartStep = () => `p-${randomUUID().slice(0, 12)}`;
@@ -68,6 +69,76 @@ export async function inHandoutEffect<T>(adapter: AgentRuntimeAdapter, control: 
 }
 export const checked = (check: () => void) => ({ beforeEffect: async () => check(), assertCurrent: () => check() });
 
+/** The plugin that has a part is off, gone or takes no work now: the part is started, told and gone on from by nobody until it is back, and what others brought still is. */
+const away = (error: unknown) => error instanceof ActionError && ["forbidden", "not_found", "unavailable"].includes(actionErrorKind(error)) ? handoutChanged("The plugin that has it takes no work now") : error;
+
+/** What a conversation may do now: by its scene, or for a part in another plugin by the installation there that has it. */
+export async function permissionOf(scene: Pick<DispatchScene, "permission" | "takers">, of: DispatchConversation, accepting?: () => void): Promise<DispatchPermission> {
+  if (!of.taken) return scene.permission(of, accepting);
+  try {
+    const standing = await scene.takers!.standing(of.space, of.taken.plugin_id);
+    return { ...standing, assertCurrent: () => { try { standing.assertCurrent(); } catch (error) { throw away(error); } } };
+  } catch (error) { throw away(error); }
+}
+
 /** What `parent` handed to this conversation, as recorded; undefined for one it never handed anything. */
 export const handoutOf = (boards: AgentConversationBoardPort, parent: DispatchConversation | undefined, part: Pick<DispatchConversation, "id">): AgentHandout | undefined =>
   parent?.session_id ? boards.handouts.of(parent.session_id).find(one => one.part_id === part.id) : undefined;
+
+/** The round that handed a part out, or that last called it back. */
+export const calledBy = ({ called_by, instruction_run, instruction_session }: AgentHandout): AgentRunRef | undefined =>
+  called_by ?? (instruction_run && instruction_session ? { session_id: instruction_session, run_id: instruction_run } : undefined);
+
+/** The round a part (`session`) is at work for, now or as of its round `upTo`. None once the person went on with it in their own words, until it is called back. */
+export const worksFor = ({ handouts }: Pick<AgentConversationBoardPort, "handouts">, session: string, handout: AgentHandout, upTo?: string): AgentRunRef | undefined =>
+  (upTo !== undefined || !handout.pending) && openedByPerson(handouts.session(session)?.rounds ?? [], upTo) ? undefined : calledBy(handout);
+
+/**
+ * Whether a round (the latest, where none is named) goes by the person's words: it opened with them, or goes on from one that did, whose words are then
+ * its own on record (`continued_from`). It is read from that round alone. One with no words on record is not theirs, whatever was before it.
+ */
+export const openedByPerson = (rounds: AgentHandoutSession["rounds"], run_id?: string): boolean =>
+  (run_id === undefined ? rounds.at(-1) : rounds.find(round => round.run_id === run_id))?.given?.person === true;
+
+/**
+ * Whether a round there (the latest, where none is named) is the person's own business and nothing of the part's: opened in their words, or gone on with
+ * from such a one, on that plugin's own page. What they ask of the part from the page above stands on a step beside it (`placeRound`), so it is the part's.
+ * Only what the record says is taken for theirs: a round it does not have, or a board that cannot be told of, is the part's, so that a stop still reaches it.
+ */
+export function theirOwn({ handouts, stepOf }: Pick<AgentConversationBoardPort, "handouts" | "stepOf">, session: string, run_id = handouts.session(session)?.rounds.at(-1)?.run_id): boolean {
+  const at = handouts.session(session), from = at?.handed_from;
+  return run_id !== undefined && from?.taken_as !== undefined && typeof handouts.conversationOf(from.board) === "string" && openedByPerson(at!.rounds, run_id) && stepOf(from.board, run_id) === undefined;
+}
+
+/** How a part stands by its own steps, once all of them are over. */
+export function endedAs(steps: readonly AgentBoardCell[]): "completed" | "failed" | "stopped" | undefined {
+  const last = openSteps(steps).length ? undefined : lastEnded(steps);
+  return last && (last.state === "succeeded" ? "completed" : last.state === "failed" ? "failed" : "stopped");
+}
+
+/**
+ * Whether a round about to start in a conversation another plugin took is one for the part: what it was handed, a call-back, or what goes on
+ * from those. It is the person's only as it opens with their own words (`original`), or goes on from a round that did (`from`): one that says neither is
+ * the part's, never what the last one was. So is everything theirs once the conversation that handed it out is deleted.
+ */
+export function roundOfPart(handouts: AgentConversationBoardPort["handouts"], session: string, opens: RoundOpens): boolean {
+  const from = handouts.session(session)?.handed_from;
+  return Boolean(from?.taken_as) && handouts.conversationOf(from!.board) !== null && !byPerson(handouts, session, opens);
+}
+
+/** What a round about to start opens with: the words it is given, or the round it goes on from. */
+interface RoundOpens { readonly original?: Pick<AgentOriginalInputDraft, "written_by">; readonly from?: string }
+
+/** Whether a round about to start opens in the person's own words, or goes on from one that did. One that says neither is not theirs. */
+export const byPerson = (handouts: Pick<AgentConversationBoardPort["handouts"], "session">, session: string, { original, from }: RoundOpens): boolean =>
+  original ? original.written_by === "person" : from !== undefined && openedByPerson(handouts.session(session)?.rounds ?? [], from);
+
+/** The latest round of a conversation that somebody started, not one it went on with by itself. */
+export const lastBegun = (handouts: Pick<AgentConversationBoardPort["handouts"], "session">, session: string): string | null =>
+  handouts.session(session)?.rounds.filter(round => !round.by_itself).at(-1)?.run_id ?? null;
+
+/** What was said of a conversation's next round, while nobody has started one since. */
+export const nextOf = (handouts: Pick<AgentConversationBoardPort["handouts"], "session">, session: string): AgentSessionNext | undefined => {
+  const next = handouts.session(session)?.next;
+  return next?.after === lastBegun(handouts, session) ? next : undefined;
+};

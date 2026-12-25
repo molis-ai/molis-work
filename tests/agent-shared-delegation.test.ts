@@ -39,10 +39,10 @@ async function replaceCodingGrant(host: AgentHost, runtime: string, session: str
   await grants.grant(subject, { ...change, expected_version: revoked.storage_version }, control);
 }
 
-for (const replaced of [false, true]) test("personal work, a direct Character and installed Coding share admission, including cancellation and restart, grant changed=" + replaced, { timeout: 90_000 }, async t => {
+for (const changed of ["nothing", "its grant", "leave to start rounds"] as const) test("personal work, a direct Character and installed Coding share admission, including cancellation and restart, changed meanwhile: " + changed, { timeout: 90_000 }, async t => {
   const homeDirectory = await realpath(await mkdtemp(join(tmpdir(), "molis-shared-admission-")));
   t.after(() => rm(homeDirectory, { recursive: true, force: true }));
-  const hold = Promise.withResolvers<void>();
+  const hold = Promise.withResolvers<void>(), replaced = changed === "its grant", refused = changed !== "nothing";
   let delegated = false, memberSent = false, coding = 0, surveys = 0;
   const children: string[] = [], surfaces: string[][] = [];
   await recordingTextModel(t, homeDirectory, async body => {
@@ -168,7 +168,7 @@ for (const replaced of [false, true]) test("personal work, a direct Character an
     }, { timeout: 10_000 });
     assert.equal(children.length, 0);
   });
-  await t.test(replaced ? "recovery cannot use a new grant and the person can cancel the unconfirmed attempt" : "restart consumes one reservation and keeps a new retry distinct from the stopped attempt", async step => {
+  await t.test(refused ? "recovery cannot use a new grant or do without one, and the person can cancel the unconfirmed attempt" : "restart consumes one reservation and keeps a new retry distinct from the stopped attempt", async step => {
     const f = await openTestHome(step, options);
     assert.equal(f.host.assistantStore!().preferences.budgets(LOCAL_PERSON_ACTOR_ID).activeDelegations, 0);
     await f.host.withProject(reference, () => {}, { activatePlugins: true });
@@ -179,7 +179,9 @@ for (const replaced of [false, true]) test("personal work, a direct Character an
     assert.equal(queued.length, 2);
     const earlier = queued.find(child => child.subagent_id === retry)!.child_run!;
     const command = path + "/runs/" + ref.run_id + "/subagents/" + retry;
-    if (replaced) {
+    if (refused) {
+      if (!replaced) f.host.permissions!.service.recordGrant({ principal: { kind: "human", entry: "workbench" }, project_id: reference.project_id },
+        { scope: { kind: "partition", partitionId: reference.project_id }, subjectKey: `plugin:${builtinPluginUuid("coding")}`, capability: "action:agent.run.start", origin: "explicit_grant", effect: "deny" });
       limit(f, 1);
       await step.waitFor(async () => {
         const children = await port.list(ref);

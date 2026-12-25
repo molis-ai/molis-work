@@ -1,3 +1,4 @@
+import { SETUP_PART_STYLES } from "./setup-parts.js";
 /** The parts of the onboarding round, for its page and the component board (`onboarding-parts.ts`). */
 export const ONBOARDING_PART_STYLES = String.raw`
   .ob-mini { width: min(340px, 100%); padding: 12px 12px 0; border-radius: 14px; background: var(--desk); box-shadow: var(--lift-1); }
@@ -366,7 +367,7 @@ export const ARRIVAL_STYLES = String.raw`
     body[data-onboarding-mode] .arrival-bar .arrival-back svg { display: none; }
   }
   .is-deco .ob-right { justify-items: center; overflow: visible; }
-  ${ONBOARDING_PART_STYLES}
+  ${ONBOARDING_PART_STYLES}${SETUP_PART_STYLES}
 
   /* ───────── The hand-off between screens: a quiet stage while the next one is made ───────── */
   @media (max-width: 1180px) { .ob-spoken > h1 { font-size: 24px; } }

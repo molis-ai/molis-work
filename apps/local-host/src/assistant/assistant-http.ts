@@ -66,6 +66,7 @@ import type { PersonNotifications } from "@molis-ai/molis-work-contracts/service
 import { personNotifications } from "../notifications/list.js";
 import { assistantPermissionCaller } from "./assistant-work-permissions.js";
 import type { AssistantPersonDecision } from "./assistant-executor.js";
+import { workTakers } from "../work-takers.js";
 import type { AssistantStore } from "./assistant-store.js";
 import { pluginRolesOff } from "../character-runs.js";
 import { AssistantTerminals } from "./assistant-terminal.js";
@@ -274,6 +275,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     // The person's own actions in the work's project, as the page there would use them. A dispatch, a follow-up's round among them,
     // binds the person's client anew when it acts, never the snapshot the reads share: what was granted or withdrawn by then counts.
     homeDirectory: ports.homeDirectory,
+    takers: workTakers({ localHost: ports.localHost, homeDirectory: ports.homeDirectory, project: ports.projectReference }),
     personActions: async (work, use, handed, executorPluginId) => {
       if (handed) {
         if (!executorPluginId) throw assistantErrors.scope("Missing executor for handed-off content", { key: "common.error.forbidden" });
@@ -324,7 +326,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   const scheduledActions = assistantScheduledRegistration(() => service.scheduled, id => ports.projectReference(id), defaultFolder);
   const handedActions = assistantHandedRegistration(() => service.handed, id => ports.projectReference(id), defaultFolder);
   const handedWorks = new ExecutorHandedWorks({ homeDirectory: ports.homeDirectory, project: id => ports.projectReference(id),
-    person: (project, alone) => alone === undefined ? bindLocalWebActions(ports.localHost, project, LOCAL_OWNER_PERMISSIONS) : executorInputActions(ports.localHost, project, LOCAL_OWNER_PERMISSIONS, { alone: true }, alone),
+    person: (project, starts) => starts ? executorInputActions(ports.localHost, project, LOCAL_OWNER_PERMISSIONS, starts, starts.plugin_id) : bindLocalWebActions(ports.localHost, project, LOCAL_OWNER_PERMISSIONS),
     awake: (project, pluginId) => outsidePluginAction(() => startPartitionPeer(ports.homeDirectory, project.project_id, pluginId)),
     takenBack: (project, id, ended) => unattendedTakenBack(homePermissionServiceFor(ports.homeDirectory), project.project_id, id, ended),
     standing: (project, pluginId, id) => unattendedGrant(homePermissionServiceFor(ports.homeDirectory), project.project_id, pluginId, id)?.createdAt ?? null,
@@ -388,7 +390,8 @@ async function roleResolvers(ports: AssistantHttpPorts, project: LocalHostProjec
 /**
  * The person's notifications for the page, with `surface` in front. Reading the works is what notices a change of state, so a closed panel
  * still hears that a round finished; what the person already acted on in its plugin is not news any more. Whether something still waits for
- * them is asked where it waits: the approval queue, or the conversation itself.
+ * them is asked where it waits: the approval queue, or the conversation itself. What is told of a part of a plugin's conversation stands until it is
+ * taken down (`notifications/parts.ts`).
  */
 export async function assistantNotifications(ports: AssistantHttpPorts, surface: string | null): Promise<PersonNotifications> {
   const { service, store } = assistantServiceFor(ports);
@@ -397,7 +400,8 @@ export async function assistantNotifications(ports: AssistantHttpPorts, surface:
   await service.notices.settleHandledNotices().catch(error => { hostLog.warn("assistant", "handled_notices_settlement_failed", error); return 0; });
   return personNotifications(ports.homeDirectory, surface, ({ content: { place }, work_id }) => {
     if (place !== undefined) { const asks = ports.agentHost.reviews.awaitedAt(place); return asks.length ? { asks } : undefined; }
-    const work = work_id === undefined ? null : whenThere(() => store.get(WEB_ACTOR, work_id));
+    if (work_id === undefined) return {};
+    const work = whenThere(() => store.get(WEB_ACTOR, work_id));
     // Of a plugin-carried work the plugin says whether it still waits, as also while its session is to be checked after a restart.
     const news = work?.executor.kind === "plugin" ? service.reads.news.get(work.work_id) : undefined;
     return work !== null && !work.archived && (news === undefined ? assistantAsksPerson(store.observed.of(WEB_ACTOR, work.work_id) ?? "idle") : newsWaits(news)) ? {} : undefined;
@@ -428,7 +432,7 @@ const ofSdkSubtask = { type: "object", properties: { work_id: pageId, parent_run
 const ofSdkReview = { ...ofSdkSubtask, properties: { ...ofSdkSubtask.properties, item: pageId, body }, required: [...ofSdkSubtask.required, "item"] } as const;
 
 const ofReview = { ...ofItem, properties: { ...ofItem.properties, body: { type: "object", properties: {
-  decision: { enum: ["approve", "reject"] }, version: { type: "string", minLength: 1, maxLength: 200 }, note: { type: "string" }, remember: { enum: ["permanent"] }, subtask: body,
+  decision: { enum: ["approve", "reject"] }, version: { type: "string", minLength: 1, maxLength: 200 }, note: { type: "string" }, remember: { enum: ["permanent"] }, folder: { type: "string", minLength: 1, maxLength: 200 }, subtask: body,
 }, required: ["decision", "version"] } } } as const;
 
 const pagePartition = (entry: AssistantPageEntry) => of(entry).service.partitionOf(entry.ports.projectRef);
@@ -566,7 +570,7 @@ export const assistantPanelActions = {
   review: panel("works.review", "local_write", "批准或拒绝工作里的待审操作", ofReview, (entry, input, caller) => {
     const control = assistantPermissionCaller(caller, entry.page);
     const decision = { review_id: input.item, version: input.body.version, decision: input.body.decision,
-      ...(typeof input.body.note === "string" ? { note: input.body.note } : {}), ...(input.body.remember ? { remember: input.body.remember } : {}) };
+      ...(typeof input.body.note === "string" ? { note: input.body.note } : {}), ...(input.body.remember ? { remember: input.body.remember } : {}), ...(input.body.folder ? { folder: input.body.folder } : {}) };
     const assertReview = () => {
       control.assertCurrent();
     };

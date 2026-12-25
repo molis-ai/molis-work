@@ -1,7 +1,7 @@
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codingActionControl, type CodingBeforeWrite } from "./route-entry.js";
 import { rethrowIfCancelledOrDenied } from "./errors.js";
-import { GIT_ACTIONS, gitAnswers } from "./executor.js";
+import { GIT_ACTIONS, gitAnswers } from "./git-actions.js";
 
 /** The authoritative Git receipt survives page closure. Failed or unavailable reads preserve every binding. */
 export async function withoutRemovedWriters<T extends { workspace_id: string; worktree?: { worktree_id: string }; writer_assignments?: readonly { worktree_id: string }[] }>(

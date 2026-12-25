@@ -109,7 +109,9 @@ function parseSubject(raw: unknown): AbilityStep["subject"] {
 }
 
 function parseRole(raw: Record<string, unknown>): NonNullable<AiStep["role"]> {
-  const ref = record(raw.ref) ? raw.ref : {}, title = words(raw.title);
+  const title = words(raw.title);
+  if ((raw.ref === undefined || raw.ref === null) && title.trim()) return { title };
+  const ref = record(raw.ref) ? raw.ref : {};
   if (ref.kind === "assistant") return { ref: { kind: "assistant" }, title };
   return { ref: parseCharacterChoiceRef(ref) ?? refuse("Malformed role"), title };
 }
@@ -180,8 +182,8 @@ export function parseSteps(value: unknown): WorkflowStep[] {
 }
 
 /** The steps under ids of their own (a copy, a published version opened again), every result still read from the step it was read from. */
-export function withFreshIds(steps: readonly WorkflowStep[]): WorkflowStep[] {
-  const ids = new Map(flatSteps(steps).map(step => [step.step_id, crypto.randomUUID() as string]));
+export function withFreshIds(steps: readonly WorkflowStep[], fresh_id: () => string = () => crypto.randomUUID()): WorkflowStep[] {
+  const ids = new Map(flatSteps(steps).map(step => [step.step_id, fresh_id()]));
   const value = (one: StepValue): StepValue => ({ ...one, step: ids.get(one.step) ?? one.step });
   const source = (one: ValueSource): ValueSource => isStepValue(one) ? value(one) : "text" in one ? { text: one.text.map(part => typeof part === "string" ? part : value(part)) } : one;
   const fresh = (list: readonly WorkflowStep[]): WorkflowStep[] => list.map(step => {
@@ -189,7 +191,7 @@ export function withFreshIds(steps: readonly WorkflowStep[]): WorkflowStep[] {
     if (step.type === "ability") return { ...step, step_id, input: Object.fromEntries(Object.entries(step.input).map(([name, one]) => [name, source(one)])) };
     const uses = step.uses.map(value);
     if (step.type === "each") return { ...step, step_id, uses, steps: fresh(step.steps) };
-    return step.type === "judge" && step.paths ? { ...step, step_id, uses, paths: step.paths.map(path => ({ ...path, path_id: crypto.randomUUID() as string, steps: fresh(path.steps) })) } : { ...step, step_id, uses };
+    return step.type === "judge" && step.paths ? { ...step, step_id, uses, paths: step.paths.map(path => ({ ...path, path_id: fresh_id(), steps: fresh(path.steps) })) } : { ...step, step_id, uses };
   });
   return fresh(steps);
 }

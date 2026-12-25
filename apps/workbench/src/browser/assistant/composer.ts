@@ -189,11 +189,16 @@ export function createComposer(options: Options) {
   let refreshComposerWords = assistantInputName;
   /** One box, mounted for one receiver after another: files are taken only where the mount that follows says so. */
   const takesNoFiles = (reason?: string) => { const box = compose.querySelector(".mw-composer__box"); if (box) markNoFiles(box, reason); };
+  /** Whom the box writes to; the button in the title bar opens that one's lists, so it is marked too. */
+  const receive = (who: "page" | "discussion" | null) => {
+    if (who) island.dataset.receiver = who; else island.removeAttribute("data-receiver");
+    document.querySelector("[data-assistant-info-toggle]")?.toggleAttribute("data-discussion-lists", who === "discussion");
+  };
   const mountPage = (target: BarReceiver) => {
     takesNoFiles();
     compose.removeAttribute("data-composer-tools-in-add"); const tab = target.itemTabId();
     editorState.mountedEditor = tab ? "tab:" + tab : null; editorState.draftRestoredMount = null; mountedFor = target.key; editorState.boundPage = target; draftHere = null; painted = "";
-    island.dataset.receiver = "page"; heading.drawHead(); input.readOnly = false; input.placeholder = target.placeholder;
+    receive("page"); heading.drawHead(); input.readOnly = false; input.placeholder = target.placeholder;
     const page = target.options as Extract<ComposerOptions, { kind: "ai" }>, optsCopy = Object.defineProperties({} as typeof page, Object.getOwnPropertyDescriptors(page)), labels = optsCopy.labels = {} as typeof page.labels;
     refreshComposerWords = () => { const own = page.labels; Object.assign(labels, words, own, { adding: own.adding ?? words.adding, modes: { ...words.modes, ...own.modes } }); attr(input, "aria-label", labels.input); };
     refreshComposerWords();
@@ -203,7 +208,7 @@ export function createComposer(options: Options) {
   const composerKey = () => display.discussionMode && globalThis.molisWorkDiscussion ? globalThis.molisWorkDiscussion.draftKey(display.discussionThreadId) : (session.curId || newDraftKey());
   const mountComposer = () => {
     compose.toggleAttribute("data-composer-tools-in-add", true);
-    if (display.discussionMode) island.dataset.receiver = "discussion"; else island.removeAttribute("data-receiver");
+    receive(display.discussionMode ? "discussion" : null);
     heading.drawHead(); paintAim(false); refreshComposerWords = assistantInputName; refreshComposerWords();
     const mountedKey = composerKey(); editorState.mountedEditor = mountedFor = mountedKey; editorState.draftRestoredMount = null;
     if (display.discussionMode && globalThis.molisWorkDiscussion) { if (!drafts.draftAdapters.has(mountedKey)) drafts.draftAdapters.set(mountedKey, globalThis.molisWorkDiscussion.draftAdapter(display.discussionThreadId)); draftHere = drafts.draftAdapters.get(mountedKey)!; }

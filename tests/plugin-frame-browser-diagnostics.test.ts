@@ -1,3 +1,4 @@
+import { takenWorkKind } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { createHash } from "node:crypto";
 import { codeStyleKey } from "@molis-ai/molis-work-app-local-host";
 import { releasePage } from "./fixtures/release-pages.js";
@@ -1694,7 +1695,7 @@ test("SLIM-17 A-12 C-11 S-composer-source-call parent-hosted picker keeps raw li
 
 test("BL-458 the page reads the declared search sources once for its toolbar and every frame, again after a plugin is turned on or off", async () => {
   const bundled = buildSync({ stdin: { resolveDir: fileURLToPath(new URL("../apps/workbench/src/", import.meta.url)), loader: "ts",
-    contents: 'export { subjectSurfaces } from "./browser/plugin-frame/parent-shell.ts"; export { sharedSurfaces } from "./browser/contextual/api.ts";' },
+    contents: 'export { subjectSurfaces, surfaceOf } from "./browser/plugin-frame/parent-shell.ts"; export { sharedSurfaces } from "./browser/contextual/api.ts";' },
   bundle: true, write: false, platform: "browser", format: "iife", globalName: "SurfacesMod" }).outputFiles[0]!.text;
   const listeners = new Map<string, Array<() => void>>(), asked: string[] = [];
   let failNext = false;
@@ -1723,6 +1724,10 @@ test("BL-458 the page reads the declared search sources once for its toolbar and
   document.body.dataset.projectId = "";
   assert.deepEqual({ ...await mod.subjectSurfaces(route, scope) }, {});
   assert.equal(asked.length, 3, "a page with no project open asks nothing");
+  // A conversation of a plugin that takes work opens on that plugin's page, whether or not the plugin says anything of it.
+  const surfaceOf = (context.SurfacesMod as { surfaceOf(kind: string, config: object): string | null }).surfaceOf, two = ["6e4b2f90-1a3d-4c58-a7b1-0c9d8e7f6a02", "3d1c7a52-9c0e-4b77-8d6e-5a2f1b9c4e01"];
+  const config = { subjectSurfaces: { todo: "todo.items" }, pluginTitles: { [two[0]!]: "Workshop", [two[1]!]: "Desk" } };
+  assert.deepEqual([...two.map(takenWorkKind), "todo", "note", takenWorkKind("elsewhere")].map(kind => surfaceOf(kind, config)), [...two, "todo.items", null, null]);
 });
 
 test("X1-05 the SDK serializes each handler, merges hidden work and aborts on unsubscribe", async () => {

@@ -104,6 +104,18 @@ async function ownedReferences(read: ReferenceReader | undefined, owner: { proje
   return { answers: owned, refused: refused.sort((a, b) => a.question - b.question) };
 }
 
+/**
+ * A prompt that hands a round the answer to a question whose own round had ended (`answer.<question>` is its key and its id, which no supplement's
+ * are): what the person answered, null where they did not. Undefined for any other prompt. The runtime words it as a heading over one line of data.
+ */
+export function takenUpAnswer({ key, steerId, text }: { readonly key?: string; readonly steerId?: string; readonly text: string }): string | null | undefined {
+  if (key === undefined || key !== steerId || !key.startsWith("answer.")) return undefined;
+  let answer: unknown;
+  try { ({ answer } = JSON.parse(text.slice(text.lastIndexOf("\n") + 1)) as { answer?: unknown }); } catch { return null; }
+  const words = answeredWords(JSON.stringify(answer));
+  return words && !words.answered_by_parent ? words.answers.map(({ values }) => values.join("\n")).join("\n") : null;
+}
+
 /** Keep only the person's words and chosen labels from the SDK receipt. The diagnostic excerpt may end mid-JSON. */
 export function answeredWords(receipt: string) {
   let parsed: { kind?: unknown; value?: unknown; picked?: unknown; answeredBy?: { kind?: unknown } } | null;
@@ -207,8 +219,10 @@ export function answerPending(deps: QuestionDeps, scope?: QuestionScope): NonNul
       // Read-only children have no separate review index. A standalone work still needs its own.
       const child = scope ?? await deps.index.read(run.session_id), parent = await deps.index.read(fromParent.run.session_id);
       const session = child && ("session" in child ? child.session : child.ref);
+      // A part another plugin took is that plugin's conversation, on a step of the parent's board (`AgentHandedFrom.taken_as`): never of another space or person.
+      const same = child && "handed_from" in child && child.handed_from?.taken_as ? ["project_id", "actor_id"] as const : ["project_id", "plugin_id", "install_id", "actor_id"] as const;
       if (!child || !session || session.id !== run.session_id || !parent || pending.questionParent?.session !== parent.ref.id || pending.purpose !== "information"
-        || (["project_id", "plugin_id", "install_id", "actor_id"] as const).some(key => child.owner[key] !== parent.owner[key]))
+        || same.some(key => child.owner[key] !== parent.owner[key]))
         throw agentErrors.collaboration_unknown("Question belongs to another assignment", { key: "common.error.invalid" });
       const outcome = await runtime.answerAndContinue({
         session, run: { kind: "run", id: run.run_id, revision: 1 }, pending: pending.ref, answer: reply,

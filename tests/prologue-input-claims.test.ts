@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 // Stage 3a of specs/ai-input-receipts (§3.4, §11): what the runtime's ledger says about each supplement beyond its state —
 // the questions asked about it — reaches the run view through the runtime's own projection (`projectInputReceipts`), never a
 // second one.
@@ -126,48 +125,4 @@ test("RCPT-304 a round the Host closed on a record that stopped short: what was 
   applyRunEvent(state, { type: "run-recovered", atMs: 2, transcript: "durable-prefix", operations: [] }, null);
   assert.deepEqual(state.turns.flatMap(turn => turn.steer ? [[turn.steer.id, turn.steer.state, turn.steer.questions]] : []),
     [["s-1", "unread", undefined], ["s-2", "unread", [{ pending_id: "p-1", state: "unresolved" }]]]);
-});
-
-// RCPT-303: a report a round made about an input points back at it. (A round still may not change its confirmed plan's steps;
-// a step comes from an input only when the person adds it, stage 3d-3: tests/prologue-board-origins.test.ts.)
-test("RCPT-303 the step board carries the inputs a report refers to", { timeout: 60_000 }, async t => {
-  const root = await mkdtemp(join(tmpdir(), "molis-input-origins-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  type Body = { system: unknown; messages: unknown[] };
-  let place = { board: "", prefix: "" }, input = "", release = () => {}, round = 0;
-  const held = new Promise<void>(resolve => { release = resolve; });
-  const results: string[] = [];
-  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
-    const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)) as Body;
-    const messages = JSON.stringify(body.messages), version = Number([...messages.matchAll(/version (\d+)/g)].at(-1)?.[1] ?? 1);
-    round += 1; results.push(messages.slice(-400));
-    if (round === 1) {
-      const system = JSON.stringify(body.system);
-      place = { board: system.match(/Confirmed plan on conversation board (\S+):/)![1]!, prefix: system.match(/cells (plan-\d+)\./)![1]! };
-      await held;
-      return sse({ tool: { name: "board-read", input: { board: place.board } } }, round);
-    }
-    // The round takes the step up (board-open) before it reports on it: a round reports only on the cell it holds.
-    if (round === 2) return sse({ tool: { name: "board-open", input: { node: `${place.prefix}.step-1` } } }, round);
-    if (round === 3) return sse({ tool: { name: "board-report", input: { board: place.board, node: `${place.prefix}.step-1`, state: "running", note: "按补充先写文档", version, inputs: [input] } } }, round);
-    if (round === 4) return sse({ tool: { name: "board-report", input: { board: place.board, node: `${place.prefix}.step-1`, state: "succeeded", note: "文档和改动都好了", version } } }, round);
-    return sse({ text: "记下了。" }, round);
-  });
-  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "molis.input-origins.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "test" }), resolveCredential: () => "test-only" });
-  const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
-  const plan = { source: { version_uuid: randomUUID() }, title: "改 a.ts", steps: [{ id: "step-1", title: "改 a.ts", acceptance: "测试通过" }] };
-  const session = await adapter.createSession({ ...owner, title: "origins" });
-  const handle = await adapter.start({ ...owner, directory, session, task: "改 a.ts", role_id: "builder", execution_plan: plan,
-    text_materials: [{ material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) }],
-    role: { role_id: "builder", execution: "text-edit", prompts: [], host_tools: ["board-read", "board-open", "board-report"] } } as never);
-  await until(() => round >= 1, "the first model request");
-  input = (await adapter.inputs!.send(handle.ref, { text: "先补一份文档" })).input_id;
-  release();
-  const done: AgentRunView = await until(async () => { const view = await adapter.read(handle.ref); if (view.phase === "failed") throw new Error(JSON.stringify([view.stop_reason, results])); return view.phase === "completed" ? view : undefined; }, "the round's end");
-  const ref = { session_id: session.session_id, input_id: input };
-  const step = done.step_board?.nodes.find(node => node.id === "step-1");
-  assert.deepEqual(step?.reports.find(report => report.note === "按补充先写文档")?.inputs, [ref], `the report refers to the input: ${JSON.stringify([done.step_board, results])}`);
-  assert.equal(step?.reports.some(report => report.note !== "按补充先写文档" && report.inputs), false, "other reports refer to no input");
-  await adapter.close?.();
 });

@@ -48,6 +48,13 @@ export const isGatewayChange = (name: string) => name === GATEWAY_TOOLS.change |
 
 type Gateway = NonNullable<AgentFrozenRole["action_gateway"]> & { /** The capability a call names was found: what people call it, and the object its input names, are kept for the step. */ note?(view: ActionView, callId: string | undefined, input: unknown): Promise<void>; meet?(view: ActionView): void; declare?(view: ActionView): void; drop?(reference: ExactActionReference): void; feedback?: GatewayFeedback; suggests?: boolean };
 
+/**
+ * What the owner of an entry says to have before making one (`IntakeNeed`, 119-2), so what is missing can be asked for in one go. The
+ * need's own words are for a person's page; the model has the field's name and its schema.
+ */
+const needsOf = ({ intake, input_schema }: ActionView["action"]) => intake && "needs" in intake ? intake.needs?.map(({ field, item_kind }) => ({ field,
+  required: Array.isArray(input_schema.required) && input_schema.required.includes(field), ...(item_kind === undefined ? {} : { item_kind }) })) : undefined;
+
 const describe = (view: ActionView, direct = false) => {
   const identity = {
     capability_id: view.capability_id,
@@ -58,11 +65,12 @@ const describe = (view: ActionView, direct = false) => {
   // There but not usable now: its owner's reason, and nothing to call it with (the call would be refused).
   if (!view.availability.available) return { ...identity, available: false, reason: actionReasonForModel(view.provider, view.availability) };
   const effect = view.action.effect;
-  const scenario = view.action.agent_scenario;
+  const scenario = view.action.agent_scenario, needs = needsOf(view.action);
   return { ...identity,
     effect: actionReads(view) ? "read" : isIrreversible(effect) ? "irreversible-change" : effect === "exec" ? (direct ? "runs-program-reversible" : "runs-program") : direct ? "reversible-change" : "change",
     use: actionReads(view) ? GATEWAY_TOOLS.read : direct ? GATEWAY_TOOLS.direct : GATEWAY_TOOLS.change, description: view.action.description,
     ...(scenario ? { scenario: { title: scenario.title, instructions: scenario.instructions } } : {}),
+    ...(needs?.length ? { needs } : {}),
     input_schema: actionSchemaForModel(view.action.input_schema) };
 };
 
@@ -364,7 +372,7 @@ export function changeTool(timeoutMs: number) {
     description: GATEWAY_GUIDES[name].description.body } };
 }
 
-function gatewayToolDefinitions(timeoutMs: number, concurrentRead: ReturnType<typeof declaredCapabilities>["concurrentRead"], itemized: boolean) {
+function gatewayToolDefinitions(timeoutMs: number, concurrentRead: ReturnType<typeof declaredCapabilities>["concurrentRead"], { itemized, permit: elsewhere }: Pick<NonNullable<AgentActionClient["delegate"]>, "itemized" | "permit"> = {}) {
   const tool = (name: keyof typeof GATEWAY_GUIDES, parameters: Record<string, unknown>, effectKind: "read" | "external_send"): RoundTool => ({
     executor: name,
     registration: { name, description: GATEWAY_GUIDES[name].description.body, parameters, timeoutMs,
@@ -383,7 +391,7 @@ function gatewayToolDefinitions(timeoutMs: number, concurrentRead: ReturnType<ty
         brief: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].brief.body },
         acceptance: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].acceptance.body },
         materials: { type: "array", items: { type: "object", properties: { title: { type: "string" }, text: { type: "string" } }, required: ["title", "text"] }, description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].materials.body },
-        role: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].role.body }, ...(itemized ? { ...DELEGATE_REQUIREMENTS, ...DELEGATE_PLACEMENT } : {}),
+        role: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].role.body }, ...(elsewhere ? { folder: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].folder.body } } : {}), ...(itemized ? { ...DELEGATE_REQUIREMENTS, ...DELEGATE_PLACEMENT } : {}),
       } }, "external_send"),
     tool(DELEGATION_TOOLS.check,
       { type: "object", properties: { report: { type: "object", description: GATEWAY_GUIDES[DELEGATION_TOOLS.check].report.body,
@@ -524,7 +532,7 @@ export function prologueActionGateway(
       return JSON.stringify({ result: JSON.parse(output), note: feedback("undo") });
     }),
   };
-  const tools: RoundTool[] = [...gatewayToolDefinitions(timeoutMs, declared.concurrentRead, gateway.client.delegate?.itemized === true)];
+  const tools: RoundTool[] = [...gatewayToolDefinitions(timeoutMs, declared.concurrentRead, gateway.client.delegate)];
   const report = gateway.report;
   if (report) {
     const { input_schema, execution } = report.view.action;
@@ -673,8 +681,14 @@ function delegationExecutors(given: Gateway["client"]["delegate"], guarded: (run
         const item = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
         return { statement: requireText(feedback, item.statement, `requirements[${index}].statement`), ...(item.expected === undefined ? {} : { expected: requireText(feedback, item.expected, `requirements[${index}].expected`) }), ...(item.requires_person === true ? { requires_person: true } : {}) };
       });
-      const started = await dispatchWrite(DELEGATION_TOOLS.start, () => delegate.start({ title: requireText(feedback, args.title, "title"), brief: requireText(feedback, args.brief, "brief"), acceptance: requireText(feedback, args.acceptance, "acceptance"), ...(materials.length ? { materials } : {}), ...(role ? { role } : {}),
-        ...(for_event ? { for_event } : {}), ...(args.track === true ? { track: true } : {}), ...(requirements.length ? { requirements } : {}) }, signal));
+      // What the person reads before it goes to another plugin is this, and this is what goes.
+      const handed = { title: requireText(feedback, args.title, "title"), brief: requireText(feedback, args.brief, "brief"), acceptance: requireText(feedback, args.acceptance, "acceptance"),
+        ...(materials.length ? { materials } : {}), ...(requirements.length ? { requirements } : {}) };
+      const folder = args.folder === undefined ? undefined : requireText(feedback, args.folder, "folder");
+      // The person's yes comes before anything is written: a round they stop meanwhile leaves nothing in doubt.
+      const permit = role ? await delegate.permit?.({ ...handed, role, ...(folder ? { folder } : {}) }, signal) : undefined;
+      const started = await dispatchWrite(DELEGATION_TOOLS.start, () => delegate.start({ ...handed, ...(role ? { role } : {}), ...(permit ? { permit } : {}),
+        ...(for_event ? { for_event } : {}), ...(args.track === true ? { track: true } : {}) }, signal));
       return JSON.stringify({ delegated: receipt(started), ...(started.taken_back ? {} : { note: feedback("delegated") }) });
     }),
     [DELEGATION_TOOLS.check]: tool(async (delegate, args, { signal }) => {
@@ -692,8 +706,8 @@ function delegationExecutors(given: Gateway["client"]["delegate"], guarded: (run
     [DELEGATION_TOOLS.follow]: tool(async (delegate, args, execution) => {
       if (args.pending_id !== undefined || args.facts !== undefined) return supplyInformation(args, execution, delegate.inform?.bind(delegate), feedback);
       const { signal, dispatchWrite } = execution;
-      const work = requireText(feedback, args.work_id, "work_id");
-      return JSON.stringify({ work: receipt(await dispatchWrite(DELEGATION_TOOLS.follow, () => delegate.follow_up(work, requireText(feedback, args.text, "text"), signal))) });
+      const work = requireText(feedback, args.work_id, "work_id"), text = requireText(feedback, args.text, "text"), permit = await delegate.permit?.({ work_id: work, text }, signal);
+      return JSON.stringify({ work: receipt(await dispatchWrite(DELEGATION_TOOLS.follow, () => delegate.follow_up(work, text, signal, permit))) });
     }),
     [DELEGATION_TOOLS.stop]: tool(async (delegate, args, { signal, dispatchWrite }) => JSON.stringify({ work: receipt(await dispatchWrite(DELEGATION_TOOLS.stop,
       () => delegate.stop(requireText(feedback, args.work_id, "work_id"), signal))) })),

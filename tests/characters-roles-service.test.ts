@@ -209,6 +209,30 @@ test("ROLE-12: template adoption creates or reuses once per request, replays its
   handlers.dispose();
 });
 
+test("118-4 a scene's role is made from the person's own one that says the same; taking it back leaves that one, and never a copy", async t => {
+  const service = space(t), origin = { source: { kind: "saved", setup_id: "setup-1" }, part_id: "editor" } as const;
+  const handlers = createCharactersActionHandlers({ actorId: "actor-a", open: () => ({ service, close: () => {} }), mayEdit: () => true }, { projectId: PROJECT });
+  const adopt = (request_id: string, instructions = "先给一版短的。") => handlers.fromTemplate({ origin, request_id, layer: "project", selection: { kind: "create" }, template: { title: { literal: "编辑" }, instructions, host_tools: null } });
+  const revert = (adopt_request_id: string) => handlers.revertTemplate({ adopt_request_id, layer: "project" });
+  await handlers.create({ title: "编辑", instructions: "先给一版短的。", host_tools: null } as never);
+  const before = service.list();
+  assert.equal(before.length, 1);
+
+  const made = await adopt("one"), original = (made.role.current as { original: { character_id: string } }).original.character_id;
+  assert.deepEqual([made.outcome, original, service.list().length], ["created", before[0]!.character_id, 1], "no second copy");
+  assert.deepEqual(await adopt("one"), made, "the same request says the same, and nothing more than the contract does");
+  assert.equal((await revert("one")).outcome, "removed");
+  assert.deepEqual(service.list(), before, "nobody else used it, and it is still the person's");
+  assert.equal((await revert("one")).outcome, "removed");
+
+  // One that says something else is made anew, and goes with its adoption.
+  const other = await adopt("two", "写长一点。");
+  assert.notEqual((other.role.current as { original: { character_id: string } }).original.character_id, original);
+  assert.equal((await revert("two")).outcome, "removed");
+  assert.deepEqual(service.list().filter(one => one.state === "active"), before);
+  handlers.dispose();
+});
+
 test("the same adoption request in the person layer and personal space replays independently across partition cleanup", async t => {
   const home = mkdtempSync(join(tmpdir(), "molis-adoptions-")), opened = openCharacters(home, "actor-a");
   t.after(() => { opened.close(); rmSync(home, { recursive: true, force: true }); });

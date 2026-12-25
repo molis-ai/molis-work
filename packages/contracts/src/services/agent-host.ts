@@ -48,7 +48,7 @@ export type {
   AgentWorkspace,
   AgentTextMaterial,
   AgentOnDemandTextMaterial,
-  AgentMaterialDeliveryMode,
+  AgentMaterialDeliveryMode, AgentMaterialUse,
   AgentMaterialChecklistItem,
   AgentMaterialOrigin,
   AgentImageMaterial,
@@ -70,6 +70,7 @@ export type {
   AgentFrozenStart,
   AgentCreateSessionInput,
   AgentCreateSessionRequest,
+  AgentSessionNext,
   AgentSessionOwner,
   AgentFrozenSubagentRole,
   AgentSubagentWorkspace,
@@ -79,6 +80,7 @@ export type {
   AgentDeliveryReport,
   AgentDelivery,
   AgentDelegation,
+  AgentHandoutInput, AgentHandoutPermit,
   AgentReportRange,
   AgentMemoryTools,
   AgentActionClient,
@@ -108,6 +110,7 @@ export type {
 } from "./agent-host-runtime.js";
 export type {
   AgentRunHandle,
+  AgentKeptAnswerControl,
   AgentRunControl,
   AgentTurnKind,
   AgentTurnView,
@@ -135,8 +138,10 @@ export type {
   AgentTurnChanges,
   AgentSessionView,
   AgentSessionStatus,
+  AgentSessionList,
+  AgentSessionListed,
 } from "./agent-host-run-view.js";
-export { AGENT_ACTIVITY_KINDS, capabilityStepName, AGENT_HOST_NOTICES, AGENT_PEER_NOTICES, agentHostNoticeText, isAgentHostNotice, isAgentPeerNotice } from "./agent-host-run-view.js";
+export { AGENT_ACTIVITY_KINDS, capabilityStepName, AGENT_HOST_NOTICES, AGENT_PEER_NOTICES, agentHostNoticeText, agentRoundMessages, isAgentHostNotice, isAgentPeerNotice } from "./agent-host-run-view.js";
 export { agentRunPatch, applyAgentRunFrame, freezeAgentRunView } from "./agent-host-run-view.js";
 export { AGENT_REVIEW_KINDS, AGENT_REVIEW_REMEMBER, type AgentReviewRemember, readReviewWords } from "./agent-host-reviews.js";
 export type { AgentRunListTail, AgentRunStreamFrame } from "./agent-host-run-view.js";

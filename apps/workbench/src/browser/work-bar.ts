@@ -13,7 +13,7 @@ import {
   type LineEventState, type LineEventView, type LineOwnerView, type WorkListId,
 } from "../work-line-parts.js";
 import type { ConversationKey } from "./assistant/types.js";
-import { afterPress } from "./browser-utils.js";
+import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { createPutOffs, type Waiting, waitingOf } from "./notifications/put-offs.js";
 import { installAcceptance, installEventCards, type EventCardHandle, type EventCardOpen, type PositionViews } from "./work-acceptance.js";
 import { installLists, installStack, installWorkLineLayout, type StackItem } from "./work-line-layout.js";

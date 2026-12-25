@@ -4,7 +4,8 @@ import { ActionError, type ActionReference, type BoundActionClient } from "@moli
 import { assistantHandedActions } from "@molis-ai/molis-work-contracts/services/assistant-handed";
 import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginActionDirectory, type PluginDefinition, type PluginExecutionControl, type PluginRouteRequest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
-import { createWorkflowsActionHandlers, stepTitle, workflowsActions, type WorkflowsActionPorts } from "./actions.js";
+import { createWorkflowsActionHandlers, workflowsActions, type WorkflowsActionPorts } from "./actions.js";
+import { stepTitle } from "./uses.js";
 import { WORKFLOWS_PLUGIN_ID } from "./errors.js";
 import type { ActionReach } from "./execute.js";
 import { WORKFLOWS_RECHECK_JOB, workflowsManifest } from "./manifest.js";
@@ -88,7 +89,7 @@ function workflowsRoutes(context: PluginStartContext) {
     route(workflowsActions.abilities, "workflows.abilities", request => page(request)),
     route(workflowsActions.objects, "workflows.objects", (_request, body) => from(own(["source", "cursor"], body))),
     route(workflowsActions.judgments, "workflows.judgments", request => page(request)),
-    route(workflowsActions.run, "workflows.run_get", request => ({ id: id(request) })),
+    route(workflowsActions.run, "workflows.run_get", request => ({ id: id(request), ...(request.query.have ? { have: request.query.have.split(",") } : {}) })),
     route(workflowsActions.answer, "workflows.run_answer", (request, body) => from({ id: id(request), ...own(["step", "item", "answer", "text"], body) })),
     route(workflowsActions.item, "workflows.run_item", (request, body) => from({ id: id(request), ...own(["step", "item"], body) })),
     route(workflowsActions.stop, "workflows.run_stop", request => ({ id: id(request) })),

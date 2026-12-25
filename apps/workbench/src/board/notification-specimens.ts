@@ -1,7 +1,7 @@
 import type { NotificationSettings } from "@molis-ai/molis-work-contracts/services/notifications";
 import { escapeHtml, icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
-  NOTIFICATION_STYLES, renderChoices, renderNoticeBanner, renderNoticeList, renderNoticeRow, renderNotificationSettings,
+  NOTIFICATION_STYLES, renderChoices, renderNoticeBanner, renderNoticeList, renderNoticeRow, renderNotificationSettings, renderSystemNoticesOff, renderSystemQuiet,
 } from "@molis-ai/molis-work-app-workbench/board-parts";
 import type { CatalogSay } from "@molis-ai/molis-work-design-board";
 import { boardNotifications } from "./assistant-board-frame.js";
@@ -49,6 +49,7 @@ export function renderNotificationSection(say: CatalogSay): string {
       [{ label: t.text("workbench.notification.fewer"), note: t.text("workbench.notification.fewer-to", { level: t.text("workbench.notification.level-gentle") }), glyph: "bell" }, { label: t.text("workbench.notification.remove"), glyph: "x" }],
     ])))}
     ${figure("workbench.catalog.notifications.banner", `<div class="notice-banner">${renderNoticeBanner({ from: `Checklist · ${t.text("workbench.notification.kind-reminder")}`, text: items[0]!.text }, icon("check"))}</div>`)}
+    ${figure("workbench.catalog.notifications.system", `<div class="mw-notice-settings">${renderSystemNoticesOff()}${renderSystemQuiet()}</div>`)}
     ${figure("workbench.catalog.notifications.settings", `<div class="mw-notice-settings">${renderNotificationSettings(sampleSettings(say)).replace(' id="settings-title"', "").replace("data-notification-settings", "data-notification-sample").replace(/<script[\s\S]*?<\/script>/, "")}</div>`)}
   </div></section>`;
 }

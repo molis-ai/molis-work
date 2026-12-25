@@ -93,6 +93,22 @@ export interface AgentCollaborationSessionView {
   waits?: AgentCollaborationOpenWait[];
 }
 
+/** All a session still waits for or is held at after its last round, newest first: what it read last may be a wait that is over and gone on from. */
+export const openWaits = (view: AgentCollaborationSessionView | undefined): Array<AgentCollaborationOpenWait & { readonly session_id: string }> => {
+  const { session_id, wait, continuation, waits } = view ?? {};
+  return (waits ?? (wait ? [{ wait, ...(continuation ? { continuation } : {}) }] : [])).flatMap(one => one.wait.state === "waiting"
+    || one.continuation && ["armed", "eligible", "claimed", "blocked", "needs-reconciliation"].includes(one.continuation.state) ? [{ session_id: session_id!, ...one }] : []);
+};
+/** The one it would go on from first. */
+export const openWait = (view: AgentCollaborationSessionView | undefined) => {
+  const all = openWaits(view);
+  return all.find(one => one.wait.wait_id === view!.wait?.wait_id) ?? all[0];
+};
+
+/** Whether a session goes on from its wait only by the person's word: it failed, was refused, or may not by itself. */
+export const heldForPerson = ({ continuation }: Pick<AgentCollaborationSessionView, "continuation">): boolean => !!continuation && (["blocked", "needs-reconciliation"].includes(continuation.state)
+  || continuation.state === "eligible" && (!!continuation.reason || !continuation.auto));
+
 export type AgentCollaborationControl =
   /**
    * The person gives the wait up: the step stops waiting and its continuation is cancelled. A wait already over whose
@@ -164,6 +180,14 @@ export interface AgentCollaborationPort {
   revise(sessionId: string, change: AgentBoardChange, actorId: string): Promise<AgentBoardChangeResult>;
   /** The Host's own works on their conversations' boards (an Assistant Work and the parts it hands out); absent where the runtime keeps none. */
   boards?: AgentConversationBoardPort;
+  /**
+   * Ask the person, in the review queue, whether a part of a round under way may go to another plugin, or into which folder there: the round
+   * waits for them like at any approval. Their yes with the folder they chose, or undefined for a no, a stopped round or a closed queue. A no
+   * stands for that round: asked again in it, it is given back without a card. With `lasting`, the card also offers to let this conversation's
+   * plugin hand work to that one for good, kept (`capability.handWork`) before the answer is given back.
+   */
+  askHandout?(run: AgentRunRef, question: { title: string; document: import("./agent-host-reviews.js").AgentToolOperationReviewDocument; hands_to: { plugin_id: string; title: string }; lasting: boolean }):
+    Promise<{ folder?: string; lasting: boolean } | undefined>;
 }
 
 /** A cell of a work's conversation board as the work's owner reads it: the SDK's state, who holds it, and whether a person ended it. */
@@ -242,6 +266,8 @@ export interface AgentHandout {
   /** The two permissions it was handed out under. A later grant of either never takes it up. */
   parent_version: string;
   child_version: string;
+  /** It works in another plugin, and the person let it go there this one time: following it up needs no other yes. */
+  let_once?: true;
   pending?: AgentHandoutPending;
   /** This step of it ended before anything ran on it, and not by the person: whoever handed it out withdrew it, or it could not be started (`failure`: why, for the person to read). */
   unstarted?: { node_id: string; failure?: AgentUnstartedReason };
@@ -263,6 +289,11 @@ export interface AgentHandedFrom {
   as: { id: string; character_id: string; title: string } | null;
   /** The person stopped it: nothing of it goes on until they go on with it themselves. */
   stopped?: true;
+  /**
+   * It is a conversation of another plugin's that took the work: the id it has there. That plugin runs its rounds, in its own folder and by its
+   * own settings; here only whose part it is is kept.
+   */
+  taken_as?: string;
 }
 
 /** A plugin's conversation as this process holds it now, for a check that reads in the tick it writes in. */
@@ -271,8 +302,14 @@ export interface AgentHandoutSession {
   readonly owner: import("./agent-host-start.js").AgentSessionOwner;
   readonly board?: string;
   readonly handed_from?: AgentHandedFrom;
-  /** Its rounds, oldest first: the plugin's role each ran in, and the words it was started with (`person`: theirs). One it went on with by itself has none. */
-  readonly rounds: readonly { readonly run_id: string; readonly role_id: string; readonly given?: { readonly text: string; readonly person: boolean } }[];
+  /** How its next round starts, where its latest one does not say. */
+  readonly next?: import("./agent-host-start.js").AgentSessionNext;
+  /** What counts as done for the work it was opened for. */
+  readonly done_when?: string;
+  /** What its plugin's page knows it by, as its latest round said (`AgentStartInput.session_item`). */
+  readonly item_id?: string;
+  /** Its rounds, oldest first: the plugin's role each ran in, and the words it was started with (`person`: theirs). One it went on with by itself (`by_itself`) has none. `given_up`: when something the conversation waited for was given up, with that its latest round. */
+  readonly rounds: readonly { readonly run_id: string; readonly role_id: string; readonly by_itself?: true; readonly given_up?: string; readonly given?: { readonly text: string; readonly person: boolean } }[];
 }
 
 /** The durable record of what conversations handed out. Reads are synchronous over what `load` brought in: a guard asks in the tick it writes in. */
@@ -286,13 +323,17 @@ export interface AgentHandoutsPort {
   /** What the conversation's rounds were handed, oldest first. */
   told(session_id: string): readonly AgentHandedBack[];
   tell(session_id: string, back: AgentHandedBack): Promise<void>;
-  /** A plugin's conversation itself, for one that was loaded, and the conversation a board is of. */
+  /** A plugin's conversation itself, for one that was loaded, and the conversation a board is of: null once that was deleted. */
   session(session_id: string): AgentHandoutSession | undefined;
-  conversationOf(taskboard_id: string): string | undefined;
+  conversationOf(taskboard_id: string): string | null | undefined;
   /** Say whose part this conversation is, before anything of it runs. */
   adopt(session_id: string, from: AgentHandedFrom): Promise<void>;
+  /** Say how its next round starts, in place of what was said before. */
+  expect(session_id: string, next: import("./agent-host-start.js").AgentSessionNext): Promise<void>;
   /** This installation's conversations that handed something out, themselves and their parts loaded: what a restart takes up again. */
   parents(owner: import("./agent-host-start.js").AgentSessionOwner): Promise<string[]>;
+  /** Every installation with such conversations, whether it runs or not. */
+  givers(): Promise<import("./agent-host-start.js").AgentSessionOwner[]>;
 }
 
 /**
@@ -323,6 +364,8 @@ export interface AgentConversationBoardPort {
   read(taskboard_id: string): Promise<AgentBoardCell[]>;
   /** The step the latest round of this session stands on, or left under way; none for a round that took up no step. */
   standing(taskboard_id: string, session_id: string): string | undefined;
+  /** The step this round was the latest to run on, whether it is over or not. Synchronous. */
+  stepOf(taskboard_id: string, run_id: string): string | undefined;
   /** Every board change, with its current original projection when available. A missing projection cannot prove an unchanged assignment. */
   watch(taskboard_id: string, listener: (nodes?: readonly AgentBoardCell[]) => void): () => void;
   /**
@@ -341,6 +384,8 @@ export interface AgentConversationBoardPort {
   goOn(taskboard_id: string, node_id: string, check: () => void): Promise<void>;
   /** The sub-tasks of the work's latest round that came back, or ask, and that no round was told of: the Host's wait on the root leaves them none of their own. */
   returned(taskboard_id: string): Promise<AgentSubagentReturn[]>;
+  /** Of these, only those that ask: no past round is read for it. */
+  asking(taskboard_id: string): Promise<AgentSubagentReturn[]>;
   /** The person stopped the work, or put the conversation away: the waits the Host armed for its parts end, and what may go on from them is held for the person. */
   hold(input: { taskboard_id: string; note: string }): Promise<void>;
   /**
@@ -378,7 +423,7 @@ const STORY_POINTS = { anyOf: [{ type: "integer", minimum: 1, maximum: Number.MA
 /** One person's change, each kind with exactly its own fields (`AgentBoardChange`). */
 export const AGENT_BOARD_CHANGE_SCHEMA = { oneOf: [
   { type: "object", required: ["kind", "title"],
-    properties: { kind: { const: "add" }, title: WORDS, origin: { type: "string", minLength: 1, maxLength: 200 } } },
+    properties: { kind: { const: "add" }, title: WORDS } },
   { type: "object", required: ["kind", "node", "title"], properties: { kind: { const: "rename" }, node: STEP, title: WORDS } },
   { type: "object", required: ["kind", "node"], properties: { kind: { const: "remove" }, node: STEP, reason: SAID } },
   { type: "object", required: ["kind", "node", "after"], properties: { kind: { const: "order" }, node: STEP, after: { anyOf: [STEP, { type: "null" }] } } },

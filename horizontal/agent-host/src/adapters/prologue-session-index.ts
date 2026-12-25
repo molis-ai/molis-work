@@ -46,8 +46,11 @@ export interface SessionIndex {
   /** Rooted child sessions may omit this; their frozen intent carries the authorized directory. */
   parent_run?: AgentRunRef;
   ref: ExactRef<"session">;
+  /** As it was made with, or as its latest round that said so did (`session_title`). Empty while its plugin has no name for it. */
   title: string;
   owner: PrologueRestoredSession["owner"];
+  /** What its plugin's page knows it by, as its latest round that said so did (`session_item`). */
+  item_id?: string;
   /** A conversation that went on in a fresh session: the session it began in (its board's key names that one), and those before and after this one. */
   conversation?: string;
   continues?: string;
@@ -61,7 +64,7 @@ export interface SessionIndex {
   earlier_plan?: number;
   /** The person asked to approve each next step of this conversation. Absent: rounds go from step to step. */
   step_pause_mode?: "ask_before_next_step";
-  /** The person turned the network off for this conversation (115-2). Absent: only the project's switch says. Its sub-tasks, the parts it handed out and its branches follow it: what a part has of its own here says nothing. */
+  /** The person turned the network off for this conversation (115-2). Absent: only the project's switch says. Its sub-tasks, the parts it handed out and its branches follow it: what a part has of its own here says nothing, unless another plugin took it: that one has a page to turn it off on. */
   network_off?: true;
   /** What compacting this session between its rounds came to (prologue-compact-session.ts). */
   compactions?: import("@molis-ai/molis-work-contracts/services/agent-conversations").AgentConversationCompactions;
@@ -69,7 +72,7 @@ export interface SessionIndex {
   handoff_effects?: string[];
   /** Frozen intent and display times only; streamed output stays in the SDK ledger. */
   attempts: Array<PrologueStartInput["provenance"] & { refused?: { code: string; at: string }; /** The revision of the confirmed plan this round admitted or continued: its cells' ids carry it (prologue-confirmed-plan.ts). */
-    plan_revision?: number; /** The Host started this round because a wait was over, not the person; one they queued is theirs. */ by_itself?: true; /** The round was given the side panel (`roundPanel`). */ side_panel?: true; task: string; subagent_errors?: Record<string, string>; subagent_roots?: PrologueSubagentRoot[]; subagent_roles?: Array<[string, NonNullable<PrologueStartInput["subagents"]>[number]]>; run_id?: string; stop_intent?: "stopped" | "cancelled"; stop_reason?: string; stop_category?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStopCategory; root_ref?: ExactRef<"authorized-root">; timing?: PrologueRunTiming; desktop_target?: string;
+    plan_revision?: number; /** The Host started this round because a wait was over, not the person; one they queued is theirs. */ by_itself?: true; /** When somebody gave up something the conversation waited for, with this its latest round (`cancel-wait`): that it ends so is their doing. */ given_up?: string; /** The round was given the side panel (`roundPanel`). */ side_panel?: true; task: string; subagent_errors?: Record<string, string>; subagent_roots?: PrologueSubagentRoot[]; subagent_roles?: Array<[string, NonNullable<PrologueStartInput["subagents"]>[number]]>; run_id?: string; stop_intent?: "stopped" | "cancelled"; stop_reason?: string; stop_category?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStopCategory; root_ref?: ExactRef<"authorized-root">; timing?: PrologueRunTiming; desktop_target?: string;
     /** The first occurrence owns text; later attempts refer to that immutable input in this same Session. */
     original_input?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInput;
     original_input_ref?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInputRef;
@@ -110,6 +113,10 @@ export interface SessionIndex {
    */
   living_documents?: Record<string, { bytes: number; digest: string; appends: number }>;
   rewinds?: PrologueRewindIntent[];
+  /** How its next round starts, where its latest one does not say (`AgentSessionNext`). */
+  next?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSessionNext;
+  /** What counts as done for the work it was opened for: told to its rounds, but not to one the person opens in their own words. */
+  done_when?: string;
   /** What this conversation was handed itself, and by whom, when a plugin's Agent handed it out (dispatch/). */
   handed_from?: import("@molis-ai/molis-work-contracts/services/agent-collaboration").AgentHandedFrom;
   /** What this conversation handed to others, each a step of its board (dispatch/). */
@@ -136,10 +143,15 @@ export interface SessionIndexStore {
    * An index that cannot be read fails the call, unless it still plainly names another project.
    */
   ownedBy(projectId: string): Promise<SessionIndex[]>;
+  /**
+   * Every index of one owner's, newest change first. Whose each record is stands beside its sealed body, so another owner's is never opened. One
+   * of the owner's that cannot be read is named with why; `damaged`: records too broken to say whose they are.
+   */
+  listOf(owner: SessionIndex["owner"]): Promise<{ found: Array<{ id: string; changed_at: string } & ({ index: SessionIndex } | { unreadable: unknown })>; damaged: number }>;
   /** The session was purged: its index goes too. One already gone is fine. */
   remove(id: string): Promise<void>;
   /** All of it but what only the boards know: which board is whose. */
-  readonly handouts: Omit<AgentHandoutsPort, "session" | "conversationOf" | "parents"> & { session(id: string): Omit<import("@molis-ai/molis-work-contracts/services/agent-collaboration").AgentHandoutSession, "board"> | undefined };
+  readonly handouts: Omit<AgentHandoutsPort, "session" | "conversationOf" | "parents" | "givers"> & { session(id: string): Omit<import("@molis-ai/molis-work-contracts/services/agent-collaboration").AgentHandoutSession, "board"> | undefined };
 }
 
 /** A round of this session the Host accounts for: one it started, or one carried over when the conversation branched off another. */
@@ -155,6 +167,10 @@ export const planOfCell = (id: string) => /^(plan-\d+)\./u.exec(id)?.[1];
 export const latestPlan = (index: Pick<SessionIndex, "attempts" | "earlier_plan">) =>
   index.attempts.reduce((top, attempt) => Math.max(top, attempt.plan_revision ?? 0), index.earlier_plan ?? 0);
 
+/** Whose a record is, as its open half says it: compared, never read back. */
+const ownerMark = ({ project_id, plugin_id, install_id, actor_id }: SessionIndex["owner"]): string =>
+  createHash("sha256").update(JSON.stringify([project_id, plugin_id, install_id, actor_id])).digest("hex").slice(0, 32);
+
 /** Two sessions have one owner: the same project, plugin, installation and person. */
 export function sameSessionOwner(a: SessionIndex["owner"], b: SessionIndex["owner"]): boolean {
   return a.project_id === b.project_id && a.plugin_id === b.plugin_id && a.install_id === b.install_id && a.actor_id === b.actor_id;
@@ -168,7 +184,7 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
     const bytes = new TextEncoder().encode(JSON.stringify(value));
     try {
       const record = await host.storage.commit({ kind: indexKind, id: value.ref.id,
-        expectedVersion: indexes.get(value.ref.id)?.version ?? 0, metadata: { schema: SESSION_INDEX_SCHEMA }, secureBody: bytes });
+        expectedVersion: indexes.get(value.ref.id)?.version ?? 0, metadata: { schema: SESSION_INDEX_SCHEMA, owner: ownerMark(value.owner) }, secureBody: bytes });
       indexes.set(value.ref.id, { value: structuredClone(value), version: record.version });
     } catch (error) {
       // The local store did not take this write (it was closed under it, or could not complete it): nothing was written, and
@@ -260,6 +276,25 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
     } while (cursor);
     return owned;
   };
+  const listOf: SessionIndexStore["listOf"] = async owner => {
+    const mark = ownerMark(owner), rows: Array<{ id: string; at: number }> = [];
+    let cursor: string | undefined, damaged = 0;
+    do {
+      const page = await host.storage.list({ kind: indexKind, limit: 100, ...(cursor ? { cursor } : {}) });
+      damaged += page.damaged?.length ?? 0;
+      for (const record of page.records) if (!record.tombstoned && record.metadata.owner === mark) rows.push({ id: record.id, at: record.updatedAtMs });
+      cursor = page.cursor;
+    } while (cursor);
+    const found = await Promise.all(rows.sort((a, b) => b.at - a.at).map(async ({ id, at }) => {
+      const row = { id, changed_at: new Date(at).toISOString() };
+      try {
+        const index = await read(id);
+        // Gone since it was listed.
+        return index ? [{ ...row, index }] : [];
+      } catch (unreadable) { return [{ ...row, unreadable }]; }
+    }));
+    return { found: found.flat(), damaged };
+  };
   const remove = async (id: string): Promise<void> => {
     const record = await host.storage.get({ kind: indexKind, id });
     if (record && !record.tombstoned) await host.storage.remove({ kind: indexKind, id, expectedVersion: record.version });
@@ -286,15 +321,16 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
       if (!held) return undefined;
       const written = (attempt: SessionIndex["attempts"][number]) => attempt.original_input
         ?? held.attempts.find(one => one.original_input?.ref.input_id === (attempt.original_input_ref?.input_id ?? ""))?.original_input;
-      return structuredClone({ title: held.title, owner: held.owner, ...(held.handed_from ? { handed_from: held.handed_from } : {}),
+      return structuredClone({ title: held.title, owner: held.owner, ...(held.handed_from ? { handed_from: held.handed_from } : {}), ...(held.next ? { next: held.next } : {}), ...(held.done_when === undefined ? {} : { done_when: held.done_when }), ...(held.item_id === undefined ? {} : { item_id: held.item_id }),
         rounds: held.attempts.flatMap(attempt => {
           const given = written(attempt);
-          return attempt.refused || !attempt.run_id ? [] : [{ run_id: attempt.run_id, role_id: attempt.frozen.role_id, ...(given ? { given: { text: given.text, person: given.written_by === "person" } } : {}) }];
+          return attempt.refused || !attempt.run_id ? [] : [{ run_id: attempt.run_id, role_id: attempt.frozen.role_id, ...(attempt.by_itself ? { by_itself: true as const } : {}), ...(attempt.given_up ? { given_up: attempt.given_up } : {}), ...(given ? { given: { text: given.text, person: given.written_by === "person" } } : {}) }];
         }) });
     },
     adopt: (id, from) => update(id, saved => { saved.handed_from = structuredClone(from); }),
+    expect: (id, next) => update(id, saved => { saved.next = structuredClone(next); }),
   };
-  return { save, read, update, peek, supplement, ownedBy, remove, handouts };
+  return { save, read, update, peek, supplement, ownedBy, listOf, remove, handouts };
 }
 
 function validRunTiming(value: unknown): value is PrologueRunTiming {

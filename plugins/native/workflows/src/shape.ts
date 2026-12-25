@@ -35,7 +35,8 @@ export interface AiStep extends StepBase {
   readonly how: "write" | "work";
   readonly instructions: string;
   readonly uses: readonly StepValue[];
-  readonly role?: { readonly ref: CharacterTaskSelection; readonly title: string };
+  /** Without `ref` it is only a name: the workflow came from another space, and no role here is called that (118-4). */
+  readonly role?: { readonly ref?: CharacterTaskSelection; readonly title: string };
   readonly parts?: readonly { readonly id: string; readonly title: string }[];
 }
 export const TEST_OPERATORS = ["empty", "not_empty", "equals", "contains", "at_least", "at_most"] as const;
@@ -132,3 +133,6 @@ export const OWN_VALUES: Record<Exclude<WorkflowStep["type"], "ability">, readon
 export const RUN_STATES = ["running", "waiting", "checking", "held", "done", "ended", "stopped"] as const;
 export type RunState = (typeof RUN_STATES)[number];
 export const OPEN_RUN_STATES: readonly RunState[] = ["running", "waiting", "checking", "held"];
+
+/** What an ability handed on, by a name that holds for as long as it is the same: whoever has that already need not be sent it again (`runs.get`, `have`). */
+export const resultName = ({ step_id, ended_at }: { readonly step_id: string; readonly ended_at?: string }): string => `${step_id}@${ended_at ?? ""}`;

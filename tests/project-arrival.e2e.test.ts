@@ -44,7 +44,8 @@ async function openChooser(t: TestContext) {
   await addProjectPlugin(browser.web, others[0]!, builtinPluginUuid("goals"));
   mkdirSync(join(homeDirectory, "config"), { recursive: true });
   const memory = { schema_version: 1, last_project_id: projectId!, projects: {
-    [projectId!]: { last_opened_at: hoursAgo(2), description: "把目录交互的每一步都在真实浏览器里走一遍，确认它们顺手。" },
+    // Under an hour ago: two hours ago is yesterday when the test runs just after midnight.
+    [projectId!]: { last_opened_at: hoursAgo(1 / 3), description: "把目录交互的每一步都在真实浏览器里走一遍，确认它们顺手。" },
     [others[0]!]: { last_opened_at: hoursAgo(30), description: null },
     [others[1]!]: { last_opened_at: hoursAgo(200), description: null },
   } };
@@ -116,7 +117,7 @@ test("the list opens on the project last opened, says where it stands, and Enter
   await settled();
   assert.match(await evaluate<string>(lineText), /^在做「/, "the line says what the project is on");
   assert.equal(await evaluate("document.querySelector('.credit[aria-current] .credit-words').textContent"), "目录交互验证", "set letter by letter, it is the same name");
-  assert.match(await evaluate<string>("document.querySelector('.credit[aria-current]').getAttribute('aria-label')"), /^目录交互验证，2 小时前/);
+  assert.match(await evaluate<string>("document.querySelector('.credit[aria-current]').getAttribute('aria-label')"), /^目录交互验证，2\d 分钟前/);
   await navigate(() => press("Enter"));
   assert.equal(await evaluate("location.pathname + location.search"), `/projects/${projectId}/`);
   // Going in is what the list remembers: the same project is first next time, with a fresh stamp.

@@ -2,7 +2,7 @@ import type { ActionRecovery } from "@molis-ai/molis-work-contracts/platform/act
 import type { ComposerDraftAdapter, ComposerOptions, InteractionClient, InteractionClientHost, InteractionValues } from "../page-globals.js";
 import type { MwSubtaskAction, MwSubtaskConversationLabels, MwSubtaskConversationView, MwSubtaskDetail, MwSubtaskLink } from "../ui/boards.js";
 import type { UiPageDrafts, UiTextTool } from "@molis-ai/molis-work-contracts/platform/ui";
-import { agentHostNoticeText, isAgentHostNotice, type AgentPeerNotice, type AgentSubagentCommand, type AgentSubagentConversation, type AgentSubagentRequestResult, type AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostNoticeText, isAgentHostNotice, type AgentPeerNotice, type AgentSubagentCommand, type AgentSubagentConversation, type AgentSubagentRequestResult, type AgentSubagentView, type AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MwComposerAiLabels } from "../ui/composer.js";
 import { t } from "../ui/text.js";
 import type { StateRingState } from "../ui.js";
@@ -223,7 +223,11 @@ export async function subscribeSubtask<Update extends { version: string }>(
   return close;
 }
 
-type AgentSubtaskRead = { conversation: AgentSubagentConversation; parent: MwSubtaskLink; children?: MwSubtaskLink[]; details?: MwSubtaskDetail[] };
+/** What the view is made of. `parent`: whose sub-task it is; a conversation of its own has none, and says no task of its own (`task`). */
+export type AgentSubtaskRead = { parent?: MwSubtaskLink; children?: MwSubtaskLink[]; details?: MwSubtaskDetail[];
+  /** `fresh`: no round of it has begun. `wait`: its last round is over and it waits for something of its own, to go on by itself or, `held`, by the person's word. */
+  conversation: Pick<AgentSubagentConversation, "messages" | "phase"> & Partial<Pick<AgentSubagentConversation, "queued_answer" | "input_unavailable" | "extend_budget_available">> & { fresh?: true; wait?: { held: boolean } }
+    & { child: Pick<AgentSubagentView, "role_id"> & Partial<Pick<AgentSubagentView, "child_run" | "role_name" | "task" | "queued" | "budget" | "activity" | "queue_unconfirmed">> } };
 
 type AgentSubtaskWait = { version: string; snapshot?: AgentSubtaskRead };
 
@@ -242,6 +246,9 @@ const PHASE_KEYS = {
   starting: "phase.starting",
   stopped: "phase.stopped",
 } as const satisfies Record<AgentSubagentConversation["phase"], string>;
+
+/** Where a conversation of its own stands between its rounds (`createAgentConversationSource`). */
+const BETWEEN_KEYS = { idle: "phase.idle", waiting: "phase.waiting", held: "phase.held" } as const;
 
 const NOTICE_KEYS = {
   "peer-update": "notice.peer-update",
@@ -361,20 +368,22 @@ export function createAgentSubtaskSource(ports: AgentSubtaskSourcePorts): Subtas
         throw error;
       }
       const { conversation: data, parent, children, details } = found, child = data.child;
-      const binding = JSON.stringify(child.child_run ?? null), running = !!child.queued || ["starting", "running", "compacting", "awaiting-input", "awaiting-review", "pausing", "paused"].includes(data.phase);
+      const binding = JSON.stringify(child.child_run ?? null), running = !!child.queued || !data.fresh && ["starting", "running", "compacting", "awaiting-input", "awaiting-review", "pausing", "paused"].includes(data.phase);
       const held = !child.queued && ["failed", "stopped", "cancelled"].includes(data.phase) && !armed.has(target + binding);
       const cappedBudget = child.child_run && data.extend_budget_available ? child.budget : undefined;
       const unavailable = cappedBudget ? ports.text("budget-exhausted", { attempt: cappedBudget.attempt, max: cappedBudget.max_attempts, pct: 100 })
-        : data.input_unavailable ?? (!child.child_run ? ports.text("unavailable") : data.phase === "reconcile-required" ? ports.text("reconcile") : held ? ports.text("continue-note") : undefined);
-      const state: StateRingState = child.queued ? "queued" : data.phase === "completed" ? "round-ended" : data.phase === "awaiting-input" ? "answer" : data.phase === "awaiting-review" ? "approval" : data.phase === "reconcile-required" ? "interrupted" : data.phase === "failed" ? "failed" : data.phase === "stopped" || data.phase === "cancelled" ? "stopped" : "running";
+        : data.input_unavailable ?? (!child.child_run && !data.fresh ? ports.text("unavailable") : data.phase === "reconcile-required" ? ports.text("reconcile") : held ? ports.text("continue-note") : undefined);
+      // What stands when no round is on: nothing yet, or what it waits for after its last one.
+      const between = data.fresh ? "idle" : data.wait ? data.wait.held ? "held" : "waiting" : undefined;
+      const state: StateRingState = between === "held" ? "answer" : between ? between : child.queued ? "queued" : data.phase === "completed" ? "round-ended" : data.phase === "awaiting-input" ? "answer" : data.phase === "awaiting-review" ? "approval" : data.phase === "reconcile-required" ? "interrupted" : data.phase === "failed" ? "failed" : data.phase === "stopped" || data.phase === "cancelled" ? "stopped" : "running";
       const pending = await draft(target).pending();
       return { state: "available", view: {
-        target, binding, parent, title: child.role_name ?? child.role_id, summary: child.task || ports.text("notice.task-unavailable"), status: { state, label: child.queued ? ports.text("phase.queued") : ports.text((PHASE_KEYS as Record<string, string>)[data.phase] ?? ((data.phase as string) === "pausing" ? "phase.pausing" : PHASE_KEYS.running)) }, running,
+        target, binding, ...(parent ? { parent } : {}), title: child.role_name ?? child.role_id, ...(child.task === undefined ? {} : { summary: child.task || ports.text("notice.task-unavailable") }), status: { state, label: between ? ports.text(BETWEEN_KEYS[between]) : child.queued ? ports.text("phase.queued") : ports.text((PHASE_KEYS as Record<string, string>)[data.phase] ?? ((data.phase as string) === "pausing" ? "phase.pausing" : PHASE_KEYS.running)) }, running,
         ...(unavailable ? { inputUnavailable: unavailable } : {}),
         messages: data.messages.filter(message => message.notice === undefined || worded(message.notice) || isAgentHostNotice(message.notice)).map(message => ({ id: `${message.run.run_id}:${message.turn_id}`, role: message.kind === "user" ? "user" : message.kind === "assistant" ? "assistant" : "notice", content: { text: noticeText(message, ports.text) },
           ...(message.steer ? { receipt: ports.text(RECEIPT_KEYS[message.steer.state]) } : {}) })),
         details: [...(child.activity?.length ? [{ id: "process", title: ports.text("process"), content: { text: child.activity.map(activity => [activity.name, activity.target, activity.summary, activity.output].filter(Boolean).join("\n")).join("\n\n") } }] : []), ...(details ?? [])], children,
-        actions: child.child_run && child.queue_unconfirmed ? [{ id: "stop", ref: binding, label: ports.text("stop") }]
+        actions: data.wait ? [{ id: "stop", ref: binding, label: ports.text("stop") }] : child.child_run && child.queue_unconfirmed ? [{ id: "stop", ref: binding, label: ports.text("stop") }]
           : cappedBudget ? [{ id: "extend-budget", ref: binding, label: ports.text("extend-budget") }]
           : !child.child_run || data.input_unavailable || data.phase === "reconcile-required" ? [] : data.queued_answer ? [{ id: "resume-answer", ref: JSON.stringify(data.queued_answer), label: ports.text("continue"), pendingSafe: true }] : running ? [{ id: "stop", ref: binding, label: ports.text("stop") }]
           : held ? [{ id: "continue", ref: binding, label: ports.text("continue"), title: ports.text("continue-note") }] : [],

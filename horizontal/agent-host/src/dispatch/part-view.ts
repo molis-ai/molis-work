@@ -1,4 +1,4 @@
-import { isTerminalAgentPhase, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentSubagentCommand, type AgentSubagentControl, type AgentSubagentConversation, type AgentSubagentRequestResult, type AgentSubagentsCapability, type AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentRoundMessages, isTerminalAgentPhase, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentSubagentCommand, type AgentSubagentControl, type AgentSubagentConversation, type AgentSubagentRequestResult, type AgentSubagentsCapability, type AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { refusalWords, savedRefusalWords } from "../adapters/prologue-refusals.js";
 import type { DispatchConversation } from "./port.js";
@@ -18,9 +18,9 @@ export function withParts(native: AgentSubagentsCapability | undefined, adapter:
   const one = async (run: AgentRunRef, id: string) => (await handed(run)).find(({ part }) => part.id === id);
   const runs = async (part: DispatchConversation) => Promise.all((await adapter.readSession({ runtime_id: "prologue", session_id: part.id })).runs.map(run => adapter.read(run)));
 
-  const view = (parent_run: AgentRunRef, { part, handout, state, title }: Awaited<ReturnType<typeof handed>>[number], rounds: readonly AgentRunView[]): AgentSubagentView => {
+  const view = (parent_run: AgentRunRef, { part, handout, state, title, works_in }: Awaited<ReturnType<typeof handed>>[number], rounds: readonly AgentRunView[]): AgentSubagentView => {
     const latest = rounds.at(-1), said = latest?.turns.filter(turn => turn.kind === "assistant" && turn.text.trim()).at(-1), task = rounds[0]?.original_input?.text ?? handout.pending?.brief ?? handout.title;
-    return { subagent_id: part.id, parent_run: { ...parent_run }, node_id: handout.node_id, role_id: handout.role ?? latest?.frozen.role_id ?? "", ...(title ? { role_name: title } : {}), execution: latest?.frozen.execution ?? "read-only",
+    return { subagent_id: part.id, parent_run: { ...parent_run }, node_id: handout.node_id, role_id: handout.role ?? latest?.frozen.role_id ?? "", ...(title ? { role_name: title } : {}), ...(works_in ? { works_in } : {}), execution: latest?.frozen.execution ?? "read-only",
       task, continuation_task: { status: "available", text: task }, state: STATE[state] ?? "running", ...(state === "queued" ? { queued: true as const } : {}), result: said?.text ?? null, workspace_path: null,
       // One whose turn has not come is named by the step it waits on, so it can be stopped like any other.
       child_run: latest?.ref ?? { session_id: part.id, run_id: handout.node_id },
@@ -31,17 +31,7 @@ export function withParts(native: AgentSubagentsCapability | undefined, adapter:
   };
   const conversation = async (run: AgentRunRef, found: Awaited<ReturnType<typeof handed>>[number]): Promise<AgentSubagentConversation> => {
     const rounds = await runs(found.part), latest = rounds.at(-1);
-    const messages = rounds.flatMap(round => {
-      const opening = round.turns.find(turn => turn.kind === "user" && !turn.steer), { original_input: given } = round;
-      return round.turns.flatMap(turn => {
-        const at = { ...turn, turn_id: `${round.ref.run_id}:${turn.turn_id}`, run: round.ref };
-        if (turn.kind === "system") return [];
-        if (turn !== opening) return [turn.steer?.original ? { ...at, text: turn.steer.original.text } : at];
-        // What it was handed is said by nobody in it; what the person told it is theirs. A round it went on with by itself opens with neither.
-        return given ? [{ ...at, kind: given.written_by === "person" ? "user" as const : "notice" as const, text: given.text }] : [];
-      });
-    });
-    return { child: view(run, found, rounds), messages, phase: latest?.phase ?? "running", questions: latest && !isTerminalAgentPhase(latest.phase) ? [...latest.awaiting_input] : [], approvals: await of.approvals(latest?.ref) };
+    return { child: view(run, found, rounds), messages: agentRoundMessages(rounds), phase: latest?.phase ?? "running", questions: latest && !isTerminalAgentPhase(latest.phase) ? [...latest.awaiting_input] : [], approvals: await of.approvals(latest?.ref) };
   };
   const result = async (run: AgentRunRef, id: string, request: string): Promise<AgentSubagentRequestResult | undefined> => {
     const found = await one(run, id), started = found && (await runs(found.part)).find(round => round.original_input?.ref.input_id === request);

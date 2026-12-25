@@ -28,15 +28,29 @@ export interface BoardFollow {
 /** From this width on the board goes beside the conversation; below it, it opens in a tab of the conversation. */
 const ROOM_BESIDE = 720;
 
-export const tasksOf = (page: Page): readonly AgentBoardTask[] => { const state = page.s.board?.state; return state && state.kind !== "loading" ? state.view?.tasks ?? [] : []; };
+/** The board's tasks as last read; undefined while the board is not read yet. */
+export const listedOf = (page: Page): readonly AgentBoardTask[] | undefined => { const state = page.s.board?.state; return state && state.kind !== "loading" ? state.view?.tasks : undefined; };
+export const tasksOf = (page: Page): readonly AgentBoardTask[] => listedOf(page) ?? [];
 /** Whether the board on show is freshly read from the Host (neither loading, unreadable, nor kept from before a cut). */
 export const boardVerified = (page: Page): boolean => page.s.board?.state.kind === "board" && !page.s.board.state.offline;
+
+/** The words of the person a step was added on (120-3), and the way back to them, while the conversation shows the round that read them. */
+export function sourceOf(page: Page, { added_in }: AgentBoardTask): { readonly text: string; open(): void } | undefined {
+  const source = added_in && page.host.receipts.source(page.turns, added_in.run_id, added_in.model_call_id);
+  return source && { text: source.text, open: () => { page.s.taskPress?.abort(); clearWay(page); source.open(); } };
+}
+
+function openSource(page: Page, id: string) {
+  const task = tasksOf(page).find(one => one.id === id);
+  if (task) sourceOf(page, task)?.open();
+}
 
 /** Answers what the column waits for once it is news: whose board, whose record is open, and whether a round runs. */
 export function tellColumn(page: Page) {
   const { host, s } = page, asked = s.boardAsk;
   if (!asked) return;
-  const answer: BoardAnswer = { session: s.board?.session ?? null, current: s.records.find(tab => tab.key === s.record)?.task ?? null, running: roundActive(page) };
+  const answer: BoardAnswer = { session: s.board?.session ?? null, current: s.records.find(tab => tab.key === s.record)?.task ?? null, running: roundActive(page),
+    sources: Object.fromEntries(tasksOf(page).flatMap(task => { const from = sourceOf(page, task); return from ? [[task.id, from.text]] : []; })) };
   if (JSON.stringify(answer) === asked.known) return;
   s.boardAsk = null;
   host.messages.send({ type: "molis:side-context-result", object_id: s.current, request_id: asked.request_id, answer });
@@ -68,7 +82,7 @@ function drawBoard(page: Page) {
 /** The board where the conversation has no room beside it: in a tab of its own. */
 export function drawBoardTab(page: Page) {
   const { board } = page.s, place = page.q("[data-coding-record-tasks]");
-  if (board) drawTasks(place, board.state, board.opened, board.hand, roundActive(page));
+  if (board) drawTasks(place, board.state, board.opened, board.hand, roundActive(page), undefined, task => sourceOf(page, task)?.text);
 }
 
 export function stopBoard(page: Page) {
@@ -98,7 +112,9 @@ export function followBoard(page: Page, { runtime_id, runtime_session_id: sessio
     if (s.board !== board) return;
     const before = board.state;
     board.state = state;
+    host.receipts.redraw(page.turns);
     drawBoard(page);
+    tellColumn(page);
     if (state.kind === "board" && !state.offline && s.subagentGroups.some(group => group.children.some(child => child.state === "running"))
       && JSON.stringify(childSteps(before) ?? []) !== JSON.stringify(childSteps(state))) void readCurrent(page);
     // A running round brings its plan along. With none, a step changed on the board is on an open plan only once the session is read again.
@@ -120,8 +136,22 @@ function planOf(page: Page, id: string) {
 
 /** A round not loaded yet is brought in a page at a time, as scrolling back would, before its record takes the conversation's place. */
 async function loadRound(page: Page, run: string) {
-  const { s } = page, id = s.current;
-  for (let held = -1; s.current === id && s.allRuns.find(item => item.ref.run_id === run)?.light && held !== s.olderViews.size;) { held = s.olderViews.size; await loadEarlier(page); }
+  const { lifetime, s, turns } = page, id = s.current;
+  for (let held = -1; !turns.querySelector(`:scope > [data-run="${CSS.escape(run)}"]`);) {
+    // A page already on its way, as from scrolling, is waited for: until it is drawn, asking again brings nothing.
+    while (s.current === id && s.pageLoading) await lifetime.nextFrame();
+    if (s.current !== id || held === s.olderViews.size || !s.allRuns.find(item => item.ref.run_id === run)?.light) return;
+    held = s.olderViews.size;
+    await loadEarlier(page);
+  }
+}
+
+/** A press that leads into the conversation begins, in place of the one before it; the answer says whether the person has gone on since. */
+function pressed(page: Page): () => boolean {
+  const { s } = page, session = s.current;
+  s.taskPress?.abort();
+  const press = s.taskPress = untilHand(page);
+  return () => press.signal.aborted || s.current !== session;
 }
 
 /**
@@ -130,9 +160,7 @@ async function loadRound(page: Page, run: string) {
  * says yet.
  */
 export async function openTask(page: Page, id: string, asks?: string): Promise<void> {
-  const { s } = page, session = s.current;
-  s.taskPress?.abort();
-  const press = s.taskPress = untilHand(page), gone = () => press.signal.aborted || s.current !== session;
+  const { s } = page, gone = pressed(page);
   // What waits for the person is decided on its own card in the conversation.
   if (asks && await reachCard(page, asks, gone)) return;
   const task = tasksOf(page).find(one => one.id === id);
@@ -180,14 +208,37 @@ async function reachCard(page: Page, run: string, gone: () => boolean): Promise<
   return gone() || toCard(page, run);
 }
 
-/** Brings the question or the approval a round waits on into view, in the conversation. */
-function toCard(page: Page, run: string): boolean {
-  const { s, turns } = page, find = () => turns.querySelector<HTMLElement>(`:scope > [data-run="${CSS.escape(run)}"] :is([data-coding-question], [data-coding-inline-review])`), card = find();
-  if (!card) return false;
+/** The conversation is on show and stays where it is led, whatever stood over it or in its place. */
+function clearWay(page: Page) {
   uncoverConversation(page);
   page.refs.hooks.showRecord(page, "");
-  s.follow.release();
-  card.scrollIntoView({ block: "center" });
+  page.s.follow.release();
+}
+
+/** Brings a part of the conversation into view. */
+function leadTo(page: Page, part: HTMLElement, block: ScrollLogicalPosition) {
+  clearWay(page);
+  part.scrollIntoView({ block });
+}
+
+/** Leads to a round in the conversation, with the keyboard on it; one not loaded yet is brought in first. */
+export async function showRound(page: Page, run: string): Promise<void> {
+  const gone = pressed(page);
+  await loadRound(page, run);
+  if (gone()) return;
+  const round = page.turns.querySelector<HTMLElement>(`:scope > [data-run="${CSS.escape(run)}"]`);
+  // It could not be brought in: the conversation already says why.
+  if (!round) { uncoverConversation(page); return; }
+  leadTo(page, round, "start");
+  round.tabIndex = -1;
+  round.focus({ preventScroll: true });
+}
+
+/** Brings the question or the approval a round waits on into view, in the conversation. */
+function toCard(page: Page, run: string): boolean {
+  const { turns } = page, find = () => turns.querySelector<HTMLElement>(`:scope > [data-run="${CSS.escape(run)}"] :is([data-coding-question], [data-coding-inline-review])`), card = find();
+  if (!card) return false;
+  leadTo(page, card, "center");
   focusWhenHere(page, () => find()?.querySelector<HTMLElement>(":is(input,textarea,select,button):enabled"));
   return true;
 }
@@ -219,6 +270,7 @@ export function mountBoard(page: Page) {
     if (command.kind === "watch") { s.boardAsk = { request_id: command.request_id, known: JSON.stringify(command.known) }; tellColumn(page); }
     else {
       if (command.kind === "open") open(command.task, command.asks);
+      if (command.kind === "source") openSource(page, command.task);
       if (command.kind === "go-on") void goOnBoard(page);
       host.messages.send({ type: "molis:side-context-result", object_id: s.current, request_id: command.request_id });
     }
@@ -226,7 +278,7 @@ export function mountBoard(page: Page) {
   }));
   const none: BoardHand = {};
   boardActions(place, lifetime, () => s.board?.opened ?? empty, () => s.board?.hand ?? none,
-    { open: task => open(task), redraw: () => drawBoardTab(page), readAgain: () => s.board?.readAgain(), change: change => changeStep(page, change), goOn: () => goOnBoard(page) });
+    { open: task => open(task), openSource: task => openSource(page, task), redraw: () => drawBoardTab(page), readAgain: () => s.board?.readAgain(), change: change => changeStep(page, change), goOn: () => goOnBoard(page) });
   // How long a task has run is said in minutes.
   lifetime.poll(() => { if (s.board) drawBoard(page); }, 30_000);
 }
@@ -235,4 +287,11 @@ export function mountBoard(page: Page) {
 export function showBoard(page: Page) {
   if (page.root.clientWidth >= ROOM_BESIDE) page.host.messages.send({ type: "molis:side-open", tab: "plugin", view: page.host.pluginId + "/tasks", focus: true });
   else void page.refs.hooks.openRecord(page, { kind: "board" }, uiText.text("coding.tasks.label"));
+}
+
+/** A step a receipt names: its record where it has one, else the board it stands on. */
+export function showStep(page: Page, id: string) {
+  const task = tasksOf(page).find(one => one.id === id);
+  if (task && (task.attempt || task.returned_by || task.holder?.kind === "external" || task.holder?.kind === "job")) void openTask(page, id).catch(error => status(page, { error }));
+  else showBoard(page);
 }

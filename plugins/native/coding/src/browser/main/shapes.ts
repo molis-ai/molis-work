@@ -16,7 +16,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
-import type { CodingEnvironmentReadiness } from "../../executor.js";
+import type { CodingEnvironmentReadiness } from "../../git-actions.js";
 import type { RunCard } from "../actions.js";
 import type { CharacterRef } from "../composer-model.js";
 import type { ModelChoice } from "../composer-model.js";

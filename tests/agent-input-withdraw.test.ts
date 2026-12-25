@@ -77,7 +77,8 @@ test("RCPT-311/312/314: a round gives back a supplement it has not put in the co
   const corrected = steerOf(view.turns, "日志只看错误级别");
   assert.ok(corrected);
   assert.ok(corrected.accepted_at_ms! >= beforeCorrection && corrected.accepted_at_ms! <= Date.now());
-  assert.deepEqual(corrected, { id: correction.input_id, state: "read", key: "send.w3", about: kept.input_id, source: "person", accepted_at_ms: corrected.accepted_at_ms }, "RCPT-314 the correction's receipt names the input it is about");
+  assert.ok(corrected.read_by, "120-3: which reply read it");
+  assert.deepEqual(corrected, { id: correction.input_id, state: "read", read_by: corrected.read_by, key: "send.w3", about: kept.input_id, source: "person", accepted_at_ms: corrected.accepted_at_ms }, "RCPT-314 the correction's receipt names the input it is about");
   assert.ok(item.bodies[0]!.includes("看看 a.ts"), "the kept bodies are the requests as sent");
   assert.ok(item.bodies.every(body => !body.includes("不要改测试")), "RCPT-311 what was taken back never reached the model");
   assert.ok(item.bodies[1]!.includes("顺便看日志") && item.bodies[1]!.includes("日志只看错误级别"));

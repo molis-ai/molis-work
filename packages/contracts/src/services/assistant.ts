@@ -9,7 +9,7 @@ import type { SkillRef, SkillSelection } from "./agent-definitions.js";
 import type { SkillCatalogEntry, SkillPick } from "./skills.js";
 import type { DirectoryReadOrigin } from "../platform/plugin-directory.js";
 import type { OwnedTextRef } from "../platform/ui-surface-types.js";
-import type { AgentRetryWait, AgentRunPhase, AgentRunUsage, AgentUsageCoverage, AgentRuntimeDiagnostics, AgentTurnView } from "./agent-host.js";
+import type { AgentMaterialUse, AgentRetryWait, AgentRunPhase, AgentRunUsage, AgentUsageCoverage, AgentRuntimeDiagnostics, AgentTurnView } from "./agent-host.js";
 import type { AgentPendingQuestion, AgentQuestionReask } from "./agent-interaction.js";
 import type { AgentInputSend, AgentQueuedInput, AgentSteerMode } from "./agent-inputs.js";
 import type { PartitionId } from "../platform/partition-scope.js";
@@ -268,6 +268,8 @@ export interface AssistantMaterial {
   truncated?: boolean;
   /** In a work's view: an image whose bytes are no longer kept (removed, or brought before attachments were kept); it cannot be shown or sent again. */
   expired?: boolean;
+  /** In a work's view, once the round is over: what became of it. Absent when the round's record does not follow it (what a later message brought, a role, a method). */
+  use?: AgentMaterialUse;
   /** True when the person added it themselves; false when it came from the current page and they left it in. */
   explicit: boolean;
   source?: AssistantSurfaceRef;
@@ -290,6 +292,8 @@ export interface AssistantMaterial {
 export type AssistantExecutor =
   | { kind: "assistant" }
   | { kind: "plugin"; plugin_id: string; title: string; session_id: string | null;
+      /** The Agent Host session its rounds run in, once that plugin said which: whether anything goes on there is read from it, that plugin being up or not. */
+      runtime_session_id?: string;
       /** The session's own next-round mode, shared with the plugin's page: one of the modes its `state` offers. */
       mode?: string };
 
@@ -375,7 +379,7 @@ export interface AssistantRound {
   written_by?: "host";
   /** A background child woke this same conversation. The Host opening is context for that update, not another request. */
   trigger?: "subtask-update";
-  materials: Array<Pick<AssistantMaterial, "material_id" | "kind" | "title" | "explicit" | "draft" | "source" | "object" | "citation" | "expired" | "terminal" | "truncated">>;
+  materials: Array<Pick<AssistantMaterial, "material_id" | "kind" | "title" | "explicit" | "draft" | "source" | "object" | "citation" | "expired" | "terminal" | "truncated" | "use" | "file_attachment" | "reference">>;
   context: AssistantContextSnapshot | null;
   started_at: string;
   phase: AgentRunPhase | "unknown";
@@ -479,6 +483,10 @@ export interface AssistantRelatedWork {
   relation: AssistantRelation;
   recorded_revision: string | null;
   updated_at: string;
+  /** The latest round with a step that made the object or acted on it, to open the conversation there (`molis:assistant-open`); absent when none did. */
+  acted_in?: string;
+  /** Its name is still the words the person opened it with. They are the conversation's own: a plugin is told so and given an empty `title`. */
+  unnamed?: true;
 }
 
 export type AssistantHandoffFact = { kind: "request" | "later" | "history" | "decision" | "file" | "todo" | "correction" | "approval" | "unknown"; text: string };

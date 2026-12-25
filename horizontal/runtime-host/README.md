@@ -14,7 +14,9 @@ The public entry is [src/index.ts](src/index.ts). Production callers use the pac
 
 | File | Purpose |
 | --- | --- |
-| [src/adapters/terminal-pty.ts](src/adapters/terminal-pty.ts) | PTY lifecycle, terminal environment, and login shell environment |
+| [src/adapters/terminal-pty.ts](src/adapters/terminal-pty.ts) | PTY lifecycle and terminal environment |
+| [src/login-environment.ts](src/login-environment.ts) | The login shell environment, read once |
+| [src/service-environment.ts](src/service-environment.ts) | What the local service takes of the person's own setup as it starts |
 | [src/local-executable.ts](src/local-executable.ts) | Local program lookup `resolveLocalExecutable()` and this machine's PATH separator `LOCAL_SEARCH_PATH_SYNTAX`. The C-06 environment variable list and the inheritable environment are in the contract `@molis-ai/molis-work-contracts/platform/local-process` (for how each launch site uses them, see the handbook's "Base environment") |
 
 To see how it is assembled, read the existing caller [apps/local-host/src/pty-socket.ts](../../apps/local-host/src/pty-socket.ts).

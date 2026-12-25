@@ -27,6 +27,8 @@ Commands you run in the terminal panel, commands the Host runs after you approve
 
 DNS uses this computer's configuration. Molis Work sends no connectivity probe to a fixed public DNS provider.
 
+**System proxy.** Everything the local service opens itself goes out the way your computer does: through the HTTP(S) proxy set in your login shell or in System Settings, whoever started the service, and past it for the names in `NO_PROXY` (a name covers everything under it). Loopback never goes through a proxy. Where Molis Work checks an address first (services, MCP, feeds, pages, model lists, plugins' own requests), the proxy is asked for the checked address, and the site is still verified by its own name (`packages/host-base/src/pinned-http.ts`). When only SOCKS is configured, those requests stop and you are asked for an HTTP proxy; signing in and the account's cloud then connect directly.
+
 ## Class by class
 
 ### 0. Model, image and judgment services
@@ -63,7 +65,7 @@ DNS uses this computer's configuration. Molis Work sends no connectivity probe t
 - **When**: importing a web page into Shelf, or reading a link in Lingguang; and, when a Feed web-query source is pulled, reading the pages of the first few search results (Feed declares how many, currently 3) under the public-address rules.
 - **Where to**: the http(s) address you give. The material reader's Bilibili adapter also contacts the fixed `api.bilibili.com` and downloads the subtitle addresses its API returns; the Xiaohongshu adapter downloads the image addresses a note lists (they must be public https). Audio and video are neither downloaded nor transcribed.
 - After you paste an HTTP(S) link into the workbench, this operation can read the material at that address. A company domain may point to a private network address. To read a loopback service on this computer, the address must name `localhost`, `127.0.0.1` or `[::1]`, and every answer it resolves to must be a loopback address. Any other domain is refused if even one answer is loopback. Each redirect checks the address again, and only a redirect within the same private-network origin may keep reading the private network. A public page that redirects to a private or loopback address is refused. The assistant, scheduled actions, plugin self-calls and links found in web pages read under the public-address rules. Markdown, JSON and PDF results, and HTTP errors from the site, keep the original status code.
-- Requests carry no sign-in credentials or cookies. Link-local addresses, known cloud metadata and workload credential addresses, and Molis Work's own loopback service ports are protected. Model services, MCP and OAuth endpoints each keep their own rules. Material reading and AnySearch follow the system HTTP(S) proxy and `NO_PROXY` settings. When the target needs a proxy and only SOCKS is configured, the request stops and you are asked to use an HTTP proxy instead.
+- Requests carry no sign-in credentials or cookies. Link-local addresses, known cloud metadata and workload credential addresses, and Molis Work's own loopback service ports are protected. Model services, MCP and OAuth endpoints each keep their own address rules; the way out is the same for all (see “System proxy”).
 
 ### 5. Installed plugins granted `local:network` (Host network forwarder)
 

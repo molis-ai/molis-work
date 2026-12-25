@@ -23,6 +23,7 @@ import type { Duplex } from 'node:stream';
 import { isIP } from 'node:net';
 import { Readable, type Transform } from 'node:stream';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
+import { holdProxyTunnel, proxiedHttpOptions } from './pinned-http.js';
 import { isPublicAddress } from '@molis-ai/molis-work-contracts/platform/public-address';
 
 // L5-16 / S-57: bound both the wire body and the decoded body buffered by the Host.
@@ -132,8 +133,8 @@ export type PublicLookup = (hostname: string, callback: (error: Error | null, ad
  * sent, comes with `outcome: 'unknown'` (S-57): the server may have taken it.
  */
 export type PublicHttpsFailure = 'private_address' | 'timeout' | 'too_large' | 'read' | 'redirect' | 'connect';
-/** Only for tests: a local TLS server standing in for every site, by its port and the certificate to trust. */
-export interface PublicHttpsTestServer { readonly port: number; readonly ca: string | Buffer; }
+/** Only for tests: the certificate to trust, and the port of a local TLS server standing in for every site (without one, the site's own way is taken). */
+export interface PublicHttpsTestServer { readonly port?: number; readonly ca: string | Buffer; }
 
 /**
  * What happens to a 3xx answer. Every caller chooses; there is no default.
@@ -249,7 +250,8 @@ const systemLookup: PublicLookup = (hostname, callback) => dnsLookup(hostname, {
 
 /**
  * One hop: its name resolved, every address public, the call rechecked, then a connection of its own pinned to the checked addresses
- * (the call asked again when the connection asks for its address). Resolves with the answer's head; the body is the caller's to read.
+ * (the call asked again when the connection asks for its address), or a tunnel to the first of them through the system proxy (the call
+ * asked again once the tunnel stands). Resolves with the answer's head; the body is the caller's to read.
  */
 async function openPinned(hop: Hop, way: Way): Promise<IncomingMessage> {
   way.outcome.begin();
@@ -262,11 +264,13 @@ async function openPinned(hop: Hop, way: Way): Promise<IncomingMessage> {
       })), way.stopped]);
   // An answer whose family is not its address's is malformed: refused like an address that is not public, before anything connects.
   if (!addresses.length || addresses.some(item => isIP(item.address) !== item.family || !way.allowed(item.address))) throw way.failure('private_address', 'Local or private address refused');
+  const proxied = way.testServer?.port ? undefined : proxiedHttpOptions(hop.url, addresses[0]!.address);
   await Promise.race([Promise.resolve(way.beforeEffect?.()), way.stopped]);
   if (way.stop.aborted) throw way.timeoutFailure?.() ?? way.signal.reason;
   way.current();
   const headers: Record<string, string> = {};
   for (const [name, value] of Object.entries(hop.headers)) if (name.toLowerCase() !== 'content-length') headers[name] = value;
+  if (proxied && !Object.keys(headers).some(name => name.toLowerCase() === 'host')) headers.host = hop.url.host; // The request names the address.
   if (hop.body !== undefined) headers['content-length'] = String(typeof hop.body === 'string' ? Buffer.byteLength(hop.body) : hop.body.byteLength);
   // No wait between the final current check and constructing the actual request. DNS is pinned to the addresses checked above.
   return await Promise.race([new Promise<IncomingMessage>((done, fail) => {
@@ -290,14 +294,15 @@ async function openPinned(hop: Hop, way: Way): Promise<IncomingMessage> {
       });
     };
     // Waiting for an answer ends with the call or the time limit; the answer itself is bounded by the door.
-    const unanswered = () => { if (!answered) outgoing?.destroy(); };
+    const tunnel = proxied && holdProxyTunnel(proxied);
+    const unanswered = () => { if (!answered) { outgoing?.destroy(); tunnel?.close(new Error('Invocation ended')); } };
     // The connection's own errors end the request; one raised before the request exists is held for it.
     let outgoing: ClientRequest | undefined, early: Error | undefined;
     const agent = new OneConnection(error => { if (outgoing) outgoing.destroy(error); else early ??= error; });
     try {
       outgoing = httpsRequest({ protocol: 'https:', hostname: host, port: way.testServer?.port ?? (hop.url.port ? Number(hop.url.port) : 443),
-        path: hop.url.pathname + hop.url.search, method: hop.method, headers, lookup: lookup as never, servername: literal ? undefined : host,
-        signal: way.connection, agent, ...(way.testServer ? { ca: way.testServer.ca } : {}) }, response => {
+        path: hop.url.pathname + hop.url.search, method: hop.method, headers, servername: literal ? undefined : host, signal: way.connection,
+        ...(proxied ?? { lookup: lookup as never, agent }), ...(way.testServer ? { ca: way.testServer.ca } : {}) }, response => {
         if (way.stop.aborted) {
           response.destroy();
           return;
@@ -318,8 +323,15 @@ async function openPinned(hop: Hop, way: Way): Promise<IncomingMessage> {
     // ClientRequest finish means flushed to the underlying system; constructing or queueing the request is not dispatch evidence.
     request.once('finish', () => way.outcome.sent(hop.method));
     // Nothing is written before the socket is handed over; a reused one would have skipped the recheck, so it is never written to.
-    request.once('socket', () => { if (request.reusedSocket) request.destroy(new Error('Reused socket bypassed invocation recheck')); });
+    request.once('socket', () => {
+      if (request.reusedSocket) { request.destroy(new Error('Reused socket bypassed invocation recheck')); return; }
+      if (!tunnel) return;
+      tunnel.handOver();
+      try { way.stop.throwIfAborted(); way.current(); }
+      catch (error) { revoked = { error }; request.destroy(Object.assign(new Error('Invocation cancelled or grant revoked'), { code: 'INVOCATION_REVOKED' })); }
+    });
     request.on('error', error => {
+      tunnel?.close(error); // Node leaves the connection open when the proxy refuses the tunnel.
       way.stop.removeEventListener('abort', unanswered);
       if ((error as { code?: string }).code === 'INVOCATION_REVOKED') fail(revoked ? revoked.error : error);
       else if (way.stop.aborted) fail(way.timeoutFailure?.() ?? way.signal.reason);

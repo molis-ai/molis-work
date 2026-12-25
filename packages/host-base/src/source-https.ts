@@ -1,9 +1,10 @@
-import { Agent, globalAgent, request, type AgentOptions } from "node:https";
+import { request, type RequestOptions } from "node:https";
 import { Readable } from "node:stream";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 import { isIP } from "node:net";
 import { isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
 import { isLocalOnlyHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { holdProxyTunnel, pinnedHttpOptions } from "./pinned-http.js";
 import type { ConnectorCallControl, SourceResponse } from "@molis-ai/molis-work-contracts/services/connector-host";
 
 class SourceError extends Error {
@@ -23,32 +24,21 @@ export function sourceUrl(address: string): URL {
   return url;
 }
 
-/** The Node global agent records the effective startup flag, including NODE_OPTIONS and NODE_USE_ENV_PROXY. */
-function environmentProxy(): boolean {
-  const env = (globalAgent.options as AgentOptions & { proxyEnv?: NodeJS.ProcessEnv }).proxyEnv;
-  if (!env) return false;
-  // Match fetch's lowercase-first lookup and its HTTPS → HTTP proxy fallback. No values leave this boundary.
-  return Boolean((env.https_proxy ?? env.HTTPS_PROXY) || (env.http_proxy ?? env.HTTP_PROXY));
-}
-
 /** Consume a single fixed-address HTTPS response before releasing its request and agent. */
 function readPinnedResponse(input: {
-  url: URL; address: string; family: 4 | 6; headers: Record<string, string>; signal: AbortSignal; limit: number;
+  url: URL; address: string; headers: Record<string, string>; signal: AbortSignal; limit: number;
   consume(response: Response): Promise<string>;
 }): Promise<{ response: Response; body: string }> {
   input.signal.throwIfAborted();
-  const agent = new Agent({ keepAlive: false });
+  let route: RequestOptions;
+  try { route = pinnedHttpOptions(input.url, input.address); }
+  catch { throw new SourceError("provider_not_configured", "The system proxy cannot be used"); }
+  const tunnel = holdProxyTunnel(route);
   return new Promise((resolve, reject) => {
     let received = false;
-    const req = request({ hostname: input.url.hostname, servername: input.url.hostname, family: input.family,
-      port: 443, path: input.url.pathname + input.url.search, method: "GET", signal: input.signal, agent,
-      rejectUnauthorized: true, maxHeaderSize: 16_384,
-      headers: { ...input.headers, Host: input.url.host, "Accept-Encoding": "identity" },
-      lookup: (_hostname, options, callback) => {
-        if (options.all) callback(null, [{ address: input.address, family: input.family }]);
-        else callback(null, input.address, input.family);
-      },
-    }, response => {
+    const req = request({ hostname: input.url.hostname, servername: input.url.hostname, port: 443, path: input.url.pathname + input.url.search, method: "GET",
+      signal: input.signal, rejectUnauthorized: true, maxHeaderSize: 16_384, headers: { ...input.headers, Host: input.url.host, "Accept-Encoding": "identity" },
+      ...route }, response => {
       received = true;
       const headers = new Headers();
       for (const [name, value] of Object.entries(response.headers)) {
@@ -75,14 +65,19 @@ function readPinnedResponse(input: {
         const view = new Response(Readable.toWeb(decoded) as ReadableStream<Uint8Array>, { status, headers });
         return { response: view, body: await input.consume(view) };
       };
-      const release = async () => { decoded.destroy(); response.destroy(); req.destroy(); agent.destroy(); await closed; };
+      const release = async () => { decoded.destroy(); response.destroy(); req.destroy(); await closed; };
       void consume().then(async value => { await release(); resolve(value); }, async error => {
         await release(); reject(input.signal.aborted ? input.signal.reason : error instanceof SourceError ? error : new SourceError("provider_unavailable"));
       }).catch(reject);
     });
     const closed = new Promise<void>(resolveClose => req.once("close", () => resolveClose()));
-    req.once("error", () => {
-      agent.destroy();
+    // Cancelling while the proxy's tunnel is being made leaves that connection open and silent; ending it makes the request report.
+    const abort = () => tunnel.close(new Error("Source read cancelled"));
+    input.signal.addEventListener("abort", abort, { once: true });
+    void closed.then(() => input.signal.removeEventListener("abort", abort));
+    req.once("socket", () => tunnel.handOver());
+    req.once("error", error => {
+      tunnel.close(error);
       if (!received) void closed.then(() => reject(input.signal.aborted ? input.signal.reason : new SourceError("provider_unavailable")));
     });
     req.end();
@@ -102,16 +97,14 @@ export async function readSource(address: URL, route: "typed" | "preset" | "temp
       headers[name === "etag" ? "If-None-Match" : "If-Modified-Since"] = value;
     }
   }
-  const proxy = environmentProxy();
-  if (proxy && route === "typed") throw new SourceError("provider_not_configured", "Cannot pin a typed address through an environment proxy");
   let url = address;
   const { signal } = call;
   for (let hop = 0; ; hop++) {
     await call.beforeEffect();
-    const pinned = proxy || (ports.fetch && !ports.lookup) ? undefined : await checkedAddress(url.hostname, signal, ports.lookup);
+    const checked = ports.fetch && !ports.lookup ? undefined : await checkedAddress(url.hostname, signal, ports.lookup);
     call.current();
-    const result = pinned && await readPinnedResponse({ url, ...pinned, headers, signal, limit: MAX_BYTES, consume: response => readBoundedResponse(response, MAX_BYTES) });
-    const response = result?.response ?? await (ports.fetch ?? fetch)(url.href, { method: "GET", redirect: "manual", headers, signal });
+    const result = checked && await readPinnedResponse({ url, address: checked.address, headers, signal, limit: MAX_BYTES, consume: response => readBoundedResponse(response, MAX_BYTES) });
+    const response = result?.response ?? await ports.fetch!(url.href, { method: "GET", redirect: "manual", headers, signal });
     const { status } = response;
     if (!response.ok) await response.body?.cancel();
     call.current();

@@ -1,14 +1,14 @@
-import type { LookupAddress } from "node:dns";
-import { Agent as HttpAgent, request as httpRequest, type ClientRequest, type IncomingMessage } from "node:http";
-import { Agent as HttpsAgent, request as httpsRequest } from "node:https";
+import { request as httpRequest, type IncomingMessage } from "node:http";
+import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
-import type { Duplex, Readable, Transform } from "node:stream";
+import type { Readable, Transform } from "node:stream";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
-import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLocalOnlyHostname, isLoopbackHostname, isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
 import { anthropicApiUrl, anthropicHeaders, type ModelApiFormat } from "@molis-ai/molis-work-contracts/services/models";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
+import { holdProxyTunnel, pinnedHttpOptions } from "@molis-ai/molis-work-host-base/pinned-http";
 import { resolveModelHostname } from "./adapters/node-model-dns.js";
 
 // Asking a model service which models it offers (spec assistant-service-connections §13.2, PF-A04): the settings page lists them to pick
@@ -39,7 +39,6 @@ const MAX_MODELS = 10_000;
 
 const invalidUrl = () => modelListErrors.invalid_url("Model service base URL violates the endpoint policy", { key: "workbench.model-provider-list.base-url-must-use-https-http-machine-no" });
 const bareHostname = (endpoint: URL) => endpoint.hostname.startsWith("[") && endpoint.hostname.endsWith("]") ? endpoint.hostname.slice(1, -1) : endpoint.hostname;
-const hasModelProxy = () => ["https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"].some(name => Boolean(process.env[name]));
 
 /** Enforces HTTPS (or loopback HTTP for local models) and blocks private, link-local, metadata, ULA and local-only literals (C-04). */
 function assertModelListUrl(endpoint: URL, allowQuery = false): void {
@@ -52,13 +51,12 @@ function assertModelListUrl(endpoint: URL, allowQuery = false): void {
   if (isIP(host) !== 0 && !isPublicAddress(host)) throw invalidUrl();
 }
 
-async function assertModelListAddress(endpoint: URL, signal: AbortSignal, resolveHost: ModelListResolveHost): Promise<readonly LookupAddress[]> {
+async function assertModelListAddress(endpoint: URL, signal: AbortSignal, resolveHost: ModelListResolveHost): Promise<readonly string[]> {
   // Built request URLs carry pagination/limit query params (`?limit=1000`, `?after=...`); base URLs forbid them in `modelListRequest`.
   assertModelListUrl(endpoint, true);
   signal.throwIfAborted();
   const host = bareHostname(endpoint);
-  const literal = isIP(host);
-  if (literal !== 0) return [{ address: host, family: literal as 4 | 6 }];
+  if (isIP(host) !== 0) return [host];
   let addresses: readonly string[];
   try { addresses = await resolveHost(host); }
   catch (error) {
@@ -71,15 +69,14 @@ async function assertModelListAddress(endpoint: URL, signal: AbortSignal, resolv
   }
   signal.throwIfAborted();
   const loopbackHost = isLoopbackHostname(host);
-  const fakeIpProxy = !loopbackHost && hasModelProxy();
-  const pinned: LookupAddress[] = [];
+  const pinned: string[] = [];
   for (const address of addresses) {
-    const family = isIP(address);
-    if (family === 0 || address.includes("%")
-      || (loopbackHost ? !isLoopbackHostname(address, { numeric: true }) : !isPublicAddress(address, { fakeIpProxy }))) {
+    // 198.18.0.0/15 is an ordinary answer for a name (a fake-IP proxy's; user decision, 2026-09-27), as for the conversation itself.
+    if (!isIP(address) || address.includes("%")
+      || (loopbackHost ? !isLoopbackHostname(address, { numeric: true }) : !isPublicAddress(address, { fakeIpProxy: true }))) {
       throw invalidUrl();
     }
-    pinned.push({ address, family: family as 4 | 6 });
+    pinned.push(address);
   }
   if (!pinned.length) throw invalidUrl();
   return pinned;
@@ -135,16 +132,6 @@ export function readModelListPage(body: string): ModelListPage {
   return { models, after };
 }
 
-function attachConnectionError<T extends HttpAgent | HttpsAgent>(agent: T, onError: (error: Error) => void): T {
-  const original = agent.createConnection.bind(agent) as (...args: unknown[]) => Duplex | null | undefined;
-  (agent as { createConnection: (...args: unknown[]) => Duplex | null | undefined }).createConnection = (...args: unknown[]) => {
-    const connection = original(...args);
-    connection?.on("error", onError);
-    return connection;
-  };
-  return agent;
-}
-
 function errorCode(error: unknown): string | undefined {
   if (!error || typeof error !== "object") return undefined;
   if ("code" in error && typeof error.code === "string" && error.code) return error.code;
@@ -178,114 +165,34 @@ function decoderOf(encoding: string, source: Readable): Readable | null {
   return null;
 }
 
-/** Opens one unpooled HTTP(S) GET pinned to the verified lookup addresses (C-04 / S-10), never following redirects. */
+/** Opens one unpooled HTTP(S) GET to the verified addresses (C-04 / S-10), through the system proxy where there is one, never following redirects. */
 async function openPinnedModelList(
   request: { url: URL; headers: Readonly<Record<string, string>> },
-  pinned: readonly LookupAddress[],
+  pinned: readonly string[],
   signal: AbortSignal,
   transport?: ModelListTransport,
 ): Promise<IncomingMessage> {
   signal.throwIfAborted();
-  const host = bareHostname(request.url);
-  const isHttps = request.url.protocol === "https:";
-  const literal = isIP(host) !== 0;
-  const port = request.url.port ? Number(request.url.port) : (isHttps ? 443 : 80);
-  const path = request.url.pathname + request.url.search;
-  const headers: Record<string, string> = { "accept-encoding": "gzip, br" };
+  const { url } = request, isHttps = url.protocol === "https:";
+  const headers: Record<string, string> = { host: url.host, "accept-encoding": "gzip, br" };
   for (const [name, value] of Object.entries(request.headers)) {
     if (name.toLowerCase() !== "accept-encoding") headers[name] = value;
   }
-  // Pin DNS to the addresses verified by `assertModelListAddress`; never query the resolver a second time.
-  const lookup = (
-    _hostname: string,
-    lookupOptions: { all?: boolean } | number | undefined,
-    callback: (error: Error | null, address: string | LookupAddress[], family?: number) => void,
-  ) => {
-    process.nextTick(() => {
-      if (signal.aborted) {
-        callback(Object.assign(new Error("Model list request aborted"), { code: "ABORT_ERR" }), []);
-        return;
-      }
-      if (typeof lookupOptions === "object" && lookupOptions?.all) callback(null, [...pinned]);
-      else callback(null, pinned[0]!.address, pinned[0]!.family);
-    });
-  };
+  const route = pinnedHttpOptions(url, pinned), tunnel = holdProxyTunnel(route);
+  const send = isHttps ? transport?.https ?? httpsRequest : transport?.http ?? httpRequest;
   return await new Promise<IncomingMessage>((resolve, reject) => {
-    let settled = false;
-    let outgoing: ClientRequest | undefined;
-    let early: Error | undefined;
-    const done = (response: IncomingMessage) => {
-      if (settled) return;
-      settled = true;
-      signal.removeEventListener("abort", onAbort);
-      resolve(response);
-    };
-    const fail = (error: unknown) => {
-      if (settled) return;
-      settled = true;
-      signal.removeEventListener("abort", onAbort);
-      reject(signal.aborted ? signal.reason : error);
-    };
-    const onAbort = () => {
-      outgoing?.destroy();
-      fail(signal.reason);
-    };
-    const onSocketError = (error: Error) => {
-      if (outgoing) outgoing.destroy(error);
-      else early ??= error;
-    };
-    const onResponse = (response: IncomingMessage) => {
-      if (signal.aborted) {
-        response.destroy();
-        fail(signal.reason);
-        return;
-      }
-      done(response);
-    };
-    signal.addEventListener("abort", onAbort, { once: true });
-    try {
-      if (isHttps) {
-        const send = transport?.https ?? httpsRequest;
-        const agent = attachConnectionError(new HttpsAgent({ keepAlive: false }), onSocketError);
-        outgoing = send({
-          protocol: "https:",
-          hostname: host,
-          port,
-          path,
-          method: "GET",
-          headers,
-          lookup: lookup as never,
-          servername: literal ? undefined : host,
-          signal,
-          agent,
-        }, onResponse);
-      } else {
-        const send = transport?.http ?? httpRequest;
-        const agent = attachConnectionError(new HttpAgent({ keepAlive: false }), onSocketError);
-        outgoing = send({
-          protocol: "http:",
-          hostname: host,
-          port,
-          path,
-          method: "GET",
-          headers,
-          lookup: lookup as never,
-          signal,
-          agent,
-        }, onResponse);
-      }
-    } catch (error) {
-      fail(error);
-      return;
-    }
-    outgoing.once("socket", () => {
-      if (outgoing?.reusedSocket) outgoing.destroy(new Error("Reused socket bypassed DNS pinning"));
+    const outgoing = send({ protocol: url.protocol, hostname: bareHostname(url), port: url.port ? Number(url.port) : isHttps ? 443 : 80,
+      path: url.pathname + url.search, method: "GET", headers, signal, ...route }, response => {
+      signal.removeEventListener("abort", stop);
+      if (!signal.aborted) { resolve(response); return; }
+      response.destroy();
+      reject(signal.reason);
     });
-    outgoing.on("error", error => fail(error));
-    if (early) {
-      outgoing.destroy(early);
-      return;
-    }
+    // Destroying a request does not end a tunnel still being made.
+    const stop = () => { outgoing.destroy(); tunnel.close(new Error("Model list request aborted")); reject(signal.reason); };
+    signal.addEventListener("abort", stop, { once: true });
+    outgoing.once("socket", () => tunnel.handOver());
+    outgoing.on("error", error => { signal.removeEventListener("abort", stop); tunnel.close(error); reject(signal.aborted ? signal.reason : error); });
     outgoing.end();
   });
 }
@@ -374,6 +281,7 @@ export async function fetchModelList(
   try { response = await openPinnedModelList(request, pinned, signal, transport); }
   catch (error) {
     if (signal.aborted) throw signal.reason;
+    if (error instanceof ActionError) throw error; // The proxy setting, in its own words.
     throw unreachableError(error);
   }
   const status = response.statusCode ?? 0;

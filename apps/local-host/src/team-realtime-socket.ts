@@ -2,6 +2,7 @@ import type { IncomingMessage } from 'node:http';
 import { WebSocket } from 'ws';
 import { TEAM_ID_HEADER } from '@molis-ai/molis-work-contracts/platform/storage';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
+import { systemProxyAgent } from '@molis-ai/molis-work-host-base/pinned-http';
 import type { PersonalAccountLease } from './personal-auth.js';
 
 export interface TeamRealtimeAccess {
@@ -75,7 +76,7 @@ export async function teamRealtimeSocket(access: TeamRealtimeAccess, channel: Ch
     const token = await accessToken(lease, signal, rejected);
     const socket = new WebSocket(url, {
       headers: { Authorization: 'Bearer ' + token, [TEAM_ID_HEADER]: teamId },
-      followRedirects: false, handshakeTimeout: 15_000,
+      followRedirects: false, handshakeTimeout: 15_000, agent: systemProxyAgent(url),
     });
     const cancel = () => socket.terminate();
     signal.addEventListener('abort', cancel, { once: true });

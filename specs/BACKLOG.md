@@ -20,6 +20,8 @@
 
 ## 1. 待你验收
 
+第 125-5 步的日历重复、等别人回和催、稍后再来、通知分档与桌面横幅待一骏试用。[BL-b125-5-acceptance](backlog/BL-b125-5-acceptance.md)
+
 第 123-6 步的报名、工作流、图表、模板、固定版导出与评测记录待一骏试用。[BL-b123-6-acceptance](backlog/BL-b123-6-acceptance.md)
 
 第 91-3 批个人助理待一骏实机体验。用中文、日文输入法在桌面端选词、换行、发送和补话，在触屏上展开过程、核对原文再回来。离开长任务后重开，不展开详情，五秒内判断成果、进展、异常和待决定事项。见[对话验收 CUI-17～19、23](conversation-execution-ui/spec.md#run-and-material-acceptance)。

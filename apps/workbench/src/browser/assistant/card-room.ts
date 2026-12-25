@@ -45,9 +45,11 @@ export function roomForCard(panel: HTMLElement, signal: AbortSignal): { arrive(n
     if (value) panel.style.setProperty(ROOM, value); else panel.style.removeProperty(ROOM);
   };
   const paint = (opened = false) => {
-    if (opened) { stayed = false; followed = undefined; }
+    if (opened) stayed = false;
     if (!room && !panel.querySelector(WAITING)) { asked = []; return; }
     const conversation = seen(panel, "[data-follow]");
+    // Maximised or put back, it is still the one they were following.
+    if (opened && conversation !== followed) followed = undefined;
     const head = conversation && seen(conversation, WAITING), card = head?.closest<HTMLElement>(DECK) ?? head;
     const detached = conversation?.dataset.follow === "detached", now = asks(card), another = !opened && !now.some(one => asked.includes(one));
     asked = now;
@@ -57,7 +59,7 @@ export function roomForCard(panel: HTMLElement, signal: AbortSignal): { arrive(n
       watched = card;
     }
     if (!conversation || !head || !card) {
-      if (detached && !stayed && !opened) { hold(); return; }
+      if (detached && !stayed && !opened) { followed = undefined; hold(); return; }
       room = 0; lend("");
       if (followed && stayed) window.molisFollow?.(followed).toLatest();
       followed = undefined;

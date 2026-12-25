@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { looksLikeInstruction, theirMessage, theirWords } from "@molis-ai/molis-work-service-memory";
+import { looksLikeInstruction, sameWords, theirMessage } from "@molis-ai/molis-work-service-memory";
 import { NOT_THEIRS, THEIRS } from "./fixtures/memory-said-cases.js";
+
+/** The one message of the person's that a text is the whole of. */
+const theirWords = (text: string, messages: readonly string[]) => { const message = theirMessage(text, messages); return message !== null && sameWords(message, text) ? message : null; };
 
 /*
  * The corpus six rounds of review built against the fuzzy check that used to stand here (`followsFrom`, deleted): every way found to turn a request
- * round, narrow it or add to it, and every restatement that check had to let through. `theirWords` (used where the model's own wording would be
- * kept: suggestions drawn out of work, promotions): a text is the person's words only when it is the whole of one of their messages. `theirMessage`
+ * round, narrow it or add to it, and every restatement that check had to let through. `theirWords` below: a text is the person's words only when it is
+ * the whole of one of their messages. `theirMessage`
  * (the remember gate, which keeps the message itself): the text must be found in exactly one message, and what comes back is that message whole. So everything that must not be theirs still must not be, and the restatements the fuzzy check
  * accepted as theirs are the Assistant's suggestion now (the decision of 2026-10-07: paraphrases wait for the person): only the same words,
  * whole, are theirs.

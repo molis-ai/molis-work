@@ -60,6 +60,8 @@ export interface SessionIndex {
    * carried over with it: those are its history, not rounds this session started.
    */
   forked_from?: { session: string; run?: string; inherited: string[]; /** What those rounds were told as they opened. */ told?: ToldOpening[] };
+  /** What that conversation answered to then, by the ids of `AgentHandoutsPort.answersTo`: what was chosen for it holds here until this one is chosen for. */
+  branch_of?: string[];
   /** The latest plan those earlier sessions put on the conversation's board: this session numbers its own after it. */
   earlier_plan?: number;
   /** The person asked to approve each next step of this conversation. Absent: rounds go from step to step. */
@@ -98,7 +100,7 @@ export interface SessionIndex {
     capability_words?: import("./prologue-stream-helpers.js").CapabilityWords;
     step_subjects?: import("./prologue-stream-helpers.js").StepSubjects;
     /** Trusted applicability facts for this attempt; body-free and never inferred from the model's query. */
-    memory_context?: { class_restrictions?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentMemoryClassPolicy; consumer: string; current_scene: string; facts?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["facts"]; usage?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["usage"] };
+    memory_context?: { spaces: string[]; character_id?: string; consumer: string; current_scene: string; facts?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["facts"]; usage?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["usage"] };
     /** The round's after-write checks, by the SDK's key for each: which checker answered (prologue-write-checks.ts). */
     write_checks?: Record<string, AgentWriteCheckNote>;
     /** The texts stored as this round opened, by the name each has in the conversation (`prologue-openings.ts`). References only. */
@@ -137,7 +139,7 @@ export interface SessionIndexStore {
   /** Already loaded Host metadata, joined to the SDK event without a second store read. */
   supplement(id: string, identity: string): SupplementContext | undefined;
   /** Synchronous only (a board rule asks in a synchronous step); not loaded → undefined. */
-  peek(id: string): Pick<SessionIndex, "ref" | "owner" | "title" | "parent_run" | "handed_from" | "network_off" | "compactions"> | undefined;
+  peek(id: string): Pick<SessionIndex, "ref" | "owner" | "title" | "parent_run" | "handed_from" | "conversation" | "branch_of" | "network_off" | "compactions"> | undefined;
   /**
    * Every index a project's sessions keep, children with an index of their own included: a deleted project's are purged.
    * An index that cannot be read fails the call, unless it still plainly names another project.
@@ -151,7 +153,7 @@ export interface SessionIndexStore {
   /** The session was purged: its index goes too. One already gone is fine. */
   remove(id: string): Promise<void>;
   /** All of it but what only the boards know: which board is whose. */
-  readonly handouts: Omit<AgentHandoutsPort, "session" | "conversationOf" | "parents" | "givers"> & { session(id: string): Omit<import("@molis-ai/molis-work-contracts/services/agent-collaboration").AgentHandoutSession, "board"> | undefined };
+  readonly handouts: Omit<AgentHandoutsPort, "session" | "conversationOf" | "answersTo" | "parents" | "givers"> & { session(id: string): Omit<import("@molis-ai/molis-work-contracts/services/agent-collaboration").AgentHandoutSession, "board"> | undefined };
 }
 
 /** A round of this session the Host accounts for: one it started, or one carried over when the conversation branched off another. */
@@ -234,7 +236,8 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
   };
   const peek = (id: string) => {
     const held = indexes.get(id)?.value;
-    if (held) return structuredClone({ ref: held.ref, owner: held.owner, title: held.title, ...(held.parent_run ? { parent_run: held.parent_run } : {}), ...(held.handed_from ? { handed_from: held.handed_from } : {}), ...(held.network_off ? { network_off: true as const } : {}), ...(held.compactions ? { compactions: held.compactions } : {}) });
+    if (held) return structuredClone({ ref: held.ref, owner: held.owner, title: held.title, ...(held.parent_run ? { parent_run: held.parent_run } : {}), ...(held.handed_from ? { handed_from: held.handed_from } : {}),
+      ...(held.conversation ? { conversation: held.conversation } : {}), ...(held.branch_of ? { branch_of: held.branch_of } : {}), ...(held.network_off ? { network_off: true as const } : {}), ...(held.compactions ? { compactions: held.compactions } : {}) });
     // A sub-task with nothing for the Host to review has no index of its own: it is its parent's, as the parent's
     // attempt recorded when the SDK opened it, and it stays a child (no letters, its parent's owner).
     for (const { value: parent } of indexes.values()) for (const attempt of parent.attempts) {

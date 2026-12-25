@@ -19,12 +19,14 @@ import type { PluginPlatform } from "../plugin-platform.js";
 import type { HostActionDirectory, HostPluginReach, HostProjects } from "../project-host-ports.js";
 import { runningPluginPlatform } from "../project-plugin-state.js";
 import { controlledMemoryService, prologueMemoryBackend } from "./memory-effect.js";
-import { memoryInputSnapshots, readMemoryInputSource } from "./memory-plugin-scene.js";
+import { memoryInputSnapshots, readMemoryInputSource, saidAt } from "./memory-plugin-scene.js";
 
 export interface MemoryLearningRequest {
   caller: MemoryCaller;
   said: string[];
   sources?: readonly AgentMemorySourceSnapshot[];
+  /** What the person said before in the same conversation: read for what the new messages mean, and drawn on already. */
+  earlier?: readonly AgentMemorySourceSnapshot[];
 }
 export interface MemoryLearningResult {
   ran: boolean;
@@ -40,7 +42,7 @@ export async function learnFromWork(service: MemoryService, request: MemoryLearn
   // Every original the caller gave is read whole (D-18): a window here would quietly make the oldest one not "their words".
   const said = request.said.map(text => text.trim()).filter(Boolean);
   if (!await stillWanted()) return { ran: false, reason: "Original inputs or learning permissions changed; nothing was saved.", learned: [] };
-  const result = await service.learnFromWork(request.caller, { said, ...(request.sources ? { sources: request.sources } : {}) });
+  const result = await service.learnFromWork(request.caller, { said, ...(request.sources ? { sources: request.sources } : {}), ...(request.earlier ? { earlier: request.earlier } : {}) });
   return { ran: result.formation.extraction.calls > 0,
     reason: result.formation.outcome === "completed" ? "Memory extraction completed." : result.formation.outcome === "skipped" ? "No memory signals were formed in this round." : "Memory formation did not fully complete; reconcile each item.",
     learned: result.learned, formation: result.formation, ...(result.recording_error ? { recording_error: result.recording_error } : {}) };
@@ -231,13 +233,14 @@ async function pluginLearningOriginals(adapter: AgentRuntimeAdapter, payload: Pi
     || session.owner.plugin_id !== owner.plugin_id || session.owner.install_id !== owner.install_id) return null;
   const run = await adapter.read({ session_id: payload.session_id, run_id: payload.run_id });
   if (run.phase !== "completed" || run.ref.session_id !== payload.session_id || run.ref.run_id !== payload.run_id
-    || !run.class_restrictions || !run.memory_scene || run.memory_scene === "assistant") return null;
+    || !run.memory_spaces || !run.memory_scene || run.memory_scene === "assistant") return null;
   // The words a round goes on from are the earlier round's, and are learned with that one. What the person says while it goes on is this one's.
   const { original_input: _earlier, ...later } = run;
   const sources = memoryInputSnapshots(owner.actor_id, [run.frozen.continued_from ? later : run]);
   if (!sources.length) return null;
   const caller: MemoryCaller = { actor_id: owner.actor_id, project_id: owner.project_id, plugin_id: owner.plugin_id, consumer: "agent",
-    person: false, session_id: payload.session_id, current_scene: run.memory_scene, class_restrictions: structuredClone(run.class_restrictions), purpose: "task" };
+    person: false, session_id: payload.session_id, said_at: saidAt(sources), current_scene: run.memory_scene, spaces: [...run.memory_spaces], purpose: "task",
+    ...(run.frozen.character ? { character: { id: run.frozen.character.character_id, title: run.frozen.character.title } } : {}) };
   return { caller, sources, said: sources.map(source => source.text) };
 }
 

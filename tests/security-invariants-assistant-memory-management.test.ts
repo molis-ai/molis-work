@@ -5,17 +5,18 @@ import test from "node:test";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { memoryActions, MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, type MemoryChangeResult, type MemoryWriteResult, type MemoryPrefsView } from "@molis-ai/molis-work-contracts/services/memory";
+import { memoryActions, MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, type MemoryChangeResult, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { MemoryService, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { openTestHome, type TestHome } from "./fixtures/test-home.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { callAs, callerPlugin, issuedCaller, registerProbe } from "./fixtures/plugin-callers.js";
 import { grantPartitionFixture, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { STORE } from "./fixtures/memory-service-home.js";
 
 const path = "/api/assistant/memories";
 const headers = (home: TestHome) => ({ origin: home.origin, "content-type": "application/json",
   "x-molis-work-control-token": home.controlToken, "x-molis-work-idempotency-key": randomUUID() });
-const seed = (home: TestHome) => home.web.post<MemoryWriteResult>("/api/memory/items", { scope: "personal", text: "每次交付先列结果" });
+const seed = (home: TestHome) => home.web.post<MemoryWriteResult>("/api/memory/items", { spaces: ["*"], text: "每次交付先列结果" });
 
 // QEA-56: a retained HTTP entry must preserve the same confirmation version as memory.change.
 for (const action of ["update", "disable", "enable", "remove"] as const) {
@@ -52,7 +53,7 @@ test("QEA-56 · retained Assistant reads expose the actual version and unversion
 
 test("QEA-56 · retained Assistant management cannot reach another project's memory", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), a = await home.createProject("Memory A", []), b = await home.createProject("Memory B", []);
-  const first = (await home.web.post<MemoryWriteResult>(`/projects/${a.project_id}/api/memory/items`, { scope: "project", text: "项目A发布前复核" })).memory!;
+  const first = (await home.web.post<MemoryWriteResult>(`/projects/${a.project_id}/api/memory/items`, { text: "项目A发布前复核" })).memory!;
   const body = { memory_id: first.memory_id, expected_version: first.version, action: "disable" };
   for (const prefix of ["", `/projects/${b.project_id}`]) {
     const response = await fetch(home.origin + prefix + path, { method: "POST", headers: headers(home), body: JSON.stringify(body) });
@@ -60,18 +61,6 @@ test("QEA-56 · retained Assistant management cannot reach another project's mem
   }
   const result = await home.web.post<{ memories: Array<{ memory_id: string; disabled: boolean }> }>(`/projects/${a.project_id}${path}`, body);
   assert.equal(result.memories.find(row => row.memory_id === first.memory_id)?.disabled, true);
-});
-
-test("QEA-57 · retained Assistant preferences update personal and project defaults without replacing a project override", { timeout: 60_000 }, async t => {
-  const home = await openTestHome(t), a = await home.createProject("Default memory", []), b = await home.createProject("Explicit memory", []);
-  const projectPrefs = (id: string) => home.web.get<MemoryPrefsView>(`/projects/${id}/api/memory/overview?scope=project`);
-  const bBefore = await projectPrefs(b.project_id);
-  await home.web.post(`/projects/${b.project_id}/api/memory/prefs`, { scope: "project", prefs: bBefore.prefs });
-  await home.web.post("/api/assistant/memory-prefs", { use_personal: false, use_project: false, learn_personal: false, learn_project: false });
-  const personal = await home.web.get<MemoryPrefsView>("/api/memory/overview?scope=personal"), defaults = await projectPrefs(a.project_id);
-  assert.equal(personal.prefs.consumers.assistant, false); assert.equal(personal.prefs.learn_from_work, false);
-  assert.equal(defaults.prefs.consumers.assistant, false); assert.equal(defaults.prefs.learn_from_work, false);
-  assert.deepEqual((await projectPrefs(b.project_id)).prefs, bBefore.prefs);
 });
 
 // S-assistant-memory-management: cancellation reaches the retained entry's original Memory execution fence.
@@ -87,7 +76,7 @@ for (const action of ["update", "remove"] as const) {
       current_scene: "common", purpose: "management" as const };
     const read = async () => {
       const ledger = openMemoryLedger({ homeDirectory: home.home });
-      try { return { entries: await withCaller(caller).list("user", LOCAL_PERSON_ACTOR_ID),
+      try { return { entries: await withCaller(caller).list(STORE.scope, STORE.owner),
         changes: ledger.changes(LOCAL_PERSON_ACTOR_ID, 100), forgetting: ledger.forgetting.read() }; }
       finally { ledger.close(); }
     };
@@ -147,12 +136,12 @@ test("A2-M1 personal memory edits, restores, undo and batches refuse indirect ca
   const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" },
     user_action: { source: "web", conversation_ref: "web:memory", message_ref: "web:edit" }, permissions: [...MEMORY_PERMISSIONS] };
   const client = host.homeActionClient(), own = bindActionClient(client, () => person);
-  const first = (await own.invoke(memoryActions.write, { scope: "personal", text: "First original" })).memory!;
-  const second = (await own.invoke(memoryActions.write, { scope: "personal", text: "Second original" })).memory!;
+  const first = (await own.invoke(memoryActions.write, { spaces: ["*"], text: "First original" })).memory!;
+  const second = (await own.invoke(memoryActions.write, { spaces: ["*"], text: "Second original" })).memory!;
   const edited = await own.invoke(memoryActions.change, { memory_id: second.memory_id, action: "update", expected_version: second.version, text: "My correction" });
   assert.deepEqual([edited.memory?.text, edited.memory?.version, edited.change.by], ["My correction", second.version + 1, "person"]);
   const target = { memory_id: second.memory_id, expected_version: edited.memory!.version };
-  const selection = { scope: "personal" as const, action: "disable" as const, items: [{ memory_id: first.memory_id, expected_version: first.version }, target] };
+  const selection = { action: "disable" as const, items: [{ memory_id: first.memory_id, expected_version: first.version }, target] };
   const operations = [[memoryActions.change, { ...target, action: "update", text: "Unauthorized" }],
     [memoryActions.change, { ...target, action: "restore", version: second.version }], [memoryActions.change, { ...target, action: "enable" }],
     [memoryActions.undo, { change_id: edited.change.change_id }], [memoryActions.batch, selection]] as const;
@@ -160,7 +149,7 @@ test("A2-M1 personal memory edits, restores, undo and batches refuse indirect ca
     items: (await own.invoke(memoryActions.list, {})).items,
     history: await Promise.all([first, second].map(item => own.invoke(memoryActions.history, { memory_id: item.memory_id }))),
     changes: (await own.invoke(memoryActions.changes, {})).changes,
-    pending: await own.invoke(memoryActions.operations, { scope: "personal" }),
+    pending: await own.invoke(memoryActions.operations, {}),
   });
   const before = await snapshot();
   const space = await served.project("Memory callers", []);

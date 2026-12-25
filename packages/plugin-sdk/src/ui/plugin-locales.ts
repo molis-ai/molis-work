@@ -3,7 +3,7 @@ import { assertTextOwner, keyBelongsTo, keyOwnerProblem, PLATFORM_TEXT_OWNER, SH
 import { childPath, finishFile, readObject, readStrictJson, type ProblemSink } from "./file-reader.js";
 import { isRecord } from "../json-value.js";
 import { projectDeletionLine } from "../database-declarations.js";
-import { type PluginManifest, declaresOnly, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { type MemoryCardDeclaration, type PluginManifest, declaresOnly, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConnectionServiceDeclaration, PluginConnectionWord } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 
 // A language file (specs/font-and-skin-system/a-section-contract.md §3.5, §5). `parseLocalePack` reads one file; `inspectLocaleSet` compares the
@@ -207,6 +207,7 @@ type NameFields = Pick<PluginManifest, "plugin_uuid" | "name_text" | "summary_te
   readonly connections?: PluginManifest["connections"];
   readonly read_groups?: PluginManifest["read_groups"];
   readonly notifications?: PluginManifest["notifications"];
+  readonly memory?: PluginManifest["memory"];
   readonly actions?: PluginManifest["actions"];
   readonly judgment_uses?: PluginManifest["judgment_uses"];
   readonly overview_projection?: PluginManifest["overview_projection"];
@@ -247,6 +248,9 @@ const fields = (manifest: DirectoryWordManifest) => [
     : [["动作 " + capability_id + " 的 composer_source.title_text", action.composer_source.title_text] as const]),
 ] satisfies ReadonlyArray<readonly [string, TextRef | undefined]>;
 
+const memoryGuideTexts = (place: string, guide: Pick<MemoryCardDeclaration, "name_text" | "keeps_text" | "open_when_text">) =>
+  (["name_text", "keeps_text", "open_when_text"] as const).flatMap(field => guide[field] === undefined ? [] : [[`${place} 的 ${field}`, guide[field]] as const]);
+
 const localizedDeclarationFields = (manifest: DirectoryWordManifest) => [
   ...(manifest.permissions ?? []).flatMap(({ permission, reason_text }) =>
     reason_text === undefined ? [] : [[`权限 ${permission} 的 reason_text`, reason_text] as const]),
@@ -259,6 +263,12 @@ const localizedDeclarationFields = (manifest: DirectoryWordManifest) => [
     ...(name_text === undefined ? [] : [[`通知种类 ${channel_id} 的 name_text`, name_text] as const]),
     ...(description_text === undefined ? [] : [[`通知种类 ${channel_id} 的 description_text`, description_text] as const]),
   ]),
+  ...(manifest.memory?.categories ?? []).flatMap(({ cards, ...category }) => [
+    ...memoryGuideTexts(`记忆分类 ${category.category_id}`, category),
+    ...(cards ?? []).flatMap(card => memoryGuideTexts(`记忆卡片 ${category.category_id}/${card.card_id}`, card)),
+  ]),
+  ...(manifest.memory?.reads ?? []).flatMap(({ provider_id, category_id, reason_text }) =>
+    reason_text === undefined ? [] : [[`要读的记忆分类 ${provider_id}/${category_id} 的 reason_text`, reason_text] as const]),
   ...(manifest.judgment_uses ?? []).flatMap(({ use_id, title_text, options, default_rule }) => [
     ...(title_text === undefined ? [] : [[`判断用途 ${use_id} 的 title_text`, title_text] as const]),
     ...(options ?? []).flatMap(option => option.title_text === undefined ? [] : [[`判断用途 ${use_id} 的 ${option.key}.title_text`, option.title_text] as const]),

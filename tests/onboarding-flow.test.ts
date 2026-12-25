@@ -275,6 +275,19 @@ test("118-3 a code folder can be chosen only while the plan can still be changed
   assert.deepEqual([drawn("idle"), drawn("done")], [["code-folder", "first"], ["first"]]);
 });
 
+test("118-4 the plan of a saved setup says a Skill it turns off is off, what is in its content, and that nothing starts by itself", t => {
+  const round = openRound(t), values = { text: (key: unknown, args: Record<string, string | number> = {}) => typeof key === "string" ? [key, ...Object.values(args)].join("=") : "" };
+  Object.defineProperty(globalThis, "t", { configurable: true, writable: true, value: values });
+  round.selection.journey = { id: "round", phase: "arranging", sources: [], model: null, error: null, summary: null, project_id: "", pick: { scene_id: "mine" } };
+  const left = drawnPlan(round, [
+    { part_id: "notes", decision: "update", title: words("会议纪要"), proposal: { kind: "skill", skill: { pack: "x", skill_id: "notes" }, state: "off" } },
+    { part_id: "flow", decision: "create", title: words("发排片"), proposal: { kind: "content", type: "x.y.v1", body: {}, kind_name: words("工作流"), lines: ["每周一 09:00（打开后才会自己跑）"] } }], "idle", [],
+    { packs: () => [{ source: { kind: "saved", setup_id: "mine" }, title: words("放映活动") }] });
+  assert.ok(left.includes("workbench.setups.skill-off=会议纪要"), "never as if it came along");
+  assert.ok(left.includes("workbench.setups.left-behind"));
+  assert.match(left, /data-part="flow"[\s\S]*工作流\n每周一 09:00（打开后才会自己跑）/u, "its owner's words, where it can be left out");
+});
+
 test("118-3 an account still to be connected is said as that: never set up, never failed, for a new space and for one being tidied", t => {
   const { selection, page, choices } = openRound(t), name = "代码托管账号";
   selection.journey = { id: "round", phase: "arranging", sources: [], model: null, error: null, summary: null, project_id: "", existing: true };

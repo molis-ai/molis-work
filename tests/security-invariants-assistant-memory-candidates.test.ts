@@ -9,6 +9,7 @@ import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/service
 import { MemoryService, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { openTestHome } from "./fixtures/test-home.js";
 import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assistant-model.js";
+import { STORE } from "./fixtures/memory-service-home.js";
 
 // S-assistant-memory-candidate-cancellation: the normal HTTP card action retains the original execution fence.
 for (const decision of ["accept", "discard"] as const) {
@@ -24,14 +25,14 @@ for (const decision of ["accept", "discard"] as const) {
     const read = async () => {
       const memory = capability.withCaller(caller), ledger = openMemoryLedger({ homeDirectory: home.home });
       try {
-        return { formal: await memory.list("user", LOCAL_PERSON_ACTOR_ID),
-          candidates: await memory.candidates.list("user", LOCAL_PERSON_ACTOR_ID),
+        return { formal: await memory.list(STORE.scope, STORE.owner),
+          candidates: await memory.candidates.list(STORE.scope, STORE.owner),
           changes: ledger.changes(LOCAL_PERSON_ACTOR_ID, 100), projections: ledger.candidates(LOCAL_PERSON_ACTOR_ID) };
       } finally { ledger.close(); }
     };
     const text = "交付时先列出已完成事项，再列出待处理问题";
     await connectorAssistantModel(t, home.home, (_body, turn) => turn === 1
-      ? { name: "suggest-memory", input: { text, scope: "personal", why: "以后交付时使用", applies: "交付答复时" } }
+      ? { name: "suggest-memory", input: { text, why: "以后交付时使用", applies: "交付答复时" } }
       : "已整理，记忆建议等待你决定。", home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
     const sent = await home.web.post<AssistantSendResult>("/api/assistant/send", { text, request_id: randomUUID() });
     await untilSetup(async () => {

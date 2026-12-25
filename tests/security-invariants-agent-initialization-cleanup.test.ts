@@ -27,7 +27,7 @@ test("MEM-40-I2: a failed native close retains the same Node resource and actual
   const memory = currentMemoryOptions({ appId: app.appId, scopesFor: () => [{ scope: "user", owner: caller.actor_id }] });
   adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app, storageRoot: f.root, storageOwner: owner, modelConfiguration: noModel, memory });
   await adapter.memory!.withCaller(caller).write({ scope: "user", owner: caller.actor_id, text: "Keep the same native connection owned",
-    origin: "person", operation_id: "native-close-seed" });
+    origin: "person", operation_id: "native-close-seed", meta: { applies_when: { spaces: ["*"] } } });
   const target = join(f.root, "records.sqlite");
   const prepare = DatabaseSync.prototype.prepare, nativeClose = DatabaseSync.prototype.close, retained = new Set<DatabaseSync>();
   const fault = t.mock.method(DatabaseSync.prototype, "close", function(this: DatabaseSync) {

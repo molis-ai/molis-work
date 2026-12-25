@@ -298,6 +298,18 @@ export interface UnifiedPermissionService {
   setAgentNetwork(caller: PermissionCaller, partitionId: string, open: boolean): Promise<void>;
   /** The stored switch, synchronous from the index like `directoryAccess`; it decides nothing else. */
   agentNetworkOpen(partitionId: string): boolean;
+  /**
+   * The person's switch for who may use the memories of a space (`capability.memoryUse`), synchronous from the index: every memory read asks
+   * it when it starts and again before it answers (C-09). `subjectKeys` are the switches the reader is under, its group's before its own: its
+   * own decides where the person set it, the group's otherwise. A project's own switches come before the Home's, which are for every project. Untouched, a project's memories are open
+   * to every reader of that project, and the person's own to everything but an outside MCP client.
+   */
+  memoryUse(partitionId: string, subjectKeys: readonly string[]): boolean;
+  /**
+   * What the person chose for one card of their memories and one reader (谁会翻, `capability.memoryCard`), synchronous from the index and asked
+   * at every read like `memoryUse`. Undefined: they chose nothing, and what the reader's plugin declares or any AI is given goes for it.
+   */
+  memoryCard(cardId: string, subjectKeys: readonly string[]): "allow" | "deny" | undefined;
   patchToggle(
     caller: PermissionCaller,
     input: { readonly scope: PermissionScope; readonly subjectKey: string; readonly capability: string; readonly enabled: boolean },
@@ -360,6 +372,9 @@ export function editableAssetKindOf(capabilityId: string): EditableAssetKind | u
 /** The subject of the person's switches over every plugin at once. No installation has it: a plugin's own key carries its UUID. */
 export const ALL_PLUGINS_SUBJECT_KEY = "plugins";
 
+/** The subject of the person's memory switch over every outside MCP client at once. */
+export const ALL_MCP_CLIENTS_SUBJECT_KEY = "mcp_clients";
+
 /** How each platform capability is spelled (contract-identity-design §2.3). Folders are keyed by their stable `dir_id`, never an inode. */
 export const capability = {
   dirRead: (dirId: string) => `dir:read:${dirId}` as const,
@@ -367,6 +382,13 @@ export const capability = {
   workspaceAuto: "trust:workspace-auto",
   /** Whether AI work in a partition may reach the network (`setAgentNetwork`): on unless the person's deny is stored. */
   agentNetwork: "trust:agent-network",
+  /**
+   * 谁能用 (decision 122 ⑥): whether a reader may use the memories of a space. The person's own (used everywhere, or only in the personal
+   * space) are under the personal space; a project's are under it, or under the Home for every project at once. Asked by `memoryUse`.
+   */
+  memoryUse: "trust:memory-use",
+  /** 谁会翻 (decision 122 ⑥): whether a reader may open one card of the person's memories, in the `home` scope. Asked by `memoryCard`. */
+  memoryCard: (cardId: string) => `trust:memory-card:${cardId}` as const,
   /**
    * The person's informed consent to let commands run while this computer has no working system sandbox (D-28, 65-0): a lasting allow
    * in the `home` scope under `human`, set and withdrawn only by the person in 「命令执行」. It changes nothing where the sandbox works.
@@ -447,8 +469,13 @@ export const capability = {
   readPredecessor: (pluginUuid: PluginUuid) => `plugin:read-predecessor:${pluginUuid}` as const,
 } as const;
 
-/** What is asked for again before each use, so taking it back refuses the next one and stops no turn: using the side panel (each look and act), handing work to another plugin. */
-export const isAskedEachUse = (name: string): boolean => name === capability.sidePanel || name === capability.operateBrowser || name === capability.operateComputer || name.startsWith(capability.handWork(""));
+/**
+ * What is asked for again before each use, so taking it back refuses the next one and stops no turn: using the side panel (each look and act),
+ * handing work to another plugin, and who may use the person's memories or open one card of them (`capability.memoryUse`, `memoryCard`, before
+ * each memory is handed over).
+ */
+export const isAskedEachUse = (name: string): boolean => name === capability.sidePanel || name === capability.operateBrowser || name === capability.operateComputer
+  || name === capability.memoryUse || name.startsWith(capability.memoryCard("")) || name.startsWith(capability.handWork(""));
 
 /** D-22. Require the actual switch grant, never a scope default or the settings reader's human authority. */
 export function mcpReadTrust(service: Pick<UnifiedPermissionService, "check">, scope: PermissionScope, serverId: string, identity: string) {

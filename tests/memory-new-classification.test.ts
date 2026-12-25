@@ -3,9 +3,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { openAccess } from "./fixtures/memory-service-home.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, type MemoryCaller,
+import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, switchesOf, type MemoryCaller,
   openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
@@ -24,11 +25,12 @@ async function fixture(t: TestContext) {
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
   storageOwner.release();
   let ledger = openMemoryLedger({ homeDirectory: home });
-  for (const key of ["personal", "project-default"]) ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, key, defaultPrefs(key === "personal" ? "personal" : "project", "reviewed"));
+  for (const key of ["personal", "project-default"]) ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, key, defaultPrefs("reviewed"));
   let service!: MemoryService, projectCheck: (() => Promise<boolean>) | undefined;
-  const owner: MemoryRuntimePolicyOwner = { alive: () => true, prefsFor: (scope, project) => service.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, project),
+  const owner: MemoryRuntimePolicyOwner = { alive: () => true,
+    prefsIn: space => { const { scope, project_id } = switchesOf(space); return service.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, project_id); },
+    cards: () => ({ access: () => "usual", inFull: false }), lastKnown: () => ({ spaces: [] }), bindableSpaces: (reader, automatic) => service.bindableSpaces(reader, automatic),
     forgettingPhase: () => service.forgettingPhase(),
-    owners: project => ledger.owners(project), candidateOwners: project => ledger.candidateOwners(project),
     projectExists: async id => projectCheck ? projectCheck() : id === "project-a", deletingProject: () => undefined };
   const options = memoryRuntimePolicy(() => owner);
   let calls = 0;
@@ -37,10 +39,10 @@ async function fixture(t: TestContext) {
     modelConfiguration: async () => { calls++; throw new Error("Classification must not invoke a model"); } });
   let adapter = await open();
   const backend = prologueMemoryBackend(async () => adapter.memory!);
-  service = new MemoryService({ ledger, backend });
+  service = new MemoryService({ access: openAccess, ledger, backend });
   t.after(async () => { await adapter.close(); ledger.close(); await rm(home, { recursive: true, force: true }); assert.equal(calls, 0); });
   return { get service() { return service; }, options, raw: (who = caller("read")) => backend.withCaller(who),
-    reopen: async () => { await adapter.close(); ledger.close(); ledger = openMemoryLedger({ homeDirectory: home }); adapter = await open(); service = new MemoryService({ ledger, backend }); },
+    reopen: async () => { await adapter.close(); ledger.close(); ledger = openMemoryLedger({ homeDirectory: home }); adapter = await open(); service = new MemoryService({ access: openAccess, ledger, backend }); },
     projectCheck: (check?: () => Promise<boolean>) => { projectCheck = check; } };
 }
 
@@ -54,11 +56,11 @@ test("ordinary saves receive trusted App scenes without taxonomy defaults and re
     { who: caller("common", { current_scene: undefined }), scene: "common" },
   ];
   for (const { who, scene } of scenes) {
-    const saved = await f.service.write(who, { scope: "project", kind: "convention", text: `Use the ${scene} output format` });
+    const saved = await f.service.write(who, { kind: "convention", text: `Use the ${scene} output format` });
     assert.equal(saved.outcome, "written");
   }
   await f.reopen();
-  const entries = await f.raw().list("project", "project-a");
+  const entries = await f.raw().list();
   assert.equal(entries.length, 3);
   for (const { scene } of scenes) assert.deepEqual(entries.find(entry => entry.text.includes(scene))!.meta.classification, { scenes: [scene], lifecycle: "long-term" });
 });
@@ -66,25 +68,25 @@ test("ordinary saves receive trusted App scenes without taxonomy defaults and re
 test("an explicit formal expiry creates short-term memory and existing canonical classification survives a correction", async t => {
   const f = await fixture(t), expires = new Date(Date.now() + 86_400_000).toISOString();
   const saved = await f.service.write(caller("temporary", { current_scene: "assistant", consumer: "assistant" }), {
-    scope: "project", kind: "preference", text: "Use afternoon appointments this week", expires_at: expires,
+    kind: "preference", text: "Use afternoon appointments this week", expires_at: expires,
   });
-  await f.service.write(caller("correct"), { scope: "project", kind: "preference", text: "Use evening appointments this week", replaces: saved.memory!.memory_id });
+  await f.service.write(caller("correct"), { kind: "preference", text: "Use evening appointments this week", replaces: saved.memory!.memory_id });
   await f.reopen();
-  const entry = (await f.raw().list("project", "project-a"))[0]!;
+  const entry = (await f.raw().list())[0]!;
   assert.deepEqual(entry.meta.classification, { scenes: ["assistant"], lifecycle: "short-term" });
   assert.equal(entry.meta.expires_at_ms, Date.parse(expires));
 });
 
 test("candidate waiting expiry does not turn its formal classification into short-term", async t => {
   const f = await fixture(t), who = caller("propose", { current_scene: "coding" });
-  const proposed = await f.service.propose(who, { scope: "project", kind: "convention", text: "Prefer concise release notes", basis: "inferred", why: "A suggestion awaiting the person", from: "extraction" });
+  const proposed = await f.service.propose(who, { kind: "convention", text: "Prefer concise release notes", basis: "inferred", why: "A suggestion awaiting the person", from: "extraction" });
   await f.reopen();
-  const pending = (await f.raw().candidates.list("project", "project-a"))[0]!;
+  const pending = (await f.raw().candidates.list())[0]!;
   assert.deepEqual(pending.meta.classification, { scenes: ["coding"], lifecycle: "long-term" });
   assert.ok(pending.meta.expires_at_ms! > Date.now());
   await f.service.accept(caller("accept"), proposed.candidate_id, { expected_version: proposed.version });
   await f.reopen();
-  const formal = (await f.raw().list("project", "project-a"))[0]!;
+  const formal = (await f.raw().list())[0]!;
   assert.deepEqual(formal.meta.classification, { scenes: ["coding"], lifecycle: "long-term" });
   assert.equal(formal.meta.expires_at_ms, undefined);
 });
@@ -95,19 +97,19 @@ test("new classification grants no permission when current preferences are revok
   const entered = new Promise<void>(resolve => { enter = resolve; });
   const gate = new Promise<void>(resolve => { release = resolve; });
   f.projectCheck(async () => { enter(); await gate; return true; });
-  const saving = f.service.write(caller("revoked"), { scope: "project", kind: "convention", text: "Keep concise notes" });
+  const saving = f.service.write(caller("revoked"), { kind: "convention", text: "Keep concise notes" });
   await entered;
   f.service.savePrefs(caller("off"), "project", "off");
   release(); await assert.rejects(saving, { code: "memory.off" });
   f.projectCheck(); await f.reopen();
-  assert.deepEqual(await f.raw().list("project", "project-a"), []);
+  assert.deepEqual(await f.raw().list(), []);
 });
 
 test("MEM-15 unclassified direct writes, unknown scenes and unclassified current imports receive no guessed classification", async t => {
   const f = await fixture(t);
-  await assert.rejects(f.raw().write({ scope: "project", owner: "project-a", operation_id: "raw", text: "No class", origin: "person", meta: { kind: "convention", source: "manual", approved_by: { by: "person" } } }), { code: "MEMORY_META_INVALID" });
-  await assert.rejects(f.service.write(caller("unknown", { current_scene: "unknown" }), { scope: "project", text: "Unknown scene" }), { code: "MEMORY_SCOPE_DENIED" });
-  await assert.rejects(f.service.importScope(caller("import"), "project", { format: "molis.memory", version: 1, exported_at: new Date().toISOString(), scope: "project", redactions: [],
+  await assert.rejects(f.raw().write({ operation_id: "raw", text: "No class", origin: "person", meta: { kind: "convention", source: "manual", approved_by: { by: "person" }, applies_when: { spaces: ["project-a"] } } }), { code: "MEMORY_META_INVALID" });
+  await assert.rejects(f.service.write(caller("unknown", { current_scene: "unknown" }), { text: "Unknown scene" }), { code: "MEMORY_SCOPE_DENIED" });
+  await assert.rejects(f.service.importPackage(caller("import"), ["project-a"],  { format: "molis.memory", version: 1, exported_at: new Date().toISOString(), redactions: [],
     entries: [{ text: "An older unclassified convention", kind: "convention", source: "manual", basis: "explicit", applies: {}, origin: "person", expires_at: null }] }), { code: "memory.invalid", text_key: "workbench.memory.error.import-classification", text_args: { position: 1 } });
-  assert.deepEqual(await f.raw().list("project", "project-a"), []);
+  assert.deepEqual(await f.raw().list(), []);
 });

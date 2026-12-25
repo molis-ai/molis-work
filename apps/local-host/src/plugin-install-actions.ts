@@ -74,6 +74,9 @@ export const pluginInstallActions = {
         addresses: { type: "array", items: text }, added: { type: "array", items: text } } } },
       // The package's own code uses this computer's files or network (Manifest `local_access`, spec §3.4): asked on the same sheet.
       local_access: { type: "object", required: ["files", "network", "reason"], properties: { files: { type: "boolean" }, network: { type: "boolean" }, reason: { type: "string" } } },
+      // The person's memories (Manifest `memory`): the categories it brings, and those of others its AI asks to read.
+      memory: { type: "object", required: ["brings", "reads"], properties: { brings: { type: "array", items: { type: "object", required: ["name", "cards"], properties: { name: text, cards: { type: "array", items: text } } } },
+        reads: { type: "array", items: { type: "object", required: ["from", "category", "reason"], properties: { from: text, category: text, reason: text } } } } },
       // Predecessor plugin declared by `supersedes` (S14): read-only consent on install, optional grant inheritance.
       predecessor: { type: "object", required: ["plugin_id", "name", "can_inherit_grants"], properties: { plugin_id: text, name: { type: ["string", "null"] }, can_inherit_grants: { type: "boolean" } } },
       closed_permissions: closedPermissions,

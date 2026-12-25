@@ -3,6 +3,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { memoryStorePlace } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { openAccess } from "./fixtures/memory-service-home.js";
 import { MemoryService, type MemoryBackendPort, type MemoryCaller, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { memoryUses } from "./fixtures/memory-uses.js";
 
@@ -12,7 +14,7 @@ test("MEM-14 Run recipes use live switches without reading bodies, automatically
   t.after(async () => { ledger.close(); await rm(home, { recursive: true, force: true }); });
   let accesses = 0;
   const backend = new Proxy({}, { get() { accesses++; throw new Error("Preparing a recipe must not access SDK memory"); } }) as MemoryBackendPort;
-  const service = new MemoryService({ backend, ledger });
+  const service = new MemoryService({ access: openAccess, backend, ledger });
   const who: MemoryCaller = { actor_id: "alice", project_id: "project-a", consumer: "agent", current_scene: "coding", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
   const person = { ...who, consumer: "ui" as const, person: true };
   service.savePrefs(person, "personal", "off");
@@ -21,14 +23,14 @@ test("MEM-14 Run recipes use live switches without reading bodies, automatically
   assert.equal(recipe!.consumer, "agent"); assert.equal(recipe!.current_scene, "coding");
   assert.equal(recipe!.task, true); assert.equal(recipe!.skip, false);
   assert.deepEqual(recipe!.pinned, []);
-  assert.deepEqual(recipe!.scopes, [{ scope: "user", owner: "alice" }, { scope: "project", owner: "project-a" }]);
+  assert.deepEqual([recipe!.scopes, recipe!.spaces], [[memoryStorePlace("alice")], ["project-a"]], "the person's own memory is off, so only the project is bound");
   assert.deepEqual(recipe!.facts, { plugins: ["4195638c-0ef3-4d89-9f95-e97baad5e8c8"], object_kinds: ["file"] });
   assert.equal(recipe!.budget_tokens, undefined); assert.equal(recipe!.budget_chars, 3000);
   assert.deepEqual(memoryUses(home), []);
   service.savePrefs(person, "project", "manual");
   const manual = await service.forRun(who, { query: "Solve a coding task" });
   assert.equal(manual!.task, false); assert.equal(manual!.skip, true);
-  assert.deepEqual(manual!.scopes, recipe!.scopes, "manual mode retains owned scopes for separately authorized explicit recollection");
+  assert.deepEqual(manual!.spaces, recipe!.spaces, "kept from coming up by itself, it stays bound for what the round asks for");
   service.savePrefs(person, "project", "reviewed");
   assert.equal((await service.forRun(who, {}, { skip: true }))!.skip, true);
   assert.equal((await service.forRun({ ...who, consumer: "assistant", current_scene: undefined, plugin_id: undefined }, {}))!.current_scene, "assistant");

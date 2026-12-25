@@ -2,6 +2,7 @@ import { codingPiece } from "./coding-piece.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
+import { STORE } from "./fixtures/memory-service-home.js";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -438,18 +439,20 @@ test("MEM-35 production source assembly checks the current Coding installation w
   const view = await completed(f, await start(f, id, text, { original_input: { input_id: inputId, text } }));
   const adapter = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue");
   const { owner } = await adapter.readSessionStatus!({ session_id: view.ref.session_id, runtime_id: "prologue" });
-  assert.ok(view.class_restrictions, "the accepted Run exposes its original trusted Memory policy");
+  assert.ok(view.memory_spaces?.includes(owner.project_id), "the accepted Run exposes the spaces it was bound to");
   assert.equal(view.memory_scene, "coding");
   const caller = { actor_id: owner.actor_id, project_id: owner.project_id, consumer: "agent",
     plugin_id: owner.plugin_id, session_id: view.ref.session_id, current_scene: "coding", purpose: "management", source_use: "learning" } as const;
-  const memory = adapter.memory!.withCaller({ ...caller, class_restrictions: view.class_restrictions });
+  const memory = adapter.memory!.withCaller({ ...caller, spaces: view.memory_spaces });
   const sources = [{ event_id: "molis-input:1:" + JSON.stringify([owner.actor_id, view.ref.session_id, "original", inputId]), version: "1" }];
-  const propose = (target = memory) => target.candidates.propose({ scope: "project", owner: owner.project_id, text, origin: "source-test", sources,
+  const propose = (target = memory) => target.candidates.propose({ ...STORE, text, origin: "source-test", sources,
     expected_version: 0, operation_id: randomUUID(), meta: { kind: "convention", source: "extraction", basis: "explicit",
-      classification: { scenes: ["coding"], lifecycle: "long-term" } } });
+      classification: { scenes: ["coding"], lifecycle: "long-term" }, applies_when: { spaces: [owner.project_id] } } });
   await assert.rejects(propose(adapter.memory!.withCaller(caller)), { code: "MEMORY_SCOPE_DENIED" },
-    "a Session-bound learning caller cannot omit the original Run policy");
-  assert.equal((await memory.candidates.list("project", owner.project_id)).length, 0, "the rejected caller leaves no candidate");
+    "a Session-bound learning caller cannot omit the spaces of the original Run");
+  const person = adapter.memory!.withCaller({ actor_id: owner.actor_id, project_id: owner.project_id,
+    consumer: "ui", person: true, current_scene: "common", purpose: "management" });
+  assert.equal((await person.candidates.list(STORE.scope, STORE.owner)).length, 0, "the rejected caller leaves no candidate");
   const candidate = await propose();
   assert.deepEqual(candidate.sources, [{ ...sources[0], speaker: { kind: "person", id: owner.actor_id }, derivation: "original",
     occurred_at_ms: Date.parse(view.original_input!.occurred_at) }]);
@@ -458,8 +461,6 @@ test("MEM-35 production source assembly checks the current Coding installation w
   const platform = await f.host.withProject(reference, runtime => runningPluginPlatform(runtime.store, owner.project_id, owner.plugin_id));
   assert.ok(platform, "Coding runs in its project's partition");
   const installs = platform.installRecords;
-  const person = adapter.memory!.withCaller({ actor_id: owner.actor_id, project_id: owner.project_id,
-    consumer: "ui", person: true, current_scene: "common", purpose: "management" });
   {
     const original = installs.get(owner.install_id); assert.ok(original); assert.equal(original.state, "running");
     // A1 withdraws Coding's scene for both states. A person in the common scene still reaches the independent source check.
@@ -468,12 +469,11 @@ test("MEM-35 production source assembly checks the current Coding installation w
       await assert.rejects(propose(), { code: "MEMORY_SCOPE_DENIED" }, state);
       await assert.rejects(propose(person), { code: "MEMORY_NOT_ACCEPTED" }, state);
       assert.deepEqual(installs.get(owner.install_id), stopped, "a source read cannot repair grants or restart an installation");
-      assert.deepEqual((await person.candidates.list("project", owner.project_id)).map(item => item.candidate_id), [candidate.candidate_id]);
+      assert.deepEqual((await person.candidates.list(STORE.scope, STORE.owner)).map(item => item.candidate_id), [candidate.candidate_id]);
     }
     installs.save(original);
     assert.deepEqual((await propose(person)).sources, candidate.sources, "the same source is readable again with the installation running");
-    const grant = (allowed: boolean) => f.call(owner.project_id, "/api/memory/prefs", { scope: "project",
-      prefs: { plugins: { [owner.plugin_id]: { allowed, kinds: ["convention"] } } } });
+    const grant = (allowed: boolean) => f.call(owner.project_id, "/api/memory/readers", { scope: "project", reader: owner.plugin_id, allowed });
     assert.equal((await grant(false)).status, 200);
     await assert.rejects(propose(), { code: "MEMORY_SCOPE_DENIED" });
     assert.equal((await grant(true)).status, 200);

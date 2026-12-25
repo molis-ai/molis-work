@@ -1,7 +1,7 @@
 import { ASSISTANT_BUDGET_SETTING, assistantBudgetFields } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { MODEL_IDLE_SETTING } from "@molis-ai/molis-work-contracts/services/models";
 import type { AssistantUsage } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { MemoryListResponse } from "@molis-ai/molis-work-contracts/services/memory";
+import type { MemoryListResponse, MemoryReadersView } from "@molis-ai/molis-work-contracts/services/memory";
 import type { EffectiveSetting as Preference, SettingLayerChange } from "@molis-ai/molis-work-contracts/platform/settings";
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import { marked, subtotal } from "../../assistant/usage-format.js";
@@ -221,12 +221,11 @@ export function bindComputer(root: HTMLElement) {
   });
 }
 
-type Consumers = { assistant?: boolean };
 interface MemorySummary {
   counts: MemoryListResponse["counts"];
   /** `null`: they could not be read, which is not the same as none. */
   candidates: unknown[] | null;
-  prefs?: { consumers?: Consumers; prefs?: { consumers?: Consumers } };
+  readers: MemoryReadersView;
 }
 
 export function readMemorySummary(root: HTMLElement, project: string) {
@@ -234,15 +233,14 @@ export function readMemorySummary(root: HTMLElement, project: string) {
   void (async () => {
     try {
       const personal = await molisWorkRequest<MemorySummary>("/api/memory/overview?scope=personal&counts=1");
-      const parts = [globalThis.t.text("workbench.settings-memory.personal-count", { count: personal.counts.personal })];
+      const parts = [globalThis.t.text("workbench.settings-memory.personal-count", { count: personal.counts.total })];
       if (project) {
         const own = await molisWorkRequest<MemorySummary>("/projects/" + encodeURIComponent(project) + "/api/memory/overview?scope=project&counts=1");
-        parts.push(globalThis.t.text("workbench.settings-memory.project-count", { count: own.counts.project }));
+        parts.push(globalThis.t.text("workbench.settings-memory.project-count", { count: own.counts.total }));
       }
       if (!personal.candidates) parts.push(globalThis.t.text("workbench.assistant-island.memory-candidates-unavailable"));
       else if (personal.candidates.length) parts.push(globalThis.t.text("workbench.settings-assistant.waiting-count", { count: personal.candidates.length }));
-      const prefs = personal.prefs && personal.prefs.consumers ? personal.prefs : personal.prefs && personal.prefs.prefs;
-      if (prefs?.consumers?.assistant === false)
+      if (!personal.readers.assistant)
         parts.push(globalThis.t.text("workbench.settings-assistant.turned-off-assistant-s-use-personal-memories"));
       memorySummary.removeAttribute("role");
       memorySummary.textContent = parts.join(" · ");

@@ -40,7 +40,7 @@ for (const withMemory of [false, true]) test(`a revoked unaccepted start removes
   try {
     const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "coding", actor_id: "person" };
     const session = await adapter.createSession({ ...owner, role_id: "reader", title: "Cancelled preparation" });
-    const memory: AgentRecalledMemory = { class_restrictions: { policy_version: 1, taxonomy_version: 1, personal: [], project: [] },
+    const memory: AgentRecalledMemory = { spaces: ["*"],
       consumer: "agent", current_scene: "coding", facts: { plugins: [owner.plugin_id] },
       scopes: [], pinned: [], task: false, skip: true, budget_chars: 1000, budget_tokens: 1000 };
     const request = { ...owner, session, role_id: "reader", task: "Finish without tools.",

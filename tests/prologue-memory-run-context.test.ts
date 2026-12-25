@@ -11,6 +11,7 @@ import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, o
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { memoryRuntimePolicy, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
 import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
+import { openAccess, policyFacts } from "./fixtures/memory-service-home.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { memoryUses } from "./fixtures/memory-uses.js";
@@ -52,10 +53,9 @@ for (const strategy of ["keyword", "vector-fallback"] as const) test(`${strategy
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
   const ledger = openMemoryLedger({ homeDirectory: home });
-  for (const key of ["personal", "project-default"]) ledger.savePrefs(caller.actor_id, key, defaultPrefs(key === "personal" ? "personal" : "project", "reviewed"));
+  for (const key of ["personal", "project-default"]) ledger.savePrefs(caller.actor_id, key, defaultPrefs("reviewed"));
   let alive = true, service!: MemoryService, failUsage = true;
-  const owner: MemoryRuntimePolicyOwner = { alive: () => alive, forgettingPhase: () => service.forgettingPhase(), prefsFor: (scope, id) => service.prefsFor(caller.actor_id, scope, id),
-    owners: id => ledger.owners(id), candidateOwners: id => ledger.candidateOwners(id),
+  const owner: MemoryRuntimePolicyOwner = { alive: () => alive, ...policyFacts(() => service),
     projectExists: async id => id === project, deletingProject: () => undefined };
   const memory = memoryRuntimePolicy(() => owner), matrix = memory.policy.matrix;
   assert.ok(matrix?.rows);
@@ -74,14 +74,14 @@ for (const strategy of ["keyword", "vector-fallback"] as const) test(`${strategy
     await rm(home, { recursive: true, force: true }); throw error;
   });
   const backend = prologueMemoryBackend(async () => adapter.memory!);
-  service = new MemoryService({ ledger, backend });
+  service = new MemoryService({ access: openAccess, ledger, backend });
   try {
     const entries: Awaited<ReturnType<typeof backend.write>>[] = [];
     for (const item of [{ text: "Release checklist: ALPHA_ONLY", goal: "goal-a", object: "file" },
       { text: "Release checklist: BETA_ONLY", goal: "goal-b", object: "document" }]) {
-      entries.push(await backend.withCaller(person).write({ scope: "project", owner: project, text: item.text, origin: "person", operation_id: item.goal,
+      entries.push(await backend.withCaller(person).write({ text: item.text, origin: "person", operation_id: item.goal,
         meta: { kind: "convention", source: "manual", approved_by: { by: "person" }, classification: { scenes: ["coding"], lifecycle: "long-term" },
-          applies_when: { plugins: [coding], objects: [{ plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", kind: "goal", id: item.goal }], object_kinds: [item.object] } } }));
+          applies_when: { spaces: [project], plugins: [coding], objects: [{ plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", kind: "goal", id: item.goal }], object_kinds: [item.object] } } }));
     }
     const sessionOwner = { project_id: project, plugin_id: coding, install_id: "coding", actor_id: caller.actor_id };
     const session = await adapter.createSession({ ...sessionOwner, role_id: "reader", title: "Memory context" });
@@ -164,7 +164,7 @@ for (const strategy of ["keyword", "vector-fallback"] as const) test(`${strategy
     assert.deepEqual(refused.memory_recalled?.injected, [], "retrieval ready alone is never projected as delivered memory");
     assert.deepEqual(memoryUses(home, { work_id: "refused-work" }), []);
     assert.equal(ledger.lastUse(entries[0]!.memory_id)?.work, "work-context", "a refused round is not a use");
-    assert.deepEqual((await backend.withCaller(person).list("project", project)).map(row => row.memory_id).sort(), entries.map(row => row.memory_id).sort());
+    assert.deepEqual((await backend.withCaller(person).list()).map(row => row.memory_id).sort(), entries.map(row => row.memory_id).sort());
   } finally {
     alive = false; await adapter.close(); ledger.close();
     server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
@@ -191,10 +191,9 @@ async function runRig(options: { read?: (read: Record<string, unknown>) => Recor
   initialOwner.release();
   }
   const ledger = openMemoryLedger({ homeDirectory: home });
-  if (ownHome) for (const key of ["personal", "project-default"]) ledger.savePrefs(caller.actor_id, key, defaultPrefs(key === "personal" ? "personal" : "project", "reviewed"));
+  if (ownHome) for (const key of ["personal", "project-default"]) ledger.savePrefs(caller.actor_id, key, defaultPrefs("reviewed"));
   let alive = true, service!: MemoryService;
-  const owner: MemoryRuntimePolicyOwner = { alive: () => alive, forgettingPhase: () => service.forgettingPhase(), prefsFor: (scope, id) => service.prefsFor(caller.actor_id, scope, id),
-    owners: id => ledger.owners(id), candidateOwners: id => ledger.candidateOwners(id),
+  const owner: MemoryRuntimePolicyOwner = { alive: () => alive, ...policyFacts(() => service),
     projectExists: async id => id === project, deletingProject: () => undefined };
   const memory = memoryRuntimePolicy(() => owner), matrix = memory.policy.matrix;
   assert.ok(matrix?.rows);
@@ -211,13 +210,13 @@ async function runRig(options: { read?: (read: Record<string, unknown>) => Recor
     modelConfiguration: async () => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/chat/completions`, model: "scripted", credential_ref: "fixture" }),
     resolveCredential: () => "test-only" }).catch(async error => { await close(); throw error; });
   const backend = prologueMemoryBackend(async () => adapter.memory!);
-  service = new MemoryService({ ledger, backend });
+  service = new MemoryService({ access: openAccess, ledger, backend });
   const sessionOwner = { project_id: project, plugin_id: coding, install_id: "coding", actor_id: caller.actor_id };
   const session = await adapter.createSession({ ...sessionOwner, role_id: "reader", title: "Memory context" });
   return {
     home, requests, service, backend, ledger,
-    save: (text: string, meta: Record<string, unknown>) => backend.withCaller(person).write({ scope: "project", owner: project, text, origin: "person", operation_id: text,
-      meta: { kind: "convention", source: "manual", approved_by: { by: "person" }, ...meta } as never }),
+    save: (text: string, meta: Record<string, unknown>) => backend.withCaller(person).write({ text, origin: "person", operation_id: text,
+      meta: { kind: "convention", source: "manual", approved_by: { by: "person" }, applies_when: { spaces: [project] }, ...meta } as never }),
     start: async (recipe: NonNullable<Awaited<ReturnType<MemoryService["forRun"]>>>, expected = "completed") => finished(adapter, await adapter.start({ ...sessionOwner, session, role_id: "reader", task: "Release checklist", role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [], memory: recipe } }), expected),
     close: async () => { try { await adapter.close(); } finally { await close(); } },
   };
@@ -290,7 +289,7 @@ test("MEM-25 two scenes share one reference without copies, and Molis's authorit
     const owner = acquireStorageOwner(join(home, "agent-runtime"));
   owner.release();
     const seed = openMemoryLedger({ homeDirectory: home });
-    for (const key of ["personal", "project-default"]) seed.savePrefs(caller.actor_id, key, defaultPrefs(key === "personal" ? "personal" : "project", "reviewed"));
+    for (const key of ["personal", "project-default"]) seed.savePrefs(caller.actor_id, key, defaultPrefs("reviewed"));
     seed.close();
     const molis = await runRig({ home });
     let shared: Awaited<ReturnType<typeof molis.save>>;
@@ -301,17 +300,17 @@ test("MEM-25 two scenes share one reference without copies, and Molis's authorit
       const fromAssistant = await molis.service.recall(assistant, { query: "Release checklist" });
       assert.deepEqual(fromCoding.items.map(item => item.memory_id), [shared.memory_id]);
       assert.deepEqual(fromAssistant.items.map(item => item.memory_id), [shared.memory_id], "both scenes read the one reference");
-      assert.equal((await molis.backend.withCaller(person).list("project", project)).length, 1, "no per-scene copy is stored");
+      assert.equal((await molis.backend.withCaller(person).list()).length, 1, "no per-scene copy is stored");
     } finally { await molis.close(); }
     const other = await runRig({ home, appId: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" });
     try {
       // The runtime asks the App once for the listed scopes and refuses the whole read on a no (it used to answer empty).
-      await assert.rejects(other.backend.withCaller(person).list("project", project), { code: "MEMORY_SCOPE_DENIED" }, "Molis's authority shows another App nothing");
+      await assert.rejects(other.backend.withCaller(person).list(), { code: "MEMORY_SCOPE_DENIED" }, "Molis's authority shows another App nothing");
       await assert.rejects(other.save("Release checklist: OTHER_APP", { classification: { scenes: ["coding"], lifecycle: "long-term" } }), { code: "MEMORY_SCOPE_DENIED" });
     } finally { await other.close(); }
     const again = await runRig({ home });
     try {
-      const rows = await again.backend.withCaller(person).list("project", project);
+      const rows = await again.backend.withCaller(person).list();
       assert.deepEqual(rows.map(row => [row.memory_id, row.meta.classification]), [[shared.memory_id, { scenes: ["coding", "assistant"], lifecycle: "long-term" }]]);
     } finally { await again.close(); }
   } finally { await rm(home, { recursive: true, force: true }); }

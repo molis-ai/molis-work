@@ -213,6 +213,8 @@ export interface ExecutorHanded {
   relayed?: RelayedWords;
   /** The delegating round's frozen named list (specs/capability-pack/contract-design.md §2.3, `from: "host"`). */
   skills?: readonly SkillSelection[];
+  /** Told the Runtime conversation the round is about to begin in, before anything is given to it. */
+  opened?(conversationId: string): void;
 }
 
 // Host-only origin on the authenticated caller, never a JSON field, a permission, or part of the task.
@@ -227,6 +229,7 @@ interface ExecutorDelivery {
   task?: TaskPromptDelivery;
   supplement?: { text: string; roles: readonly PromptUse[] };
   relayed?: RelayedWords;
+  opened?: ExecutorHanded["opened"];
 }
 
 type ExecutorCaller = ActionCallContext & { [delivery]?: ExecutorDelivery };
@@ -263,7 +266,7 @@ export function executorInputActions(host: HostPersonEntry, project: LocalHostPr
     discoverOne: async reference => client.discoverOne(await current, reference),
     invoke: async (definition, input, control, transport) => {
       const caller = await current, role = workExecutorRoleOf(definition.action);
-      if (role === "run.start" && (skills || handed.scheduled || handed.alone || handed.roles || handed.own_words !== undefined) && !used.start) {
+      if (role === "run.start" && (skills || handed.scheduled || handed.alone || handed.roles || handed.opened || handed.own_words !== undefined) && !used.start) {
         const install_id = await installOf(definition, "Round executor installation mismatch");
         if (used.start) throw new ActionError("actions.forbidden", "Executor already received this round", { text_key: "common.error.forbidden" });
         used.start = true;
@@ -272,7 +275,7 @@ export function executorInputActions(host: HostPersonEntry, project: LocalHostPr
           : { input_id: randomUUID(), text: handed.own_words, written_by: "host", occurred_at: new Date().toISOString(), install_id, action: exact(definition) };
         const context: ExecutorCaller = { ...caller, ...(named ? { named_skills: named } : {}), ...(written ? { original_input: written } : {}),
           [delivery]: { install_id, role, capability_id: definition.capability_id, task: handed.roles?.start(),
-            ...(handed.scheduled ? { scheduled: SCHEDULED_REQUEST } : {}), ...(handed.alone ? { alone: true as const } : {}) } };
+            ...(handed.scheduled ? { scheduled: SCHEDULED_REQUEST } : {}), ...(handed.alone ? { alone: true as const } : {}), ...(handed.opened ? { opened: handed.opened } : {}) } };
         return bindActionClient(client, () => context).invoke(definition, input, control, transport);
       }
       if (role !== "run.control" || (input as { kind?: string })?.kind !== "steer") return bindActionClient(client, () => caller).invoke(definition, input, control, transport);

@@ -17,7 +17,7 @@ import { personalPartition, personalSpace } from "./fixtures/assistant-partition
 import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { pageText } from "./fixtures/page-text.js";
-import { addProjectFolder, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
+import { addProjectFolder, changeProjectDirectories, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { assertPinnedMaterialNotCredential, checkMaterialEdition, composerPickFailure, readComposerMaterials } from "../apps/local-host/dist/assistant/assistant-attachments.js";
 
 installHostUiText();
@@ -516,4 +516,14 @@ test("Assistant @ workspace material reads enforce C-03 on live, snapshot, and f
   // Direct human non-AI `materials-http.ts` preview of `.env` remains unaffected afterwards.
   const humanPreviewAfter = await f.web.get<{ data?: string }>(`${prefix}/api/materials/content?id=${encodeURIComponent(envLiveRef.subject.id)}`);
   assert.equal(humanPreviewAfter.data, envSecret);
+
+  // A snapshot from a credential folder stays the person's alone once that folder has left the project.
+  await changeProjectDirectories(f.web, project.project_id, "remove", { workspace_id: sshRootFolder.workspace_id });
+  const asked = model.allRequests.length;
+  const unlinked = await sendMaterials([pickMaterial("unlinked-ssh-config", "config", sshRootConfigSnapshotRef)]);
+  assert.equal(unlinked.status, 400, JSON.stringify(unlinked.body));
+  assert.deepEqual((unlinked.body.details as { unreadable?: unknown })?.unreadable,
+    [{ material_id: "unlinked-ssh-config", code: "actions.forbidden", reason: pageText("en")("common.error.forbidden") }]);
+  assert.equal(model.allRequests.length, asked);
+  assert.equal((await f.web.post<MaterialsReadResult>(`${prefix}/api/materials/read`, { ref: sshRootConfigSnapshotRef, mode: "text" })).text, sshRootConfigSecret);
 });

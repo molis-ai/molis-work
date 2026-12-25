@@ -18,10 +18,10 @@ function receipt(state: AgentMemoryUseReceipt["contexts"][number]["status"], ids
 test("MEM-16 only an answer that came back is a use, once for each piece of work, and it survives reopening", async t => {
   const env = await memoryServiceHome(t, { projects: ["project"] });
   const service = await env.open(), ledger = env.ledger();
-  const saved = await service.write({ ...caller, operation_id: "seed" }, { scope: "project", kind: "convention", text: "Release notes go in CHANGELOG.md" });
+  const saved = await service.write({ ...caller, operation_id: "seed" }, { kind: "convention", text: "Release notes go in CHANGELOG.md" });
   assert.ok(saved.memory); const id = saved.memory.memory_id;
   for (const state of ["prepared", "not-dispatched", "dispatched-or-unknown"] as const) service.settleUses(receipt(state, [id]));
-  await service.recall(caller, { scopes: ["project"], query: "Release notes" });
+  await service.recall(caller, { query: "Release notes" });
   assert.deepEqual([ledger.lastUse(id), memoryUses(env.home)], [null, []], "prepared, refused, unanswered or only handed out: not used");
   service.settleUses(receipt("response-observed", [id]));
   const observed = ledger.lastUse(id);
@@ -39,7 +39,7 @@ test("MEM-16 only an answer that came back is a use, once for each piece of work
 
 test("each memory keeps the latest twenty pieces of work it was used in", async t => {
   const env = await memoryServiceHome(t, { projects: ["project"] }), service = await env.open();
-  const ids = await Promise.all(["Release notes use markdown", "Keep review comments concise"].map(async text => (await service.write({ ...caller, operation_id: text }, { scope: "project", text })).memory!.memory_id));
+  const ids = await Promise.all(["Release notes use markdown", "Keep review comments concise"].map(async text => (await service.write({ ...caller, operation_id: text }, { text })).memory!.memory_id));
   for (let work = 1; work <= 23; work++) service.settleUses({ ...receipt("response-observed", work === 1 ? ids : [ids[0]!]), started_at: `2026-10-${String(work).padStart(2, "0")}T01:00:00.000Z`, usage: { title: `Work ${work}`, work_id: `work-${work}` } });
   assert.deepEqual(memoryUses(env.home, { memory_id: ids[0] }).map(use => use.work_id), Array.from({ length: 20 }, (_, index) => `work-${23 - index}`));
   assert.deepEqual(memoryUses(env.home, { memory_id: ids[1] }).map(use => use.work_id), ["work-1"]);
@@ -47,8 +47,8 @@ test("each memory keeps the latest twenty pieces of work it was used in", async 
 
 test("late multi-reference receipt skips a forgotten identity and still records the surviving reference", async t => {
   const env = await memoryServiceHome(t, { projects: ["project"] }); const service = await env.open();
-  const first = await service.write({ ...caller, operation_id: "first" }, { scope: "project", text: "Release notes use markdown" });
-  const second = await service.write({ ...caller, operation_id: "second" }, { scope: "project", text: "Keep review comments concise" });
+  const first = await service.write({ ...caller, operation_id: "first" }, { text: "Release notes use markdown" });
+  const second = await service.write({ ...caller, operation_id: "second" }, { text: "Keep review comments concise" });
   assert.ok(first.memory && second.memory);
   env.ledger().forget(first.memory.memory_id, "related");
   service.settleUses(receipt("response-observed", [first.memory.memory_id, second.memory.memory_id]));

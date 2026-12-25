@@ -327,6 +327,12 @@ export interface AgentHandoutsPort {
   /** A plugin's conversation itself, for one that was loaded, and the conversation a board is of: null once that was deleted. */
   session(session_id: string): AgentHandoutSession | undefined;
   conversationOf(taskboard_id: string): string | null | undefined;
+  /**
+   * The conversations of the person's a session answers to, the nearest first, as far up as is loaded: a sub-task and a part that was handed
+   * out are of the one they work for; one another plugin took has a page of its own there, and answers to both. Each by the ids to look for
+   * it under: the one it began with, which going on in a new session does not change, then those of what it branched off.
+   */
+  answersTo(session_id: string): readonly (readonly string[])[];
   /** Say whose part this conversation is, before anything of it runs. */
   adopt(session_id: string, from: AgentHandedFrom): Promise<void>;
   /** Say how its next round starts, in place of what was said before. */

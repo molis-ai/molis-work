@@ -48,7 +48,7 @@ import { stopSdkRun } from "./prologue-common.js";
 import { bindWorkDelegation, type PrologueWorkDelegation } from "./prologue-delegations.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import { worksOnBoard } from "../tool-catalog.js";
-import { dimensionTags } from "./prologue-memory-values.js";
+import { readerFacts } from "./prologue-memory-values.js";
 import type { RunDeps, Session, ChildRole, ChildMaterials, ChildDispatches, Started } from "./prologue-node-port.js";
 import { roundCharacter, roundChecks, hostSystemTools, roundMaterials, roundPanel, roundSurface, roundBinding, roundFocus, systemTools } from "./prologue-round-setup.js";
 import { watchChild } from "./prologue-round-children.js";
@@ -97,7 +97,7 @@ function assertRound(input: PrologueStartInput, index: SessionIndex | undefined)
  */
 async function recordAttempt(deps: RunDeps, input: PrologueStartInput, attempt: SessionIndex["attempts"][number], openings: Pick<RoundOpenings, "needed">) {
   const intent = structuredClone({ ...attempt, ...(input.memory ? { memory_context: {
-    class_restrictions: input.memory.class_restrictions, consumer: input.memory.consumer, current_scene: input.memory.current_scene,
+    spaces: input.memory.spaces, ...(input.memory.character_id ? { character_id: input.memory.character_id } : {}), consumer: input.memory.consumer, current_scene: input.memory.current_scene,
     ...(input.memory.facts ? { facts: input.memory.facts } : {}),
     ...(input.memory.usage ? { usage: input.memory.usage } : {}),
   } } : {}) });
@@ -244,7 +244,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
       // What was recalled stays in the conversation too, by version: each run reads it again, and one the person deleted or changed is gone.
       ...(input.memory ? { memory: { stays: true as const, consumer: input.memory.consumer, currentScene: input.memory.current_scene,
         addressable: !!input.action_gateway || !!input.actions?.tools.some(tool => (tool.provider_id ?? tool.provider.provider_id) === MEMORY_PROVIDER_ID),
-        ...(input.memory.facts ? { facts: { tags: dimensionTags(input.memory.facts) } } : {}),
+        ...readerFacts(input.memory),
         scopes: input.memory.scopes, resident: parts.pinnedMemory, task: input.memory.task, skip: input.memory.skip,
         ...(input.memory.task && !input.memory.skip ? recallText(input.task, input.memory.task_text) : {}),
         ...(input.memory.namespaces ? { filter: { namespace: input.memory.namespaces } } : {}),

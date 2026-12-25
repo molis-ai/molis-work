@@ -133,6 +133,7 @@
     "issues.delete",
     "memory.batch.change",
     "memory.erase",
+    "memory.forget",
     "memory.remove",
     "memory.scope.clear",
     "memory.session.clear",

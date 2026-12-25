@@ -1,0 +1,126 @@
+import type { MemoryBoard, MemoryBoardRow, MemoryCandidate, MemoryCardChange, MemoryCardChangeResult, MemoryChangeResult, MemoryForgetting } from "@molis-ai/molis-work-contracts/services/memory";
+
+/** The 「记忆」 page and the block beside it look at the same memories, so they share one reading of them (116-3). */
+export const say: typeof globalThis.t.text = (key, args) => globalThis.t.text(key, args);
+const BASE = "/api/memory";
+export const read = <T>(path: string): Promise<T> => molisWorkRequest<T>(BASE + path);
+/** Each press is one request: sent again after a lost answer it is not done twice. */
+export const send = <T>(path: string, body: object): Promise<T> => molisWorkRequest<T>(BASE + path, { body: { ...body, operation_id: crypto.randomUUID() } });
+
+/** Memories the person just forgot: their rows stay where they were, with the way back, until the minute is over. */
+interface Leaving { id: string; rows: MemoryBoardRow[]; until: number; timer: number; asked?: boolean }
+
+type Listener = () => void;
+const listeners = new Set<Listener>(), leaving = new Map<string, Leaving>();
+let board: MemoryBoard | undefined, failure: unknown, reading: Promise<void> | undefined, turn = 0;
+/** Something changed the memories elsewhere: a conversation, the settings, or another window while this one was behind. */
+export function watchElsewhere(): void {
+  const again = () => { if (board) void store.load(); };
+  document.addEventListener("molis-work:memory-changed", again);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) again(); });
+}
+const changed = () => { for (const listener of [...listeners]) listener(); };
+
+export const store = {
+  get board() { return board; },
+  get failure() { return failure; },
+  get reading() { return !!reading; },
+  watch(listener: Listener, signal?: AbortSignal): void {
+    listeners.add(listener);
+    signal?.addEventListener("abort", () => listeners.delete(listener), { once: true });
+  },
+  /** Reads everything again. What is on screen stays until the answer is here; only the latest answer counts. */
+  load(): Promise<void> {
+    const mine = ++turn;
+    const run = read<MemoryBoard>("/board").then(next => { if (mine === turn) { board = next; failure = undefined; } }, error => { if (mine === turn) failure = error; })
+      .finally(() => { if (mine === turn) reading = undefined; changed(); });
+    reading = run;
+    changed();
+    return run;
+  },
+  /** A change the page knows the outcome of already, shown before the next reading. */
+  patch(id: string, next: Partial<MemoryBoardRow>): void {
+    if (board) board = { ...board, rows: board.rows.map(row => row.memory_id === id ? { ...row, ...next } : row) };
+    changed();
+  },
+  row: (id: string): MemoryBoardRow | undefined => board?.rows.find(row => row.memory_id === id) ?? [...leaving.values()].flatMap(one => one.rows).find(row => row.memory_id === id),
+  leaving: (id: string): Leaving | undefined => [...leaving.values()].find(one => one.rows.some(row => row.memory_id === id)),
+  /** Every row there is to draw, the ones just forgotten at their old places. */
+  rows(): MemoryBoardRow[] {
+    if (!board) return [];
+    const gone = [...leaving.values()].flatMap(one => one.rows), order = new Map(places.map((id, at) => [id, at]));
+    return [...board.rows, ...gone.filter(row => !board!.rows.some(one => one.memory_id === row.memory_id))]
+      .sort((a, b) => (order.get(a.memory_id) ?? -1) - (order.get(b.memory_id) ?? -1));
+  },
+};
+/** Where each row stood when something was last forgotten: the rest never moves up under the pointer. */
+let places: string[] = [];
+
+const failed = (error: unknown) => window.molisToast?.(molisWorkRequest.text(error), { tone: "error" });
+
+export async function forget(ids: readonly string[]): Promise<void> {
+  const rows = ids.flatMap(id => store.row(id) ?? []);
+  if (!rows.length) return;
+  places = store.rows().map(row => row.memory_id);
+  try {
+    const answer = await send<MemoryForgetting>("/forget", { memory_ids: ids }), until = Date.parse(answer.until);
+    // The minute is the Host's: this page's clock only takes the row away with it.
+    const timer = window.setTimeout(() => { leaving.delete(answer.forget_id); changed(); }, Math.max(0, until - Date.now()));
+    leaving.set(answer.forget_id, { id: answer.forget_id, rows, until, timer });
+    if (board) board = { ...board, rows: board.rows.filter(row => !ids.includes(row.memory_id)) };
+    changed();
+    window.molisAnnounce?.(say("workbench.memory-page.forgotten-n", { count: rows.length }));
+  } catch (error) { failed(error); void store.load(); }
+}
+
+export async function takeBack(id: string): Promise<void> {
+  const one = store.leaving(id);
+  if (!one || one.asked) return;
+  one.asked = true;
+  try {
+    await send("/forget/" + encodeURIComponent(one.id) + "/undo", {});
+    window.clearTimeout(one.timer);
+    leaving.delete(one.id);
+    if (board) board = { ...board, rows: [...board.rows, ...one.rows] };
+    changed();
+    // Refused or unanswered, the row and its way back stay for the rest of the minute: the timer takes them away, as the Host does.
+  } catch (error) { one.asked = false; failed(error); }
+}
+
+interface Change { memory_id: string; action: string; [field: string]: unknown }
+/** One change of one memory; everything is read again behind it. Refused, it throws, for whoever still holds the person's words. */
+export async function applyChange(body: Change, done?: string): Promise<MemoryChangeResult> {
+  const result = await send<MemoryChangeResult>(body.action === "erase" ? "/erase" : "/change", body), undo = result.change.undoable ? result.change.change_id : undefined;
+  void store.load();
+  if (done) window.molisToast?.(done, undo ? { undo: async () => { await undoChange(undo); } } : {});
+  return result;
+}
+export const change = (body: Change, done?: string): Promise<MemoryChangeResult | undefined> => applyChange(body, done).catch(error => { failed(error); void store.load(); return undefined; });
+export async function undoChange(id: string): Promise<boolean> {
+  try { await send("/changes/" + encodeURIComponent(id) + "/undo", {}); void store.load(); return true; } catch (error) { failed(error); return false; }
+}
+
+export async function applyCards(body: MemoryCardChange, done?: string, undo?: MemoryCardChange): Promise<MemoryCardChangeResult> {
+  const result = await send<MemoryCardChangeResult>("/cards", body);
+  if (board) board = { ...board, categories: result.categories };
+  changed();
+  void store.load();
+  // The directory on the left names the categories.
+  document.dispatchEvent(new CustomEvent("molis-work:directory-invalidated", { detail: { surface: "memory" } }));
+  if (done) window.molisToast?.(done, undo ? { undo: async () => { await changeCards(undo); } } : {});
+  return result;
+}
+export const changeCards = (body: MemoryCardChange, done?: string, undo?: MemoryCardChange): Promise<MemoryCardChangeResult | undefined> => applyCards(body, done, undo).catch(error => { failed(error); return undefined; });
+
+/** Answers one of what waits: kept, or not wanted. */
+export async function settle(id: string, keep: boolean): Promise<void> {
+  const candidate: MemoryCandidate | undefined = board?.waiting?.find(one => one.candidate_id === id);
+  if (!candidate) return;
+  try {
+    await send(`/candidates/${encodeURIComponent(candidate.candidate_id)}/${keep ? "accept" : "discard"}`, { expected_version: candidate.version });
+    if (board?.waiting) board = { ...board, waiting: board.waiting.filter(one => one.candidate_id !== candidate.candidate_id) };
+    changed();
+  } catch (error) { failed(error); }
+  await store.load();
+  document.dispatchEvent(new CustomEvent("molis-work:directory-invalidated", { detail: { surface: "memory" } }));
+}

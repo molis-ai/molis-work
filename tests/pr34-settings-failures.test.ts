@@ -834,7 +834,7 @@ test("the Assistant's page says how many memories there are", async () => {
   root.innerHTML = "<p data-assistant-memory-summary></p>";
   requestHandler = async url => {
     assert.match(url, /[?&]counts=1/, "the overview counts only when asked to");
-    return { counts: url.startsWith("/projects/") ? { personal: 12, project: 57 } : { personal: 12, project: 0 }, candidates: [{}] };
+    return { counts: { total: url.startsWith("/projects/") ? 57 : 12 }, candidates: [{}], readers: { assistant: true } };
   };
   readMemorySummary(root as unknown as HTMLElement, "project-a");
   await flush();
@@ -847,7 +847,7 @@ test("the Assistant's page says when memory suggestions could not be read", asyn
   const root = doc.createElement("div");
   root.innerHTML = "<p data-assistant-memory-summary></p>";
   let candidates: unknown[] | null = null;
-  requestHandler = async () => ({ counts: { personal: 12, project: 0 }, candidates });
+  requestHandler = async () => ({ counts: { total: 12 }, candidates, readers: { assistant: true } });
   const summary = async () => {
     readMemorySummary(root as unknown as HTMLElement, "");
     await flush();

@@ -109,7 +109,7 @@ function memoryReceipt(name: string, text: string, outcome: "returned" | "failed
 }
 
 test("Memory candidate and false/true receipts retain their distinct business result", () => {
-  const pending = memoryReceipt("remember", JSON.stringify({ memory_id: "", candidate_id: "candidate", scope: "project", applies: "本项目" }));
+  const pending = memoryReceipt("remember", JSON.stringify({ memory_id: "", candidate_id: "candidate", applies: "本项目" }));
   assert.deepEqual([pending.verb, pending.target, pending.state, pending.detail], ["memory-suggest", "", "completed", undefined]);
   const untouched = memoryReceipt("forget-memory", JSON.stringify({ forgotten: false }));
   assert.equal(untouched.state, "failed"); assert.match(untouched.detail ?? "", /没有停用/);
@@ -122,7 +122,7 @@ test("Memory candidate and false/true receipts retain their distinct business re
   const erasedOne = memoryReceipt("erase-from-memory", JSON.stringify({ erased: true, memory_id: "m-new", text: "门禁密码 ••••" }));
   assert.deepEqual([erasedOne.verb, erasedOne.state, erasedOne.detail], ["memory-erase", "completed", undefined]);
   assert.equal(memoryReceipt("erase-from-memory", JSON.stringify({})).state, "unknown");
-  const emptyApplies = memoryReceipt("remember", JSON.stringify({ memory_id: "memory", scope: "personal", applies: "" }));
+  const emptyApplies = memoryReceipt("remember", JSON.stringify({ memory_id: "memory", applies: "" }));
   assert.deepEqual([emptyApplies.verb, emptyApplies.state], ["memory-keep", "completed"], "the existing contract permits an empty applies string");
 });
 

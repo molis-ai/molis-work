@@ -229,11 +229,10 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
 
   await t.test("a message of the discussion goes into a matter, leads there, and is found again from it; taking it out leaves the message", async () => {
     await openSideTool(browser, "discussion");
-    await waitFor("[...document.querySelectorAll('[data-discussion-dock-name-gate], [data-discussion-dock-input]')].some(one => one.checkVisibility())");
-    if (await evaluate("document.querySelector('[data-discussion-dock-name-gate]')?.checkVisibility()")) {
-      await evaluate("{ const form = document.querySelector('[data-discussion-dock-name-gate]'), input = form.querySelector('input'); input.value = 'Ada'; input.dispatchEvent(new Event('input', { bubbles: true })); (form.matches('form') ? form : form.querySelector('form')).requestSubmit(); }");
-      await waitFor("document.querySelector('[data-discussion-dock-input]')?.checkVisibility()");
-    }
+    // Nobody spoke here yet, so it asks for a name once it has been read; before that the box is only drawn, and what is sent from it waits for the name.
+    await waitFor("document.querySelector('[data-discussion-dock-name-form]')?.checkVisibility()");
+    await evaluate("{ const form = document.querySelector('[data-discussion-dock-name-form]'), input = form.querySelector('input'); input.value = 'Ada'; input.dispatchEvent(new Event('input', { bubbles: true })); form.requestSubmit(); }");
+    await waitFor("document.querySelector('[data-discussion-dock-name-gate]').hidden && document.querySelector('[data-discussion-dock-input]')?.checkVisibility()");
     await evaluate("{ const input = document.querySelector('[data-discussion-dock-input]'); input.focus(); input.value = 'The venue costs at most 3000.'; input.dispatchEvent(new Event('input', { bubbles: true })); }");
     await click("[data-discussion-dock-send]");
     const message = "[...document.querySelectorAll('[data-discussion-dock-messages] [data-message]')].find(one => one.textContent.includes('at most 3000'))";

@@ -298,7 +298,7 @@ export async function decideProjectReview(host: HostActionClients & HostActionDi
   if (command.reference.owner.project_id !== project.project_id) throw missing();
   const space = await host.withProject(project, ({ store }) => readDatabaseSpace(store.db));
   entry.assertCurrent();
-  const vote = space?.kind === "team" ? workbenchVote(() => entry.assertCurrent()) : undefined;
+  const vote = space?.kind === "team" ? workbenchVote(() => entry.assertCurrent(), entry.shown !== undefined) : undefined;
   if (space?.kind === "team" && (!space.teamId || !vote || entry.action.source !== "web" || entry.caller.audience !== "user"
     || !isDirectHuman(entry.caller) || entry.caller.principal.kind !== "human" || entry.caller.principal.entry !== "workbench" || entry.caller.host_plugin))
     throw new ActionError("actions.forbidden", "Team approval requires a direct workbench vote", { text_key: "workbench.project.error.workbench-vote" });

@@ -216,7 +216,7 @@ for (const giver of ["the Assistant", "another plugin"] as const) test(`S-agent-
   const FOR = [{ plugin_uuid: TAKER, work: "run-7" }], done = Promise.withResolvers<string>(), begun = Promise.withResolvers<void>();
   let part = "";
   const assistant: Array<() => string | Call | Promise<Call>> = [() => begun.promise.then(() => hand()), () => "交给 Coding 了。", () => ({ name: "follow-up-delegated-work", input: { work_id: part, text: "再深一点" } }), () => "让它再改深一点。"];
-  const coding: Array<string | Call | Promise<string>> = [done.promise, { name: "board-wait", input: { on: [{ kind: "external", checker: "molis.file-present", params: { path: "ours.txt" } }], reason: "ours.txt" } }, "等 ours.txt。"];
+  const coding: Array<string | Call | Promise<string>> = [done.promise, { name: "board-open", input: { id: "ours", title: "Wait for ours.txt", onFailure: "block-for-human" } }, { name: "board-wait", input: { on: [{ kind: "external", checker: "molis.file-present", params: { path: "ours.txt" } }], reason: "ours.txt" } }, "等 ours.txt。"];
   let byItself = false;
   const f = await codingProductHost(t, async request => {
     if (!request.tools?.length) return cogniaModelResponse("{}");
@@ -312,7 +312,7 @@ test("S-partition-wake-scope a part that waited for its turn is done for the wor
   }
   assert.deepEqual(begun, ["FIRST"], "the others wait for their turn");
   held.resolve();
-  await until(async () => parts.every(part => at.has(part)), () => begun);
+  await until(async () => begun.length === NAMES.length && parts.every(part => at.has(part)), () => begun);
   assert.deepEqual([begun, parts.map(part => [...at.get(part)!])], [NAMES, [[JSON.stringify(FOR)], [undefined], [JSON.stringify(FOR)]]]);
 });
 

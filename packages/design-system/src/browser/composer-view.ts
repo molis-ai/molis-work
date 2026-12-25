@@ -1,7 +1,7 @@
 import { ACTION_RECOVERY_SETTINGS } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ComposerPickItem } from "@molis-ai/molis-work-contracts/platform/composer";
 import type { SearchHit, SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
-import { motionCurve, motionDuration } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { afterPress, motionCurve, motionDuration } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { ComposerChoiceMention, ComposerMention, ComposerMentionPick } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { icon, renderButton, renderCommandChip, renderCommandPrompt, renderComposer, type MwComposerOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { mentionSearchHits, searchHitCaption } from "../browser-helpers.js";
@@ -89,6 +89,8 @@ export function composerMenus(c: Composer): ComposerMenus {
     if (refocus || inside) (back ? field : opener)?.focus({ preventScroll: true });
   };
   let timer = 0, sourceRequest = 0;
+  /** A list that arrives while a row of the open menu is pressed is drawn after the press, which still acts on the row it began on. */
+  const settled = afterPress((target) => Boolean(c.open?.contains(target)), signal);
   /** One query at a time: after `wait`, unless the menu it was for has gone; the next one aborts it. */
   const later = (still: () => boolean, wait: number, run: () => void) => { c.queries.end(); clearTimeout(timer); timer = window.setTimeout(() => { if (still()) run(); }, wait); };
   const addMenu = () => shell.querySelector<HTMLElement>(".mw-composer__start [data-compose-menu]");
@@ -166,9 +168,12 @@ export function composerMenus(c: Composer): ComposerMenus {
       // next time it opens. What was read last is shown meanwhile, and the menu is drawn again only when the list changed.
       const request = ++sourceRequest, before = JSON.stringify(c.sources ?? null);
       http()?.<{ sources: Source[] }>(route("/api/composer/sources"), { body: { layer: options.kind }, signal })
-        .then((found) => { if (request === sourceRequest) c.sources = found.sources; },
-          () => { if (request === sourceRequest) c.sources = "unavailable"; })
-        .then(() => { if (request === sourceRequest && !signal.aborted && !c.picking && !c.typed && c.open === addMenu() && JSON.stringify(c.sources) !== before) drawAdd(false); });
+        .then((found) => found.sources, () => "unavailable" as const)
+        .then((sources) => settled(() => {
+          if (request !== sourceRequest) return;
+          c.sources = sources; // with the drawing: a row is picked by its place in this list
+          if (!signal.aborted && !c.picking && !c.typed && c.open === addMenu() && JSON.stringify(c.sources) !== before) drawAdd(false);
+        }));
     },
     openParentSources(opener) {
       c.close();

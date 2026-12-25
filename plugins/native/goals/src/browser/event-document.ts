@@ -104,7 +104,7 @@ export function eventDocumentClient(host: EventDocumentHost) {
   const root = () => documentPane.querySelector<HTMLElement>("[data-goal-event-document]");
   const goalId = () => root()?.dataset.goalView || "";
   const goalPath = (goal: string, path: string) => route(GOALS_PLUGIN_API + "/goals/" + encodeURIComponent(goal) + path);
-  const { loadDeliverables, forgetDeliverables, saveDeliverables, proposalsAnswered } = eventDeliverables({ route, goalId });
+  const { loadDeliverables, saveDeliverables, proposalsAnswered } = eventDeliverables({ route, goalId });
   const disconnected = () => new Error(globalThis.t.text("goals.event-document-client.read-disconnected"));
 
   // A form's own write; its 409 and field errors read the answer itself. One the Host never answered keeps the input, and says so.
@@ -721,11 +721,6 @@ export function eventDocumentClient(host: EventDocumentHost) {
     openEventReader(name: string) { showForm(name); },
     /** Which conversations worked on the Goal on show, and how they stand now. */
     readConversations() { void conversations?.load(); },
-    /** The closure form reads its list of deliverables again: now if it is open, else the next time it is. */
-    readDeliverables() {
-      const form = root()?.querySelector<HTMLElement>('[data-event-form="closure"]');
-      if (form) { forgetDeliverables(form); if (!form.hidden) void loadDeliverables(form); }
-    },
     bindGoalEventDocument(restore?: EventRestore | null) {
       const article = root();
       const current = goalId();

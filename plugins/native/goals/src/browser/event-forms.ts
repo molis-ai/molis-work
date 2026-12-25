@@ -132,15 +132,14 @@ export function eventDeliverables(host: { readonly route: Route; readonly goalId
       }
     }
   };
-  const forgetDeliverables = (form: HTMLElement) => { delete form.querySelector<HTMLElement>("[data-closure-deliverables]")?.dataset.loadedFor; };
   /** The person answered proposals on the Goal page: one they turned down loses a tick it still had here, and the list is read again when next shown. */
   const proposalsAnswered = (form: HTMLElement, left: ReadonlySet<string>) => {
     for (const input of form.querySelectorAll<HTMLInputElement>('input[name="deliverable"][data-proposed]')) {
       if (!left.has((JSON.parse(input.value) as VersionReference).version_uuid)) input.checked = false;
     }
-    forgetDeliverables(form);
+    delete form.querySelector<HTMLElement>("[data-closure-deliverables]")?.dataset.loadedFor;
   };
-  return { loadDeliverables, forgetDeliverables, saveDeliverables, proposalsAnswered };
+  return { loadDeliverables, saveDeliverables, proposalsAnswered };
 }
 
 type Host = Pick<UiPluginClientHost<HTMLElement>, "invokeAction" | "subjectKinds" | "surfaceFor" | "pluginTitle" | "view">;

@@ -76,6 +76,9 @@ test("one memory is changed beside the page: its words where they stand, where i
   await f.until(`${f.at(f.row(kept.memory_id))}?.querySelector(".memory-row__tag")?.textContent.includes("3月1日")`);
   for (let tries = 0; tries < 50 && !await expiry(); tries++) await new Promise(resolve => setTimeout(resolve, 100));
   assert.equal(await expiry(), new Date("2099-03-01T23:59:59").toISOString(), "to the end of that day where the person is");
+  // The block is put back by a reload with what it showed.
+  await f.page.command("Page.reload");
+  await f.until(`document.readyState === "complete" && ${f.at(field)}?.textContent === "通知先写时间和 <入口>"`);
 });
 
 test("forgotten from the list it stays in place with a minute to take it back; the keyboard walks, marks and forgets", { timeout: 120_000 }, async t => {

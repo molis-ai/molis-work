@@ -20,15 +20,18 @@ const remembered = (): SideTarget => {
   try { const kept = JSON.parse(sessionStorage.getItem(KEPT) ?? "null") as SideTarget | null; if (kept && VIEWS.has(kept.view)) return kept; } catch { /* Not ours, or unreadable. */ }
   return { view: "tidied" };
 };
-if (root) document.addEventListener("molis:side-shown", event => {
-  const { detail } = event as SideShown<SideTarget>;
-  if (detail?.tab !== "memory" || !detail.open) return;
+const shown = (root: HTMLElement, target?: SideTarget | null) => {
   // Opened again by a reload it shows what it showed; only where to look is kept, never a memory's words.
-  last = detail.target ?? last ?? remembered();
+  last = target ?? last ?? remembered();
   try { sessionStorage.setItem(KEPT, JSON.stringify(last)); } catch { /* A full or closed store: the next reload starts from what was tidied. */ }
   const wanted = last;
   const tell = (words: string, role: "status" | "alert") => { const line = document.createElement("p"); line.className = "memory-hint"; line.setAttribute("role", role); line.textContent = words;
     const body = document.createElement("div"); body.className = "memory-side__body"; body.append(line); root.replaceChildren(body); };
   if (!globalThis.molisMemorySide) tell(globalThis.t.text("workbench.memory-page.reading"), "status");
   void load().then(() => { if (last === wanted) (show ??= globalThis.molisMemorySide!(root))(wanted); }, error => { if (last === wanted) tell(molisWorkRequest.text(error), "alert"); });
-});
+};
+if (root) {
+  document.addEventListener("molis:side-shown", event => { const { detail } = event as SideShown<SideTarget>; if (detail?.tab === "memory" && detail.open) shown(root, detail.target); });
+  // A reload may have put the block back before this script ran: nobody says so again.
+  if (root.checkVisibility()) shown(root);
+}

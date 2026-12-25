@@ -448,7 +448,7 @@ export function pastePlain(state: EditorState, raw: string) {
   return tr.setStoredMarks(marks);
 }
 
-/** A document as the Markdown file a person, a workflow or another plugin takes away. */
+/** A document as the Markdown file somebody takes away: a download, a version's preview, a workflow's step, a reply to a comment. */
 export const documentMarkdown = (body: unknown): string => nodesToMarkdown(nodeFromUnknown(body).content.content).trim();
 
 /**

@@ -290,8 +290,9 @@ function replaceSelectionText(view: EditorView, text: string): void {
   view.focus();
 }
 
-/** The whole document for a writing command: each paragraph, list item and table cell on its own. */
-const docPlainText = (doc: Node): string => doc.textBetween(0, doc.content.size, "\n\n").trim();
+/** The whole document for a writing command: each paragraph, list item and table cell on its own, with its line breaks and the documents it names. */
+const docPlainText = (doc: Node): string => doc.textBetween(0, doc.content.size, "\n\n",
+  leaf => leaf.type.name === "hard_break" ? "\n" : leaf.type.name === "page_mention" ? "@" + String(leaf.attrs.title || "") : "").trim();
 
 /** A writing request and the candidate it brings back, shown in the editor's popup. */
 export function createEditorAi(popup: EditorPopup, options: PagesEditorMountOptions) {
@@ -475,7 +476,7 @@ export function createEditorAi(popup: EditorPopup, options: PagesEditorMountOpti
       session?.aiPresence(true);
       signal.addEventListener("abort", clearPresence, { once: true });
       try {
-        const result = await options.runAi({ command: actual.command, text: wholeDoc ? text : actual.text ?? text, style: actual.style }, signal);
+        const result = await options.runAi({ command: actual.command, text: wholeDoc ? actual.command === "proofread" ? proofreadSourceText(view.state.doc) : text : actual.text ?? text, style: actual.style }, signal);
         // Closed or replaced while the model worked: this result is no longer wanted.
         if (request !== state.request) return;
         showCandidate(view, actual.command, result, token, mode, preset?.okLabel);

@@ -204,7 +204,6 @@ export const WORKSPACE_PACKAGES = [
     ],
     extraOptionalDependencies: { "node-pty": "1.1.0" },
     extraDependencies: {
-      typescript: "^5.8.0",
       esbuild: "^0.28.2",
       ws: "^8.23.1",
       "@xterm/xterm": "^6.0.0",

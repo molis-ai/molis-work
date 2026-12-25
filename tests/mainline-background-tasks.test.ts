@@ -51,6 +51,15 @@ test("SUP-09 the task table keeps every decision, change and detail in the provi
     id: JSON.stringify([source.provider_id, source.capability_id, "homebg_task", "held"]) }]);
 });
 
+test("MLN-33 whose row stands for another plugin's is the platform's to say: a plugin that says it is not heard, and its row stays", async () => {
+  const carried_in = { kind: "coding_session", id: "s-1", plugin_id: "coder" };
+  const client = (kind: string): ActionClient => ({ discover: async () => [{ ...defineBackgroundTasksAction("one.tasks", ["homebg_task"], "Tasks", ["homebg:read"]), provider: { provider_id: "one", title: "One", kind }, availability: { available: true } }],
+    invoke: async () => ({ source: SOURCE, tasks: [task("job", { waiting: true, state: "approval", carried_in })] }) }) as never;
+  const said = async (kind: string) => { const { tasks, issues } = await readBackgroundTasks(person("p1"), client(kind)); return [tasks.map(row => [row.subject.id, row.carried_in]), issues]; };
+  assert.deepEqual(await said("system"), [[["job", carried_in]], []]);
+  assert.deepEqual(await said("plugin"), [[["job", undefined]], []]);
+});
+
 test("D8 readBackgroundTasks does not cut off a slow healthy provider at 2s and still propagates caller AbortSignal", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const slowDef = defineBackgroundTasksAction("slow.tasks", ["homebg_task"], "Slow tasks", ["homebg:read"]);

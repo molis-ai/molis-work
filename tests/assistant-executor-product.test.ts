@@ -8,9 +8,12 @@ import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { ASSISTANT_PLUGIN_ID, type AssistantExecutorOffer, type AssistantSendResult, type AssistantWork, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
+import { toldOnce } from "@molis-ai/molis-work-contracts/services/work-line";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { roundPointers } from "./fixtures/round-parts.js";
+import { hostBackgroundTasks } from "../apps/local-host/dist/home-overview.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 
@@ -287,4 +290,33 @@ test("An executor reading a page of the person's request cannot charge a quoted 
     assert.equal(register.uses(organizer).length, page === "role" ? 1 : 0);
   }
   assert.equal(register.uses(organizer)[0]!.call_id, register.uses(`${CODING}/coding-base`)[0]!.call_id);
+});
+
+test("MLN-33 work Coding does for the Assistant is on the line once: what it asks, what runs there and what the Home lists", { timeout: 150_000 }, async t => {
+  let turn = 0;
+  const f = await codingProductHost(t, async () => {
+    turn++;
+    return turn === 1 ? cogniaScriptedResponse({ name: "ask-user", input: { why: "way", questions: [{ id: "way", type: "text", prompt: "哪一处？" }] } })
+      : turn === 2 ? cogniaScriptedResponse({ name: "run-command", input: { executable: "node", argv: ["--version"] } }) : cogniaModelResponse("改好了。");
+  }, { memoryExtractAside: true }), project = f.project.project_id;
+  const sent = await f.call<AssistantSendResult>(project, "/api/assistant/send", { text: "把登录改到新接口", request_id: randomUUID(), scope: project, executor: { kind: "plugin", plugin_id: CODING }, mode: "execute" });
+  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  const work_id = sent.body.work.work_id, state = async () => (await f.call<AssistantWorkView>(project, `/api/assistant/works/${work_id}`)).body.work.state;
+  const reaches = async (wanted: string) => { let now: unknown; for (const end = Date.now() + 40_000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 40))) if ((now = await state()) === wanted) return; assert.equal(now, wanted); };
+  const session = { kind: "coding_session", id: (sent.body.work.executor as { session_id: string }).session_id };
+  /** What Coding reports of the same session, and what is left of both once each thing is told by one. */
+  const line = async () => {
+    const { line } = (await f.call<{ line: WorkLineReadResult }>(project, "/api/attention")).body, one = ({ id }: { id: string }) => id === work_id ? "assistant" : id === session.id ? "coding" : id;
+    const { tasks, events } = toldOnce({ tasks: line.table.tasks, events: line.events }), asks = (rows: readonly { waiting: boolean; subject: { id: string } }[]) => rows.filter(row => row.waiting).map(row => one(row.subject)).sort();
+    assert.deepEqual(line.table.tasks.find(row => row.subject.id === work_id)?.carried_in, { ...session, plugin_id: CODING });
+    return { reported: asks(line.table.tasks), told: asks(tasks), events: events.filter(event => event.wing !== "done").map(event => one(event.subject)), home: asks((await hostBackgroundTasks(f.host)).tasks) };
+  };
+  const once = { reported: ["assistant", "coding"], told: ["assistant"], events: ["assistant"], home: ["assistant"] };
+  await reaches("waiting-input");
+  assert.deepEqual(await line(), once, "a question");
+  const page = `/api/plugins/${CODING}/sessions/${session.id}`;
+  const { ref, awaiting_input: [pending] } = (await f.call<{ runs: AgentRunView[] }>(project, page)).body.runs.at(-1)!;
+  assert.equal((await f.call(project, page + "/control", { run_id: ref.run_id, kind: "answer", pending_id: pending!.pending_id, pending_revision: pending!.pending_revision, answers: [{ question: 0, value: "标题" }] })).status, 200);
+  await reaches("waiting-review");
+  assert.deepEqual(await line(), once, "an approval");
 });

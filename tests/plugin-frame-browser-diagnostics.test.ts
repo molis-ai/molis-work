@@ -1761,27 +1761,29 @@ test("X1-10 P1-1 a follower whose first attention read races tab restore paints 
     createElement: () => ({ dataset: {} }),
     querySelector: (selector: string) => selector.startsWith("meta") ? { content: "proof.scope.transport" }
       : selector.includes("[aria-current]") && surface ? { dataset: { workSurfaceOpen: surface } } : null });
-  const pending: Array<ReturnType<typeof Promise.withResolvers<{ line: { events: string[] } }>>> = [];
+  type Read = { line: { events: string[]; table: { tasks: []; issues: [] } } };
+  const read = (...events: string[]): Read => ({ line: { events, table: { tasks: [], issues: [] } } });
+  const pending: Array<ReturnType<typeof Promise.withResolvers<Read>>> = [];
   const paths: string[] = [], drawn: string[][] = [];
-  doc.addEventListener("molis-work:attention", event => drawn.push((event as CustomEvent).detail.line.events));
+  doc.addEventListener("molis-work:attention", event => drawn.push([...(event as CustomEvent).detail.line.events]));
   let channel: { onmessage?(event: { data: unknown }): void } | undefined;
   class Channel { constructor() { channel = this; } onmessage?: (event: { data: unknown }) => void; }
   const start = runInNewContext(browserExport("shell/attention", "mountAttention"), {
     window: new EventTarget(), document: doc, BroadcastChannel: Channel, navigator: { locks: { async request() {} } },
     AbortController, CustomEvent, performance, clearTimeout() {}, setTimeout(fn: () => void) { resume = fn; },
-    molisWorkRequest(path: string) { paths.push(path); const reply = Promise.withResolvers<{ line: { events: string[] } }>(); pending.push(reply); return reply.promise; },
+    molisWorkRequest(path: string) { paths.push(path); const reply = Promise.withResolvers<Read>(); pending.push(reply); return reply.promise; },
   });
   const settle = () => new Promise<void>(resolve => setImmediate(resolve));
   start({ projectId: "p", route: (path: string) => "/projects/p" + path });
   assert.deepEqual(paths, ["/projects/p/api/attention?surface="]);
   surface = builtinPluginUuid("feed");
-  pending.shift()!.resolve({ line: { events: ["old"] } }); await settle(); resume?.();
+  pending.shift()!.resolve(read("old")); await settle(); resume?.();
   assert.deepEqual(paths.slice(1), [`/projects/p/api/attention?surface=${builtinPluginUuid("feed")}`]);
-  pending.shift()!.resolve({ line: { events: ["feed:done"] } }); await settle(); resume?.();
+  pending.shift()!.resolve(read("feed:done")); await settle(); resume?.();
   const tell = (id: number, partition: string) => channel!.onmessage!({ data: { id: "boot:" + id, frame: { kind: "attention", partition_id: partition, seq: id } } });
   tell(1, "other"); assert.equal(paths.length, 2);
   tell(2, "p"); assert.equal(paths.length, 3);
-  pending.shift()!.resolve({ line: { events: ["feed:done", "another:done"] } }); await settle();
+  pending.shift()!.resolve(read("feed:done", "another:done")); await settle();
   assert.deepEqual(drawn, [["feed:done"], ["feed:done", "another:done"]]);
 });
 

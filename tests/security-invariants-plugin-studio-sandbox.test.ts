@@ -7,18 +7,21 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { after, before, test } from "node:test";
-import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { SkillBodyReadResult, SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import { createServer } from "node:http";
 import { runInNewContext } from "node:vm";
 import {
   assertCodeRoots, closePluginStudioSandbox, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
-  handlePluginStudioSandboxPreviewHttp, pluginStudioAgentPort, pluginStudioSandboxFor, stageStudioBuild, STUDIO_SANDBOX_DIRECTORY, studioSandboxLibraryScope,
+  handlePluginStudioSandboxPreviewHttp, pluginStudioSandboxFor, stageStudioBuild, STUDIO_SANDBOX_DIRECTORY, studioSandboxLibraryScope,
 } from "@molis-ai/molis-work-app-local-host";
-import { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, renderStudioSandboxPreviewSrcdoc, StudioDrafts, StudioSettingsStore, type StudioSandboxCall, type StudioSandboxPreview, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import { effectiveStudioSettings, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, renderStudioSandboxPreviewSrcdoc, STUDIO_LEAD, StudioDrafts, StudioSettingsStore, type StudioSandboxCall, type StudioSandboxPreview, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import { ownerFilesRoot } from "../apps/local-host/dist/plugin-owner-files.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
-import { studioProbeRuntime } from "./fixtures/studio-probe-runtime.js";
+import { registerEmptySkillCatalog, studioProbeRounds, studioProbeRuntime } from "./fixtures/studio-probe-runtime.js";
+import { openTestHome } from "./fixtures/test-home.js";
 
 registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
 
@@ -74,21 +77,49 @@ test("S-studio-sandbox-contained: a builder round may call only the Studio's own
   const partition = () => join(realpathSync(home), "projects", "personal");
   const { host, starts } = studioProbeRuntime(home);
   const service = new ActionService();
-  service.registerProvider(pluginStudioActionProvider(home, partition, { agent: () => pluginStudioAgentPort({
-    homeDirectory: home, agentHost: host, ready: async () => {}, homeActionClient: () => service, lifecycle: () => "running" }) }));
+  const rounds = studioProbeRounds(home, host, () => service);
+  service.registerProvider(pluginStudioActionProvider(home, partition, { agent: () => rounds }));
+  registerEmptySkillCatalog(service);
   const drafts = new StudioDrafts(home, partition);
   const own = await drafts.create("Own"), theirs = await drafts.create("Another");
   await service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.session.send" }, { build_uuid: own.build_uuid, text: "Start" });
-  const { client, tools } = starts[0]!.role!.actions!;
-  assert.ok(tools.every(view => view.provider.provider_id === PLUGIN_STUDIO_PROVIDER_ID && view.capability_id !== "plugin_builder.drafts.delete"));
+  const { client } = starts[0]!.role!.action_gateway!;
+  assert.ok((await client.discover()).every(view => (view.provider.provider_id === PLUGIN_STUDIO_PROVIDER_ID || view.provider.provider_id === "system.skills") && view.capability_id !== "plugin_builder.drafts.delete"));
   const build = { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.build" };
   await assert.rejects(client.invoke(build, { build_uuid: theirs.build_uuid }), { code: "plugin_builder.draft_missing", text_key: "workbench.plugin-studio.error.round-draft" });
   assert.equal(existsSync(drafts.folders(theirs.build_uuid).build), false, "the other draft was not built");
+  // Asked before the call: another draft is refused, and an input that names none is told what is wrong with it rather than that its draft is gone.
+  await assert.rejects(client.check!(build as never, { build_uuid: theirs.build_uuid }), { code: "plugin_builder.draft_missing" });
+  for (const misplaced of [{}, [own.build_uuid]]) {
+    await assert.rejects(client.check!(build as never, misplaced), { code: "actions.input_invalid" });
+    await assert.rejects(client.invoke(build as never, misplaced), { code: "actions.input_invalid" });
+  }
+  await client.check!(build as never, { build_uuid: own.build_uuid });
   await assert.rejects(client.invoke({ ...build, capability_id: "plugin_builder.drafts.delete" }, { build_uuid: own.build_uuid }),
     (error: { code?: string }) => error.code === "actions.missing");
   assert.equal(drafts.list().length, 2, "no draft was deleted");
   await assert.rejects(client.invoke({ ...build, capability_id: "plugin_builder.settings.save" }, { build_uuid: own.build_uuid, settings: {} }),
     (error: { code?: string }) => error.code === "actions.missing");
+});
+
+test("S-studio-sandbox-contained: a round reads the development Skills of its own role and no other of the Home's", async t => {
+  const { home, host, createProject } = await openTestHome(t), probe = studioProbeRuntime(home), rounds = studioProbeRounds(home, probe.host, () => host.homeActionClient());
+  await createProject("w");
+  const drafts = new StudioDrafts(home, () => ownerFilesRoot(home, PERSONAL_SPACE_PROJECT_ID)), { build_uuid, title } = await drafts.create("Own");
+  await rounds.send({ draft: { build_uuid, title, directory: realpathSync(drafts.folders(build_uuid).draft), settings: role_id => effectiveStudioSettings(new StudioSettingsStore(home).read().settings, role_id) },
+    session_id: null, task: "Start", person: true, locale: "en" });
+  const { client } = probe.starts[0]!.role!.action_gateway!, skills = (capability_id: string) => ({ provider_id: "system.skills", capability_id: `skills.${capability_id}` }) as never;
+  const { skills: all } = await host.homeActionClient().invoke({ ...person, permissions: ["skills:read"] }, skills("catalog.list"), { view: "model" }) as { skills: SkillCatalogEntry[] };
+  const mine = all.filter(({ ref }) => STUDIO_LEAD.skills.includes(ref.skill_id)), other = all.find(({ ref }) => !STUDIO_LEAD.skills.includes(ref.skill_id))!;
+  assert.deepEqual(mine.map(({ ref }) => ref.skill_id).sort(), [...STUDIO_LEAD.skills].sort());
+  client.budgetSkills!(200_000);
+  const { results } = await client.invoke(skills("body.read"), { refs: mine.map(({ ref }) => ref) }) as { results: SkillBodyReadResult[] };
+  assert.deepEqual(results.map(result => result.ok || result.reason), mine.map(() => true), "every chapter opens");
+  await assert.rejects(client.invoke(skills("body.read"), { refs: [mine[0]!.ref, other.ref] }), { code: "actions.forbidden" });
+  // It is told which chapters it has and is shown no list of what else the person has.
+  assert.ok(!(await client.discover()).some(view => view.capability_id === "skills.catalog.list"));
+  const told = JSON.stringify(probe.starts[0]!.text_materials);
+  assert.ok(mine.every(({ ref }) => told.includes(ref.skill_id)) && !told.includes(other.ref.skill_id), "only its role's chapters are told of");
 });
 
 test("S-studio-sandbox-contained: a sandboxed plugin gets only its Manifest's permissions, in memory, and no service beyond ui and database", async () => {
@@ -214,7 +245,7 @@ test("S-studio-sandbox-contained: sandbox_preview guards client.mjs (C-01), isol
     assert.deepEqual((await invoked.json() as StudioSandboxCall).output, { echoed: "hello-sandbox" });
 
     // C-09: reset immediately revokes preview_url, client_url, and invoke (all 404).
-    await sandbox.reset(draft.build_uuid);
+    await sandbox.reset({ build_uuid: draft.build_uuid });
     assert.equal((await fetch(origin + preview.preview_url)).status, 404, "C-09: preview page 404 immediately after reset");
     assert.equal((await fetch(origin + preview.client_url, { headers: { origin: "null", "sec-fetch-dest": "script" } })).status, 404, "C-09: client.mjs 404 immediately after reset");
     const expired = await fetch(origin + invokePath, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ capability_id: "probe.echo", input: {} }) });

@@ -309,8 +309,8 @@ export async function injectDesktopAction(action: HostSurfaceAction, target: Tar
       const field = await deps.focusedField();
       if (field.sensitive) throw refused("outside-target", "Password field focused", { key: "workbench.computer.error.password" });
       ctx.mark(field.label
-        ? readWorkbenchText("workbench.computer.inject.type-field", undefined, textArgs({ app: target.name, field: field.label, count: String([...action.text].length) }))
-        : readWorkbenchText("workbench.computer.inject.type", undefined, textArgs({ app: target.name, count: String([...action.text].length) })), null);
+        ? readWorkbenchText("workbench.computer.inject.type-field", undefined, textArgs({ app: target.name, field: field.label, count: [...action.text].length }))
+        : readWorkbenchText("workbench.computer.inject.type", undefined, textArgs({ app: target.name, count: [...action.text].length })), null);
       return void await helper.call("input.text", { pid, text: action.text });
     }
     case "menu":

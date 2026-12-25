@@ -43,9 +43,9 @@ export interface TodoQuickRead {
 
 /** Display reference for a batch note stored as structured data. */
 export function batchNoteRef(entry: TodoBatchNoteEntry, untitledMaterial?: string): Extract<TextRef, { key: string }> {
-  if (entry.kind === "ignored_again") return { key: "todo.batch.note.ignored-again", args: [{ name: "count", kind: "text", text: String(entry.count) }] };
-  if (entry.kind === "handled_again") return { key: "todo.batch.note.handled-again", args: [{ name: "count", kind: "text", text: String(entry.count) }] };
-  if (entry.kind === "unread_replies") return { key: "todo.batch.note.unread-replies", args: [{ name: "count", kind: "text", text: String(entry.count) }] };
+  if (entry.kind === "ignored_again") return { key: "todo.batch.note.ignored-again", args: [{ name: "count", kind: "number", number: entry.count }] };
+  if (entry.kind === "handled_again") return { key: "todo.batch.note.handled-again", args: [{ name: "count", kind: "number", number: entry.count }] };
+  if (entry.kind === "unread_replies") return { key: "todo.batch.note.unread-replies", args: [{ name: "count", kind: "number", number: entry.count }] };
   const title = entry.title || untitledMaterial || `Material ${entry.index}`;
   const key = entry.read === "failed"
     ? (entry.note ? "todo.batch.note.material-failed-note" : "todo.batch.note.material-failed")

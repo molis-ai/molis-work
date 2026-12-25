@@ -1,5 +1,5 @@
 import { type AgentConversationDeclaration, type AgentManifest, type AgentRoleDeclaration, CONVERSATION_FULL_AT, CONVERSATION_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { AGENT_ROUNDS_ALONE } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { AGENT_ROUNDS_ALONE, type AgentContinuationStartAnswer, type AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentErrors } from "../errors.js";
 
 type Declared = AgentConversationDeclaration;
@@ -53,6 +53,16 @@ export function standingRole({ roles, conversation }: AgentDeclaration, ...said:
   const wanted = said.find(role_id => role_id !== undefined) ?? conversation.role_id, role = roles.find(({ role_id }) => role_id === wanted);
   if (!role && wanted !== undefined) throw agentErrors.role_execution_exceeded("Original role is no longer available", { key: "workbench.agent-host.error.role-unavailable" });
   return role;
+}
+
+/**
+ * What a session is refused before it goes on by itself, whoever starts its rounds: the person stopped it, or it went on in as many rounds in a
+ * row as it may with nobody there (`rounds_alone`). One that only waited for its turn was let go on already.
+ */
+export function mayGoOnAlone({ rounds_alone, queued, stopped }: Pick<AgentContinuationStartRequest, "rounds_alone" | "queued" | "stopped">, agent: AgentManifest | undefined): AgentContinuationStartAnswer | undefined {
+  if (stopped) return { refused: { code: "agent.stopped_by_person" } };
+  if (!queued && rounds_alone >= (agent ? withDefaults(agent).conversation.rounds_alone : AGENT_ROUNDS_ALONE)) return { refused: { code: "agent.auto_round_cap" } };
+  return undefined;
 }
 
 /** An authority whose declaration is complete. */

@@ -77,6 +77,13 @@ test("Cognia opens a directory material beyond the loaded page or outside the fi
   assert.deepEqual(await frame.evaluate(list), [inside.title, true, inside.id]);
   const bar = "document.querySelector('[data-selection-bar]').checkVisibility()";
   assert.equal(await frame.evaluate(bar), true);
+  // Escape in the bar, and its own button, let the choice go and give the focus back to the row.
+  for (const leave of ["dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))", "click()"]) {
+    await frame.evaluate(`{ const clear = document.querySelector('[data-selection-bar] [data-selection-clear]'); clear.focus(); clear.${leave}; }`);
+    assert.deepEqual(await frame.evaluate(`[${bar}, document.querySelector('${selected}').checked, document.activeElement.closest('[data-cognia-id]')?.dataset.cogniaId]`), [false, false, inside.id]);
+    await frame.click(selected);
+    await frame.waitFor(bar);
+  }
 
   // Deliver the real response after the next choice, even if the client has cancelled the request.
   const deliverAfter = async (item: Material, choose: () => Promise<void>) => {

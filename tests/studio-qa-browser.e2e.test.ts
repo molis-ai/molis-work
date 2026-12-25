@@ -1,0 +1,75 @@
+import "./fixtures/host-provisions.js";
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
+import {
+  assertCodeRoots, closePluginStudioSandbox, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch, pluginStudioSandboxFor, StudioQaBrowser,
+} from "@molis-ai/molis-work-app-local-host";
+import { PLUGIN_STUDIO_HOME_TABLES, StudioDrafts } from "@molis-ai/molis-work-plugin-studio";
+import { BrowserHost, locateBrowser } from "@molis-ai/molis-work-service-browser";
+import { registerHomeTables } from "@molis-ai/molis-work-storage";
+import { writeHandbookPlugin } from "./fixtures/handbook-plugin.js";
+
+// S-studio-qa-browser with a real browser: QA reads and uses a page drawn in the preview's sandboxed frame, and nothing but that preview loads.
+registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
+
+test("QA reads and uses the sandbox page, and its browser reaches neither the workbench nor any other address", { timeout: 120_000, skip: locateBrowser() ? false : "no Chrome-family browser here" }, async t => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "molis-studio-qa-e2e-"))), data = realpathSync(mkdtempSync(join(tmpdir(), "molis-studio-qa-e2e-data-")));
+  mkdirSync(join(home, "plugin-packages"));
+  const roots = assertCodeRoots(extensionHostCodeRoots(home), { home, allowedInHome: [join(home, "plugin-packages")] });
+  const host = new ExtensionHost({ launch: process.platform === "win32" ? { command: process.execPath, args: confinedNodeArgs(roots), cwd: EXTENSION_HOST_DIRECTORY } : await extensionHostLaunch(roots), silenceMs: 5_000 });
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data }), drafts = new StudioDrafts(home, () => join(home, "projects", "personal"));
+  let origin = "";
+  const qa = new StudioQaBrowser(home, { opened: address => { origin = address; } });
+  // Another service of this computer, as the workbench is one.
+  let reached = 0;
+  const elsewhere = createServer((_request, response) => { reached++; response.end("secret"); });
+  await new Promise<void>(resolve => elsewhere.listen(0, "127.0.0.1", resolve));
+  t.after(async () => {
+    await qa.close(); await new Promise(resolve => elsewhere.close(resolve)); await closePluginStudioSandbox(home); await host.stop();
+    for (const folder of [home, data]) rmSync(folder, { recursive: true, force: true });
+  });
+  const draft = await drafts.create("Reading list"), folders = drafts.folders(draft.build_uuid), other = loopbackOrigin((elsewhere.address() as { port: number }).port);
+  writeHandbookPlugin(folders.draft, draft.plugin_uuid);
+  assert.deepEqual((await drafts.build(draft.build_uuid)).errors, []);
+  const of = { build_uuid: draft.build_uuid, plugin_uuid: draft.plugin_uuid, build: folders.build, locale: "en", conversation: "qa" }, call = { locale: "en" };
+  const preview = await sandbox.preview(of);
+  assert.equal(preview.ok, true, JSON.stringify(preview.problems));
+  const node = (page: string, name: string) => { const found = new RegExp(`node=(node_\\w+) \\S+ "${name}"`, "u").exec(page); assert.ok(found, `${name} in:\n${page}`); return found[1]!; };
+
+  const first = await qa.look(of, preview.preview_url!, call);
+  const typed = await qa.act(of, preview.preview_url!, { action: "type", node: node(first, "Book title"), text: "Middlemarch" }, call);
+  await qa.act(of, preview.preview_url!, { action: "click", node: node(typed, "Add") }, call);
+  let page = "";
+  for (let i = 0; i < 100 && !/Middlemarch/u.test(page.split("Visible text:")[1] ?? ""); i++) page = await qa.look(of, preview.preview_url!, call);
+  assert.match(page.split("Visible text:")[1]!, /Middlemarch/u, page);
+  assert.deepEqual(((await sandbox.invoke(of, { capability_id: "reading.books.list", input: {} })).output as { books: { title: string }[] }).books.map(({ title }) => title), ["Middlemarch"], "what it did is in its own sandbox");
+
+  // The same confinement, asked directly: whatever a page or its frame tries, only the preview's own origin loads.
+  const profile = realpathSync(mkdtempSync(join(tmpdir(), "molis-studio-confined-"))), browser = new BrowserHost({ homeDirectory: profile, onlyOrigins: () => [origin] }), shown = browser.page("probe");
+  t.after(async () => { await browser.close(); rmSync(profile, { recursive: true, force: true }); });
+  await shown.ensure();
+  assert.equal(await shown.navigate(origin + preview.preview_url!).then(result => result?.problem), undefined);
+  for (const address of [other, other.replace("127.0.0.1", "localhost"), "http://example.com/"]) assert.ok((await shown.navigate(address))?.problem, address);
+  assert.equal(await shown.navigate(origin + "/assets/molis-work-plugin-base.css").then(result => result?.problem), undefined);
+  for (const how of [`fetch("${other}", { mode: "no-cors" }).then(() => "reached", () => "refused")`, `new Promise(done => { const at = Object.assign(new Image(), { onload: () => done("reached"), onerror: () => done("refused") }); at.src = "${other}/x.png"; })`,
+    `new Promise(done => { const at = new WebSocket("${other.replace("http", "ws")}"); at.onopen = () => done("reached"); at.onerror = () => done("refused"); })`]) assert.equal(await shown.evaluate(how), "refused", how);
+  assert.equal(reached, 0, "nothing left the browser");
+
+  // A part that is over takes its page with it while another draft's is still looked at.
+  const open = async () => ((await (await shown.session()).send("Target.getTargets")) as { targetInfos: { type: string }[] }).targetInfos.filter(({ type }) => type === "page").length, before = await open();
+  await browser.page("another").ensure();
+  assert.equal(await open(), before + 1);
+  await browser.closePage("another");
+  for (let i = 0; i < 100 && await open() > before; i++) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(await open(), before);
+
+  // Its profile goes with it.
+  const temporary = () => readdirSync(realpathSync(tmpdir())).filter(name => name.startsWith("molis-work-studio-qa-")).length, held = temporary();
+  await qa.clear({ build_uuid: draft.build_uuid });
+  assert.equal(temporary(), held - 1);
+});

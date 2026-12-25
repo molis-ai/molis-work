@@ -1,4 +1,4 @@
-import { ActionError, READ_ONLY_EFFECTS, bindActionClient, findSubjectReader, isSubjectReader, narrowAllowedEffects, requireSynchronous, type ActionCallContext, type ActionClient, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, READ_ONLY_EFFECTS, bindActionClient, findSubjectReader, isSubjectReader, narrowAllowedEffects, receivesText, requireSynchronous, type ActionCallContext, type ActionClient, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PRESENTATION_FORM_KINDS, type PresentationValues, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { UiViewSelection } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -79,7 +79,7 @@ export function homeOwnsView(entry: HomeDirectoryEntry, view: ActionView) {
 export type SurfaceReceiver = { action: ActionView; reader: ActionView; station: string; kind: string };
 
 export const isPlacementReceiver = (view: Omit<ActionView, "availability">) => view.operation === "command" && view.action.scope === "project"
-  && view.provider.project_id !== undefined && view.action.workflow_content?.role === "receive";
+  && view.provider.project_id !== undefined && receivesText(view.action.workflow_content);
 export const isSafeSurfaceReader = (view: ActionView) => view.operation === "query" && !view.action.external && view.action.execution?.cost !== "metered"
   && !view.action.permissions.includes("model:invoke") && view.action.effect === "read";
 

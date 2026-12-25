@@ -1,0 +1,79 @@
+import { execFile } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { createWriteStream } from "node:fs";
+import fs from "node:fs/promises";
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { Readable, Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { promisify } from "node:util";
+import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
+import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
+import { browserErrors } from "./errors.js";
+import type { LocatedBrowser } from "./locate.js";
+
+/** One archive of the fixed browser: where the program is in it, how large it is and what its bytes must hash to. */
+export interface FixedBrowserArchive { readonly url: string; readonly sha256: string; readonly bytes: number; readonly executable: string }
+export interface FixedBrowserRelease { readonly name: string; readonly version: string; readonly archives: Readonly<Record<string, FixedBrowserArchive>> }
+
+const at = (root: string, release: FixedBrowserRelease) => path.join(root, release.version);
+const archiveFor = (release: FixedBrowserRelease, platform: string, arch: string) => release.archives[`${platform}-${arch}`];
+
+/** The fixed browser kept under `root`, once it was fetched whole. */
+export function locateFixedBrowser(root: string, release: FixedBrowserRelease, platform: string = process.platform, arch: string = process.arch): LocatedBrowser | null {
+  const archive = archiveFor(release, platform, arch), file = archive && path.join(at(root, release), archive.executable);
+  return file && existsSync(file) ? { path: file, name: release.name } : null;
+}
+
+export interface FetchFixedBrowserOptions {
+  readonly signal?: AbortSignal;
+  readonly platform?: string;
+  readonly arch?: string;
+  readonly fetch?: typeof globalThis.fetch;
+}
+
+/**
+ * Fetches the one version the platform names, for a computer without a browser it can drive, and only when the person asked. The bytes are
+ * written beside where they go and hashed on the way: what differs from the published checksum is deleted and never unpacked. What is
+ * unpacked takes its place in one move, so half a browser is never found. Asked again, it is there already.
+ */
+export async function fetchFixedBrowser(root: string, release: FixedBrowserRelease, options: FetchFixedBrowserOptions = {}): Promise<LocatedBrowser> {
+  const { signal, platform = process.platform, arch = process.arch } = options, archive = archiveFor(release, platform, arch);
+  if (!archive) throw browserErrors.not_found(`No fixed browser for ${platform}-${arch}`, { key: "workbench.side-panel-browser.problem-not-found" });
+  const kept = locateFixedBrowser(root, release, platform, arch);
+  if (kept) return kept;
+  await fs.mkdir(root, { recursive: true, mode: 0o700 });
+  const part = path.join(root, `.${randomUUID()}`), zip = `${part}.zip`;
+  try {
+    const response = await (options.fetch ?? fetch)(archive.url, { redirect: "error", ...(signal ? { signal } : {}) });
+    if (!response.ok || !response.body) throw browserErrors.fetch_failed(`The browser's publisher answered ${response.status}`, { key: "workbench.side-panel-browser.problem-download" });
+    const hash = createHash("sha256");
+    let read = 0;
+    const measured = new Transform({ transform(chunk: Buffer, _encoding, done) {
+      read += chunk.length; hash.update(chunk);
+      done(read > archive.bytes ? mismatch() : null, chunk);
+    } });
+    await pipeline(Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0]), measured, createWriteStream(zip, { mode: 0o600, flags: "wx" }), ...(signal ? [{ signal }] : []));
+    if (read !== archive.bytes || hash.digest("hex") !== archive.sha256) throw mismatch();
+    await fs.mkdir(part, { mode: 0o700 });
+    await unpack(zip, part, platform, signal);
+    if (!(await fs.stat(path.join(part, archive.executable)).catch(() => null))?.isFile()) throw mismatch();
+    signal?.throwIfAborted();
+    await fs.rename(part, at(root, release)).catch(error => { if (!locateFixedBrowser(root, release, platform, arch)) throw error; });
+    return locateFixedBrowser(root, release, platform, arch)!;
+  } finally {
+    await fs.rm(zip, { force: true });
+    await fs.rm(part, { recursive: true, force: true });
+  }
+}
+
+const mismatch = () => browserErrors.fetch_failed("The downloaded browser is not the one its publisher published", { key: "workbench.side-panel-browser.problem-download" });
+
+/** With the system's own unpacker: an app bundle holds links and program bits, which must come out as they were packed. */
+async function unpack(zip: string, into: string, platform: string, signal?: AbortSignal): Promise<void> {
+  const [program, args] = platform === "darwin" ? ["/usr/bin/ditto", ["-x", "-k", zip, into]] as const
+    : platform === "win32" ? [path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe"), ["-xf", zip, "-C", into]] as const
+      : [resolveLocalExecutable("unzip", process.env.PATH ?? ""), ["-q", zip, "-d", into]] as const;
+  if (!program) throw browserErrors.fetch_failed("This computer has no unzip to unpack the browser with", { key: "workbench.side-panel-browser.problem-download" });
+  await promisify(execFile)(program, [...args], { env: hostChildEnvironment(process.env), shell: false, ...(signal ? { signal } : {}) });
+}

@@ -14,9 +14,12 @@ import { bindAgentDisplayWords } from "./display-words.js";
  */
 export function builtinAgents(): BuiltinAgent[] {
   return [{ owner_id: ASSISTANT_PLUGIN_ID, source: { kind: "system", module: "assistant", title: "个人工作助理" }, manifest: ASSISTANT_AGENT, prompts: ASSISTANT_PROMPTS },
-    // The Studio's builder (spec §5.5 pillar one): its prompts are edited in Settings › Prompts like the Assistant's; its standards in the Studio's Advanced Settings.
+    // The Studio's team (spec §5.5 pillar one): its prompts are edited in Settings › Prompts like the Assistant's; its standards in the Studio's Advanced Settings.
     { owner_id: PLUGIN_STUDIO_AGENT_OWNER, source: { kind: "system", module: "plugin-studio", title: "插件创作台" }, manifest: PLUGIN_STUDIO_AGENT, prompts: [...PLUGIN_STUDIO_PROMPTS] }];
 }
+
+/** Whether this is an Agent of the platform's own: it comes with it and is never turned off, and no installation stands behind it. */
+export const isPlatformAgent = (ownerId: string): boolean => builtinAgents().some(agent => agent.owner_id === ownerId);
 
 /** Where an owner the Host registers comes from: the platform itself, or the shipped plugin whose id it keeps. */
 function sourceOf(ownerId: string): AgentDefinitionSource {

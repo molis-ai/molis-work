@@ -76,7 +76,7 @@ export class MolisWorkUninstallService {
       ...purgeDataPaths.map((dataPath) => ({
         kind: "user_data" as const, target: dataPath,
         description: dataPath === path.join(this.homeDirectory, "projects")
-          ? readWorkbenchText("workbench.installer.uninstall.change-projects", undefined, textArgs({ count: String(userProjects.length) }))
+          ? readWorkbenchText("workbench.installer.uninstall.change-projects", undefined, textArgs({ count: userProjects.length }))
           : dataPath === this.host.agentRuntimeDirectory(this.homeDirectory) ? readWorkbenchText("workbench.installer.uninstall.change-agent-runtime")
             : readWorkbenchText("workbench.installer.uninstall.change-data", undefined, textArgs({ name: path.basename(dataPath) })),
       })),
@@ -89,7 +89,7 @@ export class MolisWorkUninstallService {
       plan_id: `uninstall-plan-${randomUUID()}`, status, home_directory: this.homeDirectory, purge_user_data: purgeUserData,
       user_project_count: userProjects.length, changes, preserved_paths: preservedPaths, conflicts,
       confirmation: purgeUserData
-        ? readWorkbenchText("workbench.installer.uninstall.confirm-purge", undefined, textArgs({ path: this.homeDirectory, count: String(userProjects.length) }))
+        ? readWorkbenchText("workbench.installer.uninstall.confirm-purge", undefined, textArgs({ path: this.homeDirectory, count: userProjects.length }))
         : readWorkbenchText("workbench.installer.uninstall.confirm-keep"),
       message: status === "conflict" ? readWorkbenchText("workbench.installer.error.uninstall-conflict")
         : status === "no_change" ? readWorkbenchText("workbench.installer.uninstall.no-change")

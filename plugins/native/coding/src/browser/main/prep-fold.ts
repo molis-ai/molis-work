@@ -4,6 +4,7 @@ import { buildCodeIntelligenceHtml, missingLanguages } from "../../page/code-int
 import { buildEnvironmentChecklistHtml, buildRoundMaterialsHtml, environmentAttention, roundMaterialTally } from "../../page/recovery-parts.js";
 import { el } from "../dom.js";
 import { skillLine } from "../run-parts.js";
+import { roundsAfter } from "./helpers.js";
 import type { Page } from "./page.js";
 import type { RunView } from "./shapes.js";
 
@@ -119,10 +120,10 @@ export function roundPrepLine(run: RunView, shown: Readiness | null): { readonly
 export interface RoundPrep { readonly words: string; readonly detail: string; readonly alone: boolean; readonly asks: boolean }
 
 /** The environment (the newest round only: it is the session's environment now), the languages it could understand, its materials and Skills. */
-function prepCards(run: RunView, shown: Readiness | null): Card[] {
+function prepCards(page: Page, run: RunView, shown: Readiness | null): Card[] {
   const understood = run.frozen?.code_intelligence;
   return [["codingEnvChecklist", "coding-env-checklist", shown ? buildEnvironmentChecklistHtml(shown, { languages: !understood }) : ""], ["codingCodeIntel", "coding-code-intel", buildCodeIntelligenceHtml(understood)],
-    ["codingRoundMaterials", "coding-round-materials", buildRoundMaterialsHtml(run)], ["codingSkills", "coding-round-skills", skillLine(run.ref.run_id, run.skill_picks)]];
+    ["codingRoundMaterials", "coding-round-materials", buildRoundMaterialsHtml(run, roundsAfter(page, run))], ["codingSkills", "coding-round-skills", skillLine(run.ref.run_id, run.skill_picks)]];
 }
 const shownReadiness = (page: Page, run: RunView, last: boolean): Readiness | null => { const readiness = page.s.state.environment_readiness; return last && readinessMatchesRun(run, readiness) ? readiness : null; };
 /** How many things in it wait on the person: the environment's, and settings the newest round could not read. */
@@ -133,7 +134,7 @@ const drawnWith = new WeakMap<Element, string>();
 export const notePrep = (block: Element, prep: RoundPrep | undefined): void => { drawnWith.set(block, JSON.stringify(prep ?? null)); };
 
 export function prepOf(page: Page, run: RunView, last: boolean): RoundPrep | undefined {
-  const shown = shownReadiness(page, run, last), cards = prepCards(run, shown).filter(([, , html]) => html);
+  const shown = shownReadiness(page, run, last), cards = prepCards(page, run, shown).filter(([, , html]) => html);
   if (!cards.length) return undefined;
   return { words: roundPrepLine(run, shown).text, detail: `<div class="coding-prep-cards">${cards.map(([, name, html]) => `<div class="${name}">${html}</div>`).join("")}</div>`,
     alone: Boolean(run.skill_picks?.length) || roundMaterialTally(run).clipped > 0, asks: waits(run, shown, last) > 0 };
@@ -144,7 +145,7 @@ export function runPrep(page: Page, block: HTMLElement, run: RunView, last: bool
   const shown = shownReadiness(page, run, last), attention = waits(run, shown, last);
   if (!attention) { block.querySelector(":scope > [data-coding-prep]")?.remove(); return null; }
   const fold = foldOf(block), line = roundPrepLine(run, shown);
-  draw(fold, line.text, attention, line.limited, prepCards(run, shown));
+  draw(fold, line.text, attention, line.limited, prepCards(page, run, shown));
   return fold;
 }
 

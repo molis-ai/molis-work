@@ -54,15 +54,16 @@ export function capabilityDirectory(offered: readonly ActionView[], unavailable:
   // A full directory can contain hundreds of actions. Keep every id, but send a given provider,
   // effect and permission outcome just once. A large repeated index can force compaction on the first lookup.
   const groups = new Map<string, { provider_id: string; name?: string; summary?: string; effect: ActionView["action"]["effect"]; irreversible: boolean;
-    direct_with_undo?: boolean; capability_ids?: string[]; reads?: Record<string, string> }>();
+    direct_with_undo?: boolean; direct?: true; capability_ids?: string[]; reads?: Record<string, string> }>();
   for (const view of offered) {
     const { provider_id, kind, title, summary } = view.provider, effect = view.action.effect, reads = effect === "read";
-    const undone = !reads && direct(view);
-    const key = JSON.stringify([provider_id, effect, undone]);
+    // Two things: that it runs without asking the person, and that it can be taken back. Only what declares its undo is said to be undone.
+    const runs = !reads && direct(view), undone = runs && view.action.undo !== undefined;
+    const key = JSON.stringify([provider_id, effect, runs, undone]);
     let group = groups.get(key);
     if (!group) {
       group = { provider_id, ...(kind === "system" ? {} : { name: title, ...(summary ? { summary } : {}) }), effect, irreversible: isIrreversible(effect),
-        ...(reads ? { reads: {} } : { direct_with_undo: undone, capability_ids: [] }) };
+        ...(reads ? { reads: {} } : { direct_with_undo: undone, ...(runs && !undone ? { direct: true as const } : {}), capability_ids: [] }) };
       groups.set(key, group);
     }
     if (group.reads) group.reads[view.capability_id] = view.action.description;

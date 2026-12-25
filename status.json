@@ -1,23 +1,21 @@
 {
-  "revision": "1c7fefe770161c460158cae4d3193603813369be",
-  "generatedAt": "2026-12-25T08:33:48Z",
+  "revision": "2a6cd27f158d8c192b71b15682c305814124eb1f",
+  "generatedAt": "2026-12-25T08:38:09Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 1,
-    "next": 1,
-    "ready": 8,
+    "active": 0,
+    "next": 0,
+    "ready": 10,
     "design": 0,
     "check": 0,
     "paused": 3
   },
   "groups": {
-    "active": [
-      "114-1"
-    ],
-    "next": [
-      "114-2"
-    ],
+    "active": [],
+    "next": [],
     "ready": [
+      "114-2",
+      "114-3",
       "115-2A",
       "116-4",
       "121-2",
@@ -6502,21 +6500,59 @@
       "batch": "114",
       "title": "创作台个人草稿、小队协作与浏览器检查",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "待评审",
+      "status": "已合入",
+      "progressText": "已合入",
       "condition": "",
-      "group": "active",
+      "group": "merged",
       "prs": [
         "4024"
       ],
-      "openPrs": [
-        "4024"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#4024 lane/114-1-studio-base",
+      "who": "",
+      "note": "创作台接上公共派活（身份、草稿范围、五个成员、需求清单与 QA 记录、做完检查），沙箱按成员分开并与安装同一套输入检查，QA 浏览器只打得开沙箱预览；界面归 114-2，安装空间的选择归 114-3a",
       "waiting": [],
       "partial": [],
+      "externalPrereqs": []
+    },
+    "114-2": {
+      "code": "114-2",
+      "anchor": "batch-114-item-2",
+      "batch": "114",
+      "title": "从新界面写出一个可运行插件",
+      "kind": "实现",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "可开始",
+      "group": "ready",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
+      "waiting": [],
+      "partial": [],
+      "externalPrereqs": []
+    },
+    "114-3": {
+      "code": "114-3",
+      "anchor": "batch-114-item-3",
+      "batch": "114",
+      "title": "安装预演与评测集",
+      "kind": "实现",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "部分可做",
+      "group": "ready",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
+      "waiting": [],
+      "partial": [
+        "114-2"
+      ],
       "externalPrereqs": []
     },
     "115-1": {
@@ -8307,50 +8343,6 @@
       "partial": [],
       "externalPrereqs": []
     },
-    "114-2": {
-      "code": "114-2",
-      "anchor": "batch-114-item-2",
-      "batch": "114",
-      "title": "从新界面写出一个可运行插件",
-      "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 114-1",
-      "group": "next",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "114-1"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
-    "114-3": {
-      "code": "114-3",
-      "anchor": "batch-114-item-3",
-      "batch": "114",
-      "title": "安装预演与评测集",
-      "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 114-1",
-      "group": "local",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "114-1"
-      ],
-      "partial": [
-        "114-2"
-      ],
-      "externalPrereqs": []
-    },
     "115-3": {
       "code": "115-3",
       "anchor": "batch-115-item-3",
@@ -8935,7 +8927,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/1c7fefe770161c460158cae4d3193603813369be/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/2a6cd27f158d8c192b71b15682c305814124eb1f/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -9428,7 +9420,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、73-B 等 54 项",
+      "condition": "等 57、73-B 等 53 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9440,7 +9432,6 @@
         "73-B",
         "76",
         "89-C",
-        "114-1",
         "114-2",
         "114-3",
         "114-4",
@@ -10080,10 +10071,6 @@
     {
       "number": 4037,
       "title": "有卡等你批时，助理面板长高到整张卡露出来"
-    },
-    {
-      "number": 4038,
-      "title": "修好英文单复数、右侧视图不释放、Cognia 选择栏的键盘操作（#3698 其余各项核对完）"
     },
     {
       "number": 4040,

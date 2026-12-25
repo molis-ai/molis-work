@@ -281,7 +281,7 @@ export function createGoalEventReads(context: GoalsCommandContext, records: Goal
     context.requireGoal(projectId, goalId);
     const row = records.workEvents.getIntentCreatedEvent(goalId);
     const value = row?.payload.source_kind;
-    if (value === "web" || value === "onboarding" || value === "feed" || value === "runtime" || value === "tree") {
+    if (value === "web" || value === "onboarding" || value === "runtime" || value === "tree") {
       return value;
     }
     return null;

@@ -34,7 +34,6 @@ export const ACTION_TEXT = {
   "goals.work.resume": ["goals.actions.work-resume.title", "goals.actions.work-resume.description"],
   "goals.events.acknowledge": ["goals.actions.events-acknowledge.title", "goals.actions.events-acknowledge.description"],
   "goals.inputs.bind": ["goals.actions.inputs-bind.title", "goals.actions.inputs-bind.description"],
-  "goals.inputs.confirm": ["goals.actions.inputs-confirm.title", "goals.actions.inputs-confirm.description"],
   "goals.inputs.accept": ["goals.actions.inputs-accept.title", "goals.actions.inputs-accept.description"],
   "goals.inputs.release": ["goals.actions.inputs-release.title", "goals.actions.inputs-release.description"],
   "goals.inputs.review_source": ["goals.actions.inputs-review-source.title", "goals.actions.inputs-review-source.description"],

@@ -248,6 +248,32 @@ test("model wait permits real edits; generated draft uses selected fixed snapsho
   assert.equal((await f.bound.invoke(actions.read, { id: material.id, revision: 1 })).material.body, "Original evidence");
 });
 
+test("124-6 a conclusion is written again with its own question and the present text, stays as it is until the draft is adopted, and only the person says it is unaffected", { timeout: 30_000 }, async t => {
+  const asked: string[] = [];
+  const f = await fixture(t, async prompt => { asked.push(prompt); return JSON.stringify({ title: asked.length === 1 ? "Seats 120" : "Seats 100", body: `Answer ${asked.length} [S1]`, cited: ["S1"] }); });
+  const { material } = await f.bound.invoke(actions.createMaterial, { title: "Venue", body: "The terrace seats 120." });
+  const first = await f.bound.invoke(actions.synthesize, { material_ids: [material.id], question: "How many seats?" });
+  const { material: conclusion } = await f.bound.invoke(actions.saveDraft, { id: first.draft.id });
+  await f.bound.invoke(actions.updateMaterial, { id: material.id, title: "Venue", body: "The terrace seats 100." });
+  const agent = bindActionClient(f.service, () => ({ ...f.caller, audience: "agent", principal: { kind: "assistant" } }));
+  const { items } = await agent.invoke(actions.rechecks, {});
+  assert.deepEqual(items.map(item => [item.id, item.title, item.sources]), [[conclusion.id, "Seats 120", [{ material_id: material.id, title: "Venue", revision: 1, current_revision: 2 }]]]);
+  const seen = [{ material_id: material.id, revision: 2 }];
+  await assert.rejects(agent.invoke(actions.settleRecheck, { id: conclusion.id, seen, settled: true }), { code: "actions.forbidden" });
+  const { draft } = await f.bound.invoke(actions.synthesize, { replaces: conclusion.id });
+  assert.match(asked[1]!, /How many seats\?/u);
+  assert.match(asked[1]!, /seats 100/u);
+  assert.doesNotMatch(asked[1]!, /seats 120/u);
+  assert.equal(draft.replaces, conclusion.id);
+  assert.equal((await f.bound.invoke(actions.read, { id: conclusion.id })).material.title, "Seats 120");
+  const { material: updated } = await f.bound.invoke(actions.saveDraft, { id: draft.id });
+  assert.deepEqual([updated.id, updated.revision, updated.title], [conclusion.id, 2, "Seats 100"]);
+  assert.deepEqual((await f.bound.invoke(actions.rechecks, {})).items, []);
+  assert.equal((await f.bound.invoke(actions.read, { id: conclusion.id, revision: 1 })).material.title, "Seats 120");
+  await assert.rejects(f.bound.invoke(actions.synthesize, { replaces: material.id }), { code: "cognia.invalid", text_key: "cognia.error.recheck-uncited" });
+  assert.equal(asked.length, 2, "a material that cites nothing asks no model");
+});
+
 test("domain deleted during generation cannot reappear as a dangling draft classification", { timeout: 10_000 }, async t => {
   const started = Promise.withResolvers<void>(), release = Promise.withResolvers<string>();
   const f = await fixture(t, async () => { started.resolve(); return release.promise; });

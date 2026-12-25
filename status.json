@@ -1,6 +1,6 @@
 {
   "revision": "6121d7575f2bc348ddab6f28c56ad1868adaad11",
-  "generatedAt": "2026-12-24T23:38:16Z",
+  "generatedAt": "2026-12-25T00:32:48Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -8069,8 +8069,8 @@
       "batch": "134",
       "title": "Coding 的回答、改动与检查",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [

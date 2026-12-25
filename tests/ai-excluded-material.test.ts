@@ -5,7 +5,7 @@ import { ActionError, isSearchEntriesSource, isSubjectReader, SUBJECT_STATE_TYPE
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { knowledgeActions, knowledgeManageActions, type KnowledgeReceiptsResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { searchActions } from "@molis-ai/molis-work-contracts/services/search";
-import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ARTIFACT_ACTIONS } from "@molis-ai/molis-work-module-artifacts";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
@@ -18,7 +18,7 @@ import { CALLERS_READ, callerPlugin } from "./fixtures/plugin-callers.js";
 // actions, and what the Assistant gathers beside a message with the person's own access. The person still reads it everywhere.
 
 const SECRET = "年终奖按三个月发放";
-const body = (text: string) => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
+const body = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
 const kept = (error: unknown): boolean => error instanceof ActionError && error.code === "knowledge.excluded" && error.text_key === "workbench.knowledge.error.excluded";
 
 /** A plugin whose own action reads a document on the way, as itself (`dependencies`) or by handing the call on (`directory`). */

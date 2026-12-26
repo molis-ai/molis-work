@@ -54,24 +54,46 @@ const WL_SHEET_0 = /* @__PURE__ */ (() => `
 /* Where the input, the circles and the tools stand is the frame's (workbench-frame.ts); the input itself is the design system's
    capsule (capsule-composer.ts). A reply that came while the conversation was closed is a dot on its key; amber when the
    Assistant waits for the person's confirmation (POLISH-65). */
-:is(.work-expand, .work-stack-more, .work-stack-open, .work-later):focus-visible{outline:var(--focus-stroke);outline-offset:2px}
+:is(.work-expand, .work-stack-open):focus-visible{outline:var(--focus-stroke);outline-offset:2px}
+:is(.work-stack-head, .work-later, .work-pop-all):focus-visible{outline:var(--focus-stroke);outline-offset:-2px}
 .work-expand-dot{position:absolute;top:5px;right:4px;width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 1.5px var(--paper)}
 .work-expand-dot[hidden]{display:none}
 .work-expand[data-dot][aria-expanded=false]::after{content:"";position:absolute;top:5px;right:4px;width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 1.5px var(--paper)}
-.work-stack-card{display:flex;flex-direction:column;gap:8px;min-width:0;padding:10px 10px 12px;border-radius:12px;cursor:pointer}
-.work-stack-card:hover{background:var(--nav-hover)}
-.work-stack-head,.work-stack-body{display:flex;align-items:center;gap:6px;min-width:0}
-.work-stack-head>strong{flex:1 1 auto;min-width:0;${WL_ELLIPSIS};color:var(--ink);font-size:13px;font-weight:600}
-.work-stack-more{flex:none;display:inline-flex;align-items:center;gap:1px;padding:0 5px;border:0;border-radius:6px;background:none;color:var(--amber);font:inherit;font-size:12px;white-space:nowrap;transition:background-color ${WL_HOVER}}
-button.work-stack-more{cursor:pointer}
-button.work-stack-more:hover{background:var(--amber-soft)}
-.work-stack-more>svg,.work-stack-open>svg{width:12px;height:12px}
-.work-stack-dot{flex:none;width:8px;height:8px;margin:0 5px;border-radius:50%;background:var(--amber)}
-.work-stack-body{flex-wrap:wrap}
-.work-stack-ask{flex:1 0 100%;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;min-width:0;margin:0;color:var(--ink);font-size:13px;line-height:1.6}
-.work-stack-body>.mw-btn{flex:none}
-.work-stack-open{flex:none;display:inline-flex;align-items:center;gap:1px;padding:0 2px;border:0;border-radius:6px;background:none;color:var(--muted);font:inherit;font-size:12px;white-space:nowrap;cursor:pointer;transition:color ${WL_HOVER}}
-.work-stack-card:hover .work-stack-open:not([data-work-stack-later]),.work-stack-open:hover{color:var(--accent)}
+.work-stack-head{display:flex;align-items:center;gap:10px;box-sizing:border-box;width:100%;min-height:38px;padding:5px 10px;border:0;border-radius:10px;background:none;color:var(--ink);font:inherit;font-size:13px;text-align:start;cursor:pointer;transition:background-color ${WL_HOVER}}
+.work-stack-head:hover{background:var(--nav-hover)}
+.work-stack-head>strong{flex:1 1 auto;min-width:0;${WL_ELLIPSIS};font-weight:500}
+.work-stack-head>small{flex:none;max-width:45%;${WL_ELLIPSIS};color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.work-stack-head>svg{flex:none;width:12px;height:12px;color:var(--muted)}
+.work-stack-card[data-open] .work-stack-head>strong{font-weight:600;white-space:normal}
+.work-stack-dot{flex:none;width:8px;height:8px;margin:0 6px;border-radius:50%;background:var(--amber)}
+.work-stack-body{display:flex;flex-wrap:wrap;align-items:center;gap:10px;box-sizing:border-box;min-width:0;padding:2px 10px 12px 40px;overflow:hidden}
+.work-stack-ask{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden;margin:0;color:var(--ink-soft);font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+.work-stack-body>*,.work-stack-body>.work-decision:last-of-type>*{flex:1 0 100%;min-width:0;margin:0}
+/* The last question's answers and the ways on share a line where there is room for both. */
+.work-stack-body>.work-decision:last-of-type{display:contents}
+.work-stack-body>.work-decision:last-of-type>.work-card-actions{flex:0 1 auto}
+.work-stack-body>.work-stack-foot{flex:1 0 auto}
+/* What agreeing would change reads as facts: what it is, then the value. */
+.work-stack-body .work-decision-changes>li>svg{display:none}
+.work-stack-body .work-decision-changes>li>span{display:grid;grid-template-columns:minmax(4em,max-content) minmax(0,1fr);gap:14px;white-space:normal}
+.work-stack-body .work-decision-changes b{color:var(--muted);font-weight:400}
+.work-stack-body .mw-btn .mw-btn__key{min-width:0;margin-inline-start:2px;padding:0;border:0;background:transparent;box-shadow:none;font-size:11px;opacity:.6}
+/* The owner's card without its frame: its name, its state and the way to it are this row's own. Nothing where it says no more than that. */
+.work-stack-object :is(.surface-correction-reason,.mw-presentation__band,.mw-presentation__more,.mw-preview-card>strong,[data-presentation-action$=":open"]){display:none}
+.work-stack-object :is(.home-row,.mw-presentation.mw-presentation--card,.mw-presentation.mw-presentation--card>*){margin:0;padding:0;border:0;background:none;box-shadow:none}
+.work-stack-object .mw-preview-card:has(>p:empty){display:none}
+.work-stack-object .mw-presentation{display:grid;gap:8px;border-radius:0;background:none;box-shadow:none;overflow:visible}
+.work-stack-body:has(>.work-stack-object .mw-presentation--card)>.work-stack-ask:not([data-asks]){display:none}
+.work-stack-object:not(:has(.mw-presentation:not(.mw-presentation--chip),[data-home-position-error])),[data-work-stack-when]:empty{display:none}
+.work-stack-foot{display:flex;align-items:center;justify-content:flex-end;gap:12px}
+.work-stack-acts{display:flex;gap:6px;margin-inline-end:auto}
+.work-stack-open{flex:none;display:inline-flex;align-items:center;gap:1px;min-height:26px;padding:0 2px;border:0;border-radius:6px;background:none;color:var(--muted);font:inherit;font-size:12px;white-space:nowrap;cursor:pointer;transition:color ${WL_HOVER}}
+.work-stack-open:hover,.work-stack-open[aria-expanded=true]{color:var(--accent)}
+.work-stack-open>svg{width:12px;height:12px}
+.work-stack-done{display:flex;align-items:center;gap:10px;min-height:38px;margin:0;padding:5px 10px;color:var(--ink-soft);font-size:13px}
+.work-stack-done>svg{flex:none;width:14px;height:14px;margin:0 3px;color:var(--green)}
+.work-stack-done>span{flex:1;min-width:0;${WL_ELLIPSIS}}
+.work-stack-done>small{flex:none;color:var(--muted);font-size:12px}
 .work-later{display:flex;align-items:baseline;gap:12px;width:100%;min-height:34px;padding:7px 10px;border:0;border-radius:8px;background:none;color:var(--ink-soft);font:inherit;font-size:13px;text-align:start;cursor:pointer}
 .work-later:hover{background:var(--nav-hover);color:var(--ink)}
 .work-later>span{flex:1;min-width:0;${WL_ELLIPSIS}}
@@ -119,7 +141,9 @@ button.work-stack-more:hover{background:var(--amber-soft)}
 .work-lists-earlier:hover{background:var(--control-fill,var(--surface-soft))}
 @media (max-width:760px),(pointer:coarse){
   .work-later{min-height:44px;align-items:center}
-  :is(.work-stack-more, .work-stack-open, button.work-place-n){min-height:44px;min-width:44px;justify-content:center}
+  .work-stack-head{min-height:48px}
+  .work-stack-body{padding-inline-start:10px}
+  :is(.work-stack-open, button.work-place-n){min-height:44px;min-width:44px;justify-content:center}
   .work-list .work-event,.work-lists-earlier,.work-task-row-main,.work-task-row-key{min-height:44px}
 }
 ${WL_PRESSABLE}{position:relative;flex:none;display:inline-flex;align-items:center;font:inherit;white-space:nowrap;cursor:pointer;transition:background-color ${WL_HOVER},box-shadow ${WL_HOVER},border-color ${WL_HOVER}}
@@ -275,17 +299,14 @@ button.work-place-n:focus-visible{outline:var(--focus-stroke);outline-offset:-1p
 /* A task's card is narrow: the three readings take a row of their own and the way in stands under them, so none is cut. */
 [data-task-acceptance]>.work-accept{flex-wrap:wrap}
 [data-task-acceptance]>.work-accept>.work-reqs-sum{flex:1 0 100%}
-/* Over the pages also when they are split (they stand at 31 then), and the pages make room for it. */
-.work-reqs{position:fixed;z-index:32;inset:var(--acceptance-top,var(--desktop-titlebar-height,32px)) auto var(--acceptance-bottom,var(--dock-h,48px)) var(--sheet-inset,14px);width:var(--acceptance-w,320px);display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid var(--line);border-radius:var(--r-card,12px);background:var(--paper);box-shadow:var(--lift-2);overflow:hidden}
-@media (min-width:601px){html body.immersive-workbench[data-acceptance-open=true]:not(.arrival-page) .immersive-workspace[data-workspace]>.immersive-plugin-stage{margin-left:calc(var(--sheet-inset,14px) + var(--acceptance-w,320px) + var(--side-gap,8px))}}
-.work-reqs-head{display:flex;align-items:center;gap:8px;min-width:0;white-space:nowrap}
-.work-reqs-head>strong{font-size:15px}
-.work-reqs-head>span,.work-req-meta>span:last-child{min-width:0;${WL_ELLIPSIS};color:var(--muted);font-size:12px}
-.work-reqs-fill{flex:1}
+.work-reqs{display:flex;flex-direction:column;gap:8px;min-width:0}
+.work-reqs-version,.work-req-meta>span:last-child{min-width:0;${WL_ELLIPSIS};color:var(--muted);font-size:12px}
+.work-reqs-version{margin:0}
 .work-reqs-sum{display:flex;gap:12px;margin:0;min-width:0;overflow-x:auto;white-space:nowrap;color:var(--ink-soft);font-size:12px}
 .work-reqs-sum>[data-tone=open]{color:var(--amber)}
-.work-reqs>*,.work-reqs-list>*{flex:none}
-.work-reqs>.work-reqs-list{flex:1;display:flex;flex-direction:column;gap:8px;min-height:0;overflow-y:auto}
+/* In the column the three readings take a second line where a language needs it: none is cut. */
+.work-reqs>.work-reqs-sum{flex-wrap:wrap;gap:2px 12px;overflow:visible}
+.work-reqs-list{display:flex;flex-direction:column;gap:8px;min-width:0}
 .work-req{display:flex;flex-direction:column;gap:6px;min-width:0;padding:10px;border:1px solid var(--line);border-radius:var(--r-row,8px)}
 .work-req[data-lead]{border-color:var(--line-strong);box-shadow:var(--lift-1)}
 .work-req-head,.work-req-meta,.work-req-why{display:flex;align-items:center;gap:6px;min-width:0;margin:0}
@@ -311,7 +332,6 @@ const WL_SHEET_2 = /* @__PURE__ */ (() => `.work-req-head,.work-req-why{align-it
 .work-req-history>ol{margin:4px 0 0;padding:6px 8px;list-style:none;border:1px solid var(--line);border-radius:var(--r-control,8px)}
 .work-req-history li{white-space:normal;overflow-wrap:anywhere;line-height:1.6}
 @media (max-width:600px){
-  .work-reqs{left:8px;right:8px;width:auto}
   .work-req-history>summary{min-height:44px}
   .work-reqs .mw-btn{min-width:44px;min-height:44px}
   .work-accept{flex-wrap:wrap}

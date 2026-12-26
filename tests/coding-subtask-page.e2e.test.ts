@@ -23,12 +23,10 @@ test("129-2 Coding reopens a saved session and returns from its child conversati
     const coordinator = request.tools?.some(tool => tool.name === "delegate-work");
     if (!coordinator) return cogniaModelResponse(childResult);
     if (dispatched) return cogniaModelResponse("Build, test and publish.\n\n".repeat(55) + "The checklist was reviewed.\n\n```ts\n" + snippet + "\n```");
-    const character = JSON.stringify(request.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)?.[0];
-    assert.ok(character);
     dispatched = true;
     return cogniaScriptedResponse({ name: "delegate-work", input: { subagent: {
       instruction: "Report the number of steps in the release checklist: build, test, publish.",
-      character, tools: ["read", "search", "context-remaining"], idempotencyKey: "release-checklist",
+      tools: ["read", "search", "context-remaining"], idempotencyKey: "release-checklist",
     } } });
   }, { memoryExtractAside: true });
   const project = home.project.project_id, api = "/api/plugins/" + CODING_PLUGIN_ID;

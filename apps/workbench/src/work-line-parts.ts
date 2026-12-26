@@ -11,6 +11,11 @@ const DECISION_WORD = {
   send: "workbench.work-line.decision-send",
   cancel: "workbench.work-line.decision-cancel",
 } as const;
+const ANSWERED_WORD = {
+  approve: "workbench.work-line.answered-approve",
+  reject: "workbench.work-line.answered-reject",
+  revise: "workbench.work-line.answered-revise",
+} as const;
 const CONTROL_WORD = { decide: "workbench.work-line.go-handle", stop: "workbench.work-line.stop", retry: "workbench.work-line.retry" } as const;
 const PLACED_WORD = {
   "for-event": "workbench.work-line.placed-for-event",
@@ -130,7 +135,7 @@ export function renderLineUnreadable(source: string): string {
 }
 
 /** What the line shows is the last it knew and is being checked (WLN-29): since when, and a press asks again. */
-function renderLineChecking(label: string): string {
+export function renderLineChecking(label: string): string {
   return `<button type="button" class="work-event" data-work-line-checking data-state="verify" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">${icon("refresh")}${text("work-event-name", label)}</button>`;
 }
 
@@ -160,7 +165,7 @@ export function renderWorkLine(line: { readonly slot: string; readonly before?: 
   });
   return `<div class="work-line" data-work-line role="region" aria-label="${uiText("workbench.work-line.foot")}"><div class="work-line-row">${line.before ?? ""}`
     + `<div class="work-line-slot" data-work-line-slot>${back}<div class="work-line-input"><div class="work-pop" id="work-pop" data-work-pop role="region" tabindex="-1" aria-label="${uiText("workbench.work-line.lists")}" hidden>`
-    + `<div class="work-stack" data-work-stack role="region" aria-label="${uiText("workbench.work-line.stack")}" aria-live="polite"></div><div class="work-pop-lists" data-work-overview></div></div>${line.slot}`
+    + `<div class="work-own" data-work-own hidden></div><div class="work-stack" data-work-stack role="region" aria-label="${uiText("workbench.work-line.stack")}" aria-live="polite"></div><div class="work-pop-lists" data-work-overview></div></div>${line.slot}`
     + `<button type="button" class="mw-capsule__state" data-work-state data-state="idle" aria-expanded="false" aria-controls="work-pop" aria-label="${escapeHtml(idle)}" title="${escapeHtml(idle)}">${icon("clock")}</button>`
     + `<div class="work-keys" data-work-keys><button type="button" class="work-expand" data-dialog-open aria-expanded="false" aria-controls="assistant-panel" aria-label="${escapeHtml(open)}" title="${escapeHtml(open)}">${icon("chevron-up")}<i class="work-expand-dot" data-work-expand-dot hidden></i></button></div></div>`
     + `</div>${line.after ?? ""}</div></div>`;
@@ -172,13 +177,17 @@ export function workState(waiting: number, running: number, checking = ""): { st
   return { state: waiting ? "wait" : running ? "run" : "idle", glyph: waiting ? "clipboard" : "clock", label: [label, checking].filter(Boolean).join(" · ") };
 }
 
-/** The list the circle opens: what is under way, what comes next and what is done, each with its rows; a group with none is left out. First, that the line is being checked. */
-export function renderWorkOverview(groups: readonly { readonly id: WorkListId; readonly n: number; readonly rows: string }[], under: { readonly checking: string; readonly issues: string; readonly folded: boolean; readonly later?: string }): string {
-  const checking = (under.checking && renderLineChecking(under.checking)) + (under.later ?? "");
-  if (under.folded) return `${checking}<button type="button" class="work-pop-all" data-work-overview-open>${uiText("workbench.work-line.all-matters")}${icon("chevron-right")}</button>`;
+/**
+ * What stands under what waits: what is under way and what comes next, each thing a row that opens where it is, and what is done, folded
+ * behind its count until asked for. A group with none is left out; `alone`: nothing waits either, so an empty list says so.
+ */
+export function renderWorkOverview(groups: readonly { readonly id: WorkListId; readonly n: number; readonly rows: string }[], under: { readonly issues: string; readonly alone: boolean; readonly done: boolean; readonly later?: string }): string {
   const shown = groups.filter(group => group.rows);
-  return `${checking}${under.issues}${shown.length ? shown.map(group => `<section class="work-pop-group"><h3>${escapeHtml(workListName(group.id))}<small>${group.n}</small></h3><div class="work-list">${group.rows}</div></section>`).join("")
-    : `<p class="work-lists-empty">${uiText("workbench.work-line.nothing-under-way")}</p>`}`;
+  const later = under.later ?? "";
+  return `${under.issues}${shown.map(({ id, n, rows }) => id === "done"
+    ? `<section class="work-pop-group"><button type="button" class="work-pop-all" data-work-overview-open aria-expanded="${under.done}">${escapeHtml(workListName(id))}<small>${n}</small>${icon("chevron-right")}</button>${under.done ? `<div class="work-list">${rows}</div>` : ""}</section>`
+    : `<section class="work-pop-group"><h3>${escapeHtml(workListName(id))}</h3>${rows}</section>`).join("")}${later}${
+    shown.length || later || !under.alone ? "" : `<p class="work-lists-empty">${uiText("workbench.work-line.nothing-under-way")}</p>`}`;
 }
 
 /** What the person put off from the stack, with when each comes back; pressing one brings it back now. */
@@ -224,67 +233,67 @@ export const renderListGroup = (label: string) => `<p class="work-list-group">${
 /** The end of 办完 when more than `EARLIER_AFTER` are done: the rest, on a press. */
 export const renderListEarlier = (n: number) => `<button type="button" class="work-lists-earlier" data-work-lists-earlier>${uiText("workbench.work-line.earlier-n", { n })}</button>`;
 
-export interface StackCardView {
+export interface StackItemView {
   readonly id: string; readonly title: string; readonly owner: LineOwnerView;
-  /** How many more wait behind this card. */
-  readonly more: number;
-  /** What is asked: a task's question, or the owner's word on why the event waits. */
-  readonly ask: string;
-  /** The question a task asks, answered on the card: at most two answers (POLISH-44); anything more opens the event. */
-  readonly decision?: { readonly task: string; readonly id: string; readonly busy: boolean; readonly answers: readonly ("approve" | "reject")[] };
+  /** Said at the end of its row: whose it is, or how it stands. */
+  readonly from: string;
+  /** It is the one that stands open: only one does, and the rest are a row each. */
+  readonly open: boolean;
+  /** What is asked, or how it stands, in one plain sentence. */
+  readonly said?: string;
+  /** The questions asked, with their answers, as they are drawn on the task's own card (`renderTaskDecision`): answered here the same way. */
+  readonly decisions?: string;
+  /** Who is at it: the other tasks behind it and the steps handed on, a row each. */
+  readonly tasks?: string;
+  /** What can be done to it here, before the ways on. */
+  readonly acts?: string;
+  /** Leave out 「打开」: the question itself already leads there. */
+  readonly stays?: boolean;
   /** It can be put off from here. */
   readonly later?: boolean;
 }
 
 /**
- * The card in front of the stack (§4「底栏第十三版」第 5 条; prototype helm.html, screen 34): the owner's mark and the event's
- * name, 该你 · 还有 N 件 › (the next card to the front), what is asked with its answers, and 打开 › (the event's own place). An
- * answer is the same decision as on the event's card (WLN-10): the page's one handler for `[data-task-decision]` sends it.
+ * One thing in what the circle opens (specs/intelligent-surfaces §8.2; docs/design/whole-product, 121-2): a row with whose it is, and
+ * under it, once open, what it is about. What its owner declares of it (`presentation`) is put in `[data-work-stack-object]` by the
+ * page; the questions are the Host's own (C-02). An answer is the same decision as on the event's card (WLN-10): the page's one
+ * handler for `[data-task-decision]` sends it.
  */
-export function renderStackCard(card: StackCardView): string {
-  const more = card.more > 0
-    ? `<button type="button" class="work-stack-more" data-work-stack-next>${uiText("workbench.work-line.your-turn-more", { n: card.more })}${icon("chevron-right")}</button>`
-    : `<span class="work-stack-more">${uiText("workbench.work-line.your-turn")}</span>`;
-  const answers = card.decision?.answers.map(role => renderButton({ variant: "secondary", size: "sm", label: uiText.text(DECISION_WORD[role]), attrs: { "data-decision-answer": role, ...(card.decision?.busy ? { disabled: "" } : {}) } })).join("") ?? "";
-  const said = plainLine(card.ask), ask = `<p class="work-stack-ask" title="${escapeHtml(said)}">${escapeHtml(said)}</p>`;
-  return `<article class="work-stack-card" data-work-stack-card="${escapeHtml(card.id)}"${card.more > 0 ? ` data-behind="${Math.min(card.more, 2)}"` : ""} aria-label="${escapeHtml(card.title)}">`
-    + `<div class="work-stack-head">${renderOwnerMark(card.owner)}<strong title="${escapeHtml(card.title)}">${escapeHtml(card.title)}</strong>${more}</div>`
-    + `<div class="work-stack-body"${card.decision ? ` data-task-decision="${escapeHtml(card.decision.id)}" data-task="${escapeHtml(card.decision.task)}"${card.decision.busy ? ' aria-busy="true"' : ""}` : ""}>${ask}${answers}`
-    + (card.later ? `<button type="button" class="work-stack-open" data-work-stack-later aria-haspopup="menu" aria-expanded="false" aria-keyshortcuts="L">${uiText("workbench.notification.put-off")}</button>` : "")
-    + `<button type="button" class="work-stack-open" data-work-stack-open="${escapeHtml(card.id)}">${uiText("workbench.work-line.open")}${icon("chevron-right")}</button></div></article>`;
+export function renderStackItem(item: StackItemView): string {
+  const id = escapeHtml(item.id), said = item.said && !item.decisions ? plainLine(item.said) : "";
+  const foot = (item.acts ? `<span class="work-stack-acts">${item.acts}</span>` : "") + (item.stays ? "" : `<button type="button" class="work-stack-open" data-work-stack-open="${id}">${uiText("workbench.work-line.open")}${icon("chevron-right")}</button>`)
+    + (item.later ? `<button type="button" class="work-stack-open" data-work-stack-later aria-expanded="false" aria-keyshortcuts="L">${uiText("workbench.notification.put-off")}</button>` : "");
+  return `<article class="work-stack-card" data-work-stack-card="${id}"${item.open ? " data-open" : ""} aria-label="${escapeHtml(item.title)}">`
+    + `<button type="button" class="work-stack-head" data-work-stack-see aria-expanded="${item.open}">${renderOwnerMark(item.owner)}<strong title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</strong><small>${escapeHtml(plainLine(item.from))}</small></button>`
+    + (item.open ? `<div class="work-stack-body">${said ? `<p class="work-stack-ask"${item.later ? " data-asks" : ""}>${escapeHtml(said)}</p>` : ""}<div class="work-stack-object" data-work-stack-object></div>${item.decisions ?? ""}${item.tasks ? `<div class="work-list">${item.tasks}</div>` : ""}`
+      + `${foot ? `<div class="work-stack-foot">${foot}</div>` : ""}<div data-work-stack-when></div></div>` : "") + "</article>";
+}
+
+/** The heading over what waits for the person, in what the circle opens. */
+export const renderStackHeading = (): string => `<h3>${uiText("workbench.work-line.waiting-for-you")}</h3>`;
+
+/** What was just answered here, in its place until the list is closed. */
+export function renderStackAnswered(answered: { readonly title: string; readonly role: "approve" | "reject" | "revise" }): string {
+  const words = uiText.text(ANSWERED_WORD[answered.role]);
+  return `<p class="work-stack-done">${icon("check")}<span>${escapeHtml(answered.title)}</span><small>${escapeHtml(words)}</small></p>`;
 }
 
 /**
- * The stack's last card of this place: the objects that want a look and are not already a card of the stack (第九节「等你的有哪几种」,
- * the bell's objects; user 2026-11-17 第 19 条). One card for all of them, with how many, and 打开 ›, which opens their list —
- * each object's own short form on a card comes with the owners' declarations (53-2).
+ * The objects that want a look and are not already in the list (第九节「等你的有哪几种」, the bell's objects; user 2026-11-17 第 19 条):
+ * one row for all of them, with how many, which opens their list.
  */
-export function renderStackLook(card: { readonly n: number; readonly more: number }): string {
-  return stackNote({ id: "look", title: uiText.text("workbench.work-line.to-look-at", { n: card.n }), ask: uiText.text("workbench.work-line.to-look-at-note"), more: card.more, open: "data-work-stack-look" });
+export function renderStackLook(card: { readonly n: number }): string {
+  return stackNote("look", uiText.text("workbench.work-line.to-look-at", { n: card.n }), "data-work-stack-look", ' aria-haspopup="true"');
 }
 
-/** Tail card of the stack when other work items also wait on the person (MLN-17): opens the top-left switcher. */
-export function renderStackOtherItems(card: { readonly n: number; readonly more: number }): string {
-  return stackNote({
-    id: "other-items",
-    title: uiText.text("workbench.work-line.other-items-waiting", { n: card.n }),
-    ask: uiText.text("workbench.work-line.other-items-waiting-note"),
-    more: card.more,
-    open: "data-work-stack-other",
-    openLabel: uiText.text("workbench.work-line.open-switcher"),
-  });
+/** Other work items also wait on the person (MLN-17): the row opens the top-left switcher. */
+export function renderStackOtherItems(card: { readonly n: number }): string {
+  return stackNote("other-items", uiText.text("workbench.work-line.other-items-waiting", { n: card.n }), "data-work-stack-other", "");
 }
 
-function stackNote(card: { readonly id: "look" | "other-items"; readonly title: string; readonly ask: string; readonly more: number; readonly open: string; readonly openLabel?: string }): string {
-  const said = plainLine(card.ask);
-  const more = card.more > 0
-    ? `<button type="button" class="work-stack-more" data-work-stack-next>${uiText("workbench.work-line.your-turn-more", { n: card.more })}${icon("chevron-right")}</button>`
-    : `<span class="work-stack-more">${uiText("workbench.work-line.your-turn")}</span>`;
-  return `<article class="work-stack-card" data-work-stack-card="${card.id}" data-${card.id}${card.more > 0 ? ` data-behind="${Math.min(card.more, 2)}"` : ""} aria-label="${escapeHtml(card.title)}">`
-    + `<div class="work-stack-head"><span class="work-stack-dot" aria-hidden="true"></span><strong title="${escapeHtml(card.title)}">${escapeHtml(card.title)}</strong>${more}</div>`
-    + `<div class="work-stack-body"><p class="work-stack-ask" title="${escapeHtml(said)}">${escapeHtml(said)}</p>`
-    + `<button type="button" class="work-stack-open" ${card.open}${card.id === "look" ? ' aria-haspopup="true"' : ""}>${escapeHtml(card.openLabel ?? uiText.text("workbench.work-line.open"))}${icon("chevron-right")}</button></div></article>`;
-}
+const stackNote = (id: "look" | "other-items", title: string, open: string, attrs: string): string =>
+  `<article class="work-stack-card" data-work-stack-card="${id}" aria-label="${escapeHtml(title)}"><button type="button" class="work-stack-head" ${open}${attrs}>`
+  + `<span class="work-stack-dot" aria-hidden="true"></span><strong title="${escapeHtml(title)}">${escapeHtml(title)}</strong>${icon("chevron-right")}</button></article>`;
 
 export interface TaskRowView {
   readonly id: string;
@@ -338,6 +347,8 @@ export interface TaskDecisionView {
   /** 「改一下」 was pressed: the field for the words stands in place of the answers. */
   readonly revising: boolean;
   readonly busy: boolean;
+  /** The digit of its first answer, where the page takes the digits for the card; those past 9 have none. */
+  readonly keysFrom?: number;
 }
 
 /**
@@ -345,8 +356,9 @@ export interface TaskDecisionView {
  * place a line — and the answers. Agreeing is the card's one primary button; a waiting state is said by the ring and the words.
  */
 export function renderTaskDecision(view: TaskDecisionView): string {
-  const button = (role: keyof typeof DECISION_WORD, variant: "primary" | "secondary", attrs: Record<string, string>) => renderButton({ variant, size: "sm", label: uiText.text(DECISION_WORD[role]), attrs: { ...attrs, ...(view.busy ? { disabled: "" } : {}) } });
+  const button = (role: keyof typeof DECISION_WORD, variant: "primary" | "secondary", attrs: Record<string, string>, key?: string) => renderButton({ variant, size: "sm", label: uiText.text(DECISION_WORD[role]), ...(key ? { key } : {}), attrs: { ...attrs, ...(view.busy ? { disabled: "" } : {}) } });
   const why = [view.from ? uiText.text("workbench.work-line.decision-from", { task: view.from }) : "", view.why ? uiText.text("workbench.work-line.decision-why", { why: view.why }) : ""].filter(Boolean).join(" · ");
+  const digit = (at: number) => view.keysFrom !== undefined && view.keysFrom + at <= 9 ? String(view.keysFrom + at) : undefined;
   const pages = view.changes.filter(line => line.format === "diff"), exact = view.changes.filter(line => line.format === "exact");
   const changes = view.changes.filter(line => !line.format).map(line => {
     const words = [line.label, line.value].filter(Boolean).join(" ");
@@ -356,7 +368,7 @@ export function renderTaskDecision(view: TaskDecisionView): string {
     ? `<textarea class="work-decision-note" data-decision-note rows="2" aria-label="${escapeHtml(uiText.text("workbench.work-line.decision-how"))}" placeholder="${escapeHtml(uiText.text("workbench.work-line.decision-how"))}"${view.busy ? " disabled" : ""}></textarea>`
       + `<div class="work-card-actions">${button("send", "primary", { "data-decision-send": "" })}${button("cancel", "secondary", { "data-decision-cancel": "" })}</div>`
     : `<div class="work-card-actions">${view.answers.length
-      ? view.answers.map(role => button(role, role === "approve" && view.lead ? "primary" : "secondary", { "data-decision-answer": role })).join("")
+      ? view.answers.map((role, at) => button(role, role === "approve" && view.lead ? "primary" : "secondary", { "data-decision-answer": role, ...(digit(at) ? { "data-decision-key": digit(at)! } : {}) }, digit(at))).join("")
       : renderButton({ variant: view.lead ? "primary" : "secondary", size: "sm", label: uiText.text("workbench.work-line.go-handle"), attrs: { "data-decision-go": "" } })}</div>`;
   return `<section class="work-decision" data-task-decision="${escapeHtml(view.id)}" data-task="${escapeHtml(view.task)}"${view.reference ? ` data-review-reference="${escapeHtml(view.reference.id)}" data-review-version="${escapeHtml(view.reference.version)}"` : ""}${view.reviewHtml ? " data-task-held-review" : ""} aria-label="${escapeHtml(view.ask)}"${view.busy ? ' aria-busy="true"' : ""}>`
     + (view.reviewHtml ? "" : `<p class="work-decision-ask" title="${escapeHtml(plainLine(view.ask))}">${escapeHtml(plainLine(view.ask))}</p>`)

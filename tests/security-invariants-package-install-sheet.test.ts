@@ -7,6 +7,9 @@ import { partitionInstallation, serveHomeRuntime } from "./fixtures/home-runtime
 import { sandboxTimeout } from "./fixtures/home-sandbox.js";
 import { SHEET_KEY_VALUE as KEY_VALUE, SHEET_PLUGIN_ID as ID, sheetPackage } from "./fixtures/install-sheet.js";
 import { packageAuthor, codeBundle } from "./fixtures/code-package.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { contentBundle } from "./fixtures/content-package.js";
+import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 
 // S-package-install-sheet (docs/system/security-invariants/S-package-install-sheet.md), the Host's half of the in-place install sheet
 // (specs/plugin-builder-upgrade/spec.md §7.0, batch 47): a plugin page hands the trusted shell a package, and the shell previews and
@@ -90,6 +93,37 @@ test("S-package-install-sheet PBU-47-2 the sheet shows the package requests and 
   }, { pluginId: ID });
   const roles = await previewed(await c.sheet(page, { operation: "preview", bundle: withRole }));
   assert.deepEqual(roles.agent_prompts, [{ prompt_id: "reviewer", title: "Reviewer", excerpt: "Check each claim against the source.", body: "Check each claim against the source." }]);
+});
+
+test("S-package-install-sheet both sheets say what else agreeing brings: the Skills and which run code, what it needs that is not here, and the plugins turned on with it", sandboxTimeout, async t => {
+  const c = await sheetHome(t), page = await c.open(), git = builtinPluginUuid("git"), project_id = c.project.project_id;
+  const catalog = c.f.host.ensureWebCatalog(c.f.home, openMolisWorkProjectCatalog), members = () => catalog.withCatalog({ homeDirectory: c.f.home }, opened => opened.enabledPartitionPlugins(project_id));
+  const inSettings = async (bundle: unknown) => {
+    const response = await c.f.request(c.prefix + "/api/plugin-trust/install/preview", { method: "POST", body: { bundle } });
+    assert.equal(response.status, 200, await response.clone().text());
+    return await response.json() as { turns_on?: string[]; requires?: unknown };
+  };
+  type Brings = View & { skills?: Array<{ skill_id: string; runs_scripts: boolean }>; requires?: Array<{ capability_id: string }>; turns_on?: string[] };
+  const skills = await previewed(await c.sheet(page, { operation: "preview", bundle: contentBundle(packageAuthor(), { skills: [{ id: "tidy", resources: { "scripts/tidy.py": "print(1)" } }, { id: "notes" }],
+    requires: [{ capability_id: "absent.read", optional: true, reason: "Read the board" }] }) })) as Brings;
+  assert.deepEqual(skills.skills?.map(skill => [skill.skill_id, skill.runs_scripts]).sort(), [["notes", false], ["tidy", true]]);
+  assert.deepEqual(skills.requires, [{ capability_id: "absent.read", reason: "Read the board" }]);
+  assert.equal("turns_on" in skills, false);
+
+  assert.ok(!(await members()).includes(git));
+  const companion = codeBundle(packageAuthor(), (_files, manifest) => ({ ...manifest, dependencies: [{ plugin_uuid: git, enable_with: true, reason: "Keep versions" }] }), { pluginId: ID });
+  const view = await previewed(await c.sheet(page, { operation: "preview", bundle: companion })) as Brings;
+  assert.equal(view.turns_on?.length, 1);
+  assert.deepEqual((await inSettings(companion)).turns_on, view.turns_on);
+  // What Git offers comes with it, so neither sheet also asks for it.
+  const reading = codeBundle(packageAuthor(), (_files, manifest) => ({ ...manifest, dependencies: [{ plugin_uuid: git, enable_with: true, reason: "Keep versions" }],
+    requires: [{ capability_id: "git.pulls.here", optional: true, reason: "Read the repository" }] }), { pluginId: ID });
+  const covered = await previewed(await c.sheet(page, { operation: "preview", bundle: reading })) as Brings, both = [covered, await inSettings(reading)];
+  assert.deepEqual(both.map(sheet => [sheet.turns_on?.length, sheet.requires]), [[1, undefined], [1, undefined]]);
+  // What was said is what happens.
+  const confirmed = await c.sheet(page, { operation: "confirm", preview_id: view.preview_id });
+  assert.equal(confirmed.status, 200, await confirmed.clone().text());
+  assert.ok((await members()).includes(git));
 });
 
 test("S-closed-permissions the sheet marks what the person took back from this plugin, and agreeing on it turns exactly that on", sandboxTimeout, async t => {

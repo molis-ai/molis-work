@@ -10,6 +10,7 @@ import {
   revealDeepLinkFromId, createFrameAssetService, showStoredReceipts, type GoalCollection, type GoalsPageData,
 } from "./dom.js";
 import { type EventRestore, eventDocumentClient } from "./event-document.js";
+import { formDrafts } from "./form-drafts.js";
 import type { FrameAssetService } from "./frame-blocks.js";
 import { frameContainerClient } from "./frame-container.js";
 import { lifecycleClient } from "./lifecycle.js";
@@ -53,6 +54,7 @@ interface GoalsRuntimeState {
   readonly goalMoveReceiptKey: string;
   readonly directGoalRequested: boolean;
   readonly readGoalView: ReturnType<typeof mountGoals>;
+  readonly toastError: ReturnType<typeof createFailureToast>;
   readonly showError: (fallback: string, error?: unknown) => void;
   readonly q: <T extends Element = HTMLElement>(selector: string) => T | null;
   readonly visibleGoals: (source?: GoalsPageData) => GoalsPageData["goals"];
@@ -73,8 +75,7 @@ interface GoalsRuntimeState {
   pendingEventRestore: EventRestore | null;
 }
 
-function createRuntimeState(host: GoalsHost, root: HTMLElement, goalData: HTMLElement, documentPane: HTMLElement): GoalsRuntimeState {
-  const readGoalView = mountGoals(host);
+function createRuntimeState(host: GoalsHost, readGoalView: ReturnType<typeof mountGoals>, root: HTMLElement, goalData: HTMLElement, documentPane: HTMLElement): GoalsRuntimeState {
   // The frame owns the controls and the click handlers for the failure it received.
   const toastError = createFailureToast(root, host.scope);
   const showError = (fallback: string, error?: unknown) => toastError(error, fallback);
@@ -121,7 +122,7 @@ function createRuntimeState(host: GoalsHost, root: HTMLElement, goalData: HTMLEl
     canvasShell: root.querySelector<HTMLElement>("[data-goal-canvas-shell]"), workSurface: root.querySelector<HTMLElement>("[data-goal-node-workspace]"),
     page, archiveView, trashView, collectionView, documentCollection, projectId, uiStorageBase,
     goalMoveReceiptKey: "molis-work-goal-move-receipt:" + projectId, directGoalRequested: root.dataset.directGoal === "true",
-    readGoalView, showError, q, visibleGoals, titleForGoal, declareGoal, localPathname, currentHash,
+    readGoalView, toastError, showError, q, visibleGoals, titleForGoal, declareGoal, localPathname, currentHash,
     storageKey: (collection = documentCollection) => uiStorageBase + ":" + collection + ":" + state.placeKey,
     placeKey: host.placeKey, activeTabItemId: null, saveTimer: null,
     lastOwnPath: localPathname(), lastOwnHash: currentHash(),
@@ -319,7 +320,7 @@ function createWorkspaceViewController(state: GoalsRuntimeState, deps: Workspace
 }
 
 function assembleGoalControllers(state: GoalsRuntimeState) {
-  const { host, root, goalData, documentPane, page, treeScroll, dialog, form, trashView, archiveView, documentCollection, readGoalView, showError, visibleGoals, titleForGoal, localPathname, currentHash } = state;
+  const { host, root, goalData, documentPane, page, treeScroll, dialog, form, trashView, archiveView, documentCollection, readGoalView, toastError, showError, visibleGoals, titleForGoal, localPathname, currentHash } = state;
   const { scope, route, showToast } = host;
   const navigate = (url: string) => { if (host.navigateOwn) host.navigateOwn(url); else host.openPlugin(GOALS_PLUGIN_ID); };
   const replaceLocation = (url: string) => { if (host.navigateOwn) host.navigateOwn(url, { replace: true }); else host.openPlugin(GOALS_PLUGIN_ID); };
@@ -360,8 +361,10 @@ function assembleGoalControllers(state: GoalsRuntimeState) {
     getNavigation: () => navigation, getDialogs: () => dialogs, getRefresh: () => refresh,
     getWorkFrame: () => workFrame, getFrameContainer: () => frameContainer, loadGoalDocument, leaveDocument,
   });
+  const drafts = formDrafts({ root, drafts: host.drafts, signal: scope.signal,
+    failed: (error, retry) => toastError(error, undefined, { retry_save: retry }) });
   const eventDocument = eventDocumentClient({
-    documentPane, route, isAbortError, showError, showStatus: (message) => showToast(message, false),
+    documentPane, route, isAbortError, drafts, showError, showStatus: (message) => showToast(message, false),
     references: host, surfaceFor: host.surfaceFor, pluginTitle: host.pluginTitle, projectReview: host.projectReview,
     reloadDocument: (goalId, restore) => { state.pendingEventRestore = restore || null; return loadGoalDocument(goalId); },
     // The page's own write is not sent back to it: what comes next is drawn even if it reads as before the answer.
@@ -379,7 +382,7 @@ function assembleGoalControllers(state: GoalsRuntimeState) {
     requestAnimationFrame(() => treeScroll?.focus({ preventScroll: true }));
   };
   const dialogs = dialogsClient({
-    dialog, form, route, refreshBoard: refreshBoardSafely, updateRelationPreviews: relation.updateRelationPreviews,
+    dialog, form, route, drafts, refreshBoard: refreshBoardSafely, updateRelationPreviews: relation.updateRelationPreviews,
     clearCollectionUiState: () => { writeStoredText(state.storageKey(), null, "session"); },
     clearCurrentGoalUiState: () => { writeStoredText(state.storageKey("current"), null, "session"); },
     navigate, selectGoal: (goalId) => navigation.selectGoal(goalId), showToast, showError, restored: onGoalLeftView,
@@ -414,7 +417,7 @@ function assembleGoalControllers(state: GoalsRuntimeState) {
       openEventReader: eventDocument.openEventReader, setGoalFactor: panels.setGoalFactor,
     }),
   });
-  const proposal = proposalClient({ projectReview: host.projectReview, getHash: currentHash, clearHash, decisionReceiptContext: refresh.decisionReceiptContext, refreshBoardWithDecisionReceipt: refresh.refreshBoardWithDecisionReceipt });
+  const proposal = proposalClient({ projectReview: host.projectReview, getHash: currentHash, clearHash, decided: drafts.clear, decisionReceiptContext: refresh.decisionReceiptContext, refreshBoardWithDecisionReceipt: refresh.refreshBoardWithDecisionReceipt });
   const frameAssetService: FrameAssetService = createFrameAssetService(() => host.frameAssets);
   workFrame = workFrameClient({ documentPane });
   frameContainer = frameContainerClient({
@@ -434,7 +437,7 @@ function assembleGoalControllers(state: GoalsRuntimeState) {
     pluginTitle: host.pluginTitle, openGoalTab: (id) => host.openItem(GOALS_PLUGIN_ID, id, tabTitle(titleForGoal(id)), "frame"),
     activateGoalsMother: () => { leaveDocument(); if (state.activeTabItemId) host.openPlugin(GOALS_PLUGIN_ID); },
   });
-  return { view, leaveDocument, replaceHash, navigateToGoal, tree, dialogs, proposal, relation, panels, eventDocument, momentum, navigation, lifecycle, refresh, frameContainer };
+  return { view, drafts, leaveDocument, replaceHash, navigateToGoal, tree, dialogs, proposal, relation, panels, eventDocument, momentum, navigation, lifecycle, refresh, frameContainer };
 }
 
 /**
@@ -442,14 +445,16 @@ function assembleGoalControllers(state: GoalsRuntimeState) {
  * iframe with the standard `UiPluginClientHost` ports and zero shell DOM privilege (SLIM-06 / C-05 / C-10).
  */
 export default function goalsClient(host: GoalsHost): void {
+  // Mount the initial stage DOM before querying `#molis-work-data` and `[data-document-pane]`.
+  const readGoalView = mountGoals(host);
   const root = host.root;
   const goalData = root.querySelector<HTMLElement>("#molis-work-data");
   const documentPane = root.querySelector<HTMLElement>("[data-document-pane]");
   if (!goalData || !documentPane) return;
 
-  const state = createRuntimeState(host, root, goalData, documentPane);
+  const state = createRuntimeState(host, readGoalView, root, goalData, documentPane);
   const controllers = assembleGoalControllers(state);
-  const { view, relation, eventDocument, panels, refresh } = controllers;
+  const { view, drafts, relation, eventDocument, panels, refresh } = controllers;
 
   const bindingsPorts = {
     host, root, documentPane, workSurface: state.workSurface, page: state.page, collectionView: state.collectionView, trashView: state.trashView, signal: host.scope.signal,
@@ -474,6 +479,7 @@ export default function goalsClient(host: GoalsHost): void {
   relation.updateRelationPreviews();
   relation.updateAllRelationFormPreviews();
   eventDocument.bindGoalEventDocument();
+  void drafts.restorePlans(root);
   const initialGoalId = root.dataset.initialGoalId || state.page.selected;
   const restoredFocus = view.restoreUiState(state.directGoalRequested ? initialGoalId : undefined);
   panels.openEventReaderFromHash();

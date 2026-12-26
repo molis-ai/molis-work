@@ -1,3 +1,4 @@
+import { codingWithChild } from "./fixtures/coding-child.js";
 import { compactionAnswer } from "./fixtures/compaction.js";
 import { systemTextOf } from "./fixtures/prompt-body.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
@@ -11,7 +12,6 @@ import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { applyRunEvent, applyUnknownCommandOutcomes, emptyPrologueStreamState } from "@molis-ai/molis-work-service-agent-host/testing";
 import { createFileSecretStore, LocalSqliteStorage, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { cogniaModelResponse, cogniaScriptedResponse, planningResponse } from "./fixtures/cognia-model-response.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 
@@ -265,7 +265,7 @@ test("BL-182 (R2-M1): subagent retry preserves parent's frozen resolved model ev
       role_id: "builder",
       text_materials: [],
     } as never,
-    { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [directDir.canonical_path] },
+    { manifest: codingWithChild(), prompts: codingPrompts, authorizedDirectories: [directDir.canonical_path] },
   );
   const directEnded = await settleRun(directRun.ref);
   assert.equal(directEnded.phase, "completed", directEnded.stop_reason ?? "");

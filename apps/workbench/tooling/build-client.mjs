@@ -3,7 +3,6 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
-import { AGENT_REVIEW_CLIENT_FACTORY_SCRIPT } from "../dist/scripts/client/agent-review.js";
 import { settingsEntries } from "../dist/browser/settings/assets.js";
 import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT, UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import {
@@ -209,7 +208,7 @@ const frameControls = [
 const frameProgram = `
   import { startFrame } from "./src/browser/plugin-frame/entry.ts";
   startFrame({
-    reviews: (${AGENT_REVIEW_CLIENT_FACTORY_SCRIPT}), lifecycle: (${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT}),
+    lifecycle: (${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT}),
     toolbar: (${CONTEXT_TOOLBAR_CLIENT_SCRIPT}), interaction: (${INTERACTION_CLIENT_SCRIPT_TYPED_DATES}), receipts: (${INPUT_RECEIPTS_CLIENT_SCRIPT}),
     installControls() { ${frameControls} }
   });
@@ -332,6 +331,6 @@ const subtask = subtaskResult.outputFiles[0].text;
 writeFileSync(
   new URL("../dist/assistant-subtasks-bundle.js", import.meta.url),
   compactClientScript(`${subtask.trim()}({
-    mountPluginClient: (${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})(), reviews: (${AGENT_REVIEW_CLIENT_FACTORY_SCRIPT})
+    mountPluginClient: (${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})()
   });`),
 );

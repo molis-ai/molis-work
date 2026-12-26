@@ -1,6 +1,6 @@
 ---
 name: molis-code-review
-description: 在明确要求审查 Molis Work 源码、PR 退化回归、设计实现、权限、架构、埋点覆盖或文档一致性时使用。可做全仓审计或按模块与用户路径进行专项审查。默认只读，用可复现证据区分现行缺陷、规划项和建议。新界面设计及日常实现使用相应开发 Skill。
+description: 在明确要求审查 Molis Work 源码、PR 回归、设计实现、文案与翻译、Prompt 与 Skill、权限、架构、埋点覆盖或文档一致性时使用。可做全仓审计或按模块与用户路径进行专项审查。默认只读，用可复现证据区分现行缺陷、规划项和建议。新界面设计及日常实现使用相应开发 Skill。
 ---
 
 # Molis Work 全系统与专项源码审查 (molis-code-review)
@@ -54,14 +54,14 @@ description: 在明确要求审查 Molis Work 源码、PR 退化回归、设计�
 
 ## 九大审查门禁与分册路由
 
-按审查范围按需加载对应分册，逐项对照其中的「死卡底线」与「合理放行边界」：
+按实际影响选择分册，核对底线与放行条件。行为变化时，即使文字没改，也要复核受影响的用户文案和模型指令。发现不符时，对照产品约定查明偏差出在表述、组装还是执行。尚未明确的产品取舍单列待决。
 
 1. **全树盘点、差异接缝、四项防腐铁律（`R1-R8/A7` | `决定 90/R4` | `R3` | `决定 91`）与横向逻辑分叉/参数/套壳收敛**：必读 [`references/01-inventory-and-anticorruption.md`](references/01-inventory-and-anticorruption.md)。
 2. **去特权、平台能力优先复用与横向方案对比、过度防御松绑、高频/低频动线分层与减步骤**：必读 [`references/02-deprivilege-platformize-and-ux-sovereignty.md`](references/02-deprivilege-platformize-and-ux-sovereignty.md)。
 3. **五大唯一主链、全量权限 100% 过 UPS 单链（10 域 + 7 破窗点）、数据 `D6`/零迁移与 `C-09`/`C-01..C-12`**：必读 [`references/03-data-concurrency-and-security.md`](references/03-data-concurrency-and-security.md)。
 4. **AI Agent OS 内核（`agent-host` / 提示词与 KV-Cache / 压缩 / 记忆 / 观测）与 Working PA 连续协作**：涉及 AI、助理、任务板、Skill、终端、验收与 MCP 时加载 [`references/04-agent-os-and-working-pa.md`](references/04-agent-os-and-working-pa.md)。
 5. **插件系统大一统、`S01..S22` Opt-In 协议、资产发布引用与创作台**：涉及插件与宿主装配时加载 [`references/05-plugin-platform.md`](references/05-plugin-platform.md)。涉及目录、嵌入、原处卡片或浏览器入口时，按影响同步对照 `01`（旧路径删除）、`02`（公共接入）、`03`（跨框授权与迟到结果）、`06`（静置与随动）与 `07`（包体、行为用例与指引）。
-6. **界面与桌面操作专项。** 核查用户可见的交互时，从 `docs/design/DESIGN.md` 的场景与验收章节进入。涉及桌面操控或侧栏浏览器时单独核查安全边界。按需加载 [`references/06-ui-craft-and-gui-operations.md`](references/06-ui-craft-and-gui-operations.md)。
+6. **界面与桌面操作专项。** 核查交互、用户文案与翻译时，从 `docs/design/DESIGN.md` 的相应场景与验收章节进入。涉及桌面操控或侧栏浏览器时单独核查安全边界。按需加载 [`references/06-ui-craft-and-gui-operations.md`](references/06-ui-craft-and-gui-operations.md)。
 7. **测试治理与断言侵蚀排查、跨文档内容冲突与各类 Docs 收口防发散、五节中文报告 + 决定 86 小 PR 处置方案**：收尾验证、文档对账与写报告前必读 [`references/07-testing-docs-and-delivery.md`](references/07-testing-docs-and-delivery.md)。
 
 ## 标准审查执行七步

@@ -314,6 +314,12 @@ export async function decideProjectReview(host: HostActionClients & HostActionDi
   if (!same(held.view.reference, command.reference) || !choice?.availability.available
     || !Object.hasOwn(held.commands, command.choice_id)) throw stale();
   if (held.view.approver.actor_id && held.view.approver.actor_id !== entry.caller.actor_id) throw new ActionError("actions.forbidden", "Approval requires the designated person", { text_key: "workbench.project.error.approver-required" });
+  const frozenChoice = structuredClone(held.commands[command.choice_id]);
+  // A command that sends, or lets work run by itself, is decided on the platform's own card alone, for exactly what that card showed: not on a page's word, a command line's or a model's.
+  const read = onItsCard(held.definition.action, frozenChoice);
+  if (read && (entry.action.source !== "web" || !entry.shown || !same(entry.shown, read))) {
+    throw new ActionError("actions.forbidden", "This is approved on the platform's own card", { text_key: held.definition.action.trusted_send ? "workbench.project.error.send-card-only" : "workbench.project.error.grant-card-only" });
+  }
   const minimum = held.view.approver.minimum_people ?? 1;
   if (space?.kind === "team" && space.teamId && vote) {
     if (held.view.expires_at && Date.now() >= Date.parse(held.view.expires_at)) throw stale();
@@ -322,12 +328,6 @@ export async function decideProjectReview(host: HostActionClients & HostActionDi
     if (votes < minimum) throw new ActionError("actions.conflict", "Approval quorum not yet met", { text_key: "workbench.project.error.votes-pending", text_args: { votes, minimum } });
   } else if (minimum > 1) {
     throw new ActionError("actions.forbidden", "Multi-person approval needs a shared team project", { text_key: "workbench.project.error.team-required" });
-  }
-  const frozenChoice = structuredClone(held.commands[command.choice_id]);
-  // A command that sends, or lets work run by itself, is decided on the platform's own card alone, for exactly what that card showed: not on a page's word, a command line's or a model's.
-  const read = onItsCard(held.definition.action, frozenChoice);
-  if (read && (entry.action.source !== "web" || !entry.shown || !same(entry.shown, read))) {
-    throw new ActionError("actions.forbidden", "This is approved on the platform's own card", { text_key: held.definition.action.trusted_send ? "workbench.project.error.send-card-only" : "workbench.project.error.grant-card-only" });
   }
   const { caller } = held;
   const wholeSubject = held.wholeChoices?.includes(choice.id) ? held.view.target.subject.id : undefined;

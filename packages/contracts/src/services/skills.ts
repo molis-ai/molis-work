@@ -574,7 +574,7 @@ const bodyResult = { oneOf: [
   object({ ref: SKILL_SELECTION_SCHEMA, ok: { const: false }, reason: { enum: [...SKILL_READ_REFUSALS] }, detail: text }, ["ref", "ok", "reason"]),
 ] };
 const reader = { kind: "query" as const, scope: "home" as const, effect: "read" as const, subject_kinds: [] as string[],
-  audiences: ["user", "plugin", "agent"] as ("user" | "plugin" | "agent")[], permissions: [SKILLS_READ_PERMISSION] };
+  audiences: ["user", "plugin", "agent", "mcp"] as ("user" | "plugin" | "agent" | "mcp")[], permissions: [SKILLS_READ_PERMISSION] };
 const person = { kind: "operation" as const, scope: "home" as const, effect: "local_write" as const, subject_kinds: [] as string[],
   audiences: ["user"] as ("user")[], permissions: [SKILLS_MANAGE_PERMISSION] };
 

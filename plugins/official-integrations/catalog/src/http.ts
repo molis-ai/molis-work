@@ -45,6 +45,11 @@ type CatalogFeed =
     next(json: unknown, headers: Headers, page: string): string;
     /** Where the first pull starts, for a service whose list has no stated order. Without it the first pull brings the newest page. */
     start?(now: Date): string;
+    /**
+     * The page to ask for instead of `page`, whose answer was more than the Host reads at once, for a service whose pages have one fixed size.
+     * Empty when it cannot be made smaller.
+     */
+    smaller?(page: string, at: { readonly since?: string; readonly now: Date }): string;
   }
   /** What changed since a position the service keeps. A first pull takes the present position and brings nothing. */
   | { readonly changes: {
@@ -124,6 +129,8 @@ interface CatalogWebSearch {
 
 export const USER_AGENT = "molis-work-feed-connector";
 
+const TOO_LARGE = "catalog.error.too-large";
+
 // These failures stay inside the reader. Its health and sync ports take the localized next step as a string.
 const steps = {
   needs_auth: "catalog.error.reconnect",
@@ -147,6 +154,9 @@ export class CatalogLiveError extends Error {
   }
 
   get action(): string { return this.actionIn(activeUiLocale()); }
+
+  /** The answer was more than the Host reads at once. */
+  get tooLarge(): boolean { return this.text_key === TOO_LARGE; }
 
   actionIn(locale?: string | null): string {
     return catalogFallback(this.text_key, this.retryAfterAt ? { at: dateArg(this.retryAfterAt, "datetime-with-seconds") } : undefined, locale);
@@ -235,7 +245,7 @@ export function createCatalogHttp(fetchImpl: CatalogFetch, now: () => Date, sign
       } catch (error) {
         if (signal?.aborted || (error as { name?: string } | null)?.name === "AbortError") throw error;
         const refused = hostRefusal(error);
-        if (refused === "too_large") throw new CatalogLiveError("provider", undefined, "Catalog answer exceeds the size limit", undefined, "catalog.error.too-large");
+        if (refused === "too_large") throw new CatalogLiveError("provider", undefined, "Catalog answer exceeds the size limit", undefined, TOO_LARGE);
         if (refused === "reconnect") throw new CatalogLiveError("needs_auth", undefined, "Account is unavailable to this request");
         if (refused) throw new CatalogLiveError("configuration", undefined, "Request refused before it was sent", undefined, "catalog.error.host-refused");
         throw new CatalogLiveError("network", undefined, "Catalog request failed");

@@ -3,19 +3,19 @@ import { randomUUID } from "node:crypto";
 import { composePrompt, fillPrompt, instructionBudgetText } from "@molis-ai/molis-work-service-prompts";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { ObservationBackgroundOrigin } from "@molis-ai/molis-work-contracts/services/observation";
+import type { ObservationBackgroundOrigin, ObservationDetail } from "@molis-ai/molis-work-contracts/services/observation";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { DEFAULT_PROMPT_CACHE_MODE, MODEL_FAILURE_TEXT_KEYS, TEXT_MODEL_API_FORMATS, modelEndpointUrl, modelProviderCheckErrors, type ModelApiFormat, type ModelPromptCacheMode } from "@molis-ai/molis-work-contracts/services/models";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
-import { checkPrologueLocalStructure, prologueProtocolFor, promptIncludesCache, fitsModelInput, isDispatchRefusal, modelFailureReason, PrologueInferenceError, runtimeFailureClass, usageFactDetail, UNMARKED_IMAGES, READ_MATERIALS, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
+import { checkPrologueLocalStructure, prologueProtocolFor, promptIncludesCache, fitsModelInput, isDispatchRefusal, modelFailureReason, PrologueInferenceError, runtimeFailureClass, usageFactDetail, UNMARKED_IMAGES, READ_MATERIALS, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest, type PrologueUsageReceipt } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionAvailability, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { modelProviderTemplate, type ModelProviderStore } from "./model-provider-store.js";
 import { configuredTextModelSnapshot, modelSendBinding, openConfiguredModels, selectConfiguredTextModel, validateTextModelUrl, type TextModelSelection } from "./configured-models.js";
 import { MANAGED_CREDENTIAL_REF, MANAGED_PROVIDER_ID, managedAccountLease, managedPreferences, isManagedRetryClient, runManagedWithRetry } from "./managed-models.js";
 import { modelHost } from "./model-host.js";
 import { savedModelFallback } from "./model-settings.js";
-import type { ModelFallbackSelection } from "@molis-ai/molis-work-contracts/services/models";
-import { currentCallId, rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
+import type { ModelFallbackSelection, ModelProviderRecord } from "@molis-ai/molis-work-contracts/services/models";
+import { currentCallId, rememberInDirectoryPass, runningHandlerWork } from "@molis-ai/molis-work-kernel";
 import { hostLog, hostProcess } from "@molis-ai/molis-work-host-base";
 import { dispatchParts, modelDispatch, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, rolePromptDelivery, type PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
 
@@ -35,8 +35,13 @@ interface HostTextRequestBase {
   onContextOverflow?(): Pick<TextInput, "prompt" | "text_materials">;
   structured?: PrologueStructuredRequest;
   onProgress?(event: PrologueTextProgress): void;
-  /** The terminal Prologue receipt, when obtained. No prompt or reply crosses this callback. */
+  /** The terminal Prologue receipt, when obtained, beside the usage record the platform keeps by itself. No prompt or reply crosses this callback. */
   onReceipt?(receipt: HostTextReceipt): void;
+  /**
+   * Whose work this call is on the usage record. Left out, it is the action whose handler is running, and the Host's own background work outside
+   * one. `"caller"`: the caller records the receipts itself, once it knows they may be kept (a team's, after the member's access is checked again).
+   */
+  origin?: HostTextObservationOrigin | "caller";
   /** Defaults to `"model-window"` (uses the model's configured `max_output_tokens`, or leaves unset so the provider/protocol default applies). A positive integer sets the caller's own budget. */
   maxOutputTokens?: number | "model-window";
 }
@@ -178,10 +183,7 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
           // snapshot with the answer, including through a later retry of a failed save.
           let changed = primary.changed;
           const validateTarget = () => changed();
-          // Default single-call AI observation when the caller did not supply its own `onReceipt` observer (63-1).
-          const autoObserve = sent?.onReceipt === undefined && sent?.prepared
-            ? observeHostTextUsage(home, hostTextOrigin(), promptIdFromKey(sent.prepared.use.key))
-            : undefined;
+          const record = recordsUsage(home, sent);
           const onReceipt = (receipt: HostTextReceipt) => {
             const last = receipt.attempts.at(-1);
             if (fallback && last) {
@@ -189,7 +191,7 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
               else if (last.target === "fallback") changed = fallback.changed;
               else changed = () => primary.changed() || fallback.changed();
             }
-            (sent?.onReceipt ?? autoObserve)?.(receipt);
+            record?.(receipt);
           };
           return await withModelPriceCatalog(home, () => catalog.read(store => store?.list() ?? []), () => guardedGeneration(() => completeTextRequest(primary.config, primary.credentialRef, primary.credential,
             prompt, home, { ...sent, onReceipt }, options.resolveInference, validateTarget, fallback, lease), validateTarget));
@@ -217,10 +219,8 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
       const before = now();
       if (!before || JSON.stringify(before.config) !== JSON.stringify(config)) throw unavailable();
       const changed = () => JSON.stringify(now()) !== JSON.stringify(before);
-      const autoObserve = request?.onReceipt === undefined && request?.prepared
-        ? observeHostTextUsage(home, hostTextOrigin(), promptIdFromKey(request.prepared.use.key))
-        : undefined;
-      const observed = autoObserve ? { ...request, onReceipt: autoObserve } : request;
+      const record = recordsUsage(home, request);
+      const observed = record ? { ...request, onReceipt: record } : request;
       return await withModelPriceCatalog(home, () => catalog.read(store => store?.list() ?? []), () => guardedGeneration(() => completeTextRequest(config, ENVIRONMENT_CREDENTIAL, () => {
         if (changed()) throw unavailable();
         return before.key;
@@ -694,6 +694,12 @@ function waitForText<T>(pending: Promise<T>, signal: AbortSignal | undefined, de
 
 export type HostTextObservationOrigin = ActionCallContext | ObservationBackgroundOrigin;
 
+/** Every single call the platform sends is on the usage record once, here (63-1), whatever else its caller does with the receipt. */
+function recordsUsage(home: string, request: HostTextRequestOptions | undefined): HostTextRequestOptions["onReceipt"] {
+  if (!request?.prepared || request.origin === "caller") return request?.onReceipt;
+  return mergeHostTextReceipts(observeHostTextUsage(home, request.origin ?? runningHandlerWork() ?? hostTextOrigin(), promptIdFromKey(request.prepared.use.key)), request.onReceipt);
+}
+
 /** Background/host origin for single-call AI sites that run outside a direct `ActionCallContext`. */
 export function hostTextOrigin(fields: {
   readonly actor_id?: string;
@@ -751,4 +757,33 @@ export function observeHostTextUsage(home: string, caller: HostTextObservationOr
       });
     }
   };
+}
+
+/**
+ * One request to a model that answers no text call (a transcription), on the same usage record as those: `send` is given the callback the
+ * runtime reports the request's usage to. A request refused before it left has no record.
+ */
+export async function recordingModelUsage<T>(home: string, model: { readonly protocol: string; readonly model_id: string }, prices: () => readonly ModelProviderRecord[],
+  send: (onUsage: (usage: PrologueUsageReceipt) => void) => Promise<T>): Promise<T> {
+  const recorder = modelHost().observation(home)?.bind(runningHandlerWork() ?? hostTextOrigin());
+  let used: PrologueUsageReceipt | undefined, ended: { readonly outcome: "succeeded" | "failed" | "cancelled"; readonly failure: ObservationDetail } | undefined;
+  // A call that is cancelled ends for its caller before the runtime has settled what it used: whichever comes last writes the record.
+  const write = () => {
+    if (!used || !ended) return;
+    try {
+      recorder?.record({ fact: "agent.usage", stage: "inference", outcome: ended.outcome,
+        conditions: { model: { provider: model.protocol, model_id: model.model_id } }, detail: { ...ended.failure, ...usageFactDetail(used) } });
+    } catch { /* The record could not be written; what the model answered is still the person's. */ }
+  };
+  const record = (outcome: NonNullable<typeof ended>["outcome"], failure: ObservationDetail = {}) => { ended = { outcome, failure }; write(); };
+  try {
+    const answer = await withModelPriceCatalog(home, prices, () => send(usage => { used = usage; write(); }));
+    record("succeeded");
+    return answer;
+  } catch (error) {
+    const code = error instanceof PrologueInferenceError ? error.sdk_code : error instanceof ActionError ? error.code : "MODEL_NETWORK_FAILED";
+    const cancelled = code === "CANCELLED" || error instanceof Error && error.name === "AbortError";
+    record(cancelled ? "cancelled" : "failed", cancelled ? {} : { failure_code: code, failure_class: runtimeFailureClass(code, error instanceof PrologueInferenceError ? { status: error.status } : undefined) });
+    throw error;
+  }
 }

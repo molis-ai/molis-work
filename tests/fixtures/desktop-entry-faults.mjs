@@ -1,4 +1,5 @@
 // RAC-118/119: preload only in the isolated child. Load the real built launcher; inject through public dependency ports.
+import { once } from "node:events";
 import { writeFileSync } from "node:fs";
 import { Server } from "node:http";
 import * as host from "@molis-ai/molis-work-app-local-host";
@@ -111,4 +112,10 @@ if (mode.startsWith("cli-")) {
     });
     return listen.apply(this, args);
   };
+
+  // Let the parent start the launcher's clock after the real Host imports and the fault hooks are ready.
+  const start = once(process, "message");
+  process.send({ type: "preloaded" });
+  const [command] = await start;
+  if (command?.type !== "start") throw new Error("Missing desktop launcher start command");
 }

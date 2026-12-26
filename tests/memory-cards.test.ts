@@ -91,13 +91,34 @@ test("a name and a guide are one line each, and only the person changes cards", 
   const f = await home(t);
   await assert.rejects(f.change({ action: "add-category", name: "  " }), { code: "memory.invalid", text_key: "workbench.memory.error.card-name" });
   await assert.rejects(f.change({ action: "edit", id: VENUE, keeps: "第一行\n第二行" }), { code: "memory.invalid", text_key: "workbench.memory.error.card-words" });
-  await assert.rejects(f.change({ action: "edit", id: VENUE, keeps: "长".repeat(201) }), { text_key: "workbench.memory.error.card-words" });
   await assert.rejects(f.change({ action: "remove", id: "own/none" }), { code: "memory.not_found" });
   await assert.rejects(f.change({ action: "remove", id: VENUE }, assistant()), { code: "memory.forbidden" });
   // From a project's page only what it shows is put on a card.
   const other = await f.keep("乙的约定", ["project-b"]);
   await assert.rejects(f.change({ action: "file", id: VENUE, memory_ids: [other.memory_id] }, person("project-a")), { code: "memory.not_found" });
   assert.deepEqual(await f.on(VENUE), []);
+});
+
+test("personal card words survive creation, editing, reopening and a package round trip with their memory", { timeout: 60_000 }, async t => {
+  const f = await home(t), name = "🌕".repeat(41), keeps = "长".repeat(201), open_when = "看  放映表".repeat(60);
+  const category = (await f.change({ action: "add-category", name: "影".repeat(81), keeps, open_when })).id!;
+  const id = (await f.change({ action: "add-card", category_id: category, name, keeps })).id!;
+  const read = (service: typeof f.service) => {
+    const group = service.cards(person()).find(one => one.category_id === category)!;
+    const card = group.cards.find(one => one.card_id === id)!;
+    return [group.name, group.keeps, group.open_when, card.name, card.keeps, card.open_when];
+  };
+  assert.deepEqual(read(f.service), ["影".repeat(81), keeps, open_when, name, keeps, open_when]);
+  await f.change({ action: "edit", id, name: name + " 新", keeps: keeps + "  指引", open_when });
+  await f.keep("客户先选场次", ["*"], id);
+  const expected = ["影".repeat(81), keeps, open_when, name + " 新", keeps + "  指引", open_when];
+  await f.close();
+  const reopened = await f.open();
+  assert.deepEqual(read(reopened), expected);
+  const there = await home(t);
+  await there.service.importPackage(person(), ["*"], await reopened.exportPackage(person()));
+  assert.deepEqual(read(there.service), expected);
+  assert.deepEqual(await there.on(id), ["客户先选场次"]);
 });
 
 test("what is filed on a card is used everywhere only once the person chose so for that card", { timeout: 60_000 }, async t => {

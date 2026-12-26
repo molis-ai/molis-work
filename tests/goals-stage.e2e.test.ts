@@ -5,7 +5,7 @@ import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/action
 import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { molisWorkHostProjectReference, openProjectVersionStores, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
-import { GOALS_PLUGIN_ID, goalsActions } from "@molis-ai/molis-work-plugin-goals";
+import { GOALS_PLUGIN_ID, goalsActions, hostEventDecisionAuthority } from "@molis-ai/molis-work-plugin-goals";
 import { GOAL_PLUGIN_OBJECT_SOURCE, goalPluginObjectRef } from "@molis-ai/molis-work-plugin-goals/contract";
 import { boardSnapshot, goalApplicationFor, seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
@@ -16,6 +16,9 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { notifyPluginPage, pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
 const chrome = sharedGoalChrome();
+/** The page's own handler as `window.refreshPage(topic)`, so that each refresh is over before the page is looked at. */
+const refreshOnCall = `const register = host.onRefresh;
+  host.onRefresh = handler => { window.refreshPage = topic => handler({ trigger: "invalidated", signal: host.scope.signal, target: { topics: [topic] } }); return register(handler); };`;
 
 test("Goals frame draws its tree, dialogs, canvas, board, selected history and peer refresh from scoped reads", { timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals"], chrome, requireChrome: true });
@@ -639,6 +642,7 @@ for (const retryRead of [false, true]) test("the Goals frame confirms a tree and
     const path = new URL(request.url!, b.origin).pathname;
     if (request.method === "POST" && path.startsWith(prefix + "/api/project-approvals/")) reviews.push(path.split("/").at(-1)!);
   });
+  b.observePageClient(GOALS_PLUGIN_ID, refreshOnCall);
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/" }, b.sessionId));
   await b.showGoalStageList();
   const entry = '[data-goal-proposal-entry][id="' + proposal.proposal_id + '"]';
@@ -678,6 +682,9 @@ for (const retryRead of [false, true]) test("the Goals frame confirms a tree and
             globalThis.t.text("goals.event-document-client.saved-retry-reading-will-not-write-another-record"))`), true);
           assert.equal(await goals.evaluate(`document.querySelector('${form} textarea[name=conclusion]').value`), conclusion);
           assert.deepEqual(reviews, ["request", "decide", "request", "decide"]);
+          // What arrives meanwhile leaves the way to read again where it is.
+          await goals.evaluate("document.activeElement?.blur(), window.refreshPage('self')");
+          assert.equal(await goals.evaluate(`Boolean(document.querySelector('${retry}')?.checkVisibility())`), true);
         } finally { release(); }
       }
     } finally { await b.command("Fetch.disable", {}, b.sessionId); }
@@ -703,9 +710,7 @@ test("after a decision, a refresh with nothing new leaves the open Goal in place
   goalEvents.createIntent({ ...goal, actor_kind: "user", actor_id: "browser-test", title: "选定交付时间", outcome: "确认排期", idempotency_key: "create-goal" });
   goalEvents.requestDecision({ ...goal, ...runtime, idempotency_key: "ask", question: "沿用原排期吗？", purpose: "suggestion",
     scope: { action: "confirm_schedule" }, options: [{ option_id: "keep", label: "沿用", impact: "按期交付" }, { option_id: "move", label: "调整", impact: "重新排期" }] });
-  // The page's own handler, so that each refresh is over before the page is looked at.
-  b.observePageClient(GOALS_PLUGIN_ID, `const register = host.onRefresh;
-    host.onRefresh = handler => { window.refreshPage = topic => handler({ trigger: "invalidated", signal: host.scope.signal, target: { topics: [topic] } }); return register(handler); };`);
+  b.observePageClient(GOALS_PLUGIN_ID, refreshOnCall);
   const refresh = async () => { for (const topic of ["self", "view:stage", "self"]) await goals.evaluate(`window.refreshPage("${topic}")`); };
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + project_id + "/" }, b.sessionId));
   await b.showGoalStageList();
@@ -738,6 +743,310 @@ test("after a decision, a refresh with nothing new leaves the open Goal in place
   // What came meanwhile was only put off: it is on the page once the form is left.
   await goals.click("[data-event-form=note] [data-event-back]");
   await goals.waitFor(`document.querySelector('[data-timeline-item="${note.event_id}"]')?.checkVisibility()`);
+});
+
+test("words left in a folded form outlive what is new on the Goal and the saving of another form, but not their own question", { timeout: 90_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals", "pages"], chrome, requireChrome: true });
+  assert.ok(b, "A dedicated Chrome is required");
+  const { goals, localHost } = b, project_id = b.projectId!;
+  assert.ok(localHost);
+  const project = molisWorkHostProjectReference({ projectId: project_id, databasePath: b.databasePath });
+  const caller = await localHost.localPersonContext(project);
+  const client = localHost.actionClient(project), person = bindActionClient(client, () => caller);
+  const agent = bindActionClient(client, () => ({ ...caller, actor_id: "runtime:maker", audience: "agent" as const, principal: { kind: "assistant" as const } }));
+  const { goalEvents } = goalApplicationFor(b.store, project_id);
+  const goal = { project_id, goal_id: "FOLDED" }, runtime = { actor_kind: "runtime" as const, actor_id: "runtime:planner" };
+  goalEvents.createIntent({ ...goal, actor_kind: "user", actor_id: "web-user", title: "签订合同", outcome: "确认订单", idempotency_key: "folded" });
+  const ask = (key: string, question: string) => goalEvents.requestDecision({ ...goal, ...runtime, idempotency_key: key, question, purpose: "suggestion",
+    scope: { action: "confirm_schedule" }, options: [{ option_id: "keep", label: "沿用", impact: "按期交付" }] });
+  const template = (version: number, purpose: string) => goalEvents.configure({ ...goal, ...runtime, idempotency_key: "template-" + version, types: [{ type_id: "delivery", version, name: "交付", purpose,
+    semantic_family: "delivery", source: { kind: "runtime", label: "计划" }, fields: [{ field_id: "piece", name: "交付了什么", purpose: "结果", format: "text", required: true }] }] });
+  template(1, "可使用的结果");
+  const first = ask("ask-1", "沿用原排期吗？");
+  const propose = async (title: string) => {
+    const { document } = await person.invoke(pagesActions.create, { title, markdown: title });
+    const { version_uuid } = (await person.invoke(pagesActions.artifactPin, { subject_id: document.id })).artifact;
+    await agent.invoke(goalsActions.deliverablesAdd, { goal_id: goal.goal_id, reference: { version_uuid }, reason: "写好了" });
+    return version_uuid as string;
+  };
+  const ticked = await propose("合同定稿");
+  b.observePageClient(GOALS_PLUGIN_ID, refreshOnCall);
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + project_id + "/goals/" + goal.goal_id }, b.sessionId));
+  await b.openGoalWork();
+  const field = (form: string, name: string) => `document.querySelector('[data-event-form=${form}] [name=${name}]')`;
+  const read = (form: string, name: string) => goals.evaluate<string>(`${field(form, name)}.value`);
+  const box = (version_uuid: string) => `[...document.querySelectorAll('[data-event-form=closure] input[name=deliverable]')].find(input => JSON.parse(input.value).version_uuid === "${version_uuid}")`;
+  // The buttons that open these forms stand in menus and panels of their own; what is tested is what the forms hold.
+  const open = (form: string) => goals.evaluate(`document.querySelector('[data-event-form-open=${form}]').click()`);
+  const fold = (form: string) => goals.click(`[data-event-form=${form}] [data-event-back]`);
+  const write = async (form: string, name: string, words: string) => {
+    await open(form);
+    await goals.waitFor(`${field(form, name)}.checkVisibility()`);
+    await goals.evaluate(`(() => { const field = ${field(form, name)}; field.value = ${JSON.stringify(words)}; field.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  };
+  await write("note", "note", "还没写完的一段 <稍后再说>");
+  await fold("note");
+  await write("decision", "conclusion", "按原排期交付");
+  await goals.click("[data-event-form=decision] input[value=keep]");
+  await fold("decision");
+  await write("type-edit", "purpose", "客户能直接用的结果");
+  await fold("type-edit");
+  await write("closure", "reason", "客户已经签字");
+  await goals.waitFor(box(ticked));
+  await goals.evaluate(`${box(ticked)}.click()`);
+  await fold("closure");
+
+  // Something new on the Goal draws it again, whichever way the page hears of it.
+  const proposed = await propose("补充条款");
+  for (const topic of ["view:stage", "self"]) {
+    const { event_id } = goalEvents.recordNote({ ...goal, ...runtime, body: "新消息 " + topic, idempotency_key: "late-" + topic });
+    await goals.evaluate(`window.refreshPage("${topic}")`);
+    await goals.waitFor(`document.querySelector('[data-timeline-item="${event_id}"]')?.checkVisibility()`);
+    assert.equal(await goals.evaluate("Boolean(document.querySelector('[data-event-form]:not([hidden])'))"), false, "a folded form stays folded");
+    assert.deepEqual([await read("note", "note"), await read("decision", "conclusion"), await read("type-edit", "purpose"), await read("closure", "reason")],
+      ["还没写完的一段 <稍后再说>", "按原排期交付", "客户能直接用的结果", "客户已经签字"]);
+  }
+  // What was chosen is kept with the words: an answer sent without its option would be another answer.
+  assert.equal(await goals.evaluate("document.querySelector('[data-event-form=decision] input[value=keep]').checked"), true);
+  // The closure form lists what was proposed meanwhile, and keeps the tick it had.
+  await open("closure");
+  await goals.waitFor(box(proposed));
+  assert.deepEqual(await goals.evaluate(`[${box(ticked)}.checked, ${box(proposed)}.checked]`), [true, false]);
+  await fold("closure");
+
+  // Saving one form draws the Goal again: that form starts empty, the others keep their words.
+  await write("progress", "summary", "等客户回信");
+  await goals.click("[data-event-form=progress] button[type=submit]");
+  await goals.waitFor(`document.querySelector('[data-event-form=progress]').hidden && ${field("progress", "summary")}.value === ""`);
+  assert.deepEqual([await read("note", "note"), await read("decision", "conclusion"), await read("closure", "reason")],
+    ["还没写完的一段 <稍后再说>", "按原排期交付", "客户已经签字"]);
+  await open("note");
+  await goals.click("[data-event-form=note] button[type=submit]");
+  await goals.waitFor(`document.querySelector('[data-event-form=note]').hidden && ${field("note", "note")}.value === ""`);
+  assert.deepEqual(goalEvents.readState(project_id, goal.goal_id).pending_decisions.map(one => one.request_id), [first.decision_request.request_id]);
+
+  // The question was answered elsewhere and another is asked, and the template has a new version: the words were for the first ones.
+  goalEvents.recordTrustedDecision({ ...goal, idempotency_key: "answer", authority: hostEventDecisionAuthority("web", project_id, "web-user", "answer"),
+    request_id: first.decision_request.request_id, selected_option_id: "keep", conclusion: "沿用", effects: [], scope: { action: "confirm_schedule" } });
+  ask("ask-2", "合同要不要加违约条款？");
+  template(2, "可使用、已验收的结果");
+  await goals.evaluate(`window.refreshPage("self")`);
+  await goals.waitFor(`document.querySelector('[data-event-form=decision] .reader-lead')?.textContent === "合同要不要加违约条款？"`);
+  assert.deepEqual([await read("decision", "conclusion"), await read("type-edit", "purpose"), await read("type-edit", "version"), await read("closure", "reason")],
+    ["", "可使用、已验收的结果", "3", "客户已经签字"]);
+
+  // A plan waiting on this Goal keeps the reason half written in it when another form is saved.
+  await agent.invoke(goalsActions.treeSubmit, { root_goal_id: goal.goal_id, summary: "拆一个子目标", idempotency_key: "plan", items: [{ item_id: "child-item", kind: "goal", operation: "create",
+    payload: { goal_id: "child-goal", title: "子目标", outcome: "结果" }, source_refs: ["runtime"], reason: "需要", confidence: 0.9 }] });
+  await goals.evaluate(`window.refreshPage("self")`);
+  const reason = "document.querySelector('[data-goal-decision-panel] [data-goal-tree-decision-form] [name=reason]')";
+  await goals.waitFor(`${reason}?.checkVisibility()`);
+  await goals.evaluate(`(() => { ${reason}.value = "先别拆"; ${reason}.dispatchEvent(new Event("input", { bubbles: true })); document.querySelector("[data-goal-decision-panel]").dataset.before = "yes"; })()`);
+  await write("progress", "summary", "合同已寄出");
+  await goals.click("[data-event-form=progress] button[type=submit]");
+  await goals.waitFor("document.querySelector('[data-goal-decision-panel]:not([data-before])')");
+  assert.equal(await goals.evaluate(`${reason}.value`), "先别拆");
+});
+
+test("what a form of a Goal holds comes back after another Goal and after a reload, and goes once it is sent or cleared", { timeout: 120_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals", "pages"], chrome, requireChrome: true });
+  assert.ok(b, "A dedicated Chrome is required");
+  const { goals, localHost } = b, project_id = b.projectId!;
+  assert.ok(localHost);
+  const project = molisWorkHostProjectReference({ projectId: project_id, databasePath: b.databasePath });
+  const caller = await localHost.localPersonContext(project);
+  const client = localHost.actionClient(project), person = bindActionClient(client, () => caller);
+  const agent = bindActionClient(client, () => ({ ...caller, actor_id: "runtime:maker", audience: "agent" as const, principal: { kind: "assistant" as const } }));
+  const { goalEvents } = goalApplicationFor(b.store, project_id);
+  const goal = { project_id, goal_id: "KEPT" }, runtime = { actor_kind: "runtime" as const, actor_id: "runtime:planner" };
+  for (const [goal_id, title] of [["KEPT", "签订合同"], ["OTHER", "上线新首页"]] as const)
+    goalEvents.createIntent({ project_id, goal_id, actor_kind: "user", actor_id: "web-user", title, outcome: "做完", idempotency_key: goal_id });
+  goalEvents.requestDecision({ ...goal, ...runtime, idempotency_key: "ask", question: "沿用原排期吗？", purpose: "suggestion",
+    scope: { action: "confirm_schedule" }, options: [{ option_id: "keep", label: "沿用", impact: "按期交付" }, { option_id: "move", label: "调整", impact: "重新排期" }] });
+  const { document: page } = await person.invoke(pagesActions.create, { title: "合同定稿", markdown: "合同定稿" });
+  const { version_uuid } = (await person.invoke(pagesActions.artifactPin, { subject_id: page.id })).artifact;
+  await agent.invoke(goalsActions.deliverablesAdd, { goal_id: goal.goal_id, reference: { version_uuid }, reason: "写好了" });
+  await agent.invoke(goalsActions.treeSubmit, { root_goal_id: goal.goal_id, summary: "拆一个子目标", idempotency_key: "plan", items: [{ item_id: "child-item", kind: "goal", operation: "create",
+    payload: { goal_id: "child-goal", title: "子目标", outcome: "结果" }, source_refs: ["runtime"], reason: "需要", confidence: 0.9 }] });
+  b.observePageClient(GOALS_PLUGIN_ID, `const swap = host.drafts.compareAndSwap;
+    host = { ...host, drafts: { ...host.drafts, compareAndSwap: (...write) => window.draftsRefused ? Promise.reject(new Error("The disk is full")) : swap(...write) } };`);
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + project_id + "/goals/" + goal.goal_id }, b.sessionId));
+  await b.openGoalWork("KEPT");
+  const on = (form: string, rest = "") => `document.querySelector(${JSON.stringify(`[data-event-form=${form}]${rest && " " + rest}`)})`;
+  const held = (form: string, rest: string) => goals.evaluate<string>(`${on(form, rest)}.value`);
+  const open = async (form: string) => {
+    await goals.evaluate(`document.querySelector('[data-event-form-open=${form}], [data-event-reader=${form}]').click()`);
+    await goals.waitFor(`${on(form)}?.checkVisibility() && !document.querySelector('[data-event-form=${form}]').inert`);
+  };
+  const type = (field: string, words: string) => goals.evaluate(`(() => { const field = ${field}; field.value = ${JSON.stringify(words)}; field.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  const back = (form: string) => goals.waitFor(`${on(form, "[data-form-draft-clear]")}?.checkVisibility()`);
+  const tick = `[...document.querySelectorAll('[data-event-form=closure] input[name=deliverable]')].find(input => JSON.parse(input.value).version_uuid === "${version_uuid}")`;
+  const reason = "document.querySelector('[data-goal-decision-panel] [data-goal-tree-decision-form] [name=reason]')";
+
+  // A draft that cannot be kept is said, with the way to keep it after all; until then the text counts as unsaved.
+  await open("note");
+  await goals.evaluate("void (window.draftsRefused = true)");
+  await type(on("note", "textarea"), "还没写完的一段 <稍后再说>");
+  const unkept = "[...document.querySelectorAll('[data-failure-toast] button')].find(button => button.textContent === '重新保存')";
+  const marked = "document.querySelector('[data-event-form=note]').hasAttribute('data-draft-kept')";
+  const told = "document.querySelector('[data-failure-toast]').checkVisibility()";
+  await goals.waitFor(`${unkept} && document.querySelector('[data-failure-toast]').textContent.includes('写到一半的内容没能留住') && !${marked}`);
+  // Tried again in vain it is said again; kept after all, nothing is left lying over the form.
+  await goals.evaluate(`void (window.firstTold = ${unkept})`);
+  await goals.click("[data-failure-toast] [data-molis-failure-step]");
+  await goals.waitFor(`${unkept} && ${unkept} !== window.firstTold && ${told} && !${marked}`);
+  await goals.evaluate("void (window.draftsRefused = false)");
+  await goals.click("[data-failure-toast] [data-molis-failure-step]");
+  await goals.waitFor(`${marked} && !${told}`);
+  await open("decision");
+  await type(on("decision", "textarea"), "按原排期交付");
+  await goals.click("[data-event-form=decision] input[value=keep]");
+  await open("type");
+  await type(on("type", "[name=name]"), "交付");
+  await goals.click("[data-event-form=type] [data-add-type-field]");
+  await type(on("type", ".type-field-row:last-child [name=field_name]"), "交付日期");
+  await open("closure");
+  await type(on("closure", "[name=reason]"), "客户已经签字");
+  await goals.evaluate(`${on("closure", "[name=kind]")}.value = "cancel", ${on("closure", "[name=kind]")}.dispatchEvent(new Event("change", { bubbles: true }))`);
+  await goals.waitFor(tick);
+  await goals.evaluate(`${tick}.click()`);
+  await type(reason, "先别拆");
+
+  const other = async () => {
+    await b.openGoalWork("OTHER");
+    await goals.waitFor("document.querySelector('[data-goal-event-document]')?.dataset.goalView === 'OTHER'");
+    await open("note");
+    assert.equal(await held("note", "textarea"), "", "another Goal's form is its own");
+    await b.openGoalWork("KEPT");
+    await goals.waitFor("document.querySelector('[data-goal-event-document]')?.dataset.goalView === 'KEPT'");
+  };
+  const reload = async () => { await b.reloadPage(); await b.openGoalWork("KEPT"); };
+  for (const leave of [other, reload]) {
+    await leave();
+    await goals.waitFor(`${reason}?.value === "先别拆"`);
+    await open("note"); await back("note");
+    assert.equal(await held("note", "textarea"), "还没写完的一段 <稍后再说>");
+    await open("decision"); await back("decision");
+    assert.deepEqual([await held("decision", "textarea"), await goals.evaluate(`${on("decision", "input[value=keep]")}.checked`)], ["按原排期交付", true]);
+    await open("type"); await back("type");
+    assert.deepEqual(await goals.evaluate("[...document.querySelectorAll('[data-event-form=type] :is([name=name], [name=field_name])')].map(field => field.value)"), ["交付", "内容", "交付日期"]);
+    await open("closure"); await back("closure");
+    assert.deepEqual([await held("closure", "[name=reason]"), await held("closure", "[name=kind]")], ["客户已经签字", "cancel"]);
+    await goals.waitFor(`${tick}?.checked === true`);
+  }
+
+  // The answer to the note is lost after it was written: sent again after a reload it is the same note.
+  await open("note");
+  await b.command("Fetch.enable", { patterns: [{ urlPattern: "*/event-note*", requestStage: "Response" }] }, b.sessionId);
+  const written = Promise.withResolvers<string>(), release = b.on("Fetch.requestPaused", event => written.resolve(String(event.requestId)));
+  await goals.click("[data-event-form=note] button[type=submit]");
+  await b.command("Fetch.failRequest", { requestId: await written.promise, errorReason: "ConnectionReset" }, b.sessionId);
+  await goals.waitFor(`${on("note", "[data-form-status]")}.checkVisibility() && !document.querySelector('[data-event-form=note]').hasAttribute("aria-busy")`);
+  release();
+  await b.command("Fetch.disable", {}, b.sessionId);
+  await reload();
+  await open("note"); await back("note");
+  await goals.click("[data-event-form=note] button[type=submit]");
+  await goals.waitFor(`document.querySelector('[data-event-form=note]').hidden && ${on("note", "textarea")}.value === ""`);
+  assert.equal(await goals.evaluate("[...document.querySelectorAll('[data-timeline-item]')].filter(item => item.textContent.includes('还没写完的一段')).length"), 1);
+
+  // Sent, or cleared, it does not come back.
+  await open("closure"); await back("closure");
+  await goals.click("[data-event-form=closure] [data-form-draft-clear]");
+  await goals.waitFor(`${on("closure")}.checkVisibility() && ${on("closure", "[name=reason]")}.value === "" && ${on("closure", "[name=kind]")}.value === "complete"`);
+  await reload();
+  for (const form of ["note", "closure"]) {
+    await open(form);
+    assert.equal(await goals.evaluate(`Boolean(${on(form, "[data-form-draft-clear]")})`), false);
+  }
+  assert.deepEqual([await held("note", "textarea"), await held("closure", "[name=reason]")], ["", ""]);
+});
+
+test("what the new-Goal dialog and the reason for the trash hold comes back after a reload, and goes once it is sent or cleared", { timeout: 120_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals"], chrome, requireChrome: true });
+  assert.ok(b, "A dedicated Chrome is required");
+  assert.ok(b.localHost);
+  const { goals } = b, project_id = b.projectId!, { goalEvents } = goalApplicationFor(b.store, project_id);
+  for (const [goal_id, title] of [["SIGN", "签订合同"], ["LAUNCH", "上线新首页"]] as const)
+    goalEvents.createIntent({ project_id, goal_id, actor_kind: "user", actor_id: "web-user", title, outcome: "做完", idempotency_key: goal_id });
+  const project = molisWorkHostProjectReference({ projectId: project_id, databasePath: b.databasePath });
+  const caller = await b.localHost.localPersonContext(project), actions = bindActionClient(b.localHost.actionClient(project), () => caller);
+  // The size of the window the complete run has: what lies over a dialog shows here first.
+  await b.command("Emulation.setDeviceMetricsOverride", { width: 780, height: 493, deviceScaleFactor: 1, mobile: false }, b.sessionId);
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + project_id + "/goals/SIGN" }, b.sessionId));
+  await b.openGoalWork("SIGN");
+  const create = "[data-create-form]", trash = "[data-goal-trash-form]";
+  const enter = (form: string, values: Record<string, string>) => goals.evaluate(`(() => { const form = document.querySelector(${JSON.stringify(form)});
+    for (const [name, value] of Object.entries(${JSON.stringify(values)})) { const field = form.elements.namedItem(name); field.value = value;
+      for (const type of field.matches("select") ? ["input", "change"] : ["input"]) field.dispatchEvent(new Event(type, { bubbles: true })); } })()`);
+  const held = (form: string, names: readonly string[]) => goals.evaluate<string[]>(`${JSON.stringify(names)}.map(name => document.querySelector(${JSON.stringify(form)}).elements.namedItem(name).value)`);
+  const said = (form: string) => `document.querySelector(${JSON.stringify(form + " [data-form-draft-clear]")})?.checkVisibility()`;
+  const ready = (form: string) => goals.waitFor(`document.querySelector(${JSON.stringify(form)}).checkVisibility() && !document.querySelector(${JSON.stringify(form)}).inert && document.activeElement?.closest(${JSON.stringify(form)})`);
+  // Opened with the mouse, as a person does: Chrome lets a page in a frame take the focus only after that.
+  const openCreate = async () => { await b.showGoalStageList(); await goals.click("[data-goal-stage-chrome] [data-open-create]"); await ready(create); };
+  const openTrash = async (id: string) => { await b.openGoalWork(id); await goals.click("[data-goal-node-workspace] .goal-more > summary"); await goals.click(`[data-open-goal-trash][data-goal-id="${id}"]`); await ready(trash); };
+  const needs = "document.querySelector('[data-create-form] [name=dependency_goal_ids][value=LAUNCH]')";
+  const shut = "document.querySelector('[data-create-dialog] [data-close-create]')";
+  const made = (title: string) => boardSnapshot(b.store, project_id).goals.filter(goal => goal.title === title);
+
+  // The dialog comes back whole: a parent or a prerequisite that went missing would make another Goal of it.
+  await openCreate();
+  const words = { title: "核对访谈记录 <初稿>", outcome: "原文留给下一次讨论", why: "上次漏了两条", parent_goal_id: "SIGN" }, names = Object.keys(words);
+  await enter(create, words);
+  await goals.evaluate(`${needs}.click()`);
+  await b.reloadPage();
+  await openCreate(); await goals.waitFor(said(create));
+  assert.deepEqual(await held(create, names), Object.values(words));
+  assert.equal(await goals.evaluate(`${needs}.checked && ${needs}.checkVisibility()`), true, "what came back is not hidden in the fold");
+  // Closed, its choices are drawn again as Goals come and go; opened, the ones made are still made.
+  await goals.evaluate(`${shut}.click()`);
+  await actions.invoke(goalsActions.create, { title: "核对文案", outcome: "没有错别字", idempotency_key: "copy", parent_goal_id: "SIGN" });
+  await goals.waitFor("document.querySelectorAll('[data-create-form] [name=dependency_goal_ids]').length === 3");
+  await openCreate(); await goals.waitFor(said(create));
+  assert.deepEqual([await held(create, names), await goals.evaluate(`${needs}.checked`)], [Object.values(words), true]);
+
+  // The answer is lost after the Goal was made: sent again after a reload it is the same Goal.
+  await b.command("Fetch.enable", { patterns: [{ urlPattern: "*/goals", requestStage: "Response" }] }, b.sessionId);
+  const written = Promise.withResolvers<string>(), release = b.on("Fetch.requestPaused", event => written.resolve(String(event.requestId)));
+  await goals.click("[data-create-submit]");
+  await b.command("Fetch.failRequest", { requestId: await written.promise, errorReason: "ConnectionReset" }, b.sessionId);
+  await goals.waitFor("document.querySelector('[data-create-error]').checkVisibility() && !document.querySelector('[data-create-submit]').disabled");
+  release();
+  await b.command("Fetch.disable", {}, b.sessionId);
+  await b.reloadPage();
+  await openCreate(); await goals.waitFor(said(create));
+  await goals.click("[data-create-submit]");
+  await goals.waitFor("!document.querySelector('[data-create-dialog]').open");
+  assert.equal(made(words.title).length, 1);
+
+  // Sent, it does not come back; closed, it does; cleared, it does not.
+  await b.reloadPage();
+  await openCreate();
+  assert.deepEqual([await held(create, names), await goals.evaluate(`Boolean(${said(create)})`)], [["", "", "", ""], false]);
+  await enter(create, { title: "先记一笔" });
+  await goals.evaluate(`${shut}.click()`);
+  await b.reloadPage();
+  await openCreate(); await goals.waitFor(said(create));
+  await goals.click(create + " [data-form-draft-clear]");
+  await goals.waitFor(`!${said(create)}`);
+  assert.deepEqual(await held(create, ["title"]), [""]);
+  await b.reloadPage();
+  await openCreate();
+  assert.deepEqual([await held(create, ["title"]), await goals.evaluate(`Boolean(${said(create)})`)], [[""], false]);
+  await goals.evaluate(`${shut}.click()`);
+
+  // A reason belongs to its Goal.
+  await openTrash("SIGN");
+  await enter(trash, { reason: "客户改签了 <另一份>" });
+  await b.reloadPage();
+  await openTrash("LAUNCH");
+  assert.deepEqual([await held(trash, ["reason"]), await goals.evaluate(`Boolean(${said(trash)})`)], [[""], false]);
+  await goals.evaluate("document.querySelector('[data-close-goal-trash]').click()");
+  await openTrash("SIGN"); await goals.waitFor(said(trash));
+  assert.deepEqual(await held(trash, ["reason"]), ["客户改签了 <另一份>"]);
+  await goals.click("[data-goal-trash-submit]");
+  await goals.waitFor("!document.querySelector('[data-goal-trash-dialog]').open");
+  assert.deepEqual(goalApplicationFor(b.store).goalsStore.db.prepare("SELECT goal_id, trash_reason FROM goal_trash_records").all().map(row => Object.values(row as object)), [["SIGN", "客户改签了 <另一份>"]]);
 });
 
 test("a Goal made elsewhere under the one that is open is on its page without a reload", { timeout: 90_000 }, async t => {

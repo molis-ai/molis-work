@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import type { ExactRef, HookContext, HookVerdict, Runtime } from "@prologue/sdk";
+import type { ExactRef, HookContext, HookVerdict } from "@prologue/sdk";
 import { DEVELOPMENT_PACKAGE_HOSTS, type CommandDispatchContext } from "@prologue/sdk/node";
 import { actionReachesNetwork, exactBoundActionView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -32,7 +32,7 @@ export interface RoundNetwork {
    * This conversation is about to be deleted: once its board is gone, what another plugin took of it answers to it no more and goes on there.
    * While this one is off, that is off by its own switch from now on, until the person turns it on there.
    */
-  handDown(sessionId: string, board: ReturnType<Runtime["boards"]["get"]>): Promise<void>;
+  handDown(sessionId: string, board: string): Promise<void>;
   /** The hosts a networked command started from this folder may reach now. */
   commandHosts(root: ExactRef<"authorized-root">): readonly string[];
   /**
@@ -151,7 +151,7 @@ export function answersTo(index: Pick<SessionIndexStore, "peek">, conversationOf
 
 export function createRoundNetwork(deps: {
   readonly permissions: UnifiedPermissionService;
-  readonly index: Pick<SessionIndexStore, "peek" | "read" | "update">;
+  readonly index: Pick<SessionIndexStore, "peek" | "read" | "update" | "takenFrom">;
   /** The conversation a board is of: null once that was deleted. */
   readonly conversationOf: (board: string) => string | null | undefined;
   readonly state: Pick<RoundState, "runRoots" | "runSessions" | "activeRuns">;
@@ -219,13 +219,19 @@ export function createRoundNetwork(deps: {
       if (!isOpen) await stopClosed();
     },
     switchedOff,
-    async handDown(sessionId, { ref, nodes }) {
+    async handDown(sessionId, board) {
       if (!await switchedOff(sessionId)) return;
-      for (const id of new Set(nodes.flatMap(node => node.assignee?.id ?? []))) {
-        let taken = await index.read(id);
-        // It may have gone on in a fresh session since: that is the one it works in, and the person sees.
-        while (taken?.continued_by) taken = await index.read(taken.continued_by);
-        if (taken?.handed_from?.taken_as && taken.handed_from.board === ref.id) await index.update(taken.ref.id, saved => { saved.network_off = true; });
+      // Completed steps are pruned. The receiving conversation keeps the relation across pruning and continuation.
+      const targets = new Set(await index.takenFrom(board));
+      for (const id of targets) {
+        const taken = await index.read(id);
+        if (!taken?.handed_from?.taken_as || taken.handed_from.board !== board) continue;
+        if (taken.continued_by) { targets.add(taken.continued_by); continue; }
+        await index.update(id, saved => {
+          // A concurrent handoff either inherits this switch or has already published the session that must receive it.
+          if (saved.continued_by) targets.add(saved.continued_by);
+          else if (saved.handed_from?.taken_as && saved.handed_from.board === board) saved.network_off = true;
+        });
       }
     },
     commandHosts: root => openAt(root.id) ? DEVELOPMENT_PACKAGE_HOSTS : [],

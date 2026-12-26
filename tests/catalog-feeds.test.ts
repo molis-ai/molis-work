@@ -448,6 +448,43 @@ test("Dropbox and OneDrive are asked for pages the Host can carry, and an answer
   assert.ok(query.get("$select")?.split(",").includes("lastModifiedDateTime"));
 });
 
+test("a ClickUp workspace whose pages are larger than one read is read in shorter stretches of time, none of it lost", async t => {
+  const home = await catalogHome(t), now = whole(Date.now()), filler = "x".repeat(30_000);
+  // A quiet month behind a busy evening: 100 tasks of either are three times what one read takes.
+  const busy = (prefix: string, count: number, from: number, step: number): Row[] => Array.from({ length: count }, (_, index) => ({ id: `${prefix}${index}`, at: from + index * step }));
+  let rows = busy("old", 120, now - 40 * 24 * HOUR, 5 * HOUR), asked = 0;
+  home.answer(address => {
+    const { pathname, searchParams: query } = new URL(address);
+    if (pathname === "/api/v2/user") return Response.json({ user: { id: 7, username: "ada" } });
+    if (pathname === "/api/v2/team") return Response.json({ teams: [{ id: "9" }] });
+    asked++;
+    const after = Number(query.get("date_updated_gt") ?? 0), until = Number(query.get("date_updated_lt") ?? Infinity), from = Number(query.get("page")) * 100;
+    const kept = rows.filter(row => row.at > after && row.at < until).sort((a, b) => b.at - a.at);
+    return Response.json({ tasks: kept.slice(from, from + 100).map(row => ({ id: row.id, name: row.id, date_updated: String(row.at), custom_fields: filler })), last_page: from + 100 >= kept.length });
+  });
+  const source = await home.source("clickup"), first = await source.pull();
+  assert.ok(first.items.some(item => item.externalId === "clickup-old119"), "the first pull brings the newest task");
+
+  const arrived = [...busy("day", 40, now - 12 * HOUR, 60_000), ...busy("evening", 230, now - 3 * HOUR, 1_000)];
+  rows = [...rows, ...arrived];
+  asked = 0;
+  const second = await source.pull(later(first.cursor)), brought = new Set(second.items.map(item => item.externalId));
+  assert.deepEqual(arrived.filter(row => !brought.has(`clickup-${row.id}`)).map(row => row.id), []);
+  assert.ok(second.batches > 1, "each stretch is stored before the next is read");
+  assert.ok(asked < 60, `${asked} requests`);
+  asked = 0;
+  assert.equal((await source.pull(later(second.cursor))).batches, 1);
+  assert.equal(asked, 1, "with nothing new one page is enough again");
+
+  // One task alone is more than a read takes: nothing shorter helps, and the page says so.
+  rows = [{ id: "huge", at: now }];
+  home.answer(address => address.endsWith("/user") ? Response.json({ user: { id: 7, username: "ada" } }) : address.endsWith("/team") ? Response.json({ teams: [{ id: "9" }] })
+    : Number(new URL(address).searchParams.get("date_updated_lt") ?? Infinity) <= now ? Response.json({ tasks: [], last_page: true }) : Response.json({ tasks: [{ id: "huge", name: "x".repeat(1_100_000), date_updated: String(now) }], last_page: true }));
+  const refused = await source.sync({ cursor: later(first.cursor) });
+  assert.ok(!refused.ok);
+  assert.match(refused.action ?? "", /超过了可读取的大小|more than one read|サイズを超えた/u);
+});
+
 test("a Slack workspace larger than one rate limit is read on from the page it had reached", async t => {
   let allowed = 2;
   const asked: string[] = [];

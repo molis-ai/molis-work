@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import { actionReachesAudience, SEARCH_ENTRIES_INPUT_TYPE, type ActionCallContext, type ActionDefinition, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionReachesAudience, PERSONAL_SPACE_PROJECT_ID, SEARCH_ENTRIES_INPUT_TYPE, type ActionCallContext, type ActionDefinition, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { surfaceCompositionActions, type SurfaceCandidate } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { ensureSystemAgentService, pluginControlActions } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, LOCAL_OWNER_PERMISSIONS, pluginControlActions } from "@molis-ai/molis-work-app-local-host";
 import { surfaceCandidates } from "@molis-ai/molis-work-service-surfaces";
 import { EXTERNAL_MCP_PERMISSION } from "@molis-ai/molis-work-service-connectors";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -30,8 +30,9 @@ const skill = (skill_id: string, rest: Partial<SkillCatalogEntry> = {}): SkillCa
   settings_revision: 0, availability: { available: true }, ...rest });
 
 test("a candidate is usable now, offered to an AI and open to the person; it says what choosing it means and carries no schema or body", () => {
+  assert.deepEqual(surfaceCompositionActions.candidates.action.audiences, ["user"], "62-3: surfaces.candidates remains user-audience only");
   const typed = { input_type: SEARCH_ENTRIES_INPUT_TYPE, effect: "read", kind: "query" } as const;
-  const rows = surfaceCandidates([
+  const catalogViews = [
     view("notes.add", { subject_kinds: ["note"], input_schema: { type: "object", required: ["text"], properties: { text: { type: "string" } } } }),
     view("notes.find", { effect: "read", kind: "query", input_schema: { type: "object", properties: {}, anyOf: [{ required: ["id"] }, { required: ["title"] }] } }, { operation: "query" }),
     view("notes.send", { effect: "external_send", external: true, execution: { cost: "metered" } }),
@@ -41,10 +42,15 @@ test("a candidate is usable now, offered to an AI and open to the person; it say
     view("notes.locked", {}, { availability: { available: false, code: "actions.forbidden", reason: "Not granted" } }),
     view("notes.search-entries", typed, { operation: "query" }),
     view("notes.typed-command", { input_type: "notes.draft" }),
-  ], [
+    view("shelf.items.admit", { input_type: "molis.shelf.admit.v1" }),
+    view("personal.quiet.list", { space: "personal", effect: "read", kind: "query" }, { operation: "query" }),
+    view("plugin_builder.drafts.create", { scope: "home" }, { provider: { provider_id: "system.plugin-studio", title: "Plugin Studio", kind: "system" } }),
+    view("functions.authoring.save", { scope: "home" }, { provider: { provider_id: "system.functions", title: "Judgment rules", kind: "system" } }),
+  ];
+  const rows = surfaceCandidates(catalogViews, [
     skill("minutes", { when_to_use: "After a meeting" }), skill("named-only", { state: "manual" }),
     skill("turned-off", { state: "off" }), skill("broken", { availability: { available: false, reason: "resource_invalid" } }), skill("background", { user_invocable: false }),
-  ], row => row.capability_id.startsWith("mcp."));
+  ], row => row.capability_id.startsWith("mcp."), { project_id: "proj-1" });
 
   const action = (ref: string, rest: object) => ({ kind: "action", title: `Title of ${ref}`, description: `What ${ref} does`, provider: "Notes", ref, provider_id: "notes", effect: "local_write", subject_kinds: [], needs_input: false, ...rest });
   const method = (skill_id: string, rest: object = {}) => ({ kind: "skill", title: `Name of ${skill_id}`, description: `How ${skill_id} helps`, provider: "Pack", skill: skill(skill_id).ref, applies_to: "assistant", ...rest });
@@ -53,9 +59,15 @@ test("a candidate is usable now, offered to an AI and open to the person; it say
     action("notes.find", { effect: "read", needs_input: true }),
     action("notes.send", { effect: "external_send", consequence: ["external", "cost", "irreversible"] }),
     action("mcp.docs.search", { kind: "mcp_tool", effect: "read" }),
-    action("notes.typed-command", {}),
     method("minutes", { when_to_use: "After a meeting" }), method("named-only"),
   ]);
+
+  // In the personal space itself, personal-space actions are kept, while protocol commands and system meta-authoring stay excluded.
+  const personalRefs = surfaceCandidates(catalogViews, [], () => false, { project_id: PERSONAL_SPACE_PROJECT_ID }).map(refOf);
+  assert.ok(personalRefs.includes("personal.quiet.list"));
+  assert.equal(personalRefs.includes("shelf.items.admit"), false);
+  assert.equal(personalRefs.includes("plugin_builder.drafts.create"), false);
+  assert.equal(personalRefs.includes("functions.authoring.save"), false);
 });
 
 test("the list follows the real directories: every usable row is there, and a plugin, a Skill and an MCP server come and go without being named", { timeout: 120_000 }, async t => {
@@ -65,12 +77,24 @@ test("the list follows the real directories: every usable row is there, and a pl
 
   // Reconciled with the person's own directory and catalog, so nothing is left out in silence.
   const directory = await h.client.discover(h.person), catalog = await h.invoke<{ skills: SkillCatalogEntry[] }>(skillCatalogActions.list, {});
+  const isMetaAuthoring = (row: ActionView) => row.provider.kind === "system" && (row.provider.provider_id === "system.plugin-studio" || row.capability_id.startsWith("functions.authoring."));
   const expected = [
-    ...directory.filter(row => row.availability.available && actionReachesAudience(row.action, "agent") && (row.operation === "command" || !row.action.input_type)).map(row => JSON.stringify([row.capability_id, row.provider.provider_id])),
+    ...directory.filter(row => row.availability.available && actionReachesAudience(row.action, "agent") && row.action.input_type === undefined && row.action.space !== "personal" && !isMetaAuthoring(row)).map(row => JSON.stringify([row.capability_id, row.provider.provider_id])),
     ...catalog.skills.filter(row => row.availability.available && row.state !== "off").map(row => JSON.stringify(row.ref)),
   ];
   assert.ok(expected.length > 50);
   assert.deepEqual((await list()).map(row => JSON.stringify(row.kind === "skill" ? row.skill : [row.ref, row.provider_id])).sort(), expected.sort());
+
+  // Even when the owner holds full local permissions, protocol commands (shelf.items.admit), personal-space actions, and system meta-authoring stay out of project candidates.
+  const fullOwner = { ...h.person, permissions: [...new Set([...h.person.permissions, ...LOCAL_OWNER_PERMISSIONS])] };
+  const ownerCandidates = await list(fullOwner);
+  assert.equal(ownerCandidates.some(row => row.kind !== "skill" && row.ref === "shelf.items.admit"), false);
+  assert.equal(ownerCandidates.some(row => row.kind !== "skill" && row.provider_id === "system.plugin-studio"), false);
+  assert.equal(ownerCandidates.some(row => row.kind !== "skill" && row.ref.startsWith("functions.authoring.")), false);
+  const fullDir = await h.client.discover(fullOwner);
+  const personalIds = new Set(fullDir.filter(row => row.action.space === "personal").map(row => row.capability_id));
+  assert.ok(personalIds.size > 0, "directory includes personal-space actions to verify filtering");
+  assert.equal(ownerCandidates.some(row => row.kind !== "skill" && personalIds.has(row.ref)), false, "project candidates exclude space='personal' actions");
 
   // One installed package brings an action and a Skill; nothing here or in the product names it.
   await h.install(methodBundle());

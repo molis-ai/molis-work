@@ -375,7 +375,7 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
   }
 
   activeWorkCount(): number {
-    let count = 0;
+    let count = this.sessions?.service.control.running ?? 0;
     for (const runtime of this.host.openRuntimes()) count += projectPluginsActiveWorkCount(runtime.store, runtime.project_id);
     return count;
   }

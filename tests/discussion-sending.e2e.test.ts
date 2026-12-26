@@ -121,6 +121,10 @@ test("IM-05 IM-07 a topic whose answer was lost is checked under its own receipt
   await page.click(`${rail} ${stepSend}`);
   await page.wait(`document.querySelector('${side} .mw-disc-msg-body')?.textContent === 'another start'`);
   assert.deepEqual(await page.evaluate(topicTitles), ["Same name", "Same name"]);
+  const names = await page.evaluate<string[]>(`[...document.querySelectorAll('[data-discussion-dock-topics] [data-discussion-topic]:not([data-discussion-topic=main]) .mw-disc-topic-name')].map(node => node.textContent)`);
+  assert.equal(names.length, 2);
+  assert.equal(new Set(names).size, 2, "the two topics are distinguishable before opening either");
+  assert.deepEqual(await page.evaluate("molisWorkDiscussion.topics().map(topic => topic.label)"), names);
   assert.ok(await page.evaluate(`document.activeElement.matches('${railInput}')`), "ready to go on writing in the topic");
 });
 

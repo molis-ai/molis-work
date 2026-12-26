@@ -313,7 +313,12 @@ export class SessionControl {
     }
   }
 
-  get anyLive(): boolean { return [...this.seats.values()].some(seat => seat.live); }
+  /** How many runs from here are under way, sessions being made included: closing ends them all. */
+  get running(): number {
+    let live = 0;
+    for (const seat of this.seats.values()) if (seat.live) live += 1;
+    return live + this.making.size;
+  }
 
   /** The tool's sessions were read again: a second writer it refused may be gone by now, so that is no longer known. */
   sourceRead(entryId: ExternalToolId, locationKey: string): void {

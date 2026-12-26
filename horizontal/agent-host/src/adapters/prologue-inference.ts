@@ -520,7 +520,8 @@ export function createPrologueInference(runtime: Runtime,
       try {
         // `json`: only the words are used, and some models of this wire take no other answer.
         const receipt = await runtime.speech.transcribe({ protocol: input.protocol, endpoint: input.endpoint, model: input.model, audio, responseFormat: "json",
-          ...(credentialRef ? { credentialRef } : { auth: "none" as const }), ...(input.language ? { language: input.language } : {}), timeoutMs: wait.timeoutMs, signal: wait.signal });
+          ...(credentialRef ? { credentialRef } : { auth: "none" as const }), ...(input.language ? { language: input.language } : {}), timeoutMs: wait.timeoutMs, signal: wait.signal,
+          ...(input.onUsage ? { onUsage: input.onUsage } : {}) });
         text = receipt.ref;
         return receipt.text;
       } finally {

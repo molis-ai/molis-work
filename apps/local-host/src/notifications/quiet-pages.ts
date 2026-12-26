@@ -9,13 +9,13 @@ const PROJECT_HOME_PAGE = "home";
 
 /**
  * The pages a quiet time can name, by the ids the workbench rail reports (PG-036). A page is available when the plugin
- * declares a rail or island entry and is a member of at least one partition in the current catalog. The project home is always included.
+ * declares a rail or island entry and is on in at least one partition in the current catalog. The project home is always included.
  */
 export function installedPagesPort(withCatalog: LocalWebCatalogRunner, homeDirectory: string): () => Promise<readonly string[]> {
   return () => withCatalog({ homeDirectory }, catalog => {
     const pages = new Set<string>([PROJECT_HOME_PAGE]);
     for (const project of catalog.listPartitions()) {
-      const members = new Set(catalog.projectPluginMembership(project.project_id).plugins);
+      const members = new Set(catalog.enabledPartitionPlugins(project.project_id));
       for (const entry of effectivePageDirectory(project.project_id, homeDirectory)) {
         if (members.has(entry.plugin_id) && entry.ui.views.some(view => view.slot === "navigator" || view.slot === "island")) pages.add(entry.plugin_id);
       }

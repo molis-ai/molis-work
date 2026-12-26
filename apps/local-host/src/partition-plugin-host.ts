@@ -1,7 +1,7 @@
 import type { PluginIntegrationDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { existsSync, mkdirSync } from "node:fs";
-import { ActionError, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type AgentContinuationStartAnswer, type AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { hostLog } from "@molis-ai/molis-work-host-base";
@@ -39,6 +39,7 @@ import type { LocalProjectDatabase } from "./project-database-schema.js";
 import { type ProjectPluginRefreshResult, withPartitionMembershipCatalog } from "./project-plugin-state.js";
 import type { ProjectPluginPorts } from "./project-plugins.js";
 import type { SurfaceInstallRegistry } from "./surface-installation.js";
+import { failedStart } from "./agent-continuation-starts.js";
 import { manifestWordResolver, pluginPackageText } from "./ui-text-provider.js";
 
 /**
@@ -254,6 +255,12 @@ export class PartitionPluginHost {
   /** Over once what a partition enables is up, when it is just being opened or changed; at once otherwise. */
   async settled(partitionId: string): Promise<void> { await this.state.rounds.get(partitionId); }
 
+  /** Whether anybody has a plugin of this partition up besides the open partition itself: a round of its AI, a call, what fell due. Closing it would cut that off. */
+  inUse(partitionId: string): boolean {
+    const own = this.state.open.get(partitionId)?.leases;
+    return this.assembly.held(partitionId).some(({ plugin_id, leases }) => leases > (own?.has(plugin_id) ? 1 : 0));
+  }
+
   /** Whether this partition is currently held open by the Host. */
   isPartitionOpen(partitionId: string): boolean { return this.state.open.has(partitionId); }
 
@@ -309,20 +316,13 @@ export class PartitionPluginHost {
       const refused = mayGoOnAlone({ rounds_alone, queued, stopped }, agent);
       if (refused) return refused;
       // What the plugin's Agent handed to a role is a conversation the platform carries on; the plugin is only woken for its grant.
-      const parts = agents?.dispatches({ project_id, ...owner });
-      if (await parts?.carries(session.session_id)) return await parts!.goOn(session);
+      const answered = await agents?.dispatches({ project_id, ...owner })?.goOn(session);
+      if (answered) return answered;
       const answer = await platform.continueRound(owner, { runtime_id: session.runtime_id, session_id: session.session_id, request_key: session.request_key, wait_id: session.wait_id });
       if (!isContinuationAnswer(answer)) throw new TypeError("The plugin's onContinue did not say what came of the start");
       return answer;
-    } catch (error) {
-      const failure = (error ?? {}) as { code?: unknown; kind?: unknown; name?: unknown }, aborted = failure.name === "AbortError";
-      const code = typeof failure.code === "string" ? failure.code : aborted ? "actions.cancelled" : "agent.continuation_failed";
-      const kind = aborted ? "cancelled" : failure.kind ?? platformErrorKind(code), reason = { code };
-      // Only what the plugin itself lacks is later: "unavailable" is also said of a model or a key, which asking again brings nobody to.
-      if (kind === "forbidden" || kind === "cancelled" || code === "actions.plugin_unavailable" || code === "actions.host_closed") return { later: reason };
-      hostLog.warn("agent-host", "continuation_start_failed", error, { plugin_id: owner.plugin_id, partition_id: project_id, session_id: session.session_id });
-      return { refused: reason };
-    } finally { lease?.release(); }
+    } catch (error) { return failedStart(error, { owner, project_id, session_id: session.session_id }); }
+    finally { lease?.release(); }
   }
 
   /** Stops a plugin's unified `assembly` instances, in one partition or across all partitions (optionally skipping `except`) (`C-09`). */

@@ -274,7 +274,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
 
   recordReconciliation(reviewId: string, value: NonNullable<AgentReviewReceipt["reconciliation"]>): void {
     const row = this.#rows.get(reviewId);
-    if (!row || row.receipt.effect_uncertain || !row.receipt.effect_error) return;
+    if (!row || row.receipt.effect_uncertain || !row.receipt.effect_error && !row.receipt.effect_settled) return;
     row.receipt.reconciliation = structuredClone(value);
   }
 
@@ -513,7 +513,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   /** Only an owner observing the original pending/dispatch may confirm that a saved decision is closed. */
   confirmDecisionClosed(reviewId: string): void {
     const row = this.#rows.get(reviewId);
-    if (row) { delete row.receipt.delivery_error; delete row.receipt.effect_uncertain; }
+    if (row) { delete row.receipt.delivery_error; delete row.receipt.effect_uncertain; delete row.receipt.holds_session; }
   }
 
   /** One stale pending must not withdraw unrelated operations in the same run. */
@@ -716,6 +716,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     }
     delete row.receipt.delivery_error;
     delete row.receipt.effect_uncertain;
+    delete row.receipt.holds_session;
     delete row.receipt.acknowledged;
     row.receipt = {
       ...row.receipt,
@@ -727,13 +728,14 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     return structuredClone(row.receipt);
   }
 
-  uncertain(reviewId: string, reason: QueueNotice, options?: { restored?: boolean }): void {
+  uncertain(reviewId: string, reason: QueueNotice, options?: { restored?: boolean; /** `AgentReviewReceipt.holds_session`. */ holds?: string }): void {
     const row = this.#rows.get(reviewId);
     if (!row || row.receipt.effect_settled || row.receipt.effect_error !== null) return;
     // Compared in the shape it is kept in: a repeat (every refresh asks again) changes nothing and tells no one.
     const notice = reviewNotice(reason);
-    if (isDeepStrictEqual(row.receipt.effect_uncertain, notice)) return;
+    if (isDeepStrictEqual(row.receipt.effect_uncertain, notice) && row.receipt.holds_session === options?.holds) return;
     row.receipt.effect_uncertain = notice;
+    if (options?.holds) row.receipt.holds_session = options.holds;
     if (!options?.restored) this.#notifySettlement(row);
   }
 

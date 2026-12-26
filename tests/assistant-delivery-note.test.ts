@@ -192,6 +192,9 @@ test("RCPT-373: the delivery note leads the outcome slot with two steps; a faile
   assert.deepEqual(assistantOutcomeSteps(unopenable, say).map(step => step.id), ["delivery:w1"]);
   const failed = view("failed", undefined, { objects });
   assert.deepEqual(assistantOutcomeSteps(failed, say), [{ id: "retry", label: "用同样的话再试一次", source: "整理周报" }], "failed: the retry alone");
+  assert.deepEqual(assistantOutcomeSteps({ ...failed, rounds: failed.rounds.map(one => ({ ...one, stuck: true as const })) }, say), [], "it got nowhere and was told to say more or try another way: not the same words again");
+  const turnedOut = (settled: "completed" | "failed") => assistantOutcomeSteps({ ...failed, rounds: failed.rounds.map(one => ({ ...one, activity: [{ call_id: "k", verb: "change", target: "寄信", state: "unknown", settled }] })) } as AssistantWorkView, say).map(step => step.id);
+  assert.deepEqual([turnedOut("completed"), turnedOut("failed")], [[], ["retry"]], "what turned out to be done is not offered a second time");
   assert.deepEqual(deliverySteps(failed, say), []);
   assert.ok(html(failed), "…and the note is still drawn");
   assert.deepEqual(assistantOutcomeSteps(view("running"), say), []); assert.deepEqual(deliverySteps(view("running"), say), []);

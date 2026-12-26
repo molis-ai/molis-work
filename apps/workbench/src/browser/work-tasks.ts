@@ -60,7 +60,12 @@ function installDecisionAnswers(host: WorkBarHost, request: TaskPanelLine["reque
       const words = field(), note = words?.value.trim() ?? "";
       if (!note) { words?.setAttribute("aria-invalid", "true"); words?.focus(); return; }
       send("revise", note);
-    } else if (target.closest("[data-decision-go]")) ports.go(task);
+    } else if (target.closest("[data-decision-go]")) {
+      // What the Assistant asks on a card of its own is answered in that conversation, often the very one in front: it comes up there, with its card in sight.
+      if (task.open?.surface !== "assistant" || !task.open.id) { ports.go(task); return; }
+      document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id: task.open.id } }));
+      document.querySelector(`[data-assistant-island] [data-review="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" });
+    }
   };
   return { answer, settled(task: string, id: string) { if (revising === `${task}\n${id}`) revising = ""; dropNotesOf(task, id); }, revising: (task: BackgroundTaskRow, id: string) => revising === asked(task, id), busy: (task: BackgroundTaskRow, id: string) => deciding.has(asked(task, id)) || accepted.has(asked(task, id)) };
 }

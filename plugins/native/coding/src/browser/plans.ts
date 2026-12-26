@@ -1,5 +1,5 @@
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readStoredJson, writeStoredJson, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { isValidFibonacciStoryPoints, submittedPlan, type CodingPlanContent } from "../active-steps.js";
@@ -369,7 +369,7 @@ function drawRevisions(state: Plans) {
 /** Draws the panel, unless nothing it shows changed. */
 function render(state: Plans) {
   const { ports, region, runs } = state, { api, current } = ports, plan = state.plan;
-  const active = runs.some(run => !isTerminalAgentPhase(run.phase));
+  const active = runs.some(run => !isTerminalOrReconcilingAgentPhase(run.phase));
   const planners = runs.filter(run => run.has_plan_proposal || submittedPlan(run));
   const key = JSON.stringify([state.owner, plan, planners.map(run => run.ref.run_id), runs.map(run => [run.ref.run_id, run.phase]), state.busy]);
   if (key === state.renderKey) return;

@@ -34,7 +34,7 @@ function directory(rows: Array<{ plugin: string; views: ActionView[]; prefix?: s
       const row = matching[0]!;
       const role = roleOfCapability(row.prefix ?? row.plugin, definition.capability_id);
       reached.set(row.plugin, [...reached.get(row.plugin) ?? [], role]);
-      if (role === "state") return { modes: EXECUTOR_MODES, default_mode: "execute", images: false } as Output;
+      if (role === "state") return { modes: EXECUTOR_MODES, default_mode: "execute" } as Output;
       if (role === "session.open") return { session_id: "session-1" } as Output;
       if (role === "session.read") return { session_id: "session-1", title: "会话", mode: null, runs: [], runtime_session_id: null, recovery: null, for_caller: null } as Output;
       if (role === "run.start") { tasks.push(structuredClone(input as WorkExecutorRunStart)); return { run_id: "run-1" } as Output; }

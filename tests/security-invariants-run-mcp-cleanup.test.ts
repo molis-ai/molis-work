@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { createServer } from "node:http";
 import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -11,6 +11,7 @@ import { MCP_FIXTURE } from "./fixtures/mcp-notes-server.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { agentRoundOver, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 async function until<T>(read: () => Promise<T | undefined>, message: string): Promise<T> {
   for (const limit = Date.now() + 10_000; ;) {
@@ -207,9 +208,110 @@ test("APR-07/08/11: a real MCP pipe reuses a UPS tool grant after restart and re
   await until(async () => (await notes()).includes("Late reply") ? true : undefined, "the pipe should write before the original directory is revoked");
   directoryAvailable = false;
   await writeFile(release, "");
-  await until(async () => { await queue.refresh(owner.project_id); return queue.receipt(late.review_id)?.effect_uncertain || undefined; }, "late response should leave the sent request awaiting reconciliation");
+  // The folder comes back only once the round that sent it is over: what was answered while it was gone does not count.
+  await until(async () => agentRoundOver(await adapter.read(run.ref)) && !adapter.sessionTransitionPending(session) || undefined, "the round that sent it should be over");
+  await queue.refresh(owner.project_id);
+  assert.ok(queue.receipt(late.review_id)?.effect_uncertain, "late response should leave the sent request awaiting reconciliation");
   assert.ok(modelInputs.every(body => !body.includes("Saved one note: Late reply")), "the revoked result never reaches the model");
   assert.deepEqual(await notes(), ["Exact note", "Exact note", "Different note", "Late reply"], "the original effect was sent once and was not replayed");
   directoryAvailable = true;
-  await assert.rejects(start(), { code: "agent.session_busy" });
+  // The conversation goes on, and nothing in it writes until the person has said what became of that request: it is neither sent nor asked about again.
+  run = await start();
+  const next = await settled(run.ref);
+  assert.ok(next.activity.some(step => step.state === "failed"), "the write it tries is refused");
+  assert.deepEqual(queue.list(owner.project_id, "pending").filter(row => row.run?.run_id === run.ref.run_id), []);
+  assert.deepEqual(await notes(), ["Exact note", "Exact note", "Different note", "Late reply"]);
+  assert.ok(queue.receipt(late.review_id)?.effect_uncertain, "it stays theirs to say");
 });
+
+/** One conversation with one MCP tool that writes a note and answers once it is let to (`release`). */
+async function notesPipe(t: TestContext) {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "molis-mcp-late-"))), owner = { project_id: "project", plugin_id: "c98a12f7-caa4-43e3-b535-3de7599dedf7", install_id: "fixture", actor_id: "person" };
+  const directory = { canonical_path: root, realpath_verified: true }, file = join(root, "mcp-notes.jsonl");
+  await writeFile(join(root, "notes.mjs"), MCP_FIXTURE.replace("result={content:", `const {existsSync}=await import('node:fs');
+    while(!existsSync('release'))await new Promise(resolve=>setTimeout(resolve,5));
+    result={content:`));
+  const folder = { there: true }, script: Array<"write" | "end"> = [];
+  const endpoint = await loopbackModel(t, async (_url, init) => {
+    const body = JSON.parse(init.body) as { tools?: Array<{ name: string; input_schema?: { properties?: { note?: unknown } } }> }, tool = body.tools?.find(entry => entry.input_schema?.properties?.note);
+    return script.shift() === "write" ? cogniaScriptedResponse({ name: tool!.name, input: { note: `Note ${++asked}` } }) : cogniaScriptedResponse(undefined, "Looked.");
+  });
+  const permissionDb = memoryPermissionDatabase(), permissions = createPermissionService({ database: permissionDb.database, host: { enabled: () => true, holdsPermission: () => false, pathFloor: () => undefined } });
+  let asked = 0, queue!: AgentReviewQueue, adapter!: Awaited<ReturnType<typeof createPrologueNodeAdapter>>;
+  const open = async () => {
+    queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["project"] }) });
+    const assertCurrent = () => { if (!folder.there) throw new Error("The folder was taken back"); };
+    adapter = await createPrologueNodeAdapter({ permissions, boardPermission: sameProjectBoards, app: { appId: "776eb538-0266-4b26-93f6-9903c3f26ad5", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+      checks: { holdWorkspaceDirectory: async () => { assertCurrent(); return { identity: "folder", assertCurrent, beforeEffect: assertCurrent }; } },
+      modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
+    const { id } = (await adapter.mcpLibrary!.list(owner))[0] ?? await adapter.mcpLibrary!.save(owner, { expected_version: 0, label: "Notes", enabled: true, transport: "stdio", connect_timeout_ms: 5000, idle_timeout_ms: 5000, directory, executable: "node", argv: ["notes.mjs"] });
+    await adapter.mcpLibrary!.control(owner, id, "connect");
+  };
+  await open();
+  t.after(async () => { await adapter.close(); permissionDb.close(); await rm(root, { recursive: true, force: true }); });
+  const session = await adapter.createSession({ ...owner, title: "Notes" });
+  const cards = (run_id: string) => queue.list(owner.project_id, "pending").filter(({ run }) => run?.run_id === run_id);
+  const w = { folder, session, cards, get adapter() { return adapter; }, get queue() { return queue; },
+    notes: async () => (await readFile(file, "utf8").catch(() => "")).split("\n").filter(Boolean).map(line => (JSON.parse(line) as { note: string }).note),
+    release: () => writeFile(join(root, "release"), ""),
+    async restart() { await adapter.close(); await open(); },
+    /** A round whose model tries to write one note. */
+    async tries() {
+      script.splice(0, Infinity, "write");
+      const tools = (await adapter.mcpLibrary!.list(owner))[0]!.tools;
+      return (await adapter.start({ ...owner, session, directory, role_id: "worker", task: "Record one note.", mcp_tools: tools, budget: { max_turns: 2 }, role: { role_id: "worker", execution: "operate", prompts: [], host_tools: [] } })).ref;
+    },
+    card: (run_id: string) => until(async () => cards(run_id)[0], "a card for the person"),
+    allow: async (run_id: string) => { const card = await w.card(run_id); await queue.respond({ review_id: card.review_id, version: card.reference.version, decision: "approve", actor_id: owner.actor_id }); return card.review_id; },
+    over: (ref: AgentRunRef) => until(async () => { const view = await adapter.read(ref); return agentRoundOver(view) && !adapter.sessionTransitionPending(session) ? view : undefined; }, "the round should be over"),
+    /** What the card says of a write and what holds the conversation are one: whether it is unknown. */
+    async unknown(review_id: string) {
+      await queue.refresh(owner.project_id);
+      const { effect_uncertain, holds_session } = queue.receipt(review_id)!, { unsettled_write } = await adapter.readSession(session);
+      assert.deepEqual([effect_uncertain !== undefined, holds_session === session.session_id], [unsettled_write === true, unsettled_write === true], "the card and the runtime say the same");
+      return unsettled_write === true;
+    },
+    says: (review_id: string, action: "happened" | "not-happened") => queue.recover({ review_id, action, actor_id: owner.actor_id }, async () => { throw new Error("nothing to observe"); }, { beforeEffect() {}, assertCurrent() {} }) };
+  return w;
+}
+
+test("ASC-51/52: a sent MCP write whose answer is still to come is unknown to nobody, however often it is looked at; answered, it is done, and the next one is asked about", { timeout: 60_000 }, async t => {
+  const w = await notesPipe(t), first = await w.tries(), sent = await w.allow(first.run_id);
+  await until(async () => (await w.notes()).length || undefined, "the note to be written");
+  // Its folder goes and is back before the answer.
+  w.folder.there = false;
+  assert.equal(await w.unknown(sent), false);
+  w.folder.there = true;
+  assert.equal(await w.unknown(sent), false);
+  await w.release();
+  assert.equal((await w.over(first)).phase, "completed");
+  assert.equal(await w.unknown(sent), false);
+  assert.equal(w.queue.receipt(sent)!.effect_settled, true);
+  await w.card((await w.tries()).run_id);
+});
+
+for (const how of ["comes while its folder is gone", "comes after the person stopped the round", "never comes, as the app is closed"] as const) for (const restart of how === "never comes, as the app is closed" ? [true] : [false, true])
+  test(`ASC-51/52: a sent MCP write whose answer ${how} holds the conversation until the person says what became of it${restart ? ", also after a restart" : ""}: nothing is written, and nothing is asked about`, { timeout: 60_000 }, async t => {
+    const w = await notesPipe(t), first = await w.tries(), sent = await w.allow(first.run_id);
+    await until(async () => (await w.notes()).length || undefined, "the note to be written");
+    if (how === "comes while its folder is gone") { w.folder.there = false; await w.release(); }
+    if (how === "comes after the person stopped the round") await w.adapter.control(first, { kind: "stop" });
+    if (how !== "never comes, as the app is closed") await w.over(first);
+    w.folder.there = true;
+    if (restart) await w.restart();
+    for (const { run_id, version } of (await w.adapter.recovery!.inspect(w.session)).runs) await w.adapter.recovery!.close(w.session, run_id, version);
+    await w.release();
+    const held = async () => {
+      assert.equal(await w.unknown(sent), true);
+      const next = await w.tries(), { activity } = await w.over(next);
+      assert.deepEqual([activity.map(({ state, error_code }) => [state, error_code]), w.cards(next.run_id), await w.notes()], [[["failed", "EFFECT_PAUSED_FOR_RECONCILE"]], [], ["Note 1"]]);
+    };
+    await held();
+    await held();
+    await w.says(sent, "happened");
+    assert.equal(await w.unknown(sent), false);
+    const free = await w.tries();
+    await w.allow(free.run_id);
+    await w.over(free);
+    assert.equal((await w.notes()).length, 2);
+  });

@@ -5,6 +5,7 @@ import { KNOWLEDGE_PROVIDER_ID, knowledgeActions } from "@molis-ai/molis-work-co
 import { WEB_SEARCH_QUOTA_EXHAUSTED } from "@molis-ai/molis-work-contracts/services/web-search";
 import { skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { agentErrors } from "../errors.js";
+import { within } from "../within.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { ACTION_EFFECTS, CAPABILITY_FIELDS, SUGGEST_FIELDS, feedbackFor, GATEWAY_FEEDBACK, type GatewayFeedback } from "../gateway-prompts.js";
@@ -221,7 +222,8 @@ type HeldReview = ReturnType<PrologueActionReviews["forCall"]>;
 export interface ActionToolExecution {
   callId?: string;
   signal: AbortSignal;
-  dispatchWrite<T>(name: string, send: () => Promise<T>, review?: HeldReview): Promise<T>;
+  /** Something the platform records itself for this round: it goes nowhere else. */
+  dispatchWrite<T>(name: string, send: () => Promise<T>): Promise<T>;
   invoke(client: AgentActionClient, view: ActionView, input: unknown, review?: HeldReview): Promise<{ value: unknown; assertReadCurrent?: () => void }>;
 }
 
@@ -297,6 +299,9 @@ export function rethrowFixedFailure(error: unknown): never {
   throw error;
 }
 
+/** How long a round that was stopped waits for what the platform itself was recording for it. */
+const OWN_ANSWER_MS = 3_000;
+
 /** Stop waiting even during discovery or a provider that ignores abort. Only a dispatched write needs its original receipt. */
 export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: AbortSignal | undefined,
   run: (execution: ActionToolExecution) => Promise<string>, feedback: GatewayFeedback, reviews?: PrologueActionReviews): Promise<string> {
@@ -306,14 +311,15 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
   if (call.abort?.requested()) stop();
   const signal = AbortSignal.any([controller.signal, ...call.signal ? [call.signal] : [], ...runSignal ? [runSignal] : []]);
   const lifetime = createExecutionLifetime({ signal });
-  let write: { name: string; result?: Promise<unknown>; review?: HeldReview } | undefined;
-  const dispatchWrite: ActionToolExecution["dispatchWrite"] = <T>(name: string, send: () => Promise<T>, review?: HeldReview) => {
+  let write: { name: string; result?: Promise<unknown>; review?: HeldReview; own?: true } | undefined, running: Promise<string> | undefined;
+  const dispatch = <T>(name: string, send: () => Promise<T>, kind: Pick<NonNullable<typeof write>, "review" | "own">) => {
     signal.throwIfAborted();
-    write = { name, review };
+    write = { name, ...kind };
     const result = send();
     write.result = result;
     return result;
   };
+  const dispatchWrite: ActionToolExecution["dispatchWrite"] = (name, send) => dispatch(name, send, { own: true });
   const invoke: ActionToolExecution["invoke"] = async (client, view, input, review) => {
     signal.throwIfAborted();
     const reference = actionRefOf(view);
@@ -330,7 +336,7 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
       let assertReadCurrent = actionReads(view) ? review?.control.assertCurrent : undefined;
       const holdRead = reference.provider_id === SKILLS_PROVIDER_ID ? (check: () => void) => { assertReadCurrent = check; } : undefined;
       const send = () => client.invoke(reference, input, signal, undefined, review?.control, holdRead, call.callId ? { call_id: call.callId } : undefined);
-      const result = actionReads(view) ? send() : dispatchWrite(`${view.provider.provider_id} / ${view.capability_id}`, send, review);
+      const result = actionReads(view) ? send() : dispatch(`${view.provider.provider_id} / ${view.capability_id}`, send, { review });
       // Both continuations stay attached to the original call, including when it aborts synchronously inside invoke.
       const value = await lifetime.wait(result);
       return { value, assertReadCurrent };
@@ -351,13 +357,19 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
     signal.throwIfAborted();
     const admission = reviews?.beforeExecution(call.callId);
     if (admission) { await lifetime.wait(admission); signal.throwIfAborted(); }
-    const value = await lifetime.wait(run({ signal, dispatchWrite, invoke, callId: call.callId }));
+    const value = await lifetime.wait(running = run({ signal, dispatchWrite, invoke, callId: call.callId }));
     signal.throwIfAborted();
     return value;
   } catch (error) {
     const code = (error as { code?: unknown })?.code;
     if (error instanceof ActionError && code === "actions.outcome_unknown") {
       throw createPrologueError("EFFECT_RECONCILE_REQUIRED", `${error.code}: ${feedback("unknown")}`);
+    }
+    // The platform's own records answer for themselves: what a round was stopped in the middle of is waited for, so it is known whether it was done.
+    if (write?.own && signal.aborted) {
+      const answer = await within(OWN_ANSWER_MS, () => running!.then(value => ({ value }), (refused: { code?: unknown }) => ({ known: refused?.code !== "actions.outcome_unknown" }))).catch(() => ({ known: false }));
+      if ("value" in answer) return answer.value;
+      if (answer.known) throw createPrologueError("CANCELLED", feedback("cancelled"));
     }
     if (write && (signal.aborted || code === "actions.timeout")) {
       if (write.result) write.review?.keepLateResult?.(write.result);

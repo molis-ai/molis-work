@@ -159,6 +159,8 @@ export interface AgentRecalledMemory {
   /** Only explicitly selected resident references; initial Molis policy keeps this empty. */
   pinned: AgentPinnedMemory[];
   consumer: string;
+  /** The plugin whose piece of work this Run of the Assistant's does: its answer goes there, so it is given only what both of them may have. */
+  for_plugin?: string;
   current_scene: string;
   scopes: Array<{ scope: "user" | "project" | "character"; owner: string }>;
   task: boolean;
@@ -302,6 +304,8 @@ export interface AgentMemoryCaller {
   project_id: string | null;
   consumer: string;
   plugin_id?: string | null;
+  /** `AgentRecalledMemory.for_plugin`. */
+  for_plugin?: string;
   person?: boolean;
   session_id?: string;
   current_scene?: string;

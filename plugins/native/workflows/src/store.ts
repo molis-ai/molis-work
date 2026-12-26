@@ -197,9 +197,9 @@ export class WorkflowsStore {
     return this.rows<{ run_id: string }>(`SELECT run_id FROM workflow_runs WHERE state IN (${OPEN_RUN_STATES.map(() => "?").join(", ")}) AND run_id NOT IN (SELECT run_id FROM workflow_imported_runs)${workflowId ? " AND workflow_id = ?" : ""} ORDER BY created_at`,
       [...OPEN_RUN_STATES, ...(workflowId ? [workflowId] : [])]).map(row => this.run(row.run_id));
   }
-  /** The run a given time started, when it did: the same time handed over twice starts one. */
-  startedAt(workflowId: string, at: string): WorkflowRun | undefined {
-    const row = this.db.get("SELECT run_id FROM workflow_runs WHERE workflow_id = ? AND by_json ->> 'at' = ? AND run_id NOT IN (SELECT run_id FROM workflow_imported_runs)", [workflowId, at]) as { run_id: string } | null | undefined;
+  /** The run that what the platform handed over started, when it did: the same time, or the same change, handed over twice starts one. */
+  startedFor(workflowId: string, { kind, at }: Pick<StartedBy, "kind" | "at">): WorkflowRun | undefined {
+    const row = this.db.get("SELECT run_id FROM workflow_runs WHERE workflow_id = ? AND by_json ->> 'kind' = ? AND by_json ->> 'at' = ? AND run_id NOT IN (SELECT run_id FROM workflow_imported_runs)", [workflowId, kind, at]) as { run_id: string } | null | undefined;
     return row ? this.run(row.run_id) : undefined;
   }
   /** When another computer last ran it by itself, as far as was synced here. */

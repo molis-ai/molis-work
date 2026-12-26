@@ -20,7 +20,7 @@ import { stateFromStatus, type CodingSessionState, sessionState } from "./projec
 import { inspectCodingEnvironment } from "./git-actions.js";
 import { ActionError, defineErrorCodes, searchRevisionOf, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRouteBinding, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentHostCapabilities as agent, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities as agent, agentRoundOver, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentConversationActions } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import { agentInputActions } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { joinMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -504,7 +504,7 @@ const ROUTES: RouteMaker[] = [
       }
       if (control.kind === "withdraw") return { accepted: true, withdrawn: await context.services!.actions!.invoke(agentInputActions.withdraw, { ...session, run_id: run.run_id, input_id: control.input_id }, codingActionControl(beforeWrite)) };
       const view = await codingActions(context, beforeWrite).invoke(agent.readRun, [session, run]);
-      if (isTerminalAgentPhase(view.phase)) throw codingSessionErrors.round_ended("Round has already ended", { key: "coding.server.round-ended" });
+      if (agentRoundOver(view)) throw codingSessionErrors.round_ended("Round has already ended", { key: "coding.server.round-ended" });
       const question = control.kind === "answer" ? view.awaiting_input.find(item => item.pending_id === control.pending_id) : undefined;
       await codingActions(context, beforeWrite).invoke(agent.controlRun, [session, run, control]).catch((error: { code?: string; details?: unknown; problems?: unknown }) => {
         // A refused answer carries the questions it answered inside `details` so they survive ExtensionHost IPC and each field's line names the limit it crossed.
@@ -559,7 +559,7 @@ export async function changeCodingSessionLifecycle(a: CodingActivation, executio
   let executionArchived: boolean | undefined;
   if (session) {
     const view = await api.invoke(agent.readSession, [session]);
-    if (view.checkpoint_busy || view.recovery || view.latest_run && !isTerminalAgentPhase(view.latest_run.phase)) {
+    if (view.checkpoint_busy || view.recovery || view.unsettled_write || view.latest_run && !isTerminalAgentPhase(view.latest_run.phase)) {
       throw codingSessionErrors.lifecycle_conflict("Session has active or unsettled work", { key: "coding.server.stop-before-archive" });
     }
     if (archived && view.runs?.length) {

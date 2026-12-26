@@ -2,7 +2,7 @@ import { ActionError, bindActionHandler, requireSynchronous, type ActionAvailabi
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { fencedMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { AGENT_ROUNDS_ALONE, queuedByPerson, type AgentContinuationStartAnswer, type AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { isTerminalAgentPhase, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentTurnChanges } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentRoundOver, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentTurnChanges } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { executorHandedActions, type ExecutorHandedRunInput, type ExecutorHandedWork, type ExecutorTaker } from "@molis-ai/molis-work-contracts/services/executor-handed";
 import { homeBinding, hostLog } from "@molis-ai/molis-work-host-base";
 import { takenFor } from "@molis-ai/molis-work-service-agent-host";
@@ -175,13 +175,13 @@ export class ExecutorHandedWorks {
   async #end(request: Request, { session_id }: Handed, { executor, conversation }: Found, rounds: readonly AgentRunView[]): Promise<void> {
     this.#stopped(request);
     if (conversation) return conversation.end(rounds.map(round => round.ref));
-    for (const round of rounds) if (!isTerminalAgentPhase(round.phase)) await executor.control(session_id, round.ref.run_id, { kind: "stop" });
+    for (const round of rounds) if (!agentRoundOver(round)) await executor.control(session_id, round.ref.run_id, { kind: "stop" });
   }
 
   async read(requestId: string, project: LocalHostProjectReference, caller: ActionExecutionContext): Promise<ExecutorHandedWork> {
     const { handed, found } = await this.#asked(requestId, project, caller), latest = found?.rounds.at(-1);
     if (!found || !latest) return NOTHING;
-    const { executor, rounds, own, next, conversation } = found, over = isTerminalAgentPhase(latest.phase), stopped = own && handed!.stopped !== null;
+    const { executor, rounds, own, next, conversation } = found, over = agentRoundOver(latest), stopped = own && handed!.stopped !== null;
     // A round that stopped on a question outlives a restart: it takes its answer still, though nothing else is begun there before that. All else in a conversation to be checked is not done.
     const recovery = found.recovery !== null && latest.phase !== "awaiting-input";
     return { state: stopped && (over || found.recovery) ? "failed" : recovery || !over ? HOSTED_STATE[stateOf(latest.phase, recovery)] : next ?? HOSTED_STATE[stateOf(latest.phase, false)],
@@ -239,7 +239,7 @@ export class ExecutorHandedWorks {
     const { runs, recovery } = await executor.read(handed.session_id, READ_ROUNDS).catch(deleted), from = runs.findIndex(run => run.ref.run_id === handed.run_id), last = runs.at(-1);
     const conversation = last && await this.ports.conversation(project, handed.executor, last.ref.session_id, handed.run_id!), own = conversation ? conversation.started === handed.run_id : from === runs.length - 1;
     // It can be further back than is read, with nothing but what came of it since.
-    const rounds = from >= 0 ? runs.slice(from) : own ? runs : [], latest = rounds.at(-1), over = !latest || isTerminalAgentPhase(latest.phase);
+    const rounds = from >= 0 ? runs.slice(from) : own ? runs : [], latest = rounds.at(-1), over = !latest || agentRoundOver(latest);
     // Another than was read is the latest now: it began since.
     const next = !latest || !over || own && handed.stopped ? null : own && conversation && conversation.latest !== latest.ref.run_id ? "running" : conversation?.next ?? null;
     return { executor, rounds, recovery, conversation, own, next, going: !over || next !== null };
@@ -260,7 +260,7 @@ export class ExecutorHandedWorks {
 }
 
 /** Nothing that came of it is going any more: what the person went on with in that conversation is theirs. */
-const settled = ({ own, going, rounds, conversation }: Found): boolean => own ? !going : (!rounds[0] || isTerminalAgentPhase(rounds[0].phase)) && !conversation?.busy;
+const settled = ({ own, going, rounds, conversation }: Found): boolean => own ? !going : (!rounds[0] || agentRoundOver(rounds[0])) && !conversation?.busy;
 /** The rounds that came of it, without those of the person's after them. */
 async function itsRounds({ own, rounds, conversation }: Found): Promise<readonly AgentRunView[]> {
   if (own) return rounds;
@@ -317,13 +317,14 @@ async function handedIn(home: string, runtime: Pick<AgentRuntimeAdapter, "collab
   return { works, project: await works.ports.project(project_id), request: { ...request } };
 }
 
-/** Has a plugin's conversation go on by itself, as far as what was handed over there may still go on. A round the person queued there is theirs. */
+/** Has a plugin's conversation go on by itself, as far as what the round that waited was for may still go on, whatever was said there since. A round the person queued there is theirs. */
 export async function goOnHanded(home: string, runtime: Pick<AgentRuntimeAdapter, "collaboration">, { project_id, owner, session_id, wait_id }: AgentContinuationStartRequest,
   start: () => Promise<AgentContinuationStartAnswer>): Promise<AgentContinuationStartAnswer> {
   let going: Going | undefined;
   try {
     const [view] = await runtime.collaboration?.read(project_id, session_id, wait_id) ?? [];
-    going = view?.wait && queuedByPerson(view.wait) ? undefined : await handedIn(home, runtime, project_id, owner.plugin_id, { session_id });
+    // By the round that waited, not by the last one there: the person may have something of their own going on beside it.
+    going = view?.wait && queuedByPerson(view.wait) ? undefined : await handedIn(home, runtime, project_id, owner.plugin_id, { session_id, ...(view?.wait?.run_id ? { run_id: view.wait.run_id } : {}) });
   } catch { return { later: { code: "agent.continuation_no_starter", again: true } }; }
   return going ? await going.works.goOn(going.project, going.request, start) ?? { refused: { code: "agent.continuation_stopped" } } : start();
 }

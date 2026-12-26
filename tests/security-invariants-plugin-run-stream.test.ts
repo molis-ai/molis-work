@@ -8,6 +8,7 @@ import test from "node:test";
 import { PrologueAgentAdapter, runViewVersion, type PrologueEvent, roundHandle, waitForRunChange } from "@molis-ai/molis-work-service-agent-host/testing";
 import { agentRunPatch, applyAgentRunFrame, type AgentRunStreamFrame, type AgentRunView, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
+import { createRoundState } from "../horizontal/agent-host/dist/adapters/prologue-node-kit.js";
 import { followPluginRun } from "../apps/local-host/dist/plugin-page-http.js";
 
 const owner = { project_id: "project-one", plugin_id: "plugin-one", install_id: "install-one", actor_id: "person-one" };
@@ -89,7 +90,7 @@ test("streaming text-delta does not resend unchanged fact collections or empty l
     runtime: {
       sessions: { create: async () => ({ ref: { id: session.session_id } }) },
       shutdown: async () => {},
-      startAgentRun: async input => roundHandle({ effects: {} } as never, input, {
+      startAgentRun: async input => roundHandle({ effects: {}, state: createRoundState() } as never, input, {
         started,
         session: { ref: { id: session.session_id } },
         actionReviews: { observeReconciliation: () => () => {} },
@@ -240,7 +241,7 @@ test("CUI-02: only SDK publication advances a page past a control or tool bounda
   const adapter = new PrologueAgentAdapter({
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://fixture.invalid", model: "offline", credential_ref: "fixture" }),
     runtime: { sessions: { create: async () => ({ ref: { id: session.session_id } }) }, shutdown: async () => {},
-      startAgentRun: async input => roundHandle({ effects: {} } as never, input, { started, session: { ref: { id: session.session_id } },
+      startAgentRun: async input => roundHandle({ effects: {}, state: createRoundState() } as never, input, { started, session: { ref: { id: session.session_id } },
         actionReviews: { observeReconciliation: () => () => {} }, hostStop: () => undefined } as never) },
   });
   const grant = page(), { output, frames } = response();

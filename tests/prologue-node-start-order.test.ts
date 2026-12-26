@@ -40,7 +40,7 @@ test("child setup publishes each role once and restores its instructions after t
   t.after(async () => { await runtime.shutdown(); await rm(storageRoot, { recursive: true, force: true }); });
   const role = { role_id: "reader", name: "Reader", execution: "read-only" as const, host_tools: ["read-file"], prompts: [] };
   const resolve = t.mock.fn(runtime.characters.resolve);
-  const deps = { runtime: { characters: { ...runtime.characters, resolve }, resources: runtime.resources }, options: {} };
+  const deps = { runtime: { characters: { ...runtime.characters, resolve }, resources: runtime.resources }, options: {}, state: { childRoles: new Map() } };
   const setup = () => childSetup(deps as never, { root_path: storageRoot, character: { tools: ["read-file"] }, provenance: { frozen: { execution: "read-only" } }, subagents: [role, role] } as never, []);
   const { childRoles } = await setup();
   assert.equal(childRoles.size, 1);
@@ -97,8 +97,8 @@ test("RT-1/2 C-09 the Node adapter releases each round once, including a termina
   for (const [type, end, letterEnd] of [
     ["completed", "completed", "completed"], ["failed", "failed", "failed"], ["cancelled", "stopped", "delivered"],
     ["tripped", "stopped", "stopped"],
-  ] as const) for (const registration of ["registered", "begin-fails", "no-inbox", "withdrawn"]) {
-    const projectDirectory = registration === "no-inbox" ? undefined : "/tmp/fixture";
+  ] as const) for (const registration of ["registered", "begin-fails", "no-folder", "withdrawn"]) {
+    const projectDirectory = registration === "no-folder" ? undefined : "/tmp/fixture";
     const state = createRoundState(), actionController = new AbortController();
     const runRef = { kind: "run", id: "round", revision: 1 } as const, session = { ref: { kind: "session", id: "holder", revision: 1 } as const };
     const listeners = new Set<(event: { type: string }) => void>();
@@ -142,7 +142,7 @@ test("RT-1/2 C-09 the Node adapter releases each round once, including a termina
     }
     emit();
     await attachStartedRound(deps as never, input as never, at as never);
-    assert.equal(state.liveSessions.get("holder"), projectDirectory ? "round" : undefined);
+    assert.equal(state.liveSessions.get("holder"), "round", "whether or not it works in a folder");
     // What the round covers goes on its conversation's scope; a failed save leaves the round running (a courtesy to the other
     // conversations). The scope carries the task's text, so a caller withdrawn by then writes none (C-09).
     assert.equal(begun, registration === "registered", registration);
@@ -160,7 +160,7 @@ test("RT-1/2 C-09 the Node adapter releases each round once, including a termina
     assert.equal(letterEvent, projectDirectory && registration !== "withdrawn" ? letterEnd : "delivered", `${type} ${registration}`);
     // The round held its conversation's project cell. One that finished lets go of it once, so whoever queued behind can start;
     // one that was stopped leaves the cell as it was, so what it had in hand waits for the person's next step (S-18, C-09).
-    assert.equal(cellReleases, projectDirectory && registration !== "withdrawn" && (type === "completed" || type === "failed") ? 1 : 0, `${type} ${registration}`);
+    assert.equal(cellReleases, registration !== "withdrawn" && (type === "completed" || type === "failed") ? 1 : 0, `${type} ${registration}`);
     // A tripped round is aborted as it ends; its caller, asked first, is still current, so its waiting requests are ended.
     assert.equal(note, !projectDirectory || registration === "withdrawn" ? "" : type === "failed" ? "mail.recipient_failed" : type === "tripped" ? "mail.recipient_tripped" : "", `${type} ${registration}`);
   }

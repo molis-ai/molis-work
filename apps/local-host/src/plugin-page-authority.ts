@@ -15,6 +15,7 @@ import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionReference, isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PLUGIN_RUN_PICTURE_PATH } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { stageOpeningView, type PluginImageGenerationDeclaration, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { homeConnectionSlot } from "./plugin-local-tools-service.js";
@@ -218,6 +219,8 @@ function resolvePageBindingRoute(
   const checkOnly = request.method === "POST" && pathname === "/api/host/plugin-page-check";
   // The page follows one round of its own plugin's sessions; the stream itself checks project, plugin, install and person (S-plugin-run-stream).
   const runStream = request.method === "GET" && pathname === "/api/host/plugin-run-stream";
+  // The person at the page looks at a picture one of its rounds took; the read checks the same (S-round-pictures).
+  const runPicture = contextual === undefined && request.method === "GET" && pathname === PLUGIN_RUN_PICTURE_PATH;
   // The page follows the task board of its own plugin's conversation; the stream checks the same (S-plugin-board-stream).
   const boardStream = request.method === "GET" && pathname === "/api/host/plugin-board-stream";
   const artifactReadPermission = page.activation.manifest.permissions?.find(
@@ -256,7 +259,7 @@ function resolvePageBindingRoute(
   const networkChoice = contextHeaderOnly && Boolean(page.project_id) && (request.method === "GET" || request.method === "POST") && pathname === "/api/agent/network";
   const allowed = contextual !== undefined
     ? contextChoice || draftChoice || workspaceChoice || reviewChoice || networkChoice || slotChoice || installChoice || surfaceSlot
-    : Boolean(realtime || runStream || boardStream || route || invalidate || directory || action || files || checkOnly || objectRead || artifactVersions || artifactFrameBlock || stageFrameBlock || stageFrameAssets);
+    : Boolean(realtime || runStream || runPicture || boardStream || route || invalidate || directory || action || files || checkOnly || objectRead || artifactVersions || artifactFrameBlock || stageFrameBlock || stageFrameAssets);
   if (!allowed) throw refused();
   const permission = directory ? "directory:read" : workspaceChoice ? "workspace:read" : (artifactVersions || artifactFrameBlock) ? artifactReadPermission : route?.permission ?? undefined;
   return { permission, surfaceSlot };

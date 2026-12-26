@@ -15,6 +15,8 @@ import { codingData } from "./model-data.js";
 import { codingErrors, codingRefusalText } from "./words.js";
 import { codingActionControl, type CodingBeforeWrite } from "./route-entry.js";
 const PREFIX = "coding-goal-context:";
+/** The Goal's one name in the conversation: the newest reading holds in place of the one before. Which reading it was is its `source_version_uuid`. */
+const GOAL_MATERIAL = "coding-goal";
 /** Not `canonicalJsonText`: the digest of this text is the stored artifact id, and a Goal's open fields can hold integer-shaped keys, which it orders differently. */
 function serialize(value: unknown, indent?: number): string {
   return JSON.stringify(canonicalJsonValue(value), undefined, indent);
@@ -32,7 +34,7 @@ export function goalContextDigest({ goal, state, requirements }: GoalContextSnap
     agreement: state.agreement, decisions: state.current_decisions ?? null, requirements });
 }
 function material(snapshot: GoalContextSnapshot, reference?: ArtifactReference): AgentTextMaterial {
-  const value = { material_id: PREFIX + (reference?.version_uuid ?? "preview"),
+  const value = { material_id: GOAL_MATERIAL,
     title: snapshot.goal.title,
     ...(reference ? { source_version_uuid: reference.version_uuid } : {}),
     ...codingData("goal_snapshot", snapshot), quotes: [{ subject: { kind: "goal", id: snapshot.goal.goal_id }, pin: { mode: "current" as const, read_revision: String(snapshot.state.goal_event_cursor) } }] };
@@ -110,11 +112,11 @@ export async function resolveGoalContext(context: PluginStartContext, sessionId:
 }
 /** Reads only this Run's frozen source, never the session's later association. */
 export function runGoalContext(context: PluginStartContext, run: AgentRunView) {
-  const refs = run.frozen.text_materials.filter(item => item.material_id.startsWith(PREFIX));
+  const refs = run.frozen.text_materials.filter(item => item.material_id === GOAL_MATERIAL);
   if (!refs.length) return { goal: null };
   const references = refs.flatMap(item => isUuid(item.source_version_uuid) ? [{ version_uuid: item.source_version_uuid }] : []);
   try {
-    if (refs.length !== 1 || references.length !== 1 || refs[0]!.material_id !== PREFIX + references[0]!.version_uuid) throw codingErrors.invalid("Round has ambiguous goal sources", { key: "common.error.invalid" });
+    if (refs.length !== 1 || references.length !== 1) throw codingErrors.invalid("Round has ambiguous goal sources", { key: "common.error.invalid" });
     // Reporting reads historical facts; today's input formatting/size limit must
     // not make an already executed snapshot unavailable.
     const value = readGoalSnapshot(context, references[0]!);

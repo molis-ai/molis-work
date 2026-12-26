@@ -16,6 +16,7 @@ import { renderFacts } from "./run-facts.js";
 import { runPrep } from "./prep-fold.js";
 import { openingOf, replyInHand, roundEntries } from "./run-entries.js";
 import { roundGiven, turnNode } from "./run-turn.js";
+import { roundPictures } from "./run-pictures.js";
 import { planProposalCard } from "../plans.js";
 
 /** Forgets what the last session on show was holding, so the next one is read from nothing. */
@@ -83,6 +84,8 @@ export async function select(page: Page, id: string) {
   s.lastRun = null;
   s.recovery = false;
   s.checkpointBusy = false;
+  s.unsettledWrite = false;
+  s.answeredAfter = "";
   s.checkpointLoading = false;
   s.checkpointKey = "";
   s.statusKey = "";
@@ -328,16 +331,20 @@ function settle(block: HTMLElement, ordered: readonly HTMLElement[]) {
   }
 }
 
-/** The pending decision sits where the work stopped; the Host renders it and owns the decision. */
+/**
+ * The pending decision sits where the work stopped; the Host renders it and owns the decision. So does what only the person can say of a
+ * write nobody knows the outcome of, a sub-task's included: it waits at the end of the conversation while no round runs.
+ */
 function placeReview(page: Page, block: HTMLElement, run: RunView, all: readonly RunView[], end: HTMLElement) {
   const { s } = page;
   let inline = block.querySelector<HTMLElement>(":scope > [data-coding-inline-review]");
-  if (run !== all.at(-1) || run.phase !== "awaiting-review") {
+  const asksWord = s.unsettledWrite && isTerminalOrReconcilingAgentPhase(run.phase);
+  if (run !== all.at(-1) || run.phase !== "awaiting-review" && !asksWord) {
     inline?.remove();
     return;
   }
   // Asked again when the round waits on something else, or the session was read again; not for every redraw of the round.
-  const asked = JSON.stringify([run.ref.run_id, run.activity.filter(item => item.state === "started").map(item => item.call_id)]);
+  const asked = JSON.stringify([run.ref.run_id, asksWord, run.activity.filter(item => item.state === "started").map(item => item.call_id)]);
   const known = Boolean(inline) && s.reviewsOf === asked;
   s.reviewsOf = asked;
   if (!inline) {
@@ -348,8 +355,8 @@ function placeReview(page: Page, block: HTMLElement, run: RunView, all: readonly
   if (known) return;
   const signal = s.viewSignal, target = inline;
   // What the round has settled is told by its steps. Under the card it would be the conversation's end, and push the card's head out of view.
-  void Promise.resolve(showReviews(page, target, [run.ref], s.runtimeSessionId, undefined, { limit: 0 })).then(() => {
-    if (!signal?.aborted) offerApproval(page, target);
+  void Promise.resolve(showReviews(page, target, [run.ref], s.runtimeSessionId, undefined, { limit: 0, ...(asksWord && s.runtimeSessionId ? { runSession: s.runtimeSessionId } : {}) })).then(() => {
+    if (!signal?.aborted && !asksWord) offerApproval(page, target);
   });
 }
 
@@ -367,16 +374,26 @@ function placeSources(page: Page, block: HTMLElement, run: RunView, ordered: HTM
   if (list) ordered.splice(ordered.indexOf(answers.at(-1)!) + 1, 0, list);
 }
 
+/** The pictures it took hang after a finished round's last words and their sources; while it goes on, after all it has said and done so far. */
+function placePictures(page: Page, block: HTMLElement, run: RunView, ordered: HTMLElement[]) {
+  const row = roundPictures(page, block, run);
+  if (!row) return;
+  const said = isTerminalOrReconcilingAgentPhase(run.phase) ? ordered.filter(node => node.dataset.kind === "assistant" || node.classList.contains("coding-sources")).at(-1) : undefined;
+  ordered.splice(said ? ordered.indexOf(said) + 1 : ordered.length, 0, row);
+}
+
 /** Draws one round in its block: the entries in their order, what the round did in one line before the answer, and under it what it came to. */
 export function drawRun(page: Page, block: HTMLElement, run: RunView, all: readonly RunView[]) {
   const { s } = page, { renderCards, roundView } = page.refs, last = run === all.at(-1), over = isTerminalOrReconcilingAgentPhase(run.phase);
   block.toggleAttribute("data-live", !over);
   page.refs.hooks.renderQuestions(page, block, run);
-  const ordered = entryNodes(page, block, run, all), stand = graphStand(page, run, all), settled = !s.recovery && !s.checkpointBusy;
-  const { process, after, now } = roundView.draw(block, run, { last, goesOn: last && (run.phase === "reconcile-required" || settled), planOpen: !last && stand.latest && settled });
+  const ordered = entryNodes(page, block, run, all), stand = graphStand(page, run, all), settled = !s.recovery && !s.checkpointBusy && !s.unsettledWrite;
+  const { process, after, now } = roundView.draw(block, run, { last, goesOn: last && (run.phase === "reconcile-required" && !s.unsettledWrite || settled), planOpen: !last && stand.latest && settled,
+    asked: s.unsettledWrite && run.stop_category === "outcome-unknown", answered: s.answeredAfter === run.ref.run_id && !run.awaiting_input?.length });
   placeOpeningLines(page, block, run, all, ordered, stand, process);
   markWriting(run, all, ordered);
   placeSources(page, block, run, ordered);
+  placePictures(page, block, run, ordered);
   const cards = renderCards(block, run), proposal = planProposalCard(run, block.querySelector(":scope > .coding-plan-proposal"));
   ordered.push(...[cards, proposal].filter(node => node instanceof HTMLElement), after);
   const unread = s.subagentGroups.find(found => found.run_id === run.ref.run_id)?.error || "";

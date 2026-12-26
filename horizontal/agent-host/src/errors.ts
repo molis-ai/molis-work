@@ -61,6 +61,7 @@ export const agentErrors = defineErrorCodes("agent", {
   plan_step_refused: "conflict",
   /** The step is under way or has ended, so it stays as it is: the person adds a new one instead. */
   board_step_started: "conflict",
+  picture_unknown: "not_found",
   plan_step_unknown: "not_found",
   pinned_revision_mismatch: "conflict",
   /** The person cannot settle this unfinished operation the way they asked: the message says why. */

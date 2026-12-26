@@ -141,6 +141,23 @@ test("129-6 ④a the CLI packs the pages' stylesheet client.css as written, and 
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
+test("the CLI names a file the Manifest declares and the project has not", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "molis-work-author-missing-"));
+  const refused = (file: string) => assert.rejects(packPluginProject(directory, join(directory, "bundle.json")), (error: unknown) =>
+    error instanceof ActionError && error.code === "plugin.package_invalid" && error.text_key === "workbench.plugin-cli.error.file-missing" && error.text_args?.file === file && error.message.includes(file), file);
+  try {
+    writeFileSync(join(directory, "manifest.json"), JSON.stringify({ ...manifest(), entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+      prompts: [{ prompt_id: "helper", kind: "agent", class: "editable", reply_language: "follow", title: { literal: "Helper" } }], agent: { roles: [{ role_id: "helper", name: "Helper", prompts: ["helper"] }] },
+      methods: [{ skill_id: "guide", name: "Guide", summary: "Guide.", description: "Guide.", tools: [], applies_to: "both", body: "skills/guide/SKILL.md" }] }));
+    await refused("index.mjs");
+    writeFileSync(join(directory, "index.mjs"), "export default {};\n");
+    await refused("prompts/helper.md");
+    mkdirSync(join(directory, "prompts"));
+    writeFileSync(join(directory, "prompts/helper.md"), "Help.\n");
+    await refused("skills/guide/SKILL.md");
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
 test("wire Manifest rejects missing shapes, invalid permissions and incompatible Artifact declarations", () => {
   for (const input of [null, [], { ...manifest(), publisher: null },
     { ...manifest(), capabilities: { provides: [false] } },
@@ -286,6 +303,11 @@ test("create escapes --name markup, packs bundled index.mjs + prompts + skills, 
 
   const before = await client.invoke(person, statusRef, {}) as { delivered_count: number; last_entry_key: string | null };
   assert.deepEqual(before, { delivered_count: 0, last_entry_key: null });
+
+  // What its helper's prompt and Skill tell it to do it may do: it acts, and both actions are there for an AI.
+  const { agent } = JSON.parse(packedFiles.get("manifest.json")!) as { agent: { roles: { execution?: string }[] } };
+  const offered = await client.discover({ ...person, actor_id: "agent:prologue", audience: "agent", principal: { kind: "assistant" }, user_action: undefined });
+  assert.deepEqual([agent.roles.map(role => role.execution), [statusRef, scheduleRef].map(({ capability_id }) => offered.some(view => view.capability_id === capability_id))], [["operate"], [true, true]]);
 
   await client.invoke(person, scheduleRef, {
     entry_key: "due-e2e-1",

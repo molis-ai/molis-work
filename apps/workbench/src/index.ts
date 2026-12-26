@@ -64,7 +64,7 @@ export { connectorSwitchLeft } from "./scripts/connector-replacement.js";
 export { renderMolisWorkMemorySettingsClientScript, renderMolisWorkKnowledgeClientScript, renderMolisWorkKitClientScript, renderMolisWorkWorkRecordsClientScript, renderMolisWorkEvaluationClientScript } from "./settings-capability-tabs.js";
 export { renderCharacters } from "./characters/ui.js";
 
-export { assistantCitedMaterials, assistantTextHtml, assistantTextStream, assistantReviewHtml } from "./scripts/client/assistant-island.js";
+export { assistantCitedMaterials, assistantTextHtml, assistantTextStream, assistantReviewHtml, assistantUnsettledHtml } from "./scripts/client/assistant-island.js";
 export { connectionNeedHtml, isConnectionLoginUrl, type ConnectionNeedView } from "./connection-need-card.js";
 
 export {PERSONAL_ACCOUNT_CLIENT_SCRIPT} from './scripts/control.js';

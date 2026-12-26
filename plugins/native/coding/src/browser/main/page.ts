@@ -52,6 +52,10 @@ export interface State {
   characterSkills: Map<string, readonly string[]>;
   characterTitles: Map<string, string>;
   checkpointBusy: boolean;
+  /** A write in this conversation's tree nobody knows the outcome of: its card stands at the end of the conversation until the person says. */
+  unsettledWrite: boolean;
+  /** The latest round as the person said what became of such a write: the way on stands at its end until another begins. */
+  answeredAfter: string;
   checkpointKey: string;
   checkpointLoading: boolean;
   /** The dialogs that set the next round of the session on show; switching sessions closes them unsaved. */
@@ -155,6 +159,7 @@ export interface State {
   read: { readonly id: string; readonly title: string } | null;
   /** What the approvals on show were last asked for (run-block.ts). */
   reviewsOf: string;
+  runtimeId: string | null;
   runtimeSessionId: string | null;
   selectionTask: Promise<unknown> | undefined;
   sending: boolean;

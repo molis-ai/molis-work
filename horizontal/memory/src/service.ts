@@ -174,7 +174,7 @@ export class MemoryService {
   }
   sourceAllowed(actor: string, refs: readonly AgentMemorySourceRef[]): boolean { return this.promotions.sourceAllowed(actor, refs); }
   /** Which spaces this reader may bind now: the one rule every read is asked by, when it starts and again before it answers. */
-  bindableSpaces(caller: Pick<MemoryCaller, "actor_id" | "project_id" | "consumer" | "plugin_id" | "session_id"> & { person?: boolean }, automatic = false): string[] {
+  bindableSpaces(caller: Pick<MemoryCaller, "actor_id" | "project_id" | "consumer" | "plugin_id" | "for_plugin" | "session_id"> & { person?: boolean }, automatic = false): string[] {
     return bindableSpaces(caller, { prefsFor: this.preferences.prefsFor, access: this.ports.access, gives: this.conversations.gives }, automatic);
   }
 
@@ -269,7 +269,7 @@ export class MemoryService {
 
   cards(caller: MemoryCaller): MemoryCategory[] { personOnly(caller, "Only the person sees every category of memories"); return this.filing.view(caller); }
   /** 谁会翻: how far the cards of each memory let this reader at it, asked before an AI is handed one, and whether any card is open to it in full. */
-  cardsFor(caller: Pick<MemoryCaller, "actor_id" | "consumer" | "plugin_id">): { access(memoryId: string): MemoryCardAccess; inFull: boolean } {
+  cardsFor(caller: Pick<MemoryCaller, "actor_id" | "consumer" | "plugin_id" | "for_plugin">): { access(memoryId: string): MemoryCardAccess; inFull: boolean } {
     return { access: this.filing.access(caller), inFull: this.filing.inFull(caller) };
   }
   /** Puts memories on a card or takes them off only where the person's page reaches them. */

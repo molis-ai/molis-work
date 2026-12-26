@@ -808,7 +808,7 @@ test("the Assistant combines its folder reads with the gateway and still checks 
   const declare = (roles: unknown[]) => manifestProblems(declarationManifest({ agent: { roles }, prompts: declarationsOf([agentPrompt("base", "")]) }));
   assert.equal(declare([role]), "");
   assert.equal(declare([{ ...role, execution: "read-only" }]), "");
-  assert.match(declare([{ ...role, execution: "unknown" }]), /执行方式无效/);
+  assert.match(declare([{ ...role, execution: "unknown" }]), /execution must be read-only, text-edit or operate/);
   const provider_id = "51356ef3-5972-4da7-acd6-9636384c01ff";
   const f = await fixture(t, [
     () => reply(), () => reply(),
@@ -2594,6 +2594,21 @@ test("SLIM-20-L1i the gateway transmits all delegated requirements, delivery che
   const status = JSON.parse(String(await executors["check-delegated-work"]!({ args: { work_ids: touched } } as never)));
   assert.deepEqual(status.works, touched.map(work));
   assert.deepEqual(requests, [start, delivery, { work_ids: touched, wait_ms: 0 }]);
+});
+
+test("a page of the catalog stays small whatever size was asked for, and its cursors bring every entry once", async () => {
+  const offer = (index: number, words: number) => ({ ...count, capability_id: `rows.${String(index).padStart(3, "0")}`, action: { ...count.action, description: "What it does. ".repeat(words) },
+    provider: { provider_id: "shop", kind: "plugin", title: "Shop" }, availability: { available: true } });
+  // One entry larger than a page is still given whole.
+  const views = Array.from({ length: 240 }, (_, index) => offer(index, index === 100 ? 2_200 : 40));
+  const { executors } = prologueActionGateway({ client: { discover: async () => views }, operate: true } as never), sizes: number[] = [], seen: string[] = [];
+  for (let cursor: string | null | undefined; cursor !== null;) {
+    const text = String(await executors["find-capabilities"]!({ args: { page_size: 300, ...(cursor ? { cursor } : {}) } } as never)), page = JSON.parse(text);
+    sizes.push(page.capabilities.length === 1 ? 0 : Buffer.byteLength(text)); seen.push(...page.capabilities.map((row: { capability_id: string }) => row.capability_id));
+    cursor = page.next_cursor;
+  }
+  assert.ok(Math.max(...sizes) <= 24 * 1024, String(sizes));
+  assert.deepEqual(seen, views.map(view => view.capability_id));
 });
 
 test("SLIM-20-L1g find-capabilities returns all matching providers and the end of their descriptions", async () => {

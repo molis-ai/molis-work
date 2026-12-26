@@ -194,7 +194,7 @@ export const TASK_BOARD_STYLES = `
     margin-top: 6px;
     &:is(button) { align-self: flex-start; min-height: 27px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--muted); font: inherit; font-size: 13px; text-align: start; cursor: pointer; &::before { content: "+"; display: inline-block; width: 16px; margin-inline-end: 8px; text-align: center; } &:hover { color: var(--ink); } &:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; } }
   }
-  .mw-step-said { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; color: var(--muted); font-size: 12px; line-height: 1.5; &[data-problem] > span { color: var(--red); } }
+  .mw-step-said { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; color: var(--muted); font-size: 12px; line-height: 1.5; &[data-problem] > span { color: var(--red); } &[data-under] { margin: 0 0 8px calc(var(--depth, 0) * 24px + 24px); } }
   .mw-step-work {
     display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; max-height: 40vh; overflow: auto; color: var(--muted); font-size: 12px; line-height: 20px;
     p, ul { margin: 0; padding: 0; list-style: none; }
@@ -204,6 +204,7 @@ export const TASK_BOARD_STYLES = `
     code { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px/20px var(--font-mono); }
     code + span { flex: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
     ins { color: var(--green); text-decoration: none; } del { color: var(--red); text-decoration: none; } [data-tone="error"] { color: var(--red); }
+    .mw-step-work__there { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
   }
   @media (hover: none) { .mw-task-line__more { opacity: 1; } }
 

@@ -244,6 +244,18 @@ const actions = localizeManifestActions([
     input_schema: objectSchema({ id: nonEmptyText }),
     output_schema: emptyInput,
   }),
+  // The person says something in one of the helper's conversations, the first words of a new one too. Their words are not in the input: the page sends them
+  // as `original_input`, and the platform hands them to the action, so they stay theirs. Hence it is called through a route (`routes`).
+  createActionDefinition(id("helper.say"), "local_write", {
+    title: "Say something to the note helper",
+    description: "Start the next turn of one of the helper's conversations in the person's own words.",
+    scheduling: "concurrent",
+    audiences: ["user"],
+    permissions: ["agent:run"],
+    subject_kinds: [],
+    input_schema: objectSchema({ session_id: nonEmptyText }),
+    output_schema: emptyInput,
+  }),
   // The platform's words and controls for what a conversation asks the person, so the page draws the same card as everywhere else.
   createActionDefinition(id("helper.questions"), "query", {
     title: "Show the note helper's questions",
@@ -288,6 +300,7 @@ const actions = localizeManifestActions([
   [id("helper.run")]: ["notes.action.helper-run.title", "notes.action.helper-run.description"],
   [id("helper.read")]: ["notes.action.helper-read.title", "notes.action.helper-read.description"],
   [id("helper.stop")]: ["notes.action.helper-stop.title", "notes.action.helper-stop.description"],
+  [id("helper.say")]: ["notes.action.helper-say.title", "notes.action.helper-say.description"],
   [id("helper.questions")]: ["notes.action.helper-questions.title", "notes.action.helper-questions.description"],
   [id("notes.write")]: ["notes.action.notes-write.title", "notes.action.notes-write.description"],
   [id("settings.read")]: ["notes.action.settings-read.title", "notes.action.settings-read.description"],
@@ -415,6 +428,7 @@ const manifest = parsePluginManifest({
     locales: { default: "en", text_prefix: "notes", available: ["en", "zh", "ja"] },
   },
   actions,
+  routes: [{ route_id: id("helper.say"), method: "POST", path: "/helper/say" }],
   databases: {
     partition: {
       version: 1,

@@ -694,6 +694,8 @@
     "coding.failure.compaction-cancelled.hint": "The full history is kept. Continue from where it stopped when you need to.",
     "coding.failure.unconfirmed": "It's not known whether one step was done",
     "coding.failure.unconfirmed.hint": "The round stopped here and won't redo it on its own. Check the result before continuing.",
+    "coding.failure.confirmed": "One step’s result was unknown at the time. It has been checked since",
+    "coding.failure.confirmed.hint": "The turn stopped there, and you can go on.",
     "coding.failure.question": "A question for you couldn't be shown",
     "coding.failure.question.hint": "It came in the wrong shape twice, so the round stopped here. What's done is kept; say how to adjust, then continue.",
     "coding.failure.suggestion": "A suggestion for you couldn't be shown",
@@ -1128,9 +1130,9 @@
     "coding.plan.fixed-help": "The fixed version is only for checking. To change later work, close this, adjust the current plan and confirm it again.",
     "coding.plan.fixed-note": "This is the fixed version confirmed for the run; later draft changes don’t change it.",
     "coding.plan.fixed-title": "The plan the run used · revision {revision}",
-    "coding.plan.foot.ended": "Status comes from the model’s reports on the task board. This round has ended; changes stay on the board and the next round follows them.",
+    "coding.plan.foot.ended": "Status comes from the model’s reports on the task board. This turn has ended; changes stay on the board and the next turn follows them.",
     "coding.plan.foot.fixed": "States come from the model’s reports on the task map; click a step to see its reports and accept it.",
-    "coding.plan.foot.live": "Status comes from the model’s reports on the task board. Changes stay on the board, and the round at work is told.",
+    "coding.plan.foot.live": "Status comes from the model’s reports on the task board. Changes stay on the board, and the turn at work is told.",
     "coding.plan.help": "Order the steps by what each depends on, and say when each is done. Saved changes need confirming again; a running task keeps the fixed version it started with.",
     "coding.plan.move-up": "Move up",
     "coding.plan.newer": "The plan has a newer revision. Your unsaved changes are kept below; compare them with the saved version before you merge and save.",
@@ -1852,7 +1854,7 @@
     "coding.turn.redo-unavailable": "This turn needs its original action or materials confirmed again. Start it again from the original control.",
     "coding.turn.request-unavailable": "The original task for this turn could not be verified. Enter it again.",
     "coding.turn.wait-ended": "Wait ended. Resuming the task.",
-    "coding.turn.goal-changed": "The linked Goal had changed. This round follows its latest content.",
+    "coding.turn.goal-changed": "The linked Goal had changed. This turn follows its latest content.",
     "coding.turn.answer-received": "Answer received. Resuming the task.",
     "coding.plan.notes": "Notes added during planning",
     "coding.turn.continued": "Continued from where it stopped · {line}",
@@ -2193,7 +2195,6 @@
         "other": "The {n} images this turn carried"
       }
     },
-    "coding.images.unreadable": "{name} can’t be read",
     "coding.commands.builtin": "Built-in",
     "coding.commands.project": "This project · .molis/commands",
     "coding.commands.mine": "Mine · every project",
@@ -2483,12 +2484,12 @@
     "coding.wait.hold-rounds": {
       "plural_arg": "count",
       "forms": {
-        "one": "It has gone on by itself for {count} round in a row, so it stops here for you: start now, or cancel the wait.",
-        "other": "It has gone on by itself for {count} rounds in a row, so it stops here for you: start now, or cancel the wait."
+        "one": "It has gone on by itself for {count} turn in a row, so it stops here for you: start now, or cancel the wait.",
+        "other": "It has gone on by itself for {count} turns in a row, so it stops here for you: start now, or cancel the wait."
       }
     },
     "coding.wait.hold-stopped": "{on} is done. You stopped this conversation, so it did not go on by itself: start now, or cancel the wait.",
-    "coding.wait.hold-start": "It could not start by itself. This round waits for you: start now, or cancel the wait.",
+    "coding.wait.hold-start": "It could not start by itself. This turn waits for you: start now, or cancel the wait.",
     "coding.wait.auto-start-failed": "Automatic start failed: {reason}",
     "coding.server.character-not-in-project": "This Character isn’t in this project; choose another",
     "coding.server.character-disabled": "This Character is disabled; enable it or choose another",

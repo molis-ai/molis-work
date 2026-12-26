@@ -278,13 +278,13 @@ export const CAPSULE_COMPOSER_STYLES = `
   ${DOCK} ${IN} > .mw-composer__context > .mw-composer__to {
     width: fit-content; max-width: 100%; margin: 0; grid-area: auto;
     &:not(:only-child) { max-width: 36%; }
-    .mw-tag { display: flex; align-self: stretch; align-items: stretch; position: relative; max-width: 100%; height: auto; padding: 0; gap: 0; border: none; outline: 1px dashed var(--line-strong); outline-offset: -1px; border-radius: 99px; background: var(--paper); color: var(--muted); }
+    .mw-tag { display: flex; align-self: stretch; align-items: stretch; position: relative; max-width: 100%; height: auto; min-height: var(--context-h); padding: 0; gap: 0; border: none; outline: 1px dashed var(--line-strong); outline-offset: -1px; border-radius: 99px; background: var(--paper); color: var(--muted); }
     .mw-tag:is(:hover,:focus-within,:has([aria-expanded=true])) { color: var(--ink); outline-color: var(--muted); }
     .mw-tag > svg { position: absolute; align-self: center; left: 11px; display: block; color: inherit; pointer-events: none; }
     [data-composer-receiver] { box-sizing: border-box; width: 100%; min-height: var(--context-h); padding: 0 var(--tag-end, 30px) 0 12px; background: none; font-size: 12px; font-weight: 500; }
     svg + [data-composer-receiver] { padding-left: 32px; }
     .mw-tag > span { align-self: center; padding: 0 var(--tag-end, 12px) 0 12px; font-size: 12px; font-weight: 500; }
-    svg + span { padding-left: 32px; }
+    .mw-tag > svg + span { padding-left: 32px; }
     .mw-tag:has([data-tag-remove]) { --tag-end: 34px; }
     [data-tag-remove] { position: absolute; right: 4px; align-self: center; display: grid; place-items: center; width: 24px; height: 24px; margin: 0; padding: 0; border-radius: 50%; }
     .mw-tag:has([data-tag-remove])::after, .mw-tag:not(:has([data-composer-receiver]))::after { display: none; }

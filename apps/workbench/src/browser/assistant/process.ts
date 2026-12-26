@@ -6,7 +6,6 @@ import type { Round } from "./types.js";
 
 // Each step's verb in the three forms a line takes (bare, under way, done), each its own key so each language says it whole.
 const VERBS: Record<string, [string, string, string]> = {
-  skill: ["workbench.assistant-process.skill.bare", "workbench.assistant-process.skill.started", "workbench.assistant-process.skill.completed"],
   child: ["workbench.assistant-island.sub-task", "workbench.assistant-process.child.started", "workbench.assistant-process.child.completed"],
   lookup: ["workbench.assistant-process.lookup.bare", "workbench.assistant-process.lookup.started", "workbench.assistant-process.lookup.completed"],
   read: ["workbench.assistant-process.read.bare", "workbench.assistant-process.read.started", "workbench.assistant-process.read.completed"],

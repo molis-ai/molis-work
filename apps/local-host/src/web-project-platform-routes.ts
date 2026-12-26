@@ -16,7 +16,7 @@ import { pluginOperationOf, waitingPlace, type AgentHost } from "@molis-ai/molis
 import { platformSurface } from "@molis-ai/molis-work-ui-host";
 import { handleAcceptanceHttp } from "./acceptance-http.js";
 import { handleSkillSettingsHttp } from "./agent-definitions/skill-settings-http.js";
-import { handleAgentReviewHttp, handleUnscopedAgentReviews } from "./agent-review-http.js";
+import { handleAgentReviewHttp, handleUnscopedAgentReviews, noneHandedOver } from "./agent-review-http.js";
 import { AGENT_NETWORK_PATH, handleAgentNetworkHttp } from "./agent-network.js";
 import { assistantWords } from "./assistant/assistant-errors.js";
 import { assistantNotifications, assistantServiceFor, handleAssistantHttp, type AssistantHttpPorts } from "./assistant/assistant-http.js";
@@ -430,8 +430,9 @@ export const agentNetworkRoute: WebRoute<ProjectRuntimeContext> = { id: "agent-n
  */
 export const agentReviewsRoute: WebRoute<ProjectRuntimeContext> = { id: "agent-reviews", handle: async ({ request, response, url, store, localHost, hostReference, options, agentHost, agentReady, serverOptions }) => {
   if (url.pathname !== "/api/agent/reviews" && !url.pathname.startsWith("/api/agent/reviews/")) return false;
-  await agentReady();
   const projectId = options.projectId;
+  if (noneHandedOver(request, response, url, { agentHost, projectId })) return true;
+  await agentReady();
   return handleAgentReviewHttp(request, response, url, {
     host: localHost,
     projectId,

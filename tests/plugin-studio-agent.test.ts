@@ -121,6 +121,7 @@ test("Advanced Settings are a round snapshot of a registered internal base, neve
     const reset = await send("en");
     assert.equal(reset.body, shipped.body);
     assert.equal(reset.hash, shipped.use.hash);
+    assert.equal(starts.at(-1)!.budget, undefined, "as many turns as the work takes");
     assert.notEqual(reset.hash, first.hash);
     assert.equal(first.body, preview.prompt, "reset did not rewrite an earlier round");
 

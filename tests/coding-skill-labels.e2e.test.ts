@@ -83,7 +83,7 @@ test("A Coding pick and the run details follow the exact installation's current 
           details.querySelector("details").open = true;
           const fold = resumes => {
             const original = "📖  Review @mine.ts";
-            const view = visibleRun({ turns: [{ kind: "user", text: "dispatch with @other.ts" }],
+            const view = visibleRun({ frozen: {}, turns: [{ kind: "user", text: "dispatch with @other.ts" }],
               ...(resumes ? { round: { request: original, origin_task: original, resumes } } : {}) });
             const node = document.createElement("article");
             node.textContent = view.turns[0].text;

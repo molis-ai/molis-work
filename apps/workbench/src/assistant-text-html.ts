@@ -270,10 +270,41 @@ const escaped = (original: string) => escapeHtml(original).replaceAll("\r", "&#1
 /** The page holds only the platform's dictionary. A plugin's word stays as the Host read it: read again there, it would fall back to English. */
 const fixedWord = (ref: OwnedTextRef, words: string) => '<span' + ("key" in ref && ref.owner === "workbench" ? ' data-assistant-review-copy="' + escaped(JSON.stringify(ref)) + '"' : "") + ' translate="no">' + escaped(words) + '</span>';
 
+type FieldParts = { readonly copy: (words: AssistantReviewWords) => string; readonly say: (key: string) => string; readonly ports: AssistantTextPorts };
+const fieldParts = (ports: AssistantTextPorts, read: UiSayTool["text"]): FieldParts => ({ ports,
+  copy: words => words.map(word => typeof word === "string" ? '<span translate="no">' + escaped(word) + '</span>' : fixedWord(word, read(word))).join(""),
+  say: key => fixedWord({ owner: "workbench", key }, ports.say(key)) });
+const plainFieldsHtml = (fields: readonly AssistantReviewField[], { copy }: FieldParts) => {
+  const plain = fields.filter(field => !field.format);
+  return plain.length ? `<dl class="assistant-fields">${plain.map(field => `<dt>${copy(field.label)}</dt><dd>${field.opens === undefined ? copy(field.value) : renderOpens(field.opens, String(field.value[0]), escaped)}</dd>`).join("")}</dl>` : "";
+};
+/** Code, text and changes as blocks, then the exact arguments folded. `drawn`: the changes stand somewhere else already. */
+const codeFieldsHtml = (fields: readonly AssistantReviewField[], { copy, say, ports }: FieldParts, drawn = false) => {
+  let html = "";
+  for (const field of fields) {
+    if (!field.format || field.format === "exact" || (drawn && field.format === "diff")) continue;
+    html += `<div class="assistant-field-code"><p class="assistant-field-label">${copy(field.label)}</p>`;
+    if (field.value) html += assistantCodeHtml(field.value, field.format, ports, true);
+    html += "</div>";
+  }
+  const exact = fields.filter((field): field is FormattedReviewField => field.format === "exact");
+  return exact.length ? html + `<details class="assistant-exact"><summary>${say("workbench.assistant-review.exact-arguments-capability")}</summary>${exact.map(field => `<p class="assistant-muted">${copy(field.label)}</p><pre><span translate="no">${escaped(field.value)}</span></pre>`).join("")}</details>` : html;
+};
+const reviewFields = (review: Pick<AssistantPendingReview, "fields">): readonly AssistantReviewField[] =>
+  review.fields.map(field => field.format ? { label: [field.label], value: field.value, format: field.format } : { label: [field.label], value: [field.value] });
+
+/** A write that left and whose answer never came: what it was, and the person's one word on whether it happened. */
+export function renderAssistantUnsettledHtml(write: NonNullable<AssistantWorkView["unsettled_writes"]>[number], ports: AssistantTextPorts, read: UiSayTool["text"], display?: AssistantReviewDisplay): string {
+  const parts = fieldParts(ports, read), { copy, say } = parts, fields = display?.fields ?? reviewFields(write);
+  const answer = (said: "happened" | "not-happened", key: string) => `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-write-said="${said}">${say(key)}</button>`;
+  return `<div class="assistant-card-head"><span class="assistant-card-kicker is-attention"><span class="assistant-state-ring" data-mw-state="verify" aria-hidden="true"></span>${say("workbench.agent-review.reconcile")}</span></div>`
+    + `<p class="assistant-card-title">${copy(display?.summary ?? [write.summary])}</p><p class="assistant-muted">${say("workbench.agent-review.unknown-write")}</p>${plainFieldsHtml(fields, parts)}${codeFieldsHtml(fields, parts)}`
+    + `<div class="assistant-card-actions">${answer("happened", "workbench.agent-review.happened")}${answer("not-happened", "workbench.agent-review.did-not-happen")}</div>`;
+}
+
 /** The review owns the exact source words and the display role of each field. The browser only retitles fixed spans. */
 export function renderAssistantReviewHtml(review: AssistantPendingReview, ports: AssistantTextPorts, read: UiSayTool["text"], display?: AssistantReviewDisplay): string {
-  const copy = (words: AssistantReviewWords) => words.map(word => typeof word === "string" ? '<span translate="no">' + escaped(word) + '</span>' : fixedWord(word, read(word))).join("");
-  const say = (key: string) => fixedWord({ owner: "workbench", key }, ports.say(key));
+  const parts = fieldParts(ports, read), { copy, say } = parts;
   const { approve, reject } = review.decisions;
   // The page swaps this line when the decisions change (browser/assistant/review.ts), so it is always there, empty when the card already says why.
   const hint = (offered: string) => refusedAsUnreadable(approve) ? `<p class="assistant-card-hint" hidden></p>` : `<p class="assistant-card-hint">${approve.available ? say(offered) : fixedWord(approve.reason, read(approve.reason))}</p>`;
@@ -282,24 +313,16 @@ export function renderAssistantReviewHtml(review: AssistantPendingReview, ports:
     + review.fields.map(field => `<p class="assistant-muted">${copy([field.value])}</p>`).join("")
     + `<div class="assistant-card-actions">${approve.available ? `<button class="mw-btn mw-btn--primary mw-btn--sm" type="button" data-assistant-decision="approve">${say("workbench.assistant-review.step-go-on")}</button>` : ""}${reject.available ? `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-assistant-decision="reject">${say("workbench.assistant-review.step-not-now")}</button>` : ""}</div>${hint("workbench.agent-review.step-continue-hint")}`;
   const { hand_over: handing } = review, [kind, kindIcon] = handing ? HAND_OVER_KIND : REVIEW_KIND[review.kind];
-  const fields: readonly AssistantReviewField[] = display?.fields ?? review.fields.map(field => field.format ? { label: [field.label], value: field.value, format: field.format } : { label: [field.label], value: [field.value] });
+  const fields = display?.fields ?? reviewFields(review);
   let html = `<div class="assistant-card-head"><span class="assistant-card-kicker is-attention"><span class="assistant-state-ring" data-mw-state="approval" aria-hidden="true"></span>${say("workbench.assistant-review.confirm-before-running")}</span><span class="assistant-card-badge"><span data-assistant-review-glyph="${kindIcon}"></span>${say(kind)}</span></div><p class="assistant-card-title">${copy(display?.summary ?? [review.summary])}</p>`;
-  const plain = fields.filter(field => !field.format);
-  if (plain.length) html += `<dl class="assistant-fields">${plain.map(field => `<dt>${copy(field.label)}</dt><dd>${field.opens === undefined ? copy(field.value) : renderOpens(field.opens, String(field.value[0]), escaped)}</dd>`).join("")}</dl>`;
+  html += plainFieldsHtml(fields, parts);
   if (handing?.folders && approve.available) html += `<label class="mw-field"><span class="mw-field__label">${say("workbench.assistant-review.field.hand-folder")}</span><select class="mw-select" data-assistant-folder translate="no">${handing.folders.items.map(({ workspace_id, name }) => `<option value="${escaped(workspace_id)}"${workspace_id === handing.folders!.chosen ? " selected" : ""}>${escaped(name)}</option>`).join("")}</select></label>`;
   const pages = review.kind === "text-edit" ? fields.flatMap(field => field.format === "diff" ? [{ label: readReviewWords(field.label, read), value: field.value }] : []) : [];
   if (pages.length) {
     html += assistantCodeHtml(pages[0]!.value, "diff", ports, true);
     if (pages.length > 1) html += renderFullChange(pages, "full-change", escaped);
   }
-  for (const field of fields) {
-    if (!field.format || field.format === "exact" || (pages.length && field.format === "diff")) continue;
-    html += `<div class="assistant-field-code"><p class="assistant-field-label">${copy(field.label)}</p>`;
-    if (field.value) html += assistantCodeHtml(field.value, field.format, ports, true);
-    html += "</div>";
-  }
-  const exact = fields.filter((field): field is FormattedReviewField => field.format === "exact");
-  if (exact.length) html += `<details class="assistant-exact"><summary>${say("workbench.assistant-review.exact-arguments-capability")}</summary>${exact.map(field => `<p class="assistant-muted">${copy(field.label)}</p><pre><span translate="no">${escaped(field.value)}</span></pre>`).join("")}</details>`;
+  html += codeFieldsHtml(fields, parts, pages.length > 0);
   const choices = (approve.available ? `<button class="mw-btn mw-btn--primary mw-btn--sm" type="button" data-assistant-decision="approve">${say(handing ? "workbench.agent-review.hand-once" : "workbench.assistant-review.allow-run")}</button>` : "")
     + (review.remember_tool && approve.available ? `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-assistant-decision="approve" data-assistant-remember>${say(handing ? "workbench.agent-review.hand-always" : "workbench.assistant-review.allow-remember-tool")}</button>` : "")
     + (reject.available ? `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-assistant-decision="reject">${say(handing ? "workbench.agent-review.hand-no" : "workbench.agent-review.reject")}</button>` : "")

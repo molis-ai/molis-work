@@ -71,9 +71,10 @@ export type Round = Omit<AssistantRound, "turns" | "awaiting_input"> & {
   awaiting_input: Question[];
   skills_html?: string;
 };
-export type View = Omit<AssistantWorkView, "sdk_subtasks" | "rounds" | "cards" | "reviews"> & {
+export type View = Omit<AssistantWorkView, "sdk_subtasks" | "rounds" | "cards" | "reviews" | "unsettled_writes"> & {
   sdk_subtasks?: { children?: Extract<AssistantWorkView["sdk_subtasks"], { children: unknown }>["children"]; error?: string };
   rounds: Round[]; cards: Card[]; reviews: Review[];
+  unsettled_writes?: (NonNullable<AssistantWorkView["unsettled_writes"]>[number] & { html: string })[];
   next_html?: string; next_all_html?: string; has_waiting_step?: boolean; delivery_html?: string;
 };
 export type Api = <T = View>(path: string, method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", body?: unknown, route?: string, signal?: AbortSignal) => Promise<T>;

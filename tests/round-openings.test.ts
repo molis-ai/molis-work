@@ -19,14 +19,17 @@ function rounds() {
   const kept = new Map<string, string>(), attempts: Attempt[] = [], index = { attempts } as unknown as SessionIndex;
   const runtime = { resources: {
     stage: () => { let text = ""; return { write: (bytes: Uint8Array) => { text = new TextDecoder().decode(bytes); }, discard() {}, publishDurable: async () => { const id = `r${kept.size}-${Math.random()}`; kept.set(id, text); return { ref: { kind: "resource", id, revision: 1 } }; } }; },
-    inspect: ({ id }: { id: string }) => kept.has(id) ? {} : undefined, revoke: async ({ id }: { id: string }) => { kept.delete(id); } } } as never;
+    inspect: ({ id }: { id: string }) => kept.has(id) ? { mediaKind: "text", byteLength: Buffer.byteLength(kept.get(id)!) } : undefined,
+    readChunk: async ({ id }: { id: string }, offset: number, length: number) => { const all = Buffer.from(kept.get(id)!), bytes = all.subarray(offset, offset + length); return { offset, bytes, done: offset + bytes.byteLength === all.byteLength }; },
+    revoke: async ({ id }: { id: string }) => { kept.delete(id); } } } as never;
   let runs = 0;
   return { index, runtime, texts: () => [...kept.values()],
     /** What one start mounts, by name, and what is recorded of it. */
-    async start(texts: Array<{ name?: string; text: string; once?: true; quotes?: MaterialRef[]; unread?: string }>, { refused, gone = [], later = [] }: { refused?: true; gone?: string[]; later?: Array<{ name: string; text: string }> } = {}) {
+    async start(texts: Array<{ name?: string; text: string; once?: true; quotes?: MaterialRef[]; unread?: string }>, { refused, gone = [], later = [], from }: { refused?: true; gone?: string[]; later?: Array<{ name: string; text: string }>; from?: string[] } = {}) {
       const openings = roundOpenings(runtime, index), blocks = texts.map(one => ({ label: "t", ...one }));
       await openings.withdraw(blocks, async quotes => quotes.filter(one => gone.includes(one.subject.id)));
       const mounts = await openings.stage(blocks);
+      if (from) mounts.push(...await openings.again(from, ({ subject }) => subject.id === "way"));
       let ended = await openings.end(NONE);
       if (later.length) { mounts.push(...await openings.stage(later.map(one => ({ label: "t", ...one })))); ended = await openings.end(NONE); }
       for (const round of attempts) round.told = round.told?.filter(openings.needed);
@@ -44,6 +47,20 @@ test("a refused start told nobody: what it did not give is still said to hold no
   assert.deepEqual(await r.start([]), [["given:page", NONE]]);
   assert.deepEqual(r.texts(), ["PAGE_A", NONE], "and what it had brought is taken back");
   assert.deepEqual(await r.start([]), [], "said once");
+});
+
+test("a round that goes on from another is given again what that one went by, whatever was told in between, until it is taken back", async () => {
+  const way = (name: string, text: string) => ({ name, text, quotes: [source("way")] }), WAY = ["given:way", "WAY"], OVER = ["given:way", NONE];
+  const r = rounds();
+  await r.start([way("given:way", "WAY"), page("PAGE_A")]);
+  await r.start([way("given:other", "OTHER")]);
+  assert.deepEqual(await r.start([], { from: ["run-1"] }), [WAY, ["given:other", NONE]], "not the way of the one in between, and nothing else of the first");
+  assert.deepEqual(await r.start([], { from: ["run-3"] }), [WAY], "one that goes on from there goes by it too");
+  assert.equal(r.texts().filter(text => text === "WAY").length, 2, "stored once more after it had ended, and not where it stands");
+  assert.deepEqual(await r.start([]), [OVER], "the next one is not given it");
+  assert.deepEqual(await r.start([], { from: ["run-2", "run-4"] }), [["given:other", "OTHER"], WAY], "of every round it goes on from");
+  assert.deepEqual(await r.start([], { from: ["run-1"], gone: ["way"] }), [], "taken back meanwhile, it is not said again");
+  assert.deepEqual(r.texts().filter(text => ["WAY", "OTHER"].includes(text)), []);
 });
 
 test("a text staged once the role is settled has not ended, whatever was found before that", async () => {

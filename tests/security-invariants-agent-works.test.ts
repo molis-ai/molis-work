@@ -4,6 +4,7 @@
  * model's replies are written here.
  */
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,13 +22,17 @@ import { agentPrompt, bodiesOf, declarationsOf } from "./fixtures/agent-prompts.
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { finishSteps } from "./fixtures/board-report.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 import { addProjectFolder, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { systemTextOf } from "./fixtures/prompt-body.js";
 import { recordingTextModel, type ModelWire } from "./fixtures/recording-text-model.js";
 import { openTestHome, type TestProject } from "./fixtures/test-home.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
+import { hostedPlace } from "../apps/local-host/dist/assistant/assistant-hosted.js";
 import { endRounds } from "../apps/local-host/dist/assistant/handed-conversation.js";
 import { pluginChanged } from "../apps/local-host/dist/partition-plugin-scope.js";
+import { mailDesk } from "./fixtures/mail-desk.js";
+import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
 
 const DESK = "3d1c7a52-9c0e-4b77-8d6e-5a2f1b9c4e11", SHOP = "6e4b2f90-1a3d-4c58-a7b1-0c9d8e7f6a12", OTHER = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c13";
 const MAKER = { kind: "plugin", plugin_id: SHOP, role_id: "maker" } as const;
@@ -60,9 +65,9 @@ function desk(uuid = DESK, permissions = ["agent:run", "actions:delegate"], conv
     } };
 }
 /** One that takes work, and nothing more is written; `talk` is only its page. */
-function shop(conversation: AgentConversationDeclaration = {}): PluginDefinition {
+function shop(conversation: AgentConversationDeclaration = {}, permissions = ["agent:run"]): PluginDefinition {
   const prompts = [agentPrompt("maker", "You make what is asked.")];
-  return { manifest: { plugin_uuid: SHOP, name: "Workshop", publisher, entrypoints, ...none, permissions: [{ permission: "agent:run", reason: "Work on what it is handed" }], actions: [talk], prompts: declarationsOf(prompts),
+  return { manifest: { plugin_uuid: SHOP, name: "Workshop", publisher, entrypoints, ...none, permissions: permissions.map(permission => ({ permission, reason: "Work on what it is handed" })), actions: [talk], prompts: declarationsOf(prompts),
     agent: { roles: [{ role_id: "maker", name: "Maker", execution: "operate", prompts: ["maker"], host_tools: acts }], conversation: { ...conversation, takes_work: {} } } }, prompt_bodies: bodiesOf(prompts),
     start: async context => ({ actions: [{ ...talk, handle: async (_caller, input) => context.services!.actions!.invoke(agentHostCapabilities.startRun, ["prologue", input as AgentStartInput]) }] }) };
 }
@@ -87,9 +92,13 @@ const person = (project_id: string): ActionCallContext => ({ actor_id: LOCAL_PER
 /** One project with all of them. `script`: what the rounds of each place answer their model calls with, in order. */
 async function world(t: TestContext, script: Partial<Record<Place, Reply[]>> = {}, plugins = [desk(), shop()], shipped: string[] = [], lets = true) {
   problems.length = asked.length = 0;
-  const home = await realpath(await mkdtemp(join(tmpdir(), "molis-agent-works-"))), folder = join(home, "work"), seen: Record<Place, string[]> = { own: [], shop: [], assistant: [] };
+  const home = await realpath(await mkdtemp(join(tmpdir(), "molis-agent-works-"))), folder = join(home, "work"), seen: Record<Place, string[]> = { own: [], shop: [], assistant: [] }, picks: string[] = [];
   await recordingTextModel(t, home, async body => {
     if (!(body.tools as unknown[] | undefined)?.length) return "Title";
+    // Which of the memories a round may be told of it opens with: all of them.
+    const chosen = memorySelectionAnswer(body as never);
+    if (chosen) picks.push(JSON.stringify(body.messages));
+    if (chosen) return cogniaScriptedResponse({ name: "submit_answer", input: chosen });
     const system = systemTextOf(body as never), who: Place = system.includes("You work at the desk.") ? "own" : system.includes("You make what is asked.") ? "shop" : "assistant", said = JSON.stringify(body.messages);
     seen[who].push(said);
     let next: string | Call = "Done.";
@@ -103,7 +112,7 @@ async function world(t: TestContext, script: Partial<Record<Place, Reply[]>> = {
   // After whichever serves it last.
   const down = async () => { await up.close(); await up.host.close(); };
   t.after(async () => { await down(); await rm(home, { recursive: true, force: true }); });
-  return { ...up, seen, restart: async () => { await down(); return up = await served(t, home, folder, plugins, shipped, up.project); } };
+  return { ...up, seen, script, picks, restart: async () => { await down(); return up = await served(t, home, folder, plugins, shipped, up.project); } };
 }
 /** The Home as it is served, and again after a restart. */
 async function served(t: TestContext, home: string, folder: string, plugins: PluginDefinition[], shipped: string[], existing?: TestProject) {
@@ -218,7 +227,8 @@ test("S-agent-works C-11 only what the person pressed has work done outside the 
   await assert.rejects(w.start("own", {}, w.by, unlisted), { code: "actions.forbidden" }, "it spends for whoever calls, and does not say so");
   await assert.rejects(w.start("nobody", {}), { code: "actions.forbidden" }, "a role it does not declare");
   for (const where of ["shop", "assistant"] as const) await assert.rejects(w.start(where, {}, w.by, begin, OTHER), { code: "plugin.grant_denied" }, "without actions:delegate nothing leaves the plugin");
-  for (const more of [{ request_id: "" }, { title: " " }, { goal: "" }, { materials: "none" }, { caller_tells: ["all"] }, { role: { kind: "nobody" } }] as unknown as Partial<PluginAgentStartInput>[]) await assert.rejects(w.start("own", more), { code: "actions.input_invalid" }, JSON.stringify(more));
+  for (const more of [{ request_id: "" }, { request_id: "r".repeat(201) }, { title: " " }, { task: "" }, { goal: "" }, { workspace_id: "" }, { report_action: "" }, { materials: "none" }, { caller_tells: ["all"] }, { role: { kind: "nobody" } }] as unknown as Partial<PluginAgentStartInput>[])
+    await assert.rejects(w.start("own", more), (error: { code?: string; message: string }) => error.code === "actions.input_invalid" && error.message.startsWith(`${Object.keys(more)[0]} must be `), JSON.stringify(more));
   await assert.rejects(w.start("assistant", { workspace_id: w.place.workspace_id }), { code: "actions.input_invalid" }, "a plugin names the Assistant no folder");
   assert.deepEqual([w.seen, w.reviews.list(w.project.project_id, "pending")], [{ own: [], shop: [], assistant: [] }, []], "and nothing of any of it ran");
 });
@@ -245,12 +255,14 @@ const asksNoMore = async (home: string) => {
   host.declareFixtures([{ ...entry, definition: { ...entry.definition, manifest: { ...manifest, permissions: manifest.permissions.filter(({ permission }) => permission !== "agent:run") } } }]);
   pluginChanged(home);
 };
+const takenBack = (w: Pick<Awaited<ReturnType<typeof world>>, "host" | "by" | "project">, taken: string) => w.host.permissions!.service.recordGrant({ principal: w.by.principal, project_id: w.project.project_id }, { scope: { kind: "partition", partitionId: w.project.project_id }, subjectKey: `plugin:${DESK}`, capability: taken, origin: "explicit_grant", effect: "deny" });
 const endings: Record<string, (w: Awaited<ReturnType<typeof working>>) => Promise<unknown>> = {
   // Twice at once, as two presses are: the second waits for the first.
   "its plugin stops it": w => Promise.all(Object.values(w.ids).flatMap(id => [w.stop(id), w.stop(id)])),
   "the person stops it there": async w => { await w.adapter.control(w.at.own, { kind: "stop" }); await w.adapter.control(w.at.shop, { kind: "stop" }); const { open } = await w.read(w.ids.assistant); await w.web.post(`/projects/${w.project.project_id}/api/assistant/works/${open!.id}/control`, { kind: "stop" }); },
   "its plugin is turned off": w => w.turn(DESK, false),
-  "agent:run is taken back": w => w.host.permissions!.service.recordGrant({ principal: w.by.principal, project_id: w.project.project_id }, { scope: { kind: "partition", partitionId: w.project.project_id }, subjectKey: `plugin:${DESK}`, capability: "service:agent:run", origin: "explicit_grant", effect: "deny" }),
+  "agent:run is taken back": w => takenBack(w, "service:agent:run"),
+  "its leave to start rounds is taken back": w => takenBack(w, capability.action(agentHostCapabilities.startRun.capability_id)),
   "its plugin is updated and asks for agent:run no more": w => asksNoMore(w.home),
 };
 for (const [how, act] of Object.entries(endings)) test(`S-agent-works C-09 work under way ends in all three places once ${how}`, { timeout: 180_000 }, async t => {
@@ -261,6 +273,7 @@ for (const [how, act] of Object.entries(endings)) test(`S-agent-works C-09 work 
   w.release();
   if (how === "its plugin is turned off") await w.turn(DESK, true);
   if (how !== "agent:run is taken back") for (const where of PLACES) assert.equal((await w.over(w.ids[where])).state, "failed", where);
+  if (how.endsWith("taken back")) for (const where of PLACES) await assert.rejects(w.start(where, { request_id: `${where}-anew` }), (error: { code?: string }) => ["plugin.grant_denied", "actions.plugin_permission"].includes(error.code ?? ""), `${where}: nor is it begun anew`);
   assert.deepEqual(Object.values(w.seen).map(said => said.length), [1, 1, 1], "nothing went on after it");
 });
 
@@ -272,8 +285,8 @@ test("S-agent-works C-09 deleting the project ends the work in all three places"
 
 const park = (gate: string, last = ""): Reply[] => [() => ({ name: "board-open", input: { id: "command", title: "Run the command", onFailure: "block-for-human" } }), () => ({ name: "start-command", input: { executable: "sh", argv: ["-c", `while [ ! -e ${gate} ]; do sleep 0.1; done${last}`] } }),
   said => ({ name: "await-commands", input: { handles: [said.match(/started (\S+) in the background/u)![1]], park: true, reason: "Wait for the command." } }), () => "Waiting for the command."];
-/** Ends the step it took up, then says so. */
-const done = Array.from({ length: 12 }, (): Reply => (_said, body) => finish(body, "The command is done."));
+/** Ends the step it took up, then says so. The step of a part ends with the part: refused, it only says so, and leaves the other conversations of that place their replies. */
+const done = Array.from({ length: 12 }, (): Reply => (_said, body) => JSON.stringify(body.messages.at(-1)).includes("EFFECT_NOT_AUTHORIZED") ? "The command is done." : finish(body, "The command is done."));
 for (const then of ["goes on", "is stopped", "is turned off", "loses agent:run", "asks for agent:run no more"] as const) test(`S-agent-works S-continuation-start C-09 work that waits after its round, with nobody asking for it, ${then}`, { timeout: 180_000 }, async t => {
   const w = await world(t, { own: [...park("gate"), ...(then === "goes on" ? [] : park("gate", "; sleep 0.4")), ...done], shop: [...park("gate"), ...park("gate"), ...done],
     // The Assistant waits for a part it gave to the plugin that takes work.
@@ -299,7 +312,7 @@ for (const then of ["goes on", "is stopped", "is turned off", "loses agent:run",
   const other = await w.start("own", {}, w.by, begin, OTHER); await waits([other], OTHER);
   if (then === "is stopped") for (const id of ids) await w.stop(id);
   if (then === "is turned off") await w.turn(DESK, false);
-  if (then === "loses agent:run") await endings["agent:run is taken back"]!(w as never);
+  if (then === "loses agent:run") await takenBack(w, "service:agent:run");
   if (then === "asks for agent:run no more") await asksNoMore(w.home);
   await writeFile(join(w.folder, "gate"), "");
   await until("the other plugin's to go on", async () => (await w.read(other, w.by, OTHER)).state === "succeeded", () => w.read(other, w.by, OTHER));
@@ -369,6 +382,19 @@ test("S-agent-works C-09 what a round of the person's waits for as well is kept 
     collaboration: { read: async () => [{ session_id: "s", waits: open.filter(one => !given.includes(one.wait.wait_id)) }], control: async (_project: string, { wait_id }: { wait_id: string }) => { given.push(wait_id); } } };
   await endRounds(runtime as never, { project_id: "p", session_id: "s", actor_id: "web-user" }, ["a", "b"].map(run_id => ({ session_id: "s", run_id })), undefined);
   assert.deepEqual(given, ["own"]);
+});
+
+test("S-agent-works C-09 as a plugin stops its work, a conversation the person says something in at that moment is not marked as stopped: theirs goes on", async () => {
+  const work = { work_id: "w", session_id: "s" }, held: unknown[] = [];
+  const stopping = async (meanwhile: "nothing" | "waits" | "parts") => {
+    const rounds = [{ run_id: "a" }], says = (asked: string) => { if (asked === meanwhile) rounds.push({ run_id: "theirs" }); return []; };
+    const { keeper } = hostedPlace({ actorId: "web-user", store: { get: () => work, rounds: () => [...rounds], update: (...[, , , patch]: unknown[]) => { held.push(patch); } },
+      round: async () => ({ phase: "completed", turns: [] }), waitedFor: async () => says("waits"), handedOut: async () => says("parts") } as never, () => undefined);
+    await keeper("w").stopping!([{ session_id: "s", run_id: "a" }]);
+    return held.splice(0);
+  };
+  assert.deepEqual(await stopping("nothing"), [{ continuation_hold: "stopped" }]);
+  assert.deepEqual([await stopping("waits"), await stopping("parts")], [[], []]);
 });
 
 const command: Reply = () => ({ name: "start-command", input: { executable: "sh", argv: ["-c", "while :; do sleep 0.1; done"] } });
@@ -570,15 +596,21 @@ test("S-agent-works C-08 what the person said yes to is what is sent: asked for 
   failing = false;
   const own = await w.over(await w.start("own", { request_id: "two", title: "Other figures" }));
   assert.equal((await w.adapter.readSession({ runtime_id: "prologue", session_id: own.open!.id })).title, "Other figures");
+  // Asked for in another conversation, it goes by what the person chose for that one (S-memory-spaces).
+  failing = true;
+  const before = opened.mock.callCount();
+  for (const runtime_session_id of ["here", "here", "there"]) await w.start("own", { request_id: "three" }, { ...w.by, runtime_session_id }).catch(() => {});
+  assert.equal(opened.mock.callCount() - before, 2);
 });
 
 for (const where of ["own", "shop"] as const) test(`S-agent-works a conversation left behind by a start that failed is the person's once they began to use it: what they asked there is not the work, which is done in another one, ${where}`, { timeout: 180_000 }, async t => {
   const answers: Reply[] = [() => "Your salary is on page 2.", () => "March is right."], w = await world(t, { [where]: answers }), start = w.adapter.start.bind(w.adapter);
   let failing = true;
   const starts = t.mock.method(w.adapter, "start", async (...given: Parameters<typeof start>) => { if (failing) throw new Error("The service is away"); return start(...given); }), opened = t.mock.method(w.adapter, "createSession");
-  await assert.rejects(w.start(where), { message: "The service is away" });
+  await assert.rejects(w.start(where, { goal: "The figures add up." }), { message: "The service is away" });
   failing = false;
-  const left = (await opened.mock.calls[0]!.result!).session_id;
+  const left = (await opened.mock.calls[0]!.result!).session_id, goalOf = async (session_id: string) => (await w.adapter.conversation!.read({ runtime_id: "prologue", session_id })).goal?.description;
+  assert.equal(await goalOf(left), undefined, "what the work was to reach is not left on it");
   await say(w, { surface: where === "own" ? DESK : SHOP, id: left }, "What do I earn?");
   await until("the person's question to be answered", async () => (await w.rounds(left))[0]?.phase === "completed");
   const id = await w.start(where), at = await w.over(id);
@@ -600,6 +632,22 @@ for (const where of ["own", "shop"] as const) test(`S-agent-works a conversation
   await assert.rejects(w.start(where, { request_id: "two" }), { code: "actions.conflict" });
   assert.equal((await w.over(await w.start(where, { request_id: "two" }))).reply, "April is right.");
   assert.equal((await w.rounds(again)).length, 1);
+  // The same is said while what they asked there is still being answered.
+  failing = true;
+  await assert.rejects(w.start(where, { request_id: "four" }), { message: "The service is away" });
+  failing = false;
+  const busy = (await opened.mock.calls.at(-1)!.result!).session_id, theirs = held();
+  t.after(() => { theirs.release(); });
+  answers.push(theirs.reply, () => "May is right.");
+  starts.mock.mockImplementationOnce(async (...given: Parameters<typeof start>) => {
+    await say(w, { surface: where === "own" ? DESK : SHOP, id: busy }, "What do I earn?");
+    await until("their round to be on", async () => (await w.rounds(busy))[0]?.phase === "running");
+    return start(...given);
+  });
+  await assert.rejects(w.start(where, { request_id: "four" }), { code: "actions.conflict" });
+  assert.equal((await w.rounds(busy))[0]!.phase, "running", "theirs goes on");
+  assert.equal((await w.over(await w.start(where, { request_id: "four" }))).reply, "May is right.");
+  theirs.release();
   // Or have put it away.
   failing = true;
   await assert.rejects(w.start(where, { request_id: "three" }), { message: "The service is away" });
@@ -785,6 +833,20 @@ test("S-agent-works what it waits for that may not go on by itself is told once 
   for (const id of Object.values(ids)) assert.equal((await w.read(id)).state, "failed");
 });
 
+test("S-agent-works what a part of the work asks the person, the work waits for too, wherever it is done, and it goes on once they answered", { timeout: 120_000 }, async t => {
+  const asks: Reply = () => ({ name: "ask-user", input: { purpose: "person", why: "Which month counts?" } }), own: Reply[] = [];
+  own.push(() => ({ name: "board-open", input: { id: "figures", title: "Have the figures checked", onFailure: "block-for-human" } }), hand(`plugin:${SHOP}/maker`), () => "Handed over.", ends(own, "The figures are right."));
+  const w = await world(t, { own, assistant: [hand(`plugin:${SHOP}/maker`), () => "Handed over.", () => "The figures are right."], shop: [asks, () => "March is right.", asks, () => "March is right."] });
+  for (const where of ["own", "assistant"] as const) {
+    const id = await w.start(where), { open } = await w.read(id), session = await w.session(where, open);
+    const part = await until("the part to begin", async () => { await w.approveAll(); if (where === "assistant") return partIn(w, session); const { handouts } = w.adapter.collaboration!.boards!; await handouts.load(session); return handouts.of(session)[0]?.part_id; }), [round] = await until("its question", async () => { const all = await w.rounds(part); return all[0]?.awaiting_input.length ? all : undefined; });
+    await until(`${where} to wait for the person`, async () => (await w.read(id)).state === "waiting", () => w.read(id));
+    const [question] = round!.awaiting_input;
+    await w.adapter.control(round!.ref, { kind: "answer", pending_id: question!.pending_id, pending_revision: question!.pending_revision!, text: "March" });
+    assert.deepEqual([(await w.over(id)).state, (await w.read(id)).reply], ["succeeded", "The figures are right."], where);
+  }
+});
+
 test("S-agent-works S-task-grant-subjects a role that only reads does it in the one round: it asks nobody, reads this project and nothing more, and opens no conversation; one that says nothing of itself is given nothing", { timeout: 120_000 }, async t => {
   const tools: string[][] = [], w = await world(t, { own: Array.from({ length: 3 }, (): Reply => (_said, body) => { tools.push((body.tools as { name: string }[]).map(tool => tool.name)); return "Read."; }) });
   const read = await w.over(await w.start("reader")), plain = await w.over(await w.start("plain", { request_id: "plain-1" }).catch(error => { throw error; }));
@@ -806,4 +868,275 @@ test("S-agent-works 124-8 what its rounds do is done for the piece of work it is
   await w.web.post(`/projects/${w.project.project_id}/api/assistant/send`, { work_id: open!.id, text: "And one thing of mine.", request_id: crypto.randomUUID() });
   await until("the person's to be done", () => asked.length === 6);
   assert.deepEqual(asked.slice(4), [pieces, undefined]);
+});
+
+/** What the person goes on with in a conversation of the desk's own, once a piece of its work there is over: neither is anybody's work but theirs. */
+async function theirs(w: Awaited<ReturnType<typeof world>>): Promise<string> {
+  const { open } = await w.over(await w.start("own"));
+  await w.client.invoke(w.by, { ...talk, provider_id: DESK }, { session: { runtime_id: "prologue", session_id: open!.id }, role_id: "worker", task: "And one thing of mine.", directory: { canonical_path: w.place.canonical_path, realpath_verified: true }, action_gateway: true });
+  return open!.id;
+}
+const openStep: Reply = () => ({ name: "board-open", input: { id: "mine", title: "Mine", onFailure: "block-for-human" } });
+const partOf = async (w: Awaited<ReturnType<typeof world>>, session: string) => { const { handouts } = w.adapter.collaboration!.boards!; await handouts.load(session); return handouts.of(session)[0]?.part_id; };
+const stepsOf = async (w: Awaited<ReturnType<typeof world>>, session: string) => { const board = w.adapter.collaboration!.boards!; await board.handouts.load(session); return (await board.read(board.handouts.session(session)!.board!)).map(({ state, ended_by_person }) => ended_by_person ? `${state} by the person` : state); };
+
+for (const what of ["a round in a conversation of its own", "a part it gave to a role"] as const) test(`a project nobody uses does not go to sleep over ${what}, and does once that is over`, { timeout: 180_000 }, async t => {
+  const wait = held(), ofRole = what !== "a round in a conversation of its own", mine: Reply[] = ofRole ? [openStep, hand(), () => "Handed over."] : [wait.reply];
+  t.after(() => wait.release());
+  const w = await world(t, { own: [() => "First done.", ...Array.from({ length: 24 }, (): Reply => (said, body) => said.includes("And one thing of mine.") ? mine.length ? mine.shift()!(said, body) : finish(body, "All ready.") : wait.words)] });
+  const session = await theirs(w), at = ofRole ? await until("the part", () => partOf(w, session)) : session, last = async () => (await w.rounds(at)).at(-1);
+  if (ofRole) await until("their round to be over", async () => (await w.rounds(session)).at(-1)!.ended_at);
+  await until("it to work", async () => (await last())?.phase === "running");
+  assert.equal(await w.host.sleepIfIdle(w.project.reference, 0), false);
+  assert.equal((await last())!.phase, "running");
+  wait.release("March is right.");
+  await until("it to be done", async () => (await w.rounds(session)).at(-1)!.phase === "completed" && (await last())!.phase === "completed" && (!ofRole || (await stepsOf(w, session)).every(state => state === "succeeded")));
+  await until("the project to sleep", () => w.host.sleepIfIdle(w.project.reference, 0));
+});
+
+test("S-agent-handout a project nobody uses does not go to sleep over a helper of a round that is over, nor over what a round of its own asks the person, and what they answer is taken up", { timeout: 180_000 }, async t => {
+  const wait = held();
+  t.after(() => wait.release());
+  const w = await world(t, { assistant: Array.from({ length: 6 }, (): Reply => () => wait.words), own: [() => "First done.", ...Array.from({ length: 24 }, (): Reply => (said, body) => {
+    if (said.includes("FIND_SOURCES") && !said.includes("And one thing of mine.")) return wait.words;
+    if (said.includes("Sources listed.")) return said.includes("The first of May.") ? finish(body, "All ready.") : said.includes('"ask-user"') ? "Asked." : { name: "ask-user", input: { purpose: "person", why: "Which day?" } };
+    if (said.includes("FIND_SOURCES")) return "The helper is looking.";
+    return said.includes('"board-open"') ? { name: "delegate-work", input: { subagent: { instruction: "FIND_SOURCES", idempotencyKey: "sources", background: true } } } : { name: "board-open", input: { id: "mine", title: "Mine", onFailure: "block-for-human" } };
+  })] });
+  const session = await theirs(w), last = async () => (await w.rounds(session)).at(-1)!, before = (await w.rounds(session)).length;
+  await until("the round to be over", async () => (await last()).ended_at);
+  const { ref } = await last(), helper = async () => (await w.adapter.subagents!.list(ref))[0]?.state;
+  await until("the helper to work", async () => await helper() === "running");
+  assert.equal(await w.host.sleepIfIdle(w.project.reference, 0), false);
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal(await helper(), "running");
+  wait.release("Sources listed.");
+  const [asks] = await until("the question", async () => { const { awaiting_input } = await last(); return awaiting_input.length ? awaiting_input : undefined; });
+  assert.equal((await w.rounds(session)).length, before + 1);
+  assert.equal(await w.host.sleepIfIdle(w.project.reference, 0), false, "the question is the round's, and would end with it");
+  await w.adapter.control((await last()).ref, { kind: "answer", pending_id: asks!.pending_id, pending_revision: asks!.pending_revision ?? 1, text: "The first of May." });
+  await until("it to be done", async () => (await last()).phase === "completed");
+  await until("the project to sleep", () => w.host.sleepIfIdle(w.project.reference, 0));
+});
+
+for (const where of ["own", "assistant"] as const) test(`S-agent-works S-continuation-start C-09 a piece of work whose only part the person stopped is not said to be running, and goes on once they do: ${where}`, { timeout: 180_000 }, async t => {
+  const wait = held(), mine: Reply[] = [...(where === "own" ? [openStep] : []), hand(), () => "Handed over."];
+  t.after(() => wait.release());
+  const w = await world(t, { [where]: Array.from({ length: 24 }, (): Reply => (said, body) => said.includes("Check the figures.") && mine.length ? mine.shift()!(said, body) : said.includes("Check the part's figures.") && !said.includes("Check the figures.") ? wait.words : finish(body, "All ready.")) });
+  const id = await w.start(where), session = await w.session(where, (await w.read(id)).open);
+  const part = await until("the part", () => partOf(w, session)), at = where === "own" ? part : (await w.web.get<{ work: { session_id: string } }>(`/api/assistant/works/${part}`)).work.session_id;
+  await until("its round to be over and the part to work", async () => (await w.rounds(session))[0]!.ended_at && (await w.rounds(at))[0]?.phase === "running");
+  assert.equal((await w.read(id)).state, "running");
+  if (where === "own") {
+    const theirs = w.agentHost.dispatches({ project_id: w.project.project_id, plugin_id: DESK, install_id: DESK })!;
+    await theirs.stop((await theirs.parts(session))[0]!.part, { beforeEffect: async () => {}, assertCurrent: () => {} });
+  } else await w.web.post(`/projects/${w.project.project_id}/api/assistant/works/${part}/control`, { kind: "stop", request_id: "stop-the-part" });
+  await until("the part to stop", async () => (await w.rounds(at))[0]!.ended_at);
+  await until("it to wait for them", async () => (await w.read(id)).state === "waiting", () => w.read(id));
+  assert.equal((await w.rounds(session)).length, 1);
+});
+
+for (const taken of ["service:agent:run", capability.action(agentHostCapabilities.startRun.capability_id)]) for (const how of ["works", "waits for something of its own"] as const)
+  test(`S-agent-handover S-agent-handout C-09 what a plugin's AI gave to another plugin ends once the person takes ${taken} back from the one that gave it, while it ${how}, and starts no round any more`, { timeout: 180_000 }, async t => {
+    const wait = held(), mine: Reply[] = [openStep, hand(`plugin:${SHOP}/maker`), () => "Handed over."];
+    t.after(() => wait.release());
+    const w = await world(t, { own: [() => "First done.", ...Array.from({ length: 12 }, (): Reply => (said, body) => mine.length ? mine.shift()!(said, body) : finish(body, "All ready."))],
+      shop: how === "works" ? [wait.reply, () => ({ name: "write", input: { path: "late.txt", content: "late" } })] : [...park("gate"), () => ({ name: "write", input: { path: "late.txt", content: "late" } })] });
+    const session = await theirs(w), part = await until("the part", () => partOf(w, session));
+    if (how === "works") await until("it to work", () => w.seen.shop.length === 1);
+    else await until("it to wait", async () => { await w.approveAll(); return (await w.rounds(part))[0]?.ended_at; });
+    await until("their round to be over", async () => (await w.rounds(session)).at(-1)!.ended_at);
+    const before = (await w.rounds(session)).length;
+    await takenBack(w, taken);
+    await until("the part to end", async () => (await stepsOf(w, session)).includes("cancelled by the person"), () => stepsOf(w, session));
+    await until("its round to be over", async () => isTerminalAgentPhase((await w.rounds(part)).at(-1)!.phase));
+    wait.release(); await writeFile(join(w.folder, "gate"), "");
+    await new Promise(resolve => setTimeout(resolve, 600));
+    assert.deepEqual([(await w.rounds(part)).length, (await w.rounds(session)).length, existsSync(join(w.folder, "late.txt"))], [1, before, false]);
+  });
+
+test("S-agent-works S-surface-round work a plugin sends into another one has no side panel there, though the person started it and that plugin holds it; what the person goes on with there does", { timeout: 180_000 }, async t => {
+  const w = await world(t, { shop: [() => "Made.", () => "Yours."] }, [desk(), shop({}, ["agent:run", "agent:side-panel"])]), starts = t.mock.method(w.adapter, "start");
+  await w.host.permissions!.service.recordGrant({ principal: w.by.principal, project_id: w.project.project_id }, { scope: { kind: "partition", partitionId: w.project.project_id }, subjectKey: `plugin:${SHOP}`, capability: capability.sidePanel, origin: "explicit_grant", effect: "allow" });
+  const { open } = await w.over(await w.start("shop"));
+  // Their own words, as the Host proves them for a page of that plugin's.
+  const { provider } = (await w.client.discover(w.by)).find(view => view.capability_id === talk.capability_id && view.provider.provider_id === SHOP)!, original_input = { input_id: crypto.randomUUID(), text: "And one thing of mine.", written_by: "person" as const, occurred_at: new Date().toISOString() };
+  await w.client.invoke({ ...w.by, original_input: { ...original_input, install_id: provider.plugin_install_id!, action: { capability_id: talk.capability_id, provider_id: SHOP } } }, { ...talk, provider_id: SHOP },
+    { session: { runtime_id: "prologue", session_id: open!.id }, role_id: "maker", task: original_input.text, original_input, directory: { canonical_path: w.place.canonical_path, realpath_verified: true }, action_gateway: true });
+  assert.deepEqual(starts.mock.calls.map(({ arguments: [{ role }] }) => "side_panel" in role!), [false, true]);
+});
+
+for (const lets of ["before", "on the card"] as const) for (const at of ["opened", "started"] as const) test(`S-agent-works S-agent-handover C-09 "always" given ${lets} and taken back right before the work is ${at} there: nothing more goes there`, { timeout: 120_000 }, async t => {
+  const w = await world(t, {}, undefined, undefined, lets === "before"), { service } = w.host.permissions!, person = w.by;
+  const takeBack = async () => { for (const { grantId } of (await service.listGrants(person, { capabilityPrefix: "hand:" })).items) await service.revoke(person, grantId); };
+  const open = w.agentHost.createSession.bind(w.agentHost), start = w.adapter.start.bind(w.adapter);
+  if (at === "opened") t.mock.method(w.agentHost, "createSession", async (...given: Parameters<typeof open>) => { await takeBack(); return open(...given); });
+  else t.mock.method(w.adapter, "start", async (...given: Parameters<typeof start>) => { await takeBack(); return start(...given); });
+  const asked = w.start("shop").catch((error: { code?: string }) => error.code);
+  if (lets === "on the card") {
+    const card = await until("the card", () => w.reviews.list(w.project.project_id, "pending")[0]);
+    await w.reviews.respond({ review_id: card.review_id, version: card.reference.version, actor_id: LOCAL_PERSON_ACTOR_ID, decision: "approve", remember: "permanent" });
+  }
+  assert.equal(await asked, "agent.handout_scope");
+  assert.deepEqual(w.seen.shop, []);
+});
+
+/** The figures the person has kept something of: the first two are what a plugin's AI gets in this project (S-memory-spaces). */
+const KEPT = { rule: ["convention", "*", "Figures go in a table."], fact: ["fact", "here", "Figures here are in euros."], lesson: ["experience", "here", "Figures were wrong last March."], own: ["fact", "*", "Figures of their own are private."] } as const;
+type Kept = keyof typeof KEPT;
+const ALL = Object.keys(KEPT) as Kept[], THEIRS: Kept[] = ["rule", "fact"];
+const memoryTools = (body: ModelWire) => (body.tools as { name: string }[]).map(({ name }) => name).filter(name => /memor|remember/u.test(name)).sort();
+const LOOK = { name: "list-memories", input: { query: "Figures" } };
+/** Looks up what is kept, where it can, and answers with it; `offered`: the memory tools it had. */
+const looksUp = (offered: string[][] = []): Reply[] => [(_said, body) => { offered.push(memoryTools(body)); return offered.at(-1)!.includes(LOOK.name) ? LOOK : "Nothing."; }, said => given([said]).join(" ") || "Nothing."];
+/** What of it came to the model in these requests, as the round opened or as it looked it up. */
+const given = (requests: readonly string[]) => ALL.filter(key => requests.some(said => said.includes(KEPT[key][2])));
+async function remembers(w: Awaited<ReturnType<typeof world>>) {
+  const at = `/projects/${w.project.project_id}/api/memory`;
+  for (const [kind, where, text] of Object.values(KEPT)) await w.web.post(`${at}/items`, { text, kind, spaces: [where === "here" ? w.project.project_id : where] });
+  return async (reader: string, allowed = false) => { for (const scope of ["personal", "project"]) await w.web.post(`${at}/readers`, { scope, reader, allowed }); };
+}
+
+test("S-agent-works S-memory-spaces a plugin's work is given of the person's memory only what that plugin may have, wherever it is done, and nothing where whoever does it is closed", { timeout: 240_000 }, async t => {
+  const w = await world(t), close = await remembers(w), table: Record<string, Partial<Record<Place, Kept[][]>>> = {}, offered: Partial<Record<Place, string[][]>> = {};
+  for (const closed of ["nobody", "plugins", "assistant"]) {
+    if (closed !== "nobody") await close(closed);
+    for (const where of PLACES) {
+      const had = w.seen[where].length;
+      w.script[where] = looksUp(closed === "nobody" ? offered[where] = [] : []);
+      await w.over(await w.start(where, { request_id: `${closed}-${where}` }));
+      const [opening, looked = ""] = w.seen[where].slice(had);
+      (table[closed] ??= {})[where] = [given([opening!]), given([looked])];
+    }
+    if (closed !== "nobody") await close(closed, true);
+  }
+  const some = [THEIRS, THEIRS], none = [[], []];
+  assert.deepEqual(table, { nobody: { own: some, shop: some, assistant: some }, plugins: { own: none, shop: none, assistant: none }, assistant: { own: some, shop: some, assistant: none } }, "as it opens, and as it looks up");
+  assert.deepEqual(given(w.picks), THEIRS, "nor is any other put to the model that chooses what a round opens with");
+  // Nobody of theirs spoke: the AI may only suggest, and what it suggests waits for the person.
+  assert.deepEqual(offered, { own: [["list-memories", "remember"]], shop: [["list-memories", "remember"]], assistant: [["list-memories", "suggest-memory"]] });
+});
+
+test("S-agent-works S-memory-spaces in the Assistant, what the person says while the work is open is answered to its plugin and given no more than that; what they go on with afterwards is theirs, and the plugin reads nothing of it", { timeout: 180_000 }, async t => {
+  const w = await world(t), close = await remembers(w), offered: string[][] = [];
+  const round = async (open: PluginAgentWork["open"], nth: number) => { const session = await w.session("assistant", open); return until("the round to be done", async () => { const one = (await w.rounds(session))[nth]; return one?.phase === "completed" ? one : undefined; }); };
+  w.script.assistant = [() => ({ name: "board-wait", input: { on: [{ kind: "external", checker: "molis.file-present", params: { path: "ready.txt" } }], reason: "The export" } }), () => "Waiting for the export.", ...looksUp(offered), ...looksUp(offered), ...looksUp(offered)];
+  const id = await w.start("assistant"), { open } = await w.read(id);
+  await round(open, 0);
+  await say(w, open!, "Go on without it.");
+  await round(open, 1);
+  const done = await w.over(id);
+  assert.deepEqual([done.state, done.reply], ["succeeded", THEIRS.join(" ")], "the plugin reads this answer, so it rests on what the plugin may have");
+  await close(DESK);
+  await say(w, open!, "And one thing of mine.");
+  const theirs = await round(open, 2);
+  assert.deepEqual([theirs.turns.at(-1)!.text, theirs.memory_scene, [...theirs.memory_spaces!].sort()], [ALL.join(" "), "assistant", ["*", w.project.project_id]], "and learned from as any round of the Assistant's");
+  assert.deepEqual(await w.read(id), done, "not what memory brought into the person's own round");
+  assert.deepEqual(offered.map(names => names.filter(name => name !== "list-memories" && name !== "suggest-memory")), [["erase-from-memory", "forget-memory", "remember"], ["erase-from-memory", "forget-memory", "remember"]], "the person spoke, and may ask for each");
+  // Closed to the plugin alone, the next piece of its work there gets nothing.
+  w.script.assistant = looksUp();
+  assert.equal((await w.over(await w.start("assistant", { request_id: "closed" }))).reply, "Nothing.");
+});
+
+test("S-agent-works S-memory-spaces a part of a plugin's work is given no more than the work is, also called back after the person said something of their own there", { timeout: 180_000 }, async t => {
+  const w = await world(t), close = await remembers(w), offered: string[][] = [], back = held();
+  t.after(() => back.release());
+  await close(DESK);
+  const partOf = async () => { const session = await w.session("assistant", (await w.read(id)).open); await w.adapter.collaboration!.boards!.handouts.load(session); return w.adapter.collaboration!.boards!.handouts.of(session)[0]!.part_id; };
+  const part = Array.from({ length: 3 }, () => looksUp(offered)).flat();
+  const parent: Reply[] = [hand(), () => "Handed over.", async () => { await back.words; return { name: "follow-up-delegated-work", input: { work_id: await partOf(), text: "Once more." } }; }, () => "Asked again.", () => "All of it is right."];
+  w.script.assistant = Array.from({ length: 12 }, (): Reply => async (said, body) => {
+    if (said.includes("Check the figures.")) return await parent.shift()?.(said, body) ?? "Done.";
+    const next = part.shift(), reply = await next?.(said, body) ?? "Done.";
+    // Closed, there is nothing to look in, and the round is over with its first answer.
+    if (typeof reply === "string" && part.length % 2) part.shift();
+    return reply;
+  });
+  const id = await w.start("assistant");
+  await until("the work to go on from its part", () => parent.length === 2);
+  const there = { surface: "assistant", id: await partOf() }, session = await w.session("assistant", there), rounds = async () => (await w.rounds(session)).filter(({ phase }) => phase === "completed").length;
+  await say(w, there, "And one thing of mine.");
+  await until("the person's to be done", async () => await rounds() === 2);
+  back.release();
+  assert.equal((await w.over(id)).reply, "All of it is right.");
+  assert.deepEqual([await rounds(), offered], [3, [[], ["list-memories", "suggest-memory"], []]]);
+  assert.equal(w.host.assistantStore!()!.get(LOCAL_PERSON_ACTOR_ID, there.id).handed_by, DESK, "and so is what the part goes on with by itself");
+});
+
+for (const [how, takeBack] of [["the plugin is closed", (_w, close) => close(DESK)], ["the memory is forgotten", async w => { const { rows } = await w.web.get<{ rows: { memory_id: string }[] }>(`/projects/${w.project.project_id}/api/memory/board`); await w.web.post("/api/memory/forget", { memory_ids: rows.map(row => row.memory_id), operation_id: crypto.randomUUID() }); }]] as [string, (w: Awaited<ReturnType<typeof world>>, close: (reader: string) => Promise<void>) => Promise<unknown>][])
+  test(`S-agent-works S-memory-spaces C-09 a plugin's work in the Assistant that looked something up sends nothing more, and did not get done, once ${how}`, { timeout: 120_000 }, async t => {
+    const w = await world(t), close = await remembers(w);
+    w.script.assistant = [() => LOOK, async () => { await takeBack(w, close); return LOOK; }, () => "Too late."];
+    const { state, reply } = await w.over(await w.start("assistant"));
+    assert.deepEqual([state, reply, w.seen.assistant.map(one => given([one]).length)], ["failed", null, [2, 2]]);
+  });
+
+test("S-agent-works S-memory-spaces what a conversation in 无痕 has a plugin's own AI do is in it too, also turned on meanwhile, until the person chooses in that one", { timeout: 180_000 }, async t => {
+  const w = await world(t), at = `/projects/${w.project.project_id}/api/assistant`;
+  await remembers(w);
+  const keeps: Reply[] = [() => ({ name: "remember", input: { text: "Figures in bold.", said: "Figures in bold." } })];
+  const waiting = async () => (await w.web.get<{ waiting: unknown[] }>(`/projects/${w.project.project_id}/api/memory/board`)).waiting.length;
+  let asker = "";
+  const choose = (incognito: boolean) => w.web.post(`${at}/works/${asker}/remembering`, { incognito });
+  const runs = async (request_id: string, remembering?: object, during?: () => Promise<unknown>, work_id?: string) => {
+    const had = w.seen.own.length, hold = held();
+    w.script.assistant = [() => ({ name: "change-capability", input: { capability_id: begin.capability_id, provider_id: DESK, input: { request_id, title: "Figures", task: "Check the figures.", role: "worker" } } }), () => "Asked for."];
+    w.script.own = [async (said, body) => { await hold.words; return keeps[0]!(said, body); }, said => said.slice(-1200)];
+    const { work } = await w.web.post<{ work: { work_id: string } }>(`${at}/send`, { text: "Have the figures checked.", request_id: crypto.randomUUID(), ...(work_id ? { work_id } : { scope: w.project.project_id }), ...(remembering ? { remembering } : {}) });
+    asker = work.work_id;
+    await until("the plugin's AI to work", async () => { await w.approveAll(); return w.seen.own.length > had; });
+    await during?.();
+    hold.release();
+    await until("it to be done", () => w.seen.own.length > had + 1);
+    return { opening: given([w.seen.own[had]!]), told: /made this conversation incognito/u.test(w.seen.own.at(-1)!), waiting: await waiting() };
+  };
+  assert.deepEqual(await runs("quiet", { incognito: true, no_earlier: true }), { opening: [], told: true, waiting: 0 });
+  await choose(false);
+  assert.deepEqual(await runs("after", undefined, undefined, asker), { opening: THEIRS, told: true, waiting: 0 }, "turned off, what nobody said since is still not kept");
+  assert.deepEqual(await runs("later", undefined, () => choose(true)), { opening: THEIRS, told: true, waiting: 0 });
+  const { service } = memoryHostFor(w.host)!, there = (await w.read(await w.start("own", { request_id: "later" }))).open!.id, from = await w.session("assistant", { surface: "assistant", id: asker });
+  const quiet = () => [there, from].map(id => service.conversation(LOCAL_PERSON_ACTOR_ID, id).incognito);
+  assert.deepEqual(quiet(), [true, true]);
+  service.saveConversation({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "ui", person: true }, there, { incognito: false, no_earlier: false });
+  assert.deepEqual(quiet(), [false, true], "chosen there, it holds there alone, as in a branch");
+  assert.deepEqual(await runs("open"), { opening: THEIRS, told: false, waiting: 1 });
+});
+
+test("S-agent-works work that ends on a letter nobody knows was sent is over in all three places: nobody is kept up for it, and the person is told once and asked there, also after a restart", { timeout: 240_000 }, async t => {
+  for (const where of PLACES) {
+    const mail = mailDesk(), w = await world(t, { [where]: [() => mail.call("desk.send", { text: "The hall opens at nine." })] }, [desk(), shop(), mail.definition]), id = await w.start(where);
+    await until("the letter to leave", async () => { await w.approveAll(); return mail.sent.length; });
+    const { state, open } = await w.over(id), session_id = await w.session(where, open), about = (told: ReturnType<typeof w.told>) => told.filter(one => (one.open?.id ?? one.work_id) === open!.id).map(({ key }) => key);
+    assert.equal(state, "failed", where);
+    const kept = (home: string) => existingPartitionPluginHost(home)!.inUse(w.project.project_id);
+    await until(`${where}: nobody to be kept up`, () => !kept(w.home));
+    const [told, ...more] = await until(`${where}: the person to be told`, () => about(w.told()).length ? about(w.told()) : undefined);
+    assert.deepEqual(more, []);
+    // Answered as it stands in the plugin's own place, and after a restart in the others.
+    const again = where === "own" ? w : await w.restart();
+    await again.read(id);
+    const { reviews } = await again.web.get<{ reviews: { request: { review_id: string }; receipt: { effect_uncertain?: unknown } }[] }>(`/projects/${w.project.project_id}/api/agent/reviews?run_session_id=${session_id}`), [card, ...others] = reviews.filter(({ receipt }) => receipt.effect_uncertain);
+    assert.deepEqual(others, []);
+    await again.web.post(`/projects/${w.project.project_id}/api/agent/reviews/recovery`, { review_id: card!.request.review_id, action: "happened" });
+    assert.equal((await again.rounds(session_id))[0]!.phase, "failed");
+    await again.read(id);
+    await again.web.get(`/projects/${w.project.project_id}/api/assistant/works`);
+    await new Promise(resolve => setTimeout(resolve, 500));
+    assert.deepEqual([about(again.told()), (await again.read(id)).state, mail.sent.length], [[told], "failed", 1], `${where}: their own word is no news to them`);
+    await until(`${where}: nobody to be kept up after it`, () => !kept(again.home));
+  }
+});
+
+test("S-agent-works S-agent-handout C-08 work an AI had a plugin do is in the group of the conversation it asked in: while nobody knows whether its letter was sent, that one writes nothing either; work the person had begun is a group of its own", { timeout: 180_000 }, async t => {
+  const mail = mailDesk(), lost = held(), letter = (text: string) => () => mail.call("desk.send", { text });
+  const w = await world(t, { own: [letter("The hall opens at nine."), letter("From the other work.")],
+    assistant: [() => ({ name: "change-capability", input: { capability_id: begin.capability_id, provider_id: DESK, input: { request_id: "asked", title: "Figures", task: "Check the figures.", role: "worker" } } }), async () => { await lost.words; return letter("From the Assistant.")(); }] }, [desk(), shop(), mail.definition]);
+  const { work } = await w.web.post<{ work: { session_id: string } }>(`/projects/${w.project.project_id}/api/assistant/send`, { text: "Have the figures checked.", scope: w.project.project_id, request_id: crypto.randomUUID() });
+  await until("the letter to be lost", async () => { await w.approveAll(); await w.reviews.refresh(w.project.project_id); return w.reviews.list(w.project.project_id).some(({ review_id }) => w.reviews.receipt(review_id)?.effect_uncertain); });
+  lost.release();
+  const [round] = await until("the Assistant to end", async () => { const rounds = await w.rounds(work.session_id); return rounds[0]!.ended_at ? rounds : undefined; });
+  assert.deepEqual(round!.activity.filter(({ name }) => name === "change-capability").map(({ state, error_code }) => error_code ?? state), ["completed", "EFFECT_PAUSED_FOR_RECONCILE"]);
+  await w.start("own");
+  await until("the other letter to leave", async () => { await w.approveAll(); return mail.sent.length > 1; });
+  assert.deepEqual(mail.sent, ["The hall opens at nine.", "From the other work."]);
 });

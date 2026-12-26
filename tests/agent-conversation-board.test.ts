@@ -15,7 +15,7 @@ import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { codingPrompts, registeredCodingPrompts } from "./fixtures/shipped-prompts.js";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
-import { goalVerifier } from "../horizontal/agent-host/dist/adapters/prologue-board-view.js";
+import { conversationBoardView, goalVerifier } from "../horizontal/agent-host/dist/adapters/prologue-board-view.js";
 
 const response = (text: string, tool?: { name: string; input: unknown }) => {
   const events: string[] = [], emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
@@ -62,7 +62,9 @@ async function conversation(t: TestContext, reply: (turn: number, board: AgentSt
     run.resolve(started.ref);
     return started.ref;
   };
-  return { adapter, session, start };
+  /** Another round of the same conversation, in the person's words. */
+  const say = async (task: string) => (await host.start("prologue", { ...owner, session, directory, role_id: "builder", task }, { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] })).ref;
+  return { adapter, session, start, say };
 }
 type Adapter = Awaited<ReturnType<typeof createPrologueNodeAdapter>>;
 
@@ -143,6 +145,60 @@ for (const [what, tool, phase] of [
     assert.equal(failures, 0);
   });
 }
+
+// A plain conversation has no step of the platform's own that its rounds stand on, as a work does: what tells there is the round that took the step up.
+test("a step whose round the person stopped is said to be nobody's, also while a round talks of something else, until one takes it up again", { timeout: 60_000 }, async t => {
+  const holds = Array.from({ length: 3 }, () => Promise.withResolvers<void>());
+  t.after(() => holds.forEach(one => one.resolve()));
+  let node = "", at = 0;
+  const { adapter, session, start, say } = await conversation(t, async (turn, board) => {
+    if (turn === 1) return response("", { name: "board-open", input: { node: node = `plan-${board.plan}.step-1` } });
+    if (turn === 4) return response("", { name: "board-open", input: { node } });
+    await holds[at++]!.promise;
+    return response("好。");
+  });
+  const states = async () => (await adapter.conversationBoard!.read(session)).tasks.map(task => task.state), frames: string[] = [];
+  t.after(adapter.conversationBoard!.observe(session, view => { if (view.tasks[0]) frames.push(view.tasks[0].state); }, () => frames.push("unreadable")));
+  const over = (ref: AgentRunRef) => until(async () => (await adapter.read(ref)).ended_at || undefined);
+  const first = await start();
+  await until(() => at === 1 || undefined);
+  assert.deepEqual(await states(), ["running", "queued"]);
+  await adapter.control(first, { kind: "stop" });
+  await over(first);
+  await until(() => frames.at(-1) === "held" || undefined);
+  assert.deepEqual(await states(), ["held", "queued"], "the page is told without asking, and what it asks says the same");
+
+  const second = await say("现在到哪一步了？");
+  await until(() => at === 2 || undefined);
+  assert.deepEqual(await states(), ["held", "queued"], "this round has not taken it up");
+  holds[1]!.resolve();
+  await over(second);
+  const third = await say("接着写提醒。");
+  await until(() => at === 3 || undefined);
+  assert.deepEqual(await states(), ["running", "queued"]);
+  assert.deepEqual(frames.filter((state, index) => state !== frames[index - 1]), ["queued", "running", "held", "running"]);
+  await adapter.control(third, { kind: "stop" });
+  await over(third);
+});
+
+// Where a round leaves nothing on the step itself, what the step is under tells: a work's rounds stand on its root, a part's on the part (#3746).
+test("a step still open is nobody's once no round stands on it or on what it is under, and a part only once its round was cut off", () => {
+  const PART = "p-0123abcd-012", talk = { kind: "session", id: "talk" }, coder = { kind: "session", id: "coder" };
+  const step = (id: string, more: object = {}) => ({ id, generation: 1, title: id, state: "running", dependsOn: [], assignee: talk, attempts: [], reports: [], ...more });
+  const on = (state: string, code?: string) => ({ attempts: [{ generation: 1, session: talk, run: { id: "r" }, state, startedAtMs: 0, ...(code ? { reason: { code } } : {}) }] });
+  const seen = (...nodes: object[]) => Object.fromEntries(conversationBoardView({ subagents: { list: () => [] }, waits: { list: () => [] } } as never, { ref: { id: "board" }, version: 1, nodes } as never, "talk",
+    new Map([["coder", { plugin: "coding", own: false, part: true }]]), () => undefined).tasks.map(task => [task.id, task.state]));
+  const work = (root: object) => seen(step("work", root), step("a", { parent: "work" }), step("a.1", { parent: "a" }));
+  assert.deepEqual(work(on("running")), { a: "running", "a.1": "running" });
+  assert.deepEqual(work(on("settled")), { a: "held", "a.1": "held" });
+  assert.deepEqual(work({ ...on("settled"), state: "waiting" }), { a: "running", "a.1": "running" }, "it goes on by itself once the wait is over");
+  // Given back to a plain conversation by a sub-task that ended: whoever took up the step above it is on it.
+  const back = (above: object) => seen(step("docs", above), step("docs.part", { parent: "docs", generation: 2 }));
+  assert.deepEqual([back(on("running")), back(on("settled"))], [{ docs: "running", "docs.part": "running" }, { docs: "held", "docs.part": "held" }]);
+  const part = (at: object) => seen(step("work", on("running")), step(PART, { parent: "work", assignee: coder, ...at }), step("b", { parent: PART, assignee: coder }));
+  assert.deepEqual(part(on("settled")), { [PART]: "running", b: "running" }, "between two of its rounds it is still being done");
+  assert.deepEqual(part(on("settled", "RUN_CANCELLED")), { [PART]: "held", b: "held" });
+});
 
 // 2A-2: two waits side by side in one conversation. The round that goes on with the first step cannot report what came back under the
 // second, whose wait starts a round of its own.

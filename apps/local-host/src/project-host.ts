@@ -204,7 +204,10 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
         pluginPermits: actionPermission(() => this.permissions?.service),
         inputAuthority: (caller, definition, provider, input) => {
           const document = documentAuthority(caller, definition, provider, input);
-          if (!definition.action.account) return document;
+          if (!definition.action.account) {
+            const reading = this.search?.aiReading(caller, definition, input);
+            return document && reading ? { ...reading, assertCurrent() { document.assertCurrent(); reading.assertCurrent(); } } : document ?? reading;
+          }
           if (!home || document) throw new ActionError("actions.forbidden", "Invalid service action context", { text_key: "common.error.forbidden" });
           return resolveActionAccount(home, caller, definition, provider, input, this.permissions?.service,
             projectSavedFiles(home, projectId => this.host.openRuntimes().find(runtime => runtime.project_id === projectId), () => this.permissions?.service));

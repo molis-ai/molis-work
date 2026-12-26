@@ -8,6 +8,7 @@ import { refusedAsUnreadable } from "@molis-ai/molis-work-app-workbench";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineItemActions, type BackgroundTasksReadResult, type MainlineReadResult, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { assistantErrors } from "./assistant-errors.js";
+import type { PersonActions } from "./assistant-executor.js";
 import type { AssistantStore, StoredPathNote, StoredWork } from "./assistant-store.js";
 import { identity } from "./assistant-relations.js";
 import { type AssistantLineOrder, lineOrder, pathEvents } from "./assistant-work-line.js";
@@ -386,7 +387,7 @@ export function assertSameWorkItem(work: Pick<StoredWork, "work_item_id">, reque
  */
 export async function verifyWorkItem(
   workItemId: string | undefined,
-  actions: (() => Promise<Pick<AgentActionClient, "invoke">>) | undefined,
+  actions: (() => Promise<Pick<PersonActions, "invoke">>) | undefined,
 ): Promise<string | undefined> {
   const checked = workItemIdOf(workItemId);
   if (checked === undefined) return undefined;
@@ -406,7 +407,7 @@ export async function verifyWorkItem(
  * A new work said in an event's tab (specs/work-line §4.4, WLN-12): it is done for that event. The event has to be on the person's
  * own line now, read with their authority before anything is written.
  */
-export async function eventServes(input: AssistantSendInput, actions: (() => Promise<Pick<AgentActionClient, "invoke">>) | undefined): Promise<StoredWork["serves"]> {
+export async function eventServes(input: AssistantSendInput, actions: (() => Promise<Pick<PersonActions, "invoke">>) | undefined): Promise<StoredWork["serves"]> {
   const wanted = input.for_event;
   if (wanted === undefined || input.work_id) return undefined;
   if (typeof wanted !== "object" || wanted === null || typeof wanted.kind !== "string" || typeof wanted.id !== "string" || !wanted.kind || !wanted.id)
@@ -417,7 +418,7 @@ export async function eventServes(input: AssistantSendInput, actions: (() => Pro
 }
 
 /** The events the work line shows to a work, read with the work's own authority (a sub-task is hung only on one of these). */
-export async function lineEventsFor(actions: Pick<AgentActionClient, "invoke"> | undefined): Promise<ActionSubject[]> {
+export async function lineEventsFor(actions: Pick<AgentActionClient, "invoke"> | Pick<PersonActions, "invoke"> | undefined): Promise<ActionSubject[]> {
   if (!actions) throw assistantErrors.unsupported("Work timeline unavailable", { key: "workbench.assistant.error.timeline-unavailable" });
   const line = await actions.invoke({ capability_id: mainlineActions.line.capability_id, provider_id: MAINLINE_PROVIDER_ID },
     workLineWindow()) as WorkLineReadResult;

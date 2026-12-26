@@ -89,6 +89,8 @@ export function openKnowledgeCards(options: { homeDirectory: string }): Knowledg
       const row = db.prepare("SELECT body FROM knowledge_cards WHERE project_id = ? AND kind = ? AND object_id = ?").get(projectId, subject.kind, subject.id) as Row | undefined;
       return row ? parseBody<KnowledgeCardRecord>(row) : null;
     }),
+    excluded: projectId => read(db => (db.prepare("SELECT kind, object_id FROM knowledge_cards WHERE project_id = ? AND json_extract(body, '$.excluded') = 1").all(projectId) as Row[])
+      .map(row => ({ kind: String(row.kind), id: String(row.object_id) }))),
     list: projectId => read(db => (db.prepare("SELECT body FROM knowledge_cards WHERE project_id = ? ORDER BY card_id").all(projectId) as Row[]).map(row => parseBody<KnowledgeCardRecord>(row))),
     put: record => {
       const body = JSON.stringify(record);

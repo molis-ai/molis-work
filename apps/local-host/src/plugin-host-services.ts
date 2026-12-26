@@ -27,6 +27,7 @@ import {
   createPluginInputsClient,
   createPluginOutputsClient,
   currentPluginInvocation,
+  forModelOf,
   workBehind,
   inPluginInstance,
   isFrozenRegisteredManifest,
@@ -158,7 +159,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     });
     const providerId = context.provider_id;
     const artifactService = createPluginArtifactClient({ assertInput: assertActionInput, api: options.artifacts, process: options.processItems, manifest, context, actions: options.actions, plugin_caller: pluginCaller,
-      project_id: options.project_id, actor_id: options.actor_id, assertCallerCurrent: () => assertPluginActionCurrent(context),
+      project_id: options.project_id, actor_id: options.actor_id, assertCallerCurrent: () => assertPluginActionCurrent(context), forModel: () => forModelOf(currentPluginInvocation()?.caller),
       // A version pinned inside one of this installation's actions is the caller's (an Agent, a workflow, an MCP client, the person).
       author: () => fixedVersionAuthor(context),
       personActs: () => { const scope = currentPluginInvocation(); return inPluginInstance(scope, context) && isDirectHuman(scope!.caller); },

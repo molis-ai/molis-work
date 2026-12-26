@@ -14,7 +14,8 @@ import { directoryEntryEnabled, pluginTextReader, type PluginDirectory, type Plu
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { requestedStageInstallation, sameInstalledRelease } from "./installed-stage-identity.js";
 import { localOwnerContext } from "./local-web-actions.js";
-import { pageContextReader, pluginRouteControl, projectRouteControl } from "./plugin-actions-client.js";
+import { isPluginPageUrl, pageContextReader, pluginRouteControl, projectRouteControl } from "./plugin-actions-client.js";
+import type { PluginContextValue } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import { runningPluginDirectory } from "./plugin-directory.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { answerPluginRoute, PLUGIN_MANAGEMENT_OPERATIONS } from "./plugin-route-operations.js";
@@ -25,7 +26,12 @@ import { readLocalWebJson, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson
 import { htmlLang } from "./web-locale.js";
 
 /** The project a Shelf route names: where its library is and whether it reaches the plugin (`projectPluginJudge`); null when there is none. */
-export type ShelfRouteProjectPlugins = (projectId: string) => Promise<{ readonly database_path: string; readonly display_name?: string; reaches(pluginId: string): boolean } | null>;
+export type ShelfRouteProjectPlugins = (projectId: string) => Promise<{
+  readonly database_path: string;
+  readonly display_name?: string;
+  readonly workspace?: () => PluginContextValue<"workspace"> | null | Promise<PluginContextValue<"workspace"> | null>;
+  reaches(pluginId: string): boolean;
+} | null>;
 
 /** A tagged lazy frame must not fall through to a different scope or an unbound page. */
 function unavailableStage(response: ServerResponse, expected?: SurfaceInstallationRef): boolean {
@@ -95,7 +101,7 @@ export async function handleShelfHttp(
     return true;
   }
   if (bound && !sameInstalledRelease(bound.release, shelf.record)) return unavailableStage(response, { scope: "home", ...bound.release });
-  let project: (LocalHostProjectReference & { display_name?: string }) | undefined;
+  let project: (LocalHostProjectReference & { display_name?: string; workspace?: () => PluginContextValue<"workspace"> | null | Promise<PluginContextValue<"workspace"> | null> }) | undefined;
   if (prefixed) {
     const found = await routeProject(prefixed[1]!, pluginId, projectPlugins);
     if (found instanceof ActionError) { const refused = localizeActionErrorResponse(found); writeLocalJson(response, refused.status, refused.body); return true; }
@@ -136,8 +142,16 @@ export async function handleShelfHttp(
   let routed: ReturnType<typeof projectRouteControl> | undefined;
   try {
     abort.signal.throwIfAborted();
-    const caller = { ...await localOwnerContext(host, project),
-      context_reader: pageContextReader(request, url, page => page.pathname === `/plugins/${pluginId}` || page.searchParams.get("openPlugin") === pluginId ? shelf.manifest.name : null) };
+    const projectRoot = project ? `/projects/${encodeURIComponent(project.project_id)}` : undefined;
+    const context_reader = pageContextReader(request, url, {
+      titleOf: target => isPluginPageUrl(target, pluginId)
+        ? shelf.manifest.name
+        : project?.display_name && (target.pathname === projectRoot || target.pathname === `${projectRoot}/`)
+          ? project.display_name
+          : null,
+      ...(project?.workspace ? { workspace: project.workspace } : {}),
+    });
+    const caller = { ...await localOwnerContext(host, project), ...(context_reader ? { context_reader } : {}) };
     abort.signal.throwIfAborted();
     routed = projectRouteControl(plain, project?.project_id ?? null, project ? host.actionClient(project) : host.homeActionClient(), async () => {
       if (!project || !prefixed) return;
@@ -173,13 +187,13 @@ export async function handleShelfHttp(
  * The project the path names, while it exists and reaches Shelf; otherwise why not. Checked when the route starts and before each write.
  */
 async function routeProject(segment: string, pluginId: string, projectPlugins: ShelfRouteProjectPlugins | undefined):
-Promise<(LocalHostProjectReference & { display_name?: string }) | ActionError> {
+Promise<(LocalHostProjectReference & { display_name?: string; workspace?: () => PluginContextValue<"workspace"> | null | Promise<PluginContextValue<"workspace"> | null> }) | ActionError> {
   let projectId: string;
   try { projectId = decodeURIComponent(segment); } catch { return new ActionError("actions.missing", "Shelf project not found", { text_key: "common.error.not-found" }); }
   const found = projectPlugins ? await projectPlugins(projectId) : null;
   if (!found) return new ActionError("actions.missing", "Shelf project not found", { text_key: "common.error.not-found" });
   if (!found.reaches(pluginId)) return new ActionError("actions.plugin_disabled", "Shelf plugin disabled in project", { text_key: "common.error.plugin-disabled" });
-  return { ...molisWorkHostProjectReference({ databasePath: found.database_path, projectId }), display_name: found.display_name };
+  return { ...molisWorkHostProjectReference({ databasePath: found.database_path, projectId }), display_name: found.display_name, ...(found.workspace ? { workspace: found.workspace } : {}) };
 }
 
 /** What Shelf's view is drawn with: the page's own escaping and language. */

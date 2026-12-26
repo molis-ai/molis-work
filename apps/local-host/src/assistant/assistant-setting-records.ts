@@ -125,6 +125,7 @@ export function lookbackHours(value: JsonValue): number {
 
 export const assistantSettingActions = defineSettingsActions({
   scope: "home",
+  readAudiences: ["user"],
   read: { capability_id: "assistant.preferences.read", 
     title: "Read assistant preferences", description: "Let the person inspect their assistant preferences, their effective source and current revision.", permissions: [] },
   write: { capability_id: "assistant.preferences.write", effect: "local_write",

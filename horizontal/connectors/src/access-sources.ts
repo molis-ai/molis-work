@@ -11,7 +11,7 @@ import type {
   SourceAccountClient,
   SourceAttachmentLocation,
 } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { isMaterialProxyConfigurationError } from "@molis-ai/molis-work-contracts/services/materials";
+import { isProxyConfigurationError } from "@molis-ai/molis-work-contracts/platform/public-address";
 import type { ObservationOwnerSourceClass } from "@molis-ai/molis-work-contracts/services/observation";
 import type {
   WebSearchQueryResponse,
@@ -608,7 +608,7 @@ export async function runWebSearch(home: string, input: { query: string; count?:
         outcome = await lifetime.wait(driver.search({ query, count: input.count ?? 5 }, { ...control, ...(account ? { account } : {}) }));
       } catch (error) {
         await control.beforeEffect();
-        if (!scope && isMaterialProxyConfigurationError(error)) throw error;
+        if (!scope && isProxyConfigurationError(error)) throw error;
         throw webSearchErrors.network("Web search provider unreachable", { key: "workbench.connectors.error.search-network", args: { source: source.title } });
       }
       await control.beforeEffect();

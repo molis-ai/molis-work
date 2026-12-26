@@ -125,6 +125,7 @@ export {
   createLibraryPool,
   fixedVersionOf,
   fixedVersionRows,
+  hasFixedVersionsTable,
   openLibraryFile,
   openPartitionLibrary,
   pluginLibraryFile,

@@ -1,6 +1,6 @@
 {
-  "revision": "4d02d72769456c6943f9c50a774c610c62474019",
-  "generatedAt": "2026-12-26T12:12:50Z",
+  "revision": "c53194c5632dc1585d45245e1627c97ea30414e1",
+  "generatedAt": "2026-12-26T12:55:43Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -8940,7 +8940,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/4d02d72769456c6943f9c50a774c610c62474019/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/c53194c5632dc1585d45245e1627c97ea30414e1/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10103,10 +10103,6 @@
       "title": "信息流转目标中断后，保存再试复用已建目标"
     },
     {
-      "number": 4119,
-      "title": "团队审批先核对专用卡，再投票并按约定人数执行"
-    },
-    {
       "number": 4123,
       "title": "待办按引文所在消息推算日期，日期有歧义时留待确认"
     },
@@ -10116,7 +10112,7 @@
     },
     {
       "number": 4127,
-      "title": "包边界收口与前置解耦：出站网络、同步存储单写主人、用量覆盖度及宿主目录解耦"
+      "title": "包边界收口、审查修复与全仓能力目录暴露收口"
     },
     {
       "number": 4130,

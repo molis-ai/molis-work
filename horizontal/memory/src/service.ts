@@ -121,7 +121,7 @@ export class MemoryService {
       promotions: this.promotions, now, date, isForgotten, recordChange,
     });
     this.writes = createMemoryWrites({
-      ...ports, cards, operations: this.operations, scopes: this.scopeCommands, preferences: this.preferences,
+      ...ports, cards, conversations: this.conversations, operations: this.operations, scopes: this.scopeCommands, preferences: this.preferences,
       promotions: this.promotions, forgetting: this.forgetting, candidates: this.candidateFacts,
       now, date, isForgotten, recordChange,
     });

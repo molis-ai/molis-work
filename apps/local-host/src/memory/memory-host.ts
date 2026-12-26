@@ -323,19 +323,18 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
   const caller = memoryCaller;
   const { upkeepNow, learnLater, pluginLearning, removeAfter } = memoryBackgroundWork({ ports, service, servicePorts, store, businessAlive, assertBusiness, refreshProjects, shutdownSignal: shutdown.signal });
   /** Once 无痕 was on in a conversation, what its AI asks to keep says when the person said it, by their own messages there. */
-  const dated = async (who: MemoryCaller, { text, said }: { text: string; said?: string }): Promise<MemoryCaller> => {
+  const dated = async (who: MemoryCaller, { text }: { text: string }): Promise<MemoryCaller> => {
     if (who.person || !who.session_id || service.keeps(who) || service.conversation(who.actor_id, who.session_id).incognito) return who;
     const adapter = ports.agentHost.adapter(RUNTIME);
+    const heard: { text: string; occurred_at_ms: number }[] = [];
     // Here, and in what this conversation works for or was taken from. What a round merely opened with is nobody's message: a handover or another AI may repeat there what was said in 无痕.
     for (const session_id of new Set([who.session_id, ...(answersTo(who.session_id) ?? []).flat()])) {
       const runs = await adapter.readSession({ runtime_id: RUNTIME, session_id }).then(one => one.runs, error => { if (sessionGone(error)) return []; throw error; });
       const typed = memoryInputSnapshots(who.actor_id, await Promise.all(runs.map(run => adapter.read(run))));
-      for (const read of [() => typed, () => assistantWordsFor(ports.homeDirectory, who.actor_id, session_id, runs.at(-1)?.run_id)]) {
-        const heard = await read(), said_at = lastSaid(text, heard) ?? (said ? lastSaid(said, heard) : undefined), dated = { ...who, ...(said_at ? { said_at } : {}) };
-        if (service.keeps(dated)) return dated;
-      }
+      heard.push(...typed, ...await assistantWordsFor(ports.homeDirectory, who.actor_id, session_id, runs.at(-1)?.run_id));
     }
-    return who;
+    const said_at = lastSaid(text, heard);
+    return said_at ? { ...who, said_at } : who;
   };
   // Only words known to carry a provider's key: the store's code also stands for a changed retry and a damaged row, whose outcome is not known.
   const vendorKeyInWords = (error: unknown): never => {

@@ -106,7 +106,7 @@ function renderDetailFooter(box: HTMLElement, card: KnowledgeCardRecord, host: K
   void host.api<KnowledgeReceiptsResponse>("/receipts?kind=" + encodeURIComponent(card.subject.kind) + "&id=" + encodeURIComponent(card.subject.id)).then(result => {
     used.textContent = result.total ? uiText.text("workbench.knowledge-detail.read-count-count-lately", { count: result.total }) : uiText.text("workbench.knowledge-detail.no-agent-has-read-its-original-yet");
     for (const receipt of result.receipts.slice(0, 5)) {
-      used.append(el("span", "knowledge-receipt-inline", readerOf(receipt) + " · " + when(receipt.at) + " · " + uiText.text("workbench.knowledge-detail.chars-chars", { chars: count(receipt.chars) })));
+      used.append(el("span", "knowledge-receipt-inline", [readerOf(receipt), when(receipt.at), ...receipt.chars ? [uiText.text("workbench.knowledge-detail.chars-chars", { chars: count(receipt.chars) })] : []].join(" · ")));
     }
   }, () => { used.textContent = uiText.text("workbench.knowledge-detail.reads-cannot-be-loaded-right-now"); });
 }
@@ -269,7 +269,7 @@ function drawReceipts(root: HTMLElement, recent: readonly KnowledgeReadReceipt[]
     const what = titles.get(subjectKey(receipt.subject)) ?? uiText.text("workbench.settings-parts.untitled-item");
     item.append(
       el("strong", "", readerOf(receipt)),
-      el("span", "", (receipt.via === "grep" ? uiText.text("workbench.settings-parts.found-lines-title", { title: what }) : uiText.text("workbench.settings-parts.read-title", { title: what })) + " · " + uiText.text("workbench.settings-parts.chars-chars", { chars: count(receipt.chars) })),
+      el("span", "", (receipt.via === "grep" ? uiText.text("workbench.settings-parts.found-lines-title", { title: what }) : uiText.text("workbench.settings-parts.read-title", { title: what })) + (receipt.chars ? " · " + uiText.text("workbench.settings-parts.chars-chars", { chars: count(receipt.chars) }) : "")),
       el("span", "settings-muted", when(receipt.at)),
     );
     return item;

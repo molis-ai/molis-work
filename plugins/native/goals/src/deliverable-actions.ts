@@ -1,4 +1,4 @@
-import { pageCaller, pageByKey as sdkPageByKey, nullableSchema as nullable, sha256Json, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, pageCaller, pageByKey as sdkPageByKey, nullableSchema as nullable, sha256Json, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import type { Page, InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { affectsGoalSlices, goalEntryActions, text, identifier, boolean, object , goalAction } from "./contract/goal-actions.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -239,8 +239,13 @@ export function createGoalsDeliverableActionHandlers(ports: GoalDeliverablePorts
   const active = (at: ContextAccess, key: string) => { const edge = ports.ledger.query.get(at, key); return edge?.state === "active" ? edge : null; };
   const requireGoal = (goalId: string) => { if (!ports.goalExists(goalId)) throw new ActionError("goals.not_found", "Goal not found", { text_key: "goals.error.not-found" }); };
   type Headers = ReadonlyMap<string, GoalArtifactHeader | null>;
-  const headersOf = async (caller: ActionExecutionContext, references: readonly ArtifactReference[]): Promise<Headers> => new Map(await Promise.all(
-    [...new Map(references.map(reference => [artifactSubjectId(reference), reference])).values()].map(async reference => [artifactSubjectId(reference), await ports.readArtifact(caller, reference)] as const)));
+  /** The titles of a list. One the caller may not read stands in it without its title, and the rest is as it is. */
+  const listed = async (caller: ActionExecutionContext, references: readonly ArtifactReference[]): Promise<Headers> => headersOf(caller, references, error => {
+    if (actionErrorKind(error) !== "forbidden") throw error;
+    return null;
+  });
+  const headersOf = async (caller: ActionExecutionContext, references: readonly ArtifactReference[], refused: (error: unknown) => null = error => { throw error; }): Promise<Headers> => new Map(await Promise.all(
+    [...new Map(references.map(reference => [artifactSubjectId(reference), reference])).values()].map(async reference => [artifactSubjectId(reference), await ports.readArtifact(caller, reference).catch(refused)] as const)));
   const changed = (caller: ActionExecutionContext, goalId: string) => {
     caller.signal?.throwIfAborted();
     caller.assert_authority_current?.();
@@ -288,7 +293,7 @@ export function createGoalsDeliverableActionHandlers(ports: GoalDeliverablePorts
         const edges = [role.type, role.proposal].flatMap(type => ports.ledger.query.list(at, { type, source: goalRef(request.goal_id, at.scope) }));
         return pageByKey(edges.filter(edge => edge.state === "active" && shown(edge)), request, edge => JSON.stringify([edge.type === role.type ? 0 : 1, edge.key]));
       });
-      const headers = await headersOf(caller, page.items.map(refOf));
+      const headers = await listed(caller, page.items.map(refOf));
       return { items: page.items.map(edge => view(edge, headers)!), next_cursor: page.next_cursor };
     };
     return { record, remove, list };

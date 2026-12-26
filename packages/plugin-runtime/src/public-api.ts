@@ -13,7 +13,7 @@ export { PLUGIN_STATEMENT_SQLITE_VERSION, assertPluginHomeSchema, inspectPluginH
 export { assertPluginActionCurrent, assertPluginReadCurrent, awaitPluginEffect, currentTurn, advanceReadCheckGeneration, currentReadCheckGeneration, assertCapturedPluginActionCurrent, inPluginInstance, markPluginActionChecked, pluginActionBeforeEffect, reservePluginInvocationPlace, currentPluginAction, currentPluginInvocation, insideOpenPluginCall, lastBegunPluginInvocation, pluginInvocationOpen, pluginInvocationReadOnly, ledBy, outsidePluginAction, runInPluginAction, withPluginPermissionChecks, assertPluginRoutePermissions, isActivePluginRouteControl } from "./action-scope.js";
 export { abortPluginActivationCalls, currentPluginTextCall, onPluginActivationRevoked, pluginActivationOpen, pluginCallSignal } from "./action-scope.js";
 export { workBehind } from "./action-scope.js";
-export { enclosingPluginsOf } from "./install-rules.js";
+export { enclosingPluginsOf, forModelOf } from "./install-rules.js";
 export type { PluginInstance } from "./action-scope.js";
 export { inertAfterStop, StoppedServiceCalls, type StoppedServiceCall } from "./services.js";
 export { authorizedBlob, createPluginOwnerFilesClient } from "./private-storage.js";

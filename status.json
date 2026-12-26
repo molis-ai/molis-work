@@ -1,6 +1,6 @@
 {
   "revision": "dd1d4ca40f6f4f9386dc5524075d78b8c6fe6ece",
-  "generatedAt": "2026-12-26T01:04:15Z",
+  "generatedAt": "2026-12-26T01:22:20Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -10113,6 +10113,10 @@
     {
       "number": 4068,
       "title": "远程 MCP 续登录时点停止，不再丢掉刚换到的登录"
+    },
+    {
+      "number": 4069,
+      "title": "fix(desktop): clear macOS notices promptly on sign-out and guard take_down_all_but"
     }
   ]
 }

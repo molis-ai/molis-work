@@ -287,7 +287,7 @@ test("adding a plugin that was switched off here switches it on; every answer sa
   const id = builtinPluginUuid("schedule"), other = builtinPluginUuid("todo");
   const catalog = f.host.ensureWebCatalog(f.home, openMolisWorkProjectCatalog);
   const client = bindActionClient(f.host.actionClient(project.reference), () => person(["projects:settings"], project.project_id));
-  for (const plugin of [id, other]) await client.invoke(setMembership, { plugin_id: plugin, enabled: true });
+  for (const plugin of [id, other]) await client.invoke(setMembership, { changes: [{ plugin_id: plugin, enabled: true }] });
   await catalog.withCatalog({ homeDirectory: f.home }, opened => { for (const plugin of [id, other]) opened.setPartitionPluginDisabled(project.project_id, plugin, LOCAL_PERSON_ACTOR_ID, true); });
   const { revision } = await client.invoke(getMembership, {});
   const answered = await f.request(settingsPath(project.project_id), { method: "POST", body: { plugin_id: id, expected_revision: revision } });

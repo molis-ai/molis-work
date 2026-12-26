@@ -1,3 +1,4 @@
+import { FIELD_FOCUS } from "@molis-ai/molis-work-design-system";
 import { SETUP_PART_STYLES } from "./setup-parts.js";
 /** The parts of the onboarding round, for its page and the component board (`onboarding-parts.ts`). */
 export const ONBOARDING_PART_STYLES = String.raw`
@@ -535,7 +536,7 @@ export const LOGIN_ENTRY_STYLES = `
 .login-sheet .mw-input-group {
   padding: 0; min-height: 0; background: transparent; border-color: var(--control-border); border-radius: 9px; box-shadow: none;
 }
-.login-sheet .mw-input-group:focus-within { border-color: var(--accent); box-shadow: none; outline: var(--focus-stroke); }
+.login-sheet .mw-input-group:focus-within { ${FIELD_FOCUS}; }
 .login-sheet .login-field > span {
   position: absolute; left: 15px; color: var(--muted); font-size: 14px; font-weight: inherit;
   line-height: 18px; transform-origin: left center; transform: var(--login-label-transform, none); pointer-events: none;

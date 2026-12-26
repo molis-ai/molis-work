@@ -1,4 +1,6 @@
 /** Shared button presentation, used by the workbench and embedded conversations. */
+/** The field being written in: one thin grey line on its own edge (DESIGN.md → Focus and accessibility). */
+export const FIELD_FOCUS = "outline: none; border-color: var(--control-ring); box-shadow: none";
 export const CONTAINED_FOCUS = "outline: var(--focus-stroke, 2px solid var(--accent)); outline-offset: var(--focus-stroke-inset, 1px); box-shadow: none";
 export const BUTTON_STYLES = /* @__PURE__ */ (() => `
   .mw-failure-actions {

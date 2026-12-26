@@ -1,6 +1,6 @@
 {
-  "revision": "08d920641b5a00faaacbed046259ff35d89b9558",
-  "generatedAt": "2026-12-26T19:00:37Z",
+  "revision": "b0952841f762cfce17e2f5ff0e059fe231a8a732",
+  "generatedAt": "2026-12-26T19:06:20Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -8959,7 +8959,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/08d920641b5a00faaacbed046259ff35d89b9558/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/b0952841f762cfce17e2f5ff0e059fe231a8a732/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10090,10 +10090,6 @@
       "title": "评测实验表分开显示答错和无法判断的题数"
     },
     {
-      "number": 4113,
-      "title": "评测实验按题核对试次和用量后再比较成本"
-    },
-    {
       "number": 4115,
       "title": "信息流转目标中断后，保存再试复用已建目标"
     },
@@ -10148,6 +10144,14 @@
     {
       "number": 4145,
       "title": "124-7 · 三家搜索拒绝整批不可用的非空结果"
+    },
+    {
+      "number": 4146,
+      "title": "124-7 · 逐题核对评测次数，避免删掉失败试次后获得准入"
+    },
+    {
+      "number": 4147,
+      "title": "124-7 · 按请求计算评测用量缺报数，补报后重新汇总"
     },
     {
       "number": 4157,

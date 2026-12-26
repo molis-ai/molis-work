@@ -18,6 +18,7 @@ import { CODING_TELL_JOB, newsForCaller, sessionNotices } from "../plugins/nativ
 import { readCodingSessions } from "../plugins/native/coding/dist/session-observation.js";
 import { board, conversation, look, type Step } from "./fixtures/ai-conversation.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { finishSteps } from "./fixtures/board-report.js";
 import { noEffect } from "./fixtures/coding-sessions.js";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
@@ -370,6 +371,46 @@ test("the end of a turn handed over is its caller's to tell once nothing of it g
   const news = await until(async () => (await read()).for_caller ?? undefined, "its end", 60_000), last = (await read()).runs.at(-1)!.ref.run_id;
   assert.notEqual(last, run_id);
   assert.deepEqual(news, { what: "done", key: `round-done:${last}` });
+});
+
+test("a round that only waits for its helpers is not told as done, though the next one takes that wait up just as Coding looks: only the last one is", { timeout: 120_000 }, async t => {
+  const first = Promise.withResolvers<void>(), second = Promise.withResolvers<void>(), last = Promise.withResolvers<void>(), looked = Promise.withResolvers<void>(), look = Promise.withResolvers<void>();
+  t.after(() => { for (const one of [first, second, last, look]) one.resolve(); });
+  let step = 0;
+  const f = await codingProductHost(t, async request => {
+    const said = JSON.stringify(request.messages), mine = said.includes("PAINT_THE_BUTTON");
+    if (!mine && said.includes("FIRST_PART")) { await first.promise; return new Response(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "no" } }), { status: 400, headers: { "content-type": "application/json" } }); }
+    if (!mine && said.includes("SECOND_PART")) { await second.promise; return cogniaModelResponse("第二件好了。"); }
+    if (++step === 1) return cogniaScriptedResponse({ name: "board-open", input: { id: "button", title: "改按钮", onFailure: "block-for-human" } });
+    if (step <= 3) return cogniaScriptedResponse({ name: "delegate-work", input: { subagent: { instruction: step === 2 ? "FIRST_PART" : "SECOND_PART", idempotencyKey: `part-${step}`, background: true } } });
+    if (!said.includes("第二件好了")) return cogniaModelResponse("等它们回来。");
+    await last.promise;
+    const next = finishSteps(request.messages as never) as { name: string; input: object } | undefined;
+    return next ? cogniaScriptedResponse(next) : cogniaModelResponse("都好了。");
+  }, { memoryExtractAside: true });
+  const id = await session(f, "改按钮"), run = await start(f, id, "PAINT_THE_BUTTON"), adapter = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue");
+  const rounds = async () => (await adapter.readSession({ runtime_id: "prologue", session_id: run.session_id })).runs, over = async (at: number) => { const ref = (await rounds())[at]; return ref && (await adapter.read(ref)).ended_at ? ref : undefined; };
+  /** The rounds Coding told as ended, what is over included. */
+  const told = async () => { const db = new DatabaseSync(join(f.home, "home", "home.db"), { readOnly: true }); try { const keys = db.prepare("SELECT key FROM notifications WHERE owner_id = ?").all(CODING).map(row => String(row.key)); return (await rounds()).map(({ run_id }) => keys.some(key => key.endsWith(`round-done:${run_id}`))); } finally { db.close(); } };
+  await until(() => over(0), "both sent off", 30_000);
+  await until(async () => await listed(f, id) === "queued" || undefined, "waiting for both");
+  // What the session waits for is read by Coding as the early round ends: that look comes back only once the next round has taken the wait up.
+  const read = adapter.collaboration!.read.bind(adapter.collaboration);
+  let hold = true;
+  t.mock.method(adapter.collaboration!, "read", async (...asked: Parameters<typeof read>) => {
+    if (hold && asked[1] === run.session_id && asked[2] === undefined && await over(1)) { hold = false; looked.resolve(); await look.promise; }
+    return read(...asked);
+  });
+  first.resolve();
+  await until(() => over(1), "the round that goes on early", 30_000);
+  await looked.promise;
+  second.resolve();
+  await until(async () => (await rounds())[2], "the last round", 30_000);
+  look.resolve();
+  last.resolve();
+  await until(() => over(2), "its end", 30_000);
+  await until(async () => (await told())[2] || undefined, "the person told");
+  assert.deepEqual(await told(), [false, false, true]);
 });
 
 test("without the permission to tell, following the round goes on and what was told can still be taken down", async () => {

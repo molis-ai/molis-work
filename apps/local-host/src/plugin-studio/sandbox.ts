@@ -19,7 +19,10 @@ import { type ExtensionHost, homeExtensionHost } from "../extension-host/extensi
 import { codePackageDefinition, installedLocalePacks } from "../installed-code-definition.js";
 import type { InstalledRelease } from "../installed-release.js";
 import { carriedPermissions } from "../plugin-callers.js";
+import { PartitionPrivateStorage } from "../partition-private-storage.js";
+import { pluginInteraction } from "../plugin-agent-service.js";
 import { openPartitionPluginDatabase } from "../plugin-home-database-client.js";
+import { pluginRetrieval } from "../plugin-host-services.js";
 import { actionErrorTextArgs, homeBinding, homeTablesKey, hostLog, pluginRefusalWords, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { settledInvalidation } from "../plugin-route-operations.js";
 import { stageReadInput, stageRequest } from "../plugin-stage-data-http.js";
@@ -301,8 +304,12 @@ function createSandboxRunning(
   };
   const current = running;
   const attachServices = () => {
-    // Only these two services, the same implementations an installed plugin gets: no connection, secret, model, sync or real partition.
-    const services: Record<string, unknown> = {};
+    // Only services that stay inside, the same implementations an installed plugin gets: no connection, secret, model, sync or real partition.
+    // Its private values are in this process's memory and go with the sandbox.
+    const storage = new PartitionPrivateStorage({ homeDirectory: null, partitionRoot: null });
+    releases.push(() => storage.close());
+    const services: Record<string, unknown> = { storage: storage.forPlugin(context, manifest), interaction: pluginInteraction,
+      retrieval: pluginRetrieval(() => { if (!current.active) throw stopped(); }) };
     if (grants.includes("ui:register")) {
       const ui = createPluginUiClient(new UiHost(), context, manifest, { invalidate: target => {
         if (!current.active) return;

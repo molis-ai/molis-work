@@ -554,3 +554,23 @@ test("56-3 an input the action's schema refuses is refused in the sandbox too, a
   }
   await sandbox.clear(draft.build_uuid);
 });
+
+test("a draft keeps private values and ranks its own texts in the sandbox as it does once installed; a reset empties them", async () => {
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data }), drafts = new StudioDrafts(home, () => join(home, "projects", "personal"));
+  const draft = await drafts.create("Private"), folders = drafts.folders(draft.build_uuid);
+  writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify(manifest(draft.plugin_uuid)));
+  writeFileSync(join(folders.draft, "src/index.ts"), `export default { start({ services }: any) { return { views: [], actions: [
+    { capability_id: "private.set", version: 1, handle(_caller: any, input: any) { services.storage.set("last", input.text); return services.storage.get("last"); } },
+    { capability_id: "private.get", version: 1, handle() { return { last: services.storage.get("last") ?? null, first: services.retrieval.rank("salary", ["weather", "salary table"])[0] }; } },
+  ] }; } };\n`);
+  assert.deepEqual((await drafts.build(draft.build_uuid)).errors, []);
+  const of = { build_uuid: draft.build_uuid, plugin_uuid: draft.plugin_uuid, build: folders.build, locale: "en" };
+  const call = async (capability_id: string, input: unknown = {}) => { const answer = await sandbox.invoke(of, { capability_id, input }); assert.equal(answer.ok, true, JSON.stringify(answer.error)); return answer.output; };
+  const before = files(home).filter(path => !path.startsWith(`plugin-packages/${STUDIO_SANDBOX_DIRECTORY}/`) && !/-(wal|shm|journal)$/u.test(path));
+  assert.equal(await call("private.set", { text: "kept" }), "kept");
+  assert.deepEqual(await call("private.get"), { last: "kept", first: 1 });
+  assert.deepEqual(files(home).filter(path => !path.startsWith(`plugin-packages/${STUDIO_SANDBOX_DIRECTORY}/`) && !/-(wal|shm|journal)$/u.test(path)), before, "nothing of it is written in the Home");
+  await sandbox.clear(draft.build_uuid);
+  assert.deepEqual(await call("private.get"), { last: null, first: 1 });
+  await sandbox.clear(draft.build_uuid);
+});

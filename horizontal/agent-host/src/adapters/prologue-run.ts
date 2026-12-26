@@ -54,7 +54,7 @@ import { conversationRoot, roundCharacter, roundChecks, roundMaterials, roundPan
 import { watchChild } from "./prologue-round-children.js";
 import { watchRoundLifecycle, roundReminders, attachStartedRound, roundHandle } from "./prologue-round-lifecycle.js";
 import { observationRetention } from "./prologue-frozen.js";
-import { roundOpenings, type MountedOpening, type RoundOpenings } from "./prologue-openings.js";
+import { roundOpenings, wholeOf, type MountedOpening, type RoundOpenings } from "./prologue-openings.js";
 import { OPENING, materialOpening, type ToldOpening } from "../rounds/openings.js";
 import { markDispatchRefusal } from "../inference.js";
 
@@ -413,8 +413,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const dispatchGuard = { assertCurrent: assertDispatchCurrent, mcp: mcp?.dispatch, ...(modelIdleMs === undefined ? {} : { modelIdleMs }), prepareDispatch,
       bindModelDispatch: modelReceipts(state, input.session_id, input.onModelDispatch, childDispatches.runs, labels, runId => { idleRun = runId; }, runDone.signal),
       beforeEffect: async () => { const fence = await prepareDispatch(); fence(); } };
-    const originals = new Map((input.text_materials ?? []).filter(item => item.read_by_range).map(item =>
-      [item.material_id, { text: item.title + "\n\n" + item.text, header: item.title.length + 2 }]));
+    const originals = new Map((input.text_materials ?? []).filter(item => item.read_by_range).map(item => [item.material_id, wholeOf(item)]));
     const submitResult = input.character.result_schema
       ? resultSubmissionTool(input.character.result_schema, input.session_id, dispatchGuard.beforeEffect, input.selectPrompt) : undefined;
     const surfaceControl = { ...dispatchGuard,
@@ -448,6 +447,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const roundTools = [...input.character.tools, ...(actionTools?.names ?? [])];
     const onBoard = Boolean(plan) || childRoles.size > 0 || worksOnBoard(roundTools);
     const materials = await roundMaterials(deps, input, index, session, openings, onBoard, plan, roundTools.includes("board-report"));
+    for (const whole of materials.wholes) originals.set(whole.id, whole);
     const panel = roundPanel(deps, input, index);
     surface = await roundSurface(deps, input, index, session, surfaceControl, panel);
     const readObservationText = surface.readObservationText;
@@ -511,8 +511,13 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const focus = binding && onBoard ? await roundFocus(deps, input, session, binding, systemTools(input, toolOverrides, excludedHostTools)) : undefined;
     if (focus) materials.textResources.splice(materials.boardAt, 0, ...await openings.stage([{ text: focus, name: OPENING.board, label: "agent-board-focus" }]));
     // What was asked in the round it goes on from was asked to be done by the Skills chosen there.
-    const goes_on_from = await openBefore(deps, input, goingOn);
-    if (goes_on_from && (!goes_on_from.said || input.takes_up_wait)) materials.textResources.push(...await openings.again(goes_on_from.rounds, isSkillSource));
+    // What is put together for the platform's ask may have been so before a pick that was made since: only one from before the ask is surely in it.
+    const { saw_pick } = goingOn ?? input;
+    const goes_on_from = await openBefore(deps, input, goingOn), { goes_on, continued_from } = input.provenance.frozen;
+    // A step that was held for the person is given back as they have it go on, and waits no more: then only the round itself says which it was.
+    const skills = await openings.again(goes_on_from && (goes_on || !goes_on_from.said) ? goes_on_from.rounds : goes_on && continued_from ? [continued_from.run_id] : [], ({ quotes }) => quotes?.some(isSkillSource));
+    materials.textResources.push(...skills.mounts);
+    for (const whole of skills.wholes) originals.set(whole.id, whole);
     const roleParts = { hasTextReader: !!reader, childInstructions, childNeedsReader: childMaterials.size > 0, childRoles, surface, stepBoard: materials.stepBoard, onBoard, actionTools, toolOverrides, excludedHostTools };
     // Packing against the real conversation can displace additional documents. The retry for the same
     // frozen role walks the same largest-first order, so keep each previous resource and receipt once.
@@ -557,7 +562,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const { attemptIndex, abandon, recordMaterials } = await recordAttempt(deps, input, { ...input.provenance, task: input.task, ...(root ? { root_ref: root.ref } : {}),
       ...(input.model_selection ? { model_selection: structuredClone(input.model_selection) } : {}),
       frozen_model: structuredClone(input.model), told: [...openings.told],
-      ...(materials.stepBoard ? { plan_revision: materials.stepBoard.revision } : {}), ...(goingOn && !input.queued_wait_id ? { by_itself: true as const } : {}), ...(goes_on_from ? { goes_on_from } : {}), ...(panel ? { side_panel: true as const } : {}), ...(childRoles.size ? { subagent_roles: [...childRoles], subagent_roots: childRoots } : {}),
+      ...(materials.stepBoard ? { plan_revision: materials.stepBoard.revision } : {}), ...(goingOn && !input.queued_wait_id ? { by_itself: true as const } : {}), ...(goes_on_from ? { goes_on_from } : {}), ...(panel ? { side_panel: true as const } : {}), ...(saw_pick ? { saw_pick } : {}), ...(childRoles.size ? { subagent_roles: [...childRoles], subagent_roots: childRoots } : {}),
       ...(input.delivered_questions?.length ? { delivered_questions: [...input.delivered_questions] } : {}),
       ...(surface.desktop_target ? { desktop_target: surface.desktop_target } : {}) }, openings);
     const dispatchCompaction = <T>(send: () => Promise<T>) =>

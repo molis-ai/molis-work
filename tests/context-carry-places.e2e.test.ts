@@ -60,7 +60,7 @@ test("words let go on the Shelf or on a plugin are there at once, and taken back
 test("words dragged out of a page in the side panel go where they are let go, and in that panel stay where they were", { timeout: 180_000 }, async t => {
   const b = await sideBySide(t);
   if (!b) return;
-  const { evaluate, waitFor, mouse, carry, chip, box } = b, said = "东门十七点半开放", owner = '[data-side-body^="plugin:system.shelf/"] iframe[data-side-frame]';
+  const { evaluate, waitFor, mouse, pressWords, carry, chip, box } = b, said = "东门十七点半开放", owner = '[data-side-body^="plugin:system.shelf/"] iframe[data-side-frame]';
   const shelf = () => evaluate<string[]>("molisWorkRequest('/api/platform/shelf/', { method: 'GET' }).then(shelf => shelf.materials.map(item => item.name))");
   await evaluate(`molisWorkRequest('/api/platform/shelf/items', { body: { text: '${said}，志愿者先到露台集合。', title: '集合说明' } }).then(() => true)`);
   const kept = await shelf();
@@ -79,7 +79,7 @@ test("words dragged out of a page in the side panel go where they are let go, an
     await waitFor(`document.querySelector('${owner}').contentDocument.querySelector('.mw-ctx:not([hidden]) button[data-key]')`);
     const [outer, inner] = await evaluate<{ left: number; top: number }[]>(`(() => { const owner = document.querySelector('${owner}'); return [owner, owner.contentDocument.querySelector('iframe[data-plugin-frame]')].map(frame => { const { left, top } = frame.getBoundingClientRect(); return { left, top }; }); })()`);
     const from = { x: outer!.left + inner!.left + at.x, y: outer!.top + inner!.top + at.y };
-    await mouse("mousePressed", from.x, from.y);
+    await pressWords(from);
     return from;
   };
   // Without a pointer: M on the bar, which stands in the side tool's own document, lists the places in the workbench around it.

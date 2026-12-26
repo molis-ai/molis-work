@@ -1,7 +1,7 @@
 import { requireSynchronous, type WorkExecutorNews, type WorkExecutorRunControl, type WorkExecutorSessionState } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterRefKey } from "@molis-ai/molis-work-contracts/modules/characters";
 import { openWaits, queuedByPerson, type AgentCollaborationOpenWait, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentContinuationStartAnswer, type AgentConversationBoardPort, type AgentHandout, type AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { goesOnLike, agentRoundOver, isTerminalAgentPhase, planTextMaterial, startedLike, stoppedByPerson, type AgentActionReviewControl, type AgentCreateSessionRequest, type AgentDelegation, type AgentRunHandle, type AgentRunPhase, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionOwner, type AgentSessionRef, type AgentStartInput, type AgentStartRequest, type AgentSubagentRequestResult, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentRoundOver, isTerminalAgentPhase, planTextMaterial, stoppedByPerson, type AgentActionReviewControl, type AgentCreateSessionRequest, type AgentDelegation, type AgentRunHandle, type AgentRunPhase, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionOwner, type AgentSessionRef, type AgentStartInput, type AgentStartRequest, type AgentSubagentRequestResult, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { queuedAnswerFor, type AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { PluginContinuation } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentHost, AgentStartAuthority } from "../index.js";
@@ -11,7 +11,8 @@ import { agentErrors } from "../errors.js";
 import { withinCharacter } from "../rounds/character-scope.js";
 import { ASSIGNMENT, PARKED_ANSWER } from "../run-prompts.js";
 import { standingRole, withDefaults } from "../rounds/declaration.js";
-import { goOn } from "../rounds/going-on.js";
+import { goesOnLike, startedLike } from "../rounds/goes-on-like.js";
+import { asChosen, goOn, pickedSince } from "../rounds/going-on.js";
 import { roleWorksInFolder, sessionSubagentExecution } from "../run-start.js";
 import { Dispatches } from "./dispatch.js";
 import { eachRound, openPart, openThere, replyIn, rolesFor, standingThere, standsAt, stopAll, stopThere, takenState } from "./hand-over.js";
@@ -208,14 +209,14 @@ export class PluginDispatches {
 
   /**
    * An answer was given to a question whose round had ended with it open: the next round takes it up, with all that round had, or as the role
-   * that was chosen since. Whoever answered, on whichever page, starts nothing themselves.
+   * that was chosen for it since. Whoever answered, on whichever page, starts nothing themselves.
    */
   async takeUp({ id, title }: DispatchConversation, run_id: string, pending_id: string, authority: AgentStartAuthority): Promise<AgentRunRef> {
     await this.#open(id);
     const asked = { session_id: id, run_id }, resume_answer = await this.#queuedAnswer(id, run_id, pending_id), rules = withDefaults(authority.manifest);
-    const { directory, ...like } = goesOnLike(await this.#adapter.read(asked), rules.conversation), role = standingRole(rules, nextOf(this.#boards.handouts, id)?.role_id, like.role_id)!;
-    const { ref } = await this.host.start(RUNTIME, { ...this.ports.owner, session: this.#ref(id), session_title: title, ...like, role_id: role.role_id, ...(directory && roleWorksInFolder(role) ? { directory } : {}),
-      task: PARKED_TASK, queued: "carry", resume_answer, continued_from: asked } as AgentStartInput & AgentSessionOwner, { ...authority, task_instruction: PARKED_ANSWER });
+    const { directory, ...like } = goesOnLike(await this.#adapter.read(asked), rules.conversation), role = standingRole(rules, nextOf(this.#boards.handouts, id)?.role_id, like.role_id)!, { chosen, saw_pick } = await pickedSince(this.#adapter, id, run_id);
+    const { ref } = await this.host.start(RUNTIME, { ...this.ports.owner, session: this.#ref(id), session_title: title, ...like, ...asChosen(chosen, role.role_id, authority, this.ports.owner), role_id: role.role_id, ...(directory && roleWorksInFolder(role) ? { directory } : {}),
+      task: PARKED_TASK, queued: "carry", resume_answer, continued_from: asked } as AgentStartInput & AgentSessionOwner, { ...authority, goes_on: "answer", saw_pick, task_instruction: PARKED_ANSWER });
     return ref;
   }
 
@@ -312,7 +313,7 @@ export class PluginDispatches {
 
   /**
    * A wait of one of these conversations is over, and this answers for the platform. A part goes on as any conversation of a plugin does
-   * (`rounds/going-on.ts`), under what it was handed. Any other its own plugin goes on with (undefined), unless what it handed out brought it
+   * (`rounds/going-on.ts`), under what it was handed. Any other is not this one's to start (undefined), unless what it handed out brought it
    * nothing: its next round is told of that.
    */
   async goOn(session: PluginContinuation): Promise<AgentContinuationStartAnswer | undefined> {

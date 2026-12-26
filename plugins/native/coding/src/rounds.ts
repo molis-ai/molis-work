@@ -1,5 +1,7 @@
+import type { WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { codingText } from "./words.js";
 import type { ReaskRef } from "./interaction-data.js";
 import type { AgentImageMaterial, AgentPickedMaterial, AgentRunView, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 
@@ -32,6 +34,8 @@ export interface CodingRound {
     readonly unavailable?: true;
   };
   readonly resumes?: "wait" | "parked_question_answered";
+  /** What whoever handed this work over tells the person of it themselves, and of what goes on from it. */
+  readonly caller_tells?: readonly WorkExecutorTelling[];
   /** The round runs in a Host worktree of its folder: what is named with @ is read there by the round itself, at its start and in a supplement. */
   readonly in_worktree?: true;
   /** The round goes on from an unfinished one; `line` is what the continuation says it picks up. */
@@ -99,25 +103,22 @@ export function readRound(storage: Storage | undefined, ref: AgentRunView["ref"]
   return undefined;
 }
 
-const startKey = (ref: AgentRunView["ref"]) => `round-start:${ref.session_id}:${ref.run_id}`;
-
 /**
- * What Coding keeps of a round for one that goes on from it later (a wait is over, a parked question was answered): the task it is for, and what whoever
- * handed it over said of it. How it worked its own record says (`goesOnLike`). Kept by round, not by session: the person may start others while sub-tasks of this one still go on.
+ * What is kept of a round the platform started (`frozen.goes_on`), as its own record and what is kept of the round before say it: written down once Coding takes it in
+ * (`takeInRounds`), and read so until then. The task it serves is that of the round before. Asking a question again was one operation, which nothing repeats.
  */
-export function saveStart(storage: Storage, ref: AgentRunView["ref"], body: Record<string, unknown>): void {
-  storage.set(startKey(ref), JSON.stringify(body));
-}
-
-export function readStart(storage: Storage | undefined, ref: AgentRunView["ref"]): Record<string, unknown> | undefined {
-  const saved = storage?.get(startKey(ref));
-  if (saved) try { return JSON.parse(saved) as Record<string, unknown>; } catch { /* Unreadable record. */ }
-  return undefined;
+export function goneOn(storage: Storage | undefined, { frozen, turns }: AgentRunView): CodingRound | undefined {
+  const { goes_on, continued_from: from, directories } = frozen, before = from && readRound(storage, from), answered = goes_on === "answer";
+  if (!goes_on) return undefined;
+  const words = codingText(answered ? "coding.turn.answer-received" : "coding.turn.wait-ended"), served = before?.replay?.reask ? undefined : before;
+  const opening = turns.find(turn => turn.kind === "user" && !turn.steer)?.text;
+  return { request: served?.origin_task || words, origin_task: served?.origin_task || words, ...(served?.model_origin ? { model_origin: served.model_origin } : {}), resumes: answered ? "parked_question_answered" : "wait", ...(before?.caller_tells ? { caller_tells: before.caller_tells } : {}),
+    ...(directories?.execution.kind === "worktree" ? { in_worktree: true as const } : {}), replay: answered || !opening ? { unavailable: true } : { opening: { text: opening } } };
 }
 
 /** The run with its Coding records attached. */
 export function withRound(context: Pick<PluginStartContext, "services">, run: AgentRunView): CodingRunView {
-  const round = readRound(context.services?.storage, run.ref);
+  const storage = context.services?.storage, round = readRound(storage, run.ref) ?? goneOn(storage, run);
   return round ? { ...run, round } : run;
 }
 

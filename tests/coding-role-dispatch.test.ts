@@ -154,3 +154,13 @@ test("the reviewer Coding's AI hands the check to runs it itself: the command wa
   const next = await until(async () => { const all = await runs(); return all.length === 2 && all[1]!.ended_at ? all[1] : undefined; });
   assert.equal(next.phase, "completed", next.stop_reason);
 });
+
+test("a review the person starts has the command tool and none that writes a file", { timeout: 120_000 }, async t => {
+  const f = await codingProductHost(t, () => cogniaScriptedResponse(undefined, "Looks right."), { memoryExtractAside: true }), projectId = f.project.project_id, sessions = `/api/plugins/${builtinPluginUuid("coding")}/sessions`;
+  const { session } = (await f.call<{ session: { session_id: string } }>(projectId, sessions, {})).body;
+  const started = await f.call<{ run: { ref: AgentRunRef } }>(projectId, `${sessions}/${session.session_id}/runs`, { task: "LOOK_AT_THE_EXPORT", intent: "review", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  assert.equal((await f.ended(started.body.run.ref)).phase, "completed");
+  const names = (f.requests.find(request => JSON.stringify(request.messages).includes("LOOK_AT_THE_EXPORT") && request.tools?.length)?.tools ?? []).map(tool => tool.name);
+  assert.deepEqual(["read", "run-command", "write", "edit", "start-command"].filter(name => names.includes(name)), ["read", "run-command"]);
+});

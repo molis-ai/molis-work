@@ -357,7 +357,7 @@
     "coding.composer.unknown-text": "没能确认是否送到；先别重复发",
     "coding.composer.placeholder-discuss": "不改文件，问点什么",
     "coding.composer.placeholder-plan": "不改文件，先出一份计划",
-    "coding.composer.placeholder-review": "不改文件，要看哪些改动",
+    "coding.composer.placeholder-review": "要看哪些改动",
     "coding.composer.placeholder-readonly-round": "这一轮不改文件，可以补充要求",
     "coding.configuration.unsaved": "配置暂未保存。",
     "coding.context.archive": "归档会话",

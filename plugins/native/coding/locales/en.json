@@ -399,7 +399,7 @@
     "coding.composer.unknown-text": "Couldn’t confirm it arrived; don’t send it again yet",
     "coding.composer.placeholder-discuss": "No file changes. Ask anything",
     "coding.composer.placeholder-plan": "No file changes. What should the plan cover?",
-    "coding.composer.placeholder-review": "No file changes. What should it review?",
+    "coding.composer.placeholder-review": "What should it review?",
     "coding.composer.placeholder-readonly-round": "No file changes this turn. Add to it",
     "coding.configuration.unsaved": "Settings not saved yet.",
     "coding.context.archive": "Archive session",

@@ -367,7 +367,7 @@
     "coding.composer.unknown-text": "届いたか確認できませんでした。まだ再送信しないでください",
     "coding.composer.placeholder-discuss": "ファイル変更なし。質問をどうぞ",
     "coding.composer.placeholder-plan": "ファイル変更なし。計画したいことは",
-    "coding.composer.placeholder-review": "ファイル変更なし。何をレビューしますか",
+    "coding.composer.placeholder-review": "何をレビューしますか",
     "coding.composer.placeholder-readonly-round": "このターンはファイル変更なし。追加の指示を入力",
     "coding.configuration.unsaved": "設定を保存できませんでした。",
     "coding.context.archive": "セッションをアーカイブ",

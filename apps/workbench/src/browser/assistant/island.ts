@@ -325,7 +325,8 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
     readAgain: (material, title) => { if (editorState.sending || composer.checkingReceipt()) host.showToast?.(readText("workbench.assistant-send.pending-request")); else void composer.say(globalThis.t.text("workbench.assistant-source.read-this-message", { title }), { written_by: "page", materials: [{ ...material, explicit: true }] }); },
     redoWithSkills: (...args) => sender.redoWithSkills(...args), when, getWork, host, receipts, thread, kit, session });
   session.signal.addEventListener("abort", mountTurnIndex(thread, {
-    label: readText("common.conversation.index"), name: n => readText("common.conversation.index-turn", { n }),
+    label: readText("common.conversation.index"),
+    name: n => session.view?.earlier_rounds ? readText("workbench.assistant-island.loaded-turn", { n }) : readText("common.conversation.index-turn", { n }),
     round: ":scope > [data-round]", prompt: ":scope > :is(.assistant-msg--user,.assistant-msg--host)", reply: ":scope > .assistant-msg--assistant",
     go(top) { const owner = conversation.scrollOwner(); if (owner) owner.restore(top); else thread.scrollTop = top; },
   }), { once: true });

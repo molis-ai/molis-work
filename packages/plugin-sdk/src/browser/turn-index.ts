@@ -3,7 +3,7 @@
 
 type TurnIndex = {
   label: string;
-  name: (n: number) => string;
+  name: (n: number, round: HTMLElement) => string;
   round: string;
   prompt: string;
   reply: string;
@@ -33,7 +33,7 @@ export function mountTurnIndex(thread: HTMLElement, options: TurnIndex): () => v
   const read = () => {
     const round = rounds[checking];
     if (!round) return;
-    prompt.textContent = round.querySelector(options.prompt)?.textContent || options.name(checking + 1);
+    prompt.textContent = round.querySelector(options.prompt)?.textContent || options.name(checking + 1, round);
     // A superseded claim must not reappear as a preview, even after somebody expands the original.
     const reply = round.querySelector(options.reply);
     const lines = reply && !reply.querySelector("[data-reading-original]")
@@ -57,8 +57,9 @@ export function mountTurnIndex(thread: HTMLElement, options: TurnIndex): () => v
   };
   const activate = (at: number) => {
     const before = buttons[current], next = buttons[at]!;
-    if (at !== current || next.offsetTop < marks.scrollTop || next.offsetTop + next.offsetHeight > marks.scrollTop + marks.clientHeight) {
-      marks.scrollTop = next.offsetTop - (marks.clientHeight - next.offsetHeight) / 2;
+    const visible = marks.contains(doc.activeElement) ? doc.activeElement as HTMLElement : next;
+    if (at !== current || visible.offsetTop < marks.scrollTop || visible.offsetTop + visible.offsetHeight > marks.scrollTop + marks.clientHeight) {
+      marks.scrollTop = visible.offsetTop - (marks.clientHeight - visible.offsetHeight) / 2;
     }
     if (at === current) return;
     if (before) { before.tabIndex = -1; before.removeAttribute("aria-current"); }
@@ -86,7 +87,7 @@ export function mountTurnIndex(thread: HTMLElement, options: TurnIndex): () => v
   const schedule = () => { if (!frame) frame = requestAnimationFrame(measure); };
   const button = (round: HTMLElement, at: number) => {
     const tick = doc.createElement("button");
-    tick.type = "button"; tick.tabIndex = -1; tick.setAttribute("aria-label", options.name(at + 1));
+    tick.type = "button"; tick.tabIndex = -1; tick.setAttribute("aria-label", options.name(at + 1, round));
     tick.addEventListener("pointerenter", event => { if (event.pointerType !== "touch") show(at); });
     tick.addEventListener("focus", () => show(at));
     tick.addEventListener("keydown", event => {
@@ -111,8 +112,10 @@ export function mountTurnIndex(thread: HTMLElement, options: TurnIndex): () => v
   const refresh = () => {
     const items = Array.from(thread.querySelectorAll<HTMLElement>(options.round));
     if (items.length === rounds.length && items.every((item, i) => item === rounds[i])) return;
+    const focused = rounds[buttons.findIndex(tick => tick === doc.activeElement)];
     hide(); current = -1; rounds = items;
     buttons = items.map(button); marks.replaceChildren(...buttons);
+    if (focused && items.length > 1) buttons[items.indexOf(focused)]?.focus({ preventScroll: true });
     size.disconnect(); size.observe(thread);
     for (const item of items) size.observe(item);
     schedule();

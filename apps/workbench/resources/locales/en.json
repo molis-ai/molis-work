@@ -5346,6 +5346,7 @@
     "workbench.assistant-island.progress": "In progress",
     "workbench.assistant-island.more-objects": "Load more related objects",
     "workbench.assistant-island.earlier-rounds": "Load earlier turns",
+    "workbench.assistant-island.loaded-turn": "Turn {n} in loaded history",
     "workbench.assistant-island.project": "This project",
     "workbench.assistant-island.put": "Put in",
     "workbench.assistant-island.replaced-older-one": "replaced an older one",

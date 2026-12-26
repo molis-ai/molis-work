@@ -4979,6 +4979,7 @@
     "workbench.assistant-island.progress": "進行中",
     "workbench.assistant-island.more-objects": "関連する項目をさらに表示",
     "workbench.assistant-island.earlier-rounds": "以前のラウンドを表示",
+    "workbench.assistant-island.loaded-turn": "読み込み済みの {n} ターン目",
     "workbench.assistant-island.project": "このプロジェクト",
     "workbench.assistant-island.put": "配置先",
     "workbench.assistant-island.replaced-older-one": "古い項目を置換",

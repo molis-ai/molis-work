@@ -121,6 +121,7 @@ export interface State {
   offsets: Map<string, number>;
   /** The session the conversation shows the rounds of: "" from choosing another until the first read of that one draws (select.ts). */
   drawn: string;
+  removeTurnIndex?: () => void;
   olderPlanEntries: PlanEntry[];
   olderSubagents: SubagentGroup[];
   olderViews: Map<string, RunView>;

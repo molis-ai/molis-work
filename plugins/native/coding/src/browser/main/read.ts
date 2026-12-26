@@ -1,5 +1,6 @@
 import { isTerminalOrReconcilingAgentPhase, type AgentRunView, type AgentSavedHistoryRun } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { mountTurnIndex } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { sessionTitle, showFailure, el } from "../dom.js";
 import { isRoundDirectory, materialLabels, SESSION_WINDOW, SESSION_PAGE } from "../../words.js";
@@ -111,6 +112,14 @@ function claimDraft(page: Page, id: string, data: SessionData, fresh: boolean) {
   // send or draft read brings back later lands only on that one.
   page.refs.hooks.mountComposer(page, id);
   turns.replaceChildren();
+  // The old page can stay in sight until this read arrives. Only the selected session owns a live index.
+  s.removeTurnIndex?.();
+  s.removeTurnIndex = mountTurnIndex(turns, {
+    label: uiText.text("common.conversation.index"),
+    name: (_, round) => uiText.text("common.conversation.index-turn", { n: Number(round.dataset.runIndex) + 1 }),
+    round: ":scope > [data-run]", prompt: ":scope > .coding-turn[data-kind=user] > p", reply: ":scope > .coding-turn[data-kind=assistant]",
+    go: top => s.follow.restore(top),
+  });
   if (!s.offsets.has(id)) s.follow.resume();
 }
 

@@ -4994,6 +4994,7 @@
     "workbench.assistant-island.progress": "进行中",
     "workbench.assistant-island.more-objects": "查看更多相关对象",
     "workbench.assistant-island.earlier-rounds": "加载更早的轮次",
+    "workbench.assistant-island.loaded-turn": "已加载的第 {n} 轮",
     "workbench.assistant-island.project": "本项目",
     "workbench.assistant-island.put": "放在",
     "workbench.assistant-island.replaced-older-one": "替换了旧的一条",

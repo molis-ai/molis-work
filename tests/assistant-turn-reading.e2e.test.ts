@@ -189,6 +189,10 @@ test("134-4 what a round made stays under its own answer, a refusal is no failur
   await click(open);
   await waitFor(`!document.querySelector('${dialog}')`);
   assert.equal(await evaluate(alongside), true, "opening an original from its preview keeps the paired answer in sight");
+  await click("[data-directory-toggle]");
+  await waitFor(`document.querySelector('[data-workspace]').dataset.directory === 'open' && !document.querySelector('${pair}').checkVisibility()`);
+  await click("[data-directory-toggle]");
+  await waitFor(alongside);
   await page.setViewport(600, 760);
   await waitFor(`innerWidth === 600 && !document.querySelector('${pair}').checkVisibility() && document.documentElement.scrollWidth <= innerWidth`);
   await shot(page, "narrow");

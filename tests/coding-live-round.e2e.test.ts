@@ -126,6 +126,11 @@ test("CUI-05: scrolling back through 200 rounds keeps what is being read in plac
   await page.comeBack();
   await page.waitFor("[...document.querySelectorAll('[data-coding-turns] > [data-run]')].at(-1)?.textContent.includes('第 200 轮')");
   await page.evaluate(`document.querySelector('[data-run="${real.ref.run_id}"]').remove()`);
+  const index = 'nav[aria-label="对话目录"]';
+  const marks = `document.querySelectorAll('${index} button')`;
+  await page.waitFor(`${marks}.length === ${SESSION_WINDOW} && ${marks}[0].checkVisibility()`);
+  assert.equal(await page.evaluate(`${marks}[0].getAttribute('aria-label')`), "第 195 轮", "the first loaded turn keeps its number in the session");
+  await page.evaluate(`${marks}[0].focus({ preventScroll: true })`);
   await page.evaluate(`void (async()=>{
     const turns=document.querySelector('[data-coding-turns]'),frame=()=>new Promise(resolve=>requestAnimationFrame(()=>resolve())),shown=()=>[...turns.querySelectorAll(':scope > [data-run]')];
     turns.dispatchEvent(new WheelEvent('wheel',{deltaY:-10}));
@@ -145,6 +150,18 @@ test("CUI-05: scrolling back through 200 rounds keeps what is being read in plac
   const walked = await page.evaluate<{ worst: number; rounds: number }>("walked");
   assert.equal(walked.rounds, 200, "every round was read back");
   assert.ok(walked.worst <= 1, `nothing jumps while scrolling back: ${JSON.stringify(walked)}`);
+  assert.equal(await page.evaluate(`document.activeElement === ${marks}[194]`), true, "prepending earlier turns keeps keyboard focus on the same answer");
+  assert.equal(await page.evaluate("document.activeElement.getAttribute('aria-label')"), "第 195 轮");
+  // Hold the next session's first read. Its predecessor may still be painted but cannot be previewed or entered.
+  await page.evaluate("fakes.length = 0; hold.what = 'read'; document.querySelector('[data-coding-new]').click()");
+  await page.waitFor("Boolean(hold.release)");
+  try {
+    assert.equal(await page.evaluate(`${marks}.length`), 0, "the previous session's marks go away before the new read returns");
+  } finally {
+    await page.evaluate("hold.release()");
+  }
+  await page.waitFor("!document.querySelector('[data-coding-turns] > [data-run]')");
+  assert.equal(await page.evaluate(`${marks}.length`), 0, "an empty session has no turn index");
 });
 
 const ONE_PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";

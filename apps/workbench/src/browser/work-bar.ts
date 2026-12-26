@@ -199,6 +199,8 @@ function bindDialogDismissal(dialog: HTMLElement, host: WorkBarHost, onDialogTog
   document.addEventListener("molis:assistant-open", event => { asked ||= (event as CustomEvent<{ open?: boolean } | null>).detail?.open !== false; });
   document.addEventListener("pointerdown", event => {
     asked = false;
+    // Opening the directory can suspend pairing before the click settles. That press was still beside the answer.
+    if (dialog.hasAttribute("data-paired")) return;
     const target = event.target instanceof Element ? event.target : null;
     if (target?.closest("[data-discussion-return-bottom], [data-side-files-preview][data-returnable]")) return;
     if (dialog.hasAttribute("data-max") && target?.closest("[data-directory-toggle], [data-workspace-history], [data-assistant-chrome], [data-side-reading] [data-side-block=files]")) return;

@@ -44,7 +44,6 @@ const NOT_FOR_PLUGINS: Readonly<Record<string, string>> = {
   bindActionClient: "Host and test side: binds a client to a call context; a running plugin uses `context.services.actions`",
   withPluginWork: "Host side: records which piece of a plugin's work a call is part of, under the plugin the Host knows; a plugin names its work in its control",
   withControlChecks: "Host side: joins a control into the checks of a client that forwards it; a plugin's control reaches them through `context.services.actions`",
-  withPluginWork: "Host side: records which piece of a plugin's work a call is part of, under the plugin the Host knows; a plugin names its work in its control",
 };
 
 const HELPER = /^(?:define|bind|with)[A-Z]\w*$/u;

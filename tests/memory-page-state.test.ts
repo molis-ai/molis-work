@@ -90,3 +90,51 @@ test("a failed second forget and an old read failure leave the first undo and th
   assert.deepEqual(Array.from(store.board!.rows, row => row.memory_id), ["b", "c"]);
   assert.deepEqual(Array.from(store.rows(), row => row.memory_id), ["a", "b", "c"]);
 });
+
+test("a card reply belongs to its draft, including after more typing, a failed save or a category change", async () => {
+  const writes: object[] = [], categories = ["one", "two"].map(category_id => ({ category_id, name: category_id, cards: [] }));
+  let saving = Promise.withResolvers<void>();
+  const events = new Map<string, (event: unknown) => void>();
+  const root = {
+    addEventListener: (name: string, fn: (event: unknown) => void) => events.set(name, fn),
+    closest: () => null, querySelector: () => null, contains: () => false, innerHTML: "", scrollTop: 0,
+  };
+  const form = { name: "", keeps: "" };
+  const { mountMemoryPage } = browserModule("memory/page", {
+    ...globals(), window: new EventTarget(), CSS: { escape: (s: string) => s },
+    FormData: class { get(key: keyof typeof form) { return form[key]; } },
+    molisWorkRequest: async (path: string, init?: { body: { operation_id: string } }) => {
+      if (path === "/api/memory/board") return { rows: [], categories, waiting: [] };
+      assert.equal(path, "/api/memory/cards");
+      const { operation_id, ...body } = init!.body;
+      assert.ok(operation_id);
+      writes.push(body);
+      await saving.promise;
+      return { id: "new-card", categories };
+    },
+  }) as typeof import("../apps/workbench/src/browser/memory/page.js");
+  mountMemoryPage(root as unknown as HTMLElement);
+  await setImmediate();
+  const open = () => events.get("click")!({ target: { closest: (query: string) => query === "[data-memory-act]" ? { dataset: { memoryAct: "add-card" } } : null } });
+  const field = { target: { closest: (query: string) => query === "[data-memory-add]" ? form : null }, preventDefault() {} };
+  const type = (name: string) => { form.name = name; events.get("input")!(field); };
+  const save = () => events.get("submit")!(field);
+  const refresh = async () => { events.get("molis-work:view-refresh")!({}); await setImmediate(); };
+  open(); type("alpha"); save(); save(); type("alpha beta");
+  saving.resolve(); await refresh();
+  assert.deepEqual(writes, [{ action: "add-card", category_id: "one", name: "alpha", keeps: "" }]);
+  assert.ok(root.innerHTML.includes("alpha beta"));
+  saving = Promise.withResolvers<void>();
+  save(); saving.reject(new Error("offline")); await refresh();
+  assert.ok(root.innerHTML.includes("alpha beta"));
+  saving = Promise.withResolvers<void>();
+  save();
+  events.get("molis-work:select-item")!({ detail: { view: "two" } });
+  open(); type("another card");
+  saving.resolve(); await refresh();
+  assert.ok(root.innerHTML.includes("another card"));
+  assert.deepEqual(writes.slice(1), Array(2).fill({ action: "edit", id: "new-card", name: "alpha beta", keeps: "" }));
+  save(); await refresh();
+  assert.deepEqual(writes.at(-1), { action: "add-card", category_id: "two", name: "another card", keeps: "" });
+  assert.ok(!root.innerHTML.includes("data-memory-add"));
+});

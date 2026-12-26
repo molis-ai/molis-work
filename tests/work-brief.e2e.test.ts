@@ -7,6 +7,93 @@ import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { notifyPluginPage, pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { captureIndex } from "./fixtures/reading-index.js";
+
+test("PTOC-06 Work Brief navigates the visible version and keeps a sentence being edited across chapter jumps", { timeout: 90_000 }, async t => {
+  const home = await serveHomeRuntime(t);
+  const project = await home.project("冬日市集", [WORK_BRIEF_PLUGIN_ID, RISK_PLUGIN_ID]);
+  const action = bindActionClient(home.host.actionClient(project.reference), () => person([...WORK_BRIEF_WRITE, ...RISK_WRITE], project.project_id));
+  const { risk } = await action.invoke(riskActions.create, { title: "北门临时封路", statement: "周五下午北门无法通车。", impact: "high", likelihood: "medium" });
+  const subject = { kind: "risk", id: risk.risk_id };
+  await action.invoke(workBriefActions.save, { request_id: "first", draft: { claims: [{ text: "原计划从北门进场。" }] } });
+  const { version } = await action.invoke(workBriefActions.save, { request_id: "second", draft: {
+    claims: [
+      { text: "北门周五下午封路，餐车进场要改走东门。", cites: [subject] },
+      { text: "已经有 26 家摊主确认参加，另有 3 家在等用电安排。" },
+      { text: "雨棚周四送到，志愿者先在长廊试搭两顶。" },
+    ],
+    attention: [{ subject, why: "今天要敲定餐车走哪条路。" }],
+    next: [{ subject, text: "通知摊主改从东门进场", why: "给司机留出绕行时间", act: { kind: "assistant" } }],
+  } });
+  assert.ok(version);
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page();
+    await page.viewport(1440, 900);
+    const client = { sessionId: page.sessionId, command: browser.command.bind(browser),
+      on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) };
+    const frame = await pluginFrameBrowser(t, client, WORK_BRIEF_PLUGIN_ID);
+    const projectPath = `/projects/${project.project_id}/?openPlugin=${WORK_BRIEF_PLUGIN_ID}`;
+    await page.command("Page.navigate", { url: home.origin + "/locale?lang=zh&next=" + encodeURIComponent(projectPath) });
+    const toggle = ".mw-reading-index__toggle", list = ".mw-reading-index__list";
+    const sections = () => frame.evaluate(`[...document.querySelectorAll('${list} button')].map(node => node.textContent)`);
+    const chapters = ["各来源", "现在怎么样", "要你处理", "和上次比", "下一步"];
+    await frame.waitFor(`document.querySelector('${toggle}')?.checkVisibility()`);
+    await page.wait("document.querySelector('[data-framed-area] .surface-slot-body')?.innerText.includes('北门临时封路')");
+    await frame.click(toggle);
+    assert.deepEqual(await sections(), chapters);
+    await captureIndex(client, "work-brief");
+    await frame.click(list + " button:nth-child(2)");
+    await frame.waitFor("document.activeElement?.id === 'wb-now'");
+    await frame.click(".wb-claim__edit");
+    await frame.waitFor("document.activeElement?.dataset.wbFocus === 'editor'");
+    await frame.evaluate("document.activeElement.select()");
+    await page.command("Input.insertText", { text: "改从东门进场，待确认。" });
+    await page.viewport(390, 844);
+    await frame.waitFor("document.querySelector('.mw-reading-index__chapter')?.checkVisibility()");
+    await frame.click(toggle);
+    await frame.click(list + " button:last-child");
+    await frame.waitFor("document.activeElement?.id === 'wb-next' && document.querySelector('.mw-frame__panel').scrollTop > 0 && document.querySelector('.mw-reading-index__chapter').textContent === '下一步'");
+    assert.ok(await frame.evaluate(`(() => {
+      const panel = document.querySelector('.mw-frame__panel').getBoundingClientRect();
+      const next = document.querySelector('#wb-next').getBoundingClientRect();
+      return next.top >= panel.top && next.bottom <= panel.bottom;
+    })()`));
+    assert.equal(await frame.evaluate("document.querySelector('[data-wb-focus=editor]').value"), "改从东门进场，待确认。");
+    assert.equal((await action.invoke(workBriefActions.get, {})).version?.version, version.version);
+    // The shell draws object rows outside the plugin frame. A row scrolled under the header must stop intercepting clicks.
+    const paneTop = await frame.evaluate<number>("document.querySelector('.mw-frame__panel').getBoundingClientRect().top");
+    const frameTop = `document.querySelector('iframe[data-plugin-frame="${WORK_BRIEF_PLUGIN_ID}"]').getBoundingClientRect().top`;
+    await page.wait(`(() => {
+      const rows = [...document.querySelectorAll('[data-framed-area] .surface-slot-body')].filter(row => row.checkVisibility({ visibilityProperty: true }));
+      return rows.some(row => row.innerText.includes('北门临时封路') && row.getBoundingClientRect().bottom < innerHeight)
+        && rows.every(row => row.getBoundingClientRect().top >= ${frameTop} + ${paneTop} - 1);
+    })()`);
+    await captureIndex(client, "work-brief-narrow");
+    await frame.click(toggle);
+    await frame.click(list + " button:nth-child(2)");
+    await frame.click("[data-wb-act=cancel-edit]");
+    await frame.click("[data-wb-value=ver]");
+    await frame.click('[data-wb-act=version][data-wb-value="1"]');
+    await frame.waitFor("document.querySelector('[data-wb-act=back]')");
+    assert.deepEqual(await sections(), chapters.slice(0, 2));
+    await frame.click("[data-wb-act=back]");
+    await frame.waitFor("document.querySelector('#wb-next')");
+    assert.deepEqual(await sections(), chapters);
+    await page.viewport(1024, 820);
+    await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
+    await frame.waitFor("document.querySelector('.mw-reading-index__marks').checkVisibility()");
+    await frame.click(toggle);
+    await frame.click(list + " button:nth-child(3)");
+    await frame.waitFor("document.activeElement?.id === 'wb-attention'");
+    await page.wait("document.querySelector('[data-framed-area] .surface-slot-body')?.innerText.includes('北门临时封路')");
+    await frame.click(toggle);
+    await captureIndex(client, "work-brief-medium");
+    await frame.click(list + " button:last-child");
+    await frame.waitFor("document.activeElement?.id === 'wb-next'");
+  } finally { await browser.close(); }
+});
 
 test("129-2 Work Brief opens from the workbench, keeps references outside its frame and edits the current version", { timeout: 90_000 }, async t => {
   const home = await serveHomeRuntime(t);

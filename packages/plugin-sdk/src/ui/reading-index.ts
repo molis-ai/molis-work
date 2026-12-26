@@ -6,19 +6,37 @@ export interface ReadingIndexItem {
   readonly target: HTMLElement;
   readonly title: string;
   readonly level?: number;
+  /** A references column can sit beside the text or follow it in a narrow pane. */
+  readonly sidebar?: HTMLElement;
 }
 
-type ReadingIndexOptions = {
-  label: string;
-  go: (at: number) => void;
-} & ({ mode: "headings" } | {
+type ReadingIndexOptions = { label: string } & ({
+  mode: "headings";
+  /** Place the index beside the whole pane when only an inner panel scrolls under a fixed header. */
+  pane?: HTMLElement;
+  go?: (at: number) => void;
+} | {
   mode: "turns";
+  go: (at: number) => void;
   preview: (item: ReadingIndexItem) => { prompt: string; reply: string };
 });
+
+const beside = (item: ReadingIndexItem) => item.sidebar && getComputedStyle(item.sidebar).position === "sticky";
+
+/** Ordinary headings take focus in place. Editors and conversation owners supply their own jump action. */
+function revealSection(scroll: HTMLElement, item: ReadingIndexItem): void {
+  const { target } = item;
+  target.tabIndex = -1;
+  target.focus({ preventScroll: true });
+  const area = scroll.getBoundingClientRect(), heading = target.getBoundingClientRect();
+  if (beside(item) && heading.top >= area.top && heading.bottom <= area.bottom) return;
+  scroll.scrollTop += heading.top - area.top - 16;
+}
 
 /** One indicator outside the scrollable content. A heading opens the whole outline, a turn previews one exchange. */
 export function mountReadingIndex(scroll: HTMLElement, options: ReadingIndexOptions) {
   const doc = scroll.ownerDocument, turns = options.mode === "turns";
+  const pane = turns ? scroll : options.pane ?? scroll;
   const index = doc.createElement("nav"), marks = doc.createElement("span"), panel = doc.createElement("div");
   const trigger = doc.createElement("button"), chapter = doc.createElement("span");
   const prompt = doc.createElement("strong"), reply = doc.createElement("span");
@@ -43,14 +61,14 @@ export function mountReadingIndex(scroll: HTMLElement, options: ReadingIndexOpti
     trigger.append(marks, chapter);
     trigger.insertAdjacentHTML("beforeend", icon("chevron-down"));
     index.append(trigger, panel);
-    scroll.before(index);
+    pane.before(index);
   }
 
   let items: readonly ReadingIndexItem[] = [];
   let current = -1, checking = -1, pinned = false, frame = 0, timer = 0;
   let positions: { top: number; at: number }[] = [];
   let dirty = true;
-  let anchor: { target: HTMLElement; width: number; offset: number } | undefined;
+  let anchor: { item: ReadingIndexItem; width: number; offset: number } | undefined;
   let chosen: { at: number; scrollTop: number } | undefined;
   const choices = turns ? marks : panel;
   const row = (at: number) => choices.children[at] as HTMLButtonElement | undefined;
@@ -128,21 +146,25 @@ export function mountReadingIndex(scroll: HTMLElement, options: ReadingIndexOpti
     const resized = anchor && anchor.width !== scroll.clientWidth;
     if (dirty || resized) {
       index.hidden = false;
-      index.toggleAttribute("data-compact", !turns && scroll.clientWidth <= 640);
-      const room = scroll.clientHeight;
-      index.style.setProperty("--index-center", scroll.offsetTop + room / 2 + "px");
+      index.toggleAttribute("data-compact", !turns && pane.clientWidth <= 640);
+      const room = pane.clientHeight;
+      index.style.setProperty("--index-center", pane.offsetTop + room / 2 + "px");
       index.style.setProperty("--index-room", Math.max(0, room - 16) + "px");
-      index.style.setProperty("--index-width-limit", Math.max(0, scroll.clientWidth - 70) + "px");
+      index.style.setProperty("--index-width-limit", Math.max(0, pane.clientWidth - 70) + "px");
       const start = scroll.getBoundingClientRect().top;
       // Wrapping at a new pane width must not send a document reader back to the preceding section.
-      if (resized && anchor && scroll.contains(anchor.target) && anchor.target.getClientRects().length) {
-        scroll.scrollTop += anchor.target.getBoundingClientRect().top - start - anchor.offset;
+      if (resized && chosen && !beside(items[chosen.at]!) && items[chosen.at] !== anchor?.item) {
+        // The selected reference moved from beside the text to below it.
+        scroll.scrollTop += items[chosen.at]!.target.getBoundingClientRect().top - start - 16;
+        chosen.scrollTop = scroll.scrollTop;
+      } else if (resized && anchor && !beside(anchor.item) && scroll.contains(anchor.item.target) && anchor.item.target.getClientRects().length) {
+        scroll.scrollTop += anchor.item.target.getBoundingClientRect().top - start - anchor.offset;
         if (chosen) chosen.scrollTop = scroll.scrollTop;
       }
       const origin = start - scroll.scrollTop;
       positions = [];
-      items.forEach(({ target }, at) => {
-        if (target.getClientRects().length) positions.push({ at, top: target.getBoundingClientRect().top - origin });
+      items.forEach((item, at) => {
+        if (!beside(item) && item.target.getClientRects().length) positions.push({ at, top: item.target.getBoundingClientRect().top - origin });
       });
       positions.sort((a, b) => a.top - b.top);
       dirty = false;
@@ -159,8 +181,8 @@ export function mountReadingIndex(scroll: HTMLElement, options: ReadingIndexOpti
     // Two adjacent headings (especially near the end) can share one viewport. Honor a direct jump until the reader scrolls.
     if (chosen && scroll.scrollTop !== chosen.scrollTop) chosen = undefined;
     const found = (chosen && positions.find(pos => pos.at === chosen?.at)) ?? positions[Math.max(0, lo - 1)];
-    mark(found?.at ?? -1);
-    if (!turns && found) anchor = { target: items[found.at]!.target, offset: found.top - scroll.scrollTop, width: scroll.clientWidth };
+    mark(chosen?.at ?? found?.at ?? -1);
+    if (!turns && found) anchor = { item: items[found.at]!, offset: found.top - scroll.scrollTop, width: scroll.clientWidth };
   };
   const schedule = () => { if (!frame) frame = requestAnimationFrame(measure); };
   const invalidate = () => { dirty = true; schedule(); };
@@ -234,7 +256,8 @@ export function mountReadingIndex(scroll: HTMLElement, options: ReadingIndexOpti
     button.addEventListener("click", () => {
       if (!scroll.contains(items[at]?.target ?? null)) return;
       close();
-      options.go(at);
+      if (options.go) options.go(at);
+      else revealSection(scroll, item);
       if (!turns) {
         chosen = { at, scrollTop: scroll.scrollTop };
         invalidate();
@@ -245,7 +268,7 @@ export function mountReadingIndex(scroll: HTMLElement, options: ReadingIndexOpti
   const update = (next: readonly ReadingIndexItem[]) => {
     const changed = items.length !== next.length || next.some((item, i) => {
       const prior = items[i]!;
-      return item.level !== prior.level || item.title !== prior.title || item.target !== prior.target;
+      return item.level !== prior.level || item.title !== prior.title || item.target !== prior.target || item.sidebar !== prior.sidebar;
     });
     if (changed) {
       close();
@@ -261,13 +284,14 @@ export function mountReadingIndex(scroll: HTMLElement, options: ReadingIndexOpti
       else items.forEach(addItem);
       size.disconnect();
       if (items.length >= 2) {
+        if (pane !== scroll) size.observe(pane);
         size.observe(scroll);
         for (const content of scroll.children) size.observe(content);
       }
     }
     if (items.length >= 2) invalidate();
   };
-  return { update, close, destroy() {
+  return { update, close, popup: panel, destroy() {
     close();
     size.disconnect();
     cancelAnimationFrame(frame);

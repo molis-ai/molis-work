@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import type { openGoalBrowser } from "./goal-browser.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./review-evidence.js";
 
-export async function captureIndex(page: NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>, name: string) {
+export async function captureIndex(page: Pick<NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>, "command" | "sessionId">, name: string) {
   if (!shouldSaveReviewScreenshots()) return;
   const dir = reviewEvidenceUrl("reading-index/");
   await mkdir(dir, { recursive: true });

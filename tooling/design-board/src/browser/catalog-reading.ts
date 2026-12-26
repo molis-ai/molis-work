@@ -11,12 +11,6 @@ export function wireCatalogReading(): void {
     const index = mountReadingIndex(scroll, {
       mode: "headings",
       label: say("workbench.catalog-reading.headings"),
-      go(at) {
-        const target = headings[at]!;
-        target.tabIndex = -1;
-        target.focus({ preventScroll: true });
-        scroll.scrollTop += target.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 16;
-      },
     });
     index.update(headings.map(target => ({ target, level: target.tagName === "H3" ? 1 : 2, title: target.textContent! })));
   }

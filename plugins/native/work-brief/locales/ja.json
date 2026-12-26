@@ -3,6 +3,7 @@
   "owner": "1fcdcb0b-f1b8-4ae7-bed8-dc4925980bc8",
   "locale": "ja",
   "messages": {
+    "work-brief.page.outline": "ブリーフの目次",
     "work-brief.artifacts.pin.title": "ブリーフの現在の版を固定",
     "work-brief.artifacts.pin.description": "元の内容を編集できる状態で、今の版を保存します。",
     "work-brief.artifacts.compare.title": "ブリーフの版を比較",

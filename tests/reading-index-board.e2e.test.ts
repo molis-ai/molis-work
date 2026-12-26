@@ -33,7 +33,7 @@ test("PTOC-04 the board navigates a document, a narrow chapter and a conversatio
   await waitFor(`document.querySelector('${button}').innerText.includes('收工前') && ${area}.scrollTop > 0`);
   await click(next);
   const index = sample + " nav", round = sample + " [data-index-turns] section";
-  await waitFor(`document.querySelectorAll('${index} button').length === 4`);
+  await waitFor(`document.querySelectorAll('${index} button').length === 4 && document.querySelector('${index} button:last-child').checkVisibility()`);
   await evaluate(`document.querySelector('${index} button:last-child').focus()`);
   await waitFor(`document.querySelector('${index}').innerText.includes("现在还差几份")`);
   assert.ok(await evaluate(`document.querySelector('${index}').innerText.includes('还差 6 份')`));

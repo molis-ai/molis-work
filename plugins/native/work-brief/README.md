@@ -1,5 +1,9 @@
 # Work Brief
 
+The reading index follows the sections of the version on screen. The current brief has five sections. An earlier version offers only sources and the state of the project. Selecting a section scrolls the panel under the header and leaves any edit in place.
+
+The brief owns its layout. Its citation, attention, change and next-step slots accept object rows rendered by the workbench from other plugins' presentation declarations. The brief itself offers chip, row, card and peek presentations to other surfaces.
+
 Both the home page brief and topic briefs can be published. A project is saved as a new topic and does not overwrite the home page, and it does not copy the original actions, object numbers or authorizations. The home page brief uses a unified sync key to handle multi-device conflicts. Every brief and every version of its body has its own random number. The pinned mark matches the `source_revision` in the version service by the `edition_id` that syncs with the body, so two devices that write a version with the same number do not share the mark.
 
 Pinning, publishing and comparing all check the bases and the pending items under the permission in force when the brief was read. The platform reuses the latest pinned version that was not withdrawn only when it equals the visible content. When a permission narrows and the brief is published again, a basis that cannot be read leaves only a gap, and the related pending items are no longer carried. The body of an old version does not change.

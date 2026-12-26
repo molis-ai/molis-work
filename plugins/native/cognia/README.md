@@ -1,5 +1,7 @@
 # Cognia
 
+While reading a material or draft, use the marks on the right (the current chapter at the top in a narrow pane) to jump to rendered headings, sources and links. A reference column beside the article stays available without overriding the current chapter. Switching to raw text, an attachment or the editor clears the index.
+
 Domains and sources are published separately; publishing does not bring out the materials under them. A source saved as a copy can upload files; reading local files needs a new choice of local folder. A published material keeps its body or original attachment, without the original folder, grant or domain id. A saved attachment can change its title and domain; the update action keeps an empty body and the original file bytes. An imported attachment is still edited in its source.
 
 The library rereads on a manual refresh and on this plugin's own write notices. Material search returns `items` and `next_cursor`; the workspace cursor advances materials, domains, sources and drafts together. A refresh keeps the open fixed revision and the text being written.

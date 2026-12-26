@@ -24,7 +24,7 @@ import { goalObjective, goalOf } from "./prologue-goal.js";
 import { toldBefore } from "./prologue-openings.js";
 import type { RunDeps } from "./prologue-node-port.js";
 import { answersTo } from "./prologue-network.js";
-import { calledOnBoard, saidOfRuns, settledOnBoard } from "./prologue-unknown-writes.js";
+import { confirmedSteps, saidOfRuns, settledOnBoard } from "./prologue-unknown-writes.js";
 
 const same = (left: ExactRef<string>, right: ExactRef<string>) => left.kind === right.kind && left.id === right.id && left.revision === right.revision;
 
@@ -110,9 +110,8 @@ export const queuedInput = (index: Pick<SessionIndex, "supplements">, input: Que
 async function readSettlements(runtime: Runtime, index: SessionIndexStore, session: string) {
   const said = await saidOfRuns(runtime, index, session);
   let onBoard: ReturnType<typeof settledOnBoard> | undefined;
-  return async (run: string, events: readonly { readonly type: string }[]) => [
-    ...said.get(run) ?? [], ...calledOnBoard(events) && (await (onBoard ??= settledOnBoard(runtime, session))).get(run) || [],
-  ];
+  return (run: string, events: readonly (ModelEvent | PrologueEvent)[]) => confirmedSteps(events, said.get(run) ?? [],
+    async () => (await (onBoard ??= settledOnBoard(runtime, session))).get(run) ?? []);
 }
 
 export function createPrologueRecovery(deps: RecoveryDeps) {

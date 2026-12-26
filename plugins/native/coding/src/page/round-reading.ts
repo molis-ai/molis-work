@@ -60,8 +60,8 @@ export interface DrawnRound { readonly process: string; readonly after: string; 
 
 /** Steps that change something wherever they reach, a file or a command aside. */
 const ACTS = new Set(["dispatch-subagent", "delegate-work", "follow-up-delegated-work", "steer-subagent", "change-capability", "surface-act", "session-send", "command-stop"]);
-/** So does the AI's memory of the person, which asks nobody first. */
-const CHANGES = new Set([...ACTS, "remember", "forget-memory", "erase-from-memory", "suggest-memory"]);
+/** Taking work back and updating memory also change the outcome without asking for a review. */
+const CHANGES = new Set([...ACTS, "stop-delegated-work", "remember", "forget-memory", "erase-from-memory", "suggest-memory"]);
 /** Only these go through review; a read started beside one is merely held until the round resumes. */
 const REVIEWED = new Set([...ACTS, "edit", "write", "run-command", "start-command"]);
 /** What came back is worth reading on its own. The rest answers with data for the model. */

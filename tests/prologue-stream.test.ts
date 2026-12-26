@@ -5,6 +5,7 @@ import test from "node:test";
 import { chinesePagePacks, pageTextForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 import { agentHostNoticeText } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type PrologueUsageReceipt, savedAgentHistoryView } from "@molis-ai/molis-work-service-agent-host";
+import { confirmedSteps } from "../horizontal/agent-host/dist/adapters/prologue-unknown-writes.js";
 import {
   applyRunEvent,
   closeInterruptedPrologueStream,
@@ -16,7 +17,7 @@ import {
 } from "@molis-ai/molis-work-service-agent-host/testing";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 
-const { buildExport } = await import(createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url)).resolve("@prologue/sdk")) as { buildExport(input: object): { runs: object[] } };
+const { buildExport, createPrologueError } = await import(createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url)).resolve("@prologue/sdk")) as { buildExport(input: object): { runs: object[] }; createPrologueError(code: string, message: string): Error };
 const AT = "2026-09-19T00:00:00.000Z";
 
 test("SAI-03/07: peer results remain notices while person input remains a user message", () => {
@@ -171,6 +172,20 @@ const savedRound = (events: object[], round: object = {}) => {
   const portable = buildExport({ sessionId: "s", runs: [{ runId: "r", events }] });
   return savedAgentHistoryView(JSON.stringify({ ...portable, runs: portable.runs.map(run => ({ ...run, round: { started_at: AT, materials: [], ...round } })) })).runs[0]!;
 };
+
+test("CUI-26: one confirmation survives a delegated call timing out, even if both the person and the board recorded it", async () => {
+  const call = { id: "take-back", name: "stop-delegated-work", input: { work_id: "part" } };
+  const events = [{ type: "tool-call", call }, { type: "failed", error: createPrologueError("RUN_INTERRUPTED", "Time limit reached") }];
+  const said = { call_id: call.id, settled: { outcome: "failed" as const, at: AT } };
+  const board = async () => [{ call_id: call.id, settled: { ...said.settled, by: "board" as const } }];
+  assert.deepEqual(await confirmedSteps(events, [], board), await board(), "no result or preview event is needed");
+  const settled_steps = await confirmedSteps(events, [said], board);
+  assert.deepEqual(settled_steps, [said]);
+  assert.equal(savedRound(events).activity[0]?.state, "unknown");
+  assert.deepEqual(savedRound(events, { settled_steps }).activity[0]?.settled, said.settled);
+  assert.deepEqual(await confirmedSteps(events, [{ ...said, settled: { ...said.settled, outcome: "completed" } }], board), []);
+  assert.deepEqual(await confirmedSteps([{ type: "text-delta" }], [], async () => assert.fail("no delegated calls")), []);
+});
 
 test("CUI-26: only a successful file change replaces the preview with its path, live and in saved history", () => {
   const start = "project/subfolder/".repeat(14), path = start + "updated.ts";

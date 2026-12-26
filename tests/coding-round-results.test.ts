@@ -225,6 +225,9 @@ test("once the person has said what became of a write, its round says so and goe
   const other = readRound(run("failed"), { passive: true, goesOn: false, answers: new Map([["letter", "failed"]]) });
   assert.deepEqual(other.unsettled.map(one => [one.state, one.action]), [["open", undefined]], "no local answer or action on another device's step");
   assert.equal(other.originalReply, undefined);
+  const stop = readRound(ended([step("stop", "stop-delegated-work", "part", "unknown", { settled: { outcome: "failed", by: "board", at: "" } })]), { passive: true, goesOn: false });
+  assert.ok(stop.originalReply);
+  assert.deepEqual(stop.unsettled.map(one => [one.state, one.action]), [["settled", undefined]]);
   assert.equal(at("reconcile-required")[3], true, "until then something is amiss");
   const hint = (goesOn: boolean) => readRound(run("failed"), { goesOn }).results.at(-1)!.meta;
   assert.deepEqual([hint(true), hint(false)], ["这一轮停在那里，可以接着做。", ""], "going on is spoken of where it can be pressed");

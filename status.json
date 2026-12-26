@@ -1,6 +1,6 @@
 {
   "revision": "0adda36389f38323f0691b9f2e87d95ce82da4de",
-  "generatedAt": "2026-12-26T07:06:15Z",
+  "generatedAt": "2026-12-26T07:12:46Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -7092,8 +7092,8 @@
       "batch": "121",
       "title": "操作卡、审批卡和状态恢复共用一套界面",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [

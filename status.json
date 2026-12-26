@@ -1,18 +1,19 @@
 {
-  "revision": "430402be2bfd43f0615b583f98dbcda45d2480d9",
-  "generatedAt": "2026-12-26T02:38:03Z",
+  "revision": "cec7b8e8099ed7d692dd40a060d77914a2653c5d",
+  "generatedAt": "2026-12-26T02:51:42Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 1,
+    "active": 2,
     "next": 1,
-    "ready": 8,
+    "ready": 7,
     "design": 0,
     "check": 0,
     "paused": 3
   },
   "groups": {
     "active": [
-      "115-2A"
+      "115-2A",
+      "125-5"
     ],
     "next": [
       "115-3"
@@ -23,7 +24,6 @@
       "116-4",
       "121-2",
       "124-7",
-      "125-5",
       "132-6",
       "134-6"
     ],
@@ -7522,17 +7522,20 @@
       "batch": "125",
       "title": "日程与提醒整体验收",
       "kind": "验收运维",
-      "status": "部分合入",
-      "progressText": "部分合入",
-      "condition": "可继续",
-      "group": "ready",
+      "status": "待评审",
+      "progressText": "部分合入 · 待评审",
+      "condition": "",
+      "group": "active",
       "prs": [
-        "4021"
+        "4021",
+        "4088"
       ],
-      "openPrs": [],
+      "openPrs": [
+        "4088"
+      ],
       "parts": [],
-      "who": "",
-      "note": "隔离环境走查、修正、整理样本与六题评测已完成，剩一骏试用并签认（BL-b125-5-acceptance）",
+      "who": "yijunw0212",
+      "note": "开放 PR：#4088 lane/125-5-signoff。此前隔离环境走查、修正、整理样本与六题评测已完成，剩一骏试用并签认（BL-b125-5-acceptance）",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8934,7 +8937,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/430402be2bfd43f0615b583f98dbcda45d2480d9/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/cec7b8e8099ed7d692dd40a060d77914a2653c5d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10085,10 +10088,6 @@
     {
       "number": 4060,
       "title": "拖动：点过别处再回来，仍选着的文字还能拖；修好 Mac 上全红的拖动用例"
-    },
-    {
-      "number": 4061,
-      "title": "115-2 后续 · 断网的对话删掉后，交出去的活不会又连上网"
     },
     {
       "number": 4067,

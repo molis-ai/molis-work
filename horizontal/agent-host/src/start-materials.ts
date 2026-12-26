@@ -13,7 +13,7 @@ import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/se
 import { skillCatalogActions, type SkillBodyReadAnswer, type SkillBodyReadResult, type SkillCatalogEntry, type SkillConnectionBinding, type SkillResourceContent, type SkillReadRefusal } from "@molis-ai/molis-work-contracts/services/skills";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import type { AgentReviewQueue } from "./reviews.js";
-import { agentTool } from "./tool-catalog.js";
+import { agentTool, handsOut } from "./tool-catalog.js";
 import { fencedByDigest } from "./rounds/openings.js";
 import { CHOSEN_SKILL } from "./run-prompts.js";
 import { within } from "./within.js";
@@ -589,8 +589,6 @@ const readsFile = (name: string) => name === READ_FILE?.name || name === READ_FI
 interface StoppedRoundSource {
   adapter: AgentRuntimeAdapter;
   reviews: Pick<AgentReviewQueue, "refresh" | "list" | "receipt">;
-  /** The caller's own Agent block: which of its roles hand work to subtasks. */
-  manifest: AgentManifest;
 }
 
 /** How a reviewed write or command ended, as its receipt says; a receipt that never said is `not_run`. */
@@ -605,13 +603,12 @@ function reviewed(receipt: AgentReviewReceipt | null): string {
  * first: one finished two rounds ago must not be sent again. Unreadable is null, never "none".
  */
 async function subtasksOf(source: StoppedRoundSource, session: AgentSessionView, run: AgentRunView, planOpen: boolean): Promise<AgentSubagentView[] | null> {
-  const { adapter, manifest } = source, board = run.step_board;
-  const parents = new Set(manifest.subagents?.parent_role_ids ?? []);
+  const { adapter } = source, board = run.step_board;
   const rounds = planOpen && board
     ? (await Promise.all(session.runs.map(each => each.run_id === run.ref.run_id ? run : adapter.read(each))))
       .filter(each => each.step_board?.taskboard_id === board.taskboard_id && each.step_board.plan === board.plan).reverse()
     : [run];
-  const parentsOf = rounds.filter(each => parents.has(each.frozen.role_id));
+  const parentsOf = rounds.filter(each => each.frozen.host_tools.some(handsOut));
   if (!parentsOf.length) return [];
   const port = adapter.subagents;
   if (!port) return null;

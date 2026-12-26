@@ -261,7 +261,7 @@ test("RAC-138..169 RAC-543 PCL-09 all 16 plugin/module pages use stable translat
   checkScanOwner("coding", f => f.startsWith("plugins/native/coding/src/browser/"), {
     allowDynamic: call => call.file === "plugins/native/coding/src/browser/main/questions.ts" && call.prefix === "common.agent.question.",
     extraKeys: [
-      ...["planner", "reader", "reviewer", "builder", "coding-reviewer"].map(r => `coding.role.${r}`),
+      ...["planner", "reader", "reviewer", "builder"].map(r => `coding.role.${r}`),
       ...AGENT_QUESTION_UNAVAILABLE_CODES.map(code => `common.agent.question.${code}`),
     ],
   });

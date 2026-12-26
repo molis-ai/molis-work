@@ -1,3 +1,4 @@
+import { codingWithChild } from "./fixtures/coding-child.js";
 import { offeredChild, declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
@@ -75,7 +76,7 @@ test('packed SDK child dispatch uses Host review, frozen roles, actual reads and
     const owner={project_id:'b',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'i',actor_id:'user'},directory={canonical_path:root,realpath_verified:true};
     const session=await adapter.createSession({...owner,title:'Parent'});
     const handle=await host.start('prologue',{...owner,session,directory,role_id: "builder",task:'Delegate one read-only inspection.'},
-      {manifest:codingAgentManifest,prompts:codingPrompts,authorizedDirectories:[root]});
+      {manifest:codingWithChild(),prompts:codingPrompts,authorizedDirectories:[root]});
     // Nothing here is reviewed: dispatching is a read (upstream #168) and the child only reads.
     const deadline=Date.now()+20_000;let view:AgentRunView;
     for(;;){
@@ -112,7 +113,7 @@ test('packed SDK child dispatch uses Host review, frozen roles, actual reads and
     parentReads.mock.restore();
     assert.deepEqual(await adapter.subagents!.listForRuns!([{ ...handle.ref, session_id: foreign.session_id }]), []);
     await assert.rejects(adapter.subagents!.command!(handle.ref,'foreign',{kind:'stop',request_id:'stop-foreign',child_run:{session_id:'foreign',run_id:'foreign'}},{actor_id:'user',execution:{}}),{code:'agent.collaboration_unknown'});
-    const forbidden=structuredClone(codingAgentManifest);Object.assign(forbidden.subagents!.roles[0]!,{execution:'read-only',host_tools:['read-file','write']});
+    const forbidden=codingWithChild();Object.assign(forbidden.subagents!.roles[0]!,{execution:'read-only',host_tools:['read-file','write']});
     await assert.rejects(host.start('prologue',{...owner,session,directory,role_id: "builder",task:'must not start'},
       {manifest:forbidden,prompts:codingPrompts,authorizedDirectories:[root]}),
       { code: "agent.role_execution_exceeded", text_key: "workbench.agent-host.error.child-tools" });
@@ -146,7 +147,7 @@ for (const outcome of ['cancelled','failed','refused','cancel-before-send','unkn
     const host=new AgentHost({reviews:queue, prompts:{ ...declaredPrompts, recordUse: use => uses.push(use.key) }});host.register(adapter);const owner={project_id:'b',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'i',actor_id:'user'},directory={canonical_path:root,realpath_verified:true};
     const session=await adapter.createSession({...owner,title:'Parent'});
     const handle=await host.start('prologue',{...owner,session,directory,role_id: "builder",task:'Inspect through a child.'},{
-      manifest:codingAgentManifest,prompts:codingPrompts,authorizedDirectories:[root],
+      manifest:codingWithChild(),prompts:codingPrompts,authorizedDirectories:[root],
       beforeDispatch: async () => {
         if (outcome === 'admission-denied' && parentCalls === 1 && !refused) {
           refused = true;
@@ -231,7 +232,7 @@ test('a named child role brings its own tools: an empty tools list still gives t
     const owner={project_id:'b',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'i',actor_id:'user'},directory={canonical_path:root,realpath_verified:true};
     const session=await adapter.createSession({...owner,title:'Parent'});
     const handle=await host.start('prologue',{...owner,session,directory,role_id: "builder",task:'Delegate two inspections.'},
-      {manifest:codingAgentManifest,prompts:codingPrompts,authorizedDirectories:[root]});
+      {manifest:codingWithChild(),prompts:codingPrompts,authorizedDirectories:[root]});
     const deadline=Date.now()+20_000;let view:AgentRunView;
     for(;;){
       view=await adapter.read(handle.ref);
@@ -325,10 +326,9 @@ for (const indexed of [false, true]) test(`C3 real Node child exact caller survi
   try {
     let host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
     const owner = { project_id: "p", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "person" }, directory = { canonical_path: root, realpath_verified: true };
-    const manifest = structuredClone(codingAgentManifest);
+    const manifest = codingWithChild();
     // A child that only reads has no index of its own; one that may run commands does.
-    manifest.subagents!.roles = indexed ? manifest.subagents!.roles.filter(role => role.role_id === "coding-reviewer")
-      : [{ role_id: "coding-reader", name: "Reading", execution: "read-only", host_tools: ["read-file", "list", "search"] }];
+    if (!indexed) manifest.subagents!.roles = [{ role_id: "coding-reader", name: "Reading", execution: "read-only", host_tools: ["read-file", "list", "search"] }];
     const session = await adapter.createSession({ ...owner, title: "Parent" });
     const parent = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Delegate one exact child." }, { manifest, prompts: codingPrompts, authorizedDirectories: [root] });
     const approved = new Set<string>();
@@ -446,7 +446,7 @@ test("a dispatched subagent uses the configured turn budget", { timeout: 60_000 
     const session = await adapter.createSession({ ...owner, title: "Parent" });
     const max_turns = 123;
     const handle = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Delegate one long read.", budget: { max_turns } },
-      { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });
+      { manifest: codingWithChild(), prompts: codingPrompts, authorizedDirectories: [root] });
     const decided = new Set<string>();
     for (const deadline = Date.now() + 40_000; ;) {
       const view = await adapter.read(handle.ref);
@@ -528,8 +528,7 @@ test("P1-16 KV-cache stability: deterministic child role id across rounds/restar
   let adapter = await make();
   try {
     const directory = { canonical_path: root, realpath_verified: true };
-    const manifest = structuredClone(codingAgentManifest);
-    manifest.subagents!.roles = manifest.subagents!.roles.filter(role => role.role_id === "coding-reviewer");
+    const manifest = codingWithChild();
     const session = await adapter.createSession({ ...owner, title: "KV Parent" });
     const waitSettled = async (ref: Parameters<typeof adapter.read>[0]) => {
       for (const deadline = Date.now() + 20_000; ;) {

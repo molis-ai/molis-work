@@ -241,8 +241,7 @@ export async function pagePackageInstall(
         row.plugin_id === shown.preview.plugin_id &&
         row.state !== "uninstalled",
     );
-    // What a plugin turned on with it offers is there once it is installed; one the package cannot start without stops the installation first.
-    const missing = (shown.requires ?? []).filter(item => !item.satisfied && !(item.optional && item.provider && shown.turns_on?.includes(item.provider)));
+    const missing = (shown.requires ?? []).filter(item => !item.satisfied);
     // The sheet that only adds what is installed elsewhere lists no permission, so it can turn none on again.
     const elsewhere = shown.already_installed && !installed, closed_permissions = elsewhere ? [] : shown.closed_permissions ?? [];
     const { sheets } = sheetsForContext(context, true);

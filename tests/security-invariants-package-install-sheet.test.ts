@@ -101,7 +101,7 @@ test("S-package-install-sheet both sheets say what else agreeing brings: the Ski
   const inSettings = async (bundle: unknown) => {
     const response = await c.f.request(c.prefix + "/api/plugin-trust/install/preview", { method: "POST", body: { bundle } });
     assert.equal(response.status, 200, await response.clone().text());
-    return await response.json() as { turns_on?: string[] };
+    return await response.json() as { turns_on?: string[]; requires?: unknown };
   };
   type Brings = View & { skills?: Array<{ skill_id: string; runs_scripts: boolean }>; requires?: Array<{ capability_id: string }>; turns_on?: string[] };
   const skills = await previewed(await c.sheet(page, { operation: "preview", bundle: contentBundle(packageAuthor(), { skills: [{ id: "tidy", resources: { "scripts/tidy.py": "print(1)" } }, { id: "notes" }],
@@ -115,6 +115,11 @@ test("S-package-install-sheet both sheets say what else agreeing brings: the Ski
   const view = await previewed(await c.sheet(page, { operation: "preview", bundle: companion })) as Brings;
   assert.equal(view.turns_on?.length, 1);
   assert.deepEqual((await inSettings(companion)).turns_on, view.turns_on);
+  // What Git offers comes with it, so neither sheet also asks for it.
+  const reading = codeBundle(packageAuthor(), (_files, manifest) => ({ ...manifest, dependencies: [{ plugin_uuid: git, enable_with: true, reason: "Keep versions" }],
+    requires: [{ capability_id: "git.pulls.here", optional: true, reason: "Read the repository" }] }), { pluginId: ID });
+  const covered = await previewed(await c.sheet(page, { operation: "preview", bundle: reading })) as Brings, both = [covered, await inSettings(reading)];
+  assert.deepEqual(both.map(sheet => [sheet.turns_on?.length, sheet.requires]), [[1, undefined], [1, undefined]]);
   // What was said is what happens.
   const confirmed = await c.sheet(page, { operation: "confirm", preview_id: view.preview_id });
   assert.equal(confirmed.status, 200, await confirmed.clone().text());

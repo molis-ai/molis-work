@@ -326,10 +326,12 @@ async function buildInstallPreview(ports: PluginInstallPorts, input: PluginInsta
     for (const skill of skills) skill.state = states?.get(skill.skill_id) ?? "auto";
   }
   const turns_on = await ports.turnsOn?.(manifest, who.project_id) ?? [];
-  const requires = (manifest.requires ?? []).map(({ capability_id, optional, reason }) => {
+  const requires = (manifest.requires ?? []).flatMap(({ capability_id, optional, reason }) => {
     const satisfied = requirementOffered(ports, who.project_id, capability_id, manifest.plugin_uuid);
     const provider = satisfied ? undefined : ports.offeredWhenOn?.(capability_id, manifest.plugin_uuid);
-    return { capability_id, optional: optional === true, reason, satisfied, ...(provider ? { provider } : {}) };
+    // What a plugin turned on with it offers is there once it is installed; one the package cannot start without stops the installation first.
+    if (optional && provider && turns_on.includes(provider)) return [];
+    return [{ capability_id, optional: optional === true, reason, satisfied, ...(provider ? { provider } : {}) }];
   });
   if (caller) await caller.beforeEffect();
   assertInstallAuthority(caller);

@@ -175,7 +175,8 @@ export function organizePrompt(prompt_id: string, input: {
 /** What the cited materials say of a wait: an address one of them has word for word, and the earliest day it was written. */
 function askedIn(evidence: readonly { material: number; excerpt: string }[], materials: readonly TodoOrganizeMaterial[], address: string, today: string): { address: string | null; since: string | null } {
   const cited = evidence.map(entry => ({ material: materials[entry.material - 1]!, excerpt: entry.excerpt }));
-  const days = cited.flatMap(({ material, excerpt }) => { const at = wallClock(phraseWrittenAt(material, excerpt)); return at ? [localDate(at)] : []; }).sort();
+  const days = cited.flatMap(({ material, excerpt }) => writtenTimes(material, excerpt, []))
+    .flatMap(time => { const at = wallClock(time); return at ? [localDate(at)] : []; }).sort();
   return { address: isMailAddress(address) && cited.some(({ material }) => material.text.toLowerCase().includes(address.toLowerCase())) ? address : null,
     since: days[0] && days[0] <= today ? days[0] : null };
 }
@@ -211,7 +212,10 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
     const due = value.due ?? {};
     const phrase = due.phrase?.trim() || null;
     const when = todoDateExpression(due.when ? { ...due.when, ambiguity: due.ambiguity } : null);
-    const sources = phrase ? [...new Set(evidence.map(entry => entry.material))]
+    // A citation about another part of the task need not be about the deadline. Use material-wide dates only
+    // when none of the verified quotes contains the phrase (for instance, a shared deadline in a mail header).
+    const dated = phrase ? cited.filter(entry => entry.found && entry.excerpt.includes(phrase)) : [];
+    const sources = phrase ? [...new Set((dated.length ? dated : evidence).map(entry => entry.material))]
       .filter(number => materials[number - 1]!.text.includes(phrase)) : [];
     let dueDate = isTodoDate(due.date) ? due.date : null;
     let dueTime = isTodoTime(due.time) ? due.time : null;
@@ -222,7 +226,7 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
       // The model's reading of the phrase decides the date, counted against the material it came from; the model's own arithmetic does not.
       // Every evidence material that uses the phrase reads it against its own time; if they disagree, it is ambiguous.
       const readings = when ? sources.flatMap(number => {
-        const quotes = cited.filter(entry => entry.found && entry.material === number && entry.excerpt.includes(phrase)).map(entry => entry.excerpt);
+        const quotes = dated.filter(entry => entry.material === number).map(entry => entry.excerpt);
         return writtenTimes(materials[number - 1]!, phrase, quotes).map(time => readDueWhen(phrase, when, time, today));
       }).filter(reading => reading !== null) : [];
       const dates = [...new Set(readings.map(entry => entry.date))];

@@ -1,9 +1,9 @@
 {
-  "revision": "3d42b24a06bc4181f3e03cec2041e0c3f1c83e15",
-  "generatedAt": "2026-12-26T11:04:32Z",
+  "revision": "b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93",
+  "generatedAt": "2026-12-26T11:07:12Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 4,
+    "active": 3,
     "next": 3,
     "ready": 4,
     "design": 0,
@@ -14,7 +14,6 @@
     "active": [
       "121-2",
       "124-7",
-      "132-6",
       "134-6"
     ],
     "next": [
@@ -8082,19 +8081,17 @@
       "batch": "132",
       "title": "IM · 本地联验与团队交接",
       "kind": "验收运维",
-      "status": "待评审",
-      "progressText": "待评审",
+      "status": "已合入",
+      "progressText": "已合入",
       "condition": "",
-      "group": "active",
+      "group": "merged",
       "prs": [
         "4095"
       ],
-      "openPrs": [
-        "4095"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#4095 lane/132-6-discussion-acceptance",
+      "who": "",
+      "note": "本地讨论联验完成。已复验通知定位与去重、事项回查、文档续写、未读提示和拖动引用。第 90 批通过 BL-013 接续 IM-13 实机检查和 IM-14 本人体验。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8975,7 +8972,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/3d42b24a06bc4181f3e03cec2041e0c3f1c83e15/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -9446,7 +9443,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、73-B 等 50 项",
+      "condition": "等 57、73-B 等 49 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9502,8 +9499,7 @@
         "122-3",
         "122-4",
         "124-7",
-        "126-3",
-        "132-6"
+        "126-3"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -10086,10 +10082,6 @@
     {
       "number": 4075,
       "title": "停用的插件能从市场加回来；装插件的两张确认单说一样的话；试跑不缺服务"
-    },
-    {
-      "number": 4091,
-      "title": "审查修复留下的三处缺口：ClickUp 大页、来源加回、没人读的响应记录"
     },
     {
       "number": 4098,

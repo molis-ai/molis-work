@@ -26,9 +26,9 @@ document.head.insertAdjacentHTML("beforeend", `<style id="sxu114">
 </style>`);
 
 /* ==== 一、用到工作台现成的 ====
-   一条：{ k, i 图标, n 做什么, by 谁提供, why, s: "" 还没 | run 在接 | ok 接上了 | ask 开始前问你 | lack 缺, act 右边放的东西 } */
+   一条：{ k, i 图标, n 做什么, by 谁提供, why, s: "" 还没 | ok 接上了 | ask 开始前问你 | lack 缺, act 右边放的东西 } */
 const M0 = r => (r.s === "ok" ? `<span data-k="uk-${r.k}" data-in="pop">${I("check")}</span>` : r.s === "lack" ? st("you") : r.i ? `<span class="ic">${I(r.i)}</span>` : "<i></i>");
-const LI = r => `<li class="${r.s === "" ? "no" : ""}"><span class="m0">${M0(r)}</span><span>${r.n}${r.by ? `<span class="low sm" style="margin-left:9px">${r.by}</span>` : ""}${r.why ? `<span class="why">${r.why}</span>` : ""}</span>${r.act ? `<span class="n0">${r.act}</span>` : r.s === "run" ? `<span class="n0">${L("在接", "connecting", "接続中")}</span>` : r.s === "ask" ? `<span class="n0 you">${L("开始前问你", "asks you first", "始める前に確認")}</span>` : ""}</li>`;
+const LI = r => `<li class="${r.s === "" ? "no" : ""}"><span class="m0">${M0(r)}</span><span>${r.n}${r.by ? `<span class="low sm" style="margin-left:9px">${r.by}</span>` : ""}${r.why ? `<span class="why">${r.why}</span>` : ""}</span>${r.act ? `<span class="n0">${r.act}</span>` : r.s === "ask" ? `<span class="n0 you">${L("开始前问你", "asks you first", "始める前に確認")}</span>` : ""}</li>`;
 /* g：[[小标题, 右边的字, 条目]…] */
 const USES = (g, two) => `<div class="sxu ${two ? "two" : ""}">${g.filter(([, , l]) => l.length).map(([t, r, l]) => `<div class="uh"><span>${t}</span>${r ? `<span class="r">${r}</span>` : ""}</div><ul>${l.map(LI).join("")}</ul>`).join("")}</div>`;
 const HAVE = n => L(`用到工作台现成的 ${n} 样`, `Uses ${n} things the workbench already has`, `ワークベンチの既存機能を ${n} つ使用`);

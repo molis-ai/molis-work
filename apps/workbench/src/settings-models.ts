@@ -227,10 +227,7 @@ export function renderModelSettingsDocument(model: ModelSettingsModel): string {
         ${back ? `<span data-model-main>${back}</span>` : ""}
         <div class="settings-heading-title"><h1 id="settings-title">${title}</h1></div>
         ${manage}
-        ${picking ? `<div class="model-settings-actions" data-model-selection${showChoices}>
-          ${first ? refresh : ""}
-          ${renderButton({ variant: "secondary", icon: "tune", label: uiText.text("workbench.settings-models.manual"), attrs: { "data-model-add-provider": "" } })}
-        </div>` : ""}
+        ${picking && first ? `<div class="model-settings-actions" data-model-selection${showChoices}>${refresh}</div>` : ""}
       </div>
       ${!selected && !first ? `<p data-model-main>${uiText("workbench.settings-models.configure-model-providers")}</p>` : ""}
       ${picking ? `<p data-model-selection${showChoices}>${uiText("workbench.settings-models.select-intro")}</p>` : ""}
@@ -238,7 +235,6 @@ export function renderModelSettingsDocument(model: ModelSettingsModel): string {
     <p role="status" aria-live="polite" data-model-status></p>
     ${model.managed && !selected ? renderManagedTrack(model.managed, model.primitives) : ""}
     <div data-model-released hidden><p></p><button class="mw-btn" type="button" data-model-released-remove>${uiText("workbench.settings-models.remove-old-key")}</button><button class="mw-btn mw-btn--ghost" type="button" data-model-released-keep>${uiText("workbench.settings-models.keep")}</button></div>
-    ${model.managed && !selected ? `<h2 data-managed-space>${uiText(model.managed.space_kind === "team" ? "workbench.settings-models.managed-space-team" : model.managed.space_kind === "personal" ? "workbench.settings-models.managed-space-personal" : "workbench.settings-models.managed-space-local")}</h2>` : ""}
     ${picking ? `<div data-model-selection${showChoices}${first ? " data-model-detail-empty" : ""}>
       ${renderTemplateChoices(model)}
       ${first ? "" : renderButton({ variant: "link", icon: "chevron-left", className: "model-resume",
@@ -261,7 +257,12 @@ function managedCreditText(value: string): string | null {
 }
 
 function renderManagedTrack(managed: ModelSettingsManaged, p: ModelSettingsPrimitives): string {
-  const subscribe = `<a class="mw-btn mw-btn--secondary" href="/settings/subscription" data-managed-subscribe>${uiText("workbench.settings-models.managed-manage-subscription")}</a>`;
+  const spaceLabel = uiText(managed.space_kind === "team"
+    ? "workbench.settings-models.managed-space-team"
+    : managed.space_kind === "personal"
+      ? "workbench.settings-models.managed-space-personal"
+      : "workbench.settings-models.managed-space-local");
+  const subscribe = `<a class="mw-btn mw-btn--secondary mw-btn--sm model-managed-subscribe" href="/settings/subscription" data-managed-subscribe><span>${uiText("workbench.settings-models.managed-manage-subscription")}</span>${p.icon("chevron-right")}</a>`;
   const availableText = managed.available_credits === null ? null : managedCreditText(managed.available_credits);
   const usedText = managed.monthly_used_credits === null ? null : managedCreditText(managed.monthly_used_credits);
   const credits = availableText === null
@@ -286,7 +287,7 @@ function renderManagedTrack(managed: ModelSettingsManaged, p: ModelSettingsPrimi
       <p>${uiText("workbench.settings-models.managed-low-credits")}</p>
       <div class="model-managed-warning__actions">
         ${subscribe}
-        <button type="button" class="mw-btn mw-btn--secondary" data-managed-switch-byok>${uiText("workbench.settings-models.managed-switch-byok")}</button>
+        <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-managed-switch-byok>${uiText("workbench.settings-models.managed-switch-byok")}</button>
       </div>
     </div>` : "";
   const downgradeNote = downgraded
@@ -295,16 +296,22 @@ function renderManagedTrack(managed: ModelSettingsManaged, p: ModelSettingsPrimi
   const notice = !managed.signed_in ? `<p class="model-managed-note">${uiText("workbench.settings-models.managed-signed-out")}</p>`
     : managed.unavailable_reason === "gateway_unavailable" ? `<p class="model-managed-note">${uiText("workbench.settings-models.managed-unavailable")}</p>`
       : "";
-  return renderSettingsSection({ title: uiText.text("workbench.settings-models.managed-track-title"),
-    className: "model-managed-track", attrs: { "data-managed-track": "" }, body: `
-      <p class="settings-muted">${uiText("workbench.settings-models.managed-track-subtitle")}</p>
+  const enabled = managed.active_track === "managed";
+  return renderSettingsSection({
+    title: uiText.text("workbench.settings-models.managed-track-title"),
+    action: `<span class="model-managed-space" data-managed-space>${spaceLabel}</span>${subscribe}`,
+    lead: `<p class="model-managed-subtitle">${uiText("workbench.settings-models.managed-track-subtitle")}</p>`,
+    className: "model-managed-track",
+    attrs: { "data-managed-track": "" },
+    body: `
       ${renderSettingRow({ name: uiText.text("workbench.settings-models.managed-available-credits"), control: `<strong class="tabular-nums" data-managed-available>${credits}</strong>` })}
       ${renderSettingRow({ name: uiText.text("workbench.settings-models.managed-monthly-used"), hint: usageSub, control: `<strong class="tabular-nums" data-managed-used>${used}</strong>` })}
       ${renderSettingRow({ name: uiText.text("workbench.settings-models.managed-billed-to"), control: billed })}
-      ${renderSettingRow({ name: uiText.text("workbench.settings-models.managed-enable"), hint: uiText.text("workbench.settings-models.managed-enable-hint"), control: renderSwitch({ label: uiText.text("workbench.settings-models.managed-enable"), checked: managed.active_track === "managed", attrs: { "data-managed-enabled": "" } }) })}
-      ${renderSettingRow({ name: uiText.text("workbench.settings-models.managed-default-model"), control: `<select class="mw-select" data-managed-model aria-label="${uiText("workbench.settings-models.managed-default-model")}">${options}</select>` })}
-      ${subscribe}${warning}${downgradeNote}${notice}
-    ` });
+      ${renderSettingRow({ name: uiText.text("workbench.settings-models.managed-enable"), hint: uiText.text("workbench.settings-models.managed-enable-hint"), label: true, control: renderSwitch({ checked: enabled, attrs: { "data-managed-enabled": "", "aria-label": uiText.text("workbench.settings-models.managed-enable") } }) })}
+      ${renderSettingRow({ name: uiText.text("workbench.settings-models.managed-default-model"), className: enabled ? undefined : "model-managed-row--dim", control: `<select class="mw-select" data-managed-model aria-label="${uiText("workbench.settings-models.managed-default-model")}">${options}</select>` })}
+      ${warning}${downgradeNote}${notice}
+    `,
+  });
 }
 
 /** Usable text models in the order the Host takes its default from: the first is the default a call that names no model uses. */
@@ -404,7 +411,19 @@ function renderProviderList(model: ModelSettingsModel): string {
 /** The catalog owns the order and labels. Group by what the form requires, never by the translated name. */
 function renderTemplateChoices(model: ModelSettingsModel): string {
   const { primitives: p, templates } = model;
-  if (!templates.length) return `<p>${uiText("workbench.settings-models.no-providers-configured-yet")}</p>`;
+  const manualButton = renderButton({
+    variant: "secondary", size: "sm", icon: "tune",
+    label: uiText.text("workbench.settings-models.manual"),
+    attrs: { "data-model-add-provider": "" },
+  });
+  const header = `<header class="model-custom-head">
+    <div class="model-custom-head__row">
+      <h2>${uiText("workbench.settings-models.byok-track-title")}</h2>
+      ${manualButton}
+    </div>
+    <p class="model-managed-subtitle">${uiText("workbench.settings-models.byok-track-subtitle")}</p>
+  </header>`;
+  if (!templates.length) return `<section class="model-custom-track">${header}<p>${uiText("workbench.settings-models.no-providers-configured-yet")}</p></section>`;
   const group = (kind: string, title: string, hint: string, items: readonly ModelTemplateChoice[]) =>
     items.length ? renderSettingsSection({ title, className: `model-templates model-templates--${kind}`,
       action: `<span class="model-field-hint">${p.escape(hint)}</span>`,
@@ -422,11 +441,11 @@ function renderTemplateChoices(model: ModelSettingsModel): string {
           ${p.icon("chevron-right")}
         </div>`;
       }).join("") }) : "";
-  return `<div class="model-choices" role="group" aria-label="${uiText(model.draft_provider ? "workbench.settings-models.start-common-provider" : "workbench.settings-models.common-providers")}">
+  return `<section class="model-custom-track">${header}<div class="model-choices" role="group" aria-label="${uiText(model.draft_provider ? "workbench.settings-models.start-common-provider" : "workbench.settings-models.common-providers")}">
     ${group("cloud", uiText.text("workbench.settings-models.cloud"), uiText.text("workbench.settings-models.key-required"), templates.filter(t => !t.no_key && t.fills_base_url))}
     ${group("local", uiText.text("workbench.settings-models.local"), uiText.text("workbench.settings-models.key-free"), templates.filter(t => t.no_key))}
     ${group("custom", uiText.text("workbench.settings-models.compatible"), uiText.text("workbench.settings-models.custom-address"), templates.filter(t => !t.no_key && !t.fills_base_url))}
-  </div>`;
+  </div></section>`;
 }
 
 function renderProviderDetail(provider: ModelProviderRecord, model: ModelSettingsModel, draft: boolean): string {

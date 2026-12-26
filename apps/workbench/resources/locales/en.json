@@ -16413,6 +16413,8 @@
     "workbench.settings-models.managed-unavailable": "Platform credit status is temporarily unavailable; your own key will not be used automatically.",
     "workbench.settings-models.managed-track-title": "Molis platform credits",
     "workbench.settings-models.managed-track-subtitle": "Use this space's subscription credits for managed models with no upstream key setup.",
+    "workbench.settings-models.byok-track-title": "Custom providers",
+    "workbench.settings-models.byok-track-subtitle": "Connect your own API keys or local models to switch between them in a session.",
     "workbench.settings-models.managed-available-credits": "Available credits",
     "workbench.settings-models.managed-monthly-used": "Used this month",
     "workbench.settings-models.managed-billed-to": "Billed to",

@@ -15087,6 +15087,8 @@
     "workbench.settings-models.managed-unavailable": "プラットフォームクレジットの状態を取得できません。自分のAPIキーへ自動的に切り替わることはありません。",
     "workbench.settings-models.managed-track-title": "Molis プラットフォームクレジット",
     "workbench.settings-models.managed-track-subtitle": "この空間のサブスクリプションクレジットで管理モデルを呼び出します。上流キーの設定は不要です。",
+    "workbench.settings-models.byok-track-title": "カスタムプロバイダ",
+    "workbench.settings-models.byok-track-subtitle": "ご自身の API キーやローカルモデルを接続し、セッション内で切り替えて使えます。",
     "workbench.settings-models.managed-available-credits": "利用可能クレジット",
     "workbench.settings-models.managed-monthly-used": "今月の使用量",
     "workbench.settings-models.managed-billed-to": "課金主体",

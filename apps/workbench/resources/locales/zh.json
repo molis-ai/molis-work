@@ -15222,6 +15222,8 @@
     "workbench.settings-models.managed-unavailable": "暂时无法读取平台积分状态；不会自动改用你的自带密钥。",
     "workbench.settings-models.managed-track-title": "Molis 平台积分",
     "workbench.settings-models.managed-track-subtitle": "使用当前空间的订阅积分调用托管模型，无需配置上游密钥。",
+    "workbench.settings-models.byok-track-title": "自定义供应商",
+    "workbench.settings-models.byok-track-subtitle": "使用自己的 API Key 或本机模型，接入后可在会话中切换。",
     "workbench.settings-models.managed-available-credits": "可用积分",
     "workbench.settings-models.managed-monthly-used": "本月已用",
     "workbench.settings-models.managed-billed-to": "扣费主体",

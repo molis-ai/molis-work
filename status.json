@@ -1,18 +1,17 @@
 {
-  "revision": "0adda36389f38323f0691b9f2e87d95ce82da4de",
-  "generatedAt": "2026-12-26T07:39:04Z",
+  "revision": "a8500d0f052e6d06caac6d33945e4cc35a8412c8",
+  "generatedAt": "2026-12-26T07:47:09Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 6,
+    "active": 5,
     "next": 4,
-    "ready": 2,
+    "ready": 3,
     "design": 0,
     "check": 0,
     "paused": 3
   },
   "groups": {
     "active": [
-      "114-3",
       "115-2A",
       "121-2",
       "124-7",
@@ -27,6 +26,7 @@
     ],
     "ready": [
       "114-2",
+      "114-3",
       "116-4"
     ],
     "design": [],
@@ -6544,19 +6544,17 @@
       "batch": "114",
       "title": "安装预演与评测集",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "待评审",
-      "condition": "",
-      "group": "active",
+      "status": "部分合入",
+      "progressText": "部分合入",
+      "condition": "部分可做",
+      "group": "ready",
       "prs": [
         "4093"
       ],
-      "openPrs": [
-        "4093"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#4093 lane/114-3a-install",
+      "who": "",
+      "note": "114-3a 实现选空间和安装确认，114-3b 评测集另做，等 114-2 和 63-2",
       "waiting": [],
       "partial": [
         "114-2"
@@ -8961,7 +8959,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/0adda36389f38323f0691b9f2e87d95ce82da4de/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/a8500d0f052e6d06caac6d33945e4cc35a8412c8/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10092,20 +10090,12 @@
       "title": "fix: 修复 2026-12-21 日评复核确认的 P1/P2 缺陷与文档/Skill 收口"
     },
     {
-      "number": 4050,
-      "title": "「不让 AI 读」管住每条入口：搜索、对象读取、插件转手和命令都一样"
-    },
-    {
       "number": 4060,
       "title": "拖动：点过别处再回来，仍选着的文字还能拖；修好 Mac 上全红的拖动用例"
     },
     {
       "number": 4070,
       "title": "议题、工作流、风险的列表：人按住一行时不重画，松手后再画"
-    },
-    {
-      "number": 4074,
-      "title": "平台能力收敛 · 换包到 Prologue #287"
     },
     {
       "number": 4075,

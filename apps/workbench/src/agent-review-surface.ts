@@ -166,7 +166,7 @@ export const AGENT_REVIEW_STYLES = `
 .agent-review-card__tools [data-deck-more] svg { transition:transform var(--dur-move) var(--ease-quint); }
 .agent-review-card__tools [data-deck-more][aria-expanded=true] svg { transform:rotate(180deg); }
 .agent-review-card__more { min-width:0; padding:12px 16px; border-radius:13px; background:var(--control-fill); font-size:13px; }
-.agent-review-card__more > .agent-review-doc { margin:0; }
+.agent-review-card > .agent-review-doc,.agent-review-card__more > .agent-review-doc { margin:0; }
 .agent-review-card__more .agent-review-diff-wrap { border:0; background:var(--paper); }
 .agent-review-card__current { display:flex; align-items:center; gap:6px; margin:-4px 0 0; color:var(--muted); font-size:13px; }
 .agent-review-card__returned { display:grid; gap:4px; padding:12px 16px; border-radius:13px; background:var(--control-fill); font-size:13px; animation:agent-review-rise var(--dur-arrive) var(--ease-quint) both; }
@@ -504,7 +504,7 @@ function renderDeckCard(row: AgentReviewRow, question: string, hidden: boolean, 
     ${deckScope(row, p)}
     <h4 class="agent-review-card__q" id="agent-review-q-${reviewId}">${question}</h4>
     ${checks}${blocked}${notes}
-    <div class="agent-review-card__tools">${more}${permission}</div>
+    ${more || permission ? `<div class="agent-review-card__tools">${more}${permission}</div>` : ""}
     ${open ? `${details}${folders ? `<label class="mw-field"><span class="mw-field__label">${word("workbench.assistant-review.field.hand-folder")}</span><select class="mw-select" data-deck-folder data-deck-key="${key("folder")}" translate="no">${folders.items.map(({ workspace_id, name }) => `<option value="${p.escape(workspace_id)}"${workspace_id === folders.chosen ? " selected" : ""}>${p.escape(name)}</option>`).join("")}</select></label>` : ""}`
       : `<div class="agent-review-card__more" id="agent-review-more-${reviewId}" data-deck-more-body hidden>${details}</div>`}
     <p class="agent-review-card__current" data-deck-current hidden></p>
@@ -639,6 +639,8 @@ function renderFooter(row: AgentReviewRow, decidable: boolean, readable: boolean
     ${error === null || error === undefined ? "" : `<p class="agent-review-error">${p.escape(noticeText(error))}</p>`}
     ${row.receipt?.effect_uncertain ? `<p class="agent-review-error">${p.escape(noticeText(row.receipt.effect_uncertain))}</p>` : ""}
     ${row.receipt?.acknowledged ? `<p>${p.escape(uiText.text("workbench.agent-review.acknowledged", { actor: row.receipt.acknowledged.actor_id, time: dateArg(row.receipt.acknowledged.at, "datetime") }))}</p>` : ""}
+    ${row.receipt?.effect_uncertain && row.receipt.holds_session ? `<div class="agent-review-actions"><button class="mw-btn mw-btn--secondary" type="button" data-review-said="happened">${uiText("workbench.agent-review.happened")}</button><button class="mw-btn mw-btn--secondary" type="button" data-review-said="not-happened">${uiText("workbench.agent-review.did-not-happen")}</button></div><div data-review-recovery></div>` : ""}
+    ${row.receipt?.effect_settled && row.receipt.reconciliation ? `<p>${uiText("workbench.agent-review.said-happened")}</p>` : ""}
     ${row.receipt?.effect_uncertain && pluginOperation(row)?.reconcile_action ? `<button class="mw-btn" type="button" data-agent-review-inspect="${p.escape(row.request.review_id)}">${uiText("workbench.agent-review.reconcile")}</button><div data-review-recovery></div>` : ""}
     ${row.receipt?.reconciliation && !row.receipt.effect_uncertain ? `<p>${p.escape(row.receipt.reconciliation.actor_id)} · ${p.escape(p.formatDate(row.receipt.reconciliation.at))}</p>${row.receipt.reconciliation.reason ? `<p>${p.escape(uiText.text("workbench.agent-review.evidence") + row.receipt.reconciliation.reason)}</p>` : ""}${pluginOperation(row)?.reconcile_action ? `<button class="mw-btn mw-btn--ghost" type="button" data-review-undo-not="${p.escape(row.request.review_id)}">${uiText("workbench.agent-review.undo-not-happened")}</button><div data-review-recovery></div>` : ""}` : ""}
     ${row.receipt?.delivery_error ? `<p class="agent-review-error">${p.escape(uiText.text("workbench.agent-review.not-delivered") + noticeText(row.receipt.delivery_error))}</p>` : ""}

@@ -336,13 +336,13 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
   }
 
   async sleepIfIdle(reference: LocalHostProjectReference, idleMs: number): Promise<boolean> {
-    const slept = await this.host.sleepIfIdle(reference.storage_key, idleMs, async () => {
+    const projectId = reference.project_id.trim(), slept = await this.host.sleepIfIdle(reference.storage_key, idleMs, async () => {
       const running = await this.host.withExistingRuntime(reference, runtime => projectPluginsHaveWork(runtime.store, runtime.project_id) || installedPluginsStarting(runtime.store, runtime.project_id));
-      if (running !== false) return true;
+      if (running !== false || existingPartitionPluginHost(this.catalog.home)?.inUse(projectId)) return true;
       const source = hostOverviewSource(this);
       return source ? backgroundWorkUnderWay(source, { project_id: reference.project_id, display_name: reference.project_id }) : false;
     });
-    if (slept) { const projectId = reference.project_id.trim(); this.dueWokenPartitions.delete(projectId); this.search?.projectClosed(projectId); }
+    if (slept) { this.dueWokenPartitions.delete(projectId); this.search?.projectClosed(projectId); }
     return slept;
   }
 

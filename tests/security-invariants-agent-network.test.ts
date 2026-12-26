@@ -344,7 +344,7 @@ test("with the network off an action that reaches out is refused before review a
   state.activeRuns.set(run, { live: () => true, assertAuthority() {} } as never);
   const network = { open: () => open, assertOpen: () => { if (!open) throw new ActionError("agent.review_not_permitted", "Network is off", { text_key: "workbench.agent-network.error.off" }); } };
   const index = { read: async () => ({ attempts: [{ run_id: run }] }), update: async (_id: string, change: (saved: object) => void) => change({ attempts: [{ run_id: run }] }) };
-  const gateway = roundGateway({ state, index, network, options: {}, runtime: { tools: { limits: { maxTimeoutMs: 60_000 } }, hooks: { register: (entry: { handler: typeof hook }) => { hook = entry.handler; }, unregister() {} } } } as never,
+  const gateway = roundGateway({ state, index, network, heldByGroup: async () => false, options: {}, runtime: { tools: { limits: { maxTimeoutMs: 60_000 } }, hooks: { register: (entry: { handler: typeof hook }) => { hook = entry.handler; }, unregister() {} } } } as never,
     { session_id, character: { tools: [] }, action_gateway: { operate: true, client } } as never, false, () => false, undefined, undefined);
   const ask = (capability_id: string, toolCall: string) => hook({ toolName: "read-capability", input: { capability_id, provider_id: "owner", input: {} }, origin: { session: session_id, run, toolCall } });
   const invoke = (capability_id: string, callId: string) => gateway.actionTools!.executors["read-capability"]!({ callId, args: { capability_id, provider_id: "owner", input: {} }, origin: { session: session_id, run, toolCall: callId } } as never);
@@ -450,7 +450,7 @@ test("with the network off fixed-action queryGateway refuses accountPostQuery re
     },
   };
   const gateway = roundGateway(
-    { state, index, network, options: {}, runtime: { tools: { limits: { maxTimeoutMs: 60_000 } }, hooks: { register: (entry: { handler: typeof hook }) => { hook = entry.handler; }, unregister() {} } } } as never,
+    { state, index, network, heldByGroup: async () => false, options: {}, runtime: { tools: { limits: { maxTimeoutMs: 60_000 } }, hooks: { register: (entry: { handler: typeof hook }) => { hook = entry.handler; }, unregister() {} } } } as never,
     { session_id, character: { tools: [] }, actions: { tools: [postQuery, localRead], client }, provenance: { frozen: { execution: "operate" } } } as never,
     false, () => false, undefined, undefined,
   );
@@ -494,7 +494,7 @@ test("with the network off fixed-action queryGateway refuses accountPostQuery re
   const discoverOnlyReviews: string[] = [];
   const { discoverOne: _omitted, ...discoverOnlyClient } = client;
   roundGateway(
-    { state, index, network, options: {}, runtime: { tools: { limits: { maxTimeoutMs: 60_000 } }, hooks: { register: (entry: { handler: typeof discoverOnlyHook }) => { discoverOnlyHook = entry.handler; }, unregister() {} } } } as never,
+    { state, index, network, heldByGroup: async () => false, options: {}, runtime: { tools: { limits: { maxTimeoutMs: 60_000 } }, hooks: { register: (entry: { handler: typeof discoverOnlyHook }) => { discoverOnlyHook = entry.handler; }, unregister() {} } } } as never,
     { session_id: "talk-fixed-discover-only", character: { tools: [] }, actions: { tools: [postQuery], client: { ...discoverOnlyClient, prepareReview: async (target: ActionView) => { discoverOnlyReviews.push(target.capability_id); return client.prepareReview(target); } } }, provenance: { frozen: { execution: "operate" } } } as never,
     false, () => false, undefined, undefined,
   );

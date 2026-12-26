@@ -196,6 +196,16 @@ test("H1/APR-12: the authorization manager shows the original source, revokes th
   await page.wait(`document.querySelector('.mw-toast.is-visible')?.textContent === t.text('workbench.authorization.revoked-toast', { title: ${JSON.stringify(revoked)} })`);
   const stored = (await clientGrants(f.host, "runtime:browser-authorization")).filter(row => row.capability === permissionCapability.mcpAction(provider_id, capability_id));
   assert.deepEqual(stored.map(row => row.effect), ["deny"], "the original grant is replaced by an off decision");
+
+  // What already went to another plugin goes on there, so taking that permission back promises no stop.
+  await f.host.permissions!.service.recordGrant({ principal: { kind: "human", entry: "workbench" }, project_id: project.project_id }, { scope: { kind: "partition", partitionId: project.project_id },
+    subjectKey: "assistant", capability: permissionCapability.handWork(builtinPluginUuid("todo")), origin: "explicit_grant", effect: "allow" });
+  await go(pagePath);
+  const handed = `[...document.querySelectorAll(${JSON.stringify(rows)})].find(row => row.querySelector('[data-authorization-revoke]') && row.querySelector('strong').textContent !== ${JSON.stringify(revoked)})`;
+  await page.wait(`!!${handed}`);
+  const title = await page.evaluate<string>(`(() => { const row = ${handed}; row.querySelector('[data-authorization-revoke]').dataset.testHanded = ''; return row.querySelector('strong').textContent; })()`);
+  await page.click("[data-test-handed]");
+  await page.wait(`document.querySelector('.mw-toast.is-visible')?.textContent === t.text('workbench.authorization.revoked-toast-handover', { title: ${JSON.stringify(title)} })`);
 });
 
 test("H1/APR-11: choose Pages permissions, narrow them in the manager, and revoke the remaining scope", { timeout: 240_000 }, async t => {

@@ -7,7 +7,7 @@ import { type MethodHandoff, carriesPrivateSessionInput, chosenFile, sourceMater
 import { threadReplyMaterials } from "./assistant-threads.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import { agentActions, askedNow, tellsOf, withRoundSkillHandles, type AgentHost, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
-import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, type AgentActionReviewControl, type AgentActionStep, type AgentStepOutcome, type AgentRunRef, type AgentRunView, type AgentSessionRef, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentRoundOver, isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, type AgentActionReviewControl, type AgentActionStep, type AgentStepOutcome, type AgentRunRef, type AgentRunView, type AgentSessionRef, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { requireSynchronous, WORK_EXECUTOR_TELLINGS, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ensureRootWorkGraph, type AssistantDelegations } from "./assistant-delegation.js";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantContextSnapshot, type AssistantMaterial, type AssistantRound, type AssistantSendResult, type AssistantWorkObject, type AssistantWorkView, type AssistantHandover, type AssistantExecutorOffer, assistantRoundOpen, assistantStateUnknown } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -33,15 +33,15 @@ import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
 import type { AssistantNotices } from "./assistant-notices.js";
 
 /** A due request or accepted answer may only start its own turn. Neither can steer another run. */
-function assertDispatchTarget(latest: Pick<AgentRunView, "ref" | "phase"> | null | undefined, intent?: SendIntent) {
-  if (intent?.folder && ((latest && !isTerminalAgentPhase(latest.phase)) || (intent.folderAnswerRun && latest?.ref.run_id !== intent.folderAnswerRun)))
+function assertDispatchTarget(latest: Pick<AgentRunView, "ref" | "phase" | "ended_at"> | null | undefined, intent?: SendIntent) {
+  if (intent?.folder && ((latest && !agentRoundOver(latest)) || (intent.folderAnswerRun && latest?.ref.run_id !== intent.folderAnswerRun)))
     throw assistantErrors.stale("A folder can only start its own round", { key: "workbench.assistant.error.work-changed" });
-  if (intent?.schedule_label && latest && !isTerminalAgentPhase(latest.phase))
+  if (intent?.schedule_label && latest && !agentRoundOver(latest))
     throw assistantErrors.busy("Previous round still active", { key: "workbench.assistant-followup.busy" });
   if (intent?.subtask) assertSubtaskRun(intent.subtask.binding, latest, intent.subtask.operation);
   if (intent?.steer_run_id && intent.steer_run_id !== latest?.ref.run_id)
     throw assistantErrors.stale("The addressed run is no longer current", { key: "workbench.assistant-send.run-changed" });
-  if (intent?.resume_answer && (!latest || latest.ref.run_id !== intent.resume_answer.run_id || !isTerminalAgentPhase(latest.phase)))
+  if (intent?.resume_answer && (!latest || latest.ref.run_id !== intent.resume_answer.run_id || !agentRoundOver(latest)))
     throw assistantErrors.stale("Answer claimed by another round", { key: "workbench.assistant.error.answer-taken" });
   assertRoundToAddress(Boolean(latest), intent);
 }
@@ -61,13 +61,13 @@ function opening(intent: SendIntent | undefined, title: string): StoredRound["op
 export type AssistantDispatchLinks = Pick<AssistantWorkReads, "assistantPart" | "workObjects" | "stateSafely" | "executorGone" | "summary"> & Pick<AssistantRoundMaterials, "roundMaterials"> & Pick<AssistantMemoryBridge, "memoryForRound" | "keepRemembering" | "rememberingState" | "openedIn"> & Pick<AssistantNotices, "notice"> & { read(workId: string): Promise<AssistantWorkView>; continuations: Pick<AssistantContinuations, "waiting" | "withdraw" | "watch">; delegations: Pick<AssistantDelegations, "dispatches" | "slots"> };
 
 /** Stop a round and wait (a bounded while) until it has ended. */
-async function stopAndWait(adapter: { control(ref: AgentRunRef, control: { kind: "stop" }): Promise<unknown>; observe(ref: AgentRunRef, listener: (view: { phase: AgentRunView["phase"] }) => void): () => void }, ref: AgentRunRef): Promise<void> {
+async function stopAndWait(adapter: { control(ref: AgentRunRef, control: { kind: "stop" }): Promise<unknown>; observe(ref: AgentRunRef, listener: (view: Pick<AgentRunView, "phase" | "ended_at">) => void): () => void }, ref: AgentRunRef): Promise<void> {
   await adapter.control(ref, { kind: "stop" }).catch(() => undefined);
   await new Promise<void>(resolve => {
     let done = false, off: (() => void) | undefined;
     const end = () => { if (done) return; done = true; clearTimeout(timer); queueMicrotask(() => off?.()); resolve(); };
     const timer = setTimeout(end, 10_000);
-    off = adapter.observe(ref, view => { if (isTerminalAgentPhase(view.phase)) end(); });
+    off = adapter.observe(ref, view => { if (agentRoundOver(view)) end(); });
     if (done) off();
   });
 }
@@ -80,12 +80,12 @@ type ReportTurnAdapter = Parameters<typeof stopAndWait>[0] & { readSession(ref: 
  * stopped between acceptance and writing the local mark.
  */
 export async function reportTurn(adapter: ReportTurnAdapter, ref: AgentSessionRef, session: AgentSessionView, reports: (runId: string) => boolean): Promise<AgentSessionView> {
-  const running = session.latest_run && !isTerminalAgentPhase(session.latest_run.phase) ? session.latest_run.ref : undefined;
+  const running = session.latest_run && !agentRoundOver(session.latest_run) ? session.latest_run.ref : undefined;
   const role = session.latest_run?.frozen?.role_id;
   if (!running || (role !== ASSISTANT_REPORT_ROLE_ID && role !== ASSISTANT_SCHEDULED_ROLE_ID && !reports(running.run_id))) return session;
   await stopAndWait(adapter, running);
   const after = await adapter.readSession(ref);
-  if (after.latest_run && !isTerminalAgentPhase(after.latest_run.phase)) throw assistantErrors.state("Report round still active", { key: "workbench.assistant.error.report-running" });
+  if (after.latest_run && !agentRoundOver(after.latest_run)) throw assistantErrors.state("Report round still active", { key: "workbench.assistant.error.report-running" });
   return after;
 }
 
@@ -267,7 +267,7 @@ export class AssistantDispatch {
       const send = () => this.executorDispatch(work, text, materials, context, mode, writtenBy, stillCurrent, intent, beforeStart, assertBeforeStart, handoff);
       // A part another plugin took stands on its step whoever starts its round: what the person says to it themselves gets one of its own.
       const part = conversationOf(work), current = () => { requireSynchronous(assertBeforeStart?.(), "Final authority check must be synchronous"); assertSendCurrent(stillCurrent); };
-      const execute = part.taken ? () => this.link.delegations.dispatches.placeRound(part, { beforeEffect: async () => { await beforeStart?.(); current(); }, assertCurrent: current }, send) : send;
+      const execute = part.taken ? () => this.link.delegations.dispatches.placeRound(part, { beforeEffect: async () => { await beforeStart?.(); current(); }, assertCurrent: current }, send, !writtenBy) : send;
       return replyLocale ? runBackgroundWork(replyLocale, execute) : execute();
     }
     assertStoredCharacter(work.character);
@@ -344,8 +344,9 @@ export class AssistantDispatch {
     assertSendCurrent(stillCurrent);
     const latest = session.latest_run;
     assertDispatchTarget(latest, intent);
-    if (latest && (!isTerminalAgentPhase(latest.phase) || intent?.about || addressesRound(intent))) {
-      if (latest.phase === "reconcile-required") throw assistantErrors.needs_check("Previous turn has an unconfirmed outcome", { key: "workbench.assistant-conversation.operation-s-outcome-unconfirmed-check-first" }, { action: readWorkbenchText("workbench.assistant.error.check-work") });
+    // A round that ended on a write nobody knows the outcome of is over: the person is heard, and only writing waits for their word on it.
+    if (latest && (!agentRoundOver(latest) || intent?.about || addressesRound(intent))) {
+      if (latest.phase === "reconcile-required" && !agentRoundOver(latest)) throw assistantErrors.needs_check("Previous turn has an unconfirmed outcome", { key: "workbench.assistant-conversation.operation-s-outcome-unconfirmed-check-first" }, { action: readWorkbenchText("workbench.assistant.error.check-work") });
       if (intent?.reask) throw reaskBusy();
       const outcome = await this.inputs.deliver(latest, text, materials, context, {
         send: async input => {
@@ -547,8 +548,8 @@ async function dispatchToExecutor(deps: DispatchBaseDeps & {
   const latest = read.runs.at(-1);
   assertDispatchTarget(latest, intent);
   // What a work hands on, or asks to do more, begins a round of its own: whatever else goes on there is the person's, and is not steered.
-  if (latest && !isTerminalAgentPhase(latest.phase) && intent?.event?.source === "delegation") throw delegationError("state", "delegateRunning", "The person is at work there", { key: "workbench.agent-host.error.handout-running" });
-  if (latest && (!isTerminalAgentPhase(latest.phase) || intent?.about || addressesRound(intent))) {
+  if (latest && !agentRoundOver(latest) && intent?.event?.source === "delegation") throw delegationError("state", "delegateRunning", "The person is at work there", { key: "workbench.agent-host.error.handout-running" });
+  if (latest && (!agentRoundOver(latest) || intent?.about || addressesRound(intent))) {
     if (skills.length) throw assistantErrors.invalid("Named skills require a new executor turn", { key: "workbench.assistant.error.skills-next" });
     const outcome = await deps.inputs.deliver(latest, text, materials, context, {
       send: async ({ original: _original, ...send }) => {
@@ -618,7 +619,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
   let prepared: RoundMaterials | undefined, dispatchHanded = false, handle: Awaited<ReturnType<AgentHost["start"]>>;
   const startedAt = now().toISOString();
   try {
-    if (!work.reply_target) await link.memoryForRound(work, text, context);
+    if (!work.reply_target) await link.memoryForRound(work, text, context, waiting.length || !intent?.byHost && !writtenBy ? waiting : undefined);
     // Build the round's tools from the same frozen recipe that its materials and Runtime receive.
     let authority = await deps.refreshAuthority();
     const { offered, unavailable } = await deps.actionTools(authority);

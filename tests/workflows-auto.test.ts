@@ -29,6 +29,10 @@ const text = { type: "string" } as const;
 const define = <I, O>(id: string, effect: "query" | "local_write" | "external_send", input: object, output: object) => createActionDefinition<I, O>(id, effect,
   { title: id, description: id, scope: "project", audiences: ["user", "agent", "workflow"], permissions: [], subject_kinds: ["row"], scheduling: "concurrent", input_schema: input as never, output_schema: output as never });
 
+/** What the platform hands over again carries the time it had, and starts nothing twice: another one here has a time of its own, as the platform's have. */
+let latest = 0;
+const nextTime = () => new Date(latest = Math.max(Date.now(), latest + 1)).toISOString();
+
 /** A form whose answers are read, a list that rows are added to and a letter box, for a workflow that is to start at nine every day. */
 function world(options: { add?: (name: string) => void | Promise<void>; send?: () => void | Promise<void>; store?: ReturnType<typeof memoryWorkflowsStore>; platform?: ReturnType<typeof autoPlatform> } = {}) {
   const db = new DatabaseSync(":memory:"), store = options.store ?? memoryWorkflowsStore(db), platform = options.platform ?? autoPlatform(), sent: string[] = [], added: string[] = [], as: string[] = [];
@@ -58,7 +62,7 @@ function world(options: { add?: (name: string) => void | Promise<void>; send?: (
     platform.grants.set(id, { version: input.version, since: new Date().toISOString() });
     return input as { version: string; uses: { action?: { capability_id: string }; kind?: string; about?: string }[] };
   };
-  const due = async (id: string, at = new Date().toISOString()) => { await call(w.autoWake, { entry_key: `start:${id}`, due_at: at }, plugin); await settled(); };
+  const due = async (id: string, at = nextTime()) => { await call(w.autoWake, { entry_key: `start:${id}`, due_at: at }, plugin); await settled(); };
   const last = async (id: string): Promise<RunView> => call(w.run, { id: (await runs(id))[0]!.run_id });
   return { store, platform, service, settled, call, /** The plugin with the answers and the list leaves, or comes back. */ away: (left = true) => { if (left) leave(); else come(); },
     /** When it starts next, as the project's overview lists it. */ upcoming: () => db.prepare(`SELECT due_at FROM ${OVERVIEW_TABLE} WHERE kind = 'scheduled_run'`).all().map(row => row.due_at),
@@ -486,7 +490,7 @@ test("a run that began by itself stops with another computer's change, and with 
 const waits = (s: ReturnType<typeof world>) => [...s.platform.times.keys()].filter(key => key.startsWith("start:") || key.startsWith("watch:")).length;
 const SIGNUPS = { owner: FORM, kind: "form", id: "signups", title: "报名表" };
 /** The platform says that what a workflow watches changed: by which runs of this plugin, by whom those set off, and whether by anyone else. */
-const changed = async (s: ReturnType<typeof world>, id: string, change: { works?: string[]; led?: string[]; others?: boolean; gone?: true }, at = new Date().toISOString()) => {
+const changed = async (s: ReturnType<typeof world>, id: string, change: { works?: string[]; led?: string[]; others?: boolean; gone?: true }, at = nextTime()) => {
   await s.call(w.autoWake, { entry_key: `watch:${id}`, due_at: at, change: { works: change.works ?? [], led: change.led ?? [], others: change.others ?? false, ...(change.gone ? { gone: true } : {}) } } as never, plugin); await s.settled();
 };
 
@@ -596,6 +600,23 @@ test("a change that came while the last step waited for the person is taken up o
     await s.settled();
     assert.deepEqual([(await s.call(w.run, { id: run.run_id })).run.state, (await s.runs(id)).length, (await s.last(id)).run.steps[1]!.state, (await s.get(id)).auto?.owes], ["done", 2, last === works ? "failed" : "waiting", undefined], last.step_id);
   }
+});
+
+test("what is owed is taken up also where it came at the very time of what started the last run, and a change is not taken for the time that came with it", async () => {
+  const at = "2026-12-24T01:00:00.000Z", s = world(), { workflow_id: id } = await made(s, flow(letter), { watch: SIGNUPS, ...time }), owes = async () => (await s.get(id)).auto?.owes, count = async () => (await s.runs(id)).length;
+  const skip = async (item: string) => { await s.call(w.answer, { id: (await s.last(id)).run.run_id, step: LETTER, item, answer: "skip" }); await s.settled(); };
+  await s.open(id); s.people("1");
+  await changed(s, id, { others: true }, at); s.people("2");
+  await changed(s, id, { others: true }, at);
+  assert.deepEqual([await count(), await owes()], [1, true]);
+  await skip("1");
+  assert.deepEqual([await count(), await owes()], [2, undefined], "the one that was owed");
+  await skip("2");
+  assert.equal(await count(), 2, "taken up once");
+  await s.due(id, at);
+  assert.equal(await count(), 3, "a time that came with a change is not that change");
+  await s.due(id, at); await changed(s, id, { others: true }, at);
+  assert.equal(await count(), 3, "handed over again, each starts nothing");
 });
 
 test("choosing another object, or none, ends what was said of the first and what was owed for it", async () => {

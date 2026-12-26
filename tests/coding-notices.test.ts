@@ -12,7 +12,6 @@ import { withPersonNotices } from "../apps/local-host/dist/notifications/person-
 import { codingExecutorActions } from "../plugins/native/coding/dist/executor-actions.js";
 import { CODING_TELL_JOB, newsForCaller, sessionNotices } from "../plugins/native/coding/dist/notices.js";
 import { readCodingSessions } from "../plugins/native/coding/dist/session-observation.js";
-import { continuedBody } from "../plugins/native/coding/dist/waits.js";
 import { noEffect } from "./fixtures/coding-sessions.js";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
@@ -180,12 +179,23 @@ test("each question is told once, the next one after it is answered; only an end
   await notices.asks(run("running"));
   await notices.asks(run("running"));
   assert.deepEqual(calls.splice(0), ["asks | asks:r1:q1:0 | coding.notice.asking | q1", "over s", "asks | asks:r1:q2:0 | coding.notice.asking | q2", "over s"]);
-  for (const [phase, more] of [["stopped", { stop_reason_code: "person" }], ["reconcile-required", {}], ["failed", { error_code: "RUN_INTERRUPTED", stop_category: "interrupted" }]] as const) await notices.ended(run(phase, [], more));
+  for (const [phase, more] of [["stopped", { stop_reason_code: "person" }], ["reconcile-required", { ended_at: null }], ["failed", { error_code: "RUN_INTERRUPTED", stop_category: "interrupted" }]] as const) await notices.ended(run(phase, [], more));
   assert.deepEqual(calls.splice(0), []);
   await notices.ended(run("failed", [], { stop_category: "interrupted" }));
   await notices.ended(run("cancelled"));
   await notices.ended(run("stopped", [], { stop_reason_code: "host" }));
-  assert.deepEqual(calls, Array(3).fill("round-done | round-done:r1 | coding.notice.unfinished | "));
+  assert.deepEqual(calls.splice(0), Array(3).fill("round-done | round-done:r1 | coding.notice.unfinished | "));
+  // Ended on a write nobody knows the outcome of: told as it ends, and what the person then says of it is no news to them.
+  await notices.ended(run("reconcile-required", [], { ended_at: "2026-12-24T00:00:00.000Z", stop_category: "outcome-unknown" }));
+  await notices.ended(run("failed", [], { ended_at: "2026-12-24T00:00:00.000Z", stop_category: "outcome-unknown" }));
+  assert.deepEqual(calls.splice(0), ["round-done | look-first:r1 | coding.notice.unfinished | "]);
+  // The same where its time was up meanwhile. What the board settled was nobody asked about: that end is told.
+  const timed = (settled?: object) => ({ ended_at: "2026-12-24T00:00:00.000Z", stop_category: "time-limit", activity: [{ call_id: "c1", state: "unknown", ...(settled ? { settled: { outcome: "completed", at: "2026-12-24T00:01:00.000Z", ...settled } } : {}) }] });
+  await notices.ended(run("reconcile-required", [], timed()));
+  await notices.ended(run("failed", [], timed({})));
+  assert.deepEqual(calls.splice(0), ["round-done | look-first:r1 | coding.notice.unfinished | "]);
+  await notices.ended(run("failed", [], timed({ by: "board" })));
+  assert.deepEqual(calls, ["round-done | round-done:r1 | coding.notice.unfinished | "]);
 });
 
 test("of a turn handed over, what its caller said it tells is left to it and the rest is told here", async () => {
@@ -208,6 +218,8 @@ test("a turn held until the person says that it goes on is its caller's to tell,
   const beside = async () => ({ session_id: "sdk", wait: { wait_id: "w1", run_id: "r0", by: "agent", state: "satisfied", mode: "all", conditions: [], reason: "" }, continuation: { state: "blocked", auto: true } }) as never;
   assert.equal(await news(both, beside), null, "whose it is goes by the round that waits, not by one started beside it");
   assert.deepEqual(await news(["end"], async () => undefined), { what: "done", key: "round-done:r1" });
+  const broken = async (caller: string[]) => { const { services, run } = recorded(true, caller); return newsForCaller({ services } as never, run("reconcile-required"), async () => undefined); };
+  assert.deepEqual([await broken(["end"]), await broken([])], [{ what: "unfinished", key: "look-first:r1" }, null], "broken off, it is not over: that is told of its own");
 });
 
 test("a turn held until the person says that it goes on is told here with why, unless its caller tells what it asks", async () => {
@@ -262,10 +274,6 @@ test("the end of a turn handed over is its caller's to tell once nothing of it g
   const news = await until(async () => (await read()).for_caller ?? undefined, "its end", 60_000), last = (await read()).runs.at(-1)!.ref.run_id;
   assert.notEqual(last, run_id);
   assert.deepEqual(news, { what: "done", key: `round-done:${last}` });
-});
-
-test("what goes on from a handed turn is still its caller's to tell, however it went on", () => {
-  for (const event of ["wait", "parked_question_answered"] as const) assert.deepEqual((continuedBody({ caller_tells: ["end"], origin_task: "把登录改了" }, { event }) as { caller_tells?: string[] }).caller_tells, ["end"], event);
 });
 
 test("without the permission to tell, following the round goes on and what was told can still be taken down", async () => {

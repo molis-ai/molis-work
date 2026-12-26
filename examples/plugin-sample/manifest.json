@@ -2328,6 +2328,48 @@
       }
     },
     {
+      "capability_id": "com.example.notes.helper.say",
+      "operation": "command",
+      "action": {
+        "title": "Say something to the note helper",
+        "description": "Start the next turn of one of the helper's conversations in the person's own words.",
+        "scheduling": "concurrent",
+        "audiences": [
+          "user"
+        ],
+        "permissions": [
+          "agent:run"
+        ],
+        "subject_kinds": [],
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "session_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "session_id"
+          ]
+        },
+        "output_schema": {
+          "type": "object",
+          "properties": {},
+          "required": []
+        },
+        "scope": "project",
+        "kind": "operation",
+        "effect": "local_write",
+        "title_text": {
+          "key": "notes.action.helper-say.title"
+        },
+        "description_text": {
+          "key": "notes.action.helper-say.description"
+        }
+      }
+    },
+    {
       "capability_id": "com.example.notes.helper.questions",
       "operation": "query",
       "action": {
@@ -3110,6 +3152,13 @@
           "key": "notes.action.settings-write.description"
         }
       }
+    }
+  ],
+  "routes": [
+    {
+      "route_id": "com.example.notes.helper.say",
+      "method": "POST",
+      "path": "/helper/say"
     }
   ],
   "databases": {

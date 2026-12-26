@@ -206,7 +206,7 @@ export const isAgentHostNotice = (notice: AgentPeerNotice | AgentPlatformNotice 
  * wording, the fenced data and the ids the model reads are never part of a run's record.
  */
 export type AgentHostNoteFacts =
-  | { readonly notice: "review-declined" | "plan-updated" | "browser-returned" }
+  | { readonly notice: "review-declined" | "plan-updated" | "browser-returned" | "host-note" }
   | { readonly notice: "session-message" | "session-priority"; readonly other_session?: { readonly title: string } };
 
 export type AgentRecoveredOperationOutcome = "completed" | "failed" | "not-dispatched" | "unknown";
@@ -313,11 +313,6 @@ const MISWRITTEN = /* @__PURE__ */ new Set<string | undefined>(["TOOL_ARGUMENTS_
 export const isMiswrittenCall = ({ error_code }: Pick<AgentToolActivity, "error_code">): boolean => MISWRITTEN.has(error_code);
 
 export interface AgentToolActivity {
-  /** A returned Skill invocation, on its original tool call. Reading a Skill is not an invocation. */
-  skill?: {
-    id: string; revision: number; name?: string;
-    mode: "inline" | "fork"; source: "model" | "person" | "derived"; status: "succeeded" | "failed";
-  };
   /** The exact attempt that started this child step, which may outlive this round. */
   child_run?: AgentRunRef;
   /** Frozen material identified by a successful content read. */
@@ -339,6 +334,11 @@ export interface AgentToolActivity {
   /** The round used its desktop surface for this activity. */
   surface?: "desktop";
   state: AgentToolActivityState;
+  /**
+   * What is known since of this write, whose outcome nobody knew as its round ended: what the person said of it, whichever card they answered on, or, of a call
+   * that hands work out, what the board says (`by`), which nobody was asked about. Every page reads it here.
+   */
+  settled?: { readonly outcome: "completed" | "failed"; readonly at: string; readonly by?: "board" };
   summary: string;
   /** The action owner's structured failure kind, recorded with the code, never extracted from the receipt's text. */
   error_kind?: import("../platform/action-errors-and-client.js").ActionErrorKind;
@@ -497,6 +497,29 @@ export interface AgentRunSkillRead {
   handle?: string;
 }
 
+/**
+ * A picture of a page the round took for the person (`surface-observe` with `screenshot`, in the side-panel browser), password, card and
+ * one-time-code fields covered. The view says that there is one; its bytes are the person's alone to read (`AgentRuntimeAdapter.readPicture`):
+ * no action, Agent or other plugin is handed them, and they go when the conversation is deleted.
+ */
+export interface AgentRunPicture {
+  readonly picture_id: string;
+  /** The step it was taken in (`AgentToolActivity.call_id`). */
+  readonly call_id: string;
+  readonly media_type: string;
+  /** The site it shows, as its address begins (scheme and host). Absent for a page on no site. */
+  readonly site?: string;
+  readonly at: string;
+}
+
+/** Where a plugin's page reads one of its rounds' pictures: `?runtime=&session=&run=&picture=`, answered `{ media_type, data }` in base64. */
+export const PLUGIN_RUN_PICTURE_PATH = "/api/host/plugin-run-picture";
+
+/** A round as another plugin may be told of it, the one that handed the work over included: without the pictures, which are the person's. */
+export function agentRunForOthers({ pictures: _pictures, ...view }: AgentRunView): AgentRunView {
+  return view;
+}
+
 export interface AgentRunView {
   /** Accepted arguments of this round's latest result submission. A later failed submission clears it. */
   submitted_result?: Record<string, unknown>;
@@ -521,6 +544,8 @@ export interface AgentRunView {
     phase: "started" | "receiving" | "ready"; bytes: number; target?: string }[];
   /** The latest foreground output sample. A command receipt is separate and survives a restart. */
   command_preview?: { call_id: string; command_id: string; bytes: number; tail: readonly string[] };
+  /** The pictures the round took for the person, oldest first. Absent while there are none. */
+  pictures?: readonly AgentRunPicture[];
   /** References to durable command facts, not inferred from assistant text. */
   command_outputs?: AgentCommandOutputRef[];
   usage: AgentRunUsage;
@@ -591,6 +616,13 @@ export interface AgentSessionView {
   checkpoint_busy?: boolean;
   /** Persisted work exists but is not safe to continue automatically. */
   recovery?: { required: true; reason: string };
+  /**
+   * A write in this conversation's tree was sent and its answer never came. Nothing more is written or handed out in the whole tree until the
+   * person says whether it happened (`AgentReviewReceipt.holds_session`); rounds that look and answer go on.
+   */
+  unsettled_write?: true;
+  /** The same of something that works for this conversation: a part it handed out, or work its AI asked a plugin for. It is held as well, and its page asks. */
+  unsettled_below?: true;
   owner: AgentSessionOwner;
   session: AgentSessionRef;
   title: string;
@@ -641,6 +673,9 @@ export interface AgentSessionStatus {
   latest_phase: AgentRunPhase | null;
   /** Persisted work exists but is not safe to continue automatically. */
   recovery: boolean;
+  /** As `AgentSessionView.unsettled_write` and `unsettled_below`. */
+  unsettled_write?: true;
+  unsettled_below?: true;
   checkpoint_busy: boolean;
   /** Unfinished steps on the session's latest unfinished plan graph, by who holds them; absent when there are none. */
   steps?: { mine: number; subtasks: number; unowned: number };

@@ -48,10 +48,11 @@ test("a workflow goes to another project: roles by name, one that is missing is 
   const members = (await here.invoke(characterRoleActions.list, {})).members, ref = (title: string) => ({ ref: { kind: "project", member_id: members.find(one => one.title === title)!.role.current.member_id }, title });
   await s.save("排片", flow(ref("编辑")), { time });
   await s.save("催场地", [{ step_id: "write-step", type: "ai", how: "write", instructions: "催一下", uses: [], role: ref("制片") }]);
+  await s.save("跑场地", [{ step_id: "work-step", type: "ai", how: "work", instructions: "跑一趟", uses: [], role: ref("制片") }]);
 
   const { items } = await here.invoke(workflowsActions.carriedOffer, {});
-  assert.deepEqual(items.map(item => item.name).sort(), ["催场地", "排片"].sort());
-  const mine = items.find(item => item.name === "排片")!, missing = items.find(item => item.name === "催场地")!;
+  assert.deepEqual(items.map(item => item.name).sort(), ["催场地", "排片", "跑场地"].sort());
+  const mine = items.find(item => item.name === "排片")!, [missing, works] = ["催场地", "跑场地"].map(name => items.find(item => item.name === name)!);
   assert.equal(mine.lines.length, 5, "one line for when it starts, one for each step");
   assert.match(mine.lines.join("\n"), /周五发排片[\s\S]*编辑 · 用您，不用感叹号[\s\S]*3\.1/u);
   assert.ok(["member-", "note-1", "报名表"].every(left => !JSON.stringify(items).includes(left)), "a role goes by its name, and what was picked is not even named");
@@ -65,9 +66,14 @@ test("a workflow goes to another project: roles by name, one that is missing is 
   assert.deepEqual([workflow.start, auto?.on ?? false], [{ time }, false], "when it starts is written down; nothing starts by itself");
   assert.deepEqual(Object.keys(gaps).length, 2, "each step whose object was left behind asks for one");
 
-  const bare = await adopt(missing.body, "adoption-1:content-2"), alone = await there.invoke(workflowsActions.get, { id: bare.subject.id });
-  assert.deepEqual([alone.workflow.steps.map(step => step.type === "ai" && step.role), Object.keys(alone.gaps).length], [[{ title: "制片" }], 1]);
-  await assert.rejects(there.invoke(workflowsActions.start, { id: bare.subject.id }), { text_key: "workflows.ready.role-missing" }, "never the Assistant in its place");
+  const bare = await adopt(missing!.body, "adoption-1:content-2");
+  for (const { subject: { id } } of [bare, await adopt(works!.body, "adoption-1:content-4")]) {
+    const alone = await there.invoke(workflowsActions.get, { id });
+    assert.deepEqual([alone.workflow.steps.map(step => step.type === "ai" && step.role), Object.keys(alone.gaps).length], [[{ title: "制片" }], 1]);
+    await assert.rejects(there.invoke(workflowsActions.start, { id }), { text_key: "workflows.ready.role-missing" });
+    assert.deepEqual((await there.invoke(workflowsActions.runs, { id })).items, []);
+  }
+  assert.deepEqual((await s.web.get<{ items: unknown[] }>(`/projects/${other.project_id}/api/assistant/works`)).items, [], "never the Assistant in its place");
 
   // Two roles of one name: whichever came first is not taken for the one that was meant.
   await role(there, "编辑");

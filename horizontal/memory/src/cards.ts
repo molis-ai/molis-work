@@ -2,7 +2,7 @@ import type {
   MemoryCard, MemoryCardAccess, MemoryCardChange, MemoryCardChangeResult, MemoryCardGuide, MemoryCardLine,
   MemoryCardPlace, MemoryCardRow, MemoryCategory, MemoryItem, MemoryLedgerPort, MemoryPackedCategory, MemoryProposedCard,
 } from "@molis-ai/molis-work-contracts/services/memory";
-import type { MemoryReaderIdentity } from "./spaces.js";
+import { reached, reachesPlugin, type MemoryReaderIdentity } from "./spaces.js";
 import { carriesVendorKey, memoryErrors, personOnly, vendorKeyRefused, type MemoryBackendPort, type MemoryCaller } from "./support.js";
 
 /** One guide a plugin or a platform part brings, in the person's language (`shown`), and what it is for in the English the model reads (`model`). An AI calls it by the name the person sees. */
@@ -31,6 +31,8 @@ interface Standing extends MemoryCard { parent: string | null; said: GuideWords;
  */
 export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: Pick<MemoryBackendPort, "withCaller">; cards?: MemoryCardsPort; now(): Date; newId(): string }) {
   const port: MemoryCardsPort = ports.cards ?? { brought: () => [], opens: () => "usual" };
+  /** For the Assistant doing a piece of a plugin's work, as far as it opens to that plugin, and not where it is closed to either. */
+  const opens: MemoryCardsPort["opens"] = (card, reader) => { const all = reached(reader).map(one => port.opens(card, one)); return all.includes("none") ? "none" : all.at(-1)!; };
   const screenWords = async (caller: MemoryCaller, texts: readonly unknown[], message: string): Promise<void> => {
     if (ports.backend && await carriesVendorKey(ports.backend, caller, texts)) throw vendorKeyRefused(message);
     caller.signal?.throwIfAborted();
@@ -124,27 +126,27 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: P
     of: (caller: MemoryCaller): ((memoryId: string) => string[]) => {
       const of = cardsOf(caller.actor_id);
       const there = live(caller.actor_id);
-      return caller.person ? of : memoryId => of(memoryId).filter(id => port.opens(there.get(id)!, caller) !== "none");
+      return caller.person ? of : memoryId => of(memoryId).filter(id => opens(there.get(id)!, caller) !== "none");
     },
     /** How far a memory's cards let this reader at it: the most any one of them does. One on no card is as any other. */
-    access: (caller: Pick<MemoryCaller, "actor_id" | "consumer" | "plugin_id">): ((memoryId: string) => MemoryCardAccess) => {
+    access: (caller: Pick<MemoryCaller, "actor_id" | "consumer" | "plugin_id" | "for_plugin">): ((memoryId: string) => MemoryCardAccess) => {
       const there = live(caller.actor_id), of = cardsOf(caller.actor_id, there), asked = new Map<string, MemoryCardAccess>();
       return memoryId => {
         const cards = of(memoryId);
         if (!cards.length) return "usual";
         let most: MemoryCardAccess = "none";
         for (const id of cards) {
-          const opens = asked.get(id) ?? port.opens(there.get(id)!, caller);
-          asked.set(id, opens);
-          if (opens === "full") return "full";
-          if (opens === "usual") most = "usual";
+          const open = asked.get(id) ?? opens(there.get(id)!, caller);
+          asked.set(id, open);
+          if (open === "full") return "full";
+          if (open === "usual") most = "usual";
         }
         return most;
       };
     },
     /** Whether any card is open to this reader in full: a plugin the person let into one. */
-    inFull: (caller: Pick<MemoryCaller, "actor_id" | "consumer" | "plugin_id">): boolean =>
-      !!caller.plugin_id && [...live(caller.actor_id).values()].some(card => !!card.parent && port.opens(card, caller) === "full"),
+    inFull: (caller: Pick<MemoryCaller, "actor_id" | "consumer" | "plugin_id" | "for_plugin">): boolean =>
+      reachesPlugin(caller) && [...live(caller.actor_id).values()].some(card => !!card.parent && opens(card, caller) === "full"),
     /** The directory for an AI, from what it may read here (`items`): a card with nothing for it is not named at all. */
     directory: (caller: MemoryCaller, items: readonly Pick<MemoryItem, "cards">[]): { cards: MemoryCardLine[]; unfiled: number } => {
       const there = live(caller.actor_id), count = new Map<string, number>();
@@ -161,7 +163,7 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: P
       const words = new Set(ports.ledger.cards(caller.actor_id).filter(row => !row.brought || row.set.name || row.set.keeps !== undefined || row.set.open_when !== undefined).map(row => row.id));
       return [...there.values()].flatMap(card => {
         const category = card.parent ? there.get(card.parent)! : undefined;
-        if (!category || !card.ai_adds || port.opens(card, caller) === "none") return [];
+        if (!category || !card.ai_adds || opens(card, caller) === "none") return [];
         if ((words.has(card.card_id) || words.has(category.card_id)) && used.has(card.card_id) && !here.has(card.card_id)) return [];
         return [{ card_id: card.card_id, category: category.name, name: card.name, keeps: card.model.keeps }];
       });
@@ -169,14 +171,14 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: P
     /** The card something newly kept goes on, and whether the person had it used everywhere from there. Undefined: unfiled. */
     chosen: (caller: MemoryCaller, cardId: string | null | undefined): { card_id: string; everywhere: boolean } | undefined => {
       const card = cardId ? live(caller.actor_id).get(cardId) : undefined;
-      if (!card?.parent || !caller.person && (!card.ai_adds || port.opens(card, caller) === "none")) return undefined;
+      if (!card?.parent || !caller.person && (!card.ai_adds || opens(card, caller) === "none")) return undefined;
       return { card_id: card.card_id, everywhere: card.everywhere };
     },
     file: put,
     /** A card an AI would add beside one it may file on. Nothing is made: it goes with a suggestion, for the person to accept. */
     proposed: (caller: MemoryCaller, card: { beside: string } & GuideWords): MemoryProposedCard => {
       const beside = live(caller.actor_id).get(card.beside);
-      if (!beside?.parent || !caller.person && (!beside.ai_adds || port.opens(beside, caller) === "none")) throw memoryErrors.not_found("Memory card not found", { key: "workbench.memory.error.card-missing" });
+      if (!beside?.parent || !caller.person && (!beside.ai_adds || opens(beside, caller) === "none")) throw memoryErrors.not_found("Memory card not found", { key: "workbench.memory.error.card-missing" });
       return { category_id: beside.parent, ...guided(card) };
     },
     /**

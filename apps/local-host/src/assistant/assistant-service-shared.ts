@@ -4,7 +4,7 @@ import { catalogueRoles, type AgentSubjectReader, type AgentHost, type AgentStar
 import { actionErrorKind, OFFSET_TIMESTAMP_FORMAT, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, findSubjectReaders, type SubjectReaderOwnerFilter, type HostOfferedOriginalInput, type ActionCallContext, type ActionSubjectContext, type ActionView, type BoundActionClient, ACTION_FIELD_CHOICE_KEYS, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterRefKey, parseCharacterChoiceRef, type CharacterRoleCatalog, type CharacterRoleResolution, CHARACTER_PLUGIN_ID, characterRoleActions, type CharacterRoleAvailability, type CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
-import { type AgentMemoryExecutionControl, type AgentSessionRef, type AgentTextMaterial, type AgentStartRequest, type AgentRunRef, isTerminalAgentPhase, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AgentMemoryExecutionControl, type AgentSessionRef, type AgentTextMaterial, type AgentStartRequest, type AgentRunRef, agentRoundOver, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentQuestion, AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { MemoryServicePorts, MemoryService } from "@molis-ai/molis-work-service-memory";
 import type { memorySources } from "../memory/memory-runtime-policy.js";
@@ -154,7 +154,12 @@ export interface AssistantCaller {
 }
 
 /** Direct sends may omit the page. An existing work supplies its binding, and new Home work resolves the personal space. */
-export type AssistantSendCaller = Omit<AssistantCaller, "project_ref"> & { project_ref?: LocalHostProjectReference; schedule_label?: string };
+export type AssistantSendCaller = Omit<AssistantCaller, "project_ref"> & { project_ref?: LocalHostProjectReference; schedule_label?: string;
+  /**
+   * The person themselves, in this conversation in the workbench: words they typed and sent, or their press of 「接着做」 on its board. Only then
+   * does a Send go on with a work they stopped (S-stopped-work-reopen). Set by the panel's door, never read from HTTP input.
+   */
+  own_act?: true };
 
 /** Internal round controls carry no authority to select an account. */
 export type AssistantRoundControl = Pick<AssistantCaller, "beforeStart" | "assertBeforeStart" | "reply_locale" | "arrangement">;
@@ -374,7 +379,7 @@ export const recoveryAction = (runs: ReadonlyArray<{ awaiting_input: ReadonlyArr
 /** A work's problem from its session: held for checking, or an answer still waiting for the round that takes it. */
 export function sessionProblem(recovery: AgentSessionView["recovery"], runs: Parameters<typeof recoveryAction>[0], session: AgentSessionView | null | undefined) {
   if (recovery) return { problem: { message: recovery.reason, action: recoveryAction(runs) } };
-  const waiting = session?.queued_inputs?.some(input => input.key?.startsWith("answer.")) && (!session.latest_run || isTerminalAgentPhase(session.latest_run.phase));
+  const waiting = session?.queued_inputs?.some(input => input.key?.startsWith("answer.")) && (!session.latest_run || agentRoundOver(session.latest_run));
   return waiting ? { problem: { message: uiText.text("workbench.assistant-parked-answer.queued"), action: uiText.text("workbench.assistant-parked-answer.continue") } } : {};
 }
 

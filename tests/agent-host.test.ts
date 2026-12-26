@@ -25,7 +25,7 @@ import type {
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, PARKED_ANSWER, RUN_PROMPTS } from "@molis-ai/molis-work-service-agent-host";
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
@@ -305,6 +305,23 @@ test("BL-371 letters between sessions are reported from what the adapter wired, 
   const reported = Object.fromEntries(host.descriptors().map(entry => [entry.runtime_id, entry.capabilities["session.message"]]));
   assert.deepEqual(reported, { "claims-only": "unsupported", declines: "unsupported", "half-wired": "unsupported", wired: "supported" });
   assert.deepEqual(host.matrix(["claims-only", "wired"]).map(entry => entry.capabilities["session.message"]), ["unsupported", "supported"]);
+});
+
+test("what the Host has to say of one round stands ahead of its task, never in the system part", async () => {
+  const seen: AgentStartRequest[] = [], adapter = adapterFor({ runtimeId: "words" }), start = adapter.start;
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
+  host.register({ ...adapter, start: request => { seen.push(request); return start(request); } });
+  const round = async (more: Partial<AgentStartInput>, task_instruction?: typeof PARKED_ANSWER) => {
+    await host.start("words", { session: { session_id: "session-1", runtime_id: "words" }, project_id: BOARD, plugin_id: PLUGIN, install_id: "install-1", actor_id: "tester",
+      directory: { canonical_path: DIRECTORY, realpath_verified: true }, role_id: "reader", task: "THE_TASK", ...more }, { manifest, authorizedDirectories: [DIRECTORY], ...(task_instruction ? { task_instruction } : {}) });
+    return [seen.at(-1)!.task, seen.at(-1)!.role!.prompts.map(prompt => prompt.body)] as const;
+  };
+  const reask = RUN_PROMPTS.find(prompt => prompt.prompt_id === "question.reask")!, resume_answer = { run_id: "run-1", queued_input_id: "answer-1" } as NonNullable<AgentStartInput["resume_answer"]>;
+  const [plain, standing] = await round({});
+  assert.equal(plain, "THE_TASK");
+  assert.deepEqual(await round({ resume_answer }), [`${PARKED_ANSWER.body}\n\nTHE_TASK`, standing]);
+  assert.deepEqual(await round({ resume_answer }, PARKED_ANSWER), [`${PARKED_ANSWER.body}\n\nTHE_TASK`, standing], "once, whoever says it");
+  assert.deepEqual(await round({ reask: true }), [`${reask.body}\n\nTHE_TASK`, standing]);
 });
 
 test("a role the Plugin never declared cannot start", async () => {
@@ -822,7 +839,7 @@ test("selected own Skills freeze only declared bodies and reject undeclared, dup
 test("MCP selections require declared authority, canonical provenance and exact runtime freezing", async () => {
   const host=new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService({ cautious: [BOARD] }) });let starts=0,cancels=0;
   const selected={server:'configured-server',tool:'write-note',version:'shape-1',configuration_version:3};
-  const granted={...authority,manifest:{...manifest,mcp:true},mcp_owner:{project_id:BOARD,plugin_id:PLUGIN}};
+  const granted={...authority,manifest:{...manifest,mcp:true as const},mcp_owner:{project_id:BOARD,plugin_id:PLUGIN}};
   const adapter=adapterFor({runtimeId:'prologue',supported:['mcp','text-edit','command'],onCancel:()=>cancels++,mcpLibrary:{
     list:async()=>[],save:async()=>{throw new Error('unused');},control:async()=>{},
     validateSources:async(_owner,refs)=>[...refs],

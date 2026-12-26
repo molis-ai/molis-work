@@ -89,7 +89,7 @@ test("ROLE-07 ROLE-13 Coding saves a stable role choice, blocks an unavailable o
     // ROLE-13: the picker is one `roles.list`; starting the task resolves its role once.
     const listed = await counted(() => request("/characters"));assert.deepEqual([listed.list, listed.resolve], [1, 0]);
     const started = await counted(() => ok(start()));assert.deepEqual([started.list, started.resolve], [1, 0], "a chosen role is checked in one roles.list, never resolved again");
-    assert.equal(starts[0].budget, undefined, "Coding names no limit: a round has none of its own");assert.equal(starts[0].action_gateway, true);assert.deepEqual(starts[0].character, ref, "only the stable choice reaches Agent Host, not browser text or a version");
+    assert.deepEqual([starts[0].budget, starts[0].action_gateway], [undefined, undefined], "Coding names no limit, and nothing of what a round may use: that is the platform's to give");assert.deepEqual(starts[0].character, ref, "only the stable choice reaches Agent Host, not browser text or a version");
     for (const character of [{ ...ref, version: 99 }, { kind: "project", member_id: "foreign-member" }]) assert.equal((await start({ character }, "new")).status, 400);
     assert.equal(created, 1);
     await ok(request("", "PATCH", { character: ref }, "new"));

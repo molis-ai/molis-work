@@ -97,6 +97,8 @@ export async function studioWorld(t: TestContext, script: Partial<Record<string,
       checks: { directoryAuthorized: async (_project, path) => rounds.holdFolder(path) !== undefined, holdWorkspaceDirectory: async (_project, path) => rounds.holdFolder(path) },
       modelConfiguration: async chosen => ({ protocol: "anthropic-compatible", endpoint, model: chosen?.model_id ?? "default-model", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
     host.register(adapter);
+    // What shows a conversation that was refused is told, as the Host composes it.
+    agentContinuationStarts(host).servePlugins(async () => { throw new Error("no plugin here"); }, ({ owner, project_id, session_id }) => { host.dispatches({ project_id, ...owner })?.held(session_id); });
     service = new ActionService();
     const made = rounds = new PluginStudioRounds({ homeDirectory: home, agentHost: host, ready: async () => {}, homeActionClient: () => service, lifecycle: () => running ? "running" : "closed",
       continuations: { serve: (owner, starter) => { starters.set(owner.install_id, starter); return agentContinuationStarts(host).serve(owner, starter); } }, hands: { slots: () => slots, limits: () => ({ materials: 3, followUps: 2 }) }, memberOver: ref => sandbox.reset(ref),

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { TestContext } from "node:test";
 import { artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 import { boardReport, finishSteps } from "./board-report.js";
@@ -60,10 +61,12 @@ export async function conversation(t: TestContext, who: Who, script: Step[], { p
   const project = f.project.project_id, coding = `/api/plugins/${builtinPluginUuid("coding")}/sessions`;
   let id: string | undefined;
   const ends: number[] = [];
-  /** The Assistant's work once nothing of it runs. */
+  /** The Assistant's work once no round of it runs. What it waits for may still be to come: that is work that goes on (`readContinuationState`). */
   const settled = async () => {
-    for (let state = "running"; ["running", "queued"].includes(state); await new Promise(resolve => setTimeout(resolve, 30)))
-      state = (await f.call<{ work: { state: string } }>(project, `/api/assistant/works/${id}`)).body.work.state;
+    for (let over = false; !over; await new Promise(resolve => setTimeout(resolve, 30))) {
+      const { body: { work, rounds } } = await f.call<{ work: { state: string }; rounds: { ended_at?: string | null }[] }>(project, `/api/assistant/works/${id}`);
+      over = work.state !== "queued" && rounds.length > 0 && rounds.every(round => round.ended_at);
+    }
   };
   /** The session, made if there is none yet. */
   const open = async () => id ??= (await f.call<{ session: { session_id: string } }>(project, coding, {})).body.session.session_id;
@@ -82,6 +85,12 @@ export async function conversation(t: TestContext, who: Who, script: Step[], { p
       /** The person keeps it from the AI. */
       async exclude() { await f.call(project, "/api/knowledge/states"); assert.equal((await f.call(project, "/api/knowledge/exclude", { subject, excluded: true })).status, 200); } };
   };
+  /** A Skill in use here, how each AI is given it with a message, and how the person turns it off. */
+  const skill = async (skill_id: string) => {
+    const { body: { skills } } = await f.call<{ skills: { ref: SkillSelection; name: string }[] }>(project, coding.replace("/sessions", "/state")), { ref, name } = skills.find(one => one.ref.skill_id === skill_id)!;
+    return { now: who === "Coding" ? { skills: [ref], named_skills: [ref] } : { materials: [{ material_id: `method-${skill_id}`, kind: "method", title: name, explicit: true, method: { kind: "skill", ref } }] },
+      async off() { const { status, body } = await f.call(project, "/api/skills/set", { scope: "project", install_id: ref.install_id, skill_id, state: "off" }); assert.equal(status, 200, JSON.stringify(body)); } };
+  };
   /** A goal of the project, the one Coding's session works for. */
   const goal = async (goal_id: string, outcome: string) => {
     const events = <T>(use: (goalEvents: ReturnType<typeof goalApplicationOf>["goalEvents"]) => T) =>
@@ -93,11 +102,14 @@ export async function conversation(t: TestContext, who: Who, script: Step[], { p
     return { change: (now: string) => events(all => { const state = all.readState(project, goal_id);
       all.setAgreement({ project_id: project, goal_id, actor_id: "web-user", actor_kind: "user", idempotency_key: now, expected_config_version: state.config.version, expected_agreement_version: state.agreement.version, outcome: now }); }) };
   };
-  return { f, project, coding, requests, parts, summaries, script, shelved, goal, ends, settled, open, quiet,
+  return { f, project, coding, requests, parts, summaries, script, shelved, skill, goal, ends, settled, open, quiet,
     async say(text: string, extra: object = {}): Promise<AgentRunRef | undefined> {
       let run: AgentRunRef | undefined;
       if (who === "Coding") {
-        const { status, body } = await f.call<{ run: { ref: Parameters<typeof f.ended>[0] } }>(project, `${coding}/${await open()}/runs`, { task: text, intent: "execute", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model", ...extra });
+        const send = async () => f.call<{ code?: string; run: { ref: Parameters<typeof f.ended>[0] } }>(project, `${coding}/${await open()}/runs`, { task: text, intent: "execute", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model", ...extra });
+        // A model that answers at once can be done before the start of a round it went on with by itself is all written down: the person sends it again.
+        let { status, body } = await send();
+        while (status === 409 && body.code === "coding.session_busy") { await new Promise(resolve => setTimeout(resolve, 50)); ({ status, body } = await send()); }
         assert.equal(status, 200, JSON.stringify(body));
         assert.equal((await f.ended(body.run.ref)).phase, "completed");
         run = body.run.ref;

@@ -107,7 +107,7 @@ async function world(t: TestContext) {
       if (!round) throw new Error("Not used by this fixture");
       return { ref: round.ref, frozen: round.frozen, offers: round.offers } as unknown as AgentRunView;
     },
-    observe() { throw new Error("Not used by this fixture"); },
+    observe: () => () => {},
     async control() { throw new Error("Not used by this fixture"); },
     async readCommandOutput() { throw new Error("Not used by this fixture"); },
     async readSession(session) { return answer.read(session); },

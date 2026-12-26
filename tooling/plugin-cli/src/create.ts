@@ -95,7 +95,7 @@ export async function createPluginProject(given: CreatePluginProjectInput): Prom
     },
     prompts: [{ prompt_id: "helper", kind: "agent", class: "editable", reply_language: "follow", title: words.helper }],
     agent: {
-      roles: [{ role_id: "helper", name: "Helper", prompts: ["helper"], execution: "read-only" }],
+      roles: [{ role_id: "helper", name: "Helper", prompts: ["helper"], execution: "operate" }],
     },
     methods: [{
       skill_id: "guide",
@@ -123,8 +123,8 @@ export async function createPluginProject(given: CreatePluginProjectInput): Prom
     "manifest.json": manifestJson + "\n",
     "client.mjs": samplePageSource.replaceAll('"notes.', `"${owner}.`),
     "index.mjs": samplePluginSource.replaceAll('"notes.', `"${owner}.`),
-    "prompts/helper.md": "# Helper Role\n\nAssist the user with status checks and scheduled reminders managed by this plugin.\n",
-    "skills/guide/SKILL.md": "---\nname: guide\ndescription: Guide for using this sample plugin.\napplies_to: both\n---\n\nUse the status query to inspect delivered reminders, or schedule a reminder through the plugin action.\n",
+    "prompts/helper.md": "# Helper Role\n\nYou look after the person's reminders in this plugin. Schedule one when they ask for it, and say which was delivered last when they want to know. When the time is not clear, ask them.\n",
+    "skills/guide/SKILL.md": "---\nname: guide\ndescription: Guide for using this sample plugin.\napplies_to: both\n---\n\nFind the action \"Read reminder status\" to see which reminder was delivered last and how many were. Find \"Schedule a reminder\" to add one: give it the time it is due and the words to show.\n",
     ...localeFiles,
     "package.json": JSON.stringify({ name: input.plugin_id.replaceAll(".", "-"), version: "0.0.0", private: true,
       type: "module",

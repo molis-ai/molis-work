@@ -102,8 +102,8 @@ export function readRound(storage: Storage | undefined, ref: AgentRunView["ref"]
 const startKey = (ref: AgentRunView["ref"]) => `round-start:${ref.session_id}:${ref.run_id}`;
 
 /**
- * How a round was started, so a round that goes on from it later (a wait is over, a parked question was answered) starts the same way.
- * Kept by round, not by session: the person may start others while sub-tasks of this one still go on.
+ * What Coding keeps of a round for one that goes on from it later (a wait is over, a parked question was answered): the task it is for, and what whoever
+ * handed it over said of it. How it worked its own record says (`goesOnLike`). Kept by round, not by session: the person may start others while sub-tasks of this one still go on.
  */
 export function saveStart(storage: Storage, ref: AgentRunView["ref"], body: Record<string, unknown>): void {
   storage.set(startKey(ref), JSON.stringify(body));
@@ -147,7 +147,8 @@ export function personalSupplement(turn: AgentRunView["turns"][number]): string 
 export function visibleRun<T extends CodingRunView>(run: T): T {
   const first = run.turns.find(turn => turn.kind === "user" && !turn.steer);
   const turns = run.turns.map(turn => {
-    if (turn === first) return { ...turn, text: roundRequest(run) };
+    // One that goes on from another has the words of that one on record, which are shown there: with no request of its own it opens with none.
+    if (turn === first) return { ...turn, text: run.round || !run.frozen.continued_from ? roundRequest(run) : "" };
     const original = personalSupplement(turn);
     return original === undefined ? turn : { ...turn, kind: "user" as const, text: original };
   });

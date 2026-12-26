@@ -255,7 +255,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
       // What the person set not to come up by itself stays bound, so the AI can still open it when they name it; the opening recall leaves it out.
       const automatic = !options.skip && bindableSpaces(caller, rule, true).length > 0;
       const facts = situationFacts(caller, request.situation);
-      return { spaces, ...(caller.character ? { character_id: caller.character.id } : {}), pinned: [], consumer: caller.consumer,
+      return { spaces, ...(caller.character ? { character_id: caller.character.id } : {}), pinned: [], consumer: caller.consumer, ...(caller.for_plugin ? { for_plugin: caller.for_plugin } : {}),
         usage: { title: useTitle(caller, request.used_for), ...(caller.work ? { work_id: caller.work.work_id } : {}) },
         current_scene, scopes: [memoryStorePlace(caller.actor_id)],
         task: automatic, skip: !automatic, ...(options.budgetTokens === undefined ? {} : { budget_tokens: options.budgetTokens }),

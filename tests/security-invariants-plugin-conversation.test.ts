@@ -9,10 +9,10 @@ import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/a
 import type { PluginCharacterRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { PluginAgentWork, PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { type AgentConversationDeclaration, type AgentManifest, CONVERSATION_HOST_TOOLS, takenWorkKind } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { agentHostCapabilities, type AgentRunRef, type AgentRunView, type AgentSessionRef, type AgentStartInput } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities, type AgentRunRef, type AgentRunView, type AgentSessionRef, type AgentStartInput, nextRound } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentCollaborationWait } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentConversationActions } from "@molis-ai/molis-work-contracts/services/agent-conversations";
-import { AgentHost, AgentReviewQueue, type AgentStartAuthority, createPrologueNodeAdapter, goOn, nextRound, withDefaults } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, type AgentStartAuthority, CONTINUATION_RESUME, createPrologueNodeAdapter, goOn, withDefaults } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { pluginWorkAnswers } from "../apps/local-host/dist/plugin-work-answers.js";
 import { agentPrompt, bodiesOf, declarationsOf, declaredPrompts } from "./fixtures/agent-prompts.js";
@@ -165,6 +165,23 @@ test("S-character-role-scope a plugin that never asked for a Character takes the
   assert.equal(model.requests.length, asked, "no model was asked");
 });
 
+test("a plugin's own conversation has what the space has without asking for it, and one that names its actions has those alone", { timeout: 120_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-plain-plugin-")), model = await recordingTextModel(t, home, () => "Hello.");
+  const f = await openTestHome(t, { homeDirectory: home, host: { completeText: undefined, pluginFixtures: { project: [plainPlugin({ roles: [helper] })] } } });
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const project = await f.createProject("Plain"), client = f.host.actionClient(project.reference), { agentHost } = ensureSystemAgentService(f.host, home);
+  const say = async (start: object) => {
+    const from = model.requests.length, { ref } = await client.invoke(person(project.project_id), { ...talk, provider_id: PLUGIN }, { title: "Notes", start: { task: "Say hello.", ...start } }) as { ref: AgentRunRef };
+    await until("the round did not end", async () => (await agentHost.adapter("prologue").read(ref)).phase === "completed");
+    return { names: namesOf(model.requests[from] as Wire), told: JSON.stringify(model.requests[from]) };
+  };
+  const plain = await say({});
+  assert.ok(["find-capabilities", "read-capability"].every(name => plain.names.includes(name)), plain.names.join());
+  assert.ok(!plain.names.includes("change-capability"), "how far it may act is its role's to say, as before");
+  assert.match(plain.told, /What this space has/u);
+  for (const start of [{ action_tools: [] }, { action_gateway: false }]) assert.ok(!(await say(start)).names.includes("find-capabilities"), JSON.stringify(start));
+});
+
 test("a goal is held to what the plugin declares, set on a conversation it keeps or given with one errand", { timeout: 120_000 }, async t => {
   const home = await realpath(await mkdtemp(join(tmpdir(), "molis-plain-goal-"))), writer = { ...helper, execution: "text-edit" as const, host_tools: ["read-file", "write"] };
   await recordingTextModel(t, home, () => "All done.");
@@ -251,7 +268,7 @@ test("S-continuation-start a plugin that declares nothing goes on by itself when
   await until("it did not go on", () => f.rounds.length >= 5);
   await until("the round that went on did not end", async () => { const { runs, latest_run } = await f.session(); return runs.length === 2 && latest_run?.phase === "completed"; });
   const { latest_run: last } = await f.session();
-  assert.match(f.rounds[4]!, /the wait on your step is over/);
+  assert.match(f.rounds[4]!, /the wait on your step is over/); assert.ok(f.rounds[4]!.includes(CONTINUATION_RESUME.body));
   assert.equal(last!.turns.filter(turn => turn.kind === "assistant").at(-1)?.text, "Went on after the command.");
   // The way the round that waited was started, read from its own record: the plugin kept nothing.
   assert.deepEqual([last!.frozen.role_id, last!.frozen.directory?.canonical_path, last!.frozen.provider_id], ["runner", join(f.home, "notes"), undefined]);
@@ -453,7 +470,7 @@ test("S-continuation-start what the platform has no way to go on with is refused
   assert.deepEqual(await asked(waiting({ by: "agent", run_id: "r" }, { one_call: true })), { later: { code: "agent.continuation_not_own" } });
 });
 
-test("the round a session goes on with is the one that waited, once more: its role, folder, Character and choices, on the model the person left it on", () => {
+test("S-continuation-start the round a session goes on with is the one that waited, once more: its role, folder, Character and choices, on the model the person left it on", () => {
   const frozen = { role_id: "runner", execution: "operate", model_id: "first", provider_id: "p", host_tools: [], prompts: [], text_materials: [], budget: { max_turns: 9 }, directory: { canonical_path: "/notes", realpath_verified: true },
     character: { ref: { kind: "project", member_id: "m", original: { kind: "personal", character_id: "c" } } }, character_skill_ids: ["s"], action_gateway: true, auto_skills: false, reasoning_effort: "high", mcp_tools: [{ server: "m", tool: "t" }], mcp_sources: [],
     skills: [{ ref: { skill_id: "own" }, named: false }, { ref: { skill_id: "said" }, named: true }] };
@@ -462,13 +479,17 @@ test("the round a session goes on with is the one that waited, once more: its ro
     { kind: "external", ref: "e1", label: "", last: { status: "satisfied", at: "", note: "the Host's own words" } }] } as unknown as AgentCollaborationWait;
   const rules = (conversation?: AgentConversationDeclaration) => withDefaults({ roles: [helper], ...(conversation ? { conversation } : {}) }).conversation;
   const { task, material_notice_offsets, ...rest } = nextRound(last, wait, rules());
-  assert.deepEqual(rest, { role_id: "runner", continued_from: last.ref, queued: "carry", directory: frozen.directory, model_selection: { provider_id: "q", model_id: "second" }, reasoning_effort: "high", budget: { max_turns: 9 },
+  assert.deepEqual(rest, { takes_up_wait: true, role_id: "runner", continued_from: last.ref, queued: "carry", directory: frozen.directory, model_selection: { provider_id: "q", model_id: "second" }, reasoning_effort: "high", budget: { max_turns: 9 },
     character: { kind: "project", member_id: "m" }, character_skill_ids: ["s"], skills: [{ skill_id: "own" }], auto_skills: false, mcp_tools: frozen.mcp_tools, mcp_sources: [], action_gateway: true });
   assert.match(task, /Wait for the build/); assert.match(task, /exit 0/); assert.ok(!task.includes("the Host's own words"));
   assert.deepEqual(material_notice_offsets, [0], "it is data, and marked as such");
   // Nobody chose a model: none is named, and the person's default holds. A sub-task's return waits for no words of the person's.
   const { provider_id: _none, ...plain } = frozen, back = nextRound({ ref: last.ref, frozen: plain } as unknown as AgentRunView, { ...wait, background_subtasks: [{}] } as unknown as AgentCollaborationWait, rules());
   assert.deepEqual([back.model_selection, back.background_wait_id, back.queued, back.continued_from], [undefined, "w", "leave", undefined]);
+  // One that was held to nothing the space has, or to some actions, stays so: left out, the platform's default would open it.
+  const held = (action_tools?: object[]) => { const { action_gateway, action_tools: named } = nextRound({ ref: last.ref, frozen: { ...frozen, action_gateway: undefined, action_tools } } as unknown as AgentRunView, wait, rules()); return [action_gateway, named]; };
+  const read = { capability_id: "notes.read", provider_id: "notes" }, skill = { capability_id: "skills.body.read", provider_id: "system.skills" };
+  assert.deepEqual([held(), held([skill]), held([read, skill])], [[false, undefined], [false, undefined], [undefined, [read]]]);
   // What only the declaration asked for is not carried as if somebody had: it is decided again, for the model the person switched to.
   const declared = nextRound({ ...last, frozen: { ...frozen, budget: { max_turns: 9, max_output_tokens: 700 } } } as unknown as AgentRunView, wait, rules({ effort: "high", max_output_tokens: 700 }));
   assert.deepEqual([declared.reasoning_effort, declared.budget], [undefined, { max_turns: 9 }]);

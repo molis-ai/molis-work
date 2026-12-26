@@ -1,9 +1,9 @@
-import { type PluginDatabase, type PluginDatabaseReader, type PluginDatabaseTransaction, type PluginStartContext, OVERVIEW_TABLE_SQL, type PartitionPluginDatabaseDeclaration, type OverviewBackgroundTaskRow } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { type PluginDatabase, type PluginDatabaseReader, type PluginDatabaseTransaction, type PluginActionClient, type PluginStartContext, OVERVIEW_TABLE_SQL, type PartitionPluginDatabaseDeclaration, type OverviewBackgroundTaskRow } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { finishCursorPage, type Page, type PageRequest, type InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { overviewRows, bindOwnerPluginAction, defineBackgroundTasksAction, pageWindow, sqlPlaceholders, type ActionHandlerBinding, type BackgroundTask, type BackgroundTaskCollection, type BackgroundTaskPhrase } from "@molis-ai/molis-work-plugin-sdk";
 import { codingErrors, sessionTitleFor } from "./words.js";
 import { createCodingInputs, type CodingInputStore, CODING_INPUTS_SCHEMA_SQL, type codingInputPatch, writeInputsIn } from "./inputs.js";
-import type { CodingSessionEntry, CodingSessionState } from "./projection.js";
+import { stateFromStatus, type CodingSessionEntry, type CodingSessionState } from "./projection.js";
 import type { CodingPlanDraft } from "./plans.js";
 import type { nextConfiguration } from "./run-inputs.js";
 import { defineErrorCodes, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -379,7 +379,7 @@ export class CodingSessionStore {
 
   /** The sessions the person may have to come back to, newest first (the Home's background tasks, `home-background.ts`). */
   backgroundSessions(): CodingBackgroundSession[] {
-    return backgroundSessionsOf(this.db.all(`SELECT session_id, runtime_session_id, title, untitled, delegated, state, updated_at, steps_json, background_json FROM coding_sessions
+    return backgroundSessionsOf(this.db.all(`SELECT session_id, runtime_id, runtime_session_id, title, untitled, delegated, state, updated_at, steps_json, background_json FROM coding_sessions
       WHERE archived = 0 AND (state IN (${sqlPlaceholders(CODING_ACTIVE_STATES.length)}) OR steps_json IS NOT NULL OR background_json IS NOT NULL)
       ORDER BY updated_at DESC, session_id`, [...CODING_ACTIVE_STATES]));
   }
@@ -505,6 +505,7 @@ export const CODING_ACTIVE_STATES = ["running", "paused", "waiting-answer", "wai
 /** A session the person may have to come back to, as the list of background work shows it. */
 export interface CodingBackgroundSession {
   session_id: string;
+  runtime_id: string;
   runtime_session_id?: string;
   title: string;
   untitled?: true;
@@ -532,7 +533,7 @@ function backgroundSessionsOf(rows: readonly Row[]): CodingBackgroundSession[] {
     const state = String(row.state) as CodingSessionState;
     const active = (CODING_ACTIVE_STATES as readonly string[]).includes(state);
     if (!active && !steps?.mine && !commands?.length) continue;
-    sessions.push({ session_id: String(row.session_id), title: String(row.title), ...(Number(row.untitled) === 1 ? { untitled: true as const } : {}), ...(Number(row.delegated) === 1 ? { delegated: true as const } : {}), state, updated_at: String(row.updated_at), active,
+    sessions.push({ session_id: String(row.session_id), runtime_id: String(row.runtime_id), title: String(row.title), ...(Number(row.untitled) === 1 ? { untitled: true as const } : {}), ...(Number(row.delegated) === 1 ? { delegated: true as const } : {}), state, updated_at: String(row.updated_at), active,
       ...(typeof row.runtime_session_id === "string" ? { runtime_session_id: row.runtime_session_id } : {}),
       ...(steps ? { steps } : {}), ...(commands?.length ? { commands } : {}) });
   }
@@ -596,8 +597,8 @@ const PENDING_REVIEW_SESSIONS_PER_QUERY = 500;
 /**
  * Coding's part of the table of background tasks (PG-043, S-49, specs/work-line §6): the Host asks this query in every open
  * project and shows what it answers; it knows nothing about Coding. The sessions come from the recorded states Coding keeps
- * current while a round runs, so nothing here opens a runtime, calls a model or writes. A session is the event its rounds are
- * done for, so each row serves its own session.
+ * current while a round runs, so nothing here calls a model or writes, and only a session to be checked first is asked for at its
+ * runtime (`stillToCheck`). A session is the event its rounds are done for, so each row serves its own session.
  */
 const rawCodingBackgroundTasks = defineBackgroundTasksAction("coding.background.tasks", ["coding_session"], "Coding 后台任务", ["artifact:read"]);
 export const codingBackgroundTasks = { ...rawCodingBackgroundTasks, action: { ...rawCodingBackgroundTasks.action, owner_only: true as const, title_text: { key: "coding.action.background-tasks.title" }, description: "Read active or waiting Coding session states in this project for the background tasks list.", description_text: { key: "coding.action.background-tasks.description" } } };
@@ -670,11 +671,27 @@ export async function pendingReviewsBySession(waiting: readonly string[], read: 
   return reviews;
 }
 
+/**
+ * What became of a write nobody knew the outcome of is said on a card of the Host's, and the recorded state follows within seconds. The person has
+ * just answered: such a session is asked for as it stands now, so that it stops waiting for them with the answer. Unread, it keeps what is recorded.
+ */
+async function stillToCheck(rows: CodingBackgroundSession[], actions: PluginActionClient | undefined): Promise<CodingBackgroundSession[]> {
+  const toCheck = rows.filter(row => row.state === "reconcile-required" && row.runtime_session_id), now = new Map<string, CodingSessionState>();
+  for (const runtime_id of actions ? new Set(toCheck.map(row => row.runtime_id)) : []) {
+    const ids = toCheck.flatMap(row => row.runtime_id === runtime_id ? [row.runtime_session_id!] : []);
+    const read = await actions!.invoke(agentHostCapabilities.readSessionStatuses, [runtime_id, ids]).catch(() => []);
+    for (const status of read) now.set(status.session_id, stateFromStatus(status));
+  }
+  return rows.flatMap(row => {
+    const state = toCheck.includes(row) && now.get(row.runtime_session_id!) || row.state, active = (CODING_ACTIVE_STATES as readonly string[]).includes(state);
+    return active || row.steps?.mine || row.commands?.length ? [{ ...row, state, active }] : [];
+  });
+}
+
 export function codingBackgroundTasksHandler(context: PluginStartContext, sessions: CodingSessionStore, startedAt: string): ActionHandlerBinding {
   return bindOwnerPluginAction(context, codingBackgroundTasks, async (): Promise<BackgroundTaskCollection> => {
-    const rows = sessions.backgroundSessions();
+    const actions = context.services?.actions, rows = await stillToCheck(sessions.backgroundSessions(), actions);
     const waiting = rows.flatMap(row => row.state === "waiting-approval" && row.updated_at >= startedAt && row.runtime_session_id ? [row.runtime_session_id] : []);
-    const actions = context.services?.actions;
     if (waiting.length && !actions) throw new ActionError("actions.unredeemed", "Action service is missing", { text_key: "common.error.unavailable" });
     const reviews = actions
       ? await pendingReviewsBySession(waiting, batch => actions.invoke(agentHostCapabilities.listPendingReviewIds, [batch]))

@@ -188,7 +188,9 @@ export function assistantWorkEvents(works: ReadonlyArray<{ work: StoredWork; sta
 /** The held effects of a work as what its row asks (WLN-10): one decision an effect, by the review's own id, so an answer reaches that effect only. */
 function decisionsOf(work: StoredWork, reviews: readonly AssistantPendingReview[], acceptance?: ReviewRequest): BackgroundTaskDecision[] {
   const action = { capability_id: ASSISTANT_LINE_ACTIONS.decide.capability_id }, name = nameOf(work);
-  const held = reviews.flatMap(review => {
+  const held = reviews.flatMap((review): BackgroundTaskDecision[] => {
+    // Its own card asks into which folder and for how long the yes holds: here there is only the way to that card.
+    if (review.hand_over) return [{ id: review.review_id, ask: review.summary, changes: [], answers: [] }];
     const input = (decision: "approve" | "reject") => ({ work_id: work.work_id, review_id: review.review_id, version: review.version, decision });
     const said = { name, what: review.summary || uiText.text("workbench.assistant-line.this-step") };
     const approve = review.decisions.approve.available, reject = review.decisions.reject.available;
@@ -233,7 +235,8 @@ export function assistantBackgroundTasks(works: ReadonlyArray<{ work: StoredWork
       started_at: work.created_at, updated_at: work.updated_at,
       executor: work.executor.kind === "plugin" ? { kind: "plugin", label: work.executor.title } : work.character ? { kind: "character", label: work.character.title } : { kind: "assistant", label: uiText.text("workbench.assistant-line.assistant") },
       serves: [...servesOf(work), ...(work.work_item_id ? [{ kind: "work_item", id: work.work_item_id }] : [])], scope: "project",
-      commands: state === "paused" || !assistantUnderWay(state) ? [] : [{ role: "stop", action: { capability_id: ASSISTANT_LINE_ACTIONS.stop.capability_id }, input: { work_id: work.work_id }, summary: uiText.text("workbench.assistant-line.stop-work", { title: nameOf(work) }) }],
+      // A plugin's round that ended on a write nobody knows the outcome of is over there: what is left is the person's to say, and nothing to stop.
+      commands: state === "paused" || !assistantUnderWay(state) || state === "needs-check" && work.executor.kind === "plugin" ? [] : [{ role: "stop", action: { capability_id: ASSISTANT_LINE_ACTIONS.stop.capability_id }, input: { work_id: work.work_id }, summary: uiText.text("workbench.assistant-line.stop-work", { title: nameOf(work) }) }],
       decisions: decisionsOf(work, reviews ?? [], acceptance), open: openOf(work), ...(carried_in ? { carried_in } : {}),
     };
   });

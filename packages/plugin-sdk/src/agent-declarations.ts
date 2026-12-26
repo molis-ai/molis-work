@@ -1,6 +1,6 @@
 import {
-  CONVERSATION_FULL_AT, HELPER_ROLE_ID, SUBMIT_RESULT_TOOL,
-  type AgentConversationDeclaration, type AgentManifest, type AgentTakesWork, type AgentRoleDeclaration, type AgentSubagentRoleDeclaration, type AgentSubagentsDeclaration,
+  CONVERSATION_FULL_AT, HELPER_ROLE_ID, SUBMIT_RESULT_TOOL, hostToolWithin, isAgentHostTool,
+  type AgentConversationDeclaration, type AgentManifest, type AgentTakesWork, type AgentRoleDeclaration, type AgentRoleExecution, type AgentSubagentRoleDeclaration, type AgentSubagentsDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { TAKEN_WORK_ACTION_PREFIX, workExecutorRoleOf } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDeclarationProblem, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -41,6 +41,7 @@ export function inspectAgentDeclaration(
   const roles = reviewRoles(agent, promptIds);
   return [
     ...(agent.work_policies !== undefined && agent.work_policies !== true ? ["agent.work_policies must be true or omitted"] : []),
+    ...(agent.mcp !== undefined && agent.mcp !== true ? ["agent.mcp must be true or omitted: it lets this plugin's own Agent use the project's external MCP servers. Tools for every AI are brought by a service in connection_services"] : []),
     ...agentRolePromptProblems(agent, promptIds),
     ...declared.problems,
     ...instructionRoleProblems(declared.instructions, roles.ids),
@@ -132,7 +133,7 @@ function agentRolePromptProblems(agent: AgentManifest, declaredPromptIds: Readon
   for (const role of agent.roles ?? []) {
     for (const promptId of role.prompts ?? []) {
       if (!declaredPromptIds.has(promptId)) {
-        problems.push(`角色 ${role.role_id} 引用了未声明的 Prompt ${promptId}`);
+        problems.push(`Agent role ${role.role_id} names prompt ${promptId}, which is not declared as an agent prompt`);
       }
     }
   }
@@ -167,22 +168,22 @@ function reviewRoles(agent: AgentManifest, promptIds: ReadonlySet<string>): Revi
   const ids = new Set<string>();
   const workspaceParents = new Set<string>();
   if (!Array.isArray(agent.roles) || agent.roles.length === 0) {
-    problems.push("Agent 至少需要一个角色");
+    problems.push("An Agent needs at least one role");
   }
   for (const role of agent.roles ?? []) {
     if (!validToken(role.role_id)) {
-      problems.push("Agent 角色声明不合法");
+      problems.push("An Agent role's role_id must be lower-case letters, digits, dots and dashes");
       continue;
     }
     if (ids.has(role.role_id)) {
-      problems.push(`Agent 角色重复：${role.role_id}`);
+      problems.push(`Agent role ${role.role_id} is declared twice`);
       continue;
     }
     ids.add(role.role_id);
     problems.push(...agentRoleProblems(role, promptIds));
     if (role.subagent_workspaces === "required") {
       if (role.execution !== undefined && role.execution !== "read-only") {
-        problems.push(`Agent 角色 ${role.role_id} 要求独立子目录时必须是只读父角色`);
+        problems.push(`Agent role ${role.role_id} gives each sub-agent a directory of its own, so it must be read-only`);
       }
       workspaceParents.add(role.role_id);
     }
@@ -190,29 +191,44 @@ function reviewRoles(agent: AgentManifest, promptIds: ReadonlySet<string>): Revi
   return { problems, ids, workspaceParents };
 }
 
+const isExecution = (value: unknown): value is AgentRoleExecution => value === "read-only" || value === "text-edit" || value === "operate";
+
+/**
+ * The tools of a role or a sub-agent: names there are, and none its execution rules out. Either would refuse every round. A role that only
+ * reads may still name writing tools, which it holds for its sub-agents and is never given itself (`subagent_workspaces`).
+ */
+function hostToolProblems(who: string, { host_tools: tools, execution = "read-only" }: Pick<AgentRoleDeclaration, "host_tools" | "execution">, child = false): string[] {
+  if (tools === undefined) return [];
+  if (!Array.isArray(tools)) return [`${who}: host_tools must be a list of tool names`];
+  return tools.flatMap(tool => !isAgentHostTool(tool) ? [`${who}: host_tools names ${String(tool)}, which is not a tool to name (AGENT_HOST_TOOLS lists them)`]
+    : !isExecution(execution) || hostToolWithin(tool, execution) || !child && execution === "read-only" && tool !== "suggest-action" ? []
+      : [`${who}: its execution is ${execution}, which does not allow ${tool}`]);
+}
+
 /** One role that passed the identity check: its execution, tools and prompts. */
 function agentRoleProblems(role: AgentRoleDeclaration, promptIds: ReadonlySet<string>): string[] {
   const problems: string[] = [];
   if (Boolean(role.host_tools?.includes(SUBMIT_RESULT_TOOL)) !== (role.result_schema !== undefined)
     || (role.result_schema !== undefined && role.result_schema?.type !== "object")) {
-    problems.push(`角色 ${role.role_id} 的提交工具需要声明对象结果格式`);
+    problems.push(`Agent role ${role.role_id}: submit-result and a result_schema of an object are declared together`);
   } else if (role.result_schema) {
     try { assertJsonSchema(role.result_schema, (_kind, reason) => { throw new Error(reason); }); }
-    catch (error) { problems.push(`角色 ${role.role_id} 的结果格式无效：${error instanceof Error ? error.message : String(error)}`); }
+    catch (error) { problems.push(`Agent role ${role.role_id}: result_schema is not valid: ${error instanceof Error ? error.message : String(error)}`); }
   }
   if (role.skills !== undefined && (!Array.isArray(role.skills) || !role.skills.every(ref => ref?.source?.kind === "plugin"
     && typeof ref.source.plugin_id === "string" && Boolean(ref.source.plugin_id) && validToken(ref.skill_id)))) {
-    problems.push(`Agent 角色 ${role.role_id} 的技能需写成 { source: { kind: "plugin", plugin_id }, skill_id }`);
+    problems.push(`Agent role ${role.role_id}: skills must be a list of { source: { kind: "plugin", plugin_id }, skill_id }`);
   }
-  if (role.execution !== undefined && role.execution !== "read-only" && role.execution !== "text-edit" && role.execution !== "operate") {
-    problems.push(`Agent 角色 ${role.role_id} 的执行方式无效`);
+  if (role.execution !== undefined && !isExecution(role.execution)) {
+    problems.push(`Agent role ${role.role_id}: execution must be read-only, text-edit or operate`);
   }
+  problems.push(...hostToolProblems(`Agent role ${role.role_id}`, role));
   // A role must resolve to at least one prompt: either the ones it names, or
   // — for a role that names none — a prompt sharing its id. A role running
   // with no prompt at all would be an agent with no instructions.
   const named = role.prompts ?? [];
   if (named.length === 0 && !promptIds.has(role.role_id)) {
-    problems.push(`Agent 角色 ${role.role_id} 既没有声明 prompts，也没有同名 Prompt`);
+    problems.push(`Agent role ${role.role_id} names no prompts, and no agent prompt has its id`);
   }
   return problems;
 }
@@ -222,13 +238,13 @@ function agentSkillProblems(agent: AgentManifest): Array<string | PluginDeclarat
   const skills = new Set<string>();
   for (const skill of agent.skills ?? []) {
     if (!validToken(skill.skill_id)) {
-      problems.push("Agent 方法声明不合法");
+      problems.push("An Agent skill's skill_id must be lower-case letters, digits, dots and dashes");
       continue;
     }
-    if (skills.has(skill.skill_id)) problems.push({ skill_id: skill.skill_id, reason: `Agent 方法重复：${skill.skill_id}` });
+    if (skills.has(skill.skill_id)) problems.push({ skill_id: skill.skill_id, reason: `Agent skill ${skill.skill_id} is declared twice` });
     skills.add(skill.skill_id);
     if (!Array.isArray(skill.tools) || skill.tools.length === 0) {
-      problems.push({ skill_id: skill.skill_id, reason: `Agent 方法 ${skill.skill_id} 必须声明可用工具` });
+      problems.push({ skill_id: skill.skill_id, reason: `Agent skill ${skill.skill_id} must name the tools it uses` });
     }
     problems.push(...skillFieldProblems(skill, "agent"));
   }
@@ -244,7 +260,7 @@ function agentSkillMethodProblems(agent: AgentManifest, methods: unknown): Plugi
   if (!Array.isArray(methods)) return [];
   const offered = new Set(methods.map((method: { skill_id?: unknown } | null) => method?.skill_id).filter(validToken));
   return [...new Set((agent.skills ?? []).map(skill => skill.skill_id))].filter(skillId => offered.has(skillId))
-    .map(skill_id => ({ skill_id, reason: `Agent 方法 ${skill_id} 与 methods 里的方法同名：自己的方法和给别的 Agent 的方法不能用同一个 skill_id` }));
+    .map(skill_id => ({ skill_id, reason: `Agent skill ${skill_id} has the skill_id of one of methods: a Skill of the plugin's own Agent and one it offers to others cannot share it` }));
 }
 
 function agentSubagentProblems(
@@ -257,20 +273,20 @@ function agentSubagentProblems(
   if (!subagents) return [];
   const problems: string[] = [];
   for (const parent of subagents.parent_role_ids ?? []) {
-    if (!roleIds.has(parent)) problems.push(`子 Agent 父角色 ${parent} 未声明`);
+    if (!roleIds.has(parent)) problems.push(`Sub-agent parent role ${parent} is not declared`);
   }
   const childRoles = new Set<string>();
   for (const child of subagents.roles ?? []) {
     // The platform's own helper has its name for good; a plugin's child cannot stand in for it.
     if (!validToken(child.role_id) || child.role_id === HELPER_ROLE_ID) {
-      problems.push("子 Agent 角色声明不合法");
+      problems.push("A sub-agent role's role_id must be lower-case letters, digits, dots and dashes, and not helper");
       continue;
     }
     if (childRoles.has(child.role_id)) {
-      problems.push(`子 Agent 角色重复：${child.role_id}`);
+      problems.push(`Sub-agent role ${child.role_id} is declared twice`);
       continue;
     }
-    if (child.host_tools?.includes(SUBMIT_RESULT_TOOL)) problems.push("子 Agent 没有独立的结果提交契约");
+    if (child.host_tools?.includes(SUBMIT_RESULT_TOOL)) problems.push(`Sub-agent role ${child.role_id} cannot hold submit-result: it has no result_schema of its own`);
     childRoles.add(child.role_id);
     problems.push(...subagentRoleProblems(subagents, child, promptIds, workspaceParents));
   }
@@ -286,22 +302,23 @@ function subagentRoleProblems(
 ): string[] {
   const problems: string[] = [];
   if (!promptIds.has(child.role_id)) {
-    problems.push(`子 Agent 角色 ${child.role_id} 没有对应 Prompt 声明`);
+    problems.push(`Sub-agent role ${child.role_id} has no agent prompt with its id`);
   }
   for (const parent of child.parent_role_ids ?? []) {
     if (!(subagents.parent_role_ids ?? []).includes(parent)) {
-      problems.push(`子 Agent 角色 ${child.role_id} 引用了未登记的父角色 ${parent}`);
+      problems.push(`Sub-agent role ${child.role_id} names parent role ${parent}, which subagents.parent_role_ids does not have`);
     }
   }
+  problems.push(...hostToolProblems(`Sub-agent role ${child.role_id}`, child, true));
   // A child that can write files works only in its own directory. One that only runs commands (each a Host review)
   // may work in the main workspace, as a reviewer running the checks does.
-  const writesFiles = child.host_tools === undefined || child.host_tools.some((tool) => tool === "write" || tool === "edit-file");
+  const writesFiles = Array.isArray(child.host_tools) ? child.host_tools.some((tool) => tool === "write" || tool === "edit-file") : child.host_tools === undefined;
   if ((child.execution ?? "read-only") !== "read-only" && writesFiles) {
     const parents = child.parent_role_ids ?? subagents.parent_role_ids ?? [];
     const allOwnWorkspaces = parents.length > 0
       && parents.every((parent) => workspaceParents.has(parent));
     if (!allOwnWorkspaces) {
-      problems.push(`可写子 Agent ${child.role_id} 只能属于要求独立子目录的父角色`);
+      problems.push(`Sub-agent role ${child.role_id} writes files, so each of its parents must have subagent_workspaces: "required"`);
     }
   }
   return problems;

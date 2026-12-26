@@ -13,7 +13,7 @@ import { renderGoalFace } from "./goals.js";
 import { renderMcp } from "./helpers.js";
 import type { Page } from "./page.js";
 import type { RoundSelection } from "./shapes.js";
-import { showRound } from "./board.js";
+import { goOnAnswered, showRound } from "./board.js";
 import { readCurrent } from "./read.js";
 import { api, sessionPath, status } from "./helpers.js";
 import { leaveSession } from "./select.js";
@@ -200,6 +200,11 @@ export const ROUND_CLICKS: readonly ClickRule[] = [
   ["[data-coding-continue]", async (page, target) => {
     target.disabled = true;
     await continueRound(page, target.dataset.codingContinue || "");
+    target.disabled = false;
+  }],
+  ["[data-coding-answered-go-on]", async (page, target) => {
+    target.disabled = true;
+    await goOnAnswered(page);
     target.disabled = false;
   }],
   ["[data-coding-recover-continue]", async (page, target) => {

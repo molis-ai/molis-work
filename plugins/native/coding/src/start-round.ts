@@ -10,7 +10,7 @@ import { projectFolders, codingActions, codingActionControl, codingJobWrite, typ
 import { actionSource, agentRoundOver, agentHostCapabilities as agent, type AgentRunView, type AgentSessionView, type AgentStartRequest, type AgentSubagentWorkspace, type AgentTextMaterial, type AgentRunRef, planTextMaterial, unreadMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { characterSelection, characterSkillSelection, saveCharacter, savedCharacter, savedCharacterSkills } from "./characters.js";
 import { CODING_RUN_UPDATED_EVENT } from "./events.js";
-import { resolveGoalContext } from "./goal-context.js";
+import { goalTakenIn, resolveGoalContext } from "./goal-context.js";
 import { joinMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { codingData } from "./model-data.js";
 import { taskFields, noticeFields, codingErrors, codingRefusalText, knowledgeCatalogId } from "./words.js";
@@ -142,7 +142,7 @@ async function takeInRound(a: CodingActivation, execution: CodingExecution, reco
   const stood = at?.kind === "folder" || branch ? await folderCommits(a, beforeWrite, workspace, branch, { as_of: run.started_at }) : undefined;
   await beforeWrite(); beforeWrite.assert_current();
   if (stood?.head_commit) saveRoundStand(storage, ref, { commit: stood.head_commit, ...(stood.branch ? { branch: stood.branch } : {}) });
-  saveRound(storage, ref, goneOn(storage, run)!);
+  saveRound(storage, ref, { ...goneOn(storage, run)!, ...goalTakenIn(a, record.session_id, run) });
   if (!latest) {
     await keepRoundCommits(a, beforeWrite, workspace, run);
     // Nothing is learnt from it then, and the ones after it are taken in all the same.

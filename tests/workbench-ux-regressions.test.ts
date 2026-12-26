@@ -1,5 +1,6 @@
 import { CONTEXT_TOOLBAR_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
 import { showFailureWords } from "./fixtures/page-request.js";
+import { compactClientScript } from "../scripts/client-literals.mjs";
 import { browserExport, settingsModule } from "./fixtures/workbench-browser-module.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -581,7 +582,7 @@ test("R3-2 plugin-membership patchTiles reorders existing tiles across zones in 
   assert.equal(pageReads, reads + 1, "a later frame is read");
 });
 
-test("plugin-membership resets followedSeq on reset so new-epoch directory frames are not dropped after transient fetch failure or in-flight read", async () => {
+test("RAC-1931 compacted plugin-membership keeps the matching surface and resets followedSeq on reset so new-epoch directory frames are not dropped after transient fetch failure or in-flight read", async () => {
   const makeTile = (id: string, available = false) => {
     const tile = new TestElement("div");
     tile.className = available ? "plugin-rail-tile is-available" : "plugin-rail-tile";
@@ -617,14 +618,25 @@ test("plugin-membership resets followedSeq on reset so new-epoch directory frame
   let nextRequest: (() => Promise<string>) | null = null;
   const toasts: unknown[] = [];
 
+  // A disabled plugin can leave one of two surfaces in the same contribution.
+  // The public names, owner and contribution alone cannot distinguish these pages.
+  const stage = (surface: string) => {
+    const node = new TestElement("div");
+    Object.assign(node.dataset, { workSurface: "beta", pluginOwner: "beta", pluginContribution: "pages", pluginSlot: "workbench.main", pluginSurface: surface });
+    return node;
+  };
+  const pool = new TestElement("div");
+  const kept = stage("retained"), removed = stage("retired");
+  pool.append(kept, removed);
   const doc = {
     body: live.body,
     querySelector: (selector: string) => {
       if (selector === ".plugin-rail-items") return live.container;
+      if (selector === "[data-surface-pool]") return pool;
       if (selector === 'meta[name="molis-work-event-cursor"]') return { content: "00000000-0000-0000-0000-000000000001:40" };
       return null;
     },
-    querySelectorAll: () => [],
+    querySelectorAll: (selector: string) => selector === "[data-work-surface]" ? pool.children : [],
     addEventListener: () => {},
     removeEventListener: () => {},
     createElement: (tag: string) => new TestElement(tag),
@@ -646,7 +658,7 @@ test("plugin-membership resets followedSeq on reset so new-epoch directory frame
         return {
           body: nextDoc.body,
           querySelector: (s: string) => s === ".plugin-rail-items" ? nextDoc.container : s === 'meta[name="molis-work-event-cursor"]' ? { content: pageCursor } : null,
-          querySelectorAll: () => [],
+          querySelectorAll: (selector: string) => selector === "[data-work-surface]" ? [stage("retained")] : [],
         };
       }
     },
@@ -662,7 +674,7 @@ test("plugin-membership resets followedSeq on reset so new-epoch directory frame
     t: { text: (key: string) => key },
   };
   membershipCtx.globalThis = membershipCtx;
-  const factory = runInNewContext("(" + PLUGIN_MEMBERSHIP_FACTORY_SCRIPT + ")", membershipCtx);
+  const factory = runInNewContext(compactClientScript("globalThis.create = " + PLUGIN_MEMBERSHIP_FACTORY_SCRIPT), membershipCtx);
   factory({ projectId: "proj-1", route: (p: string) => p, translate: (k: string) => k, showToast: (msg: unknown) => toasts.push(msg) });
   const sseFrame = [...readers][0]?.frame;
   assert.ok(sseFrame);
@@ -681,6 +693,10 @@ test("plugin-membership resets followedSeq on reset so new-epoch directory frame
   await settle();
   assert.equal(pageReads, 2, "new-epoch directory frame after failed reset must trigger follow()");
   assert.equal(live.container.children[1]?.classList.contains("is-available"), true, "removed plugin updated after new-epoch directory frame");
+
+  assert.equal(removed.parentElement, null, "remove the retired surface despite its matching owner and contribution");
+  assert.equal(pool.children.length, 1);
+  assert.equal(pool.children[0], kept, "preserve the retained page and its state");
 
   // Echo dedup still works within the new epoch.
   sseFrame!({ seq: 2, kind: "directory", partition_id: "proj-1" });

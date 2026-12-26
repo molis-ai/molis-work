@@ -167,12 +167,19 @@ export function createComposer(options: Options) {
   const askAssistant = () => { const page = globalThis.molisBarReceivers?.front() || null; if (page && editorState.declined !== page) { editorState.declined = page; syncComposer(); heading.drawHead(); } };
   if (panel) { const observer = new MutationObserver(() => { if (panel.hidden) editorState.declined = null; syncComposer(); }); observer.observe(panel, { attributes: true, attributeFilter: ["hidden"] }); session.signal.addEventListener("abort", () => observer.disconnect(), { once: true }); }
   const asOutcome = (res: Awaited<ReturnType<typeof sender.post>>, id: string): ComposerOutcome => res.consumed === false ? { state: "failed", message: readText("workbench.assistant-composer.the-original-send-is-confirmed-the-draft-here") } : ({ state: "sent", ...(res.outcome === "repeated" || res.outcome === "queued" ? { receipt: { input_id: "send." + id, replayed: res.outcome === "repeated", delivered: res.outcome === "queued" ? "queued" : "run" } } : {}) });
-  const submit = async (sent: ComposerSubmission, before: Promise<number> | undefined, projectOnce: ProjectOnce): Promise<ComposerOutcome> => {
+  const submit = async (sent: ComposerSubmission, before: Promise<number> | undefined, projectOnce: ProjectOnce, cleared?: (revision: number) => void): Promise<ComposerOutcome> => {
     const { materials: list, over, positions } = attachments.get(draftHere!)!.take(sent.materials);
     if (over.length) return { state: "failed", message: over[0].reason, unreadable: over };
     const folder = folders.current(), asked = { workspace_id: folder?.workspace_id, projectOnce, edit: draftHere?.savedEdit, request_id: sent.request_id, delivery: sent.delivery, materials: list, ...(before ? { before } : {}) };
-    return sender.post(sent.text.trim(), asked).then(res => { if (res.consumed) folders.take(folder); return asOutcome(res, sent.request_id); }, (error: SendError) => {
-      if (error.checkSend) return { state: "unknown", check: () => { editorState.sending += 1; return error.checkSend!().then(state => { if (state === "sent") folders.take(folder); return state; }).finally(() => { editorState.sending -= 1; setTimeout(syncComposer, 0); }); } };
+    return sender.post(sent.text.trim(), asked).then(res => {
+      if (res.consumed) {
+        folders.take(folder);
+        // The list may already be showing the next edit. Only the Send receipt owns this revision.
+        if (res.cleared_draft_revision !== undefined) cleared?.(res.cleared_draft_revision);
+      }
+      return asOutcome(res, sent.request_id);
+    }, (error: SendError) => {
+      if (error.checkSend) return { state: "unknown", check: () => { editorState.sending += 1; return error.checkSend!(cleared).then(state => { if (state === "sent") folders.take(folder); return state; }).finally(() => { editorState.sending -= 1; setTimeout(syncComposer, 0); }); } };
       return { state: "failed", message: error.message, recovery: stepOf(error) ?? undefined, feedback: error.feedback, unreadable: (error.body?.details?.unreadable || []).flatMap(one => positions.has(one.material_id) ? [{ index: positions.get(one.material_id)!, reason: one.reason }] : []) };
     });
   };
@@ -186,16 +193,23 @@ export function createComposer(options: Options) {
       catch (error) { const coded = error as { text_key?: string; text_args?: Record<string, string | number> } | null; return { state: "failed", message: coded?.text_key ? readText(coded.text_key, coded.text_args) : readText("workbench.discussion.request-failed") }; }
       finally { release(); }
     }
-    const id = session.curId, projectOnce = editorState.itemScopeDismissed && session.currentWorkItem, mine = { text: sent.text, mount: mountedFor }, before = id ? drafts.draftFor(id).prepare!(sent.text) : undefined;
+    const id = session.curId, projectOnce = editorState.itemScopeDismissed && session.currentWorkItem;
+    const owner = id ? drafts.draftFor(id) : undefined;
+    const mine = { text: sent.text, mount: mountedFor }, before = owner?.prepare!(sent.text);
     const answered = id ? undefined : drafts.sending(draftHere!); let unknown = false;
     editorState.sending += 1; if (id) drafts.going.set(id, mine);
     try {
-      const outcome = await submit(sent, before, projectOnce);
-      const settleProjectSend = async () => { if (!projectOnce) return; if (session.currentWorkItem?.id === projectOnce.id) { editorState.itemScopeDismissed = false; paintItemPill(); } if (id && before) { try { await drafts.draftFor(id).settle!(await before); } catch { /* Send already landed. */ } } };
+      const outcome = await submit(sent, before, projectOnce, projectOnce ? undefined : owner?.cleared);
+      const settleProjectSend = async () => { if (!projectOnce) return; if (session.currentWorkItem?.id === projectOnce.id) { editorState.itemScopeDismissed = false; paintItemPill(); } if (owner && before) { try { await owner.settle!(await before); } catch { /* Send already landed. */ } } };
       if (outcome.state === "sent") await settleProjectSend();
       if (outcome.state === "unknown") { unknown = true; return { ...outcome, check: async () => { const state = await outcome.check(); if (state !== "unknown") answered?.(); if (state === "sent") await settleProjectSend(); return state; } }; }
       return outcome;
-    } finally { if (!unknown) answered?.(); editorState.sending -= 1; if (id && drafts.going.get(id) === mine) { drafts.going.delete(id); drafts.later.delete(id); } setTimeout(syncComposer, 0); }
+    } finally {
+      if (!unknown) answered?.();
+      editorState.sending -= 1;
+      if (id && drafts.going.get(id) === mine) { drafts.going.delete(id); drafts.later.delete(id); }
+      setTimeout(syncComposer, 0);
+    }
   };
   const carrying = () => display.discussionMode && Boolean(globalThis.molisWorkDiscussion?.carrying());
   const shown = () => JSON.stringify([folders.current()?.workspace_id, permissions.needsPermission(), display.discussionMode, display.discussionThreadId, carrying(), receiverNow()?.label, Boolean(getWork()), deliveryNow(), controlsNow().map((one) => [one.id, one.label, "value" in one ? one.value : undefined, "options" in one ? one.options : undefined])]);

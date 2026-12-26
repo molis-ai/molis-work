@@ -236,13 +236,14 @@ export class AssistantService {
       (member, host, control) => this.followUps.stopForArchive(member.work_id, { adapter: host.adapter(RUNTIME), control }));
   }
 
-  saveDraft(workId: string, draft: string, expectedDraftRevision?: number): AssistantWork {
+  saveDraft(workId: string, draft: string, expectedDraftRevision?: number, onSaved?: () => void): AssistantWork {
     if (typeof draft !== "string") throw assistantErrors.invalid("Draft must be text", { key: "common.error.invalid" });
     const current = this.store.get(this.actorId, workId);
     if (expectedDraftRevision !== undefined && current.draft_revision !== expectedDraftRevision) {
       return this.reads.publicWork(current, "idle");
     }
     const work = this.store.update(this.actorId, workId, current.revision, { draft }, false);
+    onSaved?.();
     return this.reads.publicWork(work, "idle");
   }
 

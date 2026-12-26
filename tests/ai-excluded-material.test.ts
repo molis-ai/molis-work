@@ -133,6 +133,7 @@ test("every shipped query open to AI that takes an object's id says so, optional
 const POINTS_ONLY: Readonly<Record<string, string>> = {
   "goals.artifacts.link_subjects": "which of these ids are goals", "goals.attach.create": "an object of any kind that a new goal points at; its text is what the caller gives",
   "pages.artifacts.referrers": "a version of any kind, for the documents that point at it",
+  "coding.round.materials": "the role the round runs as; the Goal it reads is the one that round's conversation is for",
 };
 test("every shipped action open to AI that takes objects by id says of what kind they are", () => {
   const silent = PAGE_REGISTRATIONS.flatMap(({ manifest }) => manifest.actions ?? []).filter(({ capability_id, action }) =>

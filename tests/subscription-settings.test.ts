@@ -7,6 +7,8 @@ import { join } from "node:path";
 import test from "node:test";
 import { bindManagedAccount } from "@molis-ai/molis-work-service-models";
 import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";
+import { pageText } from "./fixtures/page-text.js";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 
 test("Work subscription shares the account lease and forwards only allowlisted Billing operations", async t => {
   const home = await mkdtemp(join(tmpdir(), "work-subscription-"));
@@ -70,4 +72,95 @@ test("Work subscription shares the account lease and forwards only allowlisted B
   assert.equal(JSON.parse(calls[3]!.body).amountMinor,undefined);
   await native(endpoint+"admin");
   assert.equal(calls.length,4);
+});
+
+test("Subscription view formats credits cleanly without dropping tiny nonzero amounts or exact tooltips", () => {
+  const realm = { t: { text: pageText("zh") }, Intl, BigInt, Number, Math, String, Date, Array, Set, RegExp };
+  const view = browserModule("settings/subscription/view", realm);
+  const ledger = browserModule("settings/subscription/ledger", realm);
+
+  assert.deepEqual({ ...view.formatCredit("4961036850", 2, false) }, { text: "49.61", exact: "49.6103685", approx: true });
+  assert.deepEqual({ ...view.formatCredit("5000000000", 2, false) }, { text: "50", exact: "50", approx: false });
+  assert.deepEqual({ ...view.formatCredit("188482700", 2, true) }, { text: "1.88", exact: "1.884827", approx: true });
+  assert.deepEqual({ ...view.formatCredit("180390150", 2, true) }, { text: "1.80", exact: "1.8039015", approx: true });
+  assert.deepEqual({ ...view.formatCredit("8092550", 2, true) }, { text: "0.08", exact: "0.0809255", approx: true });
+  assert.deepEqual({ ...view.formatCredit("84321", 2, true) }, { text: "0.00084", exact: "0.00084321", approx: true });
+  assert.deepEqual({ ...view.formatCredit("0", 2, true) }, { text: "0", exact: "0", approx: false });
+
+  const sub = {
+    product: "WORK",
+    ownerKind: "USER",
+    ownerId: "alice",
+    billingTimeZone: "Asia/Shanghai",
+    currentPeriod: {
+      startsAt: Date.UTC(2026, 11, 6),
+      endsAt: Date.UTC(2027, 0, 6),
+      planId: "sync-personal",
+      planVersion: 1,
+      planName: "个人同步版",
+      interval: "MONTH",
+      monthlyCredits: "5000000000",
+      entitlements: { syncEnabled: true, storageLimitBytes: String(5 * 1073741824), historyRetentionDays: "30", seatLimit: null },
+    },
+    futurePeriod: null,
+    paidThroughAt: Date.UTC(2027, 0, 6),
+  };
+  const html = view.overview(
+    sub,
+    { product: "WORK", ownerKind: "USER", ownerId: "alice", available: "4961036850", granted: "5000000000", reserved: "10000000", currentCreditPeriod: null },
+    [],
+  );
+  assert.match(html, /title="49\.6103685">49\.61</u);
+  assert.match(html, /99%/u);
+  assert.ok(!html.includes("> · "), "meta line should not start with a stray separator when consumed is absent");
+
+  const rowHtml = ledger.ledgerRow({
+    entry: {
+      id: "led-1",
+      kind: "SETTLE",
+      creditPeriodId: "cp-1",
+      holdId: "hold-1",
+      deltaGranted: "0",
+      deltaAvailable: "180390150",
+      deltaReserved: "-188482700",
+      deltaConsumed: "8092550",
+      deltaExpired: "0",
+      referenceId: "task-1",
+      actorUserId: "alice",
+      callingService: "ai-gateway",
+      requestId: "req-1",
+      occurredAt: Date.UTC(2026, 11, 26, 16, 15),
+      createdAt: Date.UTC(2026, 11, 26, 16, 15),
+    },
+    calls: [{
+      service: "ai-gateway",
+      amount: "188482700",
+      reserved: "0",
+      settled: "8092550",
+      released: "180390150",
+      expired: "0",
+      startedAt: Date.UTC(2026, 11, 26, 16, 15),
+      updatedAt: Date.UTC(2026, 11, 26, 16, 15, 4),
+      purpose: "general.chat",
+      source: "ACTUAL",
+      taskId: "task-1",
+      model: "molis/deepseek-flash",
+      input: "12480",
+      output: "860",
+      totals: null,
+    }],
+    totals: {
+      amount: "188482700",
+      reserved: "0",
+      settled: "8092550",
+      released: "180390150",
+      expired: "0",
+      startedAt: Date.UTC(2026, 11, 26, 16, 15),
+      count: 1,
+    },
+  });
+  assert.match(rowHtml, /title="1\.884827">1\.88</u);
+  assert.match(rowHtml, /title="1\.8039015">1\.80</u);
+  assert.match(rowHtml, /title="0\.0809255">0\.08</u);
+  assert.match(rowHtml, /12,480/u);
 });

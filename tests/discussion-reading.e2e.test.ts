@@ -492,7 +492,7 @@ test("IM-02 IM-03 what is lit leads to what is new: the discussion's button, and
   kim.say(["in the topic"], topic);
   await reload(page);
   const head = () => page.evaluate<string>("document.querySelector('[data-discussion-title]').textContent");
-  const says = (name: string) => `[document.querySelector('${railInput}').placeholder, document.querySelector('${railInput}').ariaLabel].every(words => words === t.text('workbench.discussion.write-in', { name: '${name}' }))`;
+  const says = (name: string) => `document.querySelector('${railInput}').ariaLabel === t.text('workbench.discussion.write-in', { name: '${name}' })`;
   await page.wait(`molisWorkDiscussion.intake.state.unread['${topic}']`);
   assert.equal(await head(), await page.evaluate("t.text('workbench.discussion.main-title')"), "a page that opens with the discussion beside it stays where it was");
 

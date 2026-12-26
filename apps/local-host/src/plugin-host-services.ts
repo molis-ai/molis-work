@@ -307,6 +307,10 @@ function buildSessionParts(input: {
  * The definition's words for the text tools while the session is open (specs/font-and-skin-system/a-section-contract.md §8.3): answers how to take them back.
  * A plugin without a code entrypoint does not enter `t`'s index; `say` still finds its words.
  */
+/** Ranking texts the plugin holds itself: it reads nothing and sends nothing. */
+export const pluginRetrieval = (assertActive: () => void) =>
+  platformClient({ rank(query: string, candidates: readonly string[]) { assertActive(); return rankTextCandidates(query, candidates); } });
+
 export function pluginTextFor(options: Pick<PluginHostExecutorOptions, "localePacks">, definition: PluginDefinition, activation: PluginInstance): (() => void) | undefined {
   const reader = options.localePacks?.(definition) ?? installedLocalePacks(definition);
   if (reader === null) return undefined;
@@ -714,7 +718,7 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
       ...(parts.fixedVersions === undefined ? {} : { fixedVersions: platformClient(parts.fixedVersions) }),
       ui: platformClient(ui.client),
       interaction: pluginInteraction,
-      retrieval: platformClient({ rank(query: string, candidates: readonly string[]) { assertActive(); return rankTextCandidates(query, candidates); } }),
+      retrieval: pluginRetrieval(assertActive),
       ...(parts.sync === undefined ? {} : { sync: platformClient(parts.sync) }),
       // `database` keeps object identity for `databaseWrites`/`joinPluginTransaction` WeakMaps and executes plugin `transaction` callbacks.
       ...(database === undefined ? {} : { database }),

@@ -3,9 +3,10 @@
 // Home's own secret environment. Both are refusals, not happy paths.
 
 import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:net";
-import { existsSync, readdirSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, constants, copyFileSync, existsSync, readdirSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -149,6 +150,33 @@ test("S-code-intelligence F4: a pre-run picker cannot install, write, execute a 
   assert.equal(existsSync(marker), false);
   assert.equal(existsSync(toolRoot), false);
   assert.deepEqual(f.providerRequests, []);
+});
+
+test("S-code-intelligence: a TypeScript service finds definitions through the tsserver it forks; no other program runs, and nothing it started stays", { timeout: 90_000 }, async t => {
+  const f = await codingProductHost(t, () => { throw new Error("No round should start"); });
+  const prefix = "/api/plugins/" + pluginIdOf("coding");
+  const created = await f.call<{ session: { session_id: string } }>(f.project.project_id, prefix + "/sessions", { title: "TypeScript" });
+  // As npm and pnpm put them: the service, and beside it a link to its `typescript`.
+  const beside = join(f.home, "tools", "typescript-service", "node_modules"), service = join(beside, "typescript-service", "cli.mjs"), otherProgram = join(beside, "typescript-service", "other-node");
+  mkdirSync(join(beside, "typescript-service"), { recursive: true });
+  copyFileSync(join(here, "fixtures/typescript-service.mjs"), service);
+  chmodSync(service, 0o755);
+  copyFileSync(process.execPath, otherProgram, constants.COPYFILE_FICLONE);
+  symlinkSync(realpathSync(join(here, "../node_modules/typescript")), join(beside, "typescript"));
+  assert.equal(spawnSync(otherProgram, ["-e", ""]).status, 0, "outside the confinement the other program runs");
+  writeFileSync(join(f.home, "language-servers.json"), JSON.stringify({ servers: [{ extensions: [".ts"], languageId: "typescript", command: service, args: [f.directory, otherProgram] }] }));
+  writeFileSync(join(f.directory, "greeting.ts"), "export function greet(name: string) { return `hi ${name}`; }\nexport const farewell = () => 'bye';\n");
+  const folders = () => readdirSync(tmpdir()).filter(name => name.startsWith("molis-language-server-")), before = folders();
+  const found = await f.call<WorkspaceSymbols>(f.project.project_id,
+    prefix + "/sessions/" + created.body.session.session_id + "/symbols?workspace_id=" + encodeURIComponent(f.workspaceId) + "&path=greeting.ts");
+  assert.equal(found.body.outcome, "symbols", JSON.stringify(found.body));
+  assert.deepEqual((found.body as Extract<WorkspaceSymbols, { outcome: "symbols" }>).symbols.map(symbol => symbol.name).sort(), ["farewell", "greet"]);
+  const running = () => execFileSync("ps", ["-axww", "-o", "command="], { encoding: "utf8" }).split("\n").filter(line => /tsserver\.js|stays/u.test(line) && line.includes(f.directory));
+  for (const until = Date.now() + 5_000; running().length && Date.now() < until;) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.deepEqual(running(), []);
+  const left = () => folders().filter(name => !before.includes(name));
+  for (const until = Date.now() + 5_000; left().length && Date.now() < until;) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.deepEqual(left(), [], "the folder it could write in goes with it");
 });
 
 test("S-code-intelligence 62-4B-1a: a round's picked definition is found through the picker's own read-only port, as Coding, which cannot install, write, run a command or reach the network", { timeout: 120_000 }, async t => {

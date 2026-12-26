@@ -186,12 +186,16 @@ function isHereInPartition(state: InstalledHostState, pluginId: string, homeRows
   return !!row && row.plugin_id === pluginId && hasPackage(row) && row.state !== "uninstalled" && personalRowOf(state, row);
 }
 
-async function readMembershipHere(state: InstalledHostState): Promise<void> {
+/** Reads the members again; answers the ones the person switched on since. */
+async function readMembershipHere(state: InstalledHostState): Promise<ReadonlySet<string>> {
   const read = await state.options.membership?.();
-  if (!read || read.state === "unknown") return;
+  if (!read || read.state === "unknown") return new Set();
+  const wasOff = state.switchedOff;
   state.membershipRead = true;
   state.here = read.state === "known" ? new Set(read.value.plugins) : undefined;
   state.switchedOff = new Set(read.state === "known" ? read.value.disabled : []);
+  // Without a catalog nothing says who switched it on: what stands is what this host was told.
+  return new Set(read.state === "known" ? [...wasOff].filter(id => !state.switchedOff.has(id)) : []);
 }
 
 const ownPlugin = <T extends { plugin_id: string } | null | undefined>(state: InstalledHostState, row: T): T => {
@@ -323,7 +327,7 @@ function requirementsMet(state: InstalledHostState, row: PluginInstanceRecord): 
     reference => state.options.dependencyCheck?.(reference).available === true));
 }
 
-async function startNewlyHerePlugins(state: InstalledHostState): Promise<void> {
+async function startNewlyHerePlugins(state: InstalledHostState, switchedOn: ReadonlySet<string>): Promise<void> {
   // The installations `records()` lists, walked from their Home rows: one already here is passed by before its instance's record is read.
   for (const row of state.platform.runtime.list()) {
     if (!hasPackage(row) || row.state === "uninstalled" || !memberHere(state, row)) continue;
@@ -336,7 +340,7 @@ async function startNewlyHerePlugins(state: InstalledHostState): Promise<void> {
     }
     const known = platformNowOf(state, pluginId).supervisor.state(pluginId);
     // Held back at its last start by a capability that is offered here now: it starts like one that is new here.
-    const unblocked = state.recoveryErrors.code(pluginId) === "plugin.capability_missing" && requirementsMet(state, row);
+    const unblocked = switchedOn.has(pluginId) || state.recoveryErrors.code(pluginId) === "plugin.capability_missing" && requirementsMet(state, row);
     if (!unblocked && !known && partitionHostOf(state)?.failure(pluginId, state.projectId)) continue;
     if (!unblocked && known != null && !state.takenOut.has(pluginId) && state.recoveryErrors.code(pluginId) !== "plugin.executor_failed") continue;
     const record = currentRecordOf(state, row);
@@ -349,7 +353,7 @@ async function startNewlyHerePlugins(state: InstalledHostState): Promise<void> {
     if (!release) continue;
     const stoppedByTakeOut = state.takenOut.get(pluginId) === true;
     state.takenOut.delete(pluginId);
-    const rejoined = back && stoppedByTakeOut && record.state === "disabled" && !state.switchedOff.has(pluginId);
+    const rejoined = (back && stoppedByTakeOut || switchedOn.has(pluginId)) && record.state === "disabled" && !state.switchedOff.has(pluginId);
     const releaseHold = state.switchedOff.has(pluginId) ? undefined : partitionHostOf(state)?.holdInstall(pluginId, state.projectId);
     const start = state.startingFrom.run(new Set([...state.startingFrom.getStore() ?? [], pluginId]),
       () => rejoined ? state.lifecycle!("enable", release, {}) : state.recovery!.restoreOne(record))
@@ -361,7 +365,7 @@ async function startNewlyHerePlugins(state: InstalledHostState): Promise<void> {
 }
 
 async function refreshInstalledPublicActions(state: InstalledHostState): Promise<void> {
-  await readMembershipHere(state);
+  const switchedOn = await readMembershipHere(state);
   // Taken out of this partition since: it stops here, and its installation stays the Home's for the partitions that still run it.
   const homeRows = new Map(state.platform.runtime.list().map(row => [row.install_id, row]));
   for (const pluginId of [...state.owned]) {
@@ -389,7 +393,7 @@ async function refreshInstalledPublicActions(state: InstalledHostState): Promise
     state.owned.delete(pluginId);
     state.takenOut.set(pluginId, stoppedHere);
   }
-  await startNewlyHerePlugins(state);
+  await startNewlyHerePlugins(state, switchedOn);
 }
 
 type InstallPackageInput = {
@@ -446,8 +450,7 @@ async function installPackageHere(state: InstalledHostState, release: InstalledR
     if (state.here) state.here = new Set([...state.here, pluginId]);
   } finally { state.installing.delete(pluginId); releaseHold?.(); }
   // What it enabled with it here (`dependencies[].enable_with`) starts too.
-  await readMembershipHere(state);
-  await startNewlyHerePlugins(state);
+  await startNewlyHerePlugins(state, await readMembershipHere(state));
 }
 
 async function openInstalledPlugins(options: InstalledPluginHostOptions) {

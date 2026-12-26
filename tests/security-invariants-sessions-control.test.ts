@@ -352,9 +352,9 @@ test("SRB-11 codex: a command that asks for more than its own words says so, and
     assert.ok(document.kind === "operation" && "key" in document.title_text);
     return { title: document.title_text.key, fields: JSON.stringify(document.fields) };
   };
-  const wider = await shown({ kind: "command", command: "curl example.com", additionalPermissions: { network: { enabled: true }, fileSystem: { write: ["/etc"] } }, proposedExecpolicyAmendment: ["curl"] });
+  const wider = await shown({ kind: "command", command: "curl example.com", additionalPermissions: { network: { enabled: true }, fileSystem: { write: ["/etc"] } }, proposedExecpolicyAmendment: ["curl"], availableDecisions: ["accept", { acceptWithExecpolicyAmendment: {} }], environmentId: "prod-box" });
   assert.match(wider.title, /ask-command$/);
-  assert.ok(["curl example.com", "additionalPermissions", "/etc"].every(word => wider.fields.includes(word)) && !wider.fields.includes("proposedExecpolicyAmendment"), wider.fields);
+  assert.ok(["curl example.com", "additionalPermissions", "/etc", "prod-box"].every(word => wider.fields.includes(word)) && !/proposedExecpolicyAmendment|availableDecisions/.test(wider.fields), wider.fields);
   const typed = await shown({ kind: "writeStdin", command: "yes" });
   assert.match(typed.title, /ask-other$/);
   assert.ok(typed.fields.includes("writeStdin") && typed.fields.includes("yes"));

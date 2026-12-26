@@ -178,10 +178,11 @@ const reasonOf = (reason: unknown): Pick<SessionAsk, "reason"> => typeof reason 
 
 /**
  * What one of Claude Code's own tools would do, every argument said one way or another. Any other tool, and arguments that read otherwise, are
- * shown whole as they came. `blocked`: the path that made it ask.
+ * shown whole as they came. `why`: what made it ask, as it says. What it offers to remember is left out: a yes does not take it up.
  */
-function claudeAsks(tool: unknown, input: Record<string, unknown>, blocked: unknown): Asked {
-  const { command, description, file_path: path, content, old_string: from, new_string: to, replace_all: all, ...others } = input, rest = words(blocked) ? { ...others, blocked_path: blocked } : others;
+function claudeAsks(tool: unknown, input: Record<string, unknown>, why: Record<string, unknown>): Asked {
+  const { command, description, file_path: path, content, old_string: from, new_string: to, replace_all: all, ...others } = input;
+  const asked = Object.fromEntries(Object.entries(why).filter(([, value]) => words(value))), rest = { ...others, ...asked };
   const none = (...values: unknown[]) => values.every(value => value === undefined);
   if (tool === "Bash" && words(command) && none(path, content, from, to, all)) return { wants: { kind: "command", command: command as string }, ...(words(description) ? { reason: description as string } : {}), ...restOf(none(description) || words(description) ? rest : { ...rest, description }) };
   if (tool === "Write" && typeof path === "string" && typeof content === "string" && none(command, description, from, to, all)) return { wants: { kind: "files", changes: [{ path, after: content }] }, ...restOf(rest) };
@@ -189,7 +190,7 @@ function claudeAsks(tool: unknown, input: Record<string, unknown>, blocked: unkn
   if (tool === "Edit" && typeof path === "string" && typeof from === "string" && typeof to === "string" && none(command, description, content) && (none(all) || typeof all === "boolean")) {
     return { wants: { kind: "files", changes: [{ path, before: from || null, after: to }], ...(all ? { everywhere: true as const } : {}) }, ...restOf(rest) };
   }
-  return { wants: { kind: "other", detail: JSON.stringify(input, null, 2) }, ...restOf(words(blocked) ? { blocked_path: blocked } : {}) };
+  return { wants: { kind: "other", detail: JSON.stringify(input, null, 2) }, ...restOf(asked) };
 }
 
 /**
@@ -280,7 +281,7 @@ class ClaudeRun extends ToolRun {
       return;
     }
     this.asked.set(id, request.input);
-    this.emit({ kind: "asking", ask: { ask_id: id, tool: words(request.tool_name) ?? "", directory: null, ...claudeAsks(request.tool_name, request.input, request.blocked_path) } });
+    this.emit({ kind: "asking", ask: { ask_id: id, tool: words(request.tool_name) ?? "", directory: null, ...claudeAsks(request.tool_name, request.input, { blocked_path: request.blocked_path, decision_reason: request.decision_reason }) } });
   }
 }
 
@@ -344,7 +345,8 @@ class CodexRun extends ToolRun {
     const id = this.asked.get(askId);
     if (id === undefined) return;
     this.asked.delete(askId);
-    this.write({ jsonrpc: "2.0", id, result: { decision: answer === "allow" ? "accept" : "decline" } });
+    // Codex tells the model of a decline as the person's own; nobody having been asked is an answer it did not get.
+    this.write(answer === "unasked" ? { jsonrpc: "2.0", id, error: { code: -32000, message: "The person could not be asked about this now" } } : { jsonrpc: "2.0", id, result: { decision: answer === "allow" ? "accept" : "decline" } });
   }
 
   protected message(payload: Record<string, unknown>): void {
@@ -393,9 +395,11 @@ class CodexRun extends ToolRun {
       this.asked.set(String(id), id);
       this.emit({ kind: "asking", ask: { ask_id: String(id), tool, directory: words(params.cwd), wants, ...reasonOf(params.reason), ...restOf(rest) } });
     };
-    // What names the call, what is on the card in its own place, and what Codex offers to remember, which a yes does not take up. All else is shown.
-    const { threadId: _thread, turnId: _turn, itemId, startedAtMs: _started, approvalId: _approval, environmentId: _environment, commandActions: _actions, proposedExecpolicyAmendment: _rule, proposedNetworkPolicyAmendments: _hosts,
-      reason: _reason, cwd: _cwd, kind, command, grantRoot, ...others } = params, more = Object.fromEntries(Object.entries(others).filter(([, value]) => value !== null && value !== undefined));
+    // Left out: what names the call, what the card says in its own place, the command taken apart, and what else Codex offers to be answered with or to remember,
+    // which a yes does not take up. All else is shown, where it runs included when that is not this computer.
+    const { threadId: _thread, turnId: _turn, itemId, startedAtMs: _started, approvalId: _approval, environmentId, commandActions: _actions, availableDecisions: _decisions, proposedExecpolicyAmendment: _rule, proposedNetworkPolicyAmendments: _hosts,
+      reason: _reason, cwd: _cwd, kind, command, grantRoot, ...others } = params;
+    const more = Object.fromEntries(Object.entries(environmentId === "local" ? others : { environmentId, ...others }).filter(([, value]) => value !== null && value !== undefined));
     if (method === "item/commandExecution/requestApproval") {
       // Only a command it would run is one: words typed into something that runs already, or a kind that is new, are shown as they came.
       const runs = words(command) && (kind === undefined || kind === "command");

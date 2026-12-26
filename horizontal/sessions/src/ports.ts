@@ -217,7 +217,7 @@ export type SessionControlEvent =
 /** One run of a tool on one session: it ends by itself once everything sent to it is worked through. */
 export interface SessionControlRun {
   send(messageId: string, text: string): void;
-  /** `unasked`: a no because the person could not be asked, and the tool is told so. */
+  /** `unasked`: a no because the person could not be asked, and the tool hears that rather than a refusal of theirs. */
   answer(askId: string, answer: "allow" | "deny" | "unasked"): void;
   /** Asks the tool to stop the turn. The run then ends as `stopped`, with the commands the turn started gone too. */
   interrupt(): void;

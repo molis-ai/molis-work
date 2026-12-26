@@ -1,5 +1,6 @@
 import { agentErrors } from "./errors.js";
 import { isDeepStrictEqual } from "node:util";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { compareCodeUnits, isReviewDocumentReadable } from "@molis-ai/molis-work-plugin-sdk";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, subjectKeyOf, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -235,8 +236,11 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     for (const saved of await this.#decisionStore?.alone() ?? []) {
       const { review_id } = saved.request;
       if (this.#rows.has(review_id)) continue;
-      this.restoreRecordedDecision(saved);
-      if (saved.record.decision === "approve") this.settle(review_id, { ok: true }, { restored: true }); else this.confirmDecisionClosed(review_id);
+      // One that cannot be shown any more keeps no other space from its approvals.
+      try {
+        this.restoreRecordedDecision(saved);
+        if (saved.record.decision === "approve") this.settle(review_id, { ok: true }, { restored: true }); else this.confirmDecisionClosed(review_id);
+      } catch (error) { hostLog.warn("agent-host", "decision_not_shown", error, { review_id }); }
     }
   }
 

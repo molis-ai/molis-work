@@ -3,7 +3,7 @@ import path from "node:path";
 
 /**
  * Stand-ins that speak the two tools' protocols as measured on Claude Code 2.1.295 and Codex 0.177.3 (specs/sessions-rebuild/control-design.md).
- * What a message says decides what they do: "ask" wants a command approved, "slow" runs one, "deaf" also ignores a stop, "crash" dies unread,
+ * What a message says decides what they do: "ask" wants a command approved, "ask twice" two at once, "slow" runs one, "deaf" also ignores a stop, "crash" dies unread,
  * "leaves one" dies with a child still holding its streams, and "takes back" withdraws what it asked. JSON is asked for as it is: for Claude Code
  * the tool and its input, for Codex what comes with a command, or the files of a change. For Codex "folder" wants a whole folder, and "helper" has a thread of its own
  * finish while it goes on; a file "late" in the home makes a new thread take a moment.
@@ -21,7 +21,7 @@ if (process.argv[2] === "--version") { console.log("2.1.295 (Claude Code)"); pro
 if (process.argv[2] === "agents") { try { process.stdout.write(require("node:fs").readFileSync(process.env.HOME + "/open.json")); } catch { console.log("[]"); } process.exit(0); }
 ${COMMON}
 const at = Math.max(process.argv.indexOf("--resume"), process.argv.indexOf("--session-id")), id = process.argv[at + 1], projects = path.join(home, ".claude/projects"), file = fs.readdirSync(projects).map(dir => path.join(projects, dir, id + ".jsonl")).find(one => fs.existsSync(one)) ?? path.join(projects, fs.readdirSync(projects)[0], id + ".jsonl");
-let child = null, deaf = false;
+let child = null, deaf = false, asking = 0;
 const keep = o => fs.appendFileSync(file, JSON.stringify({ sessionId: id, cwd: process.cwd(), timestamp: new Date().toISOString(), ...o }) + "\\n");
 const end = (extra = {}) => { if (!extra.is_error) keep({ type: "assistant", message: { role: "assistant", content: "Done." } }); say({ type: "result", subtype: "success", is_error: false, session_id: id, ...extra }); };
 lines(m => {
@@ -34,12 +34,13 @@ lines(m => {
     say({ type: "user", uuid: m.uuid, isReplay: true, message: m.message });
     if (text === "signed out") { say({ type: "assistant", error: "authentication_failed", message: { content: [] } }); return end({ is_error: true }); }
     if (text === "ask") return say({ type: "control_request", request_id: "ask-1", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "npm test", description: "x" } } });
+    if (text === "ask twice") { asking = 2; for (const n of [1, 2]) say({ type: "control_request", request_id: "twice-" + n, request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "echo " + n } } }); return; }
     if (text === "takes back") { say({ type: "control_request", request_id: "ask-3", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "npm test" } } });
       return setTimeout(() => { say({ type: "control_cancel_request", request_id: "ask-3" }); child = work(); }, 400); }
     if (text.startsWith("{")) return say({ type: "control_request", request_id: "ask-2", request: { subtype: "can_use_tool", ...JSON.parse(text) } });
     if (text === "slow" || text === "deaf") { deaf = text === "deaf"; child = work(); return say({ type: "assistant", message: { content: [{ type: "tool_use", name: "Bash", input: {} }] } }); }
     end();
-  } else if (m.type === "control_response") { note("answers", JSON.stringify(m.response.response)); end(); }
+  } else if (m.type === "control_response") { note("answers", JSON.stringify(m.response.response)); if (--asking <= 0) end(); }
   else if (m.request?.subtype === "interrupt" && !deaf) { child?.kill("SIGKILL"); say({ type: "control_response", response: { subtype: "success", request_id: m.request_id } }); end({ subtype: "error_during_execution", is_error: true }); }
 }).on("close", () => process.exit(0));`;
 const CODEX = `#!${process.execPath}

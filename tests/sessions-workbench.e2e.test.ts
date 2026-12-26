@@ -566,6 +566,21 @@ test("SRB-03 SRB-04 SRB-11 SRB-18: the bar's words go to a resumed session, its 
   await answer("skip");
   await waitFor(`!${card} && !document.querySelector('[data-control=stop]')`);
 
+  // Two at once: the keys that answered the first do not reach the second, which nobody has read yet.
+  await say("ask twice");
+  await waitFor("document.querySelectorAll('[data-session-asks] [data-deck-card]').length === 2");
+  await evaluate(`${card}.closest('[data-agent-review-deck]').querySelector('[data-deck-choice=approve]').focus()`);
+  const cards = () => evaluate<number>("document.querySelectorAll('[data-session-asks] [data-deck-card]').length");
+  for (const key of ["Enter", "1", "Enter", "1"]) {
+    for (const type of ["keyDown", "keyUp"]) await harness.command("Input.dispatchKeyEvent", { type, key, code: key === "1" ? "Digit1" : "Enter", windowsVirtualKeyCode: key === "1" ? 49 : 13, ...(type === "keyDown" ? { text: key === "1" ? "1" : "\r" } : {}) }, sessionId);
+    await waitFor("document.querySelectorAll('[data-session-asks] [data-deck-card]').length === 1");
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  assert.equal(await cards(), 1);
+  assert.equal(await evaluate(`Boolean(document.activeElement?.closest('[data-agent-review-deck]'))`), false);
+  await answer("skip");
+  await waitFor(`!${card} && !document.querySelector('[data-control=stop]')`);
+
   // One that comes while the window is out of sight is there when the person is back.
   const seen = (hidden: boolean) => evaluate(`(() => { Object.defineProperty(document, "hidden", { configurable: true, get: () => ${hidden} }); document.dispatchEvent(new Event("visibilitychange")); })()`);
   await say("ask");

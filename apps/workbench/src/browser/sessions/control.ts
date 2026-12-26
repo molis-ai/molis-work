@@ -44,8 +44,8 @@ interface Options {
   readonly signal?: AbortSignal;
 }
 
-/** The approval cards of one session in one space, while its tool asks. `answered`: the person has just done so on one of them. */
-interface Cards { readonly root: HTMLElement; readonly space: string; readonly session: string; readonly lifetime: FrameScope; answered: boolean; draw(): void }
+/** The approval cards of one session in one space, while its tool asks. */
+interface Cards { readonly root: HTMLElement; readonly space: string; readonly session: string; readonly lifetime: FrameScope; draw(): void }
 
 /** The session's bar, what it needs from the person at the end of the conversation, and the bar's input while the session is resumed. */
 export function createSessionControl({ detailEl, reload, handoff, reviews, mount, signal }: Options) {
@@ -120,13 +120,15 @@ export function createSessionControl({ detailEl, reload, handoff, reviews, mount
   function ask(): void {
     const space = view?.asks_in ?? null, el = slot("asks");
     if (cards && (cards.space !== space || cards.session !== view?.session_key)) {
-      const { answered, root, lifetime } = cards;
+      const { root, lifetime } = cards, here = root === document.activeElement;
       cards = null; lifetime.dispose(); root.remove();
-      if (answered) handle?.focus();
+      // All of it answered, the person goes on where they write.
+      if (here) handle?.focus();
     }
     if (!el || !space) return;
     if (cards) { if (cards.root.parentElement !== el) el.replaceChildren(cards.root); cards.draw(); return; }
     const root = document.createElement("div"), list = document.createElement("div"), session = view!.session_key;
+    root.tabIndex = -1;
     root.append(list);
     el.replaceChildren(root);
     const lifetime = mount?.(root);
@@ -134,15 +136,13 @@ export function createSessionControl({ detailEl, reload, handoff, reviews, mount
     const show = reviews({ mountPluginClient: mount!, headers: () => ({}),
       route: path => (space === PERSONAL_SPACE_PROJECT_ID ? "" : `/projects/${encodeURIComponent(space)}`) + path,
       // The card is the shell's own and the run is followed already: a press on it needs no second word, and what comes of it is read with the rest.
-      confirm: async () => true, onDecision: ({ error }) => { if (!error) mine.answered = true; } });
-    const mine: Cards = cards = { root, space, session, lifetime, answered: false, draw() {
+      // As it is given, the keys that gave it leave the card and rest beside the cards: never on the next one, which a second press would answer unread.
+      confirm: async () => { root.focus({ preventScroll: true }); return true; }, onDecision: () => {} });
+    const mine: Cards = cards = { root, space, session, lifetime, draw() {
       const arrives = atEnd() && !list.childElementCount;
       void show(list, [], session, null, { limit: 0 }, { lifetime, signal: lifetime.signal }).then(() => {
-        const card = list.firstElementChild, bar = slot("bar"), next = list.querySelector<HTMLElement>("[data-deck-card]");
-        if (cards !== mine || !card || !bar) return;
-        // One of several was answered: the person goes on with the next.
-        if (mine.answered && next) { mine.answered = false; next.tabIndex = -1; next.focus({ preventScroll: true }); }
-        if (!arrives) return;
+        const card = list.firstElementChild, bar = slot("bar");
+        if (!arrives || cards !== mine || !card || !bar) return;
         toEnd();
         // One that is longer than the room there is begins at its question, under the bar that stays.
         detailEl.scrollTop -= Math.max(0, bar.getBoundingClientRect().bottom + 12 - card.getBoundingClientRect().top);

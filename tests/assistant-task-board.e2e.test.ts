@@ -175,10 +175,16 @@ test("CUI-20: task states fit the project side column or open in place when spac
     const beside = width >= 1280;
     await waitFor(`innerWidth === ${width} && one('[data-assistant-panel]').dataset.layout === '${beside ? "split" : "drawer"}'`);
     assert.deepEqual(await evaluate(`[
-      one('.work-stack').offsetWidth, one('[data-work-state]').offsetWidth,
+      one('.work-stack').offsetWidth, one('[data-work-state]').offsetWidth > 0,
       one('.assistant-side').offsetWidth > 0,
       [...document.querySelectorAll('.mw-task-glance')].filter(node => node.offsetWidth).length
-    ]`), [0, 0, beside, beside ? 0 : 1], `the project and conversation never compete for attention at ${width}`);
+    ]`), [0, true, beside, beside ? 0 : 1], `one circle at every width, and the board once, at ${width}`);
+    // The list it opens says first how this conversation stands, and leads to its board.
+    await click("[data-work-state]");
+    await waitFor("one('[data-work-own] [data-board-open]')?.checkVisibility()");
+    assert.match(await evaluate<string>("one('[data-work-own] [data-board-open]').innerText.replace(/\\s+/g, ' ')"), /^这段对话：.+ 12 \/ \d+$/u);
+    await click("[data-work-state]");
+    await waitFor("one('[data-work-pop]').hidden");
     if (beside) {
       assert.equal(await evaluate(`(() => {
         const side = one('.assistant-side').getBoundingClientRect(), panel = one('[data-assistant-panel]').getBoundingClientRect();

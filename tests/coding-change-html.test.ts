@@ -7,14 +7,14 @@ import { createServer } from "node:http";
 import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, handleProjectPluginHttp, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { gitActions, type WriterIntegrationResult } from "@molis-ai/molis-work-plugin-git";
+import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import type { ActionLocale } from "@molis-ai/molis-work-contracts/platform/actions";
 import { compareRunChangeSet, DIFF_LABELS } from "@molis-ai/molis-work-plugin-diff";
 import { renderDiff, unifiedPatch } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { closeCodingProject, codingLibrary, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
-import { fakeIntegrationResults, fakeWriterActions, pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
+import { fakeWriterActions, pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 import { diffPageText } from "./fixtures/diff-page-text.js";
 
 import { changeView, integrationView } from "./fixtures/coding-change.js";
@@ -35,7 +35,7 @@ function hostReader(body: ChangeBody, query: URLSearchParams, locale: ActionLoca
     patch: chosen && view.phase === "ready" ? unifiedPatch(view.rows, { path: chosen.path, created: chosen.kind === "added", removed: chosen.kind === "deleted" }) : "" };
 }
 
-/** A child's file as the Host drew it: a one-file change set of the reviewed text. */
+/** A worktree's file as the Host drew it: a one-file change set of the reviewed text. */
 function hostIntegration(file: IntegrationBody["files"][number], locale: ActionLocale) {
   const view = compareRunChangeSet({ content: { scope: "run-frozen", run_id: "integration", applied: false, coverage: "text-reviews", origin: { session_id: "s", runtime_session_id: "r", workspace_id: "w", workspace_name: "w" }, files: [{ path: file.path.join("/"),
     kind: file.before_text === null ? "added" : file.after_text === null ? "deleted" : "modified", added_lines: 0, removed_lines: 0,
@@ -69,7 +69,7 @@ test("SCC-04 PG062-09: Coding's change reader and integration preview draw their
     agentHost: { async invoke<I, O>(definition: { capability_id: string }, args: I): Promise<O> {
       const id = definition.capability_id;
       if (id === agent.readSession.capability_id) return { runs: [ref] } as O;
-      if (id === agent.readRun.capability_id) return { ref, phase: "completed" } as O;
+      if (id === agent.readRun.capability_id) return { ref, phase: "completed", frozen: { directories: { execution: { kind: "worktree", worktree_id: "child" } } } } as O;
       if (id === agent.readRunReviews.capability_id) return structuredClone(rows) as O;
       if (id === agent.listRuntimes.capability_id) return [{ runtime_id: "prologue", display_name: "prologue",
         capabilities: { "session.create": "supported", "run.start": "supported", subagents: "partial" } }] as O;
@@ -78,7 +78,9 @@ test("SCC-04 PG062-09: Coding's change reader and integration preview draw their
   // No Coding route hooks: whatever markup the page gets, Coding drew.
   const server = createServer((request, response) => {
     const locale = request.headers["x-page-locale"] === "en" ? "en" : "zh";
-    void runWithLocale(locale, () => handleProjectPluginHttp(request, response, new URL(request.url!, "http://localhost"), withFakeAgentHost(host()))).catch(error => {
+    void runWithLocale(locale, () => handleProjectPluginHttp(request, response, new URL(request.url!, "http://localhost"), withFakeAgentHost(host()))).then(answered => {
+      if (!answered) { response.writeHead(404); response.end("{}"); }
+    }).catch(error => {
       response.writeHead(500); response.end(String(error));
     });
   });
@@ -124,8 +126,8 @@ test("SCC-04 PG062-09: Coding's change reader and integration preview draw their
       const merged = { ...net.change, files: [{ ...net.change.files[1]!, kind: net.change.files[0]!.kind, review: { ...net.change.files[1]!.review!, before_text: "old\n" } }] };
       assert.equal(net.html, hostReader({ ...net, change: merged }, new URLSearchParams("change_index=0"), locale).html, `the net change is drawn as the Host drew it (${locale})`);
       assert.equal(net.patch, "--- a/cart.mjs\n+++ b/cart.mjs\n@@ -1 +1 @@\n-old\n+latest <script>\n");
-      // A child's results: each text file read as a diff against the main workspace, a file without both texts left alone.
-      const integration = await read<IntegrationBody>("/runs/r/subagents/c1/integration", locale);
+      // A round's worktree: each text file read as a diff against the main workspace, a file without both texts left alone.
+      const integration = await read<IntegrationBody>("/worktrees/child/integration", locale);
       assert.equal(integration.files.length, files.length);
       for (const file of integration.files) {
         const html = integrationView(file, locale);
@@ -135,71 +137,6 @@ test("SCC-04 PG062-09: Coding's change reader and integration preview draw their
       }
       assert.match(integrationView(integration.files[0]!, locale)!, /new &lt;b&gt;/);
     }
-  } finally {
-    await closeCodingProject(server, store, root, library, DEMO_PROJECT_ID);
-  }
-});
-
-test("SCC-04 DEL-06: multi-step net change handles delete-then-recreate as modified and refuses create-then-delete contradiction", async () => {
-  const root = mkdtempSync(join(tmpdir(), "coding-change-html-del-")), path = join(root, "board.db");
-  await seedConfiguredModels(root); seedDemoBoard(path);
-  const store = new LocalProjectDatabase(path), library = codingLibrary(root, DEMO_PROJECT_ID);
-  const { sessions } = library;
-  await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: "app", runtime_id: "prologue", at: "2026-11-22T00:00:00Z" });
-  await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "app", "sdk", "2026-11-22T00:00:00Z");
-  const ref = { session_id: "sdk", run_id: "r" };
-  // Each subtask's confirmed integration, as Git's `git.writers.integration.results@1` reports it (batch 109-2: not among the round's reviews).
-  const integrate = (id: string, subagent_id: string, files: Array<{ path: string; before_text: string | null; after_text: string | null }>): WriterIntegrationResult => ({
-    operation_id: `op-${id}`, review_id: id, source: { ...ref, subagent_id }, outcome: "succeeded", files, requested_at: "2026-11-22T00:00:00Z", decided_by: "web-user", decided_at: null });
-  const integrations = [
-    // 0: deleted then 1: recreated -> net is modified (never marked deleted or +++ /dev/null).
-    integrate("del-1", "w1", [{ path: "reborn.ts", before_text: "old\n", after_text: null }]),
-    integrate("add-1", "w2", [{ path: "reborn.ts", before_text: null, after_text: "new\n" }]),
-    // 2: created then 3: deleted -> net refused so created+removed never both show.
-    integrate("add-2", "w3", [{ path: "ephemeral.ts", before_text: null, after_text: "temp\n" }]),
-    integrate("del-2", "w4", [{ path: "ephemeral.ts", before_text: "temp\n", after_text: null }]),
-    // 4: modified then 5: deleted -> net is deleted from original before_text.
-    integrate("mod-3", "w5", [{ path: "gone.ts", before_text: "v0\n", after_text: "v1\n" }]),
-    integrate("del-3", "w6", [{ path: "gone.ts", before_text: "v1\n", after_text: null }]),
-  ];
-  const actions = fakeIntegrationResults(pluginActions(store, DEMO_PROJECT_ID), () => integrations);
-  const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions, actorId: "web-user", escapeHtml: String, translate: (value: string) => value,
-    agentHost: { async invoke<O>(definition: { capability_id: string }): Promise<O> {
-      const id = definition.capability_id;
-      if (id === agent.readSession.capability_id) return { runs: [ref] } as O;
-      if (id === agent.readRun.capability_id) return { ref, phase: "completed" } as O;
-      if (id === agent.readRunReviews.capability_id) return [] as O;
-      throw new Error(`Unexpected capability ${id}`);
-    } } });
-  const server = createServer((request, response) => {
-    void runWithLocale("zh", () => handleProjectPluginHttp(request, response, new URL(request.url!, "http://localhost"), withFakeAgentHost(host()))).catch(error => {
-      response.writeHead(500); response.end(String(error));
-    });
-  });
-  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address(); assert.ok(address && typeof address !== "string");
-  const read = async (index: number): Promise<ChangeBody> => {
-    const response = await fetch(`http://127.0.0.1:${address.port}/api/plugins/${CODING}/sessions/app/runs/r/changeset`);
-    const body = await response.json() as Parameters<typeof changeView>[0];
-    assert.equal(response.status, 200, JSON.stringify(body));
-    return changeView(body, index, true);
-  };
-  try {
-    const reborn = await read(0);
-    assert.equal(reborn.view_mode, "net");
-    assert.doesNotMatch(reborn.html, /这个文件被删除了|这个文件是新建的/);
-    assert.equal(reborn.patch, "--- a/reborn.ts\n+++ b/reborn.ts\n@@ -1 +1 @@\n-old\n+new\n");
-
-    const ephemeral = await read(3);
-    assert.equal(ephemeral.view_mode, "write");
-    assert.match(ephemeral.html, /这个文件被删除了/);
-    assert.doesNotMatch(ephemeral.html, /这个文件是新建的/);
-
-    const gone = await read(5);
-    assert.equal(gone.view_mode, "net");
-    assert.match(gone.html, /这个文件被删除了/);
-    assert.doesNotMatch(gone.html, /这个文件是新建的/);
-    assert.equal(gone.patch, "--- a/gone.ts\n+++ /dev/null\n@@ -1 +0,0 @@\n-v0\n");
   } finally {
     await closeCodingProject(server, store, root, library, DEMO_PROJECT_ID);
   }

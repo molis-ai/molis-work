@@ -949,7 +949,7 @@ test("explicit effects are the unique decision input and stay inside declared sc
     reportSupport(data.app, goalId, "rep-fx", "fx-req");
     const saved = data.app.goalEvents.recordTrustedDecision({
       project_id: BOARD, goal_id: goalId, idempotency_key: "fx-allow",
-      authority: hostEventDecisionAuthority("management", BOARD, "review-user", "fx-allow"),
+      authority: hostEventDecisionAuthority("web", BOARD, "review-user", "fx-allow"),
       conclusion: "可以完成",
       effects: [{ kind: "authorize_action", action: "complete" }],
       scope: { action: "complete", requirement_ids: ["fx-req"] },
@@ -962,7 +962,7 @@ test("explicit effects are the unique decision input and stay inside declared sc
     const eventsBefore = data.app.goalEvents.listEvents(BOARD, goalId, { limit: 100 }).events.length;
     const accepting = attempt(() => data.app.goalEvents.recordTrustedDecision({
       project_id: BOARD, goal_id: goalId, idempotency_key: "fx-accept",
-      authority: hostEventDecisionAuthority("management", BOARD, "review-user", "fx-accept"),
+      authority: hostEventDecisionAuthority("web", BOARD, "review-user", "fx-accept"),
       conclusion: "这项结果通过验收",
       effects: [{ kind: "accept_requirements" as "accept_concerns" }],
       scope: { requirement_ids: ["fx-req"] },
@@ -979,7 +979,7 @@ test("explicit effects are the unique decision input and stay inside declared sc
     const before = data.app.goalEvents.listEvents(BOARD, mismatched.goal.goal_id, { limit: 100 }).events.length;
     const scoped = attempt(() => data.app.goalEvents.recordTrustedDecision({
       project_id: BOARD, goal_id: mismatched.goal.goal_id, idempotency_key: "fx-mismatch",
-      authority: hostEventDecisionAuthority("management", BOARD, "review-user", "fx-mismatch"),
+      authority: hostEventDecisionAuthority("web", BOARD, "review-user", "fx-mismatch"),
       conclusion: "仅决定发布动作",
       effects: [{ kind: "authorize_action", action: "complete" }],
       scope: { action: "release" },
@@ -1004,14 +1004,14 @@ test("later comparable decision is current; old cite cannot undo a later rejecti
     personAccepts(data.app, goalId, "accept-later", ["later-req"]);
     data.app.goalEvents.recordTrustedDecision({
       project_id: BOARD, goal_id: goalId, idempotency_key: "later-deny",
-      authority: hostEventDecisionAuthority("management", BOARD, "review-user", "later-deny"),
+      authority: hostEventDecisionAuthority("web", BOARD, "review-user", "later-deny"),
       conclusion: "暂不允许完成",
       effects: [{ kind: "deny_action", action: "complete" }],
       scope: { action: "complete" },
     });
     data.app.goalEvents.recordTrustedDecision({
       project_id: BOARD, goal_id: goalId, idempotency_key: "later-allow",
-      authority: hostEventDecisionAuthority("management", BOARD, "review-user", "later-allow"),
+      authority: hostEventDecisionAuthority("web", BOARD, "review-user", "later-allow"),
       conclusion: "现在允许完成",
       effects: [{ kind: "authorize_action", action: "complete" }],
       scope: { action: "complete" },
@@ -1025,14 +1025,14 @@ test("later comparable decision is current; old cite cannot undo a later rejecti
 
     const accepted = data.app.goalEvents.recordTrustedDecision({
       project_id: BOARD, goal_id: goalId, idempotency_key: "later-old-accept",
-      authority: hostEventDecisionAuthority("management", BOARD, "review-user", "later-old-accept"),
+      authority: hostEventDecisionAuthority("web", BOARD, "review-user", "later-old-accept"),
       conclusion: "较早允许发布",
       effects: [{ kind: "authorize_action", action: "release" }],
       scope: { action: "release" },
     });
     data.app.goalEvents.recordTrustedDecision({
       project_id: BOARD, goal_id: goalId, idempotency_key: "later-new-reject",
-      authority: hostEventDecisionAuthority("management", BOARD, "review-user", "later-new-reject"),
+      authority: hostEventDecisionAuthority("web", BOARD, "review-user", "later-new-reject"),
       conclusion: "当前不允许发布",
       effects: [{ kind: "deny_action", action: "release" }],
       scope: { action: "release" },
@@ -1597,7 +1597,7 @@ test("project human-approval policy blocks completion until a current user autho
     assert.equal(blocked.unmet_reasons.some((reason) => reason.code === "goals.event_closure.human_decision_required"), false);
     data.app.goalEvents.recordTrustedDecision({
       project_id: BOARD, goal_id: goalId, idempotency_key: "allow-approval-policy",
-      authority: hostEventDecisionAuthority("management", BOARD, "review-user", "allow-approval-policy"),
+      authority: hostEventDecisionAuthority("web", BOARD, "review-user", "allow-approval-policy"),
       conclusion: "我确认可以完成",
       effects: [{ kind: "authorize_action", action: "complete" }],
       scope: { action: "complete" },
@@ -2228,7 +2228,7 @@ test("D0193 decision JOIN and owner state remain isolated by project and Goal", 
     for (const [index, goalId] of ids.entries()) {
       configure(data.app, goalId, "D0193:cfg:" + index, { new_requirements: [{ requirement_id: "D0193:req:" + index, statement: "Review", human_decision_required: true }] });
       data.app.goalEvents.recordTrustedDecision({ project_id: BOARD, goal_id: goalId, idempotency_key: "D0193:decision:" + index,
-        authority: hostEventDecisionAuthority("management", BOARD, "review-user", "D0193:decision:" + index), conclusion: "Decision " + index,
+        authority: hostEventDecisionAuthority("web", BOARD, "review-user", "D0193:decision:" + index), conclusion: "Decision " + index,
         effects: [{ kind: "authorize_action", action: "complete" }], scope: { action: "complete", requirement_ids: ["D0193:req:" + index] } });
     }
     for (const [index, goalId] of ids.entries()) {
@@ -2308,7 +2308,7 @@ test("BP goals manual completion: the person's own completion takes effect with 
     const deniedGoal = make("denied");
     data.app.goalEvents.recordTrustedDecision({
       project_id: BOARD, goal_id: deniedGoal, idempotency_key: "denied-decision",
-      authority: hostEventDecisionAuthority("management", BOARD, "user-1", "denied-decision"),
+      authority: hostEventDecisionAuthority("web", BOARD, "user-1", "denied-decision"),
       conclusion: "先不完成", effects: [{ kind: "deny_action", action: "complete" }], scope: { action: "complete" },
     });
     const denied = data.app.goalEvents.submitClosure({

@@ -14,22 +14,19 @@ export const imagesErrors = defineErrorCodes("images", {
   busy: "rate_limited",
   cancelled: "conflict",
   closed: "unavailable",
-  connection_pending: "conflict",
   connection_changed: "conflict",
-  /** Only the person, on the settings page, changes a saved service's address (user decision 108); anyone else saving one keeps it. */
-  address_person_only: "forbidden",
   /** The Host's edge answers an unexpected failure with this and a plain sentence, never the failure's own text. */
   internal: "internal",
   invalid: "invalid",
   invalid_image: "upstream",
-  invalid_url: "invalid",
-  key_required: "conflict",
+  /** The picked image model cannot be used now, or there is none: its service is set up in the model settings. */
+  model_unavailable: "conflict",
   no_image: "upstream",
   not_found: "not_found",
   request_conflict: "conflict",
   running: "conflict",
   sync_busy: "unavailable",
-}, { key_required: "reconnect" });
+}, { model_unavailable: "open_model_settings" });
 
 /** Whether a failure is Images' own (read by its code, not its class: another copy of the contracts makes another class). */
 export function isImagesFailure(error: unknown): error is ActionError {
@@ -39,27 +36,11 @@ export function isImagesFailure(error: unknown): error is ActionError {
 
 interface ProviderImage { bytes: Buffer; mime: GeneratedImage["mime_type"] }
 
-export function normalizeImageBaseUrl(value: string): string {
-  const url = safeUrl(value);
-  if (url.search || url.hash) throw imagesErrors.invalid("Image base URL contains a query or fragment", { key: "images.error.service-address-extra" });
-  return url.href.replace(/\/+$/u, "");
-}
-
-function safeUrl(value: string): URL {
-  let url: URL;
-  try { url = new URL(value); } catch { throw imagesErrors.invalid_url("Invalid image service URL", { key: "images.failure.invalid_url" }); }
-  if (url.username || url.password || url.protocol !== "https:") {
-    throw imagesErrors.invalid_url("Image service URL requires HTTPS without credentials", { key: "images.failure.invalid_url" });
-  }
-  return url;
-}
-
 /** Only the Host may provide model execution. This plugin validates returned assets. */
 export type ImageGeneration = (input: ImageProviderRequest, signal: AbortSignal) => Promise<readonly { bytes: Uint8Array; mime?: string }[]>;
 
 export async function generateProviderImages(input: ImageProviderRequest, signal: AbortSignal, generate: ImageGeneration): Promise<ProviderImage[]> {
   signal.throwIfAborted();
-  normalizeImageBaseUrl(input.base_url);
   const outputs = await abortable(generate(input, signal), signal);
   signal.throwIfAborted();
   if (!outputs.length) throw imagesErrors.no_image("Image provider returned no images", { key: "images.failure.no_image" });

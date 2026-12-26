@@ -245,7 +245,8 @@ function prepareSubjectStateResult(execution: ActionExecutionContext, definition
 interface Authority {
   readonly actor_id: string;
   readonly project_id: string;
-  readonly entry: ActionUserAction;
+  /** The person's act on a workbench page: no other entry decides. */
+  readonly entry: ActionUserAction & { readonly source: "web" };
   readonly action: ExactActionReference;
   readonly input: unknown;
   attachExecution?(execution: ActionExecutionContext): void;
@@ -278,7 +279,7 @@ function freezeInput(value: unknown): unknown {
 export async function withTrustedDecision<T>(authority: Authority, dispatch: (submitted: () => boolean) => Promise<T>): Promise<T> {
   if (pending.getStore()) throw refused();
   const { entry, actor_id, project_id } = authority;
-  if (!actor_id || !project_id || (entry.source !== "web" && entry.source !== "management")) throw refused();
+  if (!actor_id || !project_id || entry.source !== "web") throw refused();
   requireSynchronous(authority.assertCurrent(), "Decision authority check must be synchronous");
   const claim = { authority: { ...authority, action: { ...authority.action }, input: structuredClone(authority.input) },
     entryHandler: runningHandlerContext(), used: false, submitted: false };

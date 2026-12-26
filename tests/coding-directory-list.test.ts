@@ -12,7 +12,7 @@ import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform
 import { codingManifest, createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
 import { codingLibrary, noEffect } from "./fixtures/coding-sessions.js";
 
-test("Coding lists unarchived sessions by activity and marks only running rounds and human waits", async t => {
+test("Coding lists the conversations somebody began, by activity, and marks only running rounds and human waits", async t => {
   t.after(installTextForTest({ locale: "en", packs: [shippedPagePack("workbench", "en"), shippedPagePack("coding", "en")] }));
   const home = mkdtempSync(join(tmpdir(), "coding-directory-")), project_id = "isolated-test-project";
   const { sessions, database, close } = codingLibrary(home, project_id);
@@ -21,7 +21,7 @@ test("Coding lists unarchived sessions by activity and marks only running rounds
     ["patch", "running", 4], ["approval", "waiting-approval", 5], ["queued", "queued", 2]] as const) {
     const at = "2026-12-0" + day + "T10:00:00Z";
     await sessions.create(noEffect, { project_id, session_id, runtime_id: "prologue", at, title: session_id === "draft" ? "" : session_id,
-      untitled: session_id === "draft", delegated: session_id === "patch" });
+      untitled: session_id === "draft" });
     await sessions.setState(noEffect, project_id, session_id, state, at);
     if (session_id === "archive") await sessions.archive(noEffect, project_id, session_id, at);
   }
@@ -38,8 +38,8 @@ test("Coding lists unarchived sessions by activity and marks only running rounds
   });
   const list = (limit: number) => boundActions.invoke(source as ActionDefinition<{ limit: number }, unknown>, { limit });
   assert.deepEqual(await list(10), { sections: [{ rows: [
-    { id: "approval", title: "approval", state: "waiting" }, { id: "patch", title: "Delegated: patch", state: "running" },
-    { id: "question", title: "question", state: "waiting" }, { id: "queued", title: "queued" }, { id: "draft", title: "New coding session" },
+    { id: "approval", title: "approval", state: "waiting" }, { id: "patch", title: "patch", state: "running" },
+    { id: "question", title: "question", state: "waiting" }, { id: "queued", title: "queued" },
   ] }], more: 0 });
   await assert.rejects(actions.invoke({ project_id, actor_id: "someone-else", principal: { kind: "human", entry: "workbench" },
     audience: "user", permissions: ["artifact:read"] }, { capability_id: "coding.directory.list" }, { limit: 10 }), { code: "actions.owner_mismatch" });

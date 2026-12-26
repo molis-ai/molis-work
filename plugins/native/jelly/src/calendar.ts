@@ -1,6 +1,6 @@
 import { defineErrorCodes, type ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pageSize as validatePageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { addLocalDays, finishCursorPage, isIsoTimestamp, isTimeZone, moveRecurrence, parseJsonTupleCursor, recurrenceDates, recurrenceIncludes, recurrenceProblem, sameRecurrenceDays, type RecurrenceRule } from "@molis-ai/molis-work-plugin-sdk";
+import { addLocalDays, finishCursorPage, isIsoTimestamp, isTimeZone, moveRecurrence, recurrenceDates, recurrenceIncludes, recurrenceProblem, sameRecurrenceDays, type RecurrenceRule } from "@molis-ai/molis-work-plugin-sdk";
 import type { JellySeriesPatch } from "./actions.js";
 import type { JellyItem, JellyOccurrence, JellyOccurrencePatch, JellySchedule, JellySeries } from "./contract.js";
 
@@ -43,14 +43,6 @@ export function pageSize(request: PageRequest): number {
 /** The caller reads one extra row to distinguish a full final page from a page with a successor. */
 export function pageOf<T>(rows: T[], size: number, cursorOf: (row: T) => string): Page<T> {
   return finishCursorPage(rows, size, cursorOf);
-}
-
-export function cursorFields(cursor: string): unknown[] {
-  return parseJsonTupleCursor(
-    cursor,
-    raw => (Array.isArray(raw) ? raw : null),
-    () => { throw jellyErrors.invalid("jelly.error.cursor-invalid", { key: "jelly.error.cursor-invalid" }); },
-  ) ?? [];
 }
 
 /** The one category that is always there and cannot be renamed or deleted; entries of a deleted category move to it. */

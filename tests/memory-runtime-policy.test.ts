@@ -15,6 +15,7 @@ import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { openAccess, STORE } from "./fixtures/memory-service-home.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { savePrefs } from "./fixtures/memory-prefs.js";
 
 const person: AgentMemoryCaller & { consumer: "ui"; current_scene: string } = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "a", consumer: "ui", person: true, current_scene: "common", purpose: "management" };
 const task: AgentMemoryCaller & { consumer: "agent"; current_scene: string } = { ...person, consumer: "agent", person: false, purpose: "task", spaces: ["*", "a"] };
@@ -29,7 +30,7 @@ async function fixture(t: TestContext, onAuthorize?: (caller: AgentMemoryCaller,
   const home = mkdtempSync(join(tmpdir(), "molis-memory-runtime-policy-"));
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
   const ledger = openMemoryLedger({ homeDirectory: home, storageOwner });
-  for (const key of ["personal", "project-default"]) ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, key, defaultPrefs("reviewed"));
+  for (const key of ["personal", "project-default"]) ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, key, { ...defaultPrefs(), auto: false });
   const projects = new Set(["personal", "a", "b"]);
   let alive = true, registered = true, projectCheck: ((id: string) => Promise<boolean>) | undefined;
   let service!: MemoryService;
@@ -104,13 +105,13 @@ test("WARM-APP-01 frozen input retains current preference revocation after the a
     }
     return true;
   });
-  change = () => { f.service.savePrefs({ ...person, consumer: "ui" }, "project", "off"); };
+  change = () => { savePrefs(f.service, { ...person, consumer: "ui" }, "project", "off"); };
   await f.save("read-revoked");
   assert.equal((await f.bound(task).list(STORE.scope, STORE.owner)).length, 1);
   revoke = true;
   await assert.rejects(f.bound(task).list(STORE.scope, STORE.owner), { code: "MEMORY_SCOPE_DENIED" }, "revoked while the App answered: the whole read is refused");
   assert.equal((await f.bound().list(STORE.scope, STORE.owner)).length, 1, "personal management remains independently authorized");
-  revoke = false; f.service.savePrefs({ ...person, consumer: "ui" }, "project", "reviewed");
+  revoke = false; savePrefs(f.service, { ...person, consumer: "ui" }, "project", "reviewed");
   assert.equal((await f.bound(task).list(STORE.scope, STORE.owner)).length, 1);
 });
 
@@ -119,7 +120,7 @@ test("off keeps personal management and deletion but refuses new saves, candidat
   const entry = await memory.write({ ...STORE, text: "Use plain language", origin: "person", operation_id: "personal", meta: everywhere });
   const candidate = await f.service.propose({ ...caller, consumer: "ui", operation_id: "proposal" }, { text: "Use concise answers", kind: "preference", basis: "explicit", why: "Person proposed", from: "work" });
   const disabled = await memory.disable({ ...STORE, memory_id: entry.memory_id, expected_version: entry.version, operation_id: "disable", reason: "person" });
-  f.service.savePrefs({ ...caller, consumer: "ui" }, "personal", "off");
+  savePrefs(f.service, { ...caller, consumer: "ui" }, "personal", "off");
   assert.equal((await memory.list(STORE.scope, STORE.owner)).length, 1);
   await assert.rejects(memory.write({ ...STORE, text: "New text", origin: "person", operation_id: "off-save", meta: everywhere }), { code: "MEMORY_SCOPE_DENIED" });
   await assert.rejects(f.service.change({ ...caller, consumer: "ui" }, { action: "enable", memory_id: entry.memory_id, expected_version: disabled.version }), { code: "memory.off" });
@@ -134,7 +135,7 @@ test("off keeps personal management and deletion but refuses new saves, candidat
 test("MEM-20 with form off the assistant still turns a memory off; turning it on again, editing and a reader switched off stay refused", async t => {
   // The form switch governs adding and changing, not forgetting (user 2026-11-12): only a save that takes its target off passes it.
   const f = await fixture(t), assistant: AgentMemoryCaller = { ...person, consumer: "assistant", person: false, purpose: "management", screened: true };
-  const memory = f.bound(assistant), prefs = (input: Parameters<MemoryService["savePrefs"]>[2]) => f.service.savePrefs({ ...person, consumer: "ui" }, "project", input);
+  const memory = f.bound(assistant), prefs = (input: Parameters<typeof savePrefs>[3]) => savePrefs(f.service, { ...person, consumer: "ui" }, "project", input);
   const at = (entry: { memory_id: string; version: number }) => ({ ...STORE, memory_id: entry.memory_id, expected_version: entry.version });
   const [first, third] = [await f.save("form-off-disable"), await f.save("form-off-edit")];
   prefs({ form: false });
@@ -161,7 +162,7 @@ test("MEM-20 with form off a retried disable passes again, before and after reop
   const assistant: AgentMemoryCaller = { ...person, consumer: "assistant", person: false, purpose: "management", screened: true };
   const at = (entry: { memory_id: string; version: number }) => ({ ...STORE, memory_id: entry.memory_id, expected_version: entry.version });
   const toDisable = await f.save("retry-disable");
-  f.service.savePrefs({ ...person, consumer: "ui" }, "project", { form: false });
+  savePrefs(f.service, { ...person, consumer: "ui" }, "project", { form: false });
   const calls = [
     { name: "disable", run: () => f.bound(assistant).disable({ ...at(toDisable), operation_id: "retry-off-disable", reason: "assistant" }) },
   ];
@@ -188,7 +189,7 @@ test("revoking current preferences during project admission prevents the formal 
   const waiting = new Promise<void>(done => { entered = done; }), gate = new Promise<void>(done => { release = done; });
   f.projectCheck(async () => { entered(); await gate; return true; });
   const pending = f.save("revoked"); await waiting;
-  f.service.savePrefs({ ...person, consumer: "ui" }, "project", "off"); release();
+  savePrefs(f.service, { ...person, consumer: "ui" }, "project", "off"); release();
   await assert.rejects(pending, { code: "MEMORY_SCOPE_DENIED" }); await f.reopen(); assert.deepEqual(await f.bound().list(STORE.scope, STORE.owner), []);
 });
 
@@ -247,13 +248,13 @@ test("only the real deletion hook clears a missing project, keeping other projec
   f.projects.delete("a");
   await assert.rejects(projectDeletedHooksFor(f.home).clear("memory", "a"), { code: "memory.forbidden" });
   await assert.rejects(projectDeletedHooksFor(f.home).clear("memory", "a", { ...receipt, project_id: "b" }), { code: "memory.forbidden" });
-  f.service.savePrefs({ ...person, consumer: "ui" }, "project", "off");
+  savePrefs(f.service, { ...person, consumer: "ui" }, "project", "off");
   const clearing = projectDeletedHooksFor(f.home).clear("memory", "a", receipt); await pending;
   assert.equal(deletion.deletingProject(), undefined, "the in-flight clear grants nothing to another invocation");
   await assert.rejects(f.bound(task).remove({ ...STORE, memory_id: original.memory_id, expected_version: original.version, operation_id: "task-delete" }), { code: "MEMORY_SCOPE_DENIED" });
   release(); assert.equal(await clearing, true);
   assert.equal(deletion.deletingProject(), undefined);
-  f.projects.add("a"); f.service.savePrefs({ ...person, consumer: "ui" }, "project", "reviewed");
+  f.projects.add("a"); savePrefs(f.service, { ...person, consumer: "ui" }, "project", "reviewed");
   assert.deepEqual((await list(f.bound())).map(item => item.memory_id), [other.memory_id]);
   const later = await f.save("after-original-preview");
   f.projects.delete("a"); await projectDeletedHooksFor(f.home).clear("memory", "a", receipt);
@@ -320,7 +321,7 @@ test("source use alone grants neither candidate context nor unrelated reads when
   const f = await fixture(t); await f.save("formal-retained");
   const candidate = await f.bound().candidates.propose({ ...STORE, text: "Keep reports concise", origin: "person",
     meta, expected_version: 0, operation_id: "candidate-management" });
-  f.service.savePrefs({ ...person, consumer: "ui" }, "project", { task_recall: false });
+  savePrefs(f.service, { ...person, consumer: "ui" }, "project", { task_recall: false });
   const learner: AgentMemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "a", consumer: "assistant",
     current_scene: "common", purpose: "management", source_use: "learning" };
   await assert.rejects(f.bound(learner).candidates.list(STORE.scope, STORE.owner), { code: "MEMORY_SCOPE_DENIED" }, "read∩form tightening: source use is not a general candidate body grant");
@@ -331,10 +332,10 @@ test("source use alone grants neither candidate context nor unrelated reads when
     await assert.rejects(f.bound(other).candidates.list(STORE.scope, STORE.owner), { code: "MEMORY_SCOPE_DENIED" });
   }
   for (const override of [{ form: false }, { learn_from_work: false }, { enabled: false }]) {
-    f.service.savePrefs({ ...person, consumer: "ui" }, "project", { ...defaultPrefs("reviewed"), task_recall: false, ...override });
+    savePrefs(f.service, { ...person, consumer: "ui" }, "project", { ...defaultPrefs(), auto: false, task_recall: false, ...override });
     await assert.rejects(f.bound(learner).candidates.list(STORE.scope, STORE.owner), { code: "MEMORY_SCOPE_DENIED" });
   }
-  f.service.savePrefs({ ...person, consumer: "ui" }, "project", "reviewed"); await f.reopen();
+  savePrefs(f.service, { ...person, consumer: "ui" }, "project", "reviewed"); await f.reopen();
   assert.equal((await f.bound().candidates.list(STORE.scope, STORE.owner))[0]?.version, candidate.version);
   assert.equal((await f.bound().list(STORE.scope, STORE.owner)).length, 1, "permission probes never modify persistent values");
 });
@@ -361,7 +362,7 @@ test("candidate receipt reads bind the exact suggestion and version without gran
   await assert.rejects(f.bound({ ...caller, candidate_access: { ...receipt, version: first.version + 1 } }).candidates.get(lookup), { code: "MEMORY_SCOPE_DENIED" });
   await assert.rejects(bound.candidates.get({ ...lookup, owner: "memory:someone-else" }), { code: "MEMORY_SCOPE_DENIED" });
   await assert.rejects(bound.candidates.get({ ...lookup, candidate_id: "unknown-candidate" }), { code: "MEMORY_SCOPE_DENIED" }, "a scoped read authorizes the named identity before lookup");
-  f.service.savePrefs({ ...person, consumer: "ui" }, "project", { form: false });
+  savePrefs(f.service, { ...person, consumer: "ui" }, "project", { form: false });
   await assert.rejects(bound.candidates.get(lookup), { code: "MEMORY_SCOPE_DENIED" });
   assert.equal((await f.bound().candidates.list(STORE.scope, STORE.owner)).length, 2, "the person still manages both unchanged candidates");
 });

@@ -1,8 +1,8 @@
 import { feedSyncProjection, liveFeedProjections } from "./sync-projection.js";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { overviewRows, resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
+import { resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { createFeedInformationPlanHandler } from "./information-plan.js";
-import { createFeedRunsHandlers, writeFeedRunRows, createFeedPresentationHandlers, feedPublicationHandlers } from "./platform-actions.js";
+import { createFeedPresentationHandlers, feedPublicationHandlers } from "./platform-actions.js";
 import { promptBodies } from "./native-markdown.js";
 import { releaseHeldHistory, releaseHistoryPages } from "./source-history.js";
 import { ActionError, bindActionHandler, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionHandlerBinding, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -48,6 +48,7 @@ const WAKE_SENSITIVE = new Set([
   feedSourceActions.update.capability_id,
   feedSourceActions.schedule.capability_id,
   feedSourceActions.enabled.capability_id,
+  feedSourceActions.stop.capability_id,
   feedSourceActions.disconnect.capability_id,
 ]);
 
@@ -99,8 +100,6 @@ export function createFeedPlugin(): PluginDefinition {
       homeJudgment: feedHomeJudgmentTrigger({ projectId, directory: () => directory }), inboxJudgment: feedInboxJudgmentTrigger({ projectId, directory: () => directory }),
       commitJudged: (body, caller) => writer.commit(executing(caller), body) });
     assembled = feed;
-    // Rebuild Feed's own `overview_rows` inside the same WAL commit that changes its scheduled pulls.
-    ports.summarizeWith(transaction => writeFeedRunRows(overviewRows(transaction), feed, projectId, Date.now()));
     const writer = createFeedWriter(database, ports, services.ui, { feed: application, versions: fixedVersions });
     const syncDue = () => syncFeedDue(services?.due, feed, projectId);
     const commitSource = <T>(caller: ActionExecutionContext, operation: () => T) => writer.commit(caller, operation, syncDue);
@@ -192,7 +191,7 @@ export function createFeedPlugin(): PluginDefinition {
       ...createFeedPresentationHandlers(projectId, presentationRecords, new SourcesModule(ports.sql).query),
       feedArtifactPreviewHandler(versionUuid => fixedVersions.readJson(versionUuid, FEED_CAPTURE_ARTIFACT_TYPE_ID)),
       ...createFeedContentHandlers(feed, projectId, hydrate, readSubject, sourceCategories),
-      ...createFeedRunsHandlers(projectId, { feed: () => feed }), ...createFeedQueryHandlers(feed, projectId, { hydrate, attachments: item => attachments.views(item), authStatus: connector ? () => runtimeConnectorStatus(connector) : later("connection status"), linkedContext, pulling: sourceId => lease.held(projectId, sourceId),
+      ...createFeedQueryHandlers(feed, projectId, { hydrate, attachments: item => attachments.views(item), authStatus: connector ? () => runtimeConnectorStatus(connector) : later("connection status"), linkedContext, pulling: sourceId => lease.held(projectId, sourceId),
         stage: { sourceCatalog: connector ? () => feedSourceCatalog(connector) : noVocabulary, recommendations: judging.selection.recommendations,
           sourcePresentations: async (sources, catalog) => Object.fromEntries(await Promise.all(sources.flatMap(source => {
             const id = feedSourcePresentationId(source, catalog);

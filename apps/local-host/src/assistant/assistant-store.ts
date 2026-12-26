@@ -10,14 +10,15 @@ import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { DispatchSlots } from "@molis-ai/molis-work-service-agent-host";
 import { AssistantSettingRecords } from "./assistant-setting-records.js";
 import { AssistantActionPolicies, AssistantPermissionTransitions, AssistantRequests, AssistantObservedStates } from "./assistant-requests.js";
-import type { ActionCallContext, ActionResultPresentation, ActionView, DeclaredChangeView, EffectClass, ExactActionReference, WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionResultPresentation, type ActionView, type DeclaredChangeView, type EffectClass, type ExactActionReference, type WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantThreadRound } from "./assistant-threads.js";
 import { randomUUID } from "node:crypto";
 import { AssistantFollowUpRecords } from "./assistant-followups.js";
-import { applySqliteBaseline, openHomeBlockDatabase, registerHomeTables } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, openHomeBlockDatabase, registerHomeTables, type PartitionLibrary } from "@molis-ai/molis-work-storage";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-ledger";
 import { AssistantRelations } from "./assistant-relations.js";
+import { AssistantSearchRecords } from "./assistant-search.js";
 import { AssistantUsageLedger } from "./assistant-usage-ledger.js";
 import type { AssistantCardChoice, AssistantRoundResult, AssistantCharacter, AssistantContextSnapshot, AssistantHandoffFact, AssistantHandoffPreview, AssistantUnsettledChange, AssistantExecutor, AssistantMaterial, AssistantSurfaceRef, AssistantWork, AssistantUndoable } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MemoryConversationState } from "@molis-ai/molis-work-service-memory";
@@ -387,6 +388,8 @@ export class AssistantStore extends AssistantStoreEntries {
   readonly usage: AssistantUsageLedger;
   /** The person's timed rounds on their works (the follow-ups collaborator's table). */
   readonly followUps: AssistantFollowUpRecords;
+  /** The person's conversations as the system search lists them. */
+  readonly searched: AssistantSearchRecords;
   /** The state the Host last saw each work in. */
   readonly observed: AssistantObservedStates;
   /** What the person is told of these works: their notifications, over this same connection. */
@@ -399,6 +402,7 @@ export class AssistantStore extends AssistantStoreEntries {
     this.requests = new AssistantRequests(db, now);
     this.usage = new AssistantUsageLedger(db);
     this.followUps = new AssistantFollowUpRecords(db, workId => this.emitChange(workId));
+    this.searched = new AssistantSearchRecords(db);
     this.observed = new AssistantObservedStates(db, now);
     this.notices = new PersonNotices(db, now);
   }
@@ -689,6 +693,36 @@ export function assistantWorkForSession(db: DatabaseSync, actorId: string, sessi
 export function assistantWorkCarriedIn(db: DatabaseSync, actorId: string, conversationId: string): StoredWork | undefined {
   const row = db.prepare("SELECT work_id FROM assistant_works WHERE actor_id=? AND json_extract(body,'$.executor.runtime_session_id')=? LIMIT 1").get(actorId, conversationId);
   return row && new AssistantStore(db).get(actorId, String(row.work_id));
+}
+
+export interface RecoveredAssistantDraft {
+  owner: "assistant";
+  projectId: string | null;
+  key: string;
+  revision: number;
+  text: string;
+}
+
+/** The device's composer starts empty. Sending clears its matching draft; questions retain the unanswered fields. */
+export function recoverAssistantDrafts(
+  db: PartitionLibrary["reader"],
+  readHeld: (raw: unknown) => string[],
+): RecoveredAssistantDraft[] {
+  if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='assistant_works'").get()) return [];
+  const rows = db.prepare(`SELECT work_id, json_extract(body,'$.project_ref.project_id') AS project_id,
+    json_extract(body,'$.draft') AS draft, json_extract(body,'$.draft_revision') AS revision,
+    json_extract(body,'$.held_drafts') AS held, json_extract(body,'$.question_drafts') AS questions FROM assistant_works WHERE actor_id=?`).all(LOCAL_PERSON_ACTOR_ID);
+  return rows.flatMap(row => {
+    if (typeof row.draft !== "string" || typeof row.revision !== "number") throw new Error("TEAM_DRAFT_UNREADABLE");
+    const source = { owner: "assistant" as const, projectId: row.project_id === null ? null : String(row.project_id), key: String(row.work_id), revision: row.revision };
+    const drafts: RecoveredAssistantDraft[] = row.draft ? [{ ...source, text: row.draft }] : [];
+    if (row.held !== null) drafts.push(...readHeld(row.held).map((text, index) => ({ ...source, key: source.key + ":held:" + index, text })));
+    const questions = row.questions === null ? {} : JSON.parse(String(row.questions)) as Record<string, unknown>;
+    for (const [id, values] of Object.entries(questions)) {
+      drafts.push({ ...source, key: source.key + ":question:" + id, text: JSON.stringify(values, null, 2) });
+    }
+    return drafts;
+  });
 }
 
 /**

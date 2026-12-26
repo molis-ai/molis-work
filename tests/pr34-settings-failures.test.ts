@@ -868,8 +868,6 @@ test("settings assistant preferences preserves user draft on save failure and co
     '<span data-lookback-source></span><p data-lookback-error hidden></p>',
     '<form data-assistant-model-idle><input name="minutes" value="10" /><span data-model-idle-source></span><p data-model-idle-error hidden></p><button type="submit">Save</button><button type="button" data-inherit>Reset</button></form>',
     '<form data-assistant-budgets><input name="max_rounds" value="10" /><input name="max_tokens" value="1000" /><input name="max_cost_usd" value="1" /><input name="max_runtime_seconds" value="60" /><span data-budgets-source></span><p data-budgets-error hidden></p><button type="submit">Save</button><button type="button" data-inherit>Reset</button></form>',
-    '<form data-assistant-report><input type="checkbox" name="enabled" /><select name="frequency"><option value="daily">daily</option><option value="weekly">weekly</option><option value="monthly">monthly</option></select><input name="time" value="09:00" /><input name="time_zone" value="UTC" /><div data-report-week hidden><select name="weekday"></select></div><div data-report-month hidden><input name="month_day" value="1" /></div><datalist></datalist><button type="submit">Save</button><button type="button" data-inherit>Reset</button></form>',
-    '<span data-report-source></span><p data-report-error hidden></p>',
   ].join("");
   doc.body.append(root);
 

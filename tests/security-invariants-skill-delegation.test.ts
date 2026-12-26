@@ -13,7 +13,7 @@ import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js";
 import { packageAuthor } from "./fixtures/code-package.js";
 
-// S-skill-delegation (docs/system/security-invariants/S-skill-delegation.md; specs/capability-pack/contract-design.md §2.6). A round may
+// S-skill-delegation (docs/system/security-invariants/S-skill-delegation.md; specs/archive/capability-pack/contract-design.md §2.6). A round may
 // read a `manual` Skill only when the Host's frozen named list holds it, and that list comes only from the Host: the route's naming envelope
 // (the page's own installation's Skills) or the Host's own call to an executor's `run.start`. Every refusal here is the refusal itself:
 // the reason, no round, no use recorded. Real HTTP, catalog, Agent Host and Coding; only the model's reply is fixed.

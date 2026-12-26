@@ -122,7 +122,7 @@ const SUGGESTED_MIN_INTERVAL_MS = 1_000;
 const agentFields = { work_policies: true, roles: true, conversation: true, skills: true, mcp: true, subagents: true } satisfies Record<keyof AgentManifest, true>;
 
 const roleFields = { role_id: true, name: true, execution: true, prompts: true,
-  skills: true, host_tools: true, result_schema: true, subagent_workspaces: true } satisfies Record<keyof AgentRoleDeclaration, true>;
+  skills: true, host_tools: true, result_schema: true } satisfies Record<keyof AgentRoleDeclaration, true>;
 
 const promptFields = { prompt_id: true, kind: true, class: true, reply_language: true, title: true, purpose: true, used_by: true,
   layer: true, role_id: true, skills: true } satisfies Record<keyof PromptDeclaration, true>;

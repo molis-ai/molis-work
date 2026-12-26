@@ -101,6 +101,8 @@ export async function conversation(t: TestContext, who: Who, script: Step[], { p
     const linked = await f.call(project, `${coding}/${await open()}/goal`, { goal_id, expected_digest: digest }, "en", "PUT");
     assert.equal(linked.status, 200, JSON.stringify(linked.body));
     return { archive: (archived: boolean) => goals(all => all.goals.lifecycle.setArchived(project, { goal_id, archived, reason: "Not now" }, { actor_id: "web-user", idempotency_key: `${goal_id}:${archived}` })),
+      /** What the Goal requires, as the person or an AI last left it. */
+      require: (statement: string, person: boolean) => goals(all => all.setRequirements(project, goal_id, [{ requirement_id: `${goal_id}-one`, statement, human_decision_required: false }], person)),
       change: (now: string) => events(all => { const state = all.readState(project, goal_id);
       all.setAgreement({ project_id: project, goal_id, actor_id: "web-user", actor_kind: "user", idempotency_key: now, expected_config_version: state.config.version, expected_agreement_version: state.agreement.version, outcome: now }); }) };
   };

@@ -1,7 +1,6 @@
 import { judgmentAvailable } from "@molis-ai/molis-work-service-models";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
-import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import test from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
@@ -10,16 +9,15 @@ import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/test
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineConnectorUsagesAction, type ConnectorUsage } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { AGENT_MCP_DESTINATION_ID } from "@molis-ai/molis-work-contracts/modules/functions";
-import { imagesActions } from "@molis-ai/molis-work-plugin-images";
 import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 import { functionAuthoringActions } from "@molis-ai/molis-work-module-judgment-rules";
 import { judgmentAnswer } from "./fixtures/judgment-provider.js";
 import { openTestHome } from "./fixtures/test-home.js";
-import { pinImageAccountByCard } from "./fixtures/images-runtime.js";
+import { saveImageService } from "./fixtures/image-services.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
 const caller: ActionCallContext = { actor_id: "consumer-reader", audience: "agent", principal: { kind: "assistant" }, project_id: null,
-  permissions: ["connectors:management:read", "images:connections:read", "images:connections:write", "images:generate", "images:files:write", "model:invoke", "feed:read", "feed:write", "functions:manage", "functions:invoke"] };
+  permissions: ["connectors:management:read", "images:generate", "images:files:write", "model:invoke", "feed:read", "feed:write", "functions:manage", "functions:invoke"] };
 type Usage = Omit<ConnectorUsage, "actions"> & { source: ActionReference; actions: Array<ConnectorUsage["actions"][number] & { available: boolean; reason?: string }> };
 const read = (client: ActionClient, connection_id: string, context = caller) => client.invoke(context, connectorUsagesAction, { connection_id }) as Promise<{ usages: Usage[]; issues: string[] }>;
 
@@ -55,53 +53,29 @@ test("BL-1050 the connections page counts saved Coding MCP settings in the visib
   assert.deepEqual(await uses(), []);
 });
 
-test("ASC-10 ASC-21: real model and image bindings are reported without keys, and rebinding never changes another account", async t => {
+test("ASC-10 ASC-21: the text and image services that use a key are reported without it, and a new key for one moves only that one", async t => {
   const home = await openTestHome(t), client = home.host.homeActionClient();
-  const [model, first, second] = withConnectorConnections(home.home, store => [
-    store.createToken({ serviceId: "model-api", displayName: "Text account", token: "fixture-model-usage-key" }),
-    store.createToken({ serviceId: "model-api", displayName: "Image A", token: "fixture-image-a-usage-key" }),
-    store.createToken({ serviceId: "model-api", displayName: "Image B", token: "fixture-image-b-usage-key" }),
-  ]);
-  withConnectorConnections(home.home, store => store.assertTarget(model!.connection_id, "model-api", "https://model.example/v1"));
+  const model = withConnectorConnections(home.home, store => {
+    const row = store.createToken({ serviceId: "model-api", displayName: "Text account", token: "fixture-model-usage-key" });
+    store.assertTarget(row.connection_id, "model-api", "https://model.example/v1"); return row;
+  });
   await home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog)({ homeDirectory: home.home }, catalog => catalog.models.upsert({ provider_id: "usage-model", display_name: "My text provider",
-    base_url: "https://model.example/v1", api_format: "openai-chat-completions", credential_ref: model!.credential_ref!, models: [{ model_id: "text-1", enabled: true }] }));
-  const modelUses = await read(client, model!.connection_id);
-  assert.equal(modelUses.usages.length, 1); assert.equal(modelUses.usages[0]?.usage_id, "usage-model");
-  assert.equal(modelUses.usages[0]?.enabled, true); assert.deepEqual(modelUses.usages[0]?.actions, [], "no claim that an arbitrary text action is bound to this model");
-  const input = { name: "My image service", api_format: "openai-images" as const, base_url: "https://images.example/v1", model: "image-1" };
-  // Images runs in each partition it is added to (batch 108): its service is the person's, and the project it is in reports the use.
-  const project = await home.createProject("Image usages", [builtinPluginUuid("images")]);
-  // The image services are the person's own settings: the person's connections page reads where they are used; an Agent is given none.
-  const scoped: ActionCallContext = { ...caller, actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id }, projectClient = typedActionClient(home.host.actionClient(project.reference));
-  const { connection } = await projectClient.invoke(scoped, imagesActions.saveConnection, input) as { connection: Parameters<typeof pinImageAccountByCard>[1] };
-  pinImageAccountByCard(home.home, connection, first!.connection_id);
-  // Images' own reporter, read as the person: an image service names an account; its own id is not one, so no use is reported for it.
-  assert.deepEqual(await projectClient.invoke(scoped, imagesActions.connectionUsages, { connection_id: connection.id }), { usages: [] });
-  const agent = await read(projectClient, first!.connection_id, { ...caller, project_id: project.project_id });
-  assert.deepEqual(agent.usages, []); assert.equal(agent.issues.length, 1, "an Agent learns only that the use could not be read, not the person's services");
-  const result = await read(projectClient, first!.connection_id, scoped), image = result.usages.find(usage => usage.usage_id === connection.id)!;
-  assert.deepEqual(image.actions[0]?.input, { connection_id: connection.id });
-  assert.equal(image.actions[0]?.action.capability_id, imagesActions.start.capability_id);
-  assert.equal(image.actions[0]?.available, true);
-  assert.ok(!(await read(client, first!.connection_id)).usages.some(usage => usage.usage_id === connection.id), "the Home runs no Images, so it reports none");
-  const noGenerate = await read(projectClient, first!.connection_id, { ...scoped, permissions: scoped.permissions.filter(permission => permission !== "images:generate") });
-  assert.equal(noGenerate.usages[0]?.actions[0]?.available, false);
-  assert.equal(noGenerate.usages[0]?.actions[0]?.reason, readWorkbenchText("workbench.connectors.error.action-missing"));
-  const noModel = await read(projectClient, first!.connection_id, { ...scoped, permissions: scoped.permissions.filter(permission => permission !== "model:invoke") });
-  assert.equal(noModel.usages[0]?.actions[0]?.available, false, "Images v2 also requires model invocation authority");
-  assert.equal(noModel.usages[0]?.actions[0]?.reason, readWorkbenchText("workbench.connectors.error.action-missing"));
-  const noRead = await read(projectClient, first!.connection_id, { ...scoped, permissions: ["connectors:management:read"] });
-  assert.equal(noRead.usages.length, 0); assert.deepEqual(noRead.issues, [], "a reporter outside the caller's visible directory is not disclosed as an error");
-  await assert.rejects(projectClient.invoke({ ...scoped, permissions: ["connectors:management:read"] }, imagesActions.connectionUsages, { connection_id: first!.connection_id }), { code: "actions.forbidden" });
-  // The person replaces an account that stopped working on the connection card.
-  withConnectorConnections(home.home, store => store.disconnect(first!.connection_id));
-  pinImageAccountByCard(home.home, connection, second!.connection_id);
-  assert.deepEqual((await read(projectClient, first!.connection_id, scoped)).usages, []);
-  assert.equal((await read(projectClient, second!.connection_id, scoped)).usages[0]?.actions[0]?.available, true);
-  withConnectorConnections(home.home, store => { store.setEnabled(second!.connection_id, false); store.setEnabled(model!.connection_id, false); });
-  assert.equal((await read(projectClient, second!.connection_id, scoped)).usages[0]?.actions[0]?.available, false);
-  assert.equal((await read(client, model!.connection_id)).usages[0]?.enabled, false);
-  assert.doesNotMatch(JSON.stringify([modelUses, result, noRead]), /fixture-.*usage-key|credential_ref/);
+    base_url: "https://model.example/v1", api_format: "openai-chat-completions", credential_ref: model.credential_ref!, models: [{ model_id: "text-1", enabled: true }] }));
+  const service = { provider_id: "usage-images", name: "My image service", base_url: "https://images.example/v1", model: "image-1" };
+  const { account: first } = await saveImageService(home.home, { ...service, key: "fixture-image-a-usage-key" });
+  const uses = async (connectionId: string) => (await read(client, connectionId)).usages.map(({ usage_id, title, detail, enabled, actions }) => ({ usage_id, title, detail, enabled, actions }));
+  const [text] = await uses(model.connection_id), [image] = await uses(first);
+  assert.partialDeepStrictEqual(text, { usage_id: "usage-model", title: "My text provider", enabled: true, actions: [] }, "no claim that an arbitrary text action is bound to this model");
+  assert.partialDeepStrictEqual(image, { usage_id: "usage-images", title: "My image service", enabled: true, actions: [] });
+  assert.match(image!.detail ?? "", /image-1/u);
+  // The person gives the image service another key in the model settings.
+  const { account: second } = await saveImageService(home.home, { ...service, key: "fixture-image-b-usage-key" });
+  assert.deepEqual(await uses(first), []);
+  assert.deepEqual(await uses(second), [image]);
+  assert.deepEqual(await uses(model.connection_id), [text]);
+  withConnectorConnections(home.home, store => store.setEnabled(second, false));
+  assert.equal((await uses(second))[0]?.enabled, false);
+  assert.doesNotMatch(JSON.stringify([text, image, await read(client, second)]), /fixture-.*usage-key|credential_ref/);
 });
 
 test("ASC-10 ASC-13 ASC-21: Functions reports the account of the model that judges and invokes the same published action", async t => {

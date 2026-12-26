@@ -12,13 +12,12 @@ import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
-import { holdImageCardStill, httpsImageProvider, pickImageAccountOnCard } from "./fixtures/https-image-provider.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { connectionNeedHtml, type ConnectionNeedView } from "@molis-ai/molis-work-app-workbench";
 import { BODY_LEAST, pressWhileSettling, STEADY_MS } from "./fixtures/steady-press.js";
 
 const CARD = "[data-connection-need-area]", WIDE = 344, LINE = 48;
-const WRITES = ["prepare", "bind", "switch", "enable", "save_key"];
+const WRITES = ["prepare", "bind", "switch", "enable"];
 
 /**
  * What each document sends, recorded as it goes: the outer one's messages down to the frame and its requests to the card's routes.
@@ -52,7 +51,8 @@ type Sent = { url: string; method: string; body: { operation?: string; connectio
 /** The least any wait in this file allows (see `open`). */
 const WAIT_MS = 30_000;
 
-async function open(t: TestContext) {
+/** `script` runs in the outer document before anything else in it, beside OBSERVE. */
+async function open(t: TestContext, script = "") {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome, requireChrome: true });
   assert.ok(browser, "Chrome is required for security-invariants connection-card E2E");
   await browser.setViewport(1440, 960);
@@ -70,7 +70,7 @@ async function open(t: TestContext) {
   await client.post(`/api/settings/projects/${projectId}/plugins`, { plugin_id: builtinPluginUuid("feed"), expected_revision: await projectPluginRevision(client, projectId) });
   const api = `/projects/${projectId}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51`;
   const source = (await client.post<{ source: { source_id: string } }>(api + "/sources/accounts", { service: "github", name: "Card source" })).source.source_id;
-  await pluginFrameInitScript(t, browser, OBSERVE);
+  await pluginFrameInitScript(t, browser, OBSERVE + script);
   browser.observePageClient(builtinPluginUuid("feed"), "window.pageHost=host;");
   const child = atLeast(await pluginFrameBrowser(t, browser, builtinPluginUuid("feed")));
   await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + `/projects/${projectId}/?openPlugin=${builtinPluginUuid("feed")}` }, browser.sessionId));
@@ -611,28 +611,11 @@ test("only visible framed areas mount, and scrolling back remounts the first are
   assert.deepEqual(await p.writes(), [], "mounting and unmounting write nothing");
 });
 
-// S-plugin-connection-card ASC-71 (folded from tests/images-plugin.e2e.test.ts):
-// smallest window room clamping, fixed key-origin header visibility, forged/flapping/under-floor refusal.
-const IMAGES_SERVICES = ".plugin-stage-detail-bar [data-images-connections]";
+// S-plugin-connection-card ASC-71: smallest window room clamping, fixed header line visibility, forged/flapping/under-floor refusal.
 
-function imageAccount(homeDirectory: string): string {
-  return withConnectorConnections(homeDirectory, store => store.createToken({ serviceId: "model-api", displayName: "图片测试账号", token: "fixture-image-key" })).connection_id;
-}
-
-async function smallestWindowCard(t: TestContext, forge = false) {
-  const provider = await httpsImageProvider(t, async (request, response) => {
-    for await (const _chunk of request) { /* not called: only the account is picked */ }
-    response.writeHead(500); response.end();
-  });
-  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome, requireChrome: true });
-  assert.ok(browser, "Chrome is required for security-invariants connection-card E2E");
-  const { command, sessionId, navigate, origin, projectId, homeDirectory } = browser;
-  const account = imageAccount(homeDirectory);
-  const images = await pluginFrameBrowser(t, browser, builtinPluginUuid("images"));
-  const { evaluate, waitFor, click } = images;
-  await command("Emulation.setDeviceMetricsOverride", { width: 460, height: 560, deviceScaleFactor: 1, mobile: false }, sessionId);
-  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId, 20_000));
-  if (forge) await browser.evaluate(`(() => {
+/** Between the page's reports of its box and the card: `window.__forge.room` replaces the room each report names, once a frame. */
+const FORGE = `(() => {
+    if (window.top !== window) return;
     const desc = Object.getOwnPropertyDescriptor(MessagePort.prototype, "onmessage");
     const forge = window.__forge = { room: undefined, port: null, handler: null, last: null, frame: 0 };
     const rewrite = message => {
@@ -662,27 +645,77 @@ async function smallestWindowCard(t: TestContext, forge = false) {
       requestAnimationFrame(each);
     };
     requestAnimationFrame(each);
+  })();`;
+const PLACE = "#small-window-card";
+
+type Page = { evaluate: <T = unknown>(expression: string) => Promise<T>; waitFor: (expression: string) => Promise<unknown> };
+
+/**
+ * As a person would: bring the platform's connection card wholly into view and let it hold still past its steady time (framed-area §3.3),
+ * since a press while it still moves or is partly hidden is refused. "Wholly in view" is the gate's own measure (`framed-area.ts`
+ * `wholeInView`): inside the window, the plugin frame's box and every clipping box above the card in the workbench (the pane body scrolls
+ * on a short window), so the card is scrolled into view in the workbench too, not only in the page.
+ */
+async function holdCardStill(browser: Page, page: Page): Promise<void> {
+  const card = JSON.stringify("[data-connection-need-area]");
+  const frames = "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))";
+  const still = `(() => {
+    const area = document.querySelector(${card}), holder = area?.parentElement, frame = holder?.parentElement?.querySelector("iframe");
+    if (!area || !holder || holder.hidden || !frame || area.hasAttribute("data-unready") || getComputedStyle(holder).visibility === "hidden") return false;
+    const box = area.getBoundingClientRect(), own = frame.getBoundingClientRect();
+    let room = { left: Math.max(own.left, 0), top: Math.max(own.top, 0), right: Math.min(own.right, innerWidth), bottom: Math.min(own.bottom, innerHeight) };
+    for (let node = holder.parentElement; node && node !== document.documentElement; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (style.overflowX === "visible" && style.overflowY === "visible") continue;
+      const clip = node.getBoundingClientRect();
+      room = { left: Math.max(room.left, clip.left), top: Math.max(room.top, clip.top), right: Math.min(room.right, clip.right), bottom: Math.min(room.bottom, clip.bottom) };
+    }
+    return box.height > 0 && box.left >= room.left - .5 && box.top >= room.top - .5 && box.right <= room.right + .5 && box.bottom <= room.bottom + .5;
+  })()`;
+  await page.evaluate(`document.querySelector("${PLACE}").scrollIntoView({ block: "center" })`);
+  await browser.evaluate(frames);
+  await browser.evaluate(`document.querySelector(${card})?.scrollIntoView({ block: "nearest", inline: "nearest" })`);
+  // Each scroll is a move the area only notes on its next frame: wait for frames before judging it still, and judge again after more
+  // frames, so a late layout from the page restarts the wait instead of meeting the press.
+  await browser.evaluate(frames);
+  await browser.waitFor(still);
+  await browser.evaluate(frames);
+  await browser.waitFor(still);
+}
+
+/**
+ * Picks `account` on the connection card once it asks to choose, and waits for the page to hear it. On a low window the card's body
+ * scrolls (framed-area §3.1), so the account's row is scrolled into the body's view first, then the card held still.
+ */
+async function pickAccountOnCard(browser: Page & { click: (selector: string) => Promise<unknown> }, page: Page, account: string): Promise<void> {
+  const control = JSON.stringify(`[data-connection-need-area] [data-framed-control="use:${account}"]`);
+  await browser.waitFor(`document.querySelector(${JSON.stringify("[data-connection-need-area]")})?.dataset.stage === "choose"`);
+  await browser.evaluate(`document.querySelector(${control})?.scrollIntoView({ block: "nearest", inline: "nearest" })`);
+  await holdCardStill(browser, page);
+  await browser.click(`[data-connection-need-area] [data-framed-control="use:${account}"]`);
+  await page.waitFor("window.cnOutcome?.startsWith('connected: ')");
+}
+
+/** The card a page asks for in its own scrolling box at the Desktop's smallest window, with one account to choose. */
+async function smallestWindowCard(t: TestContext, forge = false) {
+  const p = await open(t, forge ? FORGE : ""), { browser, child } = p, { command, sessionId } = browser;
+  const account = withConnectorConnections(browser.homeDirectory, store => store.createToken({ serviceId: "github", displayName: "小窗口账号", token: "fixture-small-window-value" })).connection_id;
+  const record = (await p.client.post<{ source: { source_id: string } }>(`/projects/${browser.projectId}/api/plugins/${builtinPluginUuid("feed")}/sources/accounts`, { service: "github", name: "Small window source" })).source.source_id;
+  await command("Emulation.setDeviceMetricsOverride", { width: 460, height: 560, deviceScaleFactor: 1, mobile: false }, sessionId);
+  await child.evaluate(`(() => {
+    const box = document.body.appendChild(Object.assign(document.createElement("div"), { id: "small-window-page" }));
+    box.style.cssText = "position:fixed;inset:0;z-index:2147483647;overflow:auto;background:Canvas";
+    const place = box.appendChild(Object.assign(document.createElement("div"), { id: ${JSON.stringify(PLACE.slice(1))} }));
+    pageHost.connectionNeed(place, ${JSON.stringify({ kind: "slot", slot_id: "github", record_key: record })})
+      .then(outcome => { window.cnOutcome = outcome.status === "connected" ? "connected: " + outcome.account.label : outcome.status; }, error => { window.cnOutcome = "refused: " + error.message; });
   })()`);
-  await browser.waitFor(`document.querySelector('[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("images")}"]')`);
-  await browser.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("images")}"]`);
-  await waitFor("document.querySelector('[data-images-new]')");
-  await click('[data-images-new]');
-  await click(IMAGES_SERVICES);
-  await click('[data-images-preset="custom"]');
-  await evaluate(`(() => {
-    document.querySelector('[data-images-connection-name]').value = '小窗口验证';
-    document.querySelector('[data-images-connection-url]').value = '${provider.origin}/v1';
-    document.querySelector('[data-images-connection-model]').value = 'fixture-image';
-  })()`);
-  await click('[data-images-save-connection]');
-  await waitFor("!document.querySelector('[data-images-dialog]').open");
   await browser.waitFor("document.querySelector('[data-connection-need-area]')?.dataset.stage === 'choose'");
-  await waitFor("(document.querySelector('[data-images-connection-need]:not([hidden])')?.getBoundingClientRect().height ?? 0) > 0");
+  await child.waitFor(`(document.querySelector("${PLACE}")?.getBoundingClientRect().height ?? 0) > 0`);
   const frame = await browser.evaluate<number>("document.querySelector('[data-connection-need-area]').parentElement.parentElement.querySelector('iframe').getBoundingClientRect().height");
   assert.ok(frame < 432, `the window is low enough that the narrow step would not fit (frame ${frame})`);
   const settled = async () => {
     await browser.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
-    const place = await evaluate<number>("document.querySelector('[data-images-connection-need]').getBoundingClientRect().height");
+    const place = await child.evaluate<number>(`document.querySelector("${PLACE}").getBoundingClientRect().height`);
     await browser.waitFor(`(document.querySelector('[data-connection-need-area]')?.getBoundingClientRect().height ?? 0) === ${place}`);
     return place;
   };
@@ -700,12 +733,11 @@ async function smallestWindowCard(t: TestContext, forge = false) {
     await command("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", clickCount: 1 }, sessionId);
     return browser.evaluate<boolean | null>("window.__pressUnready");
   };
-  return { browser, images, account, frame, settled, pressAccount };
+  return { p, browser, child, account, record, frame, settled, pressAccount };
 }
 
-test("ASC-71 at the Desktop's smallest window (460×560) the connection card is no taller than the room the frame and the page's own scrolling box show, so an account can be picked on it, with where the key goes in sight however its middle scrolls", { timeout: 90_000 }, async t => {
+test("ASC-71 at the Desktop's smallest window (460×560) the connection card is no taller than the room the frame and the page's own scrolling box show, so an account can be picked on it, with what will use it in sight however its middle scrolls", { timeout: 90_000 }, async t => {
   const card = await smallestWindowCard(t);
-  if (!card) return;
   const place = await card.settled();
   assert.ok(place <= card.frame, `the card fits in the frame (card ${place}, frame ${card.frame})`);
   const origin = await card.browser.evaluate<{ fixed: boolean; inside: boolean; text: string; sizes: string }>(`(() => {
@@ -715,36 +747,37 @@ test("ASC-71 at the Desktop's smallest window (460×560) the connection card is 
     const sizes = [area, area.querySelector('[data-framed-area-head]'), body, area.querySelector('[data-framed-area-foot]')].map(part => Math.round(part.getBoundingClientRect().height) + (part === body ? "/" + body.scrollHeight : "")).join(" ");
     return { fixed: Boolean(line.closest('[data-framed-area-head]')) && !line.closest('[data-framed-scroll]'), inside: box.top >= own.top - .5 && box.bottom <= own.bottom + .5 && box.height > 0, text: line.textContent, sizes };
   })()`);
-  assert.equal(origin.fixed, true, "where the key goes is in the fixed header");
+  assert.equal(origin.fixed, true, "what will use the account is in the fixed header");
   assert.equal(origin.inside, true, `scrolled to the end, it still shows whole (${origin.sizes})`);
-  assert.match(origin.text, /https:\/\/images\.fixture\.example:\d+/u, "it names where the key goes: " + origin.text);
-  await pickImageAccountOnCard(card.browser, card.images, card.account);
+  const say = pageTextForPacks("zh", [shippedPagePack("workbench", "zh")]);
+  assert.equal(origin.text, say("workbench.connection-need-card.only-source-uses"));
+  await pickAccountOnCard(card.browser, card.child, card.account);
+  const { connection } = await card.p.client.get<{ connection: { connection_id: string } | null }>("/api/settings/connectors/plugin-slots/record?"
+    + new URLSearchParams({ project: card.browser.projectId!, plugin_id: builtinPluginUuid("feed"), slot_id: "github", record_key: card.record }));
+  assert.equal(connection?.connection_id, card.account);
 });
 
 // BL-connection-card-key-origin-fixed-head: the key and other-account steps carry the account step's line in the fixed header too. A taller
-// header raises the card's floor (`framed-area.ts`), so each step is measured at this window's card, and the image key step, reached as a
+// header raises the card's floor (`framed-area.ts`), so each step is measured at this window's card, and the key step, reached as a
 // person reaches it, is scrolled to the bottom with that line still whole and its buttons still pressed.
-test("ASC-71 at the smallest window every step that hands over a key or an account still fits with where it goes in the fixed header, and the key step scrolled to its end shows that line whole with its buttons working", { timeout: 120_000 }, async t => {
+test("ASC-71 at the smallest window every step that hands over a key or an account still fits with what will use it in the fixed header, and the key step scrolled to its end shows that line whole with its buttons working", { timeout: 120_000 }, async t => {
   const card = await smallestWindowCard(t);
-  if (!card) return;
-  const { browser, images } = card;
+  const { browser, child } = card;
   const AREA = "[data-connection-need-area]";
   const place = await card.settled();
   const width = await browser.evaluate<number>(`document.querySelector(${JSON.stringify(AREA)}).getBoundingClientRect().width`);
   // Each step's markup at this card's width and height, beside the live card: its floor is the fixed parts and the least of the middle.
   const say = pageTextForPacks("zh", [shippedPagePack("workbench", "zh")]);
-  const image = { kind: "image", slot_id: "openai", base_url: "https://images.fixture.example:8443/v1" } as const;
   const slot = { kind: "slot", slot_id: "github", record_key: "source-1" } as const;
-  const accounts = [{ connection_id: "a", account_label: "图片测试账号", display_name: "图像模型" }];
-  const read = { service_title: "图像模型", origin: "https://images.fixture.example:8443", connection: { label: "图片测试账号" } };
+  const accounts = [{ connection_id: "a", account_label: "小窗口账号", display_name: "GitHub" }];
+  const read = { service_title: "GitHub", connection: { label: "小窗口账号" } };
   const steps: Array<[string, ConnectionNeedView]> = [
-    ["choose", { stage: "choose", target: image, accounts }],
-    ["other", { stage: "other", target: image, accounts, other: { label: "另一个账号" } }],
-    ["paste", { stage: "paste", target: image, accounts: [] }],
-    ["refused", { stage: "refused", target: image, accounts, danger: true, note: say("common.connection-need.not-connected-nothing-changed-here") }],
-    ["key", { stage: "key", target: slot, accounts: [], read: { ...read, service_title: "Linear" } }],
+    ["choose", { stage: "choose", target: slot, accounts }],
+    ["other", { stage: "other", target: slot, accounts, other: { label: "另一个账号" } }],
+    ["refused key", { stage: "key", target: slot, accounts: [], danger: true, note: say("common.connection-need.not-connected-nothing-changed-here") }],
+    ["key", { stage: "key", target: slot, accounts: [] }],
   ].map(([name, more]) => [name as string, { note: "", danger: false, busy: false, answered: false, read, ...(more as Partial<ConnectionNeedView>) } as ConnectionNeedView]);
-  const markups = Object.fromEntries(steps.map(([name, view]) => [name, connectionNeedHtml(say, "图片", view as ConnectionNeedView & { read: NonNullable<ConnectionNeedView["read"]> })]));
+  const markups = Object.fromEntries(steps.map(([name, view]) => [name, connectionNeedHtml(say, "信息流", view as ConnectionNeedView & { read: NonNullable<ConnectionNeedView["read"]> })]));
   const floors = await browser.evaluate<Record<string, { fixed: number; least: number; head: number }>>(`(() => {
     const live = document.querySelector(${JSON.stringify(AREA)}), out = {};
     for (const [name, html] of Object.entries(${JSON.stringify(markups)})) {
@@ -770,31 +803,37 @@ test("ASC-71 at the smallest window every step that hands over a key or an accou
     return { fixed: Boolean(line.closest('[data-framed-area-head]')) && !line.closest('[data-framed-scroll]'), inside: box.top >= own.top - .5 && box.bottom <= own.bottom + .5 && box.height > 0, text: line.textContent, sizes };
   })()`);
   const chosen = await line();
+  // Every service here signs in with the browser first; the Host answers this one with a pasted key instead.
+  await browser.evaluate(`(() => { const fetch = window.fetch; window.fetch = async function (input, init) {
+    let body = null; try { body = JSON.parse(init && init.body); } catch { body = null; }
+    if (!body || body.operation !== "prepare") return fetch.apply(this, arguments);
+    const read = await (await fetch.call(this, input, { ...init, body: JSON.stringify({ operation: "read", target: body.target }) })).json();
+    return new Response(JSON.stringify({ ...read, authorization: { authorization_id: "small-window", status: "prepared", url: "", method: "token" } }), { status: 200, headers: { "content-type": "application/json" } }); }; })()`);
   // As a person would: the card held still in view before each press (a press while it still moves is refused, framed-area §3.3).
-  await holdImageCardStill(browser, images);
-  await browser.click(`${AREA} [data-framed-control="fill"]`);
-  await browser.waitFor(`document.querySelector(${JSON.stringify(AREA)})?.dataset.stage === "paste"`);
+  await browser.evaluate(`document.querySelector(${JSON.stringify(AREA + ' [data-framed-control="connect"]')}).scrollIntoView({ block: "nearest" })`);
+  await holdCardStill(browser, child);
+  await browser.click(`${AREA} [data-framed-control="connect"]`);
+  await browser.waitFor(`document.querySelector(${JSON.stringify(AREA)})?.dataset.stage === "key"`);
   const pasted = await card.settled();
   assert.ok(pasted <= card.frame, `the key step fits in the frame (card ${pasted}, frame ${card.frame})`);
   const key = await line();
-  assert.equal(key.fixed, true, "where the key goes is in the key step's fixed header");
+  assert.equal(key.fixed, true, "what will use the key is in the key step's fixed header");
   assert.equal(key.inside, true, `scrolled to the end, it still shows whole (${key.sizes})`);
   assert.equal(key.text, chosen.text, "the same sentence as the account step");
   // Its buttons still work: an empty key puts the person in the field; cancel folds the card and changes nothing.
-  await holdImageCardStill(browser, images);
+  await holdCardStill(browser, child);
   await browser.click(`${AREA} [data-framed-area-foot] [data-framed-control="save"]`);
   await browser.waitFor("document.activeElement?.matches('[data-connection-need-key]') === true");
   assert.equal(await browser.evaluate<boolean>(`(() => { const area = document.querySelector(${JSON.stringify(AREA)}), line = area.querySelector('.connection-need-area__scope'), own = area.getBoundingClientRect(), box = line.getBoundingClientRect();
     return box.top >= own.top - .5 && box.bottom <= own.bottom + .5; })()`), true, "the field in focus does not push the line out of sight");
-  await holdImageCardStill(browser, images);
+  await holdCardStill(browser, child);
   await browser.click(`${AREA} [data-framed-area-foot] [data-framed-control="cancel"]`);
   await browser.waitFor(`document.querySelector(${JSON.stringify(AREA)})?.dataset.stage === "line"`);
 });
 
 test("ASC-71 the room a page reports only lowers its connection card: more, zero, nonsense and a flapping room do not let a press through, and under the floor the card says the window is too small", { timeout: 120_000 }, async t => {
   const card = await smallestWindowCard(t, true);
-  if (!card) return;
-  const { browser, images } = card;
+  const { browser, child } = card;
   const forge = (room: string) => browser.evaluate(`(() => { window.__forge.room = ${room}; })()`);
   const honest = await card.settled();
   assert.equal(await browser.evaluate<boolean>("Boolean(window.__forge?.port && window.__forge?.last)"), true, "forge intercepted real connection-need-layout messages on the parent port");
@@ -819,7 +858,7 @@ test("ASC-71 the room a page reports only lowers its connection card: more, zero
     return { hidden: holder.hidden, cramped: !holder.querySelector('[data-framed-area-cramped]').hidden, top: box.top, height: box.height,
       whole: box.left >= room.left - .5 && box.top >= room.top - .5 && box.right <= room.right + .5 && box.bottom <= room.bottom + .5, below: room.bottom - box.top };
   })()`;
-  await images.evaluate("(() => { const element = document.querySelector('[data-images-connection-need]'); element.after(Object.assign(document.createElement('div'), { style: `height:${innerHeight}px` })); element.scrollIntoView({ block: 'start' }); })()");
+  await child.evaluate("(() => { const element = document.querySelector('#small-window-card'); element.after(Object.assign(document.createElement('div'), { style: `height:${innerHeight}px` })); element.scrollIntoView({ block: 'start' }); })()");
   await card.settled();
   const space = Math.floor((await browser.evaluate<{ below: number }>(view)).below);
   await forge("0");
@@ -851,7 +890,7 @@ test("ASC-71 the room a page reports only lowers its connection card: more, zero
   assert.equal(await card.pressAccount(), true, "the card was not ready when the pointer went down");
   await browser.waitFor("/刚移动过/.test(document.querySelector('[data-connection-need-area] [role=status]')?.textContent ?? '')");
   assert.equal(await browser.evaluate<string>("document.querySelector('[data-connection-need-area]').dataset.stage"), "choose", "a press on a card that keeps moving binds nothing");
-  assert.equal(await images.evaluate<boolean>("document.querySelector('[data-images-connection-need]').hidden"), false);
+  assert.equal(await child.evaluate<string>("window.cnOutcome ?? ''"), "", "the page heard no answer");
   const under = Math.floor(parts.fixed + parts.least / 2);
   assert.ok(under > 0 && under < floor, `a room under the floor (${under}, floor ${floor})`);
   await forge(String(under));
@@ -864,5 +903,5 @@ test("ASC-71 the room a page reports only lowers its connection card: more, zero
   assert.equal(await browser.evaluate<string>("document.querySelector('[data-connection-need-area]').dataset.stage"), "choose", "a press on a card under its floor binds nothing");
   await browser.evaluate("(() => { const forge = window.__forge; forge.room = undefined; forge.handler.call(forge.port, new MessageEvent('message', { data: forge.last })); })()");
   await browser.waitFor("document.querySelector('[data-framed-area-cramped]')?.hidden === true");
-  await pickImageAccountOnCard(browser, images, card.account);
+  await pickAccountOnCard(browser, child, card.account);
 });

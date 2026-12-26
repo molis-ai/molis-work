@@ -52,7 +52,7 @@ export async function residentManagement(t: TestContext, options: MolisWorkLocal
   const headers = (overrides: Record<string, string | undefined> = {}) => Object.fromEntries(Object.entries({
     origin, "content-type": "application/json", "x-molis-work-control-token": token,
     "x-molis-work-idempotency-key": randomUUID(), ...overrides }).filter((pair): pair is [string, string] => pair[1] !== undefined));
-  // The management gateway serves only the platform's review operations (44B). By default a read of a review that is not there: it reaches
+  // The management gateway serves only the platform's review read (44B, 2026-12-24). By default a read of a review that is not there: it reaches
   // the platform and is refused there (`actions.missing`), writing nothing.
   const body = (input: unknown = { reference: { owner: { kind: "trusted-decision", project_id: project.project_id, scope: "project", provider_id: "management-probe" },
     id: randomUUID(), version: "1" } }) => ({

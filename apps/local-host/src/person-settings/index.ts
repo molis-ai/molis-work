@@ -106,15 +106,15 @@ export class PersonSettingsStore {
   }
 
   /**
-   * Writes a declared key directly in a single-user immediate transaction (no local CAS refusal).
+   * Writes a declared key in one immediate transaction.
    * A portable value is checked the way sync checks it before it is kept.
    */
-  set(caller: PersonSettingsCaller, owner: PersonSettingsOwner, declarations: PluginPersonSettingsDeclaration | undefined, key: string, value: unknown, options: { expected_revision?: number | null } = {}): PersonSettingRecord {
-    return this.setMany(caller, owner, declarations, [{ key, value, ...options }])[0]!;
+  set(caller: PersonSettingsCaller, owner: PersonSettingsOwner, declarations: PluginPersonSettingsDeclaration | undefined, key: string, value: unknown): PersonSettingRecord {
+    return this.setMany(caller, owner, declarations, [{ key, value }])[0]!;
   }
 
   setMany(caller: PersonSettingsCaller, owner: PersonSettingsOwner, declarations: PluginPersonSettingsDeclaration | undefined,
-    changes: readonly { key: string; value: unknown; expected_revision?: number | null }[]): PersonSettingRecord[] {
+    changes: readonly { key: string; value: unknown }[]): PersonSettingRecord[] {
     assertPersonSettingsCaller(caller, owner.install_id, "write");
     if (new Set(changes.map(item => item.key)).size !== changes.length) throw new ActionError("actions.input_invalid", "Duplicate personal setting key", { text_key: "common.error.invalid" });
     return this.write(() => changes.map(({ key, value }) => this.setOne(caller, owner, declarations, key, value)));

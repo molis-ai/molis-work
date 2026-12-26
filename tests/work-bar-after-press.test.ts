@@ -162,7 +162,7 @@ function createWorkBarVm() {
   const { installStack, installLists, installWorkBar } = context.workBarExports as {
     installStack(parts: Record<string, unknown>, read: Record<string, unknown>): { paint(prefer?: string): void; close(give?: boolean): void; open(): void; answered(id: string, title: string, role: "approve" | "reject" | "revise"): void; };
     installLists(parts: Record<string, unknown>, read: Record<string, unknown>): { draw(fresh?: (event: { id: string }) => boolean): void; show(tab: string, give?: boolean): void };
-    installWorkBar(host: Record<string, unknown>): { conversation(now: { unread?: true; discussion?: boolean | null }): void } | undefined;
+    installWorkBar(host: Record<string, unknown>): { conversation(now: { unread?: true }): void } | undefined;
   };
   /** Runs what is due within `ms`; everything without it. */
   const flushTimers = (within = Infinity) => {
@@ -427,14 +427,14 @@ function conversationBar() {
   return { env, bar, dialog, dot, column };
 }
 
-test("conversation preserves unread when discussion state is unchanged", () => {
+test("something new to read stays marked on the bar until its box is opened, whatever else it hears of the conversation", () => {
   const { bar, dot } = conversationBar();
-  bar.conversation({ discussion: false });
-  assert.equal(dot.hidden, true, "no unread while discussion has nothing new");
-  bar.conversation({ discussion: false, unread: true });
-  assert.equal(dot.hidden, true, "discussion dot stays off while bar is on discussion");
-  bar.conversation({ discussion: null });
-  assert.equal(dot.hidden, false, "unread flag was not dropped when discussion stayed unchanged");
+  bar.conversation({});
+  assert.equal(dot.hidden, true, "nothing new to read");
+  bar.conversation({ unread: true });
+  assert.equal(dot.hidden, false, "something new to read");
+  bar.conversation({});
+  assert.equal(dot.hidden, false, "a change that brings nothing new does not take the mark away");
 });
 
 test("working on a page leaves the paired answer in sight, but still dismisses a floating one", () => {
@@ -458,6 +458,23 @@ test("working on a page leaves the paired answer in sight, but still dismisses a
   toggle.dispatch("click");
   env.win.dispatch("molis:surface-interaction");
   assert.equal(dialog.hidden, false, "the editor can be used without losing the answer");
+  // Opening the directory changes the layout after the press, before the deferred outside click runs.
+  const directory = new FakeElement(doc, ".immersive-titlebar", "[data-directory-toggle]");
+  const clickDirectory = (state: "open" | "closed") => {
+    win.dispatch("pointerdown", { target: directory });
+    doc.dispatch("pointerdown", { target: directory });
+    win.dispatch("pointerup", { target: directory, pointerType: "mouse" });
+    win.dispatch("click", { target: directory });
+    workspace.dataset.directory = state;
+    layout.paintLayout();
+    env.flushTimers();
+  };
+  clickDirectory("open");
+  assert.equal(toggle.hidden, true);
+  assert.equal(dialog.hidden, false, "the press started beside the document");
+  clickDirectory("closed");
+  assert.equal(toggle.getAttribute("aria-pressed"), "true");
+  assert.equal(dialog.hidden, false, "the original answer is still open when the directory closes");
   layout.setSide(true);
   assert.equal(layout.sideOpen(), true, "references can still open in the drawer");
   win.innerWidth = 600; win.dispatch("resize");

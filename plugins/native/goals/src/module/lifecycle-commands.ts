@@ -8,7 +8,7 @@ import type { GoalsCommandLifecycleHooks } from "./goal-commands.js";
 
 type Row = Record<string, unknown>;
 
-export function createGoalArchiveCommands(context: GoalsCommandContext, hooks: GoalsCommandLifecycleHooks = {}) {
+export function createGoalArchiveCommands(context: GoalsCommandContext, hooks: GoalsCommandLifecycleHooks = {}): GoalsLifecycleApi {
   function restoreRelations(projectId: string, goalId: string, now: string) {
     const recoverableRelations = context.repository.db.prepare(`
       SELECT DISTINCT relation.relation_id, relation.from_goal_id, relation.to_goal_id
@@ -16,7 +16,6 @@ export function createGoalArchiveCommands(context: GoalsCommandContext, hooks: G
       JOIN goal_trash_relation_records record ON record.relation_id = relation.relation_id
       WHERE (relation.from_goal_id = ? OR relation.to_goal_id = ?)
         AND relation.state = 'inactive'
-        AND record.prior_state = 'active'
         AND record.restored_at IS NULL
       ORDER BY relation.relation_id
     `).all(goalId, goalId) as Row[];
@@ -174,8 +173,8 @@ export function createGoalArchiveCommands(context: GoalsCommandContext, hooks: G
             .run(now, relationId);
           context.repository.db.prepare(`
             INSERT INTO goal_trash_relation_records (
-              trash_record_id, relation_id, prior_state, deactivated_at, restored_at
-            ) VALUES (?, ?, 'active', ?, NULL)
+              trash_record_id, relation_id, deactivated_at, restored_at
+            ) VALUES (?, ?, ?, NULL)
           `).run(trashRecordId, relationId, now);
           deactivatedRelationIds.push(relationId);
         }
@@ -261,31 +260,3 @@ export function createGoalArchiveCommands(context: GoalsCommandContext, hooks: G
   };
 }
 export type GoalArchiveCommands = ReturnType<typeof createGoalArchiveCommands>;
-
-export class GoalLifecycleCommands implements GoalsLifecycleApi {
-  private readonly archive: GoalArchiveCommands;
-
-  constructor(context: GoalsCommandContext, hooks: GoalsCommandLifecycleHooks = {}) {
-    this.archive = createGoalArchiveCommands(context, hooks);
-  }
-
-  setArchived(
-    projectId: string,
-    input: ArchiveGoalInput,
-    write: GoalsActorWrite,
-  ): GoalArchiveResult {
-    return this.archive.setArchived(projectId, input, write);
-  }
-
-  setTrashed(
-    projectId: string,
-    input: TrashGoalInput,
-    write: GoalsActorWrite,
-  ): GoalTrashResult & { replayed: boolean; observed_event_cursor: number } {
-    return this.archive.setTrashed(projectId, input, write);
-  }
-
-  listTrashed(projectId: string): GoalRecord[] {
-    return this.archive.listTrashed(projectId);
-  }
-}

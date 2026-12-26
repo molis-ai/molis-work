@@ -1,5 +1,6 @@
 import type { PluginMemoryPreview } from "./memory/memory-cards.js";
 import { randomUUID } from "node:crypto";
+import { spaceName } from "./personal-space.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { type ActionCallContext, ActionError, type BoundActionClient, defineErrorCodes, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -83,7 +84,7 @@ export async function handleDirectoryGrantHttp(context: WebRequestContext, proje
  */
 async function listGrants(context: WebRequestContext, grants: Awaited<ReturnType<ReturnType<typeof directoryForHome>["list"]>>) {
   const names = grants.some(grant => grant.project_id) ? new Map(await context.composition.withCatalog({ homeDirectory: context.serverOptions.homeDirectory },
-    catalog => catalog.listPartitions().map(project => [project.project_id, project.display_name] as const))) : new Map<string, string>();
+    catalog => catalog.listPartitions().map(project => [project.project_id, spaceName(project)] as const))) : new Map<string, string>();
   const perPartition = perPartitionPlugins(context.serverOptions.homeDirectory!);
   return grants.map(({ actor_id: _actor, ...grant }) => ({ ...grant,
     project_name: grant.project_id ? names.get(grant.project_id) ?? grant.project_id : null, every_space: grant.project_id === null && perPartition.has(grant.plugin_id) }));

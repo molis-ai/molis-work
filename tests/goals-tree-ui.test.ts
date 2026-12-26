@@ -37,7 +37,7 @@ test("Goals opens its registered stage from the plugin panel and supplies the sh
   const entry = panel.match(new RegExp(`<button [^>]*data-plugin-id="${id}"[^>]*>`))?.[0];
   assert.ok(entry);
   assert.ok(entry.includes(`data-work-surface-open="${id}"`));
-  assert.match(entry, /title="Goals"/);
+  assert.match(entry, /title="目标"/);
   assert.doesNotMatch(entry, /is-current|aria-current|data-directory-open/);
   assert.deepEqual(goalsManifest.actions?.filter(entry => isDirectoryListSource(entry.action)).map(entry => entry.capability_id), ["goals.directory.list"]);
 });
@@ -73,7 +73,6 @@ test("collection selection preserves requested/active precedence without default
   const stage = renderer.renderGoalStageList(model, current);
   const chrome = renderer.renderTreeChrome(model);
   assert.match(compact, /共 3 个目标/);
-  assert.match(chrome, /tree-create[^>]*>[\s\S]*新建目标/);
   assert.match(chrome, /class="[^"]*tree-filter-trigger"[^>]*data-tree-filter-trigger/);
   assert.match(stage, /data-goal-stage-list/);
   assert.doesNotMatch(stage, /data-directory-panel/);
@@ -181,11 +180,8 @@ test("tree chrome keeps status counts, localized copy, and empty states", () => 
   assert.doesNotMatch(html, /value="archived" data-status-filter|value="trashed" data-status-filter/);
   assert.doesNotMatch(html, /data-global-search|tree-search|data-archive-link|data-trash-link|data-navigator-view/);
   assert.match(html, /class="[^"]*tree-filter-trigger"[^>]*data-tree-filter-trigger/);
-  assert.match(html, /tree-create[^>]*>[\s\S]*新建目标/);
-  assert.match(html, /data-open-create/);
   assert.doesNotMatch(html, /data-collapse-all|折叠全部|Collapse all/);
   const english = withGoalLocale("en", () => renderer.renderTreeChrome(model));
-  assert.match(english, /New Goal/);
   assert.doesNotMatch(english, /value="archived" data-status-filter/);
   assert.doesNotMatch(english, /data-collapse-all|折叠全部|Collapse all/);
   assert.match(renderer.renderTreeChrome(view([])), /当前还没有可筛选的目标/);

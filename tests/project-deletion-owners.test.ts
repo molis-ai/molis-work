@@ -161,7 +161,7 @@ test("FSS-36 the delete dialog lists the library owners' data in the person's la
     const scope = (locale: "zh" | "en") => runWithLocale(locale, () => owners.map(owner => ownerLabel(owner)));
     const chinese = scope("zh");
     // A library in each partition says what goes with it (`deletion`).
-    for (const label of ["Pages 文稿与文件夹", "Forms 问卷及收到的全部回答", "这里的待办与修改记录", "灵光里的想法与对话", "这里的风险、关联与变更记录"]) assert.ok(chinese.includes(label), label);
+    for (const label of ["文档与文件夹", "问卷及收到的全部回答", "这里的待办与修改记录", "灵光里的想法与对话", "这里的风险、关联与变更记录"]) assert.ok(chinese.includes(label), label);
     const english = scope("en");
     assert.equal(english.length, owners.length);
     assert.ok(english.every((label, index) => label && label !== chinese[index]), "all shipped labels have their English");

@@ -154,7 +154,7 @@ test("Dataset retries an oversized naming request by reference, preserving the e
   assert.doesNotMatch(JSON.stringify(calls), /候选列名|完了日|PRIVATE_TABLE|PRIVATE_COLUMN|PRIVATE_CELL|fixture-local-model-key/u);
 });
 
-test("Dataset builds its empty table in the frame, confirms a paste and filters the imported rows", { timeout: 90_000 }, async t => {
+test("Dataset builds its empty table in the frame, takes a paste and filters the imported rows", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["dataset"], requireChrome: true });
   assert.ok(browser, "A dedicated Chrome is required");
   const { origin, projectId, command, sessionId, navigate } = browser;
@@ -162,7 +162,7 @@ test("Dataset builds its empty table in the frame, confirms a paste and filters 
   const next = encodeURIComponent(`/projects/${projectId}/?openPlugin=${DATASET_PLUGIN_ID}`);
   await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=zh&next=${next}` }, sessionId));
   await browser.surfaceReady(DATASET_PLUGIN_ID);
-  await click('[data-dataset="directory"] .tree-create[data-dataset-new]');
+  await click('[data-dataset="directory"] .mw-page-head [data-dataset-new]');
   await waitFor("document.querySelector('[data-dataset-table-empty] .dataset-ghost')?.checkVisibility()");
   assert.equal(await evaluate("document.querySelector('.dataset-identity [data-dataset-description]').placeholder"), "说明（可选）");
   for (const button of ["add-column", "import-file", "paste-open"]) {
@@ -171,12 +171,11 @@ test("Dataset builds its empty table in the frame, confirms a paste and filters 
   assert.equal(await evaluate("!!document.querySelector('[data-dataset-column-name],[data-dataset-column-type]')"), false);
   await click("[data-dataset-paste-open]");
   await waitFor("document.activeElement.matches('[data-dataset-csv]')");
-  assert.equal(await evaluate("document.querySelector('.dataset-panel summary span').textContent"), "导入 CSV（会覆盖当前表）");
+  assert.equal(await evaluate("document.querySelector('.dataset-panel summary span').textContent"), "导入 CSV（替换当前表，可撤销）");
   await frameCommand("Input.insertText", { text: "列\nA\nB\nC\nD\nE\nF\nG\nH" });
   await click("[data-dataset-import]");
-  await waitFor("document.querySelector('[data-dataset-confirm]').open");
-  await click("[data-dataset-confirm] [data-confirm-ok]");
   await waitFor("document.querySelector('input[type=search][data-dataset-filter]').checkVisibility()");
+  assert.equal(await evaluate("document.querySelector('[data-dataset-confirm]').open"), false, "an import is undone, not confirmed first");
   await click("[data-dataset-filter]");
   await frameCommand("Input.insertText", { text: "ZZ" });
   await waitFor("document.querySelector('[data-dataset-filter-empty]').checkVisibility()");

@@ -155,7 +155,7 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
       bindActionHandler(surfaceCompositionActions.candidates, async (_input, caller) => {
         const own = bindActionClient(client, () => caller);
         const [views, { skills }] = await Promise.all([own.discover(), own.invoke({ ...skillCatalogActions.list, provider_id: SKILLS_PROVIDER_ID }, {})]);
-        return { candidates: surfaceCandidates(views, skills, view => isMcpToolCapability(view.capability_id)) };
+        return { candidates: surfaceCandidates(views, skills, view => isMcpToolCapability(view.capability_id), { project_id: projectId }) };
       }),
       bindActionHandler(homeLayoutActions.read, (_input, caller) => layout(caller).layouts.read()),
       bindActionHandler(homeLayoutActions.save, (input, caller) => { const { layouts, control, now } = layout(caller); return announced(layouts.save(input.layout, control, now)); }),
@@ -176,7 +176,7 @@ function homePorts(host: SurfaceHostPorts, homeDirectory: string, sample: Return
   read: (view: ActionView, input: PageRequest, signal: AbortSignal, assertCurrent: () => void) => Promise<PresentationOverviewPage>) {
   let catalog: ReturnType<typeof surfaceHomeDirectory> | undefined;
   const ports: NonNullable<SurfaceComposePorts["home"]> = {
-    overview: (view, signal, assertCurrent) => readPresentationOverview(page => read(view, page, signal, assertCurrent), signal),
+    overview: (view, signal, assertCurrent, wanted) => readPresentationOverview(page => read(view, page, signal, assertCurrent), signal, wanted),
     acceptsEmptyInput: view => compileActionSchema(view.action.input_schema)({}) === true,
     hiddenAboveLabel: count => ({ owner: "workbench", key: "workbench.home.hidden-above", args: [{ name: "count", kind: "number", number: count }] }),
     ...(sample?.deadline ? { deadline: sample.deadline } : {}),

@@ -42,6 +42,6 @@ test("context-program flow 05: approvals first, then questions, cards and what f
   const follow = [{ id: "retry", label: "用同样的话再试一次", source: "上一轮" }, { id: "retry", label: "重复", source: "x" }];
   const steps = interactionNextSteps([question("p1", [choice(0)])], [card("r", "ready"), card("r", "ready")], [{ review_id: "v1", title: "改文件" }], follow, say);
   assert.deepEqual(ids(steps), [NEXT_STEP.review("v1"), NEXT_STEP.choose("p1", "q0", "0"), NEXT_STEP.choose("p1", "q0", "1"), NEXT_STEP.run("r"), "retry"]);
-  assert.equal(steps[0]!.label, "去确认");
+  assert.equal(steps[0]!.label, "去决定");
   assert.ok(steps.every(step => step.primary === false), "beside the composer every step is secondary; the one filled primary stays on its card");
 });

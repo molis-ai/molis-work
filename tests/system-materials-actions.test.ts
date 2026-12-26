@@ -11,7 +11,7 @@ import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/
 import { FILE_SNAPSHOT_TYPE, FILE_TEXT_SELECTION_TYPE, FILES_COLLECTION_TYPE, workspaceFileSubjectId, workspaceFolderRevision, workspaceReadActions,
   WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND, type WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { ActionError, type ActionCallContext, type ActionReference, type FileContent, type FileEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MATERIALS_PROVIDER_ID, MATERIALS_SURFACE, materialsActions, materialsFileSource, SYSTEM_MATERIALS_SOURCE, type MaterialRef, type MaterialsCaptureResult, type MaterialsOpenResult,
+import { MATERIALS_PROVIDER_ID, MATERIALS_SURFACE, materialsActions, materialsFileSource, type MaterialRef, type MaterialsCaptureResult, type MaterialsOpenResult,
   type MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { PluginInputGraph } from "@molis-ai/molis-work-plugin-runtime";
 import { diffActions } from "@molis-ai/molis-work-plugin-diff";
@@ -62,7 +62,7 @@ test("BSH-05 materials.open reads the file, keeps the person's reading position 
   assert.ok(files, "the files port carries the folder now");
   const version = m.owner.processItems.query.getArtifactVersion(m.project.project_id, files)!;
   assert.equal(version.artifact_type_id, FILES_COLLECTION_TYPE);
-  assert.deepEqual([version.producer_plugin_id, version.producer_binding_signature], [MATERIALS_PROVIDER_ID, SYSTEM_MATERIALS_SOURCE.signature]);
+  assert.equal(version.producer_plugin_id, MATERIALS_PROVIDER_ID);
   assert.deepEqual((version.payload as { selection: unknown }).selection, { path: ["notes.md"] });
   // A file that is not there is answered, and nothing is written for it.
   const before = m.processItems().length;
@@ -93,8 +93,7 @@ test("BSH-05 materials.capture fixes what was seen as the platform's process ite
   assert.deepEqual(m.graph.outputReference(MATERIALS_PROVIDER_ID, "before"), pinned);
   assert.deepEqual(m.graph.reference(DIFF, "before"), pinned, "Diff's before reads the platform's snapshot by its default source");
   const record = m.owner.processItems.query.getArtifactVersion(m.project.project_id, pinned)!;
-  assert.deepEqual([record.artifact_type_id, record.producer_plugin_id, record.producer_binding_signature, record.scope],
-    [FILE_SNAPSHOT_TYPE, MATERIALS_PROVIDER_ID, SYSTEM_MATERIALS_SOURCE.signature, "personal"]);
+  assert.deepEqual([record.artifact_type_id, record.producer_plugin_id, record.scope], [FILE_SNAPSHOT_TYPE, MATERIALS_PROVIDER_ID, "personal"]);
   assert.equal(m.owner.artifacts.query.listArtifacts(m.project.project_id).length, 0, "a snapshot never enters the 成果库");
 
   const read = await m.call<MaterialsReadResult>(materialsActions.read, { ref: captured.ref, mode: "text" });
@@ -203,16 +202,17 @@ test("BSH-05 materials.read refuses what is not this person's, not the platform'
     person(["artifacts:read", "workspace:read"], m.project.project_id)), error => (error as ActionError).code !== "actions.forbidden");
   await assert.rejects(m.call(materialsActions.read, { ref: { ...captured.ref, subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId(m.output.workspace_id, ["other.md"]) } }, mode: "text" }),
     code("actions.subject_mismatch"));
-  // A version under the platform's id but not its current signature (an old registration, a copy from elsewhere) is not read back.
-  const stale = m.owner.processItems.commands.registerVersion({ project_id: m.project.project_id, actor_id: person(reading).actor_id, artifact_id: "stale-snapshot", version: 1,
-    artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: 1, content: { kind: "inline", payload: { workspace: { workspace_id: m.output.workspace_id, name: "x" }, path: ["notes.md"], text: "stale" } },
-    producer: { plugin_id: MATERIALS_PROVIDER_ID, binding_signature: "an-old-signature" }, scope: "personal" });
-  await assert.rejects(m.call(materialsActions.read, { ref: { subject: captured.ref.subject, pin: { mode: "snapshot", version: { version_uuid: stale.artifact.version_uuid } } }, mode: "text" }),
+  // A snapshot of the same type and shape that another producer wrote is not the platform's, and is not read back as one.
+  const foreign = m.owner.processItems.commands.registerVersion({ project_id: m.project.project_id, actor_id: person(reading).actor_id, artifact_id: "foreign-snapshot", version: 1,
+    artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: 1, content: { kind: "inline", payload: { workspace: { workspace_id: m.output.workspace_id, name: "x" }, path: ["notes.md"], text: "foreign" } },
+    producer: { plugin_id: MATERIALS_PROVIDER_ID } });
+  m.owner.store.db.prepare("UPDATE artifacts SET producer_plugin_id = ? WHERE artifact_id = ?").run("4d58cf59-d69d-4fb8-8bfe-246a66520f93", "foreign-snapshot");
+  await assert.rejects(m.call(materialsActions.read, { ref: { subject: captured.ref.subject, pin: { mode: "snapshot", version: { version_uuid: foreign.artifact.version_uuid } } }, mode: "text" }),
     code("actions.subject_incompatible"));
   // The platform writes no 成果: its producer is refused by the 成果库, even with a body the 成果库 would keep itself (batch 111-3b).
   await assert.rejects(keepLibraryVersion(m.f.home, m.owner.artifacts, { project_id: m.project.project_id, actor_id: person(reading).actor_id, artifact_id: "system-artifact", version: 1,
     artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: 1, payload: { workspace: { workspace_id: m.output.workspace_id, name: "x" }, path: ["notes.md"], text: "x" },
-    producer: { plugin_id: MATERIALS_PROVIDER_ID, binding_signature: SYSTEM_MATERIALS_SOURCE.signature }, scope: "personal",
+    producer: { plugin_id: MATERIALS_PROVIDER_ID },
     origin: { kind: "pinned", subject: captured.ref.subject, revision: sha(text) }, title: "notes.md", media_type: "text/markdown" }),
     code("artifacts.artifact.type_undeclared"));
   await assert.rejects(m.call(materialsActions.read, { ref: { subject: captured.ref.subject, pin: { mode: "snapshot", version: { version_uuid: "2850856f-6b46-4d6b-b993-76e19a941622" } } }, mode: "head" }),

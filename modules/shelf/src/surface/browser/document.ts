@@ -1,12 +1,12 @@
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { SHELF_PLUGIN_ID } from "../../contract.js";
-import { admitFiles, copySelection, readBar, shelveClipboard, showAdmissionError } from "./admit.js";
+import { admitFiles, copySelection, shelveClipboard, showAdmissionError } from "./admit.js";
 import { fillConfirm } from "./confirm.js";
 import { selectClip, selectItem } from "./controls.js";
 import { closest, post } from "./dom.js";
 import { isConcealed, matchesPanelKey, renderBar, stageBusy, type ShelfPage, type SnapshotAnswer } from "./model.js";
 import { showProblem, stopEdit } from "./preview.js";
-import { applySnapshot, load } from "./rows.js";
+import { applySnapshot, followElsewhere, load } from "./rows.js";
 
 const uiText = globalThis.t;
 
@@ -169,20 +169,23 @@ export function installPageEvents(page: ShelfPage): void {
     page.stickyHint = detail && detail.message ? String(detail.message) : "";
     renderBar(page, page.lastBarKind);
   });
-  // Settings › Shelf saves in a page of its own. Only the bar and an open confirmation follow: the rest of the page stays as the person left it.
-  const followBar = async () => {
+  // Another page changed what is on the Shelf, or Settings › Shelf changed the bar.
+  const follow = async () => {
     const before = page.snapshot.action_bar_revision;
-    try { await readBar(page); } catch { return; }
-    if (!lifetime.alive || page.snapshot.action_bar_revision === before) return;
-    renderBar(page, page.lastBarKind);
-    if (page.pending && page.stage.classList.contains("is-confirm")) fillConfirm(page);
+    try { await followElsewhere(page); } catch { return; }
+    if (lifetime.alive && page.snapshot.action_bar_revision !== before && page.pending && page.stage.classList.contains("is-confirm")) {
+      renderBar(page, page.lastBarKind);
+      fillConfirm(page);
+    }
   };
-  const release = page.host.onRefresh?.(followBar);
+  const release = page.host.onRefresh?.(follow);
   if (release) lifetime.signal.addEventListener("abort", release, { once: true });
   lifetime.listen(window, "molis:shelf-refresh", async (event) => {
     if (page.editing || page.editLoading || stageBusy(page)) return;
+    const landed = (event as CustomEvent<{ item_ids?: string[] } | null>).detail?.item_ids?.at(-1);
+    if (landed) page.wantedId = landed;
     try {
-      await load(page, (event as CustomEvent<{ item_ids?: string[] } | null>).detail?.item_ids?.at(-1));
+      await load(page, landed);
     } catch (error) {
       if (!lifetime.alive) return;
       if (!isAbort(error)) page.stickyHint = { error };

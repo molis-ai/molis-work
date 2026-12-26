@@ -188,15 +188,16 @@ export type AgentPeerNotice = typeof AGENT_PEER_NOTICES[number];
  * the model was told of the person's refusal, which the declined step itself shows. `host-note`: the Host told the model something and
  * kept no words or facts for people with it.
  */
-export type AgentPlatformNotice = "repeat" | "execution-reminder" | "review-declined" | "host-note" | AgentHostNotice;
+export type AgentPlatformNotice = "review-declined" | "host-note" | AgentHostNotice;
 export const isAgentPeerNotice = (notice: AgentPeerNotice | AgentPlatformNotice | undefined): notice is AgentPeerNotice =>
   (AGENT_PEER_NOTICES as readonly string[]).includes(notice ?? "");
 
 /**
  * What the Host itself tells the person: a round it closed after an interruption, history it held back, a message from another
- * conversation, another conversation given priority over shared files, a changed plan, the browser given back. Every page words these.
+ * conversation, another conversation given priority over shared files, a changed plan, the browser given back, that the round was told it
+ * keeps repeating itself, or was reminded of something it did. Every page words these.
  */
-export const AGENT_HOST_NOTICES = ["recovered", "history-omitted", "session-message", "session-priority", "plan-updated", "browser-returned"] as const;
+export const AGENT_HOST_NOTICES = ["recovered", "history-omitted", "session-message", "session-priority", "plan-updated", "browser-returned", "repeat", "execution-reminder"] as const;
 export type AgentHostNotice = typeof AGENT_HOST_NOTICES[number];
 export const isAgentHostNotice = (notice: AgentPeerNotice | AgentPlatformNotice | undefined): notice is AgentHostNotice =>
   (AGENT_HOST_NOTICES as readonly string[]).includes(notice ?? "");
@@ -218,12 +219,18 @@ const RECOVERED_OPERATION_KEYS = {
   unknown: "common.agent.recovered.operation.unknown",
 } as const satisfies Record<AgentRecoveredOperationOutcome, string>;
 
+const REPEAT_KEYS = {
+  "repeated-errors": "common.agent.note.repeated-errors",
+  "repeated-calls": "common.agent.note.repeated-calls",
+  "repeated-text": "common.agent.note.repeated-text",
+} as const satisfies Record<NonNullable<AgentTurnView["repeat"]>["kind"], string>;
+
 /**
  * A Host notice in words (decision 97), read with the page's own reader of platform words; undefined for any other turn. A recovered
  * round says it ended, then one line per operation the runtime settled, its own summary in a slot; held-back history says how many parts;
  * a message or a priority names the other conversation as it was called then, or says only that there is one when it had no title yet.
  */
-export function agentHostNoticeText(turn: Pick<AgentTurnView, "notice" | "recovered" | "history" | "other_session">,
+export function agentHostNoticeText(turn: Pick<AgentTurnView, "notice" | "recovered" | "history" | "other_session" | "repeat" | "reminder">,
   read: (key: string, args?: Record<string, string | number>) => string): string | undefined {
   if (turn.notice === "recovered") return [read("common.agent.recovered.notice"),
     ...(turn.recovered?.operations ?? []).map(operation => read(RECOVERED_OPERATION_KEYS[operation.outcome], { summary: operation.summary }))].join("\n");
@@ -232,6 +239,14 @@ export function agentHostNoticeText(turn: Pick<AgentTurnView, "notice" | "recove
   if (turn.notice === "session-priority") return turn.other_session ? read("common.agent.note.session-priority", { ...turn.other_session }) : read("common.agent.note.session-priority-untitled");
   if (turn.notice === "plan-updated") return read("common.agent.note.plan-updated");
   if (turn.notice === "browser-returned") return read("common.agent.note.browser-returned");
+  if (turn.notice === "repeat") return turn.repeat && read(REPEAT_KEYS[turn.repeat.kind], { count: turn.repeat.count });
+  if (turn.notice === "execution-reminder" && turn.reminder) {
+    const { reminder } = turn;
+    if (reminder.kind === "living-document") return read("common.agent.note.reminder-document", { path: reminder.path, count: reminder.appends });
+    if (reminder.kind === "macro") return read("common.agent.note.reminder-structure", { path: reminder.changes[0]?.path ?? "" });
+    const [first = "", ...more] = reminder.new_modules;
+    return more.length ? read("common.agent.note.reminder-places", { path: first, count: more.length }) : read("common.agent.note.reminder-place", { path: first });
+  }
   return undefined;
 }
 
@@ -240,10 +255,8 @@ export interface AgentTurnView {
   kind: AgentTurnKind;
   text: string;
   /**
-   * Localized presentation for an empty notice only; never authorship, authority or a model instruction. `repeat`: the runtime noted
-   * that the round keeps repeating itself (`repeat`); `execution-reminder`: the platform reminded the round of something it did
-   * (`reminder`, 62-4B-1f); `review-declined`: the model was told of a refusal; `recovered`, `history-omitted`,
-   * `session-message`, `session-priority`, `plan-updated` and `browser-returned`: the Host's own notices (`recovered`, `history`, `other_session`), worded
+   * Localized presentation for an empty notice only; never authorship, authority or a model instruction. `review-declined`: the model was told
+   * of a refusal; the Host's own notices (`AGENT_HOST_NOTICES`, with `recovered`, `history`, `other_session`, `repeat` or `reminder`) are worded
    * through `agentHostNoticeText`; `host-note`: a note to the model with nothing for people.
    */
   notice?: AgentPeerNotice | AgentPlatformNotice;
@@ -251,7 +264,7 @@ export interface AgentTurnView {
   repeat?: { kind: "repeated-errors" | "repeated-calls" | "repeated-text"; count: number };
   /** With `notice: "execution-reminder"`: which reminder and the Host's facts it was given on; its English wording is not repeated here. */
   reminder?: import("./agent-execution-reminders.js").AgentExecutionReminderFacts;
-  /** With `notice: "recovered"`: the operations the runtime settled when it closed the interrupted round, each with its own summary. */
+  /** With `notice: "recovered"`: the operations of the interrupted round as they stood when it was closed, each with its own summary. */
   recovered?: { operations: ReadonlyArray<{ summary: string; outcome: AgentRecoveredOperationOutcome }> };
   /** With `notice: "history-omitted"`: how many parts of the earlier background could not be traced to their source and were not sent. */
   history?: { omitted: number };
@@ -396,6 +409,9 @@ export interface AgentTokenCount {
 /** Partial values are known subtotals; estimated values are not provider bills. */
 export type AgentUsageCoverage = "unknown" | "reported" | "estimated" | "partial" | "partial-estimated";
 
+export const AGENT_USAGE_COVERAGE_FIELDS = ["input", "output", "cached_input", "cache_creation", "cost_usd"] as const;
+export type AgentUsageCoverageField = typeof AGENT_USAGE_COVERAGE_FIELDS[number];
+
 /** R8 protocol catalog for missing or incomplete usage receipts. */
 export const AGENT_USAGE_UNAVAILABLE_CODES = ["unreported", "partial", "estimated", "interrupted"] as const;
 
@@ -407,7 +423,7 @@ export interface AgentRunUsage {
   /** Costs reported in CNY stay separate from USD and are never converted or combined. */
   cost_cny?: number;
   /** Per-field provenance; absent when the runtime reports none. Unknown numeric placeholders must not be displayed. */
-  coverage?: Record<"input" | "output" | "cached_input" | "cache_creation" | "cost_usd", AgentUsageCoverage>;
+  coverage?: Record<AgentUsageCoverageField, AgentUsageCoverage>;
   /** Missing, interrupted or estimated scope; known subtotals remain readable with this warning. */
   unavailable_reason?: typeof AGENT_USAGE_UNAVAILABLE_CODES[number];
   /**
@@ -415,6 +431,36 @@ export interface AgentRunUsage {
    * parts included). Absent until a call is recorded; compaction calls never count.
    */
   context?: { tokens: number; coverage: AgentUsageCoverage };
+}
+
+/**
+ * Provenance of one usage field as a round reported it. Missing, non-finite or negative numbers are always `"unknown"`.
+ * When per-field `coverage` is absent, a runtime that set `unavailable_reason` cannot separate placeholders from reported
+ * values, so the field stays `"unknown"`; otherwise a finite non-negative value was reported in full (`"reported"`).
+ */
+export function agentUsageFieldCoverage(
+  usage: Pick<AgentRunUsage, "tokens" | "cost_usd" | "coverage" | "unavailable_reason"> | undefined,
+  field: AgentUsageCoverageField,
+): AgentUsageCoverage {
+  if (!usage) return "unknown";
+  const value = field === "cost_usd" ? usage.cost_usd : usage.tokens[field];
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return "unknown";
+  return usage.coverage?.[field] ?? (usage.unavailable_reason !== undefined ? "unknown" : "reported");
+}
+
+/**
+ * Aggregate coverage of a sum from its contributing entries: all `"unknown"` (or empty) stays `"unknown"`, any gap turns
+ * known totals into `"partial"` or `"partial-estimated"`, and complete totals stay `"estimated"` or `"reported"`.
+ */
+export function combineAgentUsageCoverage(sources: Iterable<AgentUsageCoverage>): AgentUsageCoverage {
+  let known = false, missing = false, estimated = false;
+  for (const source of sources) {
+    if (source === "unknown") { missing = true; continue; }
+    known = true;
+    if (source === "partial" || source === "partial-estimated") missing = true;
+    if (source === "estimated" || source === "partial-estimated") estimated = true;
+  }
+  return !known ? "unknown" : missing ? (estimated ? "partial-estimated" : "partial") : estimated ? "estimated" : "reported";
 }
 
 export interface AgentCommandOutputRef {
@@ -499,8 +545,9 @@ export interface AgentRunSkillRead {
 
 /**
  * A picture of a page the round took for the person (`surface-observe` with `screenshot`, in the side-panel browser), password, card and
- * one-time-code fields covered. The view says that there is one; its bytes are the person's alone to read (`AgentRuntimeAdapter.readPicture`):
- * no action, Agent or other plugin is handed them, and they go when the conversation is deleted.
+ * one-time-code fields covered. The view says that there is one; its bytes are the person's alone to read back (`AgentRuntimeAdapter.readPicture`):
+ * no action, other Agent or other plugin is handed them, and they go when the conversation is deleted. The round's own model was shown
+ * it with that step if it reads pictures.
  */
 export interface AgentRunPicture {
   readonly picture_id: string;

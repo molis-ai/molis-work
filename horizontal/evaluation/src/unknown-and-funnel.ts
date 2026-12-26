@@ -19,6 +19,8 @@ import {
   type ObservationSourceClass,
   type ObservationWorkSummary,
 } from "@molis-ai/molis-work-contracts/services/observation";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import { words } from "./words.js";
 
 const ACTION_COMMAND_SERVICE: ObservationService = "gateway";
 const AGENT_DELIVERY_SERVICE: ObservationService = "agent";
@@ -74,10 +76,13 @@ export function usageOf(model: ObservationModelSummary | undefined, records: rea
   return {
     elapsed_ms: times.length ? times.reduce((a, b) => Math.max(a, b)) - times.reduce((a, b) => Math.min(a, b)) : null,
     model_requests: model?.requests ?? 0,
-    requests_without_usage: model?.tokens.output.unknown ?? 0,
+    requests_without_usage: model?.requests_without_usage ?? 0,
     input_tokens: model?.tokens.prompt.known ?? 0,
     output_tokens: model?.tokens.output.known ?? 0,
     cache_read_tokens: model?.tokens.cache_read.known ?? 0,
+    matched_prompt_tokens: model?.tokens.matched_prompt.known ?? 0,
+    matched_cache_read_tokens: model?.tokens.matched_read.known ?? 0,
+    requests_without_cache_pair: model?.tokens.matched_prompt.unknown ?? 0,
   };
 }
 
@@ -89,6 +94,8 @@ export function addUsage(usages: readonly EvaluationRunUsage[]): EvaluationRunUs
     elapsed_ms: timed.length ? timed.reduce((all, ms) => all + ms, 0) : null, timed_runs: timed.length,
     model_requests: sum("model_requests"), requests_without_usage: sum("requests_without_usage"),
     input_tokens: sum("input_tokens"), output_tokens: sum("output_tokens"), cache_read_tokens: sum("cache_read_tokens"),
+    matched_prompt_tokens: sum("matched_prompt_tokens"), matched_cache_read_tokens: sum("matched_cache_read_tokens"),
+    requests_without_cache_pair: sum("requests_without_cache_pair"),
   };
 }
 
@@ -125,9 +132,9 @@ export function countWorkOutcomes(records: readonly ObservationQueriedRecord[]):
 }
 
 const ENTRY_GAP_LABELS = {
-  expired: ["coverage_gap_expired", "存在到期清理"],
-  purged: ["coverage_gap_purged", "已清除插件数据"],
-  lost: ["coverage_gap_lost", "存在丢失记录"],
+  expired: ["coverage_gap_expired", "workbench.evaluation.limit.entry-expired"],
+  purged: ["coverage_gap_purged", "workbench.evaluation.limit.entry-purged"],
+  lost: ["coverage_gap_lost", "workbench.evaluation.limit.entry-lost"],
 } as const satisfies Record<string, readonly [EvaluationUnknownReason, string]>;
 
 export function deriveRunCoverageUnknowns(
@@ -136,16 +143,16 @@ export function deriveRunCoverageUnknowns(
   evaluatedAt: string,
 ): {
   readonly unknownReasons: readonly EvaluationUnknownReason[];
-  readonly limitations: readonly string[];
+  readonly limitations: readonly OwnedTextRef[];
 } {
   const reasons = new Set<EvaluationUnknownReason>();
-  const limitations: string[] = [];
+  const limitations: OwnedTextRef[] = [];
   if (sample.window?.observation_cutoff_at) {
     const cutoffMs = Date.parse(sample.window.observation_cutoff_at);
     const evalMs = Date.parse(evaluatedAt);
     if (!Number.isNaN(cutoffMs) && !Number.isNaN(evalMs) && evalMs < cutoffMs) {
       reasons.add("window_incomplete");
-      limitations.push(`观察窗口尚未结束（需至 ${sample.window.observation_cutoff_at}）`);
+      limitations.push(words("workbench.evaluation.limit.window-open", { until: sample.window.observation_cutoff_at }));
     }
   }
   const since = sample.query.since ?? sample.window?.since;
@@ -164,28 +171,28 @@ export function deriveRunCoverageUnknowns(
   if (coverage.recording.state === "paused" && (!pausedAt || Date.parse(pausedAt) <= untilMs)
       && (!since || parseBoundary(since, false) <= Date.parse(evaluatedAt))) {
     reasons.add("coverage_gap_paused");
-    limitations.push("工作记录当前处于暂停状态");
+    limitations.push(words("workbench.evaluation.limit.recording-paused"));
   }
   for (const gap of coverage.gaps) {
     if (gap.state === "expired") {
       reasons.add("coverage_gap_expired");
-      limitations.push(`覆盖缺口：${gap.owner}/${gap.fact} 因到期清理缺失（${gap.count} 条）`);
+      limitations.push(words("workbench.evaluation.limit.gap-expired", { owner: gap.owner, fact: gap.fact, count: gap.count }));
     } else if (gap.state === "purged") {
       reasons.add("coverage_gap_purged");
-      limitations.push(`覆盖缺口：${gap.owner}/${gap.fact} 因插件数据清除缺失（${gap.count} 条）`);
+      limitations.push(words("workbench.evaluation.limit.gap-purged", { owner: gap.owner, fact: gap.fact, count: gap.count }));
     } else if (gap.state === "lost" || gap.state === "unavailable") {
       reasons.add("coverage_gap_lost");
-      limitations.push(`覆盖缺口：${gap.owner}/${gap.fact} 发生记录丢失或不可用（${gap.reason}）`);
+      limitations.push(words("workbench.evaluation.limit.gap-lost", { owner: gap.owner, fact: gap.fact, reason: gap.reason }));
     } else if (gap.state === "by_rule" && gap.reason === "recording_paused") {
       reasons.add("coverage_gap_paused");
-      limitations.push(`覆盖缺口：窗口内曾暂停记录（${gap.started_at} 至 ${gap.ended_at}）`);
+      limitations.push(words("workbench.evaluation.limit.gap-paused", { from: gap.started_at, to: gap.ended_at }));
     }
   }
   for (const entry of coverage.entries) {
     const mapped = entry.state in ENTRY_GAP_LABELS ? ENTRY_GAP_LABELS[entry.state as keyof typeof ENTRY_GAP_LABELS] : undefined;
     if (mapped && !reasons.has(mapped[0])) {
       reasons.add(mapped[0]);
-      limitations.push(`覆盖状态：${entry.owner}/${entry.fact} ${mapped[1]}`);
+      limitations.push(words(mapped[1], { owner: entry.owner, fact: entry.fact }));
     }
   }
   return { unknownReasons: Array.from(reasons), limitations };
@@ -212,8 +219,8 @@ export function buildEvidencePointers(
   });
 }
 
-export function unknownReasonForMissingEvidence(_reason: string): EvaluationUnknownReason {
-  // A missing evidence snapshot is `evidence_missing`, even when the snapshot's own reason is expired or purged:
-  // `coverage_gap_*` is for missing records, not for an existing record whose snapshot cannot be unsealed (design §4.2).
-  return "evidence_missing";
-}
+/**
+ * A missing evidence snapshot is this, even when the snapshot's own reason is expired or purged: `coverage_gap_*` is for missing records,
+ * not for an existing record whose snapshot cannot be unsealed (design §4.2).
+ */
+export const MISSING_EVIDENCE: EvaluationUnknownReason = "evidence_missing";

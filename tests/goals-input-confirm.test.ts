@@ -31,7 +31,7 @@ test("a Goal made from an object takes it as its input, once per request, under 
   let denied = false;
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, actionAvailability: (_caller, view) =>
     denied && view.capability_id === goalsActions.attachCreate.capability_id ? { available: false, code: "actions.plugin_disabled", reason: "Goals 已停用" } : { available: true } });
-  const caller: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PERMISSIONS };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, locale: "zh", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PERMISSIONS };
   const actions = host.actionClient(ref), bound = bindActionClient(actions, () => caller);
   const receipts = (goal_id: string) => host.withProject(ref, runtime => goalApplicationOf(runtime).goalInputs.list().filter(receipt => receipt.goal_id === goal_id));
   const goals = async () => (await bound.invoke(goalsActions.list, { limit: 100 })).goals.map(goal => goal.goal_id);
@@ -49,6 +49,28 @@ test("a Goal made from an object takes it as its input, once per request, under 
     // The same request gives the same Goal and adds no receipt; another request makes another Goal.
     assert.equal(goalOf(await bound.invoke(goalsActions.attachCreate, input)), first);
     assert.equal((await receipts(first)).length, 1);
+    const otherLocale = bindActionClient(actions, () => ({ ...caller, locale: "ja" }));
+    assert.equal(goalOf(await otherLocale.invoke(goalsActions.attachCreate, { ...input, subject: { id: input.subject.id, kind: input.subject.kind } })), first);
+    for (const change of [
+      { name: "Different goal" }, { read: { ...input.read, title: "Different title" } },
+      { read: { ...input.read, excerpt: "Different outcome" } }, { subject: message("item-2") },
+    ]) {
+      await assert.rejects(otherLocale.invoke(goalsActions.attachCreate, { ...input, ...change }), { code: "goals.request.idempotency_key_reused" });
+    }
+    assert.deepEqual(await goals(), [first]);
+    assert.deepEqual(await receipts(first), [receipt]);
+    assert.deepEqual((await bound.invoke(goalsActions.contract, { goal_id: first })).goal, made.goal);
+
+    // A person naming a goal from an untitled item still chose that name. The language never overrides their words.
+    const untitled = { ...input, request_id: "untitled", read: { title: "" } };
+    const named = goalOf(await bound.invoke(goalsActions.attachCreate, untitled));
+    await assert.rejects(otherLocale.invoke(goalsActions.attachCreate, { ...untitled, name: "Another name" }), { code: "goals.request.idempotency_key_reused" });
+    assert.equal((await bound.invoke(goalsActions.contract, { goal_id: named })).goal.title, input.name);
+
+    const manual = { title: "Review", why: "From the team", idempotency_key: "manual" };
+    const direct = await bound.invoke(goalsActions.create, manual);
+    await assert.rejects(otherLocale.invoke(goalsActions.create, { ...manual, why: "Different reason" }), { code: "goals.request.idempotency_key_reused" });
+    assert.equal((await bound.invoke(goalsActions.contract, { goal_id: direct.goal.goal_id })).goal.why, manual.why);
     const second = goalOf(await bound.invoke(goalsActions.attachCreate, { ...input, request_id: "two" }));
     assert.notEqual(second, first);
 

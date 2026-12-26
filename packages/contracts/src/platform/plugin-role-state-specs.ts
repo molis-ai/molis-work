@@ -93,17 +93,17 @@ export const WORK_PROGRESS_CONTINUITY_PROTOCOL: Record<WorkProgressContinuityRol
 };
 
 /**
- * Role 6: Image generation (4 roles discovered together on one provider): the image services the person set up, starting one
+ * Role 6: Image generation (4 roles discovered together on one provider): the image models the person set up, starting one
  * picture, reading that job's state (never asking the service again), and reading a finished picture's bytes. The plugin studio
  * draws its proposals through whichever plugin declares all four, so the platform names no image plugin.
  */
-export const IMAGE_GENERATION_ROLES = ["services.list", "generate", "generations.get", "image.read"] as const;
+export const IMAGE_GENERATION_ROLES = ["models.list", "generate", "generations.get", "image.read"] as const;
 export type ImageGenerationRole = (typeof IMAGE_GENERATION_ROLES)[number];
 
 export const IMAGE_GENERATION_PROTOCOL: Record<ImageGenerationRole, { readonly input_type: string; readonly output_type: string }> = {
-  "services.list": {
-    input_type: "molis.imagegen.services.input.v1",
-    output_type: "molis.imagegen.services.output.v1",
+  "models.list": {
+    input_type: "molis.imagegen.models.input.v1",
+    output_type: "molis.imagegen.models.output.v1",
   },
   "generate": {
     input_type: "molis.imagegen.generate.input.v1",

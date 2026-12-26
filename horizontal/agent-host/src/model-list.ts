@@ -1,15 +1,13 @@
 import { Agent as HttpAgent, request as httpRequest, type IncomingMessage } from "node:http";
 import { Agent as HttpsAgent, request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
-import type { Readable, Transform } from "node:stream";
-import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLocalOnlyHostname, isLoopbackHostname, isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
 import { anthropicApiUrl, anthropicHeaders, type ModelApiFormat } from "@molis-ai/molis-work-contracts/services/models";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
+import { readEncodedBody, resolveHostWithFakeIpFallback } from "@molis-ai/molis-work-host-base";
 import { holdProxyTunnel, pinnedHttpOptions } from "@molis-ai/molis-work-host-base/pinned-http";
-import { resolveModelHostname } from "./adapters/node-model-dns.js";
 
 // Asking a model service which models it offers (spec assistant-service-connections §13.2, PF-A04): the settings page lists them to pick
 // from instead of copying names by hand. It is not an inference call and Prologue has no such request, so it is built and sent here, by
@@ -157,14 +155,6 @@ function unreachableError(error: unknown): Error {
   return modelListErrors.unreachable(`Model list connection failed (${reason})`, { key }, { reason });
 }
 
-function decoderOf(encoding: string, source: Readable): Readable | null {
-  if (!encoding || encoding === "identity") return source;
-  if (encoding === "gzip" || encoding === "x-gzip") return createGunzip();
-  if (encoding === "br") return createBrotliDecompress();
-  if (encoding === "deflate") return createInflate();
-  return null;
-}
-
 /** Opens one unpooled HTTP(S) GET to the verified addresses (C-04 / S-10), through the system proxy where there is one, never following redirects. */
 async function openPinnedModelList(
   request: { url: URL; headers: Readonly<Record<string, string>> },
@@ -200,82 +190,29 @@ async function openPinnedModelList(
 }
 
 function readModelListBody(response: IncomingMessage, signal: AbortSignal): Promise<string> {
-  if (signal.aborted) {
-    response.destroy();
-    return Promise.reject(signal.reason);
-  }
-  const encoding = String(response.headers["content-encoding"] ?? "").trim().toLowerCase();
-  const decoded = decoderOf(encoding, response);
-  if (!decoded) {
-    response.destroy();
-    return Promise.reject(modelListErrors.response_invalid(
-      "Model list response uses an unsupported encoding",
-      { key: "workbench.model-provider-list.service-s-answer-not-model-list-check-base" },
-    ));
-  }
   const tooLarge = () => modelListErrors.response_invalid(
     "Model list response exceeds the page limit",
     { key: "workbench.model-provider-list.model-list-service-too-large-type-model-name" },
     { reason: "too_large" },
   );
-  return new Promise<string>((resolve, reject) => {
-    let settled = false;
-    let wireBytes = 0;
-    let decodedBytes = 0;
-    const chunks: Uint8Array[] = [];
-    const settle = (error: unknown, result: string) => {
-      if (settled) return;
-      settled = true;
-      signal.removeEventListener("abort", onAbort);
-      if (error !== undefined) {
-        response.destroy();
-        if (decoded !== response) decoded.destroy();
-        reject(error);
-      } else {
-        resolve(result);
-      }
-    };
-    const onAbort = () => settle(signal.reason, "");
-    signal.addEventListener("abort", onAbort, { once: true });
-    response.on("error", error => settle(signal.aborted ? signal.reason : unreachableError(error), ""));
-    response.on("aborted", () => settle(signal.aborted ? signal.reason : unreachableError(new Error("Response aborted")), ""));
-    response.on("close", () => {
-      if (!settled && response.complete === false) {
-        settle(signal.aborted ? signal.reason : unreachableError(new Error("Response closed before completion")), "");
-      }
-    });
-    response.on("data", (chunk: Uint8Array | string) => {
-      wireBytes += Buffer.byteLength(chunk);
-      if (wireBytes > MAX_BODY) settle(tooLarge(), "");
-    });
-    if (decoded !== response) {
-      response.on("end", () => {
-        if (wireBytes === 0) settle(undefined, "");
-      });
-      decoded.on("error", () => settle(
-        signal.aborted ? signal.reason : modelListErrors.response_invalid(
-          "Model list response decompression failed",
-          { key: "workbench.model-provider-list.service-s-answer-not-model-list-check-base" },
-        ),
-        "",
-      ));
-    }
-    decoded.on("data", (chunk: Uint8Array | string) => {
-      const bytes = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
-      decodedBytes += bytes.byteLength;
-      if (decodedBytes > MAX_BODY) settle(tooLarge(), "");
-      else chunks.push(bytes);
-    });
-    decoded.on("end", () => settle(undefined, Buffer.concat(chunks).toString("utf8")));
-    if (decoded !== response) response.pipe(decoded as Transform);
-  });
+  const invalidAnswer = (message: string) => modelListErrors.response_invalid(
+    message,
+    { key: "workbench.model-provider-list.service-s-answer-not-model-list-check-base" },
+  );
+  return readEncodedBody(response, String(response.headers["content-encoding"] ?? ""), MAX_BODY, {
+    tooLarge: () => tooLarge(),
+    unsupported: () => invalidAnswer("Model list response uses an unsupported encoding"),
+    invalid: () => invalidAnswer("Model list response decompression failed"),
+    interrupted: () => unreachableError(new Error("Response interrupted")),
+    read: error => unreachableError(error),
+  }, { signal }).then(buffer => buffer.toString("utf8"));
 }
 
 /** One GET: verifies endpoint and pins resolved addresses (C-04 / S-10), no redirect followed (the key would go along), caller cancellation, at most 4 MiB read per page. */
 export async function fetchModelList(
   request: { url: URL; headers: Readonly<Record<string, string>> },
   signal: AbortSignal,
-  resolveHost: ModelListResolveHost = resolveModelHostname,
+  resolveHost: ModelListResolveHost = resolveHostWithFakeIpFallback,
   transport?: ModelListTransport,
 ): Promise<{ status: number; body: string }> {
   const pinned = await assertModelListAddress(request.url, signal, resolveHost);

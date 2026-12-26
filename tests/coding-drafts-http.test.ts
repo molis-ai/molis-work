@@ -5,11 +5,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
+import { DatabaseSync } from "node:sqlite";
+import { PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL } from "@molis-ai/molis-work-plugin-runtime";
 import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
 import { agentHostCapabilities as agent, type AgentRunView, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 
-import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
+import { codingLibrary, codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { draftModel } from "./fixtures/draft-model.js";
 
 const run = (index: number, task: string, over: Record<string, unknown> = {}) => ({
@@ -114,8 +116,21 @@ test("PG035-07 Coding holds model:invoke as installed, so its commit draft runs 
     assert.equal(drafts.at(-1)!.paged, true, "a long material goes whole, for the model to read on demand"); assert.equal(drafts.at(-1)!.material, "");
     assert.deepEqual(large.body.rounds, [1, 2], "report only the rounds that reached the model");
     earlier[1] = original;
-    const coding = pluginInstallRecords(store.db).list().find(record => record.plugin_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8" && record.state !== "uninstalled");
-    assert.ok(coding?.grants.includes("model:invoke"), "a start of the Host's build holds every permission it declares");
+    // The second round started from another commit: what the first changed was committed before it, and is not told or handed over again.
+    const install = pluginInstallRecords(store.db).list().find(record => record.plugin_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8" && record.state !== "uninstalled")!;
+    const stood = (run: string, commit: string) => {
+      const kept = new DatabaseSync(codingLibrary(root, DEMO_PROJECT_ID).path);
+      try {
+        kept.exec(PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL);
+        kept.prepare("INSERT OR REPLACE INTO plugin_private_values (install_id, item_key, item_value) VALUES (?, ?, ?)").run(install.install_id, `code-revision:sdk:${run}`, JSON.stringify({ commit }));
+      } finally { kept.close(); }
+    };
+    stood("r1", "a".repeat(40)); stood("r2", "b".repeat(40));
+    const since = await commitDraft();
+    assert.deepEqual([since.body.rounds, since.body.paths], [[2], ["src/f-r2.ts"]]);
+    stood("r2", "a".repeat(40));
+    assert.deepEqual((await commitDraft()).body.paths, ["src/f-r1.ts", "src/f-r2.ts"]);
+    assert.ok(install.grants.includes("model:invoke"), "a start of the Host's build holds every permission it declares");
     // A round needs no draft to start, however full the latest one left its window.
     const drafted = drafts.length, started = await round("把 unarchiveHabit 也补上");
     assert.equal(started.status, 200, JSON.stringify(started.body));

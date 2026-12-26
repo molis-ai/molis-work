@@ -73,14 +73,14 @@ const changedNote = (after: string) => globalThis.t.text(after === "passed" ? "w
 function scopesOf(state: State): readonly { readonly scope: EvaluationRoundScope; readonly label: string; readonly note?: string }[] {
   const readText = globalThis.t.text;
   const latest = state.latest, failed = latest?.questions.filter(question => question.verdict === "failed").length ?? 0;
-  const total = (set?: EvaluationSetId) => latest ? latest.questions.filter(question => !set || question.set_id === set).length : 0;
+  // Only a retry refers to the previous round. The live bank may have changed since then.
   return [
-    { scope: { kind: "all" }, label: latest ? readText("workbench.settings-evaluation.scope-all-count", { count: number(total()) }) : readText("workbench.settings-evaluation.scope-all") },
+    { scope: { kind: "all" }, label: readText("workbench.settings-evaluation.scope-all") },
     ...(latest && failed ? [{ scope: { kind: "failed", round_id: latest.round.round_id } as const, label: readText("workbench.settings-evaluation.scope-failed", { count: number(failed) }), note: readText("workbench.settings-evaluation.scope-failed-note") }] : []),
     ...(state.own.length ? [{ scope: { kind: "own" } as const, label: readText("workbench.settings-evaluation.scope-own"), note: readText("workbench.settings-evaluation.scope-own-note") }] : []),
     ...SETS.map(set_id => ({
       scope: { kind: "set", set_id } as const,
-      label: total(set_id) ? readText("workbench.settings-evaluation.scope-set-count", { set: readText(SET_NAMES[set_id].name), count: number(total(set_id)) }) : readText("workbench.settings-evaluation.scope-set", { set: readText(SET_NAMES[set_id].name) }),
+      label: readText("workbench.settings-evaluation.scope-set", { set: readText(SET_NAMES[set_id].name) }),
     })),
   ];
 }
@@ -154,7 +154,8 @@ function renderCosts(detail: EvaluationRoundDetail): string {
     return [
       seconds(round.usage.elapsed_ms === null || !round.usage.timed_runs ? null : round.usage.elapsed_ms / round.usage.timed_runs),
       tokenText,
-      missing ? "–" : percent(round.usage.cache_read_tokens, round.usage.input_tokens),
+      percent(round.usage.matched_cache_read_tokens, round.usage.matched_prompt_tokens)
+        + (round.usage.matched_prompt_tokens && round.usage.requests_without_cache_pair ? partialMark() : ""),
       readText("workbench.settings-evaluation.count-questions", { count: number(round.usage.requests_without_usage) }),
     ];
   };
@@ -169,9 +170,19 @@ function renderTries(state: State): string {
   const readText = globalThis.t.text;
   const share = (experiment: EvaluationExperimentView, unseen: boolean) => {
     const layers = experiment.layers.filter(layer => unseen ? layer.purpose !== "tuning" : layer.purpose === "tuning");
-    const count = (side: "baseline" | "candidate") => layers.reduce((all, layer) => ({ right: all.right + layer[side].passed, of: all.of + layer.compared }), { right: 0, of: 0 });
-    const was = count("baseline"), is = count("candidate");
-    return was.of ? `<td class="ev-num${unseen && is.right < was.right ? " ev-bad" : ""}">${esc(`${percent(was.right, was.of)} → ${percent(is.right, is.of)}`)}</td>` : `<td class="ev-num ev-low">–</td>`;
+    if (!layers.length) return `<td class="ev-num ev-low">–</td>`;
+    const total = layers.reduce((sum, layer) => sum + layer.compared, 0);
+    const count = (side: "baseline" | "candidate", verdict: "passed" | "failed" | "unknown") => layers.reduce((sum, layer) => sum + layer[side][verdict], 0);
+    const detail = (verdict: "failed" | "unknown", label: string) => {
+      const before = count("baseline", verdict), after = count("candidate", verdict);
+      if (!before && !after) return "";
+      const worse = unseen && verdict === "failed" && after > before;
+      const format = (value: number) => readText("common.generated.formatted", { value: number(value) });
+      const words = readText("common.punctuation.label-value", { label, value: `${format(before)} → ${format(after)}` });
+      return `<div class="ev-xs ${worse ? "ev-bad" : "ev-low"}">${esc(words)}</div>`;
+    };
+    const rate = `${percent(count("baseline", "passed"), total)} → ${percent(count("candidate", "passed"), total)}`;
+    return `<td class="ev-num">${esc(rate)}${detail("failed", readText("workbench.settings-evaluation.mark-failed"))}${detail("unknown", readText("workbench.settings-evaluation.mark-cannot-tell"))}</td>`;
   };
   const outcome = { kept: "workbench.settings-evaluation.kept", dropped: "workbench.settings-evaluation.dropped", undecided: "workbench.settings-evaluation.undecided" } as const;
   return `<h2 class="ev-h2">${esc(readText("workbench.settings-evaluation.tries"))}</h2><table class="ev-table"><thead><tr><th>${esc(readText("workbench.settings-evaluation.col-change"))}</th>

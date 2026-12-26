@@ -56,6 +56,19 @@ test("62-4B-1a a file or folder chosen with @ is taken through the session as it
   await assert.rejects(nowhere("s", signal), { message: "coding.palette.choose-workspace" });
 });
 
+test("a file made since the list was read is found with @ once a round has ended", async () => {
+  const signal = new AbortController().signal, entries: WorkspaceEntry[] = [{ path: "src/a.ts", kind: "file" }];
+  let reads = 0;
+  const picker = codingMentions({ translate: key => key, workspace: () => "w", files: async () => { reads += 1; return { entries: [...entries] }; }, symbols: async () => ({ outcome: "no-service" }),
+    pick: async () => ({ ref: { subject: { kind: "workspace_file", id: "w:src/a.ts" }, pin: { mode: "current", read_revision: "b".repeat(64) } } }) });
+  assert.deepEqual((await picker("new", signal)).map(row => row.title), []);
+  entries.push({ path: "src/new.ts", kind: "file" });
+  assert.deepEqual((await picker("new", signal)).map(row => row.title), []);
+  assert.equal(reads, 1, "typing on reads nothing again");
+  picker.forget();
+  assert.deepEqual((await picker("new", signal)).map(row => row.title), ["new.ts"]);
+});
+
 test("P2-9: active-round supplement deduplicates repeated @file and +file picks before steer", async t => {
   t.after(installTextForTest({ locale: "zh", packs: chinesePagePacks("coding") }));
   const zh = pageTextForPacks("zh", chinesePagePacks("coding"));

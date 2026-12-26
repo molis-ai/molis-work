@@ -19,7 +19,7 @@ import { AGENT_HOST_TOOLS, CONVERSATION_HOST_TOOLS, SKILL_TOOLS, type AgentManif
 import { AGENT_ACTIVITY_KINDS, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
-// CPK-07 (specs/capability-pack/contract-design.md §5): every Agent tool is in one set in the Agent Host, aligned with the vendored SDK's own
+// CPK-07 (specs/archive/capability-pack/contract-design.md §5): every Agent tool is in one set in the Agent Host, aligned with the vendored SDK's own
 // tools, and a role naming a tool outside it is not available — shown when the plugin is assembled, and refused before a round starts.
 
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));

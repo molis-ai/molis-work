@@ -54,7 +54,7 @@ function fixture(t = null, {managed = true} = {}) {
       assert.equal(body.actorUserId,'alice');
       assert.ok(body.occurredAt <= Date.now());
       const usage = ['callingService','actorUserId','product','owner','referenceId','occurredAt'];
-      const extra = action === 'holds' ? ['amount','expiresAt']
+      const extra = action === 'holds' ? ['amount','expiresAt','task']
         : action === 'settle' ? ['mode','requestedUnits','procurement']
           : action === 'renew' ? [] : null;
       if (extra) assert.deepEqual(Object.keys(body).sort(),[...usage,...extra].sort());
@@ -424,6 +424,8 @@ test('team AI accepts optional taskId and promptId and caps light tasks at 4096'
   const f = fixture();
   const response = await f.send({requestId:'light',prompt:'title',taskId:'task-1',promptId:'assistant.work-title'});
   assert.equal(response.status,200);
+  assert.deepEqual(f.requests.find(r => r.action === 'holds').body.task,
+    {taskId:'task-1', taskType:'CHAT', callType:'TITLE'});
   assert.equal(f.state.quoteInput.taskId,'task-1');
   assert.equal(f.state.quoteInput.promptId,'assistant.work-title');
   const receipt = f.sql.prepare('SELECT task_id,prompt_id,CAST(estimated_output_tokens AS TEXT) AS estimated_output_tokens FROM ai_billing_receipts').get();

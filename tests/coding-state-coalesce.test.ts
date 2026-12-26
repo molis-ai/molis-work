@@ -1,5 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { PROJECT_SETTINGS_READS, fakeWriterActions, pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
+import { PROJECT_SETTINGS_READS, pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtempSync } from "node:fs";
@@ -8,9 +8,8 @@ import { join } from "node:path";
 import { createServer } from "node:http";
 import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, handleProjectPluginHttp, openProjectVersionStores, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { agentHostCapabilities as agent, type AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions, projectSettingsCapabilities } from "@molis-ai/molis-work-contracts/modules/projects";
-import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { closeCodingProject, codingLibrary, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 
@@ -110,9 +109,7 @@ test("however many pages poll the Coding directory at once, one read runs and at
 type Level = "supported" | "partial" | "unsupported";
 type Entry = { runtime_id: string; display_name: string; capabilities: Record<string, Level> };
 const runtime = (runtime_id: string, capabilities: Record<string, Level> = {}): Entry => ({ runtime_id, display_name: runtime_id,
-  capabilities: { "session.create": "supported", "run.start": "supported", skills: "partial", mcp: "partial", subagents: "partial", "session.message": "supported", ...capabilities } });
-/** What a letter between two sessions carries from the person who sends it. */
-type Wording = { from_session: string; to_session: string; body: string };
+  capabilities: { "session.create": "supported", "run.start": "supported", skills: "partial", mcp: "partial", subagents: "partial", ...capabilities } });
 const PLUGIN = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 
 async function harness(initial: Entry[]) {
@@ -121,13 +118,7 @@ async function harness(initial: Entry[]) {
   const library = codingLibrary(root, DEMO_PROJECT_ID), { sessions } = library;
   const calls: Array<[string, unknown]> = [];
   const world = { runtimes: initial, created: 0 };
-  // Reading a child's result is the Host's action (PG-035): it answers an empty view, and the call is recorded with the others.
-  const actions = fakeWriterActions(pluginActions(store, DEMO_PROJECT_ID), definition => {
-    if (definition.capability_id !== gitActions.integrationRead.capability_id) throw new Error(`Unexpected action ${definition.capability_id}`);
-    return { workspace_id: "work", worktree_id: "child", source_path: root + "-child", target_path: root, branch: "writer/child", base_commit: "abc123", files: [] };
-  }, calls);
-  const letter = (input: Wording, state: AgentSessionMessage["state"]): AgentSessionMessage => ({ message_id: "m1", audience: "people", kind: "request",
-    from_session: input.from_session, to_session: input.to_session, from_title: "发起", to_title: "委派", body: input.body, state, sent_at_ms: Date.now(), history: [], attachments: [] });
+  const actions = pluginActions(store, DEMO_PROJECT_ID);
   const agentHost = { async invoke<Input, Output>(definition: { capability_id: string }, args: Input): Promise<Output> {
     const id = definition.capability_id, input: unknown[] = Array.isArray(args) ? args : [];
     calls.push([id, args]);
@@ -140,8 +131,6 @@ async function harness(initial: Entry[]) {
     if (id === agent.controlMcp.capability_id) return undefined as Output;
     if (id === agent.createSession.capability_id) return { runtime_id: input[0], session_id: `rt-${++world.created}` } as Output;
     if (id === agent.readMessages.capability_id) return [] as Output;
-    if (id === agent.sendPeopleMessage.capability_id) return letter(input[1] as Wording, "queued") as Output;
-    if (id === agent.actOnPeopleMessage.capability_id) return letter({ from_session: "rt-1", to_session: "rt-2", body: JSON.stringify({ title: "t", task: "task" }) }, "delivered") as Output;
     if (id === agent.readSessionStatuses.capability_id) return (input[1] as string[]).map(session_id => ({ session_id, latest_phase: "completed", recovery: false, checkpoint_busy: false })) as Output;
     if (id === agent.availableRoles.capability_id) return [{ role_id: "builder", available: true }] as Output;
     if (id === projectDirectoryActions.get.capability_id) return [{ workspace_id: "work", canonical_path: root }] as Output;
@@ -233,72 +222,5 @@ test("PG-054 a Runtime whose matrix offers no MCP shows no MCP servers and refus
     const control = await h.call("/mcp/s1/control", { action: "connect" });
     assert.deepEqual([control.status, control.body.code], [503, "coding.runtime_unavailable"]);
     assert.equal(h.made(agent.saveMcp).length + h.made(agent.controlMcp).length, 0, "nothing reached the Runtime");
-  } finally { await h.close(); }
-});
-
-test("BL-371 a first delegation leaves its sender unbound when its Runtime is missing or cannot send letters", { timeout: 30_000 }, async () => {
-  const h = await harness([]);
-  try {
-    await h.sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "a", title: "发起", runtime_id: "beta", at: new Date().toISOString() });
-    const delegate = () => h.call("/sessions/a/delegations", { task: "整理会议记录" });
-    for (const [runtimes, textKey] of [
-      [[runtime("prologue")], "coding.error.session-runner-gone"],
-      [[runtime("beta", { "session.message": "unsupported" }), runtime("prologue")], "coding.error.messages-unsupported"],
-    ] as const) {
-      h.world.runtimes = [...runtimes];
-      const refused = await delegate();
-      assert.deepEqual([refused.status, refused.body.code], [503, "coding.runtime_unavailable"]);
-      assert.equal(refused.body.text_key, textKey);
-      assert.deepEqual(h.sessions.list(DEMO_PROJECT_ID).map(session => [session.session_id, session.runtime_session_id]), [["a", null]]);
-      for (const action of [agent.createSession, agent.readMessages, agent.sendPeopleMessage, agent.actOnPeopleMessage])
-        assert.equal(h.made(action).length, 0, action.capability_id);
-    }
-    h.world.runtimes = [runtime("beta")];
-    const retried = await delegate();
-    assert.equal(retried.status, 200, JSON.stringify(retried.body));
-    assert.equal(retried.body.delegation.state, "delivered");
-    assert.deepEqual(h.made(agent.createSession).map(args => args[0]), ["beta", "beta"]);
-    assert.equal(h.made(agent.sendPeopleMessage).length, 1);
-  } finally { await h.close(); }
-});
-
-test("PG-054 a delegation is made on the Runtime of the session that asks, and a Runtime with no letters between sessions refuses before sending anything", { timeout: 30_000 }, async () => {
-  const h = await harness([runtime("beta"), runtime("prologue")]);
-  const at = new Date().toISOString();
-  await h.sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "a", title: "发起", runtime_id: "beta", at });
-  try {
-    const sent = await h.call("/sessions/a/delegations", { task: "整理会议记录" });
-    assert.equal(sent.status, 200, JSON.stringify(sent.body));
-    assert.notEqual(sent.body.delivery_unconfirmed, true, "a successful delegation was actually delivered, not recovered after an invalid output");
-    assert.equal(sent.body.session.runtime_id, "beta", "the receiving session is on the asking session's Runtime");
-    assert.deepEqual(h.made(agent.createSession).map(args => args[0]), ["beta", "beta"]);
-    assert.equal(h.made(agent.sendPeopleMessage)[0]![0], "beta");
-    // BL-371: a Runtime whose matrix carries no letters between sessions is refused before anything is made: no session, no letter.
-    h.world.runtimes = [runtime("beta", { "session.message": "unsupported" }), runtime("prologue")];
-    const before = { sessions: h.sessions.list(DEMO_PROJECT_ID).length, created: h.made(agent.createSession).length, sent: h.made(agent.sendPeopleMessage).length };
-    const refused = await h.call("/sessions/a/delegations", { task: "再整理一份" });
-    assert.deepEqual([refused.status, refused.body.code], [503, "coding.runtime_unavailable"]);
-    assert.equal(refused.body.text_key, "coding.error.messages-unsupported");
-    assert.deepEqual(refused.body.text_args, { name: "beta" });
-    assert.deepEqual({ sessions: h.sessions.list(DEMO_PROJECT_ID).length, created: h.made(agent.createSession).length, sent: h.made(agent.sendPeopleMessage).length }, before, "nothing was made for the refused delegation");
-    assert.equal(h.made(agent.actOnPeopleMessage).length, 1, "nothing was delivered for the refused one");
-  } finally { await h.close(); }
-});
-
-test("PG-054 integrating a child's work needs sub-agents in the session's own Runtime, not a Runtime of a particular name", { timeout: 30_000 }, async () => {
-  const h = await harness([runtime("beta", { subagents: "unsupported" }), runtime("prologue")]);
-  const at = new Date().toISOString();
-  for (const [id, runtime_id] of [["a", "beta"], ["b", "prologue"]] as const) {
-    await h.sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: id, title: id, runtime_id, at });
-    await h.sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, id, `rt-${id}`, at);
-  }
-  try {
-    const none = await h.call("/sessions/a/runs/r1/subagents/c1/integration");
-    assert.equal(none.status, 400, JSON.stringify(none.body));
-    assert.deepEqual([none.body.code, none.body.text_key], ["coding.invalid", "coding.server.no-subtasks"]);
-    assert.equal(h.made(gitActions.integrationRead).length, 0);
-    const read = await h.call("/sessions/b/runs/r1/subagents/c1/integration");
-    assert.equal(read.status, 200, JSON.stringify(read.body));
-    assert.deepEqual(h.made(gitActions.integrationRead), [[{ session_id: "rt-b", run_id: "r1", subagent_id: "c1" }]]);
   } finally { await h.close(); }
 });

@@ -14,6 +14,8 @@
     "workflows.actions.auto-review.description": "List what it would do by itself",
     "workflows.actions.auto-review.title": "Check before turning on",
     "workflows.actions.auto-wake.description": "The platform wakes Workflows at one of its times",
+    "workflows.actions.auto-running.title": "List workflows that run by themselves",
+    "workflows.actions.auto-running.description": "Lists the workflows turned on to run by themselves, with when they run, how it last went and whether one waits for you.",
     "workflows.actions.auto-wake.title": "It is time",
     "workflows.actions.carried-adopt.description": "Adds a workflow from another project here. It does not start by itself.",
     "workflows.actions.carried-adopt.title": "Bring in a workflow",

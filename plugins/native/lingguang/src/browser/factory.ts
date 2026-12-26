@@ -1,4 +1,4 @@
-import { icon, mountPluginStage, renderButton, renderSelectionBar } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { icon, mountPluginStage, renderButton, renderMenuItem, renderPageHead, renderSelectionBar } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installChat, installMaterial } from "./chat.js";
 import { installCommands } from "./commands.js";
 import { installEditor } from "./editor.js";
@@ -13,12 +13,10 @@ function mountLingguangWorkbench(root: HTMLElement): void {
     dataset: "lingguang",
     body: `
     <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-lingguang="directory">
-      <header class="plugin-stage-chrome lingguang-stage-chrome">
-        <button class="mw-btn mw-btn--ghost tree-create" type="button" data-lingguang-capture>${icon("plus")}<span>${uiText("lingguang.action.capture")}</span></button>
-        <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-import-file title="${uiText("lingguang.action.import-hint")}">${icon("upload")}<span>${uiText("lingguang.action.import")}</span></button>
-        <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-read-link title="${uiText("lingguang.action.link-hint")}">${icon("link")}<span>${uiText("lingguang.action.link")}</span></button>
-        <input type="file" data-lingguang-file accept=".txt,.md,.markdown,.csv,.json,.html,.htm,.pdf,image/*,text/*" hidden>
-      </header>
+      ${renderPageHead({ title: uiText.text("lingguang.directory.name"), actions: renderButton({ label: uiText.text("lingguang.action.capture"), icon: "plus", variant: "primary", attrs: { "data-lingguang-capture": "" } }),
+        more: { id: "lingguang-page-more", help: true, items: renderMenuItem({ label: uiText.text("lingguang.action.import"), description: uiText.text("lingguang.action.import-hint"), iconName: "upload", attrs: { "data-lingguang-import-file": "" } })
+          + renderMenuItem({ label: uiText.text("lingguang.action.link"), description: uiText.text("lingguang.action.link-hint"), iconName: "link", attrs: { "data-lingguang-read-link": "" } }) } })}
+      <input type="file" data-lingguang-file accept=".txt,.md,.markdown,.csv,.json,.html,.htm,.pdf,image/*,text/*" hidden>
       <div class="mw-empty" data-lingguang-empty hidden>
         <span class="mw-empty__mark">${icon("idea")}</span>
         <strong>${uiText("lingguang.empty.title")}</strong>

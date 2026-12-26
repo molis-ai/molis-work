@@ -80,8 +80,9 @@ export function chooseIntent(page: Page, value: string) {
  * and only its title changes). Whichever read sees the new name first does it.
  */
 export function retitle(page: Page, id: string, before: string | undefined | false, after: string | undefined | false) {
-  const { host, root } = page;
-  if (id && id === page.s.current && before && after && before !== after && root.getBoundingClientRect().width > 0) host.openItem(CODING_PLUGIN_ID, id, after);
+  const { host, root, s } = page;
+  // Behind the front page stands the conversation nobody has begun: it has no tab to rename, and naming it would open one.
+  if (id && id === s.current && s.sessionOnShow && before && after && before !== after && root.getBoundingClientRect().width > 0) host.openItem(CODING_PLUGIN_ID, id, after);
 }
 
 /** Whether a round can change files here: the runtime says which roles it has. */

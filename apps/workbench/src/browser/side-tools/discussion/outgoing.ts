@@ -31,6 +31,8 @@ export interface Outgoing {
   soon?: boolean;
   /** Long enough on its way to be worth a line. */
   slow?: boolean;
+  /** The window it was sent from said that it was on its way, and nothing after that. */
+  left?: boolean;
   cause?: unknown;
   /** The page it was asked from still shows how it goes. */
   watched?(): boolean;
@@ -104,7 +106,7 @@ function parse(raw: string | null): Outgoing | null {
     if (typeof id !== "string" || typeof path !== "string" || !isAsk(ask)) return null;
     // Sent from another window a moment ago, it is on its way there. After that, the window closed before an answer came.
     const going = state === "sending" && Math.abs(Date.now() - (at ?? 0)) < ELSEWHERE_MS;
-    return { id, path, ask: ask!, state: state === "refused" ? "refused" : going ? "sending" : "unsure" };
+    return { id, path, ask: ask!, state: state === "refused" ? "refused" : going ? "sending" : "unsure", left: state === "sending" && !going };
   } catch {
     return null;
   }
@@ -141,6 +143,7 @@ export function createOutgoing(state: DiscussionState, changed: () => void) {
         }, ELSEWHERE_MS);
       if (known && kept?.id === known.id) {
         if (known.state !== kept.state) Object.assign(known, { state: kept.state, cause: undefined });
+        known.left = kept.left;
         return known;
       }
       if (kept) here.set(key, kept);
@@ -527,20 +530,21 @@ export function createSender(
     if (state.waiting && outgoing.get(waitedFor.key)?.state !== waitedFor.state) stopWaiting();
     view.paintNotices();
   };
-  /** What the window closed on, or the connection went away under, is asked for once more as soon as there is somebody to answer. */
-  const takeUp = () => {
+  const askOnce = (leftAlone = false) => {
     for (const kind of kinds()) {
       const entry = outgoing.get(keyOf(kind));
-      if (entry?.state !== "unsure" || entry.asking || entry.soon) continue;
+      if (entry?.state !== "unsure" || entry.asking || entry.soon || (leftAlone && !entry.left)) continue;
       asked.delete(entry);
       void settle.again(entry);
     }
   };
+  /** What the window closed on, or the connection went away under, is asked for once more as soon as there is somebody to answer. */
+  const takeUp = () => askOnce();
   window.addEventListener("online", takeUp);
-  /** Another window was sending it and has not said how that went: it closed first, so it is asked for from here. */
+  /** Another window was sending it. One that has not said how that went closed first, so it is asked for from here; one that has sees to it itself. */
   const unanswered = () => {
     recheck();
-    takeUp();
+    askOnce(true);
   };
   let heard: ReturnType<typeof setTimeout> | undefined;
   // Another window writes the same drafts and sends from them: what is said here about either follows.

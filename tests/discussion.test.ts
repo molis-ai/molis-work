@@ -5,7 +5,7 @@ import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { renderAssistantDock } from "../apps/workbench/dist/assistant-dock.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
-import type { ImExcerptInput } from "@molis-ai/molis-work-contracts/services/im";
+import { discussionPlace, type ImExcerptInput } from "@molis-ai/molis-work-contracts/services/im";
 import type { DiscussionObjectBridge } from "../apps/workbench/src/browser/project-position.js";
 import type { DiscussionGiven, DiscussionIntake, DiscussionPlace } from "../apps/workbench/src/browser/side-tools/discussion/given.js";
 import { renderSidePanel, renderSideTools } from "../apps/workbench/dist/side-panel.js";
@@ -127,7 +127,7 @@ async function openDiscussion(body: string, search?: () => Promise<unknown>, bri
   };
   browserModule("side-tools/discussion/entry", page).mountDiscussion(search || bridge ? () => ({ search, update() {}, ...bridge }) : undefined);
   const api = (page as typeof page & { molisWorkDiscussion: {
-    open(pressed?: boolean): Promise<void>; openThread(threadId?: string): Promise<void>; ensureReady(): Promise<boolean>; syncPrimaryYield(): void;
+    open(pressed?: boolean): Promise<void>; openThread(threadId?: string): Promise<void>; openPlace(place: string): Promise<void>; ensureReady(): Promise<boolean>; syncPrimaryYield(): void;
     target(): { threadId: string }; intake: DiscussionIntake; activeTitle(): string;
   } }).molisWorkDiscussion;
   /** Types it and presses Enter, as the person does. */
@@ -139,6 +139,32 @@ async function openDiscussion(body: string, search?: () => Promise<unknown>, bri
   assert.equal(await api.ensureReady(), true);
   return { page, window, document, storage, project, api, say, box, created, asked, elements, empty, send, status, closed, opened };
 }
+
+test("IM-10 opening a notice finds the exact message behind a page of identical words", async () => {
+  const { page, api } = await openDiscussion("same");
+  const request = page.molisWorkRequest;
+  const pages: string[] = [];
+  page.molisWorkRequest = Object.assign(async (path: string, options?: { body?: unknown }) => {
+    if (!path.includes("/messages?")) return request(path, options);
+    pages.push(path);
+    const older = new URL(path, "http://localhost").searchParams.get("before") === "51";
+    return { messages: [{ id: older ? "original" : "later", body: "same", sequence: older ? 50 : 51 }], has_more: !older, next_before: older ? null : 51 };
+  }, request);
+  await api.openPlace(discussionPlace("t-1", "original"));
+  assert.equal(api.target().threadId, "t-1");
+  assert.equal(api.intake.state.error, "");
+  assert.equal(api.intake.state.messages[0]?.id, "original");
+  assert.equal(pages.length, 2);
+  const topicDraft = api.intake.drafts.draftKey();
+  await api.openPlace(discussionPlace("t-1", "later"));
+  assert.equal(api.intake.state.messages[0]?.id, "later");
+  assert.equal(api.intake.drafts.draftKey(), topicDraft);
+  await api.openPlace(discussionPlace(null, "original"));
+  assert.equal(api.target().threadId, "");
+  assert.equal(api.intake.state.error, "");
+  assert.equal(api.intake.state.messages[0]?.id, "original");
+  assert.notEqual(api.intake.drafts.draftKey(), topicDraft);
+});
 
 test("a confirmed message retires its receipt even when the shared draft changed in flight", async () => {
   const { page, api, say, storage } = await openDiscussion("hi");
@@ -461,6 +487,7 @@ test("IM-12 giving a name twice in a row names one person, and someone recognise
   await settle();
   assert.deepEqual(twice.service.named, ["Lee"]);
   assert.equal(twice.gate.hidden, true);
+  assert.equal(twice.name.value, "", "the saved name is no longer an unsaved field when reloading in another language");
   assert.equal(await twice.api.ensureReady(), true);
 
   // The form was left open here while the person gave their name in the desktop app.
@@ -482,6 +509,7 @@ test("IM-12 giving a name twice in a row names one person, and someone recognise
   cut.form.dispatch("submit");
   await settle();
   assert.deepEqual(cut.service.named, []);
+  assert.equal(cut.name.value, "Lee");
   assert.equal(cut.status.textContent, "not connected");
   cut.service.connect = async () => {};
   cut.status.children[0]!.dispatch("click");
@@ -490,6 +518,25 @@ test("IM-12 giving a name twice in a row names one person, and someone recognise
   cut.form.dispatch("submit");
   await settle();
   assert.deepEqual(cut.service.named, ["Lee"]);
+  assert.equal(cut.name.value, "");
+});
+
+test("IM-13 a name typed while the first one is being saved is still an edit", async () => {
+  const { api, form, name, page, service } = await arrive();
+  await api.ensureReady();
+  const started = Promise.withResolvers<void>(), pending = Promise.withResolvers<void>(), request = page.molisWorkRequest;
+  page.molisWorkRequest = Object.assign(async (path: string, options?: { body?: unknown }) => {
+    if (path === "/im/api/session" && options?.body) { started.resolve(); await pending.promise; }
+    return request(path, options);
+  }, { show: request.show });
+  name.value = "Lee";
+  form.dispatch("submit");
+  await started.promise;
+  name.value = "Lee Kim";
+  pending.resolve();
+  await settle();
+  assert.deepEqual(service.named, ["Lee"]);
+  assert.equal(name.value, "Lee Kim");
 });
 
 /** Runs the shipped authorization page script on a fake page for one project whose rule save answers with `save`. */

@@ -3,7 +3,7 @@ import test from "node:test";
 import { CONVERSATION_READING_STYLES } from "@molis-ai/molis-work-design-system";
 import { READING_SCENES, readingChecked, readingTurns, renderPrimitiveCatalog } from "@molis-ai/molis-work-design-board";
 import { madeVerb, readTurn, renderTurn, type ReadingStep, type ReadingTurn } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
-import { renderMadeList, renderMaterialList, renderProcessLine, renderUnsettled } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderMadeList, renderMaterialList, renderOutcomes, renderProcessLine, renderUnsettled } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { UNAVAILABLE_WORDS, withBoardText } from "./fixtures/board-text.js";
 
 // 134-3: the parts one turn of a conversation is read with (docs/design/conversation-reading/README.md, decision 120).
@@ -57,10 +57,18 @@ test("CUI-26 what is not known is marked to check, and a settled one says whethe
   assert.match(drawn[0]!, /<span role="status">还不能确认<\/span><button/, "the words are announced, the button is not read out with them");
 });
 
+test("121-2a what was cut off shows what is not known apart from what is, and never offers to do it again by itself", () => withBoardText("zh", () => {
+  const html = renderOutcomes({ title: "这一轮", items: [{ outcome: "completed", text: "改了文件" }, { outcome: "unknown", text: "推送" }, { outcome: "not-dispatched", text: "发信" }], blockers: ["还在收尾"] });
+  assert.deepEqual([...html.matchAll(/data-known="(\w+)"|<li data-outcome="([\w-]+)"/g)].map(match => match[1] ?? match[2]), ["false", "unknown", "true", "completed", "not-dispatched"], "the unknown one first, whatever the order it came in");
+  assert.match(html, /<p>还在收尾<\/p>/); assert.doesNotMatch(html, /<button/, "only what its caller offers can be pressed");
+  assert.match(renderOutcomes({ items: [] }), /<section[^>]*><p>[^<]+<\/p><\/section>/, "nothing recorded says so");
+}));
+
 test("C-05 names, words and notes that come from people and services are text in every part", () => {
   const html = renderProcessLine({ state: "ended", text: HOSTILE, declined: HOSTILE, time: HOSTILE, tail: [HOSTILE], steps: [{ icon: "file", text: HOSTILE, note: HOSTILE }] })
     + renderMadeList({ label: HOSTILE, rows: [{ verb: HOSTILE, name: HOSTILE, meta: HOSTILE, open: { "data-id": HOSTILE }, more: { label: HOSTILE }, changes: { id: HOSTILE, label: HOSTILE, closeLabel: HOSTILE } }] })
     + renderUnsettled({ state: "open", text: HOSTILE, action: { label: HOSTILE } })
+    + withBoardText("zh", () => renderOutcomes({ title: HOSTILE, notes: [HOSTILE], items: [{ outcome: "unknown", text: HOSTILE }, { outcome: "failed", text: HOSTILE }], blockers: [HOSTILE] }))
     + renderMaterialList({ label: HOSTILE, groups: [{ title: HOSTILE, rows: [{ icon: "file", name: HOSTILE, meta: HOSTILE, open: { "data-id": HOSTILE }, turn: { label: HOSTILE, title: HOSTILE } }] }] });
   assert.doesNotMatch(html, /<img/);
 });
@@ -68,7 +76,7 @@ test("C-05 names, words and notes that come from people and services are text in
 test("the board shows the parts and the same turns at both ends in every language, on the product's tokens only", () => {
   for (const locale of ["zh", "en", "ja"] as const) {
     const board = withBoardText(locale, () => renderPrimitiveCatalog({ page: "platform" }));
-    for (const id of ["process-line", "made-list", "unsettled", "material-list", "reading-turns", "reading-turns-coding"]) assert.equal(board.split(`data-primitive="${id}"`).length, 2, `${locale}: ${id} once`);
+    for (const id of ["process-line", "made-list", "unsettled", "outcomes", "material-list", "reading-turns", "reading-turns-coding"]) assert.equal(board.split(`data-primitive="${id}"`).length, 2, `${locale}: ${id} once`);
     const section = board.slice(board.indexOf('id="conversation-reading"'), board.indexOf('id="generated-connection"'));
     assert.ok(section.length > 20_000 && !/workbench\.catalog-|common\.reading\./.test(section) && !UNAVAILABLE_WORDS.some(words => section.includes(words)), `${locale}: a missing word`);
   }

@@ -549,6 +549,12 @@ While a session waits for Agent approval, a task row can add `held_reviews: { se
 
 An event's day decides how the person meets it. One with `scheduled_at` in the coming days is told to them on that day, so report what is ahead and not only today. Set `along_the_way: true` on an event that says what happened on the way (something settled in a conversation): it is listed behind the person and changes nothing about where its object stands.
 
+**What the person sees of it.** The circle at the start of the input opens one flat list over every page and conversation: what waits for the person, what is under way, what comes next. Each event or task is a row; one row at a time stands open. There is nothing to register for the circle itself:
+
+- The row comes from the event or the background task. An event that waits, or a task with `decisions`, is counted and stands first. A task's `answers` are pressed in the list (digits 1 to 9 in order) and `stop` is offered while it runs.
+- Under the open row the platform draws the object's own card from its [`presentation`](../../skills/molis-plugin-dev/ui.md#object-presentation): the summary, progress, media and other fields its `card` form names, and its declared actions. The name, the state and 「Open」 are the row's own and are not repeated. With no declaration the row keeps the event's own words and the way to it.
+- An approval is drawn and decided by the Host (`reviews.kinds`); a suggestion never counts as waiting. A disabled plugin's rows leave with it.
+
 <a id="work-item-source"></a>
 **Letting an object be a matter.** A matter (事项, `work_item`) is one thing the person is working on; it has a name and holds references. Any object the person can read can be put into one, with no declaration. To let your own object *be* a matter, name your actions in `presentation.objects[].item`:
 

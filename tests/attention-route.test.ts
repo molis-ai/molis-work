@@ -1,4 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import type { PluginEventRecoveryView } from "@molis-ai/molis-work-contracts/platform/plugin-events";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import type { HomeBackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { noticeText } from "./fixtures/assistant-saved-text.js";
@@ -12,7 +13,7 @@ import { setTimeout as pause } from "node:timers/promises";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { attentionChanged, DEMO_PROJECT_ID, handleAttentionHttp, serveShellEvents, pluginPagesFor, onAttentionChange, openPartitionPluginDatabase, partitionPluginScope, type AttentionSources } from "@molis-ai/molis-work-app-local-host";
+import { attentionChanged, DEMO_PROJECT_ID, handleAttentionHttp, runningPluginPlatform, serveShellEvents, pluginPagesFor, onAttentionChange, openPartitionPluginDatabase, partitionPluginScope, type AttentionSources } from "@molis-ai/molis-work-app-local-host";
 import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { CODING_FILE_CHANGED_EVENT } from "@molis-ai/molis-work-plugin-coding";
 import { pagesActions, PAGES_PLUGIN_ID, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
@@ -96,8 +97,8 @@ test("W4-10-01 QA-022 a project page's attention read tells of the plugin delive
   const project = await home.createProject("Attention", ["coding", "git"].map(builtinPluginUuid));
   const base = `/projects/${encodeURIComponent(project.project_id)}`;
   assert.deepEqual((await home.web.get<Attention>(`${base}/api/attention`)).notifications?.items, [], "nothing waits in a new project");
-  // As a Host crash leaves it (tests/plugin-event-recovery.e2e.test.ts), through the owner's repository on the project's database:
-  // Coding published a file change, Git's delivery was cut off with its outcome unknown, and an earlier installation's cursor caught up.
+  // As a Host crash leaves it, through the owner's repository on the project's database: Coding published a file change, Git was being
+  // handed it when the Host went, and an earlier installation's cursor caught up. Going on with the deliveries, the Host finds the outcome unknown.
   const db = openTestSqlite(project.database_path);
   try {
     const installs = installRecordsOf(db).list();
@@ -108,17 +109,21 @@ test("W4-10-01 QA-022 a project page's attention read tells of the plugin delive
       source_install_id: source.install_id, ...type, payload: { project_id: project.project_id, path: ["example.txt"] }, correlation_id: null, occurred_at: at });
     const cursor = { project_id: project.project_id, subscriber_plugin_id: subscriber.plugin_id, subscriber_install_id: subscriber.install_id,
       subscriber_generation: subscriber.installation_generation!, source_plugin_id: source.plugin_id, ...type, retry_at: null, updated_at: at };
-    events.saveCursor({ ...cursor, revision: randomUUID(), delivered_sequence: event.sequence - 1, state: "quarantined", last_error_code: "plugin.subscriber_outcome_unknown" });
+    events.saveCursor({ ...cursor, revision: randomUUID(), delivered_sequence: event.sequence - 1, state: "delivering", last_error_code: null });
     events.saveCursor({ ...cursor, subscriber_generation: "qa022-earlier-generation", revision: randomUUID(), delivered_sequence: event.sequence, state: "idle", last_error_code: null });
   } finally { db.close(); }
+  const { events: deliveries } = (await home.host.withProject(project.reference, runtime => runningPluginPlatform(runtime.store, project.project_id, "920e5488-c8d1-41dc-a336-5bcfd3581a69")))!;
+  await deliveries.resume(project.project_id);
+  await deliveries.drain();
   const attention = await home.web.get<Attention>(`${base}/api/attention?surface=${builtinPluginUuid("todo")}`);
-  const { pending } = await home.web.get<{ pending: Array<{ cursor: { subscriber_plugin_id: string; state: string } }> }>(`${base}/api/plugins/runtime/events`);
+  const { pending } = await home.web.get<{ pending: PluginEventRecoveryView[] }>(`${base}/api/plugins/runtime/events`);
   assert.deepEqual(pending.map(view => [view.cursor.subscriber_plugin_id, view.cursor.state]), [["920e5488-c8d1-41dc-a336-5bcfd3581a69", "quarantined"]]);
   const told = attention.notifications!.items;
   assert.deepEqual(told.map(notice => [notice.channel_id, notice.from, notice.open?.surface, notice.partition_id]), [["upkeep", "Git", "market", project.project_id]], "the held delivery, and only it");
   assert.deepEqual((await home.web.get<Attention>(`${base}/api/attention`)).notifications?.items.map(notice => notice.notification_id), told.map(notice => notice.notification_id), "reading again tells nothing new");
-  const recovered = openTestSqlite(project.database_path);
-  try { recovered.prepare("UPDATE plugin_event_cursors SET state = 'idle' WHERE state = 'quarantined'").run(); } finally { recovered.close(); }
+  const { cursor, event: held, subscriber_manifest_digest } = pending[0]!;
+  await home.web.post(`${base}/api/plugins/runtime/events/recover`, { subscriber_plugin_id: cursor.subscriber_plugin_id, source_plugin_id: cursor.source_plugin_id, event_type_id: cursor.event_type_id,
+    type_version: cursor.type_version, event_id: held!.event_id, expected_install_id: cursor.subscriber_install_id, expected_generation: cursor.subscriber_generation, expected_manifest_digest: subscriber_manifest_digest!, decision: "skip" });
   assert.deepEqual((await home.web.get<Attention>(`${base}/api/attention`)).notifications?.items, [], "over once none waits");
   const { observed_event_cursor } = await home.web.get<{ observed_event_cursor: number }>(`${base}/api/board/cursor`);
   assert.equal(attention.board_cursor, observed_event_cursor);

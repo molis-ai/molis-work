@@ -526,7 +526,7 @@
     "todo.work-event.follow-up-with": "Follow up with {who} today",
     "todo.work-event.planned-today": "Planned for today",
     "todo.organize.relative-day-no-time": "The material has no time written on it; counted from today, “{phrase}” is {date}",
-    "todo.organize.dates-differ": "“{phrase}” means different days in different materials ({dates}). Please confirm",
+    "todo.organize.dates-differ": "“{phrase}” could refer to different days ({dates}). Please confirm",
     "todo.organize.day-estimated": "“{phrase}” doesn’t name a specific day; {date} is only an estimate",
     "todo.organize.day-unread": "Couldn’t tell which day “{phrase}” is. Please set it yourself",
     "todo.organize.due-guessed": "The original doesn’t state a due date; this one is a guess",

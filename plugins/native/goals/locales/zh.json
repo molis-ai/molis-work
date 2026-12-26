@@ -342,6 +342,7 @@
     "goals.event-document-client.retry-reading": "重试读取",
     "goals.event-document-client.review-against-current-version-then-submit": "按当前版本重新审阅后提交",
     "goals.event-document-client.saved-but-page-has-not-read-back-yet": "已保存，但当前页面还没读回。",
+    "goals.form-drafts.not-kept": "写到一半的内容没能留住，请先别离开这个页面",
     "goals.event-document-client.saved-reading-current-facts-back": "已保存，正在读回最新状态。",
     "goals.event-document-client.saved-retry-reading-will-not-write-another-record": "已保存，请重试读取，不会重复写入。",
     "goals.event-document-client.saved-top-now-shows-current-authoritative-state": "已保存，顶部已更新为当前状态。",

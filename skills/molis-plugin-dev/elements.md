@@ -115,7 +115,7 @@ Only `local_refs` is optional. Use entries such as `{ path: "/folder_id", on_pus
 
 ### Example: a note with an editable copy
 
-Use the same Manifest and `start` code in a packaged plugin or a bundled one. The Host supplies the active partition and identifies the plugin by its `plugin_uuid`. For an object with a JSON snapshot, the SDK builds the existing artifact actions and their references together. Studio's isolated test sandbox gives a plugin only `services.ui` and `services.database`, so this code cannot fix or publish there. Try fixing with `molis-work plugin dev`, which runs in its own development Home, and publishing by packing and installing the plugin into an isolated Home; `examples/plugin-sample` shows a plugin that fixes with `services.fixedVersions.fix`.
+Use the same Manifest and `start` code in a packaged plugin or a bundled one. The Host supplies the active partition and identifies the plugin by its `plugin_uuid`. For an object with a JSON snapshot, the SDK builds the existing artifact actions and their references together. Studio's isolated test sandbox gives a plugin only `services.ui`, `services.database`, `services.storage`, `services.retrieval` and `services.interaction`, so this code cannot fix or publish there. Try fixing with `molis-work plugin dev`, which runs in its own development Home, and publishing by packing and installing the plugin into an isolated Home; `examples/plugin-sample` shows a plugin that fixes with `services.fixedVersions.fix`.
 
 ```ts
 import { definePublishedKind } from "@molis-ai/molis-work-plugin-sdk";
@@ -170,7 +170,7 @@ Pending operations, receipts, person-authored input provenance, and read-only pr
 
 ## Platform services and `system.*` actions
 
-`PluginHostServices` (`@molis-ai/molis-work-contracts/platform/plugin`) is the complete set of Host services passed in `context.services` to `start(context)`. In Studio's isolated test sandbox, only `ui` and `database` are provided; installed copies in a Home receive each service whose Manifest block and permission are declared and granted:
+`PluginHostServices` (`@molis-ai/molis-work-contracts/platform/plugin`) is the complete set of Host services passed in `context.services` to `start(context)`. In Studio's isolated test sandbox, only `ui`, `database`, `storage`, `retrieval`, and `interaction` are provided; installed copies in a Home receive each service whose Manifest block and permission are declared and granted:
 
 | Group | `PluginHostServices` fields |
 | --- | --- |

@@ -287,7 +287,7 @@ export {
 } from "./plugin-sync-database.js";
 export { declaredActivationSync, declaredSyncBinding } from "./declared-plugin-sync.js";
 /** Space-isolated HTTP dispatcher for embedders that supply their own Host surface lifecycle. */
-export { createSpaceWebServer, type SpaceWebSurface } from "./space-web-server.js";
+export { createSpaceWebServer } from "./space-web-server.js";
 export { SkillCatalog, type CatalogSkill } from "./agent-definitions/skill-catalog.js";
 export { exportPluginData } from "./plugin-data-export.js";
 export { HostSleepWatch, SLEEP_AFTER_MS, attachHostPresence, readHostEndpoint, removeHostEndpoint, writeHostEndpoint } from "./host-endpoint.js";

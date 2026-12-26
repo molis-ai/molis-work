@@ -6,7 +6,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import type {TestContext} from 'node:test';
 import {type WebServerOptions} from '@molis-ai/molis-work-app-local-host';
-import {createSpaceWebServer,type SpaceWebSurface} from '@molis-ai/molis-work-app-local-host/testing';
+import {type SpaceWebSurface} from '@molis-ai/molis-work-app-local-host';
+import {createSpaceWebServer} from '@molis-ai/molis-work-app-local-host/testing';
 
 /** Real installation account entry and Auth exchange; only the scoped business core and remote Auth are test doubles. */
 export async function accountRefreshFixture(t:TestContext,createCore:(home:string,options:WebServerOptions)=>SpaceWebSurface){

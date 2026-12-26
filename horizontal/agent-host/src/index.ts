@@ -656,7 +656,7 @@ export class AgentHost implements AgentHostApi {
     }
     // A round going on from where an earlier one stopped is given the Host's own record of that round (continuation-facts.ts).
     if (request.resume === "from-stop") {
-      const record = await stoppedRoundMaterial({ adapter, reviews: this.reviews, manifest: authority.manifest }, request, session, characterTools.includes(SUBMIT_RESULT_TOOL) && Boolean(role.result_schema));
+      const record = await stoppedRoundMaterial({ adapter, reviews: this.reviews }, request, session, characterTools.includes(SUBMIT_RESULT_TOOL) && Boolean(role.result_schema));
       resolvedTextMaterials.push(planTextMaterial({ ...record, ...led(STOPPED_ROUND, { text: record.text }, record.material_id) }));
     }
     // A round without a plan of its own keeps the board tools its role grants: it reads the project's board, and reads and

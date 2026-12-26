@@ -27,7 +27,7 @@ test('Coding child controls bind original run, keep acceptance separate, reject 
   const agentHost={async invoke<I,O>(definition:{capability_id:string},args:I):Promise<O>{
       const input=args as any[];
       if(input[0]?.session_id!=='sdk'||input[1]?.run_id!=='parent')throw new ActionError('agent.run_unknown','当前会话找不到这一轮执行', { text_key: "" }); // as the Host refuses a round the session does not have
-      if(definition.capability_id===agent.listSubagents.capability_id)return [{subagent_id:'child',parent_run:input[1],role_id:'coding-reviewer',task:'read',state,result:'candidate',workspace_path:home}] as O;
+      if(definition.capability_id===agent.listSubagents.capability_id)return [{subagent_id:'child',parent_run:input[1],role_id:'coding-builder',task:'read',state,result:'candidate',workspace_path:home}] as O;
       // Who stops it is the caller the host knows, never a field of the input (R8 rule 4).
       if(definition.capability_id===agent.commandSubagent.capability_id){
         assert.equal(input[2],'child');assert.equal(input.length,4);

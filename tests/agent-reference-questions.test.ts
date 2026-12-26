@@ -1,3 +1,5 @@
+import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { codingWithChild } from "./fixtures/coding-child.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
@@ -7,7 +9,6 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { agentQuestionHtml, QUESTION_CARD_TYPES, hostReferenceKinds, questionErrors } from "@molis-ai/molis-work-app-local-host";
 import { AgentHost, AgentReviewQueue, boundReferenceKinds, createPrologueNodeAdapter, type ReferenceKindCandidate, type ReferenceKindsFor } from "@molis-ai/molis-work-service-agent-host";
-import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import type { AgentPendingQuestion, AgentQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
@@ -158,7 +159,7 @@ test("BL-152: without the Host's port, or with nothing from it, the round keeps 
   }
 });
 
-async function dispatchQuestionChild(t: TestContext, manifest: typeof codingAgentManifest) {
+async function dispatchQuestionChild(t: TestContext, manifest: AgentManifest) {
   const root = await mkdtemp(join(tmpdir(), "reference-kinds-child-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const bodies: Body[] = [];
@@ -199,15 +200,15 @@ async function dispatchQuestionChild(t: TestContext, manifest: typeof codingAgen
 }
 
 test("BL-152 / SAI-06: a declared child question offers only the same project kinds", { timeout: 60_000 }, async t => {
-  await t.test("the declared Coding child gets the project's exact reference schema", async t => {
-    const { parentKinds, child } = await dispatchQuestionChild(t, codingAgentManifest);
+  await t.test("the declared child gets the project's exact reference schema", async t => {
+    const { parentKinds, child } = await dispatchQuestionChild(t, codingWithChild());
     assert.deepEqual(parentKinds, ["x_note"], "the parent asks with its project's kinds");
     assert.deepEqual(enumOf(child), ["x_note"], "the child inherits exactly the same project kinds");
   });
   await t.test("a dispatch request cannot add ask-user to an undeclared child role", async t => {
-    const subagents = codingAgentManifest.subagents!;
-    const roles = subagents.roles.map(role => ({ ...role, host_tools: role.host_tools?.filter(tool => tool !== "ask-user") }));
-    const { parentKinds, child } = await dispatchQuestionChild(t, { ...codingAgentManifest, subagents: { ...subagents, roles } });
+    const manifest = codingWithChild(), [role] = manifest.subagents!.roles;
+    role!.host_tools = role!.host_tools!.filter(tool => tool !== "ask-user");
+    const { parentKinds, child } = await dispatchQuestionChild(t, manifest);
     assert.deepEqual(parentKinds, ["x_note"], "removing the child tool leaves the parent schema in place");
     assert.ok(!child.tools?.some(tool => tool.name === "ask-user"), "the dispatch asks for the tool but the child does not get it");
   });

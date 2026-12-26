@@ -264,11 +264,11 @@ test("CSS Anchor Positioning in the workbench stylesheet only ever applies where
 });
 
 test("a finished event's result goes to its one other place in one press, and to one of several through the menu", () => runWithLocale("zh", () => {
-  const shelf = { station: "platform.shelf", title: "置物架", icon: "bookmark" }, cards = { station: "cards", title: "卡片夹", icon: "file" }, notes = { station: "notes", title: "笔记", icon: "file" };
+  const shelf = { place: "platform.shelf", title: "置物架", icon: "bookmark" }, cards = { place: "cards", title: "卡片夹", icon: "file" }, notes = { place: "notes", title: "笔记", icon: "file" };
   const card = (targets: (typeof shelf)[], placed?: string) => renderCardResult({ id: "event", preview: "", open: true, shelf: placed ? "done" : "", placed, targets, choosing: true });
-  const stations = (html: string) => [...html.matchAll(/ data-event-receive="([^"]*)"/gu)].map(match => match[1]);
+  const places = (html: string) => [...html.matchAll(/ data-event-receive="([^"]*)"/gu)].map(match => match[1]);
   const two = card([shelf, cards]);
-  assert.deepEqual(stations(two), ["platform.shelf", "cards"]);
+  assert.deepEqual(places(two), ["platform.shelf", "cards"]);
   assert.doesNotMatch(two, /data-event-receive-more|data-event-receive-menu/u, "one choice needs no menu");
   assert.match(bare(card([shelf, cards], "cards")), /data-event-receive="cards"[^>]*disabled|disabled[^>]*data-event-receive="cards"/u, "once placed it cannot be placed twice");
   const three = card([shelf, cards, notes]);

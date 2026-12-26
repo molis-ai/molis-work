@@ -313,8 +313,8 @@ test("B-05 discoverConvertTargets deduplicates stations, skips ambiguous relatio
     ...owner("p-kind-b", "bucket", ["list", "create"], [], "rel-b"),
   ];
   const expected = [
-    { kind: "station", id: "docs", title: "Docs", icon: "file-text" },
-    { kind: "attach", id: "topic", title: "话题" },
+    { kind: "station", id: "docs", to: { station: "docs" }, title: "Docs", icon: "file-text" },
+    { kind: "attach", id: "topic", to: { attach_kind: "topic" }, title: "话题" },
   ];
   assert.deepEqual(discoverConvertTargets(views), expected);
   // A background task's `serves` relation is kept in another shape, which the mainline service calls itself: nothing is made into its target here.
@@ -322,6 +322,14 @@ test("B-05 discoverConvertTargets deduplicates stations, skips ambiguous relatio
   const tasks = serves.map(definition => view("p-task", "Tasks", definition.capability_id, definition.operation, definition.action));
   assert.deepEqual(discoverConvertTargets([...views, ...tasks]), expected);
   assert.deepEqual(discoverConvertTargets(views, { station: () => "文档", noun: list => list.action.placement_relation!.target!.kind === "topic" ? "主题" : undefined }).map(target => target.title), ["文档", "主题"]);
+
+  // An entry that takes a passage is a place too, unless the plugin's station already makes that kind of object, it only proposes, or it cannot fill itself in.
+  const entry = (provider: string, intake_id: string, item_kind: string, over: object = {}) => view(provider, provider, `${provider}.${intake_id}`, "command", { title: intake_id, description: intake_id, scope: "project", audiences: ["user"],
+    permissions: [], kind: "operation", effect: "local_write", subject_kinds: [item_kind], input_schema: {}, output_schema: {}, intake: { intake_id, item_kind, title: intake_id, verb: intake_id, describe: "", examples: ["x"], ...over } });
+  const entries = [entry("p-tasks", "task", "task"), entry("p-docs", "doc", "docs"), entry("p-goals", "plan", "plan", { effect: "proposes" }), entry("p-draft", "issue", "issue"), entry("p-files", "file", "file", { accepts: [{ kind: "file", hint: "", prepare: { capability_id: "x" } }] })];
+  const ready = { ready: (view: ActionView) => view.provider.provider_id !== "p-draft", input: async () => undefined };
+  assert.deepEqual(discoverConvertTargets([...views, ...entries], { intake: () => "任务" }, ready),
+    [expected[0], { kind: "intake", id: "p-tasks/task", to: { intake: { provider_id: "p-tasks", intake_id: "task" } }, title: "任务" }, expected[1]]);
 });
 
 test("B-05 prepareCarriedKeptVersions and carryObjectKeptVersions filter published personal versions, clear local refs, and enforce order", () => {

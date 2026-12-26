@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
-import { defineSearchEntriesAction, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineSearchEntriesAction, withPluginWork, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginDueChange } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ensureSystemAgentService, partitionPluginScope, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
 import { existingPartitionPluginHost } from "../apps/local-host/dist/partition-plugin-hosts.js";
 import { pluginDueFor } from "../apps/local-host/dist/partition-platform-services.js";
 import { WORKFLOWS_PLUGIN_ID, workflowsActions as w, type AutoView, type RunSummary } from "@molis-ai/molis-work-plugin-workflows";
+import { agentPrompt, bodiesOf, declarationsOf } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";
@@ -266,4 +267,204 @@ test("S-partition-wake-scope another plugin that answers through an event makes 
   await s.quiet();
   const { on, note } = (await s.auto(id))!;
   assert.deepEqual([(await s.runs(id)).length, on, note?.kind], [1, false, "loop"]);
+});
+
+test("P2-4 external dual-watch plugin preserves same-plugin led causal chain across work names while preserving self-edit non-trigger semantics", { timeout: 120_000 }, async t => {
+  const DUAL = testPluginUuid("dual-watch");
+  const seen: { readonly entry_key: string; readonly change: PluginDueChange }[] = [];
+  const command = (capability_id: string, audiences: ("user" | "plugin")[]): ActionDefinition => ({
+    capability_id, operation: "command",
+    action: { title: capability_id, description: capability_id, kind: "operation", effect: "local_write", scope: "project",
+      audiences, permissions: ["storage:private", "actions:delegate"], subject_kinds: [], scheduling: "concurrent",
+      input_schema: { type: "object" }, output_schema: { type: "object" } },
+  });
+  const setupCmd = command("dual.setup", ["user"]), actCmd = command("dual.act", ["user", "plugin"]);
+  let ids: { one: string; two: string } = { one: "", two: "" };
+  const dual: PluginDefinition = {
+    manifest: {
+      plugin_uuid: DUAL, name: "dual-watch", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+      permissions: ["storage:private", "actions:delegate"].map(permission => ({ permission, reason: "Watch and update two items" })),
+      actions: [setupCmd, actCmd],
+      databases: { partition: { version: 1, read_permission: "storage:private", write_permission: "storage:private", schema: "CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY);" } },
+    },
+    async start({ services }) {
+      return {
+        actions: [
+          { ...setupCmd, handle: (_caller, input) => {
+            ids = input as { one: string; two: string };
+            services!.due!.watch("watch:one", { subject: { plugin_uuid: TODO, kind: "todo_item", id: ids.one } });
+            services!.due!.watch("watch:two", { subject: { plugin_uuid: TODO, kind: "todo_item", id: ids.two } });
+            return {};
+          } },
+          { ...actCmd, handle: async (caller, input) => {
+            const { work, target, notes } = input as { work: string; target: string; notes: string };
+            await services!.actions!.directory!.invoke({ capability_id: "todo.items.update", provider_id: TODO }, { id: target, notes },
+              { ...(caller.signal ? { signal: caller.signal } : {}), beforeEffect: caller.beforeEffect, work });
+            return {};
+          } },
+        ],
+        onDue: async (entry, delivery) => {
+          if (!entry.change) return {};
+          seen.push({ entry_key: entry.entry_key, change: entry.change });
+          const ownWork = entry.entry_key === "watch:one" ? "job-1" : "job-2";
+          if (entry.change.works.includes(ownWork) || entry.change.led.includes(ownWork)) return {};
+          const target = entry.entry_key === "watch:one" ? ids.two : ids.one;
+          await services!.actions!.invoke(actCmd, { work: ownWork, target, notes: `by:${ownWork}` },
+            { signal: delivery.signal, beforeEffect: async () => { delivery.beforeEffect(); }, assert_authority_current: delivery.beforeEffect });
+          return {};
+        },
+      };
+    },
+  };
+
+  // Unit check of shared helper demotion & deduplication semantics.
+  assert.deepEqual(
+    withPluginWork([{ plugin_uuid: DUAL, work: "job-1" }, { plugin_uuid: TODO, work: "ext" }], DUAL, "job-2"),
+    [{ plugin_uuid: DUAL, work: "job-1", led: true }, { plugin_uuid: TODO, work: "ext" }, { plugin_uuid: DUAL, work: "job-2" }],
+  );
+  assert.deepEqual(
+    withPluginWork([{ plugin_uuid: DUAL, work: "job-1", led: true }], DUAL, "job-1"),
+    [{ plugin_uuid: DUAL, work: "job-1" }],
+  );
+
+  const s = await world(t, [dual]), one = await s.make("甲"), two = await s.make("乙");
+  const callDual = async (capability_id: string, input: object) => s.client.invoke(
+    { ...await s.host.localPersonContext(s.project.reference), permissions: ["storage:private", "actions:delegate", "todo:read", "todo:write"] },
+    { capability_id, provider_id: DUAL }, input,
+  );
+  await callDual("dual.setup", { one, two });
+
+  // 1) Self-edit: `job-1` edits `one` directly -> `works: ["job-1"]`, `led: []`, does NOT re-trigger.
+  await callDual("dual.act", { work: "job-1", target: one, notes: "self-edit" });
+  await s.allQuiet();
+  assert.deepEqual(seen, [{ entry_key: "watch:one", change: { works: ["job-1"], led: [], others: false } }]);
+
+  // 2) Dual-watch cycle: person edits `one` -> `job-1` edits `two` -> `job-2` edits `one` -> `watch:one` receives `works: ["job-2"]` AND `led: ["job-1"]` and stops!
+  await s.todo("update", { id: one, title: "甲（人改）" });
+  await s.allQuiet();
+  await s.allQuiet();
+  await s.allQuiet();
+  assert.deepEqual(seen.slice(1), [
+    { entry_key: "watch:one", change: { works: [], led: [], others: true } },
+    { entry_key: "watch:two", change: { works: ["job-1"], led: [], others: false } },
+    { entry_key: "watch:one", change: { works: ["job-2"], led: ["job-1"], others: false } },
+  ]);
+});
+
+test("P2-4 Workflow A -> Assistant -> Workflow B -> A and plugin services.agents.start preserve upstream led across work names", { timeout: 120_000 }, async t => {
+  const AGENT_DUAL = testPluginUuid("agent-dual");
+  const prompts = [agentPrompt("agent-dual", "Update the target todo.")];
+  const agentSeen: { readonly entry_key: string; readonly change: PluginDueChange }[] = [];
+  let targetOne = "";
+  const setupAgent: ActionDefinition = {
+    capability_id: "agent_dual.setup", operation: "command",
+    action: { title: "setup", description: "setup", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: ["storage:private", "actions:delegate"], subject_kinds: [], scheduling: "concurrent", input_schema: { type: "object" }, output_schema: { type: "object" } },
+  };
+  const stepOne: ActionDefinition = {
+    capability_id: "agent_dual.step1", operation: "command",
+    action: { title: "step1", description: "step1", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: ["storage:private", "actions:delegate"], subject_kinds: [], scheduling: "concurrent", input_schema: { type: "object" }, output_schema: { type: "object" } },
+  };
+  const stepTwo: ActionDefinition = {
+    capability_id: "agent_dual.step2", operation: "command",
+    action: { title: "step2", description: "step2", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "plugin"], permissions: ["agent:run"], subject_kinds: [], scheduling: "concurrent", input_schema: { type: "object" }, output_schema: { type: "object" } },
+  };
+  const agentDual: PluginDefinition = {
+    manifest: {
+      plugin_uuid: AGENT_DUAL, name: "agent-dual", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+      permissions: ["storage:private", "actions:delegate", "agent:run"].map(permission => ({ permission, reason: "Watch and hand work to own role" })),
+      actions: [setupAgent, stepOne, stepTwo], prompts: declarationsOf(prompts),
+      agent: { roles: [{ role_id: "worker", name: "Worker", execution: "operate", prompts: ["agent-dual"], host_tools: [] }], conversation: {} },
+      databases: { partition: { version: 1, read_permission: "storage:private", write_permission: "storage:private", schema: "CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY);" } },
+    },
+    prompt_bodies: bodiesOf(prompts),
+    async start({ services }) {
+      return {
+        actions: [
+          { ...setupAgent, handle: (_caller, input) => {
+            const { one, two } = input as { one: string; two: string };
+            targetOne = one;
+            services!.due!.watch("watch:one", { subject: { plugin_uuid: TODO, kind: "todo_item", id: one } });
+            services!.due!.watch("watch:two", { subject: { plugin_uuid: TODO, kind: "todo_item", id: two } });
+            return {};
+          } },
+          { ...stepOne, handle: async (caller, input) => {
+            const { target, notes } = input as { target: string; notes: string };
+            await services!.actions!.directory!.invoke({ capability_id: "todo.items.update", provider_id: TODO }, { id: target, notes },
+              { ...(caller.signal ? { signal: caller.signal } : {}), beforeEffect: caller.beforeEffect, work: "agent-job-1" });
+            return {};
+          } },
+          { ...stepTwo, handle: async (caller, input) => {
+            const { request_id, target } = input as { request_id: string; target: string };
+            return services!.agents!.start({ role: "worker", request_id, title: "Follow up", task: `Update ${target}` },
+              { ...(caller.signal ? { signal: caller.signal } : {}), beforeEffect: caller.beforeEffect, work: "agent-job-2" });
+          } },
+        ],
+        onDue: async (entry, delivery) => {
+          if (!entry.change) return {};
+          agentSeen.push({ entry_key: entry.entry_key, change: entry.change });
+          if (entry.entry_key === "watch:two" && !entry.change.works.includes("agent-job-2") && !entry.change.led.includes("agent-job-2")) {
+            await services!.actions!.invoke(stepTwo, { request_id: randomUUID(), target: targetOne },
+              { signal: delivery.signal, beforeEffect: async () => { delivery.beforeEffect(); }, assert_authority_current: delivery.beforeEffect });
+          }
+          return {};
+        },
+      };
+    },
+  };
+
+  const s = await world(t, [agentDual], { model: true }), one = await s.make("甲"), two = await s.make("乙");
+  const { due } = runningPartitionPlatformServices(s.home)!;
+  const update = (id: string, notes: string) => ({ name: "change-capability", input: { capability_id: "todo.items.update", provider_id: TODO, input: { id, notes } } });
+  const script = [update(two, "A让助理改乙"), "改好乙了。", update(one, "插件AI改甲"), "改好甲了。"];
+  await recordingTextModel(t, s.home, body => {
+    const next = (body.tools as unknown[] | undefined)?.length ? script.shift() ?? "好的。" : "标题";
+    return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next);
+  }, s.withCatalog);
+  const { reviews } = ensureSystemAgentService(s.host, s.home).agentHost;
+  const waitNotes = async (id: string, notes: string) => {
+    for (const end = Date.now() + 20_000; (await s.todo("get", { id })).item.notes !== notes; await new Promise(resolve => setTimeout(resolve, 25))) {
+      assert.ok(Date.now() < end, `${notes}: ${JSON.stringify(reviews.list(s.projectId, "pending"))}`);
+      for (const { review_id, reference } of reviews.list(s.projectId, "pending")) await reviews.respond({ review_id, version: reference.version, actor_id: "web-user", decision: "approve" });
+    }
+  };
+
+  // Part 1: Workflow A -> Assistant -> Workflow B -> A preserves `led: [runA]` alongside `works: [runB]` and stops the loop.
+  const first = await s.watching("甲变了让助理改乙", one, [{ step_id: "step-a-ai", type: "ai", how: "work", instructions: "改乙。", uses: [] }]);
+  const second = await s.watching("乙变了改甲", two, [s.step("step-b-one", "update", { id: one, notes: "B改甲" })]);
+  const probeOwner = { install_id: "probe-p2-4", plugin_id: WORKFLOWS_PLUGIN_ID, partition_id: s.projectId };
+  due.watch(probeOwner, "probe:one", { subject: { plugin_uuid: TODO, kind: "todo_item", id: one }, quiet_ms: 3_600_000, most_ms: 3_600_000 });
+
+  const runA = await s.start(first);
+  await waitNotes(two, "A让助理改乙");
+  await s.settledRun(first, 1);
+
+  await s.quiet();
+  const runB = (await s.settledRun(second, 1)).run_id;
+  const far = new Date(Date.now() + 86_400_000);
+  const probe = due.dueNow({}, far).due.find(entry => entry.install_id === "probe-p2-4" && entry.entry_key === "probe:one");
+  due.cancel(probeOwner, "probe:one");
+  assert.deepEqual([probe?.change?.works, probe?.change?.led, probe?.change?.others], [[runB], [runA], false], "scheduler delivers both current work and upstream led work across Workflow A -> Assistant -> Workflow B");
+  await s.quiet();
+  assert.deepEqual([(await s.runs(first)).length, (await s.auto(first))?.on, (await s.auto(first))?.note?.kind], [1, false, "loop"]);
+
+  // Part 2: Plugin `services.agents.start` (`plugin-agent-service.ts`) preserves prior same-plugin `led` work when starting a new named work.
+  const three = await s.make("丙"), four = await s.make("丁");
+  // Reset script for Part 2: worker role invokes `todo.items.update` on `three`.
+  script.splice(0, script.length, update(three, "插件AI改丙"), "改好丙了。");
+  const callAgentDual = async (capability_id: string, input: object) => s.client.invoke(
+    { ...await s.host.localPersonContext(s.project.reference), permissions: ["storage:private", "actions:delegate", "agent:run", "todo:read", "todo:write"] },
+    { capability_id, provider_id: AGENT_DUAL }, input,
+  );
+  await callAgentDual("agent_dual.setup", { one: three, two: four });
+  await callAgentDual("agent_dual.step1", { target: four, notes: "第一步改丁" });
+  await s.allQuiet();
+  await waitNotes(three, "插件AI改丙");
+  for (const end = Date.now() + 20_000; !due.entries({ partition_id: s.projectId }).items.some(entry => entry.plugin_id === AGENT_DUAL && entry.entry_key === "watch:one"); await new Promise(resolve => setTimeout(resolve, 25))) assert.ok(Date.now() < end, "watch:one is notified");
+  await s.allQuiet();
+  assert.deepEqual(agentSeen, [
+    { entry_key: "watch:two", change: { works: ["agent-job-1"], led: [], others: false } },
+    { entry_key: "watch:one", change: { works: ["agent-job-2"], led: ["agent-job-1"], others: false } },
+  ]);
 });

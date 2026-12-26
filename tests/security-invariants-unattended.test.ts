@@ -3,24 +3,28 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { defineSearchEntriesAction, isSearchEntriesSource, isSubjectReader, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionReference, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
-import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
+import { ActionError, defineSearchEntriesAction, isSearchEntriesSource, isSubjectReader, LOCAL_PERSON_ACTOR_ID, type ActionAccount, type ActionCallContext, type ActionDefinition, type ActionReference, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
+import { CHARACTER_PLUGIN_ID, characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { PRESENTATION_OVERVIEW_OUTPUT_TYPE } from "@molis-ai/molis-work-contracts/platform/presentation";
-import type { PluginManifest, PluginStartContext, UnattendedCoverage } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
+import { TRUSTED_REVIEW_OWNER_INPUT_SCHEMA } from "@molis-ai/molis-work-contracts/services/project-approvals";
+import type { PluginDefinition, PluginManifest, PluginStartContext, UnattendedCoverage, UnattendedUse } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { homeIntegrationRegistry, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
+import { objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
+import { listActionAccounts, resolveActionAccount, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { WORKFLOWS_PLUGIN_ID, workflowsActions as w, type AutoView, type RunSummary, type RunView } from "@molis-ai/molis-work-plugin-workflows";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { existingPartitionPluginHost } from "../apps/local-host/dist/partition-plugin-hosts.js";
+import { pluginPagesFor } from "../apps/local-host/dist/plugin-page-authority.js";
 import { pluginUnattendedFor } from "../apps/local-host/dist/plugin-unattended.js";
 import { invokeProjectReviewManagement } from "../apps/local-host/dist/project-review-entry.js";
-import { openForReading } from "../apps/local-host/dist/unattended-reading.js";
+import { openForReading, readingCaller } from "../apps/local-host/dist/unattended-reading.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { openCharacters } from "./fixtures/characters-store.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { recordingTextModel, wireText } from "./fixtures/recording-text-model.js";
-import { deskAction, deskRef, deskStep, openWorkflowsHome } from "./fixtures/workflows-home.js";
+import { DESK_PROVIDER, deskAction, deskRef, deskStep, openWorkflowsHome } from "./fixtures/workflows-home.js";
 
 // S-unattended-work (docs/system/security-invariants/S-unattended-work.md): what a person let run with nobody there, on a real Host with the real
 // Workflows plugin. Every refusal below asserts that the step it is about never ran.
@@ -537,7 +541,11 @@ test("S-unattended-work an action to read that the grant does not name is not re
 test("S-43 S-unattended-work the work reaches the actions of its grant as they were agreed to, and nothing beside them", { timeout: 60_000 }, async t => {
   const s = await desk(t), { service } = s.host.permissions!, seen: ActionCallContext[] = [];
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const } };
-  const uses: UnattendedCoverage["uses"] = [{ action: deskRef(NOTE), effect: "local_write", permissions: ["desk:write"], account: "mine", role: "personal:mine" }], work = randomUUID();
+  const roleRead = { capability_id: characterRoleActions.content.capability_id, provider_id: CHARACTER_PLUGIN_ID };
+  const uses: UnattendedCoverage["uses"] = [
+    { action: deskRef(NOTE), effect: "local_write", permissions: ["desk:write"], account: "mine", role: "personal:forged" },
+    { action: roleRead, effect: "read", permissions: [], role: "personal:mine" },
+  ], work = randomUUID();
   const give = (id: string, plugin_uuid = WORKFLOWS_PLUGIN_ID) => service.recordActionGrant(person as never, { scope: { kind: "partition", partitionId: s.projectId }, subjectKey: `workflow:${plugin_uuid}:${id}`, capability: "run:by-itself", source: "approval_card", coverage: { plugin_uuid, version: "v1", uses, asks: [deskRef(LEAFLET)] } });
   let effect = "local_write", permissions = ["desk:write"];
   const client = { discoverOne: async (_: ActionCallContext, reference: ActionReference) => ({ ...reference, action: { effect, permissions } }), invoke: async (caller: ActionCallContext) => { seen.push(caller); return {}; } };
@@ -553,8 +561,19 @@ test("S-43 S-unattended-work the work reaches the actions of its grant as they w
   await run(work);
   const [caller] = seen, beyond = { code: "actions.forbidden" };
   assert.deepEqual([caller!.actor_id, caller!.audience, caller!.principal, caller!.delegated_from_person], [`workflow:${WORKFLOWS_PLUGIN_ID}:${work}`, "workflow", { kind: "workflow", workflow_id: `${WORKFLOWS_PLUGIN_ID}:${work}` }, undefined]);
-  assert.deepEqual([caller!.permissions, caller!.allowed_actions], [["desk:own", "desk:write"], [{ capability_id: own.capability_id, provider_id: WORKFLOWS_PLUGIN_ID }, deskRef(NOTE), deskRef(LEAFLET)]]);
-  assert.deepEqual([["mine", "other"].map(account => caller!.account_visible!(account)), ["personal:mine", "personal:other"].map(role => caller!.role_visible!(role))], [[true, false], [true, false]]);
+  assert.deepEqual([caller!.permissions, caller!.allowed_actions], [["desk:own", "desk:write"], [{ capability_id: own.capability_id, provider_id: WORKFLOWS_PLUGIN_ID }, deskRef(NOTE), roleRead, deskRef(LEAFLET)]]);
+  assert.deepEqual(
+    [["mine", "other"].map(account => caller!.account_visible!(account, deskRef(NOTE))), caller!.account_visible!("mine", deskRef(SECOND)), caller!.account_visible!("mine")],
+    [[true, false], false, false],
+    "account visibility is scoped per exact action and fails closed without an action reference",
+  );
+  assert.deepEqual(
+    ["personal:mine", "personal:other", "personal:forged"].map(role => caller!.role_visible!(role)),
+    [true, false, false],
+    "role visibility comes only from characters.content.read uses",
+  );
+  const reader = readingCaller({ caller: caller!, target: deskRef(NOTE), permissions: ["desk:write"], reads: [] }, () => new ActionError("actions.forbidden", "beyond", { text_key: "common.error.forbidden" }));
+  assert.deepEqual([reader.account_visible!("mine", deskRef(NOTE)), reader.role_visible!("personal:mine")], [false, false], "S-43 readingCaller exposes no accounts or roles");
 
   const held = caller!.retain_background_authority!([deskRef(NOTE)], []) as RetainedActionAuthority;
   await held();
@@ -573,4 +592,152 @@ test("S-43 S-unattended-work the work reaches the actions of its grant as they w
   assert.equal(port.standing(work)?.version, "v1");
   await port.withdraw("another"); await port.withdraw(work);
   assert.deepEqual([port.standing(work), service.listGrantsSync({ capabilityPrefix: "run:" }).filter(row => row.effect === "allow").map(row => row.subjectKey).sort()], [null, [`workflow:another-plugin:${work}`, "workflow:another-plugin:another"].sort()], "it takes away its own and no other plugin's, also of the same id");
+});
+
+test("S-unattended-work P1-9 shown includes canonicalized content reads so enabling a content-read plugin between read and allow conflicts without granting", { timeout: 120_000 }, async t => {
+  const s = await desk(t, { plugins: ["todo"] }), step = stepsOf(s);
+  const { workflow_id } = await s.save("找一找", [await step("step-find", "search.query", { query: "周六报名" })], start);
+  const card = await s.read(workflow_id);
+  const reads = card.shown?.reads as { action: { provider_id: string; capability_id: string }; permissions: string[] }[];
+  assert.ok(Array.isArray(reads) && reads.some(entry => entry.action.provider_id === TODO), JSON.stringify(card.shown));
+  assert.ok(!reads.some(entry => entry.action.provider_id === RISK));
+
+  await s.client.invoke(await s.host.localPersonContext(s.project.reference), partitionPluginActions.set, { changes: [{ plugin_id: RISK, enabled: true }] });
+  const stale = await s.allow(workflow_id, card.shown);
+  assert.deepEqual([stale.status, stale.body.code], [409, "actions.conflict"]);
+  assert.deepEqual(s.host.permissions!.service.listGrantsSync({ capabilityPrefix: "run:" }), []);
+
+  const fresh = await s.read(workflow_id);
+  const freshReads = fresh.shown?.reads as { action: { provider_id: string; capability_id: string } }[];
+  assert.ok(freshReads.some(entry => entry.action.provider_id === RISK), "fresh card includes the newly enabled content-read plugin");
+  assert.deepEqual((await s.allow(workflow_id, fresh.shown)).body, { decided: true });
+});
+
+test("S-unattended-work P1-9 grant card rejects use.role on non-characters.content.read, enforces in-tx assertBeforeStore, and refuses grant when page closes after decision commit", { timeout: 120_000 }, async t => {
+  const TRAP = testPluginUuid("grant-trap");
+  let offeredUses: UnattendedUse[] = [{ action: deskRef(NOTE) }];
+  let afterCommit: (() => void) | undefined;
+  const reviewDef: ActionDefinition = {
+    capability_id: "trap.review", operation: "query",
+    action: { title: "Review trap", description: "Read trap offer", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: ["storage:private"], subject_kinds: ["trap"], input_schema: TRUSTED_REVIEW_OWNER_INPUT_SCHEMA, output_schema: { type: "object" } },
+  };
+  const openDef: ActionDefinition = {
+    capability_id: "trap.open", operation: "command",
+    action: { title: "Open trap", description: "Commit trap grant", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: ["storage:private"], subject_kinds: ["trap"],
+      requires_trusted_decision: true, trusted_decision_request: { capability_id: reviewDef.capability_id }, trusted_grant: { id: "id", title: "title", version: "version", uses: "uses" },
+      input_schema: { type: "object", properties: { id: { type: "string" }, title: { type: "string" }, version: { type: "string" }, uses: { type: "array", items: {} } }, required: ["id", "title", "version", "uses"], additionalProperties: false },
+      output_schema: { type: "object", properties: { ok: { const: true } }, required: ["ok"] } },
+  };
+  const trap: PluginDefinition = {
+    manifest: {
+      plugin_uuid: TRAP, name: "grant-trap", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+      permissions: [{ permission: "storage:private", reason: "Store trap" }], actions: [reviewDef, openDef],
+      databases: { partition: { version: 1, read_permission: "storage:private", write_permission: "storage:private", schema: "CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY);" } },
+    },
+    start: async ({ services }) => ({
+      actions: [
+        { ...reviewDef, handle: (_caller, input) => {
+          const requestId = (input as { request_id: string }).request_id;
+          return {
+            request: { summary: "Trap", requirements: [], approver: { kind: "person" as const }, expires_at: null, choices: [{ id: "open", label: { literal: "Open" }, availability: { available: true as const }, accepts: [], returns: [] }] },
+            target: { subject: { kind: "trap", id: requestId }, version: "v1" },
+            round_id: "r1",
+            commands: { open: { id: requestId, title: "Trap", version: "v1", uses: offeredUses } },
+          };
+        } },
+        { ...openDef, handle: async (_caller, input) => {
+          const id = (input as { id: string }).id;
+          await services!.database!.transaction(tx => { tx.run("INSERT OR REPLACE INTO notes (id) VALUES (?)", [id]); });
+          // Decision commit already ran `onSaved(true)` so `decideFromCard` skips `pageCurrent()`.
+          afterCommit?.();
+          return { ok: true };
+        } },
+      ],
+    }),
+  };
+
+  const s = await desk(t, { fixtures: [trap] }), { service } = s.host.permissions!;
+  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: s.projectId };
+  // 1) recordActionGrant honors in-tx assertBeforeStore and rolls back on throw.
+  const txSubject = `workflow:${TRAP}:tx-guard`;
+  await assert.rejects(
+    service.recordActionGrant(person, { scope: { kind: "partition", partitionId: s.projectId }, subjectKey: txSubject, capability: "run:by-itself", source: "approval_card", coverage: { plugin_uuid: TRAP, version: "v1", uses: [], asks: [] } }, () => { throw new Error("tx-guard-failed"); }),
+    { message: "tx-guard-failed" },
+  );
+  assert.deepEqual(service.listGrantsSync({ subjectKey: txSubject }), []);
+
+  // Helper to open a plugin page for TRAP and call `/api/host/plugin-page-grant`.
+  const openPage = async () => {
+    const res = await fetch(`${s.origin}/projects/${s.projectId}/api/host/plugin-pages`, { method: "POST", body: JSON.stringify({ plugin_id: TRAP }), headers: { origin: s.origin, "content-type": "application/json", "x-molis-work-control-token": s.controlToken, "x-molis-work-idempotency-key": randomUUID() } });
+    return ((await res.json()) as { page_id: string }).page_id;
+  };
+  const postCard = async (pageId: string, body: unknown) => {
+    const res = await fetch(`${s.origin}/projects/${s.projectId}/api/host/plugin-page-grant`, { method: "POST", body: JSON.stringify(body), headers: { origin: s.origin, "content-type": "application/json", "x-molis-work-control-token": s.controlToken, "x-molis-work-idempotency-key": randomUUID(), "x-molis-context-page": pageId } });
+    return { status: res.status, body: await res.json() as Record<string, unknown> };
+  };
+
+  // 2) `use.role` on non-`characters.content.read` (and spoofed provider) is rejected.
+  const roles = openCharacters(s.home, LOCAL_PERSON_ACTOR_ID), { character_id } = roles.service.create({ title: "秘密角色", instructions: "只给合法读", host_tools: null }); roles.close();
+  const pageId1 = await openPage();
+  for (const badAction of [deskRef(NOTE), { capability_id: characterRoleActions.content.capability_id, provider_id: DESK_PROVIDER }]) {
+    offeredUses = [{ action: badAction, role: { kind: "personal", character_id } }];
+    const bad = await postCard(pageId1, { operation: "read", action: openDef.capability_id, request_id: "bad-role" });
+    assert.deepEqual([bad.status, bad.body.code], [400, "actions.input_invalid"], JSON.stringify(badAction));
+  }
+
+  // 3) Closing the page after `decideFromCard`'s decision commits prevents `recordActionGrant` from persisting the grant.
+  offeredUses = [{ action: deskRef(NOTE) }];
+  const pageId2 = await openPage();
+  const card = await postCard(pageId2, { operation: "read", action: openDef.capability_id, request_id: "race-close" });
+  assert.equal(card.status, 200, JSON.stringify(card.body));
+  let closedAfterCommit = false;
+  afterCommit = () => { closedAfterCommit = true; pluginPagesFor(s.home).close(pageId2); };
+  const raced = await postCard(pageId2, { operation: "allow", action: openDef.capability_id, request_id: "race-close", shown: card.body.shown, request_key: randomUUID() });
+  assert.equal(closedAfterCommit, true, "decision committed before page closed");
+  assert.deepEqual([raced.status, raced.body.code], [403, "actions.forbidden"], JSON.stringify(raced.body));
+  assert.deepEqual(service.listGrantsSync({ subjectKey: `workflow:${TRAP}:race-close`, capabilityPrefix: "run:" }), [], "closed page must not persist unattended grant");
+});
+
+test("S-43 S-unattended-work P1-9 resolveActionAccount enforces per-action account_visible and readingCaller hides all accounts", { timeout: 60_000 }, async t => {
+  const s = await desk(t), { service } = s.host.permissions!;
+  await homeIntegrationRegistry(s.home);
+  const person = await s.host.localPersonContext(s.project.reference);
+  const provider = (await s.client.discover(person)).find(item => item.capability_id === "linear.task.read")!.provider;
+  const acctA = withConnectorConnections(s.home, store => store.createToken({ serviceId: "linear", displayName: "Linear A", token: "private-key-linear-a" })).connection_id;
+  const acctB = withConnectorConnections(s.home, store => store.createToken({ serviceId: "linear", displayName: "Linear B", token: "private-key-linear-b" })).connection_id;
+  const accountSpec: ActionAccount & { send?: never } = { service_id: "linear", methods: ["token"] };
+  const defA = serviceAction("linear.step.a", { account: accountSpec, effect: "read", title: "Step A", description: "Step A", input: objectSchema({}), output: objectSchema({}) }, async () => ({})).definition;
+  const defB = serviceAction("linear.step.b", { account: accountSpec, effect: "read", title: "Step B", description: "Step B", input: objectSchema({}), output: objectSchema({}) }, async () => ({})).definition;
+  const refA = { capability_id: defA.capability_id, provider_id: provider.provider_id };
+  const refB = { capability_id: defB.capability_id, provider_id: provider.provider_id };
+
+  const seen: ActionCallContext[] = [], work = randomUUID();
+  const uses: UnattendedCoverage["uses"] = [
+    { action: refA, effect: "read", permissions: [], account: acctA },
+    { action: refB, effect: "read", permissions: [], account: acctB },
+  ];
+  await service.recordActionGrant(person, { scope: { kind: "partition", partitionId: s.projectId }, subjectKey: `workflow:${WORKFLOWS_PLUGIN_ID}:${work}`, capability: "run:by-itself", source: "approval_card", coverage: { plugin_uuid: WORKFLOWS_PLUGIN_ID, version: "v1", uses, asks: [] } });
+  const own = { capability_id: "fixture.begin", operation: "command" as const, action: { ...NOTE.action, permissions: ["desk:own"], trusted_grant: { id: "id", title: "title", version: "version", uses: "uses" } } };
+  const client = { discoverOne: async (_: ActionCallContext, reference: ActionReference) => ({ ...reference, action: { effect: "read", permissions: [] } }), invoke: async (caller: ActionCallContext) => { seen.push(caller); return {}; } };
+  const port = pluginUnattendedFor({ plugin_uuid: WORKFLOWS_PLUGIN_ID, actions: [own] } as unknown as PluginManifest, { provider_id: WORKFLOWS_PLUGIN_ID } as PluginStartContext, { home: s.home, client: client as never, project_id: s.projectId, permissions: () => service, assertActive: () => {} })!;
+  await port.run(work, "v1", own as never, {});
+  const [caller] = seen;
+
+  const heldA = resolveActionAccount(s.home, caller!, defA, provider, { account: acctA }, service, () => undefined);
+  assert.equal(heldA.selection?.account, acctA);
+  heldA.dispose?.();
+
+  // Step B cannot borrow Step A's account even on the same service.
+  assert.throws(() => resolveActionAccount(s.home, caller!, defB, provider, { account: acctA }, service, () => undefined), { code: "service.account_unavailable" });
+  const heldB = resolveActionAccount(s.home, caller!, defB, provider, { account: acctB }, service, () => undefined);
+  assert.equal(heldB.selection?.account, acctB);
+  heldB.dispose?.();
+
+  // Listing accounts without an action reference reveals nothing to unattended work.
+  assert.deepEqual(listActionAccounts(s.home, caller!, { service_id: "linear" }, service), []);
+
+  // readingCaller strips account visibility even for an action that had one in the grant.
+  const reader = readingCaller({ caller: caller!, target: refA, permissions: [], reads: [] }, () => new ActionError("actions.forbidden", "beyond", { text_key: "common.error.forbidden" }));
+  assert.throws(() => resolveActionAccount(s.home, reader, defA, provider, { account: acctA }, service, () => undefined), { code: "service.account_unavailable" });
 });

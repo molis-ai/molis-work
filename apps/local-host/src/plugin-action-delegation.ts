@@ -3,7 +3,7 @@ import { artifactReadCallers } from "./plugin-callers.js";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isDeepStrictEqual } from "node:util";
-import { ActionError, delegationPersonEntry, requireSynchronous, withControlChecks, type ActionView, type ActionCallContext, type ActionClient, type ActionReference, type ExactActionReference, type RetainedActionAuthority, serviceOutcomeUnknown } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, delegationPersonEntry, requireSynchronous, withControlChecks, withPluginWork, type ActionView, type ActionCallContext, type ActionClient, type ActionReference, type ExactActionReference, type RetainedActionAuthority, serviceOutcomeUnknown } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory, PluginExecutionControl, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertActionInput, pluginPrincipalCall } from "@molis-ai/molis-work-kernel";
 import { assertCapturedPluginActionCurrent, currentPluginAction, inPluginInstance, enclosingPluginsOf, pluginInvocationOpen } from "@molis-ai/molis-work-plugin-runtime";
@@ -396,7 +396,7 @@ function createSharedInvocation(pool: DelegationPool, context: PluginStartContex
     ...base,
     signal,
     ...(control?.query_only ? { query_only: true as const } : {}),
-    ...(control?.work ? { pieces_of_work: [...(original.pieces_of_work ?? []).filter(piece => piece.plugin_uuid !== manifest.plugin_uuid), { plugin_uuid: manifest.plugin_uuid, work: control.work }] } : {}),
+    ...(control?.work ? { pieces_of_work: withPluginWork(original.pieces_of_work, manifest.plugin_uuid, control.work) } : {}),
     ...withControlChecks(checks, fence),
     validate_permissions: async permissions => {
       await requireLiveAsync(async participant => {

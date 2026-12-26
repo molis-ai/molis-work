@@ -30,7 +30,7 @@ molis-work plugin pack notes notes.json
 
 ## One Complete Plugin
 
-A small plugin with data and a page: a reading list that adds a title and shows the newest first. Start from the parts yours needs and drop the rest: a plugin with actions alone has no `ui.contributions`, no `ui.views`, no `views` in `start` and no `client.ts`. Keep the `plugin_uuid` your draft already has. In Studio, edit `manifest.json` directly. For the external TypeScript example below, put this object in `src/manifest.ts` as `export default { … } as const;` and serialize that single source to `manifest.json` when building. The literal types let the SDK infer both handler inputs.
+A small plugin with data and a page: a reading list that adds a title and shows the newest first. Start from the parts yours needs and drop the rest: a plugin with actions alone has no `ui.contributions`, no `ui.views`, no `views` in `start` and no `client.ts`. Keep the `plugin_uuid` your draft already has. In Studio, use the four files below. Edit `manifest.json` directly and import it from `src/index.ts`.
 
 `manifest.json`
 
@@ -97,7 +97,7 @@ A small plugin with data and a page: a reading list that adds a title and shows 
 
 ```ts
 import { defineAction, definePlugin, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import source from "./manifest.js";
+import source from "../manifest.json";
 
 const manifest = parsePluginManifest(source);
 const [list, add] = source.actions;
@@ -224,7 +224,7 @@ export default function mount(host: UiPluginClientHost<HTMLElement>) {
 }
 ```
 
-`package.json` is `{ "private": true, "type": "module" }`.
+**External TypeScript build.** Use `{ "private": true, "type": "module" }` in `package.json`. Keep the manifest object in `src/manifest.ts` as `export default { … } as const;`. In `src/index.ts` replace the JSON import with `import source from "./manifest.js";` so the SDK can infer both handler inputs. Generate `manifest.json` from that same object when building.
 
 ## One Schema per Action Input
 

@@ -149,7 +149,7 @@ export class AgentWorks {
       const row = this.#keep({ ...asking, place: asking.plugin_id, conversation_id: of.id, session_id: of.id, run_id: null, asked, over: null });
       if (goal !== undefined) await this.#adapter().conversation!.setGoal({ runtime_id: RUNTIME, session_id: of.id }, { description: goal }, withDefaults(authority.manifest).conversation.done);
       const { run_id } = await this.#accepted(row, () => conversations.startOwn(of, { task, original_input: hostWords(task), action_gateway: report || round.reads !== false ? true : undefined,
-        ...(materials.length ? { text_materials: materials.map((item, index) => planTextMaterial({ material_id: `given-${index + 1}`, ...item })) } : {}) },
+        ...(materials.length ? { text_materials: materials.map((item, index) => planTextMaterial({ material_id: `given-${index + 1}`, ...item, told_once: true })) } : {}) },
       { ...authority, caller_tells, ...(one_call ? { one_call } : {}), assertBeforeDispatch: purpose => { requireSynchronous(authority.assertBeforeDispatch?.(purpose)); this.#assertStands(row); this.#assertNotTheirs(row); } }));
       return this.#keep({ ...row, run_id });
     }, { ...round, pieces_of_work, ...(report ? { report: { reference: report.reference, accept: () => {},

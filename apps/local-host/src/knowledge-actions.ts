@@ -53,6 +53,7 @@ export interface KnowledgeHostPorts {
   writer?(): KnowledgeWriter | null;
   locator?(): KnowledgeLocator | null;
   quota?: { pieces: number; chars: number };
+  sameContent?(projectId: string, subject: ActionSubject): (other: ActionSubject) => boolean;
   onError?(error: unknown, where: string): void;
 }
 
@@ -277,7 +278,7 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
       return querySubjectState({ caller, client: ports.clientFor(caller) }, subject, source);
     },
     writer: ports.writer ?? (() => knowledgeModelWriter(ports.homeDirectory)),
-    ...(ports.quota ? { quota: ports.quota } : {}),
+    ...(ports.quota ? { quota: ports.quota } : {}), ...(ports.sameContent ? { sameContent: ports.sameContent } : {}),
     ...(ports.onError ? { onError: ports.onError } : {}),
   });
   const discoverViews = (asked: KnowledgeAccess) => matchingActions(asked.client as HostActionClient, knowledgeReader(asked), isKnowledgeSourceAction);

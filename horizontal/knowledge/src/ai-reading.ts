@@ -137,7 +137,8 @@ export function aiReadingAuthority(cards: Pick<KnowledgeCardStorePort, "get" | "
   const { action, operation } = definition, project = caller.project_id ?? null, named = project === null ? [] : namedByInput(action, input);
   // A platform service that reads on its way (project knowledge, search, a move) says itself what of it was given.
   const kept = (partition: string) => cards.excluded(partition);
-  const acted = operation === "command" && project !== null && action.subject_kinds.length ? namesGiven(input) : [];
+  // A question that a model answers takes in what it names, as a command does: there is no leaving it out afterwards.
+  const acted = (operation === "command" || action.execution?.cost === "metered") && project !== null && action.subject_kinds.length ? namesGiven(input) : [];
   const direct = !("current_action" in caller && caller.current_action);
   const recorded = (result: unknown) => {
     const chars = direct && named.length === 1 ? charsGiven(action, operation, result) : undefined, card = chars === undefined ? null : cards.get(project!, named[0]!);
@@ -151,6 +152,7 @@ export function aiReadingAuthority(cards: Pick<KnowledgeCardStorePort, "get" | "
       if (named.length + acted.length && kept(project!).some(piece => named.some(({ kind, id }) => kind === piece.kind && isOrPart(id, piece.id))
         || action.subject_kinds.includes(piece.kind) && acted.some(name => isOrPart(name, piece.id)))) assertGivenToAi({ excluded: true });
     },
+    kept: () => project === null ? [] : kept(project).filter(piece => action.subject_kinds.includes(piece.kind)),
     deliver: result => {
       recorded(result);
       if (result === null || typeof result !== "object") return result;

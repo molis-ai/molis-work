@@ -1,9 +1,9 @@
 import { lstatSync } from "node:fs";
-import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import type { CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
 import {
-  ATTENTION_ENTRIES_TABLE, ATTENTION_ENTRY_COLUMNS, ATTENTION_SYNC_COLLECTION, PLUGIN_ATTENTION_WRITE_PERMISSION, attentionEntryKey,
+  ATTENTION_ENTRIES_TABLE, ATTENTION_ENTRY_COLUMNS, ATTENTION_SYNC_COLLECTION, PLUGIN_ATTENTION_WRITE_PERMISSION, attentionEntryKey, attentionEntryOfKey,
   type AttentionPage, type PluginAttentionDeclaration, type PluginAttentionEntryRecord, type PluginAttentionEntryReference,
   type PluginAttentionSubjectReference, type PluginInstanceRecord,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -297,6 +297,23 @@ export function attentionReader(main: AttentionMainDatabase, home: string | unde
 }
 
 const active = (entry: PluginAttentionEntryRecord) => entry.status === "open" || entry.status === "in_progress";
+
+/**
+ * What else is the same content as `subject`: every entry about it, and, when it is such an entry with no words of its own, the object that lends it
+ * them, with that object's other entries. An entry that says something itself (a decision a goal waits for) speaks of its object and is not it.
+ */
+export function sameAttentionContent(main: AttentionMainDatabase, home: string, projectId: string, subject: ActionSubject): (other: ActionSubject) => boolean {
+  const reader = attentionReader(main, home, projectId), keys = new Set<string>();
+  const kindOf = ({ object_kind, subject_type }: PluginAttentionEntryRecord) => object_kind ?? subject_type;
+  const named = attentionEntryOfKey(subject.id), owned = named && reader.owners.some(owner => owner.owner_plugin_uuid === named.owner_plugin_uuid);
+  let entry: PluginAttentionEntryRecord | undefined;
+  try { entry = owned ? reader.get(named) : undefined; } catch (error) { if (!(error instanceof ActionError)) throw error; }
+  const lends = entry && !(typeof entry.detail?.title === "string" && entry.detail.title.trim()) ? { kind: kindOf(entry), id: entry.subject_id } : undefined;
+  const about = lends ?? (entry ? undefined : subject);
+  if (about) for (const { owner_plugin_uuid, declaration } of reader.owners) for (const { type, object_kind } of declaration.subjects) if ((object_kind ?? type) === about.kind)
+    for (const found of reader.findForSubject({ owner_plugin_uuid, subject_type: type, subject_id: about.id })) keys.add(attentionEntryKey(found));
+  return other => keys.has(other.id) || lends !== undefined && other.kind === lends.kind && other.id === lends.id;
+}
 
 export function attentionOverviewNotificationRows(main: AttentionMainDatabase, home: string, projectId: string, request: { cursor?: string | null }) {
   const page = attentionReader(main, home, projectId).page(request, active);

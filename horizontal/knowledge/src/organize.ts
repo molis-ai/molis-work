@@ -16,7 +16,7 @@ import {
   type KnowledgeSectionNote,
 } from "@molis-ai/molis-work-contracts/services/knowledge";
 import type { SearchIndexPort } from "@molis-ai/molis-work-contracts/services/search";
-import { failureReason, isAbortError, knowledgeErrors, knowledgeFailure, requireProject, subjectKey } from "./context.js";
+import { failureReason, isAbortError, knowledgeErrors, knowledgeFailure, requireProject, sameSubject, subjectKey } from "./context.js";
 import { outlineOf } from "./text.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { readTextRange } from "@molis-ai/molis-work-contracts/text-range";
@@ -141,6 +141,8 @@ export interface KnowledgeOrganizerOptions {
   writer(): KnowledgeWriter | null;
   /** An explicitly configured daily allowance. Without one, usage is recorded and organizing continues. */
   quota?: { pieces: number; chars: number };
+  /** Which other pieces of the project are the same content as this one (a message, and the matter it stands as): the person keeps them from AI together. */
+  sameContent?(projectId: string, subject: ActionSubject): (other: ActionSubject) => boolean;
   clock?: () => Date;
   onError?(error: unknown, where: string): void;
 }
@@ -300,6 +302,10 @@ export class KnowledgeOrganizer {
     if (!catalog || this.closed || this.removed.has(projectId)) return null;
     const { pieces, unsettled } = catalog;
     const cards = new Map(store.list(projectId).map(card => [subjectKey(card.subject), card]));
+    const kept = [...cards.values()].filter(card => card.excluded);
+    let same: ((other: ActionSubject) => boolean)[] | undefined;
+    /** A piece that comes in later is kept from AI too when it is the content of one that is. */
+    const keptWith = (subject: ActionSubject) => (same ??= kept.flatMap(card => this.options.sameContent?.(projectId, card.subject) ?? [])).some(is => is(subject));
     // The search index inserts sources concurrently. Its row order is not a stable order for new card IDs.
     for (const piece of [...pieces].sort((left, right) =>
       compareCodeUnits(left.subject.kind, right.subject.kind)
@@ -308,7 +314,7 @@ export class KnowledgeOrganizer {
       piece.assertCurrent?.();
       const card = cards.get(subjectKey(piece.subject));
       cards.delete(subjectKey(piece.subject));
-      const next = card ? cardSeen(card, piece) : cardFor(projectId, piece);
+      const next = card ? cardSeen(card, piece) : { ...cardFor(projectId, piece), excluded: keptWith(piece.subject) };
       if (!card || !sameFields(card, next)) store.put(next);
     }
     let yielded = false;
@@ -324,6 +330,8 @@ export class KnowledgeOrganizer {
     }
     return yielded ? null : catalog;
   }
+
+  sameContent(projectId: string, subject: ActionSubject): ((other: ActionSubject) => boolean) | undefined { return this.options.sameContent?.(projectId, subject); }
 
   /**
    * Named pieces are organized again from their text now. Without names, the ones that did not get done (failed, or stopped at
@@ -549,11 +557,15 @@ export class KnowledgeCards {
     return cardForReader(next);
   }
 
-  /** A piece let back to agents that waited is organized now; one kept back waits (its text goes to no model meanwhile). */
+  /**
+   * A piece let back to agents that waited is organized now; one kept back waits (its text goes to no model meanwhile). Whatever else is the same
+   * content goes with it, both ways.
+   */
   exclude(caller: ActionCallContext, input: KnowledgeExcludeRequest): KnowledgeCardRecord {
-    const next = { ...this.card(caller, input), excluded: input.excluded };
-    this.store.put(next);
-    if (!next.excluded && next.state === "pending") void this.organizer.kick(next.project_id);
+    const next = { ...this.card(caller, input), excluded: input.excluded }, same = this.organizer.sameContent(next.project_id, next.subject);
+    const others = same ? this.store.list(next.project_id).filter(card => card.excluded !== input.excluded && same(card.subject) && !sameSubject(card.subject, next.subject)) : [];
+    for (const card of [next, ...others]) this.store.put({ ...card, excluded: input.excluded });
+    if (!next.excluded && [next, ...others].some(card => card.state === "pending")) void this.organizer.kick(next.project_id);
     return cardForReader(next);
   }
 

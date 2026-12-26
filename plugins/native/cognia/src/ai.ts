@@ -26,6 +26,8 @@ export interface CogniaAiPorts {
   availability?: PluginModelAvailability;
   complete?(prompt: PromptCall, request: { output: PluginModelSchemaOutput; signal?: AbortSignal }): Promise<Pick<PluginModelResult, "text" | "value" | "json_invalid" | "truncated"> & Partial<Pick<PluginModelResult, "validateResult">>>;
   signal?: AbortSignal;
+  /** The materials the person keeps from AI, when this is done for one: they go to no model here either. */
+  kept?: ReadonlySet<string>;
 }
 export type CogniaDraftResult = AnswerFlags & { readonly draft: Draft; readonly raw_text?: string };
 
@@ -39,7 +41,7 @@ export async function generateCogniaDraft(stores: CogniaStores, input: DraftInpu
   requireCognia(mode !== "query" || question, "A query needs a question", { key: "cognia.error.question-required" });
   ports.signal?.throwIfAborted();
   const materials = basis ? basis.materials : input.mode === "query"
-    ? await pickForQuestion(stores, question, input.domain_id ?? "", ports.retrieval, ports.complete, ports.signal)
+    ? await pickForQuestion(stores, question, input.domain_id ?? "", ports.retrieval, ports.complete, ports.signal, ports.kept)
     : stores.read(store => {
       if (input.material_refs !== undefined) {
         const refs = input.material_refs;
@@ -49,6 +51,8 @@ export async function generateCogniaDraft(stores: CogniaStores, input: DraftInpu
       requireCognia(input.material_ids, "No materials selected for synthesis", { key: "cognia.ai.select-between" });
       return input.material_ids.map(id => store.read(id));
     });
+  // A conclusion written again takes the materials it cites, whoever asks: one kept from AI is not left out in silence.
+  requireCognia(!materials.some(m => ports.kept?.has(m.id)), "A cited material is kept from AI", { key: "cognia.error.source-kept-from-ai" });
   requireCognia(materials.every(m => m.role !== "attachment"), "Attachments have no extracted text", { key: "cognia.error.text-materials-required" });
   const sources: Reference[] = materials.map((m, i) => ({ label: "S" + (i + 1), material_id: m.id, revision: m.revision, title: m.title, path: m.path, body: m.body }));
   // A null task leaves the default synthesis to the person's effective answer prompt.
@@ -81,9 +85,9 @@ export async function generateCogniaDraft(stores: CogniaStores, input: DraftInpu
  * The materials a question needs, as the model chooses them from the catalog of the domain's text materials (decision 90). It answers
  * with catalog labels, in order of relevance. A label outside the catalog cannot select a material.
  */
-async function pickForQuestion(stores: CogniaStores, question: string, domain: string, retrieval: PluginHostServices["retrieval"], complete: NonNullable<CogniaAiPorts["complete"]>, signal?: AbortSignal): Promise<Material[]> {
+async function pickForQuestion(stores: CogniaStores, question: string, domain: string, retrieval: PluginHostServices["retrieval"], complete: NonNullable<CogniaAiPorts["complete"]>, signal?: AbortSignal, kept?: ReadonlySet<string>): Promise<Material[]> {
   if (!retrieval) throw new ActionError("actions.unredeemed", "Cognia needs full-text retrieval", { text_key: "common.error.unavailable" });
-  const materials = stores.read(store => store.materials("", domain).filter(m => m.role !== "attachment"));
+  const materials = stores.read(store => store.materials("", domain).filter(m => m.role !== "attachment" && !kept?.has(m.id)));
   const matches = retrieval.rank(question, materials.map(m => [m.title, m.path, ...m.tags, ...m.aliases, m.body].join("\n")));
   // The model can still select a translation or paraphrase with no shared search terms.
   const ordered = new Set([...matches, ...materials.keys()]);

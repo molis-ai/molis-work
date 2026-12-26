@@ -3,7 +3,7 @@ import { planPromptMaterials, type PromptCall } from "@molis-ai/molis-work-contr
 import { arraySchema as array, createActionDefinition, nullableSchema as nullable, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
 import { activeUiLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { date, id, idsInput, itemSchema, localDate, text, todoErrors, todoModelRequired } from "./action-schema.js";
-import type { TodoItem } from "./contract.js";
+import { TODO_SUBJECT_KIND, type TodoItem } from "./contract.js";
 import { replyFlags, type TodoModelCall } from "./date-reading.js";
 import type { TodoAccess } from "./store-support.js";
 import type { TodoStore, TodoStores } from "./store.js";
@@ -23,12 +23,12 @@ export interface TodoNudged { readonly items: TodoItem[]; readonly batch_id: str
 export const todoNudgeActions = {
   draft: createActionDefinition<InferActionInput<typeof draftInput>, TodoNudgeDraft>("todo.nudge.draft", "query", {
     title: "起草一封催办", description: "Draft one short message asking about everything the given waiting to-dos wait on from the same person. Sends and saves nothing.",
-    scope: "project", audiences: ["user", "agent"], permissions: ["todo:read", "model:invoke"], subject_kinds: [], scheduling: "concurrent", execution: { cost: "metered" },
+    scope: "project", audiences: ["user", "agent"], permissions: ["todo:read", "model:invoke"], subject_kinds: [TODO_SUBJECT_KIND], scheduling: "concurrent", execution: { cost: "metered" },
     input_schema: draftInput, output_schema: draftOutput,
   }),
   record: createActionDefinition<InferActionInput<typeof recordInput>, TodoNudged>("todo.nudge.record", "local_write", {
     title: "记下催过了", description: "Record that someone was just nudged about these waiting to-dos and when to follow up. Use only after the message was really sent. It sends nothing itself. To-dos that stopped waiting meanwhile are left as they are; batch_id is null when none was waiting.",
-    scope: "project", audiences: ["user", "agent"], permissions: ["todo:read", "todo:write"], subject_kinds: [],
+    scope: "project", audiences: ["user", "agent"], permissions: ["todo:read", "todo:write"], subject_kinds: [TODO_SUBJECT_KIND], result_subject: false,
     input_schema: recordInput, output_schema: object({ items: array(itemSchema), batch_id: nullable(id) }), invalidates: [], undo: { capability_id: "todo.changes.revert", input: { batch_id: "batch_id" } },
   }),
 };

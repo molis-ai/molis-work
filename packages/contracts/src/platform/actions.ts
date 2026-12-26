@@ -328,6 +328,8 @@ export interface ActionInputAuthority {
   assertCurrent(): void;
   /** What the caller is given of the answer, asked once, right before it is handed over: the answer itself, or with things it may not see left out. */
   deliver?(result: unknown): unknown;
+  /** What the handler is told to leave out of what it reads by itself (`ActionExecutionContext.kept_from_ai`). */
+  kept?(): readonly import("./action-presentation.js").ActionSubject[];
   readonly selection?: ServiceSelection;
   open?(caller: ActionExecutionContext): ActionAccountClient;
   /** A sent operation can lose its reply at any point, including during the last authority check. */
@@ -344,6 +346,12 @@ export interface ActionAccountClient {
 
 export interface ActionExecutionContext extends ActionCallContext, ActionPersonEntry {
   readonly account?: ActionAccountClient;
+  /**
+   * When what this handler answers goes to a model: the objects of the action's own `subject_kinds` that the person keeps from AI in this project.
+   * The platform takes them out of the answer; a handler that reads its store by itself and hands text on (to a model of its own, into a
+   * summary) leaves them out before it does. Absent for the person's own call, which reads everything.
+   */
+  readonly kept_from_ai?: readonly import("./action-presentation.js").ActionSubject[];
   /** Cooperative work stops on caller cancellation, provider disposal or the declared timeout. Never a caller credential. */
   readonly execution_signal?: AbortSignal;
   /** Kernel-issued, once while this handler is active; only a synchronous owner reader. */

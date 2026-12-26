@@ -128,6 +128,20 @@ test("every shipped query open to AI that takes an object's id says so, optional
   assert.deepEqual(silent, []);
 });
 
+/** Actions that take the id of an object they neither read nor change: which one it is stays unsaid. */
+const POINTS_ONLY: Readonly<Record<string, string>> = {
+  "goals.artifacts.link_subjects": "which of these ids are goals", "goals.attach.create": "an object of any kind that a new goal points at; its text is what the caller gives",
+  "pages.artifacts.referrers": "a version of any kind, for the documents that point at it",
+};
+test("every shipped action open to AI that takes objects by id says of what kind they are", () => {
+  const silent = PAGE_REGISTRATIONS.flatMap(({ manifest }) => manifest.actions ?? []).filter(({ capability_id, action }) =>
+    action.audiences.some(one => one === "agent" || one === "mcp") && !action.subject_kinds.length && !Object.hasOwn(POINTS_ONLY, capability_id)
+    && Object.keys((action.input_schema as { properties?: object }).properties ?? {}).some(field =>
+      /(^|_)(?:ids?|keys?|refs?)$|^subjects?$|^entries$|^reference$/.test(field) && !/request|idempotency|slot|connection/.test(field)))
+    .map(item => item.capability_id);
+  assert.deepEqual(silent, []);
+});
+
 /** One object of each kind that a project lists and a test can make, each with a word of its own that nothing else says. */
 async function oneOfEach(run: (capability: string, input: unknown) => Promise<unknown>) {
   const today = new Date().toISOString().slice(0, 10), later = new Date(Date.now() + 3 * 86_400_000).toISOString().replace(/\.\d+Z$/, "+00:00");
@@ -149,9 +163,6 @@ async function oneOfEach(run: (capability: string, input: unknown) => Promise<un
     ["feed_item", "KEPTFEED", "feed.content.receive", { title: "消息", body: "KEPTFEED", request_id: randomUUID() }, "subject.id"],
     ["artifact", "KEPTARTIFACT", "artifacts.import.file", { source: "file", filename: "salary.md", content: "# x\n\nKEPTARTIFACT" }, "version_uuid"],
   ] as const) made.push({ kind, word, id: at(await run(capability, input), id) });
-  // What came in stands in the Feed too, as an object of its own: here both are kept.
-  const { items } = await run("feed.content.list", {}) as { items: { item_id: string; title: string }[] };
-  made.push({ kind: "feed_item", word: "KEPTINBOX", id: items.find(item => item.title === "来信")!.item_id });
   return made;
 }
 
@@ -264,7 +275,12 @@ test("only what is the kept object, or is said of it, leaves an answer: what mer
 });
 
 test("what quotes a kept piece is read by AI without the quote: a conclusion's sources, and what a document was made from; one day of a kept repeating entry is not AI's to change", { timeout: 120_000 }, async t => {
-  const f = await serveHomeRuntime(t, { completeText: async prompt => JSON.stringify(prompt).includes("S1") ? '{"title":"答","body":"结论 [S1]","cited":["S1"]}' : '{"title":"稿","body":"写好了","markdown":"写好了"}' });
+  const asked: string[] = [];
+  const f = await serveHomeRuntime(t, { completeText: async prompt => {
+    const text = JSON.stringify(prompt);
+    asked.push(text);
+    return text.includes("M1") && !text.includes("S1") ? '{"labels":["M1","M2"]}' : text.includes("S1") ? '{"title":"答","body":"结论 [S1]","cited":["S1"]}' : '{"title":"稿","body":"写好了","markdown":"写好了"}';
+  } });
   const project = await f.project("引文", ["cognia", "pages", "inbox", "feed", "jelly"].map(builtinPluginUuid));
   const client = f.host.actionClient(project.reference), person = await f.host.localPersonContext(project.reference), agent: ActionCallContext = { ...person, actor_id: "agent:assistant", audience: "agent", principal: { kind: "assistant" } };
   const run = async <T = never>(caller: ActionCallContext, capability_id: string, input: unknown) => await client.invoke(caller, { capability_id } as never, input as never) as T;
@@ -286,6 +302,16 @@ test("what quotes a kept piece is read by AI without the quote: a conclusion's s
   }
   assert.ok(JSON.stringify(await run(agent, "cognia.draft.get", { id: draft.id })).includes("结论 [S1]"), "the conclusion itself is still AI's to read");
   await assert.rejects(run(agent, "inbox.entry.status", { entry_key: entry.id, status: "done" }), kept);
+  // A plugin that picks from its whole store for a model of its own is told what to leave out; one that needs a kept piece says so.
+  const rest = (await run<{ material: { id: string } }>(person, "cognia.material.create", { title: "日历", body: "发放日是一月二十日" })).material.id;
+  asked.length = 0;
+  await run(agent, "cognia.knowledge.query", { question: "年终奖什么时候发" });
+  assert.ok(asked.length > 1 && asked.some(text => text.includes("一月二十日")) && !asked.some(text => text.includes(SECRET) || text.includes("薪酬")), asked.join("\n"));
+  await assert.rejects(run(agent, "cognia.knowledge.synthesize", { replaces: conclusion.id }), (error: unknown) => error instanceof ActionError && error.text_key === "cognia.error.source-kept-from-ai");
+  asked.length = 0;
+  await run(person, "cognia.knowledge.query", { question: "年终奖什么时候发" });
+  assert.ok(asked.some(text => text.includes(SECRET)), "the person asks over everything");
+  assert.ok(rest);
 
   const day = new Date().toISOString().slice(0, 10);
   const { series } = await run<{ series: { id: string } }>(person, "jelly.series.create", { series: { title: "每周谈薪", notes: SECRET, start_date: day, rule: { unit: "week", every: 1, weekdays: [1, 2, 3, 4, 5, 6, 7] } } });
@@ -293,6 +319,30 @@ test("what quotes a kept piece is read by AI without the quote: a conclusion's s
   await assert.rejects(run(agent, "jelly.entries.change", { entries: [`${series.id}@${day}`], change: "delete" }), kept);
   assert.ok(JSON.stringify(await run(person, "jelly.calendar.list", { start: day, end: day })).includes(SECRET), "the person's day is as it was");
   assert.ok(!JSON.stringify(await run(agent, "jelly.calendar.list", { start: day, end: day })).includes(SECRET));
+});
+
+test("a message and the matter it stands as are kept from AI together, whichever the person sets, the one that comes later included; both are given back together", { timeout: 120_000 }, async t => {
+  const f = await serveHomeRuntime(t), project = await f.project("来信", ["feed", "inbox"].map(builtinPluginUuid));
+  const client = f.host.actionClient(project.reference), person = await f.host.localPersonContext(project.reference), agent: ActionCallContext = { ...person, actor_id: "agent:assistant", audience: "agent", principal: { kind: "assistant" } };
+  const run = async <T = never>(caller: ActionCallContext, capability_id: string, input: unknown) => await client.invoke(caller, { capability_id } as never, input as never) as T;
+  type Card = { subject: { kind: string; id: string }; excluded: boolean };
+  const cards = async (...subjects: { kind: string; id: string }[]) => untilSetup(async () => {
+    const found = (await client.invoke(person, knowledgeManageActions.cards, { subjects }) as { cards: Card[] }).cards;
+    return found.length === subjects.length ? new Map(found.map(card => [card.subject.kind, card.excluded])) : undefined;
+  }, "each is listed");
+  const exclude = (subject: { kind: string; id: string }, excluded: boolean) => client.invoke(person, knowledgeManageActions.exclude, { subject, excluded });
+  const read = async () => JSON.stringify([await run(agent, "feed.content.list", {}), await run(agent, "inbox.list", {}), await run(agent, "search.query", { query: "三个月", scope: "project" })]);
+  const entry = (await run<{ subject: { kind: string; id: string } }>(person, "inbox.capture", { title: "来信", body: SECRET, request_id: randomUUID() })).subject;
+  const item = { kind: "feed_item", id: (await run<{ items: { item_id: string }[] }>(person, "feed.content.list", {})).items[0]!.item_id };
+  await cards(entry, item);
+  for (const [set, other] of [[entry, item], [item, entry]] as const) {
+    await exclude(set, true);
+    assert.deepEqual([...(await cards(entry, item)).values()], [true, true], `${set.kind} takes ${other.kind} with it`);
+    assert.ok(!(await read()).includes(SECRET));
+    await exclude(other, false);
+    assert.deepEqual([...(await cards(entry, item)).values()], [false, false], "and either gives both back");
+  }
+  assert.ok((await read()).includes(SECRET));
 });
 
 test("a goal's deliverables are listed to AI though one of them is kept from it: that one stands there without its title", { timeout: 90_000 }, async t => {

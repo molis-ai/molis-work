@@ -36,7 +36,7 @@ const ACTION_CALL_FIELDS = {
   assistant_reply: HANDLER, original_file: HANDLER, original_input: HANDLER, delegated_action: HANDLER,
 
   judgment_use: RUNNING, on_progress: RUNNING, retain_background_authority: RUNNING, execution_signal: RUNNING, provideSubjectState: RUNNING,
-  beforeEffect: RUNNING, current_action: RUNNING, parent_action: RUNNING, retainAuthority: RUNNING, retainBackgroundAuthority: RUNNING,
+  beforeEffect: RUNNING, current_action: RUNNING, parent_action: RUNNING, kept_from_ai: RUNNING, retainAuthority: RUNNING, retainBackgroundAuthority: RUNNING,
 
   runtime_memory: NARROWING, memory_context_selection: NARROWING, assert_memory_sources_current: NARROWING,
 

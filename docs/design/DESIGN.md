@@ -169,11 +169,11 @@ Use 「」 for Chinese and Japanese quotes and › for menu paths. Use sentence 
 
 <!-- end-public-skill -->
 
-The product's own surfaces (Home, creation flows, the work line, Feed, Shelf and Plugin Studio) are under [Product surfaces](#product-surfaces).
-
 ## In this repository
 
 These notes bind only work inside the molis-work repository.
+
+The product's own surfaces (Home, creation flows, the work line, Feed, Shelf and Plugin Studio) are under [Product surfaces](#product-surfaces).
 
 - **Agreed behavior.** Confirm agreed behavior against the recorded product decisions (`specs/post-anticorruption-roadmap/reference/decisions.md`), the owning task and its implementation.
 - **Workbench frame.** Try it on the [component board](../../tooling/design-board/README.md) at `?chapter=workspace` and see the screens in the [whole-product prototype](whole-product/README.md). Its parts are `packages/design-system/src/primitives/workspace-frame.ts` and `packages/design-system/src/styles/chrome-layout.ts`; where they stand in the product is `apps/workbench/src/styles/workbench-frame.ts` alone. Where the conversation task board sits is in `specs/conversation-execution-ui/spec.md`.

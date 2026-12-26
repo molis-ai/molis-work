@@ -84,8 +84,8 @@ li.install-tile:focus-visible{outline:var(--focus-stroke);outline-offset:2px}
 .install-addresses small{grid-column:1/-1;color:var(--muted);font-size:12px;line-height:16px}
 .install-tile__addresses>li>em{flex:none;height:16px;padding:0 6px;border-radius:999px;background:var(--accent-soft);color:var(--accent-strong);font-style:normal;font-size:11px;line-height:16px;font-weight:var(--weight-strong,600)}
 .install-tile__tag{flex:none;height:16px;padding:0 6px;border-radius:999px;font-style:normal;font-size:11px;line-height:16px;font-weight:var(--weight-strong,600)}
-.install-sheet__strip{display:flex;align-items:center;gap:8px;height:28px;margin:0;padding:0 4px;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden}
-.install-sheet__strip svg{flex:none;width:14px;height:14px}.install-sheet__strip span{overflow:hidden;text-overflow:ellipsis}
+.install-sheet__strip{display:flex;align-items:center;gap:8px;min-height:28px;margin:0;padding:0 4px;color:var(--muted);font-size:12px;line-height:18px;overflow-wrap:anywhere}
+.install-sheet__strip svg{flex:none;width:14px;height:14px}summary.install-sheet__strip span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .install-sheet__prompt>summary{cursor:pointer;list-style:none}.install-sheet__prompt>summary::-webkit-details-marker{display:none}
 .install-sheet__prompt-body{margin:4px 4px 8px 26px;padding:8px 10px;border-radius:6px;background:var(--rail);color:var(--ink-soft);font-family:var(--font-mono,ui-monospace,monospace);font-size:12px;line-height:18px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow-y:auto}
 .install-sheet__foot{display:flex;align-items:center;justify-content:space-between;gap:12px;box-sizing:border-box;min-width:0;height:60px;padding:0 20px;border-top:1px solid var(--line);background:color-mix(in srgb,var(--rail) 45%,var(--paper))}
@@ -119,7 +119,7 @@ li.install-tile:focus-visible{outline:var(--focus-stroke);outline-offset:2px}
 .install-sheet__replacement{margin:0 12px 6px}
 .install-sheet__news{margin:0 12px 8px}
 .install-sheet__grid{gap:10px;padding:4px 12px 8px}.install-sheet__grid section,.install-sheet__tiles{gap:6px}
-.install-tile{height:48px}.install-tile[data-addresses]{height:auto;padding-top:6px;padding-bottom:6px}.install-sheet__strip{height:22px}
+.install-tile{height:48px}.install-tile[data-addresses]{height:auto;padding-top:6px;padding-bottom:6px}.install-sheet__strip{min-height:22px}
 .install-sheet__foot{flex-direction:column;align-items:stretch;justify-content:center;gap:6px;height:96px;padding:0 12px}
 .install-sheet__sum{text-align:center}
 .install-sheet__foot .install-sheet__acts{display:grid;grid-template-columns:auto minmax(0,1fr)}

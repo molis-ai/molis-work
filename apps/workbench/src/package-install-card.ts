@@ -319,7 +319,7 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
   };
   const asked = packageInstallTiles(sheet);
   const strip = (name: string, text: string) => `<p class="${PART}strip">${icon(name)}<span title="${escape(text)}">${escape(text)}</span></p>`;
-  // Each Agent prompt it brings is one line, its title and the opening of its body, expandable on demand when the full body is supplied.
+  // Only expandable previews may be shortened. Other disclosures wrap inside the scrollable sheet.
   const changes = { added: "workbench.settings-plugins.origin-new", body_changed: "workbench.settings-skills.body-changed", removed: "workbench.settings-skills.will-be-removed" } as const;
   const prompts = (sheet.agent_prompts ?? []).map(prompt => {
     const label = (prompt.change ? `${t(changes[prompt.change])} · ` : "")

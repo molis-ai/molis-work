@@ -459,3 +459,14 @@ for (const [how, code] of [["the plugin is turned off", ["actions.missing", "act
   assert.ok(taken);
   assert.deepEqual([(await w.session(session_id)).runs.length, w.seen.shop.length], [0, 0], "no round and no model asked");
 });
+
+test("S-62 material given to a takes_work conversation's first round is told_once and does not inject OPENING_NONE on round 2", { timeout: 120_000 }, async t => {
+  const w = await world(t, { shop: [() => "Checked the table.", () => "Checked the footnote too."] });
+  const { session_id } = await w.call("session.open", { title: "March" });
+  await w.call("run.start", { session_id, task: "Check March.", material: { material_id: "handed-over", title: "Note", text: "Only the table." } });
+  await w.ended(session_id, 1);
+  assert.match(w.seen.shop[0]!, /Only the table\./u);
+  await w.call("run.start", { session_id, task: "Check the footnote too." });
+  await w.ended(session_id, 2);
+  assert.doesNotMatch(w.seen.shop[1]!, /Nothing is given under this name now|What was told under it before no longer holds/u, "first-round material is told_once and never negated on round 2");
+});

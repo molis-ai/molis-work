@@ -15,8 +15,8 @@ import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
  */
 
 /** Asks its questions about one piece of material. The answer body is `{ answers: { next, surface, place? } }`: each a picked `choice`, or `probabilities` over the options. */
-export interface ContextualEvaluate {
-  (input: { state: string; questions: JudgmentQuestions; signal: AbortSignal; recordUse(): void }): Promise<{ readonly body: unknown; readonly model?: string }>;
+export interface ContextualEvaluate<Caller> {
+  (input: { state: string; questions: JudgmentQuestions; caller: Caller; signal: AbortSignal; recordUse(): void }): Promise<{ readonly body: unknown; readonly model?: string }>;
 }
 
 export interface ContextualJudgmentPorts<Caller> {
@@ -25,7 +25,7 @@ export interface ContextualJudgmentPorts<Caller> {
   /** Whether the person keeps this object from AI. */
   keptFromAi?(caller: Caller, subject: { readonly kind: string; readonly id: string }): boolean;
   /** Absent means there is no Home, so no model. */
-  readonly evaluate?: ContextualEvaluate;
+  readonly evaluate?: ContextualEvaluate<Caller>;
   /** Whether a model is there to ask right now; false reads as “unconfigured”, not a failure. */
   configured?(): boolean;
   /** Preferences and conventions for this context, through `memory.recall`; absent or failing is not an error. */
@@ -196,12 +196,12 @@ export function createContextualJudgmentService<Caller>(ports: ContextualJudgmen
         screened.push(...cleaned.notes);
         const digest = contextualDigest(cleaned.text);
         const started = now();
-        let evaluation: Awaited<ReturnType<ContextualEvaluate>>;
+        let evaluation: Awaited<ReturnType<ContextualEvaluate<Caller>>>;
         try {
           // Words from a person's own space are not sent, so there is nothing to tell a place by.
           const places = personal ? [] : placesToJudge(candidates, request.focus), prepared = ports.wording.text(request.focus, { place: places.length > 0 });
           evaluation = await ports.evaluate({ state: cleaned.text, questions: judgmentQuestions(candidates, request.focus, prepared.words, places),
-            signal: controller.signal, recordUse: prepared.recordUse });
+            caller, signal: controller.signal, recordUse: prepared.recordUse });
         } catch {
           return judgmentResponse(request, candidates, null, { digest, screened, fallback: controller.signal.aborted ? "aborted" : "failed" });
         }

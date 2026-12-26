@@ -18,6 +18,8 @@ export function isTranscriptionModelApiFormat(value: unknown): value is Transcri
 const textFormats = ["anthropic-messages", "openai-chat-completions"] as const;
 export type ModelApiFormat = (typeof textFormats)[number] | ImageModelApiFormat | TranscriptionModelApiFormat | "typesafe";
 export const TEXT_MODEL_API_FORMATS: readonly ModelApiFormat[] = textFormats;
+/** The formats a service bills by tokens, so the person's price for a model gives an amount. */
+export const PRICED_MODEL_API_FORMATS: readonly ModelApiFormat[] = [...textFormats, ...TRANSCRIPTION_MODEL_API_FORMATS];
 export const ALL_MODEL_API_FORMATS: readonly ModelApiFormat[] = [...textFormats, ...IMAGE_MODEL_API_FORMATS, ...TRANSCRIPTION_MODEL_API_FORMATS, "typesafe"];
 
 /** Public choices from the model-provider templates. A custom service specifies its own model and sizes. */

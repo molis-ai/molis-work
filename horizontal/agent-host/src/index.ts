@@ -1,5 +1,5 @@
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
-import { ASSIGNMENT, TASKBOARD_PROMPT } from "./run-prompts.js";
+import { ASSIGNMENT, COMPACTION, TASKBOARD_PROMPT } from "./run-prompts.js";
 import { ROLE_SKILLS_PROMPT, assembledSkills, roleSkillsMaterial } from "./run-prompts.js";
 import { CHARACTER_IMPORT, CONTINUATION_RESUME, modelPersona, PARKED_ANSWER, REASK_QUESTION, SKILL_BINDINGS, STOPPED_ROUND } from "./run-prompts.js";
 import { goneSources, skillSource, stoppedRoundMaterial } from "./start-materials.js";
@@ -397,7 +397,18 @@ export class AgentHost implements AgentHostApi {
         }
         dispatch.add({ key: promptKey(owner_id ?? pluginId, prompt_id), hash, user_revision: user_revision ?? null });
       }
-      return dispatch;
+      return Object.assign(dispatch, { summary(promptId: string) {
+        if (promptId === COMPACTION.prompt_id) return "";
+        try {
+          const { body, use } = register.inForce(pluginId, promptId);
+          dispatch.add(use, promptId);
+          return body;
+        } catch (error) {
+          // A plugin that has dropped its own words since leaves the platform's, as one that never declared any: the sub-task still goes on.
+          if (error instanceof ActionError && error.code === "prompts.not_found") return "";
+          throw error;
+        }
+      } });
     });
     this.#adapters.set(runtimeId, adapter);
   }

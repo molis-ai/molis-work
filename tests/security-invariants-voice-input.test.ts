@@ -3,9 +3,13 @@ import { once } from "node:events";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import test, { type TestContext } from "node:test";
 import { WebSocket } from "ws";
+import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import type { VoiceServerMessage, VoiceSettings } from "@molis-ai/molis-work-contracts/services/voice";
 import type { VoiceHelperPort } from "@molis-ai/molis-work-service-voice";
 import { deferred, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { observed } from "./fixtures/observation-block.js";
+import { untilSetup } from "./fixtures/connector-assistant-model.js";
+import { readRecords } from "@molis-ai/molis-work-service-observation";
 
 // S-voice-input: who can start a recording, where it may go, and what is left of it. The microphone is a stand-in; the page connection, the
 // person's choice, the permission page, the model runtime and the transcription request are the product's own.
@@ -36,7 +40,7 @@ async function service(t: TestContext) {
     got.push({ path: request.url ?? "", body: Buffer.concat(chunks).toString("latin1") });
     arrived.resolve();
     await hold;
-    response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ text: "written by the service" }));
+    response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ text: "written by the service", usage: { type: "tokens", input_tokens: 14, output_tokens: 5, total_tokens: 19 } }));
   })());
   server.listen(0, "127.0.0.1"); await once(server, "listening");
   t.after(() => { server.closeAllConnections(); server.close(); });
@@ -114,6 +118,14 @@ test("S-voice-input: a recording goes to a service only at the address the perso
   assert.match(request.body, /name="language"\r\n\r\nzh\r\n/);
   assert.equal(c.mic.asked.includes("recognize"), false);
   assert.equal(c.mic.asked.at(-1), "discard");
+  // What it used is on the usage record, once, as the service said it; the recording and its text are not.
+  const used = () => {
+    const { layer } = c.f.host.observation!;
+    layer.flush();
+    return observed(layer, db => readRecords(db, { fact: "agent.usage" }))!.value;
+  };
+  assert.deepEqual(used().map(row => [row.outcome, row.conditions.model?.model_id, row.detail.input_tokens, row.detail.output_tokens]), [["succeeded", "whisper-1", 14, 5]]);
+  assert.ok(!JSON.stringify(used()).includes("written by the service"));
 
   // Withdrawn on the permission page while the service still holds the request.
   const release = deferred(), arrived = studio.holdNext(release.promise), second = await c.connect();
@@ -131,6 +143,7 @@ test("S-voice-input: a recording goes to a service only at the address the perso
   assert.equal(failed.retry, false);
   assert.match(failed.message, /可能已经发给它|may have reached it/u);
   assert.equal(c.mic.asked.at(-1), "discard", "withdrawing releases the held recording at once");
+  assert.deepEqual((await untilSetup(async () => used().length > 1 ? used() : undefined, "the withdrawn one is recorded")).map(row => row.outcome), ["succeeded", "failed"], "one that was sent and given up is counted too");
   release.resolve();
   assert.deepEqual([(await c.settings()).chosen, (await c.settings()).availability], [null, { available: true, route: { kind: "device" } }], "the choice was that permission and nothing else");
   assert.equal(second.said.some(message => message.type === "text"), false);
@@ -210,4 +223,24 @@ test("S-voice-input: a recording begun for one service is never sent to another 
   assert.equal((await next.until("text")).text, "written by the service", "another input can dictate with the newly chosen service without voice.busy");
   assert.deepEqual([studio.got.length, other.got.length], [0, 1]);
   assert.equal(page.said.length, 0);
+});
+
+test("a transcription costs what the person's price for its model says, and one served on this machine without a key costs nothing", { timeout: 60_000 }, async t => {
+  const c = await open(t), studio = await service(t), said = async () => {
+    const [offered] = (await c.settings()).services;
+    await c.choose(offered);
+    const page = await c.connect();
+    page.send({ type: "start", language: "en" });
+    await page.until("recording");
+    page.send({ type: "finish" });
+    await page.until("text");
+    const { layer } = c.f.host.observation!, client = c.f.host.homeActionClient(), caller = await c.f.host.localPersonContext();
+    layer.flush();
+    const { totals } = await client.invoke(caller, observationActions.recordsSummarize, { group_by: "model" }) as { totals: { model: { cost: { by_currency: readonly { currency: string; amount: number }[]; unknown: number; local: number } } } };
+    return totals.model.cost;
+  };
+  await c.provide(studio.base);
+  assert.deepEqual(await said(), { by_currency: [], unknown: 0, local: 1 });
+  await c.provide(studio.base, { auth_mode: "key", api_key: "fixture-key", models: [{ model_id: "whisper-1", enabled: true, price: { currency: "USD", input: 10, output: 20 } }] });
+  assert.deepEqual((await said()).by_currency.map(({ currency, amount }) => [currency, amount]), [["USD", (14 * 10 + 5 * 20) / 1e6]]);
 });

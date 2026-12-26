@@ -391,7 +391,8 @@ export function bindInstall(page: PluginPage, load: (added?: Preview) => void) {
       if (picked || !here) await api("/install/confirm", { preview_id: shown.preview_id, consent: false });
       close();
       load(here ? undefined : shown);
-      toast(readText(here ? "workbench.settings-plugins.installed" : "workbench.settings-plugins.already-installed-join"));
+      const together = !here && shown.turns_on?.length ? " " + readText("workbench.package-install-card.turns-on", { list: globalThis.listArg([...shown.turns_on]) }) : "";
+      toast(readText(here ? "workbench.settings-plugins.installed" : "workbench.settings-plugins.already-installed-join") + together);
       return;
     }
     const { panel, cancel, install, inheritPredecessorCheckbox } = buildInstallReview(page, shown, fromRelease);

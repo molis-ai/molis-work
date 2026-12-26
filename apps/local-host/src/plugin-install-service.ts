@@ -325,12 +325,12 @@ async function buildInstallPreview(ports: PluginInstallPorts, input: PluginInsta
     const states = ports.skillStates?.(who.project_id, here.record.install_id);
     for (const skill of skills) skill.state = states?.get(skill.skill_id) ?? "auto";
   }
+  const turns_on = await ports.turnsOn?.(manifest, who.project_id) ?? [];
   const requires = (manifest.requires ?? []).map(({ capability_id, optional, reason }) => {
     const satisfied = requirementOffered(ports, who.project_id, capability_id, manifest.plugin_uuid);
     const provider = satisfied ? undefined : ports.offeredWhenOn?.(capability_id, manifest.plugin_uuid);
     return { capability_id, optional: optional === true, reason, satisfied, ...(provider ? { provider } : {}) };
   });
-  const turns_on = await ports.turnsOn?.(manifest, who.project_id) ?? [];
   if (caller) await caller.beforeEffect();
   assertInstallAuthority(caller);
   const preview_id = randomUUID();

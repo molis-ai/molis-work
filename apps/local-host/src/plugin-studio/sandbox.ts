@@ -23,10 +23,11 @@ import { PartitionPrivateStorage } from "../partition-private-storage.js";
 import { pluginInteraction } from "../plugin-agent-service.js";
 import { openPartitionPluginDatabase } from "../plugin-home-database-client.js";
 import { pluginRetrieval } from "../plugin-host-services.js";
-import { actionErrorTextArgs, homeBinding, homeTablesKey, hostLog, pluginRefusalWords, readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { actionErrorTextArgs, homeBinding, homeTablesKey, hostLog, pluginRefusalWords, readWorkbenchText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { settledInvalidation } from "../plugin-route-operations.js";
 import { stageReadInput, stageRequest } from "../plugin-stage-data-http.js";
 import { invalidationTarget } from "../shell-events.js";
+import { isWebLocale } from "../web-locale.js";
 
 /**
  * The folder under `plugin-packages/` where the Studio's sandbox stages a draft's build (`plugin-studio/sandbox.ts`). It is inside the
@@ -362,7 +363,8 @@ async function invokeRunningSandbox(running: Running, locale: string | null, cal
   };
   running.page = call.page;
   try {
-    const output = await raced(Promise.resolve(handler.handle(context, input)), signal);
+    const handled = async () => handler.handle(context, input);
+    const output = await raced(isWebLocale(locale) ? runWithLocale(locale, handled) : handled(), signal);
     const settled = settledInvalidation(running.definition.manifest, handler.capability_id, input, output);
     if (settled && running.active) announceChange(running, settled.target);
     return { ok: true, output, invalidated: running.invalidated.slice(from) };

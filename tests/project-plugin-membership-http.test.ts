@@ -280,7 +280,7 @@ test("SPC-C08 HTTP reports both failed runtime switches after commit and reopeni
   assert.deepEqual(membershipEvents(f.home, project.project_id), events);
 });
 
-test("adding a plugin that was switched off here switches it on; the answer lists only what is on, and what else is off stays off", async t => {
+test("adding a plugin that was switched off here switches it on; every answer says which members are still off", async t => {
   const f = await serveHomeRuntime(t), project = await f.project("Switched off");
   const id = builtinPluginUuid("schedule"), other = builtinPluginUuid("todo");
   const catalog = f.host.ensureWebCatalog(f.home, openMolisWorkProjectCatalog);
@@ -290,8 +290,9 @@ test("adding a plugin that was switched off here switches it on; the answer list
   const { revision } = await client.invoke(getMembership, {});
   const answered = await f.request(settingsPath(project.project_id), { method: "POST", body: { plugin_id: id, expected_revision: revision } });
   assert.equal(answered.status, 200, await answered.clone().text());
-  const { plugins } = await answered.json() as VersionedProjectPluginMembership;
-  assert.deepEqual([id, other].map(plugin => plugins.includes(plugin)), [true, false]);
-  assert.deepEqual((await client.invoke(getMembership, {})).plugins, plugins);
+  const { plugins, switched_off } = await answered.json() as VersionedProjectPluginMembership;
+  assert.deepEqual([plugins.includes(id), plugins.includes(other), switched_off], [true, true, [other]]);
+  const { projects } = await (await f.request("/api/settings/project-plugins")).json() as { projects: Array<VersionedProjectPluginMembership & { project_id: string }> };
+  for (const row of [await client.invoke(getMembership, {}), projects.find(row => row.project_id === project.project_id)!]) assert.deepEqual([row.plugins, row.switched_off], [plugins, [other]]);
   assert.deepEqual(await catalog.withCatalog({ homeDirectory: f.home }, opened => opened.disabledPartitionPlugins(project.project_id)), [other]);
 });

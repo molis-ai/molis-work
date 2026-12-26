@@ -562,6 +562,7 @@ test("a draft keeps private values and ranks its own texts in the sandbox as it 
   writeFileSync(join(folders.draft, "src/index.ts"), `export default { start({ services }: any) { return { views: [], actions: [
     { capability_id: "private.set", version: 1, handle(_caller: any, input: any) { services.storage.set("last", input.text); return services.storage.get("last"); } },
     { capability_id: "private.get", version: 1, handle() { return { last: services.storage.get("last") ?? null, first: services.retrieval.rank("salary", ["weather", "salary table"])[0] }; } },
+    { capability_id: "private.words", version: 1, async handle() { return (await services.interaction.nextSteps({ questions: [], cards: [], finished: true })).label; } },
   ] }; } };\n`);
   assert.deepEqual((await drafts.build(draft.build_uuid)).errors, []);
   const of = { build_uuid: draft.build_uuid, plugin_uuid: draft.plugin_uuid, build: folders.build, locale: "en" };
@@ -569,6 +570,8 @@ test("a draft keeps private values and ranks its own texts in the sandbox as it 
   const before = files(home).filter(path => !path.startsWith(`plugin-packages/${STUDIO_SANDBOX_DIRECTORY}/`) && !/-(wal|shm|journal)$/u.test(path));
   assert.equal(await call("private.set", { text: "kept" }), "kept");
   assert.deepEqual(await call("private.get"), { last: "kept", first: 1 });
+  const label = async (locale: string) => (await sandbox.invoke({ ...of, locale }, { capability_id: "private.words", input: {} })).output;
+  assert.notEqual(await label("en"), await label("zh"), "the platform's own words are in the preview's language");
   assert.deepEqual(files(home).filter(path => !path.startsWith(`plugin-packages/${STUDIO_SANDBOX_DIRECTORY}/`) && !/-(wal|shm|journal)$/u.test(path)), before, "nothing of it is written in the Home");
   await sandbox.clear(draft.build_uuid);
   assert.deepEqual(await call("private.get"), { last: null, first: 1 });

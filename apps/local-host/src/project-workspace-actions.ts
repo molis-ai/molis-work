@@ -209,34 +209,38 @@ export function projectPluginMembershipActionProvider(
     read: (catalog: MolisWorkProjectCatalog, projectId: string) => Saved,
   ): Promise<Saved> => {
     const projectId = caller.project_id!;
-    // Adding what the person switched off here switches it on. A scene or a plugin adds it and leaves the switch as the person set it.
-    const switchesOn = isDirectHuman(caller) ? wanted.filter(change => change.enabled) : [];
+    // Adding what the person switched off here switches it on, by their own press. A scene, whose call is made inside another action, or a
+    // plugin leaves the switch as the person set it.
+    const switchesOn = isDirectHuman(caller) && !caller.parent_action ? wanted.filter(change => change.enabled) : [];
     await caller.beforeEffect();
     let access: CatalogAccess;
-    const { before, saved } = await withProjectCatalog(catalogOwner, catalog => catalog.commit(() => {
+    const { before, removed, saved } = await withProjectCatalog(catalogOwner, catalog => catalog.commit(() => {
       access.require("manageProjectPlugins");
-      const before = catalog.enabledPartitionPlugins(projectId);
+      const before = catalog.enabledPartitionPlugins(projectId), members = catalog.projectPluginMembership(projectId).plugins;
       requireSynchronous(caller.assert_authority_current?.());
       caller.signal?.throwIfAborted();
       write(catalog, projectId);
       for (const { plugin_id } of switchesOn) catalog.setPartitionPluginDisabled(projectId, plugin_id, caller.actor_id, false);
-      return { before, saved: read(catalog, projectId) };
+      const saved = read(catalog, projectId);
+      return { before, saved, removed: members.filter(id => !saved.plugins.includes(id)) };
     }, async () => {
       await caller.beforeEffect();
       access = await readCatalogAccess(catalog.homeDirectory);
       access.require("manageProjectPlugins");
     }));
+    // What is on, before and after; a member taken out while it was off moves too, so that what it left running ends.
+    const on = saved.plugins.filter(id => !saved.switched_off?.includes(id)), from = [...new Set([...before, ...removed])];
     // Only the person's own press is their agreement (C-05): a call a plugin handed in or a scene runs enables the plugins without it, and
     // never leaves the membership saved with the refresh below skipped.
-    const enabled = isDirectHuman(caller) ? saved.plugins.filter(key => !before.includes(key)) : [];
+    const enabled = isDirectHuman(caller) ? on.filter(key => !before.includes(key)) : [];
     if (enabled.length) {
       requireSynchronous(caller.assert_authority_current?.());
       caller.signal?.throwIfAborted();
       recordConsent(caller, enabled);
     }
     const home = catalogOwner()?.home;
-    const changed = home ? partitionMembersMoved(home, projectId, before, saved.plugins)
-      : changedProjectPluginEnablement(before, saved.plugins);
+    const changed = home ? partitionMembersMoved(home, projectId, from, on)
+      : changedProjectPluginEnablement(from, on);
     if (!changed.size) return saved;
     // The partition owns the first switch and its receipt. Refreshing the package directory first could
     // spend the failed start there and report a successful retry to the person who just changed membership.
@@ -251,9 +255,8 @@ export function projectPluginMembershipActionProvider(
       .then(membership => ({ membership }), () => ({ committed_membership: saved }));
     throw hostErrors.project_plugins_refresh_failed("Plugin selection committed but refresh is incomplete", { key: "workbench.project.error.refresh-pending" }, { committed: true, ...observation });
   };
-  // A member the person switched off here is not on: no answer lists it.
-  const ofProject = (catalog: MolisWorkProjectCatalog, id: string) => ({ ...catalog.projectPluginMembershipWithRevision(id), plugins: catalog.enabledPartitionPlugins(id) });
-  const ofPartition = (catalog: MolisWorkProjectCatalog, id: string) => ({ ...catalog.partitionPluginMembership(id), plugins: catalog.enabledPartitionPlugins(id) });
+  const ofProject = (catalog: MolisWorkProjectCatalog, id: string) => catalog.projectPluginMembershipWithRevision(id);
+  const ofPartition = (catalog: MolisWorkProjectCatalog, id: string) => catalog.partitionPluginMembership(id);
   const handlers = [
     bindActionHandler(projectPluginActions.get, (_input, caller) => withProjectCatalog(catalogOwner, catalog => ofProject(catalog, caller.project_id!))),
     bindActionHandler(projectPluginActions.set, (input, caller) =>

@@ -380,7 +380,7 @@ test("SLIM-20-L1k a workspace file is read whole for a preview inside the linked
     // The Host refuses it to the person, the Agent, workflows, MCP clients and generated plugins (tests/workspace-read-one-id.test.ts
     // runs those refusals).
     const kind = (workspaceReadActions.file.action.input_schema as { properties: { kind: { enum: string[] } } }).properties.kind.enum;
-    assert.deepEqual(kind, ["directory", "text", "bytes"]);
+    assert.deepEqual(kind, ["directory", "text", "words", "bytes"]);
     assert.match(workspaceReadActions.file.action.description, /bytes.*require a host-run plugin with workspace:read.*People.*agents.*workflows.*MCP clients.*generated sandbox plugins.*actions\.forbidden.*bytes/u);
   } finally { await rm(root, { recursive: true, force: true }); }
 });

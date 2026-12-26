@@ -8,6 +8,7 @@ import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { boardReport, finishSteps } from "./fixtures/board-report.js";
 import { handOut, OWNER, said, step, world, type Body, type Call } from "./fixtures/dispatch-world.js";
 import { MAKER } from "./fixtures/work-taker.js";
+import { goOnNow } from "../horizontal/agent-host/dist/rounds/going-on.js";
 
 installHostUiText();
 
@@ -36,6 +37,12 @@ function checkers(t: TestContext) {
 const wait = async (w: World) => (await w.adapter.collaboration!.read(OWNER.project_id, w.session.session_id))[0];
 /** What was handed out from the step the conversation holds, and is back: a role's step is done, a helper's that was not reported is the conversation's again. */
 const back = async (w: World) => (await w.adapter.conversationBoard!.read(w.session)).tasks.filter(task => task.parent && (task.state === "done" || task.returned_by)).length;
+/** What the round that goes on from a wait is told of it: how it stands, whether the person had it go on, and each thing waited for. */
+const factsOf = (body: Body) => {
+  const all = body.messages.flatMap(({ content }) => typeof content === "string" ? [...content.matchAll(/^\{"source":"wait".*\}$/gmu)] : []);
+  const { state, continued_by_person, conditions } = JSON.parse(all.at(-1)![0]) as { state: string; continued_by_person?: true; conditions: Array<{ status: string }> };
+  return { state, pressed: continued_by_person === true, seen: conditions.map(one => one.status) };
+};
 /** The person says yes to each card as it comes. */
 const allows = async (w: World, n: number) => { for (let left = n; left; left--) { const { review_id, reference } = await until(() => w.queue.list(OWNER.project_id, "pending")[0], "the card"); await w.queue.respond({ review_id, version: reference.version, decision: "approve", actor_id: OWNER.actor_id } as never); } };
 /** It goes on waiting: read for as long as what would have it go on takes, which for the runtime's own wait is until it has gathered what comes close together. */
@@ -55,6 +62,7 @@ for (const [what, first, second] of [["two roles", toRole, toRole], ["two helper
     may.resolve("right");
     await until(async () => (await w.rounds())[1]?.ended_at, "the round that goes on");
     assert.match(said(w.seen.parent[before]!), /March is right[^]*May is right|May is right[^]*March is right/u);
+    assert.doesNotMatch(said(w.seen.parent[before]!), /status\\*":\\*"pending/u, "and of none as still at work");
     assert.equal((await w.rounds()).length, 2);
     assert.deepEqual(w.failures, []);
   });
@@ -247,8 +255,10 @@ for (const [who, hand] of [["a role", toRole], ["a helper", toHelper]] as const)
     const w = await world(t, { parent: [() => step, () => hand("March"), () => hand("May"), () => "Handed out.", ...Array.from({ length: 3 }, () => (body: Body) => writes(body) ?? "I check May myself."), ...finishes()], part });
     await w.ended((await w.start("WRITE_THE_REPORT")).ref);
     await until(() => w.seen.part.length === 2, "both at work");
+    const before = w.seen.parent.length;
     may.resolve("broken");
     await until(async () => (await w.rounds())[1]?.ended_at, "the round told of May");
+    assert.deepEqual(factsOf(w.seen.parent[before]!), { state: "failed", pressed: false, seen: ["pending", "failed"] }, "what it is told of the wait");
     assert.equal(w.seen.part.filter(body => said(body).includes("of March")).length, 1, "March is still at it");
     march.resolve();
     // May was checked another way: the step is done, though what was handed out under it failed and nobody put that down.
@@ -273,6 +283,8 @@ for (const [who, hand] of [["a role", toRole], ["a helper", toHelper]] as const)
     may.resolve();
     await until(async () => (await w.rounds())[1]?.ended_at, "the round told of March");
     assert.match(said(w.seen.parent[before]!), /March is right/u);
+    if (hand === toHelper) assert.match(said(w.seen.parent[before]!), /asks question/u, "one round is told of both");
+    assert.deepEqual(factsOf(w.seen.parent[before]!), { state: "satisfied", pressed: false, seen: ["satisfied", hand === toHelper ? "satisfied" : "pending"] });
   });
 
 test("a part that is back lets a step begin that was waiting for it: the conversation goes on with that one, while the other is still at work", { timeout: 60_000 }, async t => {
@@ -284,11 +296,399 @@ test("a part that is back lets a step begin that was waiting for it: the convers
   await w.ended((await w.start("WRITE_THE_REPORT")).ref);
   assert.ok((await w.adapter.conversationBoard!.read(w.session)).tasks.some(task => task.title === "Lay March out"), "the plan stands");
   await until(() => w.seen.part.length === 2, "both at work");
+  const before = w.seen.parent.length;
   march.resolve();
   await until(async () => (await w.rounds())[1]?.ended_at, "the round that begins it");
+  assert.deepEqual(factsOf(w.seen.parent[before]!), { state: "satisfied", pressed: false, seen: ["satisfied", "pending"] }, "March is back, and nobody pressed anything");
   assert.equal((await w.parts()).length, 2);
   assert.ok((await w.adapter.conversationBoard!.read(w.session)).tasks.some(task => task.title === "Figures" && task.state !== "done"), "May is still at work");
 });
+
+test("a helper that is back and has done its step lets a step begin that was waiting for it: the conversation goes on with that one, while the other is still at work, and once more with that", { timeout: 60_000 }, async t => {
+  const { march, may } = checkers(t), asked: Record<string, number> = {};
+  let board = "";
+  // Each says on the board itself that its step is done, as a step waits for the step and not for its report.
+  const part = Array.from({ length: 6 }, () => async (body: Body): Promise<string | Call> => {
+    // Its own task comes first: the board it reads names the other's as well.
+    const month = /CHECK_THE_FIGURES of (March|May)/u.exec(said(body))![1]!, at = asked[month] = (asked[month] ?? 0) + 1;
+    await (month === "March" ? march : may).promise;
+    if (at === 1) return { name: "board-read", input: { board } };
+    return at === 2 ? { name: "board-report", input: { board, version: Number(/board at version (\d+)/u.exec(JSON.stringify(body.messages.at(-1)))![1]), node: `figures.${month}`, state: "succeeded", note: "Checked." } } : `${month} is right.`;
+  });
+  const w = await world(t, { parent: [() => step, () => toHelper("March"), () => toHelper("May"), body => ({ name: "board-read", input: { board: boardReport(said(body), "", "", "").input.board } }),
+    body => { const { input } = boardReport(said(body), "", "", ""); board = input.board; return { name: "board-plan", input: { board, version: input.version, nodes: [{ id: "layout", title: "Lay March out", dependsOn: ["figures.March"], onFailure: "block-for-human" }] } }; },
+    () => "Handed out.", ...finishes(12)], part }, { answered: true });
+  await w.ended((await w.start("WRITE_THE_REPORT")).ref);
+  await until(() => w.seen.part.length === 2, "both at work");
+  const before = w.seen.parent.length;
+  march.resolve();
+  await until(async () => (await w.rounds())[1]?.ended_at, "the round that begins it");
+  assert.match(said(w.seen.parent[before]!), /March is right/u);
+  assert.deepEqual(factsOf(w.seen.parent[before]!), { state: "satisfied", pressed: false, seen: ["satisfied", "pending"] }, "March is back, and nobody pressed anything");
+  const task = async (title: string) => (await w.adapter.conversationBoard!.read(w.session)).tasks.find(one => one.title === title)?.state;
+  assert.deepEqual([asked.May, (await w.rounds()).length, await task("Check the figures") === "done"], [1, 2, false], "May is still at work");
+  may.resolve("right");
+  await until(async () => (await w.rounds())[2]?.ended_at, "the round with May");
+  assert.match(said(w.seen.parent.at(-1)!), /May is right/u);
+  assert.deepEqual([(await w.rounds()).length, w.answers.every(answer => "run" in answer), w.failures], [3, true, []]);
+});
+
+test("a helper that took a step of the plan, two levels below the one the round holds, is back and lets a step begin: the conversation goes on with it", { timeout: 60_000 }, async t => {
+  const march = Promise.withResolvers<void>();
+  t.after(() => march.resolve());
+  let board = "", asked = 0;
+  const w = await world(t, { parent: [() => step, body => ({ name: "board-read", input: { board: boardReport(said(body), "", "", "").input.board } }),
+    body => { const { input } = boardReport(said(body), "", "", ""); board = input.board; return { name: "board-plan", input: { board, version: input.version, nodes: [{ id: "checks", title: "Checks", parent: "figures", onFailure: "block-for-human" },
+      { id: "check", title: "Check March", parent: "checks", onFailure: "block-for-human" }, { id: "layout", title: "Lay March out", dependsOn: ["check"], onFailure: "block-for-human" }] } }; },
+    () => { const { name, input: { subagent } } = toHelper("March") as { name: string; input: { subagent: object } }; return { name, input: { subagent: { ...subagent, node: "check" } } }; }, () => toHelper("May"), () => "Handed out.", ...finishes(12)],
+  part: Array.from({ length: 8 }, () => async (body: Body) => {
+    if (/CHECK_THE_FIGURES of (March|May)/u.exec(said(body))![1] === "May") return { name: "write", input: { path: "may.txt", text: "May" } };
+    await march.promise;
+    if (++asked === 1) return { name: "board-read", input: { board } };
+    return asked === 2 ? { name: "board-report", input: { board, version: Number(/board at version (\d+)/u.exec(JSON.stringify(body.messages.at(-1)))![1]), node: "check", state: "succeeded", note: "Checked." } } : "March is right.";
+  }) });
+  await w.ended((await w.start("WRITE_THE_REPORT")).ref);
+  // May waits for a yes from the start, so it is March being back, and nothing May does, that has the conversation go on.
+  await until(() => w.queue.list(OWNER.project_id, "pending").length, "May's card");
+  const before = w.seen.parent.length;
+  march.resolve();
+  await until(async () => (await w.rounds())[1]?.ended_at, "the round with March");
+  assert.match(said(w.seen.parent[before]!), /March is right/u);
+});
+
+for (const [who, hand] of [["a role", toRole], ["a helper", toHelper]] as const)
+  test(`what is back is not held back for ${who} that comes to wait for the person's yes`, { timeout: 60_000 }, async t => {
+    const march = Promise.withResolvers<void>(), may = Promise.withResolvers<void>();
+    t.after(() => { march.resolve(); may.resolve(); });
+    const w = await world(t, { parent: [() => step, () => hand("March"), () => hand("May"), () => "Handed out.", ...finishes()], part: Array.from({ length: 4 }, () => async (body: Body) => {
+      if (said(body).includes("of March")) { await march.promise; return "March is right."; }
+      await may.promise; return { name: "write", input: { path: "may.txt", text: "May" } };
+    }) });
+    await w.ended((await w.start("WRITE_THE_REPORT")).ref);
+    await until(() => w.seen.part.length === 2, "both at work");
+    march.resolve();
+    await until(async () => await back(w) === 1, "March back");
+    await staysWaiting(w);
+    const before = w.seen.parent.length;
+    may.resolve();
+    await until(async () => (await w.rounds())[1]?.ended_at, "the round told of March");
+    assert.match(said(w.seen.parent[before]!), /March is right/u);
+    assert.equal(w.queue.list(OWNER.project_id, "pending").length, 1);
+  });
+
+for (const what of ["the person ends the waiting", "the plugin's AI is let start nothing", "it went on by itself as often as it may"] as const)
+  test(`one of two helpers is back and the other waits for a yes, but ${what}: no round starts`, { timeout: 60_000 }, async t => {
+    const march = Promise.withResolvers<void>();
+    t.after(() => march.resolve());
+    const w = await world(t, { parent: [() => step, () => toHelper("March"), () => toHelper("May"), () => "Handed out.", ...finishes()], part: Array.from({ length: 4 }, () => async (body: Body) => {
+      if (said(body).includes("of March")) { await march.promise; return "March is right."; }
+      return said(body).includes("tool_result") ? "May is right." : { name: "write", input: { path: "may.txt", text: "May" } };
+    }) }, { alone: what === "it went on by itself as often as it may" ? 0 : 50 });
+    await w.ended((await w.start("WRITE_THE_REPORT")).ref);
+    await until(() => w.queue.list(OWNER.project_id, "pending").length, "May's card");
+    const { wait_id } = (await wait(w))!.wait!;
+    if (what === "the person ends the waiting") await w.adapter.collaboration!.control(OWNER.project_id, { kind: "cancel-wait", wait_id }, OWNER.actor_id);
+    if (what === "the plugin's AI is let start nothing") w.letStart(false);
+    march.resolve();
+    await until(async () => await back(w) === 1, "March back");
+    if (what !== "the person ends the waiting") {
+      const over = await until(async () => { const now = (await w.adapter.collaboration!.read(OWNER.project_id, w.session.session_id, wait_id))[0]?.wait; return now?.state === "satisfied" ? now : undefined; }, "the wait over with March");
+      const first = (await w.adapter.subagents!.list((await w.rounds())[0]!.ref)).find(one => one.state === "completed");
+      assert.deepEqual(over.background_subtasks?.map(one => one.subagent_id), [first!.subagent_id], "it would go on by what March was given: May's is not asked about");
+    }
+    if (what === "it went on by itself as often as it may") assert.equal((await until(async () => { const now = (await wait(w))?.continuation; return now?.reason ? now : undefined; }, "why it does not go on")).reason!.code, "agent.auto_round_cap");
+    if (what === "the person ends the waiting") assert.equal((await wait(w))?.continuation, undefined, "nothing is left to go on from");
+    assert.deepEqual([(await w.rounds()).length, w.answers.filter(answer => "run" in answer)], [1, []]);
+  });
+
+for (const why of ["March failed", "May waits for a yes"] as const)
+  test(`the person is told that it is done only once all is back: ${why}, so the conversation goes on early, and that round ends well while May is at work`, { timeout: 60_000 }, async t => {
+    const march = Promise.withResolvers<void>(), may = Promise.withResolvers<void>();
+    t.after(() => { march.resolve(); may.resolve(); });
+    const w = await world(t, { parent: [() => step, () => toHelper("March"), () => toHelper("May"), () => "Handed out.", ...Array.from({ length: 24 }, () => (body: Body) => said(body).includes("May is right") ? finishSteps(body.messages as never) ?? "Ready." : "I go on when the rest is here.")], part: Array.from({ length: 10 }, () => async (body: Body) => {
+      if (said(body).includes("of March")) { await march.promise; if (why === "March failed") throw new Error("model gone"); return "March is right."; }
+      if (why === "March failed") { await may.promise; return "May is right."; }
+      return said(body).includes("tool_result") ? "May is right." : { name: "write", input: { path: "may.txt", text: "May" } };
+    }) }, { answered: true });
+    await w.ended((await w.start("WRITE_THE_REPORT")).ref);
+    await until(() => why === "March failed" ? w.seen.part.length === 2 : w.queue.list(OWNER.project_id, "pending").length, "May at work");
+    march.resolve();
+    await until(async () => (await w.rounds())[1]?.ended_at, "the round that goes on early");
+    await until(async () => (await wait(w))?.wait?.state === "waiting", "it waiting for May");
+    await staysWaiting(w);
+    assert.deepEqual(w.toldEver, [], "it still waits for May");
+    if (why === "March failed") may.resolve(); else await allows(w, 1);
+    await until(() => w.toldEver.length, "the person told");
+    assert.deepEqual([(await w.rounds()).length, w.toldEver], [3, [[w.session.session_id, "done"]]]);
+  });
+
+for (const [who, hand] of [["a role", toRole], ["a helper", toHelper]] as const)
+  test(`${who} that asks has the conversation go on, though one of the same round is back and another still at work`, { timeout: 60_000 }, async t => {
+    const gates: Record<string, PromiseWithResolvers<void>> = { March: Promise.withResolvers(), May: Promise.withResolvers(), June: Promise.withResolvers() };
+    t.after(() => { for (const gate of Object.values(gates)) gate.resolve(); });
+    const w = await world(t, { parent: [() => step, () => hand("March"), () => hand("May"), () => hand("June"), () => "Handed out.", ...finishes(12)], part: Array.from({ length: 8 }, () => async (body: Body) => {
+      const month = ["March", "May", "June"].find(one => said(body).includes(`of ${one}`))!; await gates[month]!.promise;
+      return month === "May" ? { name: "ask-user", input: { purpose: "information", why: "Which May?" } } : `${month} is right.`;
+    }) });
+    await w.ended((await w.start("WRITE_THE_REPORT")).ref);
+    await until(() => w.seen.part.length === 3, "all at work");
+    gates.March!.resolve();
+    await until(async () => await back(w) === 1, "March back");
+    await staysWaiting(w);
+    const before = w.seen.parent.length;
+    gates.May!.resolve();
+    await until(async () => (await w.rounds())[1], "the round told of the question");
+    await until(() => w.seen.parent.length > before, "its words");
+    assert.match(said(w.seen.parent[before]!), /March is right[^]*Which May|Which May[^]*March is right/u);
+    // June is not back when the next round could begin with that question again.
+    await until(async () => (await w.rounds())[1]?.ended_at, "its end");
+    gates.June!.resolve();
+    await until(async () => (await w.rounds())[2]?.ended_at, "the round with June");
+    assert.match(said(w.seen.parent.at(-1)!), /June is right/u);
+    assert.equal((await w.rounds()).length, 3, "one round for the question, one for June");
+  });
+
+test("a role that asks, with nothing back yet: the round that goes on is told that it still waits, and not that the person had it go on", { timeout: 60_000 }, async t => {
+  const w = await world(t, { parent: [() => step, () => toRole("May"), () => "Handed out.", ...finishes(12)], part: Array.from({ length: 4 }, () => () => ({ name: "ask-user", input: { purpose: "information", why: "Which May?" } })) });
+  await w.ended((await w.start("WRITE_THE_REPORT")).ref);
+  const before = 3;
+  await until(async () => (await w.rounds())[1]?.ended_at, "the round told of the question");
+  assert.match(said(w.seen.parent[before]!), /Which May/u);
+  assert.deepEqual(factsOf(w.seen.parent[before]!), { state: "waiting", pressed: false, seen: ["pending"] });
+});
+
+for (const [who, hand, theirs] of [["roles", toRole, true], ["helpers", toHelper, true], ["helpers of one it was handed over to", toHelper, false]] as const)
+  test(`the person has the conversation go on while the ${who} are at work: that round is told it was them`, { timeout: 60_000 }, async t => {
+    const { part } = checkers(t);
+    const w = await world(t, { parent: [() => step, () => hand("March"), () => hand("May"), () => "Handed out.", ...finishes(12)], part });
+    await w.ended((await w.start("WRITE_THE_REPORT")).ref);
+    await until(() => w.seen.part.length === 2, "both at work");
+    const before = w.seen.parent.length;
+    const open = (await wait(w))!, begin = theirs ? goOnNow(w.host, w.session, { wait: open.wait! }, OWNER, await w.authority()) : undefined;
+    await w.adapter.collaboration!.control(OWNER.project_id, { kind: "continue-now", wait_id: open.wait!.wait_id, note: "" }, OWNER.actor_id, begin);
+    await until(async () => (await w.rounds())[1]?.ended_at, "the round they pressed for");
+    assert.deepEqual(factsOf(w.seen.parent[before]!), { state: "waiting", pressed: true, seen: ["pending", "pending"] });
+  });
+
+/**
+ * March and May are helpers, and the conversation goes on before both are back: March is, and May waits for a yes, or March asks. The round that goes on
+ * ends without its last words. `let_go` has May come back.
+ */
+async function endsEarly(t: TestContext, why: "May waits for a yes" | "March asks", ends: "fails" | "is stopped" | "has only its reply stopped", more: Parameters<typeof world>[2] = {}) {
+  const march = Promise.withResolvers<void>(), may = Promise.withResolvers<void>(), reached = Promise.withResolvers<void>(), words = Promise.withResolvers<void>();
+  t.after(() => { for (const one of [march, may, words]) one.resolve(); });
+  let down = true;
+  const w = await world(t, { parent: [() => step, () => toHelper("March"), () => toHelper("May"), () => "Handed out.", ...Array.from({ length: 24 }, () => async (body: Body) => {
+    if (down) { reached.resolve(); await words.promise; if (ends === "fails") throw new Error("model gone"); }
+    return finishSteps(body.messages as never) ?? "Ready.";
+  })], part: Array.from({ length: 8 }, () => async (body: Body) => {
+    if (said(body).includes("of March")) { await march.promise; return why === "March asks" ? { name: "ask-user", input: { purpose: "information", why: "Which March?" } } : "March is right."; }
+    if (why === "March asks") { await may.promise; return "May is right."; }
+    return said(body).includes("tool_result") ? "May is right." : { name: "write", input: { path: "may.txt", text: "May" } };
+  }) }, more);
+  const { ref } = await w.start("WRITE_THE_REPORT");
+  await w.ended(ref);
+  await until(() => why === "March asks" ? w.seen.part.length === 2 : w.queue.list(OWNER.project_id, "pending").length, "May at work");
+  march.resolve();
+  const early = await until(async () => (await w.rounds())[1], "the round that goes on early");
+  const helpers = () => w.adapter.subagents!.list(ref), let_go = async () => { if (why === "March asks") may.resolve(); else await allows(w, 1); };
+  await reached.promise;
+  if (ends !== "fails") await w.adapter.control(early.ref, { kind: "stop", ...(ends === "is stopped" ? {} : { reply_only: true as const }) });
+  words.resolve();
+  assert.equal((await w.ended(early.ref)).phase, ends === "fails" ? "failed" : "stopped");
+  down = false;
+  return { w, ref, helpers, let_go };
+}
+
+for (const why of ["May waits for a yes", "March asks"] as const) for (const ends of ["fails", "is stopped", "has only its reply stopped"] as const)
+  test(`the round that goes on before all is back ${ends}, as ${why}: what May brings still has the conversation go on, once`, { timeout: 60_000 }, async t => {
+    const { w, let_go } = await endsEarly(t, why, ends), before = w.seen.parent.length;
+    const rest = (await until(async () => { const now = await wait(w); return now?.wait?.state === "waiting" ? now : undefined; }, "it waiting for the rest")).wait!;
+    // As after a round that ended well: only a step that waits is held for the person when nobody can say what became of a part.
+    await until(async () => (await w.adapter.collaboration!.boards!.read(rest.taskboard_id)).find(cell => cell.node_id === rest.node_id)?.state === "waiting", "its step waiting too");
+    assert.equal((await w.rounds()).length, 2);
+    await let_go();
+    await until(async () => (await w.rounds())[2]?.ended_at, "the round with May");
+    assert.match(said(w.seen.parent[before]!), /May is right/u);
+    assert.deepEqual([(await w.rounds()).length, w.answers.length, w.failures], [3, 2, []]);
+  });
+
+test("the round that went on early fails, and the app is killed and opened while May is at work: the conversation goes on, told that May did not get done", { timeout: 60_000 }, async t => {
+  const { w } = await endsEarly(t, "May waits for a yes", "fails"), before = w.seen.parent.length;
+  await until(async () => (await wait(w))?.wait?.state === "waiting", "it waiting for the rest");
+  await w.kill();
+  await until(async () => (await w.rounds())[2]?.ended_at, "the round after it");
+  assert.deepEqual(factsOf(w.seen.parent[before]!), { state: "failed", pressed: false, seen: ["failed"] });
+});
+
+for (const what of ["the person gives the waiting up", "they stop what is left as well", "the plugin's AI is let start nothing", "it went on by itself as often as it may", "what May was given is taken back"] as const)
+  test(`the round that went on early was stopped and May is still at work, but ${what}: no round starts`, { timeout: 60_000 }, async t => {
+    const { w, ref, helpers, let_go } = await endsEarly(t, "May waits for a yes", "is stopped", { alone: what === "it went on by itself as often as it may" ? 1 : 50 });
+    const { wait_id } = (await until(async () => { const now = await wait(w); return now?.wait?.state === "waiting" ? now : undefined; }, "it waiting for the rest")).wait!;
+    if (what === "the person gives the waiting up") await w.adapter.collaboration!.control(OWNER.project_id, { kind: "cancel-wait", wait_id }, OWNER.actor_id);
+    if (what === "the plugin's AI is let start nothing") w.letStart(false);
+    if (what === "what May was given is taken back") w.holds({ sessionInstallation: { generation: "1", childSlot: async () => ({ reservation: "another", assertCurrent() {} }) as never } });
+    if (what === "they stop what is left as well") {
+      const may = (await helpers())[1]!;
+      await w.subtasks().command!(ref, may.subagent_id, { kind: "stop", child_run: may.child_run!, request_id: "stop-may" }, { actor_id: OWNER.actor_id, by_person: true, execution: {} });
+    } else { await let_go(); await until(async () => (await helpers())[1]!.state === "completed", "May back"); }
+    const code = { "they stop what is left as well": "agent.stopped_by_person", "it went on by itself as often as it may": "agent.auto_round_cap", "what May was given is taken back": "agent.collaboration_unknown" }[what as string];
+    if (code) await until(() => w.answers.some(answer => "refused" in answer && answer.refused.code === code), code);
+    else if (what === "the plugin's AI is let start nothing") await until(async () => (await w.adapter.collaboration!.read(OWNER.project_id, w.session.session_id, wait_id))[0]?.wait?.state === "satisfied", "the wait over with May");
+    else assert.equal((await wait(w))?.continuation, undefined, "nothing is left to go on from");
+    assert.equal((await w.rounds()).length, 2);
+  });
+
+for (const [who, hand] of [["roles", toRole], ["helpers", toHelper]] as const)
+  test(`the person writes when one of two is back, and that round is told of it (${who}); then the other comes to wait for a yes: there is nothing new, and no round starts until that one is back`, { timeout: 60_000 }, async t => {
+    const march = Promise.withResolvers<void>(), may = Promise.withResolvers<void>();
+    t.after(() => { march.resolve(); may.resolve(); });
+    const w = await world(t, { parent: [() => step, () => hand("March"), () => hand("May"), () => "Handed out.", () => "I see March.", ...finishes(14)], part: Array.from({ length: 8 }, () => async (body: Body) => {
+      if (said(body).includes("of March")) { await march.promise; return "March is right."; }
+      if (said(body).includes("tool_result")) return "May is right.";
+      await may.promise; return { name: "write", input: { path: "may.txt", text: "May" } };
+    }) }, { answered: true });
+    await w.ended((await w.start("WRITE_THE_REPORT")).ref);
+    await until(() => w.seen.part.length === 2, "both at work");
+    march.resolve();
+    await until(async () => await back(w) === 1, "March back");
+    const asked = w.seen.parent.length;
+    await w.ended((await w.start("WRITE_THE_REPORT: anything yet?")).ref);
+    assert.match(said(w.seen.parent[asked]!), /March is right/u);
+    may.resolve();
+    await until(() => w.queue.list(OWNER.project_id, "pending").length, "May's card");
+    if (hand === toHelper) await staysWaiting(w);
+    const before = w.seen.parent.length;
+    await allows(w, 1);
+    await until(async () => (await w.rounds())[2]?.ended_at, "the round with May");
+    assert.match(said(w.seen.parent[before]!), /May is right/u);
+    assert.equal((await w.rounds()).length, 3);
+  });
+
+for (const purpose of ["information", "person"] as const) for (const ends of ["is stopped", "fails"] as const)
+  test(`while the round that went on early still runs, May asks the ${purpose === "person" ? "person" : "conversation"}, and that round ${ends} before it hears of it: ${purpose === "person" ? "no round starts for that" : "the conversation is told, once"}, and it goes on with what May brings`, { timeout: 60_000 }, async t => {
+    const march = Promise.withResolvers<void>(), reached = Promise.withResolvers<void>(), words = Promise.withResolvers<void>();
+    t.after(() => { march.resolve(); words.resolve(); });
+    let down = true;
+    const w = await world(t, { parent: [() => step, () => toHelper("March"), () => toHelper("May"), () => "Handed out.", ...Array.from({ length: 24 }, () => async (body: Body) => {
+      if (down) { reached.resolve(); await words.promise; if (ends === "fails") throw new Error("model gone"); }
+      return finishSteps(body.messages as never) ?? "Ready.";
+    })], part: Array.from({ length: 8 }, () => async (body: Body) => {
+      if (said(body).includes("of March")) { await march.promise; return "March is right."; }
+      // It waits for a yes first, so March alone has the conversation go on; then it asks.
+      return [{ name: "write", input: { path: "may.txt", text: "May" } }, { name: "ask-user", input: { purpose, why: "Which May?" } }, "May is right."][(said(body).match(/"tool_result"/gu) ?? []).length]!;
+    }) });
+    const { ref } = await w.start("WRITE_THE_REPORT");
+    await w.ended(ref);
+    await until(() => w.queue.list(OWNER.project_id, "pending").length, "May's card");
+    march.resolve();
+    await reached.promise;
+    await allows(w, 1);
+    const may = async () => (await w.adapter.subagents!.list(ref))[1]!, question = await until(async () => (await w.adapter.subagents!.conversation!(ref, (await may()).subagent_id))?.questions?.[0], "May's question");
+    const early = (await w.rounds())[1]!.ref;
+    if (ends === "is stopped") await w.adapter.control(early, { kind: "stop", reply_only: true });
+    words.resolve();
+    await w.ended(early);
+    down = false;
+    if (purpose === "information") {
+      await until(async () => (await w.rounds())[2]?.ended_at, "the round told of the question");
+      assert.match(said(w.seen.parent.at(-1)!), /Which May/u);
+      assert.deepEqual(factsOf(w.seen.parent.at(-1)!), { state: "waiting", pressed: false, seen: ["pending"] });
+    } else await until(async () => (await wait(w))?.wait?.state === "waiting", "it waiting for May");
+    const rounds = (await w.rounds()).length;
+    await staysWaiting(w);
+    await w.adapter.subagents!.command!(ref, (await may()).subagent_id, { kind: "answer", child_run: (await may()).child_run!, request_id: "says", pending_id: question.pending_id, pending_revision: question.pending_revision!, text: "This year's" }, { actor_id: OWNER.actor_id, original_text: "This year's", execution: {} });
+    await until(async () => (await w.rounds())[rounds]?.ended_at, "the round with May");
+    assert.match(said(w.seen.parent.at(-1)!), /May is right/u);
+    assert.deepEqual([(await w.rounds()).map(round => round.phase), w.failures], [["completed", ends === "fails" ? "failed" : "stopped", ...(purpose === "information" ? ["completed"] : []), "completed"], []]);
+  });
+
+for (const [what, may] of [["asks", { name: "ask-user", input: { purpose: "information", why: "Which May?" } }], ["waits for a yes and June is back", { name: "write", input: { path: "may.txt", text: "May" } }]] as const)
+  test(`the round told that March asks fails, and then May ${what}: the conversation goes on with that, as it would have after a round that ended well`, { timeout: 60_000 }, async t => {
+    const go = Promise.withResolvers<void>(), june = Promise.withResolvers<void>();
+    t.after(() => { go.resolve(); june.resolve(); });
+    let down = true;
+    const w = await world(t, { parent: [() => step, () => toHelper("March"), () => toHelper("May"), () => toHelper("June"), () => "Handed out.", ...Array.from({ length: 24 }, () => (body: Body) => { if (down) throw new Error("model gone"); return finishSteps(body.messages as never) ?? "Ready."; })],
+      part: Array.from({ length: 8 }, () => async (body: Body) => {
+        if (said(body).includes("of March")) return { name: "ask-user", input: { purpose: "information", why: "Which March?" } };
+        if (said(body).includes("of June")) { await june.promise; return "June is right."; }
+        await go.promise; return may;
+      }) });
+    await w.ended((await w.start("WRITE_THE_REPORT")).ref);
+    await until(async () => (await w.rounds())[1]?.ended_at, "the round told of March");
+    assert.equal((await w.rounds())[1]!.phase, "failed");
+    await until(async () => (await wait(w))?.wait?.state === "waiting", "it waiting for the rest");
+    down = false;
+    const before = w.seen.parent.length;
+    go.resolve();
+    if (what !== "asks") { await until(() => w.queue.list(OWNER.project_id, "pending").length, "May's card"); june.resolve(); }
+    await until(async () => (await w.rounds())[2]?.ended_at, "the round that goes on");
+    assert.deepEqual(factsOf(w.seen.parent[before]!), { state: "satisfied", pressed: false, seen: what === "asks" ? ["pending", "satisfied", "pending"] : ["pending", "pending", "satisfied"] });
+  });
+
+for (const ends of ["fails", "is stopped"] as const)
+  test(`the very round that sent a helper off ${ends}: ${ends === "fails" ? "what it brings still has the conversation go on" : "it is stopped with it, and nothing goes on"}`, { timeout: 60_000 }, async t => {
+    const march = Promise.withResolvers<void>(), reached = Promise.withResolvers<void>(), words = Promise.withResolvers<void>();
+    t.after(() => { march.resolve(); words.resolve(); });
+    let down = true;
+    const w = await world(t, { parent: [() => step, () => toHelper("March"), ...Array.from({ length: 24 }, () => async (body: Body) => { if (down) { reached.resolve(); await words.promise; if (ends === "fails") throw new Error("model gone"); } return finishSteps(body.messages as never) ?? "Ready."; })],
+      part: [async () => { await march.promise; return "March is right."; }] });
+    const { ref } = await w.start("WRITE_THE_REPORT");
+    await reached.promise;
+    if (ends === "is stopped") await w.adapter.control(ref, { kind: "stop" });
+    words.resolve();
+    await w.ended(ref);
+    down = false;
+    if (ends === "is stopped") {
+      await until(async () => (await w.adapter.subagents!.list(ref))[0]!.state === "cancelled", "the helper stopped");
+      assert.deepEqual([(await wait(w))?.wait, (await w.rounds()).length], [undefined, 1]);
+      return;
+    }
+    march.resolve();
+    await until(async () => (await w.rounds())[1]?.ended_at, "the round with March");
+    assert.match(said(w.seen.parent.at(-1)!), /March is right/u);
+  });
+
+for (const [who, hand] of [["roles", toRole], ["helpers", toHelper]] as const)
+  test(`the person stops one of two ${who} while the other waits for their yes: that is no reason to go on, and the conversation goes on once the other is back`, { timeout: 60_000 }, async t => {
+    const w = await world(t, { parent: [() => step, () => hand("March"), () => hand("May"), () => "Handed out.", ...finishes(12)], part: Array.from({ length: 6 }, () => (body: Body) => {
+      const month = said(body).includes("of March") ? "March" : "May";
+      return said(body).includes("tool_result") ? `${month} is right.` : { name: "write", input: { path: `${month}.txt`, text: month } };
+    }) });
+    const { ref } = await w.start("WRITE_THE_REPORT");
+    await w.ended(ref);
+    await until(() => w.queue.list(OWNER.project_id, "pending").length === 2, "both waiting for a yes");
+    const first = (await w.subtasks().list(ref)).find(one => hand === toRole ? one.subagent_id === w.adapter.collaboration!.boards!.handouts.of(w.session.session_id)[0]!.part_id : true)!;
+    await w.subtasks().command!(ref, first.subagent_id, { kind: "stop", child_run: first.child_run!, request_id: "stop-one" }, { actor_id: OWNER.actor_id, by_person: true, execution: {} });
+    const other = await until(async () => { const all = await w.subtasks().list(ref); return all.some(one => one.state === "cancelled") ? all.find(one => one.state === "running") : undefined; }, "it stopped");
+    await staysWaiting(w);
+    const before = w.seen.parent.length, { review_id, reference } = w.queue.list(OWNER.project_id, "pending").find(card => card.run?.run_id === other.child_run!.run_id)!;
+    await w.queue.respond({ review_id, version: reference.version, decision: "approve", actor_id: OWNER.actor_id } as never);
+    await until(async () => (await w.rounds())[1]?.ended_at, "the round with the other");
+    assert.match(said(w.seen.parent[before]!), /(?:May|March) is right/u);
+    assert.deepEqual([(await w.rounds()).length, w.failures], [2, []]);
+  });
+
+for (const [who, hand] of [["roles", toRole], ["helpers", toHelper]] as const)
+  test(`one of a later round is back, and one of an earlier round still waits for the rest of its own: the conversation goes on with the ${who} that are back`, { timeout: 60_000 }, async t => {
+    const gates = Object.fromEntries(["March", "April", "May", "June"].map(month => [month, Promise.withResolvers<void>()]));
+    t.after(() => { for (const gate of Object.values(gates)) gate.resolve(); });
+    const w = await world(t, { parent: [() => step, () => hand("March"), () => hand("April"), () => hand("May"), () => "Handed out.", () => hand("June"), () => "June as well.", ...finishes(12)], part: Array.from({ length: 12 }, () => async (body: Body) => {
+      const month = ["March", "April", "May", "June"].find(one => said(body).includes(`of ${one}`))!; await gates[month]!.promise;
+      if (month === "March") throw new Error("model gone");
+      return `${month} is right.`;
+    }) }, { limit: 6 });
+    await w.ended((await w.start("WRITE_THE_REPORT")).ref);
+    gates.March!.resolve();
+    await until(async () => (await w.rounds())[1]?.ended_at, "the round told of March, which hands June out");
+    gates.May!.resolve();
+    await staysWaiting(w);
+    const before = w.seen.parent.length;
+    gates.June!.resolve();
+    await until(async () => (await w.rounds())[2]?.ended_at, "the round with June");
+    assert.match(said(w.seen.parent[before]!), /June is right/u);
+    assert.deepEqual(factsOf(w.seen.parent[before]!), { state: "satisfied", pressed: false, seen: ["pending", "satisfied", "satisfied"] }, "April is still at work");
+  });
 
 test("what the person had handed out in another round is another matter: it is not waited for", { timeout: 60_000 }, async t => {
   const { may, part } = checkers(t);

@@ -7,7 +7,7 @@ import { type ContextCompactor, DEFAULT_CONTEXT_WINDOW_TOKENS } from "@prologue/
 import { agentErrors } from "../errors.js";
 import { dispatchParts } from "../model-dispatch.js";
 import { modelIdleMsOf, runModelParams } from "./prologue-common.js";
-import { recordIdleCompaction } from "./prologue-effects.js";
+import { recordIdleCompaction } from "./prologue-run-observation.js";
 import { effectiveCompactionAboveTokens, effectiveContextWindow } from "./prologue-frozen.js";
 import { markManagedCredentialRef } from "./prologue-managed-metadata.js";
 import type { DispatchControl } from "./prologue-node-kit.js";

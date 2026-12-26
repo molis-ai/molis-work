@@ -96,6 +96,8 @@ export const GOALS_BASE_STYLES = `
   .relation-field-heading p, .relation-field > legend small { margin: 4px 0 0; color: var(--muted); font-size: 12px; font-weight: 400; }
   .relation-field > legend strong, .relation-field > legend small { display: block; }
   .relation-preview { margin: 8px 0 0; padding: 8px 8px; border-radius: 4px; color: var(--ink-soft); background: var(--nav-hover); font-size: 12px; overflow-wrap: anywhere; }
+  .create-dialog [data-form-status] { margin: 0; color: var(--muted); font-size: 12px; }
+  .create-compose + [data-form-status] { padding-inline: 8px; }
   .form-error { margin: 0; padding: 8px 12px; border-radius: 4px; color: var(--red); background: var(--red-soft); }
   .create-dialog footer { padding: 12px 24px; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; gap: 8px; }
   body.immersive-workbench dialog:is([data-create-dialog], [data-frame-picker]) { position: fixed; inset: auto; top: 50%; left: 50%; translate: -50% -50%; margin: 0; width: min(560px, calc(100vw - 48px)); max-width: calc(100vw - 48px); height: auto; max-height: min(calc(100dvh - 48px), 720px); padding: 0; border: 0; border-radius: var(--radius-surface, 12px); background: var(--paper); color: var(--ink); box-shadow: var(--lift-3, var(--control-shadow)), inset 0 1px 0 var(--edge-highlight, transparent); overflow: hidden; }

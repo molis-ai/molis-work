@@ -316,7 +316,7 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   await b.waitFor(`${back}?.checkVisibility() && !${back}.closest('[inert]')`, 30_000);
   await b.click("[data-settings-return-bar] [data-return-bar-back]");
   await b.waitFor(`!document.querySelector('[data-settings-return-bar]')?.checkVisibility() && ${CODING_TAKEN}`, 30_000);
-  assert.equal(await b.evaluate(`document.querySelector('${CODING_BOX}').value`), "second session draft");
+  await b.waitFor(`document.querySelector('${CODING_BOX}').value === 'second session draft'`, 30_000);
   assert.equal(await evaluate("!!document.querySelector('[data-coding-mcp-dialog][open]')"), false);
   await click(`${coding} [data-coding-results-open]`);
   // 07-1 S3: a phone's strip shows the current tab only; the others are opened from 全部标签.

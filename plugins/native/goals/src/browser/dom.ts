@@ -193,12 +193,12 @@ const eventFormKey = (form: HTMLFormElement) => JSON.stringify([form.closest<HTM
 /**
  * Holds what the person wrote in `root`'s forms and has not sent, folded away or not; call the result once `root` is drawn again to put
  * it back. An event form returns whole, as it was left: an answer whose tick went missing would be another answer (the platform's
- * `formDraft` keeps text only), and the versions it was written against still say, on sending, when the Goal has moved on. The form
- * being sent is drawn new. A plan's decision keeps its reason only: its checks and buttons are always the new ones.
+ * `formDraft` keeps text only), and the versions it was written against still say, on sending, when the Goal has moved on. A form being
+ * sent, or saved already, is drawn new. A plan's decision keeps its reason only: its checks and buttons are always the new ones.
  */
 export function keepUnsent(root: Element | null): () => void {
   const unsent = (forms: string) => [...root?.querySelectorAll<HTMLFormElement>(forms + "[data-live-dirty=true]") ?? []];
-  const events = new Map(unsent("[data-event-form]:not([aria-busy=true])").map((form) => [eventFormKey(form), form]));
+  const events = new Map(unsent("[data-event-form]:not([aria-busy=true], [data-write-receipt])").map((form) => [eventFormKey(form), form]));
   const plans = unsent("[data-goal-tree-decision-form]");
   return () => {
     for (const fresh of root?.querySelectorAll<HTMLFormElement>("[data-event-form]") ?? []) {

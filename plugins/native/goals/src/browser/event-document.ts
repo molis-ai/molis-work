@@ -353,7 +353,6 @@ export function eventDocumentClient(host: EventDocumentHost) {
   /** After a saved write: reads the document back, and closes the form unless the closure did not take effect. */
   const afterSaved = async (form: HTMLFormElement, kind: string, body: FormReply, currentGoal: string, restore: EventRestore, status: HTMLElement | null) => {
     form.dataset.writeReceipt = body.event_id || "recorded";
-    form.removeAttribute("data-live-dirty");
     const refused = kind === "closure" && body.completion_applied === false && Boolean(body.unmet_reasons?.length);
     if (refused) {
       reading.hold = escapeHtml(globalThis.t.text("goals.event-document-client.close-out-did-not-take-effect")) + "<ul>" + (body.unmet_reasons || []).map((item) => "<li>" + escapeHtml(unmetReasonWords(item)) + "</li>").join("") + "</ul>";
@@ -366,6 +365,7 @@ export function eventDocumentClient(host: EventDocumentHost) {
     try {
       const replaced = await reread(currentGoal, { ...restore, form: nextForm });
       if (!replaced) return;
+      form.removeAttribute("data-live-dirty");
     } catch (readError) {
       if (status?.isConnected) reading.hold = "";
       readBreak(status, readError, nextForm);

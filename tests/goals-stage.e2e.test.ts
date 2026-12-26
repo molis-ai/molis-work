@@ -16,6 +16,9 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { notifyPluginPage, pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
 const chrome = sharedGoalChrome();
+/** The page's own handler as `window.refreshPage(topic)`, so that each refresh is over before the page is looked at. */
+const refreshOnCall = `const register = host.onRefresh;
+  host.onRefresh = handler => { window.refreshPage = topic => handler({ trigger: "invalidated", signal: host.scope.signal, target: { topics: [topic] } }); return register(handler); };`;
 
 test("Goals frame draws its tree, dialogs, canvas, board, selected history and peer refresh from scoped reads", { timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals"], chrome, requireChrome: true });
@@ -639,6 +642,7 @@ for (const retryRead of [false, true]) test("the Goals frame confirms a tree and
     const path = new URL(request.url!, b.origin).pathname;
     if (request.method === "POST" && path.startsWith(prefix + "/api/project-approvals/")) reviews.push(path.split("/").at(-1)!);
   });
+  b.observePageClient(GOALS_PLUGIN_ID, refreshOnCall);
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/" }, b.sessionId));
   await b.showGoalStageList();
   const entry = '[data-goal-proposal-entry][id="' + proposal.proposal_id + '"]';
@@ -678,6 +682,9 @@ for (const retryRead of [false, true]) test("the Goals frame confirms a tree and
             globalThis.t.text("goals.event-document-client.saved-retry-reading-will-not-write-another-record"))`), true);
           assert.equal(await goals.evaluate(`document.querySelector('${form} textarea[name=conclusion]').value`), conclusion);
           assert.deepEqual(reviews, ["request", "decide", "request", "decide"]);
+          // What arrives meanwhile leaves the way to read again where it is.
+          await goals.evaluate("document.activeElement?.blur(), window.refreshPage('self')");
+          assert.equal(await goals.evaluate(`Boolean(document.querySelector('${retry}')?.checkVisibility())`), true);
         } finally { release(); }
       }
     } finally { await b.command("Fetch.disable", {}, b.sessionId); }
@@ -703,9 +710,7 @@ test("after a decision, a refresh with nothing new leaves the open Goal in place
   goalEvents.createIntent({ ...goal, actor_kind: "user", actor_id: "browser-test", title: "选定交付时间", outcome: "确认排期", idempotency_key: "create-goal" });
   goalEvents.requestDecision({ ...goal, ...runtime, idempotency_key: "ask", question: "沿用原排期吗？", purpose: "suggestion",
     scope: { action: "confirm_schedule" }, options: [{ option_id: "keep", label: "沿用", impact: "按期交付" }, { option_id: "move", label: "调整", impact: "重新排期" }] });
-  // The page's own handler, so that each refresh is over before the page is looked at.
-  b.observePageClient(GOALS_PLUGIN_ID, `const register = host.onRefresh;
-    host.onRefresh = handler => { window.refreshPage = topic => handler({ trigger: "invalidated", signal: host.scope.signal, target: { topics: [topic] } }); return register(handler); };`);
+  b.observePageClient(GOALS_PLUGIN_ID, refreshOnCall);
   const refresh = async () => { for (const topic of ["self", "view:stage", "self"]) await goals.evaluate(`window.refreshPage("${topic}")`); };
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + project_id + "/" }, b.sessionId));
   await b.showGoalStageList();
@@ -765,8 +770,7 @@ test("words left in a folded form outlive what is new on the Goal and the saving
     return version_uuid as string;
   };
   const ticked = await propose("合同定稿");
-  b.observePageClient(GOALS_PLUGIN_ID, `const register = host.onRefresh;
-    host.onRefresh = handler => { window.refreshPage = topic => handler({ trigger: "invalidated", signal: host.scope.signal, target: { topics: [topic] } }); return register(handler); };`);
+  b.observePageClient(GOALS_PLUGIN_ID, refreshOnCall);
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + project_id + "/goals/" + goal.goal_id }, b.sessionId));
   await b.openGoalWork();
   const field = (form: string, name: string) => `document.querySelector('[data-event-form=${form}] [name=${name}]')`;

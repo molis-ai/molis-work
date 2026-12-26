@@ -30,7 +30,7 @@ type Said = string | { name: string; input: object };
 type Step = Said | ((request: CodingProviderRequest) => Said);
 
 type Row = { request: { review_id: string }; receipt: { status: string; holds_session?: string; effect_uncertain?: unknown; effect_settled: boolean; effect_error: unknown; reconciliation?: { actor_id: string } } };
-type Cut = { run_id: string; version: number; can_close: boolean; operations: unknown[] };
+type Cut = { run_id: string; version: number; can_close: boolean; operations: { outcome: string }[]; blockers: string[]; subagent?: object };
 
 const OFFICE = "7f2b9d04-3c6a-4e58-9b17-2d8e5a0c4f63";
 /** A plugin with an AI of its own, which another conversation's AI has a piece of work done by. */
@@ -294,31 +294,40 @@ for (const restart of [false, true]) test(`a helper's letter nobody knows was se
   assert.deepEqual(w.mail.sent, ["From the helper.", "From the conversation."]);
 });
 
-for (const who of ["Coding", "the Assistant"] as const) test(`${who}: the Host dies while the letter is on its way`, { timeout: 120_000 }, async t => {
-  const w = await world(t, who), send = (text: string) => w.mail.call("desk.send", { text }), image = join(await mkdtemp(join(tmpdir(), "cut-off-")), "home");
+/** The Host dies while the letter is on its way: its answer never comes, and nothing it writes from then on is kept. */
+async function dies(t: TestContext, w: Awaited<ReturnType<typeof world>>, begin: () => Promise<unknown>) {
+  const image = join(await mkdtemp(join(tmpdir(), "cut-off-")), "home"), held = Promise.withResolvers<object>();
   t.after(() => rm(dirname(image), { recursive: true, force: true }));
-  const held = Promise.withResolvers<object>();
   w.mail.gate.held = held.promise;
-  await w.say("Send the letter.", send("The hall opens at nine."));
+  await begin();
   await w.allow();
   await w.until("the letter to leave", () => w.mail.sent.length === 1);
   await new Promise(resolve => setTimeout(resolve, 500));
-  // The disk as the power went: everything the first Host writes from here on never happened.
   await cp(w.f.home, image, { recursive: true });
   held.reject(new Error("cut off")); await w.f.close();
   await rm(w.f.home, { recursive: true }); await cp(image, w.f.home, { recursive: true });
   await w.f.restart();
-  // The round has no end of its own, and the runtime closes it only once nothing of it is unknown: the person says first, then closes it.
-  const cut = async () => (await w.recovery()).find(round => round.operations.length)!;
+}
+
+for (const who of ["Coding", "the Assistant"] as const) for (const by of ["it", "a helper of its"] as const) test(`${who}: the Host dies while a letter ${by} sends is on its way; the person ends that round before they know, and is asked about the letter all the same`, { timeout: 120_000 }, async t => {
+  const w = await world(t, who), send = (text: string) => w.mail.call("desk.send", { text }), letter = send("The hall opens at nine.");
+  await dies(t, w, () => w.say("Send the letter.", ...by === "it" ? [letter] : [{ name: "delegate-work", input: { subagent: { idempotencyKey: "letter", instruction: "SEND_IT: the letter." } } }, letter]));
+  // The round has no end of its own. The person closes it without knowing yet: the letter stays unknown, is still asked about, and holds every write.
   assert.equal(await w.state(), WAITS[who]);
-  assert.equal((await cut()).can_close, false);
+  const cut = await w.recovery();
+  assert.ok(cut.length && cut.every(({ can_close }) => can_close), JSON.stringify(cut));
+  if (by === "it") assert.deepEqual(cut.map(({ operations, blockers }) => [operations.map(({ outcome }) => outcome), blockers.length]), [[["unknown"], 1]]);
+  for (const round of cut.sort((a, b) => Number(!a.subagent) - Number(!b.subagent))) await w.close(round);
+  assert.deepEqual(await w.recovery(), []);
+  assert.equal(await w.state(), WAITS[who]);
+  const looked = await w.say("What became of it?", w.mail.call("desk.log", {}), send("Once more."), "Nobody knows yet.");
+  assert.equal((await looked.over()).phase, "completed");
+  assert.match(w.answers(looked.from), /EFFECT_PAUSED_FOR_RECONCILE/);
   const { open: [card, ...more] } = await w.cards();
   assert.ok(card && !more.length);
   assert.equal((await w.answer(card.request.review_id, "happened")).status, 200);
-  const round = await cut();
-  assert.equal(round.can_close, true);
-  await w.close(round);
-  const next = await w.say("What became of it?", w.mail.call("desk.log", {}), "It was sent.");
+  assert.notEqual(await w.state(), WAITS[who]);
+  const next = await w.say("And now?", w.mail.call("desk.log", {}), "It was sent.");
   assert.equal((await next.over()).phase, "completed");
   assert.deepEqual(w.mail.sent, ["The hall opens at nine."]);
 });

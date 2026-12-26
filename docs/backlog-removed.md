@@ -9,6 +9,7 @@
 | BL-314 | 已并入 120-3 并删除 | 2026-12-24，[#4007](https://github.com/molis-ai/molis-work/pull/4007)（第 120-3 批）：消息与附件去向追踪统一落定，原回执阶段 4（Goal 页独立 Context Ledger 边提议）随旧回执线收尾移除。 |
 | BL-316 | 已随 120-3 统一按轮回执删除 | 2026-12-24，[#4007](https://github.com/molis-ai/molis-work/pull/4007)（第 120-3 批）：助理回执与交付说明已按统一按轮读与消息/附件去向重做，原 `step_board` 旧记录核对项不再保留。 |
 | BL-arrange-own-folder | 已实现并删除 | 2026-12-23，[#3803](https://github.com/molis-ai/molis-work/pull/3803)（第 118-3 批后续）：助理自己摆的方案里包含需要代码文件夹的插件时，引导页同样按插件声明询问代码文件夹。 |
+| BL-long-work-prologue | 九处已修、一处定为不改，删除 | 2026-12-26，[#4168](https://github.com/molis-ai/molis-work/pull/4168)（第 115-2A 步审查后）：前九处在 Prologue 修好并换进来（来历见[构建来源](../vendor/prologue-sdk/README.md)）。⑩「平台查明」的新说法没有做：本人同日定为不改。 |
 | BL-long-work-decisions | 已定完并删除 | 2026-12-26，本人逐条定完，写进[第 115-2A 步的方案](../specs/post-anticorruption-roadmap/reference/batches/115.md#plan-115-2a-settled)：四件要改，四件保持不变，另两处不用改。 |
 | BL-assistant-source-finding | 已修复并删除 | 2026-12-23，[#3852](https://github.com/molis-ai/molis-work/pull/3852)（第 117-3 批后续）：修正个人助理能力目录展示、不完整附件标注与技能错误句柄指引，结清来源查找缺口。 |
 | BL-declared-labels | 已实现并删除 | 2026-12-23，[#3857](https://github.com/molis-ai/molis-work/pull/3857)（第 118-3 批后续）：插件在 `presentation` 里声明的状态名与字段名在首页、速看、对话、讨论与事项页按主人词典统一显示。 |

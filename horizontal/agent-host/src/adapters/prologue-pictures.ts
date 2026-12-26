@@ -24,8 +24,9 @@ export function registerLooks(runtime: Pick<Runtime, "hooks">, surfaces: () => P
 
 /**
  * A screenshot of a page belongs to the person: it is kept with the conversation, encrypted like the rest of what it stored, for as long as
- * the conversation is, and only they read it. The model never gets it, so one that could not be kept is a look that failed: what the model
- * is told of it (`SURFACE_GUIDANCE`) holds only while they can see it.
+ * the conversation is, and only they read it back. The model that looked gets it with that step only when its settings say that it reads
+ * pictures (`showsModel`). One that could not be kept is a look that failed: what the model is told of it (`SURFACE_GUIDANCE`) holds only
+ * while they can see it.
  */
 export async function keepPicture({ runtime, state, index }: Deps, session: string, { bytes, look, site }: { readonly bytes: Uint8Array; readonly look: SurfaceLook | undefined; readonly site?: string }, assertCurrent: () => void): Promise<void> {
   const refused = () => createPrologueError("UI_OBSERVATION_DENIED", "The screenshot could not be kept for the person, so nothing was captured.");

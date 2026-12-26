@@ -1173,7 +1173,7 @@
     "coding.quote": "「{title}」",
     "coding.receiver.detail": "Coding セッション",
     "coding.recovery.check-failed": "確認に失敗しました。",
-    "coding.recovery.checked": "確認が完了しました。操作結果が確定しているターンは終了できます。終了後、次のターンの指示を送信してください。",
+    "coding.recovery.checked": "確認が完了しました。中断したターンは終了でき、その後、次のターンの指示を送信してください。実行されたか分からない操作はカードが残り、回答するまで新たな書き込みは行いません。",
     "coding.recovery.end": "中断ターンを終了",
     "coding.recovery.end-failed": "中断ターンを終了できませんでした。",
     "coding.recovery.ended": "中断ターンを終了しました。元のタスクと確認済みの結果は保持されています。続ける場合は次のターンの指示を入力してください。",

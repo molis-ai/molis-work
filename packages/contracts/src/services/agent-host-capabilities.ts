@@ -70,7 +70,7 @@ const recoveryOutput = { type: "object", required: ["session_id", "blockers", "r
     blockers: strings,
     operations: { type: "array", items: { type: "object", required: ["effect_id", "kind", "summary", "outcome"], properties: {
       effect_id: { type: "string" }, kind: { type: "string" }, summary: { type: "string" }, outcome: { enum: ["completed", "failed", "not-dispatched", "unknown"] } } } },
-    subagent: { type: "object", required: ["subagent_id"], properties: { subagent_id: { type: "string" } } } } } } } } as const;
+    subagent: { type: "object", required: ["subagent_id"], properties: { subagent_id: { type: "string" }, asks_parent: { const: true } } } } } } } } as const;
 /** The person's answer to a question a round stopped on (`AgentAnswerControl`). */
 const questionValue = { anyOf: [{ type: "string" }, { type: "number" }, { type: "null" }, { type: "array", items: { type: "object", required: ["kind", "id", "label"],
   properties: { kind: entryId, id: entryId, label: { type: "string" } } } }] } as const;

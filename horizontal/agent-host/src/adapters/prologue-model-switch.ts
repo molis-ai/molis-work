@@ -36,7 +36,10 @@ export async function switchRunModel(input: {
   await control.beforeModelSwitch?.();
   if (!next) throw agentErrors.capability_unavailable("Selected replacement model is unavailable", { key: "workbench.agent-host.error.switch-missing" });
   const frozen = view.frozen;
-  if (frozen.image_materials?.length && next.vision === false) throw agentErrors.capability_unavailable("Replacement model cannot accept images", { key: "workbench.agent-host.error.switch-images", args: { model: next.model } });
+  // The new model takes over what the round has: the person's own pictures unless it is marked as not reading them, a page's only when it is
+  // marked as reading them. Asked again as the switch is taken: the round goes on looking meanwhile.
+  const carriesPictures = (): void => { if (frozen.image_materials?.length && next.vision === false || control.sight?.given && next.vision !== true) throw agentErrors.capability_unavailable("Replacement model cannot accept images", { key: "workbench.agent-host.error.switch-images", args: { model: next.model } }); };
+  carriesPictures();
   const window = frozen.model_context?.window_tokens;
   const nextWindow = next.context_tokens ?? input.defaultWindow;
   if (window !== undefined && nextWindow !== undefined && nextWindow < window) {
@@ -54,7 +57,7 @@ export async function switchRunModel(input: {
   if (frozen.reasoning_effort && next.reasoning_effort !== true) throw agentErrors.capability_unavailable("Replacement model is not configured for reasoning effort", { key: "workbench.agent-host.error.switch-effort", args: { model: next.model } });
   if (start.prompt_cache === "required" && next.protocol !== start.protocol) throw agentErrors.capability_unavailable("Required prompt caching prevents a protocol change", { key: "workbench.agent-host.error.switch-cache" });
   await control.switchModel({ provider_id: input.selection.provider_id, protocol: next.protocol, endpoint: next.endpoint, model: next.model, credential_ref: next.credential_ref,
-    ...(next.managed_response_metadata === true ? { managed_response_metadata: true as const } : {}) }, () => input.requested(next.model));
+    ...(next.managed_response_metadata === true ? { managed_response_metadata: true as const } : {}) }, () => { carriesPictures(); input.requested(next.model); if (control.sight) control.sight.reads = next.vision === true; });
 }
 
 export const READ_ROLE_PROMPT = "read-role-prompt";

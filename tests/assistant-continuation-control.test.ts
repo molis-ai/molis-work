@@ -162,6 +162,20 @@ test("a work that waits for what ends by itself goes on, and nobody is asked any
   assert.deepEqual([await look(file, { auto: false }), await look({ kind: "pending", ref: "q" }), await look({ kind: "external", ref: "molis.connector-setup" })], [theirs, theirs, theirs]);
 });
 
+test("ending an interrupted round ends the helpers cut off with it, and leaves the one that only waits for an answer", async t => {
+  const store = new AssistantStore(new DatabaseSync(":memory:")), work = store.create({ actor_id: "web-user", title: "收尾", scope: "board", origin: null, project_ref: { project_id: "board", storage_key: "memory:project" } });
+  store.update("web-user", work.work_id, null, { session_id: "s" }, false);
+  store.addRound(work.work_id, { run_id: "r", text: "收尾", materials: [], context: null, started_at: work.created_at });
+  const closed: string[] = [], run = { version: 1, live: false, waiting: 0, can_close: true, blockers: [], operations: [] };
+  const recovery = { close: async (_session: object, id: string) => { closed.push(id); }, inspect: async () => ({ session_id: "s", blockers: [], runs: [{ ...run, run_id: "r" },
+    { ...run, run_id: "cut-off", subagent: { subagent_id: "a" } }, { ...run, run_id: "asks", can_answer: true, subagent: { subagent_id: "b", asks_parent: true } }] }) };
+  const service = new AssistantService(store, { personalSpace, host: async () => ({ adapter: () => ({ recovery }) }) as never, authority: async () => { throw new Error("not reached"); } }, "web-user");
+  t.after(() => service.close());
+  service.read = (async () => undefined) as never;
+  await service.closeInterrupted(work.work_id, { run_id: "r", version: 1 });
+  assert.deepEqual(closed, ["cut-off", "r"]);
+});
+
 test("PWA-134: a final answer delivered before Pause reaches the executor leaves no round to resume", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t);
   const system = ensureSystemAgentService(home.host, home.home);

@@ -638,6 +638,26 @@ test("only dated quotes about the deadline conflict across materials, and a wait
   assert.ok(both.uncertain.length > 0);
 });
 
+test("a wait starts on the quoted message's day, including when the quote starts with its timestamp", async t => {
+  t.after(inChinese());
+  const message = "[2026-09-27 09:40] 小李：明天交报价。";
+  const plain = "2026-09-27 09:40 小李：明天交报价。";
+  for (const [text, excerpt] of [
+    [message, message],
+    [plain, plain],
+    ["[2026-09-22 10:15] 小王：会议结束。\n" + message, message],
+    ["[2026-09-27 09:40] 小李：2026-09-28 交报价。", "2026-09-28 交报价。"],
+  ] as const) {
+    const f = fixture(t, () => JSON.stringify({ reference_only: [], candidates: [{ ref: "price", kind: "waiting", title: "等报价",
+      owner: { who: "小李", stated: true }, evidence: [{ material: 1, excerpt }] }] }));
+    const { batch } = await f.me.invoke(organize.extract, { materials: [{ title: "群聊", text, received_at: null }] });
+    const candidate = batch.candidates[0]!;
+    const applied = await f.me.invoke(organize.apply, { id: batch.batch_id, decisions: [{ candidate_id: candidate.candidate_id, action: "add" }] });
+    const { item } = await f.me.invoke(todoActions.get, { id: applied.results[0]!.item_id! });
+    assert.deepEqual([candidate.waiting?.since, item.waiting?.since], ["2026-09-27", "2026-09-27"], text);
+  }
+});
+
 test("the time a phrase was written comes from the material itself: the chat line's stamp, the mail header, the date at the top", async () => {
   const { phraseWrittenAt } = await import("@molis-ai/molis-work-plugin-todo");
   const received_at = "2026-10-05T10:00:00+08:00";

@@ -66,6 +66,13 @@ export function readDueWhen(phrase: string, when: TodoDateExpression, writtenAt:
 }
 
 
+/** A whole message can include its own leading stamp. A date in the body or on the next line does not date this message. */
+function startsWithMessageStamp(text: string, at: number, length: number, stamp: number): boolean {
+  if (stamp >= at + length) return false;
+  const line = text.lastIndexOf("\n", stamp) + 1;
+  return line <= at && !normalizeForMatch(text.slice(line, stamp));
+}
+
 /** Count from the message containing the verified quote. Identical quotes may belong to different days. */
 function writtenTimes(material: Pick<TodoOrganizeMaterial, "text" | "received_at">, phrase: string, quotes: readonly string[]): (string | null)[] {
   if (material.received_at) return [material.received_at];
@@ -77,8 +84,11 @@ function writtenTimes(material: Pick<TodoOrganizeMaterial, "text" | "received_at
     let next = 0;
     for (let start = text.indexOf(quote); start >= 0; start = text.indexOf(quote, start + quote.length)) {
       for (let offset = quote.indexOf(phrase); offset >= 0; offset = quote.indexOf(phrase, offset + phrase.length)) {
-        while (next < stamps.length && stamps[next]!.index < start + offset) next++;
-        times.add(stamps[next - 1]?.at ?? null);
+        const at = start + offset;
+        while (next < stamps.length && stamps[next]!.index < at) next++;
+        const stamp = stamps[next];
+        const message = stamp && startsWithMessageStamp(text, at, phrase.length, stamp.index) ? stamp : stamps[next - 1];
+        times.add(message?.at ?? null);
       }
     }
   }

@@ -9,7 +9,7 @@
 | 03 | 记忆卡名称与指引按本人原文新建、编辑、重开、导出和导入。取消 80/200 的文字限制，保留单行、非空名称、权限、敏感值与请求容量检查。 | memory-cards.test.ts、memory-page-http.test.ts、memory-page.e2e.test.ts |
 | 04 | 记忆页忘记和撤销成功后使旧读取失效，逐条处理批量结果。到期消失，反悔只恢复一次，失败能再读。 | memory-page-state.test.ts、memory-page.e2e.test.ts |
 | 05 | 建卡回执仅关闭原分类中没有再编辑的同一草稿。同一草稿后续提交编辑刚建的卡，另起的草稿独立保留，失败能重试，连按只提交一次。 | memory-page-state.test.ts、memory-page.e2e.test.ts |
-| 06 | 待办整理按已核实的证据所在消息换算日期。重复引文跨日无法确定时保留原话、标为待确认，不猜第一条。 | todo-organize.test.ts |
+| 06 | 待办整理按已核实的证据所在消息换算日期。重复引文跨日无法确定时保留原话、标为待确认，不猜第一条。等待自最早请求起算。无收件时间时，引用带行首时间戳的整条消息与只引正文结果相同，采纳后回读仍保留该日。不能借用上一条消息的日期或把正文里的截止日当作请求日。 | todo-organize.test.ts |
 | 07 | 同步按集合持久轮转等待下载的资产。每次重试最多取 20 条，21、41 条及重启后仍前进，保留同键新版本优先、延后期限和取消检查。 | sync-item-isolation.test.ts |
 | 08 | 建议动作完整传递问题和可编辑项，11 个必答与 21 个可编辑字段和 SDK 一致。没答完不执行，填完只执行一次，超出工具记录容量整条拒绝。 | action-cards.test.ts、security-invariants-agent-suggestions.test.ts |
 | 09 | 权限恢复页面分开验证稳定前拒绝、稳定后一次请求、首次失败和本人重试。测试不能通过自动补点变绿。 | closed-permissions.e2e.test.ts |

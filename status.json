@@ -1,6 +1,6 @@
 {
   "revision": "882083ffe94a48f15163a2c3a66dcd06eacb4d77",
-  "generatedAt": "2026-12-26T22:19:13Z",
+  "generatedAt": "2026-12-26T22:33:59Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10141,6 +10141,10 @@
     {
       "number": 4175,
       "title": "refactor(browser): 拆分讨论阅读状态与目标事件文档两个 P1 巨型模块（Card-P1-12、Card-P1-15）"
+    },
+    {
+      "number": 4176,
+      "title": "包归位：「等你处理」独立成包，几处规则回到主人那里，宿主给测试单开入口"
     }
   ]
 }

@@ -183,3 +183,31 @@ test("P1-61: FeedSourceService.update merges submitted fields with LWW when back
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("a source added again carries on with a kept history, and is a new one after its history was deleted", async t => {
+  const home = mkdtempSync(join(tmpdir(), "feed-source-again-")), dbPath = join(home, "project.db");
+  seedDemoBoard(dbPath, DEMO_PROJECT_ID);
+  const store = new LocalProjectDatabase(dbPath);
+  t.after(() => { store.close(); rmSync(home, { recursive: true, force: true }); });
+  const feed = createLocalFeedApplication(store.db), events: string[] = [];
+  const service = new FeedSourceService({ feed, transaction: operation => operation(), appendEvent: (_project, id, type) => { events.push(`${id}:${type}`); } }, DEMO_PROJECT_ID);
+  const mail = { service: "gmail", integration_id: "gmail", name: "Work mail" };
+  for (const add of [() => service.register({ kind: "web_query", query: "agent news" }), () => service.addAccount(mail)]) {
+    const { source } = await add();
+    const rule = feed.outRules.create(DEMO_PROJECT_ID, { name: "Invoices", match: { source_id: source.source_id, contains: "invoice" } });
+    const other = feed.outRules.create(DEMO_PROJECT_ID, { name: "Anywhere", match: { contains: "invoice" } });
+
+    service.delete(source.source_id, "retain_history");
+    assert.deepEqual([(await add()).source.source_id, (await add()).registered], [source.source_id, false], "a kept history goes on under the same source");
+
+    service.delete(source.source_id, "delete_local_history");
+    const again = await add();
+    assert.equal(again.registered, true);
+    assert.notEqual(again.source.source_id, source.source_id, "the deleted messages' ids are refused everywhere, so nothing is made under them again");
+    assert.deepEqual(feed.sources.list(DEMO_PROJECT_ID).filter(row => row.name === source.name).map(row => row.source_id), [again.source.source_id], "and it is listed once");
+    assert.deepEqual(feed.outRules.get(DEMO_PROJECT_ID, rule.rule_id).match, { source_id: again.source.source_id, contains: "invoice" }, "the person's rule goes on with it");
+    assert.equal(feed.outRules.get(DEMO_PROJECT_ID, other.rule_id).revision, other.revision);
+    assert.deepEqual([(await add()).source.source_id, (await add()).registered], [again.source.source_id, false]);
+    assert.equal(events.at(-1), `${again.source.source_id}:feed_source.registered`);
+  }
+});

@@ -5,12 +5,13 @@
 import { eventSaid, WORK_LINE_TO_CHECK as CHECK } from "@molis-ai/molis-work-contracts/services/work-line";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { StateRingState, UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiTransferAnchor } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
 import type { BackgroundTaskRow, BackgroundTasksReadResult, MainlineIssue, WorkLineEvent, WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import { format, t as uiText, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
   glyphOfEvent, renderLineEvent, renderLineUnreadable, renderReplyPlaced, renderReplyWaiting,
-  renderStackCard, renderStackLook, renderStackOtherItems, renderStateGlyph, workListName,
+  renderStackItem, renderStackLook, renderStackOtherItems, renderStateGlyph, workListName,
   type LineEventState, type LineEventView, type LineOwnerView, type WorkListId,
 } from "../work-line-parts.js";
 import type { ConversationKey } from "./assistant/types.js";
@@ -18,8 +19,10 @@ import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { lineIsWhole } from "./attention-store.js";
 import type { MattersLine } from "./matters/ports.js";
 import { NOTIFICATION_LATER_CHANGED } from "@molis-ai/molis-work-contracts/services/notifications";
-import { createPutOffs, type Waiting, waitingOf } from "./notifications/put-offs.js";
+import { createPutOffs, waitingOf } from "./notifications/put-offs.js";
 import { installAcceptance, installEventCards, type EventCardHandle, type EventCardOpen, type PositionViews } from "./work-acceptance.js";
+import { inFront, requestTransfer } from "./shell/spatial-transfer.js";
+import type { CircleRecorder, CircleSubject } from "./work-circle-log.js";
 import { installLists, installStack, installWorkLineLayout, type StackItem } from "./work-line-layout.js";
 import { ASKS, FAILED, installTasks, type SubtaskRef, type WorkTasks } from "./work-tasks.js";
 
@@ -37,6 +40,7 @@ export interface WorkBarHost {
   openObject?(subject: ActionSubject): Promise<boolean>;
   positions?(): PositionViews | null | undefined;
   positionRead?(path: string, body: unknown, signal: AbortSignal): Promise<unknown>;
+  records?(): CircleRecorder | undefined;
   parked?(subject: ActionSubject): void;
   dialog?(open: boolean): void;
   subtasks?(): readonly SubtaskRef[];
@@ -154,6 +158,22 @@ function viewOf(event: WorkLineEvent, fresh: boolean, focused: string): LineEven
 
 const pressOf = (event: WorkLineEvent, focused: string): LineEventPress => ({ subject: event.subject, title: event.title, mark: renderStateGlyph(glyphOfEvent(viewOf(event, false, focused))), owner: event.origin.title });
 
+/**
+ * What waits now and did not at the last look. The first look of a scope says what was there, not what came; and what a source could not be
+ * read for this time is still known, so it does not come a second time when the source answers again.
+ */
+function newcomers() {
+  let known: ReadonlyMap<string, string> | null = null;
+  return {
+    forget(): void { known = null; },
+    take(now: readonly { readonly id: string; readonly provider: string }[], unread: ReadonlySet<string>): ReadonlySet<string> {
+      const before = known;
+      known = new Map([...[...before ?? []].filter(([, provider]) => unread.has(provider)), ...now.map(one => [one.id, one.provider] as const)]);
+      return new Set(before ? now.filter(one => !before.has(one.id)).map(one => one.id) : []);
+    },
+  };
+}
+
 function paintWaiting(waiting: number): void {
   const said = document.querySelector<HTMLElement>("[data-project-waiting]");
   if (!said) return;
@@ -211,27 +231,29 @@ function bindEventSystemPages(line: HTMLElement, cards: ReturnType<typeof instal
 const eventWaiting = (event: WorkLineEvent, tasks: WorkTasks) => waitingOf(event.subject, event.title, tasks.asking(event.subject), eventSaid(event));
 const taskWaiting = (task: BackgroundTaskRow, tasks: WorkTasks) => waitingOf(task.subject, task.title, tasks.asking(task.subject));
 
-function buildStackItems(
-  dialog: HTMLElement, line: HTMLElement, focused: string, waiting: readonly WorkLineEvent[], loose: readonly BackgroundTaskRow[],
-  tasks: WorkTasks, look: number, other: number, later: (one: Waiting) => NonNullable<StackItem["later"]>,
-): StackItem[] {
-  const decisionOf = (qs: ReturnType<WorkTasks["questions"]>) => {
-    const ask = qs[0];
-    const direct = qs.length === 1 && ask && !ask.hasChanges && !ask.answers.includes("revise") && ask.answers.length > 0 && ask.answers.length <= 2 ? ask : undefined;
-    return direct ? { decision: { task: direct.task, id: direct.id, busy: direct.busy || line.hasAttribute("data-checking"), answers: direct.answers as ("approve" | "reject")[] } } : {};
-  };
-  return [
-    ...waiting.filter(event => dialog.hidden || keyOf(event.subject) !== focused).map(event => ({ id: event.id, later: later(eventWaiting(event, tasks)), draw: (more: number) => {
-      const qs = tasks.questions(event.subject), said = viewOf(event, false, focused);
-      return renderStackCard({ id: event.id, title: event.title, owner: said.owner, more, ask: qs[0]?.ask ?? (said.stateLabel || event.summary || uiText.text("workbench.work-line.waiting-for-you")), later: true, ...decisionOf(qs) });
-    } })),
-    ...loose.map(task => ({ id: `task:${task.id}`, later: later(taskWaiting(task, tasks)), draw: (more: number) => {
-      const qs = tasks.questions(task);
-      return renderStackCard({ id: `task:${task.id}`, title: task.title, owner: ownerOf(task.origin), more, ask: qs[0]?.ask ?? (task.step?.text || uiText.text("workbench.work-line.waiting-for-you")), later: true, ...decisionOf(qs) });
-    } })),
-    ...(look ? [{ id: "look", draw: (more: number) => renderStackLook({ n: look, more }) }] : []),
-    ...(other ? [{ id: "other-items", draw: (more: number) => renderStackOtherItems({ n: other, more }) }] : []),
-  ];
+/** The version is of what is asked, where the owner gives one: how far a task got is no new version of it. */
+function aboutOf(subject: ActionSubject, asking: readonly BackgroundTaskRow[]): CircleSubject {
+  const version = asking.flatMap(task => task.decisions).find(one => one.reference)?.reference?.version;
+  return { kind: subject.kind, id: subject.id, ...(version ? { version } : {}) };
+}
+
+/** What stands in the list the circle opens, one builder for what waits, what is under way and what comes next. */
+function stackItems(tasks: WorkTasks, focused: string, offline: () => boolean) {
+  const standing = (of: Parameters<WorkTasks["behind"]>[0]) => { const { acts, rows } = tasks.behind(of); return { acts, tasks: rows }; };
+  const item = (event: WorkLineEvent, later?: StackItem["later"]): StackItem => ({
+    id: event.id, title: event.title, subject: event.subject, about: aboutOf(event.subject, later ? tasks.asking(event.subject) : []), ...(later ? { later } : {}),
+    draw(open) {
+      const said = viewOf(event, false, focused), asking = later ? tasks.asking(event.subject) : [], asked = open ? tasks.asked(asking, { keys: true, blocked: offline() }) : "";
+      return renderStackItem({ id: event.id, title: event.title, owner: said.owner, open, from: !later && (said.stateLabel || said.note) || event.origin.title, later: Boolean(later),
+        ...(open ? { said: later ? said.stateLabel || event.summary || uiText.text("workbench.work-line.waiting-for-you") : event.content, decisions: asked, ...(later ? {} : standing(event.subject)), stays: asking.some(task => task.decisions.some(one => !one.answers.length)) } : {}) });
+    },
+  });
+  const loose = (task: BackgroundTaskRow, later?: StackItem["later"]): StackItem => ({
+    id: `task:${task.id}`, title: task.title, about: aboutOf(task.subject, later ? [task] : []), ...(later ? { later } : {}),
+    draw: open => renderStackItem({ id: `task:${task.id}`, title: task.title, owner: ownerOf(task.origin), from: later ? task.origin.title : offline() ? uiText.text("workbench.work-line.checking") : task.step?.text || task.origin.title, open, later: Boolean(later),
+      ...(!open ? {} : !later ? { said: task.details.map(one => one.text).join(" · "), ...standing(task) } : { said: task.step?.text || uiText.text("workbench.work-line.waiting-for-you"), decisions: tasks.asked([task], { keys: true, blocked: offline() }), stays: task.decisions.some(one => !one.answers.length) }) }),
+  });
+  return { item, loose };
 }
 
 function bindWorkBarInteractions(
@@ -245,16 +267,18 @@ function bindWorkBarInteractions(
     if (target.closest("[data-work-line-retry]") || target.closest("[data-work-line-checking]")) { again(); return; }
     const later = target.closest<HTMLElement>("[data-work-later-back]")?.dataset.workLaterBack;
     if (later !== undefined) { takeBack(later); return; }
+    // The board it opens is the conversation's (`assistant/work-objects.ts`); the list over it has done its part.
+    if (target.closest("[data-work-own] [data-board-open]")) { cardStack.close(); return; }
+    // A task's card, or what it asks, opens in the conversation, which this list stands over.
+    if (target.closest("[data-work-pop] :is([data-task-open], [data-subtask-open], [data-decision-go])")) { cardStack.close(); return; }
     const looked = target.closest<HTMLElement>("[data-work-stack-look]");
     if (looked) { host.openAttention?.(looked, toLook()); return; }
-    if (target.closest("[data-work-stack-other]") || (!target.closest("button,a,input,textarea") && target.closest('[data-work-stack-card="other-items"]'))) {
+    if (target.closest("[data-work-stack-other]")) {
       cardStack.close();
       document.dispatchEvent(new CustomEvent("molis-work:work-item-switch", { detail: { open_switcher: true } }));
       return;
     }
-    const openId = target.closest<HTMLElement>("[data-work-event]")?.dataset.workEvent
-      ?? target.closest<HTMLElement>("[data-work-stack-open]")?.dataset.workStackOpen
-      ?? (!target.closest("button,a,input,textarea") ? target.closest<HTMLElement>("[data-work-stack-card]")?.dataset.workStackCard : undefined);
+    const openId = target.closest<HTMLElement>("[data-work-event]")?.dataset.workEvent ?? target.closest<HTMLElement>("[data-work-stack-open]")?.dataset.workStackOpen;
     if (openId?.startsWith("task:")) { cardStack.close(); tasks.open(openId.slice(5)); return; }
     const pressed = getEvent(openId ?? "");
     if (pressed) pressEvent(pressed, target);
@@ -362,11 +386,32 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     closeFloat: () => tasks.close(), parkedChanged: () => cards.sideChanged(),
     carry: (from, change) => (craft()?.carry ?? ((_from: Element, run: () => unknown) => run()))(from, change),
   });
+  const isChecking = () => line.hasAttribute("data-checking");
+  /** What the open conversation is about is said there, not a second time in the list over it. */
+  const notInFront = (event: WorkLineEvent) => dialog.hidden || keyOf(event.subject) !== focused;
   const [getAsOf, checking] = createCheckingLabel(line, () => cardStack.paint());
   const cardStack = installStack({ state, stack, pop, overview }, {
-    settled, waiting: () => buildStackItems(dialog, line, focused, waitingEvents(), looseTasks(), tasks, toLook().length, itemScope() && otherItemsWaiting > 0 ? otherItemsWaiting : 0, putOffs.later),
-    counted: () => paintWaiting(waitingCount()), checking: getAsOf, running: () => wing("now").length,
-    groups: () => (["now", "next", "done"] as const).map(id => ({ id, n: wing(id).length, rows: list.rows(id) })), issues: renderIssues, later: putOffs.rows,
+    settled, counted: () => paintWaiting(waitingCount()), checking: getAsOf, running: () => wing("now").filter(notInFront).length, issues: renderIssues, later: putOffs.rows,
+    waiting() {
+      const { item, loose } = stackItems(tasks, focused, isChecking), look = toLook().length;
+      return [
+        ...waitingEvents().filter(notInFront).map(event => item(event, putOffs.later(eventWaiting(event, tasks), true))),
+        ...looseTasks().map(task => loose(task, putOffs.later(taskWaiting(task, tasks), true))),
+        ...(look ? [{ id: "look", title: "", note: true as const, draw: () => renderStackLook({ n: look }) }] : []),
+        ...(itemScope() && otherItemsWaiting > 0 ? [{ id: "other-items", title: "", note: true as const, draw: () => renderStackOtherItems({ n: otherItemsWaiting }) }] : []),
+      ];
+    },
+    groups() {
+      const { item, loose } = stackItems(tasks, focused, isChecking), running = tasks.underWay(), of = (id: "now" | "next") => wing(id).filter(notInFront);
+      return [
+        { id: "now", n: of("now").length + running.length, items: [...of("now").map(event => item(event)), ...running.map(task => loose(task))], rows: "" },
+        { id: "next", n: of("next").length, items: of("next").map(event => item(event)), rows: "" },
+        { id: "done", n: wing("done").length, items: [], rows: list.rows("done") },
+      ];
+    },
+    // The same card of the owner's as the event's own page shows, read through the same door.
+    object: (slot, subject) => host.positions?.()?.mount(slot, ((body, signal) => host.positionRead!("/api/mainline/event/surfaces", body, signal)) as Parameters<PositionViews["mount"]>[1], { source: () => ({ subject }), visibilityRoot: pop }),
+    records: () => host.records?.(),
   });
 
   // Its dot is about what it opens: the assistant's conversation, or the one of the discussion while the bar is set to that.
@@ -382,12 +427,16 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     host.openEvent(event, quiet);
     if (found) openEventPage(host, found);
   } };
-  const acceptance = installAcceptance(host.route, request, open => host.dialog?.(open), subject => void host.openObject?.(subject));
+  const acceptance = installAcceptance(host.route, request, subject => void host.openObject?.(subject));
   const tasks = installTasks(withPage, {
     events: () => events.values(), press: ev => pressOf(ev, focused), keyOf, hue, again, request,
     repaint: () => { cards.paint(); list.draw(); cardStack.paint(); tellMatters(); },
     acceptance: (slot, target) => acceptance.overview(slot, () => [target]),
     subtasks: () => host.subtasks?.() ?? [],
+    answered(task, role) {
+      const event = askingEvents().find(one => tasks.asking(one.subject).some(asking => asking.id === task.id));
+      cardStack.answered(event?.id ?? `task:${task.id}`, event?.title ?? task.title, role);
+    },
     itemName: (subject, serves) => taskItems[keyOf(subject)]?.name ?? serves.map(one => taskItems[keyOf(one)]?.name).find(Boolean),
   });
   const cards = installEventCards(withPage, {
@@ -397,6 +446,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   });
   bindEventSystemPages(line, cards);
 
+  const askingSeen = newcomers(), looseSeen = newcomers();
   /** What was settled on the way: the line of matters tells it, this bar's own lists are of the things themselves. */
   let passed: WorkLineEvent[] = [];
   const adopt = (result: WorkLineDisplay) => { const before = events; events = new Map(result.events.filter(e => !e.along_the_way).map(e => [e.id, e])); passed = result.events.filter(e => e.along_the_way); issues = result.issues; return before; };
@@ -405,10 +455,31 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     if (drawn === shown) return false;
     const first = shown === ""; shown = drawn;
     list.draw(event => !first && !before.has(event.id));
-    const arrived = first ? [] : result.events.filter(event => asksYou(event) && (!before.get(event.id) || !asksYou(before.get(event.id)!)));
+    const unread = new Set(result.issues.map(issue => issue.source.provider_id)), waiting = result.events.filter(asksYou);
+    // What was put off is known: it neither comes while it is off nor again when it is back.
+    const fresh = askingSeen.take(waiting.map(event => ({ id: event.id, provider: event.source.provider_id })), unread);
+    const arrived = first ? [] : waiting.filter(event => fresh.has(event.id) && !putOffs.has(eventWaiting(event, tasks)));
     cardStack.paint(arrived[0]?.id);
-    if (arrived.length) craft()?.ask?.(state);
+    arrive(arrived.map(event => ({ subject: event.subject, title: event.title, surface: event.open?.surface ?? event.origin.surface })));
     return true;
+  };
+  /**
+   * What began to wait for the person goes to the circle (T-27): out of the conversation or the plugin's page it came from, when that is what
+   * the person has before them. Asked anywhere else, only the circle answers.
+   */
+  const arrive = (arrived: ReadonlyArray<{ subject: ActionSubject; title: string; surface?: string }>) => {
+    if (!arrived.length) return;
+    const flights = arrived.flatMap(({ subject, title, surface }) => {
+      const from: UiTransferAnchor | undefined = !dialog.hidden ? keyOf(subject) === focused ? { kind: "assistant-composer" } : undefined : surface && inFront(surface) ? { kind: "plugin", plugin_id: surface } : undefined;
+      return from ? [{ from, title }] : [];
+    });
+    if (!flights.length) craft()?.ask?.(state);
+    for (const { from, title } of flights) requestTransfer({ from, to: { kind: "attention-stack" }, tone: "ask", snapshot: { title }, coalesceKey: `asks:${from.kind === "plugin" ? from.plugin_id : from.kind}` });
+  };
+  /** Tasks that ask for no event of the line. */
+  const looseArrived = () => {
+    const fresh = looseSeen.take(tasks.loose().map(task => ({ id: task.id, provider: task.source.provider_id })), tasks.unreadable());
+    return looseTasks().filter(task => fresh.has(task.id));
   };
   const follow = () => {
     const front = host.front?.();
@@ -421,7 +492,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     } else { if (paged && paged === focused) host.toNow(true); paged = ""; }
   };
   const restoreScopeLine = () => {
-    knownAt = null; tasksReady = false; tasks.take({ tasks: [], issues: [] }, 0); draw({ events: [], issues: [] }); shown = ""; checking("");
+    knownAt = null; tasksReady = false; askingSeen.forget(); looseSeen.forget(); tasks.clear(); draw({ events: [], issues: [] }); shown = ""; checking("");
     const last = readCachedLine(cacheKey());
     if (last) { draw(last.line); knownAt = last.at; checking(last.at); }
   };
@@ -445,10 +516,13 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     if (table) tasksReady = true;
     const tasksChanged = table ? tasks.take(table, started ?? 0, sequence, sources) : false;
     const lineDrawn = read ? draw(read, before) : false;
+    const loose = table ? looseArrived() : [];
+    if (loose.length) { cardStack.paint(`task:${loose[0]!.id}`); arrive(loose.map(task => ({ subject: task.subject, title: task.title, surface: task.open?.surface ?? task.origin.surface }))); }
     if (!lineDrawn && (putOffChanged || tasksChanged || resumed || (read && wasChecking) || enteredChecking)) {
       if (putOffChanged || tasksChanged || resumed || enteredChecking) list.draw();
       cardStack.paint();
     }
+    if (read || table) cardStack.refresh();
     if (read && table && !tasks.unreadable().size) putOffs.release(!itemScope() && !issues.length, tasks.unread());
     cards.paint(); acceptance.refresh(); tellMatters();
   });

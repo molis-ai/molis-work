@@ -148,8 +148,7 @@ export interface AgentHostComposition {
   /** A plugin runs: the children its rounds queued and the sessions of its that may go on are taken up, once the runtime has started. */
   resumeAgents(caller: HostPluginCaller): void;
   /**
-   * Starts the next round of one of the plugin's own conversations, the way its last one was started, for a plugin that brings no `onContinue`
-   * (S-continuation-start). Called in the job the platform runs for it, whose checks hold until the round is accepted.
+   * Starts the next round of one of the plugin's own conversations, the way the one that waited was started (S-continuation-start). Called in the job the platform runs for it, whose checks hold until the round is accepted.
    */
   goOn(caller: HostPluginCaller, session: PluginContinuation, control: PluginJobControl): Promise<AgentContinuationStartAnswer>;
   /**

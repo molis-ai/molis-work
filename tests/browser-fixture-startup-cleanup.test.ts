@@ -8,6 +8,8 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
+import { codingProductHost } from "./fixtures/coding-product-host.js";
+import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 
 function fixtureCleanup(t: TestContext) {
@@ -19,6 +21,8 @@ function fixtureCleanup(t: TestContext) {
   } });
   return {
     context,
+    /** As Node runs them: in the order they were registered, and none after one that fails; those are run when it is called again. */
+    async closeAsNode() { while (callbacks.length) await callbacks.shift()!(); },
     async close() {
       assert.ok(callbacks.length > 0);
       const errors: unknown[] = [];
@@ -171,4 +175,15 @@ test("SKC-05 the explicit dedicated browser accepts a CI wrapper and refuses per
     if (previous === undefined) delete process.env.MOLIS_WORK_TEST_CHROME; else process.env.MOLIS_WORK_TEST_CHROME = previous;
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test("a Coding host whose Home cannot be removed still closes its servers, so the test ends with that error", { timeout: 60_000 }, async t => {
+  const cleanup = fixtureCleanup(t);
+  const home = await codingProductHost(cleanup.context, () => cogniaModelResponse("Done.")), held = join(home.home, "held");
+  await mkdir(held);
+  await writeFile(join(held, "file"), "");
+  await chmod(held, 0o500);
+  t.after(async () => { await chmod(held, 0o700); await cleanup.closeAsNode(); await rm(home.home, { recursive: true, force: true }); });
+  await assert.rejects(cleanup.closeAsNode(), { code: "EACCES" });
+  for (const address of [home.origin, home.providerEndpoint]) await assert.rejects(fetch(address), TypeError, address);
 });

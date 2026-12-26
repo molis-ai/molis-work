@@ -698,7 +698,7 @@ export const memoryActions = {
   changeCards: { capability_id: "memory.cards.change", operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_WRITE_PERMISSION],
     title: "Change memory categories and cards", description: "Add, edit, remove or bring back a category or card, or put memories on a card and take them off. Removing one never deletes a memory.",
     input_schema: inputSchemaFor<MemoryCardChange>()({ type: "object", properties: { action: { enum: ["add-category", "add-card", "edit", "remove", "restore", "file", "unfile"] }, id: cardId, category_id: cardId,
-      name: { type: "string", minLength: 1, maxLength: 80 }, keeps: { type: "string", maxLength: 200 }, open_when: { type: "string", maxLength: 200 }, everywhere: { type: "boolean" }, ai_adds: { type: "boolean" },
+      name: { type: "string", minLength: 1 }, keeps: text, open_when: text, everywhere: { type: "boolean" }, ai_adds: { type: "boolean" },
       memory_ids: { type: "array", minItems: 1, maxItems: 500, uniqueItems: true, items: memoryId } }, required: ["action"] }),
     output_schema: { type: "object", properties: { id: nullableText, categories: categoriesSchema }, required: ["id", "categories"] } } } as ActionDefinition<MemoryCardChange, MemoryCardChangeResult>,
   cardReaders: { capability_id: "memory.cards.readers.read", operation: "query", action: { ...reads, audiences: person, permissions: [MEMORY_CONFIGURE_PERMISSION],

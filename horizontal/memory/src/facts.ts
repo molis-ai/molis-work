@@ -332,8 +332,8 @@ export function readPackage(pack: unknown): MemoryExportPackage["entries"] {
 
 /** The categories a package names. One that is not whole is left out: what was on it is imported all the same, unfiled. */
 export function readPackageCategories(pack: unknown): MemoryPackedCategory[] {
-  const line = (value: unknown, most: number): value is string => typeof value === "string" && value.length <= most && !/[\r\n]/u.test(value);
-  const whole = (one: Partial<MemoryPackedCategory> | null | undefined, id: unknown): boolean => line(id, 300) && !!id.trim() && line(one?.name, 80) && !!one!.name!.trim() && line(one?.keeps, 200) && line(one?.open_when, 200);
+  const line = (value: unknown): value is string => typeof value === "string" && !/[\r\n]/u.test(value);
+  const whole = (one: Partial<MemoryPackedCategory> | null | undefined, id: unknown): boolean => line(id) && id.length <= 300 && !!id.trim() && line(one?.name) && !!one.name.trim() && line(one.keeps) && line(one.open_when);
   const { categories } = pack as Partial<MemoryExportPackage>;
   return !Array.isArray(categories) ? [] : categories.filter(one => whole(one, one?.category_id) && Array.isArray(one.cards)).map(({ category_id, name, keeps, open_when, cards }) =>
     ({ category_id, name, keeps, open_when, cards: cards.filter(card => whole(card as Partial<MemoryPackedCategory>, card?.card_id)).map(card => ({ card_id: card.card_id, name: card.name, keeps: card.keeps, open_when: card.open_when })) }));

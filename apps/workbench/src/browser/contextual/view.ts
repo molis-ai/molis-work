@@ -283,8 +283,13 @@ export function listenToSelection() {
   for (const step of ["pointerdown", "keydown"]) document.addEventListener(step, () => {
     if (selected && empty()) document.dispatchEvent(new Event("selectionchange"));
   }, true);
-  // A press may begin a drag of the words just selected: they are said before it, and while a drag is followed Chrome reads none.
-  document.addEventListener("pointerdown", () => { if (timer === undefined) return; clearTimeout(timer); flush(); }, true);
+  // Announce the words before a drag: Chrome reads none while following it. A selection
+  // can stay highlighted in this frame after another page has taken the workbench focus.
+  document.addEventListener("pointerdown", event => {
+    if (timer === undefined && !(event.isTrusted && seen && event.target instanceof Node && seen.contains(event.target) && !empty())) return;
+    clearTimeout(timer);
+    flush();
+  }, true);
   const cancel = () => { clearTimeout(timer); timer = undefined; seen = null; };
   window.addEventListener("pagehide", cancel);
   document.addEventListener("molis-work:place-changed", cancel);

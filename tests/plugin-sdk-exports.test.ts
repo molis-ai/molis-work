@@ -43,6 +43,7 @@ const NOT_FOR_PLUGINS: Readonly<Record<string, string>> = {
   definePlatformPrompt: "Host side: a platform module's own prompt; a plugin declares its prompts in its Manifest",
   bindActionClient: "Host and test side: binds a client to a call context; a running plugin uses `context.services.actions`",
   withControlChecks: "Host side: joins a control into the checks of a client that forwards it; a plugin's control reaches them through `context.services.actions`",
+  withPluginWork: "Host side: records which plugin's work a call came from; the Host writes it, and a plugin never states it for itself",
 };
 
 const HELPER = /^(?:define|bind|with)[A-Z]\w*$/u;

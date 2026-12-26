@@ -316,16 +316,17 @@ AI 只准备供人核对的内容。发布、指派、发起确认、覆盖业�
 **通知回到哪一句。** [通知来源](../../apps/local-host/src/notifications/platform-notices.ts)原先用消息编号区分新旧，打开时只带话题编号，主讨论连编号也没有。[工作台](../../apps/workbench/src/browser/notifications/state.ts)因此无法区分同一话题的两条「已复测」。补上断言后，旧版通知缺少消息编号，底部讨论把后页的同文消息当作结果。
 
 - 现在与事项共用[讨论位置](../../packages/contracts/src/services/im.ts)。通知指向所在项目、话题和消息。跨项目先进入目标工作台，底部只打开一次，复用已有的翻页、原句标记、返回和失效提示。草稿只认话题。通知是否已经在眼前看原句是否可见，讨论已读仍以阅读游标为准。
+- 首轮受影响测试发现，输入框单独使用时没有把收件人切到讨论。现由输入框先选话题，再展开面板、打开原句，最后检查眼前的提醒。复验了面板开关两种状态下「交给助理」的收件人，以及连续打开两条消息、切回主讨论再返回时的草稿归属。收起时主讨论有新消息，点另一个话题的通知不得把主讨论也标为已见，这一项已补页面用例，待 CI 验证。
 - 在隔离项目由第二个本地测试成员发言，核对主讨论和两个同名话题。重放同一提交没有重复提示，另发相同文字会换成新位置。只读到第一条时仍有未读，读到第二条后只撤下该话题的提醒。关闭提醒后没有新提示。把「当场叫我」的通知交给工作台，在 Node 中模拟系统点按，两条同文消息和主讨论都交给正确的消息位置。另测跨项目地址只消费一次。
 - 将工作台讨论模块接到隔离服务，在原句后补 1,000 条同文测试消息。一次本机测量中，定位原句用时 296 毫秒，再开用时 6 毫秒，订阅注册一次。切到同名话题后放行前一次读取，位置没有回退。此处用模拟页面测数据读取，不含排版、绘制或真实滚动。通过外观设置页面的 HTTP 会话依次切中、英、日、中，核对项目页语言、主讨论用词、系统提醒标题和未改变的原文。
 
 **IM-13 首次填名后切换语言。** 在 Node 隔离环境用讨论的姓名表单与工作台的离开检查复现。提交成功后，隐藏的姓名框仍保留已提交的内容，切换语言时会报有未保存输入。讨论只清掉本次保存成功且未再编辑的姓名，提交失败或等待时另写的文字继续保留。复验时，姓名已保存后不再触发提示，断线重试及保存中继续改写均通过。共用的离开检查和正文草稿规则不变。
 
-**工程证据。** Node 24.15.0、pnpm 11.9.0。工作台和本机服务构建通过。修复后用 `node scripts/run-tests.mjs --verbose --jobs 1 --fail-on-all-skipped` 分组运行下列 12 个文件，180 项通过，无跳过。改动涉及的 5 个测试文件通过定向类型检查。
+**工程证据。** Node 24.15.0、pnpm 11.9.0。工作台和本机服务构建通过。修复后用 `node scripts/run-tests.mjs --verbose --jobs 1 --fail-on-all-skipped` 分组运行下列 13 个文件，239 项通过，无跳过。改动涉及的 6 个测试文件通过定向类型检查。
 
 - `tests/im-domain.test.ts`、`tests/im-local-project.test.ts`、`tests/notifications.test.ts`
 - `tests/im-excerpt-sources.test.ts`、`tests/security-invariants-im-excerpt-sources.test.ts`、`tests/security-invariants-im-discussion-surfaces.test.ts`
-- `tests/discussion-unified.test.ts`、`tests/notification-sources.test.ts`、`tests/notifications-page.test.ts`、`tests/assistant-island-script.test.ts`
+- `tests/discussion-unified.test.ts`、`tests/notification-sources.test.ts`、`tests/notifications-page.test.ts`、`tests/assistant-island-script.test.ts`、`tests/workbench-context-whole-characters.test.ts`
 - `tests/cloud-im-search.test.ts`、`tests/security-invariants-team-discussion.test.ts`
 
 **页面证据。** [GitHub CI 指定文件任务](https://github.com/molis-ai/molis-work/actions/runs/51888707374/job/160426715519)只覆盖修复前的 `bcfea5f140`。119 项通过，包含阅读、发送、统一讨论、事项和通知。已覆盖从底部和右栏操作、选区入稿后撤销且不发、丢回执后的核对、结论查证及事项解除关联。新增[通知列表点入](../../tests/notifications-page.e2e.test.ts)和[语言、宽度、主题切换](../../tests/discussion-unified.e2e.test.ts)用例，修复后的页面待 CI 复验。

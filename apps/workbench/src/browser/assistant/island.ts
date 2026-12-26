@@ -1,6 +1,5 @@
 import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_WORK_STATE_TRAITS, type AssistantSendInput, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
-import { readDiscussionPlace } from "@molis-ai/molis-work-contracts/services/im";
 import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { followSide as followMemory, openSide as openMemory } from "../memory/open.js";
 import { createNotifications } from "../notifications/state.js";
@@ -256,15 +255,14 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const retry = el("button", "mw-btn mw-btn--ghost mw-btn--sm", readText("workbench.assistant-stream.refresh")); retry.type = "button"; retry.onclick = () => follower.refresh(); offline.append(retry);
   const release = (id: string) => { drafts.draftAdapters.delete(id); conversation.forgetQuestions(id); sender.release(id); materials.forgetRelated(); if (!lifetime.signal.aborted) observers.repaintMaterials(); };
   let seeWorksAgain: (() => void) | undefined;
-  const setPanel = (open: boolean, discussionPlace?: string) => {
+  const setPanel = (open: boolean, { resume } = { resume: true }) => {
     if (!open) { records.reset(); reading.remember(); display.presentation?.set(false); if (display.discussionMode) globalThis.molisWorkDiscussion?.leaveBottom?.(); }
-    if (!panel || (panel.hidden !== open && discussionPlace === undefined)) return;
+    if (!panel || panel.hidden !== open) return;
     panel.hidden = !open;
+    // An explicit discussion switch checks what is in view after it has changed the target.
+    if (open && !resume) return;
     if (open) {
-      // Select once even when opening the panel. Only the conversation owns the draft and survives a reopen.
-      const to = discussionPlace === undefined ? undefined : readDiscussionPlace(discussionPlace);
-      if (to) { display.discussionMode = true; display.discussionThreadId = to.thread_id; }
-      if (display.discussionMode) void globalThis.molisWorkDiscussion?.openInBottom?.(display.discussionThreadId, to?.message_id);
+      if (display.discussionMode) void globalThis.molisWorkDiscussion?.openInBottom?.(display.discussionThreadId);
       else seeWorksAgain?.();
     }
     notifications.look();

@@ -116,9 +116,11 @@ test("CLI error sanitization never leaks raw OS paths, renders forwarded plugin 
   assert.deepEqual(keysSeen, ["workbench.cli.protocol-db-missing", "workbench.cli.error-prefix"]);
 
   // 5. runLocalCli routes `uninstall` through dispatchCli so thrown ActionErrors exit 1 cleanly using localized dictionary words (never raw debug message).
-  const previousLocale = process.env.MOLIS_WORK_LOCALE;
+  const previousLocale = process.env.MOLIS_WORK_LOCALE, previousHome = process.env.HOME;
   const uninstallHome = mkdtempSync(join(tmpdir(), "molis-work-cli-uninstall-"));
   process.env.MOLIS_WORK_LOCALE = "zh";
+  // The external tools it would disconnect are looked for in the person's own folder: not in that of whoever runs the tests.
+  process.env.HOME = uninstallHome;
   try {
     // `--purge-user-data --confirm` without matching `--confirm-home` causes `service.confirm` to throw `installer.uninstall.purge_confirmation_required`.
     const exitCode = await runLocalCli(["uninstall", "--home", uninstallHome, "--purge-user-data", "--confirm"], {
@@ -134,6 +136,8 @@ test("CLI error sanitization never leaks raw OS paths, renders forwarded plugin 
     rmSync(uninstallHome, { recursive: true, force: true });
     if (previousLocale === undefined) delete process.env.MOLIS_WORK_LOCALE;
     else process.env.MOLIS_WORK_LOCALE = previousLocale;
+    if (previousHome === undefined) delete process.env.HOME;
+    else process.env.HOME = previousHome;
   }
 });
 

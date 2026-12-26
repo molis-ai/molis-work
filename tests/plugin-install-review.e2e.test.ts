@@ -10,6 +10,7 @@ test("114-3a switch spaces, enable a required plugin and install only where conf
   const browser = await openGoalBrowser(t, "user");
   if (!browser) return;
   const { projectId, web } = browser;
+  assert.ok(projectId, "the user fixture must start in a project");
   const git = builtinPluginUuid("git");
   const members = async (id: string) => {
     const { projects } = await web.get<{ projects: { project_id: string; plugins: string[] }[] }>("/api/settings/project-plugins");

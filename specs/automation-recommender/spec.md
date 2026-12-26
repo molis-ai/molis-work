@@ -83,7 +83,7 @@ Molis 的扩展面很多：hooks、技能包、MCP/连接器、子代理/角色�
 
 - 技能包：[skill-packs](../skill-packs/spec.md)
 - 助理与项目到达：[proactive-assistant](../proactive-assistant/spec.md)、项目到达归档 [project-arrival-flow](../archive/project-arrival-flow/spec.md)
-- 插件声明与目录：[plugin-platform-v2](../plugin-platform-v2/spec.md)
+- 插件声明与目录：[plugin-platform-v2](../archive/plugin-platform-v2/spec.md#s2-目录元数据)
 - 连接器：[assistant-service-connections](../assistant-service-connections/spec.md)
 - 插件创作台：[plugin-builder](../archive/plugin-builder/work-items/studio-v3/spec.md)
 

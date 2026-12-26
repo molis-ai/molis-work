@@ -13,7 +13,7 @@
 - 截图：21 张放在 `.impeccable/qa/review/flow-polish-v1/`（已忽略目录，只在本机）。下文用文件名引用。
 - 没做到的：示例宿主在自动化浏览器里，动效是冻结的，所以动效部分的结论来自读代码，不是看实际播放；设置页里角色、能力包、能力库、调用记录、工作记录、同步、本机目录、更新、诊断、Shelf 只截了图没有逐张细读；项目设置的八页没有看。这些在开工前补。
 
-对照的规范：`DESIGN.md`（三问、色彩搭配、动效语法、顶部栏与事项线）、`docs/design/taste.md`、[事项线 spec](../work-line/spec.md)、`docs/design/archive/work-line-32/`（你 11-14 选定的方案 E 原型）、[craft-finish](../craft-finish/spec.md)。
+对照的规范：`DESIGN.md`（三问、色彩搭配、动效语法、顶部栏与事项线）、`docs/design/taste.md`、[事项线 spec](../work-line/spec.md)、`docs/design/archive/work-line-32/`（你 11-14 选定的方案 E 原型）、[craft-finish](../archive/craft-finish/spec.md)。
 
 ## 一、总的判断
 

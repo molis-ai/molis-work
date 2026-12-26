@@ -237,6 +237,8 @@ export interface GoalEventAgreementView {
   missing: GoalAgreementMissingPart[];
   updated_at: string | null;
   updated_by: string | null;
+  /** Whether the person set it themself; false where an AI did, on their approval or not, and before anyone changed it. */
+  updated_by_person: boolean;
 }
 
 /** What a result agreement can lack: its outcome, or at least one standing requirement. */

@@ -1692,6 +1692,7 @@
     "coding.turn.request-unavailable": "这轮没有可核对的任务原文，请重新输入。",
     "coding.turn.wait-ended": "等待结束，继续原任务",
     "coding.turn.goal-changed": "关联的目标改过了，这一轮按最新的内容做。",
+    "coding.turn.goal-passed-over": "关联的目标有改动，最后一次不是你改的：这一轮照原来的内容做，你下次说话时用最新的。",
     "coding.turn.answer-received": "已收到回答，继续原任务",
     "coding.plan.notes": "规划期间的补充",
     "coding.turn.continued": "从断点继续 · {line}",

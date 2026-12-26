@@ -1,19 +1,22 @@
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { canonicalJsonValue } from "@molis-ai/molis-work-plugin-sdk";
-import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { GOALS_ACTIONS, type GoalContextSnapshot, type GoalRequirementTerms } from "./goals-actions.js";
-import { acceptanceActions, type AcceptanceSubject } from "@molis-ai/molis-work-contracts/modules/acceptance";
+import { acceptanceActions, type AcceptanceSubject, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { codingArtifacts } from "./artifacts.js";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { planTextMaterial, type AgentTextMaterial, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { planTextMaterial, type AgentRunRef, type AgentTextMaterial, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /** Coding's immutable copy of the Goal facts used for a task, not a second Goal. */
 import { CODING_GOAL_CONTEXT_TYPE } from "./artifacts.js";
 import { codingData } from "./model-data.js";
 import { codingErrors, codingRefusalText } from "./words.js";
 import { codingActionControl, type CodingBeforeWrite } from "./route-entry.js";
+import type { CodingActivation } from "./route-activation.js";
+import type { CodingRound } from "./rounds.js";
+import { codingRoundMaterials } from "./contract.js";
 const PREFIX = "coding-goal-context:";
 /** The Goal's one name in the conversation: the newest reading holds in place of the one before. Which reading it was is its `source_version_uuid`. */
 const GOAL_MATERIAL = "coding-goal";
@@ -44,31 +47,36 @@ function material(snapshot: GoalContextSnapshot, reference?: ArtifactReference):
 export async function currentGoalDirectory(context: PluginStartContext, afterCursor: string | undefined, control?: Pick<ActionExecutionContext, "signal" | "beforeEffect" | "assert_authority_current">) {
   return context.services!.actions!.invoke(GOALS_ACTIONS.list, { limit: 100, ...(afterCursor ? { after_cursor: afterCursor } : {}) }, control);
 }
-export async function readCurrentGoalSnapshot(context: PluginStartContext, goalId: string, control?: Pick<ActionExecutionContext, "signal" | "beforeEffect" | "assert_authority_current">) {
+export const readCurrentGoalSnapshot = async (...asked: Parameters<typeof readGoalNow>): Promise<GoalContextSnapshot> => (await readGoalNow(...asked)).snapshot;
+/** The Goal as it is now, and whether the last change of what it asks was the person's own: of its outcome, its requirements or the decisions in force, which are always theirs. */
+async function readGoalNow(context: PluginStartContext, goalId: string, control?: Pick<ActionExecutionContext, "signal" | "beforeEffect" | "assert_authority_current">) {
   const actions = context.services!.actions!;
   const { goal } = await actions.invoke(GOALS_ACTIONS.contract, { goal_id: goalId }, control);
   if (!goal || goal.trashed_at || goal.archived_at) throw codingErrors.invalid("Goal is unavailable in this project", { key: "coding.server.goal-unavailable" });
   const { observed_event_cursor: _cursor, ...state } = await actions.invoke(GOALS_ACTIONS.state, { goal_id: goalId }, control);
-  const snapshot: GoalContextSnapshot = { goal, state, requirements: await goalRequirements(actions, state.acceptance_subject, goalId, control) };
+  const { requirements, asked } = await goalRequirements(actions, state.acceptance_subject, goalId, control), snapshot: GoalContextSnapshot = { goal, state, requirements };
   if (snapshot.goal.project_id !== context.project_id || snapshot.goal.goal_id !== goalId
     || snapshot.state.goal_id !== goalId || snapshot.state.project_id !== context.project_id) throw codingErrors.invalid("Goal context belongs to another project or goal", { key: "common.error.invalid" });
   if (snapshot.goal.trashed_at || snapshot.goal.archived_at) throw codingErrors.invalid("Goal is archived or deleted", { key: "coding.server.goal-archived-deleted" });
-  return snapshot;
+  const { updated_at, updated_by_person } = state.agreement;
+  const changes = [...(updated_at ? [{ at: updated_at, by_person: updated_by_person }] : []), ...(asked ? [asked] : []), ...(state.current_decisions ?? []).map(({ recorded_at }) => ({ at: recorded_at, by_person: true }))];
+  const last = changes.reduce((latest, { at }) => at > latest ? at : latest, "");
+  return { snapshot, by_person: changes.length > 0 && changes.every(({ at, by_person }) => by_person || at !== last) };
 }
 /**
  * What the Goal's requirements say, from the platform's requirement list for the subject Goals' state names (contract-design §10.3).
  * The subject must be this very Goal; whether a requirement is met changes as work goes on and is not part of the pinned facts.
  */
 async function goalRequirements(actions: NonNullable<PluginStartContext["services"]>["actions"] & object, subject: unknown, goalId: string,
-  control?: Pick<ActionExecutionContext, "signal" | "beforeEffect" | "assert_authority_current">): Promise<GoalRequirementTerms[]> {
+  control?: Pick<ActionExecutionContext, "signal" | "beforeEffect" | "assert_authority_current">): Promise<{ requirements: GoalRequirementTerms[]; asked: AcceptanceView["asked"] }> {
   const named = subject as AcceptanceSubject | undefined;
   if (!named?.provider_id || named.subject?.kind !== "goal" || named.subject.id !== goalId) throw codingErrors.invalid("Goal requirements have a mismatched source", { key: "common.error.invalid" });
   const view = (await actions.invoke(acceptanceActions.read, { subjects: [named] }, control)).views[0];
-  return (view?.requirements ?? []).map(({ id, version, statement, expected, requires_person }) => ({ id, version, statement, expected, requires_person }));
+  return { requirements: (view?.requirements ?? []).map(({ id, version, statement, expected, requires_person }) => ({ id, version, statement, expected, requires_person })), asked: view?.asked ?? null };
 }
 export async function currentGoalContext(context: PluginStartContext, goalId: string, control?: Pick<ActionExecutionContext, "signal" | "beforeEffect" | "assert_authority_current">) {
-  const snapshot = await readCurrentGoalSnapshot(context, goalId, control);
-  return { snapshot, digest: goalContextDigest(snapshot), material: material(snapshot) };
+  const { snapshot, by_person } = await readGoalNow(context, goalId, control);
+  return { snapshot, by_person, digest: goalContextDigest(snapshot), material: material(snapshot) };
 }
 export function savedGoalContext(context: PluginStartContext, sessionId: string) {
   const value = context.services!.storage!.get(`goal-context:${sessionId}`);
@@ -90,11 +98,11 @@ function readGoalContext(context: PluginStartContext, reference: ArtifactReferen
   return { ...value, digest: goalContextDigest(value.snapshot), material: material(value.snapshot, reference) };
 }
 /** Keeps the Goal as it was read. `link` makes it the one the conversation goes by. */
-export function keepGoalContext(context: PluginStartContext, sessionId: string, { snapshot, material }: Awaited<ReturnType<typeof currentGoalContext>>) {
+export function keepGoalContext(context: PluginStartContext, sessionId: string, snapshot: GoalContextSnapshot, as?: string) {
   const items = context.services!.processItems!, line = lineOf(snapshot);
-  const { version_uuid } = items.head(line) ?? items.record({ artifact_id: line, version: 1, artifact_type_id: CODING_GOAL_CONTEXT_TYPE, schema_version: 1,
+  const { version_uuid } = items.head(line) ?? items.record({ artifact_id: line, version: 1, ...(as ? { version_uuid: as } : {}), artifact_type_id: CODING_GOAL_CONTEXT_TYPE, schema_version: 1,
     content: { kind: "inline", payload: JSON.parse(JSON.stringify(snapshot)) },
-    metadata: { title: material.title, goal_id: snapshot.goal.goal_id } }).artifact;
+    metadata: { title: snapshot.goal.title, goal_id: snapshot.goal.goal_id } }).artifact;
   return { ...readGoalContext(context, { version_uuid }), link: () => { context.services!.storage!.set(`goal-context:${sessionId}`, JSON.stringify({ version_uuid })); } };
 }
 /**
@@ -108,7 +116,42 @@ export async function resolveGoalContext(context: PluginStartContext, sessionId:
   if (!saved || saved.snapshot.goal.goal_id !== goalId) throw codingErrors.invalid("Linked goal has no fixed version", { key: "coding.server.goal-not-fixed" });
   const current = await currentGoalContext(context, goalId, codingActionControl(beforeWrite));
   await beforeWrite(); beforeWrite.assert_current();
-  return { ...keepGoalContext(context, sessionId, current), changed: current.digest !== saved.digest };
+  return { ...keepGoalContext(context, sessionId, current.snapshot), changed: current.digest !== saved.digest };
+}
+const roundKey = ({ session_id, run_id }: AgentRunRef) => `${session_id}:${run_id}`;
+/** What rounds the platform started were given of their Goals, until Coding has taken them in: the call that gives it only reads. */
+export const goalsGiven = () => ({ /** By the version each will be kept as. */ renewed: new Map<string, GoalContextSnapshot>(), /** The rounds gone on from while a change was left out. */ passedOver: new Set<string>() });
+/**
+ * A conversation that goes on by itself goes by the Goal as the person last left it (decided 2026-12-26). Kept as
+ * the round is taken in (`goalTakenIn`), so its report can cite it. Where somebody else changed it last, the round goes by what the one that waited had, and its record says so.
+ */
+export const codingRoundGoal = ({ context, execution, projectId, goals }: CodingActivation): ActionHandlerBinding => bindActionHandler(codingRoundMaterials, async ({ session, goes_on }, call) => {
+  const version_uuid = goes_on?.held.find(({ id }) => id === GOAL_MATERIAL)?.version_uuid;
+  if (!version_uuid || !execution.sessions.byRuntimeSession(projectId, session.session_id) || goes_on!.from.session_id !== session.session_id) return { materials: [] };
+  const renewed = goals.renewed.get(version_uuid), had = renewed ? { snapshot: renewed, digest: goalContextDigest(renewed) } : readGoalContext(context, { version_uuid }), now = await currentGoalContext(context, had.snapshot.goal.goal_id, call);
+  if (now.digest === had.digest) return { materials: [] };
+  if (!now.by_person) { goals.passedOver.add(roundKey(goes_on!.from)); return { materials: [] }; }
+  const { material: { title, text, material_notice_offsets, quotes } } = now, as = context.services!.processItems!.head(lineOf(now.snapshot))?.version_uuid ?? randomUUID();
+  goals.renewed.set(as, now.snapshot);
+  return { materials: [{ id: GOAL_MATERIAL, title, text, ...(material_notice_offsets ? { material_notice_offsets } : {}), ...(quotes ? { quotes } : {}), renews: { version_uuid: as } }] };
+});
+/**
+ * What the record of a round the platform started says of the Goal: that it had changed, and then the conversation goes by it from here on as after
+ * any round, or that a change was left out. The version it goes by is kept here. A Goal read before the one the conversation goes by now, or
+ * another one, links nothing; one the app closed on before it was kept is only gone from the record, as `runGoalContext` says of it.
+ */
+export function goalTakenIn({ context, goals }: CodingActivation, sessionId: string, { frozen: { text_materials, continued_from } }: AgentRunView): Pick<CodingRound, "goal_changed" | "goal_passed_over"> {
+  const version_uuid = text_materials.find(item => item.material_id === GOAL_MATERIAL)?.source_version_uuid, storage = context.services!.storage!;
+  if (!version_uuid) return {};
+  if (continued_from && goals.passedOver.delete(roundKey(continued_from))) return { goal_passed_over: true };
+  const renewed = goals.renewed.get(version_uuid), saved = savedGoalContext(context, sessionId);
+  if (renewed) keepGoalContext(context, sessionId, renewed, version_uuid);
+  if (!context.services!.processItems!.readOwn({ version_uuid })) return {};
+  goals.renewed.delete(version_uuid);
+  const taken = readGoalContext(context, { version_uuid });
+  if (!saved || saved.snapshot.goal.goal_id !== taken.snapshot.goal.goal_id || saved.digest === taken.digest || saved.snapshot.state.goal_event_cursor > taken.snapshot.state.goal_event_cursor) return {};
+  storage.set(`goal-context:${sessionId}`, JSON.stringify({ version_uuid }));
+  return { goal_changed: true };
 }
 /** Reads only this Run's frozen source, never the session's later association. */
 export function runGoalContext(context: PluginStartContext, run: AgentRunView) {

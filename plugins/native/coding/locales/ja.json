@@ -1777,6 +1777,7 @@
     "coding.turn.request-unavailable": "このターンの依頼の原文を確認できません。もう一度入力してください。",
     "coding.turn.wait-ended": "待機が終了したため、元のタスクを再開します。",
     "coding.turn.goal-changed": "関連付けたゴールが変更されていました。このターンは最新の内容に沿って進めます。",
+    "coding.turn.goal-passed-over": "関連付けたゴールを最後に変更したのはあなたではないため、このターンは以前の内容に沿って進めます。次のメッセージからは最新の内容を使います。",
     "coding.turn.answer-received": "回答を受け取ったため、元のタスクを再開します。",
     "coding.plan.notes": "計画中の補足",
     "coding.turn.continued": "途中から続行 · {line}",

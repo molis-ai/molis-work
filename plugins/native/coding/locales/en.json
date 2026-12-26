@@ -1854,6 +1854,7 @@
     "coding.turn.request-unavailable": "The original task for this turn could not be verified. Enter it again.",
     "coding.turn.wait-ended": "Wait ended. Resuming the task.",
     "coding.turn.goal-changed": "The linked Goal had changed. This turn follows its latest content.",
+    "coding.turn.goal-passed-over": "The linked Goal was last changed by someone other than you. This turn follows what it said before; your next message uses the latest.",
     "coding.turn.answer-received": "Answer received. Resuming the task.",
     "coding.plan.notes": "Notes added during planning",
     "coding.turn.continued": "Continued from where it stopped · {line}",

@@ -97,6 +97,8 @@ export interface ArtifactLineReference { artifact_id: string; version: number }
 export interface PluginProcessItemInput {
   artifact_id: string;
   version: number;
+  /** The UUID the plugin already named this version by, where it was named before it could be kept. Left out, it is worked out from the line, the number and the content. */
+  version_uuid?: string;
   artifact_type_id: string;
   schema_version: number;
   content: ArtifactContentInput;

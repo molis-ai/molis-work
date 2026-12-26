@@ -1,6 +1,6 @@
 {
-  "revision": "c1e1a0c27f816e7e1ebfb1fe06a81a73f06f4a7d",
-  "generatedAt": "2026-12-26T21:53:52Z",
+  "revision": "fc6e8204ef451c40abda670132e803fbd3903374",
+  "generatedAt": "2026-12-26T22:08:07Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -8957,7 +8957,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/c1e1a0c27f816e7e1ebfb1fe06a81a73f06f4a7d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/fc6e8204ef451c40abda670132e803fbd3903374/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10117,10 +10117,6 @@
     {
       "number": 4133,
       "title": "12-24 全仓审查 3/4：本人在 Git 页点的暂存、提交到本机直接做，能撤回"
-    },
-    {
-      "number": 4134,
-      "title": "12-24 全仓审查整改：Coding 说一句就改，讨论只在右边，设置 11 行，「自动」一页，Git 点了就做"
     },
     {
       "number": 4135,

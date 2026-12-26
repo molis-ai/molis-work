@@ -69,7 +69,7 @@ test("121-2 (the parts): what the circle opens is one flat list, a row each with
     assert.match(bare(stack), locale === "zh" ? /已同意/u : /Agreed/u);
     // …and the objects that want a look (the bell's objects, user 2026-11-17 第 19 条) are one row that lists them.
     assert.match(stack, /data-work-stack-look aria-haspopup="true"/u);
-    assert.match(bare(stack), locale === "zh" ? /有 3 样东西要你看/u : /3 things for you to look at/u);
+    assert.match(bare(stack), locale === "zh" ? /有 3 项待查看/u : /3 items to review/u);
   }
 });
 
@@ -147,7 +147,7 @@ test("WLN-06: a task that waits on the person is the platform's own row in the c
     assert.match(open, new RegExp(`<button[^>]*data-waiting-go="t-quote"[^>]*>[\\s\\S]*?${locale === "zh" ? "去处理" : "Handle"}`, "u"), "the one button says 「去处理」");
     assert.doesNotMatch(open, /去定|>Decide</u);
     assert.doesNotMatch(settled, /<button/u, "a folded row offers nothing to press");
-    assert.match(settled, locale === "zh" ? /不再等你了/u : /no longer needs you/u, "and says so in words");
+    assert.match(settled, locale === "zh" ? /已无需你处理/u : /no longer needs your input/u, "and says so in words");
   }
 });
 

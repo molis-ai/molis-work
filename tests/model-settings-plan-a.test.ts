@@ -61,7 +61,7 @@ test("ASC-60 a draft asks for one key and says where to get it; what its templat
   assert.match(filled, /data-connection-progress data-state="running"/, "the first key shows its steps");
   assert.match(filled, /第 1 步，共 3 步：填密钥/);
   assert.match(filled, /data-model-save=""[^>]*>[\s\S]*?保存[\s\S]*?mw-btn__key/, "one primary direct-save action with its key");
-  assert.match(filled, /data-model-save-check=""[^>]*>[\s\S]*?保存并检查/, "explicit secondary check-and-save button remains offered");
+  assert.match(filled, /data-model-save-check=""[^>]*>[\s\S]*?检查并保存/, "explicit secondary check-and-save button remains offered");
 
   const compatible = draft("beta");
   assert.match(before(compatible), /data-model-base-url/, "a template that cannot know the address asks for it on the default path");
@@ -196,7 +196,7 @@ test("D-16 model settings: direct save, explicit save and check, one-step remove
   }));
   assert.doesNotMatch(modelHtml, /data-model-delete-confirm|data-model-save-only/, "no 2-step provider remove dialog or legacy save-only button");
   assert.match(modelHtml, /data-model-save=""[^>]*>[\s\S]*?保存/);
-  assert.match(modelHtml, /data-model-save-check=""[^>]*>[\s\S]*?保存并检查/);
+  assert.match(modelHtml, /data-model-save-check=""[^>]*>[\s\S]*?检查并保存/);
   const modelScript = settingsClientAsset("/assets/molis-work-settings-models.js");
   assert.ok(modelScript);
   assert.match(modelScript, /data-model-save-check/);

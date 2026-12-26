@@ -219,9 +219,9 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await evaluate("[...document.querySelectorAll('.mt-item')].find(one => one.textContent.includes('Book the dinner')).querySelector('.mt-item-name').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true }))");
     await has("Next", ["Book the dinner"]); await has("Waiting", ["Update the guide"]);
     // Back to a lightweight one: the to-do stays, in it.
-    await choose(`[data-mt-menu="${reminder.item_id}"]`, "Back to a light matter");
+    await choose(`[data-mt-menu="${reminder.item_id}"]`, "Make a standalone work item");
     await waitFor(`!!document.querySelector('[data-mt-item="${reminder.item_id}"]')`);
-    await choose(`[data-mt-menu="${reminder.item_id}"]`, "Show what is inside");
+    await choose(`[data-mt-menu="${reminder.item_id}"]`, "Show contents");
     await waitFor(`document.querySelector('[data-mt-item="${reminder.item_id}"] .mt-thing')?.textContent.includes('Finish the reminder')`);
     assert.equal((await web.post<{ mainline: { items: { item_id: string; source?: unknown }[] } }>(api("items/view"), {})).mainline.items.find(one => one.item_id === reminder.item_id)!.source, undefined);
     await shot("7-light");

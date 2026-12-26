@@ -372,7 +372,7 @@ test("BCS-01 BCS-02 BCS-03: ⌘K and 找 open the one search: projects first, th
   await press("k", 4); // ⌘K on a Mac keyboard (Meta)
   await waitFor(opened);
   assert.equal(await evaluate("document.querySelector('[data-chooser-search-error]').hidden"), true, "the retry clears the failure");
-  assert.equal(await evaluate("document.querySelector('[data-global-search-dialog]').getAttribute('aria-label')"), "搜索全部内容");
+  assert.equal(await evaluate("document.querySelector('[data-global-search-dialog]').getAttribute('aria-label')"), "搜索已打开的项目和个人内容");
   assert.deepEqual(await evaluate(hits), ["目录交互验证", "个人空间", "Coding 开发沙盒", LONG_NAME, "Footballnia"], "before anything is typed: the names, as the list has them");
   // BLIND-21: from the project list the person searches every open project and their own content, or their own content only.
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-global-search-scope-option]')].filter(option => !option.hidden).map(option => option.dataset.globalSearchScopeOption)"), ["everywhere", "personal"]);
@@ -603,7 +603,7 @@ test("what is attached stays with the space it was attached for, and the menu sa
   assert.deepEqual([await evaluate(shown), await evaluate("location.pathname")], [projectId, "/"]);
   await evaluate(`${input}.focus(); ${input}.value = '照这份排'; ${input}.dispatchEvent(new Event('input', { bubbles: true }))`);
   await click("[data-assistant-composer] [data-composer-receiver]");
-  await waitFor("document.querySelector('[data-assistant-send-to]:popover-open')?.textContent.includes('附件是给「目录交互验证」的，带着附件时不能换。')");
+  await waitFor("document.querySelector('[data-assistant-send-to]:popover-open')?.textContent.includes('附件已关联「目录交互验证」。要切换，请先移除附件。')");
   assert.equal(await evaluate("document.querySelectorAll('[data-assistant-send-to]:popover-open [data-space]').length"), 0);
 });
 

@@ -111,9 +111,9 @@ test("switching language lands on the address asked for, its query unchanged", a
 
 test("RAC-1317 market relationships format the actual plugin names", () => runWithLocale("en", () => {
   const words = [
-    ["workbench.plugin-workbench.removing-also-removes-list", "Removing also removes: Author’s plugin"],
+    ["workbench.plugin-workbench.removing-also-removes-list", "Also removes: Author’s plugin"],
     ["workbench.plugin-workbench.plugins-that-depend-not-added-list", "Plugins that depend on it are not added with it: Author’s plugin"],
-    ["workbench.immersive-shell.plugins-that-depend-not-added-list", "; plugins that depend on it are not added with it: Author’s plugin"],
+    ["workbench.immersive-shell.plugins-that-depend-not-added-list", ". These plugins depend on it but won’t be added: Author’s plugin"],
   ];
   for (const [key, expected] of words) assert.equal(t.text(key!, { list: "Author’s plugin" }), expected);
   assert.equal(t.text(SETTINGS), "Settings");

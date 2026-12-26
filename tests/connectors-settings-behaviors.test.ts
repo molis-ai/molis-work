@@ -200,7 +200,7 @@ test("Connectors settings cards distinguish account states and never echo the se
     [["gmail", "connection-line is-needed"], ["github", "connection-line"]]);
   assert.match(html, /<strong>GitHub<\/strong><span>octocat<\/span>/);
   assert.match(html, /<strong>Gmail<\/strong><span>me@example.com<\/span>/);
-  assert.match(html, /data-line-words>授权过期，用到它的地方停着；重新登录后接着跑/);
+  assert.match(html, /data-line-words>需重新验证连接，相关功能已暂停，设置仍保留/);
   assert.match(html, /<dialog class="mw-dialog connection-detail"[^>]*data-connector-item="github"/);
   assert.match(html, /<section class="connection-flow" data-connector-item="wechat" hidden>/);
   assert.match(html, /data-fulfillment="live"/);

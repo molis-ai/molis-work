@@ -53,9 +53,9 @@ test("a reminder that fell due in a partition is told once, where to open it; on
     const saved = toldNow(store.notices).find(n => n.open?.id === "poster");
     assert.ok(saved);
     assert.equal(saved.open?.title, "🌃 海报");
-    assert.match(noticeText(saved, "zh"), late ? /🌃 海报\n中断了，原定/u : /🌃 海报\n.*中断了/u);
-    assert.match(noticeText(saved, "en"), late ? /🌃 海报\nInterrupted\. It was due/u : /🌃 海报\nInterrupted at/u);
-    assert.match(noticeText(saved, "ja"), late ? /🌃 海报\n中断しました（予定/u : /🌃 海报\n.*に中断しました/u);
+    assert.match(noticeText(saved, "zh"), late ? /🌃 海报\n中断了，原定/u : /🌃 海报\n原定 .* 的提醒中断了/u);
+    assert.match(noticeText(saved, "en"), late ? /🌃 海报\nInterrupted\. It was due/u : /🌃 海报\nReminder interrupted \(due at .*\)/u);
+    assert.match(noticeText(saved, "ja"), late ? /🌃 海报\n中断しました（予定/u : /🌃 海报\n.* に予定していたリマインダーが中断されました/u);
     assert.equal(store.notices.settle({ notice_id: saved.notification_id }, "seen"), 1);
   }
 });

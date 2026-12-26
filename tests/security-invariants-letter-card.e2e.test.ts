@@ -65,7 +65,7 @@ test("S-plugin-letter-card a page that keeps changing the letter gets no press, 
     assert.ok(Math.abs(late) < 20, `the press landed on Send, made when it says: ${late} ms off`);
   };
   await press(() => assert.equal(sent.length, 0), justAfter);
-  assert.equal(await note(), "信刚刚变过，再看一眼再点。");
+  assert.equal(await note(), "邮件内容刚有变动，请核对后再发送。");
   assert.equal(sent.length, 0);
   await browser.waitFor(`document.querySelector('${CARD} [data-letter="text"]').value === ${JSON.stringify(await page.evaluate<string>("(clearInterval(changing), version)"))}`);
   // The page changes it once more, and the shell gets to a press made then only when the words have long stood still.
@@ -75,12 +75,12 @@ test("S-plugin-letter-card a page that keeps changing the letter gets no press, 
     await browser.waitFor(`window.changedAt && performance.timeOrigin + performance.now() > changedAt + ${STEADY_MS + 200}`);
   };
   await press(undefined, async () => { await changed(); await justAfter(); });
-  assert.equal(await note(), "信刚刚变过，再看一眼再点。", "made just after the change");
+  assert.equal(await note(), "邮件内容刚有变动，请核对后再发送。", "made just after the change");
   assert.equal(sent.length, 0);
   // Pressed on the words before that, and held until the new ones have long been there.
   await browser.evaluate(`void (document.querySelector('${CARD} [data-letter-note]').textContent = "")`);
   await press(undefined, async () => { await mouse("mousePressed"); await changed(); await mouse("mouseReleased"); });
-  assert.equal(await note(), "信刚刚变过，再看一眼再点。", "made before the change");
+  assert.equal(await note(), "邮件内容刚有变动，请核对后再发送。", "made before the change");
   assert.equal(sent.length, 0);
   await browser.evaluate(`(() => { const to = document.querySelector('${CARD} [data-letter="to"]'); to.value = "a@b.example, c@d.example"; to.dispatchEvent(new Event("input", { bubbles: true })); })()`);
   await steady();
@@ -199,7 +199,7 @@ test("S-plugin-letter-card slow mailbox read, undrawn update frame, and untruste
   const mutatedAt = await browser.evaluate<number>("performance.timeOrigin + performance.now()");
   await mouse("mousePressed", mutatedAt + STEADY_MS + 200);
   await mouse("mouseReleased", mutatedAt + STEADY_MS + 200);
-  assert.equal(await note(), "信刚刚变过，再看一眼再点。", "press refused while updated text has not painted");
+  assert.equal(await note(), "邮件内容刚有变动，请核对后再发送。", "press refused while updated text has not painted");
   assert.equal(sent.length, 0);
 
   await browser.evaluate(`document.querySelector('${CARD} [data-letter-note]').textContent = ""`);
@@ -213,7 +213,7 @@ test("S-plugin-letter-card slow mailbox read, undrawn update frame, and untruste
   })()`);
   await mouse("mousePressed", mutatedAt + STEADY_MS + 100);
   await mouse("mouseReleased", mutatedAt + STEADY_MS + 100);
-  assert.equal(await note(), "信刚刚变过，再看一眼再点。", "steady window starts from the painted frame, not the earlier mutation");
+  assert.equal(await note(), "邮件内容刚有变动，请核对后再发送。", "steady window starts from the painted frame, not the earlier mutation");
   assert.equal(sent.length, 0);
 
   // Untrusted pointerdown cannot overwrite pressedAt after a real press began before a letter-update.
@@ -226,6 +226,6 @@ test("S-plugin-letter-card slow mailbox read, undrawn update frame, and untruste
   await browser.waitFor(`performance.timeOrigin + performance.now() > ${updatedAt + STEADY_MS + 150}`, 10_000);
   await browser.evaluate(`document.querySelector('${SEND}').dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))`);
   await mouse("mouseReleased");
-  assert.equal(await note(), "信刚刚变过，再看一眼再点。", "untrusted pointerdown cannot forge pressedAt");
+  assert.equal(await note(), "邮件内容刚有变动，请核对后再发送。", "untrusted pointerdown cannot forge pressedAt");
   assert.equal(sent.length, 0);
 });

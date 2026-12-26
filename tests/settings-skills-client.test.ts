@@ -306,18 +306,18 @@ test("BL-skill-import-followups ① re-import dynamically updates the will-be-re
   assert.equal(ui.removedBox().hidden, false);
   assert.deepEqual(ui.removedIds(), ["broken", "legacy"]);
   assert.deepEqual(ui.removedNames(), ["Broken Skill", "Legacy Skill"]);
-  assert.match(ui.removedBox().allText(), /2 installed skills will be removed on confirm/);
+  assert.match(ui.removedBox().allText(), /Confirming will remove 2 installed skills/);
 
   // Unchecking `notes` IMMEDIATELY adds `notes` to the removal list before confirm is clicked.
   await ui.checkboxOf("notes").toggle(false);
   assert.equal(ui.removedBox().hidden, false);
   assert.deepEqual(ui.removedIds(), ["notes", "broken", "legacy"]);
-  assert.match(ui.removedBox().allText(), /3 installed skills will be removed on confirm/);
+  assert.match(ui.removedBox().allText(), /Confirming will remove 3 installed skills/);
 
   // Re-checking `notes` IMMEDIATELY removes it from the removal list.
   await ui.checkboxOf("notes").toggle(true);
   assert.deepEqual(ui.removedIds(), ["broken", "legacy"]);
-  assert.match(ui.removedBox().allText(), /2 installed skills will be removed on confirm/);
+  assert.match(ui.removedBox().allText(), /Confirming will remove 2 installed skills/);
 
   // Unchecking `fresh` (a `new` candidate) does NOT add it to the removal list.
   await ui.checkboxOf("fresh").toggle(false);

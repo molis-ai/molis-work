@@ -87,7 +87,7 @@ test("words dragged out of a page in the side panel go where they are let go, an
   await waitFor(`document.querySelector('${owner}').contentDocument.querySelector('.mw-ctx:not([hidden]) button[data-key]')`);
   await evaluate(`(() => { const owner = document.querySelector('${owner}'); owner.focus(); owner.contentDocument.querySelector('.mw-ctx:not([hidden]) button[data-key]').focus(); })()`);
   await b.command("Input.dispatchKeyEvent", { type: "keyDown", key: "m", code: "KeyM", windowsVirtualKeyCode: 77 }, b.sessionId);
-  await waitFor("[...document.querySelectorAll('.mw-carry-ways [role=menuitem]')].some(item => item.textContent === '说给助理')");
+  await waitFor("[...document.querySelectorAll('.mw-carry-ways [role=menuitem]')].some(item => item.textContent === '放入助理输入框')");
   await evaluate("document.querySelector('.mw-carry-ways').hidePopover()");
   await side.evaluate("getSelection().removeAllRanges()");
 
@@ -118,7 +118,7 @@ test("a whole document goes into a work item and out again, and the Shelf says i
   await mouse("mousePressed", from.x, from.y);
   await carry(from, box);
   const refusing = await place("shelf");
-  assert.deepEqual(await evaluate(cells), ["说给助理", "Shelf 只收文字", "放进事项"]);
+  assert.deepEqual(await evaluate(cells), ["放入助理输入框", "Shelf 只收文字", "放进事项"]);
   await carry(box, refusing);
   await waitFor("document.querySelector('.mw-carry[data-refused]')?.textContent.includes('只收文字')");
   const to = await place("work-item");
@@ -214,7 +214,7 @@ test("a card in a plugin's page is the object it lists", { timeout: 180_000 }, a
   await mouse("mousePressed", from.x, from.y);
   await carry(from, box);
   await b.chip("入场指引");
-  await b.chip("放给助理，先不发出");
+  await b.chip("放入「助理」的输入框，先不发送");
   await mouse("mouseReleased", box.x, box.y);
   await waitFor(`${taken} === 1 && ${clean}`);
   assert.equal(await list.evaluate(`Boolean(${row}?.getClientRects().length)`), true, "letting go is not a press on the card");
@@ -378,7 +378,7 @@ test("files from another app go where the bar says, each for itself, and a page 
   await drag("dragCancel", [zip], gap);
   await waitFor("!document.querySelector('.mw-carry-row')");
 
-  await letGo([route], "说给助理");
+  await letGo([route], "放入助理输入框");
   await waitFor("document.querySelector('[data-assistant-composer]').innerText.includes('路线.md')");
 
   // Let go on the document, which has no use for it: the same places as a list, and the page keeps its words.

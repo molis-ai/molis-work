@@ -77,8 +77,8 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
   await waitFor("!document.querySelector('[data-model-limited]').hidden", 30_000);
   const limited = await evaluate<{ title: string; body: string; step: string }>(`({ title: document.querySelector('[data-model-limited] strong').textContent,
     body: document.querySelector('[data-model-limited] p').textContent, step: document.querySelector('[data-connection-progress]').dataset.state })`);
-  assert.match(limited.title, /请求太多或额度用完/);
-  assert.match(limited.body, /服务那边的原因[\s\S]*约 1 分钟后（[^）]+）自动再查一次/);
+  assert.match(limited.title, /请求过多或额度已用完/);
+  assert.match(limited.body, /服务暂时限流。保持此页面打开且不改配置，约 1 分钟后（[^）]+）会自动重查/);
   assert.equal(limited.step, "hold");
   assert.equal(/还没保存/.test(limited.body), false, "what was kept is said once, on the status line");
   assert.deepEqual(await providers(), []);
@@ -96,13 +96,13 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
   assert.equal(await evaluate("document.querySelector('[data-model-window]').checkVisibility()"), false);
   await setValue("[data-model-api-key]", good);
   await click("[data-model-save-check]");
-  await waitFor("/最大窗口要填 token 数/.test(document.querySelector('[data-model-status]').textContent)");
+  await waitFor("/上下文上限请填 token 数/.test(document.querySelector('[data-model-status]').textContent)");
   assert.equal(await evaluate("document.querySelector('[data-model-window]').checkVisibility()"), true, "validation opens the folded parameters");
   assert.equal(await evaluate(`document.activeElement === document.querySelector(${JSON.stringify(field("window"))})`), true);
   assert.deepEqual(await providers(), []);
   await setValue(field("window"), "256k"); await setValue(field("compact"), "96");
   await click("[data-model-save-check]");
-  await waitFor("/压缩率要填 1 到 95/.test(document.querySelector('[data-model-status]').textContent)");
+  await waitFor("/压缩阈值请填 1 到 95/.test(document.querySelector('[data-model-status]').textContent)");
   await setValue(field("compact"), "80");
 
   // The right key: saved after the check; the provider then reads as its four rows, checked just now.
@@ -163,7 +163,7 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
   await shot("5-advanced-open-1440-light-zh");
   assert.match(await evaluate<string>("document.querySelector('.model-diagnostics').textContent"), /connected/, "the raw check is in 高级");
 
-  // Replacing the saved key with a wrong one: said under the new key, the key in use keeps working, nothing changes.
+  // Replacing the saved key with a wrong one: said under the new key, the previous key is unchanged.
   const saved = JSON.stringify(await providers());
   const said = () => evaluate<{ field: string; status: string; reach: string }>(`({ field: document.querySelector('[data-model-key-error]')?.textContent || '',
     status: document.querySelector('[data-model-status]').textContent, reach: document.querySelectorAll('.model-facts .mw-setting-row')[1].textContent })`);
@@ -174,9 +174,9 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
   await click("[data-model-save-check]");
   await waitFor("document.querySelector('[data-model-key-error]')", 20_000);
   const replacing = await said();
-  assert.match(replacing.field, /拒绝了新密钥。旧密钥照常在用/);
+  assert.match(replacing.field, /拒绝了新密钥。旧密钥未更改/);
   assert.equal(await evaluate("document.querySelector('[data-model-key-field]').contains(document.querySelector('[data-model-key-error]'))"), true, "said under the new key");
-  assert.match(replacing.status, /没有保存，原来的照常在用/);
+  assert.match(replacing.status, /未保存，原配置不变/);
   assert.match(replacing.reach, /连得上/, "the four rows still say the key in use is reachable");
   assert.equal(JSON.stringify(await providers()), saved, "nothing saved");
 
@@ -197,7 +197,7 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
   await waitFor("document.querySelector('[data-model-key-error]')", 20_000);
   const current = await said();
   assert.match(current.field, /拒绝了现在用的这把密钥/);
-  assert.equal(/旧密钥照常在用|原来的照常在用/.test(current.field + current.status), false, "no old key is said to keep working: it is the one refused");
+  assert.equal(/旧密钥照常在用|原来的照常在用|旧密钥未更改|原配置不变/.test(current.field + current.status), false, "no old key is said to keep working: it is the one refused");
   assert.equal(current.status.trim(), "没有保存。");
   assert.equal(JSON.stringify(await providers()), saved, "nothing saved");
   await shot("7-current-key-refused-1440-light-zh");

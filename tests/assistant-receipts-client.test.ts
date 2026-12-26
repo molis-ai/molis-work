@@ -58,7 +58,7 @@ test("RCPT-326: from a receipt, the Assistant takes a supplement back through th
   assert.equal(none, undefined, "a round the page cannot name gets no actions");
   assert.equal(await act!.withdraw("steer-1"), "");
   assert.equal(await act!.correct("steer-1", "只看失败路径", "k1"), "", "the receipt of the correction says the rest");
-  assert.equal(await act!.correct("steer-1", "只看失败路径", "k1"), "已保存，下一轮开始生效", "a correction to an ended round waits for the next");
+  assert.equal(await act!.correct("steer-1", "只看失败路径", "k1"), pageText("zh")("common.conversation.input.queued"), "a correction to an ended round waits for the next");
   let check: (() => Promise<string>) | undefined;
   await assert.rejects(act!.correct("steer-1", "只看失败路径", "lost"), (error: Error & { checkSend?: () => Promise<string> }) => {
     check = error.checkSend;

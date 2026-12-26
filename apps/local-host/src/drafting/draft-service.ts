@@ -11,7 +11,7 @@ import { cutCharacters, cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-un
 import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
 import { CONTEXTUAL_DRAFT } from "../agent-definitions/system-prompts.js";
-import { hostTextGeneration, type HostTextRequestOptions, hostTextOrigin, observeHostTextUsage } from "@molis-ai/molis-work-service-models";
+import { hostTextGeneration, type HostTextRequestOptions } from "@molis-ai/molis-work-service-models";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
 /**
@@ -444,7 +444,6 @@ export function draftPorts(home: string | undefined): DraftPorts {
   const generate = home ? hostTextGeneration({ homeDirectory: home }) : undefined;
   return { ...(generate ? { generate } : {}), instruction: (data, signal) => {
     if (!home) throw new Error("drafting with a model needs a Home");
-    const onReceipt = observeHostTextUsage(home, hostTextOrigin(), CONTEXTUAL_DRAFT.prompt_id);
-    return promptRequest(materialPrompt(home, CONTEXTUAL_DRAFT, data, CALLER), { signal, ...(onReceipt ? { onReceipt } : {}) });
+    return promptRequest(materialPrompt(home, CONTEXTUAL_DRAFT, data, CALLER), { signal });
   }, screen: screenModelMaterial, today: localDate };
 }

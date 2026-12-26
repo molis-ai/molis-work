@@ -6,4 +6,4 @@ export { ActionService } from "./action-service.js";
 export { SYSTEM_JUDGMENT_USE_REASON, type RegisteredJudgmentUses } from "./action-service-access.js";
 export { actionSchemaAccepts, assertActionInput, checkCatalogActionSchemas, compileActionSchema, freezeCatalogActions, precompileActionSchemas } from "./action-schema.js";
 export { attachNonBlockingCall, currentCallId, expectingRefusal, hasNonBlockingCall, markCallRecorded, newCallId, notifyCallEnded, onCallEnded, recordedCallId, refusalExpected, tryNonBlockingCall, withCallId, withCallIdSync, type NonBlockingCallOptions } from "./call-scope.js";
-export { bindCall, refuseCall, runningHandlerContext, type CallContext, type CallDescription, type CallObservation, type CallObserved, type CallOutcome, type CallReports, type CallSettled, type CallWords } from "./action-settlement.js";
+export { bindCall, refuseCall, runningHandlerContext, runningHandlerWork, type CallContext, type CallDescription, type CallObservation, type CallObserved, type CallOutcome, type CallReports, type CallSettled, type CallWords } from "./action-settlement.js";

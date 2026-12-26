@@ -11,13 +11,12 @@ import type { LocalPermissionService } from "@molis-ai/molis-work-service-permis
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import { homeAgentDefinitions } from "./agent-definitions/instructions.js";
 import { activeScopeSkillScenes, skillModel } from "./agent-definitions/skill-catalog-host.js";
-import { SKILL_DRAFT } from "./agent-definitions/system-prompts.js";
 import { holdAssetEditPermission, hostAssetEditPermission } from "./board-permission.js";
 import { bundledPackagesDirectory } from "./bundled-packages.js";
 import { capabilityOffered, homeInstallationDirectory, installedProjectPlugins } from "./effective-plugin-manifests.js";
 import { HomeConsentLedger } from "./home-plugin-store.js";
 import { homePermissionServiceNow } from "./home-side.js";
-import { type HostCompleteText, textModelAvailability, observeHostTextUsage } from "@molis-ai/molis-work-service-models";
+import { type HostCompleteText, textModelAvailability } from "@molis-ai/molis-work-service-models";
 import { hasPackage } from "./installed-release.js";
 import { homeIntegrationRegistry, integrationRegistryFor } from "./integration-registry.js";
 import { pluginKitHeaders, pluginsKitReport } from "./kit-actions.js";
@@ -114,7 +113,7 @@ export function skillAuthoringFor(home: string, source: ProjectPluginHost, insta
     cases: homeAgentDefinitions(home).skillCases,
     draft: async (intent, caller) => {
       const scenes = await activeScopeSkillScenes(source, caller.project_id, caller.locale);
-      return draftSkill(intent, model(), { signal: caller.signal, beforeDispatch: caller.beforeEffect, onReceipt: observeHostTextUsage(home, caller, SKILL_DRAFT.prompt_id) },
+      return draftSkill(intent, model(), { signal: caller.signal, beforeDispatch: caller.beforeEffect, origin: caller },
         appliesTo => skillAudienceActive(appliesTo, scenes));
     },
     draftAvailability: () => textModelAvailability(model),

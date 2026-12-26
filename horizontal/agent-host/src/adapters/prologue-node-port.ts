@@ -1,6 +1,6 @@
 import type { ChildPromptDispatch } from "../model-dispatch.js";
 import { childSetup } from "./prologue-round-children.js";
-import { type Runtime, type PriceEstimator, DEFAULT_CONTEXT_WINDOW_TOKENS, createRuntime, type ConditionCheckers, type ExactRef, type MemoryPolicyConfig, type ModelRequestObserved, type QueuedTask, type QueueWorkResult } from "@prologue/sdk";
+import { type Runtime, type PriceEstimator, DEFAULT_CONTEXT_WINDOW_TOKENS, createRuntime, type ConditionCheckers, type ExactRef, type MemoryPolicyConfig, type ModelAnswerReader, type ModelRequestObserved, type QueuedTask, type QueueWorkResult } from "@prologue/sdk";
 import type { PrologueApprovalBridge, PrologueCredentialBridge } from "./prologue-approvals.js";
 import type { createPrologueCheckpoints } from "./prologue-checkpoints.js";
 import { type PrologueEffects, assertJudgedRuntimeHost } from "./prologue-effects.js";
@@ -148,7 +148,7 @@ const CONTINUE_TOGETHER_MS = 1_500;
  */
 export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: Pick<PrologueEffects, "runtimeHost" | "storageGuard">, runScheduled: (task: QueuedTask, signal: AbortSignal) => Promise<void | QueueWorkResult>, surfaceHost: () => PrologueSurfaces | undefined, dispatchChecks: DispatchChecks, conditionCheckers: ConditionCheckers, memoryAccess: ReturnType<typeof createPrologueMemoryAuthority>, modelRequests: RoundState["modelRequests"], starts: ContinuationStarts,
   boardAccess: NonNullable<Parameters<typeof createRuntime>[0]["boardAccess"]>, sessionsReach: (from: ExactRef<"session">, to: ExactRef<"session">) => boolean,
-  checkGoal: ReturnType<typeof goalVerifier>) {
+  checkGoal: ReturnType<typeof goalVerifier>, modelAnswers: ModelAnswerReader) {
   assertJudgedRuntimeHost(effects?.runtimeHost);
   const budgets = options.budgets ?? DEFAULT_ASSISTANT_BUDGETS;
   return createRuntime({
@@ -156,6 +156,7 @@ export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: 
     // The SDK's own model retry policy, stated so single calls use it too (104-1): a passing failure is sent again a bounded number
     // of times before a call gives up or the person's backup takes over. Agent rounds already followed it.
     defaults: { retry: { maxAttempts: 3, baseDelayMs: 500, maxDelayMs: 20_000 } },
+    modelAnswers,
     host: effects.runtimeHost,
     storageGuard: effects.storageGuard,
     memoryAuthority: memoryAccess.authority,

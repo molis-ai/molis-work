@@ -14,7 +14,6 @@ import {
   sessionsErrors as errors,
   type ExternalSessionActivity,
   type ExternalSessionConnectionChoice,
-  type ExternalSessionControlAsk,
   type ExternalSessionControlFailure,
   type ExternalSessionEntry,
   type ExternalSessionHistoryInput,
@@ -183,12 +182,34 @@ export interface SessionPermissionsPort {
   onRevoked(listener: (event: PermissionRevokedEvent) => void): () => void;
 }
 
+/** A file as it is and as it would be; null where there is none. Only what the tool said of it: the parts it changes, or all of it. `before` left out: the tool did not say what is there now. */
+export interface SessionFileChange { readonly path: string; readonly before?: string | null; readonly after: string | null; /** Where the file goes with it. */ readonly moved_to?: string }
+/** What a tool asks before it goes on. Its words are the tool's, so untrusted; the answer holds for this one time. */
+export interface SessionAsk {
+  readonly ask_id: string;
+  /** The tool it wants to use, by the tool's own name. */
+  readonly tool: string;
+  readonly directory: string | null;
+  /** Why, as the tool says it. */
+  readonly reason?: string;
+  /** What else it was asked with, as it is. */
+  readonly rest?: string;
+  /** `everywhere`: each place in the file that reads like `before` is changed. `other`: all it was asked with, as it is. */
+  readonly wants: { readonly kind: "command"; readonly command: string } | { readonly kind: "files"; readonly changes: readonly SessionFileChange[]; readonly everywhere?: true } | { readonly kind: "other"; readonly detail: string };
+}
+
+/** Where what a tool asks waits for the person, with everything else that waits for them. */
+export interface SessionAsksPort {
+  /** Whether they let it, this once. `asked` hears that the question is there to be seen. It is over when `signal` ends: then nobody answered. It fails when the person could not be asked. */
+  put(input: { readonly ask: SessionAsk; readonly session: { readonly session_key: string; readonly entry_id: ExternalToolId; readonly directory_path: string | null; readonly title: string | null }; readonly space: string }, signal: AbortSignal, asked: () => void): Promise<boolean>;
+}
+
 /** What a run of a tool reports while it works (specs/sessions-rebuild/control-design.md). */
 export type SessionControlEvent =
   /** The tool took the message with this id: it is in, or on its way into, its own record. */
   | { kind: "delivered"; message_id: string }
   | { kind: "working"; tool: string | null }
-  | { kind: "asking"; ask: ExternalSessionControlAsk }
+  | { kind: "asking"; ask: SessionAsk }
   | { kind: "answered"; ask_id: string }
   /** The run is over and its process is gone. `away`: the tool itself refused a second writer. */
   | { kind: "ended"; outcome: "done" | "stopped" | "away" | ExternalSessionControlFailure };
@@ -196,7 +217,8 @@ export type SessionControlEvent =
 /** One run of a tool on one session: it ends by itself once everything sent to it is worked through. */
 export interface SessionControlRun {
   send(messageId: string, text: string): void;
-  answer(askId: string, allow: boolean): void;
+  /** `unasked`: a no because the person could not be asked, and the tool hears that rather than a refusal of theirs. */
+  answer(askId: string, answer: "allow" | "deny" | "unasked"): void;
   /** Asks the tool to stop the turn. The run then ends as `stopped`, with the commands the turn started gone too. */
   interrupt(): void;
   /** Ends the tool and everything it started, now. */
@@ -236,6 +258,7 @@ export interface SessionBoardPort {
 
 export interface SessionsPorts {
   control?: SessionControlPort;
+  asks?: SessionAsksPort;
   board?: SessionBoardPort;
   handoff?(): SessionHandoffPort;
   commands: {

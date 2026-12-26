@@ -1,3 +1,4 @@
+import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { installWorkLineLayout } from "../../browser/work-line-layout.js";
 import type { PageSample } from "../work-line-page.js";
 
@@ -78,7 +79,7 @@ function wireDecisions(board: HTMLElement): void {
       confirm(note);
     });
     field.addEventListener("keydown", key => {
-      if (key.isComposing) return;
+      if (composing(key)) return;
       if (key.key === "Escape") reset();
       if (key.key === "Enter" && !key.shiftKey) { key.preventDefault(); submit.click(); }
     });

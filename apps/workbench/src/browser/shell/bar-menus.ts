@@ -1,3 +1,4 @@
+import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { icon, renderMenuItem, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { UNAVAILABLE_STAGE } from "../../unavailable-plugin-stage.js";
 import type { ImmersiveHost, PluginPanelHost } from "./ports.js";
@@ -327,7 +328,7 @@ export const mountPluginPanel = (menus: BarMenus, host: PluginPanelHost) => {
   );
   find.addEventListener("input", filter);
   panel.addEventListener("keydown", (event) => {
-    if (event.isComposing) return;
+    if (composing(event)) return;
     if (event.key === "Escape" && asking) {
       event.preventDefault();
       stopAsking();

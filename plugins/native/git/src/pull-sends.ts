@@ -71,7 +71,7 @@ const settling = (row: Row): boolean => Date.now() - Date.parse(row.lost_at ?? r
 /** The refusals in which GitHub, or the platform before it, says for sure that nothing happened. */
 const surelyNotSent = (error: unknown): boolean => {
   const { code, recovery } = error as { code?: unknown; recovery?: unknown };
-  return typeof code === "string" && /^(?:service|actions)\./u.test(code) && !["actions.outcome_unknown", "actions.cancelled", "actions.timeout", "actions.execution_failed"].includes(code) && recovery !== "check_result";
+  return typeof code === "string" && /^(?:service|actions)\./u.test(code) && !["actions.cancelled", "actions.execution_failed"].includes(code) && recovery !== "check_result";
 };
 const PROBLEMS: Readonly<Record<string, NonNullable<PullSend["problem"]>>> = { "service.invalid": "refused", "service.not_found": "refused", "service.forbidden": "signed-out", "service.reauth_required": "signed-out", "service.scope_required": "signed-out", "service.account_unavailable": "signed-out", "service.rate_limited": "busy" };
 const problemOf = (error: unknown) => PROBLEMS[String((error as { code?: unknown }).code)] ?? "not-sent";

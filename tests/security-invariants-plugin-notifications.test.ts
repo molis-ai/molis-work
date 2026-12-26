@@ -7,11 +7,12 @@ import test, { type TestContext } from "node:test";
 import { createHostPermissions, createPluginPlatform, DEMO_PROJECT_ID, hostEnabledPlugins, LocalProjectDatabase, partitionPluginScope, runningPartitionPlatformServices, seedDemoBoard, servicePermission } from "@molis-ai/molis-work-app-local-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
+import { PersonNotices, withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { tellReminder } from "../apps/local-host/dist/notifications/reminders.js";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { partitionDatabasePath } from "@molis-ai/molis-work-module-projects";
-import { ensureStorageSpace, openSqliteConnection } from "@molis-ai/molis-work-storage";
+import { NOTIFICATION_HOME_TABLES } from "@molis-ai/molis-work-service-notifications";
+import { ensureStorageSpace, openHomeBlockDatabase, openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import type { PluginDefinition, PluginHostServices } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ActionCallContext, ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -90,7 +91,7 @@ function fixture(t: TestContext, projectId = DEMO_PROJECT_ID, options: { readonl
   const told = () => withPersonNotices(directory, false, ({ all }) => all.current()) ?? [];
   const remind = (plugin_id: string, id: string) => withPersonNotices(directory, true, notices => tellReminder(notices, { partition_id: projectId, plugin_id, install_id: plugin_id, entry_key: id, due_at: "2026-12-24T09:00:00.000Z",
     late: false, source: "plugin", title: "周报", open: { surface: plugin_id, id } }));
-  return { start, turnOff, told, remind };
+  return { home: directory, start, turnOff, told, remind };
 }
 
 test("SLIM-20-L1o the person's words are kept whole; who says it, where and at which level is the platform's word", async t => {
@@ -98,7 +99,7 @@ test("SLIM-20-L1o the person's words are kept whole; who says it, where and at w
   const input = { channel_id: KIND, key: "k".repeat(301), title: "t".repeat(1001), body: "字".repeat(100_001), open: { surface: sender.id, id: "result-1", title: "名".repeat(1001) } };
   await sender.invoke(async () => {
     const outcomes: string[] = [];
-    for (const forged of [{}, { level: "strong", waits: true, owner_id: "system.platform", partition_id: "elsewhere", install_id: "another" }]) outcomes.push((await sender.notifications!.send({ ...input, ...forged })).outcome);
+    for (const forged of [{}, { level: "strong", owner_id: "system.platform", partition_id: "elsewhere", install_id: "another" }]) outcomes.push((await sender.notifications!.send({ ...input, ...forged })).outcome);
     assert.deepEqual(outcomes, ["new", "same"]);
   });
   const [row, ...more] = f.told();
@@ -124,6 +125,23 @@ test("SYS-15-N1: a notification follows its committed business record, once for 
   await assert.rejects(a.invoke(async () => { await a.notifications!.settle({ id: "42", key_prefix: "" }); }), { code: "actions.input_invalid" });
   await a.invoke(async () => { await a.notifications!.settle({ id: "42" }); });
   assert.deepEqual(f.told().map(row => row.owner_id), [b.id], "another plugin's about an object of the same id stands");
+});
+
+test("what a plugin says waits for the person counts until the plugin takes it down, seen or not and however long; news does not", async t => {
+  const f = fixture(t), a = await f.start("notifier"), open = { surface: a.id, id: "42", title: "周报" }, asks = { ...notice, key: "asks", open, waits: true as const };
+  const seen = (now?: () => Date) => { const db = openHomeBlockDatabase(f.home, NOTIFICATION_HOME_TABLES); try { return new PersonNotices(db, now).all.current().map(({ key, state, waits }) => [key, state, waits]); } finally { db.close(); } };
+  await a.invoke(async () => {
+    for (const wrong of [{ waits: false }, { waits: "yes" }, { open: undefined }]) await assert.rejects(a.notifications!.send({ ...asks, ...wrong } as never), { code: "actions.input_invalid" }, JSON.stringify(wrong));
+    for (const one of [asks, { ...notice, key: "news", open }]) await a.notifications!.send(one);
+  });
+  for (const { notification_id } of f.told()) withPersonNotices(f.home, false, notices => notices.settle({ notice_id: notification_id }, "seen"));
+  assert.deepEqual(seen(), [["own:asks", "seen", true]]);
+  assert.deepEqual(seen(() => new Date(Date.now() + 30 * 86_400_000)), [["own:asks", "seen", true]]);
+  // The person has done it; should it wait for them once more under the same key, it is said again.
+  await a.invoke(async () => { await a.notifications!.settle({ id: "42" }); });
+  assert.deepEqual(seen(), []);
+  await a.invoke(async () => { assert.equal((await a.notifications!.send(asks)).outcome, "changed"); });
+  assert.deepEqual(seen(), [["own:asks", "new", true]]);
 });
 
 test("S-notification-source a plugin says something only under a kind it declares, in its own words", async t => {

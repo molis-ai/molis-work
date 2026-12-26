@@ -23,6 +23,7 @@ import { installedPluginDeclarations, type PluginDeclaration } from "./effective
 import { setOffByPluginPage } from "./plugin-callers.js";
 import { createStoredServiceAllows, type StoredServiceAllows } from "./plugin-callers.js";
 import { registerActivePermissionServiceReader } from "./home-plugin-store.js";
+import { recordGrantChanges } from "./observation-grants.js";
 import { invalidateExecutorOffers } from "./work-executor.js";
 import { dropHomeTable, existingHomeTable, homeBinding, homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
 import type { LocalProjectDatabase } from "./project-database-schema.js";
@@ -298,6 +299,7 @@ export function homePermissionServiceFor(home: string): LocalPermissionService {
   service.onRevoked((event, waitUntil) => {
     if (!event.capability.startsWith("delegation:")) dispatchHomePermissionRevoked(key, event, waitUntil);
   });
+  service.onChanged(changes => recordGrantChanges(directory, changes));
   standaloneHomePermissions.bind(home, { service, invalidate: () => markStale?.() });
   return service;
 }
@@ -329,6 +331,7 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
     } } : {},
   });
   const key = home ? homeKey(home) : undefined;
+  if (home) service.onChanged(changes => recordGrantChanges(home, changes));
   // The platform services a plugin uses only on a stored allow ask this one service at every call (`StoredServiceAllows`).
   const storedAllows = createStoredServiceAllows(service);
   const stopAborts = service.onRevoked((event, waitUntil) => {

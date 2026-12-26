@@ -72,7 +72,7 @@ function briefPage(host: WorkBriefHost, render: (page: BriefPage) => void): Brie
           const status = statusOf(error), code = codeOf(error);
           const refusal = host.readRefusal(status ?? 0, code);
           if (refusal) failure.message = refusal;
-          else if (status === 0 && code !== "ui_host.outcome_unknown" && stepOf(error) !== "check_result") {
+          else if (status === 0 && stepOf(error) !== "check_result") {
             failure.message = uiText.text("work-brief.error.no-answer");
           }
         }

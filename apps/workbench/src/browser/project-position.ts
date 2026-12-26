@@ -249,7 +249,8 @@ export function createPositionPeek(root: HTMLElement, read: ReadPosition, host: 
       if (pending !== task || task.signal.aborted) return;
       executing = false; prepared = confirming = undefined;
       const code = (error as { code?: string } | null)?.code;
-      if (code && code !== "actions.outcome_unknown" && code !== "actions.cancelled") {
+      // It may have been done (`check_result`, a lost answer among them) or been stopped on the way: then it is not offered again.
+      if (code && code !== "actions.cancelled" && stepOf(error) !== "check_result") {
         unsettled.clear(open.key); host.receipt(uiText.text("workbench.position.changed")); host.changed();
       }
       drawChoices();

@@ -46,10 +46,10 @@ export class PersonNotices {
   }
 
   /** What a plugin says, or the platform for it, under one of the kinds that plugin has. Each way of saying has keys of its own. */
-  say(source: NoticeSource, { channel_id, recommended }: NoticeChannel, { work_id, ...content }: NewNotice, key: string): NotificationReceipt {
+  say(source: NoticeSource, { channel_id, recommended }: NoticeChannel, { work_id, ...content }: NewNotice, key: string, waits = false): NotificationReceipt {
     const object_id = content.open?.id ?? work_id;
     return this.all.post({ owner_id: source.plugin_id, install_id: source.install_id, partition_id: source.partition_id, channel_id, recommended, key, content,
-      ...(work_id === undefined ? {} : { work_id }), ...(object_id === undefined ? {} : { object_id }) });
+      ...(waits ? { waits } : {}), ...(work_id === undefined ? {} : { work_id }), ...(object_id === undefined ? {} : { object_id }) });
   }
 
   /** Whether the platform ever told this, under whichever of its kinds. */

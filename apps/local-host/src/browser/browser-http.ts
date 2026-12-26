@@ -27,7 +27,6 @@ interface SurfaceSiteDecision { readonly scope: string; readonly decision: "allo
 
 interface BrowserSurfaceProvider {
   driverFor(projectId: string): Promise<HostSurfaceDriver | null>;
-  siteDecisions(): readonly SurfaceSiteDecision[];
 }
 
 const providers = new WeakMap<object, BrowserSurfaceProvider>();
@@ -132,7 +131,6 @@ interface BrowserSettingsEntry {
   readonly browsers: () => BrowserHost;
   /** The person's standing decisions about sites, and how a running runtime hears a change. */
   readonly sites?: BrowserSiteDecisions;
-  readonly decideSite?: (decision: { scope: string; decision: "allow" | "block" | "forget" }) => void;
 }
 
 export interface BrowserHttpPorts extends BrowserSettingsEntry {
@@ -181,7 +179,6 @@ function decideBrowserSite(entry: BrowserSettingsEntry, scope: string, decision:
   if (!entry.sites) throw new ActionError("actions.unavailable", "Browser site decisions unavailable", { text_key: "common.error.unavailable" });
   if (!SITE_ORIGIN_PATTERN.test(scope)) throw new ActionError("actions.input_invalid", "Expected an HTTP or HTTPS origin", { text_key: "workbench.browser.error.site-address" });
   const sites = entry.sites.set(scope, decision);
-  entry.decideSite?.({ scope, decision });
   return { sites };
 }
 
@@ -259,7 +256,7 @@ export async function handleBrowserHttp(request: IncomingMessage, response: Serv
     || (url.pathname === "/api/browser/sites" && Boolean(ports.sites));
   if (isSettingsRoute) {
     const control = webEffectControl(request, response, ports.host, ports.assertAccountCurrent);
-    const entry: BrowserSettingsEntry = { browsers: ports.browsers, ...(ports.sites ? { sites: ports.sites } : {}), ...(ports.decideSite ? { decideSite: ports.decideSite } : {}) };
+    const entry: BrowserSettingsEntry = { browsers: ports.browsers, ...(ports.sites ? { sites: ports.sites } : {}) };
     const call = ports.host ? { host: ports.host, request, entry, signal: responseAbortSignal(response), assertCurrent: control.assertCurrent } : undefined;
     const assertWorkbench = () => {
       control.assertCurrent();

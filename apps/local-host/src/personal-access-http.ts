@@ -10,12 +10,10 @@ import type { RuntimeIntegrationService } from "@molis-ai/molis-work-service-ins
 import { webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 import { clientSubjectKey, settingsPerson } from "./mcp-action-client.js";
 import { mcpErrors } from "./mcp-authority.js";
-import { recordGrantChanges } from "./observation-host.js";
 import type { PersonalAccessRequest } from "./personal-space.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { responseAbortSignal, webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
-import { settingsReader } from "./web-mcp-action-settings.js";
 import type { WebRequestContext } from "./web-routing.js";
 
 /** The person's three answers on the personal-space card (user 12-10): allow (lasting), this conversation only, don't allow (remembered). */
@@ -50,7 +48,7 @@ export function personalAccessAttention(host: Pick<HostAuthorizationAccess, "per
  * The card is taken once, after the request checks and before the first write: an answer to a card that is no longer waiting (answered,
  * expired, raced by a second press) or naming another conversation than the card's is refused and changes nothing.
  */
-export async function answerPersonalAccess(home: string, host: HostAuthorizationAccess, clientId: string, answer: PersonalAccessAnswer,
+export async function answerPersonalAccess(host: HostAuthorizationAccess, clientId: string, answer: PersonalAccessAnswer,
   conversationId: string | null, control: { beforeEffect(): void | Promise<void>; assertCurrent(): void }) {
   const service = host.permissions?.service, requests = host.permissions?.personalRequests;
   if (!service || !requests) throw new ActionError("actions.service_unavailable", "Personal access service unavailable", { text_key: "common.error.unavailable" });
@@ -73,10 +71,6 @@ export async function answerPersonalAccess(home: string, host: HostAuthorization
     requests.restore(request);
     throw error;
   }
-  recordGrantChanges(home, settingsReader(PERSONAL_SPACE_PROJECT_ID), [{
-    fact: "grants.mcp", change: answer === "deny" ? "revoked" : "granted",
-    project_id: PERSONAL_SPACE_PROJECT_ID, subjects: [{ kind: "action_client", id: clientId }], detail: { switch: "client:use", answer },
-  }]);
   return { client_id: clientId, answer };
 }
 
@@ -97,7 +91,7 @@ export async function handlePersonalAccessHttp(request: IncomingMessage, respons
       || (answer === "conversation" && typeof conversationId !== "string")) {
       throw mcpErrors.grant_invalid("Invalid personal access decision", { key: "common.error.invalid" });
     }
-    sendLocalWebJson(response, 200, await answerPersonalAccess(homeDirectory, host, clientId, answer as PersonalAccessAnswer,
+    sendLocalWebJson(response, 200, await answerPersonalAccess(host, clientId, answer as PersonalAccessAnswer,
       typeof conversationId === "string" ? conversationId : null, control));
   } catch (error) {
     sendLocalWebRefusal(response, error);

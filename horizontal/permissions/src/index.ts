@@ -10,5 +10,5 @@ export {
 } from "./permission-evaluate.js";
 export {
   createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES,
-  type CopyGrantsOptions, type LocalPermissionService, type PermissionDatabase, type PermissionServiceOptions, type PermissionSyncOp,
+  type CopyGrantsOptions, type LocalPermissionService, type PermissionChange, type PermissionDatabase, type PermissionServiceOptions, type PermissionSyncOp,
 } from "./permission-service.js";

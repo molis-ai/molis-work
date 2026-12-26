@@ -9,6 +9,7 @@ import {
   createAgentSubtaskSource, createSubtaskConversation, createSubtaskQuestions, subtaskDraft,
   type SubtaskActionOutcome, type SubtaskConversationOptions, type SubtaskConversationSource,
 } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
+import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { t, type MwSubtaskConversationView, type MwSubtaskDetail, type StateRingState, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantComposerLabels, subtaskConversationLabels } from "../assistant-composer-labels.js";
 import { accountTransition } from "./account-transition.js";
@@ -228,7 +229,7 @@ function buildWorkSubtaskView(
       ...round.turns.filter(turn => (turn.kind !== "user" || turn.steer) && (turn.notice === undefined || isAgentPeerNotice(turn.notice) || isAgentHostNotice(turn.notice))).map(turn => ({
         id: `${round.run_id}:${turn.turn_id}`,
         role: turn.kind === "user" ? "user" as const : turn.kind === "assistant" ? "assistant" as const : "notice" as const,
-        content: { text: turn.steer?.original?.text ?? (turn.kind !== "notice" || turn.text ? turn.text : isAgentPeerNotice(turn.notice) ? subtaskText("notice." + turn.notice) : agentHostNoticeText(turn, t.text) ?? turn.text) },
+        content: turn.kind === "assistant" && turn.text.trim() ? { html: renderRichText(turn.text) } : { text: turn.steer?.original?.text ?? (turn.kind !== "notice" || turn.text ? turn.text : isAgentPeerNotice(turn.notice) ? subtaskText("notice." + turn.notice) : agentHostNoticeText(turn, t.text) ?? turn.text) },
         ...(turn.steer ? { receipt: subtaskText("receipt." + turn.steer.state) } : {}),
       })),
     ]),

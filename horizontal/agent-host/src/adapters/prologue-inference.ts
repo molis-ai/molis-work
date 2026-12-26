@@ -1,4 +1,4 @@
-import { createManagedResponseMetadata, currentManagedResponseMetadata, managedGatewayErrorMetadata, withManagedResponseMetadata } from "./prologue-managed-metadata.js";
+import { gatewayError, hearGateway } from "./prologue-gateway-answers.js";
 import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import { listBuiltInProtocols, OPENAI_TRANSCRIPTIONS, type JsonSchema, type ModelParams, type ToolCall, type ToolSpec, type DynamicTool, type ResourceBinding, type Runtime, collectRun, type ExactRef, type ModelDispatchAttempt, type ModelProtocol, type ModelTarget, type UsageReceipt } from "@prologue/sdk";
 import { checkPrologueLocalStructure, type PrologueStructuredRequest, PrologueInferenceError, type PrologueExecutionReceipt, type PrologueInputImage, isDispatchRefusal, markDispatchRefusal, modelFailureReason, promptIncludesCache, type PrologueAttemptReceipt, type PrologueCredentialInput, type PrologueInferenceClient, type PrologueTextInput, type PrologueTextResult } from "../inference.js";
@@ -286,9 +286,8 @@ export function createPrologueInference(runtime: Runtime,
         });
     } catch (error) { throw refused ?? error; }
   })();
-  const completeTextResult = (input: PrologueTextInput): Promise<PrologueTextResult> => {
-    const metadata = input.managed_response_metadata === true ? createManagedResponseMetadata() : undefined;
-    const run = (): Promise<PrologueTextResult> => bounded(input, wait => execute(input, wait, async (credentialRef, check, checkAuthorityOnly, fallback, targetOf, modelIdleMs) => {
+  const completeTextResult = (input: PrologueTextInput): Promise<PrologueTextResult> => hearGateway(async answer => {
+    const result: PrologueTextResult = await bounded(input, wait => execute(input, wait, async (credentialRef, check, checkAuthorityOnly, fallback, targetOf, modelIdleMs) => {
     if (input.max_output_tokens !== undefined && (!Number.isSafeInteger(input.max_output_tokens) || input.max_output_tokens < 1)) {
       throw inferenceRefusal("agent.inference.invalid_output_tokens", "Output token limit must be a positive integer", { key: "common.error.invalid" });
     }
@@ -442,7 +441,7 @@ export function createPrologueInference(runtime: Runtime,
           const failure = new PrologueInferenceError(failed?.sdk_code ?? `inference.${result.state}`,
             failed?.stop_category === "model-idle" ? "Model stream went idle" : "Model run did not complete",
             failed?.status, execution, failed?.stop_category, failed?.reason,
-            failed?.gateway ?? managedGatewayErrorMetadata(currentManagedResponseMetadata()));
+            failed?.gateway ?? gatewayError());
           throw withRequestWords(failure, failed);
         }
         wait.signal.throwIfAborted();
@@ -469,9 +468,8 @@ export function createPrologueInference(runtime: Runtime,
       } finally { forget?.(); await session.archive(); }
     });
     }));
-    return metadata ? withManagedResponseMetadata(metadata, run).then(result =>
-      metadata.effectiveMaxOutputTokens ? { ...result, effective_max_output_tokens: metadata.effectiveMaxOutputTokens } : result) : run();
-  };
+    return answer.effectiveMaxOutputTokens ? { ...result, effective_max_output_tokens: answer.effectiveMaxOutputTokens } : result;
+  });
   return {
     completeTextResult,
     async completeText(input) { return (await completeTextResult(input)).value; },
@@ -600,7 +598,7 @@ function safeError(error: unknown): Error {
   const bodyRejected = typeof error === "object" && error !== null && "bodyRejected" in error && error.bodyRejected === true;
   const failure = new PrologueInferenceError(code, stopCategory === "model-idle" ? "Model stream went idle" : "Model request failed", status, undefined, stopCategory,
     modelFailureReason(code, { status, provider_reason: said, body_rejected: bodyRejected, stop_category: stopCategory }),
-    managedGatewayErrorMetadata(currentManagedResponseMetadata()));
+    gatewayError());
   return withRequestWords(failure, error instanceof ActionError ? error : undefined);
 }
 

@@ -1,9 +1,12 @@
 import type { ExternalSessionControlView, ExternalSessionRow } from "@molis-ai/molis-work-contracts/services/sessions";
 import type { ComposerHandle, ComposerOptions, ComposerOutcome, ComposerSubmission } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { escapeHtml, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { toastFailure } from "../browser-utils.js";
 import { barReceivers } from "../plugin-frame/bar-receivers.js";
 import type { BarReceiver } from "../plugin-frame/composer-bridge.js";
+import { agentReviews } from "../agent-review/entry.js";
+import type { FrameScope } from "../plugin-frame/types.js";
 import { sessionsApi } from "./detail-view.js";
 import { sessionName } from "./list-view.js";
 
@@ -24,7 +27,6 @@ export const FAILURES = {
   tool_missing: "workbench.sessions.error.control-tool-missing", folder_missing: "workbench.sessions.error.control-folder-missing",
   needs_login: "workbench.sessions.error.control-needs-login", tool_failed: "workbench.sessions.error.control-tool-failed",
 } as const;
-const ASKS = { command: "workbench.sessions.control.ask-command", file: "workbench.sessions.control.ask-file", other: "workbench.sessions.control.ask-other" } as const;
 
 const live = (view: ExternalSessionControlView | null) => view !== null && ["running", "asking", "stopping", "stuck"].includes(view.state);
 const button = (action: string, label: string, variant = "secondary", extra = "") =>
@@ -36,17 +38,23 @@ interface Options {
   reload(sessionKey: string): Promise<void>;
   /** The handoff's button for the bar, and word that the session's state is another. */
   readonly handoff: { button(): string; controlled(): void; toggle(): void };
+  /** Holds the approval cards, on which the tool's questions are answered. */
+  readonly mount?: ((root: HTMLElement) => FrameScope | null) | undefined;
   readonly signal?: AbortSignal;
 }
 
+/** The approval cards of one session in one space, while its tool asks. */
+interface Cards { readonly root: HTMLElement; readonly space: string; readonly session: string; readonly lifetime: FrameScope; draw(): void }
+
 /** The session's bar, what it needs from the person at the end of the conversation, and the bar's input while the session is resumed. */
-export function createSessionControl({ detailEl, reload, handoff, signal }: Options) {
+export function createSessionControl({ detailEl, reload, handoff, mount, signal }: Options) {
   let row: ExternalSessionRow | null = null, view: ExternalSessionControlView | null = null, error: unknown;
   let reading = new AbortController(), offer: (() => void) | null = null, handle: ComposerHandle | null = null, focusInput = false, busy = "", halted = false, stopped = false, following: AbortController | null = null;
   /** Messages whose record this page has looked at on its own; after that, looking again is the person's to ask for. */
   const looked = new Set<string>();
   const key = () => row!.session_key, name = () => row!.tool.display_name;
-  const slot = (part: "bar" | "tail") => detailEl.querySelector<HTMLElement>(`[data-session-${part}]`);
+  let cards: Cards | null = null;
+  const slot = (part: "bar" | "tail" | "asks") => detailEl.querySelector<HTMLElement>(`[data-session-${part}]`);
 
   function bar(): string {
     if (!view) return error ? `<span role="status">${uiText("workbench.sessions.control.unreadable")}</span>${button("reload", uiText("common.control.retry"))}${handoff.button()}` : "";
@@ -74,13 +82,10 @@ export function createSessionControl({ detailEl, reload, handoff, signal }: Opti
     if (!view) return "";
     const parts = [messages()], tool = name();
     if (view.delivered && live(view) && !view.messages.length) parts.push(`<p class="sessions-receipt">${uiText("workbench.sessions.control.delivered")}</p>`);
-    if (view.ask) {
-      const { ask } = view;
-      parts.push(`<section class="sessions-ask" tabindex="-1" data-control-card><h3>${uiText(ASKS[ask.kind], { tool, name: ask.tool })}</h3><pre>${escapeHtml(ask.detail)}</pre>
-        <p>${ask.directory ? `<code>${escapeHtml(ask.directory)}</code> ` : ""}${uiText("workbench.sessions.control.ask-once")}</p>
-        <div>${button("deny", uiText("workbench.sessions.control.deny"))}${button("allow", uiText("workbench.sessions.control.allow"), "primary")}</div></section>`);
-    } else if (view.state === "stuck") {
-      parts.push(`<section class="sessions-ask" tabindex="-1" data-control-card><h3>${uiText("workbench.sessions.control.stuck-title", { tool })}</h3><p>${uiText("workbench.sessions.control.stuck-body")}</p>
+    // What it asks is on the approval cards below, not in a line of its own.
+    if (view.state === "asking") return parts.join("");
+    if (view.state === "stuck") {
+      parts.push(`<section class="sessions-ask"><h3>${uiText("workbench.sessions.control.stuck-title", { tool })}</h3><p>${uiText("workbench.sessions.control.stuck-body")}</p>
         <div>${button("stop", uiText("workbench.sessions.control.keep-waiting"))}${button("kill", uiText("workbench.sessions.control.force"), "danger-outline")}</div></section>`);
     } else if (live(view)) {
       parts.push(`<p class="sessions-tail-note">${view.state === "stopping" ? uiText("workbench.sessions.control.wrapping-up")
@@ -99,7 +104,7 @@ export function createSessionControl({ detailEl, reload, handoff, signal }: Opti
       const el = slot(part);
       if (!el || el.dataset.drawn === html) continue;
       const focused = el.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.control : undefined;
-      const low = detailEl.scrollHeight - detailEl.scrollTop - detailEl.clientHeight < 80;
+      const low = atEnd();
       el.innerHTML = html;
       el.dataset.drawn = html;
       if (focused) (el.querySelector<HTMLElement>(`[data-control="${focused}"]:not(:disabled)`) ?? slot("bar")?.querySelector<HTMLElement>("button:not(:disabled)") ?? detailEl).focus({ preventScroll: true });
@@ -107,9 +112,47 @@ export function createSessionControl({ detailEl, reload, handoff, signal }: Opti
     }
     const readOnly = detailEl.querySelector<HTMLElement>("[data-session-read-only]");
     if (readOnly) readOnly.hidden = view?.controllable !== false;
+    ask();
+  }
+
+  /** The approvals of the space the question waits in, only this session's. The cards go with the reader when it is drawn again, so what the person is reading or answering there stays. */
+  function ask(): void {
+    const space = view?.asks_in ?? null, el = slot("asks");
+    if (cards && (cards.space !== space || cards.session !== view?.session_key)) {
+      const { root, lifetime } = cards, here = root === document.activeElement;
+      cards = null; lifetime.dispose(); root.remove();
+      // All of it answered, the person goes on where they write.
+      if (here) handle?.focus();
+    }
+    if (!el || !space) return;
+    if (cards) { if (cards.root.parentElement !== el) el.replaceChildren(cards.root); cards.draw(); return; }
+    const root = document.createElement("div"), list = document.createElement("div"), session = view!.session_key;
+    root.tabIndex = -1;
+    root.append(list);
+    el.replaceChildren(root);
+    const lifetime = mount?.(root);
+    if (!lifetime) return;
+    const show = agentReviews({ mountPluginClient: mount!, headers: () => ({}),
+      route: path => (space === PERSONAL_SPACE_PROJECT_ID ? "" : `/projects/${encodeURIComponent(space)}`) + path,
+      // The card is the shell's own and the run is followed already: a press on it needs no second word, and what comes of it is read with the rest.
+      // As it is given, the keys that gave it leave the card and rest beside the cards: never on the next one, which a second press would answer unread.
+      confirm: async () => { root.focus({ preventScroll: true }); return true; }, pressAnswers: true, onDecision: () => {} });
+    const mine: Cards = cards = { root, space, session, lifetime, draw() {
+      const arrives = atEnd() && !list.childElementCount;
+      void show(list, [], session, null, { limit: 0 }, { lifetime, signal: lifetime.signal }).then(() => {
+        const card = list.firstElementChild, bar = slot("bar");
+        if (!arrives || cards !== mine || !card || !bar) return;
+        toEnd();
+        // One that is longer than the room there is begins at its question, under the bar that stays.
+        detailEl.scrollTop -= Math.max(0, bar.getBoundingClientRect().bottom + 12 - card.getBoundingClientRect().top);
+      });
+    } };
+    // A question that came while the page was out of sight is drawn once it is in sight again.
+    lifetime.whenVisible(() => { mine.draw(); });
   }
 
   /** Resuming and sending both happen at the end of the conversation, wherever the person was reading. */
+  const atEnd = () => detailEl.scrollHeight - detailEl.scrollTop - detailEl.clientHeight < 80;
   function toEnd(): void { detailEl.scrollTop = detailEl.scrollHeight; }
 
   function options(session: ExternalSessionRow): ComposerOptions {
@@ -154,7 +197,6 @@ export function createSessionControl({ detailEl, reload, handoff, signal }: Opti
     receive();
     paint();
     handoff.controlled();
-    if (next.ask && next.ask.ask_id !== before?.ask?.ask_id && detailEl.contains(document.activeElement)) detailEl.querySelector<HTMLElement>("[data-control-card]")?.focus({ preventScroll: true });
     if (ended || (before !== null && next.delivered !== before.delivered)) void reload(next.session_key).then(paint);
     if (live(next) && !live(before)) void follow();
     look();
@@ -236,7 +278,6 @@ export function createSessionControl({ detailEl, reload, handoff, signal }: Opti
           break;
         }
         case "stop": case "kill": halted = true; take(await sessionsApi.controlStop({ session_key, ...(action === "kill" ? { force: true } : {}) })); break;
-        case "allow": case "deny": if (view?.ask) take(await sessionsApi.controlAnswer({ session_key, ask_id: view.ask.ask_id, decision: action })); break;
         case "check": if (messageId) take(await sessionsApi.controlCheck({ session_key, message_id: messageId })); break;
         case "resend": {
           const lostMessage = view?.messages.find(message => message.message_id === messageId);
@@ -261,7 +302,7 @@ export function createSessionControl({ detailEl, reload, handoff, signal }: Opti
     const pressed = (event.target as Element).closest<HTMLButtonElement>("[data-control]");
     if (pressed) void act(pressed.dataset.control!, pressed.dataset.message);
   }, { signal });
-  signal?.addEventListener("abort", () => { reading.abort(); offer?.(); offer = null; }, { once: true });
+  signal?.addEventListener("abort", () => { reading.abort(); offer?.(); offer = null; cards?.lifetime.dispose(); cards = null; }, { once: true });
 
   return {
     view: () => view,

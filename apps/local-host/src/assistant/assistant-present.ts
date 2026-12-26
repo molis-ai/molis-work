@@ -6,6 +6,7 @@ import { readWorkbenchRef, readWorkbenchText } from "@molis-ai/molis-work-host-b
 import { actionDotPathValue, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import { directoryKey, roundMaterialId } from "./assistant-external-sessions.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { RESULT_READERS } from "@molis-ai/molis-work-contracts/text-range";
 import { AGENT_TOOLS, ROUND_TEXT_READER, reviewText } from "@molis-ai/molis-work-service-agent-host";
 import { capabilityStepName, isAgentHostNotice, isAgentPeerNotice, type AgentActivityKind, type AgentRecoveryReport, type AgentRunView, type AgentStepOutcome, type AgentStopCategory, type AgentToolActivity, type AgentTurnView, readReviewWords, type AgentReviewRequest, type AgentReviewDecisions, type AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MODEL_FAILURE_TEXT_KEYS } from "@molis-ai/molis-work-contracts/services/models";
@@ -274,7 +275,7 @@ export function presentActivity(activity: readonly AgentToolActivity[], ended = 
   return activity.flatMap(item => {
     if (item.name === "reasoning" || item.name === "context-remaining") return [];
     if (item.activity_kind && NOT_OWN_STEPS.has(item.activity_kind)) return [];
-    const source = item.name === ROUND_TEXT_READER;
+    const source = item.name === ROUND_TEXT_READER || RESULT_READERS.includes(item.name);
     const verb = source ? "read" : desktopVerb(item, ACTIVITY_VERBS[item.name] ?? item.name);
     // A business capability read, changed or offered as a button: named by its provider and title, not by a tool.
     const capabilityName = !source ? capabilityStepName(item) : undefined, isCapability = capabilityName !== undefined, provider = isCapability ? item.capability?.provider : undefined;
@@ -472,7 +473,8 @@ export function projectAssistantReview(request: AgentReviewRequest, titleOf: (va
   const { document } = request;
   const raw = describeReview(document), display = displayReview(document, raw, titleOf);
   const pending: AssistantPendingReview = { review_id: request.review_id, version: request.reference.version, reference: request.reference, decisions, kind: document.kind, run_id: request.run?.run_id ?? null, ...raw,
-    requested_at: request.requested_at, ...(document.kind === "tool-operation" && document.tool === "delegate-work" ? { hand_over: document.folders ? { folders: document.folders } : {} } : {}) };
+    requested_at: request.requested_at, ...(document.kind === "tool-operation" && document.tool === "delegate-work" ? { hand_over: document.folders ? { folders: document.folders } : {} } : {}),
+    ...(document.kind === "command" && document.same_files ? { same_files: document.same_files } : {}) };
   displays.set(pending, display);
   return pending;
 }

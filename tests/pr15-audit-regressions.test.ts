@@ -280,7 +280,7 @@ test("P2-10 & G-06: conversation continue forwards acknowledgeUnknown, modelRece
   // 2. modelReceipts removes pending listener when cleanupSignal aborts
   const modelRequests: Parameters<typeof modelReceipts>[0]["modelRequests"] = new Set();
   const cleanup = new AbortController();
-  modelReceipts({ modelRequests }, "s-1", () => {}, undefined, undefined, undefined, cleanup.signal)("call-never-observed", () => false);
+  modelReceipts({ modelRequests }, "s-1", () => {}, undefined, undefined, cleanup.signal)("call-never-observed");
   assert.equal(modelRequests.size, 1);
   cleanup.abort();
   assert.equal(modelRequests.size, 0);

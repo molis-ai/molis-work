@@ -73,9 +73,10 @@ test("RAC-563 a plugin's project data is what it declares, and the confirmation 
     // originals are assets of the project now, which `asset-blobs` forgets with the bodies. 125-3a adds `notifications`: what the person was told there.
     // 115-9 adds Git, whose library in each partition goes with it (its declared order 66), and `executor-handed`: the work one plugin handed to
     // another there. Batch 132 adds `discussion`: what was said in the project. 115-2A adds `agent-works`: the work plugins had an AI do there.
+    // The convergence round adds `page-letters`: the letters the person sent from the platform's card there.
     assert.deepEqual(owners.map(owner => owner.id), [
       ...["goals", "pages", "form", "dataset", "ppt", "work-brief", "feed", "workflows", "inbox", "todo", "schedule", "git", "risk", "coding", "lingguang", "images",
-        "cognia", "issues", "jelly"].map(builtinPluginUuid), "assistant", "mainline", "context-onboarding", "knowledge", "asset-blobs", "executor-handed", "agent-works", "team-page-drafts", "outbound-mcp", "plugin-originals", "conversation-attachments",
+        "cognia", "issues", "jelly"].map(builtinPluginUuid), "assistant", "mainline", "context-onboarding", "knowledge", "asset-blobs", "executor-handed", "agent-works", "page-letters", "team-page-drafts", "outbound-mcp", "plugin-originals", "conversation-attachments",
       "functions", "notifications", "characters", "blueprints", "external-sessions", "discussion", "plugin-connections", "automation-recommendations", "partition-platform", "memory", "agent-sessions", "search", "observation-holds", "observation", "evaluation",
     ]);
     assert.deepEqual(runWithLocale("zh", () => owners.flatMap(owner => owner.label ? [ownerLabel(owner)] : [])), [

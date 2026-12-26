@@ -143,7 +143,7 @@ test("QEA-48: exhausted subagents extend only their own budget without mutating 
   }, "both real children fail");
   // A child keeps the tools of its role, those for reading and reporting its own board step across attempts, and finds and uses what the
   // space has as its parent does; the reviewer is given nothing to write a file with.
-  const reviewerTools = ["list", "search", "read", "run-command", "ask-user", "board-read", "board-report", "command-output", "await-commands", "change-capability", "find-capabilities", "list-memories", "read-capability", "read-round-text"];
+  const reviewerTools = ["list", "search", "read", "run-command", "ask-user", "board-read", "board-report", "command-output", "await-commands", "read-resource", "grep-resource", "change-capability", "find-capabilities", "list-memories", "read-capability", "read-round-text"];
   assert.deepEqual(childCalls[0]!.tools?.map(tool => tool.name), reviewerTools);
   await untilSetup(async () => (await adapter.read(ref)).phase === "completed" ? true : undefined, "parent ends before child retry");
 

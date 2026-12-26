@@ -15,6 +15,7 @@ import { pluginStudioActionProvider } from "@molis-ai/molis-work-plugin-studio";
 import { accountActionProvider } from "@molis-ai/molis-work-service-account";
 import { resolveHostProjectReference } from "./acceptance-http.js";
 import { acceptanceProvider } from "./acceptance-review.js";
+import { lettersProvider } from "./page-letters.js";
 import { accountSessionForHost } from "./account-host.js";
 import type { ActionCallLog } from "./action-call-log.js";
 import { actionUsagesProvider } from "./action-words.js";
@@ -210,6 +211,7 @@ export function buildHostPlatformProviders(parts: {
   if (home) {
     platform.push(
       acceptanceProvider(callerClient, localHost, resolveProject),
+      lettersProvider(home, localHost, callerClient, resolveProject),
       pluginDataActionProvider({ homeDirectory: home, resolveProject }),
       appearanceForHome(home).provider(),
       modelSettingsProvider(home),

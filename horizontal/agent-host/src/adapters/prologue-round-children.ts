@@ -6,6 +6,7 @@ import { isTerminalEventType, type ExactRef, type Runtime, type DynamicTool, typ
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentErrors } from "../errors.js";
 import type { PrologueStartInput } from "./prologue.js";
+import { RESULT_READERS } from "@molis-ai/molis-work-contracts/text-range";
 import { sameRef, prologueToolName, stageInstructions, type RoundState } from "./prologue-node-kit.js";
 import { watchReplyIds } from "./prologue-reply-ids.js";
 import type { PrologueWorkDelegation } from "./prologue-delegations.js";
@@ -16,7 +17,7 @@ import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/servic
 import { READ_ROLE_PROMPT, promptInstruction, rolePromptDelivery } from "./prologue-model-switch.js";
 import { HELPER_ROLE_ID } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { createHash } from "node:crypto";
-import { AGENT_TOOLS, assertChildRoleTools, worksInFolder } from "../tool-catalog.js";
+import { AGENT_TOOLS, assertChildRoleTools, resultReaders, worksInFolder } from "../tool-catalog.js";
 import { childGatewayTools } from "./prologue-action-gateway.js";
 import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import { roundTextReader } from "./prologue-common.js";
@@ -307,7 +308,7 @@ export function childRoleRestorer(runtime: Runtime, budgets = DEFAULT_ASSISTANT_
     } catch (error) {
       if (!(error instanceof Error && "code" in error && error.code === "CHARACTER_NOT_FOUND")) throw error;
     }
-    const tools = [...role.host_tools.map(prologueToolName), ...(gateway ? childGatewayTools(child.tools ?? [], role.execution) : [])];
+    const tools = [...role.host_tools.map(prologueToolName), ...resultReaders(role.host_tools), ...(gateway ? childGatewayTools(child.tools ?? [], role.execution) : [])];
     const one = await ensurePublishedChildRole(runtime, ref.id, role, tools, delivery, budgets);
     if (!sameRef(one.ref, ref)) throw agentErrors.role_not_declared("Unexpected child role reference", { key: "common.error.invalid" });
   };
@@ -325,7 +326,7 @@ export async function childSetup(deps: RunDeps, input: PrologueStartInput, actio
     // Through the gateway a child changes nothing its parent may not change (C-11). What it suggests is shown only
     // where the caller keeps suggestions (`offer`): the ones a run keeps itself are read from the parent's run alone.
     const names = input.action_gateway?.client.offer ? actionNames : actionNames.filter(name => name !== GATEWAY_TOOLS.suggest);
-    const tools = [...role.host_tools.map(prologueToolName), ...(input.action_gateway ? childGatewayTools(names, input.provenance.frozen.execution === "operate" ? role.execution : "read-only") : [])];
+    const tools = [...role.host_tools.map(prologueToolName), ...resultReaders(role.host_tools), ...(input.action_gateway ? childGatewayTools(names, input.provenance.frozen.execution === "operate" ? role.execution : "read-only") : [])];
     const delivery = childPromptDelivery(role, input.provenance.frozen.model_context?.window_tokens, deps.options.budgets);
     const id = childRoleId(role, tools, delivery);
     return { role, delivery, registered: await ensurePublishedChildRole(runtime, id, role, tools, delivery, deps.options.budgets) };
@@ -347,7 +348,7 @@ export async function childSetup(deps: RunDeps, input: PrologueStartInput, actio
     const roles = [...childRoles].map(([character, role]) => {
       const duty = DUTIES[role.execution];
       input.selectPrompt?.(duty);
-      return { ...(role.role_id === HELPER_ROLE_ID ? { helper: true } : { character }), duty: duty.body, tools: role.host_tools.map(prologueToolName) };
+      return { ...(role.role_id === HELPER_ROLE_ID ? { helper: true } : { character }), duty: duty.body, tools: [...role.host_tools.map(prologueToolName), ...resultReaders(role.host_tools)] };
     });
     childInstructions = composePrompt(CHILD_LEAD.body, scope.body, fillPrompt(CHILD_ROLES.body, {
       turns: (deps.options.budgets ?? DEFAULT_ASSISTANT_BUDGETS).childTurns,
@@ -364,7 +365,7 @@ export function limitHelperTools(runtime: Runtime, session: string, tools: reado
     if (context.toolName !== "dispatch-subagent" || args.character !== undefined) return { kind: "allow" };
     const requested = args.tools;
     if (requested !== undefined && !Array.isArray(requested)) return { kind: "allow" }; // The SDK rejects malformed requests.
-    return { kind: "rewrite", input: { ...args, tools: requested ? tools.filter(name => requested.includes(name)) : tools } };
+    return { kind: "rewrite", input: { ...args, tools: requested ? tools.filter(name => requested.includes(name) || RESULT_READERS.includes(name)) : tools } };
   } });
   done.addEventListener("abort", () => runtime.hooks.unregister(id), { once: true });
 }
@@ -428,7 +429,7 @@ export async function bindChildGateway(deps: Pick<RunDeps, "runtime" | "state" |
   const tools = parts.actionTools;
   if (!tools) throw agentErrors.capability_unavailable("Subtask has no bound gateway tools", { key: "common.error.invalid" });
   // The SDK grants these two for the child's assigned step, independently of the Character's own tool declaration.
-  const allowed = [...role.host_tools.map(prologueToolName), ...childGatewayTools(tools.names, role.execution), "board-read", "board-report", ...(promptReader ? [promptReader.registration.name] : [])];
+  const allowed = [...role.host_tools.map(prologueToolName), ...resultReaders(role.host_tools), ...childGatewayTools(tools.names, role.execution), "board-read", "board-report", ...(promptReader ? [promptReader.registration.name] : [])];
   if (requested.some(tool => !allowed.includes(tool))) throw agentErrors.role_execution_exceeded("Subtask requested unauthorized action tools", { key: "workbench.agent-host.error.subtask-tools" });
   // Never bind the parent's original-text reader. Each child can only read the results of its own grants.
   const readers = promptReader ? [promptReader] : [];

@@ -451,7 +451,6 @@ export { webEntryDoor, webEntryProvider, type WebEntryDoor, type WebEntryCall } 
 export { createHostObservation, observationPluginDataCleared, runtimeObservationCoverage, type HostObservation } from "./observation-host.js";
 export { dueWakeupRecord, partitionLifecycleRecords, pluginStartNotices } from "./partition-plugin-assembly.js";
 export { registerEvaluationReplayScenario, type HostEvaluationOwner } from "./evaluation/host.js";
-export type { GrantChangedBy } from "./observation-host.js";
 export { observationShellDoor } from "./observation-http.js";
 export { contextOnboardingActions, contextOnboardingProvider } from "./context-onboarding-service.js";
 export { assertReadOnlyToolArgv, createHostSessionsPorts, type HostSessionsOptions } from "./sessions-ports.js";

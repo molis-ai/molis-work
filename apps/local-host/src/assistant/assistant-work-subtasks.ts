@@ -1,6 +1,6 @@
 import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { ActionError, requireSynchronous, type HostOfferedOriginalInput, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { agentRoundOver, type AgentActionReviewControl, type AgentReportRange, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentSubagentCommand, type AgentSubagentConversation, type AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_REVIEW_REMEMBER, agentRoundOver, type AgentActionReviewControl, type AgentReportRange, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentSubagentCommand, type AgentSubagentConversation, type AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { holdAssistantWorkLifetime, assistantEndControl, assistantWorkEnding, assistantWorkPermission } from "./assistant-work-permissions.js";
 import { randomUUID, createHash } from "node:crypto";
 import type { AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
@@ -130,7 +130,7 @@ export class AssistantWorkSubtasks {
       } catch (error) {
         if (!handed && outcome === "stopped") ledger.recordStop(this.actor, requestId, id, "not-sent", run);
         else if (!handed || controlRefused(error)) ledger.releaseRequest(this.actor, requestId);
-        else if (!(error instanceof ActionError) || error.code === "actions.outcome_unknown" || error.code === "agent.control_failed") throw pendingSubtaskReceipt(error);
+        else if (!(error instanceof ActionError) || error.recovery === "check_result" || error.code === "agent.control_failed") throw pendingSubtaskReceipt(error);
         throw error;
       } finally { dispose?.(); }
     }
@@ -752,7 +752,7 @@ export class AssistantSdkSubtasks {
       if (!review || review.project_id !== ownerOf(work) || review.run?.run_id !== child.child_run.run_id || review.run.session_id !== child.child_run.session_id)
         throw assistantErrors.scope("Review belongs to another subtask", { key: "common.error.forbidden" });
       if (!["approve", "reject"].includes(input.decision)) throw assistantErrors.invalid("Approval decision required", { key: "workbench.assistant.error.decision-required" });
-      if (input.remember !== undefined && input.remember !== "permanent") throw assistantErrors.invalid("Approval scope not supported by original review", { key: "workbench.assistant.error.approval-scope" });
+      if (input.remember !== undefined && !AGENT_REVIEW_REMEMBER.includes(input.remember)) throw assistantErrors.invalid("Approval scope not supported by original review", { key: "workbench.assistant.error.approval-scope" });
       if (input.lifespan !== undefined && input.lifespan !== "permanent" && input.lifespan !== "once") throw assistantErrors.invalid("Approval scope not supported by original review", { key: "workbench.assistant.error.approval-scope" });
       const authority = await this.ports.authority(work), parent = await adapter.read(run!);
       if (!child.host_tools) throw assistantErrors.stale("Cannot verify original subtask role", { key: "common.error.conflict" });

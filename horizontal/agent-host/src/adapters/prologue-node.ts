@@ -4,7 +4,7 @@ import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-
 import type { NoteFacts } from "../material-instructions.js";
 import { createBoardChanges } from "./prologue-board-changes.js";
 import { createHash } from "node:crypto";
-import { type Runtime, createPrologueError, isSupportedProtocol, listBuiltInProtocols } from "@prologue/sdk";
+import { createPrologueError, isPrologueError, type Runtime, isSupportedProtocol, listBuiltInProtocols } from "@prologue/sdk";
 import { agentErrors } from "../errors.js";
 import { createConversationBoards, type ConversationBoards, registerHandedOutPutDown, registerStepPause, registerStepResume } from "./prologue-conversation-board.js";
 import { prepareInferenceCredential, PrologueCredentialBridge, withDispatchControl, createCommandDispatchGuard, prepareDispatchFence } from "./prologue-approvals.js";
@@ -25,7 +25,7 @@ import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/acti
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { isAbsolute } from "node:path";
 import { createNodeHost } from "@prologue/sdk/node";
-import { withManagedResponseMetadataHost } from "./prologue-managed-metadata.js";
+import { gatewayAnswers } from "./prologue-gateway-answers.js";
 import { commandBoundary } from "./command-boundary.js";
 import { createRoundNetwork, followNetworkCommands, type RoundNetwork } from "./prologue-network.js";
 import { createPrologueWriteCheckers } from "./prologue-write-checks.js";
@@ -33,7 +33,7 @@ import type { AgentRuntimeAdapter, AgentRuntimeDiagnostics, AgentWriteCheckerSto
 import { sanitizeRoundReply } from "./prologue-reply-ids.js";
 import { actionToolRefs } from "./prologue-action-tools.js";
 import { createPrologueConditionCheckers, createPrologueSchedule } from "./prologue-checkers.js";
-import { createPrologueCheckpoints, actionDispatchReceipts } from "./prologue-checkpoints.js";
+import { createPrologueCheckpoints } from "./prologue-checkpoints.js";
 import { heldByGroup, holdDispatches, settleOnBoard } from "./prologue-unknown-writes.js";
 import { prologueEffects } from "./prologue-effects.js";
 import type { ProloguePluginOperationPort } from "./prologue-plugin-operations.js";
@@ -282,7 +282,7 @@ export function createPrologueNodeAdapter(
   options: PrologueNodeAdapterOptions,
 ): Promise<PrologueAgentAdapter & { inference: PrologueInferenceClient; savedHistory: PrologueSavedHistoryPort; pluginOperations?: ProloguePluginOperationPort; writeCheckers: AgentWriteCheckerStore; delegations: WorkDelegationStore;
   bindChildPromptDispatch(dispatch: ChildPromptDispatch): void;
-  surfaces?: { decide(decision: Parameters<PrologueSurfaces["decide"]>[0]): void; handedBack(sessionId: string): Promise<void> }; activeRunCount(): number; withEffect: NonNullable<AgentRuntimeAdapter["withEffect"]>; assertDirectoriesIdle(paths: readonly string[]): Promise<void>;
+  surfaces?: { handedBack(sessionId: string): Promise<void> }; activeRunCount(): number; withEffect: NonNullable<AgentRuntimeAdapter["withEffect"]>; assertDirectoriesIdle(paths: readonly string[]): Promise<void>;
   setCommandSandboxConsent(approved: boolean): Promise<void> }> & { close(): Promise<void> } {
   let release: (() => void) | undefined, closeAdapter: (() => Promise<void>) | undefined, closing: Promise<void> | undefined;
   let storageCleanup: (() => Promise<void>) | undefined;
@@ -360,110 +360,54 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const state = createRoundState();
   let runtime: Awaited<ReturnType<typeof createNodeRuntime>>;
   type ModelHandle = Awaited<ReturnType<NodeHost["prepareModelNetwork"]>>;
-  const modelIdleByHandle = new WeakMap<ModelHandle, number | undefined>();
+  /** How long each model call may go unanswered, where that is limited. */
+  const modelCalls = new WeakMap<ModelHandle, number | undefined>(), gatewayCalls = new WeakSet<ModelHandle>();
   const networkCommands = followNetworkCommands(node, () => runtime.capabilities.sandbox === "present", state);
   const dispatchedHost: NodeHost = {
     ...node,
     ...networkCommands.host,
     async prepareModelNetwork(request) {
-      const isModelCall = request.channel === "model" && !request.imageDownloadOf;
-      const idleMs = isModelCall
-        ? (request.idleTimeoutMs ?? (request.timeoutMs < MAX_TIMER_MS ? undefined : dispatchGuards.getStore()?.modelIdleMs))
-        : undefined;
-      const prepared = idleMs !== undefined && request.idleTimeoutMs === undefined
-        ? { ...request, idleTimeoutMs: idleMs }
-        : request;
-      const handle = await node.prepareModelNetwork(prepared);
-      if (isModelCall) modelIdleByHandle.set(handle, idleMs);
+      if (request.channel !== "model" || request.imageDownloadOf) return node.prepareModelNetwork(request);
+      const idleTimeoutMs = request.idleTimeoutMs ?? (request.timeoutMs < MAX_TIMER_MS ? undefined : dispatchGuards.getStore()?.modelIdleMs);
+      // The runtime counts silence from the moment the request is out, and its limit for a connection runs until the answer begins. So connecting may be silent for
+      // as long again: a model that answers in time is never cut short by the way there.
+      const handle = await node.prepareModelNetwork(idleTimeoutMs === undefined ? request : { ...request, idleTimeoutMs, connectTimeoutMs: request.connectTimeoutMs ?? 2 * idleTimeoutMs });
+      modelCalls.set(handle, idleTimeoutMs);
+      if (request.answerFields) gatewayCalls.add(handle);
       return handle;
     },
     async executeModelNetwork(request) {
-      const isModelCall = modelIdleByHandle.has(request.handle);
-      const idleMs = modelIdleByHandle.get(request.handle);
-      let expired = false;
-      const notify = isModelCall ? dispatchGuards.getStore()?.bindModelDispatch?.(request.handle.id, () => expired) : undefined;
+      const idleMs = modelCalls.get(request.handle), notify = modelCalls.has(request.handle) ? dispatchGuards.getStore()?.bindModelDispatch?.(request.handle.id) : undefined;
       if (!notify && idleMs === undefined) return node.executeModelNetwork(request);
-      let recorded = false;
-      const recordSent = () => {
-        if (!recorded) { recorded = true; notify?.(); }
-      };
-      let firstByteTimer: ReturnType<typeof setTimeout> | undefined;
-      let sawFirstByte = false;
-      const clearFirstByteTimer = () => {
-        if (firstByteTimer !== undefined) {
-          clearTimeout(firstByteTimer);
-          firstByteTimer = undefined;
-        }
-      };
-      const armFirstByte = (remaining: number) => {
-        if (sawFirstByte || expired) return;
-        const slice = Math.min(remaining, MAX_TIMER_MS);
-        firstByteTimer = setTimeout(() => {
-          firstByteTimer = undefined;
-          if (sawFirstByte) return;
-          if (remaining > slice) armFirstByte(remaining - slice);
-          else {
-            expired = true;
-            void node.cancelModelNetwork(request.handle);
-          }
-        }, slice);
-        firstByteTimer.unref?.();
-      };
-      const onFirstByte = () => {
-        sawFirstByte = true;
-        clearFirstByteTimer();
-      };
-      const startFirstByteTimer = () => {
-        if (idleMs !== undefined && !sawFirstByte && !expired) {
-          clearFirstByteTimer();
-          armFirstByte(idleMs);
-        }
-      };
-      const onDispatched = () => {
-        recordSent();
-        startFirstByteTimer();
-        request.onDispatched?.();
-      };
+      let recorded = false, answered = false, over = false;
+      // Set before the runtime sets its own for the connection, so it is over whenever that one is.
+      const limit = idleMs === undefined ? undefined : setTimeout(() => { over = true; }, Math.min(2 * idleMs, MAX_TIMER_MS)), recordSent = () => { if (!recorded) { recorded = true; notify?.(); } }, recordAnswer = () => { answered = true; recordSent(); };
       try {
-        const outcome = await node.executeModelNetwork({
+        return await node.executeModelNetwork({
           ...request,
-          beforeDispatch: async () => {
-            if (!request.beforeDispatch) return startFirstByteTimer;
-            const fence = await request.beforeDispatch();
-            if (typeof fence !== "function") return fence; // Preserve the SDK's invalid-fence refusal.
-            return () => {
-              const checked = fence();
-              startFirstByteTimer();
-              return checked;
-            };
-          },
-          onDispatched,
+          onDispatched: () => { recordSent(); request.onDispatched?.(); },
           // Supplying an onResponse callback opts the SDK into raw HTTP errors. Preserve the caller's mode.
-          ...(request.onResponse ? { onResponse: info => { recordSent(); onFirstByte(); request.onResponse!(info); } } : {}),
-          onFrame: chunk => { recordSent(); onFirstByte(); request.onFrame(chunk); },
-          ...(request.onBytes ? { onBytes: bytes => { recordSent(); onFirstByte(); request.onBytes!(bytes); } } : {}),
+          ...(request.onResponse ? { onResponse: info => { recordAnswer(); request.onResponse!(info); } } : {}),
+          onFrame: chunk => { recordAnswer(); request.onFrame(chunk); },
+          ...(request.onBytes ? { onBytes: bytes => { recordAnswer(); request.onBytes!(bytes); } } : {}),
         });
-        if (!expired) return outcome;
-        throw createPrologueError("MODEL_NETWORK_FAILED", `The model stream went quiet for more than ${idleMs}ms.`, { reason: "idle-timeout" });
       } catch (error) {
-        if (expired) {
-          throw createPrologueError("MODEL_NETWORK_FAILED", `The model stream went quiet for more than ${idleMs}ms.`, { reason: "idle-timeout" });
-        }
-        throw error;
-      } finally {
-        clearFirstByteTimer();
-      }
+        // The runtime names no reason where the time ran out before any answer. To the person it is the same silence.
+        if (!over || answered || !isPrologueError(error) || error.code !== "MODEL_NETWORK_FAILED" || error.reason) throw error;
+        throw createPrologueError(error.code, error.safeMessage, { reason: "idle-timeout" });
+      } finally { clearTimeout(limit); }
+    },
+    // A dropped call of the Molis gateway may have been billed: only its own refusal lets it be sent again (`gatewayAnswers`).
+    async inspectModelNetwork(handle) {
+      const seen = await node.inspectModelNetwork(handle);
+      return gatewayCalls.has(handle) ? { ...seen, retryable: false } : seen;
     },
   };
-  const receiptBridge = actionDispatchReceipts(withManagedResponseMetadataHost(dispatchedHost, {
-    ...(options.managedModelRetry === undefined ? {} : { retry: options.managedModelRetry }),
-  }), state, () => runtime);
   // The steps that were handed out are there once the runtime is, and nothing is sent before.
   let handedOut: Parameters<typeof heldByGroup>[1]["handedOut"] | undefined;
   const held: import("./prologue-node-port.js").RunDeps["heldByGroup"] = async (...round) => handedOut !== undefined && heldByGroup(runtime, { index, handedOut }, ...round);
-  const host = holdDispatches(receiptBridge.host, () => runtime, held, run => toolReply(GATEWAY_FEEDBACK.heldByGroup, selectPrompt(run)));
+  const host = holdDispatches(dispatchedHost, () => runtime, held, run => toolReply(GATEWAY_FEEDBACK.heldByGroup, selectPrompt(run)));
   onFailureClose(() => host.closeStorage(), true);
-  const closeReceipts = onFailureClose(receiptBridge.close);
   const effects = prologueEffects(host);
   const closeEffects = onFailureClose(() => effects.close());
   const decisions = createPrologueReviewDecisions(effects, options.app.appId);
@@ -501,8 +445,10 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
         if (attempt) (attempt.subagent_nodes ??= {})[childSessionId] = node;
       });
     },
-  }, checks.checkers, memoryAuthority, state.modelRequests, starts, (who, board, action) => boardRule?.(who, board, action) ?? false, sessionsReach(index), input => checkGoal!(input));
+  }, checks.checkers, memoryAuthority, state.modelRequests, starts, (who, board, action) => boardRule?.(who, board, action) ?? false, sessionsReach(index), input => checkGoal!(input), gatewayAnswers(ref => credentials.isGateway(ref)));
   starts.bind(runtime);
+  // Its round reads as over once nothing of it is unknown any more, whoever could say so in the end.
+  runtime.effects.subscribeSettled(effect => state.settledRuns.settled(effect));
   registerChildDispatch({ runtime, state });
   registerLooks(runtime, () => surfaceHost);
   runtime.hooks.register({ id: "molis-question-input", event: "tool-before", blocking: true, handler: unconstrainedTextQuestions });
@@ -545,8 +491,6 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     try { await surfaceHost?.close(); }
     catch (error) { rememberSurfaceFailures(error, surfaceFailures); throw error; }
   });
-  // Sites the person allowed earlier, as approvals the person can take back at once (not as rules fixed at start).
-  if (surfaceHost && options.reviewQueue) for (const entry of options.surfaces!.siteDecisions()) if (entry.decision === "allow") surfaceHost.decide(entry);
   const credentials = new PrologueCredentialBridge({
     host: { writeCredential: (input, control) => control ? effects.guardStorage({
       beforeEffect: () => control.beforeDispatch?.(), assert_current: () => control.assertCurrent?.(),
@@ -612,7 +556,6 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     messages, waitsPort, checkpoints, approvals, schedule, recovery, readQuestion, roundResources, trackTextRun,
     shutdown: async () => {
       await closeMemoryPolicy?.();
-      await closeReceipts();
       for (const controller of state.actionControllers.values()) controller.abort();
       for (const controller of state.childActionControllers.values()) controller.abort();
       state.childActionControllers.clear(); state.childRoles.clear(); state.childAdmissions.clear(); state.subagentListeners.clear();
@@ -670,8 +613,6 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     commandSandbox: () => runtime.capabilities.sandbox === "present",
     setCommandSandboxConsent: (approved: boolean) => node.setSandboxUnavailableConsent(approved),
     surfaces: surfaceHost ? {
-      /** The person's standing site decisions for the side panel's browser, applied to the running runtime. */
-      decide: (decision: Parameters<PrologueSurfaces["decide"]>[0]) => surfaceHost!.decide(decision),
       /** The person gave the page back: the round that was using it hears so. One that ended is left alone, and nothing starts. */
       async handedBack(sessionId: string) {
         const run = surfaceHost!.runOf(sessionId), active = run ? state.activeRuns.get(run) : undefined;

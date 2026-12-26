@@ -167,6 +167,9 @@ export const DEFAULT_PROMPT_CACHE_MODE: ModelPromptCacheMode = "best-effort";
  */
 export type ModelAuthMode = "key" | "none" | "molis_account";
 
+/** What stands for the signed-in account's session where a model's key is named: only the Molis gateway is reached with it. */
+export const MANAGED_CREDENTIAL_REF = "molis-account-session";
+
 /**
  * A fixed thinking budget (BLIND-19): the model may spend up to `budget_tokens` thinking before it answers. This is the shape
  * Claude 3.7 / 4 and most Anthropic-compatible gateways accept; the protocol's own floor and the room left for the answer are

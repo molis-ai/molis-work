@@ -18,6 +18,8 @@ function proposal(id: string, run: string, document: AgentReviewRow["request"]["
   item.request = { ...item.request, review_id: id, reference: { ...item.request.reference, id }, run: { run_id: run, session_id: "s-1" }, kind: document.kind, document, requested_at: at };
   return item;
 }
+/** As the queue answers for a command it may keep a yes to (tests/agent-review-standing.test.ts says for which). */
+const KEPT: Partial<AgentReviewRow> = { decisions: { approve: { available: true }, reject: { available: true }, keep: ["permanent"] } };
 const command = (extra: object = {}) => ({ kind: "command" as const, command: "pnpm", args: ["test"], cwd: ".", timeout_ms: 30000, escalate: false, ...extra });
 
 test("105-1b: a command can be remembered only within scope, and a deletion has no default", async t => {
@@ -30,7 +32,7 @@ test("105-1b: a command can be remembered only within scope, and a deletion has 
   const removal: AgentReviewRow["request"]["document"] = { kind: "file-changes", title_text: { literal: "清理旧缓存" }, action_text: { literal: "删除不再使用的缓存" },
     files: [{ path: "tmp/old.json", before_text: "{}", before_mode: "100644", after_text: null, after_mode: null }] };
   const html = htmlFor([
-    proposal("kept", "run-a", command(), "2026-12-15T01:00:00Z"),
+    proposal("kept", "run-a", command(), "2026-12-15T01:00:00Z", KEPT),
     proposal("network", "run-a", command({ grants: { paths: [{ path: "/tmp/cache", access: "write" }], network: true } }), "2026-12-15T01:00:01Z"),
     proposal("outside", "run-a", command({ escalate: true }), "2026-12-15T01:00:02Z"),
     proposal("removal", "run-a", removal, "2026-12-15T01:00:03Z"),
@@ -93,8 +95,8 @@ for (const lookup of ["saved", "offline", "empty", "not-saved"]) test(`105-1b: p
     proposal("install", "run-a", command({ grants: { paths: [], network: true } }), "2026-12-15T01:00:02Z"),
     proposal("answered", "run-a", row().request.document, "2026-12-15T00:59:00Z", { receipt: receipt({ review_id: "answered", status: "rejected" }) }),
     proposal("edit", "run-a", row().request.document, "2026-12-15T01:00:01Z"),
-    proposal("single", "run-b", command(), "2026-12-15T02:00:00Z"),
-    proposal("test", "run-a", command(), "2026-12-15T01:00:00Z"),
+    proposal("single", "run-b", command(), "2026-12-15T02:00:00Z", KEPT),
+    proposal("test", "run-a", command(), "2026-12-15T01:00:00Z", KEPT),
   ];
   const hostOperation = row();
   hostOperation.request = { ...hostOperation.request, run: null };
@@ -110,7 +112,7 @@ for (const lookup of ["saved", "offline", "empty", "not-saved"]) test(`105-1b: p
       if (options.body) {
         posts.push(options.body);
         submission = options.key; keys.push(submission);
-        throw Object.assign(new Error("Lost response"), {code:"ui_host.outcome_unknown"});
+        throw Object.assign(new Error("Lost response"), {code:"ui_host.outcome_unknown", recovery:"check_result"});
       }
       const query = new URL(path,"https://test.invalid").searchParams;
       if (query.has("submission_key")) {

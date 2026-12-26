@@ -114,8 +114,10 @@ export function projectRequestContext(context: WebRequestContext, options: Resol
 
 /** The project's members that are on, and the ones switched off here. */
 interface PluginSwitches { readonly on: readonly string[]; readonly off: readonly string[] }
-const pluginSwitches = (catalog: MolisWorkProjectCatalog, projectId: string): PluginSwitches =>
-  ({ on: catalog.enabledPartitionPlugins(projectId), off: catalog.disabledPartitionPlugins(projectId) });
+const pluginSwitches = (catalog: MolisWorkProjectCatalog, projectId: string): PluginSwitches => {
+  const off = catalog.disabledPartitionPlugins(projectId);
+  return { on: catalog.projectPluginMembership(projectId).plugins.filter(id => !off.includes(id)), off };
+};
 
 /** Presentation reads still waiting for the catalog, per running catalog owner and project: one membership reading serves all of them. */
 const queuedMembership = new WeakMap<object, Map<string, Promise<PluginSwitches>>>();

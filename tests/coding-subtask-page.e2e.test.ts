@@ -134,7 +134,7 @@ test("⌘-click and middle-click open a conversation in a tab behind the list; a
   const tabs = () => page.evaluate<number>(`document.querySelectorAll('[data-titlebar-tabs] .tab-item[data-item-id="${other}"]').length`);
   await frame.evaluate("document.querySelector('[data-coding-home-open]').click()");
   await page.evaluate("window.dispatchEvent(new Event('focus'))");
-  await frame.waitFor(row, 30_000);
+  await frame.waitFor(`${row} && ${CODING_ON_SHOW} === ""`, 30_000);
   assert.equal(await tabs(), 0);
   for (const [name, how] of [["click", { metaKey: true }], ["click", { ctrlKey: true }], ["auxclick", { button: 1 }]] as const) {
     await frame.evaluate(`${row}.dispatchEvent(new MouseEvent(${JSON.stringify(name)},${JSON.stringify({ bubbles: true, cancelable: true, ...how })}))`);

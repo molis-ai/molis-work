@@ -5,6 +5,7 @@ import { currentPluginInvocation, outsidePluginAction, workBehind } from "@molis
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import type { DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
 import { homeAgentDefinitions } from "./agent-definitions/instructions.js";
+import { roundHanded } from "./assistant/assistant-action-policy.js";
 import { assistantFailureWords } from "./assistant/assistant-errors.js";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
 import { startPartitionPeer } from "./partition-plugin-hosts.js";
@@ -68,9 +69,10 @@ export function workTakers({ localHost, homeDirectory, project }: WorkTakerPorts
       // Whose words the round opens with is the Host's to say, for this one call of this installation's.
       const as = original_input && provider.plugin_install_id ? { ...caller, original_input: { input_id: original_input.input_id, text: original_input.text, written_by: original_input.written_by, occurred_at: original_input.occurred_at,
         install_id: provider.plugin_install_id, action: { capability_id, provider_id: provider.provider_id } } } : caller;
+      const handed = provider.plugin_install_id ? roundHanded(as, { capability_id, install_id: provider.plugin_install_id }, caller_tells ?? []) : as;
       const [only] = materials ?? [], brought = materials && materials.length > 1 ? materials : only;
-      return { run_id: await new WorkExecutor(client(as), taker, during(check)).start(session_id, { text: task }, [], resume_answer,
-        brought && { material_id: "handed-over", title: only!.title, ...fencedMaterialText(brought) }, caller_tells) };
+      return { run_id: await new WorkExecutor(client(handed), taker, during(check)).start(session_id, { text: task }, [], resume_answer,
+        brought && { material_id: "handed-over", title: only!.title, ...fencedMaterialText(brought) }) };
     }),
     read: (space, { plugin_id, session_id }) => there(space, plugin_id, executor => executor.read(session_id, 1), TO_CONTROL),
     control: (space, { plugin_id, session_id }, run_id, control, check) => there(space, plugin_id, async ({ provider }, { client }) => { await new WorkExecutor(client(), provider, during(check)).control(session_id, run_id, control); }, TO_CONTROL),

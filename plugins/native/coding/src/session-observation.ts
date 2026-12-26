@@ -6,8 +6,7 @@ import { type CodingActivation, priorityOf } from "./route-activation.js";
 import { codingActions, type CodingBeforeWrite } from "./route-entry.js";
 import type { CodingExecution } from "./routes.js";
 import type { CodingSessionRecord, CodingBeforeEffect, CodingSessionStore } from "./store.js";
-import { type CodingWaitView, heldForThem, heldWhy, waitViewOf } from "./waits.js";
-import { sessionNotices } from "./notices.js";
+import { type CodingWaitView, waitViewOf } from "./waits.js";
 import { takeInRounds } from "./start-round.js";
 import { codingRefusalText } from "./words.js";
 import { agentHostCapabilities as agent, isTerminalAgentPhase, type AgentRunView, type AgentSessionRef, type AgentSessionStatus } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -70,11 +69,8 @@ export async function readCodingSessions(a: CodingActivation, execution: CodingE
     const active = status && !("error" in status) && status.latest_phase && !isTerminalAgentPhase(status.latest_phase);
     if (wait && !active) {
       if (record.state !== "queued") {
-        const was = record.state;
         record = persist ? await execution.sessions.setState(write, projectId, record.session_id, "queued", record.updated_at, guard) : { ...record, state: "queued" };
-        if (persist) await tellMoved(a, execution, record, was, actions);
       }
-      if (persist && !record.archived) await tellHeld(a, execution, record, wait);
       return { ...record, background_unreadable, checkpoint_busy: false, ...(steps ? { steps } : {}), queued: waitViewOf(wait),
         goal_title: record.goal_id ? execution.goalTitles.known(record.goal_id) ?? null : null };
     }
@@ -89,9 +85,7 @@ export async function readCodingSessions(a: CodingActivation, execution: CodingE
         if (JSON.stringify(read) !== JSON.stringify(steps)) { if (persist) await execution.sessions.setSteps(write, record.session_id, read); steps = read; }
         const next = stateFromStatus(status);
         if (next !== record.state) {
-          const was = record.state;
           record = persist ? await execution.sessions.setState(write, projectId, record.session_id, next, record.updated_at, guard) : { ...record, state: next };
-          if (persist) await tellMoved(a, execution, record, was, actions);
         }
       } else {
         // A transient read-only status failure never rewrites persisted session state to reconcile-required.
@@ -109,36 +103,6 @@ export async function readCodingSessions(a: CodingActivation, execution: CodingE
     sessions.push({ ...await describe(record), ...(begun ? { unstarted: begun } : {}) });
   }
   return sessions;
-}
-
-/** What a session waited for is over, and only the person can have it go on: they are told, once for each wait. */
-async function tellHeld(a: CodingActivation, execution: CodingExecution, { session_id }: CodingSessionRecord, open: CodingWaitView): Promise<void> {
-  if (!heldForThem(open) || a.heldTold.has(open.wait.wait_id)) return;
-  if (await sessionNotices(a.context, session_id, () => execution.sessions.get(a.projectId, session_id)).held(open, heldWhy(open))) a.heldTold.add(open.wait.wait_id);
-}
-
-/**
- * A session moved with nobody following its round: Coding was started again, or the app was closed, while the round went on or its question
- * waited. The person is told here what the round's follower (start-round.ts) would have told; the same occurrence is never told twice.
- */
-async function tellMoved(a: CodingActivation, execution: CodingExecution, record: CodingSessionRecord, was: CodingSessionRecord["state"], actions: PluginActionClient): Promise<void> {
-  const { session_id, runtime_id, runtime_session_id, state } = record, followed = () => a.following.has(session_id) || a.busy.has(session_id);
-  // A round to be checked first says nothing yet: after a restart one that waits for an answer reads so until its record is read again.
-  if (followed() || state === "reconcile-required") return;
-  const notices = sessionNotices(a.context, session_id, () => execution.sessions.get(a.projectId, session_id));
-  // A question is over once it no longer waits (to be checked is how one reads after a restart), an end once another round goes on. An end its
-  // follower just told stands: taken down, it could not be told again.
-  const ended = ["done", "failed", "stopped", "cancelled"].includes(state);
-  if (was === "waiting-answer" || was === "queued" || was === "reconcile-required" && ended || !ended && state !== "waiting-answer") await notices.over();
-  // One that asked as it was being started may be on record as going on still: its question goes, whichever way it ended.
-  else if (ended) await notices.askedOver();
-  // What it waited for was given up elsewhere, as by Stop on Git's page: how that came to an end is no news.
-  if (was === "queued" && ended) return;
-  if (!runtime_session_id || !ended && state !== "waiting-answer") return;
-  const run = await actions.invoke(agent.readSession, [{ runtime_id, session_id: runtime_session_id }]).then(view => view.latest_run, error => { rethrowIfCancelledOrDenied(error); return null; });
-  if (!run || followed()) return;
-  await notices.asks(run);
-  await notices.ended(run);
 }
 
 // Merged from background-state.ts

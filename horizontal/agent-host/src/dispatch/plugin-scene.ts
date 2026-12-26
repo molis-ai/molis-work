@@ -1,4 +1,5 @@
 import { requireSynchronous, type WorkExecutorNews, type WorkExecutorRunControl, type WorkExecutorSessionState } from "@molis-ai/molis-work-contracts/platform/actions";
+import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { characterRefKey } from "@molis-ai/molis-work-contracts/modules/characters";
 import { openWaits, queuedByPerson, type AgentCollaborationOpenWait, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentContinuationStartAnswer, type AgentConversationBoardPort, type AgentHandout, type AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentRoundOver, isTerminalAgentPhase, planTextMaterial, stoppedByPerson, type AgentActionReviewControl, type AgentCreateSessionRequest, type AgentDelegation, type AgentRunHandle, type AgentRunPhase, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionOwner, type AgentSessionRef, type AgentStartInput, type AgentStartRequest, type AgentSubagentRequestResult, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -45,13 +46,8 @@ export interface PluginDispatchPorts {
    * `part` are the same. `since`: it has been so since then, with nobody here to tell it. What is no news any more by now is not told anew.
    */
   tell(of: DispatchConversation, part: DispatchConversation, news: WorkExecutorNews | null, since?: string): void;
-  /**
-   * There for a plugin whose own conversations the platform answers for: it has no code to hear what they come to, so the platform tells the person that
-   * as well, in the plugin's name, whoever began them. Left out only for one that keeps its conversations itself and tells of them. `changed`: one began, or stands otherwise than before, and its pages read them again.
-   */
-  readonly answered?: { changed(): void };
-  /** The conversations of its own at a piece of its work that is not over (`services.agents`). */
-  atWork(): readonly string[];
+  /** One of the plugin's own conversations began a round, or stands otherwise than before: its pages read them again. */
+  changed(): void;
   /** What it may start now, outside any call of its own. `part`: for a round of that part, whose role may have rules of its own. */
   authorize(part?: DispatchConversation): Promise<AgentStartAuthority>;
   /**
@@ -174,11 +170,11 @@ export class PluginDispatches {
     return of;
   }
 
-  /** Where one of its own stands, how its next round starts, and what whoever handed it the work is left to tell the person of it. */
-  async standing({ id, space }: DispatchConversation): Promise<{ readonly state: WorkExecutorSessionState; readonly role_id?: string; readonly directory?: string; readonly for_caller: WorkExecutorNews | null }> {
-    const { state } = await standsAt(this.#record, space, id), told = await this.#toldOf(id), { latest_run } = await this.#adapter.readSession(this.#ref(id));
+  /** Where one of its own stands, and how its next round starts. */
+  async standing({ id, space }: DispatchConversation): Promise<{ readonly state: WorkExecutorSessionState; readonly role_id?: string; readonly directory?: string }> {
+    const { state } = await standsAt(this.#record, space, id), { latest_run } = await this.#adapter.readSession(this.#ref(id));
     const next = nextOf(this.#boards.handouts, id), role_id = next?.role_id ?? latest_run?.frozen.role_id, directory = (next?.directory ?? latest_run?.frozen.directory)?.canonical_path;
-    return { state, ...(role_id ? { role_id } : {}), ...(directory ? { directory } : {}), for_caller: told?.caller ? told.news : null };
+    return { state, ...(role_id ? { role_id } : {}), ...(directory ? { directory } : {}) };
   }
 
   /** One the person put away takes no more work, and no word of how it would. */
@@ -255,14 +251,13 @@ export class PluginDispatches {
 
   /**
    * What there is to tell of one of its own, and by whom. Of work the platform had it do (`caller_tells`), whoever asked for that tells what it said it
-   * would (`caller`), and the platform the rest. Of any other round the platform tells too, but for a plugin that tells of its conversations itself
-   * (`answered`). One of a single call is told of by that call.
+   * would (`caller`), and the platform the rest, as it does of any other round. One of a single call is told of by that call.
    */
   async #toldOf(id: string): Promise<{ readonly news: WorkExecutorNews; readonly at: string; readonly caller: boolean; readonly here: boolean } | undefined> {
     const told = await newsHere(this.#record, this.ports.owner.project_id, id);
     if (!told) return undefined;
     const { frozen } = await this.#adapter.read(told.run), caller = frozen.caller_tells !== undefined && callerTells(told.news, frozen.caller_tells);
-    return this.#tells(frozen) ? { news: told.news, at: told.at, caller, here: !caller } : undefined;
+    return frozen.one_call ? undefined : { news: told.news, at: told.at, caller, here: !caller };
   }
   /** A conversation of this plugin's as it stands now: what it waits for, as that can go on (`#held`), and what its parts ask the person. */
   async seen(view: AgentCollaborationSessionView): Promise<AgentCollaborationSessionView> {
@@ -276,7 +271,6 @@ export class PluginDispatches {
    * read as held for them. That is kept nowhere: given leave again, it is as ready as before (S-continuation-start).
    */
   #held(view: AgentCollaborationSessionView): AgentCollaborationSessionView {
-    if (!this.ports.answered) return view;
     try { this.ports.assertMayStart(); return view; } catch (error) {
       if ((error as { code?: unknown }).code !== "actions.plugin_permission") throw error;
       const theirs = <One extends AgentCollaborationOpenWait>(one: One): One => one.continuation?.state === "eligible" && !one.continuation.reason ? { ...one, continuation: { ...one.continuation, reason: { code: "actions.plugin_permission" } } } : one;
@@ -284,19 +278,20 @@ export class PluginDispatches {
     }
   }
   /** The runtime's record of its own conversations, read so. */
-  get #record(): Pick<AgentRuntimeAdapter, "readSession" | "collaboration"> {
-    const { collaboration } = this.#adapter;
-    return { readSession: session => this.#adapter.readSession(session), collaboration: collaboration && { ...collaboration, read: async (...given) => (await collaboration.read(...given)).map(view => this.#held(view)) } };
+  get #record(): Pick<AgentRuntimeAdapter, "readSession" | "read" | "collaboration" | "subagents"> {
+    const { collaboration, subagents } = this.#adapter;
+    return { readSession: session => this.#adapter.readSession(session), read: run => this.#adapter.read(run), subagents, collaboration: collaboration && { ...collaboration, read: async (...given) => (await collaboration.read(...given)).map(view => this.#held(view)) } };
   }
-  #tells({ caller_tells, one_call }: AgentRunView["frozen"]): boolean { return !one_call && (caller_tells !== undefined || this.ports.answered !== undefined); }
+  /** What there is to tell of one of its own now and is for whoever handed it over to tell. */
+  async newsForCaller(id: string): Promise<WorkExecutorNews | null> { const told = await this.#toldOf(id); return told?.caller ? told.news : null; }
   /** A round was taken by the runtime, whoever started it (`AgentHost.start`): one of its own is followed to its end. A part is followed where it is started. */
   began({ ref: run, frozen }: AgentRunHandle): void {
-    if (!this.#tells(frozen) || !this.#isOwn(run.session_id)) return;
+    if (frozen.one_call || !this.#isOwn(run.session_id)) return;
     let last: AgentRunPhase | undefined;
     const off = this.#adapter.observe(run, ({ phase }) => {
       if (phase === last) return;
       last = phase;
-      if (!this.#closed) { this.#news(run.session_id); this.ports.answered?.changed(); }
+      if (!this.#closed) { this.#news(run.session_id); this.ports.changed(); }
       if (isTerminalAgentPhase(phase)) queueMicrotask(() => off());
     });
   }
@@ -450,17 +445,6 @@ export class PluginDispatches {
     // Nothing runs whose end is still to come.
     await this.#endOpen(part, control, person);
   }
-
-  /** The plugin's own conversations, as they are listed (`agent.sessions.list`). One that cannot be read is left out, and why is written once. */
-  async #mine(): Promise<DispatchConversation[]> {
-    const { handouts } = this.#boards, { sessions } = await this.#adapter.sessionsOf!(this.ports.owner);
-    return (await Promise.all(sessions.map(async ({ session_id: id }) => {
-      try { await handouts.load(id); return this.#isOwn(id) ?? []; } catch (error) { this.ports.failures.failed(id, error); return []; }
-    }))).flat();
-  }
-
-  /** Its own conversations the platform tells the person of: all of them where it answers for the plugin, else those at a piece of the plugin's work. */
-  async #toldOfNow(): Promise<readonly string[]> { return this.ports.answered ? (await this.#mine()).map(of => of.id) : this.ports.atWork(); }
 
   #endOpen(part: DispatchConversation, control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">, person?: string): Promise<void> {
     return this.dispatches.endOpen(part, "This subtask was stopped", person, control);
@@ -642,14 +626,16 @@ export class PluginDispatches {
   /** What a part comes to is told one after the other, as it then stands. One that waits after its round is looked at again until it waits no more. */
   readonly #telling = new Map<string, Promise<void>>();
   readonly #waiting = new Map<string, () => void>();
+  /** What one that has no name yet is told of by: the first line of what the person began it with. */
+  #begunWith(id: string): string { return cutHead(this.#boards.handouts.session(id)?.rounds.find(round => round.given?.person)?.given?.text.trim().split("\n", 1)[0] ?? "", 60); }
   /** `late`: nobody was here to tell it as it happened, so only what is news still is told (`tell`). */
   #news(id: string, late = false): void {
     const told = (this.#telling.get(id) ?? Promise.resolve()).then(async () => {
-      const own = this.#isOwn(id), part = own ?? this.#conversation(id), told = own && await this.#toldOf(id);
+      const mine = this.#isOwn(id), own = mine && { ...mine, title: mine.title || this.#begunWith(id) }, part = own ?? this.#conversation(id), told = own && await this.#toldOf(id);
       // One of its own is opened by its id, which is all a plugin without code knows it by.
       const of = own ? { item_id: id, ...own } : part && this.dispatches.scene.parentOf(part);
       if (!part || !of || this.#closed) return;
-      const news = own ? told?.here ? told.news : null : await newsOfPart({ adapter: this.#adapter, boards: this.#boards, returns: this.dispatches.returns, ...(this.ports.takers ? { takers: this.ports.takers } : {}) }, part);
+      const news = own ? told?.here ? told.news : null : await newsOfPart({ adapter: this.#adapter, boards: this.#boards, returns: this.dispatches.returns, forCaller: session => this.host.newsForCaller(this.#ref(session)) }, part);
       if (this.#closed) return;
       this.ports.tell(of, part, news, late ? told?.at : undefined);
       const wait = (await openThere(this.#adapter, part.space, id))?.wait;
@@ -688,11 +674,14 @@ export class PluginDispatches {
    * other ended was told then. No round waits for this look, and one that cannot be read keeps no other from it.
    */
   async #lookAgain(signal?: AbortSignal): Promise<void> {
+    const { handouts } = this.#boards, { sessions } = await this.#adapter.sessionsOf!(this.ports.owner);
     const waiting = new Set((await this.#adapter.collaboration!.read(this.ports.owner.project_id)).flatMap(view => openWaits(view).length ? [view.session_id] : []));
-    for (const id of await this.#toldOfNow()) try {
-      const phase = (await this.#adapter.readSession(this.#ref(id))).latest_run?.phase;
+    for (const { session_id: id } of sessions) try {
+      const phase = waiting.has(id) ? undefined : (await this.#adapter.readSessionStatus!(this.#ref(id))).status.latest_phase;
       if (signal?.aborted) return;
-      if (waiting.has(id) || phase === "cancelled" || phase !== undefined && !isTerminalAgentPhase(phase)) this.#news(id, true);
+      if (phase === null || phase !== undefined && phase !== "cancelled" && isTerminalAgentPhase(phase)) continue;
+      await handouts.load(id);
+      if (this.#isOwn(id)) this.#news(id, true);
     } catch (error) { this.ports.failures.failed(id, error); }
   }
 

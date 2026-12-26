@@ -409,7 +409,7 @@ for (const how of ["is out when the round is stopped", "runs out of its time", "
   await over(first);
   assert.deepEqual([await same(), await step()], [[true, true], [["unknown", undefined]]]);
   // What there is to tell of that round, were it the latest one.
-  const news = async () => (await newsHere({ readSession: async () => ({ latest_run: await adapter.read(first) }) as never, collaboration: adapter.collaboration }, "board", session.session_id))?.news.key;
+  const news = async () => (await newsHere({ readSession: async () => ({ latest_run: await adapter.read(first) }) as never, read: run => adapter.read(run), collaboration: adapter.collaboration }, "board", session.session_id))?.news.key;
   assert.equal(await news(), `look-first:${first.run_id}`);
   const next = await tries(), { activity } = await over(next);
   assert.deepEqual([activity.map(({ error_code }) => error_code), asked(next.run_id), writes], [["EFFECT_PAUSED_FOR_RECONCILE"], undefined, 1]);

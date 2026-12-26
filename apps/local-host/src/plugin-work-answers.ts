@@ -101,11 +101,11 @@ export function pluginWorkAnswers({ homeDirectory, manifest, caller, actions, ag
       return { session_id: id, runtime_session_id: id };
     })),
     bindActionHandler(six.read, (input, context) => taking(context, async ({ conversations, folders }) => {
-      const of = await conversations.own(input.session_id), { state, role_id, directory, for_caller } = await conversations.standing(of);
+      const of = await conversations.own(input.session_id), { state, role_id, directory } = await conversations.standing(of);
       const at = session(of.id), view = await own().invoke(agent.readSession, [at]);
       const runs = await Promise.all(view.runs.slice(-(input.window ?? READ_WINDOW)).map(run => own().invoke(agent.readRun, [at, run])));
       return { session_id: of.id, title: view.title, state, mode: role_id ?? null, runs: runs.map(agentRunForOthers), runtime_session_id: of.id, ...(view.queued_inputs ? { queued_inputs: view.queued_inputs } : {}),
-        recovery: view.recovery ? { message: view.recovery.reason } : null, for_caller, workspace_id: folders.find(one => one.canonical_path === directory)?.workspace_id ?? null };
+        recovery: view.recovery ? { message: view.recovery.reason } : null, workspace_id: folders.find(one => one.canonical_path === directory)?.workspace_id ?? null };
     })),
     bindActionHandler(six.update, (input, context) => taking(context, async ({ conversations }) => {
       const { role_id } = roleOf(input.mode);
@@ -118,7 +118,7 @@ export function pluginWorkAnswers({ homeDirectory, manifest, caller, actions, ag
         ...(original_input ? { original_input: { input_id: original_input.input_id, text: original_input.text, written_by: original_input.written_by, occurred_at: original_input.occurred_at } } : {}),
         ...(material ? { text_materials: [planTextMaterial({ ...material, told_once: true })] } : {}),
         // Only that answer is taken up: what else waits there is the person's.
-        ...(resume_answer ? { resume_answer, queued: [resume_answer.queued_input_id], ...(original_input ? {} : { continued_from: { session_id: input.session_id, run_id: resume_answer.run_id } }) } : {}) }, { ...authority, caller_tells: input.caller_tells ?? [] });
+        ...(resume_answer ? { resume_answer, queued: [resume_answer.queued_input_id], ...(original_input ? {} : { continued_from: { session_id: input.session_id, run_id: resume_answer.run_id } }) } : {}) }, { ...authority, caller_tells: authority.caller_tells ?? [] });
       return { run_id };
     })),
     bindActionHandler(six.control, (input, context) => taking(context, async ({ conversations, ...call }) => {

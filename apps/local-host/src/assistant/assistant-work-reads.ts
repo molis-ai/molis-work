@@ -277,7 +277,7 @@ export class AssistantWorkReads {
     return (await host.adapter(RUNTIME).readSession(sessionRef(work))).latest_run;
   }
 
-  /** What there is to tell the person of the latest round of a plugin-carried work and is the Assistant's to tell, as the plugin last answered with its state. */
+  /** What there is to tell the person of the latest round of a plugin-carried work and is the Assistant's to tell, as it was when its state was last read. */
   readonly news = new Map<string, WorkExecutorNews | null>();
   /** Works whose files are being put back as they were just now: they read as something to check until that is over. */
   readonly rewinding = new Set<string>();
@@ -294,7 +294,7 @@ export class AssistantWorkReads {
         if (own) { this.news.delete(work.work_id); return own; }
         const read = await (await this.link.executorOf(work, undefined, undefined, TO_CONTROL)).read(work.executor.session_id, 1);
         this.stateReads.worked(work.work_id);
-        this.news.set(work.work_id, read.for_caller);
+        this.news.set(work.work_id, read.runtime_session_id === null ? null : await host.newsForCaller({ runtime_id: RUNTIME, session_id: read.runtime_session_id }));
         const starting = this.link.startingAt(work.work_id, work.executor.session_id, read.runs) < read.runs.length;
         const state = starting ? "running" : takenState(read);
         // The person stopped it while it only waited there: its last round is over, and it is not done.

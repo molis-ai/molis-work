@@ -45,8 +45,6 @@ export interface CodingActivation {
   };
   readonly route: ReturnType<typeof codingRouteEntry>;
   readonly waits: ReturnType<typeof codingWaits<CodingExecution>>;
-  /** The waits the person was told of that only they can have it go on from. */
-  readonly heldTold: Set<string>;
   readonly goals: ReturnType<typeof goalsGiven>;
   /** The followers of subagents a person set going again (subtask-follow.ts). */
   readonly subtasks: ReturnType<typeof codingSubtaskFollow>;
@@ -61,7 +59,7 @@ export function startCodingActivation(context: PluginStartContext, execution: Co
     carries: (role, body, from, beforeWrite) => from.characters.carries(role, roleForIntent(body.intent), codingActionControl(beforeWrite)),
     startRound: (record, body, api, from, beforeWrite) => startRound(activation, record, body, api, from, beforeWrite) });
   const activation: CodingActivation = { context, execution, projectId, busy, summaries: summaryCache(), writeChecks: writeCheckCache(),
-    fileIndexes: createInFlightCoalescer(), environmentChecks: createInFlightCoalescer(), reports: createInFlightCoalescer(), following: new Map(), heldTold: new Set(), goals: goalsGiven(),
+    fileIndexes: createInFlightCoalescer(), environmentChecks: createInFlightCoalescer(), reports: createInFlightCoalescer(), following: new Map(), goals: goalsGiven(),
     state: { coalescer: createInFlightCoalescer(), gates: { current: null, next: null }, running: null }, route: codingRouteEntry(context, execution, actions, failure), waits, subtasks: codingSubtaskFollow(context) };
   // The subagents' followers are kept while the activation starts, the one place outside a command or a job they may be kept from: a later
   // subagent route only wakes them. Idle, they ask the Agent runtime nothing.

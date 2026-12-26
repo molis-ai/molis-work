@@ -392,11 +392,6 @@ export class AgentWorks {
     return begun;
   }
 
-  /** The conversations of a plugin's own at a piece of its work that is not over. */
-  atWork({ plugin_id, project_id }: Whose): readonly string[] {
-    return this.#rows("plugin_id = ? AND project_id = ? AND place = ? AND over IS NULL AND run_id IS NOT NULL", plugin_id, project_id, plugin_id).map(row => row.session_id);
-  }
-
   /** Whether a conversation was opened in another plugin for work of this kind. The Assistant's own are its as any other. */
   sentTo(session_id: string): boolean { return this.#rows("session_id = ? AND place NOT IN (plugin_id, ?)", session_id, ASSISTANT).length > 0; }
 

@@ -75,13 +75,14 @@ export interface DispatchTakers {
   standing(space: string, plugin_id: string): Promise<DispatchPermission & { readonly title: string; readonly session_kind: string }>;
   /** `assertCurrent` is asked at each of that plugin's own steps, here and in what follows. */
   open(space: string, place: DispatchPlace, given: { readonly title: string; readonly done_when?: string }, assertCurrent: () => void): Promise<{ readonly session_id: string; readonly runtime_session_id: string }>;
-  start(space: string, part: DispatchTaken, given: Pick<WorkExecutorRunStart, "task" | "resume_answer" | "caller_tells"> & { /** Whose work it is (`AgentStartAuthority.pieces_of_work`); none is said when it is the person's own. */ readonly pieces_of_work?: AgentStartExecution["pieces_of_work"]; readonly materials?: DispatchInput["materials"]; /** Whose words the task is, for a round told in its own words. */ readonly original_input?: AgentStartRequest["original_input"] }, assertCurrent: () => void): Promise<{ readonly run_id: string }>;
+  /** `caller_tells`: what whoever hands it over tells the person of it itself (`frozen.caller_tells`); the platform tells the rest in that plugin's name. */
+  start(space: string, part: DispatchTaken, given: Pick<WorkExecutorRunStart, "task" | "resume_answer"> & { readonly caller_tells?: readonly WorkExecutorTelling[]; /** Whose work it is (`AgentStartAuthority.pieces_of_work`); none is said when it is the person's own. */ readonly pieces_of_work?: AgentStartExecution["pieces_of_work"]; readonly materials?: DispatchInput["materials"]; /** Whose words the task is, for a round told in its own words. */ readonly original_input?: AgentStartRequest["original_input"] }, assertCurrent: () => void): Promise<{ readonly run_id: string }>;
   read(space: string, part: DispatchTaken): Promise<WorkExecutorSession>;
   control(space: string, part: DispatchTaken, run_id: string, control: DispatchTakenControl, assertCurrent: () => void): Promise<void>;
 }
 /**
  * What the platform tells the person of a round it starts at a taker (`news.ts`; the Assistant for its own). How an exchange the person started in
- * the part ends is not among it: nothing goes on from that, so the plugin that does it tells.
+ * the part ends is not among it: nothing goes on from that, so it is told in the name of the plugin that does it.
  */
 export const tellsOf = (person: boolean): WorkExecutorTelling[] => person ? ["asks"] : [...WORK_EXECUTOR_TELLINGS];
 export type DispatchTakenControl = { readonly kind: "stop" } | Omit<Extract<WorkExecutorRunControl, { kind: "answer" }>, "session_id" | "run_id">;

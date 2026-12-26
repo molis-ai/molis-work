@@ -7,7 +7,7 @@ export { askedNow, tellsOf } from "./port.js";
 export type { KeepUp, PartKeeper } from "./kept.js";
 export { partsOfTurnedOff, type TurnedOffPorts } from "./turned-off.js";
 export type { DispatchConversation, DispatchFacts, DispatchInput, DispatchPermission, DispatchPlace, DispatchScene, DispatchTaken, DispatchTaker, DispatchTakers, HandedBackNow } from "./port.js";
-export { callerTells } from "./news.js";
+export { callerTells, helpersAtWork } from "./news.js";
 export { cameAlone, cameOf, partSteps, theirOwn, worksFor } from "./parts.js";
 export { handedTo, partReply, questionReceipt, unsupportedFact } from "./returns.js";
 export { catalogueRoles, type DispatchRole, type RolePlaces } from "./roles.js";

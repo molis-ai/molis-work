@@ -26,11 +26,13 @@ export function tellPart(home: string, { plugin_id, project_id }: { readonly plu
   const prefix = `${of.id === part.id ? ownKeys(plugin_id) : "part:"}${part.id}:`, once = news && prefix + news.key, kind = news && NEWS[news.what][0], item = of.item_id ?? of.id;
   withPersonNotices(home, news !== null, notices => {
     notices.over("confirm", prefix, kind === "confirm" ? once! : undefined);
+    // How its last round ended is old news once the conversation goes on, or was put away. What a part came to stays until the person sees it.
+    if (!news && of.id === part.id) for (const ended of [NEWS.done[0], NEWS.unfinished[0]]) notices.over(ended, prefix);
     // What came to be so with nobody here to tell it, too long ago by now, is not told anew; what was told of it stands.
     if (since !== undefined && Date.now() - Date.parse(since) > LATE_NEWS_MS) return;
     // An end is told once. A question is the conversation's, which the person knows, by the part's name while that has none; an exchange of their own in a part is that part's.
     if (news && kind && (kind === "confirm" || !notices.told(project_id, once!))) notices.raise(kind, project_id, { by: plugin_id, open: { surface: plugin_id, project_id, ...(item === undefined ? {} : { id: item, ...(of.title ? { title: of.title } : {}) }) },
-      text: { owner: "workbench", key: NEWS[news.what][1], args: textArgs({ title: kind === "confirm" && of.title || part.title }) } }, once!);
+      text: { owner: "workbench", key: NEWS[news.what][1], args: textArgs({ title: kind === "confirm" && of.title || part.title }) }, ...(news.said?.trim() ? { detail: { literal: news.said } } : {}) }, once!);
   });
 }
 

@@ -1005,7 +1005,7 @@ for (const how of ["works", "waits for its turn", "waits for something of its ow
   const { part_id } = (await w.parts())[0]!, shown = async () => (await w.subtasks().list(from))[0]!;
   if (own) await until(async () => openWait((await w.adapter.collaboration!.read(OWNER.project_id, part_id))[0]));
   else if (how !== "waits for its turn") await until(async () => w.seen.part.length);
-  if (how === "needs a check") t.mock.method(w.takers, "read", async () => ({ session_id: `made:${part_id}`, title: "", mode: null, runs: [], runtime_session_id: part_id, recovery: null, for_caller: null, state: "needs-check" }) as never);
+  if (how === "needs a check") t.mock.method(w.takers, "read", async () => ({ session_id: `made:${part_id}`, title: "", mode: null, runs: [], runtime_session_id: part_id, recovery: null, state: "needs-check" }) as never);
   const at_work = await shown();
   assert.deepEqual([OVER.includes(at_work.state), at_work.state === "reconcile-required", at_work.queued ?? false], [false, how === "needs a check", how === "waits for its turn"]);
   t.mock.restoreAll();
@@ -1503,7 +1503,7 @@ for (const [who, role] of WHO) for (const speaks of [false, true]) test(`S-agent
 for (const [who, role] of WHO) test(`S-agent-handout S-continuation-start C-09 once the person stopped all it had handed out, a conversation is theirs to go on with and does not read as at work, also after a restart: from ${who}`, { timeout: 120_000 }, async t => {
   const held = Promise.withResolvers<void>();
   t.after(() => held.resolve());
-  const w = await world(t, { parent: [() => step, () => handOut(role), () => "Handed over.", ...Array.from({ length: 5 }, () => (body: Body) => finishSteps(body.messages as never) ?? "I do it myself.")], part: [async () => { await held.promise; return "Too late."; }] }, { taker: true, answered: true });
+  const w = await world(t, { parent: [() => step, () => handOut(role), () => "Handed over.", ...Array.from({ length: 5 }, () => (body: Body) => finishSteps(body.messages as never) ?? "I do it myself.")], part: [async () => { await held.promise; return "Too late."; }] }, { taker: true });
   const { ref } = await w.start("WRITE_THE_REPORT");
   if (role) await answer(w, "approve");
   await w.ended(ref);
@@ -1560,7 +1560,7 @@ for (const spoke of [false, true]) test(`S-agent-handout S-continuation-start C-
 test("S-agent-handout S-continuation-start C-09 a conversation whose part may not go back to it, with nobody having stopped anything, waits for the person and does not say that they stopped it", { timeout: 120_000 }, async t => {
   const held = Promise.withResolvers<void>();
   t.after(() => held.resolve());
-  const w = await world(t, { parent: [() => step, () => handOut(), () => "Handed over.", ...Array.from({ length: 5 }, () => (body: Body) => finishSteps(body.messages as never) ?? "I do it myself.")], part: [async () => { await held.promise; return "March is right."; }] }, { answered: true });
+  const w = await world(t, { parent: [() => step, () => handOut(), () => "Handed over.", ...Array.from({ length: 5 }, () => (body: Body) => finishSteps(body.messages as never) ?? "I do it myself.")], part: [async () => { await held.promise; return "March is right."; }] });
   await w.ended((await w.start("WRITE_THE_REPORT")).ref);
   await until(async () => w.seen.part.length);
   w.choose(false); held.resolve();

@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { heldForPerson, openWaits, queuedByPerson, type AgentCollaborationSessionView, type AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import type { AgentActionReviewControl, AgentRunRef, AgentRuntimeAdapter, AgentTurnChanges } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { cameOf, endLeftGoing, type DispatchConversation } from "@molis-ai/molis-work-service-agent-host";
+import { stoppedByPerson, type AgentActionReviewControl, type AgentRunRef, type AgentRuntimeAdapter, type AgentTurnChanges } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { cameOf, endLeftGoing, helpersAtWork, type DispatchConversation } from "@molis-ai/molis-work-service-agent-host";
 import { stopOriginalRun } from "./assistant-work-permissions.js";
 import { RUNTIME } from "./assistant-service-shared.js";
 
@@ -83,7 +83,9 @@ export async function cameThere(runtime: ConversationRuntime, { project_id, sess
   const rounds = handouts?.session(session_id)?.rounds ?? [], came = cameOf(rounds, first), of = (run: string | undefined) => came.some(({ run_id }) => run_id === run);
   const last = came.at(-1), latest = last?.run_id === rounds.at(-1)?.run_id, waits = ownWaits(view).filter(({ wait }) => wait.for_rounds.some(of));
   const busy = parts.some(({ works_for, state }) => of(works_for) && !PART_ENDED.includes(state));
-  return { came, latest, next: starting && latest ? "running" : waits.some(heldForPerson) ? "waiting" : waits.length || busy ? "running" : null };
+  // For a moment after a round its helpers work and there is no wait to read yet. From one the person stopped nothing goes on.
+  const at = { session_id, run_id: last?.run_id ?? first }, helped = !waits.length && !busy && latest && await helpersAtWork(runtime, at) && !stoppedByPerson(await runtime.read(at));
+  return { came, latest, next: starting && latest ? "running" : waits.some(heldForPerson) ? "waiting" : waits.length || busy || helped ? "running" : null };
 }
 
 /** What the roles these rounds handed work to wrote in the same folder, here or in another plugin. */

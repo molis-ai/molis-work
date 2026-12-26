@@ -3,7 +3,7 @@ import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, H
 import { activeLocale } from "@molis-ai/molis-work-host-base";
 import { projectActionLocaleReaders } from "../web-mcp-action-settings.js";
 import { resolveActionLibraryWords } from "../action-words.js";
-import { type ActionCallContext, type ActionView, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, ActionError, exactBoundActionView, bindActionClient, exactActionView, workExecutorRoleOf, type ActionDefinition, type ActionNamedSkills, type BoundActionClient, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type WorkExecutorTelling, type ActionCallContext, type ActionView, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, ActionError, exactBoundActionView, bindActionClient, exactActionView, workExecutorRoleOf, type ActionDefinition, type ActionNamedSkills, type BoundActionClient, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference, HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { actionKey, assistantRoundActions } from "./assistant-round-actions.js";
 import { assistantErrors } from "./assistant-errors.js";
@@ -211,6 +211,8 @@ export interface ExecutorHanded {
   relayed?: RelayedWords;
   /** The delegating round's frozen named list (specs/archive/capability-pack/contract-design.md §2.3, `from: "host"`). */
   skills?: readonly SkillSelection[];
+  /** What whoever has the round started tells the person of it itself (`frozen.caller_tells`). */
+  tells?: readonly WorkExecutorTelling[];
   /** Told the Runtime conversation the round is about to begin in, before anything is given to it. */
   opened?(conversationId: string): void;
 }
@@ -227,6 +229,7 @@ interface ExecutorDelivery {
   supplement?: { text: string; roles: readonly PromptUse[] };
   relayed?: RelayedWords;
   opened?: ExecutorHanded["opened"];
+  tells?: ExecutorHanded["tells"];
 }
 
 type ExecutorCaller = ActionCallContext & { [delivery]?: ExecutorDelivery };
@@ -237,6 +240,12 @@ export function executorDelivery(caller?: HostPluginCaller) {
   const stamp = (invocation.caller as ExecutorCaller)[delivery];
   if (stamp && stamp.install_id === caller.install_id && stamp.capability_id === invocation.definition.capability_id
     && workExecutorRoleOf(invocation.definition.action) === stamp.role) return stamp;
+}
+
+/** The call that starts a round of work handed to a plugin: what whoever hands it over tells the person of it itself. The Host's to say, for this one call. */
+export function roundHanded(caller: ActionCallContext, { capability_id, install_id }: { readonly capability_id: string; readonly install_id: string }, tells: readonly WorkExecutorTelling[]): ActionCallContext {
+  const handed: ExecutorCaller = { ...caller, [delivery]: { install_id, role: "run.start", capability_id, tells } };
+  return handed;
 }
 
 /**
@@ -263,7 +272,7 @@ export function executorInputActions(host: HostPersonEntry, project: LocalHostPr
     discoverOne: async reference => client.discoverOne(await current, reference),
     invoke: async (definition, input, control, transport) => {
       const caller = await current, role = workExecutorRoleOf(definition.action);
-      if (role === "run.start" && (skills || handed.scheduled || handed.roles || handed.opened || handed.own_words !== undefined) && !used.start) {
+      if (role === "run.start" && (skills || handed.scheduled || handed.roles || handed.opened || handed.tells || handed.own_words !== undefined) && !used.start) {
         const install_id = await installOf(definition, "Round executor installation mismatch");
         if (used.start) throw new ActionError("actions.forbidden", "Executor already received this round", { text_key: "common.error.forbidden" });
         used.start = true;
@@ -272,7 +281,7 @@ export function executorInputActions(host: HostPersonEntry, project: LocalHostPr
           : { input_id: randomUUID(), text: handed.own_words, written_by: "host", occurred_at: new Date().toISOString(), install_id, action: exact(definition) };
         const context: ExecutorCaller = { ...caller, ...(named ? { named_skills: named } : {}), ...(written ? { original_input: written } : {}),
           [delivery]: { install_id, role, capability_id: definition.capability_id, task: handed.roles?.start(),
-            ...(handed.scheduled ? { scheduled: SCHEDULED_REQUEST } : {}), ...(handed.opened ? { opened: handed.opened } : {}) } };
+            ...(handed.scheduled ? { scheduled: SCHEDULED_REQUEST } : {}), ...(handed.opened ? { opened: handed.opened } : {}), ...(handed.tells ? { tells: handed.tells } : {}) } };
         return bindActionClient(client, () => context).invoke(definition, input, control, transport);
       }
       if (role !== "run.control" || (input as { kind?: string })?.kind !== "steer") return bindActionClient(client, () => caller).invoke(definition, input, control, transport);

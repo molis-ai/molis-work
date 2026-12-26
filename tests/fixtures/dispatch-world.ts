@@ -32,7 +32,7 @@ export type Body = { model?: string; system?: unknown; tools?: Array<{ name: str
 export type Reply = string | Call | Promise<string | Call>;
 
 /** One Home with the runtime and one running installation. `parent` and `part` answer the model calls of each, in order. */
-export async function world(t: TestContext, script: { parent: Array<(body: Body) => Reply>; part: Array<(body: Body) => Reply> }, more: { limit?: number; /** In how many rounds in a row it goes on by itself. */ alone?: number; tools?: string[] | null; /** What the person chose for the role a part works as. */ chosenFor?: ConstructorParameters<typeof PluginDispatches>[1]["chosenFor"]; /** There is a plugin that takes work beside it. */ taker?: true; /** The platform answers for the work this one takes. */ answered?: true; /** What its editor may use besides, such as writing to other conversations. */ also?: string[]; surfaces?: Parameters<typeof createPrologueNodeAdapter>[0]["surfaces"] } = {}) {
+export async function world(t: TestContext, script: { parent: Array<(body: Body) => Reply>; part: Array<(body: Body) => Reply> }, more: { limit?: number; /** In how many rounds in a row it goes on by itself. */ alone?: number; tools?: string[] | null; /** What the person chose for the role a part works as. */ chosenFor?: ConstructorParameters<typeof PluginDispatches>[1]["chosenFor"]; /** There is a plugin that takes work beside it. */ taker?: true; /** What its editor may use besides, such as writing to other conversations. */ also?: string[]; surfaces?: Parameters<typeof createPrologueNodeAdapter>[0]["surfaces"] } = {}) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "molis-dispatch-roles-")));
   const seen = { parent: [] as Body[], part: [] as Body[] };
   const endpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
@@ -71,11 +71,11 @@ export async function world(t: TestContext, script: { parent: Array<(body: Body)
   const onward = async <T,>(round: AgentRunRef, start: () => Promise<T>): Promise<T | undefined> => { worked.push(round); return takenBack ? undefined : start(); };
   const bind = () => {
     const bound = new PluginDispatches(host, { owner: OWNER, slots, failures: { failed: (_key, error) => failures.push(error), worked: () => {} }, limits: () => ({ materials: 3, followUps: 2 }), assertActive, assertMayStart, authorize: authority, ...(more.taker ? { takers } : {}),
-      onward, atWork: () => [], ...(more.chosenFor ? { chosenFor: more.chosenFor } : {}), ...(more.answered ? { answered: { changed: () => {} } } : {}), tell: (_of, part, news, at) => { if (at) since.set(part.id, at); if (news) told.set(part.id, news); else told.delete(part.id); if (news) toldEver.push([part.id, news.what]); } }, stop.signal);
+      onward, changed: () => {}, ...(more.chosenFor ? { chosenFor: more.chosenFor } : {}), tell: (_of, part, news, at) => { if (at) since.set(part.id, at); if (news) told.set(part.id, news); else told.delete(part.id); if (news) toldEver.push([part.id, news.what]); } }, stop.signal);
     host.bindDispatches(OWNER, bound, stop.signal);
     // The plugin that takes work hands some on itself, when the person works there.
     if (more.taker) host.bindDispatches(theirs.owner, new PluginDispatches(host, { owner: theirs.owner, slots, failures: { failed: (_key, error) => failures.push(error), worked: () => {} }, limits: () => ({ materials: 3, followUps: 2 }), assertActive: () => {}, assertMayStart: () => {},
-      atWork: () => [], authorize: async () => ({ ...theirs.authority(), roles: catalog, resolveCharacter: snapshot, readCharacter: snapshot }), onward: async (_round, start) => start(), tell: () => {} }));
+      changed: () => {}, authorize: async () => ({ ...theirs.authority(), roles: catalog, resolveCharacter: snapshot, readCharacter: snapshot }), onward: async (_round, start) => start(), tell: () => {} }));
     return bound;
   };
   let turnedOff!: () => Promise<void>;

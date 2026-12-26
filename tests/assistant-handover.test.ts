@@ -53,7 +53,10 @@ async function bench(t: TestContext, script: { assistant: Reply[]; maker: Reply[
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
     host.register(adapter);
     agentContinuationStarts(host).servePlugins(goOn, () => {});
-    const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host, takers, characters: async () => roles, personActions: async () => client, projectTitle: async () => "项目",
+    const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host, takers, characters: async () => roles, 
+      // As the platform hands it over: who tells the person what goes with the call that starts the round, not in what is asked of the plugin.
+      personActions: async (_work, _use, handed) => ({ ...client, invoke: (async (action: { capability_id: string }, input: object, ...during: never[]) =>
+        client.invoke(action as never, (action.capability_id.endsWith("run.start") ? { ...input, caller_tells: handed?.tells } : input) as never, ...during)) as typeof client.invoke }), projectTitle: async () => "项目",
       authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)) }, "web-user");
     opened.push({ service, adapter });
     return service;

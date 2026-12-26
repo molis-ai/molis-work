@@ -26,6 +26,8 @@ import { attachedImages } from "./material-instructions.js";
 import { withPickedMaterials, type AgentMaterialReaders } from "./start-materials.js";
 import { type ChildInformation, childInformation } from "./delegation-facts.js";
 export { deliverSubagentAnswer, factualQuestion, questionInformation, verifiedAnswer } from "./delegation-facts.js";
+import type { WorkExecutorNews } from "@molis-ai/molis-work-contracts/platform/actions";
+import { callerTells, newsHere } from "./dispatch/news.js";
 export * from "./dispatch/index.js";
 import { backgroundReturnGuard, sessionBinding, subagentExecution, waitedWith } from "./run-start.js";
 import { keptFor, type PartKeeper } from "./dispatch/kept.js";
@@ -427,6 +429,17 @@ export class AgentHost implements AgentHostApi {
     signal?.addEventListener("abort", () => { if (this.#dispatches.get(key) === dispatches) this.#dispatches.delete(key); }, { once: true });
   }
   dispatches(owner: Installation): PluginDispatches | undefined { return this.#dispatches.get(installationKey(owner)); }
+
+  /**
+   * What there is to tell the person of that conversation now and is for whoever handed its work over to tell. As its plugin may go on with it, where
+   * that is up; of one that sleeps or is off, by its record.
+   */
+  async newsForCaller(session: AgentSessionRef): Promise<WorkExecutorNews | null> {
+    const adapter = this.adapter(session.runtime_id), { owner } = await adapter.readSession(session), scene = this.dispatches(owner);
+    if (scene) return scene.newsForCaller(session.session_id);
+    const told = await newsHere(adapter, owner.project_id, session.session_id), tells = told && (await adapter.read(told.run)).frozen.caller_tells;
+    return tells && callerTells(told.news, tells) ? told.news : null;
+  }
 
   readonly #hearing = new Set<(run: AgentRunRef) => void>();
   /** Told of each round a runtime took, whoever's conversation it is in. */

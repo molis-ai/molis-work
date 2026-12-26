@@ -726,6 +726,7 @@ async function startAuthority(
     ...(handed?.scheduled ? { round_instructions: [handed.scheduled] } : {}),
     ...(handed?.task ? { executor_task: handed.task } : {}),
     ...(handed?.opened ? { conversationOpened: handed.opened } : {}),
+    ...(handed?.tells ? { caller_tells: handed.tells } : {}),
     assertMemories: (round, ids) => assertMemories(localHost, { project_id: runtime.project_id, consumer: "agent", plugin_id: pluginId, ...round }, ids),
     reply_language: replyLanguage(locale),
     assertBeforeDispatch: () => {

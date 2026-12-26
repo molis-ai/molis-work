@@ -36,7 +36,7 @@ export function workTaker(at: () => { readonly host: AgentHost; readonly adapter
   const start = async (id: string, { task, materials, resume_answer, original_input, caller_tells, pieces_of_work }: Pick<Start, "task" | "materials" | "resume_answer" | "original_input" | "caller_tells" | "pieces_of_work">, check: () => void) => {
     await taker.before("start"); check(); standing();
     const session = runtimeOf(id), { ref } = await at().host.start("prologue", { ...owner, session, role_id: "maker", task, action_gateway: true, directory, ...(materials?.length ? { text_materials: materials.map(({ title, text }, at) => planTextMaterial({ material_id: `handed-over-${at}`, title, text })) } : {}), ...(taker.claims ? { continued_from: { session_id: session.session_id, run_id: taker.claims } } : original_input ? { original_input } : {}),
-      ...(resume_answer ? { resume_answer: { ...resume_answer, run_id: resume_answer.run_id } } : {}) }, { ...authority(), ...(pieces_of_work ? { pieces_of_work } : {}), ...(original_input ? { original_input: { ...original_input, install_id: owner.install_id } } : {}) });
+      ...(resume_answer ? { resume_answer: { ...resume_answer, run_id: resume_answer.run_id } } : {}) }, { ...authority(), caller_tells: caller_tells ?? [], ...(pieces_of_work ? { pieces_of_work } : {}), ...(original_input ? { original_input: { ...original_input, install_id: owner.install_id } } : {}) });
     taker.started.push(task);
     told.set(ref.run_id, caller_tells ?? []); taker.tells.push([...caller_tells ?? []]);
     return { run_id: ref.run_id };
@@ -46,12 +46,7 @@ export function workTaker(at: () => { readonly host: AgentHost; readonly adapter
     // It says itself that a turn that ended is not its end while it waits for something of its own.
     standing();
     const open = openWait((await adapter.collaboration!.read(owner.project_id, session.session_id))[0]), waits = open !== undefined && !heldForPerson(open);
-    // What it was asked to leave to whoever started the round, and what goes on from that.
-    const tells = runs.map(run => told.get(run.ref.run_id)).findLast(one => one !== undefined) ?? [], asked = runs.at(-1)?.awaiting_input[0], run_id = runs.at(-1)?.ref.run_id;
-    const for_caller: WorkExecutorSession["for_caller"] = asked ? tells.includes("asks") ? { what: "asks", key: `asks:${run_id}:${asked.pending_id}` } : null
-      : open ? !waits && tells.includes("asks") && open.continuation?.reason?.code !== "agent.stopped_by_person" ? { what: "held", key: `held:${open.wait.wait_id}` } : null
-        : phase && isTerminalAgentPhase(phase) && phase !== "stopped" && tells.includes("end") ? { what: phase === "completed" ? "done" : "unfinished", key: `round-done:${run_id}` } : null;
-    return { session_id: id, title: "", mode: null, runs, runtime_session_id: session.session_id, recovery: null, for_caller, queued_inputs: view.queued_inputs,
+    return { session_id: id, title: "", mode: null, runs, runtime_session_id: session.session_id, recovery: null, queued_inputs: view.queued_inputs,
       state: !phase ? "idle" : ["awaiting-input", "awaiting-review", "paused"].includes(phase) ? "waiting-person" : phase === "reconcile-required" ? "needs-check" : !isTerminalAgentPhase(phase) ? "running" : waits ? "waiting" : open ? "waiting-person" : "ended" };
   };
   const control = async (id: string, run_id: string, { continue_after_answer, ...given }: { kind?: string; pending_id?: string; continue_after_answer?: false }, check: () => void) => {

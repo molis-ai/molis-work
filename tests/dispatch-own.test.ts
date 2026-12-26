@@ -29,14 +29,14 @@ async function looked(w: Awaited<ReturnType<typeof world>>, id: string, run: Age
 const said = (body: Body) => JSON.stringify(body.messages), DONE = "Each figure has a source.";
 
 test("a conversation of the plugin's own starts as the role that was said for its next round, then as the last one was, and is told what counts as done but for the person's own words", { timeout: 60_000 }, async t => {
-  const w = await world(t, { parent: [], part: [] }, { answered: true }), by = await w.authority(), told: string[] = [];
+  const w = await world(t, { parent: [], part: [] }), by = await w.authority(), told: string[] = [];
   w.script.parent.push(...Array.from({ length: 5 }, () => (body: Body) => { told.push(said(body)); return "Done."; }));
   const of = await w.dispatches.open({ title: "Figures", role_id: "talker", done_when: DONE }, by), run = async (task: string, more: object = {}, authority = by) => {
     const ref = await w.dispatches.startOwn(of, { task, ...more }, authority);
     await w.ended(ref);
     return (await w.adapter.read(ref)).frozen;
   };
-  assert.deepEqual(await w.dispatches.standing(of), { state: "idle", role_id: "talker", for_caller: null });
+  assert.deepEqual(await w.dispatches.standing(of), { state: "idle", role_id: "talker" });
   assert.equal((await run("First.")).role_id, "talker", "as it was opened, though another role is the plugin's first");
   assert.equal((await run("Second.")).role_id, "talker");
   await w.dispatches.startsAs(of, "editor");
@@ -68,7 +68,7 @@ test("a stop ends the reply alone: the helper it has in the background goes on, 
   const held = Promise.withResolvers<void>(), writing = Promise.withResolvers<void>(), control = { beforeEffect: async () => {}, assertCurrent: () => {} };
   t.after(() => { held.resolve(); writing.resolve(); });
   const w = await world(t, { parent: [() => step, () => ({ name: "delegate-work", input: { subagent: { instruction: "CHECK_THE_FIGURES", idempotencyKey: "figures", background: true } } }), async () => { await writing.promise; return "Too late."; }, () => "The figures are right."],
-    part: [async () => { await held.promise; return "Sources listed."; }] }, { answered: true }), by = await w.authority();
+    part: [async () => { await held.promise; return "Sources listed."; }] }), by = await w.authority();
   const of = await w.dispatches.open({ title: "Figures", role_id: "editor" }, by), ref = await w.dispatches.startOwn(of, { task: "WRITE_THE_REPORT" }, by), helper = async () => (await w.adapter.subagents!.list(ref))[0]?.state;
   await until(async () => w.seen.parent.length === 3 && w.seen.part.length === 1);
   assert.equal(await w.dispatches.stopOwn(of, ref.run_id, control), true);
@@ -92,11 +92,11 @@ test("whoever may start no round has one do no more, and can still stop it", { t
 });
 
 test("a question left open over a restart is taken up by the next round once it is answered, told and tied as before", { timeout: 60_000 }, async t => {
-  const w = await world(t, { parent: [() => ({ name: "ask-user", input: { purpose: "person", why: "Which month counts?" } })], part: [] }, { answered: true }), by = await w.authority();
+  const w = await world(t, { parent: [() => ({ name: "ask-user", input: { purpose: "person", why: "Which month counts?" } })], part: [] }), by = await w.authority();
   const of = await w.dispatches.open({ title: "Figures", role_id: "talker", done_when: DONE }, by), first = await w.dispatches.startOwn(of, { task: "Check." }, { ...by, caller_tells: ["end"] });
   await until(async () => (await w.adapter.read(first)).awaiting_input[0]);
   await until(async () => w.told.get(of.id)?.what === "asks");
-  assert.equal((await w.dispatches.standing(of)).for_caller, null, "whoever handed it over left the question to the platform");
+  assert.equal((await w.dispatches.newsForCaller(of.id)), null, "whoever handed it over left the question to the platform");
   await w.restart();
   const { awaiting_input: [question] } = await w.adapter.read(first);
   assert.deepEqual([question?.parked, (await w.dispatches.standing(of)).state], [true, "waiting-person"]);
@@ -107,12 +107,12 @@ test("a question left open over a restart is taken up by the next round once it 
   const { frozen } = await w.adapter.read(next);
   assert.deepEqual([frozen.role_id, frozen.caller_tells], ["talker", ["end"]]);
   await until(async () => !w.told.has(of.id));
-  assert.equal((await w.dispatches.standing(of)).for_caller?.what, "done", "how it ends is theirs to tell");
+  assert.equal((await w.dispatches.newsForCaller(of.id))?.what, "done", "how it ends is theirs to tell");
   assert.deepEqual(w.failures, []);
 });
 
 test("S-partition-wake-scope whose work a round is stays with the one that takes up the answer to its question, over a restart too; what the person asks for there is theirs, and the round's plugin reads none of it", { timeout: 60_000 }, async t => {
-  const w = await world(t, { parent: [() => ({ name: "ask-user", input: { purpose: "person", why: "Which month counts?" } })], part: [] }, { answered: true }), by = await w.authority();
+  const w = await world(t, { parent: [() => ({ name: "ask-user", input: { purpose: "person", why: "Which month counts?" } })], part: [] }), by = await w.authority();
   const of = await w.dispatches.open({ title: "Figures", role_id: "talker" }, by), first = await w.dispatches.startOwn(of, { task: "Check." }, { ...by, pieces_of_work: FOR });
   await until(async () => (await w.adapter.read(first)).awaiting_input[0]);
   await w.restart();
@@ -244,37 +244,35 @@ for (const [whose, one, two] of [["the person's own round had", undefined, FOR],
 });
 
 test("of a conversation the platform answers for, a question, a wait held for the person and an end are told once each: by whoever handed the work over what they said they would, else by the platform", { timeout: 60_000 }, async t => {
-  const ask = { name: "ask-user", input: { purpose: "person", why: "Which month counts?" } }, w = await world(t, { parent: [], part: [] }, { answered: true }), by = await w.authority();
+  const ask = { name: "ask-user", input: { purpose: "person", why: "Which month counts?" } }, w = await world(t, { parent: [], part: [] }), by = await w.authority();
   const cases = [["a round the person began there", undefined, ["asks", "done"], null], ["work whose caller tells all", ["asks", "end"], [], "done"], ["work whose caller tells how it ends", ["end"], ["asks"], "done"], ["work whose caller tells nothing", [], ["asks", "done"], null]] as const;
   for (const [what, caller_tells, here, left] of cases) {
     w.script.parent.push(() => ask, () => "Done.");
     const of = await w.dispatches.open({ title: what, role_id: "talker" }, by), before = w.toldEver.length;
     const run = await w.dispatches.startOwn(of, { task: "Check." }, { ...by, ...(caller_tells ? { caller_tells } : {}) }), question = await until(async () => (await w.adapter.read(run)).awaiting_input[0]);
     if ((here as readonly string[]).includes("asks")) await until(async () => w.told.get(of.id)?.what === "asks");
-    assert.equal((await w.dispatches.standing(of)).for_caller?.what, caller_tells?.includes("asks" as never) ? "asks" : undefined, what);
+    assert.equal((await w.dispatches.newsForCaller(of.id))?.what, caller_tells?.includes("asks" as never) ? "asks" : undefined, what);
     await w.adapter.control(run, { kind: "answer", pending_id: question!.pending_id, pending_revision: question!.pending_revision!, text: "March" });
     await w.ended(run);
     if ((here as readonly string[]).includes("done")) await until(async () => w.told.get(of.id)?.what === "done");
     else await until(async () => !w.told.has(of.id));
-    assert.equal((await w.dispatches.standing(of)).for_caller?.what ?? null, left, what);
+    assert.equal((await w.dispatches.newsForCaller(of.id))?.what ?? null, left, what);
     assert.deepEqual([...new Set(w.toldEver.slice(before).map(([, news]) => news))], here, what);
   }
   // Put away or deleted, a conversation still asking asks no more, though nothing is left to read of it.
   w.told.set("gone", { what: "asks" } as WorkExecutorNews);
   w.dispatches.over("gone");
   assert.ok(!w.told.has("gone"));
-  // One call of the plugin's owns its round: what comes of it is that call's answer. A plugin that answers for itself tells of its own.
+  // One call of the plugin's owns its round: what comes of it is that call's answer.
   w.script.parent.push(() => "Done.");
   const once = await w.dispatches.open({ title: "One call", role_id: "talker" }, by), before = w.toldEver.length;
   const call = await w.dispatches.startOwn(once, { task: "Check." }, { ...by, one_call: true });
   await w.ended(call);
-  const other = await world(t, { parent: [() => "Done.", () => "Done."], part: [] }), of = await other.dispatches.open({ title: "Its own", role_id: "talker" }, by);
-  for (const task of ["Check.", "Check again."]) await other.ended(await other.dispatches.startOwn(of, { task }, await other.authority()));
-  assert.deepEqual([w.toldEver.slice(before), other.toldEver, w.failures, other.failures], [[], [], [], []]);
+  assert.deepEqual([w.toldEver.slice(before), w.failures], [[], []]);
 });
 
 for (const [who, caller_tells, told] of [["the person began there", undefined, "here"], ["was handed over by one that tells what it asks", ["asks", "end"], "caller"], ["was handed over by one that tells only how it ends", ["end"], "here"]] as const) test(`a wait that goes on only by the person's word, of a round that ${who}, is told once by the right one`, { timeout: 60_000 }, async t => {
-  const w = await world(t, { parent: [() => ({ name: "board-open", input: { id: "wait", title: "Wait", onFailure: "block-for-human" } }), () => ({ name: "delegate-work", input: { subagent: { instruction: "Find the sources.", idempotencyKey: "sources", background: true } } }), ...Array.from({ length: 6 }, () => () => "Waiting for the sources.")], part: [] }, { answered: true });
+  const w = await world(t, { parent: [() => ({ name: "board-open", input: { id: "wait", title: "Wait", onFailure: "block-for-human" } }), () => ({ name: "delegate-work", input: { subagent: { instruction: "Find the sources.", idempotencyKey: "sources", background: true } } }), ...Array.from({ length: 6 }, () => () => "Waiting for the sources.")], part: [] });
   const by = await w.authority(), of = await w.dispatches.open({ title: "Figures", role_id: "editor" }, by), collaboration = w.adapter.collaboration!, read = collaboration.read.bind(collaboration);
   let held = false;
   // How the runtime says that a wait goes on by nobody but the person: it was refused for good.
@@ -284,7 +282,7 @@ for (const [who, caller_tells, told] of [["the person began there", undefined, "
   held = true;
   if (told === "here") w.dispatches.held(of.id); else await looked(w, of.id, run);
   await until(async () => (await w.dispatches.standing(of)).state === "waiting-person");
-  assert.equal((await w.dispatches.standing(of)).for_caller?.what, told === "caller" ? "held" : undefined);
+  assert.equal((await w.dispatches.newsForCaller(of.id))?.what, told === "caller" ? "held" : undefined);
   if (told === "here") await until(async () => w.told.get(of.id)?.what === "held");
   else assert.ok(!w.toldEver.some(([, what]) => what === "held"));
 });
@@ -318,7 +316,7 @@ function pageOf(ask: Awaited<ReturnType<typeof page>>, session: string, details?
 }
 
 for (const [how, role, folder] of [["as the round that asked was started", "editor", true], ["as the role chosen since, with no folder where that role works in none", "bystander", false]] as const) test(`an answer kept over a restart is taken up by the platform, ${how}`, { timeout: 60_000 }, async t => {
-  const w = await world(t, { parent: [() => ({ name: "ask-user", input: { purpose: "person", why: "Which month counts?" } })], part: [] }, { answered: true }), by = await w.authority(), directory = { canonical_path: w.home, realpath_verified: true as const };
+  const w = await world(t, { parent: [() => ({ name: "ask-user", input: { purpose: "person", why: "Which month counts?" } })], part: [] }), by = await w.authority(), directory = { canonical_path: w.home, realpath_verified: true as const };
   const manifest = { ...by.manifest, roles: [...by.manifest.roles, { role_id: "bystander", name: "Bystander", prompts: ["editor"], host_tools: ["ask-user"] }] };
   w.holds({ manifest });
   const of = await w.dispatches.open({ title: "Figures", role_id: "editor" }, by), session = { runtime_id: "prologue", session_id: of.id };
@@ -372,7 +370,7 @@ test("the person has a conversation go on from one wait while the platform goes 
 
 test("an answer kept over a restart is taken up while the platform has another round begin there, and does not wait for it", { timeout: 60_000 }, async t => {
   const beside = Promise.withResolvers<string>();
-  const w = await world(t, { parent: [() => ({ name: "ask-user", input: { purpose: "person", why: "Which month counts?" } }), () => beside.promise, () => "March it is.", () => "Done."], part: [] }, { answered: true }), by = await w.authority();
+  const w = await world(t, { parent: [() => ({ name: "ask-user", input: { purpose: "person", why: "Which month counts?" } }), () => beside.promise, () => "March it is.", () => "Done."], part: [] }), by = await w.authority();
   const [of, other] = [await w.dispatches.open({ title: "Figures", role_id: "editor" }, by), await w.dispatches.open({ title: "Labels", role_id: "editor" }, by)], session = { runtime_id: "prologue", session_id: of.id };
   const first = await w.dispatches.startOwn(of, { task: "Check." }, by);
   await until(async () => (await w.adapter.read(first)).awaiting_input[0]);
@@ -396,7 +394,7 @@ test("an answer kept over a restart is taken up while the platform has another r
 
 for (const [who, role, purpose] of [["a role", undefined, "information"], ["another plugin", MAKER, "person"]] as const) test(`S-agent-handover what ${who} asks for a part, and nobody above answers, waits in the conversation the person knows, and is answered there and only by them`, { timeout: 60_000 }, async t => {
   const w = await world(t, { parent: [() => step, () => handOut(role), () => "Handed out.", ...(purpose === "information" ? [() => "I do not know that either."] : []), ...Array.from({ length: 5 }, () => (body: Body) => finishSteps(body.messages as never) ?? "Ready.")],
-    part: [() => ({ name: "ask-user", input: { purpose, why: "Which month counts?" } }), body => { assert.match(said(body), /March, the 3rd/u); return "March it is."; }] }, { answered: true, taker: true });
+    part: [() => ({ name: "ask-user", input: { purpose, why: "Which month counts?" } }), body => { assert.match(said(body), /March, the 3rd/u); return "March it is."; }] }, { taker: true });
   t.after(installTextForTest({ locale: "en", packs: [shippedPagePack("workbench", "en")] }));
   await w.start("WRITE_THE_REPORT");
   if (role) { const { review_id, reference } = await until(() => w.queue.list(OWNER.project_id, "pending")[0]); await w.queue.respond({ review_id, version: reference.version, decision: "approve", actor_id: OWNER.actor_id }); }
@@ -423,7 +421,7 @@ for (const [who, role, purpose] of [["a role", undefined, "information"], ["anot
 test("a conversation one of whose parts asks for the person's approval is listed as waiting for them, and as waiting once that is over", { timeout: 60_000 }, async t => {
   const going = Promise.withResolvers<string>(), life = new AbortController();
   t.after(() => { life.abort(); going.resolve("Too late."); });
-  const w = await world(t, { parent: [() => step, () => handOut(), () => "Handed out."], part: [() => going.promise] }, { answered: true }), { ref } = await w.start("WRITE_THE_REPORT");
+  const w = await world(t, { parent: [() => step, () => handOut(), () => "Handed out."], part: [() => going.promise] }), { ref } = await w.start("WRITE_THE_REPORT");
   await w.ended(ref);
   const run = (await until(async () => (await w.rounds((await w.parts())[0]!.part_id))[0])).ref, ask = await page(w);
   const listed = async () => ((await ask(agentHostCapabilities.listSessions, ["prologue"])) as { sessions: AgentSessionListed[] }).sessions.find(one => one.session_id === ref.session_id)!.state;
@@ -453,7 +451,7 @@ test("a conversation told to a model going on with it says each of the person's 
 });
 
 test("an answer that the next round took up stands on the plugin's page as the person gave it, and the runtime's words for it nowhere", { timeout: 60_000 }, async t => {
-  const w = await world(t, { parent: [() => ({ name: "ask-user", input: { purpose: "person", why: "Which month counts?" } }), body => { assert.match(said(body), /previous run/u, "what the model is told"); return "March it is."; }], part: [] }, { answered: true }), by = await w.authority();
+  const w = await world(t, { parent: [() => ({ name: "ask-user", input: { purpose: "person", why: "Which month counts?" } }), body => { assert.match(said(body), /previous run/u, "what the model is told"); return "March it is."; }], part: [] }), by = await w.authority();
   t.after(installTextForTest({ locale: "en", packs: [shippedPagePack("workbench", "en")] }));
   const of = await w.dispatches.open({ title: "Figures", role_id: "editor" }, by), first = await w.dispatches.startOwn(of, { task: "Check." }, by);
   await until(async () => (await w.adapter.read(first)).awaiting_input[0]);
@@ -500,7 +498,7 @@ test("one call of the plugin's is no conversation of its list, and one put away 
 });
 
 test("a round the Host was closed on is told as cut off once it is open again, and one that has to be looked at first is told too", { timeout: 60_000 }, async t => {
-  const going = Promise.withResolvers<string>(), w = await world(t, { parent: [() => going.promise], part: [] }, { answered: true }), by = await w.authority();
+  const going = Promise.withResolvers<string>(), w = await world(t, { parent: [() => going.promise], part: [] }), by = await w.authority();
   t.after(() => going.resolve("Too late."));
   const of = await w.dispatches.open({ title: "Figures", role_id: "talker" }, by), run = await w.dispatches.startOwn(of, { task: "Check." }, by);
   await until(() => w.seen.parent.length === 1);
@@ -517,7 +515,7 @@ test("a round the Host was closed on is told as cut off once it is open again, a
 });
 
 test("as the plugin is here again its conversations are looked at beside its rounds, and one that cannot be read keeps no other from it", { timeout: 60_000 }, async t => {
-  const going = Promise.withResolvers<string>(), w = await world(t, { parent: [() => going.promise, () => going.promise], part: [] }, { answered: true }), by = await w.authority();
+  const going = Promise.withResolvers<string>(), w = await world(t, { parent: [() => going.promise, () => going.promise], part: [] }), by = await w.authority();
   t.after(() => going.resolve("Too late."));
   const both = [await w.dispatches.open({ title: "Figures", role_id: "talker" }, by), await w.dispatches.open({ title: "Layout", role_id: "talker" }, by)];
   for (const of of both) await w.dispatches.startOwn(of, { task: "Check." }, by);

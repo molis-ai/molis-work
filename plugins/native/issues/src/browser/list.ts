@@ -1,5 +1,5 @@
 import type { IssueListResult } from "../store.js";
-import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { afterPress, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { dateArg, escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { issueNoteText } from "./note.js";
 import type { IssuesPage, IssueSummary, Pending } from "./types.js";
@@ -46,11 +46,8 @@ export function installList(page: IssuesPage): void {
     return row(item.id, excerpt(item), wait === "organizing" ? t.text("issues.list.organizing") : issueNoteText(item.note, item.missingShots), wait);
   };
 
-  page.render = () => {
-    // The shell marks this tool while a capture is on its way or needs the person, also when the panel is closed.
-    const status = state.pending.some((item) => item.state === "attention") ? "attention" : state.pending.length ? "busy" : "";
-    if (status !== state.reported) { state.reported = status; host.status?.(status); }
-    page.remember();
+  page.listSettled = afterPress(target => el.list.contains(target) || page.$("more").contains(target), scope.signal);
+  const drawRows = () => {
     const focused = el.list.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.issueId : undefined;
     el.list.removeAttribute("aria-busy");
     el.list.innerHTML = state.pending.map(pendingRow).join("")
@@ -73,6 +70,29 @@ export function installList(page: IssuesPage): void {
     if (state.fresh) window.molisCraft?.land(el.list.querySelector(`[data-issue-id="${CSS.escape(state.fresh)}"]`));
     state.fresh = null;
   };
+  page.render = () => {
+    // The shell marks this tool while a capture is on its way or needs the person, also when the panel is closed.
+    const status = state.pending.some((item) => item.state === "attention") ? "attention" : state.pending.length ? "busy" : "";
+    if (status !== state.reported) { state.reported = status; host.status?.(status); }
+    page.remember();
+    page.listSettled(drawRows);
+  };
+  // Why the list could not be read, over the rows there are or in their place. Over them it moves them too, so it waits with them.
+  let unread: { readonly error: unknown } | null = null;
+  const drawUnread = () => {
+    const listError = page.$("list-error"), listed = state.pending.length + state.rows.length > 0;
+    listError.hidden = !unread || !listed;
+    listError.replaceChildren();
+    if (!unread) return;
+    const steps = { retry: () => void page.refreshList(scope.signal) };
+    if (listed) { molisWorkRequest.show(listError, unread.error, t.text("issues.list.read-failed"), steps); return; }
+    el.list.removeAttribute("aria-busy");
+    const line = document.createElement("li");
+    line.className = "issues-empty";
+    molisWorkRequest.show(line, unread.error, t.text("issues.list.read-failed"), steps);
+    el.list.replaceChildren(line);
+    page.$("more").hidden = true;
+  };
   const readPage = (cursor: string | null, signal: AbortSignal) =>
     page.api<IssueListResult>(cursor === null ? "list" : "list?cursor=" + encodeURIComponent(cursor), undefined, signal);
 
@@ -89,9 +109,8 @@ export function installList(page: IssuesPage): void {
         state.rows = [...result.items];
         state.next = result.next_cursor;
         state.pending = state.pending.filter(item => !item.restored || !state.rows.some(saved => saved.id === item.id));
-        const listError = page.$("list-error");
-        listError.hidden = true;
-        listError.replaceChildren();
+        unread = null;
+        page.listSettled(drawUnread);
         page.render();
         return;
       }
@@ -134,20 +153,8 @@ export function installList(page: IssuesPage): void {
     return { items: [...known.values()], next_cursor: state.next };
   }).catch((error: unknown) => {
     if (signal.aborted || !scope.alive || isAbort(error)) return;
-    el.list.removeAttribute("aria-busy");
-    const listError = page.$("list-error");
-    if (state.pending.length || state.rows.length) {
-      page.render();
-      molisWorkRequest.show(listError, error, t.text("issues.list.read-failed"), { retry: () => void page.refreshList(scope.signal) });
-      listError.hidden = false;
-      return;
-    }
-    listError.hidden = true;
-    listError.replaceChildren();
-    const line = document.createElement("li");
-    line.className = "issues-empty";
-    molisWorkRequest.show(line, error, t.text("issues.list.read-failed"), { retry: () => void page.refreshList(scope.signal) });
-    el.list.replaceChildren(line);
-    page.$("more").hidden = true;
+    unread = { error };
+    if (state.pending.length || state.rows.length) page.render();
+    page.listSettled(drawUnread);
   });
 }

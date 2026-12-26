@@ -20,7 +20,6 @@ function checkNotices(text: unknown, offsets: unknown): void {
 
 export function checkRoundNotices(body: Record<string, unknown>): void {
   checkNotices(body.task, body.material_notice_offsets);
-  checkNotices(body.origin_task, body.origin_material_notice_offsets);
   const material = body.executor_material as { text?: unknown; material_notice_offsets?: unknown } | undefined;
   if (material) checkNotices(material.text, material.material_notice_offsets);
 }

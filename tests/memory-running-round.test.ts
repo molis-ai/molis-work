@@ -177,4 +177,9 @@ test("assertStands stops a plugin reader on card downgrade full->usual and bridg
   const promotedId = learned[0]!.memory_id!;
   assert.equal(service.lastKnown(promotedId).kind, "preference");
   assert.equal(stands(promotedId), true);
+
+  // 4) What the log knows no kind of is nothing a plugin's AI is given, nor the Assistant at a piece of that plugin's work.
+  const { memory_kind: _kind, ...unknown } = env.ledger().changesOf(promotedId)[0]!, assistantHere = { ...assistant, session_id: "talk", spaces: ["*", "here", PERSONAL] };
+  env.ledger().saveChange({ ...unknown, change_id: "no-kind", memory_id: "no-kind" });
+  assert.deepEqual([plugin, { ...assistantHere, for_plugin: CODING }, assistantHere].map(reader => stands("no-kind", reader)), [false, false, true]);
 });

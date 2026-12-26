@@ -248,12 +248,12 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     // Who holds the unfinished steps of the latest planned round: a directory shows what waits on the person.
     const steps = await readOpenStepCounts(record ? async ref => (await this.read(ref)).step_board : this.#runtime.readStepBoard, planned);
     // A live run may end while the step graph is being read; sample its phase at return.
-    const facts = record ?? projected!;
-    const phase = record ? (latest ? this.#store.requireRun(latest.run_id).view.phase : null)
+    const facts = record ?? projected!, goes_on_runs = projected?.goes_on_runs ?? record!.runs.flatMap(({ run_id }) => this.#store.requireRun(run_id).view.frozen.goes_on ? [run_id] : []);
+    const live = latest && this.#store.requireRun(latest.run_id).view, phase = record ? live?.phase ?? null
       : (projected!.latest ? restorePrologueRun(projected!.latest, waiting => this.#runtime.unexecutedApprovalCall?.(projected!.latest!.ref, waiting)).phase : null);
     return { owner: { ...facts.owner }, status: { session_id: session.session_id, latest_phase: phase,
       recovery: Boolean(facts.recovery), ...(unsettled && await unsettled ? { unsettled_write: true as const } : {}), ...((await this.unsettledBelow(session)).length ? { unsettled_below: true as const } : {}), checkpoint_busy: this.#runtime.checkpoints?.busy?.(session) ?? false,
-      ...(steps && (steps.mine || steps.subtasks || steps.unowned) ? { steps } : {}) } };
+      ...(steps && (steps.mine || steps.subtasks || steps.unowned) ? { steps } : {}), ...(goes_on_runs.length ? { goes_on_runs } : {}) } };
   }
 
   async readPicture(run: AgentRunRef, picture_id: string): Promise<{ media_type: string; bytes: Uint8Array }> {

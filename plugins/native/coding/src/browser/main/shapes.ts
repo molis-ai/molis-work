@@ -133,6 +133,7 @@ export interface FrozenSetup {
   readonly model_id: string;
   /** Whose model it is, when the round was started with a chosen one. */
   readonly provider_id?: string;
+  readonly reasoning_effort?: string;
   readonly role_id: string;
   readonly directory?: { readonly canonical_path: string };
   readonly subagent_workspaces?: readonly { readonly directory: { readonly canonical_path: string } }[];

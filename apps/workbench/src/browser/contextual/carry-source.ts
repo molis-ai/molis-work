@@ -317,15 +317,6 @@ export function reportCarry(say: (step: CarryStep | CarryPut, from?: Element) =>
       tell(step);
     };
     const cancel = () => finish({ phase: "cancel" });
-    if (row) edge = () => {
-      const items = [{ id: row.id, title: row.title }, ...row.more ?? []];
-      // A list draws its rows anew as things change: the one that was pressed may be gone from it, and the page hears nothing from there.
-      if (!(from.isConnected ? from : rowNow?.(row.id) ?? from).dispatchEvent(new CustomEvent<SurfaceCarryOut>(SURFACE_CARRY_OUT_EVENT, { bubbles: true, cancelable: true, detail: { items } }))) cancel();
-    };
-    try { root.setPointerCapture(pointer); } catch { return; }
-    style.setProperty("-webkit-user-select", "none");
-    const { x, y } = where(start);
-    say({ phase: "start", x, y, ...named }, from);
     const move = (event: MouseEvent) => {
       if (!event.isTrusted) return;
       const { x, y, pressed } = where(event, mouse);
@@ -333,8 +324,20 @@ export function reportCarry(say: (step: CarryStep | CarryPut, from?: Element) =>
       drag?.move(event);
       tell({ phase: "move", x, y });
     };
+    if (row) edge = () => {
+      const items = [{ id: row.id, title: row.title }, ...row.more ?? []];
+      // A list draws its rows anew as things change: the one that was pressed may be gone from it, and the page hears nothing from there.
+      if (!(from.isConnected ? from : rowNow?.(row.id) ?? from).dispatchEvent(new CustomEvent<SurfaceCarryOut>(SURFACE_CARRY_OUT_EVENT, { bubbles: true, cancelable: true, detail: { items } }))) cancel();
+    };
+    try { root.setPointerCapture(pointer); } catch { return; }
+    const { x, y } = where(start);
+    say({ phase: "start", x, y, ...named }, from);
+    // Only now: words that cannot be selected are read as none, and the start says them.
+    style.setProperty("-webkit-user-select", "none");
+    listen("pointermove", event => {
+      if (!mouse && event.pointerId === pointer) move(event);
+    }, during);
     if (mouse) listen("mousemove", move, during);
-    else listen("pointermove", event => { if (event.pointerId === pointer) move(event); }, during);
     listen("pointerup", event => {
       if (!event.isTrusted || event.pointerId !== pointer) return;
       // The release is the drop, not a click on what it happens to be over.

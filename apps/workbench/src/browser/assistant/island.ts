@@ -313,6 +313,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
     redoWithSkills: (...args) => sender.redoWithSkills(...args), when, getWork, host, receipts, thread, kit, session });
   const acts = createTurnActs({ thread, panel, session, api, host, readText, kit, showObject: conversation.showObject,
     // The panel stands over the page: it goes, so that what is to be answered there is seen.
+    fold: () => setPanel(false),
     openThere: (open, title, project) => { setPanel(false); if (host.openItem && session.project?.id === project) host.openItem(open.surface, open.id, title); else conversation.openOnItsPage(open, title, project); },
     adoptView, reload, render: () => renderer.render(), release: () => conversation.scrollOwner()?.release() });
   const library = createConversationMaterials({ island, thread, session, readText, when, kit, acts, conversation, beside: () => panel.dataset.side === "open", loadMore: () => renderer.moreObjects() });

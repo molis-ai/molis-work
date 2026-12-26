@@ -1,0 +1,75 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { codeBundle, PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { sandboxTimeout } from "./fixtures/home-sandbox.js";
+
+test("114-3a switch spaces, enable a required plugin and install only where confirmed", sandboxTimeout, async t => {
+  const browser = await openGoalBrowser(t, "user");
+  if (!browser) return;
+  const { projectId, web } = browser;
+  const git = builtinPluginUuid("git");
+  const members = async (id: string) => {
+    const { projects } = await web.get<{ projects: { project_id: string; plugins: string[] }[] }>("/api/settings/project-plugins");
+    return projects.find(row => row.project_id === id)!.plugins;
+  };
+  const bundle = codeBundle(undefined, (_files, manifest) => ({
+    ...manifest, requires: [{ capability_id: "git.pulls.here", reason: "Read changes" },
+      { capability_id: "missing.notes.list", reason: "Import additional notes", optional: true }],
+    state_machines: [{ machine_id: PACKAGE_PLUGIN_ID + ".note", version: 1, initial: "draft", terminal: ["kept"], states: { draft: "idle", kept: "done" } }],
+  }));
+  const url = browser.origin + "/projects/" + projectId + "/settings/plugins";
+  await browser.navigate(() => browser.command("Page.navigate", { url }, browser.sessionId));
+  await browser.waitFor("document.querySelector('[data-plugin-trust-settings]')?.dataset.pluginTrustBound === '1'");
+  const choose = async () => {
+    await browser.evaluate(`(() => {
+      const input = document.querySelector('[data-plugin-trust-pick]'), dt = new DataTransfer();
+      dt.items.add(new File([${JSON.stringify(JSON.stringify(bundle))}], "notes.json", { type: "application/json" }));
+      input.files = dt.files;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+    await browser.waitFor("document.querySelector('[data-install-confirm]')?.disabled === true");
+  };
+  const change = (target: string) => browser.evaluate(`(() => {
+    const picker = document.querySelector('[data-install-space]');
+    picker.value = ${JSON.stringify(target)};
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  await browser.setViewport(600, 850);
+  await choose();
+  const facts = await browser.evaluate(`(() => {
+    const panel = document.querySelector(".plugin-trust-review");
+    return [panel.querySelector("select").value, panel.querySelector("[data-need=required] button").dataset.installEnable,
+      panel.querySelector("[data-need=optional]").innerText.includes("Import additional notes"),
+      [...panel.querySelectorAll(".install-states svg")].map(r => r.dataset.ringFamily)];
+  })()`);
+  assert.deepEqual(facts, [projectId, git, true, ["idle", "done"]]);
+  await browser.click(".plugin-trust-review .plugin-trust-actions button:not([data-install-confirm])");
+  assert.equal((await members(projectId)).includes(git), false);
+  assert.equal((await members(projectId)).includes(PACKAGE_PLUGIN_ID), false);
+  await choose();
+  await change(PERSONAL_SPACE_PROJECT_ID);
+  await browser.waitFor("document.querySelector('[data-install-enable]')");
+  await browser.click("[data-install-enable]");
+  await browser.waitFor("document.querySelector('[data-install-confirm]')?.disabled === false");
+  assert.equal((await members(PERSONAL_SPACE_PROJECT_ID)).includes(git), true);
+  assert.equal((await members(PERSONAL_SPACE_PROJECT_ID)).includes(PACKAGE_PLUGIN_ID), false);
+  await browser.setViewport(390, 844, true);
+  assert.equal(await browser.evaluate(`(() => {
+    const panel = document.querySelector(".plugin-trust-review"), button = panel.querySelector("[data-install-confirm]").getBoundingClientRect();
+    return panel.scrollWidth <= panel.clientWidth && button.width > 0 && button.left >= 0 && button.right <= innerWidth;
+  })()`), true);
+  await browser.click("[data-install-confirm]");
+  await browser.waitFor("document.querySelector('[data-plugin-trust-preview]').hidden");
+  assert.equal((await members(PERSONAL_SPACE_PROJECT_ID)).includes(PACKAGE_PLUGIN_ID), true);
+  assert.equal((await members(projectId)).includes(PACKAGE_PLUGIN_ID), false);
+  await choose();
+  assert.equal((await members(projectId)).includes(PACKAGE_PLUGIN_ID), false);
+  await browser.click("[data-install-enable]");
+  await browser.waitFor("document.querySelector('[data-install-confirm]')?.disabled === false");
+  await browser.click("[data-install-confirm]");
+  await browser.waitFor("document.querySelector('[data-plugin-trust-preview]').hidden");
+  assert.equal((await members(projectId)).includes(PACKAGE_PLUGIN_ID), true);
+});

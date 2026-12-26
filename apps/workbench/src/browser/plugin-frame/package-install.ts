@@ -1,4 +1,6 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { blocksInstall } from "../../install-details.js";
+import { offerPackage, turnOnDependency } from "../install-target.js";
 import type { UiPackageInstallOutcome, UiPackageInstallTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PACKAGE_INSTALL_HEIGHTS, packageInstallHeight, packageInstallHtml, type PackageInstallSheet, type PackageInstallView } from "../../package-install-card.js";
 import { childFramedAreaRequest, gateFramedAreaPress, type FramedArea, type PageFramedAreas } from "./framed-area.js";
@@ -8,7 +10,7 @@ import type { FrameScope, PackageInstallDown, PackageInstallUp, Translate } from
 const PACKAGE_INSTALL_UNAVAILABLE = "Unavailable";
 
 type Confirmed = { plugin_id: string; open_surface?: string };
-const NOTE = { moved: "common.package-install.just-moved-press-again", partial: "common.package-install.show-whole-area-first" } as const;
+const NOTE = { moved: "common.package-install.just-moved-press-again", partial: "common.package-install.show-whole-area-first", transfer: "workbench.kit.package-not-retained" } as const;
 const LINE = { later: "common.package-install.kept-for-later", dismiss: "common.package-install.not-installed" } as const;
 interface Entry extends PackageInstallView {
   note: keyof typeof NOTE | "";
@@ -120,10 +122,30 @@ function createInstallFlow(
     if (surface && (document.activeElement === document.body || surface.contains(document.activeElement)))
       surface.querySelector<HTMLElement>("[data-install-focus]")?.focus({ preventScroll: true });
   };
+  const enable = async (entry: Entry, id: string) => {
+    const sheet = entry.sheet;
+    if (entry.stage !== "review" || !sheet?.dependencies?.some(row => row.plugin_id === id && row.status === "off" && !row.optional)) return;
+    entry.busy = true;
+    try {
+      await turnOnDependency(sheet.project_id!, id);
+      if (isLive(entry)) await read(entry);
+    } catch (error) {
+      if (!isLive(entry)) return;
+      entry.busy = false;
+      recordInstallFailure(entry, error);
+      draw(entry, true);
+    }
+  };
   const steps: Record<string, (entry: Entry) => void> = {
     later: entry => fold(entry, "later", { status: "cancelled" }),
     dismiss: entry => fold(entry, "dismiss", { status: "failed", code: entry.code }),
-    confirm: entry => { if (entry.stage === "review") void install(entry); },
+    confirm: entry => { if (entry.stage === "review" && !entry.sheet?.dependencies?.some(blocksInstall)) void install(entry); },
+    // Never let the frame choose another project or use this page's preview outside its grant.
+    change: entry => {
+      if (entry.stage !== "review" || entry.sheet?.runtime_scope !== "project") return;
+      if (offerPackage(JSON.stringify(entry.bundle))) location.href = route("/settings/plugins");
+      else { entry.note = "transfer"; draw(entry); }
+    },
     retry: entry => { if (entry.stage === "failed") void read(entry); },
     manage: () => settings(),
     open: entry => { if (entry.stage === "done" && entry.surface) open(entry.surface); },
@@ -132,7 +154,8 @@ function createInstallFlow(
     const name = gateFramedAreaPress(event, entry.area, () => !entry.busy && isLive(entry), () => send("reveal", entry.id), reason => {
       entry.note = reason === "moved" ? "moved" : "partial"; draw(entry);
     });
-    if (name && Object.hasOwn(steps, name)) steps[name]!(entry);
+    if (name === "enable") void enable(entry, (event.target as Element).closest<HTMLElement>("[data-install-enable]")?.dataset.installEnable ?? "");
+    else if (name && Object.hasOwn(steps, name)) steps[name]!(entry);
   };
   return { draw, read, press };
 }

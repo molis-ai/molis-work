@@ -1,4 +1,5 @@
 import { SETTINGS_DOCUMENT_STYLES, SKILL_PACK_STYLES } from "@molis-ai/molis-work-design-system";
+import { INSTALL_DETAIL_STYLES } from "./install-details.js";
 
 /**
  * Independent project preferences: one navigation rail and one content scroll. Every page is laid out alike (specs/screen-polish/p5-settings.md):
@@ -381,6 +382,7 @@ export const MEMORY_SETTINGS_STYLES = `
 
 /** 插件 in project settings (settings-plugins.ts): flat rows under folds, the install preview on one hairline ring. */
 export const PLUGIN_TRUST_SETTINGS_STYLES = `
+  ${INSTALL_DETAIL_STYLES}
   .plugin-trust-settings :is(.plugin-trust-list, .plugin-trust-rows) { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
   .plugin-trust-settings .plugin-trust-choice { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 12px 0; }
   .plugin-trust-settings .plugin-trust-choice + .plugin-trust-choice { border-top: 1px solid var(--line); }
@@ -409,9 +411,27 @@ export const PLUGIN_TRUST_SETTINGS_STYLES = `
   .plugin-trust-settings .plugin-trust-bundled { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .plugin-trust-settings .plugin-trust-bundled > :is(h3, p) { flex: 0 0 100%; margin: 0; }
   .plugin-trust-settings .plugin-trust-bundled > h3 { color: var(--ink); font-size: 13px; font-weight: var(--weight-control, 500); }
-  .plugin-trust-settings .plugin-trust-preview { margin-top: 16px; padding: 16px; border-radius: 12px; box-shadow: 0 0 0 1px var(--line); }
-  .plugin-trust-settings .plugin-trust-review { display: flex; flex-direction: column; gap: 16px; font-size: 13px; }
-  .plugin-trust-settings .plugin-trust-review h3 { margin: 0; font-size: 15px; font-weight: 600; }
+  .plugin-trust-settings .plugin-trust-preview { margin-top: 12px; min-width: 0; container-type: inline-size; }
+  .plugin-trust-settings .plugin-trust-review { display: flex; flex-direction: column; gap: 12px; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; max-height: min(660px, 82dvh); }
+  .plugin-trust-settings .plugin-trust-review :is(h3, p) { margin: 0; }
+  .plugin-trust-target, .plugin-trust-source { display: flex; gap: 4px 12px; align-items: baseline; flex-wrap: wrap; }
+  .plugin-trust-target { align-items: center; justify-content: space-between; color: var(--ink-soft); font-weight: var(--weight-control, 550); }
+  .plugin-trust-target select { min-width: 0; max-width: 75%; padding: 6px 10px; font: inherit; color: var(--ink); border: 1px solid var(--line); background: var(--paper); border-radius: 8px; }
+  .plugin-trust-source h3 { margin-right: auto; font-size: 17px; font-weight: var(--weight-strong, 600); }
+  .plugin-trust-facts { display: grid; grid-template-columns: minmax(0,1fr); align-content: start; gap: 10px; min-height: 0; overflow: auto; padding: 2px; }
+  .plugin-trust-facts .plugin-trust-group, .plugin-trust-facts .plugin-trust-rows { gap: 2px; }
+  .plugin-trust-facts .plugin-trust-rows > li { padding: 3px 0; }
+  .plugin-trust-review .plugin-trust-actions { align-items: center; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 12px; }
+  .plugin-trust-review .plugin-trust-actions > span { margin-right: auto; }
+  .plugin-trust-review .mw-btn { max-width: 100%; white-space: normal; height: auto; min-height: 32px; }
+  @container (min-width: 520px) {
+    .plugin-trust-facts .plugin-trust-rows > li { display: grid; grid-template-columns: minmax(135px, 34%) minmax(0,1fr); column-gap: 12px; }
+    .plugin-trust-facts .plugin-trust-rows > li > :not(:first-child) { grid-column: 2; }
+  }
+  @container (max-width: 420px) {
+    .plugin-trust-review :is(.mw-btn, select) { min-height: 44px; }
+    .plugin-trust-review .plugin-trust-actions > span { flex-basis: 100%; }
+  }
   .plugin-trust-settings .plugin-trust-actions { display: flex; justify-content: flex-end; gap: 8px; }
   .plugin-trust-settings .plugin-trust-list > li.plugin-trust-result { padding: 8px 0 12px; }
   .plugin-trust-settings .plugin-trust-list > li.plugin-trust-result:is(:focus, :focus-visible) { outline: none; box-shadow: none; }

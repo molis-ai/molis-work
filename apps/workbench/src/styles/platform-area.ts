@@ -1,5 +1,6 @@
 import { ITEM_ROW_STYLES, PRESENTATION_FORM_STYLES } from "@molis-ai/molis-work-design-system";
 import { FIRST_PAGE_STYLES } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { INSTALL_DETAIL_STYLES } from "./install-details.js";
 
 /**
  * The platform's area on a plugin page (src/browser/plugin-frame/framed-area.ts): a quiet card on its own ground with the platform's header, so it reads apart from the page's own content. Its height is the
@@ -132,6 +133,10 @@ body .letter-area.mw-platform-area .letter-area__to:is(textarea){min-height:24px
  * upgrade's three chips take two lines. The sheet's outline is drawn over its parts (`::after`), so the band and the foot do not hide it.
  */
 export const PACKAGE_INSTALL_AREA_STYLES = `
+${INSTALL_DETAIL_STYLES}
+.install-sheet__main > .install-facts { margin: 0 20px 8px; }
+.install-sheet__head > button { flex: none; }
+.install-sheet__lasting { margin: 0; color: var(--muted); font-size: 12px; line-height: 18px; }
 .install-sheet{position:relative;gap:0;padding:0;border-radius:16px;background:var(--paper);box-shadow:none}
 .install-sheet::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px var(--line-strong);pointer-events:none}
 .install-sheet__band{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0;height:32px;padding:0 16px;background:var(--accent-soft);color:var(--accent-strong);font-size:12px;white-space:nowrap}

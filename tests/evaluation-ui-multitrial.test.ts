@@ -910,6 +910,20 @@ test("cache rates compare paired counts, distinguishing missing, partial and zer
   assert.deepEqual(row(translate("workbench.settings-evaluation.cost-cache")), ["50%", "50%" + mark]);
 });
 
+test("costs count all attempts per question in both rounds and leave incomplete timing unknown", async () => {
+  const once = makeRoundView({ round_id: "once" });
+  const thrice = makeRoundView({ round_id: "thrice", times: 3, tally: { total: 2, failed: 0, passed: 1, unknown: 1 },
+    usage: { ...once.usage, model_requests: 6, timed_runs: 6, elapsed_ms: 360_000, input_tokens: 600, output_tokens: 300, matched_prompt_tokens: 600 } });
+  const { row, translate } = await costRows(thrice, once);
+  const time = translate("workbench.settings-evaluation.cost-time"), tokens = translate("workbench.settings-evaluation.cost-tokens");
+  assert.deepEqual(row(time), ["60 s", "180 s"]);
+  assert.deepEqual(row(tokens), ["150", "450"]);
+  const partial = { ...thrice, round_id: "partial", usage: { ...thrice.usage, timed_runs: 5, elapsed_ms: 300_000 } };
+  const compared = await costRows(partial, thrice);
+  assert.deepEqual(compared.row(time), ["180 s", "–"]);
+  assert.deepEqual(compared.row(tokens), ["450", "450"]);
+});
+
 test("single-set recent round with no 'all' latest round displays localized question title and set subtitle, never raw sample_id", async () => {
   const { doc, translate } = installDom("en");
   const sample = makeSample({

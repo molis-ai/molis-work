@@ -12009,6 +12009,7 @@
     "workbench.materials-stage.error.path-unreadable": "This file can’t be read. Check access to its folder.",
     "workbench.materials-stage.error.read-changed": "The file changed while it was being read. Start again from the beginning.",
     "workbench.materials-stage.error.read-limit": "The file is {size} KB. Up to {limit} KB can be read at once.",
+    "workbench.materials-stage.error.no-words": "No text could be read from this file: {reason}",
     "workbench.materials-stage.error.not-text": "This file can’t be read as text.",
     "workbench.materials-stage.error.no-range": "This file can’t be read in sections here.",
     "workbench.materials-stage.error.snapshot-changed": "The file changed. Refresh and review it before saving a snapshot.",

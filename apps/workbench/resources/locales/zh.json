@@ -11128,6 +11128,7 @@
     "workbench.materials-stage.error.path-unreadable": "无法读取这个文件，请检查文件夹的访问权限。",
     "workbench.materials-stage.error.read-changed": "读取时文件已改变，请从头重新读取。",
     "workbench.materials-stage.error.read-limit": "文件大小为 {size} KB，一次最多能读取 {limit} KB。",
+    "workbench.materials-stage.error.no-words": "这份文件里没有读出文字：{reason}",
     "workbench.materials-stage.error.not-text": "这个文件无法作为文本读取。",
     "workbench.materials-stage.error.no-range": "这里无法分段读取文件。",
     "workbench.materials-stage.error.snapshot-changed": "文件已改变，请刷新并查看最新内容后再固定快照。",

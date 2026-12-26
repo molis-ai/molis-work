@@ -277,7 +277,7 @@ export function registerProjectCapabilities(
     }
     caller.assert_authority_current?.();
     const read = (one: WorkspaceFileQuery) => readWorkspaceFile(one, selected, { authorizePath: workspacePathAuthorizer(ports.checkWorkspacePath, projectId, selected, caller) });
-    return query.kind === "words" ? readWorkspaceWords(query, read) : read(query);
+    return query.kind === "words" ? readWorkspaceWords(query, read, caller.signal) : read(query);
   });
   // The project's commands (Coding A2): one call for a folder of the current project, read with the same walk as the person's own.
   const readCommands = bindActionHandler(projectPromptCommandsCapability, async (query, caller) => {

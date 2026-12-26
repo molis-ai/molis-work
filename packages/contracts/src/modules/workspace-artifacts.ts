@@ -25,8 +25,8 @@ export interface WorkspaceFileQuery {
 }
 export type WorkspaceFileResult =
   | { outcome: "directory"; entries: readonly { name: string; path: readonly string[]; kind: "file" | "directory" | "other" }[]; truncated: boolean }
-  /** `truncated`: only for `words`, when the document says more than was taken in. */
-  | { outcome: "text"; text: string; fingerprint: string; mode?: GitFileMode; truncated?: true }
+  /** Only for `words`: `truncated`, the document says more than was read out of it; `issues`, how it was read and what is missing, in the reader's language. */
+  | { outcome: "text"; text: string; fingerprint: string; mode?: GitFileMode; truncated?: true; issues?: readonly string[] }
   /** The file's bytes, base64. */
   | { outcome: "bytes"; data: string; bytes: number; fingerprint: string }
   | { outcome: "too-large"; bytes: number; limit: number }

@@ -10998,6 +10998,7 @@
     "workbench.materials-stage.error.path-unreadable": "ファイルを読み取れません。フォルダのアクセス権を確認してください。",
     "workbench.materials-stage.error.read-changed": "読み込み中にファイルが変更されました。最初から読み直してください。",
     "workbench.materials-stage.error.read-limit": "ファイルは {size} KB です。一度に読み込める上限は {limit} KB です。",
+    "workbench.materials-stage.error.no-words": "このファイルから文字を読み取れませんでした：{reason}",
     "workbench.materials-stage.error.not-text": "このファイルはテキストとして読み込めません。",
     "workbench.materials-stage.error.no-range": "ここではファイルを分割して読み込めません。",
     "workbench.materials-stage.error.snapshot-changed": "ファイルが変更されました。更新して内容を確認してからスナップショットを保存してください。",

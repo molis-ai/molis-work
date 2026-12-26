@@ -606,13 +606,30 @@ test("a project file reads the same as the one dropped into a conversation: a te
     assert.match((await m.call<{ text: string }>(knowledgeActions.read, { subject: subject(name) }, person(["knowledge:read", ...reading], m.project.project_id))).text, words, name);
   }
   // Too long for one read, it comes in windows that never cut a character; together they are the whole.
-  let whole = "", cursor: string | undefined;
-  const ref: MaterialRef = { subject: subject("long.csv"), pin: { mode: "current", read_revision: `size:${long.length}` } };
-  do {
-    const part = await m.call<MaterialsReadResult>(materialsActions.read, { ref, mode: "text", ...(cursor ? { cursor } : {}) });
-    whole += part.text; cursor = part.window?.next_cursor ?? undefined;
-  } while (cursor);
-  assert.ok(whole === chinese.repeat(20_000));
+  const wide = "预算😀\n".repeat(60_000);
+  await writeFile(join(m.folder, "wide.txt"), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(wide, "utf16le")]));
+  for (const [name, expected] of [["long.csv", chinese.repeat(20_000)], ["wide.txt", wide]] as const) {
+    let whole = "", cursor: string | undefined;
+    const ref: MaterialRef = { subject: subject(name), pin: { mode: "current", read_revision: "size:0" } };
+    do {
+      const part = await m.call<MaterialsReadResult>(materialsActions.read, { ref, mode: "text", ...(cursor ? { cursor } : {}) });
+      whole += part.text; cursor = part.window?.next_cursor ?? undefined;
+    } while (cursor);
+    assert.ok(whole === expected, name);
+  }
+  // Nobody can read the pictures of words now: the scan is said not to be readable and why, never given as an empty file, and the page beside it is given as not all.
+  process.env.MOLIS_MATERIAL_NATIVE_HELPER = join(m.f.home, "missing");
+  await writeFile(join(m.folder, "later.pdf"), pdf(["", ""]));
+  await writeFile(join(m.folder, "half.pdf"), pdf(["Page one", ""]));
+  const now = (name: string) => m.call<MaterialsReadResult>(materialsActions.read, { ref: { subject: subject(name), pin: { mode: "current", read_revision: "size:0" } }, mode: "text" });
+  await assert.rejects(now("later.pdf"), { code: "actions.subject_incompatible", text_key: "workbench.materials-stage.error.no-words" });
+  await assert.rejects(m.call(knowledgeActions.read, { subject: subject("later.pdf") }, person(["knowledge:read", ...reading], m.project.project_id)));
+  const half = await now("half.pdf");
+  assert.deepEqual([half.text!.includes("Page one"), half.truncated, half.issues!.length > 0], [true, true, true]);
+  if (process.platform === "darwin") {
+    process.env.MOLIS_MATERIAL_NATIVE_HELPER = recognizer;
+    assert.match((await now("later.pdf")).text!, /Signed contract/u, "tried again once it can be");
+  }
   // Whoever writes a file back reads its exact UTF-8 text, or is told there is none.
   const text = await m.call<WorkspaceFileResult>(workspaceReadActions.file, { workspace_id: m.output.workspace_id, path: ["budget.csv"], kind: "text" });
   assert.equal(text.outcome, "unsupported");

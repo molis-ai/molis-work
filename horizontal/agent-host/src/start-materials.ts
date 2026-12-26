@@ -57,8 +57,8 @@ export type AgentPickRead = {
   title: string;
   partial: boolean;
 } & (
-  /** `truncated`: a folder whose listing the workspace read stopped short of its end; the read is `partial` then, and goes as clipped. */
-  | { via: "materials.read"; selection?: { start: number; end: number }; window?: MaterialsReadWindow; truncated?: true }
+  /** `truncated`: a folder whose listing the workspace read stopped short of its end, or a document that says more than was read out of it; the read is `partial` then, and goes as clipped. */
+  | { via: "materials.read"; selection?: { start: number; end: number }; window?: MaterialsReadWindow; truncated?: true; issues?: readonly string[] }
   | { via: "knowledge.read"; subject: KnowledgePieceName; total_chars: number; remaining: number; owner_truncated: boolean; end: number }
   | { via: "owner"; subject: ActionSubject; reader: AgentSubjectReader }
 );
@@ -187,7 +187,7 @@ export async function readPickedMaterials(picks: readonly AgentPickedMaterial[],
         if (got.ref.pin.mode === "current" && got.state === "changed" && changed === "refuse") { fail({ failure_kind: "changed" }); continue; }
         read = { via: "materials.read", pick, ref: readRef(found, got.read_revision), revision: got.read_revision, title: got.title || pick.title,
           partial: Boolean(got.window?.next_cursor || got.window?.start || got.truncated), ...(got.selection ? { selection: got.selection } : {}),
-          ...(got.window ? { window: got.window } : {}), ...(got.truncated ? { truncated: true as const } : {}), ...(withText ? { text: got.text ?? "" } : {}) };
+          ...(got.window ? { window: got.window } : {}), ...(got.truncated ? { truncated: true as const } : {}), ...(got.issues ? { issues: got.issues } : {}), ...(withText ? { text: got.text ?? "" } : {}) };
       } else if (readers.knowledge) {
         const max_chars = withText ? options.pick_chars : AGENT_PICK_HEAD_CHARS;
         const got = await readers.knowledge({ subject: pick.ref.subject, ...(max_chars === undefined ? {} : { max_chars }) });
@@ -317,7 +317,7 @@ export function pickedTextMaterial(read: AgentPickText, options: AgentPickMateri
     // listing the workspace read stopped short goes as clipped too, but nothing reads further into it.
     const readOn = dropped > 0 || Boolean(read.window?.next_cursor || read.window?.start);
     const body = fencedByDigest({ source: materialsActions.read.capability_id, ref: read.ref, revision: read.revision, title: read.title,
-      ...(read.selection ? { selection: read.selection } : {}), ...(read.window ? { window: read.window } : {}), ...(read.truncated ? { truncated: true } : {}), clipped,
+      ...(read.selection ? { selection: read.selection } : {}), ...(read.window ? { window: read.window } : {}), ...(read.truncated ? { truncated: true } : {}), ...(read.issues ? { issues: read.issues } : {}), clipped,
       ...(readOn ? { next: { ref: read.ref, mode: "text", ...(dropped === 0 && read.window?.next_cursor ? { cursor: read.window.next_cursor } : {}) } } : {}), ...cite, lines });
     return envelope(read, body, { ...meta, total_chars: text.length }, options);
   }

@@ -295,7 +295,7 @@ function materialsReader({ projectId, ports, cursors, folders, read }: Materials
     const document = isDocumentFile(named.path.at(-1) ?? "");
     const result = withText && cursor !== undefined ? null : await read(caller, named.workspace_id, named.path, !withText && document ? "text" : "words", document ? undefined : WORKSPACE_WINDOW_BYTES);
     if (result && result.outcome === "text") {
-      if (line === undefined) return answer(result.fingerprint, withText ? { text: result.text, ...(result.truncated ? { truncated: true as const } : {}) } : {});
+      if (line === undefined) return answer(result.fingerprint, withText ? { text: result.text, ...(result.truncated ? { truncated: true as const } : {}), ...(result.issues ? { issues: result.issues } : {}) } : {});
       const lines = wholeLines(result.text, line, ref.range?.length ?? 1);
       if (!lines) {
         // The lines are gone because the file changed since the reference was read: said as that change, so a caller that keeps what was

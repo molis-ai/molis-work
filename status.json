@@ -1,6 +1,6 @@
 {
   "revision": "a8500d0f052e6d06caac6d33945e4cc35a8412c8",
-  "generatedAt": "2026-12-26T07:50:24Z",
+  "generatedAt": "2026-12-26T08:11:03Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -10124,6 +10124,10 @@
     {
       "number": 4107,
       "title": "审批卡的页面脚本改成编译器能查错的写法（S-39）"
+    },
+    {
+      "number": 4108,
+      "title": "找定义：TypeScript 的语言服务能起来了，隔离照样不联网、不读项目"
     }
   ]
 }

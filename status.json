@@ -1,6 +1,6 @@
 {
   "revision": "dd1d4ca40f6f4f9386dc5524075d78b8c6fe6ece",
-  "generatedAt": "2026-12-26T01:22:20Z",
+  "generatedAt": "2026-12-26T01:52:51Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -10117,6 +10117,14 @@
     {
       "number": 4069,
       "title": "fix(desktop): clear macOS notices promptly on sign-out and guard take_down_all_but"
+    },
+    {
+      "number": 4070,
+      "title": "议题、工作流、风险的列表：人按住一行时不重画，松手后再画"
+    },
+    {
+      "number": 4071,
+      "title": "docs: repair broken links, BL tombstones, and 2026-12-24 architecture/Skill trims"
     }
   ]
 }

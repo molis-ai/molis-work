@@ -964,6 +964,93 @@ test("what a form of a Goal holds comes back after another Goal and after a relo
   assert.deepEqual([await held("note", "textarea"), await held("closure", "[name=reason]")], ["", ""]);
 });
 
+test("what the new-Goal dialog and the reason for the trash hold comes back after a reload, and goes once it is sent or cleared", { timeout: 120_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals"], chrome, requireChrome: true });
+  assert.ok(b, "A dedicated Chrome is required");
+  assert.ok(b.localHost);
+  const { goals } = b, project_id = b.projectId!, { goalEvents } = goalApplicationFor(b.store, project_id);
+  for (const [goal_id, title] of [["SIGN", "签订合同"], ["LAUNCH", "上线新首页"]] as const)
+    goalEvents.createIntent({ project_id, goal_id, actor_kind: "user", actor_id: "web-user", title, outcome: "做完", idempotency_key: goal_id });
+  const project = molisWorkHostProjectReference({ projectId: project_id, databasePath: b.databasePath });
+  const caller = await b.localHost.localPersonContext(project), actions = bindActionClient(b.localHost.actionClient(project), () => caller);
+  // The size of the window the complete run has: what lies over a dialog shows here first.
+  await b.command("Emulation.setDeviceMetricsOverride", { width: 780, height: 493, deviceScaleFactor: 1, mobile: false }, b.sessionId);
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + project_id + "/goals/SIGN" }, b.sessionId));
+  await b.openGoalWork("SIGN");
+  const create = "[data-create-form]", trash = "[data-goal-trash-form]";
+  const enter = (form: string, values: Record<string, string>) => goals.evaluate(`(() => { const form = document.querySelector(${JSON.stringify(form)});
+    for (const [name, value] of Object.entries(${JSON.stringify(values)})) { const field = form.elements.namedItem(name); field.value = value;
+      for (const type of field.matches("select") ? ["input", "change"] : ["input"]) field.dispatchEvent(new Event(type, { bubbles: true })); } })()`);
+  const held = (form: string, names: readonly string[]) => goals.evaluate<string[]>(`${JSON.stringify(names)}.map(name => document.querySelector(${JSON.stringify(form)}).elements.namedItem(name).value)`);
+  const said = (form: string) => `document.querySelector(${JSON.stringify(form + " [data-form-draft-clear]")})?.checkVisibility()`;
+  const ready = (form: string) => goals.waitFor(`document.querySelector(${JSON.stringify(form)}).checkVisibility() && !document.querySelector(${JSON.stringify(form)}).inert && document.activeElement?.closest(${JSON.stringify(form)})`);
+  // Opened with the mouse, as a person does: Chrome lets a page in a frame take the focus only after that.
+  const openCreate = async () => { await b.showGoalStageList(); await goals.click("[data-goal-stage-chrome] [data-open-create]"); await ready(create); };
+  const openTrash = async (id: string) => { await b.openGoalWork(id); await goals.click("[data-goal-node-workspace] .goal-more > summary"); await goals.click(`[data-open-goal-trash][data-goal-id="${id}"]`); await ready(trash); };
+  const needs = "document.querySelector('[data-create-form] [name=dependency_goal_ids][value=LAUNCH]')";
+  const shut = "document.querySelector('[data-create-dialog] [data-close-create]')";
+  const made = (title: string) => boardSnapshot(b.store, project_id).goals.filter(goal => goal.title === title);
+
+  // The dialog comes back whole: a parent or a prerequisite that went missing would make another Goal of it.
+  await openCreate();
+  const words = { title: "核对访谈记录 <初稿>", outcome: "原文留给下一次讨论", why: "上次漏了两条", parent_goal_id: "SIGN" }, names = Object.keys(words);
+  await enter(create, words);
+  await goals.evaluate(`${needs}.click()`);
+  await b.reloadPage();
+  await openCreate(); await goals.waitFor(said(create));
+  assert.deepEqual(await held(create, names), Object.values(words));
+  assert.equal(await goals.evaluate(`${needs}.checked && ${needs}.checkVisibility()`), true, "what came back is not hidden in the fold");
+  // Closed, its choices are drawn again as Goals come and go; opened, the ones made are still made.
+  await goals.evaluate(`${shut}.click()`);
+  await actions.invoke(goalsActions.create, { title: "核对文案", outcome: "没有错别字", idempotency_key: "copy", parent_goal_id: "SIGN" });
+  await goals.waitFor("document.querySelectorAll('[data-create-form] [name=dependency_goal_ids]').length === 3");
+  await openCreate(); await goals.waitFor(said(create));
+  assert.deepEqual([await held(create, names), await goals.evaluate(`${needs}.checked`)], [Object.values(words), true]);
+
+  // The answer is lost after the Goal was made: sent again after a reload it is the same Goal.
+  await b.command("Fetch.enable", { patterns: [{ urlPattern: "*/goals", requestStage: "Response" }] }, b.sessionId);
+  const written = Promise.withResolvers<string>(), release = b.on("Fetch.requestPaused", event => written.resolve(String(event.requestId)));
+  await goals.click("[data-create-submit]");
+  await b.command("Fetch.failRequest", { requestId: await written.promise, errorReason: "ConnectionReset" }, b.sessionId);
+  await goals.waitFor("document.querySelector('[data-create-error]').checkVisibility() && !document.querySelector('[data-create-submit]').disabled");
+  release();
+  await b.command("Fetch.disable", {}, b.sessionId);
+  await b.reloadPage();
+  await openCreate(); await goals.waitFor(said(create));
+  await goals.click("[data-create-submit]");
+  await goals.waitFor("!document.querySelector('[data-create-dialog]').open");
+  assert.equal(made(words.title).length, 1);
+
+  // Sent, it does not come back; closed, it does; cleared, it does not.
+  await b.reloadPage();
+  await openCreate();
+  assert.deepEqual([await held(create, names), await goals.evaluate(`Boolean(${said(create)})`)], [["", "", "", ""], false]);
+  await enter(create, { title: "先记一笔" });
+  await goals.evaluate(`${shut}.click()`);
+  await b.reloadPage();
+  await openCreate(); await goals.waitFor(said(create));
+  await goals.click(create + " [data-form-draft-clear]");
+  await goals.waitFor(`!${said(create)}`);
+  assert.deepEqual(await held(create, ["title"]), [""]);
+  await b.reloadPage();
+  await openCreate();
+  assert.deepEqual([await held(create, ["title"]), await goals.evaluate(`Boolean(${said(create)})`)], [[""], false]);
+  await goals.evaluate(`${shut}.click()`);
+
+  // A reason belongs to its Goal.
+  await openTrash("SIGN");
+  await enter(trash, { reason: "客户改签了 <另一份>" });
+  await b.reloadPage();
+  await openTrash("LAUNCH");
+  assert.deepEqual([await held(trash, ["reason"]), await goals.evaluate(`Boolean(${said(trash)})`)], [[""], false]);
+  await goals.evaluate("document.querySelector('[data-close-goal-trash]').click()");
+  await openTrash("SIGN"); await goals.waitFor(said(trash));
+  assert.deepEqual(await held(trash, ["reason"]), ["客户改签了 <另一份>"]);
+  await goals.click("[data-goal-trash-submit]");
+  await goals.waitFor("!document.querySelector('[data-goal-trash-dialog]').open");
+  assert.deepEqual(goalApplicationFor(b.store).goalsStore.db.prepare("SELECT goal_id, trash_reason FROM goal_trash_records").all().map(row => Object.values(row as object)), [["SIGN", "客户改签了 <另一份>"]]);
+});
+
 test("a Goal made elsewhere under the one that is open is on its page without a reload", { timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals"], chrome, requireChrome: true });
   assert.ok(b, "A dedicated Chrome is required");

@@ -79,10 +79,11 @@ export interface AgentStartExecution extends ActionCallOrigin {
   /**
    * Which of these sources the caller can no longer read: deleted, archived, kept from it now, or its owner is off. Asked as a round
    * starts, of what earlier rounds of the conversation were told (`AgentTextMaterial.quotes`). Absent: none of them can be. `during` a round,
-   * before each of its requests: `any` waits a while for an owner that does not say, and then its source is gone; `kept` counts only what the
-   * platform itself has on record, that the caller may not read it now.
+   * before each of its requests, an owner that does not say is waited for, a while, and then its source is gone; `archived`: being so does not count.
    */
-  goneSources?(quotes: readonly MaterialRef[], during?: "any" | "kept"): Promise<readonly MaterialRef[]>;
+  goneSources?(quotes: readonly MaterialRef[], during?: "any" | "archived"): Promise<readonly MaterialRef[]>;
+  /** Whether the person keeps this from AI now: the platform's own record, looked up at once. */
+  keptFromAi?(subject: ActionSubject): boolean;
   /** Host-delivered child question pending IDs included in this round's opening materials, for durable delivery receipts. */
   delivered_questions?: readonly string[];
   /** The work owner's exact subject for this Run, supplied only by the trusted Host. */
@@ -165,11 +166,11 @@ export type AgentTextMaterial = MaterialNotices & {
    */
   quotes?: readonly MaterialRef[];
   /**
-   * When a round under way gives this text up with one of its `quotes`. Left out: before the next request once one can no longer be read. `kept`:
-   * only once one is kept from the caller, for a source that could not be read again to begin with (archived already, or of a kind nobody
-   * reads). `never`: as the next round starts, for what says how many things stand: a directory, how a session goes, that something is kept back.
+   * When a round under way gives this text up with one of its `quotes`. Always as soon as the person keeps one from AI. Left out: also once one can
+   * no longer be read. `archived`: it was archived already as the round began, which alone does not take it. `never`: the rest waits for the
+   * next round, for what nobody could read again to begin with, and for what says how many things stand: a directory, how a session goes.
    */
-  during_round?: "kept" | "never";
+  during_round?: "archived" | "never";
   /**
    * Told once and true for good: what the person sent with this message, a result, a letter. A later round does not give it again and it still
    * stands. Any other material is how things are now: give it every round it holds, and the first round without it is told it no longer does.

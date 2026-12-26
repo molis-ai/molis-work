@@ -84,19 +84,58 @@ test("what a round reads by range is kept with what points to it: given again wh
   assert.deepEqual([r.texts(), await wholes()], [[], []]);
 });
 
-test("before each request of a round, what was taken back since goes; what could not be read to begin with goes only once it is kept from the AI, a directory never", async () => {
-  const r = rounds(), doc = (id: string) => ({ name: `record:${id}`, text: id, once: true as const, quotes: [source(id)], whole: { id, header: 3, text: `ALL_OF_${id}` } });
+/** What is asked before a request, of whom, and who has taken back what by then. */
+function looks(openings: ReturnType<typeof roundOpenings>) {
+  const gone = new Set<string>(), kept = new Set<string>(), asked: string[] = [], slow = new Map<string, number>();
+  let stopped = false;
+  return { gone, kept, asked, slow, stop() { stopped = true; },
+    now: async () => (await openings.recheck({ stopped: () => stopped, keptFromAi: ({ id }) => kept.has(id), async goneSources([quote], during) {
+      asked.push(`${during}:${quote!.subject.id}`);
+      await new Promise(answered => setTimeout(answered, slow.get(quote!.subject.id) ?? 0));
+      return gone.has(quote!.subject.id) ? [quote!] : [];
+    } })).map(({ name }) => name) };
+}
+const doc = (id: string) => ({ name: `record:${id}`, text: id, once: true as const, quotes: [source(id)], whole: { id, header: 3, text: `ALL_OF_${id}` } });
+const staged = (openings: ReturnType<typeof roundOpenings>, texts: object[]) => openings.stage(texts.map(one => ({ label: "t", ...one })) as never);
+
+test("before each request of a round, what was taken back since goes; a directory only once a source of it is kept from AI", async () => {
+  const r = rounds();
   await r.start([doc("OLD")]);
-  const openings = roundOpenings(r.runtime, r.index), directory = { name: "given:directory", text: "DIRECTORY", during_round: "never" as const, quotes: [source("NEW"), source("OTHER")] };
-  await openings.stage([doc("NEW"), { ...doc("NOBODY_READS"), during_round: "kept" as const }, directory].map(one => ({ label: "t", ...one })));
-  const gone = new Set<string>(), asked: unknown[] = [], recheck = async () => (await openings.recheck(async (quotes, during) => { asked.push([during, quotes.map(({ subject }) => subject.id)]); return quotes.filter(({ subject }) => gone.has(subject.id)); })).map(({ name }) => name);
-  assert.deepEqual([await recheck(), asked], [[], [["any", ["OLD", "NEW"]], ["kept", ["NOBODY_READS"]]]]);
-  gone.add("NEW").add("OTHER");
-  assert.deepEqual([await recheck(), await recheck()], [["record:NEW"], []]);
-  assert.deepEqual(r.texts(), ["OLD", "ALL_OF_OLD", "NOBODY_READS", "ALL_OF_NOBODY_READS", "DIRECTORY"]);
-  assert.deepEqual([openings.whole("NEW"), openings.whole("OLD").length, openings.of(({ id }) => id === "OTHER")], [[], 1, []], "nothing is read of what is gone, and no answer hangs on a directory");
-  gone.add("NOBODY_READS").add("OLD");
-  assert.deepEqual(await recheck(), ["record:OLD", "record:NOBODY_READS"]);
+  const openings = roundOpenings(r.runtime, r.index), look = looks(openings);
+  await staged(openings, [doc("NEW"), { ...doc("OPENED"), during_round: "archived" }, { name: "given:directory", text: "DIRECTORY", during_round: "never", quotes: [source("NEW"), source("LISTED")] }]);
+  assert.deepEqual([await look.now(), look.asked], [[], ["any:OLD", "any:NEW", "archived:OPENED"]]);
+  look.gone.add("NEW").add("LISTED");
+  assert.deepEqual([await look.now(), await look.now()], [["record:NEW"], []]);
+  assert.deepEqual([openings.whole("NEW"), openings.whole("OLD").length, openings.of(({ id }) => id === "LISTED")], [[], 1, []], "nothing is read of what is gone, and no answer hangs on a directory");
+  look.kept.add("LISTED").add("OPENED"); look.asked.length = 0;
+  assert.deepEqual([await look.now(), look.asked], [["record:OPENED", "given:directory"], ["any:OLD"]]);
+  assert.deepEqual(r.texts(), ["OLD", "ALL_OF_OLD"]);
+});
+
+test("taken back while a request waits for another source, it is not in that request either; a round stopped meanwhile loses nothing", async () => {
+  for (const how of ["gone", "kept"] as const) {
+    const r = rounds(), openings = roundOpenings(r.runtime, r.index), look = looks(openings);
+    await staged(openings, [doc("QUICK"), doc("SLOW")]);
+    look.slow.set("SLOW", 1_500);
+    setTimeout(() => look[how].add("QUICK"), 500);
+    assert.deepEqual(await look.now(), ["record:QUICK"], how);
+    assert.ok(look.asked.filter(one => one === "any:SLOW").length === 1, "the one that took long has just answered");
+  }
+  const r = rounds(), openings = roundOpenings(r.runtime, r.index), look = looks(openings);
+  await staged(openings, [doc("SLOW")]);
+  look.slow.set("SLOW", 100); look.gone.add("SLOW");
+  setTimeout(() => look.stop(), 20);
+  assert.deepEqual([await look.now(), r.texts()], [[], ["SLOW", "ALL_OF_SLOW"]]);
+});
+
+test("how a text is given up goes by how this round gave it, not by how it was given when it was first said", async () => {
+  const r = rounds(), as = (during_round?: "archived") => [{ ...doc("PAGE"), once: undefined, ...(during_round ? { during_round } : {}) }];
+  await r.start(as("archived") as never);
+  for (const [given, asked] of [[as(), "any:PAGE"], [as("archived"), "archived:PAGE"], [[], "any:PAGE"]] as const) {
+    const openings = roundOpenings(r.runtime, r.index), look = looks(openings);
+    await staged(openings, given as never); await look.now();
+    assert.deepEqual(look.asked, [asked]);
+  }
 });
 
 test("a text lent to one round goes as the next one starts, with the whole that was read of it by range", async () => {

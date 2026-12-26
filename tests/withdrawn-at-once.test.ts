@@ -56,13 +56,13 @@ test("whichever way the AI read a document it was given, what that answered goes
 });
 
 test("a page whose object nobody can read, and one the person had kept from the AI before, are said for the whole round", { timeout: 120_000 }, async t => {
-  const beside = (kind: string, id: string) => ({ context: { source: { surface: "probe", title: "Probe" }, object: { kind, id, title: "PAGE_TITLE" }, captured_at: new Date().toISOString() } });
+  const beside = (kind: string, id: string, title: string) => ({ context: { source: { surface: "probe", title: "Probe" }, object: { kind, id, title }, captured_at: new Date().toISOString() } });
   const { say, shelved, requests } = await conversation(t, "the Assistant", [looks, () => "Done.", looks, () => "Done."]);
-  await say("What is this?", beside("git", "folder-1"));
+  await say("What is this?", beside("git", "folder-1", "PAGE_TITLE"));
   const doc = await shelved("terms.md", "THE_TERMS are thirty days.", "Terms");
   await doc.exclude();
-  await say("And this?", beside(doc.subject.kind, doc.subject.id));
-  assert.deepEqual(requests.map(one => holds(one, "PAGE_TITLE")), [true, true, true, true]);
+  await say("And this?", beside(doc.subject.kind, doc.subject.id, "KEPT_TITLE"));
+  assert.deepEqual(requests.map(one => [holds(one, "PAGE_TITLE"), holds(one, "KEPT_TITLE")]), Array(4).fill([true, false]), "of the one kept from the AI not even its title");
   assert.ok(requests.slice(2).every(one => holds(one, "The person keeps this from AI") && !holds(one, "THE_TERMS")));
 });
 
@@ -80,4 +80,19 @@ test("taken back while its owner no longer answers: the next request waits for i
   await c.say("Go by both.", { materials: [terms.pick] });
   answerAll();
   assert.deepEqual(c.requests.map(one => [holds(one, "THE_TERMS"), holds(one, "PRINT_IN_BLUE")]), [[true, true], [false, true], [false, false]], "kept from the AI is the platform's own record; archived, only its owner knows");
+});
+
+test("kept from the AI while the request waits for another owner, a document is not in that request either", { timeout: 180_000 }, async t => {
+  let slow = false;
+  const invoke = ActionService.prototype.invoke, kept = Promise.withResolvers<void>();
+  t.mock.method(ActionService.prototype, "invoke", async function (this: ActionService, ...args: Parameters<typeof invoke>) {
+    if (slow && args[1].capability_id.startsWith("goals.")) await new Promise(answers => setTimeout(answers, 5_000));
+    return invoke.apply(this, args);
+  });
+  const c = await conversation(t, "Coding", [said => { slow = true; setTimeout(() => terms.exclude().then(kept.resolve, kept.reject), 2_000); return looks(said); }, async () => { slow = false; await kept.promise; return "Done."; }], { plugins: ["coding", "goals"].map(builtinPluginUuid) });
+  const terms = await c.shelved("terms.md", "THE_TERMS are thirty days.", "Terms");
+  await c.goal("printer", "PRINT_IN_BLUE");
+  await c.f.call(c.project, "/api/knowledge/states");
+  await c.say("Go by both.", { materials: [terms.pick] });
+  assert.deepEqual(c.requests.map(one => [holds(one, "THE_TERMS"), holds(one, "PRINT_IN_BLUE")]), [[true, true], [false, true]]);
 });

@@ -1,11 +1,12 @@
-import { isSkillSource, pickedTextMaterial, promptBody, roundCapabilities, roundMethods, rolesFor, roundRoles, spaceText, unreadDirectory, type PromptMaterial, SKILL_BINDINGS, skillSource, skillStands, type SpacePlugins } from "@molis-ai/molis-work-service-agent-host";
+import { isSkillSource, pickedTextMaterial, promptBody, saysArchived, saysNothing, roundCapabilities, roundMethods, rolesFor, roundRoles, spaceText, unreadDirectory, type PromptMaterial, SKILL_BINDINGS, skillSource, skillStands, type SpacePlugins } from "@molis-ai/molis-work-service-agent-host";
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { type AssistantServicePorts, conversationOf, keptFromAi, readWorkSubject, type RoundMaterials, whereNow, workPartition } from "./assistant-service-shared.js";
 import { earlierAttachments } from "./assistant-earlier-attachments.js";
 import { firstDayOfWeek, localDate, zonedTimestamp, questionDraftMaterial } from "@molis-ai/molis-work-plugin-sdk";
 import { methodKey, roundMaterialId, type MethodHandoff, landingMaterials, formatPageContextLines, formatSentMaterialBlock, afterItsPage, afterItsRound, type Stood, isExternalSessionObject, type ReadMaterial, chunked, quoting } from "./assistant-external-sessions.js";
-import { agentTextMaterialContent, planTextMaterial, unreadMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentPickReadsMaterials, agentTextMaterialContent, planTextMaterial, unreadMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { findSubjectReaders, PERSONAL_SPACE_PROJECT_ID, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import type { HandedBackNow } from "@molis-ai/molis-work-service-agent-host";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import type { AssistantFolder, AssistantMethod, AssistantContextSnapshot, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -261,7 +262,7 @@ export class AssistantRoundMaterials {
     if (pending.length) dynamic.push(...chunked({ title: "Changes still in progress" }, "unsettled-pending", changes(pending)));
     if (settled.length) dynamic.push(...chunked({ title: "How changes in progress when the round stopped ended", told_once: true }, "unsettled", changes(settled)));
     told.unsettled = settled.map(change => change.change_id);
-    const stood = await this.howTheyStand(work, [...(context?.object ? [context.object] : []), ...materials.flatMap(({ object }) => object ? [object] : [])]);
+    const stood = await this.howTheyStand(work, [...(context?.object ? [context.object] : []), ...materials.flatMap(({ object }) => object ? [object] : [])], offered);
     const objects = await this.link.workObjects(work);
     if (objects.length) dynamic.push(...chunked({ title: "Work objects", during_round: "never", ...quoting(objects.filter(({ state }) => state === "current" || state === "changed").map(({ subject }) => subject)) }, "objects", describeObjects(objects)));
     // Work a professional Agent did for this work comes back here: its session, as its owner reports it.
@@ -312,11 +313,16 @@ export class AssistantRoundMaterials {
     };
   }
 
-  private async howTheyStand(work: StoredWork, objects: readonly { kind: string; id: string; version?: string | number }[]): Promise<Stood> {
+  /** `offered`: what can be read here now, empty when that could not be found out. */
+  private async howTheyStand(work: StoredWork, objects: readonly { kind: string; id: string; version?: string | number }[], offered: readonly ActionView[]): Promise<Stood> {
     const stands = this.stands(work), key = ({ kind, id }: { kind: string; id: string }) => JSON.stringify([kind, id]), how = new Map<string, ReturnType<Stood>>();
     await Promise.all([...new Map(objects.map(object => [key(object), object])).values()].map(async object => {
-      try { await stands(quoting([object]).quotes![0]!); }
-      catch (error) { how.set(key(object), { during_round: (error as { kind?: unknown } | undefined)?.kind === "forbidden" ? "never" : "kept" }); }
+      const ref = quoting([object]).quotes![0]!;
+      try { await stands(ref); }
+      catch (error) {
+        const unread = offered.length && !agentPickReadsMaterials(ref) && ref.subject.kind !== CONVERSATION_ATTACHMENT_SUBJECT_KIND && !findSubjectReaders(offered, object.kind).length;
+        if (unread || !saysNothing(error)) how.set(key(object), { during_round: saysArchived(error) ? "archived" : "never" });
+      }
     }));
     return object => how.get(key(object)) ?? {};
   }
@@ -342,11 +348,13 @@ export class AssistantRoundMaterials {
    */
   private async objectMaterials(work: StoredWork, object: { kind: string; id: string; version?: string | number }, as: "session" | "object", base: Parameters<typeof chunked>[0]): Promise<AgentTextMaterial[]> {
     const id = roundMaterialId(as, object.id), background = await this.objectBackground(work, object);
+    // That it is kept from AI holds nothing of it, and is what the round has to go by.
+    if (background && typeof background === "object") return chunked({ title: base.title }, id, background.kept);
     return background ? chunked(base, id, background) : background === undefined && !base.this_round_only ? [unreadMaterial(id, base.title)] : [];
   }
 
-  /** One object as its owner has it now, with the Goals and other works it belongs to; null when there is nothing to say of it (it is gone, or nobody reads its kind), undefined when it could not be read. */
-  private async objectBackground(work: StoredWork, object: { kind: string; id: string; version?: string | number }): Promise<string | null | undefined> {
+  /** One object as its owner has it now, with the Goals and other works it belongs to; null when there is nothing to say of it (it is gone, or nobody reads its kind), undefined when it could not be read; `kept`: that the person keeps it from AI. */
+  private async objectBackground(work: StoredWork, object: { kind: string; id: string; version?: string | number }): Promise<string | { kept: string } | null | undefined> {
     const scope = await this.scopeDiscovery(work);
     if (!scope) return undefined;
     const { actions, views: offered } = scope;
@@ -355,7 +363,7 @@ export class AssistantRoundMaterials {
     const contextOf = (outcome: Awaited<ReturnType<typeof outcomeOf>>): ActionSubjectContext | null => typeof outcome === "string" ? null : outcome?.context ?? null;
     const outcome = await outcomeOf(object.kind, object.id), context = contextOf(outcome);
     // Said, so that the round neither takes the page for empty nor goes looking for its text another way.
-    if (outcome === "kept") return JSON.stringify({ kind: object.kind, id: object.id, kept_from_ai: "The person keeps this from AI. Nothing of it is given here, and no action will read it for you." });
+    if (outcome === "kept") return { kept: JSON.stringify({ kind: object.kind, id: object.id, kept_from_ai: "The person keeps this from AI. Nothing of it is given here, and no action will read it for you." }) };
     if (isExternalSessionObject(object)) return context ? JSON.stringify({ source: "external-session", content: context.content, truncated: context.truncated }) : null;
     if (!context) {
       const moved = await whereNow(work, actions, object);

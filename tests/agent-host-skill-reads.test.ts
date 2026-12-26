@@ -237,19 +237,29 @@ test("a source its owner says changed while it was read is asked for again, and 
 
 test("before a request of a round, nothing is sent until each owner has said: a refusal takes its source at once, and one that never says goes too", async () => {
   const page = { subject: { kind: "page", id: "1" }, pin: { mode: "current" as const, read_revision: "1" } };
-  const refused = (code: string, kind: "conflict" | "forbidden" | "not_found" | "unavailable" | "upstream", details?: object) => new ActionError(code, "No", { kind, details: { ...details }, text_key: "common.error.unavailable" });
+  const refused = (code: string, kind: "conflict" | "forbidden" | "not_found" | "unavailable" | "upstream" | "cancelled", details?: object) => new ActionError(code, "No", { kind, details: { ...details }, text_key: "common.error.unavailable" });
   const silent = [refused("page.changed", "conflict"), refused("page.failed", "upstream"), refused("actions.service_unavailable", "unavailable"), refused("knowledge.unreadable", "unavailable", { state: "unknown" }), new Error("Broken")];
-  const settled = [refused("knowledge.excluded", "forbidden"), refused("page.missing", "not_found"), refused("knowledge.unreadable", "unavailable", { state: "archived" })];
+  const archived = refused("knowledge.unreadable", "unavailable", { state: "archived" });
+  const settled = [refused("knowledge.excluded", "forbidden"), refused("page.missing", "not_found"), refused("knowledge.unreadable", "unavailable", { state: "deleted" }), refused("actions.cancelled", "cancelled")];
   /** Whether the source goes, and how often it was asked for, when its owner says these one after another and then that it stands. */
-  const ask = async (during: "any" | "kept", answers: readonly unknown[], ms = 1_000) => {
+  const ask = async (during: "any" | "archived", answers: readonly unknown[], ms = 1_000, revocationSignal?: AbortSignal) => {
     let look = 0;
-    const gone = await goneSources({ manifest, sourceStands: async () => { const said = answers[look++]; if (said) throw said; } } as never, [page], ms, "prologue", during);
+    const gone = await goneSources({ manifest, sourceStands: async () => { const said = answers[look++]; if (said) throw said; }, revocationSignal } as never, [page], ms, "prologue", during);
     return [gone.length === 1, look];
   };
-  for (const error of silent) assert.deepEqual([await ask("any", [error]), await ask("kept", [error])], [[false, 2], [false, error instanceof ActionError && error.kind === "conflict" ? 2 : 1]], String(error));
-  for (const error of settled) assert.deepEqual([await ask("any", [error]), await ask("kept", [error])], [[true, 1], [error.kind === "forbidden", 1]], error.code);
-  assert.deepEqual((await ask("any", Array(100).fill(silent[3]), 300))[0], true, "it says nothing for as long as a request waits");
-  assert.equal((await goneSources({ manifest, sourceStands: () => new Promise(() => {}) } as never, [page], 50, "prologue", "any")).length, 1);
+  for (const during of ["any", "archived"] as const) {
+    for (const error of silent) assert.deepEqual(await ask(during, [error]), [false, 2], String(error));
+    for (const error of settled) assert.deepEqual(await ask(during, [error]), [true, 1], error.code);
+    assert.deepEqual(await ask(during, [archived]), [during === "any", 1]);
+    assert.equal((await goneSources({ manifest, sourceStands: () => new Promise(() => {}) } as never, [page], 50, "prologue", during)).length, 1);
+  }
+  let looks = 0;
+  const never = { manifest, sourceStands: async () => { looks++; throw silent[3]; } };
+  assert.equal((await goneSources(never as never, [page], 300, "prologue", "any")).length, 1, "it says nothing for as long as a request waits");
+  const then = looks;
+  await new Promise(later => setTimeout(later, 500));
+  assert.ok(looks <= then + 1, "nobody asks on");
+  await assert.rejects(ask("any", Array(100).fill(silent[3]), 5_000, AbortSignal.timeout(100)), { name: "TimeoutError" }, "a round revoked meanwhile waits no longer");
 });
 
 test("the Skills chosen for a round are told in full while they fit their share of its window, and else read by range", () => {

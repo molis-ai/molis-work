@@ -431,6 +431,7 @@ export interface PrologueStartInput {
   revocationSignal?: AgentStartExecution["revocationSignal"];
   readHeldText?: AgentStartExecution["readHeldText"];
   goneSources?: AgentStartExecution["goneSources"];
+  keptFromAi?: AgentStartExecution["keptFromAi"];
   delivered_questions?: AgentStartExecution["delivered_questions"];
   delegation?: AgentStartExecution["delegation"];
   disposeDispatch?: AgentStartExecution["disposeDispatch"];

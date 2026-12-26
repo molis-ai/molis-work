@@ -13,7 +13,7 @@ import type { SessionIndex } from "./prologue-session-index.js";
  * A text the round opens with: its name in the conversation (`rounds/openings.ts`), none for one lent to this round alone, and what the
  * runtime's own records call it. `unread`, `stands`, `during_round`: as `AgentTextMaterial` has them. `whole`: the text it only points to.
  */
-export interface OpeningText { readonly text: string; readonly name?: string; readonly once?: true; readonly stands?: true; readonly during_round?: "kept" | "never"; readonly whole?: WholeText; readonly label: string; readonly quotes?: readonly MaterialRef[]; readonly unread?: string }
+export interface OpeningText { readonly text: string; readonly name?: string; readonly once?: true; readonly stands?: true; readonly during_round?: "archived" | "never"; readonly whole?: WholeText; readonly label: string; readonly quotes?: readonly MaterialRef[]; readonly unread?: string }
 
 /** A text read by range: the id it is read by, its title before it, and how long that is. */
 export interface WholeText { readonly id: string; readonly text: string; readonly header: number }
@@ -25,6 +25,9 @@ export interface MountedOpening { ref: ExactRef<"resource">; as: "original"; sta
 export type ReadFrom = readonly Omit<MountedOpening, "stays">[];
 
 type Rounds = Pick<SessionIndex, "attempts" | "forked_from">;
+
+/** How old an answer that a source stands may be when a request goes out, and how often the others are asked again while one takes longer. */
+const FRESH_MS = 1_000, ASKED_AGAIN = 3;
 
 /** What the conversation was told as its rounds opened, those of the rounds a branch took over included. A start that was refused, or came to no run, said nothing. */
 export const toldBefore = ({ attempts, forked_from }: Rounds, runs?: readonly string[]): ToldOpening[] => [...forked_from?.told ?? [],
@@ -83,8 +86,10 @@ export function roundOpenings(runtime: Runtime, index: Rounds) {
   const wentBy = (run: string) => byName(toldBefore({ ...index, attempts: index.attempts.slice(0, index.attempts.findIndex(one => one.run_id === run) + 1) }));
   /** All that is in sight of this round's requests: what the conversation was told, and this round. */
   const inSight = () => [...new Map([...toldBefore(index), ...given].map(one => [one.ref.id, one])).values()].filter(held);
+  /** How this round gave a text (`during_round`); one only an earlier round gave stood as this one began. */
+  const now = new Map<string, ToldOpening["during_round"]>(), during = (one: ToldOpening) => now.has(one.ref.id) ? now.get(one.ref.id) : one.during_round === "never" ? one.during_round : undefined;
   /** The texts in sight that hold a source's words, with those sources. */
-  const holding = () => inSight().flatMap(one => one.quotes?.length && one.during_round !== "never" ? [{ one, old: one.quotes }] : []);
+  const holding = () => inSight().flatMap(one => one.quotes?.length && during(one) !== "never" ? [{ one, old: one.quotes }] : []);
   const given: ToldOpening[] = [], endings: ToldOpening[] = [], mounted = new Set<string>(), unread: string[] = [];
   let last = newest(), bytes = 0;
   const takeBack = (texts: ToldOpening[]) => Promise.allSettled(texts.splice(0).flatMap(keptIn).map(ref => runtime.resources.revoke(ref)));
@@ -99,6 +104,7 @@ export function roundOpenings(runtime: Runtime, index: Rounds) {
           into.push(told = { ...(name === undefined ? {} : { name }), ...(once ? { once } : {}), ...(stands ? { stands } : {}), ...(during_round ? { during_round } : {}), digest, ref: await stageTextResource(runtime, text, label), ...(quotes?.length ? { quotes: structuredClone(quotes) } : {}) });
           if (whole) told.whole = { id: whole.id, header: whole.header, ref: await stageTextResource(runtime, whole.text, label) };
         }
+        now.set(told.ref.id, during_round);
         mounts.push({ ref: told.ref, as: "original", ...(name === undefined ? {} : { stays: name }) });
       }
     } catch (error) {
@@ -127,14 +133,25 @@ export function roundOpenings(runtime: Runtime, index: Rounds) {
       last = newest();
     },
     /**
-     * Before each request of the round under way: a source that was deleted, archived or is kept from this conversation meanwhile takes what was
-     * told of it out, and the round goes on without. Answers the texts taken out.
+     * Before each request of the round under way: a source that was deleted, archived or is kept from AI meanwhile takes what was told of it out,
+     * and the round goes on without. Answers the texts taken out. An owner that takes long is waited for, so the others are asked again after
+     * it, and what the person keeps from AI is looked up once more at the very end.
      */
-    async recheck(goneSources: NonNullable<AgentStartExecution["goneSources"]>): Promise<ToldOpening[]> {
-      const texts = holding(), ask = (during: "any" | "kept") => goneOf(texts.filter(({ one }) => (one.during_round ?? "any") === during), quotes => goneSources(quotes, during));
-      const going = (await Promise.all([ask("any"), ask("kept")])).flat();
-      for (const one of going) await takeOut(runtime, one);
-      return going;
+    async recheck({ goneSources, keptFromAi, stopped }: Required<Pick<AgentStartExecution, "goneSources" | "keptFromAi">> & { stopped(): boolean }): Promise<ToldOpening[]> {
+      const out: ToldOpening[] = [], said = new Map<string, number>();
+      const take = async (going: readonly ToldOpening[]) => { for (const one of going) { await takeOut(runtime, one); out.push(one); } };
+      const kept = () => take(inSight().filter(({ quotes }) => quotes?.some(({ subject }) => keptFromAi(subject))));
+      await kept();
+      for (let pass = 0; pass < ASKED_AGAIN; pass++) {
+        const texts = holding().map(({ one, old }) => ({ one, as: during(one) === "archived" ? "archived" as const : "any" as const, old })), gone = new Set<string>(), began = Date.now();
+        const asking = new Map(texts.flatMap(({ as, old }) => old.map(quote => [as + sourceKey(quote), { as, quote }] as const)).filter(([key]) => began - (said.get(key) ?? 0) > FRESH_MS));
+        if (!asking.size) break;
+        await Promise.all([...asking].map(async ([key, { as, quote }]) => { if ((await goneSources([quote], as)).length) gone.add(key); said.set(key, Date.now()); }));
+        if (stopped()) return out;
+        await take(texts.flatMap(({ one, as, old }) => old.some(quote => gone.has(as + sourceKey(quote))) ? [one] : []));
+        await kept();
+      }
+      return out;
     },
     /** Where the pages of a text read by range come from. */
     whole: (id: string): ReadFrom => inSight().flatMap(({ whole }) => whole?.id === id ? [{ ref: whole.ref, as: "original" as const }] : []).slice(-1),

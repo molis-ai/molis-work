@@ -271,8 +271,10 @@ export function pickedTextMaterials(reads: readonly AgentPickText[], limits: Age
 const LOOKS = 5;
 
 /** An owner that is slow, busy or restarting says nothing of the source: it is asked again. */
-const SAYS_NOTHING: ReadonlySet<unknown> = new Set(["timeout", "conflict", "rate_limited", "upstream", "internal", "cancelled", "actions.service_unavailable", "actions.provider_stopped", "actions.host_closed"]);
-const saysNothing = (error: unknown) => !(error instanceof ActionError) || SAYS_NOTHING.has(error.kind) || SAYS_NOTHING.has(error.code) || error.code === "knowledge.unreadable" && error.details?.state === "unknown";
+const SAYS_NOTHING: ReadonlySet<unknown> = new Set(["timeout", "conflict", "rate_limited", "upstream", "internal", "actions.service_unavailable", "actions.provider_stopped"]);
+export const saysNothing = (error: unknown) => !(error instanceof ActionError) || SAYS_NOTHING.has(error.kind) || SAYS_NOTHING.has(error.code) || error.code === "knowledge.unreadable" && error.details?.state === "unknown";
+/** Its owner says it is archived, which the person can have done long before they opened it. */
+export const saysArchived = (error: unknown) => error instanceof ActionError && error.code === "knowledge.unreadable" && error.details?.state === "archived";
 
 /**
  * The sources a caller can no longer read (`AgentStartAuthority.sourceStands`). A stopped start answers nothing for them. An owner that does not
@@ -282,7 +284,7 @@ const saysNothing = (error: unknown) => !(error instanceof ActionError) || SAYS_
  * `during` a round (`AgentStartExecution.goneSources`): nothing is sent while an owner has not said, `ms` at most.
  */
 export async function goneSources({ sourceStands, skillCatalog, skill_source, manifest, revocationSignal, actions }: Pick<AgentStartAuthority, "sourceStands" | "skillCatalog" | "skill_source" | "manifest" | "revocationSignal" | "actions">,
-  quotes: readonly MaterialRef[], ms: number, runtimeId: string, during?: "any" | "kept"): Promise<MaterialRef[]> {
+  quotes: readonly MaterialRef[], ms: number, runtimeId: string, during?: "any" | "archived"): Promise<MaterialRef[]> {
   const stands = async (quote: MaterialRef): Promise<unknown> => {
     const action = actionOfSource(quote);
     if (action) return (await (await actions?.(runtimeId))?.discover())?.some(({ capability_id, provider, availability }) => capability_id === action.capability_id && provider.provider_id === action.provider_id && availability.available);
@@ -291,10 +293,17 @@ export async function goneSources({ sourceStands, skillCatalog, skill_source, ma
     return isOwnSkill(ref, skill_source, manifest) || skillStands(quote, await skillCatalog.list(skillCatalog.consumer, [ref]));
   };
   const asked = await Promise.all(quotes.map(async quote => {
-    const say = async (): Promise<unknown> => { for (;;) { try { return await stands(quote); } catch (error) { if (!saysNothing(error)) throw error; await new Promise(again => setTimeout(again, 200)); } } };
+    const say = async (late: AbortSignal): Promise<unknown> => {
+      for (;;) {
+        try { return await stands(quote); }
+        catch (error) { if (!saysNothing(error)) throw error; }
+        await new Promise(again => setTimeout(again, 200));
+        late.throwIfAborted(); revocationSignal?.throwIfAborted();
+      }
+    };
     const look = (left = LOOKS): Promise<unknown> => within(ms, () => stands(quote)).catch(error => { if ((error as { kind?: unknown } | undefined)?.kind !== "conflict" || left === 1) throw error; return look(left - 1); });
-    try { return await (during === "any" ? within(ms, say) : look()) || during === "kept" ? undefined : quote; }
-    catch (error) { revocationSignal?.throwIfAborted(); return during === "kept" && (error as { kind?: unknown } | undefined)?.kind !== "forbidden" ? undefined : quote; }
+    try { return await (during ? within(ms, say) : look()) ? undefined : quote; }
+    catch (error) { revocationSignal?.throwIfAborted(); return during === "archived" && saysArchived(error) ? undefined : quote; }
   }));
   return asked.filter(quote => quote !== undefined);
 }

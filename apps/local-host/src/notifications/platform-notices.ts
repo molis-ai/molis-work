@@ -1,9 +1,9 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginEventRecoveryView } from "@molis-ai/molis-work-contracts/platform/plugin-events";
 import type { ConnectorCallObservation } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { discussionPlace } from "@molis-ai/molis-work-contracts/services/im";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import type { ImUnread } from "@molis-ai/molis-work-module-local-collab";
+import type { PluginEventBus } from "@molis-ai/molis-work-plugin-runtime";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantWords } from "../assistant/assistant-errors.js";
 import { OWN_KINDS, type OwnKind } from "./kinds.js";
@@ -127,10 +127,19 @@ function tellByPlace(home: string, kind: OwnKind, prefix: string, places: Readon
   });
 }
 
-/** Deliveries to a plugin that wait for the person's review in a project, one notice for each plugin. The market lists them. */
-export function tellPluginEvents(home: string, projectId: string, waiting: readonly PluginEventRecoveryView[]): void {
-  tellByPlace(home, "upkeep", "plugin-events", new Map(waiting.map(({ cursor: { subscriber_plugin_id: by }, event }) => [by, { space: projectId, newest: event?.event_id ?? "", notice: {
-    by, open: { surface: "market", project_id: projectId }, text: { owner: "workbench", key: "workbench.notification.plugin-events" } } }])), space => space === projectId);
+/**
+ * Deliveries to a plugin that wait for the person's review in a space, one notice for each line of deliveries that stopped. The market lists
+ * them. Said when one stops and when one is decided, never by whoever reads the notices; one that stops again after a retry waits again.
+ * Never throws: the delivery's own state is kept, and the next change tells it.
+ */
+export function tellPluginEvents(home: string, projectId: string, events: Pick<PluginEventBus, "recoveries">): void {
+  try {
+    tellByPlace(home, "upkeep", "plugin-events", new Map(events.recoveries(projectId).map(({ cursor: { subscriber_plugin_id: by, source_plugin_id, event_type_id, type_version, revision } }) =>
+      [`${by}:${source_plugin_id}:${event_type_id}@${type_version}`, { space: projectId, newest: revision, notice: {
+        by, open: { surface: "market", project_id: projectId }, text: { owner: "workbench", key: "workbench.notification.plugin-events" } } }])), space => space === projectId);
+  } catch (error) {
+    hostLog.warn("notifications", "plugin_events_untold", error, { project_id: projectId });
+  }
 }
 
 /** What others said since the person last read, one notice for each discussion or topic. It only marks the icon until they ask for more. */

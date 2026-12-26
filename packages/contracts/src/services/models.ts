@@ -18,6 +18,8 @@ export function isTranscriptionModelApiFormat(value: unknown): value is Transcri
 const textFormats = ["anthropic-messages", "openai-chat-completions"] as const;
 export type ModelApiFormat = (typeof textFormats)[number] | ImageModelApiFormat | TranscriptionModelApiFormat | "typesafe";
 export const TEXT_MODEL_API_FORMATS: readonly ModelApiFormat[] = textFormats;
+/** The formats a service bills by tokens, so the person's price for a model gives an amount. */
+export const PRICED_MODEL_API_FORMATS: readonly ModelApiFormat[] = [...textFormats, ...TRANSCRIPTION_MODEL_API_FORMATS];
 export const ALL_MODEL_API_FORMATS: readonly ModelApiFormat[] = [...textFormats, ...IMAGE_MODEL_API_FORMATS, ...TRANSCRIPTION_MODEL_API_FORMATS, "typesafe"];
 
 // R8 (A2#35): the person can adjust this provider-stream idle guard independently of any round budget.

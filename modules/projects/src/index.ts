@@ -120,6 +120,7 @@ export class ProjectsModule implements ProjectsApplicationApi {
       partitionPluginMembership: (partitionId) => membership.getPartition(partitionId),
       listProjectPlugins: (projectId) => this.records.listPlugins(projectId),
       disabledPartitionPlugins: (partitionId) => this.records.disabledPlugins(partitionId),
+      enabledPartitionPlugins: (partitionId) => this.records.enabledPlugins(partitionId),
       listProjects: () => this.records.list(),
       listPartitions: () => this.records.partitions(),
       existingPartitionIds: (ids) => this.records.existingPartitionIds(ids),

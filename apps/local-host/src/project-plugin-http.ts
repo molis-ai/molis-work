@@ -14,6 +14,7 @@ import { describePluginTablesRefusal } from "./home-stores.js";
 import { installedPageSelection, pluginPageRequest, pluginPagesFor } from "./plugin-page-authority.js";
 import { projectRouteControl } from "./plugin-actions-client.js";
 import { webEntryMessage } from "./entry-user-action.js";
+import { tellPluginEvents } from "./notifications/platform-notices.js";
 import { handlePluginEventHttp, isPluginEventManagementPath } from "./plugin-stage-data-http.js";
 import { pageContextReader, pluginRouteControl } from "./plugin-actions-client.js";
 import { dispatchRuntimePluginRoute, PLUGIN_MANAGEMENT_OPERATIONS } from "./plugin-route-operations.js";
@@ -27,7 +28,6 @@ import { htmlLang } from "./web-locale.js";
 import { captureWebSessionAuthority, shellPageRead } from "@molis-ai/molis-work-host-base";
 import { directoryWordResolver } from "./ui-text-provider.js";
 import type { InstalledPluginHostOptions } from "./installed-plugin-host.js";
-import type { PluginEventRecoveryView } from "@molis-ai/molis-work-contracts/platform/plugin-events";
 import { ensureProjectInstalledPlugins } from "./project-plugin-ports.js";
 import { hasPackage, type InstalledRelease } from "./installed-release.js";
 import { installedRepairStage, installedWithdrawnStage } from "./installed-release.js";
@@ -49,14 +49,6 @@ export interface ProjectPluginHttpPorts extends ProjectPluginPorts {
   routeCaller?(): Promise<ActionCallContext>;
 }
 
-/** The plugin deliveries that wait for the person's review in this project; the market resolves them. */
-export async function waitingPluginEvents(ports: ProjectPluginHttpPorts): Promise<PluginEventRecoveryView[]> {
-  const record = await ensureProjectPlugins(ports);
-  if (record.failure) throw new ActionError(record.failure.code, "Project plugin startup failed", record.failure);
-  // Every per-partition instance reads the one event table of this partition's database, so one of them has each delivery once.
-  return projectPluginPlatforms(record)[0]?.events.recoveries(ports.projectId) ?? [];
-}
-
 export async function handleProjectPluginHttp(request: IncomingMessage, response: ServerResponse, url: URL, ports: ProjectPluginHttpPorts): Promise<boolean> {
   const runtimeUpdates = url.pathname === "/api/plugins/runtime/updates" && request.method === "GET";
   const runtimeEvents = isPluginEventManagementPath(url.pathname);
@@ -76,6 +68,7 @@ export async function handleProjectPluginHttp(request: IncomingMessage, response
       eventsFor: pluginId => projectPluginPlatform(record, pluginId)?.events,
       projectId: ports.projectId,
       actorId: ports.actorId,
+      decided: () => { if (ports.homeDirectory) tellPluginEvents(ports.homeDirectory, ports.projectId, first.events); },
     });
     return true;
   }

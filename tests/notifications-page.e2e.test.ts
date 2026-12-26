@@ -71,6 +71,9 @@ test("IM-10 discussion notices go to the original words in the bottom, including
   assert.ok(kim.position() < kim.sequence(waiting.message_id));
   await page.fill(bottomInput, "Topic draft");
   await saveDrafts(page);
+  // The work bar hides the personal menu while the bottom conversation is expanded.
+  await page.click("[data-assistant-panel-close]");
+  assert.equal(await page.evaluate(`document.querySelector('${bottomInput}').value`), "Topic draft");
   await open(null);
   await page.wait(`document.querySelector('${bottomInput}').value === 'Main draft'`);
   const other = await home.project("Discussion");

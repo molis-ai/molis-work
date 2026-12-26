@@ -1,6 +1,6 @@
 # IM 项目讨论 · 看懂变化、回复和留下结论
 
-状态：本地联验中（2026-12-25）。Codex 维护需求与样稿，Claude 实现 132-2～5，Codex 负责 132-6。一骏已确认[第 132 批](../post-anticorruption-roadmap/reference/batches/132.md)独立成批，纳入 1.0 前的本地体验验收，排在团队协作之前。2026-12-21 本人确认 132-1 的[交互定样](#im-01-sample)。132-2 的[阅读与未读](#im-reading)、132-3 的[草稿与发送](#im-sending)已落到产品。132-4 的[话题、查找与来源定位](#im-topics)分三块落到产品。132-5 的[人工结论](#im-conclusion-sample)于 2026-12-23 由本人确认定样，已落到产品，AI 整理仍另定。[132-6 联验](#im-local-review)已修复通知定位，本地服务和工作台逻辑已复验，页面和本人验收待完成。
+状态：本地联验中（2026-12-25）。Codex 维护需求与样稿，Claude 实现 132-2～5，Codex 负责 132-6。一骏已确认[第 132 批](../post-anticorruption-roadmap/reference/batches/132.md)独立成批，纳入 1.0 前的本地体验验收，排在团队协作之前。2026-12-21 本人确认 132-1 的[交互定样](#im-01-sample)。132-2 的[阅读与未读](#im-reading)、132-3 的[草稿与发送](#im-sending)已落到产品。132-4 的[话题、查找与来源定位](#im-topics)分三块落到产品。132-5 的[人工结论](#im-conclusion-sample)于 2026-12-23 由本人确认定样，已落到产品，AI 整理仍另定。[132-6 联验](#im-local-review)已修复通知定位，本地服务、工作台逻辑和页面联验见下文，本人验收待完成。
 
 **如何使用**　本文维护当前 IM 需求。沿用个人空间一人群、主讨论和项目内公开话题、统一聊天底座及工作台布局等已有决定。交互定样和保留的候选见[范围与取舍](#choices)。[归档版](../archive/molis-work-im/redesign-v2/spec.md)保留原始场景与历史证据。
 
@@ -322,14 +322,17 @@ AI 只准备供人核对的内容。发布、指派、发起确认、覆盖业�
 
 **IM-13 首次填名后切换语言。** 在 Node 隔离环境用讨论的姓名表单与工作台的离开检查复现。提交成功后，隐藏的姓名框仍保留已提交的内容，切换语言时会报有未保存输入。讨论只清掉本次保存成功且未再编辑的姓名，提交失败或等待时另写的文字继续保留。复验时，姓名已保存后不再触发提示，断线重试及保存中继续改写均通过。共用的离开检查和正文草稿规则不变。
 
-**工程证据。** Node 24.15.0、pnpm 11.9.0。工作台和本机服务构建通过。修复后用 `node scripts/run-tests.mjs --verbose --jobs 1 --fail-on-all-skipped` 分组运行下列 13 个文件，239 项通过，无跳过。改动涉及的 6 个测试文件通过定向类型检查。
+**工程证据。** Node 24.15.0、pnpm 11.9.0。工作台和本机服务构建通过。修复后用 `node scripts/run-tests.mjs --verbose --jobs 1 --fail-on-all-skipped` 分组运行下列 13 个文件，239 项通过，无跳过。改动涉及的 6 个测试文件通过定向类型检查。修复提交 `70f41baae8` 上 `MOLIS_WORK_TEST_JOBS=2 pnpm t1` 通过，含 93 个受影响文件的 1,584 项。按文件与下列测试去重，共 101 个文件、1,648 项。
 
 - `tests/im-domain.test.ts`、`tests/im-local-project.test.ts`、`tests/notifications.test.ts`
 - `tests/im-excerpt-sources.test.ts`、`tests/security-invariants-im-excerpt-sources.test.ts`、`tests/security-invariants-im-discussion-surfaces.test.ts`
 - `tests/discussion-unified.test.ts`、`tests/notification-sources.test.ts`、`tests/notifications-page.test.ts`、`tests/assistant-island-script.test.ts`、`tests/workbench-context-whole-characters.test.ts`
 - `tests/cloud-im-search.test.ts`、`tests/security-invariants-team-discussion.test.ts`
 
-**页面证据。** [GitHub CI 指定文件任务](https://github.com/molis-ai/molis-work/actions/runs/51888707374/job/160426715519)只覆盖修复前的 `bcfea5f140`。119 项通过，包含阅读、发送、统一讨论、事项和通知。已覆盖从底部和右栏操作、选区入稿后撤销且不发、丢回执后的核对、结论查证及事项解除关联。新增[通知列表点入](../../tests/notifications-page.e2e.test.ts)和[语言、宽度、主题切换](../../tests/discussion-unified.e2e.test.ts)用例，修复后的页面待 CI 复验。
+**页面证据。** [修复前的指定文件任务](https://github.com/molis-ai/molis-work/actions/runs/51888707374/job/160426715519)在 `bcfea5f140` 上通过 119 项。[修复后的首轮](https://github.com/molis-ai/molis-work/actions/runs/51901153475/job/160466372546)在 `70f41baae8` 上通过 120 项，1 项失败。阅读、发送、统一讨论和事项文件全部通过，覆盖选区入稿后撤销、丢回执后核对、结论查证和解除关联。[语言切换](../../tests/discussion-unified.e2e.test.ts)覆盖中英日各自的 1440／1024／390 宽度和深浅主题，核对原文、草稿、发送按钮及输入框可操作。
+
+- [通知用例](../../tests/notifications-page.e2e.test.ts)第一次点入已找到原句，未标记被收起的主讨论。第二次打开「你」时连续两次被挡住。[底栏](../../apps/workbench/src/styles/workbench-frame.ts)在讨论展开时会隐藏两侧按钮。已按实际路径先点收起，确认话题草稿还在，再点「你」里的通知。后续仍须核对主讨论草稿、另一项目同名话题的原句和服务端已读位置。复验以 [#4095 对应分支的定向运行](https://github.com/molis-ai/molis-work/actions/workflows/full-suite.yml?query=branch%3Alane%2F132-6-discussion-acceptance)为准。
+- 另在隔离的本机项目创建可编辑的「周五发布说明」。从新的工作台页面会话经 HTTP 读取通知原句、开题、带置物架引文回复、记录和分享结论，再从事项查回两条依据并解除关联。开题、回复、记结论和分享各重放一次，均未重复。讨论期间文档内容和版本不变。主动编辑后重新打开，版本递增、正文正确。这里未测真实光标与窗口焦点。
 
 **交接和未验项。**
 

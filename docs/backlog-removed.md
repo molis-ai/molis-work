@@ -6,6 +6,30 @@
 
 | 编号 | 处置 | 依据 / 替代 |
 | --- | --- | --- |
+| BL-401 | 委托验收通过 | 2026-12-26，[按决定 25 验证接受要求与批准完成各自生效](qa/2026-12-26/second-pass.md)。 |
+| BL-952 | 委托验收通过 | 2026-12-26，[桌面 Shelf 选段写入 Pages 和无标题段落命名](qa/2026-12-26/second-pass.md)。 |
+| BL-954 | 委托验收通过 | 2026-12-26，[打包 Local 客户端中连续阅读两篇中英文文稿](qa/2026-12-26/second-pass.md)。 |
+| BL-992 | 历史核对完成 | 2026-12-26，[对照 personal、主线和 #1877 采用树的编号及拒绝用例](qa/2026-12-26/second-pass.md)。 |
+| BL-catalog-locale-split | 现行文案代验通过 | 2026-12-26，[技能限制与在用标本已核对，旧目标缺失标本已移除](qa/2026-12-26/second-pass.md)。 |
+| BL-001 | 历史已结，清除重复待办 | 2026-12-26，[01 批试用单已经接受委托验证](qa/2026-12-26/backlog-acceptance.md)。 |
+| BL-002 | 旧要求已替换 | 2026-12-26，[助理四块左栏已被新布局替代](qa/2026-12-26/backlog-acceptance.md)。 |
+| BL-007 | 委托验收通过 | 2026-12-26，[⌘K 打开对应的 Goal 与文稿](qa/2026-12-26/backlog-acceptance.md)。 |
+| BL-008 | 委托验收通过 | 2026-12-26，[工作台整体视觉与窄窗层级](qa/2026-12-26/backlog-acceptance.md)。 |
+| BL-017 | 历史已结，清除重复待办 | 2026-12-26，[已接受侧栏验证，私人站点未登录](qa/2026-12-26/backlog-acceptance.md)。 |
+| BL-105 | 委托验收通过 | 2026-12-26，[项目选择、开场、引导与更新页](qa/2026-12-26/backlog-acceptance.md)。 |
+| BL-945 | 委托验收通过 | 2026-12-26，[状态环在组件板与 Goals 中的呈现](qa/2026-12-26/backlog-acceptance.md)。 |
+| BL-946 | 委托验收通过 | 2026-12-26，[空项目首次新建 Goal 的触发时机](qa/2026-12-26/backlog-acceptance.md)。 |
+| BL-947 | 旧要求已替换 | 2026-12-26，[旧首页日期条与按日轮询已移除](qa/2026-12-26/backlog-acceptance.md)。 |
+| BL-948 | 委托验收通过 | 2026-12-26，[大目录的扫描进度与保存数量](qa/2026-12-26/backlog-acceptance.md)。 |
+| BL-949 | 委托验收通过 | 2026-12-26，[从模型设置返回保留资料选择](qa/2026-12-26/backlog-acceptance.md)。 |
+| BL-951 | 委托验收通过 | 2026-12-26，[标签组的层级与颜色，仅 PTG-10](qa/2026-12-26/backlog-acceptance.md)。 |
+| BL-995 | 委托验收通过 | 2026-12-26，[首个项目前后的判断规则](qa/2026-12-26/backlog-acceptance.md)。 |
+| BL-assistant-maximized | 委托验收通过 | 2026-12-26，[助理最大化与还原 WLN-41～45](qa/2026-12-26/backlog-acceptance.md)。 |
+| BL-b47-package-install-discard-kept-data | 旧要求已替换 | 2026-12-26，[按插件 UUID 重装并沿用已保留数据](qa/2026-12-26/backlog-acceptance.md)。 |
+| BL-b91b1-sessions-workbench-organize-entry | 委托验收通过 | 2026-12-26，[外部会话在项目内整理 SRB-19～21](qa/2026-12-26/backlog-acceptance.md)。 |
+| BL-capability-cpk11 | 委托验收通过 | 2026-12-26，[能力包中搜索、查看用量与编辑技能](qa/2026-12-26/backlog-acceptance.md)。 |
+| BL-first-screen-hidden-side-doc | 委托验收通过 | 2026-12-26，[问题收集首次加载与再次打开](qa/2026-12-26/backlog-acceptance.md)。 |
+| BL-sessions-sources-catalog-acceptance | 委托验收通过 | 2026-12-26，[会话组件、目录状态及手机开关热区](qa/2026-12-26/backlog-acceptance.md)。 |
 | BL-314 | 已并入 120-3 并删除 | 2026-12-24，[#4007](https://github.com/molis-ai/molis-work/pull/4007)（第 120-3 批）：消息与附件去向追踪统一落定，原回执阶段 4（Goal 页独立 Context Ledger 边提议）随旧回执线收尾移除。 |
 | BL-316 | 已随 120-3 统一按轮回执删除 | 2026-12-24，[#4007](https://github.com/molis-ai/molis-work/pull/4007)（第 120-3 批）：助理回执与交付说明已按统一按轮读与消息/附件去向重做，原 `step_board` 旧记录核对项不再保留。 |
 | BL-arrange-own-folder | 已实现并删除 | 2026-12-23，[#3803](https://github.com/molis-ai/molis-work/pull/3803)（第 118-3 批后续）：助理自己摆的方案里包含需要代码文件夹的插件时，引导页同样按插件声明询问代码文件夹。 |

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { DEMO_PROJECT_ID, molisWorkHostProjectReference, openProjectVersionStores, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
@@ -300,6 +301,10 @@ test("RAC-1313 RAC-1314 a market change to another project says what came or wen
   await navigate(() => command("Page.navigate", { url: origin + "/projects/" + projectId + "/" }, sessionId));
   await waitFor("document.body.dataset.desktopSurface === 'home'");
   const status = () => evaluate<string>("document.querySelector('[data-market-status]').textContent || ''");
+  const membership = async (id = projectId) => {
+    const { projects } = await browser.web.get<{ projects: { project_id: string; plugins: string[] }[] }>("/api/settings/project-plugins");
+    return projects.find(row => row.project_id === id)!.plugins;
+  };
   const selectProject = (id: string) => evaluate(`(()=>{const s=document.querySelector('[data-market-project]');s.value=${JSON.stringify(id)};s.dispatchEvent(new Event('change',{bubbles:true}));})()`);
   const other = await evaluate<string>(`(async()=>{const r=await fetch('/api/settings/projects',{method:'POST',headers:globalThis.molisWorkControlHeaders(),body:JSON.stringify({display_name:'另一个项目',user_confirmed:true})});if(!r.ok)throw new Error(await r.text());return (await r.json()).project.project_id;})()`);
   await click('[data-work-surface-open="market"]');
@@ -322,12 +327,24 @@ test("RAC-1313 RAC-1314 a market change to another project says what came or wen
   await click(`[data-market-plugin="${builtinPluginUuid("feed")}"] [data-market-add]`);
   await waitFor(`document.querySelector('[data-market-plugin="${builtinPluginUuid("feed")}"] [data-market-add]').dataset.marketMembership === 'added'`, 10_000);
   assert.doesNotMatch(await evaluate<string>(`document.querySelector('[data-market-plugin="${builtinPluginUuid("inbox")}"] [data-market-add]').getAttribute('title') || ''`), /依赖它的插件不会一并添加/);
+  // The destination can be personal even when the market was opened in a project.
+  await selectProject(PERSONAL_SPACE_PROJECT_ID);
+  const pages = `[data-market-plugin="${builtinPluginUuid("pages")}"] [data-market-add]`;
+  const personalHasPages = async () => (await membership(PERSONAL_SPACE_PROJECT_ID)).includes(builtinPluginUuid("pages"));
+  await waitFor(`document.querySelector('${pages}[data-market-membership=available]:enabled')`, 10_000);
+  await click(pages);
+  await waitFor(`document.querySelector('${pages}[data-market-membership=added]:enabled')`, 10_000);
+  assert.equal(await status(), "已添加到个人空间");
+  assert.equal(await personalHasPages(), true);
+  await click(pages);
+  await waitFor(`document.querySelector('${pages}[data-market-membership=available]:enabled')`, 10_000);
+  assert.equal(await status(), "已从个人空间移除");
+  assert.equal(await personalHasPages(), false);
   // RAC-1313: in this project the same two things are done in place, and the line stays the one sentence: the toast says
   // what came along, once. The current project starts with Feed and Inbox; taking Inbox out takes Feed with it.
   await selectProject(projectId!);
   await waitFor(`Boolean(document.querySelector('[data-market-plugin="${builtinPluginUuid("inbox")}"] [data-market-add]'))`, 10_000);
   const here = await evaluate<string>("document.querySelector('[data-market-project-label]').textContent");
-  const membership = () => evaluate<string[]>(`fetch('/api/settings/project-plugins').then(r=>r.json()).then(r=>r.projects.find(p=>p.project_id===${JSON.stringify(projectId)})?.plugins || [])`);
   if ((await evaluate(`document.querySelector('[data-market-plugin="${builtinPluginUuid("inbox")}"] [data-market-add]').dataset.marketMembership`)) === "added") {
     await click(`[data-market-plugin="${builtinPluginUuid("inbox")}"] [data-market-add]`);
     await waitFor(`document.querySelector('[data-market-plugin="${builtinPluginUuid("inbox")}"] [data-market-add]').dataset.marketMembership === 'available'`, 10_000);

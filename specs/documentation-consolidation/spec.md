@@ -98,7 +98,7 @@
   - 新增 `scripts/backlog-index.mjs`，BACKLOG 头部改为摘要/筛选入口；类型统一回六类（原 91 条非标准已全部映射），分组子标题补齐。
   - 新增 [BL-memory-p0-closure 的收口记录](../prologue-memory-strategy/spec.md#p0-收尾与验收边界2026-11-13)，把 #2020 分支的 P0 收口接进 main；[BACKLOG.md](../BACKLOG.md) 的 Memory 暂停改为已解除；BL-1071 复用、1076/1077 关闭、BL-928/376/701/915/901 等已记入 [墓碑](../../docs/backlog-removed.md)。
   - 11 条 `src/en.ts` 遗留 BL 合并为 [BL-b16-server-text-residue](../backlog/BL-b16-server-text-residue.md)。
-  - 新增 [BL-draft-return-acceptance](../backlog/BL-draft-return-acceptance.md)、[BL-daily-a1-residuals](../backlog/BL-daily-a1-residuals.md)、[BL-sqlite-sqld11](../backlog/BL-sqlite-sqld11.md)、[BL-capability-cpk11](../backlog/BL-capability-cpk11.md)；`specs/README` 对应摘要已指向它们。
+  - 新增 [BL-draft-return-acceptance](../backlog/BL-draft-return-acceptance.md)、[BL-daily-a1-residuals](../backlog/BL-daily-a1-residuals.md)、[BL-sqlite-sqld11](../backlog/BL-sqlite-sqld11.md)、[BL-capability-cpk11](../../docs/qa/2026-12-26/backlog-acceptance.md)；`specs/README` 对应摘要已指向它们。
   - 平台产品服务、Governance、包数/子路径、`RUNTIME-MIGRATION` 的「现在」表、终端输出目录、typed/hybrid、PLUGIN-PLATFORM 装配措辞、PRODUCT 的 Session、发布计数与 product-operations 基线告警已对齐。
   - 新增 [specs/archive/README.md](../archive/README.md)、[docs/reviews/README.md](../../docs/reviews/README.md)、[docs/qa/README.md](../../docs/qa/README.md)，`docs/design/README.md` 补目录清单。
   - P2 已做索引与分层说明：`specs/README` 增「相关 spec 族」，`RUNTIME-MIGRATION` 加历史/现行 banner。三族已合并：个人同步五份、Prologue 四份、情境三份；工作线因各有 MLN/WLN 编号暂不合并。

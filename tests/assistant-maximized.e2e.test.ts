@@ -516,6 +516,29 @@ async function maximize(page: SendBrowser) {
   await page.click("[data-assistant-expand]");
 }
 
+test("WLN-41: the app mark stays centered above the greeting, leaving the input and narrow windows clear", { timeout: 90_000 }, async t => {
+  const page = await sendBrowser(t, true);
+  if (!page) return;
+  await project(page);
+  await page.waitFor("one('[data-work-line]')");
+  await maximize(page);
+  for (const [width, height, theme] of [[1440, 900, "light"], [390, 844, "dark"], [320, 540, "light"]] as const) {
+    await page.setViewport(width, height, width < 700);
+    await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, page.sessionId);
+    await page.waitFor(`${started} && document.documentElement.dataset.resolvedTheme === "${theme}" && shown('.talk-greeting') && shown('.talk-hello svg')`);
+    assert.equal(await page.evaluate(`(() => {
+      const mark = bounds('.talk-hello svg'), greeting = bounds('.talk-greeting');
+      return mark.width > 0 && Math.abs(mark.width - mark.height) < 1
+        && Math.abs(mark.left + mark.right - greeting.left - greeting.right) < 2
+        && mark.top >= bounds('.immersive-titlebar').bottom && mark.bottom <= greeting.top
+        && greeting.bottom <= bounds(capsule).top && document.documentElement.scrollWidth <= innerWidth;
+    })()`), true, `the Molis Work mark and greeting fit at ${width}px`);
+    await shot(page, "greeting-" + width + "-" + theme);
+  }
+  await page.setViewport(680, 420);
+  await page.waitFor("!shown('.talk-hello svg') && shown(capsule)");
+});
+
 test("WLN-41/42: one input greets in the middle, keeps its place until the first message is accepted, then reads along the words", { timeout: 90_000 }, async t => {
   const page = await sendBrowser(t, true, [], { replyText: "小时候，我总爱盯着家里的落地扇。\n\n那个时候，一个下午好像怎么也过不完。" });
   if (!page) return;

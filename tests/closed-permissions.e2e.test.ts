@@ -31,10 +31,10 @@ test("C-09 a plugin put back names what the person took back, and one press in i
   /** A person's press on the notice: one made before its words have stood is not counted, so they press again. */
   const press = async (control: string) => {
     for (let presses = 0; await browser.evaluate<boolean>(`document.querySelector('${NOTICE} ${control}:enabled') !== null`); presses++) {
-      assert.ok(presses < 8, "the press is taken once the words have stood: " + await browser.evaluate<string>(`document.querySelector('${NOTICE}')?.innerText`));
-      await new Promise(resolve => setTimeout(resolve, 600));
+      assert.ok(presses < 20, "the press is taken once the words have stood: " + await browser.evaluate<string>(`document.querySelector('${NOTICE}')?.innerText`));
+      await new Promise(resolve => setTimeout(resolve, 200));
       await browser.click(`${NOTICE} ${control}`);
-      await new Promise(resolve => setTimeout(resolve, 300));
+      await new Promise(resolve => setTimeout(resolve, 200));
     }
     await browser.waitFor(`!document.querySelector('${NOTICE}')`, 30_000);
   };
@@ -91,7 +91,8 @@ test("C-09 a plugin put back names what the person took back, and one press in i
   await press(".mw-btn--ghost");
   await go("/?openPlugin=" + FEED);
   await browser.waitFor("document.querySelector('[data-ui-client-retry]')?.checkVisibility()", 60_000);
-  await new Promise(resolve => setTimeout(resolve, 1_500));
+  await browser.waitFor("performance.getEntriesByType('resource').some(entry => entry.name.includes('/api/plugin-trust/overview') && entry.responseEnd > 0)", 30_000);
+  await browser.evaluate("new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)))");
   assert.equal(await browser.evaluate(`document.querySelector('${NOTICE}') !== null`), false, "what the person left off is not brought up again");
   await browser.evaluate("localStorage.clear()");
   await go("/?openPlugin=" + FEED);

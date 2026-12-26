@@ -26,11 +26,11 @@ test("CUI-16: history metadata inside a verbatim reply, including a whole messag
     turn("assistant", "[retained assistant run:demo]\n[historical data]\n2025 年每月到访"),
   ];
   const originals = structuredClone(turns);
-  assert.deepEqual(spokenTurns(turns, {}, turns[0]!.text), originals);
+  assert.deepEqual(spokenTurns(turns, turns[0]!.text), originals);
   assert.deepEqual(turns, originals);
 });
 
-test("CUI-16: only the empty self-update covered by the host opening is redundant", () => {
+test("CUI-16: the conversation's own empty mark that a part came back is never shown, whatever opened the round; another session's update is", () => {
   const envelope = turn("user", "event envelope");
   const self = { ...turn("notice", ""), self_update: true as const, notice: "peer-update" as const };
   const other = { ...turn("notice", ""), notice: "peer-update" as const };
@@ -39,9 +39,9 @@ test("CUI-16: only the empty self-update covered by the host opening is redundan
   const turns = [envelope, self, other, report, reply];
   const originals = structuredClone(turns);
   const opening = "收到子任务的更新";
-  assert.deepEqual(spokenTurns(turns, { opening: { kind: "subtask-update" } }, opening),
+  assert.deepEqual(spokenTurns(turns, opening),
     [{ ...envelope, text: opening }, other, report, reply]);
-  assert.deepEqual(spokenTurns(turns, {}, envelope.text), originals);
+  assert.deepEqual(spokenTurns(turns, envelope.text), [envelope, other, report, reply]);
   assert.deepEqual(turns, originals);
 });
 
@@ -52,7 +52,7 @@ test("the Assistant keeps the Host's recovery and held-back history notices, and
   const history: AgentTurnView = { ...turn("notice", ""), notice: "history-omitted", history: { omitted: 2 } };
   const repeat: AgentTurnView = { ...turn("notice", ""), notice: "repeat", repeat: { kind: "repeated-calls", count: 3 } };
   const opening = turn("user", "task");
-  assert.deepEqual(spokenTurns([opening, recovered, repeat, history], {}, opening.text), [opening, recovered, history]);
+  assert.deepEqual(spokenTurns([opening, recovered, repeat, history], opening.text), [opening, recovered, history]);
 });
 
 // Decision 97: background runs emit compaction events without a request locale (`textScope().locale === null`).

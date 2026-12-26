@@ -4,6 +4,7 @@
  * (docs/platform/PLUGIN-DEVELOPMENT.md, "Your plugin and AI").
  */
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -12,6 +13,7 @@ import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginAgentWork } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openWaits } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { packPluginProject } from "@molis-ai/molis-work-plugin-cli";
 import { finishSteps } from "./fixtures/board-report.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -58,7 +60,7 @@ async function world(t: TestContext, script: { helper?: Reply[] | Reply; assista
     throw new Error(`Never came: ${what} ${JSON.stringify(Object.values(seen).map(all => all.at(-1)?.slice(-700)))}`);
   };
   const read = (id: string) => call<PluginAgentWork>("helper.read", { id });
-  return { ...h, seen, project, bundle, base, call, until, read, adapter, reviews,
+  return { ...h, seen, project, bundle, base, call, until, read, adapter, reviews, agentHost: system.agentHost,
     /** The person's yes to the one card there is, which says `what` is to be done. */
     approve: async (what: string) => {
       const [card] = await until(`a card for ${what}`, () => { const all = reviews.list(project.project_id, "pending"); return all.length ? all : undefined; });
@@ -144,6 +146,32 @@ for (const [how, { act, code }] of Object.entries({ "switched off": { act: "disa
   assert.equal(await w.ask("Note what is due.") === id, act === "disable");
 });
 
+test("the person types into a conversation of the packed sample, a new one too: their words are theirs, and what cannot be told for theirs is refused by its name", timeout, async t => {
+  const w = await world(t, { helper: [said => { assert.match(said, /What is due\?/u); return "The form."; }, said => { assert.match(said, /When\?/u); return "On Friday."; }] });
+  // As the page does it: a conversation is made, and what they say goes through the sample's own route.
+  const { install_id } = (await w.project.overview()).find(one => one.plugin_id === SAMPLE)!, { session_id } = await w.agentHost.createSession("prologue", { title: "Talk", role_id: "helper", project_id: w.project.project_id, plugin_id: SAMPLE, install_id, actor_id: LOCAL_PERSON_ACTOR_ID }, { manifest: w.bundle.payload.manifest.agent } as never);
+  const say = async (original_input?: unknown) => {
+    const answer = await fetch(`${w.origin}${w.base}/plugins/${SAMPLE}/helper/say`, { method: "POST", headers: { origin: w.origin, "content-type": "application/json", "x-molis-work-control-token": w.controlToken, "x-molis-work-idempotency-key": randomUUID() }, body: JSON.stringify({ session_id, original_input }) });
+    return { status: answer.status, ...await answer.json() as { code?: string; details?: { field?: string } } };
+  };
+  for (const [given, field] of [[{ request_id: "a", text: "What is due?" }, "original_input.request_id"], [{ input_id: "a", text: "What is due?", written_by: "person" }, "original_input.written_by"], [{ input_id: "a b", text: "What is due?" }, "original_input.input_id"], [{ input_id: "a", text: " " }, "original_input.text"], ["What is due?", "original_input"]] as const)
+{ const { status, code, details } = await say(given); assert.deepEqual([status, code, details], [400, "actions.input_invalid", { field }]); }
+  assert.equal((await say()).code, "notes.words_missing", "words of the page's own are not passed off as the person's");
+  assert.equal((await w.session(session_id)).runs.length, 0);
+  for (const [text, reply] of [["What is due?", "The form."], ["When?", "On Friday."]] as const) {
+    assert.equal((await say({ input_id: `say-${text.length}`, text })).status, 200);
+    const round = await w.until("the reply", async () => { const { latest_run } = await w.session(session_id); return latest_run?.phase === "completed" && latest_run.turns.some(turn => turn.text === reply) ? latest_run : undefined; });
+    assert.deepEqual([round.original_input?.text, round.original_input?.written_by, round.frozen.role_id], [text, "person", "helper"]);
+  }
+});
+test("what a part of the packed sample's work asks and nobody above it answers is told once, and opens the conversation that handed it out, which waits for them too", timeout, async t => {
+  const w = await world(t, { helper: said => !said.includes("Note what is due.") ? { name: "ask-user", input: { purpose: "person", why: "Which form is it?" } }
+    : !said.includes("Find out about the form") ? { name: "board-open", input: { id: "form", title: "Find out about the form", onFailure: "block-for-human" } }
+      : !said.includes("Note when the form is due.") ? hand("The form", "Note when the form is due.") : "I cannot tell." });
+  const id = await w.ask("Note what is due."), { open } = await w.read(id);
+  await w.until("the question to be told", () => w.told().length > 0);
+  assert.deepEqual([w.told().map(one => one.open), (await w.read(id)).state], [[open!.id], "waiting"]);
+});
 /** The sample's next package, changed by `change`. */
 async function updated(w: Awaited<ReturnType<typeof world>>, change: (manifest: { permissions: { permission: string }[]; agent: { conversation: { takes_work?: object } }; actions: { action: { permissions: string[] } }[] }) => void) {
   const next = join(w.home, "next"), manifest = join(next, "manifest.json");
@@ -155,13 +183,26 @@ async function updated(w: Awaited<ReturnType<typeof world>>, change: (manifest: 
 }
 /** The helper waits for a part of the work, which waits for the person's yes to a note. */
 const waitsForThem = async (t: TestContext) => {
-  const w = await world(t, { helper: said => !said.includes("Note what is due.") ? write("The form is due on Friday")
+  const w = await world(t, { helper: said => !said.includes("Note what is due.") ? said.includes(`"name":"change-capability","type":"tool_use"`) ? "The form is noted." : write("The form is due on Friday")
     : !said.includes("Find out about the form") ? { name: "board-open", input: { id: "form", title: "Find out about the form", onFailure: "block-for-human" } }
       : !said.includes("Note when the form is due.") ? hand("The form", "Note when the form is due.") : "Handed over." });
   const id = await w.ask("Note what is due."), { open } = await w.read(id);
   await w.until("the helper to wait for the part, and the part for the person", async () => (await w.session(open!.id)).latest_run!.ended_at && w.reviews.list(w.project.project_id, "pending").length === 1);
   return { w, id, session_id: open!.id };
 };
+test("what a part of the packed sample's work waits for is the person's to give in the conversation they know: the work says it waits, the notice names that conversation, and its card is there", timeout, async t => {
+  const { w, id, session_id } = await waitsForThem(t), notices = () => (withPersonNotices(w.home, false, ({ all }) => all.current()) ?? []).filter(({ key }) => key.startsWith("review:")).map(({ content }) => content.open);
+  const asked = async (session: string) => (await w.web.get<{ reviews: { request: AgentReviewRequest }[] }>(`${w.base}/agent/reviews?limit=0&run_session_id=${session}`)).reviews.map(({ request }) => request);
+  const [card, ...more] = await asked(session_id);
+  assert.ok(card && !more.length && card.run!.session_id !== session_id, "it is asked by the part, a step below");
+  assert.deepEqual([(await w.read(id)).state, notices()], ["waiting", [{ surface: SAMPLE, project_id: w.project.project_id, id: session_id, title: (await w.session(session_id)).title }]]);
+  const other = await w.ask("Something else."), { open } = await w.read(other);
+  await w.until("another of its conversations to ask", async () => (await asked(open!.id)).length === 1);
+  assert.deepEqual((await asked(session_id)).map(one => one.review_id), [card.review_id], "each has its own");
+  await w.web.post(`${w.base}/agent/reviews/decide`, { review_id: card.review_id, version: card.reference.version, decision: "approve" });
+  await w.until("the helper to go on", async () => (await w.session(session_id)).runs.length === 2);
+  assert.deepEqual(await asked(session_id), []);
+});
 test("updated to a package that asks for agent:run no more, the packed sample has none of its work going on, though the person switched nothing off", timeout, async t => {
   const { w, id, session_id } = await waitsForThem(t);
   await updated(w, now => {
@@ -178,5 +219,5 @@ test("any other update leaves the packed sample's work to it", timeout, async t 
   // The new one is at work itself by then.
   await w.ask("Something else.");
   await w.until("its work to ask", () => w.reviews.list(w.project.project_id, "pending").length === 2);
-  assert.deepEqual([agentWorkRows(w.home, "id = ?", id)[0]!.over, (await w.read(id)).state, openWaits((await w.adapter.collaboration!.read(w.project.project_id, session_id))[0]).length], [null, "running", 1]);
+  assert.deepEqual([agentWorkRows(w.home, "id = ?", id)[0]!.over, (await w.read(id)).state, openWaits((await w.adapter.collaboration!.read(w.project.project_id, session_id))[0]).length], [null, "waiting", 1]);
 });

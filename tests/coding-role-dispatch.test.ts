@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunRef, AgentRunView, AgentSubagentConversation, AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
@@ -70,7 +72,7 @@ test("a role Coding's AI chose works in a conversation of its own, asks the pers
   assert.deepEqual(await waiting(), [], "answered, it waits no more");
 });
 
-test("a Coding conversation is not put away while a role still works for it; the part stopped, it is, and no round of it starts", { timeout: 180_000 }, async t => {
+test("a role's part is stopped and started again on Coding's page, as the person's own doing; its conversation is not put away while it works, and once it is stopped it is, and no round of it starts", { timeout: 180_000 }, async t => {
   const held = Promise.withResolvers<void>();
   t.after(() => held.resolve());
   let member = "", turn = 0, working = false;
@@ -92,12 +94,28 @@ test("a Coding conversation is not put away while a role still works for it; the
   assert.equal((await f.ended(body.run.ref)).phase, "completed");
   // The page shows it waiting for the part by now.
   await until(async () => working && (await f.call<{ items: Array<{ state: string }> }>(projectId, sessions + "?archived=false")).body.items[0]!.state === "queued");
+  type View = { runs: AgentRunView[]; subagents: Array<{ children: Array<{ subagent_id: string; state: string; child_run?: AgentRunRef }> }> };
+  const read = async () => (await f.call<View>(projectId, `${at}/runs`)).body, part = async () => (await read()).subagents.flatMap(group => group.children)[0]!;
+  const { boards } = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue").collaboration!, { session_id } = body.run.ref;
+  await boards!.handouts.load(session_id);
+  const steps = async () => (await boards!.read(boards!.handouts.session(session_id)!.board!)).filter(({ node_id }) => node_id.startsWith(boards!.handouts.of(session_id)[0]!.node_id)).map(({ state, ended_by_person }) => [state, ended_by_person !== undefined]);
+  // The panel of what it handed out, and the part's own conversation there: each press is the person's.
+  const row = await part(), page = `${at}/runs/${body.run.ref.run_id}/subagents/${row.subagent_id}`, command = async () => ({ request_id: randomUUID(), child_run: (await part()).child_run });
+  const stopped = await f.call(projectId, page, { action: "stop", ...await command() });
+  assert.equal(stopped.status, 200, JSON.stringify(stopped.body));
+  await until(async () => (await part()).state === "cancelled");
+  assert.deepEqual(await steps(), [["cancelled", true]]);
+  working = false;
+  const again = await f.call<AgentSubagentRequestResult>(projectId, `${page}/conversation`, { kind: "retry", ...await command() });
+  assert.deepEqual([again.status, again.body.state], [200, "applied"], JSON.stringify(again.body));
+  await until(() => working);
+  assert.equal((await part()).state, "running");
   const put = () => f.call<{ text_key?: string }>(projectId, at, { archive: true }, undefined, "PATCH");
   const refused = await put();
   assert.deepEqual([refused.status, refused.body.text_key], [409, "coding.server.stop-before-archive"], "it says so rather than ending what they may still want");
   assert.equal((await f.call(projectId, `${at}/queued`, { action: "stop-subtasks" })).status, 200);
   await until(async () => (await put()).status === 200);
-  type View = { runs: AgentRunView[]; subagents: Array<{ children: Array<{ state: string }> }> };
-  const { runs, subagents } = (await f.call<View>(projectId, `${at}/runs`)).body;
+  assert.deepEqual(await steps(), [["cancelled", true], ["cancelled", true]]);
+  const { runs, subagents } = await read();
   assert.deepEqual([runs.length, subagents.flatMap(group => group.children.map(child => child.state))], [1, ["cancelled"]], "nothing goes on");
 });

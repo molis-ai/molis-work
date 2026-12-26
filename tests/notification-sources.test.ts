@@ -118,9 +118,21 @@ test("what a sub-task waits for opens the conversation the person started, howev
   store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { session_id: "session-1" });
   const parents: Record<string, string> = { grandchild: "child", child: "session-1" }, queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
   t.after(() => queue.close());
-  tellReviews(home, queue, session => parents[session]);
+  tellReviews(home, queue, { above: session => parents[session], conversation: () => undefined });
   queue.request(asked("r1", { run: { session_id: "grandchild", run_id: "run-1" } }));
   assert.deepEqual(listed(queue).map(one => [one.work_id, one.open, one.asks]), [[work.work_id, undefined, ["r1"]]]);
+});
+
+test("what a plugin's conversation waits for is opened by what that plugin's page knows it by, from however deep it is asked, and in the plugin that does it", t => {
+  const { home, listed } = setup(t), OTHER = "6e4b2f90-1a3d-4c58-a7b1-0c9d8e7f6a12", queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
+  t.after(() => queue.close());
+  const parents: Record<string, string> = { helper: "part", part: "mine", taken: "mine" }, owned = (plugin_id: string, title: string, item_id?: string) => ({ owner: { plugin_id }, title, rounds: [], ...(item_id ? { item_id } : {}) });
+  const known: Record<string, object> = { mine: owned(PLUGIN, "March"), part: owned(PLUGIN, "The figures"), taken: owned(OTHER, "The form", "its-own-7") };
+  tellReviews(home, queue, { above: session => parents[session], conversation: session => known[session] as never });
+  const from = (session_id: string, plugin_id = PLUGIN) => queue.request(asked(session_id, { plugin_id, reference: { ...asked(session_id).reference, owner: { ...asked(session_id).reference.owner, plugin_id } } as AgentReviewRequest["reference"], run: { session_id, run_id: "run" } }));
+  from("mine"); from("helper"); from("taken", OTHER); from("unknown");
+  const at = (plugin_id: string, more: object = {}) => ({ surface: plugin_id, project_id: "project", ...more });
+  assert.deepEqual(new Map(listed(queue).map(one => [one.asks![0], one.open])), new Map([["mine", at(PLUGIN, { id: "mine", title: "March" })], ["helper", at(PLUGIN, { id: "mine", title: "March" })], ["taken", at(OTHER, { id: "its-own-7", title: "The form" })], ["unknown", at(PLUGIN)]]));
 });
 
 test("the reads of a day through one grant are one notification, news again with each; another folder of the same name is another", t => {

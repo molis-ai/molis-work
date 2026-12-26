@@ -328,9 +328,9 @@ function roundMaterials(run: CodingRoundMaterialsRunInput) {
 }
 
 /** How many materials the round took in (the rows on its materials card), and of how many it was given only the beginning and never read on. */
-export function roundMaterialTally(run: CodingRoundMaterialsRunInput): { readonly count: number; readonly clipped: number } {
-  const { inline, overflow } = roundMaterials(run);
-  return { count: inline.length + overflow.length, clipped: inline.filter(item => item.delivery === "clipped" && !wasMaterialContinuedRead(run.activity, item)).length };
+export function roundMaterialTally(run: CodingRoundMaterialsRunInput, later: readonly CodingRoundMaterialsRunInput[] = []): { readonly count: number; readonly clipped: number } {
+  const { inline, overflow } = roundMaterials(run), useOf = materialUses(run, later);
+  return { count: inline.length + overflow.length, clipped: inline.filter(item => useOf(item) === "clipped").length };
 }
 
 export function buildRoundMaterialsHtml(run: CodingRoundMaterialsRunInput, later: readonly CodingRoundMaterialsRunInput[] = []): string {
@@ -338,7 +338,7 @@ export function buildRoundMaterialsHtml(run: CodingRoundMaterialsRunInput, later
   if (!inline.length && !overflow.length) return "";
   const pinned = uiText.text("coding.material.pinned-note");
   const items: MwCodingRoundMaterialItem[] = [];
-  const labels = materialLabels(inline), useOf = materialUses(run, later);
+  const labels = materialLabels(inline), useOf = materialUses(run, later), terminal = Boolean(run.phase && isTerminalAgentPhase(run.phase));
   /** Given by reference: to be read when needed while the round goes on, and never opened once it is over. */
   const onDemand = (item: Parameters<typeof useOf>[0], name: string): MwCodingRoundMaterialItem => {
     const unopened = useOf(item) === "unopened";
@@ -348,8 +348,8 @@ export function buildRoundMaterialsHtml(run: CodingRoundMaterialsRunInput, later
   for (const [at, item] of inline.entries()) {
     const ver = item.read_revision ? " · #" + item.read_revision : "";
     const name = (labels[at] || item.material_id) + ver;
-    const clipped = item.delivery === "clipped";
-    if (useOf(item) === "cited") {
+    const clipped = item.delivery === "clipped", use = useOf(item);
+    if (use === "cited") {
       items.push({ state: "done", name, how: uiText.text("coding.material.delivery.cited") + " · " + pinned, statusLabel: uiText.text("coding.material.status.cited"), statusTone: "done" });
     } else if ((clipped || item.delivery === "on-demand") && wasMaterialContinuedRead(run.activity, item)) {
       items.push({
@@ -359,7 +359,7 @@ export function buildRoundMaterialsHtml(run: CodingRoundMaterialsRunInput, later
         statusLabel: uiText.text("coding.material.delivery.continued"),
         statusTone: "progress",
       });
-    } else if (clipped) {
+    } else if (clipped && (!terminal || use === "clipped")) {
       items.push({
         state: "partial",
         name,
@@ -367,7 +367,7 @@ export function buildRoundMaterialsHtml(run: CodingRoundMaterialsRunInput, later
         statusLabel: uiText.text("coding.material.status.truncated"),
         statusTone: "attention",
       });
-    } else if (item.delivery === "on-demand") {
+    } else if (clipped || item.delivery === "on-demand") {
       items.push(onDemand(item, name));
     } else {
       items.push({

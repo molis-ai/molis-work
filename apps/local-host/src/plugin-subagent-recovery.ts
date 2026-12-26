@@ -1,7 +1,6 @@
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, workExecutorRoleOf } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { endHandedOut, PluginDispatches, sessionSubagentExecution, type AgentHost, type AgentStartAuthority, type DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
-import type { AgentSessionOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { partsOfTurnedOff, PluginDispatches, sessionSubagentExecution, type AgentHost, type AgentStartAuthority, type DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
 import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import type { AgentWorks } from "./agent-works.js";
 import { isPlatformAgent } from "./agent-definitions/builtin-agents.js";
@@ -10,6 +9,7 @@ import { onwardHanded } from "./assistant/executor-handed.js";
 import { ownAsksOver, tellPart } from "./notifications/parts.js";
 import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { onPluginChanged } from "./partition-plugin-scope.js";
+import { onHomePermissionRevoked } from "./permission-host.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 
@@ -26,46 +26,38 @@ export function bindPluginDispatches(caller: HostPluginCaller, project_id: strin
   const owner = { project_id, plugin_id: caller.plugin_id, install_id: caller.install_id, actor_id: caller.actor_id }, home = store();
   if (host.dispatches(owner) || caller.signal?.aborted) return;
   host.bindDispatches(owner, new PluginDispatches(host, { owner, slots: home.dispatchSlots(LOCAL_PERSON_ACTOR_ID), failures: dispatching, assertActive: () => caller.assertActive(), assertMayStart, authorize, ...(takers ? { takers } : {}),
-    tell: (of, part, news, since) => tellPart(homeDirectory, owner, of, part, news, since),
-    ...(caller.declaration.manifest.agent?.conversation?.takes_work ? { answered: { changed: () => conversationsChanged(homeDirectory, owner) } } : {}),
+    // What a part asks stands in the conversation that handed it out, on this plugin's page.
+    tell: (of, part, news, since) => { tellPart(homeDirectory, owner, of, part, news, since); if (of.id !== part.id) conversationsChanged(homeDirectory, owner); },
+    // One that answers for the work it takes itself (`defineWorkExecutorActions`) keeps its conversations itself, and tells of them.
+    ...(caller.declaration.manifest.actions?.some(({ action }) => workExecutorRoleOf(action)) ? {} : { answered: { changed: () => conversationsChanged(homeDirectory, owner) } }),
     atWork: () => works.atWork(owner),
     onward: (round, start) => works.onward(round, () => onwardHanded(homeDirectory, host.adapter("prologue"), project_id, caller.plugin_id, round, start)),
     limits: () => { const { materialsPerSend, followUps } = home.preferences.budgets(LOCAL_PERSON_ACTOR_ID); return { materials: materialsPerSend, followUps }; } }, caller.signal), caller.signal);
 }
 
 /**
- * What a plugin handed to others ends where the record says it is off, whatever turned it off and whether or not it ran then (C-09): looked at as the Host
- * starts and each time a plugin of this Home changed. One of them holds up none of the others. The platform's own Agents are never off.
+ * What another plugin took ends where the AI of the one that handed it out may work no more (`mayWork`), whatever took that away, or the one that has it is off,
+ * and whether or not it ran then (C-09): looked at as the Host starts, each time a plugin of this Home changed, and as the person takes a permission of one
+ * back. The platform's own Agents are never off.
  */
-export function endPartsOfTurnedOff(home: string, host: AgentHost, takers: DispatchTakers, ended: AbortSignal): void {
-  const adapter = host.adapter("prologue"), boards = adapter.collaboration?.boards;
-  if (!boards) return;
-  /** Each plugin that is off is looked at by itself, one look at a time: whether it is to be looked at once more after that. */
-  const looked = new Map<string, boolean>();
-  const lookAt = async (owner: AgentSessionOwner, off: () => boolean): Promise<void> => {
-    const key = JSON.stringify([owner.project_id, owner.plugin_id, owner.install_id, owner.actor_id]), looking = looked.has(key);
-    looked.set(key, looking);
-    if (looking) return;
-    try {
-      do {
-        looked.set(key, false);
-        await endHandedOut(adapter, owner, { takers, over: (of, part) => tellPart(home, owner, of, part, null), failed: (part, error) => dispatching.failed(part, error) });
-      } while (looked.get(key) && !ended.aborted && off());
-    } finally { looked.delete(key); }
-  };
+export function endPartsOfTurnedOff(home: string, host: AgentHost, takers: DispatchTakers, mayWork: (plugin: { readonly plugin_id: string; readonly project_id: string }) => boolean | undefined, ended: AbortSignal): void {
+  const adapter = host.adapter("prologue");
+  if (!adapter.collaboration?.boards) return;
+  const end = partsOfTurnedOff(adapter, { takers, isOff: (plugin, as) => !isPlatformAgent(plugin.plugin_id) && !ended.aborted
+    && (as === "giver" ? mayWork(plugin) : existingPartitionPluginHost(home)?.isOn(plugin.plugin_id, plugin.project_id)) === false,
+    over: (giver, of, part) => tellPart(home, giver, of, part, null), failed: (part, error) => dispatching.failed(part, error) });
   const look = async (): Promise<void> => {
     try {
-      const plugins = existingPartitionPluginHost(home), isOff = (plugin_id: string, project_id: string) => !isPlatformAgent(plugin_id) && !plugins!.isOn(plugin_id, project_id);
-      if (plugins) ownAsksOver(home, isOff);
-      if (plugins) await Promise.all((await boards.handouts.givers()).map(async owner => {
-        const off = () => isOff(owner.plugin_id, owner.project_id);
-        if (!ended.aborted && off()) await lookAt(owner, off);
-      }));
+      const plugins = existingPartitionPluginHost(home);
+      if (!plugins || ended.aborted) return;
+      ownAsksOver(home, (plugin_id, project_id) => !isPlatformAgent(plugin_id) && !plugins.isOn(plugin_id, project_id));
+      await end();
       dispatching.worked("turned-off");
     } catch (error) { if (!ended.aborted) dispatching.failed("turned-off", error); }
   };
-  const changed = resolveHomeDirectory(home), off = onPluginChanged(which => { if (which === undefined || which === changed) setImmediate(() => { void look(); }); });
-  ended.addEventListener("abort", off, { once: true });
+  const changed = resolveHomeDirectory(home), soon = () => setImmediate(() => { void look(); });
+  const offs = [onPluginChanged(which => { if (which === undefined || which === changed) soon(); }), onHomePermissionRevoked(home, ({ subjectKey }) => { if (subjectKey.startsWith("plugin:")) soon(); })];
+  ended.addEventListener("abort", () => { for (const off of offs) off(); }, { once: true });
   void look();
 }
 

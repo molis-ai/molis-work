@@ -62,7 +62,7 @@ When changing execution or feedback, [reuse platform work records](../../docs/ho
 
 ### Guidance
 
-- **Never mechanically kill healthy runs**: Do not impose business wall-clock kills or auto-abort runs on repeated tool calls or failures. Surface objective repeat counts in context and provide one-click Stop. Mid-stream disconnect retries default to `<= 2`; persisted artifacts stay outside the 512 MiB memory pool.
+- **Never mechanically kill healthy runs**: Do not impose business wall-clock kills or ad-hoc auto-aborts on repeated tool calls or failures (explicitly declared `done.stuck_after` no-progress stopping per decision 118 ⑨ is the sole structured stall stop). Surface objective repeat counts in context and provide one-click Stop. Mid-stream disconnect retries default to `<= 2`; persisted artifacts stay outside the 512 MiB memory pool.
 
 ## In this repository
 

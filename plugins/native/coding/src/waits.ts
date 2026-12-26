@@ -6,17 +6,15 @@
  */
 import { rethrowIfCancelledOrDenied } from "./errors.js";
 import { ActionError, pluginMayNameTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
-import { joinMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginContinuation, PluginJobControl, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AGENT_ROUNDS_ALONE, agentCollaborationActions as collaboration, openWait, openWaits, queuedByPerson, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentContinuationStartAnswer } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { agentHostCapabilities as agent, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities as agent, bringsSubtasks, waitFacts, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { textArgs, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingActions, codingActionControl, codingJobWrite, type CodingBeforeWrite } from "./route-entry.js";
 import { readStart } from "./rounds.js";
 import type { CodingSessionRecord } from "./store.js";
-import { codingData } from "./model-data.js";
-import { codingErrors, noticeFields, taskFields } from "./words.js";
+import { codingErrors, taskFields } from "./words.js";
 
 /** A session view with its wait. */
 export type CodingWaitView = AgentCollaborationSessionView & { wait: AgentCollaborationWait };
@@ -57,13 +55,15 @@ const holdOf = (view: CodingWaitView): [why: keyof typeof HOLD_WORDS, fallback: 
   return undefined;
 };
 export const holdReason = (view: CodingWaitView): string | undefined => { const hold = holdOf(view); return hold && waitWord(HOLD_WORDS[hold[0]], hold[1], hold[2]); };
+/** Its step is held for the person: nothing goes on from the wait until they give the step back. */
+const heldStep = ({ wait, continuation }: CodingWaitView): boolean => !queuedByPerson(wait) && ["blocked", "needs-reconciliation"].includes(continuation?.state ?? "");
 /** Only the person can have it go on, and they do not know it yet: not so of a round they queued themselves, nor where they stopped the conversation. */
 export const heldForThem = (view: CodingWaitView): boolean => !queuedByPerson(view.wait) && holdOf(view) !== undefined && view.continuation?.reason?.code !== "agent.stopped_by_person";
 /**
- * The round a wait goes on to: what it waited for, how each thing stands, and the task it had been doing. What the wait
- * brought (a reply, a command's output) is put into the session's next turn by the Runtime; this only says where things
- * stand. `last` is the body of the round that waited (saved as `round-start:<run>`); `queued` is the round the person
- * queued behind another; `person` means the person chose to go on without it.
+ * The round a wait goes on to: told only where things stand, in the platform's words for it (`waitFacts`). What the task was the conversation
+ * holds already, and what the wait brought (a reply, a command's output) the Runtime puts into the session's next turn. `last` is what Coding keeps of
+ * the round that waited (`saveStart`); how that worked `startRound` reads from its own record. `queued` is the round the person queued behind another;
+ * `person` means the person chose to go on without it.
  */
 export const wakeBodyOf = (view: CodingWaitView, last: Record<string, unknown>, person = false, queued?: { body: Record<string, unknown> }) => {
   if (queuedByPerson(view.wait)) {
@@ -72,24 +72,9 @@ export const wakeBodyOf = (view: CodingWaitView, last: Record<string, unknown>, 
   }
   if (!view.wait.run_id || view.wait.run_id !== last.origin_run_id || view.wait.session_id !== view.session_id)
     throw codingErrors.invalid("Round origin is unavailable", { key: "coding.server.start-unknown" });
-  const { reason, mode, until, state, conditions } = view.wait;
-  const body = continuedBody(last, { event: "wait", reason, mode, until, state, continued_by_person: person,
-    // An external check's note is the Host's display explanation. The SDK delivers the actual observation on wake.
-    conditions: conditions.map(({ kind, ref, last }) => ({ kind, ref, status: last.status, ...(kind !== "external" && last.note ? { note: last.note } : {}) })) });
   // Starting a wait early changes its timing only. New picks in the composer are for the person's next send.
-  // The runtime's own sub-tasks are checked by the wait they came back on; what was handed to a role is checked and told by the Host itself.
-  return view.wait.by === "agent" && view.wait.background_subtasks && !view.wait.background_stopped ? { ...body, background_wait_id: view.wait.wait_id, materials: [] } : body;
-};
-/**
- * The next round of a round that stopped on something (a wait, a question asked before a restart): started the way `last`
- * was, told where things stand (`event`). The original task travels on, so a round woken again still knows what it was for.
- */
-export const continuedBody = (last: Record<string, unknown>, event: { event: "wait" | "parked_question_answered"; [key: string]: unknown }) => {
-  const { actor_id: _actor, origin_task, ...how } = last;
-  const facts = codingData("resume_event", event);
-  if (typeof origin_task !== "string") return { ...how, resumes: event.event, ...taskFields(facts) };
-  const task = { text: origin_task, ...noticeFields(last.origin_material_notice_offsets) };
-  return { ...how, resumes: event.event, origin_task, ...taskFields(joinMaterialText(task, "\n\n", facts)) };
+  return { ...last, resumes: "wait" as const, ...taskFields(waitFacts(person ? { ...view.wait, continued: true } : view.wait)),
+    ...(bringsSubtasks(view.wait) && !heldStep(view) ? { background_wait_id: view.wait.wait_id, materials: [] } : {}) };
 };
 
 type Capabilities = NonNullable<NonNullable<PluginStartContext["services"]>["actions"]>;
@@ -205,9 +190,12 @@ export function codingWaits<Execution>(deps: CodingWaitDeps<Execution>) {
         await actions.invoke(collaboration.control, { runtime_id: record.runtime_id, kind: "cancel-wait", wait_id: view.wait.wait_id, note: tryUiText("coding.server.wait-cancelled") ?? "User cancelled waiting" });
       forget(view.wait.wait_id);
     },
-    /** The person goes on before the wait is over: the continuation is ready at once, and the round started now takes it up. */
+    /**
+     * The person goes on before the wait is over: the continuation is ready at once, and the round started now takes it up. One over whose step was held
+     * for them gives the step back first, so that round can take it up again; a round they queued is taken out of its queue as it starts.
+     */
     async goOn(api: Capabilities, execution: Execution, record: CodingSessionRecord, view: CodingWaitView, beforeWrite: CodingBeforeWrite) {
-      if (view.wait.state === "waiting") await hostActions().invoke(collaboration.control, { runtime_id: record.runtime_id, kind: "continue-now", wait_id: view.wait.wait_id, note: tryUiText("coding.server.wait-continue-now") ?? "User chose to start now" },
+      if (view.wait.state === "waiting" || heldStep(view)) await hostActions().invoke(collaboration.control, { runtime_id: record.runtime_id, kind: "continue-now", wait_id: view.wait.wait_id, note: tryUiText("coding.server.wait-continue-now") ?? "User chose to start now" },
         codingActionControl(beforeWrite));
       const started = await deps.startRound(record, nextBody(view, true), api, execution, beforeWrite);
       forget(view.wait.wait_id);

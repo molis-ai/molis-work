@@ -4,7 +4,7 @@ import { mountCoding } from "./main/mount.js";
 import { renderCodingSettings } from "./settings/document.js";
 import { mountCodingSettings } from "./settings/mcp.js";
 import type { AgentBoardChangeResult } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { followConversationBoard, t, type BoardHand } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { followConversationBoard, t, type BoardHand, type BoardNow } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginRequest } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { boardActions, drawTasks, paintBoard, type OpenedStages } from "./task-lines.js";
 
@@ -69,8 +69,8 @@ export function codingWorkbench(host: CodingWorkbenchHost): void {
 }
 
 // Merged from browser/side-board.ts
-/** What the conversation answers the column (main/board.ts): which runtime session its board belongs to, the task whose record is open, whether a round runs, and by step the words of the person it was added on. */
-export interface BoardAnswer { readonly session: { readonly runtime_id: string; readonly session_id: string } | null; readonly current: string | null; readonly running: boolean; readonly sources: Readonly<Record<string, string>> }
+/** What the conversation answers the column (main/board.ts): which runtime session its board belongs to, the task whose record is open, how the conversation stands, and by step the words of the person it was added on. */
+export interface BoardAnswer { readonly session: { readonly runtime_id: string; readonly session_id: string } | null; readonly current: string | null; readonly now: BoardNow; readonly sources: Readonly<Record<string, string>> }
 /** What the column asks of the conversation: `watch` is answered once the answer differs from `known`; `open` names the round of this conversation the pressed line showed waiting for the person (`asks`); `go-on` lets a stopped conversation go on with the board; `away` says the column was put away. */
 export type BoardAsk = { readonly request_id: string } & ({ readonly kind: "watch"; readonly known: BoardAnswer | null } | { readonly kind: "open"; readonly task: string; readonly asks?: string } | { readonly kind: "source"; readonly task: string } | { readonly kind: "go-on" } | { readonly kind: "away" });
 
@@ -103,7 +103,7 @@ export function mountSideBoard(host: CodingWorkbenchHost): void {
   const draw = () => {
     // Not answered yet is not "no tasks": nothing is said until the conversation says whose board it is.
     if (context && !answer) { paintBoard(place, ""); return; }
-    if (answer?.session) { const { sources } = answer; drawTasks(place, state, opened, hand, answer.running, answer.current ?? undefined, task => sources[task.id]); }
+    if (answer?.session) { const { sources } = answer; drawTasks(place, state, opened, hand, answer.now, answer.current ?? undefined, task => sources[task.id]); }
     else paintBoard(place, `<p class="mw-tasks__notice">${t(context ? "coding.tasks.none" : "coding.tasks.no-conversation")}</p>`);
   };
   const follow = () => {

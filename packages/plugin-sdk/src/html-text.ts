@@ -262,7 +262,7 @@ export function plainMarkdown(text: string): string {
 }
 
 /** A line that begins a block by itself, as `htmlText` writes them. */
-const OWN_LINE = /^(?:- |#{1,6} |```$)/u;
+const OWN_LINE = /^(?:- |#{1,6} |`{3,}$)/u;
 
 export function htmlText(source: string, options: HtmlTextOptions = {}): { text: string; title?: string } {
   const { markdown = false, links = false, scripted = false, article } = options;
@@ -272,17 +272,18 @@ export function htmlText(source: string, options: HtmlTextOptions = {}): { text:
   const written = (text: string) => links ? literal(text) : text;
   // Whole lines and the one being written, so that nothing already read is looked through again.
   const lines: string[] = [];
-  let line = "", code = 0, link: { href: string; words: string } | null = null;
+  let line = "", code = 0, pre: string[] | null = null, link: { href: string; words: string } | null = null;
   /** Whether the line is empty or ends in a space, so that a run of spaces across tags is one. */
   let spaced = true;
   /** Whether the line has no words yet, only the mark of its own list item or heading if any. */
   let fresh = true;
+  const target = () => pre ?? lines;
   const put = (text: string) => { if (text) { line += text; spaced = text.endsWith(" "); fresh = false; } };
   const add = (text: string) => { const joined = text.replace(/\s+/gu, " "), said = spaced ? joined.replace(/^ /u, "") : joined; put(links && fresh ? literalStart(said) : said); };
-  const end = () => { lines.push(line.trimEnd()); line = ""; spaced = fresh = true; };
+  const end = () => { target().push(line.trimEnd()); line = ""; spaced = fresh = true; };
   const mark = (text: string) => { put(text); fresh = true; };
   /** The next words begin a line of their own, after an empty one when `apart`. */
-  const begin = (apart = false) => { if (line.trim()) end(); else { line = ""; spaced = fresh = true; } if (apart && lines.length && lines.at(-1) !== "") lines.push(""); };
+  const begin = (apart = false) => { if (line.trim()) end(); else { line = ""; spaced = fresh = true; } if (apart && target().length && target().at(-1) !== "") target().push(""); };
   const endLink = () => {
     if (!link) return;
     const { href } = link, said = link.words.replace(/\s+/gu, " "), name = said.trim();
@@ -292,6 +293,22 @@ export function htmlText(source: string, options: HtmlTextOptions = {}): { text:
     add(said.startsWith(" ") ? " " : "");
     put(name === href || `mailto:${name}` === href ? name : `[${name.replace(/\\([\s\S])|[[\]]/gu, (one, kept?: string) => kept ? one : `\\${one}`)}](${address})`);
     if (said.endsWith(" ")) add(" ");
+  };
+  const flushPre = (trailingBlank: boolean) => {
+    if (pre === null) return;
+    endLink();
+    if (line.trim()) end(); else { line = ""; spaced = fresh = true; }
+    const buffered = pre;
+    pre = null;
+    if (markdown) {
+      let maxRun = 0;
+      for (const [run] of visibleCharacters(buffered.join("\n")).matchAll(/`+/gu)) if (run.length > maxRun) maxRun = run.length;
+      const fence = "`".repeat(Math.max(3, maxRun + 1));
+      lines.push(fence, ...buffered, fence);
+      if (trailingBlank) lines.push("");
+    } else {
+      for (const one of buffered) lines.push(links ? literalStart(literal(one)) : one);
+    }
   };
   for (const part of shaping(parts)) {
     if (typeof part === "string") {
@@ -307,20 +324,31 @@ export function htmlText(source: string, options: HtmlTextOptions = {}): { text:
     else if (name === "br" || name === "hr") end();
     else if (name === "td" || name === "th") add(" ");
     else if (name === "pre") {
-      begin(markdown && !closing);
-      if (!closing || code > 0) { code += closing ? -1 : 1; if (markdown) { line = "```"; end(); if (closing) lines.push(""); } }
-    } else if (markdown && /^h[1-6]$/u.test(name)) { begin(!closing); if (!closing) mark(`${"#".repeat(Number(name[1]))} `); }
-    else if (name === "li") { begin(); if (markdown && !closing) mark("- "); }
-    else if (BLOCKS.has(name)) begin(name === "p" && markdown);
+      if (!closing) {
+        if (code === 0) { begin(markdown); pre = []; }
+        else begin(false);
+        code += 1;
+      } else if (code > 0) {
+        code -= 1;
+        if (code === 0) flushPre(true);
+        else begin(false);
+      } else {
+        begin(false);
+      }
+    } else if (markdown && !code && /^h[1-6]$/u.test(name)) { begin(!closing); if (!closing) mark(`${"#".repeat(Number(name[1]))} `); }
+    else if (name === "li") { begin(); if (markdown && !code && !closing) mark("- "); }
+    else if (BLOCKS.has(name)) begin(name === "p" && markdown && !code);
   }
   endLink();
-  end();
-  let fenced = false;
+  if (pre !== null) flushPre(false);
+  else end();
+  let fence = "";
   const read = visibleCharacters(lines.join("\n")).replace(/\u00a0/gu, " ").split("\n").map(one => one.trimEnd()).map((one, at, all) => {
-    if (one === "```") fenced = !fenced;
+    const marks = /^`{3,}$/u.test(one);
+    if (marks) { if (!fence) fence = one; else if (one === fence) fence = ""; }
     // Two lines in one paragraph would be drawn as one.
     const next = all[at + 1];
-    return links && one && next && !fenced && !OWN_LINE.test(next) && !/^(?:#{1,6} |```$)/u.test(one) ? `${one}  ` : one;
+    return links && one && next && !fence && !marks && !OWN_LINE.test(next) && !/^#{1,6} /u.test(one) ? `${one}  ` : one;
   }).join("\n").replace(/\n{3,}/gu, "\n\n").trim();
   return { text: read, ...(shown.title ? { title: shown.title } : {}) };
 }

@@ -22,7 +22,7 @@ const STATES: Readonly<Record<AssistantWorkState, { word: string; ring: StateRin
  * round that did. The Assistant answers with those three only; what the person said in them stays in the conversation (PG-057).
  */
 export function goalConversations(root: () => HTMLElement | null, host: Pick<UiPluginClientHost<HTMLElement>, "invokeAction">, signal: AbortSignal) {
-  let asked = 0, last: { goal: string; html: string; count: number } | undefined;
+  let asked = 0, last: { goal: string; html: string; count: number } | undefined, painted: { list: HTMLElement; html: string } | undefined;
   const paint = () => {
     const article = root(), section = article?.querySelector<HTMLElement>("[data-goal-conversations]");
     if (!article || !section) return;
@@ -31,9 +31,11 @@ export function goalConversations(root: () => HTMLElement | null, host: Pick<UiP
     if (!mine) return;
     const list = section.querySelector<HTMLElement>("[data-goal-conversation-list]")!;
     section.querySelector<HTMLElement>("[data-goal-conversation-count]")!.textContent = String(mine.count);
-    if (list.innerHTML === mine.html) return;
+    // Compared with what was painted: the browser writes the same markup back differently, so reading it from the list would never match.
+    if (painted?.list === list && painted.html === mine.html) return;
     const held = list.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.goalConversation : undefined;
     list.innerHTML = mine.html;
+    painted = { list, html: mine.html };
     if (held) list.querySelector<HTMLElement>(`[data-goal-conversation="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });
   };
   const load = async () => {

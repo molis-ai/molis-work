@@ -24,20 +24,21 @@ import {
 } from "@molis-ai/molis-work-service-placement";
 import {
   FIXED_VERSIONS_TABLE, fixedVersionRows, openAssetBlobStore, openHomeBlockDatabase, openHomeSqliteFile, registerHomeTables,
-  homeTransaction, type FixedVersionsDatabase,
+  homeTransaction, scopedMolisWorkHome, type FixedVersionsDatabase,
 } from "@molis-ai/molis-work-storage";
 import { raisePublishedNotices } from "./notifications/platform-notices.js";
 import { ledgerDatabase } from "./context-onboarding-store.js";
 import { sameReference } from "./contextual/contextual-service.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { PLACEMENT_BASELINE, PLACEMENT_HOME_TABLES } from "./home-plugin-store.js";
-import { hostLog, localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
+import { homeSlot, homeTable, hostLog, localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { liveObservation } from "./observation-live.js";
 import { assertOwnPartitionFile, partitionPluginScope } from "./partition-plugin-scope.js";
 import { isPersonalSpace } from "./personal-space.js";
 import { pluginRouteControl } from "./plugin-actions-client.js";
 import { pluginPageRequest, pluginPagesFor } from "./plugin-page-authority.js";
-import { receiverTitle, resolveActionLibraryWords } from "./action-words.js";
+import { receiverTitle, resolveActionLibraryWords, type ActionLocaleReaders } from "./action-words.js";
+import type { HostHomeParts } from "./project-host-ports.js";
 import { keptVersionsChanged } from "./plugin-route-operations.js";
 import { createPublishing, publishingHandlers, type PublishingHostPorts } from "./publishing-host.js";
 import { hasPersonalLibrary, onPublishingArrived, publisherOf, withPartitionLibrary } from "./publishing-record.js";
@@ -374,10 +375,57 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
 // ---- Placement HTTP routes ----
 
 const closedRequest = () => new ActionError("actions.cancelled", "Placement request closed", { text_key: "common.error.cancelled" });
-/** Conversions the person can still stop, by the request the chooser made. Stopping goes beside the request, whose own answer then says whether something was made. */
-const converting = new Map<string, AbortController>();
 
-export async function handlePlacementHttp(request: IncomingMessage, response: ServerResponse, url: URL, actions: () => BoundActionClient): Promise<boolean> {
+interface ConvertingState {
+  readonly active: Map<string, AbortController>;
+  /** Short-lived tombstones for `convert-stop` arriving while `convert` is still reading its request body. */
+  readonly earlyStopped: Map<string, number>;
+}
+const EARLY_STOP_TTL_MS = 30_000;
+const EARLY_STOP_MAX = 256;
+/** Conversions the person can still stop, scoped per Home and `(projectId, requestId)` so projects and Homes never collide. */
+const convertingByHome = homeSlot<ConvertingState>("placement-converting", () => ({ active: new Map(), earlyStopped: new Map() }), {
+  release: state => {
+    for (const controller of state.active.values()) controller.abort(closedRequest());
+    state.active.clear();
+    state.earlyStopped.clear();
+  },
+});
+const convertingByHost = new WeakMap<object, ConvertingState>();
+
+export interface PlacementHttpScope {
+  readonly homeDirectory?: string;
+  readonly projectId?: string | null;
+  readonly host?: Pick<HostHomeParts, "shelf">;
+  readonly projectReaders?: () => Promise<ActionLocaleReaders>;
+}
+
+function convertingFor(scope?: PlacementHttpScope): ConvertingState {
+  const home = scope?.homeDirectory ?? scope?.host?.shelf?.homeDirectory ?? scopedMolisWorkHome();
+  if (home) return homeTable(home, convertingByHome);
+  const owner = scope?.host ?? convertingByHost;
+  let state = convertingByHost.get(owner);
+  if (!state) convertingByHost.set(owner, state = { active: new Map(), earlyStopped: new Map() });
+  return state;
+}
+
+function pruneEarlyStopped(earlyStopped: Map<string, number>, now: number): void {
+  for (const [key, expiresAt] of earlyStopped) if (expiresAt <= now) earlyStopped.delete(key);
+  while (earlyStopped.size > EARLY_STOP_MAX) {
+    const oldest = earlyStopped.keys().next().value;
+    if (oldest === undefined) break;
+    earlyStopped.delete(oldest);
+  }
+}
+
+function convertKey(projectId: string | null | undefined, requestId: unknown): string {
+  if (typeof requestId !== "string" || !requestId.trim()) {
+    throw new ActionError("actions.input_invalid", "Placement conversion requires a non-empty request_id", { text_key: "common.error.invalid" });
+  }
+  return JSON.stringify([projectId ?? null, requestId]);
+}
+
+export async function handlePlacementHttp(request: IncomingMessage, response: ServerResponse, url: URL, actions: () => BoundActionClient, scope?: PlacementHttpScope): Promise<boolean> {
   const match = url.pathname.match(/^\/api\/placement\/(describe|spaces|related|attach-targets|convert-targets|convert-stop|link|unlink|move|copy|convert|attach|create)$/u);
   if (!match) return false;
   const route = match[1]!;
@@ -385,24 +433,46 @@ export async function handlePlacementHttp(request: IncomingMessage, response: Se
   if (request.method !== (read ? "GET" : "POST")) { sendJson(response, 405, { error: "Method not allowed" }); return true; }
   const disconnected = requestAbortSignal(request, response, closedRequest());
   const stopped = new AbortController();
-  let stoppable: string | undefined;
+  let stoppable: { readonly state: ConvertingState; readonly key: string } | undefined;
   try {
     const client = actions();
     if (route === "spaces") sendJson(response, 200, await client.invoke(placementActions.spaces, {}));
     else if (route === "related") sendJson(response, 200, await client.invoke(placementActions.related, { project_id: url.searchParams.get("project_id") ?? "" }));
     else if (route === "convert-targets") {
-      const views = await client.discover(), words = resolveActionLibraryWords(views);
+      const views = await client.discover(), projectReaders = await scope?.projectReaders?.();
+      const words = resolveActionLibraryWords(views, {
+        ...(scope?.host ? { host: scope.host } : {}),
+        ...(projectReaders ? { projectReaders } : {}),
+        ...(scope?.homeDirectory ? { homeDirectory: scope.homeDirectory } : {}),
+      });
       sendJson(response, 200, { targets: discoverConvertTargets(views, { station: view => receiverTitle(words, view), noun: view => words.nouns.get(view) }) });
     }
     else if (route === "convert-stop") {
-      converting.get(String((await readBody(request) as Record<string, unknown>).request_id ?? ""))?.abort(closedRequest());
+      const body = await readBody(request) as Record<string, unknown>;
+      const key = convertKey(scope?.projectId, body.request_id), state = convertingFor(scope);
+      const live = state.active.get(key);
+      if (live) live.abort(closedRequest());
+      else {
+        const now = Date.now();
+        pruneEarlyStopped(state.earlyStopped, now);
+        state.earlyStopped.delete(key);
+        state.earlyStopped.set(key, now + EARLY_STOP_TTL_MS);
+      }
       sendJson(response, 200, {});
     }
     else {
       const body = await readBody(request) as Record<string, unknown>;
-      if (route === "convert" && typeof body.request_id === "string") {
-        stoppable = body.request_id;
-        converting.set(stoppable, stopped);
+      if (route === "convert") {
+        const key = convertKey(scope?.projectId, body.request_id), state = convertingFor(scope), now = Date.now();
+        pruneEarlyStopped(state.earlyStopped, now);
+        const stoppedUntil = state.earlyStopped.get(key);
+        if (stoppedUntil !== undefined) {
+          state.earlyStopped.delete(key);
+          if (stoppedUntil > now) throw closedRequest();
+        }
+        state.active.get(key)?.abort(closedRequest());
+        stoppable = { state, key };
+        state.active.set(key, stopped);
       }
       const page = pluginPageRequest(request);
       const control = page ? pluginRouteControl(page.signal, page.assertCurrent) : undefined;
@@ -429,7 +499,7 @@ export async function handlePlacementHttp(request: IncomingMessage, response: Se
     writeLocalJson(response, failure.status, failure.body);
   } finally {
     disconnected.dispose();
-    if (stoppable !== undefined && converting.get(stoppable) === stopped) converting.delete(stoppable);
+    if (stoppable && stoppable.state.active.get(stoppable.key) === stopped) stoppable.state.active.delete(stoppable.key);
   }
   return true;
 }

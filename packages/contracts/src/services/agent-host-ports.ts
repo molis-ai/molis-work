@@ -224,6 +224,8 @@ export interface AgentSubagentControl {
   /** Verified live origin for a factual answer. Never taken from a command body. */
   fromParent?: import("./agent-host-runtime.js").AgentParentAnswer;
   actor_id: string;
+  /** The person made the call: a stop is theirs. Without it, it is that of the plugin's own code. Set by the Host, never read from the command. */
+  by_person?: boolean;
   /** Verified by the protected user entry, never inferred from a model-supplied DTO. */
   original_text?: string;
   execution: AgentStartExecution;

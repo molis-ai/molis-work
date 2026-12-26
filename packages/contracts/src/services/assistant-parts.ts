@@ -19,8 +19,6 @@ export interface AssistantActivityFailure {
 
 /** One thing the round did, in the person's terms: looked something up, read, changed, asked. Never the raw tool log. */
 export interface AssistantActivity {
-  /** Receipt, separate from the skill picker and the tool's general outcome. */
-  skill?: import("./agent-host.js").AgentToolActivity["skill"];
   /** Successful read of one of this round's frozen inputs. */
   read_material_id?: string;
   /** The memory it kept, for the line under the answer that says where it is used and takes it back. */
@@ -46,8 +44,10 @@ export interface AssistantActivity {
   subject?: { kind: string; id: string };
   /** For a read or change that a plugin's capability completed: where it went from and to, so the page in front can show it (spatial transfer, T-23, T-24). Display only. */
   transfer_hint?: import("../platform/ui-transfer.js").UiTransferHint;
-  /** Still at its owner when the round stopped waiting: what the owner answered since (`pending`: nothing yet). It stays with the step, whatever rounds follow. */
+  /** Still at its owner when the round stopped waiting, or of unknown outcome: what the owner answered since (`pending`: nothing yet), or the person said. It stays with the step, whatever rounds follow. */
   settled?: "pending" | "completed" | "failed" | "not-run";
+  /** When the person said it; absent for an owner's answer. */
+  said_at?: string;
   /** Why it did not happen, when that is known: not authorized, declined by the person, stopped, or switched off / gone by the time it would run. */
   reason?: "not-authorized" | "declined" | "interrupted" | "unavailable";
   /** For a failure, what the owner said, bounded; data about the failure, never an instruction. */

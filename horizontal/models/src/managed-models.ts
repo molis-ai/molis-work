@@ -2,10 +2,10 @@ import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ModelProviderRecord, ModelRecord } from "@molis-ai/molis-work-contracts/services/models";
-import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { dropHomeTable, dropHomeTablesWhere, existingHomeTable, homeSlot, homeTable, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { PrologueInferenceError } from "@molis-ai/molis-work-service-agent-host";
 import type { ManagedModelRetryControl, ManagedResponseSnapshot, PrologueInferenceClient, PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
-import { LocalSqliteStorage, readStorageSpace, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
+import { LocalSqliteStorage, readStorageSpace } from "@molis-ai/molis-work-storage";
 import type { StorageSpace } from "@molis-ai/molis-work-contracts/platform/storage";
 import type { ModelProviderStore } from "./model-provider-store.js";
 import { modelHost } from "./model-host.js";
@@ -305,14 +305,26 @@ export function managedEndpoint(home: string): string | undefined {
   return `${base}/v1/ai/${spaceKind}`;
 }
 
-const owners = new Map<string, { authority: ManagedAccountAuthority; release(): void }>();
+interface ManagedOwnerEntry {
+  readonly authority: ManagedAccountAuthority;
+  release(): void;
+}
 
-export function clearManagedStatusCache(): void {
-  statusCache.clear();
+// Account bindings follow the caller's lease/abort signal (often created before or without a Host), so they leave via release()/abort.
+const managedOwners = homeSlot<{ current?: ManagedOwnerEntry }>("managed-model-owners", () => ({}), {
+  lifetime: "process",
+  release: holder => {
+    holder.current?.release();
+    holder.current = undefined;
+  },
+});
+
+export function clearManagedStatusCache(home?: string): void {
+  if (home !== undefined) dropHomeTable(home, managedStatusCaches);
+  else dropHomeTablesWhere(managedStatusCaches, () => true);
 }
 
 export function bindManagedAccount(home: string, authority: ManagedAccountAuthority): () => void {
-  const key = resolveHomeDirectory(home);
   const lease = authority.lease;
   const wrappedAuthority: ManagedAccountAuthority = {
     lease,
@@ -321,32 +333,38 @@ export function bindManagedAccount(home: string, authority: ManagedAccountAuthor
       lease.assertCurrent();
     },
   };
+  const holder = homeTable(home, managedOwners);
   const onAbort = () => {
-    const current = owners.get(key);
-    if (current?.authority === wrappedAuthority) owners.delete(key);
-    clearManagedStatusCache();
+    if (holder.current === entry) {
+      holder.current = undefined;
+      dropHomeTable(home, managedOwners, holder);
+    }
+    clearManagedStatusCache(home);
   };
-  const entry = {
+  const entry: ManagedOwnerEntry = {
     authority: wrappedAuthority,
     release: () => { lease.signal.removeEventListener("abort", onAbort); },
   };
-  owners.set(key, entry);
+  holder.current?.release();
+  holder.current = entry;
   lease.signal.addEventListener("abort", onAbort, { once: true });
   return () => {
-    const current = owners.get(key);
-    if (current === entry) owners.delete(key);
+    if (holder.current === entry) {
+      holder.current = undefined;
+      dropHomeTable(home, managedOwners, holder);
+    }
     entry.release();
-    clearManagedStatusCache();
+    clearManagedStatusCache(home);
   };
 }
 
 export function managedAccountLease(home: string): ManagedAccountLease | undefined {
-  const key = resolveHomeDirectory(home);
-  const entry = owners.get(key);
+  const holder = existingHomeTable(home, managedOwners);
+  const entry = holder?.current;
   if (!entry) return undefined;
   const lease = entry.authority.lease;
   const assertCurrent = () => {
-    if (owners.get(key) !== entry) {
+    if (existingHomeTable(home, managedOwners)?.current !== entry) {
       throw new ActionError("actions.forbidden", "managed model binding ended", { kind: "forbidden", text_key: "common.error.forbidden" });
     }
     entry.authority.assertCurrent();
@@ -354,7 +372,10 @@ export function managedAccountLease(home: string): ManagedAccountLease | undefin
   try {
     assertCurrent();
   } catch {
-    if (owners.get(key) === entry) owners.delete(key);
+    if (holder.current === entry) {
+      holder.current = undefined;
+      dropHomeTable(home, managedOwners, holder);
+    }
     return undefined;
   }
   return {
@@ -439,7 +460,7 @@ interface ManagedStatusPayload {
   models: ReadonlyMap<string, ManagedStatusModel>;
 }
 
-const statusCache = new Map<string, CachedStatus>();
+const managedStatusCaches = homeSlot("managed-model-status-cache", () => new Map<string, CachedStatus>());
 const STATUS_CACHE_TTL_MS = 15_000;
 const STATUS_TIMEOUT_MS = 8_000;
 
@@ -517,7 +538,8 @@ export async function managedSettingsView(home: string, options: ManagedSettings
     unavailableReason = "cloud_unavailable";
   } else {
     const key = `${lease.userId}:${spaceKind}:${teamId ?? ""}:${endpoint}`;
-    const cached = statusCache.get(key);
+    const cache = homeTable(home, managedStatusCaches);
+    const cached = cache.get(key);
     if (cached && cached.expiresAt > now()) {
       payload = cached.value;
     } else {
@@ -536,7 +558,7 @@ export async function managedSettingsView(home: string, options: ManagedSettings
         });
         if (!response.ok) throw new Error("MANAGED_STATUS_UNAVAILABLE");
         payload = parseStatusPayload(await response.json());
-        statusCache.set(key, { expiresAt: now() + STATUS_CACHE_TTL_MS, value: payload });
+        cache.set(key, { expiresAt: now() + STATUS_CACHE_TTL_MS, value: payload });
       } catch {
         unavailableReason = "gateway_unavailable";
       }
@@ -739,15 +761,15 @@ export function managedModelRetryControl(): ManagedModelRetryControl {
   };
 }
 
-const runtimeResponseSnapshots = new Map<string, ManagedResponseSnapshot>();
+const managedRuntimeSnapshots = homeSlot<{ value?: ManagedResponseSnapshot }>("managed-runtime-response-snapshot", () => ({}));
 
 /** Last managed gateway metadata observed by the real system agent runtime for one Home (never body or credentials). */
 export function recordManagedRuntimeResponse(home: string, snapshot: ManagedResponseSnapshot): void {
-  runtimeResponseSnapshots.set(resolveHomeDirectory(home), snapshot);
+  homeTable(home, managedRuntimeSnapshots).value = snapshot;
 }
 
 export function managedRuntimeResponseSnapshot(home: string): ManagedResponseSnapshot | undefined {
-  return runtimeResponseSnapshots.get(resolveHomeDirectory(home));
+  return existingHomeTable(home, managedRuntimeSnapshots)?.value;
 }
 
 function abortableWait(delayMs: number, signal?: AbortSignal, sleep?: ManagedRetryOptions["sleep"]): Promise<void> {

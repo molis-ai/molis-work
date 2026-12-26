@@ -517,7 +517,9 @@ function mount(root: HTMLElement) {
           ctx.grants = ctx.grants.map((g) => (authIdentity(g) === authIdentity(saved) ? saved : g));
         }
         window.dispatchEvent(new CustomEvent("molis:authorization-changed"));
-        window.molisToast?.(ui("workbench.authorization.revoked-toast", { title: item.title }));
+        // Work that already went to that plugin is its own and goes on (S-agent-handover); everything else of a permission taken back stops.
+        window.molisToast?.(item.kind !== "directory-grant" && item.owner === "plugin-handover" ? ui("workbench.authorization.revoked-toast-handover", { title: item.title })
+          : ui("workbench.authorization.revoked-toast", { title: item.title }));
         paintAuthList(ctx);
       } catch (failure) { problem(ctx.banner, failure); trigger.disabled = false; } finally { ctx.saving = false; }
     },

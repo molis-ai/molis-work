@@ -225,8 +225,8 @@ export async function subscribeSubtask<Update extends { version: string }>(
 
 /** What the view is made of. `parent`: whose sub-task it is; a conversation of its own has none, and says no task of its own (`task`). */
 export type AgentSubtaskRead = { parent?: MwSubtaskLink; children?: MwSubtaskLink[]; details?: MwSubtaskDetail[];
-  /** `fresh`: no round of it has begun. `wait`: its last round is over and it waits for something of its own, to go on by itself or, `held`, by the person's word. */
-  conversation: Pick<AgentSubagentConversation, "messages" | "phase"> & Partial<Pick<AgentSubagentConversation, "queued_answer" | "input_unavailable" | "extend_budget_available">> & { fresh?: true; wait?: { held: boolean } }
+  /** `fresh`: no round of it has begun. `wait`: its last round is over and it waits for something of its own, to go on by itself or, `held`, by the person's word. `below`: something that works for it waits for the person's answer or approval. */
+  conversation: Pick<AgentSubagentConversation, "messages" | "phase"> & Partial<Pick<AgentSubagentConversation, "queued_answer" | "input_unavailable" | "extend_budget_available">> & { fresh?: true; wait?: { held: boolean }; below?: "answer" | "approval" }
     & { child: Pick<AgentSubagentView, "role_id"> & Partial<Pick<AgentSubagentView, "child_run" | "role_name" | "task" | "queued" | "budget" | "activity" | "queue_unconfirmed">> } };
 
 type AgentSubtaskWait = { version: string; snapshot?: AgentSubtaskRead };
@@ -375,10 +375,12 @@ export function createAgentSubtaskSource(ports: AgentSubtaskSourcePorts): Subtas
         : data.input_unavailable ?? (!child.child_run && !data.fresh ? ports.text("unavailable") : data.phase === "reconcile-required" ? ports.text("reconcile") : held ? ports.text("continue-note") : undefined);
       // What stands when no round is on: nothing yet, or what it waits for after its last one.
       const between = data.fresh ? "idle" : data.wait ? data.wait.held ? "held" : "waiting" : undefined;
-      const state: StateRingState = between === "held" ? "answer" : between ? between : child.queued ? "queued" : data.phase === "completed" ? "round-ended" : data.phase === "awaiting-input" ? "answer" : data.phase === "awaiting-review" ? "approval" : data.phase === "reconcile-required" ? "interrupted" : data.phase === "failed" ? "failed" : data.phase === "stopped" || data.phase === "cancelled" ? "stopped" : "running";
+      // A question of its own, or something to look at first, comes before what waits below it.
+      const asked = data.phase === "awaiting-input" || data.phase === "reconcile-required" ? undefined : data.below;
+      const state: StateRingState = asked ? asked : between === "held" ? "answer" : between ? between : child.queued ? "queued" : data.phase === "completed" ? "round-ended" : data.phase === "awaiting-input" ? "answer" : data.phase === "awaiting-review" ? "approval" : data.phase === "reconcile-required" ? "interrupted" : data.phase === "failed" ? "failed" : data.phase === "stopped" || data.phase === "cancelled" ? "stopped" : "running";
       const pending = await draft(target).pending();
       return { state: "available", view: {
-        target, binding, ...(parent ? { parent } : {}), title: child.role_name ?? child.role_id, ...(child.task === undefined ? {} : { summary: child.task || ports.text("notice.task-unavailable") }), status: { state, label: between ? ports.text(BETWEEN_KEYS[between]) : child.queued ? ports.text("phase.queued") : ports.text((PHASE_KEYS as Record<string, string>)[data.phase] ?? ((data.phase as string) === "pausing" ? "phase.pausing" : PHASE_KEYS.running)) }, running,
+        target, binding, ...(parent ? { parent } : {}), title: child.role_name ?? child.role_id, ...(child.task === undefined ? {} : { summary: child.task || ports.text("notice.task-unavailable") }), status: { state, label: asked ? ports.text(PHASE_KEYS[asked === "answer" ? "awaiting-input" : "awaiting-review"]) : between ? ports.text(BETWEEN_KEYS[between]) : child.queued ? ports.text("phase.queued") : ports.text((PHASE_KEYS as Record<string, string>)[data.phase] ?? ((data.phase as string) === "pausing" ? "phase.pausing" : PHASE_KEYS.running)) }, running,
         ...(unavailable ? { inputUnavailable: unavailable } : {}),
         messages: data.messages.filter(message => message.notice === undefined || worded(message.notice) || isAgentHostNotice(message.notice)).map(message => ({ id: `${message.run.run_id}:${message.turn_id}`, role: message.kind === "user" ? "user" : message.kind === "assistant" ? "assistant" : "notice", content: { text: noticeText(message, ports.text) },
           ...(message.steer ? { receipt: ports.text(RECEIPT_KEYS[message.steer.state]) } : {}) })),

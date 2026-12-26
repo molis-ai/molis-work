@@ -18,7 +18,7 @@ import type { ActivityView, RunView } from "./shapes.js";
 import { changeTally } from "./workspace.js";
 
 /** Where a round stands in its session (`drawRun`): whether it is the newest, and what may be gone on from. */
-export interface RoundStand { readonly last: boolean; readonly goesOn: boolean; readonly planOpen: boolean }
+export interface RoundStand extends Pick<ReadContext, "goesOn" | "planOpen" | "asked" | "answered"> { readonly last: boolean }
 
 /** The parts of a round this draws, each kept from its first word to its last: before the answer, under it, and at the reading end while it goes on. */
 interface RoundParts { readonly process: HTMLElement; readonly after: HTMLElement; readonly now: HTMLElement }
@@ -84,7 +84,7 @@ export function createRoundView(page: Page) {
 
   function drawParts(block: HTMLElement, run: Omit<ReadRun, "turns"> & Pick<RunView, "activity" | "turns">, stand: RoundStand, prep: RoundPrep | undefined, passive = false): RoundParts {
     const parts = partsOf(block), { activity, children } = stepsOf(run), over = isTerminalOrReconcilingAgentPhase(run.phase);
-    const context: ReadContext = { goesOn: stand.goesOn, planOpen: stand.planOpen, writing: !over && replyInHand(run) !== undefined, children, answers: answers.get(run.ref.run_id) ?? new Map(), lines: changeTally(page, run.ref.run_id),
+    const { last: _last, ...where } = stand, context: ReadContext = { ...where, writing: !over && replyInHand(run) !== undefined, children, answers: answers.get(run.ref.run_id) ?? new Map(), lines: changeTally(page, run.ref.run_id),
       ...(prep && !prep.asks ? { prep } : {}), ...(passive ? { passive } : {}) };
     const drawn = reading.draw({ ...run, activity }, context);
     paint(parts.process, drawn.process);

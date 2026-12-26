@@ -1,15 +1,24 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { characterRoleActions, type CharacterPluginRoleEntry, type CharacterRoleCatalog, type PluginCharacterRef } from "@molis-ai/molis-work-contracts/modules/characters";
-import { homeAgentDefinitions, pluginInstallActions, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, homeAgentDefinitions, pluginInstallActions, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
+import type { AgentRoleDeclaration, PluginDefinition, PluginMethodDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { isTerminalAgentPhase, type AgentFrozenCharacter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { readCurrentRole, resolveRoleCharacter } from "../apps/local-host/dist/characters-host.js";
 import { projectPluginRoles } from "../apps/local-host/dist/plugin-local-tools-service.js";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
-import { agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
+import { agentPrompt, bodiesOf, declarationsOf } from "./fixtures/agent-prompts.js";
+import { handOut, OWNER, step, world } from "./fixtures/dispatch-world.js";
 import { codeBundle, packageAuthor, PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
+import { until } from "./fixtures/prologue-reviewed-tool.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { person, ref, sandboxTimeout } from "./fixtures/home-sandbox.js";
 import { installedPackageHost } from "./fixtures/installed-package-host.js";
+import { recordingTextModel, wireText } from "./fixtures/recording-text-model.js";
+import { openTestHome } from "./fixtures/test-home.js";
 
 const REVIEWER: PluginCharacterRef = { kind: "plugin", plugin_id: PACKAGE_PLUGIN_ID, role_id: "reviewer" };
 const characters = <T extends { capability_id: string }>(action: T) => ({ capability_id: action.capability_id, provider_id: "system.characters" });
@@ -217,4 +226,71 @@ test("P2-2b projectPluginRoles ranks running > asleep > stopped deterministicall
   const dualStopped = sourceWith("disabled", "disabled");
   assert.equal(dualStopped.read(REVIEWER), null);
   assert.equal(dualStopped.list().find(entry => entry.ref.plugin_id === PACKAGE_PLUGIN_ID)?.unavailable, "plugin_stopped");
+});
+
+const OFFICE = "7c2f0f0a-52d1-4d7e-9a43-6f1b0c9d2e15";
+const NOTE: PluginMethodDefinition = { skill_id: "short-note", name: "Write a short note", summary: "How a short note is written here.", description: "Use to write a short note.", applies_to: "assistant", tools: [], body: "---\nname: short-note\n---\n\nThree lines at most." };
+
+/** A plugin that only brings roles, and the Assistant whose main Agent the person has work as one of them. */
+async function assistantAs(t: TestContext, declared: Record<string, Partial<AgentRoleDeclaration>>) {
+  const home = await mkdtemp(join(tmpdir(), "molis-plugin-role-tools-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const model = await recordingTextModel(t, home, () => "Done."), prompts = Object.keys(declared).map(id => agentPrompt(id, `You are the ${id}.`));
+  const office: PluginDefinition = { manifest: { plugin_uuid: OFFICE, name: "Office", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    permissions: [{ permission: "skills:read", reason: "Its roles work with its Skills" }], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, prompts: declarationsOf(prompts),
+    methods: [{ ...NOTE, body: "skills/short-note/SKILL.md" }], agent: { roles: Object.entries(declared).map(([role_id, role]) => ({ role_id, name: role_id, prompts: [role_id], ...role })) } },
+    prompt_bodies: bodiesOf(prompts), methods: [NOTE], start: async () => ({ actions: [] }) };
+  const f = await openTestHome(t, { homeDirectory: home, host: { completeText: undefined, pluginFixtures: { project: [office] } } }), project = await f.createProject("Office");
+  const { agentHost } = ensureSystemAgentService(f.host, home);
+  return { model, async ask(role_id: string | null) {
+    const from = model.requests.length;
+    const { work, run_id } = await f.web.post(`/projects/${project.project_id}/api/assistant/send`, { text: "Write it up.", request_id: crypto.randomUUID(),
+      character: role_id === null ? null : { kind: "plugin", plugin_id: OFFICE, role_id } }) as { work: { work_id: string }; run_id: string };
+    const deadline = Date.now() + 60_000;
+    for (;;) {
+      const { session_id } = (await f.web.get<{ work: { session_id: string } }>(`/projects/${project.project_id}/api/assistant/works/${work.work_id}`)).work, run = await agentHost.adapter("prologue").read({ session_id, run_id });
+      if (isTerminalAgentPhase(run.phase)) return { run, requests: model.requests.slice(from), tools: (model.requests[from]!.tools as { name: string }[]).map(({ name }) => name).sort() };
+      if (Date.now() > deadline) throw new Error(`the round did not end: ${run.phase}`);
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+  } };
+}
+
+test("S-character-role-scope a plugin's role chosen in the Assistant brings the Skills and tools it declares, and none the Assistant has not", { timeout: 180_000 }, async t => {
+  const short_note = { source: { kind: "plugin" as const, plugin_id: OFFICE }, skill_id: "short-note" };
+  const f = await assistantAs(t, { noter: { execution: "read-only", host_tools: ["context-remaining"], skills: [short_note] }, maker: { execution: "operate", host_tools: ["read-file", "write", "run-command"] }, reader: { execution: "read-only" }, plain: {} });
+  const own = await f.ask(null), noter = await f.ask("noter"), maker = await f.ask("maker"), reader = await f.ask("reader"), plain = await f.ask("plain");
+  assert.ok(["write", "change-capability", "ask-user"].every(name => own.tools.includes(name)), own.tools.join());
+  assert.deepEqual([noter.run.frozen.execution, noter.run.frozen.host_tools], ["read-only", ["context-remaining"]]);
+  assert.deepEqual(noter.tools.filter(name => ["write", "edit", "read", "ask-user", "change-capability", "change-reversible", "dispatch-subagent"].includes(name)), [], "a role that only reads changes nothing here either");
+  assert.ok(noter.tools.includes("read-capability"), "it still finds and reads what the space has");
+  assert.match(wireText(noter.requests[0]!), /short-note/u, "its Skill is listed for it");
+  assert.doesNotMatch(wireText(maker.requests[0]!), /short-note/u);
+  assert.deepEqual([maker.run.frozen.execution, maker.run.frozen.host_tools], ["operate", ["read-file", "write"]], "run-command is the role's and not the Assistant's");
+  assert.ok(maker.tools.includes("change-capability"));
+  // Handing work on takes a tool for that, and what is handed on here is held to no role, so one that only reads does not. Nor does it offer a change to press.
+  const passesOn = ({ tools }: typeof own) => ["delegate-work", "follow-up-delegated-work", "suggest-action"].filter(name => tools.includes(name));
+  assert.deepEqual({ own: passesOn(own), noter: passesOn(noter), maker: passesOn(maker), reader: passesOn(reader) },
+    { own: ["delegate-work", "follow-up-delegated-work", "suggest-action"], noter: [], maker: ["suggest-action"], reader: ["delegate-work"] });
+  // Its own helpers alone: they do no more than it may.
+  const takes = ({ requests }: typeof own) => Object.keys((requests[0]!.tools as { name: string; input_schema: { properties: object } }[]).find(({ name }) => name === "delegate-work")!.input_schema.properties);
+  assert.deepEqual([takes(reader), takes(own).includes("role")], [["subagent"], true]);
+  // What a role leaves out it does not narrow: it works as the Assistant does, with its own way of working.
+  assert.deepEqual([plain.run.frozen.execution, plain.run.frozen.host_tools, plain.tools], [own.run.frozen.execution, own.run.frozen.host_tools, own.tools]);
+});
+
+test("S-character-role-scope C-11 what a round hands out goes no further than the plugin's role it was chosen to work as", { timeout: 60_000 }, async t => {
+  const w = await world(t, { parent: [() => step, () => handOut(), () => "Handed out.", () => "Ready."], part: [() => "All right."] });
+  const role: AgentFrozenCharacter = { ref: { kind: "plugin", plugin_id: OFFICE, role_id: "lead" }, character_id: "lead", title: "Lead", instructions: "You lead.", host_tools: null, execution: "text-edit", project_id: OWNER.project_id, owner_actor_id: OWNER.actor_id, saved_at: "2026-12-01T00:00:00.000Z" };
+  const { resolveCharacter, readCharacter, manifest, prompts } = await w.authority();
+  // Whom it hands the part to says nothing of how far they act. A sub-task role of the plugin's that acts further than the round now may is not there this round.
+  w.holds({ manifest: { ...manifest, subagents: { parent_role_ids: ["editor"], roles: [{ role_id: "runner", name: "Runner", execution: "operate", host_tools: ["read-file"] }] } }, prompts: [...prompts!, agentPrompt("runner", "You run things.")], resolveCharacter: (choice, actor) => choice.kind === "plugin" ? structuredClone(role) : resolveCharacter!(choice, actor), readCharacter: (ref, actor) => ref.kind === "plugin" ? structuredClone(role) : readCharacter!(ref, actor) });
+  w.asks({ character: { kind: "plugin", plugin_id: OFFICE, role_id: "lead" } });
+  const parent = await w.ended((await w.start("WRITE_THE_REPORT")).ref);
+  assert.deepEqual([parent.frozen.execution, parent.frozen.host_tools.includes("write")], ["text-edit", true]);
+  assert.doesNotMatch(JSON.stringify(w.seen.parent[0]), /molis-child-/u);
+  await until(() => w.seen.part.length === 1);
+  const [part] = await w.parts(), [run] = await w.rounds(part!.part_id);
+  assert.equal(run!.frozen.execution, "text-edit");
+  for (const body of [w.seen.parent[0]!, w.seen.part[0]!]) assert.deepEqual(body.tools!.map(({ name }) => name).filter(name => name.startsWith("change-")), []);
 });

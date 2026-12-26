@@ -1,4 +1,4 @@
-import type { AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentToolActivity, AgentTurnChanges } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { completedCommand, lastSuccessfulCheck } from "./rounds.js";
 
@@ -8,7 +8,13 @@ import { completedCommand, lastSuccessfulCheck } from "./rounds.js";
  * order decides: only what ran since its first change speaks for the change.
  */
 
-type Step = Pick<AgentToolActivity, "call_id" | "name" | "activity_kind" | "target" | "command_end"> & { readonly state: string };
+type Step = Pick<AgentToolActivity, "call_id" | "name" | "activity_kind" | "target" | "command_end" | "sequence"> & { readonly state: string };
+
+export interface WriteRun {
+  readonly activity: readonly Step[];
+  readonly turn_changes?: readonly Pick<AgentTurnChanges, "sequence" | "files">[];
+  readonly write_checks?: readonly WriteCheck[];
+}
 
 /** One write's after-write check as its receipt has it (CodingWriteCheck); a receipt that could not be read says so. */
 export interface WriteCheck {
@@ -57,13 +63,46 @@ export interface RoundChecks {
   readonly rerun?: string;
   /** The after-write checks of each file's newest write; `unchecked` counts files only in a round that had such checks at all. */
   readonly writes: { readonly passed: number; readonly failed: number; readonly unknown: number; readonly unchecked: number };
+  /** A receipt with more than one possible write cannot establish a result for any of them. */
+  readonly writeByStep: ReadonlyMap<Step, WriteCheck>;
   /** Files changed, and nothing was run or checked since. Never said of a round whose after-write checks were not read, nor of one with subtasks: what they ran is in their own records. */
   readonly none: boolean;
 }
 
+/** A write of identical content also returns successfully. When the runtime reports changes, only a write through
+ * that file's last receipt can have changed it. A later no-op must not cover the check on the actual write. */
+function fileWrites(run: WriteRun) {
+  const recorded = new Map<string, { last: number; originals: (string | number)[]; checked: number; next: number }>();
+  for (const turn of run.turn_changes ?? []) for (const file of turn.files) {
+    const path = file.display_path ?? file.path;
+    const group = recorded.get(path) ?? { last: turn.sequence, originals: [], checked: 0, next: 0 };
+    group.last = turn.sequence;
+    group.originals.push(file.file_number ?? file.path);
+    recorded.set(path, group);
+  }
+  const checked = new Set(run.write_checks?.map(one => one.call_id));
+  const candidates = run.activity.flatMap((item, at) => {
+    if (item.activity_kind !== "file-change" || item.state !== "completed") return [];
+    const path = item.target.trim().replaceAll("\\", "/").replace(/^(?:\.\/)+/u, "").replace(/\/+$/u, "");
+    const file = recorded.get(path);
+    if (run.turn_changes && (!file || item.sequence !== undefined && item.sequence > file.last)) return [];
+    if (file && checked.has(item.call_id)) file.checked++;
+    return [{ item, at, path, file }];
+  });
+  // A batch can contain both a write and an unchanged retry before the very same receipt. Only real writes
+  // can have checks. Once they account for every change, the unchecked calls did not write anything.
+  return candidates.filter(({ item, file }) => !file || file.checked < file.originals.length || checked.has(item.call_id))
+    .map(({ item, at, path, file }) => {
+      // Writes are serial. A display name can hide several different files. The original receipt is a grouping
+      // key only, never the text used by the conversation or report.
+      const key = file ? file.originals[Math.min(file.next++, file.originals.length - 1)]! : path;
+      return { item, at, path, key };
+    });
+}
+
 /** The files a round wrote, each once, in the order they were first written. */
-export const editedPaths = (run: { readonly activity: readonly Step[] }): string[] =>
-  [...new Set(run.activity.flatMap(item => item.activity_kind === "file-change" && item.state === "completed" && item.target ? [item.target] : []))];
+const pathsOf = (writes: ReturnType<typeof fileWrites>) => [...new Map(writes.map(one => [one.key, one.path])).values()].filter(Boolean);
+export const editedPaths = (run: WriteRun): string[] => pathsOf(fileWrites(run));
 
 /** The round handed part of its work to subtasks, whose commands are not among its own steps. */
 export const delegated = (run: { readonly activity: readonly Step[] }): boolean => run.activity.some(item => item.name === "subagent");
@@ -71,16 +110,32 @@ export const delegated = (run: { readonly activity: readonly Step[] }): boolean 
 /** Only a whole command line, file or folder names the same thing twice. */
 export const namesItsObject = (target: string): boolean => target !== "" && !target.endsWith("…");
 
-export function roundChecks(run: { readonly activity: readonly Step[]; readonly write_checks?: readonly WriteCheck[] }): RoundChecks {
-  const writes = run.activity.flatMap((item, at) => item.activity_kind === "file-change" && item.state === "completed" ? [{ item, at }] : []), first = writes[0]?.at ?? Infinity, last = writes.at(-1)?.at ?? -1;
+export function roundChecks(run: WriteRun): RoundChecks {
+  const writes = fileWrites(run), first = writes[0]?.at ?? Infinity, last = writes.at(-1)?.at ?? -1;
   const ran = run.activity.flatMap((item, at) => { const end = commandEnd(item); return end === 0 || didNotPass(end) ? [{ item, at, end: end!, key: namesItsObject(item.target) ? item.target : item.call_id }] : []; });
   const newest = [...new Map(ran.map(one => [one.key, one])).values()].filter(one => one.at > first).sort((a, b) => a.at - b.at);
   const check = ({ item, at, end, key }: (typeof ran)[number]): CommandCheck => ({ call_id: item.call_id, command: item.target, end, stale: at < last, failed_before: ran.some(other => other.key === key && other.at < first && didNotPass(other.end)) });
   const good = newest.filter(one => one.end === 0).at(-1), passed = good && check(good), latest = lastSuccessfulCheck(run.activity)?.receipt?.call_id;
-  const files = new Map(writes.map(({ item }) => [item.target || item.call_id, item.call_id])), all = run.write_checks ?? [], checks = all.filter(one => [...files.values()].includes(one.call_id));
-  const failed = checks.filter(one => one.timed_out || typeof one.exit_code === "number" && one.exit_code !== 0).length, unknown = checks.filter(one => !one.timed_out && typeof one.exit_code !== "number").length;
-  return { edited: editedPaths(run), failed: newest.filter(one => one.end !== 0).map(check), ...(passed ? { passed } : {}), ...(passed?.stale && latest === passed.call_id ? { rerun: latest } : {}),
-    writes: { passed: checks.length - failed - unknown, failed, unknown, unchecked: all.length ? files.size - checks.length : 0 },
+  const files = new Map<string | number, Step>(), seen = new Set<string>();
+  const writeByCall = new Map(run.write_checks?.map(one => [one.call_id, one]));
+  for (const { key, item } of writes) {
+    const { call_id } = item;
+    files.set(key === "" ? call_id : key, item);
+    if (seen.has(call_id) && writeByCall.has(call_id)) writeByCall.set(call_id, { call_id, unreadable: true });
+    seen.add(call_id);
+  }
+  const writeByStep = new Map<Step, WriteCheck>();
+  for (const { item } of writes) {
+    const receipt = writeByCall.get(item.call_id);
+    if (receipt) writeByStep.set(item, receipt);
+  }
+  const checks = [...files.values()].flatMap(item => writeByStep.get(item) ?? []);
+  const failed = checks.filter(one => one.timed_out || !one.cancelled && typeof one.exit_code === "number" && one.exit_code !== 0).length;
+  const cancelled = checks.filter(one => !one.timed_out && one.cancelled).length;
+  const unknown = checks.filter(one => !one.timed_out && !one.cancelled && typeof one.exit_code !== "number").length;
+  const writesPassed = checks.filter(one => !one.timed_out && !one.cancelled && one.exit_code === 0).length;
+  return { edited: pathsOf(writes), failed: newest.filter(one => one.end !== 0).map(check), ...(passed ? { passed } : {}), ...(passed?.stale && latest === passed.call_id ? { rerun: latest } : {}),
+    writeByStep, writes: { passed: writesPassed, failed, unknown, unchecked: writeByCall.size ? files.size - checks.length + cancelled : 0 },
     none: writes.length > 0 && run.write_checks?.length === 0 && !delegated(run) && !run.activity.some((item, at) => at > first && mayHaveRun(item)) };
 }
 

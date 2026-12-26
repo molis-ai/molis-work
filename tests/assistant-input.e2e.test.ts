@@ -126,8 +126,8 @@ test("CUI-18: reloading during startup restores the draft without replaying Ente
     await key(browser, "Enter");
     const next = browser.reloadPage(), script = await barrier.next();
     await barrier.release(script); await next;
-    await browser.waitFor(`Boolean(window.molisComposerProgram) && ${field}?.hasAttribute("data-draft-kept")`);
-    assert.equal(await browser.evaluate(`${field}.value`), text);
+    // The box is marked as kept from its start; the words are read back a moment later.
+    await browser.waitFor(`Boolean(window.molisComposerProgram) && ${field}?.hasAttribute("data-draft-kept") && ${field}.value === ${JSON.stringify(text)}`);
     assert.equal(posts.length, 0);
   } finally { close(); await barrier.close(); }
 });
@@ -586,4 +586,20 @@ test("CUI-17: sending chat with a mixed questionnaire open preserves its fields,
     assert.equal(final.rounds.at(-1)?.activity.find(step => step.verb === "ask")?.answer, "45\n本次先讨论合同。");
     assert.equal(browser.model!.requests.length, 2);
   } finally { close(); await barrier.close(); }
+});
+
+test("CUI-18: carrying words to a space whose draft is unreadable restores the origin space without overwriting the target", { timeout: 90_000 }, async t => {
+  const browser = await sendBrowser(t, false, ["pages"], {}, chrome);
+  if (!browser) return;
+  const { click, evaluate, waitFor, projectId } = browser;
+  const words = "还没发出去的原空间草稿";
+  const unreadable = "{corrupted-target-draft";
+  await evaluate(`localStorage.setItem("molis.assistant.new-drafts", ${JSON.stringify(unreadable)})`);
+  await putInput(browser, words);
+  await waitFor(`Boolean(document.querySelector('[data-assistant-composer] [data-composer-receiver]'))`);
+  await click("[data-assistant-composer] [data-composer-receiver]");
+  await click('[data-assistant-send-to]:popover-open [data-space="personal"]');
+  await waitFor(`document.body.textContent.includes(t.text("workbench.assistant-send.draft-unread"))`);
+  await waitFor(`document.querySelector('.chooser')?.dataset.selected === ${JSON.stringify(projectId)} && ${field}?.value === ${JSON.stringify(words)}`);
+  assert.equal(await evaluate(`localStorage.getItem("molis.assistant.new-drafts")`), unreadable, "unreadable target draft is never overwritten");
 });

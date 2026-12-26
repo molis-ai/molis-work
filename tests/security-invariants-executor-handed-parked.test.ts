@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -75,11 +76,13 @@ test("S-executor-handed a round the person queued in that conversation is theirs
   // The person has their next round there wait for another conversation about the same file, as on Coding's page.
   const sessions = `/projects/${project.project_id}/api/plugins/${CODING}/sessions`, send = { intent: "execute", workspace_id, provider_id: "local-only", model_id: "fixture-model" }, { session: other } = await f.web.post<{ session: { session_id: string } }>(sessions, {});
   const { run: { ref } } = await f.web.post<{ run: { ref: AgentRunRef } }>(`${sessions}/${other.session_id}/runs`, { ...send, task: "BESIDE_IT change src/label.ts" });
-  await f.web.post(`${sessions}/${session_id}/runs`, { ...send, task: "QUEUED_BY_THEM change src/label.ts too", wait_for: ref.session_id });
+  await f.web.post(`${sessions}/${session_id}/runs`, { ...send, task: "QUEUED_BY_THEM change src/label.ts too", original_input: { input_id: randomUUID(), text: "QUEUED_BY_THEM change src/label.ts too" }, wait_for: ref.session_id });
   beside.resolve("Done.");
   await until("their round did not begin", () => asked);
   const { runs: [first] } = await f.web.get<{ runs: { ref: AgentRunRef }[] }>(`${sessions}/${session_id}`), at = { runtime_id: "prologue", session_id: first!.ref.session_id }, queued = (await f.adapter.readSession(at)).runs.at(-1)!;
   assert.deepEqual(await f.adapter.collaboration!.lastStarted(at.session_id), { started: queued.run_id, latest: queued.run_id });
+  // The platform starts it once its turn has come; the words are the person's all the same, as they typed them.
+  assert.deepEqual(f.adapter.collaboration!.boards!.handouts.session(at.session_id)!.rounds.at(-1)!.given, { text: "QUEUED_BY_THEM change src/label.ts too", person: true });
   // Looked at meanwhile, the work is over and held on to no more.
   await read(); await back();
   theirs.resolve("Done as you asked.");

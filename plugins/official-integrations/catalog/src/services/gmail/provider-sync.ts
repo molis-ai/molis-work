@@ -469,28 +469,38 @@ const partUrl = (messageId: string, attachmentId: string) => `${MESSAGES_PATH}/$
 export async function locateAttachment(ctx: Pick<GmailFetchContext, "fetchImpl" | "token">, input: { item_id: string; attachment_id: string }): Promise<SourceAttachmentLocation | null> {
   const id = input.item_id.startsWith(EXTERNAL_ID) ? input.item_id.slice(EXTERNAL_ID.length) : "";
   if (!/^[a-zA-Z0-9_-]{1,128}$/u.test(id)) return null;
-  let refused = false;
-  const read = async (outline: boolean): Promise<{ part: GmailPart | null } | null> => {
+  const read = async (outline: boolean): Promise<{ kind: "part"; part: GmailPart | null } | { kind: "missing" } | { kind: "refused" }> => {
     const response = await ctx.fetchImpl(`https://${GMAIL_HOST}${buildMessageDetailUrl(id, outline)}`, { headers: { Authorization: `Bearer ${ctx.token}` }, redirect: "error" });
-    if (response.status === 404 || response.status === 410) return null;
+    if (response.status === 404 || response.status === 410) return { kind: "missing" };
     if (!response.ok) {
-      refused = (await classifyGmailHttpBoundaryFailure(response, "detail"))?.failure === "needs_auth";
+      if ((await classifyGmailHttpBoundaryFailure(response, "detail"))?.failure === "needs_auth") return { kind: "refused" };
       throw new Error(`Gmail message HTTP ${response.status}`);
     }
     const json: unknown = await response.json();
-    return isRecord(json) && isRecord(json.payload) ? { part: partOf(json.payload as GmailPart, input.attachment_id) } : null;
+    return isRecord(json) && isRecord(json.payload) ? { kind: "part", part: partOf(json.payload as GmailPart, input.attachment_id) } : { kind: "missing" };
   };
-  let outline: Awaited<ReturnType<typeof read>>;
-  try { outline = await read(true); }
-  catch (error) { if (refused) return { refused: "needs_auth" }; throw error; }
-  if (!outline) return null;
+  const outline = await read(true);
+  if (outline.kind === "refused") return { refused: "needs_auth" };
+  if (outline.kind === "missing") return null;
+  let part = outline.part, full = false;
   // The outline goes a few levels down. A file deeper than that is looked for in the whole mail.
-  const part = outline.part ?? (await read(false))?.part;
+  if (!part) {
+    const whole = await read(false);
+    if (whole.kind === "refused") return { refused: "needs_auth" };
+    if (whole.kind === "missing") return null;
+    part = whole.part;
+    full = true;
+  }
   if (!part) return null;
   if (part.body?.attachmentId) {
     return { url: `https://${GMAIL_HOST}${partUrl(id, part.body.attachmentId)}`, json_field: { name: "data", encoding: "base64url" } };
   }
   // Google puts a very small file into the message itself.
-  const data = (await read(false))?.part?.body?.data;
+  let data = part.body?.data;
+  if (data === undefined && !full) {
+    const whole = await read(false);
+    if (whole.kind === "refused") return { refused: "needs_auth" };
+    data = whole.kind === "part" ? whole.part?.body?.data : undefined;
+  }
   return data === undefined ? null : { content_base64: Buffer.from(data, "base64url").toString("base64") };
 }

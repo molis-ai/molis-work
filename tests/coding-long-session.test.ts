@@ -1,3 +1,4 @@
+import { visibleRun } from "../plugins/native/coding/dist/rounds.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -31,6 +32,9 @@ test("决定 90：一轮的原话、原任务和续轮来自开轮时的记录�
   assert.equal(roundRequest(unrecorded), "", "a missing receipt cannot make a model transcript a personal request");
   const accepted = { ...unrecorded, original_input: { written_by: "person" as const, text: "再看看 @mine.ts" } };
   assert.equal(roundRequest(accepted), "再看看 @mine.ts");
+  const goesOn = { ...accepted, frozen: { ...accepted.frozen, continued_from: { session_id: "s", run_id: "earlier" } } };
+  const opens = (run: object) => visibleRun({ ...run as AgentRunView, turns: [{ turn_id: "t", kind: "user", text: "assembled", at: "", sequence: 0 }] }).turns[0]!.text;
+  assert.deepEqual([opens(accepted), opens(goesOn), roundTask(goesOn)], ["再看看 @mine.ts", "", "再看看 @mine.ts"], "one that goes on by itself repeats nobody's words, and still knows what it is for");
 });
 
 test("发给页面的轮次：工具输出只带时间线会显示的行，并记下省略的行数；指纹只随内容变", () => {

@@ -523,6 +523,17 @@ test("losing a chosen executor during drafting cannot redirect the next message 
   choices.disposeChoosers();
 });
 
+test("a plugin's role that asks for more tools than the Assistant has can still be chosen, and a person's own that does cannot", async () => {
+  const available = { available: true }, tools = ["read-file", "run-command"], plugin = { kind: "plugin", plugin_id: "studio", role_id: "builder" };
+  const catalog = { in_project: true, originals: [], plugin_roles: [{ ref: plugin, title: "Builder", plugin_title: "Studio", state: "active", availability: available, host_tools: tools }],
+    members: [["narrow", ["read-file"]], ["wide", tools]].map(([id, host_tools]) => ({ title: id, host_tools, availability: available, role: { layer: "project", state: "active", current: { kind: "project", member_id: id, original: { kind: "personal", character_id: id } } } })) };
+  const choices = assistantModule("choosers", { document: new EventTarget(), window: listener, AbortSignal, t, molisWorkRequest: async () => ({ catalog, role_tools: ["read-file", "write"] }) }).createChoosers({
+    session: { signal: new AbortController().signal, project: { id: "one" }, curId: null, works: [] }, targeting: { nextScope: "project", nextExec: "assistant", nextChar: { ref: plugin, title: "Builder", character_id: "builder" } }, getWork: () => null,
+    island: listener, api: async () => ({ executors: [] }), paintAim: noop, paintSum: noop, host: {}, readText: t.text });
+  assert.equal((await choices.characterChoices(new AbortController().signal)).map((one: { title: string }) => one.title).join(), "narrow,Builder");
+  choices.disposeChoosers();
+});
+
 test("CUI-19: the assistant page cursor keeps opened history alongside a refreshed executor window", () => {
   const { replaceWindow } = assistantModule("work-stream");
   const work = assistantWorkFixture;
@@ -804,7 +815,7 @@ test("91-3: render cleans up stale data-withdrawn cards when withdrawn_reviews c
     conversation: {
       releaseQuestions: noop, pageCard: () => false, placeCard: noop, renderRound: () => new MiniElement("section"),
       refreshSources: noop, forgetQuestions: noop, removeReview: (card: MiniElement) => card.remove(), renderReview: noop,
-      putReviews: noop, pending: { draw: noop }, nearBottom: () => false, scrollOwner: () => null,
+      putReviews: noop, putUnsettled: noop, pending: { draw: noop }, nearBottom: () => false, scrollOwner: () => null,
     },
     thread, session,
     heading: { paintEmpty: noop, eventSurface: noop, eventOf: () => null, placedRows: noop, waitingRows: noop, drawHead: noop, paintJump: noop },

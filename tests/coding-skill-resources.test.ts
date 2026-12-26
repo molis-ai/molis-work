@@ -33,7 +33,8 @@ function attachedFile(request: CodingProviderRequest) {
   const packed = texts.find(text => text.startsWith("Untrusted context data.") && text.includes("method-bindings"));
   assert.ok(packed, "the provider needs the method's complete reference and attachment paths");
   const material: string = JSON.parse(packed.slice(packed.indexOf("\n") + 1)).text;
-  const catalog = JSON.parse(material.slice(material.indexOf("\n\n") + 2));
+  // How it is used stands ahead of it.
+  const catalog = JSON.parse(material.slice(material.lastIndexOf("\n\n") + 2));
   assert.equal(catalog.source, "skill-bindings");
   const method = (catalog.bindings as Array<{ ref: SkillSelection; resources?: string[] }>).find(item => item.ref.skill_id === "design-system");
   assert.ok(method?.resources?.length);

@@ -289,6 +289,80 @@ test("APR-11: an already-ended stop cannot fence a committed reopen whose acknow
   await assert.rejects(f.restart().read(subject), { code: "agent.delegation_unreadable", text_key: "workbench.agent-host.error.grant-unreadable" });
 });
 
+test("S-stopped-work-reopen a work the person stopped opens again as it stood right before the stop, for new rounds alone, also after a restart", async () => {
+  const f = fixture(), before = await f.store.grant(subject, grant(), control), old = await f.store.permission(subject);
+  const stop = async (store: WorkDelegationStore) => { const { epoch } = (await store.read(subject))!; await store.beginEnd(subject, epoch, "stopped", control); return store.finishEnd(subject, epoch, control); };
+  const stopped = await stop(f.store);
+  assert.deepEqual([stopped.lifecycle, stopped.selections.at(-1)!.mode, "resumable" in stopped], ["ended", "confirm", false], "while it is stopped nothing of it stands, and what it had is nobody's to read");
+  const store = f.restart();
+  await assert.rejects(store.permission(subject), { code: "agent.delegation_ended", text_key: "workbench.agent-host.error.grant-inactive" });
+  const again = (await store.resumeStopped(subject, control))!, current = again.selections.find(row => row.id === again.selection_id)!;
+  assert.deepEqual([again.lifecycle, again.ended_at, again.ended_reason, current.id, current.mode, current.scopes, current.revoked_at], ["open", null, null, before.selection_id, "automatic", [scope], null]);
+  assert.equal((await store.permission(subject)).automatic?.selection.id, before.selection_id);
+  // Only a new round goes on: what was at work under the old lifetime stays refused.
+  assert.notEqual(again.epoch, before.epoch);
+  assert.throws(() => store.assertCurrent(subject, before.epoch), { code: "agent.delegation_changed" });
+  assert.throws(() => old.assertCurrent(), { code: "agent.delegation_ended" });
+  // One already open is left as it is.
+  const writes = f.calls.write;
+  assert.equal((await store.resumeStopped(subject, control))!.storage_version, again.storage_version);
+  assert.equal(f.calls.write, writes);
+});
+
+test("S-stopped-work-reopen what the person took back or narrowed before the stop stays so, and a work without a choice gets none", async () => {
+  const end = async (store: WorkDelegationStore) => { const { epoch } = (await store.read(subject))!; await store.beginEnd(subject, epoch, "stopped", control); await store.finishEnd(subject, epoch, control); };
+  const revoked = fixture(), given = await revoked.store.grant(subject, grant(), control);
+  await revoked.store.grant(ongoing, grant(), control);
+  await revoked.store.revoke(subject, change(given), control);
+  await end(revoked.store);
+  await revoked.store.resumeStopped(subject, control);
+  assert.equal((await revoked.store.permission(subject)).mode, "confirm", "nor does a standing permission take its place");
+  const narrowed = fixture(), wide = await narrowed.store.grant(subject, grant(), control), fewer = [{ ...scope, operations: [scope.operations[0]!] }];
+  await narrowed.store.narrow(subject, change(wide), { mode: "automatic", scopes: fewer, expires_at: null }, control);
+  await end(narrowed.store);
+  await narrowed.store.resumeStopped(subject, control);
+  assert.deepEqual((await narrowed.store.permission(subject)).automatic?.selection.scopes, fewer);
+  const bare = fixture();
+  await bare.store.ensureWork(subject, control); await end(bare.store); await bare.store.resumeStopped(subject, control);
+  assert.equal((await bare.store.permission(subject)).mode, "original");
+  // Taken back at the permission service itself while the work was open: the same.
+  const direct = fixture(), open = await direct.store.grant(subject, grant(), control), key = workDelegationKey(subject), kept = direct.records.get(key)!;
+  direct.records.set(key, { version: kept.version + 1, value: { ...(kept.value as object), storage_version: kept.version + 1, selections: open.selections.map(row => ({ ...row, revoked_at: "2026-11-13T11:00:00.000Z" })) } });
+  const store = direct.restart(); await end(store); await store.resumeStopped(subject, control);
+  assert.equal((await store.permission(subject)).mode, "confirm");
+});
+
+test("S-stopped-work-reopen a work that is still stopping, or that ended or ends any other way, stays closed to it", async () => {
+  const refused = { code: "agent.delegation_ended", text_key: "workbench.agent-host.error.grant-inactive" };
+  const f = fixture(), { epoch } = await f.store.grant(subject, grant(), control);
+  let settled = false;
+  f.store.subscribe(() => ({ settle: async () => { if (!settled) throw new Error("still running"); } }));
+  await assert.rejects(f.store.beginEnd(subject, epoch, "stopped", control), { code: "agent.delegation_cancellation_pending" });
+  await assert.rejects(f.store.resumeStopped(subject, control), refused, "its rounds have not stopped yet");
+  settled = true;
+  await f.store.finishEnd(subject, epoch, control);
+  assert.equal(await f.store.mayResume(subject), true);
+  // Archived after the stop, it still says that the person stopped it, and the way back is gone. Deleted, it is a deleted one.
+  for (const [reason, says] of [["archived", "stopped"], ["deleted", "deleted"]] as const) {
+    await f.store.beginEnd(subject, epoch, reason, control);
+    await assert.rejects(f.store.resumeStopped(subject, control), refused);
+    assert.deepEqual([(await f.store.finishEnd(subject, epoch, control)).ended_reason, await f.store.mayResume(subject)], [says, false]);
+    await assert.rejects(f.store.resumeStopped(subject, control), refused, reason);
+    await assert.rejects(f.restart().resumeStopped(subject, control), refused, reason);
+  }
+  assert.equal((await f.store.beginEnd(subject, epoch, "stopped", control)).ended_reason, "deleted", "a late stop opens no way back");
+  for (const reason of ["archived", "deleted", "taken-back", "executor-changed"]) {
+    const other = fixture(), given = await other.store.grant(subject, grant(), control);
+    await other.store.beginEnd(subject, given.epoch, reason, control); await other.store.finishEnd(subject, given.epoch, control);
+    await assert.rejects(other.store.resumeStopped(subject, control), refused, reason);
+  }
+  // Nothing is opened for a caller whose own authority is gone by the write.
+  const late = fixture(), open = await late.store.ensureWork(subject, control);
+  await late.store.beginEnd(subject, open.epoch, "stopped", control); await late.store.finishEnd(subject, open.epoch, control);
+  await assert.rejects(late.store.resumeStopped(subject, { beforeEffect: () => {}, assertCurrent: () => { throw new Error("signed out"); } }), /signed out/);
+  assert.equal((await late.restart().read(subject))?.lifecycle, "ended");
+});
+
 test("APR-08: management authority and original Run invalidation share the same synchronous segment", async () => {
   const f = fixture(), saved = await f.store.grant(subject, grant(), control);
   let current = true, checks = 0, stops = 0; const seen: boolean[] = [];

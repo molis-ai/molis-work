@@ -90,6 +90,8 @@ export function readingCaller({ caller, target, permissions, reads }: Reading, b
   const isRead = (reference: ActionReference | undefined): boolean => !!reference && readKey(reference) !== readKey(target) && readable.has(readKey(reference));
   const own = (required: readonly string[] | undefined) => required?.filter(permission => !added.has(permission));
   return { ...caller, kept_to_grant: caller.kept_to_grant && { ...caller.kept_to_grant, own: undefined }, reads_through: undefined,
+    // S-43: reading the project's content uses no account and no role.
+    account_visible: () => false, role_visible: () => false,
     allowed_actions: Object.freeze([target, ...reads.map(read => read.action)]), permissions: Object.freeze([...permissions, ...added]),
     validate_authority: async reference => { await caller.validate_authority?.(isRead(reference) ? target : reference); },
     validate_permissions: async required => { await caller.validate_permissions?.(own(required)!); },

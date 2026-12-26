@@ -12,7 +12,7 @@ import { installHostUiText, LocalProjectDatabase, MolisWorkLocalHost, composeAge
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
-import { agentHostCapabilities as agent, type AgentBackgroundTask, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities as agent, type AgentBackgroundTask, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionMessage, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentCollaborationActions as collaboration } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
@@ -273,7 +273,7 @@ test("RAC-197 113 P 0b PW-6 the project's work and the sessions' standing are pl
   assert.deepEqual(await actions.invoke(agent.readSessionStatuses, [RUNTIME, ["s1"]]), [{ session_id: "s1", latest_phase: "completed", recovery: false, checkpoint_busy: false }]);
   const queued = await actions.invoke(agent.queueProjectRound, [RUNTIME, round]);
   assert.deepEqual([queued.session_id, queued.waits_for, queued.wait_id], ["s1", ["s2"], "wait-1"]);
-  assert.deepEqual(last("queue"), [PROJECT, round, "web-user"], "queued for the plugin's own actor, as the person asked");
+  assert.deepEqual(last("queue"), [PROJECT, round, "web-user", undefined], "queued for the plugin's own actor, as the person asked, in nobody's words where the call brought none");
 
   // Nothing but a consuming plugin calls them, and the schemas refuse what the handlers never see.
   const before = seen.length;
@@ -501,7 +501,7 @@ async function roundsSetup(t: TestContext, home = false, optionalPermissions: re
   // A Host with a Home owns its Agent service; the fixture's Runtime is registered on it either way.
   const composition = home ? localHost.ensureAgentService(directory, () => composeAgentHost({ prompts: declaredPrompts, localHost, homeDirectory: directory, workspaceFor: () => null }))
     : composeAgentHost({ prompts: declaredPrompts, localHost, workspaceFor: () => null });
-  const seen: Array<[string, unknown[]]> = [], owner: { current?: Record<string, string> } = {}, observers = new Set<(view: never) => void>();
+  const seen: Array<[string, unknown[]]> = [], owner: { current?: Record<string, string> } = {}, stands: { current?: Partial<AgentSessionView> } = {}, observers = new Set<(view: never) => void>();
   const unused = async (): Promise<never> => { throw new Error("Not used by this fixture"); };
   const answer = <T>(name: string, value: (args: unknown[]) => T) => async (...args: unknown[]) => { seen.push([name, args]); return value(args); };
   composition.agentHost.register({
@@ -511,7 +511,7 @@ async function roundsSetup(t: TestContext, home = false, optionalPermissions: re
     read: answer("read", args => ({ ...ROUND_VIEW, ref: args[0] })),
     // A round that keeps running: the view is published once, as the Runtime does to a new observer, and never changes.
     observe(run: unknown, listener: (view: never) => void) { seen.push(["observe", [run]]); observers.add(listener); listener({ ...ROUND_VIEW, ref: run } as never); return () => { observers.delete(listener); }; },
-    readSession: async (session: { runtime_id: string; session_id: string }) => ({ session, owner: owner.current, title: "Rounds", runs: [{ session_id: "s1", run_id: "r1" }], latest_run: { ...ROUND_VIEW } }) as never,
+    readSession: async (session: { runtime_id: string; session_id: string }) => ({ session, owner: owner.current, title: "Rounds", runs: [{ session_id: "s1", run_id: "r1" }], latest_run: { ...ROUND_VIEW }, ...stands.current }) as never,
     control: answer("control", () => undefined),
     readWriteChecks: answer("checks", () => []),
     readCommandOutput: answer("command", args => ({ ref: args[1], command: "node --test", exit_code: 0, stdout: "ok", stderr: "", truncated: false })),
@@ -525,7 +525,7 @@ async function roundsSetup(t: TestContext, home = false, optionalPermissions: re
   const consumerRuntime = await startPlugin(localHost, reference, store, consumer, { actorId: "web-user", grants: optionalPermissions, ...(home ? { permissionService: true as const } : {}) });
   await startPlugin(localHost, reference, store, bystander, { actorId: "web-user" });
   t.after(async () => { if (!home) composition.dispose(); store.close(); await localHost.closeProject(reference); await localHost.close(); await rm(directory, { recursive: true, force: true }); });
-  return { localHost, reference, seen, owner, consumer, bystander, observers, consumerRuntime };
+  return { localHost, reference, seen, owner, stands, consumer, bystander, observers, consumerRuntime };
 }
 const ROUND_VIEW = { ref: { session_id: "s1", run_id: "r1" }, phase: "running", turns: [],
   frozen: { role_id: "reader", execution: "read-only", model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null }, activity: [], usage: { tokens: { input: 0, output: 0 } }, awaiting_input: [],
@@ -689,6 +689,17 @@ test("RAC-180 113 P 0b PW-6 reading a session, its rounds, reviews and subtasks,
  * that reaches its time answers the round as it is, a success that leaves no row in the call log; only a caller that cancels its own
  * wait leaves the code-only row every cancelled call leaves. No count is set on one installation's waits at once.
  */
+test("a session's own permissions are not ended while a round runs, or while nobody knows whether a write of its happened, a later round over included", async t => {
+  const { owner, stands, consumer } = await roundsSetup(t), actions = consumer.actions(PROJECT), session = { runtime_id: RUNTIME, session_id: "s1" };
+  owner.current = { project_id: PROJECT, plugin_id: consumer.id, install_id: consumer.context(PROJECT).install_id, actor_id: "web-user" };
+  const held = { code: "agent.delegation_changed", text_key: "workbench.agent-host.error.archive-pending" }, over = { ...ROUND_VIEW, phase: "completed", ended_at: ROUND_VIEW.started_at } as unknown as AgentRunView;
+  await assert.rejects(actions.invoke(agent.endSessionWork, [session]), held);
+  stands.current = { latest_run: over, unsettled_write: true };
+  await assert.rejects(actions.invoke(agent.endSessionWork, [session]), held);
+  stands.current = { latest_run: over };
+  await actions.invoke(agent.endSessionWork, [session]);
+});
+
 test("RAC-181 113 P 0b PW-6 following a round is a concurrent plugin-only query on the caller's own session, with no count on waits per installation", async t => {
   const definition = agent.waitRun as ActionDefinition;
   assert.deepEqual([definition.operation, definition.action.scope, definition.action.audiences, definition.action.permissions, definition.action.scheduling, definition.action.execution],
@@ -785,7 +796,7 @@ test("RAC-181 a wait under way when the person revokes a permission is refused o
 const DIRECTORY = [agent.listRuntimes, agent.availableRoles, agent.listActions];
 const MCP = [agent.listMcp, agent.saveMcp, agent.controlMcp];
 const LIBRARY = "fixture-library";
-const READER = { roles: [{ role_id: "reader", name: "Reader", execution: "read-only" as const, prompts: ["reader"], host_tools: [] }], mcp: true };
+const READER = { roles: [{ role_id: "reader", name: "Reader", execution: "read-only" as const, prompts: ["reader"], host_tools: [] }], mcp: true as const };
 const server = (id: string) => ({ id, connection_identity: id, version: 1, label: id, enabled: true, transport: "http" as const, connect_timeout_ms: 1000, idle_timeout_ms: 1000, credential: "none" as const, health: "connected" as const, tools: [], resources: [] });
 
 async function librarySetup(t: TestContext, home = false) {

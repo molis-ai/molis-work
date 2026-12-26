@@ -2,11 +2,11 @@ import { subtaskOver } from "./prologue-round-over.js";
 import { pushUniqueReceipt, stopSdkRun } from "./prologue-common.js";
 import { appliedSupplements, steerNotice, childGrant, verifySubagentStart, type PrologueSubagentRoot } from "./prologue-subagents.js";
 import { canonicalCallerOpening, SESSION_INDEX_SCHEMA, type SessionIndex } from "./prologue-session-index.js";
-import { isTerminalEventType, type ExactRef, type Runtime, type DynamicTool, type SubagentHandle, prepareSkillIntent, type Skill } from "@prologue/sdk";
+import { isTerminalEventType, type ExactRef, type Runtime, type DynamicTool, type SubagentHandle } from "@prologue/sdk";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentErrors } from "../errors.js";
 import type { PrologueStartInput } from "./prologue.js";
-import { sameRef, prologueToolName, stageInstructions } from "./prologue-node-kit.js";
+import { sameRef, prologueToolName, stageInstructions, type RoundState } from "./prologue-node-kit.js";
 import { watchReplyIds } from "./prologue-reply-ids.js";
 import type { PrologueWorkDelegation } from "./prologue-delegations.js";
 import type { RunDeps, ChildMaterials, ChildDispatches } from "./prologue-node-port.js";
@@ -14,7 +14,6 @@ import type { SelectPrompt } from "../model-dispatch.js";
 import { GATEWAY_TOOLS, TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { READ_ROLE_PROMPT, promptInstruction, rolePromptDelivery } from "./prologue-model-switch.js";
-import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { HELPER_ROLE_ID } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { createHash } from "node:crypto";
 import path from "node:path";
@@ -25,9 +24,8 @@ import { roundTextReader } from "./prologue-common.js";
 import { skillAutoChars } from "@molis-ai/molis-work-contracts/services/skills";
 import { roundGateway } from "./prologue-round-gateway.js";
 import { bindRoundTools } from "./prologue-action-tools.js";
-import { TASKBOARD_PROMPT, CHILD_LEAD, CHILD_NO_FOLDER, CHILD_SHARED, CHILD_ISOLATED, CHILD_ROLES, DUTIES, modelPersona } from "../run-prompts.js";
-import { composePrompt, fillPrompt, instructionBudgetText, type InstructionPart } from "@molis-ai/molis-work-service-prompts";
-import type { AgentRoundSkill, AgentFrozenSkill } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { TASKBOARD_PROMPT, CHILD_LEAD, CHILD_NO_FOLDER, CHILD_SHARED, CHILD_ISOLATED, CHILD_ROLES, DUTIES, hostNote, modelPersona } from "../run-prompts.js";
+import { composePrompt, fillPrompt, instructionBudgetText } from "@molis-ai/molis-work-service-prompts";
 
 /** Bind the real SDK run to the Home slot. A late event of the previous attempt cannot release its successor. */
 export function observeChildSlot(state: RunDeps["state"], session: string, child: Pick<Awaited<ReturnType<Runtime["startAgentRun"]>>, "run" | "control">,
@@ -66,6 +64,8 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
   readonly roots: PrologueSubagentRoot[];
   readonly root: { ref: ExactRef<"authorized-root"> } | undefined;
   readonly isRevoked: () => boolean;
+  /** What the round's sends are checked by stays for as long as this run does. */
+  readonly holds: (run: Awaited<ReturnType<Runtime["startAgentRun"]>>["run"]) => void;
   /** Holds a rule the child used on the round itself: every later dispatch of either checks it. */
   readonly usePolicy: (id: string, assertCurrent: () => void) => void;
 }) {
@@ -77,6 +77,7 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
     const dispatch = children.dispatches.prepared.get(observed.childSession.ref.id);
     children.dispatches.prepared.delete(observed.childSession.ref.id);
     if (dispatch) children.dispatches.runs.set(observed.run.ref.id, dispatch.sent);
+    children.holds(observed.run);
     let subagentDone = false;
     let unsubSubagent: (() => void) | undefined;
     const outputs: ExactRef<"resource">[] = [];
@@ -353,6 +354,7 @@ export async function childSetup(deps: RunDeps, input: PrologueStartInput, actio
     if (role.role_id === HELPER_ROLE_ID) helper = { tools: registered.input.tools!, instructions: delivery.instructions };
     childRoles.set(registered.ref.id, role);
   }
+  deps.state.childRoles.set(input.session_id, { characters: [...childRoles].flatMap(([character, role]) => role.role_id === HELPER_ROLE_ID ? [] : [character]), ...(helper ? { helper: helper.tools } : {}) });
   let childInstructions = "";
   if (childRoles.size) {
     const scope = childRoots.length ? CHILD_ISOLATED : input.root_path !== undefined && [...childRoles.values()].some(role => role.host_tools.some(worksInFolder)) ? CHILD_SHARED : CHILD_NO_FOLDER;
@@ -384,6 +386,30 @@ export function limitHelperTools(runtime: Runtime, session: string, tools: reado
   done.addEventListener("abort", () => runtime.hooks.unregister(id), { once: true });
 }
 
+/** What the runtime gives every sub-task for its step, whether it was asked for or not. */
+const STEP_TOOLS: readonly unknown[] = ["board-read", "board-report"];
+
+/**
+ * What a round is told of a sub-task it sends off otherwise than its sub-tasks go. A Character that is none of them is refused with the way
+ * that works: the runtime would name every Character it has registered, the round's own among them. A helper asked for with tools it does
+ * not get starts (`limitHelperTools`), and the round hears which it goes without.
+ */
+export function registerChildDispatch({ runtime, state }: Pick<RunDeps, "runtime"> & { readonly state: Pick<RoundState, "childRoles" | "activeRuns"> }): void {
+  runtime.hooks.register({ id: "molis-child-dispatch", event: "tool-before", blocking: true, toolFilter: ["dispatch-subagent"], handler: async ({ input, origin }) => {
+    const round = origin?.session === undefined ? undefined : state.childRoles.get(origin.session), run = origin?.run === undefined ? undefined : state.activeRuns.get(origin.run);
+    if (!round) return { kind: "allow" };
+    const { character, tools } = input as { character?: unknown; tools?: unknown };
+    if (character !== undefined) {
+      if (typeof character !== "string" || round.characters.includes(character)) return { kind: "allow" };
+      const listed = [round.characters.map(name => `"${name}"`).join(", ") || "there are none", ...(round.helper ? ["leave character out for a helper"] : [])].join("; ");
+      return { kind: "deny", why: fillPrompt(toolReply(TOOL_PROMPTS.childCharacter, run?.selectPrompt), { listed }) };
+    }
+    const without = round.helper && Array.isArray(tools) ? tools.filter(name => !round.helper!.includes(name) && !STEP_TOOLS.includes(name)) : [];
+    if (without.length) await run?.steer(hostNote(TOOL_PROMPTS.helperTools, { source: "helper-tools", without }), TOOL_PROMPTS.helperTools, { note: { notice: "host-note" } }).catch(() => undefined);
+    return { kind: "allow" };
+  } });
+}
+
 /** A round of one call ends with it (`frozen.one_call`): it may wait for its commands while it runs, never leave its step waiting for them (S-15). */
 export function keepWithinCall(runtime: Runtime, session: string, why: string, done: AbortSignal) {
   const id = `molis-one-call-${session}`;
@@ -392,8 +418,24 @@ export function keepWithinCall(runtime: Runtime, session: string, why: string, d
   done.addEventListener("abort", () => runtime.hooks.unregister(id), { once: true });
 }
 
+/**
+ * A helper sent off in the background is waited for by the step its round holds, which goes on with what it brings though the round is over; so a round that
+ * holds none takes one up first, as it does to hand a part to a role. One sent on a step the board has already (`node`) stands on that one.
+ */
+export function keepHelpersOnStep(runtime: Runtime, session: string, why: () => string, done: AbortSignal) {
+  const id = `molis-helper-step-${session}`;
+  runtime.hooks.register({ id, event: "tool-before", blocking: true, forSession: session, toolFilter: ["dispatch-subagent"], handler: ({ origin, input }) => {
+    const { background, node } = input as { background?: unknown; node?: unknown };
+    if (background !== true || node !== undefined || !origin?.run) return { kind: "allow" };
+    const at = runtime.boards.attemptOf({ kind: "run", id: origin.run, revision: 1 });
+    const held = at && runtime.boards.get(at.board).nodes.find(one => one.id === at.node);
+    return held?.state === "running" && held.generation === at!.generation ? { kind: "allow" } : { kind: "deny", why: why() };
+  } });
+  done.addEventListener("abort", () => runtime.hooks.unregister(id), { once: true });
+}
+
 /** Bind a gateway round's child Session to a gateway of its own before its first model dispatch. */
-export async function bindChildGateway(deps: Pick<RunDeps, "runtime" | "state" | "options" | "index" | "network">, ref: ExactRef<"session">,
+export async function bindChildGateway(deps: Pick<RunDeps, "runtime" | "state" | "options" | "index" | "network" | "heldByGroup">, ref: ExactRef<"session">,
   role: NonNullable<PrologueStartInput["subagents"]>[number], gateway: NonNullable<PrologueStartInput["action_gateway"]>, requested: readonly string[], authority: { assertCurrent(): void; stopping(): boolean; parentRun: string; work?: PrologueWorkDelegation; windowTokens?: number; selectPrompt?: PrologueStartInput["selectPrompt"] }, promptReader?: DynamicTool) {
   // The child is a round of its own on the parent's model: it gets that window's text budget for the Skills it picks (D-15), counted
   // apart from the parent's. Without a known window there is no budget, and the child reads no Skill of its own choice.
@@ -421,32 +463,4 @@ export async function bindChildGateway(deps: Pick<RunDeps, "runtime" | "state" |
   deps.state.childActionControllers.set(ref.id, parts.actionController);
   deps.state.replyScopes.set(ref.id, { actions: true, reader: "work", task: "" });
   return tools.effects;
-}
-
-/**
- * The Skills frozen for this round, registered with Prologue and filled in as instructions (specs/capability-pack/contract-design.md
- * §3.2, §3.3). What is registered is keyed by its own content, so two installations' Skills with one `skill_id`, or a Skill whose body
- * changed in an upgrade, are never one registration. A Skill's `tools` only describe it: the registration names those of them the role
- * has (`roleTools`, in the Host's words), so a Skill never asks Prologue for a tool the role does not grant, nor for one Prologue lacks.
- */
-export function inlineMethods(runtime: Runtime, registered: Map<string, Skill>, skills: readonly AgentRoundSkill[],
-  roleTools: readonly string[], toolName: (name: string) => string, frozen: AgentFrozenSkill[]): InstructionPart[] {
-  const characterTools = roleTools.map(toolName);
-  return skills.map((definition, index) => {
-    const tools = definition.tools.filter(tool => roleTools.includes(tool)).map(toolName);
-    const digest = sha256Json([definition.ref, definition.body, definition.name, tools]);
-    let skill = registered.get(digest);
-    if (!skill) {
-      skill = runtime.skills.register({ id: `molis-skill-${digest.slice(0, 48)}`, label: definition.name,
-        tools, body: definition.body, humanInvocable: true });
-      registered.set(digest, skill);
-    }
-    // prologue-frozen created these copies in precisely this order. Pin the
-    // runtime identity before start, so recovery needs no live registry lookup.
-    frozen[index]!.runtime_ref = { id: skill.ref.id, revision: skill.ref.revision };
-    prepareSkillIntent({ registry: runtime.skills, skillRef: skill.ref, parameters: {}, mode: "inline", parentTools: [...characterTools], hostTools: [...characterTools] });
-    // The body is an author's document. Only an explicit invocation with arguments would interpolate it.
-    return { body: `${JSON.stringify({ method: definition.ref, name: definition.name })}\n${skill.manifest.body!}`,
-      on_demand_id: `method:${index + 1}` };
-  });
 }

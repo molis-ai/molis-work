@@ -39,7 +39,8 @@ test("VUX-05: the tooltip shows a cut name, a clamped summary and the cut text u
     box.innerHTML = '<ul style="list-style:none;padding:0">'
       + '<li id="row" tabindex="0"><span id="name" title="旧提示" style="' + cut + '">${long}</span><span id="path" style="' + cut + '">/某个/很深的/目录/里面/的/文件.md</span><button id="act">打开</button></li>'
       + '<li><a id="card" href="#card"><span style="display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;width:200px">${summary}</span></a></li>'
-      + '<li><button id="whole">完整的名字</button></li></ul><button id="far" style="margin-top:200px">别处</button>'
+      + '<li><button id="whole">完整的名字</button></li>'
+      + '<li><button id="changed" style="' + cut + '">${long}</button><p id="told" role="status">改好了</p></li></ul><button id="far" style="margin-top:200px">别处</button>'
       + '<div id="following" style="height:60px;overflow:auto"><div style="height:400px">别处跟着新输出滚动</div></div><div style="height:2000px"></div>';
     document.body.append(box); })()`);
 
@@ -71,6 +72,10 @@ test("VUX-05: the tooltip shows a cut name, a clamped summary and the cut text u
   await pause(700);
   assert.equal(await evaluate<string | null>(TIP), null, "a text that fits gets no tooltip");
   assert.equal(await evaluate("document.querySelector('#name').getAttribute('title')"), "旧提示", "the title comes back when the tooltip goes");
+
+  await hover("#changed");
+  assert.equal(await tipBecomes(long), long);
+  assert.equal(await evaluate("document.querySelector('.craft-tip').getBoundingClientRect().bottom <= document.querySelector('#changed').getBoundingClientRect().top"), true, "what was just said under it is not covered");
 
   await command("Input.dispatchMouseEvent", { type: "mouseMoved", x: 600, y: 700 }, sessionId);
   await evaluate("document.querySelector('#act').focus()");

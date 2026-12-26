@@ -1,6 +1,6 @@
 import { ActionError, defineItemBelongingAction, defineSubjectContextAction, subjectContext, type ActionDefinition, type ActionSchema, type ActionExecutionContext, type ActionHandlerBinding, type ActionSubject, bindActionHandler, type InferActionInput, requireSynchronous, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type AgentPendingQuestion, type AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineItemActions, WORK_ITEM_KIND, type MainlineReadResult, type WorkItem, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
+import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineItemActions, WORK_ITEM_KIND, type MainlineContentsResult, type MainlineReadResult, type WorkItem, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { eventSaid, toldOnce, waitingMark, workLineWindow, workPathOf, type WorkPath, type WorkPathInput } from "@molis-ai/molis-work-contracts/services/work-line";
 import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createActionDefinition, localDate } from "@molis-ai/molis-work-plugin-sdk";
@@ -139,7 +139,7 @@ export const ASSISTANT_WORK_LINE_ACTIONS = {
 
 /** What these need of the Assistant service: its conversations, the person's own actions there, and what is put off. */
 export interface AssistantWorkLineSource {
-  store: Pick<AssistantStore, "get" | "list" | "notePath" | "dropPathNote">;
+  store: Pick<AssistantStore, "get" | "list" | "notePath" | "dropPathNote" | "recordCreatedWorkItem" | "clearCreatedWorkItem">;
   actorId: string;
   now(): Date;
   person(work: StoredWork, signal?: AbortSignal): Promise<Client>;
@@ -191,13 +191,31 @@ export function assistantWorkLineRegistration(source: () => AssistantWorkLineSou
         return { work_id: work.work_id, item_id, name: named(item_id), created: false };
       }
       const made = await client.invoke(mainline(mainlineItemActions.holdsCreate.capability_id), { subject, name: name!.trim() }) as { targets: ActionSubject[] };
-      return { work_id: work.work_id, item_id: made.targets.find(target => !held.includes(target.id))!.id, name: name!.trim(), created: true };
+      const createdId = made.targets.find(target => !held.includes(target.id))!.id;
+      source().store.recordCreatedWorkItem(source().actorId, work.work_id, createdId);
+      return { work_id: work.work_id, item_id: createdId, name: name!.trim(), created: true };
     }),
     bindActionHandler(A.leave, async ({ work_id, item_id, created }, caller) => {
-      const work = mine(caller, work_id), client = await source().person(work, caller.signal);
+      const work = mine(caller, work_id), { store, actorId } = source(), recorded = work.created_work_items?.includes(item_id) === true;
+      if (created && !recorded) throw assistantErrors.scope("Only a work item created by this conversation can be removed", { key: "common.error.forbidden" });
+      const client = await source().person(work, caller.signal), self = conversation(work);
+      let remove = false;
+      if (created) {
+        const [{ mainline: { items, completed } }, contents] = await Promise.all([
+          client.invoke(mainline(mainlineItemActions.read.capability_id), {}) as Promise<MainlineReadResult>,
+          client.invoke(mainline(mainlineItemActions.contents.capability_id), { item_id }) as Promise<MainlineContentsResult>,
+        ]);
+        const item = items.find(one => one.item_id === item_id);
+        const isSelf = (subject: ActionSubject) => subject.kind === self.kind && subject.id === self.id;
+        remove = Boolean(item && !item.source && !completed.includes(item_id))
+          && contents.next_cursor === null && contents.issues.length === 0
+          && contents.held.length === 1 && isSelf(contents.held[0]!)
+          && contents.related.every(group => group.subjects.every(isSelf));
+      }
       await beforeWrite(caller);
-      if (created) await client.invoke(mainline(mainlineItemActions.remove.capability_id), { item_id });
-      else await client.invoke(mainline(mainlineItemActions.holdsRelease.capability_id), { subject: conversation(work), target: { kind: WORK_ITEM_KIND, id: item_id } });
+      if (remove) await client.invoke(mainline(mainlineItemActions.remove.capability_id), { item_id });
+      else await client.invoke(mainline(mainlineItemActions.holdsRelease.capability_id), { subject: self, target: { kind: WORK_ITEM_KIND, id: item_id } });
+      if (recorded) store.clearCreatedWorkItem(actorId, work.work_id, item_id);
       return { left: true };
     }),
     bindActionHandler(A.note, async ({ text }, caller) => {

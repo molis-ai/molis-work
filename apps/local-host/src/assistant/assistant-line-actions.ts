@@ -1,6 +1,6 @@
 import { workLineWindow } from "@molis-ai/molis-work-contracts/services/work-line";
 import { workPartition, decideInput, type ReviewDecision, addFollowUpInput, roleInput, relatedInput, type RelatedInput, startThreadInput, threadId as id, threadTarget as target } from "./assistant-service-shared.js";
-import { withinWorkEventWindow, type WorkEventWindow, bindActionHandler, defineBackgroundTasksAction, type InferActionInput, defineTaskServesAction, defineWorkEventsAction, assertWorkEventWindow, requireSynchronous, type ActionDefinition, type ActionHandlerBinding, type ActionSubject, type BackgroundTask, type BackgroundTaskCollection, type BackgroundTaskDecision, type OpenTarget, type TaskServesResult, type WorkEvent, type WorkEventCollection, defineRunDecisionAction, defineRunsOverviewAction, type ActionRegistryPort, type ActionSchema, ActionError, isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
+import { RUN_MISSED_GRACE_MS, withinWorkEventWindow, type WorkEventWindow, bindActionHandler, defineBackgroundTasksAction, type InferActionInput, defineTaskServesAction, defineWorkEventsAction, assertWorkEventWindow, requireSynchronous, type ActionDefinition, type ActionHandlerBinding, type ActionSubject, type BackgroundTask, type BackgroundTaskCollection, type BackgroundTaskDecision, type OpenTarget, type TaskServesResult, type WorkEvent, type WorkEventCollection, defineRunDecisionAction, defineRunsOverviewAction, type ActionRegistryPort, type ActionSchema, ActionError, isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
 import { dateArg, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ReviewRequest, StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
 import { type AssistantPendingReview, type AssistantSendInput, type AssistantWorkState, assistantUnderWay, assistantWaitsOnPerson, type AssistantRelatedWork, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -188,7 +188,9 @@ export function assistantWorkEvents(works: ReadonlyArray<{ work: StoredWork; sta
 /** The held effects of a work as what its row asks (WLN-10): one decision an effect, by the review's own id, so an answer reaches that effect only. */
 function decisionsOf(work: StoredWork, reviews: readonly AssistantPendingReview[], acceptance?: ReviewRequest): BackgroundTaskDecision[] {
   const action = { capability_id: ASSISTANT_LINE_ACTIONS.decide.capability_id }, name = nameOf(work);
-  const held = reviews.flatMap(review => {
+  const held = reviews.flatMap((review): BackgroundTaskDecision[] => {
+    // Its own card asks into which folder and for how long the yes holds: here there is only the way to that card.
+    if (review.hand_over) return [{ id: review.review_id, ask: review.summary, changes: [], answers: [] }];
     const input = (decision: "approve" | "reject") => ({ work_id: work.work_id, review_id: review.review_id, version: review.version, decision });
     const said = { name, what: review.summary || uiText.text("workbench.assistant-line.this-step") };
     const approve = review.decisions.approve.available, reject = review.decisions.reject.available;
@@ -233,7 +235,8 @@ export function assistantBackgroundTasks(works: ReadonlyArray<{ work: StoredWork
       started_at: work.created_at, updated_at: work.updated_at,
       executor: work.executor.kind === "plugin" ? { kind: "plugin", label: work.executor.title } : work.character ? { kind: "character", label: work.character.title } : { kind: "assistant", label: uiText.text("workbench.assistant-line.assistant") },
       serves: [...servesOf(work), ...(work.work_item_id ? [{ kind: "work_item", id: work.work_item_id }] : [])], scope: "project",
-      commands: state === "paused" || !assistantUnderWay(state) ? [] : [{ role: "stop", action: { capability_id: ASSISTANT_LINE_ACTIONS.stop.capability_id }, input: { work_id: work.work_id }, summary: uiText.text("workbench.assistant-line.stop-work", { title: nameOf(work) }) }],
+      // A plugin's round that ended on a write nobody knows the outcome of is over there: what is left is the person's to say, and nothing to stop.
+      commands: state === "paused" || !assistantUnderWay(state) || state === "needs-check" && work.executor.kind === "plugin" ? [] : [{ role: "stop", action: { capability_id: ASSISTANT_LINE_ACTIONS.stop.capability_id }, input: { work_id: work.work_id }, summary: uiText.text("workbench.assistant-line.stop-work", { title: nameOf(work) }) }],
       decisions: decisionsOf(work, reviews ?? [], acceptance), open: openOf(work), ...(carried_in ? { carried_in } : {}),
     };
   });
@@ -438,8 +441,8 @@ const defineFollowUp = <const S extends ActionSchema>(capability: string, operat
 /** Timed rounds of a work: “每天六点汇总今天的工作”. They run only while Molis Work runs here; missed times are not replayed. */
 export const ASSISTANT_FOLLOW_UP_ACTIONS = {
   list: defineFollowUp("assistant.followups.list", "query", "List scheduled turns", "workbench.capability-library.system-assistant-rules--assistant-followups-list.title", "List scheduled turns for this work, their instructions, next run and previous outcome (started, missed, skipped or failed).", { type: "object", properties: {} }),
-  add: defineFollowUp("assistant.followups.add", "local_write", "Add scheduled turn", "workbench.capability-library.system-assistant-rules--assistant-followups-add.title",
-    "Come back to this same conversation at a time, at the person’s request: text is sent here then as its next turn, at the exact time at, with an explicit time zone offset. This is the way when they want to be told here later. A scheduled task opens a conversation of its own instead. Set repeat for a turn by day, week, month, quarter or year, always at the same local time. Molis Work must be running here then. Missed runs are reported and never replayed automatically. Use the person’s wording for label.",
+  add: defineFollowUp("assistant.followups.add", "local_write", "Schedule a follow-up in this conversation", "workbench.capability-library.system-assistant-rules--assistant-followups-add.title",
+    `Remind the person or resume work in this conversation. At the person's request, send text as the next turn here. A to-do reminder sends a notification and a scheduled task opens a separate conversation. For a delay, use after_seconds from when the reminder is saved. For a clock time, use at with its time zone offset and optionally repeat by day, week, month, quarter or year at that local time. Molis Work must be running here for an on-time turn. It can start up to ${RUN_MISSED_GRACE_MS / 60_000} minutes late. Beyond that the turn is reported as missed and never replayed automatically. Use the person’s wording for label.`,
     addFollowUpInput),
   remove: defineFollowUp("assistant.followups.remove", "local_write", "Cancel scheduled turn", "workbench.capability-library.system-assistant-rules--assistant-followups-remove.title", "Cancel a scheduled turn for this work. Use a followup_id returned by assistant.followups.list.",
     { type: "object", required: ["followup_id"], properties: { followup_id: { type: "string", title: "Follow-up ID" } } }),
@@ -476,7 +479,8 @@ export function registerAssistantRuleActions(registry: ActionRegistryPort, servi
     bindActionHandler(ASSISTANT_FOLLOW_UP_ACTIONS.add, async (value, context) => {
       const work = callingWork(context);
       if (!work) throw assistantErrors.invalid("Scheduled follow-up requires a work", { key: "workbench.assistant.error.schedule-work" });
-      await service().followUps.save({ work_id: work, text: value.text, at: value.at, label: value.label, ...(value.repeat ? { repeat: value.repeat } : {}) }, assistantPermissionCaller(context));
+      const { text, label, at, after_seconds, repeat } = value;
+      await service().followUps.save({ work_id: work, text, label, at, after_seconds, repeat }, assistantPermissionCaller(context));
       return { followups: service().followUps.list(work) };
     }),
     bindActionHandler(ASSISTANT_METHOD_ACTIONS.read, async (input, context) => {

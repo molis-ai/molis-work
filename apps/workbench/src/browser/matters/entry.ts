@@ -41,8 +41,15 @@ export function createMatters(host: MattersHost) {
   const things = new Map<string, readonly MainlineContentEntryView[]>(), begun = new Set<string>();
   const settled: { key: string; title: string; undo?: () => void }[] = [];
   let face: "line" | "all" = "line", open = "", starting = "", askingDay: { id: string; kind: string } | undefined, earlierOpen = false;
-  let page: HTMLElement | null = null, just: Just | undefined, calm = 0, beat = 0, stood: WorkPathNow | undefined, answered = "", drawn = "";
+  let page: HTMLElement | null = null, just: Just | undefined, calm = 0, calmTimer = 0, beat = 0, stood: WorkPathNow | undefined, answered = "", drawn = "";
   let shown = false, beside = null as Beside | null, rail: HTMLElement | null = null, strip: HTMLElement | null = null;
+  const syncCalm = () => {
+    const left = calm - Date.now(), on = left > 0;
+    for (const part of [page, rail, strip]) part?.toggleAttribute("data-calm", on);
+    clearTimeout(calmTimer);
+    if (on) calmTimer = window.setTimeout(syncCalm, left);
+  };
+  const holdCalm = (ms: number) => { calm = Math.max(calm, Date.now() + ms); syncCalm(); };
 
   const view = () => host.view.read(), asksOf = (step: WorkPathNow) => JSON.stringify(step.asks.map(task => task.decisions.map(one => one.id)));
   /** The line as it is worked: what stands before the person stays there for as long as it waits, and whatever has come since is behind it. */
@@ -131,7 +138,10 @@ export function createMatters(host: MattersHost) {
     if (face === "line" && !first) { park(); fly(from, page, 380); }
     const wanted = focus ?? at; if (wanted) page.querySelector<HTMLElement>(wanted)?.focus({ preventScroll: true });
   };
-  const focusKey = (node: HTMLElement) => { const key = [...node.attributes].find(one => one.name.startsWith("data-mt-")); return key ? `[${key.name}="${CSS.escape(key.value)}"]` : ""; };
+  const focusKey = (node: HTMLElement) => {
+    const key = [...node.attributes].find(one => one.name.startsWith("data-mt-") && one.name !== "data-mt-text");
+    return key ? `[${key.name}="${CSS.escape(key.value)}"]` : "";
+  };
   const drawBeside = () => {
     const { list: column } = host.column, lent = () => column?.closest(".workbench-directory")?.toggleAttribute("data-lent-to-line", rail !== null);
     if (!beside) { rail?.remove(); strip?.remove(); rail = strip = null; lent(); return; }
@@ -139,15 +149,16 @@ export function createMatters(host: MattersHost) {
     if (wide) {
       strip?.remove(); strip = null;
       if (!rail) { rail = document.createElement("div"); rail.dataset.mattersRail = ""; rail.addEventListener("click", press); column!.before(rail); }
-      const from = marksOf(rail), html = renderPathRail(said, here, beside.side);
+      const from = marksOf(rail), html = renderPathRail(said, here, beside.side), at = document.activeElement instanceof HTMLElement && rail.contains(document.activeElement) ? focusKey(document.activeElement) : "";
       rail.dataset.side = beside.side;
-      if (rail.dataset.drawn !== html) { rail.innerHTML = html; rail.dataset.drawn = html; fly(from, rail, 380); }
+      if (rail.dataset.drawn !== html) { rail.innerHTML = html; rail.dataset.drawn = html; fly(from, rail, 380); if (at) rail.querySelector<HTMLElement>(at)?.focus({ preventScroll: true }); }
     } else {
       rail?.remove(); rail = null;
       if (!strip) { strip = document.createElement("div"); strip.dataset.mattersStrip = ""; strip.addEventListener("click", press); document.querySelector("[data-tab-panes]")?.before(strip); }
       const html = renderPathStrip(said.now, here), at = document.activeElement instanceof HTMLElement && strip.contains(document.activeElement) ? focusKey(document.activeElement) : "";
       if (strip.dataset.drawn !== html) { strip.innerHTML = html; strip.dataset.drawn = html; if (at) strip.querySelector<HTMLElement>(at)?.focus({ preventScroll: true }); }
     }
+    syncCalm();
     lent();
   };
   const draw = (focus?: string) => { drawPage(focus); drawBeside(); };
@@ -160,7 +171,7 @@ export function createMatters(host: MattersHost) {
     clearTimeout(beat);
     if (!just) return;
     settled.push({ key: just.step.key, title: just.title, ...(just.undo ? { undo: just.undo } : {}) });
-    just = undefined; calm = Date.now() + CALM_MS; stood = path().now[0]; draw();
+    just = undefined; holdCalm(CALM_MS); stood = path().now[0]; draw();
     // The keyboard goes on with the line only when it was there: whoever has begun to write somewhere else is not taken away from it.
     const here = withLine();
     if (here) page?.querySelector<HTMLElement>('[data-stop="now"] .mw-btn--primary, [data-stop="clear"] .mt-title')?.focus({ preventScroll: true });
@@ -175,7 +186,7 @@ export function createMatters(host: MattersHost) {
     }
     if (!just) {
       // Something else came up in its place, or it asks something else now: a press on its way was not meant for that.
-      if (was && now[0] && (now[0].key !== was.key || asksOf(now[0]) !== asksOf(was))) calm = Date.now() + CALM_MS;
+      if (was && now[0] && (now[0].key !== was.key || asksOf(now[0]) !== asksOf(was))) holdCalm(CALM_MS);
       stood = now[0]; forgetFirst(now);
     }
     if (starting && !view().mainline.items.some(item => item.item_id === starting)) starting = "";
@@ -298,7 +309,7 @@ export function createMatters(host: MattersHost) {
     else if (data.mtFinish) { const step = at(data.mtFinish); if (step) void finish(step); }
     else if (data.mtPass) { const step = at(data.mtPass); if (step) { host.line.passOver(step); stood = undefined; } }
     else if (data.mtUndo) { const one = just?.step.key === data.mtUndo ? just : settled.find(row => row.key === data.mtUndo); one?.undo?.(); }
-    else if (data.mtFirst) { const step = at(data.mtFirst); starting = ""; if (step) void change("/api/mainline/first", { subject: step.subject }).then(done => { if (done) { stood = step; draw(); calm = Date.now() + 250; page?.querySelector<HTMLElement>(".mt-title")?.focus({ preventScroll: true }); if (beside && stood) goTo(stood); } }); }
+    else if (data.mtFirst) { const step = at(data.mtFirst); starting = ""; if (step) void change("/api/mainline/first", { subject: step.subject }).then(done => { if (done) { stood = step; draw(); holdCalm(250); page?.querySelector<HTMLElement>(".mt-title")?.focus({ preventScroll: true }); if (beside && stood) goTo(stood); } }); }
     else if (data.mtAhead) { const step = read.ahead.find(one => one.key === data.mtAhead); if (step?.way.code === "put_off") { stood = { ...step, reason: { code: "chosen" } }; host.line.takeBack(step.subject.id); } else if (step?.item_id) void unfold("ahead:" + step.key, step.item_id, true); else if (step) { const place = placeOf(step); if (place) host.openPlace(place); } }
     else if (data.mtStart) { starting = data.mtStart; draw(); void load(starting); park(); page?.querySelector<HTMLElement>('[data-stop="now"] .mw-btn--primary')?.focus({ preventScroll: true }); }
     else if (data.mtWay) void begin(data.mtOf!, data.mtWay);
@@ -366,7 +377,7 @@ export function createMatters(host: MattersHost) {
           // While a year is typed the field already gives whole dates, of the year 2, then 20.
           if ("mtDayOther" in input.dataset && Number(input.value.slice(0, 4)) >= 1000) void chooseDay(input, input.value); });
       }
-      void host.view.refresh(); stood = path().now[0]; draw(); park();
+      void host.view.refresh(); stood = path().now[0]; draw(); syncCalm(); park();
       if (document.activeElement === document.body) root.querySelector<HTMLElement>('[data-stop="now"] .mw-btn--primary')?.focus({ preventScroll: true });
     },
     /** The page came to the front: the line beside another page is over. */

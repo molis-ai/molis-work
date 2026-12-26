@@ -6,7 +6,7 @@ import { platformErrorKind, type ActionProvider, type ActionSubject, type Action
 import { materialsActions, type MaterialRef, type MaterialsReadInput, type MaterialsReadResult, type MaterialsReadWindow } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { parseWorkspaceFileSubjectId, WORKSPACE_FILE_SUBJECT_KIND, type WorkspaceSymbols } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { knowledgeActions, type KnowledgePieceName, type KnowledgeReadRequest, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { AGENT_INLINE_PICKS_MAX, AGENT_PICK_HEAD_CHARS, AGENT_PICK_TEXT_CHARS, AGENT_READ_REVISION_CHARS, AGENT_TEXT_MATERIAL_ID_CHARS, agentPickedMaterialKey, agentPickReadsMaterials, planTextMaterial, type AgentMaterialChecklistItem, type AgentMaterialsCheckRequest, type AgentMaterialsCheckResult, type AgentPickChangedPolicy, type AgentPickedMaterial, type AgentMaterialCite, type AgentStartRequest, type AgentTextMaterial, type AgentUnreadableMaterial, type AgentRoundSkill, type AgentRunSkillRead, isTerminalAgentPhase, STOPPED_ROUND_MATERIAL_PREFIX, type AgentCommandOutput, type AgentReviewReceipt, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionView, type AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_INLINE_PICKS_MAX, AGENT_PICK_HEAD_CHARS, AGENT_PICK_TEXT_CHARS, AGENT_READ_REVISION_CHARS, AGENT_TEXT_MATERIAL_ID_CHARS, agentPickedMaterialKey, agentPickReadsMaterials, planTextMaterial, type AgentMaterialChecklistItem, type AgentMaterialsCheckRequest, type AgentMaterialsCheckResult, type AgentPickChangedPolicy, type AgentPickedMaterial, type AgentMaterialCite, type AgentStartRequest, type AgentTextMaterial, type AgentUnreadableMaterial, type AgentRoundSkill, type AgentRunSkillRead, agentRoundOver, STOPPED_ROUND_MATERIAL_PREFIX, type AgentCommandOutput, type AgentReviewReceipt, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionView, type AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "./errors.js";
 import { type AgentManifest, type AgentSkillDefinition, SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -15,6 +15,9 @@ import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import type { AgentReviewQueue } from "./reviews.js";
 import { agentTool } from "./tool-catalog.js";
 import { fencedByDigest } from "./rounds/openings.js";
+import { CHOSEN_SKILL } from "./run-prompts.js";
+import { within } from "./within.js";
+import { composePrompt } from "@molis-ai/molis-work-service-prompts";
 import type { AgentStartAuthority } from "./index.js";
 
 /** One owner's exact reader of a kind (`isSubjectReader`): the action and the installation it belongs to. */
@@ -264,11 +267,21 @@ export function pickedTextMaterials(reads: readonly AgentPickText[], limits: Age
   })];
 }
 
-/** The sources a caller can no longer read (`AgentStartAuthority.sourceStands`). A stopped start answers nothing for them. */
-export async function goneSources(stands: AgentStartAuthority["sourceStands"], quotes: readonly MaterialRef[], signal?: AbortSignal): Promise<MaterialRef[]> {
+/**
+ * The sources a caller can no longer read (`AgentStartAuthority.sourceStands`). A stopped start answers nothing for them. An owner that does not
+ * answer in time cannot vouch for its own: what repeats it goes, and the round starts. A Skill is asked for as a round's own are (`freezeRoundSkills`):
+ * the plugin's go with the plugin, any other by the catalog the round chooses from.
+ */
+export async function goneSources({ sourceStands, skillCatalog, skill_source, manifest, revocationSignal }: Pick<AgentStartAuthority, "sourceStands" | "skillCatalog" | "skill_source" | "manifest" | "revocationSignal">,
+  quotes: readonly MaterialRef[], ms: number): Promise<MaterialRef[]> {
+  const stands = async (quote: MaterialRef): Promise<unknown> => {
+    if (!skillCatalog || !isSkillSource(quote)) return sourceStands ? (await sourceStands(quote), true) : false;
+    const [plugin_id, skill_id, install_id] = JSON.parse(quote.subject.id) as [string, string, string], ref: SkillSelection = { source: { kind: "plugin", plugin_id }, skill_id, install_id };
+    return isOwnSkill(ref, skill_source, manifest) || skillStands(quote, await skillCatalog.list(skillCatalog.consumer, [ref]));
+  };
   const asked = await Promise.all(quotes.map(async quote => {
-    try { if (!stands) return quote; await stands(quote); return undefined; }
-    catch { signal?.throwIfAborted(); return quote; }
+    try { return await within(ms, () => stands(quote)) ? undefined : quote; }
+    catch { revocationSignal?.throwIfAborted(); return quote; }
   }));
   return asked.filter(quote => quote !== undefined);
 }
@@ -399,6 +412,9 @@ export type AgentSkillSource = Pick<SkillSelection, "source" | "install_id">;
 const sameSource = (ref: SkillSelection, own: AgentSkillSource | undefined) => own !== undefined && ref.install_id === own.install_id
   && ref.source.kind === own.source.kind && ref.source.plugin_id === own.source.plugin_id;
 
+const isOwnSkill = (ref: SkillSelection, source: AgentSkillSource | undefined, manifest: AgentManifest) =>
+  sameSource(ref, source) && manifest.skills?.some(skill => skill.skill_id === ref.skill_id) === true;
+
 /** Only the body is a method. Account labels and reference paths travel as separate data for this start. */
 type ResolvedSkill = AgentRoundSkill & {
   connections?: SkillConnectionBinding[];
@@ -431,7 +447,7 @@ export async function freezeRoundSkills(input: RoundSkillsInput): Promise<Resolv
   if (!selected.length) return [];
   if (input.unsupported) throw agentErrors.capability_unavailable("Runtime does not support skills", { key: "workbench.agent-host.error.skills-unsupported" });
   const named = new Set((input.catalog?.named ?? []).map(skillSelectionKey));
-  const own = selected.filter(ref => sameSource(ref, input.source) && input.manifest.skills?.some(skill => skill.skill_id === ref.skill_id));
+  const own = selected.filter(ref => isOwnSkill(ref, input.source, input.manifest));
   const shared = selected.filter(ref => !own.includes(ref));
   const frozenOwn = own.map(ref => ownSkill(ref, input, named.has(skillSelectionKey(ref))));
   const frozenShared = shared.length ? await catalogSkills(shared, input, named) : [];
@@ -452,6 +468,27 @@ function ownSkill(ref: SkillSelection, input: RoundSkillsInput, named: boolean):
     throw agentErrors.role_execution_exceeded("Selected skill requires tools outside this execution mode", { key: "workbench.agent-host.error.skill-tools", args: { name: declared.name } });
   }
   return { ref: structuredClone(ref), origin: "own", name: declared.name, tools: [...declared.tools], named, body };
+}
+
+/** A Skill among the sources a text of the conversation repeats (`AgentTextMaterial.quotes`): its id there is its exact reference. */
+export const skillSource = (ref: SkillSelection): MaterialRef => ({ subject: { kind: "skill", id: skillSelectionKey(ref) }, pin: { mode: "current", read_revision: "" } });
+export const isSkillSource = ({ subject }: MaterialRef): boolean => subject.kind === "skill";
+/** Whether that Skill can still be used, by the catalog as it is listed now. */
+export const skillStands = ({ subject }: MaterialRef, listed: readonly SkillCatalogEntry[] = []): boolean =>
+  listed.some(entry => skillSelectionKey(entry.ref) === subject.id && entry.state !== "off" && entry.availability.available);
+
+/**
+ * The Skills chosen for a round, as opening materials: said where the message is, so neither this round nor the next one changes what stands before
+ * it, and each gone with its Skill once that is turned off or uninstalled. In full while there is `room` for them, and else read by range. The
+ * runtime is told of none: it would announce each beside a tool's result, and no later round says that again.
+ */
+export function skillMaterials(skills: readonly AgentRoundSkill[], room: number, each?: number): AgentTextMaterial[] {
+  return skills.map(({ ref, name, body }) => {
+    const material = planTextMaterial({ material_id: `method-${sha256Json(skillSelectionKey(ref)).slice(0, 16)}`, title: name,
+      text: composePrompt(CHOSEN_SKILL.body, `${JSON.stringify({ method: ref, name })}\n${body}`), quotes: [skillSource(ref)] }, Math.min(room, each ?? room));
+    if (!material.read_by_range) room -= material.text.length;
+    return material;
+  });
 }
 
 const skillRefusals = {
@@ -586,7 +623,7 @@ export async function stoppedRoundMaterial(source: StoppedRoundSource, request: 
   const index = session.runs.findIndex(each => each.run_id === ref.run_id);
   if (index < 0) throw agentErrors.run_unknown("Continued round does not belong to this session", { key: "common.error.invalid" });
   const run = await adapter.read(ref);
-  if (!isTerminalAgentPhase(run.phase)) throw agentErrors.session_busy("Continued round has not ended", { key: "workbench.prologue.error.session-busy" });
+  if (!agentRoundOver(run)) throw agentErrors.session_busy("Continued round has not ended", { key: "workbench.prologue.error.session-busy" });
 
   // The round's own reviews, as readRunReviews lists them: this session's owner, this round.
   await reviews.refresh(request.project_id);

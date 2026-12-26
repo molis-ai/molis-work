@@ -336,8 +336,6 @@ export function agentTextMaterialContent(material: AgentTextMaterial, maxChars =
 
 /** A Skill a round was frozen with (`AgentRunView.frozen.skills`), without its body (specs/capability-pack/contract-design.md §2.5). */
 export interface AgentFrozenSkill {
-  /** Exact method registered in this runtime, for matching invocation receipts on replay. No body or arguments. */
-  runtime_ref?: { id: string; revision: number };
   ref: SkillSelection;
   /** `own`: the starting plugin's own `agent.skills`; `catalog`: another plugin's Manifest `methods`, read from `system.skills`. */
   origin: "own" | "catalog";
@@ -557,6 +555,8 @@ export type AgentCreateSessionRequest = AgentCreateSessionInput & AgentSessionOw
   directory?: AgentWorkingDirectory;
   /** What counts as done for the work it was opened for, in words: told to each of its rounds but one the person opens in their own words. */
   done_when?: string;
+  /** The conversation whose AI asked for the work it is opened for: what the person chose for that one holds here as for a branch of it (`AgentHandoutsPort.answersTo`). */
+  asked_in?: string | undefined;
 };
 
 /**
@@ -624,6 +624,15 @@ export interface AgentDelivery {
   report(input: AgentDeliveryReport, signal?: AbortSignal): Promise<readonly [standing: AgentDelegatedAcceptance, recorded: number]>;
 }
 
+/**
+ * A write a part sent and got no answer for: which kind of write it was (an action and whose it is, a command, a file change), and what the person has said
+ * became of it. `unknown`: they have not. What it was to write stays with the part.
+ */
+export interface AgentPartWrite {
+  readonly write: string;
+  readonly outcome: "unknown" | "happened" | "not-happened";
+}
+
 export interface AgentDelegatedWork {
   /** The original board attempt whose terminal state this receipt conveys. */
   result_run_id?: string;
@@ -636,6 +645,8 @@ export interface AgentDelegatedWork {
   state: string;
   /** Its latest reply, shortened. */
   reply?: string;
+  /** What it sent and got no answer for. Until the person has said of one, nobody does it again. */
+  writes?: readonly AgentPartWrite[];
   /** Objects it produced or changed, as their owners name them. */
   results?: Array<{ kind: string; id: string; revision: string | null }>;
   /** Follow-ups sent to it so far; the Host refuses more than the limit. */
@@ -671,13 +682,13 @@ export interface AgentDelegation {
    * `for_event`: the event on the work line it is done for; `track`: it becomes an event of its own (specs/work-line §5). Neither: it belongs to no event.
    * `requirements`: what the result must satisfy, item by item; they are hung on the sub-task's own object and the person can go through them (specs/proactive-assistant §7.3.1).
    */
-  start(input: AgentHandoutInput & { role?: string; permit?: AgentHandoutPermit; for_event?: { kind: string; id: string }; track?: true }, signal?: AbortSignal): Promise<AgentDelegatedWork>;
+  start(input: AgentHandoutInput & { role?: string; permit?: AgentHandoutPermit; for_event?: { kind: string; id: string }; track?: true; /** The model's call this is. */ call_id?: string }, signal?: AbortSignal): Promise<AgentDelegatedWork>;
   /** The delegated works (all or selected). An explicit wait ends on the first return, queue, pause, question or review. */
   status(input: { work_ids?: string[]; wait_ms?: number }, signal?: AbortSignal): Promise<AgentDelegatedWork[]>;
   /** One page of a terminal report from a person's accepted request in this work's own child. */
   readReport?(range: AgentReportRange, signal?: AbortSignal): Promise<{ text: string; next: number | null }>;
   /** Tell a delegated work what to fix or add (its next round); bounded per work. */
-  follow_up(workId: string, text: string, signal?: AbortSignal, permit?: AgentHandoutPermit): Promise<AgentDelegatedWork>;
+  follow_up(workId: string, text: string, signal?: AbortSignal, permit?: AgentHandoutPermit, call_id?: string): Promise<AgentDelegatedWork>;
   /**
    * Whether this part may go where its role works. Undefined for one that is done here, which needs nobody's yes. For another plugin's, what the
    * person lets for good, else what they say now: the round waits for them. Asked before anything is written, so a round stopped meanwhile left
@@ -837,7 +848,6 @@ export interface AgentFrozenRole {
   preferred?: Pick<AgentStartInputFields, "reasoning_effort"> & Pick<AgentRunBudget, "max_output_tokens" | "max_total_tokens">;
   /** Replies in a row that moved nothing on before the round stops and says so. */
   stuck_after?: number;
-  /** Separate review prompt, the same: never composed into the executing role. */
   /**
    * The Host assigns project and task prompts to the slot after the selected Character. The reply language is `round_tail`: the
    * round's own word, sent at the tail of the round's dynamic system part, never inside the cached instructions (decision 92 ⑤).
@@ -856,6 +866,8 @@ export interface AgentFrozenRole {
 interface AgentStartInputFields extends MaterialNotices {
   /** Ask a closed question again using the attached, unconfirmed draft. Never confers authority or proves personal input. */
   reask?: true;
+  /** What the conversation waited for is over, or the person goes on without it, and the round is told only where that stands (`nextRound`): the Host says ahead of it how to go on. */
+  takes_up_wait?: true;
   /** Require this exact queued answer from the ended Run through acceptance. Only an explicit queued: "carry"
    * also consumes the rest of the Session queue. A subtask continuation requests just [queued_input_id]. */
   resume_answer?: { run_id: string; pending_id: string; queued_input_id: string };
@@ -873,7 +885,8 @@ interface AgentStartInputFields extends MaterialNotices {
   /**
    * Instead of one tool per action, the Host's gateway — find the actions in scope, run a read, or request a change (held for review,
    * and only for a role that may operate). The action directory is read at every call, so installing, upgrading or switching off an
-   * action takes effect at once. Exclusive with `action_tools`.
+   * action takes effect at once. Exclusive with `action_tools`. A round a plugin starts (`agent.run.start`) that says neither has it;
+   * `false`, or `action_tools` with the actions it is held to, leaves it out.
    */
   action_gateway?: boolean;
   /** Explicit subset of the selected Character's imported Skills. Empty uses rules only. */

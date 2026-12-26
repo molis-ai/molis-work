@@ -42,8 +42,9 @@ type Row = Record<string, string | number | null>;
 /** `excerpt`: the words quoted there, by their place in the message, instead of the objects it brings. */
 export type DiscussionMessagePart = { message_id: string; part: "message" | "quote" | "share"; excerpt?: number };
 
-/** Page size of search and of the list of conclusions when the caller names none; any caller may ask for another. */
+/** Page size of search and of the list of conclusions when the caller names none; capped at `LIST_PAGE_MAX` (L5). */
 const LIST_PAGE_SIZE = 50;
+const LIST_PAGE_MAX = 100;
 const ROOM_MEMBER_FILTER = `(r.project_id IS NULL AND EXISTS(SELECT 1 FROM im_members m WHERE m.room_id=r.id AND m.member_id=?))
   OR (r.project_id IS NOT NULL AND EXISTS(SELECT 1 FROM mw_access a WHERE a.project_id=r.project_id AND a.member_id=?))`;
 const inviteErrors = defineErrorCodes("im.invite", { invalid_token: "invalid", token_conflict: "conflict" });
@@ -307,7 +308,11 @@ function insertMessage(
 function recordConclusion(db: ImDatabase, events: ImEvents, roomId: string, threadId: string | null, memberId: string, input: ConclusionInput): { message: ImMessage } {
   if (threadId) readThread(db, roomId, threadId);
   const revised = input.revisesId === null ? null : readMessage(db, roomId, input.revisesId);
-  assertConclusion(memberId, threadId, input.sourceIds.map(id => readMessage(db, roomId, id)), revised);
+  const threadContextIds = threadId === null ? undefined : new Set(
+    db.prepare<unknown[], { message_id: string }>("SELECT message_id FROM im_thread_context WHERE thread_id = ?")
+      .all(threadId).map(row => String(row.message_id)),
+  );
+  assertConclusion(memberId, threadId, input.sourceIds.map(id => readMessage(db, roomId, id)), revised, threadContextIds);
   const { message } = insertMessage(db, events, roomId, threadId, memberId, input.body, null, []);
   keepConclusion(db, message.id, input, revised);
   return { message: readMessage(db, roomId, message.id) };
@@ -480,7 +485,7 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
           if (parts.length === 2 && get) result = readRoomState(db, roomId);
           else if (parts.length === 3 && parts[2] === "search" && get) {
             result = searchMessages(db, roomId, url.searchParams.get("q") ?? "",
-              integerQuery(url.searchParams, "cursor", null), integerQuery(url.searchParams, "page_size", LIST_PAGE_SIZE)!);
+              integerQuery(url.searchParams, "cursor", null), integerQuery(url.searchParams, "page_size", LIST_PAGE_SIZE, LIST_PAGE_MAX)!);
           } else if (parts.length === 3 && parts[2] === "read") {
             result = get ? readPositions(db, roomId, member.id) : runMutation(unchanged => {
               const message = readMessage(db, roomId, textInput(body.message_id, "id", 100));
@@ -510,7 +515,7 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
               }, assertObjects ?? stillMember);
           } else if (parts.length === 3 && parts[2] === "conclusions" && get) {
             result = listConclusions(db, roomId, integerQuery(url.searchParams, "cursor", null),
-              integerQuery(url.searchParams, "page_size", LIST_PAGE_SIZE)!, id => readMessage(db, roomId, id));
+              integerQuery(url.searchParams, "page_size", LIST_PAGE_SIZE, LIST_PAGE_MAX)!, id => readMessage(db, roomId, id));
           } else if (((parts.length === 3 && parts[2] === "conclusions") || (parts.length === 5 && threadId && parts[4] === "conclusions")) && !get) {
             result = runMutation(() => recordConclusion(db, events, roomId, threadId, member.id, conclusionInput(body)), stillMember);
           } else if (parts.length === 5 && threadId && parts[4] === "share" && !get) {

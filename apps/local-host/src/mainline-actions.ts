@@ -20,7 +20,7 @@ import {
 } from "@molis-ai/molis-work-service-mainline";
 import { readSurfaceValues, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import { resolveActionLibraryWords } from "./action-words.js";
-import { projectReviewForTask } from "./agent-review-http.js";
+import { picksFolder, projectReviewForTask } from "./agent-review-http.js";
 import { attentionChanged } from "./attention-reader.js";
 import type { ComputerRoundHolder } from "@molis-ai/molis-work-service-computer";
 import { hasProtectedWebAction } from "./installed-stage-identity.js";
@@ -155,7 +155,7 @@ export function mainlineHeldReviews(queueFor: () => Promise<AgentReviewQueue | u
         caller.signal?.throwIfAborted();
         requireSynchronous(caller.assert_authority_current?.());
         source.authority.assertCurrent();
-        if (!reviewMatches(request, owner, review.sessionId) || request.reference.version !== review.version) throw changed();
+        if (!reviewMatches(request, owner, review.sessionId) || request.reference.version !== review.version || picksFolder(request)) throw changed();
       };
       assertCurrent(queue.get(review.id));
       await queue.refresh(owner.project_id);

@@ -1,5 +1,5 @@
 import type { AgentRunPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 
 /** What the Home's one budget needs from whoever keeps the person's setting. */
@@ -130,7 +130,9 @@ export class DispatchSlots {
     if (this.#closed) return;
     const old = this.#runs.get(id);
     if (old && (old.id !== run || old.phase === phase)) return;
-    if (isTerminalAgentPhase(phase) || phase === "reconcile-required") { this.forget(id); return; }
+    // It waits for its turn, and this round never had one: the person's own there, in a conversation another plugin took. That neither takes the turn nor ends it.
+    if (!old && this.#waiting.has(id)) return;
+    if (isTerminalOrReconcilingAgentPhase(phase)) { this.forget(id); return; }
     this.#runs.set(id, { id: run, phase });
     if (phase === "paused" || phase === "awaiting-input" || phase === "awaiting-review") {
       this.suspend(id);

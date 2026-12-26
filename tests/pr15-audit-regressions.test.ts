@@ -180,6 +180,9 @@ test("P1-15 S2C-09: parked pure Q&A stays awaiting-input while uncertain writes 
   assert.equal(restorePrologueRun({ ...base, parked: true }).phase, "awaiting-input");
   assert.equal(restorePrologueRun({ ...base, parked: true, uncertain_effect: true }).phase, "reconcile-required");
   assert.equal(restorePrologueRun(base).phase, "reconcile-required");
+  // Ended for the runtime, its times not saved any more as the app closed: it is over all the same, and only what became of its write is open.
+  const { phase, endedAt } = restorePrologueRun({ ...base, terminal: true, uncertain_effect: true });
+  assert.deepEqual([phase, endedAt], ["reconcile-required", base.started_at]);
 });
 
 test("P1-15 HS-P1-02: pre-send SSRF refusal on MCP POST keeps dispatch unmarked and avoids actions.outcome_unknown", async () => {

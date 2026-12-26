@@ -130,7 +130,7 @@ for (const stage of ["session.read", "run.start"] as const) {
         const name = roleOfCapability(PREFIX, definition.capability_id), input = raw as Record<string, unknown>;
         if (!held && name === stage && time.now().getTime() >= dueAt) { held = true; entered.resolve(); await release.promise; }
         if (definition.operation === "command") await context.beforeEffect();
-        if (name === "state") return { modes: EXECUTOR_MODES, default_mode: "execute", images: false };
+        if (name === "state") return { modes: EXECUTOR_MODES, default_mode: "execute" };
         if (name === "session.open") { executor.prepare("INSERT INTO sessions VALUES (?)").run("executor-session"); return { session_id: "executor-session", runtime_session_id: "runtime" }; }
         if (name === "session.read") return { session_id: String(input.session_id), title: "会话", state: "idle", mode: null, runs: [], runtime_session_id: null, recovery: null, for_caller: null };
         if (name === "run.start") { executor.prepare("INSERT INTO runs VALUES (?)").run(String(input.task)); return { run_id: "run-1" }; }

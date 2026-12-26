@@ -1,4 +1,4 @@
-import type { AgentRunView, AgentRuntimeCapabilityMatrix, AgentSessionStatus, AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, type AgentRunView, type AgentRuntimeCapabilityMatrix, type AgentSessionStatus, type AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentPromptLayer } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 
 /**
@@ -39,9 +39,17 @@ export function sessionState(run: Pick<AgentRunView, "phase">): CodingSessionSta
   return "running";
 }
 
+/**
+ * A write nobody knows the outcome of waits for the person's word, and no round runs. Rounds that only look may come and go meanwhile: once
+ * none does, the session stands there again.
+ */
+export const waitsForWord = (read: { readonly unsettled_write?: true }, latest: AgentRunView["phase"] | null | undefined): boolean =>
+  Boolean(read.unsettled_write && latest && isTerminalAgentPhase(latest));
+
 /** An unreadable runtime cannot establish that the last round completed. */
 export function stateFromStatus(status: AgentSessionStatus | { error: string } | undefined): CodingSessionState {
   if (!status || "error" in status || status.recovery) return "reconcile-required";
+  if (waitsForWord(status, status.latest_phase)) return "reconcile-required";
   return status.latest_phase ? sessionState({ phase: status.latest_phase }) : "idle";
 }
 

@@ -97,14 +97,16 @@ export function requestOf(ask: Ask): Record<string, unknown> {
 /** An answer that went missing is asked for again by itself this long after, under the same receipt; then it waits for the person. */
 const ASK_AGAIN_MS = [1_500, 6_000, 20_000];
 const SLOW_MS = 400,
-  ELSEWHERE_MS = 1_000,
+  /** While a window waits for an answer it says every so often that it still does; silent for longer than this, it was closed. */
+  STILL_MS = 1_000,
+  ELSEWHERE_MS = 3_000,
   CONFIRMED_MS = 4_000;
 
 function parse(raw: string | null): Outgoing | null {
   try {
     const { id, path, ask, state, at } = (JSON.parse(raw ?? "null") ?? {}) as Partial<Outgoing> & { at?: number };
     if (typeof id !== "string" || typeof path !== "string" || !isAsk(ask)) return null;
-    // Sent from another window a moment ago, it is on its way there. After that, the window closed before an answer came.
+    // On its way from another window for as long as that one says so. After that, the window closed before an answer came.
     const going = state === "sending" && Math.abs(Date.now() - (at ?? 0)) < ELSEWHERE_MS;
     return { id, path, ask: ask!, state: state === "refused" ? "refused" : going ? "sending" : "unsure", left: state === "sending" && !going };
   } catch {
@@ -151,6 +153,10 @@ export function createOutgoing(state: DiscussionState, changed: () => void) {
       return kept;
     },
     put,
+    /** It is still on its way from here: said again for the other windows, unless what they share is about another one by now. */
+    still(key: string, entry: Outgoing) {
+      if (entry.state === "sending" && shared(key)?.id === entry.id) put(key, entry);
+    },
     /**
      * Still open after it was asked for. Settled in another window meanwhile, it neither comes back nor takes the place of the
      * next one; one that is only here stays so while another has that place.
@@ -260,6 +266,7 @@ export function createSender(
       entry.slow = true;
       view.paintNotices();
     }, SLOW_MS);
+    const still = setInterval(() => outgoing.still(key, entry), STILL_MS);
     view.paintNotices();
     let answer: Answer;
     try {
@@ -281,6 +288,7 @@ export function createSender(
       return failed(errorText(error));
     } finally {
       clearTimeout(slow);
+      clearInterval(still);
       entry.asking = entry.slow = false;
       view.paintNotices();
     }

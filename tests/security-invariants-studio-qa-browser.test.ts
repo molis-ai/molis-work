@@ -213,7 +213,7 @@ test("S-studio-qa-browser: deterministic per-home tmpdir sweeps crash orphans, c
   const openA = qa.look(refA, previewA.preview_url!, { locale: "zh" }).catch(() => undefined);
   const openB = qa.look(refB, previewB.preview_url!, { locale: "ja" }).catch(() => undefined);
   await orphanExited;
-  assert.throws(() => process.kill(orphan.pid!, 0), "crash orphan must be swept by stopLeftover");
+  assert.throws(() => process.kill(orphan.pid!, 0), { code: "ESRCH" }, "crash orphan must be swept by stopLeftover");
   assert.ok(origin);
   const [htmlA, htmlB] = await Promise.all([get(origin + previewA.preview_url!), get(origin + previewB.preview_url!)]);
   assert.equal(htmlA.status, 200);

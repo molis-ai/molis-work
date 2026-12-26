@@ -14,6 +14,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
+import { asked, changeMemoryPrefsByPage } from "./fixtures/memory-prefs.js";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
 
 for (const who of ["the Assistant", "Coding"] as const) test(`S-agent-handout a helper goes on through all its steps after the reply that sent it is over, and the conversation goes on with what it found: ${who}`, { timeout: 180_000 }, async t => {
@@ -151,7 +152,7 @@ test("P1-5 & P2-1: a queued clone helper starting after the parent round ends ke
     return cogniaScriptedResponse(undefined, "Both helpers are on it.");
   }, { memoryExtractAside: true });
   const project = f.project.project_id;
-  assert.equal((await f.call(project, "/api/memory/prefs", { scope: "project", preset: "reviewed" })).status, 200);
+  await changeMemoryPrefsByPage(asked(f, project), "project", "reviewed");
   assert.equal((await f.call(project, "/api/memory/items", { spaces: [project], text: "March figures rule: VERIFY_TAX_LEDGER_2026" })).status, 200);
   const prefs = f.host.assistantStore!().preferences;
   prefs.set(LOCAL_PERSON_ACTOR_ID, "budgets", JSON.stringify({ ...prefs.budgets(LOCAL_PERSON_ACTOR_ID), activeDelegations: 1 }));

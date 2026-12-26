@@ -66,6 +66,7 @@
     "common.pictures.more": "あと {n} 枚を見る",
     "common.reading.made": "この回で作ったもの",
     "common.reading.results": "この回のチェックと完了しなかったもの",
+    "common.reading.original-reply": "AI の元の回答を表示（実際の結果は実行記録を参照）",
     "common.reading.verb-created": "作成",
     "common.reading.verb-updated": "更新",
     "common.reading.verb-touched": "操作済み",

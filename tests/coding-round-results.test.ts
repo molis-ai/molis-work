@@ -216,8 +216,15 @@ test("once the person has said what became of a write, its round says so and goe
   assert.equal(at("failed", { asked: true, goesOn: false })[4], undefined);
   const told = "有一步当时不确定有没有做成，现在已经核对过了", on = [["接着做", { "data-coding-continue": "r1" }]];
   assert.deepEqual(at("failed", { answers: new Map([["letter", "completed"]]) }), [["settled"], told, "stopped", undefined, on]);
-  const heard = readRound(ended([step("letter", "change-capability", "desk.send", "unknown", { settled: { outcome: "failed", at: "" } })], { phase: "failed", stop_category: "outcome-unknown" })).unsettled;
+  const answeredRun = ended([step("letter", "change-capability", "desk.send", "unknown", { settled: { outcome: "failed", at: "" } })], { phase: "failed", stop_category: "outcome-unknown" });
+  const heard = readRound(answeredRun).unsettled;
   assert.deepEqual(heard.map(one => [one.state, one.action]), [["settled", undefined]], "the round itself carries what was said, on whichever card");
+  const saved = readRound(answeredRun, { passive: true, goesOn: false });
+  assert.deepEqual(saved.unsettled, heard);
+  assert.ok(saved.originalReply);
+  const other = readRound(run("failed"), { passive: true, goesOn: false, answers: new Map([["letter", "failed"]]) });
+  assert.deepEqual(other.unsettled.map(one => [one.state, one.action]), [["open", undefined]], "no local answer or action on another device's step");
+  assert.equal(other.originalReply, undefined);
   assert.equal(at("reconcile-required")[3], true, "until then something is amiss");
   const hint = (goesOn: boolean) => readRound(run("failed"), { goesOn }).results.at(-1)!.meta;
   assert.deepEqual([hint(true), hint(false)], ["这一轮停在那里，可以接着做。", ""], "going on is spoken of where it can be pressed");

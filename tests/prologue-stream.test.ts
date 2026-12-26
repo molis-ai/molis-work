@@ -266,6 +266,11 @@ test("CUI-25: a saved round reads by the same facts as one of this device: names
   assert.deepEqual(savedRound([receipt("w1:diagnostics"), receipt("w2:diagnostics"), receipt("w3:diagnostics"), receipt("t"), { type: "completed" }], { ends: { "w1:diagnostics": 0, "w2:diagnostics": "timed-out", t: 0 } }).write_checks,
     [{ call_id: "w1", exit_code: 0, timed_out: false, cancelled: false }, { call_id: "w2", exit_code: null, timed_out: true, cancelled: false }, { call_id: "w3", unreadable: true }]);
   assert.deepEqual(run.write_checks, []);
+  const checked = { call_id: "step", settled: { outcome: "failed", at: AT } };
+  for (const settled_steps of [null, [null], [checked, checked], [{ ...checked, settled: { outcome: "unknown", at: AT } }],
+    [{ ...checked, settled: { outcome: "completed", at: AT, by: "model" } }]]) {
+    assert.throws(() => savedRound([{ type: "completed" }], { settled_steps }), { code: "agent.history_invalid" });
+  }
   for (const broken of [{ started_at: 1 }, { materials: [{ title: "no id" }] }, { request: 7 }, { timing: {} }, { failures: { b: null } }, { failures: { b: { fields: [{ path: 1 }] } } }, { ends: { t: "well" } }, { ends: [] },
     { capability_words: { c: { title: "x" } } }, { stop_category: "whatever" }, { stop_intent: "gone" }, { acts: false }]) assert.throws(() => savedRound([{ type: "completed" }], broken), { code: "agent.history_invalid" });
 });

@@ -26,7 +26,7 @@ import { randomUUID } from "node:crypto";
 import type { MemoryService } from "@molis-ai/molis-work-service-memory";
 import type { ExecutorHanded } from "./assistant-action-policy.js";
 import { asHanded } from "./assistant-hosted.js";
-import { AssistantInputs, addressesRound, assertRoundToAddress, inputEvent, inputsOf, type SendIntent } from "./assistant-inputs.js";
+import { addressesRound, assertRoundToAddress, composeAssistantInput, deliverAssistantInput, inputEvent, inputsOf, type SendIntent } from "./assistant-inputs.js";
 import { assertAssistantSessionSettled, assistantEndControl, assistantWorkEnding, assistantWorkPermission, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-permissions.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
@@ -97,8 +97,6 @@ export async function reportTurn(adapter: ReportTurnAdapter, ref: AgentSessionRe
 export class AssistantDispatch {
   constructor(private readonly store: Pick<AssistantStore, "addRound" | "preferences" | "get" | "permissionTransitions" | "markTold" | "relations" | "rounds" | "saveUnsettled" | "unsettled" | "update" | "workChanged">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly starting: Map<string, string>, private readonly chosenMemory: Map<string, Awaited<ReturnType<MemoryService["forRun"]>>>, private readonly link: AssistantDispatchLinks) {}
 
-  /** Where the person's words to a round under way go: its open question, or a supplement. */
-  private readonly inputs = new AssistantInputs();
   private readonly sessions = new ExecutorSessions();
 
   // An executor can expose a run to session.read before run.start tells us its ID.
@@ -227,7 +225,7 @@ export class AssistantDispatch {
   executorDispatch(work: StoredWork, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, mode?: string, writtenBy?: StoredRound["written_by"], stillCurrent?: () => boolean, intent?: SendIntent, beforeStart?: () => Promise<void>, assertBeforeStart?: () => void, handoff?: MethodHandoff): Promise<AssistantSendResult> {
     return dispatchToExecutor({
       store: this.store, ports: this.ports, actorId: this.actorId, now: this.now,
-      inputs: this.inputs, sessions: this.sessions, startingRuns: this.startingRuns,
+      sessions: this.sessions, startingRuns: this.startingRuns,
       executorOf: (...args) => this.executorOf(...args), link: this.link,
       handoverBrief: (w, a) => buildHandoverBrief(this.store, this.link, w, a),
       result: (...args) => this.result(...args),
@@ -348,7 +346,7 @@ export class AssistantDispatch {
     if (latest && (!agentRoundOver(latest) || intent?.about || addressesRound(intent))) {
       if (latest.phase === "reconcile-required" && !agentRoundOver(latest)) throw assistantErrors.needs_check("Previous turn has an unconfirmed outcome", { key: "workbench.assistant-conversation.operation-s-outcome-unconfirmed-check-first" }, { action: readWorkbenchText("workbench.assistant.error.check-work") });
       if (intent?.reask) throw reaskBusy();
-      const outcome = await this.inputs.deliver(latest, text, materials, context, {
+      const outcome = await deliverAssistantInput(latest, text, materials, context, {
         send: async input => {
           await authority.beforeStart?.();
           const assertCurrent = () => { requireSynchronous(authority.assertBeforeStart?.(), "Final authority check must be synchronous"); assertSendCurrent(stillCurrent); handoff.assertCurrent(); };
@@ -508,7 +506,6 @@ interface DispatchBaseDeps {
 }
 
 async function dispatchToExecutor(deps: DispatchBaseDeps & {
-  inputs: AssistantInputs;
   sessions: ExecutorSessions;
   startingRuns: Set<{ work: string; session: string; previous?: string }>;
   executorOf: AssistantDispatch["executorOf"];
@@ -527,8 +524,8 @@ async function dispatchToExecutor(deps: DispatchBaseDeps & {
     handoff?.assertCurrent();
   };
   const resume = intent?.event?.source === "parked-answer" ? intent.event : undefined;
-  let initial: ReturnType<AssistantInputs["compose"]> | undefined;
-  const openingTask = () => initial ??= deps.inputs.compose(resume ? "" : text, told, context, { event: resume, roles: intent?.roles });
+  let initial: ReturnType<typeof composeAssistantInput> | undefined;
+  const openingTask = () => initial ??= composeAssistantInput(resume ? "" : text, told, context, { event: resume, roles: intent?.roles });
   // Words a page wrote for the person, with nothing else for this executor to be given once: its round shows them as written.
   const relayed = intent?.byHost && intent.id && !intent.event && !intent.schedule_label && !intent.roles?.length && !skills.length && text.trim() ? { key: `send.${intent.id}`, text } : undefined;
   // A part another plugin took begins and is called back in the Assistant's words. An answer to a question there goes on from the round that asked.
@@ -551,7 +548,7 @@ async function dispatchToExecutor(deps: DispatchBaseDeps & {
   if (latest && !agentRoundOver(latest) && intent?.event?.source === "delegation") throw delegationError("state", "delegateRunning", "The person is at work there", { key: "workbench.agent-host.error.handout-running" });
   if (latest && (!agentRoundOver(latest) || intent?.about || addressesRound(intent))) {
     if (skills.length) throw assistantErrors.invalid("Named skills require a new executor turn", { key: "workbench.assistant.error.skills-next" });
-    const outcome = await deps.inputs.deliver(latest, text, materials, context, {
+    const outcome = await deliverAssistantInput(latest, text, materials, context, {
       send: async ({ original: _original, ...send }) => {
         assertCurrent();
         const response = await executor.control(sessionId, latest.ref.run_id, { kind: "steer", ...send }).catch(error => {

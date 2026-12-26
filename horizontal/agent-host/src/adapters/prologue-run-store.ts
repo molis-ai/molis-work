@@ -8,7 +8,7 @@ import { applyRunEvent, runStreamState, ACTIVITY_PREVIEW_CHARS, POST_TERMINAL_EV
 import type { PrologueMemoryUsage } from "./prologue-memory-values.js";
 import type { PrologueApprovalBridge } from "./prologue-approvals.js";
 import { commandEndOf } from "./prologue-common.js";
-import { observeRun, type RoundObserver, type RunObservationStart } from "./prologue-effects.js";
+import { observeRun, type RoundObserver, type RunObservationStart } from "./prologue-run-observation.js";
 import { WORKSPACE_COMMAND_RECEIPT_KIND, type ExactRef, type Runtime } from "@prologue/sdk";
 import type { RunDeps } from "./prologue-node-port.js";
 import { readSdkRunEvents } from "./prologue-refusals.js";

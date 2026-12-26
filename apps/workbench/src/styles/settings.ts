@@ -487,7 +487,7 @@ export const PROJECT_GUIDANCE_SETTINGS_STYLES = `
   .guidance-editor select { min-height: 39px; padding: 0 12px; }
   .guidance-editor textarea { min-height: 86px; padding: 12px 12px; resize: vertical; line-height: 1.6; }
   .guidance-editor textarea[name=reason] { min-height: 66px; }
-  .guidance-editor select:focus, .guidance-editor textarea:focus { border-color: var(--ink); outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
+  .guidance-editor select:focus, .guidance-editor textarea:focus { border-color: var(--control-ring); outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
   .guidance-editor-error { margin: 0; padding: 12px 12px; border-radius: 8px; color: var(--red); background: var(--red-soft); font-size: 11px; }
   .guidance-editor footer { display: flex; justify-content: flex-end; gap: 8px; }
   .guidance-content { min-width: 0; }

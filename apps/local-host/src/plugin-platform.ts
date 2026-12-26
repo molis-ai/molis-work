@@ -22,6 +22,7 @@ import { installedIcons, installedLocalePacks } from "./installed-code-definitio
 import { openPluginInstallationDirectory } from "./installed-stage-identity.js";
 import { hasIntegrationDeclarations } from "@molis-ai/molis-work-service-connectors";
 import { integrationRegistryFor } from "./integration-registry.js";
+import { tellPluginEvents } from "./notifications/platform-notices.js";
 import { pluginStartNotices } from "./partition-plugin-assembly.js";
 import type { PluginDependencyCheck } from "./plugin-actions-client.js";
 import { PluginHostExecutor, type PluginHostExecutorOptions, type ProjectLibrary } from "./plugin-executor.js";
@@ -402,6 +403,8 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     },
   });
   const events = new PluginEventBus({ projectId: options.project_id, lifecycle: supervisor, repository: new SqlitePluginEventsRepository(options.db) });
+  const noticeHome = options.home?.directory;
+  if (noticeHome) events.observeFailures(() => tellPluginEvents(noticeHome, options.project_id, events));
   const hostEvents = new PluginHostEvents({ projectId: options.project_id, lifecycle: supervisor });
   executor.attach({ supervisor, events, hostEvents, wiring, ...(options.dependencyCheck === undefined ? {} : { dependencyCheck: options.dependencyCheck }), scopeKey: options.scopeKey ?? options.project_id });
   let stopArtifactRefresh: (() => void) | undefined;

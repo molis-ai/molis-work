@@ -102,6 +102,8 @@ export interface PluginInstallPorts {
   offers?(projectId: string, reference: { capability_id: string }, pluginId: string): boolean;
   /** The name of an installed plugin that offers the capability wherever it is on, so the person is told which one to switch on. */
   offeredWhenOn?(capabilityId: string, pluginId: string): string | undefined;
+  /** The names of the other plugins installing this one turns on in the project with it (`dependencies[].enable_with`, required ports), which are not on it yet. */
+  turnsOn?(manifest: PluginManifest, projectId: string): Promise<readonly string[]>;
   control(projectId: string, input: ProjectPackageControl): Promise<PackageControlOutcome>;
   repair?(input: InstalledPackageRepair, caller: ActionExecutionContext): Promise<{ plugin_id: string }>;
   homeInstalled?(keptFor?: string): Promise<InstalledPluginEntry[]>;
@@ -139,6 +141,8 @@ export interface PluginInstallPreviewResult {
   agent_prompts?: AgentPromptInstallPreview[];
   skill_scenes?: SkillSceneChoice[];
   requires?: PluginRequirementPreview[];
+  /** The names of the other plugins that agreeing turns on in this project with it. */
+  turns_on?: readonly string[];
   origins?: Array<{ service_id: string; title: string; origins: string[]; added?: string[] }>;
   auth_pins?: Array<{ title: string; method: string; addresses: string[]; added?: string[] }>;
   local_access?: { files: boolean; network: boolean; reason: string };
@@ -322,10 +326,13 @@ async function buildInstallPreview(ports: PluginInstallPorts, input: PluginInsta
     const states = ports.skillStates?.(who.project_id, here.record.install_id);
     for (const skill of skills) skill.state = states?.get(skill.skill_id) ?? "auto";
   }
-  const requires = (manifest.requires ?? []).map(({ capability_id, optional, reason }) => {
+  const turns_on = await ports.turnsOn?.(manifest, who.project_id) ?? [];
+  const requires = (manifest.requires ?? []).flatMap(({ capability_id, optional, reason }) => {
     const satisfied = requirementOffered(ports, who.project_id, capability_id, manifest.plugin_uuid);
     const provider = satisfied ? undefined : ports.offeredWhenOn?.(capability_id, manifest.plugin_uuid);
-    return { capability_id, optional: optional === true, reason, satisfied, ...(provider ? { provider } : {}) };
+    // What a plugin turned on with it offers is there once it is installed; one the package cannot start without stops the installation first.
+    if (optional && provider && turns_on.includes(provider)) return [];
+    return [{ capability_id, optional: optional === true, reason, satisfied, ...(provider ? { provider } : {}) }];
   });
   const { origins, auth_pins } = previewConnectorDetails(manifest, installed?.manifest ?? here?.manifest, pkg.localePacks);
   const local = manifest.local_access, local_access = local && (local.files || local.network)
@@ -360,7 +367,7 @@ async function buildInstallPreview(ports: PluginInstallPorts, input: PluginInsta
     ...(!replacing && previous ? { takes_over_uninstalled: { data_kept: leftData, agreements_kept: leftAgreements } } : {}),
     already_installed: prior?.package_digest === digest, already_installed_here: here?.record.package_digest === digest,
     ...(skills.length ? { skills } : {}), ...(agent_prompts.length ? { agent_prompts } : {}), ...(skill_scenes ? { skill_scenes } : {}),
-    ...(requires.length ? { requires } : {}), ...(origins.length ? { origins } : {}), ...(auth_pins.length ? { auth_pins } : {}),
+    ...(requires.length ? { requires } : {}), ...(turns_on.length ? { turns_on } : {}), ...(origins.length ? { origins } : {}), ...(auth_pins.length ? { auth_pins } : {}),
     ...(local_access ? { local_access } : {}), ...(memory ? { memory } : {}), ...(predecessor ? { predecessor } : {}), ...(closed_permissions.length ? { closed_permissions } : {}),
     publisher: { publisher_id: manifest.publisher?.publisher_id ?? "" },
     preview: { plugin_id: manifest.plugin_uuid, permissions: permissionViews(manifest, resolve), artifact_reads: artifactReadViews(manifest), declarations: declarationsNeedingConsent(manifest), jobs: jobViews(manifest),

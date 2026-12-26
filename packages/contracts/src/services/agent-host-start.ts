@@ -43,6 +43,8 @@ export interface AgentStartExecution extends ActionCallOrigin {
   disposeDispatch?(): void;
   /** Bind a gateway round's real child before its first Run freezes tools; re-resolve on an explicit continuation. */
   subagentGateway?(role: AgentFrozenSubagentRole, session: AgentSessionRef): Promise<NonNullable<AgentFrozenRole["action_gateway"]>>;
+  /** Whether the person trusts the instruction files of this folder now (S-project-instructions-trust): only the default folder's, or one of its worktrees'. */
+  trustsInstructions?(canonicalPath: string): Promise<boolean>;
   /** Current declaration and execution ceiling, checked again at the child's actual dispatch. */
   assertSubagent?(role: Pick<AgentFrozenSubagentRole, "role_id" | "execution" | "host_tools">): void;
   /** The plugin's own check of the conversation's goal (`agent.conversation.done.done_action`), called with this round's grant. */
@@ -761,9 +763,11 @@ export interface AgentMemoryTools {
   /**
    * Takes one passage (a password, a key) out of one memory for good, on the person's asking: their asking is the consent (user decision 61).
    * The memory keeps everything else under a new id with the passage as ••••; the old one, its versions and its ledger copies are purged. The
-   * one permission check of every memory edit decides it for the Assistant's own call. Absent where `forget` is.
+   * one permission check of every memory edit decides it for the Assistant's own call. Absent where `forget` is, and where `erase_unasked` stands in its place.
    */
   erase?(input: { memory_id: string; passage: string }, control: AgentMemoryToolControl): Promise<{ erased: boolean; memory_id?: string; text?: string; note?: "memoryErased" | "memoryErasedUnrecorded" }>;
+  /** In place of `erase` in a round that did not begin with a message the person typed: the tool is listed all the same, so the tools stand from one round to the next, and refuses every call. */
+  erase_unasked?: true;
   /** Suggest keeping something the person did not ask for: a candidate only, until they accept it. Absent: this round may not suggest. */
   propose?(input: { text: string; why: string; applies: string; card_id?: string;
     /** A card to make with it, in the category of the card `beside`. */

@@ -77,7 +77,7 @@ async function sourceHome(t: test.TestContext, response: (turn: number) => Respo
   const policy: MemorySourceOwner["policy"] = { alive: () => alive,
     ...policyFacts(() => service),
     projectExists: async id => id === project || id === "second-project", deletingProject: () => undefined };
-  const sources = memorySources(home, () => alive ? { adapter, policy, sessionAllowed: owner => installed(owner),
+  const sources = memorySources(() => alive ? { adapter, policy, sessionAllowed: owner => installed(owner),
     sourceAllowed: (id, refs) => service.sourceAllowed(id, refs) } : undefined);
   const generate = hostTextGeneration({ homeDirectory: home, resolveInference: async () => adapter.inference,
     env: { MOLIS_WORK_TEXT_API_KEY: "fixture-loopback-only", MOLIS_WORK_TEXT_BASE_URL: model.base + "/formation/v1", MOLIS_WORK_TEXT_MODEL: "fixture" } });

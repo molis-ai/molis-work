@@ -19,7 +19,7 @@ export interface SidePanelPrimitives {
 }
 
 /** A page of the platform's own that the Host draws in the column. */
-type SidePage = "item-contents" | "files" | "browser" | "computer" | "discussion" | "conversation" | "help" | "tasks" | "memory";
+type SidePage = "acceptance" | "item-contents" | "files" | "browser" | "computer" | "discussion" | "conversation" | "help" | "tasks" | "memory";
 
 export interface SideTab {
   readonly key: string;
@@ -40,6 +40,7 @@ export interface SideViews {
 interface PlatformPage { readonly page: SidePage; readonly icon: PluginIconName; readonly order: number; readonly onRequest?: true }
 
 const PAGE_LABEL = {
+  acceptance: "workbench.acceptance.title",
   "item-contents": "workbench.side-panel-tab.item-contents",
   files: "workbench.side-panel-tab.materials",
   browser: "workbench.side-panel-tab.browser",
@@ -63,6 +64,8 @@ const PROJECT_PAGES: readonly PlatformPage[] = [
 const TASKS_PAGE: PlatformPage = { page: "tasks", icon: "activity", order: 60 };
 /** One memory, a card's settings, or what a conversation was given: wherever the person is, opened by what names it. */
 const MEMORY_PAGE: PlatformPage = { page: "memory", icon: "note", order: 57, onRequest: true };
+/** What is asked of one deliverable, gone through one by one beside it: opened from a card that sums it up. */
+const ACCEPTANCE_PAGE: PlatformPage = { page: "acceptance", icon: "list", order: 51, onRequest: true };
 
 /** The reader toolbar for the project's folders (design A「就地预览」), in the side panel and in the main area. */
 export function renderMaterialsTools(name: "side-materials" | "stage-materials"): string {
@@ -140,8 +143,9 @@ export const SIDE_BROWSER_STYLES = String.raw`
 .side-browser-tool:hover:not(:disabled){background:var(--nav-hover);color:var(--ink)}
 .side-browser-tool:disabled{opacity:.4;cursor:default}
 .side-browser-tool[hidden]{display:none}
-.side-browser-tool:focus-visible,.side-browser-address:focus-within{outline:2px solid var(--focus,var(--accent));outline-offset:-2px}
+.side-browser-tool:focus-visible{outline:2px solid var(--focus,var(--accent));outline-offset:-2px}
 .side-browser-address{display:flex;align-items:center;gap:6px;flex:1;min-width:0;height:32px;margin:0 4px;padding:0 10px;border-radius:8px;background:var(--wash,var(--nav-hover));color:var(--ink)}
+.side-browser-address:focus-within{box-shadow:inset 0 0 0 1px var(--control-ring)}
 .side-browser-address svg{width:14px;height:14px;flex:none;color:var(--muted)}
 .side-browser-address [hidden]{display:none}
 .side-browser-address input{flex:1;min-width:0;border:0;padding:0;background:transparent;color:inherit;font:inherit;font-size:13px;outline:none}
@@ -176,7 +180,6 @@ export const SIDE_BROWSER_STYLES = String.raw`
 .side-browser-live[hidden]{display:none}
 .side-browser-approval,.side-browser-sites{display:grid;gap:8px;flex:none;padding:12px;border-bottom:1px solid var(--line);font-size:13px;line-height:1.6}
 .side-browser-approval{grid-template-columns:minmax(0,1fr);background:var(--amber-soft);max-height:100%;overflow:auto;overflow-wrap:anywhere}
-.side-browser-approval .side-browser-actions-row{justify-content:flex-end}
 .side-browser :is(.side-browser-approval,.side-browser-control,.side-browser-strip) .mw-btn{max-width:100%;white-space:normal;height:auto}
 @media(pointer:coarse){
   .side-browser :is(.mw-btn,.side-browser-tool,.side-browser-address,.side-browser-address input){min-width:44px;min-height:44px}
@@ -189,12 +192,8 @@ export const SIDE_BROWSER_STYLES = String.raw`
   }
 }
 .side-browser-approval[hidden],.side-browser-sites[hidden]{display:none}
-.side-browser-approval-note{margin:0;color:var(--muted)}
-.side-browser-approval h2,.side-browser-sites h2{margin:0;font-size:13px;font-weight:600}
-.side-browser-approval p,.side-browser-sites p{margin:0;overflow-wrap:anywhere}
-.side-browser-approval-copy{display:contents}
-.side-browser-approval dl{display:grid;grid-template-columns:fit-content(40%) minmax(0,1fr);gap:2px 12px;margin:0;font-size:12px}
-.side-browser-approval dt{color:var(--muted)}.side-browser-approval dd{margin:0;overflow-wrap:anywhere}
+.side-browser-sites h2{margin:0;font-size:13px;font-weight:600}
+.side-browser-sites p{margin:0;overflow-wrap:anywhere}
 .side-browser-actions-row{display:flex;flex-wrap:wrap;gap:8px}
 .side-browser-sites ul{display:grid;gap:4px;margin:0;padding:0;list-style:none}
 .side-browser-sites li{display:flex;align-items:center;gap:8px;font-size:12px}
@@ -203,16 +202,16 @@ export const SIDE_BROWSER_STYLES = String.raw`
 @media(pointer:coarse), (min-width:601px) and (max-width:760px){
   @container side-panel (max-width:420px){
     .side-browser-approval{gap:6px;padding-block:8px}
-    .side-browser-approval .side-browser-actions-row{flex-wrap:nowrap;gap:6px}
+    .side-browser-approval .side-review-answers{flex-wrap:nowrap;gap:6px}
     .side-browser-approval .mw-btn{flex:1 1 0;min-width:0;padding-inline:6px;white-space:normal;overflow-wrap:anywhere;line-height:1.2;text-align:center}
     .side-browser-approval [data-browser-action=approve-site]{flex-grow:1.6}
   }
 }
 @media(min-width:601px) and (max-width:760px){
   @container side-panel (max-width:420px){
-    .side-browser-approval-copy{display:block;max-height:clamp(26px,calc(33dvh - 159px),120px);overflow:auto}
-    .side-browser-approval-copy:focus-visible{outline:var(--focus-stroke);outline-offset:var(--focus-stroke-inset,-1px)}
-    .side-browser-approval-copy dl{margin-block-start:4px}
+    .side-browser-approval .side-review-copy{display:block;max-height:clamp(26px,calc(33dvh - 159px),120px);overflow:auto}
+    .side-browser-approval .side-review-copy:focus-visible{outline:var(--focus-stroke);outline-offset:var(--focus-stroke-inset,-1px)}
+    .side-browser-approval .side-review-copy dl{margin-block-start:4px}
     .side-browser:has(.side-browser-sites:not([hidden])){display:grid;grid-template:min-content min-content min-content minmax(0,1fr) min-content/minmax(0,1fr)}
     .side-browser>*{grid-column:1}
     .side-browser-bar{grid-row:1}
@@ -286,7 +285,6 @@ export const SIDE_COMPUTER_STYLES = String.raw`
 .side-computer-status .side-computer-perm{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .side-computer-approval{position:absolute;left:10px;right:10px;top:10px;z-index:3;padding:12px 14px;max-height:calc(100% - 20px);overflow:auto;overflow-wrap:anywhere;border-radius:var(--r-card);background:var(--amber-soft);box-shadow:var(--lift-2);display:flex;flex-direction:column;gap:10px}
 .side-computer-approval[hidden]{display:none}
-.side-computer-approval-row{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .side-computer :is(.side-computer-approval,.side-computer-status) .mw-btn{max-width:100%;white-space:normal;height:auto}
 @media(pointer:coarse){.side-computer .side-computer-btn,.side-computer .mw-btn{min-height:44px;min-width:44px}}
 .side-computer-live{flex:none;margin:0;padding:6px 10px;font:12px/1.3 var(--font);color:var(--muted);min-height:1.3em}
@@ -360,7 +358,7 @@ export const SIDE_FILES_STYLES = String.raw`
 .side-files-filter{display:flex;align-items:center;gap:6px;flex:1;min-width:0;height:32px;padding:0 10px;border-radius:8px;background:var(--wash,var(--nav-hover));color:var(--muted)}
 .side-files-filter svg{width:14px;height:14px;flex:none}
 .side-files-filter input{flex:1;min-width:0;border:0;background:transparent;color:var(--ink);font:inherit;font-size:13px;outline:none}
-.side-files-filter:focus-within{outline:2px solid var(--focus,var(--accent));outline-offset:-2px}
+.side-files-filter:focus-within{box-shadow:inset 0 0 0 1px var(--control-ring)}
 .side-files-tool{display:inline-grid;place-items:center;flex:none;width:30px;height:30px;border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;transition:background-color var(--dur-hover) var(--ease-quint),color var(--dur-hover) var(--ease-quint)}
 .side-files-tool svg{width:16px;height:16px}
 .side-files-tool:hover{background:var(--nav-hover);color:var(--ink)}
@@ -488,7 +486,7 @@ export function pluginSideTab(view: { readonly plugin_id: string; readonly view_
 }
 
 function sideTabs(pluginTabs: readonly SideTab[], views: SideViews): SideTab[] {
-  const pages = [...views.projectTools === false ? [] : PROJECT_PAGES, ...views.tasks ? [TASKS_PAGE] : [], MEMORY_PAGE]
+  const pages = [...views.projectTools === false ? [] : PROJECT_PAGES, ...views.tasks ? [TASKS_PAGE] : [], MEMORY_PAGE, ACCEPTANCE_PAGE]
     .map(({ page, icon, order, onRequest }): SideTab => ({ key: page, title: uiText.text(PAGE_LABEL[page]), icon, order, ...(onRequest ? { onRequest } : {}), mount: { page } }));
   return [...pages, ...pluginTabs].sort((a, b) => a.order - b.order);
 }
@@ -516,6 +514,7 @@ export function renderSideTools(pluginTabs: readonly SideTab[] = [], views: Side
 
 export function renderSidePanel(primitives: SidePanelPrimitives, pluginTabs: readonly SideTab[] = [], views: SideViews = {}): string {
   const pages: Record<SidePage, { body: () => string; attrs?: Record<string, string>; fill?: boolean; flush?: boolean }> = {
+    acceptance: { body: () => `<div class="work-reqs" data-acceptance-column></div>` },
     "item-contents": { body: () => `<div class="side-item-contents" data-side-item-contents></div>` },
     conversation: { body: () => `<div class="side-parked" data-side-parked data-empty="true"><p class="side-parked-empty mw-empty">${uiText("workbench.work-line.nothing-parked")}</p></div>` },
     help: { body: () => renderSideHelp() },
@@ -547,8 +546,17 @@ html body.immersive-workbench .mw-side-column[hidden]{display:none}
 [data-side-pane-tab]>[data-work-surface]{position:absolute;inset:0}
 .mw-side-block__body>iframe{border:0;display:block;flex:1;width:100%;min-height:0}
 .mw-bar-tool{position:relative}
+.side-review-copy{display:contents}
+.side-review-note{color:var(--muted)}
+:is(.side-browser-approval,.side-computer-approval) :is(h2,p,dl,dd){margin:0;overflow-wrap:anywhere}
+:is(.side-browser-approval,.side-computer-approval) h2{font-size:13px;font-weight:600}
+:is(.side-browser-approval,.side-computer-approval) dl{display:grid;grid-template-columns:fit-content(40%) minmax(0,1fr);gap:2px 12px;font-size:12px}
+:is(.side-browser-approval,.side-computer-approval) dt{color:var(--muted)}
+.side-review-answers{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
 .side-busy-mark{position:absolute;right:1px;top:1px;width:12px;height:12px}
 [data-side-body=discussion]{min-height:0}
+/* Long discussions and embedded previews share the available height. Their own content scrolls. */
+.mw-side-column:has(>[data-side-block=discussion]:not([hidden],[data-folded]))>.mw-side-block[data-fill]:not([data-folded]){flex-basis:0}
 ${DISCUSSION_UNIFIED_STYLES}
 .side-tasks-list{display:flex;flex-direction:column;gap:4px;margin-inline:-10px}
 .side-tasks-empty{margin:0;padding:8px 12px;color:var(--muted);font-size:13px}

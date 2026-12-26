@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after, type TestContext } from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MEMORY_PERMISSIONS, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_PERMISSIONS, memoryActions, type MemoryBoard } from "@molis-ai/molis-work-contracts/services/memory";
 import { MemoryService } from "@molis-ai/molis-work-service-memory";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
@@ -87,6 +87,80 @@ test("one memory is changed beside the page: its words where they stand, where i
   // The block is put back by a reload with what it showed.
   await f.page.command("Page.reload");
   await f.until(`document.readyState === "complete" && ${f.at(field)}?.textContent === "通知先写时间和 <入口>"`);
+});
+
+test("a long paste is saved whole, including what is added while the new card is being saved", { timeout: 120_000 }, async t => {
+  const f = await opened(t), form = "[data-memory-add]", submit = form + ' [type="submit"]';
+  const name = "月".repeat(80) + "🌕", keeps = "灯".repeat(200) + "✨", more = "，还有雨天安排";
+  await f.open();
+  await f.page.command("Page.bringToFront");
+  // Use Chrome's editing commands in the isolated test browser. A script setting .value would bypass maxlength.
+  const paste = async (field: string, text: string) => {
+    await f.page.evaluate(`(() => {
+      const source = document.createElement("textarea");
+      source.value = ${JSON.stringify(text)};
+      source.id = "copy-card-words";
+      document.body.append(source);
+      source.focus(); source.select();
+    })()`);
+    const key = async (letter: string, command: string) => {
+      for (const type of ["rawKeyDown", "keyUp"]) await f.page.command("Input.dispatchKeyEvent", {
+        type, key: letter, code: "Key" + letter.toUpperCase(), windowsVirtualKeyCode: letter.toUpperCase().charCodeAt(0),
+        modifiers: 2, ...(type === "rawKeyDown" ? { commands: [command] } : {}),
+      });
+    };
+    await key("c", "Copy");
+    await f.page.evaluate(`(() => {
+      document.getElementById("copy-card-words").remove();
+      const field = ${f.at(field)};
+      field.focus();
+      if (field.isContentEditable) getSelection().selectAllChildren(field); else field.select();
+      window.pasted = false;
+      field.addEventListener("input", event => { window.pasted = event.isTrusted && event.inputType === "insertFromPaste"; }, { once: true });
+    })()`);
+    await key("v", "Paste");
+    assert.deepEqual(await f.page.evaluate(`[window.pasted, ${f.at(field)}.value ?? ${f.at(field)}.textContent]`), [true, text]);
+  };
+  const cards = async () => (await f.env.web.get<MemoryBoard>("/api/memory/board")).categories.flatMap(group => group.cards);
+  await f.page.click('[data-memory-page] [data-memory-act="add-card"]');
+  const title = form + ' [name="name"]', guide = form + ' [name="keeps"]';
+  await paste(title, name);
+  await paste(guide, keeps);
+  await f.page.evaluate(`(() => {
+    const send = window.fetch;
+    window.sentCards = [];
+    window.fetch = async (input, init) => {
+      if (!String(input?.url ?? input).endsWith("/api/memory/cards")) return send(input, init);
+      const body = JSON.parse(init.body);
+      window.sentCards.push([body.action, body.name, body.keeps]);
+      const response = await send(input, init);
+      if (body.action === "add-card") await new Promise(done => { window.finishCard = done; });
+      return response;
+    };
+  })()`);
+  await f.page.click(submit);
+  await f.until("!!window.finishCard");
+  await f.page.evaluate(`const titleField = ${f.at(title)}; titleField.focus(); titleField.setSelectionRange(titleField.value.length, titleField.value.length)`);
+  await f.page.command("Input.insertText", { text: more });
+  await f.page.evaluate("window.finishCard()");
+  await f.until(`${f.at(submit)}?.textContent === ${JSON.stringify(zh("common.control.save"))}`);
+  assert.deepEqual(await f.page.evaluate("[document.activeElement === titleField, titleField.value, titleField.selectionStart]"), [true, name + more, (name + more).length]);
+  await f.page.click(submit);
+  await f.until(`!${f.at(form)}`);
+  assert.deepEqual(await f.page.evaluate("window.sentCards"), [["add-card", name, keeps], ["edit", name + more, keeps]]);
+  const created = (await cards()).filter(card => card.name.startsWith(name));
+  assert.deepEqual(created.map(card => [card.name, card.keeps]), [[name + more, keeps]]);
+  const id = created[0]!.card_id, settings = `[data-memory-card="${id}"] [data-memory-act="card-settings"]`;
+  const edit = '[data-side-memory] [data-memory-edit="keeps"]';
+  await f.page.click(settings);
+  await f.until(`${f.at(edit)}?.textContent === ${JSON.stringify(keeps)}`);
+  await paste(edit, keeps + more);
+  await f.press("Enter");
+  await f.until(`${f.at(edit)}?.dataset.was === ${JSON.stringify(keeps + more)}`);
+  await f.open();
+  await f.page.click(settings);
+  await f.until(`${f.at(edit)}?.textContent === ${JSON.stringify(keeps + more)}`);
+  assert.equal((await cards()).find(card => card.card_id === id)?.keeps, keeps + more);
 });
 
 test("forgotten from the list it stays in place with a minute to take it back; the keyboard walks, marks and forgets", { timeout: 120_000 }, async t => {

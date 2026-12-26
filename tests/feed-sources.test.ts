@@ -159,12 +159,12 @@ test("public Feed interruption preserves current owner failures and an uncoded r
     const web = (await service.register({ kind: "web_query", query: " 水 " })).source;
     // Decision 91: only the leading/trailing whitespace of what the person typed is trimmed.
     assert.equal(service.feed.sources.get(DEMO_PROJECT_ID, web.source_id).config.query, "水");
-    failure = new ActionError("material.source.unavailable", "Only a SOCKS proxy is configured", {
+    failure = new ActionError("network.proxy.unavailable", "Only a SOCKS proxy is configured", {
       kind: "unavailable", details: { reason: "proxy_configuration" }, text_key: "common.error.socks-proxy",
     });
     const syncWeb = () => service.sync(web.source_id, { idempotencyKey: "same-web-pull" });
-    await assert.rejects(syncWeb(), { code: "material.source.unavailable", text_key: "common.error.socks-proxy" });
-    assert.equal(service.feed.sources.get(DEMO_PROJECT_ID, web.source_id).last_error_code, "material.source.unavailable");
+    await assert.rejects(syncWeb(), { code: "network.proxy.unavailable", text_key: "common.error.socks-proxy" });
+    assert.equal(service.feed.sources.get(DEMO_PROJECT_ID, web.source_id).last_error_code, "network.proxy.unavailable");
     failure = undefined;
     assert.equal((await syncWeb()).run.recovery_count, 1);
     assert.deepEqual(queries, ["水", "水"]);
@@ -390,14 +390,15 @@ test("RSS sync persists feed identity and validators, then treats 304 as a succe
       assert.equal(readRssHttpState(second.source.cursor).feed_title, "Product Signals");
 
       // Delete → add again → sync: deleting with the local history and adding the source again pulls from the beginning, so the deleted
-      // messages come back instead of being skipped by the old validators. What deleting turned off stays off: the schedule is manual.
+      // messages come back instead of being skipped by the old validators. It is a new source: every synced device refuses the deleted ids.
+      // What deleting turned off stays off: the schedule is manual.
       service.delete(source.source_id, "delete_local_history");
       assert.equal(service.feed.snapshot(DEMO_PROJECT_ID).feed_items.length, 0);
       const revived = await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} });
-      assert.equal(revived.source.source_id, source.source_id);
+      assert.notEqual(revived.source.source_id, source.source_id);
       assert.deepEqual(revived.source.cursor, {}); assert.equal(revived.source.last_sync_at, null);
       assert.deepEqual(revived.source.schedule, { mode: "manual" });
-      const third = await service.sync(source.source_id, { idempotencyKey: "rss-http-sync-0003" });
+      const third = await service.sync(revived.source.source_id, { idempotencyKey: "rss-http-sync-0003" });
       assert.equal(seenHeaders[2]!.get("if-none-match"), null, "no validator of the deleted history is sent");
       assert.equal(third.created, 2);
       assert.equal(service.feed.snapshot(DEMO_PROJECT_ID).feed_items.length, 2);

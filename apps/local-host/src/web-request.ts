@@ -37,8 +37,8 @@ import { handleSubjectContextHttp } from "./side-files-http.js";
 import { declaredStageRequests } from "./project-plugin-stages.js";
 import { matchPageRoute, type ProjectPageRoute } from "./shelf-part-http.js";
 import { handleAutomationRecommendationsHttp } from "./attention-http.js";
-import { catalogErrors } from "./catalog-lookup.js";
-import { projectOrNull } from "./catalog-lookup.js";
+import { projectWorkspaceContext } from "./mcp-authority.js";
+import { catalogErrors, projectOrNull } from "./catalog-lookup.js";
 import { effectivePageDirectory } from "./plugin-directory.js";
 import { defaultNavigationPinSeed, readNavigationPins } from "./navigation-pins-store.js";
 import { projectPluginServices, projectRequestContext, projectRoutePrefix, readProjectUi, type ProjectRequestContext, type ProjectRuntimeContext } from "./web-project-context.js";
@@ -89,6 +89,7 @@ export async function handleMolisWorkWebRequest(
     // Every registered prompt and role, and the person's edits of them: one register per Home, whichever page asks.
     if (serverOptions.homeDirectory && url.pathname.startsWith("/api/agent-definitions/")
       && await handleAgentDefinitionsHttp(request, response, url, agentDefinitionsFor(serverOptions.homeDirectory, builtinRegistrations), localHost.permissions?.service, modelRoundLocale(serverOptions.homeDirectory), {
+        host: localHost,
         assertAccountCurrent: serverOptions.assertAccountCurrent,
         assertHostRunning: () => { if (localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Action host closed", { text_key: "common.error.unavailable" }); },
       })) return;
@@ -225,7 +226,11 @@ function projectRuntimeContext(context: ProjectRequestContext, runtime: MolisWor
   const homeActions = bindLocalWebActions(localHost, hostReference, LOCAL_OWNER_PERMISSIONS);
   const webEntryActions = bindWebEntryActions(localHost, hostReference, context.request);
   const pluginServices = projectPluginServices(context);
-  const pluginPorts: ProjectPluginHttpPorts = { ...pluginServices, routeCaller: () => localWebActionContext(localHost, hostReference, LOCAL_OWNER_PERMISSIONS), store, artifacts, processItems, projectId: options.projectId, routePrefix: projectRoutePrefix(options),
+  const projectPath = `/projects/${encodeURIComponent(options.projectId)}`;
+  const pluginPorts: ProjectPluginHttpPorts = { ...pluginServices, routeCaller: () => localWebActionContext(localHost, hostReference, LOCAL_OWNER_PERMISSIONS),
+    titleOf: page => options.project?.display_name && (page.pathname === projectPath || page.pathname === `${projectPath}/`) ? options.project.display_name : null,
+    workspace: () => projectWorkspaceContext(context.composition.withCatalog, context.serverOptions.homeDirectory, options.projectId),
+    store, artifacts, processItems, projectId: options.projectId, routePrefix: projectRoutePrefix(options),
     actorId: LOCAL_PERSON_ACTOR_ID };
   let route: Promise<ProjectPageRoute | null> | undefined;
   const readPageRoute = () => route ??= readProjectUi(context).then(async ({ state, directory }) =>

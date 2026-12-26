@@ -518,6 +518,51 @@ test("Brave and DeepSeek are asked the way their own APIs say", async t => {
   });
 });
 
+test("ASC-55: only an actual search answer records a last use, even when it has no results", async t => {
+  await withHome(t, async (home, seen, answer, search) => {
+    const input = { query: "lunar tides" };
+    const hit = { title: "Tides", url: "https://example.com/tides" };
+    const error = { code: "TEMPORARY_FAILURE" };
+    for (const service of ["brave-search", "tavily", "deepseek-search"]) {
+      const id = connect(home, service, `${service}-test-key`);
+      await search.choose(id);
+      const packet = (results: unknown) => service === "brave-search" ? { web: { results } } : { results };
+      const empty: unknown[] = [packet([])];
+      if (service === "brave-search") empty.push({ type: "search" }, { query: { original: input.query }, web: null });
+      for (const payload of empty) {
+        answer(() => Response.json(payload));
+        const response = await search.query(input, "user");
+        assert.deepEqual(response.results, []);
+        assert.equal((await search.settings()).last_use?.used_at, response.searched_at);
+      }
+      const last = (await search.settings()).last_use;
+      assert.equal(last?.source_id, id);
+      assert.equal(last?.audience, "user");
+      for (const [name, payload] of [
+        ["an explicit failure", { error }],
+        ["an error alongside empty results", { ...packet([]), error }],
+        ["an object instead of a list", packet({ items: [hit] })],
+        ["a null result list", packet(null)],
+        ["missing result data", {}],
+      ] as const) {
+        await t.test(`${service} rejects an HTTP 200 with ${name}`, async () => {
+          const sent = seen.length;
+          answer(() => Response.json(payload));
+          await assert.rejects(search.query(input), { code: "connector.web_search.provider", text_key: "workbench.connectors.error.search-failed" });
+          const after = await search.settings();
+          assert.deepEqual(after.last_use, last);
+          assert.equal(after.default_source, id);
+          assert.equal(seen.length, sent + 1, "no other source is tried");
+        });
+      }
+      answer(() => Response.json(packet([null, { title: "No web address", url: "file:///tides" }, hit])));
+      const recovered = await search.query(input);
+      assert.deepEqual(recovered.results, [{ ...hit, snippet: "" }]);
+      assert.equal((await search.settings()).last_use?.audience, "agent");
+    }
+  });
+});
+
 test("ASC-55: a default that cannot be used stops the search with its reason; nothing is sent and the default is not swapped", async t => {
   await withHome(t, async (home, seen, _answer, search) => {
     const id = connect(home, "tavily", "tvly-test-key");
@@ -650,7 +695,7 @@ test("C-04 D-19 default web search reports the SOCKS-only setting without sendin
   await withBuiltin(t, {}, async (seen, search) => {
     process.env.ALL_PROXY = "socks5h://proxy.example:1080";
     await assert.rejects(search.query({ query: "interview evidence" }), {
-      name: "ActionError", code: "material.source.unavailable", text_key: "common.error.socks-proxy",
+      name: "ActionError", code: "network.proxy.unavailable", text_key: "common.error.socks-proxy",
     });
     assert.equal(seen.connections, 0);
     assert.equal((await search.settings()).last_use, null);

@@ -342,6 +342,7 @@
     "goals.event-document-client.retry-reading": "再読み込み",
     "goals.event-document-client.review-against-current-version-then-submit": "最新バージョンで確認してから送信",
     "goals.event-document-client.saved-but-page-has-not-read-back-yet": "保存しましたが、このページにはまだ反映されていません。",
+    "goals.form-drafts.not-kept": "書きかけの内容を保存できませんでした。このページを離れないでください",
     "goals.event-document-client.saved-reading-current-facts-back": "保存しました。最新の状態を読み込んでいます。",
     "goals.event-document-client.saved-retry-reading-will-not-write-another-record": "保存しました。再読み込みしてください（重複して記録されることはありません）。",
     "goals.event-document-client.saved-top-now-shows-current-authoritative-state": "保存しました。上部を現在の状態に更新しました。",

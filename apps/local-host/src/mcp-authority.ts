@@ -1,3 +1,4 @@
+import path from "node:path";
 import {
   actionMcpToolDefinition,
   actionMcpToolNames,
@@ -11,6 +12,7 @@ import {
 } from "@molis-ai/molis-work-app-mcp";
 import { ActionError, defineErrorCodes, type ActionErrorKind, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MolisWorkRuntimeConnection, MolisWorkRuntimeContextHost } from "@molis-ai/molis-work-contracts/platform/app-host";
+import type { PluginContextReader, PluginContextValue } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { catalogErrors } from "./catalog-lookup.js";
 import type { RuntimeProjectConnection } from "./runtime-context.js";
@@ -250,4 +252,47 @@ export function requireMcpRuntimeContextHost(
       host_declares_stable: true,
     },
   };
+}
+
+type WorkspaceFolderFact = { readonly canonical_path: string; readonly display_name?: string | null; readonly default?: boolean; readonly state?: string };
+type WorkspaceCatalogRunner = <T>(
+  options: { homeDirectory: string },
+  operation: (catalog: { projectDirectories(projectId: string): { directories: readonly WorkspaceFolderFact[] } }) => T | Promise<T>,
+) => Promise<T>;
+
+/** Formats one project folder fact as the `system.context` `workspace` item; null when absent. */
+export function workspaceContextValue(folder: WorkspaceFolderFact | null | undefined): PluginContextValue<"workspace"> | null {
+  if (!folder?.canonical_path) return null;
+  return { name: folder.display_name?.trim() || path.basename(folder.canonical_path), path: folder.canonical_path };
+}
+
+/** Picks the project's live default working folder (falling back to the first non-missing folder) as `context.workspace.read` value. */
+export function workspaceContextFromDirectories(directories: readonly WorkspaceFolderFact[]): PluginContextValue<"workspace"> | null {
+  const chosen = directories.find(entry => entry.default && entry.state !== "missing")
+    ?? directories.find(entry => entry.state !== "missing");
+  return workspaceContextValue(chosen);
+}
+
+/** Lazily resolves the bound project's working folder from the Home catalog; never throws or logs folder contents. */
+export async function projectWorkspaceContext(
+  withCatalog: WorkspaceCatalogRunner | undefined,
+  homeDirectory: string | undefined,
+  projectId: string | null | undefined,
+): Promise<PluginContextValue<"workspace"> | null> {
+  if (!withCatalog || !homeDirectory || !projectId) return null;
+  try {
+    return await withCatalog({ homeDirectory }, catalog => workspaceContextFromDirectories(catalog.projectDirectories(projectId).directories));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Project-scoped `workspace` `context_reader` for MCP and workflow entries (`S-plugin-context`): lazily resolves the
+ * project's current working folder only when a plugin invokes `context.workspace.read` (still gated by UPS and zero-content observation).
+ */
+export function workspaceContextReader(
+  readWorkspace: () => PluginContextValue<"workspace"> | null | Promise<PluginContextValue<"workspace"> | null>,
+): PluginContextReader {
+  return { workspace: () => readWorkspace() };
 }

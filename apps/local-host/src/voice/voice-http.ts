@@ -2,14 +2,17 @@ import { accessSync, constants } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import type { WebSocket } from "ws";
-import { ACTION_ERROR_TEXT_KEYS, ActionError, bindActionHandler, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, ActionError, bindActionHandler, requireSynchronous, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { VOICE_PROVIDER_ID, VOICE_SOCKET_PATH, voiceStatusAction, type VoiceAvailability, type VoiceClientMessage, type VoiceServerMessage, type VoiceSettings } from "@molis-ai/molis-work-contracts/services/voice";
 import { bindWebSocketAuthority, hostProcess, localizeActionErrorResponse, localizeWebErrorMessage } from "@molis-ai/molis-work-host-base";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { VoiceHelperConnection, VoiceInput, type VoiceHelperPort } from "@molis-ai/molis-work-service-voice";
+import { webEffectControl } from "../authorization-settings-control.js";
 import { readNativePluginJsonBody } from "../native-plugin-http.js";
 import { servePageSocket } from "../page-socket.js";
+import type { HostActionClients, HostProjects } from "../project-host-ports.js";
+import { responseAbortSignal, webEntryDoor, webEntryProvider } from "../web-entry-actions.js";
 import { writeLocalJson } from "../web-http.js";
 import { resolveWebLocale } from "../web-locale.js";
 import type { WebCoreAttachments } from "../web-routing.js";
@@ -77,29 +80,129 @@ function serveVoiceSocket(core: WebCoreAttachments, controlToken: string, voice:
 
 const PERSON: PermissionCaller = { principal: { kind: "human", entry: "workbench" }, project_id: null };
 
-async function handleVoiceHttp(request: IncomingMessage, response: ServerResponse, url: URL, home: string, voice: VoiceInput): Promise<boolean> {
+interface VoiceSettingsEntry {
+  readonly home: string;
+  readonly voice: VoiceInput;
+}
+
+export interface VoiceHttpOptions {
+  readonly host?: Pick<HostActionClients, "actionClient" | "homeActionClient"> & Pick<HostProjects, "lifecycle">;
+  readonly assertAccountCurrent?: () => void;
+}
+
+const voiceDoor = webEntryDoor<VoiceSettingsEntry>("voice");
+
+function readVoiceSettings(entry: VoiceSettingsEntry): VoiceSettings {
+  return {
+    availability: entry.voice.availability(),
+    device: entry.voice.device,
+    services: voiceServices(entry.home),
+    chosen: chosenVoiceService(entry.home),
+  };
+}
+
+export const voiceSettingsActions = {
+  read: voiceDoor.define({
+    capability_id: "voice.settings.read",
+    scope: "home",
+    effect: "read",
+    title: "Read voice input settings",
+    description: "Read local voice input availability, device status, and configured transcription service choices.",
+    input_schema: { type: "object", properties: {} },
+  }, (entry, _input, caller) => {
+    requireSynchronous(caller.assert_authority_current?.());
+    caller.signal?.throwIfAborted();
+    return readVoiceSettings(entry);
+  }),
+  write: voiceDoor.define({
+    capability_id: "voice.settings.write",
+    scope: "home",
+    effect: "local_write",
+    title: "Choose voice transcription service",
+    description: "Choose a configured transcription service or reset voice transcription back to this device.",
+    input_schema: {
+      type: "object",
+      properties: {
+        service: {
+          anyOf: [
+            { type: "null" },
+            {
+              type: "object",
+              properties: {
+                provider_id: { type: "string" },
+                model_id: { type: "string" },
+                origin: { type: "string" },
+              },
+              required: ["provider_id", "model_id", "origin"],
+            },
+          ],
+        },
+      },
+      required: ["service"],
+    },
+  }, async (entry, input, caller) => {
+    await caller.beforeEffect();
+    requireSynchronous(caller.assert_authority_current?.());
+    caller.signal?.throwIfAborted();
+    chooseVoiceService(entry.home, caller, input.service);
+    return readVoiceSettings(entry);
+  }),
+};
+
+/**
+ * Page-only voice settings provider (`audiences: ["user"]`). Kept separate from `system.voice` so `S-voice-input`
+ * (`system.voice` exposing solely `voice.status.read`) stays intact while settings writes flow through `ActionService`.
+ */
+export const voiceSettingsProvider = (): ActionProviderRegistration =>
+  webEntryProvider("system.voice.settings", "语音输入设置", Object.values(voiceSettingsActions), { owner: "workbench", key: "workbench.provider.voice" });
+
+export async function handleVoiceHttp(request: IncomingMessage, response: ServerResponse, url: URL, home: string, voice: VoiceInput, options?: VoiceHttpOptions): Promise<boolean> {
   if (url.pathname !== "/api/voice/settings" || (request.method !== "GET" && request.method !== "POST")) return false;
+  const control = webEffectControl(request, response, options?.host, options?.assertAccountCurrent);
+  const assertWorkbench = () => {
+    control.assertCurrent();
+    if (request.headers["x-molis-plugin-page"] !== undefined || request.headers["x-molis-context-page"] !== undefined) {
+      throw new ActionError("actions.forbidden", "Voice settings belong to the person's own page", { text_key: "common.error.forbidden" });
+    }
+  };
+  const entry: VoiceSettingsEntry = { home, voice };
+  const call = options?.host ? { host: options.host, request, entry, signal: responseAbortSignal(response), assertCurrent: assertWorkbench } : undefined;
   try {
+    assertWorkbench();
+    let settings: VoiceSettings;
     if (request.method === "POST") {
       const { service } = await readNativePluginJsonBody(request, 4_000);
+      assertWorkbench();
       const { provider_id, model_id, origin } = (service ?? {}) as Record<string, unknown>;
       if (service !== null && (typeof provider_id !== "string" || typeof model_id !== "string" || typeof origin !== "string")) {
         throw new ActionError("actions.input_invalid", "Expected a transcription service or null", { text_key: "common.error.invalid" });
       }
-      chooseVoiceService(home, PERSON, service === null ? null : { provider_id: provider_id as string, model_id: model_id as string, origin: origin as string });
+      const selected = service === null ? null : { provider_id: provider_id as string, model_id: model_id as string, origin: origin as string };
+      if (call) {
+        settings = await voiceDoor.invoke(call, voiceSettingsActions.write.definition, { service: selected });
+      } else {
+        chooseVoiceService(home, PERSON, selected);
+        settings = readVoiceSettings(entry);
+      }
+    } else {
+      settings = call
+        ? await voiceDoor.invoke(call, voiceSettingsActions.read.definition, {})
+        : readVoiceSettings(entry);
     }
-    const settings: VoiceSettings = { availability: voice.availability(), device: voice.device, services: voiceServices(home), chosen: chosenVoiceService(home) };
+    assertWorkbench();
     writeLocalJson(response, 200, settings);
   } catch (error) {
     const failure = localizeActionErrorResponse(error);
     writeLocalJson(response, failure.status, failure.body);
+  } finally {
+    control.dispose();
   }
   return true;
 }
 
 export interface InstalledVoiceInput {
   close(): Promise<void>;
-  handleHttp(request: IncomingMessage, response: ServerResponse, url: URL): Promise<boolean>;
+  handleHttp(request: IncomingMessage, response: ServerResponse, url: URL, options?: VoiceHttpOptions): Promise<boolean>;
   attach(core: WebCoreAttachments, controlToken: string): void;
 }
 
@@ -109,7 +212,7 @@ export function installVoiceInput(localHost: object, home: string, given?: Voice
   inputs.set(localHost, voice);
   return {
     close: async () => { if (inputs.get(localHost) === voice) inputs.delete(localHost); voice.close(); await own?.close(); },
-    handleHttp: (request, response, url) => handleVoiceHttp(request, response, url, home, voice),
+    handleHttp: (request, response, url, options) => handleVoiceHttp(request, response, url, home, voice, options),
     attach: (core, controlToken) => serveVoiceSocket(core, controlToken, voice),
   };
 }

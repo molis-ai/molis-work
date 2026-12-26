@@ -155,7 +155,7 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
       bindActionHandler(surfaceCompositionActions.candidates, async (_input, caller) => {
         const own = bindActionClient(client, () => caller);
         const [views, { skills }] = await Promise.all([own.discover(), own.invoke({ ...skillCatalogActions.list, provider_id: SKILLS_PROVIDER_ID }, {})]);
-        return { candidates: surfaceCandidates(views, skills, view => isMcpToolCapability(view.capability_id)) };
+        return { candidates: surfaceCandidates(views, skills, view => isMcpToolCapability(view.capability_id), { project_id: projectId }) };
       }),
       bindActionHandler(homeLayoutActions.read, (_input, caller) => layout(caller).layouts.read()),
       bindActionHandler(homeLayoutActions.save, (input, caller) => { const { layouts, control, now } = layout(caller); return announced(layouts.save(input.layout, control, now)); }),

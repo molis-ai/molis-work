@@ -579,12 +579,9 @@ test("WLN-41/42: one input greets in the middle, keeps its place until the first
   await waitFor(`one('[data-assistant-head]').dataset.about === '${old}' && !${started} && shown('[data-round]') && ${atFoot}`);
   await click(".conversation-tools button:first-child");
   await waitFor(`${started} && shown('.talk-greeting')`);
-  // What waits elsewhere keeps its circle, and is the only thing that brings it here.
-  assert.equal(await evaluate("shown('[data-work-state]')"), false);
-  await evaluate("one('[data-work-state]').dataset.state = 'wait'");
+  // The circle is here as everywhere: what waits elsewhere is found from the largest conversation too (decision 125).
   assert.ok(await evaluate("shown('[data-work-state]') && bounds('[data-work-state]').right <= bounds('[data-composer-add]').left + 1"));
   assert.ok(await evaluate("parseFloat(getComputedStyle(one('[data-work-pop]')).maxHeight) <= bounds(capsule).top - bounds('.immersive-titlebar').bottom"), "its list has only the room above the input");
-  await evaluate("one('[data-work-state]').dataset.state = 'idle'");
   // A tall draft with files in a small window keeps Send in reach, and the greeting gives way.
   await page.setViewport(320, 400, true);
   await putInput(page, Array.from({ length: 12 }, (_, at) => "第 " + (at + 1) + " 行").join("\n"), "首轮访谈纪要");

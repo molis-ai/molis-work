@@ -6,7 +6,7 @@ import test from "node:test";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { renderAgentReviewSurface, type AgentReviewRow } from "@molis-ai/molis-work-app-workbench";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
-import { AGENT_REVIEW_CLIENT_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/agent-review.js";
+import { browserExport } from "./fixtures/workbench-browser-module.js";
 import { reviewPrimitives, row } from "./fixtures/agent-review-row.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { gitEditor } from "./fixtures/git-edit-drafts.js";
@@ -225,7 +225,7 @@ test("S-47 a round's cards read again with nothing new in them are left as they 
     globalThis.molisWorkRequest = async (path, options) => { if (options.body) throw Object.assign(new Error("Not now"), { code: "stub" }); return { html: ${JSON.stringify(html)}, reviews: [1, 2, 3, 4] }; };
     molisWorkRequest.show = (node, error) => { node.textContent = error.message; };
     const lifetime = { alive: true, visible: true, listen: (node, name, fn) => node.addEventListener(name, fn), own() {}, assertCurrent() {}, signal: new AbortController().signal };
-    const show = (${AGENT_REVIEW_CLIENT_FACTORY_SCRIPT})({ mountPluginClient: () => lifetime, route: path => path }), root = document.body.appendChild(document.createElement("div")), read = () => show(root, [], "s-1", undefined, undefined, { lifetime });
+    const show = ${browserExport("agent-review/entry", "agentReviews")}({ mountPluginClient: () => lifetime, route: path => path, headers: () => ({}), confirm: async () => true, onDecision() {} }), root = document.body.appendChild(document.createElement("div")), read = () => show(root, [], "s-1", null, {}, { lifetime, signal: lifetime.signal });
     /** What is written into the cards as the list is read once more, with the words of the round of three. */
     window.again = async () => {
       const written = [], hear = records => written.push(...records.map(({ target }) => (target.closest ? target : target.parentElement).outerHTML.slice(0, 120))), watch = new MutationObserver(hear);

@@ -112,13 +112,12 @@ function adding(ui: RequirementColumnUi): string {
     : `<div class="work-card-actions">${renderButton({ variant: "secondary", size: "sm", icon: "plus", label: uiText.text("workbench.acceptance.add-requirement"), attrs: { "data-acceptance-add": "", ...disabled } })}</div>`;
 }
 
-/** The column beside the deliverable: one card per requirement, exactly one primary button (the first that waits on the person). */
+/** Inside the block beside the deliverable, whose title and close are the column's: one card per requirement, exactly one primary button (the first that waits on the person). */
 export function renderRequirementColumn(view: AcceptanceView, ui: RequirementColumnUi): string {
   const lead = view.requirements.find(item => item.stands_on !== null && item.person === "pending" && item.recheck !== "returned")?.id;
   const moved = view.changes ? view.requirements.filter(item => view.changes!.touched.includes(item.id)).map(item => item.part ?? item.statement) : [];
   const ref = view.review_reference ? ` data-review-reference="${escapeHtml(view.review_reference.id)}" data-review-version="${escapeHtml(view.review_reference.version)}"` : "";
-  return `<div class="work-reqs-head"${ref}><strong>${escapeHtml(uiText.text("workbench.acceptance.title"))}</strong><span>${escapeHtml(view.version === null ? uiText.text("workbench.acceptance.not-delivered") : uiText.text("workbench.acceptance.checked-version", { version: view.version }))}</span><span class="work-reqs-fill"></span>`
-    + renderButton({ variant: "ghost", size: "sm", icon: "x", iconOnly: true, label: uiText.text("workbench.acceptance.close"), attrs: { "data-acceptance-close": "" } }) + `</div>`
+  return `<p class="work-reqs-version"${ref}>${escapeHtml(view.version === null ? uiText.text("workbench.acceptance.not-delivered") : uiText.text("workbench.acceptance.checked-version", { version: view.version }))}</p>`
     + `<p class="work-reqs-sum">${renderAcceptanceSummary(view)}</p>`
     + (ui.error ? `<p class="mw-alert mw-alert--danger" role="alert">${escapeHtml(ui.error)}</p>` : "")
     + `<div class="work-reqs-list"${ui.busy ? ' aria-busy="true"' : ""}>${view.requirements.map(item => card(item, item.id === lead, ui)).join("")}</div>`

@@ -371,7 +371,7 @@ const MOLIS_WORK_EXTRA_FEEDS: readonly FeedSourceCatalogEntry[] = Object.freeze(
   feed({
     sourceId: "github-blog",
     name: "GitHub Blog",
-    feedUrl: "https://github.blog/feed/",
+    feedUrl: "https://blog.github.com/feed/",
     category: "dev",
     limitations: ["rss.limitation.github-blog"],
   }),

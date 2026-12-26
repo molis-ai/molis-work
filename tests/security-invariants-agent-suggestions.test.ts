@@ -146,6 +146,8 @@ test("S-28 (D25) a gateway round suggests any action it may use now, and nothing
       ["a program", suggest(program), /the person is asked when it is called/],
       ["one that is not there", suggest({ ...NOTES_WRITE, capability_id: "fixture.notes.gone" }), /unavailable/i],
       ["input the action refuses", suggest(NOTES_WRITE, { text: 42 }), /TOOL_ARGUMENTS_INVALID.*required/],
+      ["a question too large to record whole", () => reply("suggest-action", { ...refOf(NOTES_WRITE), title: "保存", summary: "存一条",
+        input: { text: "x" }, missing: [{ field: "text", question: "问".repeat(12_000) }] }), /over 32 KiB; nothing was suggested/],
       ["too large to record whole", suggest(NOTES_WRITE, { text: "长".repeat(20_000) }), /over 32 KiB; nothing was suggested/],
     ] as const) {
       const { view, answered } = await run(name, turn, allowed ? [...allowed] : undefined);

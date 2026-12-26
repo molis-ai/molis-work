@@ -18,8 +18,11 @@ export function createSyncItemFixture(t:TestContext,withMutation?:SyncRegistrati
  let rounds=0;
  let badRead=false,badDecode=true,unavailable=false,unavailableEncode=false,syntax=false,refusal=(_mutation:SyncMutation):string|undefined=>undefined;
  const replica=createSqliteReplica(db,{authorize(){},read(key){if(key==='broken'&&syntax)throw new SyntaxError('PRIVATE_DIAGNOSTIC_SENTINEL');if(key==='broken'&&unavailable)throw new ActionError('actions.plugin_unavailable','这项资产正在本机处理', { text_key: "" });if(key==='broken'&&badRead)throw new ActionError('actions.input_invalid','这项源内容损坏', { text_key: "" });return db.prepare('SELECT value FROM items WHERE key=?').get(key)?.value??null;},apply(key,value){if(key==='broken'&&syntax)throw new SyntaxError('PRIVATE_DIAGNOSTIC_SENTINEL');db.prepare('INSERT OR REPLACE INTO items VALUES (?,?)').run(key,value as string);},...(ownedLocally?{ownedLocally}:{})});
-  const prepared:{key:string;retry:boolean}[]=[];
- const make=()=>new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',authority:{signal:new AbortController().signal,assertCurrent(){},async accessToken(){return 'test';}},registrations:[{selection,title:'Notes',withMutation,async refresh(){},async prepare(event,options){prepared.push({key:event.key,retry:options?.retry===true});},withReplica:run=>run(replica),content:{encode(key,value){if(key==='broken'&&unavailableEncode)throw new ActionError('actions.plugin_unavailable','这项资产正文暂不可读', { text_key: "" });return {value,blobs:[]};},async decode(key,value){if(key==='broken'&&syntax)throw new SyntaxError('PRIVATE_DIAGNOSTIC_SENTINEL');if(key==='broken'&&unavailable)throw new ActionError('actions.plugin_unavailable','这项资产正在本机处理', { text_key: "" });if(key==='broken'&&badDecode)throw new ActionError('actions.input_invalid','未知内容格式', { text_key: "" });return value;}}}],fetch:async(input,init)=>{
+ const waiting=new Set<string>();
+ const prepared:{key:string;retry:boolean}[]=[];
+ const make=()=>new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',authority:{signal:new AbortController().signal,assertCurrent(){},async accessToken(){return 'test';}},registrations:[{selection,title:'Notes',withMutation,async refresh(){},async prepare(event,options){prepared.push({key:event.key,retry:options?.retry===true});
+   if(waiting.has(event.key))throw new ActionError('actions.conflict','Waiting for a dependency',{text_key:'',details:{sync_waiting:true,reason:'sync.dependency_pending'}});
+  },withReplica:run=>run(replica),content:{encode(key,value){if(key==='broken'&&unavailableEncode)throw new ActionError('actions.plugin_unavailable','这项资产正文暂不可读', { text_key: "" });return {value,blobs:[]};},async decode(key,value){if(key==='broken'&&syntax)throw new SyntaxError('PRIVATE_DIAGNOSTIC_SENTINEL');if(key==='broken'&&unavailable)throw new ActionError('actions.plugin_unavailable','这项资产正在本机处理', { text_key: "" });if(key==='broken'&&badDecode)throw new ActionError('actions.input_invalid','未知内容格式', { text_key: "" });return value;}}}],fetch:async(input,init)=>{
   const url=new URL(String(input));
   if(url.pathname==='/v1/round')rounds++;
   if(url.pathname==='/v1/round')return syncRoundResponse({spaceId:space.spaceId,revision:1,selections:[selection]},events.at(-1)?.revision??0);
@@ -33,9 +36,10 @@ export function createSyncItemFixture(t:TestContext,withMutation?:SyncRegistrati
    const take=(mutation:SyncMutation)=>{if(!events.some(e=>e.operationId===mutation.operationId))events.push({...mutation,revision:events.length+1});return {accepted:true,revision:events.find(e=>e.operationId===mutation.operationId)!.revision};};
    return Response.json(payload.changes?{receipts:payload.changes.map(change=>take(change.mutation))}:take(payload.mutation!));
   }
-  return Response.json({events:events.filter(e=>e.revision>Number(url.searchParams.get('after'))),more:false});
+  const left=events.filter(e=>e.revision>Number(url.searchParams.get('after')));
+  return Response.json({events:left.slice(0,20),more:left.length>20});
  }});
  let client=make();t.after(()=>client.close());
  const edit=(key:string,value:string)=>{db.prepare('INSERT OR REPLACE INTO items VALUES (?,?)').run(key,value);queueReplicaChange(db,key);};
- return {db,replica,events,selection,edit,prepared,get client(){return client;},restart(){client.close();client=make();},setBadRead(value:boolean){badRead=value;},setUnavailable(value:boolean){unavailable=value;},setUnavailableEncode(value:boolean){unavailableEncode=value;},setSyntax(value:boolean){syntax=value;},/** The service's answer to one change: the code it refuses it with, or nothing. */setRefusal(value:typeof refusal){refusal=value;},get rounds(){return rounds;},repair(){badDecode=false;badRead=false;}};
+ return {db,replica,events,selection,edit,prepared,waiting,get client(){return client;},restart(){client.close();client=make();},setBadRead(value:boolean){badRead=value;},setUnavailable(value:boolean){unavailable=value;},setUnavailableEncode(value:boolean){unavailableEncode=value;},setSyntax(value:boolean){syntax=value;},/** The service's answer to one change: the code it refuses it with, or nothing. */setRefusal(value:typeof refusal){refusal=value;},get rounds(){return rounds;},repair(){badDecode=false;badRead=false;}};
 }

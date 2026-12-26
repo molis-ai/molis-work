@@ -11,10 +11,11 @@ const HOUR_MS = 3_600_000, EVENING = "18:00", MORNING = "09:00", EDGE = 10;
 /**
  * A menu from its button, in the layer above everything but inside `within`, so that a press in it is a press in what it belongs to.
  * It takes every key while it is open: arrows move, a digit picks when `numbered`, Escape gives the focus back to the button.
+ * `inPlace`: it stands in `within` as part of it, under the button that asked for it.
  */
-export function openChoices({ from, within, title, groups, numbered = false, closed }: {
+export function openChoices({ from, within, title, groups, numbered = false, inPlace = false, closed }: {
   readonly from: HTMLElement; readonly within: HTMLElement; readonly title: string; readonly groups: readonly (readonly Choice[])[];
-  readonly numbered?: boolean; closed?(): void;
+  readonly numbered?: boolean; readonly inPlace?: boolean; closed?(): void;
 }): OpenChoices & { readonly menu: HTMLElement } {
   const holder = document.createElement("div");
   holder.innerHTML = renderChoices(title, groups, numbered);
@@ -40,15 +41,18 @@ export function openChoices({ from, within, title, groups, numbered = false, clo
     else if (numbered && /^[1-9]$/.test(key)) { event.preventDefault(); pick(Number(key) - 1); }
   });
   document.addEventListener("pointerdown", event => { const path = event.composedPath(); if (!path.includes(menu) && !path.includes(from)) close(); }, { capture: true, signal });
-  // It stands at its button, which may be elsewhere now.
-  window.addEventListener("resize", () => close(), { signal });
   within.append(menu);
-  menu.showPopover();
-  const at = from.getBoundingClientRect(), below = at.bottom + 4 + menu.offsetHeight <= innerHeight - EDGE;
-  menu.style.left = `${Math.max(EDGE, Math.min(at.left, innerWidth - menu.offsetWidth - EDGE))}px`;
-  if (below) menu.style.top = `${at.bottom + 4}px`; else menu.style.bottom = `${Math.min(innerHeight - at.top + 4, innerHeight - menu.offsetHeight - EDGE)}px`;
+  if (inPlace) { menu.removeAttribute("popover"); menu.dataset.inPlace = ""; }
+  else {
+    // It stands at its button, which may be elsewhere now.
+    window.addEventListener("resize", () => close(), { signal });
+    menu.showPopover();
+    const at = from.getBoundingClientRect(), below = at.bottom + 4 + menu.offsetHeight <= innerHeight - EDGE;
+    menu.style.left = `${Math.max(EDGE, Math.min(at.left, innerWidth - menu.offsetWidth - EDGE))}px`;
+    if (below) menu.style.top = `${at.bottom + 4}px`; else menu.style.bottom = `${Math.min(innerHeight - at.top + 4, innerHeight - menu.offsetHeight - EDGE)}px`;
+  }
   from.setAttribute("aria-expanded", "true");
-  items()[0]?.focus({ preventScroll: true });
+  items()[0]?.focus({ preventScroll: !inPlace });
   return { menu, close };
 }
 
@@ -72,7 +76,7 @@ export function waitingLater(put: Put, pickTime: () => void, now = new Date()): 
 }
 
 /** Opens the choices for what waits, with a time of the person's own written in the same menu. */
-export function openWaitingLater(from: HTMLElement, within: HTMLElement, put: Put, closed?: () => void): OpenChoices {
+export function openWaitingLater(from: HTMLElement, within: HTMLElement, put: Put, closed?: () => void, inPlace = false): OpenChoices {
   const pickTime = () => {
     const soon = new Date(Date.now() + HOUR_MS), form = document.createElement("form");
     form.className = "notice-pick";
@@ -90,7 +94,7 @@ export function openWaitingLater(from: HTMLElement, within: HTMLElement, put: Pu
     window.molisEnhanceDateInputs?.(form);
     input.focus();
   };
-  const open = openChoices({ from, within, title: t.text("workbench.notification.later-when"), groups: [waitingLater(put, pickTime)], numbered: true, closed });
+  const open = openChoices({ from, within, title: t.text("workbench.notification.later-when"), groups: [waitingLater(put, pickTime)], numbered: true, inPlace, closed });
   return open;
 }
 

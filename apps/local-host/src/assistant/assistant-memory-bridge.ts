@@ -18,12 +18,14 @@ import { workPartition, type AssistantServicePorts } from "./assistant-service-s
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import { PROLOGUE_APP_ID } from "../product-version.js";
 import { isDeepStrictEqual } from "node:util";
-import type { memorySources } from "../memory/memory-runtime-policy.js";
+import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { openReadOnlyHomeSqlite } from "@molis-ai/molis-work-storage";
-import type { MemoryLearningRequest } from "../memory/memory-learning.js";
+import { sessionGone, type AssistantMemoryLearningRequest, type AssistantMemorySourcePort, type MemoryLearningRequest } from "../memory/memory-learning.js";
 import { saidAt } from "../memory/memory-plugin-scene.js";
 import { typedMemorySources, memorySourceIdentity, type AssistantMemorySourceRef } from "./assistant-inputs.js";
+
+export { sessionGone, type AssistantMemoryLearningRequest };
 
 export type AssistantMemoryBridgeLinks = Pick<AssistantWorkReads, "assistantPart"> & { continuations: Pick<AssistantContinuations, "currentInput">; delegations: Pick<AssistantDelegations, "parentOf"> };
 
@@ -123,7 +125,7 @@ export class AssistantMemoryBridge {
     if (remembering) this.keepRemembering(workId, remembering);
   }
 
-  /** The round's memory tools, or none when forming memories is off. `hostStarted`: a round the Host started itself, not on the person's words; it is given nothing that rests on their asking (erase). */
+  /** The round's memory tools, or none when forming memories is off. `hostStarted`: a round the Host started itself, not on the person's words; its erase tool only refuses, since that rests on their asking. */
   memoryTools(work: StoredWork, hostStarted = false): AgentMemoryTools | undefined {
     const memory = work.arrangement ? undefined : this.ports.memory?.();
     if (!memory) return undefined;
@@ -200,7 +202,7 @@ interface AssistantMemoryToolsInput {
   memory: MemoryService;
   /** `checked`: every edit is asked of the permission service for the Assistant's own call, as the directory's memory actions are. */
   controlled(control: AgentMemoryExecutionControl, bindChangeTarget: NonNullable<MemoryServicePorts["bindChangeTarget"]>, checked?: true): MemoryService | undefined;
-  sources?: Pick<ReturnType<typeof memorySources>, "check">;
+  sources?: Pick<NonNullable<NonNullable<PrologueNodeAdapterOptions["memory"]>["sources"]>, "check">;
   currentWork(): StoredWork;
   currentInput(): boolean;
   onSourceWithdrawal(listener: (eventId: string) => void): () => void;
@@ -378,9 +380,9 @@ export function assistantMemoryTools(input: AssistantMemoryToolsInput): AgentMem
       finally { invocation.dispose(); }
     } }),
     // The person asking is the consent (user decision 61, their answer of 2026-12-05 「助理直接抹」), so only a round their own input started
-    // has it: not a delegated work, and not one the Host started itself, whose words may be anyone's. The same erase as the directory's
+    // has it: a delegated work has none, and one the Host started itself, whose words may be anyone's, has the tool only refuse. The same erase as the directory's
     // memory.erase, and the same one permission check (`memoryEditCheck` for the Assistant's own call): only their own space, nothing else.
-    ...(lent || !mayRead || input.hostStarted ? {} : { erase: async (request: { memory_id: string; passage: string }, call: ToolControl) => {
+    ...(lent || !mayRead ? {} : input.hostStarted ? { erase_unasked: true as const } : { erase: async (request: { memory_id: string; passage: string }, call: ToolControl) => {
       const invocation = await memoryInvocation(input, call, false, undefined, false, true);
       try {
         const result = await invocation.memory.change({ ...invocation.caller, context_selection: true }, { memory_id: request.memory_id, action: "erase", passage: request.passage });
@@ -430,15 +432,6 @@ export function assistantMemoryTrail(fact: AgentMemoryRecallFact, items: Readonl
     ...(unverified ? { unverified: true } : {}), ...(fact.recording_error ? { recording_error: fact.recording_error } : {}) };
 }
 
-/** Only references cross the durable learning queue. Their bodies stay with the original owners. */
-export interface AssistantMemoryLearningRequest {
-  actor_id: string;
-  work_id: string;
-  session_id: string;
-  run_id: string;
-  sources: AssistantMemorySourceRef[];
-}
-
 type LearningTask = Pick<AgentScheduledTask, "key" | "session_id" | "payload">;
 
 const object = (value: unknown): Record<string, unknown> | null => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -456,8 +449,6 @@ export function assistantMemorySourceWork(home: string, actorId: string, session
       ? { project_id: workPartition(work) } : undefined;
   } finally { db.close(); }
 }
-
-export const sessionGone = (error: unknown) => (error as { code?: unknown } | null)?.code === "agent.session_unknown";
 
 /**
  * What the person typed to the Assistant in the work a plugin's conversation carries, and when. That conversation's rounds only open with it, as
@@ -556,4 +547,13 @@ export async function assistantMemorySources(home: string, adapter: AgentRuntime
       && JSON.stringify(now.request.caller.spaces) === JSON.stringify(first.request.caller.spaces)
       && JSON.stringify([now.request.sources, now.request.earlier]) === JSON.stringify([first.request.sources, first.request.earlier]);
   } };
+}
+
+/** Narrow port passed by the Host composition root into Memory so memory/ never imports assistant/. */
+export function assistantMemorySourcePort(home: string): AssistantMemorySourcePort {
+  return {
+    sourceWork: (actorId, sessionId, explicit) => assistantMemorySourceWork(home, actorId, sessionId, explicit),
+    wordsFor: (actorId, conversationId, latest) => assistantWordsFor(home, actorId, conversationId, latest),
+    queuedSources: (adapter, task) => assistantMemorySources(home, adapter, task),
+  };
 }

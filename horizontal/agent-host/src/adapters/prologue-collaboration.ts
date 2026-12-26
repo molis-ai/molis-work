@@ -59,7 +59,8 @@ const AGAIN_MS = { first: 2_000, most: 30_000 };
  *
  * The runtime asks when a wait is over and its session is idle, and asks again only after that session's next round. So what waited for
  * the starter itself, for its owner to run again, for a send that never became a round, or for what the round that took it up was not told
- * is asked for from here, the same way and one session at a time.
+ * is asked for from here, the same way and one session at a time. It could ask again by itself after a pause, but only for what it asked about and the
+ * board has as still to go on; so that is done here for all of it, and the runtime is never told to.
  */
 export function createContinuationStarts(ownerOf: SessionOwnerOf, standing: (sessionId: string) => Promise<Standing>, hasRun: (sessionId: string, runId: string) => Promise<boolean>) {
   let starter: AgentContinuationStarter | undefined, due: ((sessionId?: string) => DueContinuation[]) | undefined, kinds: ContinuationKinds | undefined, closed = false;

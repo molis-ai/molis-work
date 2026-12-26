@@ -8,6 +8,7 @@ import {
   DATASET_BODY_BYTES,
   DATASET_TABLE_BODY_BYTES,
 } from "./contract.js";
+import { datasetPresentation } from "./presentation.js";
 import { DATASET_UI_CONTRIBUTION_ID } from "./ui.js";
 import { datasetActions, datasetContentActions, DATASET_ACTION_PERMISSIONS } from "./actions.js";
 import { definePluginSyncErrors, isIsoTimestamp, isRecord, localizeManifestActions, localizeManifestPermissions, syncAggregateDeclaration } from "@molis-ai/molis-work-plugin-sdk";
@@ -94,6 +95,7 @@ const ACTION_TEXT = {
   "dataset.subject.read": ["dataset.cap.subject-read.title", "dataset.cap.subject-read.description"],
   "dataset.files.entries": ["dataset.cap.files-entries.title", "dataset.cap.files-entries.description"],
   "dataset.files.content": ["dataset.cap.files-content.title", "dataset.cap.files-content.description"],
+  "dataset.presentation.values": ["dataset.cap.presentation-values.title", "dataset.cap.presentation-values.description"],
   "dataset.placement.export": ["dataset.cap.placement-export.title", "dataset.cap.placement-export.description"],
   "dataset.placement.put": ["dataset.cap.placement-put.title", "dataset.cap.placement-put.description"],
   "dataset.placement.remove": ["dataset.cap.placement-remove.title", "dataset.cap.placement-remove.description"],
@@ -216,6 +218,7 @@ export const datasetManifest: PluginManifest = {
       .map(permission => ({ permission, reason: "数据表动作使用的读取、编辑或显式模型调用" })),
   ], PERMISSION_REASONS),
   actions: localizeManifestActions([...Object.values(datasetActions), ...Object.values(datasetContentActions)], ACTION_TEXT),
+  presentation: datasetPresentation,
   databases: { partition: DATASET_DATABASE },
   routes: [
     { route_id: "dataset.list", method: "GET", path: "/datasets" },

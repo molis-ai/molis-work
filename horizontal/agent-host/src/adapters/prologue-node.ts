@@ -457,7 +457,6 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   };
   const receiptBridge = actionDispatchReceipts(withManagedResponseMetadataHost(dispatchedHost, {
     ...(options.managedModelRetry === undefined ? {} : { retry: options.managedModelRetry }),
-    ...(options.observeManagedModelResponse === undefined ? {} : { observer: options.observeManagedModelResponse }),
   }), state, () => runtime);
   // The steps that were handed out are there once the runtime is, and nothing is sent before.
   let handedOut: Parameters<typeof heldByGroup>[1]["handedOut"] | undefined;

@@ -11,7 +11,6 @@ interface FrameUi {
   toolbar: MakeToolbar;
   interaction: ReturnType<typeof globalThis.molisFrameUi>["interaction"];
   receipts: ShellUi["receipts"];
-  reviews: typeof globalThis.molisFrameReviews;
   lifecycle(): ShellUi["mountPluginClient"];
   installControls(): void;
 }
@@ -26,7 +25,6 @@ export function startFrame(ui: FrameUi) {
     const output = target.closest(".mw-slider-field")?.querySelector("output");
     if (output) output.value = target.value;
   });
-  globalThis.molisFrameReviews = ui.reviews;
   sharedSurfaces();
   globalThis.molisFrameUi = () => {
     ui.installControls();

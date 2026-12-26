@@ -18,13 +18,6 @@ export interface ManagedResponseMetadata {
   effectiveMaxOutputTokens?: string;
 }
 
-/** Bounded metadata observed for one managed model call; never carries bodies or credentials. */
-export interface ManagedResponseSnapshot {
-  readonly status?: number;
-  readonly gateway?: PrologueGatewayErrorMetadata;
-  readonly effectiveMaxOutputTokens?: string;
-}
-
 /** Facts passed from the managed transport to the managed retry decision owned by managed-models.ts. */
 export interface ManagedModelRetryFailure {
   readonly status?: number;
@@ -39,8 +32,6 @@ export interface ManagedModelRetryControl {
   shouldRetry(failure: ManagedModelRetryFailure): boolean;
   retryDelayMs(attempt: number): number;
 }
-
-export type ManagedResponseObserver = (snapshot: ManagedResponseSnapshot) => void;
 
 type NetworkHandle = Awaited<ReturnType<NodeHost["prepareModelNetwork"]>>;
 type PrepareInput = Parameters<NodeHost["prepareModelNetwork"]>[0];
@@ -96,15 +87,6 @@ export function managedGatewayErrorMetadata(metadata: ManagedResponseMetadata | 
   if (metadata.gatewayCode !== undefined) gateway.code = metadata.gatewayCode;
   if (metadata.gatewayRetryable !== undefined) gateway.retryable = metadata.gatewayRetryable;
   return Object.keys(gateway).length > 0 ? gateway : undefined;
-}
-
-export function snapshotManagedResponseMetadata(metadata: ManagedResponseMetadata): ManagedResponseSnapshot {
-  const gateway = managedGatewayErrorMetadata(metadata);
-  return {
-    ...(metadata.status === undefined ? {} : { status: metadata.status }),
-    ...(gateway === undefined ? {} : { gateway }),
-    ...(metadata.effectiveMaxOutputTokens === undefined ? {} : { effectiveMaxOutputTokens: metadata.effectiveMaxOutputTokens }),
-  };
 }
 
 function resetManagedResponseMetadata(metadata: ManagedResponseMetadata): void {
@@ -214,8 +196,7 @@ function delayWithAbort(delayMs: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-async function executeManagedAttempts(host: NodeHost, request: ExecuteInput, state: ManagedHandleState, options: { retry?: ManagedModelRetryControl; observer?: ManagedResponseObserver }): Promise<ExecuteOutcome> {
-  const retry = options.retry;
+async function executeManagedAttempts(host: NodeHost, request: ExecuteInput, state: ManagedHandleState, retry: ManagedModelRetryControl): Promise<ExecuteOutcome> {
   let attempt = 1;
   let currentHandle = request.handle;
   while (true) {
@@ -236,11 +217,8 @@ async function executeManagedAttempts(host: NodeHost, request: ExecuteInput, sta
       } }),
     };
     try {
-      const outcome = await executeWithManagedCapture(host, attemptRequest, state.metadata);
-      options.observer?.(snapshotManagedResponseMetadata(state.metadata));
-      return outcome;
+      return await executeWithManagedCapture(host, attemptRequest, state.metadata);
     } catch (error) {
-      options.observer?.(snapshotManagedResponseMetadata(state.metadata));
       if (state.cancelled || state.controller.signal.aborted) return "cancelled";
       const failure: ManagedModelRetryFailure = {
         ...(state.metadata.status === undefined ? {} : { status: state.metadata.status }),
@@ -248,7 +226,7 @@ async function executeManagedAttempts(host: NodeHost, request: ExecuteInput, sta
         contentReceived,
         aborted: false,
       };
-      const canRetry = retry !== undefined && attempt <= retry.maxExtraRetries && retry.shouldRetry(failure);
+      const canRetry = attempt <= retry.maxExtraRetries && retry.shouldRetry(failure);
       if (!canRetry) throw error;
       try {
         await delayWithAbort(retry.retryDelayMs(attempt), state.controller.signal);
@@ -276,7 +254,7 @@ async function executeManagedAttempts(host: NodeHost, request: ExecuteInput, sta
  *   managed-models.ts retry control on credential-marked agent-runtime requests.
  * Non-managed requests keep the shared channel and retry behavior unchanged.
  */
-export function withManagedResponseMetadataHost(host: NodeHost, options: { retry?: ManagedModelRetryControl; observer?: ManagedResponseObserver } = {}): NodeHost {
+export function withManagedResponseMetadataHost(host: NodeHost, options: { retry?: ManagedModelRetryControl } = {}): NodeHost {
   const handles = new WeakMap<object, ManagedHandleState>();
   return {
     ...host,
@@ -300,15 +278,8 @@ export function withManagedResponseMetadataHost(host: NodeHost, options: { retry
       const state = handles.get(request.handle as object);
       if (!state) return host.executeModelNetwork(request);
       if (state.cancelled) return "cancelled";
-      if (state.retry) return executeManagedAttempts(host, request, state, options);
-      try {
-        const outcome = await executeWithManagedCapture(host, request, state.metadata);
-        options.observer?.(snapshotManagedResponseMetadata(state.metadata));
-        return outcome;
-      } catch (error) {
-        options.observer?.(snapshotManagedResponseMetadata(state.metadata));
-        throw error;
-      }
+      if (state.retry) return executeManagedAttempts(host, request, state, options.retry!);
+      return executeWithManagedCapture(host, request, state.metadata);
     },
     async cancelModelNetwork(handle) {
       const state = handles.get(handle as object);

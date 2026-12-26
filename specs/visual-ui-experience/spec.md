@@ -55,7 +55,7 @@ Molis Work 保留自己的色彩、工作台与导航结构，让阅读更耐久
 
 工作台采用舒展的阅读区与紧凑的目录、任务和工具区。结论、问题及下一步处于主要阅读层，过程、路径、时间和统计处于次要层；普通回答不层层套卡片。助理信息以折叠行分组：左侧展开箭头和标题，右侧简短摘要，展开后呈现带类型图标的明细。输入位置与主动作稳定，附件和上下文靠近输入。排版、尺寸、形状、层次和动效在下文分别定义，验收以可操作的产品行为和实测结果为准。
 
-现行约束：[产品](../../PRODUCT.md)、[设计规范](../../DESIGN.md)、[界面工艺](../craft-finish/spec.md)、[架构](../../docs/system/ARCHITECTURE.md)、[包边界](../../docs/system/PACKAGE-BOUNDARIES.md)、[并行开发](../../docs/system/PARALLEL-DEVELOPMENT.md)、[事实归属](../../docs/SSOT-MATRIX.md)。
+现行约束：[产品](../../PRODUCT.md)、[设计规范](../../DESIGN.md)、[界面工艺](../../docs/design/DESIGN.md#verification)、[架构](../../docs/system/ARCHITECTURE.md)、[包边界](../../docs/system/PACKAGE-BOUNDARIES.md)、[并行开发](../../docs/system/PARALLEL-DEVELOPMENT.md)、[事实归属](../../docs/SSOT-MATRIX.md)。
 
 ## 2. 范围与依赖
 

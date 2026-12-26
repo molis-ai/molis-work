@@ -43,8 +43,8 @@ export interface AgentStartExecution extends ActionCallOrigin {
   disposeDispatch?(): void;
   /** Bind a gateway round's real child before its first Run freezes tools; re-resolve on an explicit continuation. */
   subagentGateway?(role: AgentFrozenSubagentRole, session: AgentSessionRef): Promise<NonNullable<AgentFrozenRole["action_gateway"]>>;
-  /** The person trusts the project's own instruction files now: a sub-task that goes on reads them again, where it was handed out with them. */
-  instructions_trusted?: true;
+  /** Whether the person trusts the instruction files of this folder now (S-project-instructions-trust): only the default folder's, or one of its worktrees'. */
+  trustsInstructions?(canonicalPath: string): Promise<boolean>;
   /** Current declaration and execution ceiling, checked again at the child's actual dispatch. */
   assertSubagent?(role: Pick<AgentFrozenSubagentRole, "role_id" | "execution" | "host_tools">): void;
   /** The plugin's own check of the conversation's goal (`agent.conversation.done.done_action`), called with this round's grant. */

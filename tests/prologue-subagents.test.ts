@@ -650,3 +650,44 @@ test("a sub-task the person continues works as it was handed out: its conversati
   assert.match(child.at(-1)!, notChecked, "a change is checked as it was before");
   assert.ok(child.at(-1)!.includes("House rule"));
 });
+
+// S-project-instructions-trust on a continuation: never wider than at dispatch, never past the default folder, and taken back with the person's word.
+for (const [when, folderOf, before, after, read] of [
+  ["the person trusts the project only since", "app", { trusted: false, default: "app" }, { trusted: true, default: "app" }, false],
+  ["the round works in another folder the project may write", "other", { trusted: true, default: "app" }, { trusted: true, default: "app" }, false],
+  ["another folder became the default since", "app", { trusted: true, default: "app" }, { trusted: true, default: "other" }, false],
+  ["the person took their trust back since", "app", { trusted: true, default: "app" }, { trusted: false, default: "app" }, false],
+  ["nothing changed", "app", { trusted: true, default: "app" }, { trusted: true, default: "app" }, true],
+] as const) test(`a sub-task goes on where ${when}: it ${read ? "reads" : "does not read"} the project's own rules again`, { timeout: 60_000 }, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "molis-subtask-trust-"))), at = { app: join(root, "app"), other: join(root, "other") };
+  for (const folder of Object.values(at)) { await mkdir(folder); await writeFile(join(folder, "AGENTS.md"), "House rule: keep file names short.\n"); }
+  const child: string[] = [];
+  const endpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
+    const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
+    if ((JSON.parse(raw) as { tools?: Array<{ name: string }> }).tools?.some(tool => tool.name === "dispatch-subagent"))
+      return raw.includes("tool_result") ? response("Handed out.") : response("", { name: "dispatch-subagent", input: { instruction: "Look at the notes.", idempotencyKey: "notes" } });
+    child.push(raw);
+    return response("Done.");
+  });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "7d0c1c5e-31c7-4d0e-8f0a-6a1c0b8e5c21", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
+  t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
+  const host = new AgentHost({ reviews: queue, prompts: declaredPrompts });
+  host.register(adapter);
+  const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, session = await adapter.createSession({ ...owner, title: "Notes" });
+  const manifest = { ...codingAgentManifest, roles: [{ role_id: "builder", name: "Builder", execution: "operate" as const, host_tools: ["read-file", "dispatch-subagent", "await-subagents"] }], subagents: undefined };
+  const authority = (now: { trusted: boolean; default: keyof typeof at }) => ({ manifest, prompts: codingPrompts, authorizedDirectories: Object.values(at), directories: { revision: "1",
+    default: { workspace_id: now.default, canonical_path: at[now.default] }, instructions_trusted: now.trusted,
+    folders: (["app", "other"] as const).map(id => ({ workspace_id: id, canonical_path: at[id], access: "read_write" as const })) } });
+  const { ref } = await host.start("prologue", { ...owner, session, directory: { canonical_path: at[folderOf], realpath_verified: true }, role_id: "builder", task: "Hand out the notes." }, authority(before));
+  const helper = async () => (await adapter.subagents!.list(ref))[0];
+  const first = await until(async () => { const now = await helper(); return now?.state === "completed" ? now : undefined; });
+  assert.equal(child.length, 1);
+  assert.equal(child[0]!.includes("House rule"), before.trusted && folderOf === before.default);
+  const went = await adapter.subagents!.command!(ref, first.subagent_id, { kind: "continue", child_run: first.child_run!, text: "Look again.", request_id: "go-on" },
+    { actor_id: "user", original_text: "Look again.", execution: sessionSubagentExecution(host, authority(after), { session, owner, title: "Notes" } as never, await adapter.read(ref)) });
+  assert.equal(went.state, "applied", JSON.stringify(went));
+  await until(async () => { const now = await helper(); return now?.child_run?.run_id !== first.child_run!.run_id && now?.state === "completed"; });
+  assert.deepEqual(child.slice(1).map(sent => sent.includes("House rule")), [read]);
+});

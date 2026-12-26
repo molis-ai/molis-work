@@ -242,6 +242,9 @@ async function continueSubagentAttempt(
   if (delivery.materials.length) dispatch?.select(ROLE_POINTER);
   const { opening, directive } = childAttempt(input, dispatch);
   const readOpening = continuationOpening(child, baseTask, parentAttempt.subagent_retry_tasks, dispatch);
+  const { compaction } = parentAttempt.frozen, words = compaction && dispatch?.summary(compaction.prompt_id);
+  // The project's own instruction files, where it was handed out with them and the person still trusts that folder's.
+  const trusted = directory !== undefined && child.envelope?.context?.projectTrusted === true && await execution?.trustsInstructions?.(directory) === true;
   const work = await bindExistingWorkDelegation(deps.delegations, execution?.delegation, parentAttempt.frozen.role_id, parentIndex.owner);
   const authority = continuationAuthority(deps, { parentRun, execution }, role, work,
     continuationGrantGuard(deps, parentRun, parentIndex.owner, parentAttempt, directory, directoryProof), child.session.id);
@@ -260,7 +263,6 @@ async function continueSubagentAttempt(
     await runtime.sessions.open(child.session, { tools: [reader] });
   }
   // It goes on as it was handed out: the runtime keeps its window settings, and what only the Host can give is given again.
-  const { compaction } = parentAttempt.frozen, words = compaction && dispatch?.summary(compaction.prompt_id);
   const summarize = words === undefined ? undefined : createPrologueCompactor({ runtime, prompt: words,
     connection: { current: { protocol: model.protocol, endpoint: model.endpoint, model: model.model, credentialRef } },
     ...(params.maxOutputTokens === undefined ? {} : { maxOutputTokens: params.maxOutputTokens }), ...(deps.trackTextRun ? { trackTextRun: deps.trackTextRun } : {}),
@@ -268,7 +270,7 @@ async function continueSubagentAttempt(
   const compactor: typeof summarize = summarize && (request => deps.dispatchGuards.run({ ...control, bindModelDispatch: () => () => dispatch!.sent(compaction!.prompt_id) }, () => summarize(request)));
   const parentFolder = parentAttempt.frozen.directory?.canonical_path;
   const resolveCheck = directory && parentFolder ? await roundChecks(deps, { session_id: parentRun.session_id, root_path: parentFolder,
-    beforeDispatch: authority.prepare, selectPrompt: dispatch?.select }, parentIndex) : undefined;
+    beforeDispatch: authority.prepare, selectPrompt: dispatch?.select }, parentIndex).catch(error => { work?.release(); throw error; }) : undefined;
   // A new child attempt has its own ongoing authority; the submitting call still controls the SDK acceptance write.
   const modelIdleMs = modelIdleMsOf(parentAttempt.frozen.budget?.max_duration_ms === undefined
     ? deps.options.modelIdleMinutes?.() ?? DEFAULT_MODEL_IDLE_MINUTES : undefined);
@@ -280,7 +282,7 @@ async function continueSubagentAttempt(
     ...(renewedRoot ? { renewedRoot } : {}),
     ...(compactor ? { compactor } : {}),
     ...(resolveCheck ? { resolveCheck } : {}),
-    ...(directory && execution?.instructions_trusted ? { context: { projectTrusted: true } } : {}),
+    ...(trusted ? { context: { projectTrusted: true } } : {}),
     ...(input.reservation ? { resumeReservation: input.reservation } : { history: "session" as const, readOpening }),
     ...(queued ? { queued } : {}),
     start: {

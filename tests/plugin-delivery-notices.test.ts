@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginEventRecoveryInput, PluginEventRecoveryView } from "@molis-ai/molis-work-contracts/platform/plugin-events";
+import type { PluginEventBus } from "@molis-ai/molis-work-plugin-runtime";
+import { tellPluginEvents } from "../apps/local-host/dist/notifications/platform-notices.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { EVENT_SOURCE, EVENT_SUBSCRIBER, EVENT_TYPE, eventCrashDefinition } from "./fixtures/plugin-event-crash.js";
 import { deferred, partitionInstallation, serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -55,3 +60,17 @@ for (const place of ["a project", "the personal space"] as const) {
     assert.deepEqual(told(), []);
   });
 }
+
+test("of two lines of deliveries that stopped for one plugin, deciding the later leaves the earlier told", async t => {
+  const home = await mkdtemp(join(tmpdir(), "delivery-notices-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const stopped = (source: string) => ({ cursor: { subscriber_plugin_id: EVENT_SUBSCRIBER, source_plugin_id: source, event_type_id: EVENT_TYPE, type_version: 1, revision: `stopped-${source}` } }) as PluginEventRecoveryView;
+  let waiting: PluginEventRecoveryView[] = [];
+  const now = (...rows: PluginEventRecoveryView[]) => {
+    waiting = rows;
+    tellPluginEvents(home, "p", { recoveries: () => waiting as ReturnType<PluginEventBus["recoveries"]> });
+    return (withPersonNotices(home, false, ({ all }) => all.current()) ?? []).length;
+  };
+  const first = stopped("first"), second = stopped("second");
+  assert.deepEqual([now(first), now(first, second), now(first), now()], [1, 2, 1, 0]);
+});

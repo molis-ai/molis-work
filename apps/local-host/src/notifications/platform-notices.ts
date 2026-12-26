@@ -127,15 +127,15 @@ function tellByPlace(home: string, kind: OwnKind, prefix: string, places: Readon
 }
 
 /**
- * Deliveries to a plugin that wait for the person's review in a space, one notice for each plugin. The market lists them. Said when one stops
- * and when one is decided, never by whoever reads the notices; one that stops again after a retry waits again. Never throws: the delivery's
- * own state is kept, and the next change tells it.
+ * Deliveries to a plugin that wait for the person's review in a space, one notice for each line of deliveries that stopped. The market lists
+ * them. Said when one stops and when one is decided, never by whoever reads the notices; one that stops again after a retry waits again.
+ * Never throws: the delivery's own state is kept, and the next change tells it.
  */
 export function tellPluginEvents(home: string, projectId: string, events: Pick<PluginEventBus, "recoveries">): void {
   try {
-    const waiting = events.recoveries(projectId).map(({ cursor }) => cursor).sort((left, right) => left.updated_at < right.updated_at ? -1 : 1);
-    tellByPlace(home, "upkeep", "plugin-events", new Map(waiting.map(({ subscriber_plugin_id: by, revision }) => [by, { space: projectId, newest: revision, notice: {
-      by, open: { surface: "market", project_id: projectId }, text: { owner: "workbench", key: "workbench.notification.plugin-events" } } }])), space => space === projectId);
+    tellByPlace(home, "upkeep", "plugin-events", new Map(events.recoveries(projectId).map(({ cursor: { subscriber_plugin_id: by, source_plugin_id, event_type_id, type_version, revision } }) =>
+      [`${by}:${source_plugin_id}:${event_type_id}@${type_version}`, { space: projectId, newest: revision, notice: {
+        by, open: { surface: "market", project_id: projectId }, text: { owner: "workbench", key: "workbench.notification.plugin-events" } } }])), space => space === projectId);
   } catch (error) {
     hostLog.warn("notifications", "plugin_events_untold", error, { project_id: projectId });
   }

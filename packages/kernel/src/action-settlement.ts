@@ -129,7 +129,8 @@ export function runningHandlerWork(): ActionCallContext | undefined {
 
 /** `installation` is the plugin's that answers; none when the platform itself does. */
 export function runActionHandler<R>(call: object, execution: ActionExecutionContext, installation: string | undefined, active: () => boolean, enter: () => R): R {
-  const works_for = installation ?? execution.plugin_install_id ?? handlers.getStore()?.works_for;
+  // Asked in a plugin's name, it is that plugin's work, whoever called the plugin; a call in no one's name is its caller's own.
+  const works_for = installation ?? (execution.delegated_by === undefined ? undefined : handlers.getStore()?.works_for) ?? execution.plugin_install_id;
   return startHandler(call, () => handlers.run({ execution, installation, works_for, active }, enter));
 }
 

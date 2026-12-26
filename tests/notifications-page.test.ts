@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { discussionPlace, readDiscussionPlace } from "@molis-ai/molis-work-contracts/services/im";
 import type { PersonNotification } from "@molis-ai/molis-work-contracts/services/notifications";
 import { type Context, runInNewContext } from "node:vm";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
@@ -32,7 +33,7 @@ class Node_ extends EventTarget {
 
 /** The page's part of the notifications on a project page `p`, with the conversation, the plugin page in front and the Host given by the test. */
 type System = NonNullable<typeof globalThis.molisWorkSystemNotices>;
-function openPage(t: { after(run: () => void): void }, options: { front?: string; answer?: (body: Record<string, unknown>) => unknown; system?: Partial<System> } = {}) {
+function openPage(t: { after(run: () => void): void }, options: { front?: string; projectId?: string; location?: URL; openDiscussion?: (place: string) => void; showingPlace?: (place: string) => boolean; answer?: (body: Record<string, unknown>) => unknown; system?: Partial<System> } = {}) {
   const you = new Node_(), count = new Node_(), tile = new Node_(), panel = new Node_(), plugins = new Node_(), discussion = new Node_(), settings = new Node_(), card = new Node_(), key = new Node_(), lifetime = new AbortController();
   discussion.dataset = { sideTool: "discussion" }; card.hidden = true; card.dataset = { agentReviewItem: "r1" };
   tile.dataset = { pluginId: TODO, workSurfaceOpen: TODO }; panel.hidden = true; count.hidden = true;
@@ -45,16 +46,20 @@ function openPage(t: { after(run: () => void): void }, options: { front?: string
       : selector.startsWith("[data-settings-panel") ? { checkVisibility: () => selector.includes(`"${place.settings}"`) } : selector.startsWith(".plugin-rail-items") ? { dataset: { workSurfaceOpen: place.front } } : null,
     querySelectorAll: (selector: string) => selector.startsWith(".plugin-rail-item[") ? [tile] : selector === "[data-side-tool]" ? [discussion] : selector.startsWith("[data-agent-review-item]") ? [card] : [],
   });
-  const session = { signal: lifetime.signal, project: { id: "p" }, curId: null as string | null, urgentWorks: new Set<string>(), unreadWorks: new Set<string>() }, display = { discussionMode: false };
+  const location = options.location ?? new URL("http://localhost/projects/p/");
+  const session = { signal: lifetime.signal, project: { id: options.projectId ?? "p" }, curId: null as string | null, urgentWorks: new Set<string>(), unreadWorks: new Set<string>() }, display = { discussionMode: false };
   let refreshes = 0;
   document.addEventListener("molis-work:attention-refresh", () => refreshes++);
   const { createNotifications, settingsPathOf } = browserModule("notifications/state", {
-    document, CustomEvent, performance, location: { hash: "" }, URL, setTimeout, Element: Node_, t: { text: pageText("zh") },
+    document, CustomEvent, performance, URL, setTimeout, Element: Node_, t: { text: pageText("zh") },
+    location: Object.assign(location, { assign(to: string) { location.href = new URL(to, location).href; } }),
+    history: { replaceState(_state: unknown, _title: string, to: string) { location.href = new URL(to, location).href; } },
+    molisWorkDiscussion: { showingPlace: options.showingPlace ?? (() => false) },
     MutationObserver: class { constructor(changed: () => void) { rootChanged = changed; } observe() {} disconnect() {} },
     ...(options.system ? { molisWorkSystemNotices: { state: async () => "on", pressed: async () => null, onPressed: async () => () => {}, ...options.system } } : {}),
     molisWorkRequest: async (_path: string, { body }: { body: Record<string, unknown> }) => { if (body) sent.push(structuredClone(body)); return options.answer?.(body) ?? {}; },
   });
-  const page = createNotifications({ host: { openItem: (...to: unknown[]) => { opened.push(to); } }, session, display, panel, openWork() {}, openDiscussion() {}, standsOpen: (id: string) => id === place.object, openOnItsPage() {}, changed() {}, putAway: () => undefined });
+  const page = createNotifications({ host: { openItem: (...to: unknown[]) => { opened.push(to); } }, session, display, panel, openWork() {}, openDiscussion: options.openDiscussion ?? (() => {}), standsOpen: (id: string) => id === place.object, openOnItsPage() {}, changed() {}, putAway: () => undefined });
   t.after(() => lifetime.abort());
   const read = (items: PersonNotification[] | null, started = performance.now()) => document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: { started, notifications: items && { items, put_off: [] } } }));
   return { page, read, you, count, tile, plugins, discussion, settings, card, key, display, panel, session, sent, opened, place, document, lifetime, settingsPathOf,
@@ -80,6 +85,42 @@ test("the number counts what interrupts until it is seen, and what waits until i
   assert.equal(home.count.textContent, "1");
   home.card.hidden = false; home.page.look();
   assert.equal(home.count.textContent, "", "the approval's own card is on the page, wherever that is");
+});
+
+test("IM-10 a system notice keeps the message across projects and the destination consumes the link once", async t => {
+  const location = new URL("http://localhost/projects/p/"), tapped = notice({
+    channel_id: "message", partition_id: "another", open: { surface: "discussion", id: discussionPlace(null, "m1"), project_id: "another" },
+  });
+  const origin = openPage(t, { location, system: { pressed: async () => tapped.notification_id } });
+  await settled();
+  origin.read([tapped]);
+  await settled();
+  assert.equal(location.pathname, "/projects/another/");
+  assert.deepEqual(origin.sent, [{ state: "seen", notification_id: tapped.notification_id }]);
+  const opened = Promise.withResolvers<string>();
+  openPage(t, { location, projectId: "another", openDiscussion: opened.resolve });
+  assert.deepEqual(readDiscussionPlace(await opened.promise), { thread_id: "", message_id: "m1" });
+  assert.equal(location.hash, "");
+});
+
+test("IM-10 the message in front is seen, another one in the same topic still opens at its own words", async t => {
+  const to = (id: string) => notice({ channel_id: "message", level: "strong", open: { surface: "discussion", project_id: "p", id: discussionPlace("a", id) } });
+  const here = to("m1"), next = to("m2"), calls: string[] = [];
+  let press = () => {}, tapped: string | null = null;
+  const home = openPage(t, {
+    showingPlace: id => id === here.open!.id, openDiscussion: id => calls.push(id),
+    system: { pressed: async () => tapped, onPressed: async listener => { press = listener; return () => {}; } },
+  });
+  home.read([here]);
+  await settled();
+  assert.deepEqual(home.sent, [{ state: "seen", notification_id: here.notification_id }]);
+  home.read([next]);
+  assert.equal(home.count.textContent, "1");
+  tapped = next.notification_id;
+  press();
+  await settled();
+  home.read([next]);
+  assert.deepEqual(calls.map(readDiscussionPlace), [{ thread_id: "a", message_id: "m2" }]);
 });
 
 test("a kind turned down to its mark lights the plugin's icon only, and only in the space it is about", t => {

@@ -76,12 +76,15 @@ function setupFrameFocusAndSelection(
   visible: () => boolean, state: () => void, takeStateRecords: () => MutationRecord[], placeKey: () => string,
   childExpanded: () => string | null,
 ): void {
+  let handing = false;
   scope.listen(root, "molis-work:focus-object", () => {
     if (!visible() || frame.hidden) return;
+    // A tab click can reveal the frame and request focus before its visibility observer runs.
+    if (takeStateRecords().length) state();
     frame.focus({ preventScroll: true }); frame.contentWindow?.focus();
+    handing = document.hasFocus() && document.activeElement === frame;
     port.postMessage({ type: "focus" } satisfies FrameDown);
   });
-  let handing = false;
   const handoffEnded = () => {
     if (!handing || document.activeElement === frame) return;
     handing = false; port.postMessage({ type: "focus-left" } satisfies FrameDown);

@@ -110,8 +110,13 @@ function giveWay(stage: HTMLElement, from: string) {
 }
 
 function whenLoaded(frame: HTMLIFrameElement, run: () => void) {
-  if ("loaded" in frame.dataset) run();
-  else frame.addEventListener("load", run, { once: true });
+  if ("loaded" in frame.dataset) return run();
+  const ready = () => {
+    if (!("loaded" in frame.dataset)) return;
+    frame.removeEventListener("load", ready);
+    run();
+  };
+  frame.addEventListener("load", ready);
 }
 
 function createSideDivider(panel: HTMLElement) {
@@ -188,6 +193,9 @@ function loadSideFrame(c: SideCtx, key: string) {
   const frame = sideFrameOf(c, key);
   if (!frame || frame.getAttribute("src")) return;
   frame.onload = () => {
+    // Moving a fresh side block into place can also load its initial blank document.
+    // Keep the first requested item for the page that can actually receive it.
+    if (frame.contentDocument?.URL === "about:blank") return;
     frame.dataset.loaded = "";
   };
   frame.onerror = () => {

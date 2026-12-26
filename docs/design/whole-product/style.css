@@ -619,3 +619,15 @@ table.tb{width:100%;border-collapse:collapse}.tb th{font-weight:450;color:var(--
 /* 展开和整理时左右两栏都不跟着挪 */
 .ob.two .obb:has(.s4l){align-items:start;padding-top:clamp(20px,9vh,96px)}.app.phone .ob.two .obb:has(.s4l){padding-top:0}
 .obmh{width:fit-content}::view-transition-old(obname),::view-transition-new(obname){width:auto;height:100%}
+/* 121-2 在办圆钮的第一层：一层平铺，只有展开的那一件占地方；没有框套框，件与件之间靠留白 */
+.menu.c2p{padding:10px 8px 12px;max-height:min(calc(100% - 120px),560px)}.c2z{font-size:12px;color:var(--low);margin:12px 12px 2px}.c2>.c2z:first-child{margin-top:4px}
+.c2h{display:flex;align-items:center;gap:10px;width:100%;min-height:40px;padding:6px 12px;border-radius:10px;text-align:left;min-width:0}button.c2h:hover{background:var(--hov)}.c2h svg.i{width:17px;height:17px;color:var(--low);flex:none}.c2h .nm{flex:1;font-weight:500}.c2h .r{flex:none;color:var(--low);font-size:12.5px;font-variant-numeric:tabular-nums}.c2i.open>.c2h{background:none}.c2i.open .nm{font-weight:600;white-space:normal}.c2i.got .nm{color:var(--soft);font-weight:400}.c2h:focus-visible{outline:none;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 62%,transparent)}
+.c2b{height:0;overflow:hidden}.c2i.open>.c2b{height:auto}.c2x{padding:2px 12px 12px 39px}.c2a{margin-top:12px;gap:6px}.c2m{margin-left:auto;gap:0;margin-right:-10px}.c2w{margin-top:10px;gap:6px}.c2c{display:flex;align-items:center;gap:6px;font-size:13px;line-height:1.55;color:var(--soft);padding:6px 12px 2px;margin:0}.c2e{padding:8px 12px;margin:0}
+.c2k{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 14px;margin:0;font-size:13.5px;line-height:1.55}.c2k dt{color:var(--low)}.c2k dd{margin:0;overflow-wrap:anywhere}
+.c2q{margin:0;padding:10px 14px;border-radius:12px;background:var(--mist);line-height:1.65}.c2q b{color:var(--accent);font-weight:600}
+.c2g{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.c2s{aspect-ratio:4/3;border-radius:9px;overflow:hidden;display:block;padding:0}.c2s svg{width:100%;height:100%;display:block}.c2s.ph{background:var(--mist)}button.c2s:hover{opacity:.86}
+.c2l{position:relative;display:grid;gap:4px;margin:2px 0 8px}.c2l>div{position:relative;height:26px}.c2l>i{position:absolute;top:0;bottom:0;background:color-mix(in srgb,var(--dot) 20%,transparent);border-radius:5px}.c2t{position:absolute;inset-block:0;border-radius:7px;background:var(--hov2);font-size:12px;line-height:26px;padding:0 8px;display:flex;min-width:0}
+.c2n{width:17px;height:4px;border-radius:2px;background:var(--hov2);overflow:hidden;flex:none}.c2n i{display:block;height:100%;background:var(--accent)}
+.c2d{display:flex;flex-direction:column;gap:14px;font-size:14px}.c2d p{margin:0;line-height:1.6}.c2d small{margin-left:8px;font-size:12px}.c2d .hit{background:var(--mist);border-radius:12px;padding:10px 12px;margin-inline:-12px}.c2d textarea{width:100%;height:auto;resize:none;margin-top:6px}
+.phone .c2k{grid-template-columns:1fr;gap:0}.phone .c2k dd{margin-bottom:6px}.phone .c2x{padding-left:12px}.phone .c2p .bt.s{height:44px}.phone .c2h{min-height:48px}
+.phone .c2h .nm{white-space:normal}

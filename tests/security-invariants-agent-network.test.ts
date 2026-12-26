@@ -8,7 +8,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { ActionError, actionReachesNetwork, IMAGE_GENERATION_PROTOCOL, LOCAL_PERSON_ACTOR_ID, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentNetworkState } from "@molis-ai/molis-work-contracts/services/agent-conversations";
-import { createRoundNetwork, createRoundState, followNetworkCommands } from "@molis-ai/molis-work-service-agent-host/testing";
+import { createRoundNetwork, createRoundState, createSessionIndexStore, followNetworkCommands } from "@molis-ai/molis-work-service-agent-host/testing";
 import { get as httpGet } from "node:http";
 import { agentNetworkActions, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { connectorCliActions, connectorLocalActions, connectorSetupExecuteAction } from "@molis-ai/molis-work-service-connectors/testing";
@@ -245,6 +245,78 @@ test("what another plugin took stays offline once the offline conversation it ca
   assert.deepEqual(await all(), ["on", "off", "off", "on"]);
   await f.restart();
   assert.deepEqual(await all(), ["on", "off", "off", "on"]);
+});
+
+test("S-agent-network: even a step pruned from the board leaves its new conversation offline", { timeout: 90_000 }, async t => {
+  const f = await commandRounds(t), boards = f.adapter.collaboration!.boards!;
+  const make = async (title: string) => ({ runtime_id: "prologue", session_id: (await f.adapter.createSession({ ...f.owner, title })).session_id });
+  const from = await make("Plan"), early = await make("First"), recent = await make("Last");
+  const { taskboard_id } = await boards.open({ session_id: from.session_id, title: "Plan" });
+  const finish = async (n: number, session = from) => {
+    const node_id = `p-00000000-${String(n).padStart(3, "0")}`;
+    if (session !== from) await boards.handouts.adopt(session.session_id, { board: taskboard_id, role_id: "r", as: null,
+      taken_as: session.session_id, answers_to: boards.handouts.answersTo(from.session_id).flat() });
+    await boards.add({ taskboard_id, node_id, session_id: session.session_id, title: `Step ${n}` });
+    await boards.end({ taskboard_id, node_id, note: "Done", actor_id: f.owner.actor_id });
+  };
+  await finish(1, early);
+  for (let n = 2; n <= 64; n++) await finish(n);
+  assert.ok((await boards.read(taskboard_id)).some(row => row.session_id === early.session_id));
+  await finish(65, recent);
+  assert.ok(!(await boards.read(taskboard_id)).some(row => row.session_id === early.session_id));
+  for (let n = 66; n <= 72; n++) await finish(n);
+  const next = await f.adapter.conversation!.continue(early);
+  const states = () => Promise.all([next, recent].map(async ref => (await f.adapter.conversation!.read(ref)).network));
+  assert.deepEqual(await states(), ["on", "on"]);
+  await f.adapter.conversation!.setNetwork(from, "off");
+  assert.deepEqual(await states(), ["off", "off"]);
+  await f.restart();
+  await f.adapter.sessionLifecycle!.remove(from);
+  assert.deepEqual(await states(), ["off", "off"]);
+  await f.restart();
+  assert.deepEqual(await states(), ["off", "off"]);
+  await f.adapter.conversation!.setNetwork(next, "on");
+  assert.deepEqual(await states(), ["on", "off"]);
+});
+
+test("S-agent-network: a receiver continuing while its offline source disappears inherits the switch in either order", { timeout: 30_000 }, async t => {
+  const { conversationPort } = await import("../horizontal/agent-host/dist/adapters/prologue-recovery.js");
+  const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
+  const storageRoot = await mkdtemp(join(tmpdir(), "network-handoff-"));
+  t.after(() => rm(storageRoot, { recursive: true, force: true }));
+  const host = createNodeHost({ storageRoot });
+  const owner = { project_id: PROJECT, plugin_id: CODING_PLUGIN_ID, install_id: "i", actor_id: "me" };
+  for (const first of ["delete", "continue"]) {
+    const board = randomUUID(), index = createSessionIndexStore(host, randomUUID()), state = createRoundState();
+    const ref = () => ({ kind: "session" as const, id: randomUUID(), revision: 1 });
+    const source = ref(), receiver = ref(), next = ref();
+    await index.save({ schema: 1, ref: source, title: "Plan", owner, attempts: [], network_off: true });
+    await index.save({ schema: 1, ref: receiver, title: "Taken", owner, attempts: [],
+      handed_from: { board, role_id: "r", as: null, taken_as: "First", answers_to: [] } });
+    const paused = Promise.withResolvers<void>(), go = Promise.withResolvers<void>();
+    let present = true;
+    const network = createRoundNetwork({ index, state, permissions: testPermissionService(), sandboxed: () => true,
+      conversationOf: () => present ? source.id : null, commands: { running: () => [], portsOpened: () => [] } });
+    // Freeze either the SDK after the receiver was read, or deletion after its list was read.
+    const list = index.takenFrom;
+    if (first === "continue") index.takenFrom = async id => { const ids = await list(id); paused.resolve(); await go.promise; return ids; };
+    const talk = conversationPort({ index, state, network, conversationBoards: { open: async () => {}, moved: async () => {} },
+      runtime: { sessions: { open: async () => ({ state: "active" }) }, handoffSession: async () => {
+        if (first === "delete") { paused.resolve(); await go.promise; }
+        return { sessionSuccessor: next, checkFirst: [] };
+      } },
+    } as never);
+    const move = () => talk.continue({ session_id: receiver.id, runtime_id: "prologue" });
+    const remove = async () => { await network.handDown(source.id, board); present = false; };
+    const pending = first === "delete" ? move() : remove();
+    await paused.promise;
+    try { if (first === "delete") await remove(); else await move(); } finally { go.resolve(); }
+    await pending;
+    assert.equal(network.open(next.id), false, first);
+    await network.setConversation(next.id, true);
+    assert.equal(network.open(next.id), true, first);
+    network.close();
+  }
 });
 
 test("an approval given before the switch does not send an MCP call after it", async () => {

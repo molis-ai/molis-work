@@ -3,7 +3,7 @@ import test from "node:test";
 import { CONVERSATION_READING_STYLES } from "@molis-ai/molis-work-design-system";
 import { READING_SCENES, readingChecked, readingTurns, renderPrimitiveCatalog } from "@molis-ai/molis-work-design-board";
 import { madeVerb, readTurn, renderTurn, type ReadingStep, type ReadingTurn } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
-import { renderMadeList, renderMaterialList, renderProcessLine, renderUnsettled } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderMadeList, renderMaterialList, renderOutcomes, renderProcessLine, renderUnsettled } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { UNAVAILABLE_WORDS, withBoardText } from "./fixtures/board-text.js";
 
 // 134-3: the parts one turn of a conversation is read with (docs/design/conversation-reading/README.md, decision 120).
@@ -57,10 +57,18 @@ test("CUI-26 what is not known is marked to check, and a settled one says whethe
   assert.match(drawn[0]!, /<span role="status">还不能确认<\/span><button/, "the words are announced, the button is not read out with them");
 });
 
+test("121-2a what was cut off shows what is not known apart from what is, and never offers to do it again by itself", () => withBoardText("zh", () => {
+  const html = renderOutcomes({ title: "这一轮", items: [{ outcome: "completed", text: "改了文件" }, { outcome: "unknown", text: "推送" }, { outcome: "not-dispatched", text: "发信" }], blockers: ["还在收尾"] });
+  assert.deepEqual([...html.matchAll(/data-known="(\w+)"|<li data-outcome="([\w-]+)"/g)].map(match => match[1] ?? match[2]), ["false", "unknown", "true", "completed", "not-dispatched"], "the unknown one first, whatever the order it came in");
+  assert.match(html, /<p>还在收尾<\/p>/); assert.doesNotMatch(html, /<button/, "only what its caller offers can be pressed");
+  assert.match(renderOutcomes({ items: [] }), /<section[^>]*><p>[^<]+<\/p><\/section>/, "nothing recorded says so");
+}));
+
 test("C-05 names, words and notes that come from people and services are text in every part", () => {
   const html = renderProcessLine({ state: "ended", text: HOSTILE, declined: HOSTILE, time: HOSTILE, tail: [HOSTILE], steps: [{ icon: "file", text: HOSTILE, note: HOSTILE }] })
     + renderMadeList({ label: HOSTILE, rows: [{ verb: HOSTILE, name: HOSTILE, meta: HOSTILE, open: { "data-id": HOSTILE }, more: { label: HOSTILE }, changes: { id: HOSTILE, label: HOSTILE, closeLabel: HOSTILE } }] })
     + renderUnsettled({ state: "open", text: HOSTILE, action: { label: HOSTILE } })
+    + withBoardText("zh", () => renderOutcomes({ title: HOSTILE, notes: [HOSTILE], items: [{ outcome: "unknown", text: HOSTILE }, { outcome: "failed", text: HOSTILE }], blockers: [HOSTILE] }))
     + renderMaterialList({ label: HOSTILE, groups: [{ title: HOSTILE, rows: [{ icon: "file", name: HOSTILE, meta: HOSTILE, open: { "data-id": HOSTILE }, turn: { label: HOSTILE, title: HOSTILE } }] }] });
   assert.doesNotMatch(html, /<img/);
 });
@@ -68,7 +76,7 @@ test("C-05 names, words and notes that come from people and services are text in
 test("the board shows the parts and the same turns at both ends in every language, on the product's tokens only", () => {
   for (const locale of ["zh", "en", "ja"] as const) {
     const board = withBoardText(locale, () => renderPrimitiveCatalog({ page: "platform" }));
-    for (const id of ["process-line", "made-list", "unsettled", "material-list", "reading-turns", "reading-turns-coding"]) assert.equal(board.split(`data-primitive="${id}"`).length, 2, `${locale}: ${id} once`);
+    for (const id of ["process-line", "made-list", "unsettled", "outcomes", "material-list", "reading-turns", "reading-turns-coding"]) assert.equal(board.split(`data-primitive="${id}"`).length, 2, `${locale}: ${id} once`);
     const section = board.slice(board.indexOf('id="conversation-reading"'), board.indexOf('id="generated-connection"'));
     assert.ok(section.length > 20_000 && !/workbench\.catalog-|common\.reading\./.test(section) && !UNAVAILABLE_WORDS.some(words => section.includes(words)), `${locale}: a missing word`);
   }
@@ -79,6 +87,22 @@ const say = (key: string, values?: Record<string, string | number>) => `${key.sp
 const step = (id: string, outcome: ReadingStep["outcome"], extra: Partial<ReadingStep> = {}): ReadingStep => ({ id, icon: "file", outcome, words: { name: id, doing: `正在${id}`, done: `${id}好了` }, ...extra });
 const turn = (steps: ReadingStep[], extra: Partial<ReadingTurn> = {}): ReadingTurn => ({ id: "t", phase: "ended", steps, ...extra });
 const zh = <T>(run: () => T): T => withBoardText("zh", run);
+
+test("CUI-26: only outstanding execution failures take precedence over the model's reply", () => zh(() => {
+  const failed = step("remind", "failed", { matters: true, same: "a" });
+  const checked = (happened: boolean) => step("mail", "unknown", { matters: true, checked: { happened, text: "checked" } });
+  const folded = (given: ReadingTurn) => Boolean(renderTurn(readTurn(given)).originalReply);
+  assert.equal(folded(turn([failed, step("other", "done", { same: "b" })])), true);
+  assert.equal(folded(turn([checked(false)])), true);
+  assert.equal(folded(turn([], { checks: [{ name: "test", mark: "failed" }] })), true);
+  for (const given of [
+    turn([failed, step("retry", "done", { same: "a" })]), turn([failed], { phase: "live" }),
+    turn([step("read", "failed", { action: { label: "retry" } })]),
+    turn([step("no", "declined", { matters: true }), step("lost", "unknown", { matters: true }), checked(true)]),
+    turn([step("stop", "stopped", { matters: true })], { phase: "stopped" }),
+    turn([], { checks: [{ name: "old", mark: "stale", attention: true }, { name: "pending", mark: "verify" }] }),
+  ]) assert.equal(folded(given), false, JSON.stringify(given));
+}));
 
 test("CUI-26 each step is judged on its own, whatever order the results came back in and however often they are read again", () => zh(() => {
   const saved = step("改文档", "done", { matters: true, shown: true }), refused = step("建提醒", "declined", { matters: true }), lost = step("发邮件", "unknown", { matters: true }), broke = step("建日程", "failed", { matters: true, reason: "时间已经过了" });

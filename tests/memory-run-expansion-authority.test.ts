@@ -15,6 +15,7 @@ import { memoryRuntimePolicy, prologueMemoryBackend } from "@molis-ai/molis-work
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { savePrefs } from "./fixtures/memory-prefs.js";
 
 type Request = { messages: Array<{ content: string | Array<{ type: string; content?: string; text?: string }> }>; tools?: Array<{ name: string }> };
 for (const change of ["unchanged", "remove", "switched-off"] as const) test(`C1 actual App projection hides never-admitted A while valid B dispatches after ${change}`, { timeout: 20_000 }, async t => {
@@ -22,7 +23,7 @@ for (const change of ["unchanged", "remove", "switched-off"] as const) test(`C1 
   const inB = Promise.withResolvers<void>(), releaseB = Promise.withResolvers<void>();
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
   const ledger = openMemoryLedger({ homeDirectory: home, storageOwner });
-  for (const key of ["personal", "project-default"] as const) ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, key, defaultPrefs("reviewed"));
+  for (const key of ["personal", "project-default"] as const) ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, key, { ...defaultPrefs(), auto: false });
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "c1-project", consumer: "agent", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", current_scene: "coding" } as const;
   const person = { ...caller, consumer: "ui", person: true, purpose: "management" } as const;
   let service!: MemoryService, alive = true, expanding = false, recalledBoth = false, held = false, aId = "", bId = "";
@@ -51,7 +52,7 @@ for (const change of ["unchanged", "remove", "switched-off"] as const) test(`C1 
   const b = await service.write(person, { kind: "fact", text: "VALID_B" });
   const a = await service.write(person, { kind: "convention", text: "NEVER_ADMITTED_A ".repeat(15) }); assert.ok(a.memory && b.memory); aId = a.memory.memory_id; bId = b.memory.memory_id;
   // Neither comes up by itself: what the round reads, it asked for.
-  service.savePrefs(person, "project", { task_recall: false });
+  savePrefs(service, person, "project", { task_recall: false });
   const chosen = await service.forRun(caller, {}); assert.ok(chosen);
   const view: ActionView = { ...memoryActions.list, provider: { provider_id: MEMORY_PROVIDER_ID, title: "Memory", kind: "system" }, availability: { available: true } };
   const client: AgentActionClient = { discover: async () => [view], invoke: async (_ref, _input, signal, control) => {

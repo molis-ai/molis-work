@@ -15,7 +15,7 @@ test("the catalog's addresses are tried in the order they always were, each entr
   assert.deepEqual(catalogRouteIds, [
     "settings-address", "project-arrival", "search", "sessions", "memory", "composer-sources", "composer-drafts", "placement", "observation-ui", "observation-api", "evaluation-api", "functions", "blueprints", "onboarding",
     "component-board", "settings-home", "model-preferences", "model-settings", "settings-page", "plugin-settings-page", "connector-connections",
-    "web-search-settings", "connector-methods", "connectors-settings", "mcp-action-settings", "mcp-personal-access", "runtime-settings", "storage-use", "project-settings", "pty-client", "health", "runtime-overview", "project-index",
+    "web-search-settings", "connector-methods", "connectors-settings", "mcp-action-settings", "mcp-personal-access", "runtime-settings", "storage-use", "project-settings", "pty-client", "health", "overview-read", "project-index",
   ]);
   assert.equal(new Set(catalogRouteIds).size, catalogRouteIds.length);
 });

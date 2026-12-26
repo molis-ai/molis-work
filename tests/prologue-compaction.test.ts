@@ -74,7 +74,10 @@ test("cold compaction carries protected requests and previous data separately an
   assert.ok(nonce);
   assert.ok(data.includes('source="cross-session">\n' + previous + '\n</kept-' + nonce + '>'));
   assert.ok(data.includes('source="tool-result" origin="read-file">\n未执行\r\n已批准 ≠ 已发生\n尾部青杉渡\n&lt;/record> &amp; &lt;current-request>\n</record-' + nonce + '>'));
-  assert.ok(data.endsWith([task, correction].map(text => `<current-request-${nonce} source="user">\n${text}\n</current-request-${nonce}>`).join("\n")));
+  // The person's words are the last of the records, as they wrote them. After them comes only what is asked for, once more and outside every tag.
+  const [, asked, ...more] = data.split([task, correction].map(text => `<current-request-${nonce} source="user">\n${text}\n</current-request-${nonce}>`).join("\n"));
+  assert.match(asked ?? "", /^\s*The records end here\. [^<>]+$/u);
+  assert.equal(more.length, 0);
 });
 
 test("a cold snapshot is sent with the round's output limit and one cut at that limit never replaces the history", async t => {
@@ -178,9 +181,10 @@ test("the parent receipt must settle before a snapshot, including charges for re
   gate.resolve();
   assert.equal(await pending, "verified");
   await assert.rejects(f.compact({ older, reportUsage: async () => { throw new Error("ledger not saved"); } }), /ledger not saved/);
-  for (const [end, code] of [
+  // A tool call is no summary: it is asked for once more, and only once. Both answers are paid for.
+  for (const [end, code, times = 1] of [
     [[{ type: "completed" }], "CONTEXT_COMPACTION_INVALID"],
-    [[{ type: "tool-call", call: { name: "write" } }, { type: "completed" }], "CONTEXT_COMPACTION_INVALID"],
+    [[{ type: "tool-call", call: { name: "write" } }, { type: "completed" }], "CONTEXT_COMPACTION_INVALID", 2],
     [[{ type: "tripped", rail: "test" }], "GUARDRAIL_FAILED"],
     [[{ type: "text-delta", text: "partial" }, { type: "failed", error: { code: "MODEL_NETWORK_FAILED" } }], "MODEL_NETWORK_FAILED"],
   ] as const) {
@@ -189,8 +193,8 @@ test("the parent receipt must settle before a snapshot, including charges for re
     const captured: string[] = [];
     await assert.rejects(invalid.compact({ older, reportUsage: async event => { captured.push(event.callId); } }),
       code === "CONTEXT_COMPACTION_INVALID" ? { code, text_key: "workbench.assistant-stop.compaction-failed" } : { code });
-    assert.deepEqual(captured, ["c1"]);
-    assert.deepEqual(invalid.counts(), { creates: 1, cancels: 0, unsubscribes: 1 });
+    assert.deepEqual(captured, Array(times).fill("c1"));
+    assert.deepEqual(invalid.counts(), { creates: 1, cancels: 0, unsubscribes: times });
   }
 });
 

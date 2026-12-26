@@ -188,7 +188,8 @@ test("a partition announces one change after its starts, with declarations reada
   assert.deepEqual(await f.refresh(), []);
   for (const id of ids) await f.setMember(id, true);
 
-  const scene = { ...feed.manifest, plugin_uuid: testPluginUuid("round"), memory_scene: "round-notes" };
+  // Not Feed's rules too: a rule has one owner, and Feed is starting with its own.
+  const scene = { ...feed.manifest, plugin_uuid: testPluginUuid("round"), memory_scene: "round-notes", judgment_uses: [] };
   const visible = () => memorySceneTaxonomy(f.home).includes(scene.memory_scene);
   assert.equal(visible(), false);
   let changes = 0;

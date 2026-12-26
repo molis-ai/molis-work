@@ -520,7 +520,7 @@ m_context_history_replication_test('S-111 PCSYNC-01 foreign scope, broken histor
   const f=fixture();try{
     f.put('existing','kept');const before=f.ports().read(source());
     const changes=[(e:ContextEdge)=>{e.source.scope={kind:'personal',id:'other'};},
-      (e:ContextEdge)=>{e.target.scope={kind:'team_project',id:scope.id};},
+      (e:ContextEdge)=>{e.target.scope={kind:'team_project' as never,id:scope.id};},
       (e:ContextEdge)=>{e.type='work.workspace';},(e:ContextEdge)=>{e.revision=2;},
       (e:ContextEdge)=>{e.source=source('another');}];
     for(const change of changes){const edge=structuredClone(before[0]!);change(edge);m_context_history_replication_assert.throws(()=>f.ports().replace(source(),[edge]), { code: "context_ledger.invalid_reference" });m_context_history_replication_assert.deepEqual(f.ports().read(source()),before);}

@@ -88,7 +88,7 @@ export function showNote(note: SessionNote, project: string, editable: boolean, 
     <p class="so-hint">${t("workbench.sessions.organize-impact", { project })}</p>
     ${takers.length ? "" : `<p role="alert">${t("workbench.sessions.organize-receiver-missing")}</p>`}
     <p class="so-hint" role="status" data-required hidden>${t("workbench.sessions.organize-required")}</p>
-    <div role="alert" data-draft-error hidden>${t("workbench.sessions.organize-draft-error")} ${button("draft", t.text("common.control.retry"))}</div>`;
+    <div role="alert" data-draft-error hidden><span>${t("workbench.sessions.organize-draft-error")}</span> ${button("draft", t.text("common.control.retry"))} ${button("close-unsaved", t.text("workbench.sessions.organize-close-unsaved"))}</div>`;
 }
 
 export function transcript(history: PersonSessionHistoryOutput, item: SessionItem) {

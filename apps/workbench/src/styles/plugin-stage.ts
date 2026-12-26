@@ -1,7 +1,7 @@
-import { STAGE_DETAIL_BAR_STYLES } from "@molis-ai/molis-work-design-system";
+import { PAGE_HEAD_STYLES, STAGE_DETAIL_BAR_STYLES } from "@molis-ai/molis-work-design-system";
 
 /** Shared plugin stage: the list fills it; an open record takes it whole. */
-export const PLUGIN_STAGE_STYLES = /* @__PURE__ */ (() => `
+export const PLUGIN_STAGE_STYLES = /* @__PURE__ */ (() => PAGE_HEAD_STYLES + `
   .immersive-plugin-stage > .plugin-stage-shell,
   .tab-pane-body > .plugin-stage-shell {
     position: absolute; inset: 0; min-width: 0; min-height: 0; overflow: hidden;
@@ -40,15 +40,6 @@ export const PLUGIN_STAGE_STYLES = /* @__PURE__ */ (() => `
       > .mw-btn { margin-top: 12px; width: fit-content; }
     }
   }
-  .plugin-stage-chrome {
-    position: absolute; top: 18px; left: 24px; z-index: 20;
-    display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;
-    width: max-content; max-width: calc(100% - 40px);
-    background: transparent; isolation: isolate; pointer-events: auto;
-    .tree-create svg { width: 14px; height: 14px; }
-  }
-  .plugin-stage-chrome .tree-create,
-  body.immersive-workbench .plugin-stage-chrome .tree-create { flex: none; width: auto; }
   body.immersive-workbench .plugin-stage-list .mw-collection-fold .mw-stage-entry { padding-left: 24px; }
   body.immersive-workbench .plugin-stage-list .mw-collection-fold > :is(.mw-dir-row, a.mw-dir-row) { padding-left: 24px; }
   body.immersive-workbench .plugin-stage-list .mw-dir-row-wrap:has(.is-selected)::before,
@@ -89,7 +80,7 @@ ${STAGE_DETAIL_BAR_STYLES}  .artifact-detail > .plugin-stage-detail-bar { border
     .plugin-stage-list { padding-top: 72px; }
     .plugin-stage-shell {
       &[data-expanded="true"] {
-        :is(.plugin-stage-chrome, .plugin-stage-list) { display: none !important; }
+        .plugin-stage-list { display: none !important; }
         .plugin-stage-workspace { position: absolute; inset: 0; display: flex; flex-direction: column; }
       }
     }
@@ -102,7 +93,7 @@ ${STAGE_DETAIL_BAR_STYLES}  .artifact-detail > .plugin-stage-detail-bar { border
      width, and the plugin's list is the page behind it — the back key, or the list's own tab. Nothing stands at its left. */
   body.immersive-workbench .plugin-stage-shell[data-expanded="true"] {
     display: block; overflow: hidden; padding: 0;
-    :is(.plugin-stage-chrome, .plugin-stage-list) { display: none !important; }
+    .plugin-stage-list { display: none !important; }
     .plugin-stage-workspace {
       position: absolute; inset: 0; z-index: 3; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
     }
@@ -186,11 +177,6 @@ export const PLUGIN_STAGE_LAYER_STYLES = /* @__PURE__ */ (() => STAGE_ENTRY_LAYE
     :is(.mw-dir-row:is(.is-selected, [aria-current="page"]), .directory-list-row.is-selected, .mw-dir-row-wrap:has(:is(.is-selected, [aria-current="page"])))::before { content: none; }
     :is(.directory-list-row.is-selected, .mw-stage-entry:is(.is-selected, .is-open, [aria-selected="true"])) { background: var(--nav-active); color: var(--ink); }
   }
-  .plugin-stage-chrome {
-    position: absolute; top: 18px; left: 24px; z-index: 20; display: flex; align-items: center; gap: 8px;
-    width: max-content; max-width: calc(100% - 40px); pointer-events: auto;
-    .tree-create { flex: none; width: auto; svg { width: 14px; height: 14px; } }
-  }
   .plugin-stage-fact, .plugin-stage-meta { justify-self: start; max-width: 100%; }
   .plugin-stage-fact { color: var(--ink-soft); }
   .plugin-stage-workspace {
@@ -212,7 +198,7 @@ ${STAGE_DETAIL_BAR_STYLES}  .mw-reference-detail { position: relative; }
      width, and the plugin's list is the page behind it — the back key, or the list's own tab. Nothing stands at its left. */
   body.immersive-workbench .plugin-stage-shell[data-expanded="true"] {
     display: block; overflow: hidden; padding: 0;
-    :is(.plugin-stage-chrome, .plugin-stage-list) { display: none !important; }
+    .plugin-stage-list { display: none !important; }
     .plugin-stage-workspace { position: absolute; inset: 0; z-index: 3; overflow: hidden; }
   }
   .plugin-stage-more {
@@ -239,7 +225,7 @@ ${STAGE_DETAIL_BAR_STYLES}  .mw-reference-detail { position: relative; }
 const FRAME_STAGE_SHELL = '.plugin-stage-shell:not([data-stage-custom-layout],.mw-layout-primitives)';
 
 /** Shared Soft Workbench plugin-stage finish rules (from craft-finish-pages.ts) for opaque plugin frames (102-1). */
-export const PLUGIN_STAGE_FINISH_STYLES = /* @__PURE__ */ (() => `
+export const PLUGIN_STAGE_FINISH_STYLES = /* @__PURE__ */ (() => PAGE_HEAD_STYLES + `
   body.immersive-workbench {
     .plugin-stage-list {
       > .mw-empty, > div > .mw-empty:only-child {
@@ -252,30 +238,13 @@ export const PLUGIN_STAGE_FINISH_STYLES = /* @__PURE__ */ (() => `
       > .mw-empty, > div:only-child > .mw-empty:only-child { min-height: calc(100% - 24px); padding: 48px 24px 64px; }
     }
     ${FRAME_STAGE_SHELL}[data-expanded="false"] > .plugin-stage-list {
-      > .plugin-stage-chrome {
-        position: relative; inset: auto; align-items: center; width: auto; max-width: none; height: auto; flex: none; padding: 0;
-        &::before { content: var(--stage-title, "") / ""; font-weight: var(--weight-title); letter-spacing: -.02em; line-height: 1.3; color: var(--ink); }
-        &::after { content: var(--stage-desc, "") / ""; font-size: 13px; line-height: 1.5; color: var(--muted); }
-      }
+      > .mw-page-head { flex: none; margin-block-end: 16px; }
       .mw-stage-entry { height: auto; grid-template-rows: auto; }
       @media (min-width: 761px) {
         padding-block: 32px 56px;
         padding-inline: var(--mw-page-insets, max(32px, 50% - 480px));
         /* Two columns of code do not fit the reading column: a page like that keeps its own, centred. */
         &[data-stage-measure="wide"] { padding-inline: max(32px, 50% - 576px); }
-        > .plugin-stage-chrome {
-          z-index: 5; display: grid; grid: auto auto / minmax(0, 1fr); grid-auto-flow: column;
-          gap: 4px 8px; min-height: 40px; margin: 0 0 24px;
-          > * { grid-row: 1; }
-          &::before, &::after { grid-column: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-          &::before { grid-row: 1; font-size: 24px; }
-          &::after { grid-row: 2; }
-          .tree-create {
-            min-height: var(--control-h); padding: 0 12px; border-radius: 8px; font-size: 13px;
-            &:first-of-type { background: var(--action); color: var(--action-ink); svg { color: currentColor; } &:hover { background: var(--action-hover); } }
-          }
-        }
-        &:has(> .plugin-stage-chrome .tree-create) .mw-empty .mw-btn--primary { border-color: transparent; background: var(--control-fill); color: var(--ink); &:hover:not(:disabled) { background: var(--nav-hover); } }
         .mw-stage-entry { min-height: 44px; padding: 8px 12px; border-radius: 8px; .mw-stage-leading strong { line-height: 20px; } }
         .mw-stage-item { min-height: 0; }
         :is(.mw-entry-source, .plugin-stage-fact, .plugin-stage-meta, .mw-stage-entry > time) { font-size: 12px; }
@@ -290,17 +259,6 @@ export const PLUGIN_STAGE_FINISH_STYLES = /* @__PURE__ */ (() => `
       @media (max-width: 760px) {
         padding-top: 16px;
         padding-inline: var(--mw-page-insets, 24px);
-        > .plugin-stage-chrome {
-          display: flex; flex-wrap: wrap; gap: 8px; min-height: 0; margin: 0 0 16px;
-          &::before { order: -2; flex: 1 0 100%; font-size: 20px; }
-          &::after { order: -1; flex: 1 0 100%; margin: -4px 0 4px; }
-          @container plugin-stage (max-width: 480px) {
-            > [data-mw-help-auto] {
-              flex: none; min-width: 44px; padding-inline: 0;
-              > [data-slot="button-label"] { display: none; }
-            }
-          }
-        }
         .mw-stage-entry { min-height: 48px; }
       }
     }

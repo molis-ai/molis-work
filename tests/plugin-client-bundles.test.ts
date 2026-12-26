@@ -187,7 +187,7 @@ const BUNDLES: readonly BundleSpec[] = [
     dir: "plugins/native/schedule",
     script: readFileSync("plugins/native/schedule/dist/client.mjs", "utf8"),
     module: true,
-    marks: ["data-assistant-context", "data-schedule-row", "molis:assistant-open", "schedule.operations.recover", "schedule.no-model.ready"],
+    marks: ["data-assistant-context", "data-schedule-row", "molis:assistant-open", "schedule.no-model.ready"],
     forbiddenBundle: /molisWorkControlHeaders|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/u,
     checkEsbuildVersion: true,
     checkTypecheckScript: true,
@@ -261,7 +261,7 @@ test("RAC-138..169 RAC-543 PCL-09 all 16 plugin/module pages use stable translat
   checkScanOwner("coding", f => f.startsWith("plugins/native/coding/src/browser/"), {
     allowDynamic: call => call.file === "plugins/native/coding/src/browser/main/questions.ts" && call.prefix === "common.agent.question.",
     extraKeys: [
-      ...["planner", "reader", "reviewer", "writers", "builder", "writer", "coding-builder"].map(r => `coding.role.${r}`),
+      ...["planner", "reader", "reviewer", "builder"].map(r => `coding.role.${r}`),
       ...AGENT_QUESTION_UNAVAILABLE_CODES.map(code => `common.agent.question.${code}`),
     ],
   });

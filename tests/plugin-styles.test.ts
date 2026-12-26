@@ -449,11 +449,14 @@ test("Ruling A4 P1-12 opt-in notices, charts, composition, and resting-state sty
       assert.ok(servedSheets.get("charts")!.includes(`.${cls}`), `feature-charts.css styles .${cls}`);
     }
 
-    const compositionMarkup = renderPageHead({ title: "Work", count: "3", actions: "<button>New</button>" })
-      + renderAgentDot({ working: true })
+    // A front page's head is every plugin's, so it is in the sheet each frame gets.
+    const headMarkup = renderPageHead({ title: "Work", count: "3", search: { label: "Find", attrs: {} }, actions: "<button>New</button>", more: { id: "more", help: true }, views: "<nav></nav>" });
+    for (const cls of new Set([...headMarkup.matchAll(/class="([^"]+)"/gu)].flatMap(m => m[1]!.split(/\s+/u)).filter(c => c.startsWith("mw-page-head")))) assert.ok(baseRaw.includes(`.${cls}`), `plugin-base.css styles .${cls}`);
+
+    const compositionMarkup = renderAgentDot({ working: true })
       + renderRails({ label: "Items", groups: [{ label: "Waiting", tone: "waiting", count: 1, rows: [{ state: "running", name: "Task", fact: "step 1", agent: "working", progress: 0.5, end: "10:00", soon: true }, { state: "answer", name: "Review", lead: { note: "Approve", action: "<button>OK</button>" } }] }] })
       + renderWell({ label: "Prefs", rows: [{ name: "Theme", value: "Auto" }] });
-    for (const cls of new Set([...compositionMarkup.matchAll(/class="([^"]+)"/gu)].flatMap(m => m[1]!.split(/\s+/u)).filter(c => /^mw-(?:page-head|agent-dot|rails|lead-row|well)/u.test(c)))) {
+    for (const cls of new Set([...compositionMarkup.matchAll(/class="([^"]+)"/gu)].flatMap(m => m[1]!.split(/\s+/u)).filter(c => /^mw-(?:agent-dot|rails|lead-row|well)/u.test(c)))) {
       assert.ok(servedSheets.get("composition")!.includes(`.${cls}`), `feature-composition.css styles .${cls}`);
     }
 

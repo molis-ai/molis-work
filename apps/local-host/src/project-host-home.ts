@@ -16,7 +16,7 @@ import { createSearchHost, type SearchHost } from "./search-actions.js";
 import { partitionPluginHostFor } from "./partition-plugin-host.js";
 import { createPlacementHost, type PlacementHost, type PlacementProjectRecord } from "./placement-actions.js";
 import { assertCurrentHomeStorageOwner } from "./home-storage-lifetime.js";
-import { isPersonalSpace } from "./personal-space.js";
+import { isPersonalSpace, spaceName } from "./personal-space.js";
 import { projectDeletedHooksFor } from "./project-deletion-service.js";
 
 /** The part of the Host the Home's services act through: its clients, its projects and its permission service. */
@@ -63,7 +63,7 @@ export function homeSearchHost(parts: HomeServicesParts): SearchHost {
       ? [...await parts.catalog.runner({ homeDirectory: home }, catalog => catalog.listPartitions().map(project => project.project_id)),
         ...parts.host().projects().map(project => project.project_id)] : null,
     catalogProjects: async () => parts.catalog.runner
-      ? parts.catalog.runner({ homeDirectory: home }, catalog => catalog.listPartitions().map(project => ({ project_id: project.project_id, title: project.display_name }))) : [],
+      ? parts.catalog.runner({ homeDirectory: home }, catalog => catalog.listPartitions().map(project => ({ project_id: project.project_id, title: spaceName(project) }))) : [],
     openPersonalSpace: async () => {
       const space = parts.catalog.runner ? await parts.catalog.runner({ homeDirectory: home }, catalog => catalog.listPartitions().find(project => isPersonalSpace(project))) : undefined;
       if (!space) return undefined;

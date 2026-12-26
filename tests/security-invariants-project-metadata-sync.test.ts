@@ -39,7 +39,7 @@ function moduleFixture(t:TestContext){
   let current=true;const authorize=()=>{if(!current)throw new Error('revoked');},options={spaceId,authorize,excludedProjectIds:['personal-root']};
   const projects=new ProjectsModule({db,spaceId,projects_directory:'/source/private-only',outputs_directory:'/source/private-only-outputs',now:()=>at,plugins:{has:id=>['goals','pages'].map(builtinPluginUuid).includes(id),initial:()=>[builtinPluginUuid('goals')],companions:()=>[]}});
   const owner=projectReplicationOwner(db,options),replica=createSqliteReplica(ledger,{...owner,conflictState:createSyncConflictState});
-  const create=(id:string,synced=false)=>{const p=projects.lifecycle.prepareRecord({project_id:id,display_name:'项目',data_class:'user'});projects.lifecycle.register(p,synced?'project.sync_prepared':'project.created','alice');return p;};
+  const create=(id:string,synced=false)=>{const p=projects.lifecycle.prepareRecord({project_id:id,display_name:'项目'});projects.lifecycle.register(p,synced?'project.sync_prepared':'project.created','alice');return p;};
   return {db,projects,replica,owner,options,create,revoke:()=>{current=false;}};
 }
 const value=(key:string)=>({format:1,spaceId,project:{id:key,title:'新名称',created_at:at,updated_at:at}});
@@ -271,8 +271,8 @@ for(const mode of ['DELETE','WAL'])test(`PCSYNC-20 frozen v22 ${mode} catalog is
   
   const memory=openMemoryLedger({homeDirectory:home});
   try{memory.transaction(()=>{
-    memory.savePrefs(LOCAL_PERSON_ACTOR_ID,'personal',defaultPrefs('reviewed'));
-    memory.savePrefs(LOCAL_PERSON_ACTOR_ID,'project-default',defaultPrefs('reviewed'));
+    memory.savePrefs(LOCAL_PERSON_ACTOR_ID,'personal',{ ...defaultPrefs(), auto: false });
+    memory.savePrefs(LOCAL_PERSON_ACTOR_ID,'project-default',{ ...defaultPrefs(), auto: false });
   });}finally{memory.close();}
   mkdirSync(directory,{recursive:true});const file=join(directory,'catalog.db');
   const db=openTestSqlite(file);db.pragma('journal_mode='+mode);db.exec("CREATE TABLE catalog_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL); INSERT INTO catalog_meta VALUES('owner','molis-work-project-catalog-v1'),('schema_version','22'); CREATE TABLE original_fact(value TEXT); INSERT INTO original_fact VALUES('retain');");db.close();

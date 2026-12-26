@@ -279,6 +279,8 @@ export class AssistantWorkReads {
 
   /** What there is to tell the person of the latest round of a plugin-carried work and is the Assistant's to tell, as the plugin last answered with its state. */
   readonly news = new Map<string, WorkExecutorNews | null>();
+  /** Works whose files are being put back as they were just now: they read as something to check until that is over. */
+  readonly rewinding = new Set<string>();
   /** How the latest round of a conversation of the Assistant's own stood when its state was last read, which can be for what a round before it left. */
   readonly phases = new Map<string, AgentRunPhase | null>();
 
@@ -310,6 +312,7 @@ export class AssistantWorkReads {
       if (adapter.readSessionStatus) {
         const { status } = await adapter.readSessionStatus(sessionRef(work));
         this.stateReads.worked(work.work_id);
+        this.rewinding[status.checkpoint_busy && !status.recovery ? "add" : "delete"](work.work_id);
         this.phases.set(work.work_id, status.latest_phase);
         return await project(stateOf(status.latest_phase, status.recovery || status.checkpoint_busy || waitsForWord(status, status.latest_phase)));
       }
@@ -593,7 +596,7 @@ function materialUses(round: StoredRound, view: AgentRunView | undefined): (mate
   const opened = new Set(view.activity.flatMap(item => item.state === "completed" && item.read_material_id ? [item.read_material_id] : []));
   const cited = assistantCitedMaterials(view.turns.flatMap(turn => turn.kind === "assistant" ? [turn.text] : []), round.materials.map(item => item.citation));
   return (material, index) => {
-    if (material.method || material.capability) return undefined;
+    if (material.method) return undefined;
     if (images.has(material.material_id)) return "given";
     const id = roundMaterialId("material", material.material_id), given = texts.get(id), { object } = material;
     // A thing named with nothing of it read for the round gave the AI its name alone.
@@ -736,7 +739,7 @@ type WorkViewLinks = {
   continuations: Pick<AssistantContinuations, "state">;
   delegations: Pick<AssistantDelegations, "parts" | "dispatches">;
   sdkSubtasks: Pick<AssistantSdkSubtasks, "list">;
-  followUps: Pick<AssistantFollowUps<StoredWork>, "list">;
+  followUps: Pick<AssistantFollowUps<StoredWork>, "shown">;
   jobs: Pick<AssistantJobs, "views">;
   memory: Pick<AssistantMemoryBridge, "memoryCandidates" | "memoryTrail" | "remembering">;
   usage: Pick<AssistantUsageStats, "forWork">;
@@ -792,7 +795,7 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
     if (sdk_subtasks && "children" in sdk_subtasks) {
       for (const round of rounds) round.activity = assistantChildActivity(round, sdk_subtasks.children);
     }
-    const scheduled = link.followUps.list(work.work_id);
+    const scheduled = link.followUps.shown(work.work_id);
     const unsettled = store.unsettled(actorId, work.work_id, true).map(({ action: _action, failure, ...view }) =>
       failure ? { ...view, detail: readWorkbenchRef(failure) } : view);
     const jobs = await link.jobs.views(work);

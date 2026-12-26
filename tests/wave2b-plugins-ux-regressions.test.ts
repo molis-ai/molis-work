@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -38,20 +38,14 @@ function openSqlitePort(schema: string) {
   };
 }
 
-test("Coding P1-20: 「提交这些改动」 is disabled and says why when Git handoff is unavailable, and the workbench bundle has no always-rejecting stub", () => {
+test("Coding P1-20: 「去提交」 is on the line of the round that waits for it, in the menu of the others, and never where a round did not end well", () => {
   const packs = chinesePagePacks("coding"), run = { ref: { run_id: "r-1" }, phase: "completed", turn_changes: [{}] };
-  const [off, on, failed] = withPagePacks("zh", packs, () => [roundMenuHtml(run, false), roundMenuHtml(run, true), roundMenuHtml({ ...run, phase: "failed" }, true)]);
+  const [menu, onLine, failed] = withPagePacks("zh", packs, () => [roundMenuHtml(run, false), roundMenuHtml(run, true), roundMenuHtml({ ...run, phase: "failed" }, false)]);
   const item = (html: string) => /<button[^>]*data-coding-commit-round="r-1"[\s\S]*?<\/button>/.exec(html)?.[0] ?? "";
-  assert.match(item(off!), /disabled/, "commit is disabled upfront when offerCommitDraft is unavailable");
-  assert.match(item(off!), /Git 面板暂不可用/, "and explains why");
-  assert.ok(item(on!)); assert.doesNotMatch(item(on!), / disabled|aria-disabled="true"/);
+  assert.ok(item(menu!)); assert.doesNotMatch(item(menu!), / disabled|aria-disabled="true"/);
+  assert.equal(item(onLine!), "", "not offered twice");
   assert.equal(item(failed!), "", "a round that did not end well offers no commit");
-  for (const action of ["data-coding-change-open", "data-coding-report-open", "data-coding-round-rewind"]) assert.ok(on!.includes(`${action}="r-1"`), action);
-  assert.doesNotMatch(
-    readFileSync("plugins/native/coding/dist/client.mjs", "utf8"),
-    /offerCommitDraft\s*:\s*\(\)\s*=>\s*Promise\.reject/,
-    "production coding workbench bundle must not pass a guaranteed-reject offerCommitDraft stub",
-  );
+  for (const action of ["data-coding-change-open", "data-coding-report-open", "data-coding-round-rewind"]) assert.ok(menu!.includes(`${action}="r-1"`), action);
 });
 
 test("Coding P0-10 & P1-26: coding.files has zero 30s TTL, isolates concurrent abort/revocation, and coding.select-goal checks C-09 before storage delete", async t => {
@@ -67,7 +61,6 @@ test("Coding P0-10 & P1-26: coding.files has zero 30s TTL, isolates concurrent a
   const storageMap = new Map<string, string>();
   const storageDeletes: string[] = [];
   const storageSets: string[] = [];
-  let sentDelegations = 0;
   let pluginActions = new Map<string, (caller: unknown, input: unknown) => Promise<unknown>>();
 
   const context: PluginStartContext = {
@@ -132,14 +125,10 @@ test("Coding P0-10 & P1-26: coding.files has zero 30s TTL, isolates concurrent a
             };
           }
           if (definition.capability_id === agent.listRuntimes.capability_id) {
-            return [{ runtime_id: "prologue", display_name: "Prologue", capabilities: { "session.create": "supported", "run.start": "supported", "session.message": "supported", mcp: "unsupported" } }];
+            return [{ runtime_id: "prologue", display_name: "Prologue", capabilities: { "session.create": "supported", "run.start": "supported", mcp: "unsupported" } }];
           }
           if (definition.capability_id === agent.createSession.capability_id) {
             return { runtime_id: "prologue", session_id: `rt-${Math.random()}` };
-          }
-          if (definition.capability_id === agent.sendPeopleMessage.capability_id) {
-            sentDelegations += 1;
-            return { message_id: "msg-1", state: "queued" };
           }
           return [];
         },
@@ -154,7 +143,6 @@ test("Coding P0-10 & P1-26: coding.files has zero 30s TTL, isolates concurrent a
   const createSession = contribution.routes!.find(r => r.route_id === "coding.create-session")!;
   const filesRoute = contribution.routes!.find(r => r.route_id === "coding.files")!;
   const selectGoal = contribution.routes!.find(r => r.route_id === "coding.select-goal")!;
-  const delegateRoute = contribution.routes!.find(r => r.route_id === "coding.delegate")!;
 
   const created = await createSession.handle({
     method: "POST", pathname: "/sessions", params: {}, query: {}, body: { title: "S1" }, actor_id: "user-1",
@@ -234,31 +222,6 @@ test("Coding P0-10 & P1-26: coding.files has zero 30s TTL, isolates concurrent a
   assert.equal(revokedAfterSetGoal.status, 403, "revocation after setGoal fails closed");
   assert.equal(storageDeletes.includes(`goal-context:${sessionId}`), false, "post-revocation storage.delete was blocked");
 
-  // 4. C-09: coding.delegate checks beforeWrite AFTER runtimeSession before dispatching sendPeopleMessage.
-  let delegateBeforeCalls = 0;
-  let createSessionCalls = 0;
-  const originalInvoke = context.services!.actions!.invoke;
-  (context.services!.actions as { invoke: typeof originalInvoke }).invoke = async (definition, input, control) => {
-    if (definition.capability_id === agent.createSession.capability_id) {
-      createSessionCalls += 1;
-      return { runtime_id: "prologue", session_id: `rt-${createSessionCalls}` } as never;
-    }
-    return originalInvoke(definition, input, control);
-  };
-  const revokedBeforeSend = await delegateRoute.handle({
-    method: "POST", pathname: `/sessions/${sessionId}/delegations`, params: { sessionId }, query: {}, body: { task: "委派任务" }, actor_id: "user-1",
-    execution: {
-      beforeEffect: async () => {
-        delegateBeforeCalls += 1;
-        // Let runtimeSession(target) finish (2nd create-session), then revoke right before sendPeopleMessage.
-        if (createSessionCalls >= 2) throw new ActionError("actions.forbidden", "revoked before dispatch", { text_key: "" });
-      },
-      assert_authority_current: () => {},
-    },
-  } as never);
-  assert.equal(revokedBeforeSend.status, 403, "delegation revoked after runtimeSession fails closed");
-  assert.equal(sentDelegations, 0, "sendPeopleMessage never dispatched after post-await revocation");
-  assert.ok(delegateBeforeCalls >= 2);
   assert.equal(storageSets.some(key => key.startsWith("materials:")), false);
 });
 
@@ -329,7 +292,7 @@ test("Coding P0-10: coding.state keeps single-flight serialization when queued '
                 await firstRelease.promise;
               }
               control?.signal?.throwIfAborted();
-              return [{ runtime_id: "prologue", display_name: "Prologue", capabilities: { "session.create": "supported", "run.start": "supported", "session.message": "supported", mcp: "unsupported" } }];
+              return [{ runtime_id: "prologue", display_name: "Prologue", capabilities: { "session.create": "supported", "run.start": "supported", mcp: "unsupported" } }];
             } finally {
               inFlightReads -= 1;
             }

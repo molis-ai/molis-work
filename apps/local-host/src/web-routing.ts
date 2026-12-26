@@ -139,19 +139,15 @@ export function projectNavigation(project: MolisWorkProjectRecord): WebProjectNa
   return {
     project_id: project.project_id,
     display_name: isPersonalSpace(project) ? uiText.text("workbench.project-presentation.personal-space") : project.display_name,
-    data_class: project.data_class,
     database_path: project.database_path,
-    source: project.source,
   };
 }
 
 export function settingsProject(project: MolisWorkProjectRecord): WebSettingsProject {
   return {
     project_id: project.project_id,
-    display_name: project.display_name,
+    display_name: isPersonalSpace(project) ? uiText.text("workbench.project-presentation.personal-space") : project.display_name,
     database_path: project.database_path,
-    source: project.source,
-    data_class: project.data_class,
     created_at: project.created_at,
   };
 }

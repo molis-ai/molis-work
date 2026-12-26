@@ -6,7 +6,7 @@ import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/r
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionAudience, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionAudience, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 import { deferred } from "./fixtures/home-runtime.js";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
@@ -567,7 +567,7 @@ test("a cancelled Form handoff lets a live waiter retry and save the original wi
     return { text: "", value: { description: "No questions in the source", questions: [] }, validateResult() {} };
   } }).find(binding => binding.capability_id === action.capability_id)!;
   const harness = createIsolatedPluginHarness({ plugins: [{ id: FORM_PLUGIN_ID,
-    actions: [{ ...action, provider: { kind: "plugin", plugin_id: FORM_PLUGIN_ID, provider_id: FORM_PLUGIN_ID, project_id: "p" }, availability: { available: true } } as ActionView],
+    actions: [{ ...action, provider: { kind: "plugin", plugin_id: FORM_PLUGIN_ID, provider_id: FORM_PLUGIN_ID, title: "Form", project_id: "p" }, availability: { available: true } }],
     invoke: (_reference, input, caller) => handler.handle({ ...caller, async beforeEffect() {
       caller.signal?.throwIfAborted();
       if (caller.signal) reached.get(caller.signal)?.resolve();
@@ -779,7 +779,7 @@ test("a malformed paid reply is editable, stays incomplete, and is not charged a
     return { text: "First line\n\n  Second line", json_invalid: true, validateResult() {} };
   } }).find(binding => binding.capability_id === action.capability_id)!;
   const harness = createIsolatedPluginHarness({ plugins: [{ id: FORM_PLUGIN_ID,
-    actions: [{ ...action, provider: { kind: "plugin", plugin_id: FORM_PLUGIN_ID, provider_id: FORM_PLUGIN_ID, project_id: "p" }, availability: { available: true } } as ActionView],
+    actions: [{ ...action, provider: { kind: "plugin", plugin_id: FORM_PLUGIN_ID, provider_id: FORM_PLUGIN_ID, title: "Form", project_id: "p" }, availability: { available: true } }],
     invoke: (_reference, input, caller) => handler.handle({ ...caller, async beforeEffect() {} }, input),
   }] });
   const input = { title: "Source handoff", body: "Background only.\r\n\r\nKeep  the  spacing.", request_id: "workflow:empty:1" };
@@ -811,7 +811,7 @@ test("P1-91 a truncated handoff reply with valid closed JSON keeps its questions
     return { text: JSON.stringify({ description: "Survey desc", questions: ["Q1"] }), value: { description: "Survey desc", questions: ["Q1"] }, truncated: true, validateResult() {} };
   } }).find(binding => binding.capability_id === action.capability_id)!;
   const harness = createIsolatedPluginHarness({ plugins: [{ id: FORM_PLUGIN_ID,
-    actions: [{ ...action, provider: { kind: "plugin", plugin_id: FORM_PLUGIN_ID, provider_id: FORM_PLUGIN_ID, project_id: "p" }, availability: { available: true } } as ActionView],
+    actions: [{ ...action, provider: { kind: "plugin", plugin_id: FORM_PLUGIN_ID, provider_id: FORM_PLUGIN_ID, title: "Form", project_id: "p" }, availability: { available: true } }],
     invoke: (_reference, input, caller) => handler.handle({ ...caller, async beforeEffect() {} }, input),
   }] });
   const input = { title: "Truncated handoff", body: "Original source text.", request_id: "workflow:truncated:1" };
@@ -847,7 +847,7 @@ test("P1-91 a truncated empty handoff reply reports model-output-truncated with 
     return { text: "   ", json_invalid: true, truncated: true, validateResult() {} };
   } }).find(binding => binding.capability_id === action.capability_id)!;
   const harness = createIsolatedPluginHarness({ plugins: [{ id: FORM_PLUGIN_ID,
-    actions: [{ ...action, provider: { kind: "plugin", plugin_id: FORM_PLUGIN_ID, provider_id: FORM_PLUGIN_ID, project_id: "p" }, availability: { available: true } } as ActionView],
+    actions: [{ ...action, provider: { kind: "plugin", plugin_id: FORM_PLUGIN_ID, provider_id: FORM_PLUGIN_ID, title: "Form", project_id: "p" }, availability: { available: true } }],
     invoke: (_reference, input, caller) => handler.handle({ ...caller, async beforeEffect() {} }, input),
   }] });
   const receive = () => typedActionClient(harness.actions).invoke({ actor_id: "owner", project_id: "p", audience: "workflow",

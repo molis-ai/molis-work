@@ -123,7 +123,7 @@ test("ISSUE-01 ISSUE-02 Issues starts once per project, keeps its records there 
     const catalogs = await Promise.all(Array.from({ length: 4 }, () => host.actionClient(a.reference).discover(user("a"))));
     for (const catalog of catalogs) {
       const own = catalog.filter(view => view.capability_id.startsWith("issues."));
-      assert.equal(own.length, 11, "its actions and the directory list it declares"); assert.ok(own.every(view => view.availability.available && view.provider.plugin_id === ISSUES_PLUGIN_ID));
+      assert.equal(own.length, 12, "its actions, the search and the directory list it declares"); assert.ok(own.every(view => view.availability.available && view.provider.plugin_id === ISSUES_PLUGIN_ID));
     }
     const { install } = await partitionInstallation(host, a, ISSUES_PLUGIN_ID);
     assert.equal(install.install_id, ISSUES_PLUGIN_ID, "decision 70: the installation is the plugin UUID");

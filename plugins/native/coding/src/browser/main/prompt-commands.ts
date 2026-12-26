@@ -22,8 +22,6 @@ type Listed = PromptCommandFile & { readonly origin: "project" | "mine" };
 type Readable = Extract<Listed, { text: string }>;
 /** What the next send is made from: a listed command (`listed`, read again with the list) or `/init`. */
 type Chosen = { readonly name: string; readonly text: string; readonly takes_arguments: boolean; readonly origin: "builtin" | "project" | "mine"; readonly listed: boolean };
-/** The ways of working that write, in the order `/init` takes them. */
-const WRITES = ["execute", "edit"] as const;
 
 const AGAIN_MS = 30_000;
 /** Typing `/` reads them again (a file just added shows up), at most this often. */
@@ -86,7 +84,6 @@ export function promptCommands(page: Page): PromptCommands {
   const words = () => input.value;
   const source = (one: Listed) => originLabel(one.origin);
   const listed = (one: Readable): Chosen => ({ name: one.name, text: one.text, takes_arguments: one.takes_arguments, origin: one.origin, listed: true });
-  const writes = () => WRITES.find(value => s.intents.some(option => option.value === value && !option.disabled));
   return {
     commands(builtIn) {
       load();
@@ -104,12 +101,11 @@ export function promptCommands(page: Page): PromptCommands {
       });
     },
     init() {
-      const intent = writes();
-      return { slash: "init", label: readText("coding.commands.init"), hint: readText(intent ? "coding.commands.init-hint" : "coding.commands.init-no-write"), keywords: ["AGENTS.md", "CLAUDE.md", "说明", "instructions"],
-        enabled: Boolean(intent) && !shut(page) && !roundActive(page),
+      return { slash: "init", label: readText("coding.commands.init"), hint: readText(s.writes ? "coding.commands.init-hint" : "coding.commands.init-no-write"), keywords: ["AGENTS.md", "CLAUDE.md", "说明", "instructions"],
+        enabled: s.writes === true && !shut(page) && !roundActive(page),
         run: () => {
           choose({ name: "init", text: readText("coding.commands.init-prompt"), takes_arguments: false, origin: "builtin", listed: false });
-          if (intent) chooseIntent(page, intent);
+          chooseIntent(page, "execute");
           refs.composer?.refresh("lines"); refs.composer?.focus();
         } };
     },

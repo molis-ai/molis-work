@@ -152,20 +152,8 @@ export const bindPluginNotifications = (host: { projectId: string }) => {
   });
 };
 
-/** Headings of the stage's list pages, and the menus that close once something in them is chosen. */
+/** The menus that close once something in them is chosen. */
 export const bindNavigation = () => {
-  // Plugin list pages draw their heading from the surface's own label (craft-finish, "Plugin list pages").
-  // The label is set once on the shell, so a plugin that re-renders its list keeps the heading.
-  const titleStages = () =>
-    document.querySelectorAll<HTMLElement>(".plugin-stage-shell[data-work-surface-label]").forEach((shell) => {
-      const title = JSON.stringify(shell.dataset.workSurfaceLabel || "");
-      if (shell.style.getPropertyValue("--stage-title") !== title) shell.style.setProperty("--stage-title", title);
-      const desc = JSON.stringify(shell.dataset.workSurfaceDescription || "");
-      if (shell.style.getPropertyValue("--stage-desc") !== desc) shell.style.setProperty("--stage-desc", desc);
-    });
-  titleStages();
-  const stageHost = document.querySelector<HTMLElement>(".immersive-plugin-stage");
-  if (stageHost) new MutationObserver(titleStages).observe(stageHost, { childList: true });
   const dismiss = (event: MouseEvent) => {
     const path =
       typeof event.composedPath === "function"

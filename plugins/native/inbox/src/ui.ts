@@ -30,23 +30,15 @@ export const inboxPresentation = {
 export const INBOX_STYLES = `
   [data-inbox-workbench] { --plugin-tint: var(--ink-soft); }
 
-  /* —— The list: the views and the search over one multi-select listbox. Its header is in the flow, so the room the shell keeps for
-     its single-row chrome is not needed. —— */
-  body.immersive-workbench .plugin-stage-shell[data-inbox-workbench] > .inbox-list.plugin-stage-list { display: flex; flex-direction: column; gap: 10px; padding-top: 16px; padding-bottom: 12px; }
-  .inbox-chrome { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; min-width: 0; }
+  /* —— The list: the page's head over one multi-select listbox. —— */
+  body.immersive-workbench .plugin-stage-shell[data-inbox-workbench] > .inbox-list.plugin-stage-list { display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; }
+  .inbox-list > .inbox-head { margin-block-end: 6px; }
   .inbox-views { display: flex; flex-wrap: nowrap; gap: 2px; max-width: 100%; overflow-x: auto; }
   .inbox-views .mw-toggle { flex: none; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
   .inbox-views .mw-toggle small { font-size: 12px; color: var(--muted); }
   .inbox-views .mw-toggle.is-current small { color: var(--ink-soft); }
-  .inbox-tools { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .inbox-search { width: 200px; max-width: 100%; }
   .inbox-partial { margin: 0; padding: 0 4px; font-size: 13px; color: var(--ink-soft); }
-  .inbox-more { position: relative; flex: none; }
-  .inbox-more > summary { list-style: none; cursor: pointer; }
-  .inbox-more > summary::-webkit-details-marker { display: none; }
-  .inbox-more[open] > summary { background: var(--nav-hover); }
-  .inbox-more-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; min-width: 260px; max-width: min(340px, calc(100cqw - 24px)); transform-origin: 100% 0; animation: craft-drop var(--dur-move) var(--ease-quint) both; }
-  .inbox-more-menu .mw-menu__desc { overflow-wrap: anywhere; }
+  .inbox-more .mw-menu__desc { overflow-wrap: anywhere; }
 
   .inbox-rows { display: flex; flex-direction: column; min-width: 0; }
   .inbox-row { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr); align-items: center; column-gap: 2px; min-width: 0; border-radius: var(--r-row, 8px); cursor: pointer; }
@@ -122,10 +114,6 @@ export const INBOX_STYLES = `
      the reading column keeps 16px at its sides and handling spans the foot's first line. */
   @container plugin-stage (max-width: 720px) {
     body.immersive-workbench .plugin-stage-shell[data-inbox-workbench] > .inbox-list.plugin-stage-list { padding-inline: var(--mw-page-insets, 12px); }
-    .inbox-tools { flex: 1 1 100%; }
-    .inbox-search { width: auto; flex: 1; }
-    .inbox-compose-trigger { padding-inline: 8px; }
-    .inbox-compose-trigger > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .inbox-row { grid-template-columns: 44px minmax(0, 1fr); }
     .inbox-done { width: 44px; height: 44px; }
     body.immersive-workbench .plugin-stage-list .inbox-row > .inbox-entry.mw-stage-entry { padding-left: 2px; }
@@ -146,10 +134,10 @@ export const INBOX_STYLES = `
     .inbox-drag { display: none; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .inbox-more-menu, .inbox-done.is-ticking > svg { animation: none; }
+    .inbox-done.is-ticking > svg { animation: none; }
   }
 
-  /* —— 「整理材料到 Pages」 —— */
+  /* —— 「整理材料到「文档」」 —— */
   .inbox-compose-dialog header, .inbox-compose-dialog footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .inbox-compose-dialog h2, .inbox-compose-dialog p { margin: 0; }
   .inbox-compose-dialog h2 { font-size: 15px; font-weight: var(--weight-title, 600); }

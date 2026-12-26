@@ -6,7 +6,6 @@ import type {
   ArtifactMetadata,
   ArtifactOrigin,
   ArtifactReference,
-  ArtifactScope,
   ArtifactVersionRecord,
   FixedVersionRecord,
 } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -87,7 +86,6 @@ export const ARTIFACTS_SCHEMA_SQL = `
     project_id TEXT NOT NULL REFERENCES project_root(project_id) ON DELETE CASCADE,
     owner_actor_id TEXT NOT NULL,
     producer_plugin_id TEXT NOT NULL,
-    producer_binding_signature TEXT NOT NULL,
     created_at TEXT NOT NULL,
     -- 1 for a line that only indexes versions its owner keeps (batch 111): rebuilt from the owner on each device, never replicated.
     kept_by_owner INTEGER NOT NULL DEFAULT 0 CHECK (kept_by_owner IN (0, 1)),
@@ -110,7 +108,7 @@ export const ARTIFACTS_SCHEMA_SQL = `
     content_digest TEXT NOT NULL,
     size_bytes INTEGER NOT NULL CHECK (size_bytes >= 0),
     metadata_json TEXT NOT NULL DEFAULT '{}',
-    scope TEXT NOT NULL CHECK (scope IN ('personal', 'team_project')),
+    scope TEXT NOT NULL CHECK (scope = 'personal'),
     availability TEXT NOT NULL CHECK (availability IN ('available', 'unavailable')),
     unavailable_reason TEXT,
     lifecycle_state TEXT NOT NULL CHECK (lifecycle_state IN ('active', 'archived')),
@@ -140,7 +138,7 @@ export const ARTIFACTS_SCHEMA_SQL = `
     )
   );
   CREATE INDEX IF NOT EXISTS artifact_versions_type_idx
-    ON artifact_versions(visibility, artifact_type_id, schema_version, scope, lifecycle_state);
+    ON artifact_versions(visibility, artifact_type_id, schema_version, lifecycle_state);
   CREATE UNIQUE INDEX IF NOT EXISTS artifact_versions_uuid_idx ON artifact_versions(version_uuid);
 `;
 
@@ -156,7 +154,7 @@ export class ArtifactsRepository<R extends FixedVersionRecord = ArtifactVersionR
   constructor(readonly db: ArtifactsSqliteDatabase, readonly tables: VersionStoreTables = ARTIFACT_TABLES, private readonly homeOwner?: string) {}
 
   private get versionSelectSql(): string {
-    return `SELECT version.*, identity.project_id, identity.owner_actor_id, identity.producer_plugin_id, identity.producer_binding_signature
+    return `SELECT version.*, identity.project_id, identity.owner_actor_id, identity.producer_plugin_id
       FROM ${this.tables.versions} version
       JOIN ${this.tables.identities} identity
         ON identity.artifact_id = version.artifact_id AND identity.visibility = version.visibility`;
@@ -171,14 +169,14 @@ export class ArtifactsRepository<R extends FixedVersionRecord = ArtifactVersionR
     return (this.db.prepare(`${this.versionSelectSql} WHERE ${where} ${suffix}`).all(...params) as Row[]).map(row => this.map(row));
   }
 
-  /** The owner a stored owner is read as for a version of this scope. */
-  readOwner(stored: string, scope: ArtifactScope): string {
-    return this.homeOwner && this.tables.library && scope === "personal" ? this.homeOwner : stored;
+  /** The owner a stored owner is read as. */
+  readOwner(stored: string): string {
+    return this.homeOwner && this.tables.library ? this.homeOwner : stored;
   }
 
   private map(row: Row): R {
     const record = (this.tables.library ? mapArtifactVersion(row) : mapFixedVersion(row)) as R;
-    return { ...record, owner_actor_id: this.readOwner(record.owner_actor_id, record.scope) };
+    return { ...record, owner_actor_id: this.readOwner(record.owner_actor_id) };
   }
 
   get inTransaction(): boolean { return this.db.inTransaction === true; }
@@ -204,11 +202,10 @@ export class ArtifactsRepository<R extends FixedVersionRecord = ArtifactVersionR
   insertIdentity(record: ArtifactIdentityRecord, keptByOwner = false): void {
     this.db.prepare(`
       INSERT INTO ${this.tables.identities} (
-        artifact_id, visibility, project_id, owner_actor_id, producer_plugin_id,
-        producer_binding_signature, created_at, kept_by_owner
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        artifact_id, visibility, project_id, owner_actor_id, producer_plugin_id, created_at, kept_by_owner
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)
     `).run(record.artifact_id, this.tables.visibility, record.project_id, record.owner_actor_id,
-      record.producer_plugin_id, record.producer_binding_signature, record.created_at, keptByOwner ? 1 : 0);
+      record.producer_plugin_id, record.created_at, keptByOwner ? 1 : 0);
   }
 
   getVersion(projectId: string, artifactId: string, version: number): R | null {
@@ -235,9 +232,8 @@ export class ArtifactsRepository<R extends FixedVersionRecord = ArtifactVersionR
     const where = ["identity.project_id = ?", "version.visibility = ?"], values: Array<string | number> = [projectId, this.tables.visibility];
     if (query.artifact_type_id !== undefined) { where.push("version.artifact_type_id = ?"); values.push(query.artifact_type_id); }
     if (query.schema_version !== undefined) { where.push("version.schema_version = ?"); values.push(query.schema_version); }
-    if (query.scope !== undefined) { where.push("version.scope = ?"); values.push(query.scope); }
     if (query.lifecycle_state !== undefined) { where.push("version.lifecycle_state = ?"); values.push(query.lifecycle_state); }
-    if (query.personal_owner_actor_id !== undefined) { where.push("(version.scope <> 'personal' OR identity.owner_actor_id = ?)"); values.push(query.personal_owner_actor_id); }
+    if (query.owner_actor_id !== undefined) { where.push("identity.owner_actor_id = ?"); values.push(query.owner_actor_id); }
     if (query.producer_plugin_id !== undefined) { where.push("identity.producer_plugin_id = ?"); values.push(query.producer_plugin_id); }
     if (query.availability !== undefined) { where.push("version.availability = ?"); values.push(query.availability); }
     if (query.supported_types !== undefined) {
@@ -317,7 +313,7 @@ export class ArtifactsRepository<R extends FixedVersionRecord = ArtifactVersionR
 export function mapArtifactIdentity(row: Row): ArtifactIdentityRecord {
   return {
     project_id: String(row.project_id), artifact_id: String(row.artifact_id), owner_actor_id: String(row.owner_actor_id),
-    producer_plugin_id: String(row.producer_plugin_id), producer_binding_signature: String(row.producer_binding_signature),
+    producer_plugin_id: String(row.producer_plugin_id),
     created_at: String(row.created_at),
   };
 }
@@ -336,7 +332,7 @@ export function mapFixedVersion(row: Row): FixedVersionRecord {
   return {
     version_uuid: String(row.version_uuid), project_id: String(row.project_id), artifact_id: String(row.artifact_id),
     version: Number(row.version), artifact_type_id: String(row.artifact_type_id), schema_version: Number(row.schema_version),
-    producer_plugin_id: String(row.producer_plugin_id), producer_binding_signature: String(row.producer_binding_signature),
+    producer_plugin_id: String(row.producer_plugin_id),
     owner_actor_id: String(row.owner_actor_id), content_kind: contentKind,
     payload: contentKind === "inline" ? parseJson<ArtifactJsonValue>(row.payload_json, null) : null,
     content_ref: row.content_ref == null ? null : String(row.content_ref), content_digest: String(row.content_digest),

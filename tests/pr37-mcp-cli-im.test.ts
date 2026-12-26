@@ -13,7 +13,7 @@ import {
 } from "@molis-ai/molis-work-app-mcp";
 import { MolisWorkServer, openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { dispatchCli, readCliJsonPayload, requireMcpRuntimeContextHost, withCliText } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential, createMcpClientProof, dispatchCli, readCliJsonPayload, requireMcpRuntimeContextHost, withCliText } from "@molis-ai/molis-work-app-local-host";
 import { withImCache } from "../apps/local-host/dist/cloud-im-client.js";
 import { actionGatewayHomeId } from "../apps/local-host/dist/action-gateway.js";
 import { serveRuntimeContext } from "../apps/local-host/dist/mcp-context-gateway.js";
@@ -120,8 +120,9 @@ test("P1-47 / 3C #16: binding_scope enum is unified on workspace_default and rej
     }
 
     // Resident gateway path must reject invalid binding_scope before opening any catalog.
+    changeMcpClientCredential(home, "runtime:codex", "connect");
     let catalogOpens = 0;
-    const req = Object.assign(new EventEmitter(), { headers: {}, method: "POST" });
+    const req = Object.assign(new EventEmitter(), { headers: { "x-molis-work-client-proof": createMcpClientProof(home, "runtime:codex", home, "inst-1") }, method: "POST" });
     const chunks: Buffer[] = [];
     let statusCode = 0;
     const res = Object.assign(new EventEmitter(), {
@@ -156,7 +157,7 @@ test("P1-47 / 3C #16: binding_scope enum is unified on workspace_default and rej
         arguments: { project_id: projA.project_id, binding_scope: "workspace" },
       },
     }, {
-      home,
+      home, credentialHome: home,
       host: { instanceId: "inst-1", lifecycle: () => "running", permissions: {} } as never,
       withCatalog: async () => { catalogOpens += 1; throw new Error("should not open catalog"); },
       deletion: { isPanelAlive: () => false, releaseProject: async () => {} },

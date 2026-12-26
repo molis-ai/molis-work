@@ -5,68 +5,6 @@ import { createContext, runInContext } from "node:vm";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { pageTextScript } from "./fixtures/page-text.js";
 
-test("C5-2: runtime-panel uses molisWorkSubscribeShellEvents and never constructs a raw EventSource fallback", async () => {
-  const createPanelEnv = (withBus: boolean) => {
-    let eventSourceCalls = 0;
-    let requests = 0;
-    let closed = 0;
-    const frames: Array<(frame: { kind?: string; topic?: string }) => void> = [];
-    const body = { innerHTML: "", addEventListener() {}, append() {} };
-    const root = { hidden: true, querySelector: (sel: string) => sel === "[data-runtime-body]" ? body : null };
-    const winTarget = new EventTarget();
-    const request = Object.assign(
-      async () => {
-        requests += 1;
-        return {
-          updating: requests === 1,
-          state: "running",
-          waiting: { network: false, model: false },
-          gaps: [],
-          upcoming: [],
-          missed: [],
-          expired: { count: 0, through: "", sources: [] },
-          unavailable_sources: [],
-        };
-      },
-      { show() {} },
-    );
-    const realm = createContext({
-      document: { documentElement: { lang: "zh" }, querySelector: (sel: string) => sel === "[data-runtime-panel]" ? root : null, createElement: () => ({ setAttribute() {}, textContent: "" }) },
-      window: winTarget,
-      EventSource: class { constructor() { eventSourceCalls += 1; } },
-      molisWorkRequest: request,
-      ...(withBus ? {
-        molisWorkSubscribeShellEvents: (reader: { frame(frame: { kind?: string; topic?: string }): void }) => {
-          frames.push(reader.frame);
-          return { close() { closed += 1; } };
-        },
-      } : {}),
-      Intl, Date, Object, Array, JSON, Boolean, String, Number, Promise,
-    });
-    runInContext(pageTextScript("zh"), realm);
-    browserModule("runtime-panel", realm);
-    return { get eventSourceCalls() { return eventSourceCalls; }, get requests() { return requests; }, get closed() { return closed; }, frames };
-  };
-
-  // Without bus: never falls back to raw EventSource("/api/events").
-  const withoutBus = createPanelEnv(false);
-  await settle();
-  assert.equal(withoutBus.requests, 1);
-  assert.equal(withoutBus.eventSourceCalls, 0, "runtime-panel must never open a raw EventSource bypassing leader election");
-
-  // With bus: subscribes, reloads on platform('overview'), and closes stream once updating=false.
-  const withBus = createPanelEnv(true);
-  await settle();
-  assert.equal(withBus.frames.length, 1);
-  withBus.frames[0]!({ kind: "platform", topic: "sync" });
-  await settle();
-  assert.equal(withBus.requests, 1, "unrelated topic is ignored");
-  withBus.frames[0]!({ kind: "platform", topic: "overview" });
-  await settle();
-  assert.equal(withBus.requests, 2, "platform('overview') triggers overview reload");
-  assert.equal(withBus.closed, 1, "stream closes once updating becomes false");
-});
-
 test("C5-3: arrival chooser readListAgain updates DOM in place without location.reload()", async () => {
   type Listener = (event: { type: string; target?: unknown; defaultPrevented?: boolean; button?: number; preventDefault(): void }) => void;
   class MiniEl {
@@ -401,7 +339,7 @@ test("C5-4: personal-account only runs the 3s status setInterval while a login a
     clearInterval: (id: number) => { activeTimers.delete(id); },
     setTimeout: (fn: () => void, ms?: number) => { const timer = setTimeout(fn, ms); timer.unref(); return timer; },
     clearTimeout,
-    URL, URLSearchParams, Event, CustomEvent, Map, Set, Array, Object, JSON, Date, Boolean, String, Number, Promise, Error,
+    AbortController, AbortSignal, URL, URLSearchParams, Event, CustomEvent, Map, Set, Array, Object, JSON, Date, Boolean, String, Number, Promise, Error,
     crypto: globalThis.crypto,
     molisWorkOpenExternalUrl: async () => {},
     molisWorkRequest: Object.assign(

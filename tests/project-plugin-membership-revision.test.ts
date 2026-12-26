@@ -11,10 +11,8 @@ import { BUILTIN_PLUGIN_REGISTRY, runningPluginPlatform } from "@molis-ai/molis-
 import {
   PROJECT_WORKSPACE_PROVIDER_ID,
   partitionPluginActions,
-  projectPluginActions,
   type VersionedPartitionPluginMembership,
   type ProjectPluginRegistry,
-  type VersionedProjectPluginMembership,
 } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError, bindActionHandler, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -56,9 +54,9 @@ function fixture(t: TestContext) {
       now: () => now,
       id: prefix => `${prefix}-${sequence--}`,
     });
-    const get = (project = projectId) => projects.query.projectPluginMembershipWithRevision(project);
+    const get = (project = projectId) => projects.query.partitionPluginMembership(project);
     const set = (plugin_id: string, enabled: boolean, expected_revision: string) =>
-      projects.commands.setProjectPlugin(projectId, actorId, { plugin_id, enabled, expected_revision });
+      projects.commands.setPartitionPlugins(projectId, actorId, { changes: [{ plugin_id, enabled }], expected_revision });
     return { db, projects, get, set };
   };
   const first = open();
@@ -66,7 +64,7 @@ function fixture(t: TestContext) {
   createProjectsSchema(first.db);
   for (const id of [projectId, otherProjectId]) {
     first.projects.lifecycle.register(
-      first.projects.lifecycle.prepareRecord({ project_id: id, display_name: id, data_class: "user" }),
+      first.projects.lifecycle.prepareRecord({ project_id: id, display_name: id }),
       "project.created",
       actorId,
     );
@@ -83,7 +81,7 @@ function fixture(t: TestContext) {
 
 test("SPC-C08 the declared actions validate caller and input, then read and write the same owner state", async t => {
   const f = fixture(t);
-  const { get, set } = projectPluginActions;
+  const { get, set } = partitionPluginActions;
   const service = new ActionService();
   // Test composition through the public Kernel and owner, independent of the Host settings route.
   const dispose = service.registerProvider({
@@ -93,15 +91,15 @@ test("SPC-C08 the declared actions validate caller and input, then read and writ
       bindActionHandler(get, (_, caller) => f.get(caller.project_id!)),
       bindActionHandler(set, async (input, caller) => {
         await caller.beforeEffect();
-        return f.projects.commands.setProjectPlugin(caller.project_id!, caller.actor_id, input);
+        return f.projects.commands.setPartitionPlugins(caller.project_id!, caller.actor_id, input);
       }),
     ],
   });
   t.after(dispose);
   const person: ActionCallContext = { project_id: projectId, actor_id: actorId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["projects:settings"] };
-  const before = await service.invoke(person, get, {}) as VersionedProjectPluginMembership;
+  const before = await service.invoke(person, get, {}) as VersionedPartitionPluginMembership;
   const other = f.get(otherProjectId);
-  const change = { plugin_id: builtinPluginUuid("pages"), enabled: true, expected_revision: before.revision };
+  const change = { changes: [{ plugin_id: builtinPluginUuid("pages"), enabled: true }], expected_revision: before.revision };
   for (const audience of ["plugin", "agent"] as const) {
     assert.deepEqual(await service.invoke({ ...person, audience }, get, {}), before);
   }
@@ -110,12 +108,12 @@ test("SPC-C08 the declared actions validate caller and input, then read and writ
   }
   // An identity or another project named in the input is dropped before the owner: the read is the caller's own.
   for (const extra of [{ actor_id: "forged" }, { project_id: otherProjectId }]) assert.deepEqual(await service.invoke(person, get, extra), before);
-  await assert.rejects(service.invoke(person, set, { plugin_id: "", enabled: true }), { code: "actions.input_invalid" });
+  await assert.rejects(service.invoke(person, set, { changes: [{ plugin_id: "", enabled: true }] }), { code: "actions.input_invalid" });
   assert.deepEqual(f.events(), []);
   assert.deepEqual(f.get(), before);
 
   // The same holds for the change: it is the caller's own, on this project (the events name the caller; the other project is untouched).
-  const saved = await service.invoke(person, set, { ...change, actor_id: "forged", project_id: otherProjectId }) as VersionedProjectPluginMembership;
+  const saved = await service.invoke(person, set, { ...change, actor_id: "forged", project_id: otherProjectId }) as VersionedPartitionPluginMembership;
   assert.deepEqual(saved.plugins, [builtinPluginUuid("pages")]);
   assert.notEqual(saved.revision, before.revision);
   assert.deepEqual(await service.invoke(person, get, {}), saved);
@@ -125,7 +123,7 @@ test("SPC-C08 the declared actions validate caller and input, then read and writ
 
   // Single-user local membership edits accept stale or omitted expected_revision (Decision 70); already-applied targets stay idempotent.
   assert.deepEqual(await service.invoke(person, set, change), saved);
-  assert.deepEqual(await service.invoke(person, set, { plugin_id: builtinPluginUuid("pages"), enabled: true }), saved);
+  assert.deepEqual(await service.invoke(person, set, { changes: [{ plugin_id: builtinPluginUuid("pages"), enabled: true }] }), saved);
   assert.deepEqual(await service.invoke(person, set, { ...change, expected_revision: saved.revision }), saved);
   assert.deepEqual(f.get(), saved);
   assert.equal(f.enablement.read(partitionEnablementKey(projectId, builtinPluginUuid("pages")))?.entry.enabled, true);
@@ -218,8 +216,8 @@ test("SPC-C08 missing facts are refused, and a synced enablement record changes 
   const f = fixture(t);
   const before = f.get();
   assert.throws(() => f.get("missing"), { code: "catalog.project_not_found" });
-  assert.throws(() => f.projects.commands.setProjectPlugin("missing", actorId, {
-    plugin_id: builtinPluginUuid("pages"), enabled: true, expected_revision: before.revision,
+  assert.throws(() => f.projects.commands.setPartitionPlugins("missing", actorId, {
+    changes: [{ plugin_id: builtinPluginUuid("pages"), enabled: true }], expected_revision: before.revision,
   }), { code: "catalog.project_not_found" });
   assert.throws(() => f.set("missing", true, before.revision), { code: "catalog.plugin_not_found" });
   assert.throws(() => f.set("missing", false, before.revision), { code: "catalog.plugin_not_found" });
@@ -260,7 +258,7 @@ test("BL-project-membership-revision-read one versioned read is one statement, w
   assert.equal(versioned.length, 1, versioned.join("\n---\n"));
   assert.ok(versioned.length < unversioned.length);
   assert.match(versioned[0]!, /project_events/u);
-  assert.deepEqual(projects.query.projectPluginMembershipWithRevision(projectId), f.get());
+  assert.deepEqual({ partition_id: projectId, ...projects.query.projectPluginMembershipWithRevision(projectId) }, f.get());
 });
 
 test("BL-project-membership-revision-read the member list matches the unversioned read, and the revision keeps its formula", t => {
@@ -311,7 +309,7 @@ test("BL-project-membership-revision-read adding a plugin and removing it again 
 
 test("UPP-21 partitions.plugins.set@1 changes several members of one partition at once, the personal space too, against one revision", async t => {
   const f = fixture(t);
-  f.projects.lifecycle.register(f.projects.lifecycle.prepareRecord({ project_id: "personal", display_name: "个人空间", data_class: "user", reserved_partition: true }),
+  f.projects.lifecycle.register(f.projects.lifecycle.prepareRecord({ project_id: "personal", display_name: "个人空间", reserved_partition: true }),
     "project.created", actorId);
   const { get, set } = partitionPluginActions;
   const service = new ActionService();

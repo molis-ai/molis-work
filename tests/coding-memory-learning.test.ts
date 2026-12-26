@@ -13,6 +13,7 @@ import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-m
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
+import { asked, changeMemoryPrefsByPage } from "./fixtures/memory-prefs.js";
 
 const coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 function formation(request: CodingProviderRequest) {
@@ -23,7 +24,7 @@ function formation(request: CodingProviderRequest) {
 }
 
 /** 「自己记」 off: what is drawn out waits for the person. */
-const reviewed = async (f: Awaited<ReturnType<typeof codingProductHost>>) => assert.equal((await f.call(f.project.project_id, "/api/memory/prefs", { scope: "project", preset: "reviewed" })).status, 200);
+const reviewed = async (f: Awaited<ReturnType<typeof codingProductHost>>) => changeMemoryPrefsByPage(asked(f, f.project.project_id), "project", "reviewed");
 
 // MEM-21: Coding's extraction lands in the same durable candidate box, not a new inbox.
 test("MEM-V0-C2 Coding's protected completed round enters the original durable learning runner and forms a reviewed candidate", { timeout: 60_000 }, async t => {

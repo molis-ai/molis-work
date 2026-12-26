@@ -131,10 +131,8 @@ test("primary actions stay Action fill on mw-* without chasing business selector
     /\.button-primary,[\s\S]*min-height: var\(--control-h\) !important;[\s\S]*background: var\(--action\) !important;/,
   );
   const coss = workbench.slice(workbench.lastIndexOf(COSS_CONTROL_STYLES.trim().slice(0, 80)));
-  // Soft Workbench (DESIGN.md → Plugin stage lists): the create control is a soft wash and needs no `!important`.
-  assert.match(coss, /body\.immersive-workbench \.tree-create,\s*body\.immersive-workbench \[data-tree-filter-trigger\] \{[^}]*background: var\(--control-fill\);/);
+  assert.match(coss, /body\.immersive-workbench \[data-tree-filter-trigger\] \{[^}]*background: var\(--control-fill\);/);
   assert.match(coss, /body\.immersive-workbench \[data-tree-filter-trigger\] \{[^}]*padding: 0;/);
-  assert.doesNotMatch(coss, /body\.immersive-workbench \.tree-create,[^{]*\{[^}]*!important/);
   assert.doesNotMatch(coss, /source-mobile-add/);
   assert.doesNotMatch(workbench, /feed-source-task/);
   assert.doesNotMatch(workbench, /tree-pane \.feed-list-item/);

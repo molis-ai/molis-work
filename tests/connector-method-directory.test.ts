@@ -165,7 +165,7 @@ test("onboarding prefers ready account login and keeps developer configuration o
   const gmail = { ...gmailEntry, method_options: gmailEntry.method_options?.map(m => m.kind === "oauth" ? { ...m, login_ready: false } : m) };
   const main = connect(gmail);
   // ASC-47 ASC-75: a service with no one-click login says so, why, and the ways that work now; no button that cannot work.
-  assert.match(main, /暂未开通 Gmail 一键登录；无需自行注册开发者应用。/);
+  assert.match(main, /Gmail 还没有一键登录。/);
   assert.match(main, /现在能走的路：用你自己的 Google 应用登录/);
   assert.match(main, /data-connector-advanced-open/);
   assert.doesNotMatch(main, /<input|data-protocol-start/);
@@ -187,7 +187,7 @@ test("ASC-73 ASC-75: a ready official login is the row's one click; account mana
   }
   for (const id of ["gmail", "dropbox", "box", "zoom", "x"]) {
     assert.doesNotMatch(connectPart(html, id), /data-protocol-start/, id);
-    assert.match(connectPart(html, id), /class="settings-connector-pending"><p>(暂未开通|这项服务暂未接入)/, id);
+    assert.match(connectPart(html, id), /class="settings-connector-pending"><p>([^<]+ 还没有一键登录。|这项服务暂未接入)/, id);
   }
   const jira = cards.find(c => c.connector_id === "jira")!;
   const productJira = { ...jira, method_options: jira.method_options!.map(m => m.kind === "oauth" ? { ...m, login_ready: true } : m) };

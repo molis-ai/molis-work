@@ -18,21 +18,21 @@ const workflowActions = defineWorkflowContentActions({ id: "inbox", title: "Inbo
 export const inboxContentActions = { ...workflowActions, receive: invalidateAfterCommit(workflowActions.receive) };
 
 /**
- * 「放进 Inbox」 for what the person has in hand (119-2): the same delivery a workflow makes through `receive`, as an entry of its own, since
+ * 「放进收件箱」 for what the person has in hand (119-2): the same delivery a workflow makes through `receive`, as an entry of its own, since
  * what the platform delivers carries no words for a person. Leaving it in the list is not undone by dismissing it (Feed keeps the
  * item), so no undo is declared and none is offered.
  */
 const INBOX_CAPTURE_INTAKE = "inbox";
 const { workflow_content: _station, intake: _delivered, input_type: _input, output_type: _output, ...delivery } = workflowActions.receive.action;
 export const inboxCaptureActions = {
-  capture: invalidateAfterCommit({ ...workflowActions.receive, capability_id: "inbox.capture", action: { ...delivery, title: "放进 Inbox",
+  capture: invalidateAfterCommit({ ...workflowActions.receive, capability_id: "inbox.capture", action: { ...delivery, title: "放进收件箱",
     description: "Keep a passage or a matter in Inbox to look at later, before deciding what to do with it. Use a to-do for something already known to need doing. Reuse request_id when retrying.",
-    audiences: ["user", "agent", "mcp"], result_subject: { id: "subject.id" }, result_view: { summary: "已放进 Inbox", title_pointer: "/title" },
-    intake: { intake_id: INBOX_CAPTURE_INTAKE, item_kind: "inbox_entry", title: "Inbox", verb: "放进 Inbox", verb_text: { key: "inbox.intake.capture.verb" }, material_field: "body",
+    audiences: ["user", "agent", "mcp"], result_subject: { id: "subject.id" }, result_view: { summary: "已放进收件箱", title_pointer: "/title" },
+    intake: { intake_id: INBOX_CAPTURE_INTAKE, item_kind: "inbox_entry", title: "Inbox", verb: "放进收件箱", verb_text: { key: "inbox.intake.capture.verb" }, material_field: "body",
       describe: "Material or a matter to look at later, before deciding what to do with it. Use other destinations for something already known to need doing, or for a passing idea.",
       examples: ["Keep this for next week's review", "Deal with this customer's feedback later"], prepare: { capability_id: "inbox.intake.offers" } } } }),
-  /** The input of 「放进 Inbox」 for a passage from anywhere; no choices of its own, so it is only the `prepare` of `capture`. */
-  offers: defineFragmentOffersAction("inbox.intake.offers", [FRAGMENT_ANY_OBJECT], "选中的内容可以放进 Inbox", ["inbox:read"], []),
+  /** The input of 「放进收件箱」 for a passage from anywhere; no choices of its own, so it is only the `prepare` of `capture`. */
+  offers: defineFragmentOffersAction("inbox.intake.offers", [FRAGMENT_ANY_OBJECT], "选中的内容可以放进收件箱", ["inbox:read"], []),
 };
 
 export function prepareInboxIntakeOffers(input: FragmentOffersInput): FragmentActionOffer[] {
@@ -49,8 +49,8 @@ const searchEntries = defineSearchEntriesAction("inbox.search.entries", [{ kind:
 export const inboxSearchEntriesAction = { ...searchEntries, action: { ...searchEntries.action, search_source: { ...searchEntries.action.search_source!, refresh: { revalidate_on_visible: true } } } };
 export const inboxWorkEventsAction = defineWorkEventsAction("inbox.events", ["inbox_entry"], "Inbox events", ["inbox:read", "feed:read"], ["attention-created"]);
 
-const presentationValues = definePresentationValuesAction("inbox.presentation.values", ["inbox_entry"], "Inbox 事项显示字段", ["inbox:read"]);
-const presentationOverview = definePresentationOverviewAction(inboxPresentation.overview.capability_id, "Inbox 首页概况", ["inbox:read"]);
+const presentationValues = definePresentationValuesAction("inbox.presentation.values", ["inbox_entry"], "收件箱事项显示字段", ["inbox:read"]);
+const presentationOverview = definePresentationOverviewAction(inboxPresentation.overview.capability_id, "收件箱首页概况", ["inbox:read"]);
 export const inboxPresentationActions = [presentationValues, presentationOverview];
 
 const REASON_KEYS = {
@@ -84,7 +84,7 @@ export interface InboxContentPorts {
   readSubject?(subject: ActionSubject, caller: ActionCallContext, owner?: string): Promise<ActionSubjectContext>;
   readFeed(id: string, caller: ActionCallContext): Promise<WorkflowPayload>;
   receiveFeed(input: WorkflowReceiveInput, caller: ActionCallContext): Promise<WorkflowItemRef>;
-  /** Whether Feed is there to hold what is put in: without it 「放进 Inbox」 is not offered, instead of failing once it is chosen. */
+  /** Whether Feed is there to hold what is put in: without it 「放进收件箱」 is not offered, instead of failing once it is chosen. */
   receiveAvailability(): ActionAvailability;
   /** The item's entry, open and judged: Feed adds it, or reopens the one that was done or dismissed (`feed.items.admit`); who added it is Feed's reading of the caller. */
   admit(itemId: string, caller: ActionExecutionContext): Promise<{ owner_plugin_uuid: string; entry_id: string }>;
@@ -189,7 +189,7 @@ export function createInboxContentHandlers(ports: InboxContentPorts) {
     });
   }), bindActionHandler(inboxSubjectAction, async (input, caller) => {
     const entry = ports.entry(input.subject_id);
-    if (!isActiveInboxStatus(entry.status)) throw new ActionError("actions.subject_unavailable", "Inbox entry was already handled", { text_key: "inbox.error.entry-handled" });
+    if (!isActiveInboxStatus(entry.status)) throw new ActionError("actions.subject_unavailable", "Inbox entry was already handled", { kind: "conflict", text_key: "inbox.error.entry-handled" });
     if (!ports.readSubject) throw new ActionError("actions.service_unavailable", "Inbox subject reader is unavailable", { text_key: "common.error.unavailable" });
     const related = await ports.readSubject(inboxOrigin(entry), caller, entry.owner_plugin_uuid);
     const key = attentionEntryKey(entry), current = ports.entry(key);
@@ -267,7 +267,7 @@ export function createInboxPresentationHandlers(ports: InboxContentPorts, recomm
     }),
     bindPresentationOverviewHandler(presentationOverview, 50, async (_input, caller) => {
       const entries = sortWaitingEntries(openEntries(ports));
-      const readable = (await visibleEntries(ports, caller, entries)).slice(0, 5);
+      const readable = await visibleEntries(ports, caller, entries);
       return { summary: { key: readable.length ? "inbox.presentation.summary" : "inbox.presentation.empty" },
         subjects: readable.map(({ entry }) => ({ kind: "inbox_entry", id: attentionEntryKey(entry) })), start: [] };
     }),

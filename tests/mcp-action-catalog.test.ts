@@ -8,7 +8,7 @@ import { formActions, formManifest } from "@molis-ai/molis-work-plugin-form";
 import { pagesManifest } from "@molis-ai/molis-work-plugin-pages";
 import { datasetManifest } from "@molis-ai/molis-work-plugin-dataset";
 import { pptManifest } from "@molis-ai/molis-work-plugin-ppt";
-import { TRUSTED_REVIEW_COMMAND_SCHEMA, TRUSTED_REVIEW_READ_SCHEMA } from "@molis-ai/molis-work-contracts/services/project-approvals";
+import { TRUSTED_REVIEW_READ_SCHEMA } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -55,16 +55,17 @@ test("apps/mcp ships only platform tools; a Runtime gets the connection tools", 
   const platform = MCP_TOOLS.map(tool => tool.name);
   assert.ok(platform.includes("molis_work_v1_context_resolve"));
   assert.ok(platform.includes("molis_work_v1_review_request"));
-  assert.ok(platform.includes("molis_work_v1_review_decide"));
-  assert.equal(platform.some(name => name === "molis_work_v1_event_decide" || name === "molis_work_v1_goal_tree_decide"), false);
+  // A person decides in the workbench: no tool does it for them.
+  assert.equal(platform.some(name => name.endsWith("_decide")), false);
   assert.equal(platform.some(name => name.startsWith("molis_work_v1_action_") || name.startsWith("molis_work_v1_functions_")), false);
   assert.deepEqual(RUNTIME_MCP_TOOLS.map(tool => tool.name).filter(name => !name.startsWith("molis_work_v1_context_")), ["molis_work_v1_project_delete"]);
 });
 
-test("the management decision tool names no actor: the host decides as the person on this machine", () => {
-  const decide = MCP_TOOLS.find(tool => tool.name === "molis_work_v1_review_decide")!;
-  const schema = decide.inputSchema as { properties: Record<string, unknown>; required: string[] };
-  // The handler refuses an actor_id, so a schema that lists or requires one can never be satisfied.
+test("the management review tool names no actor and says where the person decides: the host reads as the person on this machine", () => {
+  const review = MCP_TOOLS.find(tool => tool.name === "molis_work_v1_review_request")!;
+  assert.ok(review.description.includes("the person decides in the Molis Work workbench"));
+  const schema = review.inputSchema as { properties: Record<string, unknown>; required: string[] };
+  // The handler drops an actor_id, so a schema that lists or requires one would promise what is never read.
   assert.equal(Object.hasOwn(schema.properties, "actor_id"), false);
   assert.equal(schema.required.includes("actor_id"), false);
   for (const field of schema.required) assert.ok(Object.hasOwn(schema.properties, field), `${field} is described by the schema`);
@@ -74,14 +75,11 @@ test("the management decision tool names no actor: the host decides as the perso
 // the common platform contract.
 test("RAC-345 44B management lists no plugin's action and review uses the common platform contract", () => {
   assert.equal(MCP_TOOLS.some(item => item.name === "molis_work_v1_initialize"), false);
-  for (const [name, schema] of [["molis_work_v1_review_request", TRUSTED_REVIEW_READ_SCHEMA],
-    ["molis_work_v1_review_decide", TRUSTED_REVIEW_COMMAND_SCHEMA]] as const) {
-    const wire = MCP_TOOLS.find(item => item.name === name)!.inputSchema;
-    const { database_path: _path, project_id: _project, ...business } = wire.properties as Record<string, unknown>;
-    assert.deepEqual(business, schema.properties);
-    // The wire schema is as open as the business one (W1-b): an undeclared argument is dropped before the decision, never kept.
-    assert.equal(wire.additionalProperties, (schema as { additionalProperties?: unknown }).additionalProperties);
-  }
+  const wire = MCP_TOOLS.find(item => item.name === "molis_work_v1_review_request")!.inputSchema;
+  const { database_path: _path, project_id: _project, ...business } = wire.properties as Record<string, unknown>;
+  assert.deepEqual(business, TRUSTED_REVIEW_READ_SCHEMA.properties);
+  // The wire schema is as open as the business one (W1-b): an undeclared argument is dropped before the read, never kept.
+  assert.equal(wire.additionalProperties, (TRUSTED_REVIEW_READ_SCHEMA as { additionalProperties?: unknown }).additionalProperties);
 });
 
 test("assembleMcpCatalog lists exactly the granted actions that are available now", () => {
@@ -96,8 +94,8 @@ test("assembleMcpCatalog lists exactly the granted actions that are available no
     [molisWorkActionToolName(invoke), molisWorkActionToolName(formList)].sort());
   assert.equal(granted.entries.find(entry => entry.definition.name === molisWorkActionToolName(formList))?.action?.provider.plugin_id, formManifest.plugin_uuid);
   for (const view of actions) assert.ok(granted.known_names.has(molisWorkActionToolName(view)), "every discovered action is a known name");
-  assert.equal(names(granted).includes("molis_work_v1_review_decide"), false, "a Runtime never lists a management tool");
-  assert.ok(granted.known_names.has("molis_work_v1_review_decide"));
+  assert.equal(names(granted).includes("molis_work_v1_review_request"), false, "a Runtime never lists a management tool");
+  assert.ok(granted.known_names.has("molis_work_v1_review_request"));
 
   const offline = assembleMcpCatalog({ audience: "runtime", actionToolName: molisWorkActionToolName, authorized_actions: [reference(invoke)],
     actions: [{ ...invoke, availability: { available: false, code: "offline", reason: "offline" } }] });
@@ -138,9 +136,11 @@ test("runtime named call of a management platform tool is authority_denied, not 
   const server = new MolisWorkServer("runtime");
   try {
     await assert.rejects(
-      () => server.callTool("molis_work_v1_review_decide", { choice_id: "approve", request_key: "unauthorized" }),
+      () => server.callTool("molis_work_v1_review_request", { request_id: "unauthorized" }),
       (error: unknown) => error instanceof Error && "code" in error && (error as { code: string }).code === "mcp.authority_denied",
     );
+    // There is no tool that decides for the person, for a Runtime or for the management audience.
+    await assert.rejects(() => server.callTool("molis_work_v1_review_decide", { choice_id: "approve", request_key: "unauthorized" }), { code: "mcp.tool_unknown" });
   } finally {
     await server.close();
   }

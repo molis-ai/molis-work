@@ -148,7 +148,8 @@ test("2A-2 a suggestion of an action nobody ticked lands as a card and runs when
   assert.deepEqual(await h.titles(), [], "suggesting changes nothing");
   // Nor is project knowledge the person turned off for the built-in AI handed over beside it.
   const listed = (view: AgentRunView) => view.frozen.text_materials.some(item => item.material_id === "knowledge-catalog");
-  assert.equal(listed(run), true, "the project's materials are listed while the AI may list them");
+  assert.equal(listed(run), false, "a conversation nobody had spoken in yet is no material");
+  assert.equal(listed(await h.ended((await h.start([])).ref)), true, "the project's materials are listed while the AI may list them");
   await allowClientActions(h.f.host, "agent:prologue", h.projectId, [{ capability_id: "knowledge.list", provider_id: "system.knowledge" }], false);
   assert.equal(listed(await h.ended((await h.start([])).ref)), false);
   const cards = async () => (await h.f.call<SessionRead>(h.projectId, round.url)).body.runs[0]!.cards;

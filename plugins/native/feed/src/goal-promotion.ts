@@ -44,13 +44,13 @@ export async function promoteFeedItemToGoal(ports: FeedGoalPromotionPorts, proje
   const item = feed.getItem(projectId, itemId);
   if (item.disposition === "archived") throw feedErrors.invalid_transition("Cannot promote an ignored Feed item", { key: "feed.error.item-ignored" });
   if (item.linked_goal_id && await ports.goalLive(item.linked_goal_id)) return { item, goal_id: item.linked_goal_id, created: false };
-  const title = feedDisplayTitle(item);
   // Another pull can bring the same material under a new event ID or in a different order.
   const materials = new Set(item.materials.map(m => sha256Json([m.title, m.canonical_url, m.content_hash, m.preview])));
   // Saving or dismissing and restoring an item changes read.revision. Identify the request by the item and its source content.
   const content = sha256Json([item.title, item.summary, item.body, item.body_omitted, item.url, item.author, item.attachments, [...materials].sort()]);
-  const goalId = await ports.createGoal({ subject: { kind: "feed_item", id: item.item_id }, name: title,
-    request_id: `feed-promote-${item.item_id}-${content}`, read: { title, revision: String(item.revision) } });
+  // Localize only the proposed name. The source title stays empty when the item has none.
+  const goalId = await ports.createGoal({ subject: { kind: "feed_item", id: item.item_id }, name: feedDisplayTitle(item),
+    request_id: `feed-promote-${item.item_id}-${content}`, read: { title: item.title, revision: String(item.revision) } });
   await ports.beforeEffect();
   return await ports.transaction(() => {
     const ignored = feed.getItem(projectId, itemId).disposition === "archived";

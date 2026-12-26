@@ -33,7 +33,7 @@ function foldContinuation(node: HTMLElement, round: CodingRound) {
 export function foldTurn(_page: Page, node: HTMLElement, turn: TurnView, run: Pick<RunView, "turns" | "round">) {
   if (turn.kind !== "user") return;
   const round = run.round, opening = openingOf(run) === turn;
-  if (opening && round && !round.writers && (round.continues || round.resumes)) foldContinuation(node, round);
+  if (opening && round && (round.continues || round.resumes)) foldContinuation(node, round);
   else if (opening && !turn.text) node.replaceChildren(el("p", uiText.text("coding.turn.request-unavailable")));
   if (opening && round?.title_draft_reply !== undefined) {
     const details = el("details", "", "coding-title-reply");

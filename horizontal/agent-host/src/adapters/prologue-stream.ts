@@ -253,15 +253,14 @@ export function runStreamState(promptIncludesCache: boolean, desk: RoundDesk, fr
   return state;
 }
 
-/** Surface ids from a surface-list result (`event.meta.desktopSurfaceIds`). Returns whether any desktop was listed. */
+/** Surface ids from a surface-list result, which names them only when a desktop is among them. Returns whether any desktop was listed. */
 function rememberDesktopSurfaces(state: PrologueStreamState, event: Extract<PrologueEvent, { type: "tool-result" }>): boolean {
-  const ids = event.meta?.desktopSurfaceIds;
-  if (!ids?.length) return false;
+  const ids = event.meta?.desktopSurfaceIds ?? [];
   for (const id of ids) remember(desktopSurfaces, state, id);
-  return true;
+  return ids.length > 0;
 }
 
-/** An observation produced by looking at a desktop surface (`event.meta.observationId`). */
+/** An observation produced by looking at a desktop surface. */
 function rememberDesktopObservation(state: PrologueStreamState, event: Extract<PrologueEvent, { type: "tool-result" }>): void {
   if (event.meta?.observationId) remember(desktopObservations, state, event.meta.observationId);
 }

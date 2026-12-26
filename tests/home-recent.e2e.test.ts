@@ -1,3 +1,4 @@
+import { CODING_ON_SHOW } from "./fixtures/coding-composer.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
@@ -57,7 +58,7 @@ test("BL-home-recent-coverage Home shows a completed Coding round at desktop and
   }
   await b.setViewport(1440, 950);
   await b.evaluate(`[...document.querySelectorAll("[data-home-recent] [data-home-control]")].find(button => button.textContent.includes("首页最近验收")).click()`);
-  await child.waitFor(`document.querySelector('[data-coding-session="recent-session"]')?.getAttribute("aria-current") === "true"`);
+  await child.waitFor(`${CODING_ON_SHOW} === "recent-session"`);
   await child.waitFor("document.body.innerText.includes('打开并核实这一轮原文')");
   assert.equal(await child.evaluate("document.body.innerText.includes('HOST_ONLY_CONTEXT')"), false);
   assert.equal(await child.evaluate("document.body.innerText.includes('这是用来排除的会话')"), false);

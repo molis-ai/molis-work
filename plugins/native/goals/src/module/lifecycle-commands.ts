@@ -16,7 +16,6 @@ export function createGoalArchiveCommands(context: GoalsCommandContext, hooks: G
       JOIN goal_trash_relation_records record ON record.relation_id = relation.relation_id
       WHERE (relation.from_goal_id = ? OR relation.to_goal_id = ?)
         AND relation.state = 'inactive'
-        AND record.prior_state = 'active'
         AND record.restored_at IS NULL
       ORDER BY relation.relation_id
     `).all(goalId, goalId) as Row[];
@@ -174,8 +173,8 @@ export function createGoalArchiveCommands(context: GoalsCommandContext, hooks: G
             .run(now, relationId);
           context.repository.db.prepare(`
             INSERT INTO goal_trash_relation_records (
-              trash_record_id, relation_id, prior_state, deactivated_at, restored_at
-            ) VALUES (?, ?, 'active', ?, NULL)
+              trash_record_id, relation_id, deactivated_at, restored_at
+            ) VALUES (?, ?, ?, NULL)
           `).run(trashRecordId, relationId, now);
           deactivatedRelationIds.push(relationId);
         }

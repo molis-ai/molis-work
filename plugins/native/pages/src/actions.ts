@@ -10,6 +10,7 @@ import { ACTION_CHANGE_TEXT_SCHEMA, DOCUMENT_GENERATION_MODE, DOCUMENT_GENERATIO
 import type { ActionAvailability, ActionChangeText, ActionCallContext, ArtifactPinInput, ArtifactPinResult, ActionDefinition, ActionExecutionContext, ActionHandlerBinding, ActionSchema, KeptVersionReader } from "@molis-ai/molis-work-contracts/platform/actions";
 import { IMPORTED_DOCUMENT_READ_TYPES, IMPORTED_DOCUMENT_TYPE, importedDocumentFile } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { createPagesCommentHandlers, createPagesLandingHandlers, definePagesLandingActions, pagesCommentActions } from "./comment-actions.js";
+import { withoutPictureData } from "./picture-refs.js";
 import { assertPagesBodySize, pagesErrors } from "./document.js";
 import { documentMarkdown, documentText } from "./markdown.js";
 import { blocksFromMarkdown } from "./written-markdown.js";
@@ -447,7 +448,10 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bind(pagesActions.updateFolder, (input) => ports.write(store => ({ folder: store.updateFolder(input.id, input) }))),
     bind(pagesActions.deleteFolder, (input) => ports.write(store => ({ ok: true as const, removed: store.deleteFolder(input.id) }))),
     bind(pagesActions.restoreFolder, (input) => ports.write(store => ({ folder: store.restoreFolder(input.folder) }))),
-    bind(pagesActions.previewImport, (input, caller) => ports.prepareImport(input.files, caller)),
+    bind(pagesActions.previewImport, async (input, caller) => {
+      const { documents, warnings } = await ports.prepareImport(input.files, caller);
+      return { documents: documents.map(document => ({ ...document, body: withoutPictureData(document.body) })), warnings };
+    }),
     bind(pagesActions.import, async (input, caller) => {
       const prepared = await ports.prepareImport(input.files, caller);
       const byKey = new Set(prepared.documents.map(document => document.key));

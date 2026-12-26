@@ -139,8 +139,8 @@ test("the narrow Goals toolbar leaves room for help next to the Japanese create 
   await b.setViewport(390, 844);
   const next = "/projects/" + project_id + "/?openPlugin=" + GOALS_PLUGIN_ID;
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=ja&next=" + encodeURIComponent(next) }, b.sessionId));
-  const help = "[data-goal-stage-chrome] [data-mw-help-trigger]";
-  await b.goals.waitFor(`document.documentElement.lang === "ja" && document.querySelector('${help}')?.checkVisibility()`);
+  const more = "#goals-page-more-button", help = "[data-goal-stage-chrome] [data-mw-help-trigger]";
+  await b.goals.waitFor(`document.documentElement.lang === "ja" && document.querySelector('${more}')?.checkVisibility()`);
   // Repeat the same opening and keyboard return on touch, including the next toolbar layout.
   for (const width of [390, 336, 457]) {
     if (width !== 390) {
@@ -150,15 +150,17 @@ test("the narrow Goals toolbar leaves room for help next to the Japanese create 
       await b.goals.waitFor(`matchMedia('(pointer: coarse)').matches && innerWidth <= ${width} && innerWidth >= ${width - 16}`);
     }
     assert.equal(await b.goals.evaluate(`(() => {
-      const box = document.querySelector('${help}').getBoundingClientRect();
+      const box = document.querySelector('${more}').getBoundingClientRect();
       return box.left >= 0 && box.right <= innerWidth;
     })()`), true);
+    await b.goals.click(more);
+    await b.goals.waitFor(`document.querySelector('${help}')?.checkVisibility()`);
     await b.goals.click(help);
     await b.goals.waitFor("document.querySelector('.mw-help-card')?.checkVisibility()");
     for (const type of ["keyDown", "keyUp"]) {
       await b.goals.frameCommand("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     }
-    await b.goals.waitFor(`!document.querySelector('.mw-help-card') && document.activeElement.matches('${help}')`);
+    await b.goals.waitFor(`!document.querySelector('.mw-help-card') && document.activeElement.matches('${more}')`);
   }
 });
 
@@ -325,7 +327,7 @@ test("the creation dialog keeps its project and the same Goal reopens from its d
     await goals.waitFor(`document.querySelector('[data-goal-event-document]')?.dataset.goalView===${JSON.stringify(id)}`);
     assert.equal(await goals.evaluate("document.querySelector('[data-ui-client-root]').dataset.directGoal"), "true");
     assert.equal(await goals.evaluate("document.querySelector('[data-ui-client-root]').dataset.initialGoalId"), id);
-    assert.equal(await goals.evaluate("document.querySelector('.goal-work-planning-toggle').getAttribute('href')"),
+    assert.equal(await goals.evaluate("document.querySelector('[data-goals-rules]').getAttribute('href')"),
       "/settings/authorizations?view=project-rules&project=" + encodeURIComponent(project));
     assert.equal(await goals.evaluate("document.querySelectorAll('[data-goal-canvas-shell]').length"), 1);
   }
@@ -389,7 +391,7 @@ test("long titles on a Goal keep the original progress link and the fixed versio
     // A 成果 is a reference to its body, kept in the Home's store (batch 111-3b).
     version_uuid = (await keepLibraryVersion(homeDirectory, artifacts, {
       project_id: projectId, actor_id: "web-user", artifact_id: "fixed-input", version: 1, artifact_type_id: "io.molis.work.pages.document", schema_version: 1,
-      producer: { plugin_id, binding_signature: "official-pages-binding" },
+      producer: { plugin_id },
       payload: { title, body: { type: "doc", content: [] } },
       ...pinnedArtifact(title, { kind: "pages_document", id: document.id }),
     })).artifact.version_uuid;

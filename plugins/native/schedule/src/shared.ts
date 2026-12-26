@@ -1,7 +1,7 @@
-import { ActionError, defineErrorCodes, defineRunDecisionAction, defineRunsOverviewAction, RUN_MISSED_GRACE_MS, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, RUN_MISSED_GRACE_MS, defineErrorCodes, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseReader, PluginDatabaseTransaction, PluginSqlRow } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-import { isTimeZone, nextRecurrenceTimes, objectSchema as object, OFFSET_TIMESTAMP_FORMAT, recurrenceProblem, recurrenceTimingSchema, type InferActionInput, type RecurrenceTiming } from "@molis-ai/molis-work-plugin-sdk";
+import { OFFSET_TIMESTAMP_FORMAT, isTimeZone, nextRecurrenceTimes, objectSchema as object, recurrenceProblem, recurrenceTimingSchema, type InferActionInput, type RecurrenceTiming } from "@molis-ai/molis-work-plugin-sdk";
 
 // The browser page and the manifest share this identity.
 export const SCHEDULE_PLUGIN_ID = "4bf2ba62-9fbf-4992-afb8-a439d8224336";
@@ -11,15 +11,13 @@ export const scheduleErrors = defineErrorCodes("schedule", {
   /** The title, the words, the time or the repeat rule cannot be used, or the request does not suit what it is about. */
   invalid: "invalid",
   not_found: "not_found",
-  /** The plugin that owns a timed operation is not running, or no longer has it. */
-  plugin_unavailable: "unavailable",
 });
 
 export type ScheduleReader = Pick<PluginDatabaseReader, "get" | "all">;
 export type ScheduleWriter = Pick<PluginDatabaseTransaction, "get" | "all" | "run">;
 export type Row = PluginSqlRow;
 
-/** When a task or operation runs: exactly one of the two is set. */
+/** When a task runs: exactly one of the two is set. */
 export interface ScheduleTiming { readonly run_at: string | null; readonly repeat: RecurrenceTiming | null }
 
 /** The timing a call names, checked. Null when it names none (a change that leaves the time as it is). */
@@ -74,24 +72,9 @@ export type CreateTaskInput = InferActionInput<typeof createTaskInput>;
 export const updateTaskInput = object({ task_id: id, ...taskFields }, ["task_id"]);
 export type UpdateTaskInput = InferActionInput<typeof updateTaskInput>;
 
-export const operationInput = object({ operation: { type: "string", minLength: 1, maxLength: 120, description: "The calling plugin's own action, by its local name." }, ...timing,
-  input: { type: "object", description: "The action's input, checked now and given again each time." }, notify_done: { type: "boolean", description: "Also notify the person of a successful result. They are always notified of a failed one." } }, ["operation"]);
-export type ScheduledOperationInput = InferActionInput<typeof operationInput>;
-export const cancelOperationInput = object({ scheduleId: { type: "string", minLength: 1, maxLength: 100 } });
-export type CancelOperationInput = InferActionInput<typeof cancelOperationInput>;
-export const recoverOperationInput = object({ operation_id: id, decision: { enum: ["retry", "skip"] },
-  /** The due time of the unknown run the person reviewed: what the decision is about. Left out, it is about the one waiting now. */
-  due_at: text }, ["operation_id", "decision"]);
-export type RecoverScheduledOperationInput = InferActionInput<typeof recoverOperationInput>;
-
 export const wakeInput = object({ entry_key: text, due_at: text });
 
 /** Put right what a stop left behind, once each time the plugin starts. */
 export const SCHEDULE_RECONCILE_JOB = "schedule-reconcile";
 
-const decide = defineRunDecisionAction("schedule.runs.decide", "处理错过的定时任务", ["schedule:read", "schedule:write"], "project");
-export const scheduleRunsActions = {
-  directoryList: defineDirectoryListAction("schedule.directory.list", ["schedule:read"]),
-  overview: defineRunsOverviewAction("schedule.runs.overview", "定时任务的运行概况", ["schedule:read"], "project"),
-  decide: { ...decide, action: { ...decide.action, invalidates: [] as const } },
-};
+export const scheduleDirectoryAction = defineDirectoryListAction("schedule.directory.list", ["schedule:read"]);

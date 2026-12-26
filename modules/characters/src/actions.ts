@@ -105,7 +105,7 @@ export const charactersActions = {
     "query", executionInput, { type: "object" }, [], LOCAL),
   /** Where a capability sits in this person's Character scopes; the capability library reads it next to other owners' references. */
   usages: defineActionUsagesAction("characters.usages", "角色里的使用位置", []),
-  /** The person's Characters as AI kit roles, in the 「你的角色」 pack (specs/capability-pack/contract-design.md §4.8). */
+  /** The person's Characters as AI kit roles, in the 「你的角色」 pack (specs/archive/capability-pack/contract-design.md §4.8). */
   kitReport: defineKitReportAction("characters.kit.report", "角色的能力包条目", [], { scope: "project", title_text: { key: "workbench.kit-report.characters.title" } }),
   /** Sessions cleanup SC-2: the run is Characters' own record and the terminal is reached by its panel alone, without a Session. */
   launch: define<{ run: CharacterNativeRun; spawn: { panelId: string; attachOnly: boolean }; folder_busy?: PluginFolderBusyNotice }>()("launch", "用外部 AI 工具运行角色", "在项目输出目录启动外部 AI 工具执行任务", "exec",

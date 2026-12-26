@@ -1,6 +1,7 @@
 import { bindListboxSelection, escapeHtml, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { changeGroups, changeId, folderId, sideOf } from "../changes.js";
 import { resetEditors } from "./form-drafts.js";
+import { handedAgain, takeHandover } from "./handover.js";
 import { drawRecent, openHistory } from "./history.js";
 import { active, begin, bindPopover, changeOf, clearResultSelection, elsewhere, openKey, reading, request, sayFailure, showPage, showReviews, tell, type GitPage, type Place, type Popover, type ShowOptions } from "./page.js";
 import type { ListItem, StateAnswer, View } from "./types.js";
@@ -140,7 +141,7 @@ function readChanges(page: GitPage, size: number, cursor: string | null) {
   return request<StateAnswer>(page, "/state?" + query);
 }
 
-async function moreChanges(page: GitPage): Promise<void> {
+export async function moreChanges(page: GitPage): Promise<void> {
   const { generation: epoch, changesCursor: cursor } = page, more = page.q<HTMLButtonElement>("[data-git-changes-more]");
   if (cursor === null || more.disabled || page.refreshButton.disabled) return;
   more.disabled = true;
@@ -196,6 +197,7 @@ export async function refresh(page: GitPage, then?: () => void): Promise<void> {
     page.workspace = value.workspace.workspace_id;
     page.workspaceName = value.workspace.name ?? "";
     page.elsewhere = value.elsewhere === true;
+    if (handedAgain(page, value.handed)) return;
     if (view.phase !== "ready") {
       if (view.phase === "not-a-repository") quiet(page, status => {
         status.textContent = view.reason === "directory_not_created" ? uiText.text("git.projection.directory-not-created") : uiText.text("git.stage.not-repository", { name: page.workspaceName });
@@ -227,7 +229,7 @@ export async function refresh(page: GitPage, then?: () => void): Promise<void> {
     }
   } finally {
     clearTimeout(slow);
-    if (active(page, epoch)) { reading(page, false); openDirectoryItem(page); }
+    if (active(page, epoch)) { reading(page, false); openDirectoryItem(page); void takeHandover(page); }
     end();
   }
 }

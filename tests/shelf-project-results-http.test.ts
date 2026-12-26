@@ -53,7 +53,7 @@ test("SCC-03: Shelf lists and receives a genuine fixed Coding report, preserves 
   const line={artifact_id:'coding-report:session-original:run-original',version:1};
   const payload={title:'已固定的原报告',run_id:'run-original',source:{session_id:'session-original'},body_markdown:body};
   const input={...pinnedArtifact('已固定的原报告'),project_id:projectId,actor_id:'web-user',...line,artifact_type_id:'coding.report.v1',schema_version:1,
-    producer:{plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',binding_signature:'4195638c-0ef3-4d89-9f95-e97baad5e8c8'},payload};
+    producer:{plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8'},payload};
   const seedCoding = async (record: LibraryVersionInput) => {
     const release = installProducers(store.db, { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", artifact_types: ["coding.report.v1"] });
     try { return (await keepLibraryVersion(home, library.artifacts, record)).artifact; } finally { release(); }

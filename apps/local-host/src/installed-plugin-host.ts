@@ -194,7 +194,8 @@ async function readMembershipHere(state: InstalledHostState): Promise<ReadonlySe
   state.membershipRead = true;
   state.here = read.state === "known" ? new Set(read.value.plugins) : undefined;
   state.switchedOff = new Set(read.state === "known" ? read.value.disabled : []);
-  return new Set([...wasOff].filter(id => !state.switchedOff.has(id)));
+  // Without a catalog nothing says who switched it on: what stands is what this host was told.
+  return new Set(read.state === "known" ? [...wasOff].filter(id => !state.switchedOff.has(id)) : []);
 }
 
 const ownPlugin = <T extends { plugin_id: string } | null | undefined>(state: InstalledHostState, row: T): T => {

@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
-import { buildDraft, importRefusal, PLUGIN_STUDIO_HOME_TABLES, StudioDrafts } from "@molis-ai/molis-work-plugin-studio";
+import { bundlePluginEntry, importRefusal } from "@molis-ai/molis-work-plugin-cli/bundle";
+import { buildDraft, PLUGIN_STUDIO_HOME_TABLES, StudioDrafts } from "@molis-ai/molis-work-plugin-studio";
 
 // The Host registers these at load (apps/local-host/src/home-stores.ts); this file opens bare Homes, so it registers them itself.
 registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
@@ -271,6 +272,53 @@ test("C-03: a link that climbs out through another link and .. never reaches the
     assert.equal(existsSync(join(d.out, "index.mjs")), false);
     assert.equal(JSON.stringify(result).includes("SECRET"), false);
   } finally { d.done(); }
+});
+
+test("C-03: a path esbuild would open somewhere else than it says reads nothing outside the draft", async () => {
+  // Yarn's virtual paths: `__virtual__/<any>/<n>/…` is the folder n levels up. The build works in a copy of its own, in the system's temporary folder.
+  const levels = join(realpathSync(tmpdir()), "molis-work-studio-build-x", "draft", "src").split("/").length - 1;
+  const outside = realpathSync(mkdtempSync(join(tmpdir(), "outside-"))), secret = join(outside, "secret.env");
+  writeFileSync(secret, "OUTSIDE_SECRET");
+  try {
+    for (const word of ["__virtual__", "$$virtual"]) for (const decoy of [false, true]) {
+      const path = `${word}/any/${levels}${secret}`;
+      const d = draft({ ...MINIMAL, "src/index.ts": `import held from "./${path}" with { type: "text" };\nexport default held;\n`, ...(decoy ? { [`src/${path}`]: "THE_DRAFTS_OWN" } : {}) });
+      try {
+        const result = await buildDraft({ root: d.root, out: d.out }), code = result.ok ? readFileSync(join(d.out, "index.mjs"), "utf8") : "";
+        assert.ok(!code.includes("OUTSIDE_SECRET") && !JSON.stringify(result).includes("OUTSIDE_SECRET"), `${word} ${decoy}`);
+        if (decoy) assert.ok(code.includes("THE_DRAFTS_OWN"), "what the draft has there is its own");
+        else assert.deepEqual(result.errors.map(error => error.code), ["import_outside_draft"]);
+      } finally { d.done(); }
+    }
+  } finally { rmSync(outside, { recursive: true, force: true }); }
+});
+
+test("C-03: an import with a variable in it reaches the draft's own files only, whatever they are linked to or read as", async () => {
+  // esbuild takes such an import as every file it could mean, and opens them without asking.
+  const outside = realpathSync(mkdtempSync(join(tmpdir(), "outside-")));
+  for (const name of ["key.json", ".env", "id_rsa"]) writeFileSync(join(outside, name), JSON.stringify("OUTSIDE_SECRET"));
+  try {
+    for (const [name, source] of Object.entries({
+      "import()": (to: string) => `export const read = (name: string) => import(\`${to}/\${name}.json\`);\n`,
+      "require()": (to: string) => `export const read = (name: string) => require("${to}/" + name + ".json");\n`,
+      "as text": (to: string) => `export const read = (name: string) => import(\`${to}/\${name}\`, { with: { type: "text" } });\n`,
+    })) for (const linked of [false, true]) {
+      const d = draft({ ...MINIMAL, "src/index.ts": source(linked ? "./linked" : `../${"../".repeat(20)}${outside.slice(1)}`) });
+      try {
+        if (linked) symlinkSync(outside, join(d.root, "src/linked"));
+        // As the command line packs a project where it is; the Studio's copy of a draft refuses a link that leads out before it comes to this.
+        const { code, problems, warnings } = await bundlePluginEntry(d.root, "src/index.ts", "node"), said = JSON.stringify([problems, warnings]);
+        assert.ok(!Buffer.from(code ?? []).toString().includes("OUTSIDE_SECRET") && !said.includes("OUTSIDE_SECRET"), `${name} linked=${linked}`);
+        assert.ok(problems.some(problem => problem.code === "import_outside_draft"), said);
+        assert.ok(!said.includes(outside), "nor is it said where that is");
+      } finally { d.done(); }
+    }
+    const own = draft({ ...MINIMAL, "src/index.ts": "export const read = (name: string) => import(`./parts/${name}.json`);\n", "src/parts/one.json": JSON.stringify("THE_DRAFTS_OWN") });
+    try {
+      const result = await buildDraft({ root: own.root, out: own.out });
+      assert.ok(result.ok && readFileSync(join(own.out, "index.mjs"), "utf8").includes("THE_DRAFTS_OWN"), JSON.stringify(result));
+    } finally { own.done(); }
+  } finally { rmSync(outside, { recursive: true, force: true }); }
 });
 
 test("C-03: a platform package's file may import only the platform packages", () => {

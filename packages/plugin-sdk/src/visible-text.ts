@@ -1,5 +1,4 @@
-import { micromark } from "micromark";
-import { gfm } from "micromark-extension-gfm";
+import { gfm, micromark } from "./parsers/markdown.js";
 import { NON_TEXT_TAGS } from "./browser.js";
 import { parseEvents, TangledMarkdownError, type MarkdownEvents } from "./rich-text/parse.js";
 import { tagAt, VOID_TAGS, type HtmlTag } from "./rich-text/raw-html.js";

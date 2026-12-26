@@ -54,8 +54,9 @@ export function studioSandboxPreviewKey(buildUuid: string, instanceId: string): 
   return createHmac("sha256", STUDIO_SANDBOX_PREVIEW_SECRET).update(`studio-preview\0${buildUuid}\0${instanceId}`).digest("hex");
 }
 
-export function studioSandboxClientKey(buildUuid: string, instanceId: string, sha256: string): string {
-  return createHmac("sha256", STUDIO_SANDBOX_PREVIEW_SECRET).update(`studio-client.mjs\0${buildUuid}\0${instanceId}\0${sha256}`).digest("hex");
+/** One key for each file: a script's never opens a stylesheet. */
+export function studioSandboxClientKey(buildUuid: string, instanceId: string, sha256: string, file: SandboxPageFile = PLUGIN_PACKAGE_FILES.client): string {
+  return createHmac("sha256", STUDIO_SANDBOX_PREVIEW_SECRET).update(`studio-${file}\0${buildUuid}\0${instanceId}\0${sha256}`).digest("hex");
 }
 
 function sameSecretHex(expected: string, given: string | null): boolean {
@@ -70,6 +71,8 @@ export interface StudioSandboxPreviewMeta {
   readonly instance_id: string;
   readonly title: string;
   readonly client_url?: string;
+  /** The draft's own stylesheet (`client.css`), which its pages have after installing. */
+  readonly style_url?: string;
   readonly manifest: PluginManifest;
   readonly contributions: readonly UiPageContribution[];
   /** The draft's own language files; null when it declares none. */
@@ -85,7 +88,7 @@ export interface StudioSandboxPageCall {
 }
 
 export interface StudioSandboxPreviewHandle {
-  readPreviewClient(buildUuid: string, instanceId: string | null, version: string | null, key: string | null): Buffer | null;
+  readPreviewFile(file: SandboxPageFile, buildUuid: string, instanceId: string | null, version: string | null, key: string | null): Buffer | null;
   readPreviewMeta(buildUuid: string, instanceId: string | null, key: string | null): StudioSandboxPreviewMeta | null;
   invokePreview(
     buildUuid: string,
@@ -111,7 +114,7 @@ interface Running {
   readonly buildDigest: string;
   /** The build's own version (`StudioBuildResult.version`). */
   readonly version: string;
-  readonly clientSha256?: string;
+  readonly files: SandboxPageFiles;
   readonly title: string;
   readonly code: string;
   readonly data: string;
@@ -220,8 +223,13 @@ function checkSandboxBuildUuid(buildUuid: string): void {
   if (!isUuid(buildUuid)) throw new ActionError("plugin_builder.draft_missing", "Invalid Studio draft UUID", { kind: "not_found", text_key: "workbench.plugin-studio.error.draft-missing" });
 }
 
-function sandboxClientUrl(buildUuid: string, instanceId: string, clientSha256: string | undefined): string | undefined {
-  return clientSha256 ? `/studio-sandbox/${encodeURIComponent(buildUuid)}/client.mjs?i=${encodeURIComponent(instanceId)}&v=${clientSha256}&k=${studioSandboxClientKey(buildUuid, instanceId, clientSha256)}` : undefined;
+/** The page files of a build that has them, each with its digest. */
+export type SandboxPageFile = typeof PLUGIN_PACKAGE_FILES.client | typeof PLUGIN_PACKAGE_FILES.style;
+type SandboxPageFiles = Readonly<Partial<Record<SandboxPageFile, string>>>;
+
+function sandboxFileUrl({ buildUuid, instanceId, files }: Pick<Running, "buildUuid" | "instanceId" | "files">, file: SandboxPageFile): string | undefined {
+  const sha256 = files[file];
+  return sha256 ? `/studio-sandbox/${encodeURIComponent(buildUuid)}/${file}?i=${encodeURIComponent(instanceId)}&v=${sha256}&k=${studioSandboxClientKey(buildUuid, instanceId, sha256, file)}` : undefined;
 }
 
 function failedSandboxPreview(draft: { readonly build_uuid: string; readonly plugin_uuid: string }, problems: readonly StudioSandboxProblem[]): StudioSandboxPreview {
@@ -266,23 +274,24 @@ function parseDraftBuildManifest(draft: Parameters<StudioSandboxPort["start"]>[0
   return { ok: true, manifest, version: String(result.version) };
 }
 
-function stageDraftDefinition(draftBuild: string, code: string, manifest: PluginManifest, extensionHost: () => Promise<ExtensionHost>): { definition: PluginDefinition; clientSha256?: string } {
+function stageDraftDefinition(draftBuild: string, code: string, manifest: PluginManifest, extensionHost: () => Promise<ExtensionHost>): { definition: PluginDefinition; files: SandboxPageFiles } {
   stageStudioBuild(draftBuild, code);
-  const clientPath = join(code, PLUGIN_PACKAGE_FILES.client);
-  const clientSha256 = existsSync(clientPath) ? createHash("sha256").update(readFileSync(clientPath)).digest("hex") : undefined;
+  const files: SandboxPageFiles = Object.fromEntries([PLUGIN_PACKAGE_FILES.client, PLUGIN_PACKAGE_FILES.style].filter(file => existsSync(join(code, file)))
+    .map(file => [file, createHash("sha256").update(readFileSync(join(code, file))).digest("hex")]));
+  const { [PLUGIN_PACKAGE_FILES.client]: clientSha256, [PLUGIN_PACKAGE_FILES.style]: styleSha256 } = files;
   const localePacks = pluginLocaleReader(manifest, path => {
     try { return readSnapshotFile(join(code, path), MAX_STAGED_FILE_BYTES).toString("utf8"); } catch { return null; }
   });
   const release: InstalledRelease = {
     pluginId: manifest.plugin_uuid, digest: stagedBuildDigest(code), directory: code, publishedAt: new Date().toISOString(),
-    packaged: { manifest, localePacks, code: { entrySha256: createHash("sha256").update(readFileSync(join(code, PLUGIN_PACKAGE_FILES.entry))).digest("hex"), ...(clientSha256 ? { clientSha256 } : {}) } },
+    packaged: { manifest, localePacks, code: { entrySha256: createHash("sha256").update(readFileSync(join(code, PLUGIN_PACKAGE_FILES.entry))).digest("hex"), ...(clientSha256 ? { clientSha256 } : {}), ...(styleSha256 ? { styleSha256 } : {}) } },
   };
-  return { definition: codePackageDefinition(release, { host: extensionHost }), ...(clientSha256 ? { clientSha256 } : {}) };
+  return { definition: codePackageDefinition(release, { host: extensionHost }), files };
 }
 
 function createSandboxRunning(
   draft: Parameters<StudioSandboxPort["start"]>[0], { manifest, version }: { manifest: PluginManifest; version: string }, code: string, data: string, buildDigest: string,
-  staged: { definition: PluginDefinition; clientSha256?: string },
+  staged: { definition: PluginDefinition; files: SandboxPageFiles },
 ): { running: Running; attachServices: () => void } {
   const install_id = `${STUDIO_SANDBOX_PARTITION}:${draft.build_uuid}`, installation_generation = randomUUID();
   // The Manifest's own permissions, in memory for this sandbox only: never the person's grants, never written anywhere.
@@ -298,7 +307,7 @@ function createSandboxRunning(
     },
   };
   running = {
-    key: sandboxKey(draft), buildUuid: draft.build_uuid, instanceId: randomUUID(), buildDigest, version, ...(staged.clientSha256 ? { clientSha256: staged.clientSha256 } : {}),
+    key: sandboxKey(draft), buildUuid: draft.build_uuid, instanceId: randomUUID(), buildDigest, version, files: staged.files,
     title: manifest.name || draft.plugin_uuid, code, data, definition: staged.definition, context, contribution: undefined, invalidated: [], followers: new Set(), ended: new AbortController(), active: true,
     release: () => { running!.active = false; running!.ended.abort(); for (const item of releases.splice(0)) { try { item(); } catch { /* released with the sandbox */ } } },
   };
@@ -449,10 +458,10 @@ class StudioSandbox implements StudioSandboxPort {
       signal?.throwIfAborted();
       if (!current?.contribution || !current.active) return failedSandboxPreview(draft, [resetProblem(draft.locale)]);
       const preview_url = `/studio-sandbox/${encodeURIComponent(draft.build_uuid)}?i=${encodeURIComponent(current.instanceId)}&k=${studioSandboxPreviewKey(draft.build_uuid, current.instanceId)}`;
-      const client_url = sandboxClientUrl(draft.build_uuid, current.instanceId, current.clientSha256);
+      const client_url = sandboxFileUrl(current, PLUGIN_PACKAGE_FILES.client);
       return {
         ok: true, problems: [], build_uuid: draft.build_uuid, plugin_uuid: draft.plugin_uuid,
-        version: current.version, instance_id: current.instanceId, has_client: Boolean(current.clientSha256), preview_url,
+        version: current.version, instance_id: current.instanceId, has_client: client_url !== undefined, preview_url,
         ...(client_url ? { client_url } : {}),
         actions: (current.contribution.actions ?? []).map(({ capability_id }) => ({ capability_id })),
         views: (current.contribution.views ?? []).map(view => view.descriptor.contribution_id),
@@ -460,13 +469,13 @@ class StudioSandbox implements StudioSandboxPort {
     }), signal);
   }
 
-  readPreviewClient(buildUuid: string, instanceId: string | null, version: string | null, key: string | null): Buffer | null {
+  readPreviewFile(file: SandboxPageFile, buildUuid: string, instanceId: string | null, version: string | null, key: string | null): Buffer | null {
     if (!isUuid(buildUuid) || !instanceId || !version || !key) return null;
     const running = this.#instance(buildUuid, instanceId);
-    if (!running?.active || running.clientSha256 !== version) return null;
-    if (!sameSecretHex(studioSandboxClientKey(buildUuid, instanceId, version), key)) return null;
+    if (!running?.active || running.files[file] !== version) return null;
+    if (!sameSecretHex(studioSandboxClientKey(buildUuid, instanceId, version, file), key)) return null;
     try {
-      const bytes = readSnapshotFile(join(running.code, PLUGIN_PACKAGE_FILES.client), MAX_STAGED_FILE_BYTES);
+      const bytes = readSnapshotFile(join(running.code, file), MAX_STAGED_FILE_BYTES);
       return createHash("sha256").update(bytes).digest("hex") === version ? bytes : null;
     } catch { return null; }
   }
@@ -486,10 +495,10 @@ class StudioSandbox implements StudioSandboxPort {
   readPreviewMeta(buildUuid: string, instanceId: string | null, key: string | null): StudioSandboxPreviewMeta | null {
     const running = this.#previewed(buildUuid, instanceId, key);
     if (!running) return null;
-    const client_url = sandboxClientUrl(buildUuid, running.instanceId, running.clientSha256);
+    const client_url = sandboxFileUrl(running, PLUGIN_PACKAGE_FILES.client), style_url = sandboxFileUrl(running, PLUGIN_PACKAGE_FILES.style);
     return {
       build_uuid: buildUuid, plugin_uuid: running.context.plugin_id, instance_id: running.instanceId, title: running.title,
-      ...(client_url ? { client_url } : {}), manifest: running.definition.manifest,
+      ...(client_url ? { client_url } : {}), ...(style_url ? { style_url } : {}), manifest: running.definition.manifest,
       contributions: running.contribution!.views ?? [], words: installedLocalePacks(running.definition),
     };
   }
@@ -590,7 +599,7 @@ class StudioSandbox implements StudioSandboxPort {
     mkdirSync(base.data, { recursive: true, mode: 0o700 });
     const code = mkdtempSync(join(base.code, "s-")), data = realpathSync(mkdtempSync(join(base.data, "s-")));
     const buildDigest = stagedBuildDigest(draft.build);
-    let staged: { definition: PluginDefinition; clientSha256?: string };
+    let staged: { definition: PluginDefinition; files: SandboxPageFiles };
     try { staged = stageDraftDefinition(draft.build, code, parsed.manifest, this.options.extensionHost ?? (() => homeExtensionHost(this.#home))); }
     catch (error) { discardSandboxDirs({ code, data }); return failed(problemOf("stage-failed", "workbench.plugin-studio.error.stage-failed", draft.locale, error)); }
     const { running: current, attachServices } = createSandboxRunning(draft, parsed, code, data, buildDigest, staged);

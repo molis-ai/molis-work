@@ -14628,6 +14628,7 @@
     "workbench.prompt-overrides.workspace-name": "提示词",
     "workbench.plugin-studio.warning.package-json-invalid": "package.json 不是合法的 JSON，构建没有用到它。",
     "workbench.plugin-studio.warning.package-scripts-not-run": "{script} 不会被执行，安装包里也不带 package.json。",
+    "workbench.plugin-studio.warning.entry-shadowed": "同时有 {file}，构建用的是它，这份没有打进包。请只留一份。",
     "workbench.plugin-studio.warning.tsconfig-ignored": "构建不读 tsconfig.json，按平台的固定设置编译。",
     "workbench.sessions.usage.title": "外部会话读取范围：{tool}",
     "workbench.sessions.usage.allowed": "当前允许读取",

@@ -186,6 +186,7 @@ test("S-studio-sandbox-contained: sandbox_preview guards client.mjs (C-01), isol
       { capability_id: "probe.echo", version: 1, handle(_caller: any, input: any) { return { echoed: input.text ?? "ok" }; } },
     ] }; } };\n`);
     writeFileSync(join(folders.draft, "src/client.ts"), `export default function mount(host: any) { host.root.textContent = "sandbox-mounted"; }\n`);
+    writeFileSync(join(folders.draft, "client.css"), ".sandbox-own { color: var(--text); }\n");
     const built = await drafts.build(draft.build_uuid);
     assert.equal(built.ok, true, JSON.stringify(built.errors));
 
@@ -221,6 +222,22 @@ test("S-studio-sandbox-contained: sandbox_preview guards client.mjs (C-01), isol
     assert.equal(validClient.status, 200);
     assert.equal(validClient.headers.get("access-control-allow-origin"), "null");
     assert.match(await validClient.text(), /sandbox-mounted/);
+
+    // The draft's own stylesheet is there while it is tried, as after installing: linked by the frame, and by nobody else.
+    const shown = (await (await fetch(origin + preview.preview_url)).text()).replaceAll("&amp;", "&").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
+    const styleUrl = new RegExp(`href="${origin}(/studio-sandbox/[^"]+/client\\.css[^"]+)"`, "u").exec(shown)?.[1];
+    assert.ok(styleUrl, "the frame links the draft's stylesheet");
+    const opened = await fetch(origin + preview.preview_url), exact = origin + styleUrl.split("?")[0];
+    const framed = /http-equiv="Content-Security-Policy" content="([^"]+)"/u.exec(shown.replaceAll(/&#0?39;/gu, "'"))?.[1];
+    for (const policy of [opened.headers.get("content-security-policy") ?? "", framed ?? ""]) {
+      const allowed = /style-src ([^;]*)/u.exec(policy)?.[1]?.split(" ") ?? [];
+      assert.ok(allowed.includes(exact), `both documents let it load: ${allowed.join(" ")}`);
+    }
+    const style = await fetch(origin + styleUrl, { headers: { origin: "null", "sec-fetch-dest": "style" } });
+    assert.deepEqual([style.status, style.headers.get("content-type"), await style.text()], [200, "text/css; charset=utf-8", ".sandbox-own { color: var(--text); }\n"]);
+    const elsewhere: Record<string, string>[] = [{}, { origin, "sec-fetch-dest": "style" }, { origin: "null", "sec-fetch-dest": "script" }];
+    for (const headers of elsewhere) assert.equal((await fetch(origin + styleUrl, { headers })).status, 404);
+    assert.equal((await fetch(origin + styleUrl.replace("client.css", "client.mjs"), { headers: { origin: "null", "sec-fetch-dest": "script" } })).status, 404, "one file's key does not open the other");
 
     // C-10: preview page refuses tampered HMAC and serves srcdoc iframe WITHOUT allow-same-origin and WITH connect-src 'none'.
     assert.equal((await fetch(origin + preview.preview_url.replace(/k=[0-9a-f]+/, "k=" + "0".repeat(64)))).status, 404);

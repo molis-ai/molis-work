@@ -19,7 +19,7 @@ type Manifest = {
   exports: Record<string, { import: string }>;
   dependencies?: Record<string, string>;
   peerDependencies?: Record<string, string>;
-  peerDependenciesMeta?: Record<string, { optional?: boolean }>;
+  devDependencies?: Record<string, string>;
 };
 const manifest = JSON.parse(readFileSync(join(sdkDirectory, "package.json"), "utf8")) as Manifest;
 const built = (subpath: string) => readFileSync(join(sdkDirectory, manifest.exports[subpath]!.import), "utf8");
@@ -79,23 +79,24 @@ test("W5-01-CODING-60: /highlight imports nothing and each function runs alone f
   for (const hint of ["src/app.tsx", "language-python", "Dockerfile", "notes.md"]) assert.equal(language(hint), highlight.codeLanguage(hint), hint);
 });
 
-/** What `/rich-text` and `/visible-text` load besides the SDK (B27SRC: Micromark with GFM replaced Marked, so a fenced block keeps its code as written). */
-const PEERS = ["micromark", "micromark-extension-gfm", "sanitize-html"];
+/** What `/rich-text` and `/visible-text` read with (B27SRC: Micromark with GFM replaced Marked, so a fenced block keeps its code as written). */
+const PARSERS = ["micromark", "micromark-extension-gfm", "sanitize-html"];
 
-test("W5-01-CODING-61 B27SRC-03: only /rich-text and /visible-text load the Markdown parser, which the SDK takes as optional peers", () => {
-  const parsers = /["'](?:micromark|micromark-extension-gfm|sanitize-html)["']/u;
-  for (const reader of ["./rich-text", "./visible-text"]) assert.match(built(reader), parsers);
-  // Every other built file of the SDK, the root entry and /highlight among them, loads neither.
-  const dist = join(sdkDirectory, "dist");
+test("W5-01-CODING-61 B27SRC-03: only /rich-text and /visible-text take in the Markdown parser, which the SDK carries itself", () => {
+  const dist = join(sdkDirectory, "dist"), carried = /["']\.{1,2}\/parsers\/(?:markdown|html)\.js["']/u;
+  for (const reader of ["./rich-text", "./visible-text"]) assert.match(built(reader), carried);
+  // Every other built file of the SDK, the root entry and /highlight among them, takes in neither.
   const others = readdirSync(dist).filter(name => name.endsWith(".js") && !["rich-text.js", "visible-text.js"].includes(name));
   assert.ok(others.includes("index.js") && others.includes("highlight.js"));
-  for (const name of others) assert.doesNotMatch(readFileSync(join(dist, name), "utf8"), parsers, name);
-  // A plugin author's project installs contracts and the SDK alone (tests/plugin-sample.e2e.test.ts installs them offline from an
-  // empty cache); a runtime dependency on the parsers would make that install fetch them. A plugin that renders rich text adds them.
+  for (const name of others) assert.doesNotMatch(readFileSync(join(dist, name), "utf8"), carried, name);
+  // A plugin author's project installs contracts and the SDK alone (tests/plugin-sample.e2e.test.ts installs them offline from an empty
+  // cache), and that is all a plugin that renders rich text needs: the parsers are in the SDK's own files, their licences beside them.
   assert.deepEqual(Object.keys(manifest.dependencies ?? {}), ["@molis-ai/molis-work-contracts"]);
-  for (const name of PEERS) {
-    assert.ok(manifest.peerDependencies?.[name], `${name} is a peer of the SDK`);
-    assert.equal(manifest.peerDependenciesMeta?.[name]?.optional, true, `${name} is an optional peer`);
+  assert.deepEqual(Object.keys(manifest.peerDependencies ?? {}), []);
+  const notices = readFileSync(join(dist, "parsers", "THIRD-PARTY-NOTICES.txt"), "utf8");
+  for (const name of PARSERS) {
+    assert.ok(manifest.devDependencies?.[name], `${name} is what the SDK builds them from`);
+    assert.match(notices, new RegExp(`^${name} \\d`, "mu"));
   }
 });
 

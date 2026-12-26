@@ -75,8 +75,7 @@ test("115-2A: a subagent of a Coding round looks up what is kept and keeps nothi
   const KEPT = "回答先给结论", { memory, round, child } = await coding(t);
   await memory.invoke(memoryActions.write, { spaces: ["*"], text: KEPT, said: KEPT });
   let answer = "";
-  await round("execute", [request => ({ name: "delegate-work", input: { subagent: { instruction: "SUBAGENT_LOOKS: 看看记着什么", idempotencyKey: "looks",
-    character: /molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u.exec(JSON.stringify(request.system))![0] } } }), request => { answer = said(request); return undefined; }]);
+  await round("execute", [() => ({ name: "delegate-work", input: { subagent: { instruction: "SUBAGENT_LOOKS: 看看记着什么", idempotencyKey: "looks" } } }), request => { answer = said(request); return undefined; }]);
   assert.ok(child[0], answer);
   assert.deepEqual(offered(child[0]), ["list-memories"]);
   assert.ok(child[1] && said(child[1]).includes(KEPT), "its look-up brings what is kept");

@@ -23,7 +23,8 @@ export {
   bindPrologueInference, CONVERSATION_ASIDE, resolvePrologueInference,
 } from "./prologue-inference-host.js";
 export {
-  MODEL_SETTINGS_HOME_TABLES, modelSettingActions, modelSettingOwner, modelSettingsProvider, savedModelIdleMinutes,
+  MODEL_SETTINGS_HOME_TABLES, modelSettingActions, modelSettingOwner, modelSettingsProvider, modelStatusReadAction, readModelStatus, savedModelIdleMinutes,
+  type ModelStatusSummary,
 } from "./model-settings.js";
 export {
   bindManagedAccount, isManagedModelId, MANAGED_CREDENTIAL_REF, MANAGED_PROVIDER_ID, managedAccountLease, managedModelRetryControl,

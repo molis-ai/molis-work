@@ -285,7 +285,7 @@ export const INTENT_BY_ROLE: Readonly<Record<string, string>> = { builder: "exec
 
 /** The ways of working whose round changes nothing, with what the empty box then asks for; never inferred from the words sent. */
 const READ_ONLY_PROMPTS: Readonly<Record<string, string>> = {
-  discuss: "coding.composer.placeholder-discuss", plan: "coding.composer.placeholder-plan", review: "coding.composer.placeholder-review",
+  discuss: "coding.composer.placeholder-discuss", plan: "coding.composer.placeholder-plan",
 };
 
 /** A round of the session on show is under way (paused included): words go to it, and stop and pause are offered. */
@@ -299,7 +299,9 @@ export const changesNothing = (way: string | undefined) => way !== undefined && 
 /** The empty box asks for what the way of working is for, and says first when it changes no files. */
 export function promptOf(page: Page): string {
   const way = wayNow(page);
-  return page.readText(!changesNothing(way) ? "coding.composer.placeholder" : roundActive(page) ? "coding.composer.placeholder-readonly-round" : READ_ONLY_PROMPTS[way!]!);
+  // A review runs commands, so nothing says that it changes no files.
+  if (!changesNothing(way)) return page.readText(way === "review" && !roundActive(page) ? "coding.composer.placeholder-review" : "coding.composer.placeholder");
+  return page.readText(roundActive(page) ? "coding.composer.placeholder-readonly-round" : READ_ONLY_PROMPTS[way!]!);
 }
 
 /**

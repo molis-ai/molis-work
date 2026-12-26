@@ -105,16 +105,6 @@ export const ASSISTANT_HOME_TABLES: HomeTables = {
 /** Full standalone baseline (including `CONTEXT_LEDGER_SCHEMA` and the notifications) for `:memory:` / direct-DB AssistantStore construction. */
 export const ASSISTANT_STORE_BASELINE: SqliteBaseline = { version: 1, schema: `${ASSISTANT_TABLES_SCHEMA}${CONTEXT_LEDGER_SCHEMA}${NOTIFICATION_HOME_TABLES.schema}` };
 
-const PLACEMENT_SCHEMA = `
-  CREATE TABLE IF NOT EXISTS placement_titles (kind TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, seen_at TEXT NOT NULL, PRIMARY KEY (kind, id));
-`;
-export const PLACEMENT_BASELINE: SqliteBaseline = { version: 1, schema: `${CONTEXT_LEDGER_SCHEMA}${PLACEMENT_SCHEMA}` };
-export const PLACEMENT_HOME_TABLES: HomeTables = {
-  block: "home",
-  owner: "apps/local-host",
-  schema: PLACEMENT_SCHEMA,
-};
-
 /**
  * The install table of a platform without a Home (a test's standalone library, a generated plugin's trial): in a file of its own
  * beside that library (in memory for an in-memory one), so it never mixes into the project library.

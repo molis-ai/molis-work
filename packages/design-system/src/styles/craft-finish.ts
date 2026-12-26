@@ -1,4 +1,5 @@
 import { ASSISTANT_STAGE_STYLES, DROPDOWN, MOTION_STYLES, TOUCH_TARGET_STYLES, renderMenuMotion } from "./motion-finish.js";
+import { FIELD_FOCUS } from "./controls.js";
 import { BAR_ZONE_STYLES } from "./bar-zones.js";
 import { TIP_STYLES } from "./micro-interactions.js";
 
@@ -727,16 +728,14 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
   ${PAGES} .mw-toggle-group > .mw-toggle:not(.is-current, [aria-pressed="true"], [aria-current]):hover { color: var(--ink); }
   ${PAGES} .mw-toggle svg { transition: transform var(--dur-move) var(--ease-spring); }
 
-  /* Fields: the edge darkens and a soft copper halo sits around the one you are writing in. */
+  /* Fields: the edge of the one you are writing in darkens to a thin grey line; a grouped field gets it on its group. */
   ${PAGES} :is(.mw-input, .mw-textarea, .mw-select, .mw-input-group) {
     transition: border-color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-move) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint);
   }
   ${PAGES} :is(.mw-input, .mw-textarea, .mw-select):not([data-plain-field], .mw-input-group *):focus-visible,
   ${PAGES} .mw-input-group:focus-within {
-    /* The edge is full copper so the focused field reads at 3:1 or better against its surface; the halo only softens it; a grouped field gets it on its group. */
-    outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+    ${FIELD_FOCUS};
   }
-  ${PAGES} [data-plain-field]:focus-visible { box-shadow: inset 0 -2px 0 var(--focus); }
 
   /* Check and switch: the tick draws itself; the knob lands on a spring. */
   ${PAGES} .mw-check, ${PAGES} .mw-radio { transition: background-color var(--dur-hover) var(--ease-quint), border-color var(--dur-hover) var(--ease-quint), transform var(--dur-move) var(--ease-spring); }
@@ -759,7 +758,7 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
     transition: background-color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-move) var(--ease-quint);
   }
   :root ${WORKBENCH} dialog[data-create-dialog] .create-compose :is(.create-compose-title, .create-compose-outcome):is(:focus, :focus-visible) {
-    background: color-mix(in srgb, var(--ink) 3%, transparent); box-shadow: inset 0 -2px 0 var(--focus); outline: none;
+    background: color-mix(in srgb, var(--ink) 3%, transparent); box-shadow: inset 0 -1px 0 var(--control-ring); outline: none;
   }
   ${PAGES} dialog.mw-dialog:not(.mw-sheet) { border-radius: var(--r-dialog); box-shadow: var(--lift-3); }
   ${PAGES} dialog.mw-sheet[open] { animation: craft-sheet-in 420ms var(--ease-quint); }

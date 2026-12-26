@@ -26,7 +26,7 @@ import { withPickedMaterials, type AgentMaterialReaders } from "./start-material
 import { type ChildInformation, childInformation } from "./delegation-facts.js";
 export { deliverSubagentAnswer, factualQuestion, questionInformation, verifiedAnswer } from "./delegation-facts.js";
 export * from "./dispatch/index.js";
-import { backgroundReturnGuard, handsOut, sessionBinding, subagentExecution, waitedWith } from "./run-start.js";
+import { backgroundReturnGuard, sessionBinding, subagentExecution, waitedWith } from "./run-start.js";
 import { keptFor, type PartKeeper } from "./dispatch/kept.js";
 import { conversationAbove, conversationsAbove, type ConversationTree } from "./above.js";
 import { PROLOGUE_RUNTIME_ID } from "./adapters/prologue.js";
@@ -70,7 +70,7 @@ import type {
 import type { CharacterChoiceRef, CharacterRoleRef } from "@molis-ai/molis-work-contracts/modules/characters";
 
 import { AgentReviewQueue } from "./reviews.js";
-import { freezeExecutionPlan, STEP_TOOLS } from "./tool-catalog.js";
+import { freezeExecutionPlan, handsOut, STEP_TOOLS } from "./tool-catalog.js";
 import {
   assertKnownRoleTools, assertMaySuggest, checkStartRole, checkStartSession, composeRolePrompts, missingRuntimeCapabilities,
   frozenActions, frozenGateway, frozenMcp, frozenCompaction, frozenSubagents, projectLayer, runDirectoriesOf, selectStartCharacter, startGuards, widensFrozen, worktreesFor,
@@ -109,12 +109,12 @@ import { WORK_POLICIES } from "./run-prompts.js";
 export { WORK_POLICIES };
 export { ASSIGNMENT, TASKBOARD_PROMPT } from "./run-prompts.js";
 export { ROLE_SKILLS_PROMPT } from "./run-prompts.js";
-export { AGENT_RUNTIME, AGENT_TOOLS } from "./tool-catalog.js";
+export { AGENT_RUNTIME, AGENT_TOOLS, SURFACE_TOOLS } from "./tool-catalog.js";
 export { prologueModelConfiguration, prologueProtocolFor, type ModelWireTraits, type ResolvedModelSelection } from "./model-dispatch.js";
 export { listProviderModels, type ListedModel, type ModelListSend } from "./model-list.js";
 export { registerAgentHostCapabilities } from "./capability-registration.js";
 export type { AsideMaterial } from "./capability-registration.js";
-export { namedSkills } from "./turn-context.js";
+export { namedSkills, type TurnContextStarter } from "./turn-context.js";
 export { sessionSubagentExecution, subagentExecution } from "./run-start.js";
 export { reviewProposalVersion } from "./review-decisions.js";
 export { WorkDelegationStore, workDelegationKey } from "./delegations.js";
@@ -186,6 +186,8 @@ export interface AgentStartAuthority {
   assertMemories?(round: { session_id: string; spaces: readonly string[]; for_plugin?: string; character?: { id: string; title: string } }, memoryIds: readonly string[]): void;
   /** Original text from the protected Host entry/current Action, never a plugin's start DTO. */
   original_input?: Omit<import("@molis-ai/molis-work-contracts/platform/actions").HostOfferedOriginalInput, "action">;
+  /** Starter-supplied page, selection, open object, or work subject for non-Assistant rounds (`turnContext`). */
+  turn_context?: import("./turn-context.js").TurnContextStarter;
   /**
    * The number of the operation that starts this round (`ActionCallOrigin`). Only the Host gives it; nothing in a request is read for it.
    * The adapter writes it into the round's frozen record as `frozen.call_id` (not a tool call's id); it is not sent to Prologue.
@@ -656,7 +658,7 @@ export class AgentHost implements AgentHostApi {
     }
     // A round going on from where an earlier one stopped is given the Host's own record of that round (continuation-facts.ts).
     if (request.resume === "from-stop") {
-      const record = await stoppedRoundMaterial({ adapter, reviews: this.reviews, manifest: authority.manifest }, request, session, characterTools.includes(SUBMIT_RESULT_TOOL) && Boolean(role.result_schema));
+      const record = await stoppedRoundMaterial({ adapter, reviews: this.reviews }, request, session, characterTools.includes(SUBMIT_RESULT_TOOL) && Boolean(role.result_schema));
       resolvedTextMaterials.push(planTextMaterial({ ...record, ...led(STOPPED_ROUND, { text: record.text }, record.material_id) }));
     }
     // A round without a plan of its own keeps the board tools its role grants: it reads the project's board, and reads and
@@ -700,7 +702,7 @@ export class AgentHost implements AgentHostApi {
       ...(assembled.length ? { assembled } : {}),
       // This round's number for the catalog's count of its own picks (SKL-02), and the person's 「这次不用技能」 when they asked for it.
       round: randomUUID(), ...(request.auto_skills === false ? { auto: false as const } : {}) };
-    const context = turnContext({ adapter, request, session, character, picks: picked.picks, skillRound, replyLanguage: authority.reply_language?.locale });
+    const context = turnContext({ adapter, request, session, character, picks: picked.picks, skillRound, replyLanguage: authority.reply_language?.locale, starter: authority.turn_context });
     const source: ActionSource = { adapter, runtimeId, authority, execution, validateCharacter, round: { session: session.session, skillRound, memory, context, pieces_of_work } };
     const actions = await frozenActions(source, actionRefs, character, roleSkillReads);
     let gateway = request.action_gateway ? await frozenGateway(source, character, characterTools.some(handsOut)) : undefined;

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ActionError, requireSynchronous, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, requireSynchronous, type ActionDefinition, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -9,15 +9,64 @@ import { captureWebSessionAuthority } from "@molis-ai/molis-work-host-base";
 import { localPersonCaller, localWebActionContext } from "../local-web-actions.js";
 import { dispatchNativePluginJsonHttp, LOCAL_JSON_CONTROL_BYTES } from "../native-plugin-http.js";
 import { pluginPageRequest } from "../plugin-page-authority.js";
-import type { HostPersonEntry } from "../project-host-ports.js";
+import type { HostActionClients, HostPersonEntry, HostProjects } from "../project-host-ports.js";
+import { responseAbortSignal, webEntryDoor, webEntryProvider } from "../web-entry-actions.js";
 import type { AgentDefinitions } from "./agent-definitions.js";
 import { agentDisplayModel, displayAgentRole } from "./display-words.js";
 import { promptEditor } from "./instructions.js";
 
 export interface AgentDefinitionsHttpOptions {
+  readonly host?: Pick<HostActionClients, "actionClient" | "homeActionClient"> & Pick<HostProjects, "lifecycle">;
   readonly assertAccountCurrent?: () => void;
   readonly assertHostRunning?: () => void;
 }
+
+interface PromptsEntry {
+  readonly definitions: AgentDefinitions;
+  readonly permissions: UnifiedPermissionService | undefined;
+  readonly locale?: string;
+}
+
+const promptsDoor = webEntryDoor<PromptsEntry>("prompts");
+
+function readAgentRoles(entry: PromptsEntry) {
+  const words = agentDisplayModel(entry.definitions.registrations(), entry.locale, "role");
+  return { roles: entry.definitions.roles().map(role => displayAgentRole(role, words)) };
+}
+
+export const promptsActions = {
+  save: promptsDoor.define({
+    capability_id: "prompts.save",
+    scope: "home",
+    effect: "local_write",
+    title: "Save prompt edit",
+    description: "Save the person's override text for one editable prompt; internal prompts are always refused.",
+    input_schema: { type: "object", properties: { key: { type: "string" }, body: { type: "string" } }, required: ["key"] },
+  }, async (entry, input, caller) => {
+    const by = promptEditor(caller, entry.permissions);
+    await caller.beforeEffect();
+    requireSynchronous(caller.assert_authority_current?.());
+    caller.signal?.throwIfAborted();
+    return { prompt: entry.definitions.prompts.save(input.key, input.body, by, entry.locale) };
+  }),
+  reset: promptsDoor.define({
+    capability_id: "prompts.reset",
+    scope: "home",
+    effect: "local_write",
+    title: "Reset prompt to default",
+    description: "Reset the person's override for one editable prompt back to its default text.",
+    input_schema: { type: "object", properties: { key: { type: "string" } }, required: ["key"] },
+  }, async (entry, input, caller) => {
+    const by = promptEditor(caller, entry.permissions);
+    await caller.beforeEffect();
+    requireSynchronous(caller.assert_authority_current?.());
+    caller.signal?.throwIfAborted();
+    return { prompt: entry.definitions.prompts.reset(input.key, by, entry.locale) };
+  }),
+};
+
+export const promptsActionProvider = (): ActionProviderRegistration =>
+  webEntryProvider("system.prompts", "提示词与角色", Object.values(promptsActions), { owner: "workbench", key: "workbench.provider.agent-definitions" });
 
 /**
  * `/api/agent-definitions/*`: the prompts a person may edit and every registered role, and their edits of prompts. A prompt
@@ -33,20 +82,50 @@ export async function handleAgentDefinitionsHttp(request: IncomingMessage, respo
     sessionCurrent();
     requireSynchronous(options?.assertAccountCurrent?.());
     requireSynchronous(options?.assertHostRunning?.());
+    if (options?.host && options.host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Action host closed", { text_key: "common.error.unavailable" });
   };
+  const entry: PromptsEntry = { definitions, permissions, ...(locale !== undefined ? { locale } : {}) };
+  const call = options?.host ? { host: options.host, request, entry, signal: responseAbortSignal(response), assertCurrent } : undefined;
   return dispatchNativePluginJsonHttp(request, response, url, { prefix: "/api/agent-definitions", maxBodyBytes: 200_000,
     async handle({ method, pathname, body }) {
       const path = pathname.slice("/api/agent-definitions".length);
       const key = url.searchParams.get("key") ?? (typeof body.key === "string" ? body.key : "");
       const { prompts } = definitions;
-      if (method === "GET" && path === "/prompts") return { status: 200, body: { prompts: prompts.views(locale) } };
-      if (method === "GET" && path === "/roles") {
-        const words = agentDisplayModel(definitions.registrations(), locale, "role");
-        return { status: 200, body: { roles: definitions.roles().map(role => displayAgentRole(role, words)) } };
+      // Read-only GET routes read directly so cold Home lookups never wake lazy home parts (CPK-13);
+      // write routes (POST /prompt, POST /prompt/reset) route through promptsDoor -> ActionService.
+      if (method === "GET" && path === "/prompts") {
+        assertCurrent();
+        const result = { prompts: prompts.views(locale) };
+        assertCurrent();
+        return { status: 200, body: result };
       }
-      if (method === "GET" && path === "/diagnostics") return { status: 200, body: definitions.diagnostics() };
-      if (method === "GET" && path === "/prompt") return { status: 200, body: { prompt: prompts.view(key, locale) } };
+      if (method === "GET" && path === "/roles") {
+        assertCurrent();
+        const result = readAgentRoles(entry);
+        assertCurrent();
+        return { status: 200, body: result };
+      }
+      if (method === "GET" && path === "/diagnostics") {
+        assertCurrent();
+        const result = definitions.diagnostics();
+        assertCurrent();
+        return { status: 200, body: result };
+      }
+      if (method === "GET" && path === "/prompt") {
+        assertCurrent();
+        const result = { prompt: prompts.view(key, locale) };
+        assertCurrent();
+        return { status: 200, body: result };
+      }
       if (method !== "POST" || (path !== "/prompt" && path !== "/prompt/reset")) return null;
+      if (call) {
+        assertCurrent();
+        const result = path === "/prompt"
+          ? await promptsDoor.invoke(call, promptsActions.save.definition, { key, ...(typeof body.body === "string" ? { body: body.body } : {}) })
+          : await promptsDoor.invoke(call, promptsActions.reset.definition, { key });
+        assertCurrent();
+        return { status: 200, body: result };
+      }
       const by = promptEditor(localPersonCaller(undefined, []), permissions);
       assertCurrent();
       if (path === "/prompt") return { status: 200, body: { prompt: prompts.save(key, body.body, by, locale) } };

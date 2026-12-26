@@ -1,3 +1,4 @@
+import { codingWithChild } from "./fixtures/coding-child.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { randomUUID } from "node:crypto";
@@ -7,7 +8,6 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentExecutionPlan, AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { boardReport } from "./fixtures/board-report.js";
@@ -101,7 +101,7 @@ test("PA-11 (slice): a coordinator's yielded child reports the step it was hande
     return response("子任务读完了 README。");
   });
   const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
-  const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
+  const authority = { manifest: codingWithChild(), prompts: codingPrompts, authorizedDirectories: [root] };
   const queue = new AgentReviewQueue({ permissions: testPermissionService() });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "2b24ce82-7aff-432f-b1f9-200d7102c6fc", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
@@ -182,7 +182,7 @@ test("PA-09: 协作 started with a confirmed plan is not refused; its session ho
   try {
     const session = await adapter.createSession({ ...owner, title: "协作" });
     const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "按计划执行。",
-      execution_plan: plan, text_materials: [materialOf(plan)] } as never, { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });
+      execution_plan: plan, text_materials: [materialOf(plan)] } as never, { manifest: codingWithChild(), prompts: codingPrompts, authorizedDirectories: [root] });
     let done: AgentRunView;
     for (const deadline = Date.now() + 30_000; ;) {
       done = await adapter.read(started.ref);

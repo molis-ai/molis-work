@@ -2944,6 +2944,27 @@ test("AEG-04: what one round of the work handed out comes back together, and wha
   } finally { for (const one of held) one.resolve(); await f.close(); }
 });
 
+test("AEG-04: the work goes on with the helper that is back, while the other still waits for the answer to what the work was told it asks", { timeout: 60_000 }, async t => {
+  const held = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  t.after(() => { for (const one of held) one.resolve(); });
+  const f = await delegationFixture(t, [sdkSurvey("三月"), sdkSurvey("五月"), () => reply(undefined, "都在核对。"), () => reply(undefined, "五月的口径要你定。")], async round => {
+    await held[round]!.promise;
+    return round ? reply({ name: "ask-user", input: { why: "统一范围", questions: [{ id: "date", type: "text", prompt: "按签收日还是付款日统计？" }] } }) : reply(undefined, "三月是对的。");
+  }, surveyChild);
+  try {
+    const { work: { work_id } } = await f.service.send({ text: "核对三月和五月", request_id: "one-asks" }, { project_ref: f.project });
+    const rounds = async (n: number) => until(async () => f.store.rounds(work_id).length === n && (await f.service.read(work_id)).rounds[n - 1]!.phase === "completed", `round ${n}`);
+    await rounds(1);
+    held[1]!.resolve();
+    await rounds(2);
+    assert.match(f.parentBodies.at(-1)!, /asks question/u);
+    held[0]!.resolve();
+    await rounds(3);
+    assert.match(f.parentBodies.at(-1)!, /三月是对的/u);
+    assert.doesNotMatch(f.parentBodies.at(-1)!, /continued_by_person/u, "nobody pressed anything");
+  } finally { for (const one of held) one.resolve(); await f.close(); }
+});
+
 test("what a part brings still has the work go on after the person stopped the one handed out before it: that one brought nothing, and the wait stays for the other", { timeout: 60_000 }, async t => {
   const held = [Promise.withResolvers<void>(), Promise.withResolvers<void>()], hand = (title: string) => () => reply({ name: "delegate-work", input: { title, brief: "写一段。", acceptance: "一段文字" } });
   t.after(() => { for (const one of held) one.resolve(); });

@@ -146,7 +146,8 @@ function madeRow(round: Round, made: AssistantRoundResult, own: ReadonlySet<stri
   // Without a word for how the round came to it, a step of this round says what became of one that is gone. A sub-task's step cannot: it is not here.
   if (gone && !made.change && made.call_ids.every(call => own.has(call))) return undefined;
   const title = object?.title && object.title !== made.subject.id ? object.title : made.title ?? say("workbench.assistant-side-kit.item");
-  const later = object?.state === "changed" && made.revision !== null && made.revision === object.recorded_revision;
+  // The work records its last edit. An earlier answer can point to an older version even when the work is current.
+  const later = made.revision !== null && object?.current_revision != null && made.revision !== object.current_revision;
   const state = all ? say("workbench.assistant-island.undone") : gone ? say("workbench.assistant-side-kit.no-longer-exists") : object?.state === "moved" ? object.moved_to ? say("workbench.assistant-side-kit.moved-named", { title: object.moved_to.title }) : say("workbench.assistant-side-kit.another-project")
     : object?.state === "unavailable" ? say("workbench.assistant-side-kit.cannot-be-read-now") : taken ? say("workbench.assistant-reading.some-undone", { n: taken }) : later ? say("workbench.assistant-side-kit.changed-since") : "";
   const places = taken ? undefined : made.changed?.places, open = object?.open, at = { "data-made-kind": made.subject.kind, "data-made-id": made.subject.id };

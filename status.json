@@ -1,31 +1,34 @@
 {
-  "revision": "c80f429047ad088d78e3a4c0180579d9a4d73dd2",
-  "generatedAt": "2026-12-26T03:00:44Z",
+  "revision": "d0e4ab23fe1aa188a9699422f28524c81170bf7d",
+  "generatedAt": "2026-12-26T03:24:22Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 3,
-    "next": 1,
-    "ready": 6,
+    "active": 7,
+    "next": 4,
+    "ready": 2,
     "design": 0,
     "check": 0,
     "paused": 3
   },
   "groups": {
     "active": [
+      "114-3",
       "115-2A",
+      "121-2",
       "124-7",
-      "125-5"
+      "125-5",
+      "132-6",
+      "134-6"
     ],
     "next": [
-      "115-3"
+      "115-3",
+      "117-2",
+      "121-3",
+      "122-3"
     ],
     "ready": [
       "114-2",
-      "114-3",
-      "116-4",
-      "121-2",
-      "132-6",
-      "134-6"
+      "116-4"
     ],
     "design": [],
     "check": [],
@@ -6542,15 +6545,19 @@
       "batch": "114",
       "title": "安装预演与评测集",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "部分可做",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "4093"
+      ],
+      "openPrs": [
+        "4093"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#4093 lane/114-3a-install",
       "waiting": [],
       "partial": [
         "114-2"
@@ -7085,15 +7092,19 @@
       "batch": "121",
       "title": "操作卡、审批卡和状态恢复共用一套界面",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "4096"
+      ],
+      "openPrs": [
+        "4096"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#4096 lane/121-2-cards",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8060,15 +8071,19 @@
       "batch": "132",
       "title": "IM · 本地联验与团队交接",
       "kind": "验收运维",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "4095"
+      ],
+      "openPrs": [
+        "4095"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#4095 lane/132-6-discussion-acceptance",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8213,15 +8228,19 @@
       "batch": "134",
       "title": "两端连续操作与实物验收",
       "kind": "验收运维",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "4094"
+      ],
+      "openPrs": [
+        "4094"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#4094 lane/134-6-acceptance",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8410,7 +8429,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 121-2",
-      "group": "personal",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -8431,7 +8450,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 121-2",
-      "group": "proactive",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -8452,7 +8471,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 121-2",
-      "group": "proactive",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -8943,7 +8962,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/c80f429047ad088d78e3a4c0180579d9a4d73dd2/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/d0e4ab23fe1aa188a9699422f28524c81170bf7d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10084,10 +10103,6 @@
       "title": "目标页：再次提议的成果看得见；没有新内容时不再重画"
     },
     {
-      "number": 4055,
-      "title": "本机服务谁启动都一样，联网都跟着系统代理走"
-    },
-    {
       "number": 4060,
       "title": "拖动：点过别处再回来，仍选着的文字还能拖；修好 Mac 上全红的拖动用例"
     },
@@ -10098,10 +10113,6 @@
     {
       "number": 4068,
       "title": "远程 MCP 续登录时点停止，不再丢掉刚换到的登录"
-    },
-    {
-      "number": 4069,
-      "title": "fix(desktop): clear macOS notices promptly on sign-out and guard take_down_all_but"
     },
     {
       "number": 4070,
@@ -10182,6 +10193,10 @@
     {
       "number": 4091,
       "title": "审查修复留下的三处缺口：ClickUp 大页、来源加回、没人读的响应记录"
+    },
+    {
+      "number": 4097,
+      "title": "fix(permissions): await withdrawal on close, filter person-only snapshots, union closed network scopes, and remove e2e sleeps"
     }
   ]
 }

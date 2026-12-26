@@ -331,6 +331,8 @@ export function seatbeltProfile(paths: {
   readonly protectedPaths?: readonly string[];
   /** The program may start itself again, and end what it started; what it starts is held by this same profile. */
   readonly startsItself?: boolean;
+  /** An empty folder made for this one start, the only place it may write. */
+  readonly scratch?: string;
 }): string {
   const literals = [paths.node, ...paths.libraries].map(file => `(literal ${JSON.stringify(file)})`).join(" ");
   const canonicalRoots = [...new Set(paths.roots.map(canonicalRoot))];
@@ -375,6 +377,7 @@ export function seatbeltProfile(paths: {
         `(allow file-read* ${systemLibraryDirectories.map(root => `(subpath "${root}")`).join(" ")} (literal "/dev/urandom") (literal "/dev/random") (literal "/"))`,
         "(allow file-read-metadata)",
         "(deny file-write*)",
+        ...(paths.scratch ? [`(allow file-read* file-write* (subpath ${JSON.stringify(canonicalRoot(paths.scratch))}))`] : []),
       ].join("\n");
   let networkRules = "(deny network*)";
   if (paths.localAccess?.network) {

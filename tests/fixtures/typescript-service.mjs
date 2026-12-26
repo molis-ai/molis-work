@@ -3,9 +3,17 @@
 // `typescript` package beside it, and asks that for a document's definitions.
 
 import { fork, spawn, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
 
 const [, , mark, otherProgram] = process.argv;
+// It makes a folder for its `tsserver` before it does anything, and goes no further without one. Only its own may be there, and it may write nowhere else.
+const strangers = [...readdirSync(tmpdir()), ...homedir() === tmpdir() ? [] : [homedir()]];
+writeFileSync(join(mkdtempSync(join(tmpdir(), "typescript-service-")), "started"), "");
+let outside = false;
+try { mkdirSync(join(tmpdir(), "..", `outside-${process.pid}`)); outside = true; } catch { /* expected denial */ }
 const tsserver = fork(createRequire(import.meta.url).resolve("typescript/lib/tsserver.js"),
   ["--useNodeIpc", "--disableAutomaticTypingAcquisition", "--fixture", mark], { silent: true });
 tsserver.on("error", () => process.exit(1));
@@ -34,7 +42,7 @@ const answer = async ({ id, method, params }) => {
   } else if (method === "textDocument/documentSymbol") {
     const reply = await ask("navtree", { file: decodeURIComponent(new URL(params.textDocument.uri).pathname) });
     const fromChild = `process.exit(require("node:child_process").spawnSync(${JSON.stringify(otherProgram)}, ["-e", ""]).status === 0 ? 0 : 1)`;
-    const other = spawnSync(otherProgram, ["-e", ""]).status === 0 ? "another program ran" : spawnSync(process.execPath, ["-e", fromChild]).status !== 1 ? "a child ran another program" : undefined;
+    const other = strangers.length ? `its folder held ${strangers.join()}` : outside ? "it wrote outside its folder" : spawnSync(otherProgram, ["-e", ""]).status === 0 ? "another program ran" : spawnSync(process.execPath, ["-e", fromChild]).status !== 1 ? "a child ran another program" : undefined;
     send({ id, result: (reply.body?.childItems ?? []).map(item => ({ name: other ?? item.text, kind: 12, range: { start: position(item.spans[0].start), end: position(item.spans[0].end) } })) });
   } else if (method === "exit") process.exit(0);
   else if (id !== undefined) send({ id, result: method === "initialize" ? { capabilities: { documentSymbolProvider: true } } : null });

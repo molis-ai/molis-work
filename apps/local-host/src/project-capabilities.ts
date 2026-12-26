@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { open, readFile, realpath, stat } from "node:fs/promises";
+import { mkdtemp, open, readFile, realpath, rm, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ActionError, bindActionHandler, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -37,7 +38,8 @@ async function typescriptBeside(code: string): Promise<{ readonly link: string; 
 }
 
 /** R8 C-03/C-04/C-06: only installed program code and OS libraries are mounted; the one program that runs is the service's own, which may
- * start itself again inside the same confinement (a TypeScript service forks `tsserver`).
+ * start itself again inside the same confinement (a TypeScript service forks `tsserver`). It may write only in an empty folder of this one
+ * start (that service makes one for its `tsserver` before it does anything), which goes when the service does.
  * The document crosses stdin after a workspace read. No workspace or Home is mounted. */
 export async function confinedLanguageServer(
   command: string,
@@ -70,10 +72,11 @@ export async function confinedLanguageServer(
     typescript = await typescriptBeside(code);
     if (typescript) packages.push(typescript.real);
   }
-  let launcher: string, launchArgs: string[];
+  let launcher: string, launchArgs: string[], scratch: string | undefined;
   if (process.platform === "darwin") {
+    scratch = await mkdtemp(path.join(await realpath(tmpdir()), "molis-language-server-"));
     launcher = "/usr/bin/sandbox-exec";
-    launchArgs = ["-p", seatbeltProfile({ node: executable, roots: packages, libraries: files, startsItself: true }), executable, ...args];
+    launchArgs = ["-p", seatbeltProfile({ node: executable, roots: packages, libraries: files, startsItself: true, scratch }), executable, ...args];
   } else if (process.platform === "linux") {
     // R8 C-03/C-04/C-06: empty read-only mount namespace, private network and PID namespaces,
     // no capabilities, and Landlock lets nothing but the service's own program be executed.
@@ -86,18 +89,23 @@ export async function confinedLanguageServer(
       ...mounts.flatMap(source => ["--ro-bind", source, source]),
       // Node finds the package under the name it has beside the service, which pnpm makes a link.
       ...(typescript && !mounts.some(mounted => `${typescript.link}/`.startsWith(`${mounted}/`)) ? ["--ro-bind", typescript.real, typescript.link] : []), "--proc", "/proc", "--remount-ro", "/proc",
-      "--remount-ro", "/", "--", restrict, executable, ...args];
+      // In memory, and this namespace's own.
+      "--tmpfs", "/tmp", "--remount-ro", "/", "--", restrict, executable, ...args];
   } else {
     throw new Error("Read-only language services are unavailable on this platform");
   }
-  const { signal } = control;
-  signal?.throwIfAborted();
-  control.assert_authority_current?.();
-  const child = spawn(launcher, launchArgs, { ...OWN_PROCESS_GROUP, cwd: "/", env: {}, stdio: ["pipe", "pipe", "pipe"] });
-  const stop = () => signalProgram(child, "SIGKILL");
-  signal?.addEventListener("abort", stop, { once: true });
-  child.once("close", () => signal?.removeEventListener("abort", stop));
-  return connectLanguageServer(child);
+  const { signal } = control, clear = () => scratch && rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => { /* The system clears its temporary folder. */ });
+  try {
+    signal?.throwIfAborted();
+    control.assert_authority_current?.();
+    const own = scratch ?? "/tmp";
+    // `tsserver` asks where the person's folder is and does not start without an answer: it is told this one, never theirs.
+    const child = spawn(launcher, launchArgs, { ...OWN_PROCESS_GROUP, cwd: "/", env: { TMPDIR: own, HOME: own }, stdio: ["pipe", "pipe", "pipe"] });
+    const stop = () => signalProgram(child, "SIGKILL");
+    signal?.addEventListener("abort", stop, { once: true });
+    child.once("close", () => { signal?.removeEventListener("abort", stop); void clear(); });
+    return connectLanguageServer(child);
+  } catch (error) { await clear(); throw error; }
 }
 
 export function workspaceLanguageHandlers(home: string | undefined, files: ProjectWorkspaceFiles) {

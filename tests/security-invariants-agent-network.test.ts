@@ -213,6 +213,40 @@ test("a conversation that an offline conversation's work opens starts offline; o
   assert.equal(await handOn(session), "on");
 });
 
+test("what another plugin took stays offline once the offline conversation it came from is deleted, over a restart, until the person turns it on there", { timeout: 60_000 }, async t => {
+  const f = await commandRounds(t), talk = () => f.adapter.conversation!;
+  const ref = ({ session_id }: { session_id: string }) => ({ runtime_id: "prologue", session_id }), network = async (session: ReturnType<typeof ref>) => (await talk().read(session)).network;
+  /** A conversation, and the one that took a step of it as another plugin's does, handed over while both were online. */
+  const handOver = async (title: string, step: string) => {
+    const boards = f.adapter.collaboration!.boards!, from = ref(await f.adapter.createSession({ ...f.owner, title })), took = ref(await f.adapter.createSession({ ...f.owner, title }));
+    const { taskboard_id } = await boards.open({ session_id: from.session_id, title });
+    await boards.handouts.adopt(took.session_id, { board: taskboard_id, role_id: "r", as: null, taken_as: title, answers_to: boards.handouts.answersTo(from.session_id).flat() });
+    await boards.add({ taskboard_id, node_id: `p-${step}`, session_id: took.session_id, title });
+    assert.deepEqual([await network(from), await network(took)], ["on", "on"], title);
+    return { from, took };
+  };
+  const [closed, own, online, moved] = [await handOver("Closed", "00000000-001"), await handOver("Own", "00000000-002"), await handOver("Online", "00000000-003"), await handOver("Moved", "00000000-004")];
+  // Off after the work was handed over. What was chosen there before that takes the place of nothing.
+  await talk().setNetwork(own.took, "off"); await talk().setNetwork(own.took, "on");
+  const next = ref(await talk().continue(moved.took));
+  for (const { from } of [closed, own, moved]) await talk().setNetwork(from, "off");
+  await talk().setNetwork(online.from, "off"); await talk().setNetwork(online.from, "on");
+  for (const { from } of [closed, own, online, moved]) await f.adapter.sessionLifecycle!.remove(from);
+  const all = () => Promise.all([closed.took, own.took, next, online.took].map(network));
+  assert.deepEqual(await all(), ["off", "off", "off", "on"]);
+  await f.restart();
+  assert.deepEqual(await all(), ["off", "off", "off", "on"], "after a restart");
+  const install = { executable: "npm", argv: ["install"], grants: { network: true } };
+  const { review } = await f.next(await f.start("Install the dependencies", [install, { text: "Done." }], { session: closed.took }));
+  assert.equal(review, undefined, "nobody is asked");
+  assert.match(f.requests.at(-1)!, /The person turned the network off for this conversation/);
+  // It is the person's own conversation now: they turn it on there, and it stays on.
+  await talk().setNetwork(closed.took, "on");
+  assert.deepEqual(await all(), ["on", "off", "off", "on"]);
+  await f.restart();
+  assert.deepEqual(await all(), ["on", "off", "off", "on"]);
+});
+
 test("an approval given before the switch does not send an MCP call after it", async () => {
   const { createMcpRequestGuard } = await import("../horizontal/agent-host/dist/adapters/prologue-mcp-dispatch.js");
   let open = true;

@@ -66,7 +66,7 @@ export interface SessionIndex {
   earlier_plan?: number;
   /** The person asked to approve each next step of this conversation. Absent: rounds go from step to step. */
   step_pause_mode?: "ask_before_next_step";
-  /** The person turned the network off for this conversation (115-2). Absent: only the project's switch says. Its sub-tasks, the parts it handed out and its branches follow it: what a part has of its own here says nothing, unless another plugin took it: that one has a page to turn it off on. */
+  /** The person turned the network off for this conversation (115-2). Absent: only the project's switch says. Its sub-tasks, the parts it handed out and its branches follow it: what a part has of its own here says nothing, unless another plugin took it: that one has a page to turn it off on, and is off by its own once a conversation it came from is deleted while off. */
   network_off?: true;
   /** What compacting this session between its rounds came to (prologue-compact-session.ts). */
   compactions?: import("@molis-ai/molis-work-contracts/services/agent-conversations").AgentConversationCompactions;

@@ -2646,6 +2646,33 @@ test("63-2a: round comparison flags judge difference when judge.model changes, a
   assert.deepEqual(omittedVsExplicit.against?.differences, ["judge"]);
 });
 
+test("count incomplete usage once per request, including separate gaps and late receipts", async t => {
+  const fx = createEvaluationFixture(t);
+  const agent = fx.layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: "assistant", project_id: "p1" });
+  const work = { run_id: "split-usage" };
+  await fx.user.invoke(evaluationActions.samplesPut, workEvaluationSample("split-usage", work));
+  for (const model_call_id of ["first", "second"]) {
+    agent.record({ fact: "agent.model_request", outcome: "succeeded", stage: "response-observed", work,
+      detail: { model_call_id }, occurred_at: "2026-11-15T09:00:00.000Z" });
+  }
+  const receipt = (model_call_id: string, counts: { input_tokens?: number; output_tokens?: number }) => {
+    agent.record({ fact: "agent.usage", outcome: "succeeded", stage: "model", work,
+      detail: { model_call_id, prompt_includes_cache: true, ...counts }, occurred_at: "2026-11-15T09:00:00.020Z" });
+  };
+  const check = async (missing: number, input: number, output: number) => {
+    fx.layer.flush();
+    const { usage } = await fx.user.invoke(evaluationActions.runsExecute, { sample_id: "split-usage" });
+    assert.deepEqual([usage.model_requests, usage.requests_without_usage, usage.input_tokens, usage.output_tokens], [2, missing, input, output]);
+  };
+  receipt("first", { input_tokens: 37 });
+  receipt("second", { output_tokens: 6 });
+  await check(2, 37, 6);
+  receipt("first", { output_tokens: 0 });
+  await check(1, 37, 6);
+  receipt("second", { input_tokens: 10 });
+  await check(0, 47, 6);
+});
+
 test("an experiment compares costs for matching trials and counts each run only once", async t => {
   const fx = createEvaluationFixture(t);
   const agent = fx.layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: "assistant", project_id: "p1" });

@@ -1,6 +1,6 @@
 {
-  "revision": "fa84bdfab4c35fbce39d92740efb686cca7527f3",
-  "generatedAt": "2026-12-26T16:31:53Z",
+  "revision": "2579f5f30dcce4be020c511fd7964d1dbb87772e",
+  "generatedAt": "2026-12-26T16:35:42Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -6631,20 +6631,19 @@
         "4032",
         "4057",
         "4103",
+        "4158",
         "4142",
         "4156",
-        "4158",
         "4162"
       ],
       "openPrs": [
         "4142",
         "4156",
-        "4158",
         "4162"
       ],
       "parts": [],
       "who": "",
-      "note": "四步都已合入，整批审查查出的缺陷也已改；这是最后一块：Coding 改用平台那一条「接着做」，等的时候换的角色每个插件都算数。要本人定的、要 Prologue 改的和已知的小缺口在三条待办里（BL-long-work-decisions、BL-long-work-prologue、BL-long-work-small-gaps）。 另有对应的开放 PR。",
+      "note": "四步都已合入，整批审查查出的缺陷也已改；这是最后一块：Coding 改用平台那一条「接着做」，等的时候换的角色每个插件都算数。要本人定的、要 Prologue 改的和已知的小缺口在三条待办里（BL-long-work-decisions、BL-long-work-prologue、BL-long-work-small-gaps）。；#4158 平台自己接着开的那几轮也列着抹掉记忆的工具，一用就拒绝，平台自己开的轮次不再因为少一个工具而重新付费。 另有对应的开放 PR。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8959,7 +8958,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/fa84bdfab4c35fbce39d92740efb686cca7527f3/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/2579f5f30dcce4be020c511fd7964d1dbb87772e/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },

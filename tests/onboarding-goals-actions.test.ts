@@ -67,7 +67,8 @@ test("PEQ-01: a Run reads the project guidance through the platform's action, on
     async health() { return { ok: true, status: "ready", message: "ready" }; },
     async createSession() { throw new Error("Not used by this read fixture"); },
     async read() { throw new Error("Not used by this read fixture"); },
-    observe() { throw new Error("Not used by this read fixture"); },
+    // The Host follows every round it starts until it is over (#4057); this one says nothing.
+    observe: () => () => {},
     async control() { throw new Error("Not used by this read fixture"); },
     async readCommandOutput() { throw new Error("Not used by this read fixture"); },
     async readSession(session) { return { session, owner: owner!, title: "Read", runs: [], latest_run: null }; },

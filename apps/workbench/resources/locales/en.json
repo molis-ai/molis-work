@@ -14270,6 +14270,7 @@
     "workbench.material-native.issue.pdf-page-render-failed": "Page {page} could not be rendered.",
     "workbench.material-native.issue.pdf-page-empty": "Page {page} has no extractable text.",
     "workbench.material-native.issue.character-limit": "Text reached the {limit}-character limit.",
+    "workbench.material-native.issue.recognized": "Text on scanned pages was recognized and may contain mistakes",
     "workbench.material-native.issue.unknown": "Some content could not be fully extracted.",
     "workbench.material-native.error.invalid-file": "The material must be a regular file.",
     "workbench.material-native.error.file-too-large": "The file size must be between 1 byte and 32 MB.",

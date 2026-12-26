@@ -163,7 +163,7 @@ async function extractLocally(run: Reading): Promise<string> {
   const parts: string[] = [], use: StoredMaterialUse[] = [];
   const read = async (item: StoredItem) => {
     const extracted = await materials.extract!({ file_name: readerName(item), blob: openShelfCopy(access.files, item.relative_path) },
-      { signal: lifetime.signal, pdfMode: "text", textFormat: "markdown", ...(item.kind === "image" && plan.optionId && plan.optionId !== "auto" ? { ocrLanguages: [plan.optionId] } : {}),
+      { signal: lifetime.signal, textFormat: "markdown", ...(item.kind === "image" && plan.optionId && plan.optionId !== "auto" ? { ocrLanguages: [plan.optionId] } : {}),
         limits: { maxBytes: MATERIAL_FILE_MAX_BYTES } });
     const lines = extracted.pages.flatMap(page => page.lines ?? (page.text ? [{ text: page.text, confidence: null }] : []));
     if (!extracted.text.trim() && !(item.kind === "image" && lines.length)) throw noText("Material has no extractable text");

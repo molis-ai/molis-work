@@ -13048,6 +13048,7 @@
     "workbench.material-native.issue.pdf-page-render-failed": "{page} ページ目を描画できませんでした。",
     "workbench.material-native.issue.pdf-page-empty": "{page} ページ目に読み取れる文字がありません。",
     "workbench.material-native.issue.character-limit": "文字数が上限の {limit} 文字に達しました。",
+    "workbench.material-native.issue.recognized": "スキャンページの文字は認識によるもので、誤りを含むことがあります",
     "workbench.material-native.issue.unknown": "一部の内容を完全に読み取れませんでした。",
     "workbench.material-native.error.invalid-file": "資料は通常のファイルである必要があります。",
     "workbench.material-native.error.file-too-large": "ファイルサイズは 1 バイトから 32 MB の範囲にしてください。",

@@ -20,11 +20,11 @@ import {
 import { hostErrors, readErrorWord } from "@molis-ai/molis-work-host-base";
 import { homeIntegrationRegistry } from "./integration-registry.js";
 import { withDeclaringPlugins } from "./partition-plugin-hosts.js";
-import { extractHomeMaterial, extractMaterial, isMaterialFailure, readMaterialHtml, runMaterialWorker } from "@molis-ai/molis-work-service-materials";
+import { extractHomeMaterial, isMaterialFailure, readMaterialHtml, runMaterialWorker } from "@molis-ai/molis-work-service-materials";
 import { resolveConfiguredHome } from "./product-home.js";
 
 /** The import waits for the text (user 2026-10-19: during import, with a time limit); past it the original is kept without text. */
-const LIMIT_MS = { office: 60_000, pdf: 60_000, image: 60_000, scan: 120_000 };
+const LIMIT_MS = { office: 60_000, pdf: 120_000, image: 60_000 };
 
 type OriginalText = { text: string; warnings: ImportedDocumentWarning[] };
 interface OriginalTextOptions { signal?: AbortSignal }
@@ -37,12 +37,13 @@ const wordsIn = (bytes: Buffer): string | null => {
   return text?.trim() ? text : null;
 };
 
+/** What the import says when the recognizer gave nothing. */
+const NOT_RECOGNIZED = { unavailable: "workbench.import.warning-ocr-unavailable", timeout: "workbench.import.warning-ocr-timeout", failed: "workbench.import.warning-ocr-failed" } as const;
+
 /** Why the macOS helper gave no text, said as the import's warning (a failure the person can act on keeps its own words). */
 function nativeFailure(error: unknown): OriginalText {
   if (!isMaterialFailure(error)) return unreadable();
-  if (error.code === "material.native_unavailable") return nameOnly("workbench.import.warning-ocr-unavailable");
-  if (error.code === "material.timeout") return nameOnly("workbench.import.warning-ocr-timeout");
-  return nameOnly("workbench.import.warning-ocr-failed");
+  return nameOnly(NOT_RECOGNIZED[error.code === "material.native_unavailable" ? "unavailable" : error.code === "material.timeout" ? "timeout" : "failed"]);
 }
 
 /**
@@ -73,12 +74,9 @@ export async function readOriginalText(file: { filename: string; bytes: Buffer }
       const text = wordsIn(file.bytes);
       return text !== null ? { text, warnings: [] } : unreadable();
     }
-    const layer = await extractMaterial(source, { ...within(LIMIT_MS.pdf), pdfMode: "text", textFormat: "markdown" });
-    if (layer.coverage.status === "sufficient") return { text: layer.text, warnings: [] };
-    // Scanned pages have no text layer: recognize the whole PDF, and keep whichever reading has more text.
-    const scanned = await native({ ...within(LIMIT_MS.scan), pdfMode: "ocr" }, "workbench.import.warning-empty-pdf");
-    if (scanned.text.length > layer.text.trim().length) return { text: scanned.text, warnings: [{ key: "workbench.import.warning-scanned-pdf" }] };
-    return layer.text.trim() ? { text: layer.text, warnings: [{ key: "workbench.import.warning-partial-pdf" }] } : scanned;
+    const { text, coverage: { status, recognition } } = await extractHomeMaterial(source, { ...within(LIMIT_MS.pdf), textFormat: "markdown" });
+    if (!text.trim()) return nameOnly(recognition && recognition !== "used" ? NOT_RECOGNIZED[recognition] : "workbench.import.warning-empty-pdf");
+    return { text, warnings: recognition === "used" ? [{ key: "workbench.import.warning-scanned-pdf" }] : status === "sufficient" ? [] : [{ key: "workbench.import.warning-partial-pdf" }] };
   } catch (error) {
     signal?.throwIfAborted();
     if (isMaterialFailure(error) && error.code === "material.locked_office") return nameOnly("workbench.import.warning-office-locked");

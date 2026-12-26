@@ -13183,6 +13183,7 @@
     "workbench.material-native.issue.pdf-page-render-failed": "第 {page} 页无法渲染",
     "workbench.material-native.issue.pdf-page-empty": "第 {page} 页没有可提取文字",
     "workbench.material-native.issue.character-limit": "文字达到 {limit} 字符上限",
+    "workbench.material-native.issue.recognized": "扫描页的文字由识别得来，可能有错字",
     "workbench.material-native.issue.unknown": "部分内容未能完整提取",
     "workbench.material-native.error.invalid-file": "材料必须是普通文件",
     "workbench.material-native.error.file-too-large": "文件大小应在 1 字节到 32 MB 之间",

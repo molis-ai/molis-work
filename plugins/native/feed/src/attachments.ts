@@ -1,3 +1,4 @@
+import { fileText } from "@molis-ai/molis-work-plugin-sdk/file-text";
 import { createHash } from "node:crypto";
 import { setTimeout as pause } from "node:timers/promises";
 import { ActionError, bindActionHandler, type ActionExecutionContext, type ActionHandlerBinding, type FileEntry, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -362,8 +363,8 @@ export class FeedAttachments {
         const size = files.open(file)?.info.size ?? 0, about = { subject: input.subject, revision: String(size), title: attachment.name, media_type };
         if (input.name_only) return fileContentOf({ ...about, bytes: new Uint8Array() });
         if (size > BESIDE_BYTES || !SHOWN_BESIDE.has(media_type)) throw feedErrors.attachment_not_shown("Attachment is not shown beside the page", { key: "feed.error.attachment-not-shown" });
-        const bytes = files.read(file)!;
-        return fileContentOf({ ...about, ...(media_type.startsWith("text/") || media_type === "application/json" ? { text: new TextDecoder().decode(bytes) } : { bytes }) });
+        const bytes = files.read(file)!, text = media_type.startsWith("text/") || media_type === "application/json" ? fileText(bytes) : null;
+        return fileContentOf({ ...about, ...(text === null ? { bytes } : { text }) });
       }),
     ];
   }

@@ -193,8 +193,8 @@ export interface MaterialsReadResult {
   /** Only for a file read in windows. */
   window?: MaterialsReadWindow;
   /**
-   * Only for a folder (`WORKSPACE_FOLDER_SUBJECT_KIND`), which reads as its one-level listing (one name a line, folders first, each with a
-   * trailing "/"): the workspace read stopped listing it before the folder ended (its own `truncated`), so the text is not all of it.
+   * The text is not all of it. A folder (`WORKSPACE_FOLDER_SUBJECT_KIND`) reads as its one-level listing (one name a line, folders first, each
+   * with a trailing "/"), and the workspace read stopped before the folder ended; a document says more than its reader took in.
    */
   truncated?: true;
 }

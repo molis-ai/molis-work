@@ -561,6 +561,9 @@ test("clean developer projects use the packed public SDK from the CLI scaffold t
     const childSource = spawnSync(process.execPath, ["--input-type=module", "-e", `
       import assert from "node:assert/strict";
       import { createAgentSubtaskSource } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
+      import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+      // How it stands is the platform's own word, which a page has from the Host.
+      installTextForTest({ locale: "en", packs: [{ format_version: 1, owner: "workbench", locale: "en", messages: { "common.run-state.ended": "Ended" } }] });
       const storage=new Map(), signal=new AbortController().signal;
       const original={session_id:"child-session",run_id:"child-run"};
       let sent=0, accepted=false, last;

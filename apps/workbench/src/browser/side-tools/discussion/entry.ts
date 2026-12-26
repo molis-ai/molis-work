@@ -98,7 +98,8 @@ function createBindings(
   const one = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector);
   const giveName = async (form: HTMLFormElement) => {
     const field = form.querySelector("input"),
-      name = String(field?.value || "").trim();
+      submitted = field?.value ?? "",
+      name = submitted.trim();
     if (naming) return;
     if (!name) {
       setError(globalThis.t.text("workbench.discussion.name-first"));
@@ -112,6 +113,8 @@ function createBindings(
       await ensureReady();
       if (state.booted && !state.member) {
         await imApi("/session", { display_name: name, client_id: crypto.randomUUID() });
+        // The hidden name field also counts as an unsaved edit on a language change.
+        if (field?.value === submitted) field.value = "";
         state.booted = false;
         await ensureReady();
       }
@@ -227,7 +230,7 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
     discussionObjects,
   );
   const room = createRoom(state, drafts, view, reading);
-  const sender: Sender = createSender(state, drafts, createOutgoing(state, () => sender.recheck()), view, reading, room);
+  const sender: Sender = createSender(state, drafts, createOutgoing(state, () => sender.unanswered()), view, reading, room);
   const trail = createTrail(state, reading, room, () => steps);
   const steps = createSteps(state, drafts, {
     submit: sender.submit,
@@ -321,7 +324,7 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       steps.leave();
       showMessages();
       if (!(await ensureReady())) return paintAll();
-      if (message_id) trail.follow(thread_id, message_id, { message: "", act: "" });
+      if (message_id) await trail.follow(thread_id, message_id, { message: "", act: "" });
       else await selectTarget(thread_id);
     },
     closeEvents,
@@ -329,6 +332,10 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
     intake: { state, drafts, view, ensureReady } satisfies DiscussionIntake,
     activeTitle: () => titleOf(state, held() ? state.target.threadId : ""),
     target: () => state.target,
+    showingPlace: (place: string) => {
+      const { thread_id, message_id } = readDiscussionPlace(place);
+      return held() && state.target.threadId === thread_id && reading.showing(message_id);
+    },
     syncPrimaryYield,
   };
   return { api, bindDom };

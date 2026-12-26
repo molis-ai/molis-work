@@ -452,7 +452,7 @@ test("workbench settings directory and standalone settings list the same grouped
   assert.doesNotMatch(directory, /data-settings-section="functions"/);
   const withGoals = renderSettingsDirectorySection(directoryPrimitives, [builtinPluginUuid("goals")]);
   const sectionOrder = [...withGoals.matchAll(/data-settings-section="([^"]+)"/g)].map((match) => match[1]);
-  // One list for the cover and the independent page: what the person comes for most first, and what is for looking into problems last (decision 125 ④).
+  // One list for the cover and the independent page: what the person comes for most first, and what is for looking into problems last (decision 126 ④).
   assert.deepEqual(sectionOrder, ["models", "notifications", "appearance", "assistant", "characters", "kit", "memory", "connections", "runtimes", "authorizations", "update", SHELF_PLUGIN_ID, "developer"]);
   assert.doesNotMatch(withGoals, /data-settings-cover/);
   assert.deepEqual([...withGoals.matchAll(/class="settings-directory-group"[^>]*>([^<]+)</g)].map((match) => match[1]), ["个人", "AI", "连接与权限", "本机", "插件", "平时用不到"]);

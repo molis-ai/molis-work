@@ -390,7 +390,7 @@ test("分组选择支持免密钥接入、保留草稿、手动配置、管理�
   assert.equal(await evaluate("document.documentElement.outerHTML.includes('stand-in-judge-key')"), false);
 });
 
-test("decision 125: 生图 is a line of the model settings: with no image service it leads to adding one, then the one in use is picked there and taken back", { timeout: 90_000 }, async t => {
+test("decision 126: 生图 is a line of the model settings: with no image service it leads to adding one, then the one in use is picked there and taken back", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, evaluate, waitFor, navigate, click, origin, homeDirectory } = browser;

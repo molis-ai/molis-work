@@ -628,7 +628,7 @@ Coding  › 看了 6 个文件，跑了 2 个检查
 | --- | --- |
 | [CUI-25](#conversation-134-checks) | 1024 深色英文、600 浅色日文、320 浅色英文：一轮里做成、拒绝、没做成、不确定都有时，字读得全，没有横向溢出，触屏按钮都有 44 像素。浮窗和最大化在 1440、390 另看过 |
 | [CUI-26](#conversation-134-checks) | 三种返回次序说法不变，核对后原处更新一次，没有重新执行 |
-| [CUI-27](#conversation-134-checks) | 同名两版分得开，不在了和读不到的不给打开，只是关联的不编轮次，回到原轮（点名字怎么打开的设置已随[决定 125](../post-anticorruption-roadmap/reference/decisions.md#decision-125) ④ 去掉） |
+| [CUI-27](#conversation-134-checks) | 同名两版分得开，不在了和读不到的不给打开，只是关联的不编轮次，回到原轮（点名字怎么打开的设置已随[决定 126](../post-anticorruption-roadmap/reference/decisions.md#decision-126) ④ 去掉） |
 | [CUI-28](#conversation-134-checks) | 28 步、3 个技能的一轮里，展开、焦点、触屏都在。被拒和失败的步骤不带内部编号和运行时原文 |
 | [CUI-29](#conversation-134-checks) | 80 轮里读第 30 轮并选着字，末轮更新、结束、断线重读，都不动正在读的那行 |
 

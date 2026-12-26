@@ -3,7 +3,7 @@ import "./fixtures/host-provisions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
-import { plainLine, renderLineEvent, renderStackCard } from "../apps/workbench/dist/work-line-parts.js";
+import { plainLine, renderLineEvent, renderTaskDecision } from "../apps/workbench/dist/work-line-parts.js";
 
 test("R-63 a name with underscores, stars or a leading number is not taken for Markdown", () => {
   installHostUiText();
@@ -14,8 +14,8 @@ test("R-63 a name with underscores, stars or a leading number is not taken for M
     assert.ok(html.includes("先看 README"));
   }
   const command = "rm -rf `cat **/list.txt` && ls *.ts *.js";
-  const card = (decision?: object) => renderStackCard({ id: "1", title: "清理", owner, more: 0, ask: command, ...(decision ? { decision } : {}) } as never);
-  assert.ok(card({ task: "t", id: "d", busy: false, answers: ["approve"] }).includes("rm -rf `cat **/list.txt` &amp;&amp; ls *.ts *.js"), "what is approved is what will run");
+  const decision = renderTaskDecision({ id: "d", task: "t", ask: command, changes: [], answers: ["approve"] } as never);
+  assert.ok(decision.includes("rm -rf `cat **/list.txt` &amp;&amp; ls *.ts *.js"), "what is approved is what will run");
 });
 
 test("R-63 one line of a model's words loses the marks and keeps every word", () => {

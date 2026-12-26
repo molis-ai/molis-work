@@ -80,7 +80,7 @@ const SUBTASK_WORD: Record<string, string> = {
   "notice.subagent-input": "workbench.subtask-conversation.notice.subagent-input",
   unavailable: "workbench.subtask-conversation.not-available",
 };
-const subtaskText: typeof t.text = (key, values) => key.startsWith("phase.") ? runStateText(key.slice(6)) : t.text(SUBTASK_WORD[key]!, values);
+const subtaskText: typeof t.text = (key, values) => t.text(SUBTASK_WORD[key]!, values);
 
 /** The shared float mounts the original review clients. These projections never own decisions or recovery receipts. */
 export function assistantSubtaskReviews(ports: AssistantSubtaskReviewFactories & {
@@ -218,7 +218,7 @@ function buildWorkSubtaskView(
     // Why it failed is on record with the round: the word alone would leave the person to look for it elsewhere.
     status: { state, label: phase === "unknown" ? t.text("common.conversation.reconcile")
       : phase === "failed" && last?.stop_reason ? t.text("workbench.assistant-conversation.did-not-finish-reason", { reason: last.stop_reason })
-      : subtaskText("phase." + (parked ? "awaiting-input" : phase)) },
+      : runStateText(parked ? "awaiting-input" : phase) },
     running, ...(unavailable ? { inputUnavailable: unavailable } : {}),
     messages: rounds.flatMap(round => [
       ...round.trigger === "subtask-update" ? [] : [
@@ -440,6 +440,10 @@ export function installAssistantSubtasks(factories: Pick<AssistantSubtaskReviewF
     });
     // This is the same composer's root, with the same draft owner. Place it in the input slot so switching tasks cannot leave two active recipients.
     page.input.replaceChildren(root.querySelector<HTMLElement>("[data-subtask-composer]")!);
+    // What is read fades out under the bar above it, by the one shared fade and only while something is there.
+    const read = root.querySelector<HTMLElement>("[data-subtask-thread]")!;
+    read.dataset.overflowFade = "block";
+    read.addEventListener("scroll", () => { if (read.scrollTop > 1) read.dataset.more = "start"; else delete read.dataset.more; }, { passive: true, signal });
     let current: string | undefined;
     const release = () => {
       if (!page.handle) return;

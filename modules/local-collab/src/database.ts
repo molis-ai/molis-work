@@ -37,6 +37,7 @@ export const IM_SCHEMA_SQL = `
       source_message_id TEXT REFERENCES im_messages(id),
       created_by TEXT NOT NULL REFERENCES mw_members(id), created_at TEXT NOT NULL, updated_at TEXT NOT NULL
     );
+    CREATE INDEX IF NOT EXISTS im_threads_by_name ON im_threads(room_id, title, created_at);
     CREATE TABLE IF NOT EXISTS im_messages (
       sequence INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE,
       room_id TEXT NOT NULL REFERENCES im_rooms(id), thread_id TEXT REFERENCES im_threads(id),

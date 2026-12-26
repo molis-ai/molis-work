@@ -62,7 +62,8 @@ export async function openConversation(t: TestContext, respond: (request: Coding
       await page.evaluate("window.dispatchEvent(new Event('focus'))");
       // What was just typed crosses into the frame first, as it does before a press on the tab gets there.
       const written = await page.evaluate<string>(`document.querySelector(${JSON.stringify(CODING_BOX)})?.value ?? ''`);
-      await frame.waitFor(`(document.querySelector('[data-coding-input] textarea')?.value ?? '') === ${JSON.stringify(written)}`, 10_000);
+      // Words being sent have left the box and stay in the page until they are taken.
+      if (written) await frame.waitFor(`(document.querySelector('[data-coding-input] textarea')?.value ?? '') === ${JSON.stringify(written)}`, 10_000);
       await frame.evaluate(codingSelect(session));
       await frame.waitFor(`${CODING_ON_SHOW} === ${JSON.stringify(session)}`, 60_000);
       await page.wait(CODING_OPEN, { timeoutMs: 60_000 });

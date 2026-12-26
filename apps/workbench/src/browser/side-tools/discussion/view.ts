@@ -106,7 +106,7 @@ function moreChoices(msg: ImMessage, mine: boolean, from: HTMLElement, { topic, 
   ];
 }
 
-function renderMessageRow(msg: ImMessage, mine: boolean, actions: RowActions): HTMLElement {
+function renderMessageRow(state: DiscussionState, msg: ImMessage, mine: boolean, actions: RowActions): HTMLElement {
   const { quote: onQuote, note: onNote, follow: onFollow } = actions;
   const row = el("article", "mw-disc-msg");
   row.dataset.message = msg.id;
@@ -173,7 +173,7 @@ function renderMessageRow(msg: ImMessage, mine: boolean, actions: RowActions): H
       reference(
         "mw-disc-msg-share",
         "open-share",
-        sharedLine(shared),
+        sharedLine(shared, titleOf(state, shared.thread_id)),
         shared.thread_id,
         shared.message_id,
       ),
@@ -276,7 +276,7 @@ function paintStream(
     // Its words being changed right now stay under the person's hands.
     const old = drawn && (looks.get(drawn) === look || own.editing(msg.id)) ? drawn : undefined;
     if (drawn && !old) drawn.remove();
-    const node = old || renderMessageRow(msg, mine(msg), {
+    const node = old || renderMessageRow(state, msg, mine(msg), {
       quote: onQuote,
       topic: (source) => void steps.topic(source),
       share: steps.share,
@@ -349,7 +349,7 @@ function paintTopicsList(
   };
   const rows = [
     rowFor("", titleOf(state, "")),
-    ...sortTopics(state.threads, state.unread).map((thread) => rowFor(thread.id, thread.title)),
+    ...sortTopics(state.threads, state.unread).map((thread) => rowFor(thread.id, titleOf(state, thread.id))),
   ];
   // The row under someone's hand stays where it is: a message that comes in now is marked, and the order follows once they leave.
   if (inHand(listEl)) {
@@ -637,7 +637,11 @@ export function createView(
       );
       if (!together && members) members.hidden = true;
     }
-    if (input) input.placeholder = input.ariaLabel = writeHint(state);
+    const hint = writeHint(state);
+    if (input) {
+      input.ariaLabel = hint;
+      input.placeholder = state.target.threadId ? globalThis.t.text("workbench.discussion.write-reply") : hint;
+    }
     empty?.replaceChildren(el("strong", "", globalThis.t.text("workbench.discussion.empty-title")), el("span", "", emptyWords(state)));
   };
   const paintAll = () => {

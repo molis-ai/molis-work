@@ -5,6 +5,8 @@ import type { AgentSubagentConversation } from "@molis-ai/molis-work-contracts/s
 import { installTextForTest, type MwSubtaskConversationView } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
 
+// How a sub-task stands is always said in the platform's words, whatever words its owner brings.
+installTextForTest({ locale: "en", packs: [shippedPagePack("workbench", "en")] });
 const signal = () => new AbortController().signal;
 
 test("SAI-03/07: public child source localizes empty notices without replacing original text", async () => {
@@ -29,8 +31,7 @@ test("SAI-03/07: public child source localizes empty notices without replacing o
   assert.equal(shown.summary, "Translated notice.task-unavailable");
 });
 // Decision 97: the Host's own notices carry facts; the source words them from the platform's `common.agent.*` words in the page's language.
-test("the public child source words the Host's recovery and held-back history notices from platform words", async t => {
-  t.after(installTextForTest({ locale: "en", packs: [shippedPagePack("workbench", "en")] }));
+test("the public child source words the Host's recovery and held-back history notices from platform words", async () => {
   const f = fixture(), conversation = data("A");
   conversation.messages = [
     { kind: "notice", text: "", notice: "recovered", recovered: { operations: [{ summary: "edit a.ts", outcome: "not-dispatched" }] } },

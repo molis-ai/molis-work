@@ -16,7 +16,7 @@
 | BL-discussion-recipient-without-room | 实测不成立并删除 | 2026-12-23，第 132 批：选择项目页装着讨论。在那一页用「发给」选「项目主讨论」，历史读得出，写的话也发得出去。 |
 | BL-memory-contract-residues | 已清完并删除 | 2026-12-23，第 116-2 批：合同里的旧字段说明和 `used` 状态都已去掉，剩下两处注释改成现在的说法。 |
 | BL-342 | 已取消 | 2026-12-20 一骏决定，Coding 不增加答题模式，助理移除该模式。聊天框始终发消息，问卷在卡内填写。见[交互 AC-03](../specs/ai-interaction-experience/spec.md)。 |
-| BL-b99-acceptance | 不再适用并删除 | 2026-12-24，[决定 125 ②](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-125)去掉了并行写入，也就没有「把子任务的成果整合回主工作区」这一步；一轮的固定变更只列它自己经审查的写入。 |
+| BL-b99-acceptance | 不再适用并删除 | 2026-12-24，[决定 126 ②](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-126)去掉了并行写入，也就没有「把子任务的成果整合回主工作区」这一步；一轮的固定变更只列它自己经审查的写入。 |
 | BL-312 | 已补回归并删除 | 2026-12-20，[Coding 报告终态回归](../tests/coding-report-terminal-inputs.test.ts)用真实 SDK 跑撤回、更正和停止三轮，核对运行记录、模型请求和重新打开的固定版本报告。[3d-1](../specs/ai-input-receipts/stage-validation.md#coding-回执3d) 已区分生命周期五态和报告三态。 |
 | BL-313 | 已补回归并删除 | 2026-12-20，[Coding 报告跨会话回归](../tests/coding-material-consumption.test.ts)通过公开路由保存带围栏的补充并在新会话引用报告。模型收到完整报告和固定版本，报告原文、摘要中的引文和版本号都留在不可信材料区，系统提示与用户任务保持不变。 |
 | BL-310 | 已补回归并删除 | 2026-12-20，[Coding 补充回执回归](../tests/coding-input-replay.test.ts)在真实宿主收下补充后截断回复。运行中和结束后手动重发都复用原输入编号，记录和模型输入各一份，队列和页面均无重复。 |

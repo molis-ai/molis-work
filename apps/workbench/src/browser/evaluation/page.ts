@@ -169,9 +169,19 @@ function renderTries(state: State): string {
   const readText = globalThis.t.text;
   const share = (experiment: EvaluationExperimentView, unseen: boolean) => {
     const layers = experiment.layers.filter(layer => unseen ? layer.purpose !== "tuning" : layer.purpose === "tuning");
-    const count = (side: "baseline" | "candidate") => layers.reduce((all, layer) => ({ right: all.right + layer[side].passed, of: all.of + layer.compared }), { right: 0, of: 0 });
-    const was = count("baseline"), is = count("candidate");
-    return was.of ? `<td class="ev-num${unseen && is.right < was.right ? " ev-bad" : ""}">${esc(`${percent(was.right, was.of)} → ${percent(is.right, is.of)}`)}</td>` : `<td class="ev-num ev-low">–</td>`;
+    if (!layers.length) return `<td class="ev-num ev-low">–</td>`;
+    const total = layers.reduce((sum, layer) => sum + layer.compared, 0);
+    const count = (side: "baseline" | "candidate", verdict: "passed" | "failed" | "unknown") => layers.reduce((sum, layer) => sum + layer[side][verdict], 0);
+    const detail = (verdict: "failed" | "unknown", label: string) => {
+      const before = count("baseline", verdict), after = count("candidate", verdict);
+      if (!before && !after) return "";
+      const worse = unseen && verdict === "failed" && after > before;
+      const format = (value: number) => readText("common.generated.formatted", { value: number(value) });
+      const words = readText("common.punctuation.label-value", { label, value: `${format(before)} → ${format(after)}` });
+      return `<div class="ev-xs ${worse ? "ev-bad" : "ev-low"}">${esc(words)}</div>`;
+    };
+    const rate = `${percent(count("baseline", "passed"), total)} → ${percent(count("candidate", "passed"), total)}`;
+    return `<td class="ev-num">${esc(rate)}${detail("failed", readText("workbench.settings-evaluation.mark-failed"))}${detail("unknown", readText("workbench.settings-evaluation.mark-cannot-tell"))}</td>`;
   };
   const outcome = { kept: "workbench.settings-evaluation.kept", dropped: "workbench.settings-evaluation.dropped", undecided: "workbench.settings-evaluation.undecided" } as const;
   return `<h2 class="ev-h2">${esc(readText("workbench.settings-evaluation.tries"))}</h2><table class="ev-table"><thead><tr><th>${esc(readText("workbench.settings-evaluation.col-change"))}</th>

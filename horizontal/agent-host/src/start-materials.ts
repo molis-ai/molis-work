@@ -6,14 +6,14 @@ import { platformErrorKind, type ActionProvider, type ActionSubject, type Action
 import { materialsActions, type MaterialRef, type MaterialsReadInput, type MaterialsReadResult, type MaterialsReadWindow } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { parseWorkspaceFileSubjectId, WORKSPACE_FILE_SUBJECT_KIND, type WorkspaceSymbols } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { knowledgeActions, type KnowledgePieceName, type KnowledgeReadRequest, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { AGENT_INLINE_PICKS_MAX, AGENT_PICK_HEAD_CHARS, AGENT_PICK_TEXT_CHARS, AGENT_READ_REVISION_CHARS, AGENT_TEXT_MATERIAL_ID_CHARS, agentPickedMaterialKey, agentPickReadsMaterials, planTextMaterial, type AgentMaterialChecklistItem, type AgentMaterialsCheckRequest, type AgentMaterialsCheckResult, type AgentPickChangedPolicy, type AgentPickedMaterial, type AgentMaterialCite, type AgentStartRequest, type AgentTextMaterial, type AgentUnreadableMaterial, type AgentRoundSkill, type AgentRunSkillRead, agentRoundOver, STOPPED_ROUND_MATERIAL_PREFIX, type AgentCommandOutput, type AgentReviewReceipt, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionView, type AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { actionOfSource, AGENT_INLINE_PICKS_MAX, AGENT_PICK_HEAD_CHARS, AGENT_PICK_TEXT_CHARS, AGENT_READ_REVISION_CHARS, AGENT_TEXT_MATERIAL_ID_CHARS, agentPickedMaterialKey, agentPickReadsMaterials, planTextMaterial, type AgentMaterialChecklistItem, type AgentMaterialsCheckRequest, type AgentMaterialsCheckResult, type AgentPickChangedPolicy, type AgentPickedMaterial, type AgentMaterialCite, type AgentStartRequest, type AgentTextMaterial, type AgentUnreadableMaterial, type AgentRoundSkill, type AgentRunSkillRead, agentRoundOver, STOPPED_ROUND_MATERIAL_PREFIX, type AgentCommandOutput, type AgentReviewReceipt, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionView, type AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "./errors.js";
 import { type AgentManifest, type AgentSkillDefinition, SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { skillCatalogActions, type SkillBodyReadAnswer, type SkillBodyReadResult, type SkillCatalogEntry, type SkillConnectionBinding, type SkillResourceContent, type SkillReadRefusal } from "@molis-ai/molis-work-contracts/services/skills";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import type { AgentReviewQueue } from "./reviews.js";
-import { agentTool } from "./tool-catalog.js";
+import { agentTool, handsOut } from "./tool-catalog.js";
 import { fencedByDigest } from "./rounds/openings.js";
 import { CHOSEN_SKILL } from "./run-prompts.js";
 import { within } from "./within.js";
@@ -267,20 +267,27 @@ export function pickedTextMaterials(reads: readonly AgentPickText[], limits: Age
   })];
 }
 
+/** A conversation that goes on is written to several times as its last round is put away, and on a slow computer one read can meet more than one of those. */
+const LOOKS = 5;
+
 /**
  * The sources a caller can no longer read (`AgentStartAuthority.sourceStands`). A stopped start answers nothing for them. An owner that does not
- * answer in time cannot vouch for its own: what repeats it goes, and the round starts. A Skill is asked for as a round's own are (`freezeRoundSkills`):
- * the plugin's go with the plugin, any other by the catalog the round chooses from.
+ * answer in time cannot vouch for its own: what repeats it goes, and the round starts. One whose source changed while it was read is asked again, `LOOKS` times in all.
+ * A Skill is asked for as a round's own are (`freezeRoundSkills`): the plugin's go with the plugin, any other by the catalog the round chooses from.
+ * An action by what an Agent of `runtimeId` may call for the caller now.
  */
-export async function goneSources({ sourceStands, skillCatalog, skill_source, manifest, revocationSignal }: Pick<AgentStartAuthority, "sourceStands" | "skillCatalog" | "skill_source" | "manifest" | "revocationSignal">,
-  quotes: readonly MaterialRef[], ms: number): Promise<MaterialRef[]> {
+export async function goneSources({ sourceStands, skillCatalog, skill_source, manifest, revocationSignal, actions }: Pick<AgentStartAuthority, "sourceStands" | "skillCatalog" | "skill_source" | "manifest" | "revocationSignal" | "actions">,
+  quotes: readonly MaterialRef[], ms: number, runtimeId: string): Promise<MaterialRef[]> {
   const stands = async (quote: MaterialRef): Promise<unknown> => {
+    const action = actionOfSource(quote);
+    if (action) return (await (await actions?.(runtimeId))?.discover())?.some(({ capability_id, provider, availability }) => capability_id === action.capability_id && provider.provider_id === action.provider_id && availability.available);
     if (!skillCatalog || !isSkillSource(quote)) return sourceStands ? (await sourceStands(quote), true) : false;
     const [plugin_id, skill_id, install_id] = JSON.parse(quote.subject.id) as [string, string, string], ref: SkillSelection = { source: { kind: "plugin", plugin_id }, skill_id, install_id };
     return isOwnSkill(ref, skill_source, manifest) || skillStands(quote, await skillCatalog.list(skillCatalog.consumer, [ref]));
   };
   const asked = await Promise.all(quotes.map(async quote => {
-    try { return await within(ms, () => stands(quote)) ? undefined : quote; }
+    const look = (left = LOOKS): Promise<unknown> => within(ms, () => stands(quote)).catch(error => { if ((error as { kind?: unknown } | undefined)?.kind !== "conflict" || left === 1) throw error; return look(left - 1); });
+    try { return await look() ? undefined : quote; }
     catch { revocationSignal?.throwIfAborted(); return quote; }
   }));
   return asked.filter(quote => quote !== undefined);
@@ -582,8 +589,6 @@ const readsFile = (name: string) => name === READ_FILE?.name || name === READ_FI
 interface StoppedRoundSource {
   adapter: AgentRuntimeAdapter;
   reviews: Pick<AgentReviewQueue, "refresh" | "list" | "receipt">;
-  /** The caller's own Agent block: which of its roles hand work to subtasks. */
-  manifest: AgentManifest;
 }
 
 /** How a reviewed write or command ended, as its receipt says; a receipt that never said is `not_run`. */
@@ -598,13 +603,12 @@ function reviewed(receipt: AgentReviewReceipt | null): string {
  * first: one finished two rounds ago must not be sent again. Unreadable is null, never "none".
  */
 async function subtasksOf(source: StoppedRoundSource, session: AgentSessionView, run: AgentRunView, planOpen: boolean): Promise<AgentSubagentView[] | null> {
-  const { adapter, manifest } = source, board = run.step_board;
-  const parents = new Set(manifest.subagents?.parent_role_ids ?? []);
+  const { adapter } = source, board = run.step_board;
   const rounds = planOpen && board
     ? (await Promise.all(session.runs.map(each => each.run_id === run.ref.run_id ? run : adapter.read(each))))
       .filter(each => each.step_board?.taskboard_id === board.taskboard_id && each.step_board.plan === board.plan).reverse()
     : [run];
-  const parentsOf = rounds.filter(each => parents.has(each.frozen.role_id));
+  const parentsOf = rounds.filter(each => each.frozen.host_tools.some(handsOut));
   if (!parentsOf.length) return [];
   const port = adapter.subagents;
   if (!port) return null;

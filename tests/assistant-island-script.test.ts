@@ -940,6 +940,121 @@ test("91-3: handoff disconnects its layout MutationObserver on abort and followe
   assert.equal(streamClosed, 1, "follower stops its subscription on 401");
 });
 
+test("CUI-29: a draft whose receipt was lost is acknowledged once, and a later edit retires the interrupted save", async () => {
+  const navigator = { onLine: true }, work = { ...assistantWorkFixture, work_id: "work-1", draft: "", draft_revision: 4 };
+  const input = Object.assign(new EventTarget(), { value: "" }), writes: string[] = [];
+  const received = "先核对 **北门**\n  再点样书";
+  const drafts = assistantModule("drafts", { crypto, navigator }).createDrafts({
+    input, session: { works: [work], signal: new AbortController().signal }, getDraft: () => draft,
+    workAddress: String, host: { translate: String },
+    api: async (_path: string, _method: string, body: { draft: string; expected_draft_revision?: number }) => {
+      writes.push(body.draft);
+      if (writes.length === 1) { navigator.onLine = false; throw new Error("receipt lost"); }
+      if (!navigator.onLine) throw new Error("offline");
+      assert.equal(body.expected_draft_revision, 4);
+      return { work: { ...work, draft_revision: 5, draft: received }, saved: false };
+    },
+  });
+  const draft = drafts.draftFor(work.work_id);
+  drafts.worksArrived();
+  await assert.rejects(draft.write(received), /receipt lost/);
+  navigator.onLine = true;
+  await draft.retryWrite();
+  assert.equal(work.draft_revision, 5);
+  assert.equal(await draft.read(), received);
+  assert.equal(await draft.prepare(received), 4, "an equal draft is safe to read but cannot be claimed by Send");
+  await draft.retryWrite();
+  navigator.onLine = false;
+  await assert.rejects(draft.write("没写完"), /offline/);
+  input.value = "新的文字，尚未到保存时间";
+  input.dispatchEvent(new Event("input"));
+  navigator.onLine = true;
+  await draft.retryWrite();
+  assert.deepEqual(writes, [received, received, "没写完"]);
+});
+
+test("CUI-29: reconnecting before the edit timer fires protects a change, a deletion and an explicit send", async () => {
+  const navigator = { onLine: false }, work = { ...assistantWorkFixture, work_id: "work-1", draft: "原来的文字", draft_revision: 4 };
+  const input = Object.assign(new EventTarget(), { value: "" });
+  const remote = { ...work, draft: "另一窗口已保存", draft_revision: 5 };
+  const drafts = assistantModule("drafts", { crypto, navigator, t: { text: String } }).createDrafts({
+    input, session: { works: [work], signal: new AbortController().signal }, getDraft: () => draft,
+    workAddress: String, host: { translate: String },
+    api: async (_path: string, _method: string, body: { draft: string; expected_draft_revision?: number }) => {
+      if (!navigator.onLine) throw new Error("offline");
+      const saved = body.expected_draft_revision === undefined || remote.draft_revision === body.expected_draft_revision;
+      if (saved) {
+        remote.draft = body.draft; remote.draft_revision++;
+      }
+      return { work: { ...remote }, saved };
+    },
+  });
+  const draft = drafts.draftFor(work.work_id);
+  drafts.worksArrived();
+  for (const text of ["原来的文字，加一个字", ""]) {
+    navigator.onLine = false;
+    input.value = text; input.dispatchEvent(new Event("input"));
+    navigator.onLine = true;
+    await draft.retryWrite();
+    await assert.rejects(draft.write(text), /draft-unconfirmed/);
+    if (text) assert.equal(await draft.prepare(text), 4);
+    assert.equal(remote.draft, "另一窗口已保存");
+    assert.equal(remote.draft_revision, 5);
+  }
+});
+
+test("CUI-29: the last offline edit queued behind a slow acknowledgement uses that window's confirmed revision", async () => {
+  const navigator = { onLine: true }, work = { ...assistantWorkFixture, work_id: "work-1", draft: "", draft_revision: 1 };
+  const ack = Promise.withResolvers<void>(), remote = { ...work };
+  const drafts = assistantModule("drafts", { crypto, navigator, t: { text: String } }).createDrafts({
+    input: new EventTarget(), session: { works: [work], signal: new AbortController().signal },
+    workAddress: String, host: { translate: String },
+    api: async (_path: string, _method: string, body: { draft: string; expected_draft_revision?: number }) => {
+      if (!navigator.onLine) throw new Error("offline");
+      const saved = body.expected_draft_revision === undefined || remote.draft_revision === body.expected_draft_revision;
+      if (saved) {
+        remote.draft = body.draft; remote.draft_revision++;
+      }
+      await ack.promise;
+      return { work: { ...remote }, saved };
+    },
+  });
+  const draft = drafts.draftFor(work.work_id);
+  drafts.worksArrived();
+  const first = draft.write("慢回执");
+  navigator.onLine = false;
+  const mid = assert.rejects(draft.write("第二版"), /offline/), final = assert.rejects(draft.write("第三版"), /offline/);
+  ack.resolve();
+  await Promise.all([first, mid, final]);
+  navigator.onLine = true;
+  await draft.retryWrite();
+  assert.deepEqual([remote.draft, remote.draft_revision], ["第三版", 3]);
+});
+
+for (const elsewhere of [false, true]) test(`CUI-29: project Send advances the next edit only for its own clear (cleared elsewhere: ${elsewhere})`, async () => {
+  const navigator = { onLine: false }, work = { ...assistantWorkFixture, work_id: "work-1", draft: "发给项目", draft_revision: 7 };
+  const remote = { ...work }, next = "留在事项里";
+  const drafts = assistantModule("drafts", { crypto, navigator, t: { text: String } }).createDrafts({
+    input: new EventTarget(), session: { works: [work], signal: new AbortController().signal },
+    workAddress: String, host: { translate: String },
+    api: async (_path: string, _method: string, body: { draft: string; expected_draft_revision: number }) => {
+      if (!navigator.onLine) throw new Error("offline");
+      const saved = body.expected_draft_revision === remote.draft_revision;
+      if (saved) { remote.draft = body.draft; remote.draft_revision++; }
+      return { work: { ...remote }, saved };
+    },
+  });
+  const draft = drafts.draftFor(work.work_id);
+  drafts.worksArrived();
+  await assert.rejects(draft.write(next), /offline/);
+  if (elsewhere) { remote.draft = ""; remote.draft_revision++; }
+  navigator.onLine = true;
+  await draft.settle(7);
+  if (elsewhere) await assert.rejects(draft.retryWrite(), /draft-unconfirmed/);
+  else await draft.retryWrite();
+  assert.deepEqual([remote.draft, remote.draft_revision], elsewhere ? ["", 8] : [next, 9]);
+});
+
 test("messages displaced from a new conversation's draft stay whole beside it, and move with it to the work it becomes", async () => {
   const kept = new Map<string, string>(), input = Object.assign(new EventTarget(), { value: "" });
   const store = { get: (key: string) => kept.get(key) ?? null, set: (key: string, value: string | null) => { if (value === null) kept.delete(key); else kept.set(key, value); } };

@@ -132,40 +132,34 @@ test("answer route preserves the original run and questionnaire, rejects foreign
 /** How the parked round worked, by its own record: the next one is started as that says (`goesOnLike`), and Coding keeps no copy of it. */
 const parkedFrozen = { role_id: "reader", provider_id: "p", model_id: "m", skills: [], mcp_tools: [], directory: { canonical_path: "/tmp/parked-answer", realpath_verified: true },
   directories: { default: "w", execution: { kind: "folder", workspace_id: "w" } } };
-type AnswerState = "queued" | "applied" | "missing" | "duplicate";
-const parkedSession = (state: AnswerState = "queued") => {
+const parkedSession = () => {
   const ref = { session_id: "sdk", run_id: "parked" };
-  const input = { input_id: "queued-answer", source: "host", text: "answer", key: "answer.asked", left_by: { run_id: ref.run_id, applied: state === "applied" } };
-  return { session: { runtime_id: "prologue", session_id: "sdk" }, runs: [{ ...ref, run_id: "earlier" }, ref],
-    latest_run: { ref, phase: "completed" },
-    queued_inputs: state === "missing" ? [] : state === "duplicate" ? [input, { ...input, input_id: "other" }] : [input] };
+  return { session: { runtime_id: "prologue", session_id: "sdk" }, runs: [{ ...ref, run_id: "earlier" }, ref], latest_run: { ref, phase: "completed" },
+    queued_inputs: [{ input_id: "queued-answer", source: "host", text: "answer", key: "answer.asked", left_by: { run_id: ref.run_id, applied: false } }] };
 };
 
-// BL-156 (specs/ai-interaction-experience §15.9): an answer to a round parked at a restart ends that round; Coding opens the
-// next one the way the parked round started, and says when it could not. A busy session is read once and tried once more.
-test("AC-07 an answer to a round parked at a restart opens the next round, or says why not; busy, one look and one more try",async()=>{
+// BL-156 (specs/ai-interaction-experience §15.9): an answer to a round parked at a restart ends that round; Coding has the platform open the
+// next one with it, and says when it could not. A session still being recovered is read once and tried once more.
+test("AC-07 an answer to a round parked at a restart has the platform open the next round, or says why not; busy, one look and one more try",async()=>{
   const db = memoryPluginDatabase(CODING_DATABASE.schema, ["board"]);
-  const sessions=new CodingSessionStore(db),at='2026-10-17T00:00:00Z';
+  const sessions=new CodingSessionStore(db),at='2026-10-17T00:00:00Z', busy = () => Object.assign(new Error("Session recovery is in progress"), { code: "agent.session_busy" });
   await sessions.create(noEffect, {project_id:'board',session_id:'app',title:'问卷',runtime_id:'prologue',at});await sessions.setRuntimeSession(noEffect, 'board','app','sdk',at);
-  const saved=new Map<string,string>(),calls:string[]=[];let busy=0, state: AnswerState = "queued";
+  const role = { kind: "personal", character_id: "editor" }, saved=new Map([["character:app", JSON.stringify({ ref: role, title: "编辑" })]]),calls:string[]=[],asked:object[]=[]; let refusals: Error[] = [];
   const context=codingContext({storage:{get:(key:string)=>saved.get(key)??null,set:(key:string,value:string)=>{saved.set(key,value);},delete:(key:string)=>{saved.delete(key);}},
-    agent:{invoke:async(definition:{capability_id:string})=>{
+    agent:{invoke:async(definition:{capability_id:string},args:unknown[])=>{
       calls.push(definition.capability_id);
-      if(definition.capability_id===agent.readSession.capability_id)return parkedSession(state);
+      if(definition.capability_id===agent.readSession.capability_id)return parkedSession();
       if(definition.capability_id===agent.readRun.capability_id)return {phase:'reconcile-required',ended_at:null,awaiting_input:[{pending_id:'asked',pending_revision:1,parked:true}],frozen:parkedFrozen};
-      if(definition.capability_id===agent.controlRun.capability_id||definition.capability_id===agent.inspectRecovery.capability_id)return {runs:[],blockers:[]};
-      // Read before anything of the round is made; a session still being recovered refuses it the way the Agent Host does.
-      if(definition.capability_id===projectDirectoryActions.get.capability_id){if(busy-->0)throw Object.assign(new Error('这个会话正在恢复，请稍后再试'),{code:'agent.session_busy'});return projectDirectories('board',[]);}
+      if(definition.capability_id===agent.inspectRecovery.capability_id)return {runs:[],blockers:[]};
+      if(definition.capability_id===agent.readSessionStatuses.capability_id)return [{session_id:'sdk',latest_phase:'running',recovery:false,checkpoint_busy:false}];
+      if(definition.capability_id===agent.controlRun.capability_id){const control=args[2] as {kind:string};if(control.kind!=="take-up")return;asked.push(control);const refusal=refusals.shift();if(refusal)throw refusal;return;}
       throw new Error('unexpected capability '+definition.capability_id);
   }}});
   const route=codingRoutes(context,sessions).find(item=>item.route_id==='coding.control-run')!;
-  const call=async()=>(await route.handle({params:{sessionId:'app'},body:{kind:'answer',run_id:'parked',pending_id:'asked',pending_revision:1,answers:[{question:0,value:45}]}} as unknown as PluginRouteRequest)).body as {accepted:boolean;next_round?:{started:boolean;reason?:string};message:string};
+  const call=async()=>{calls.length=asked.length=0;return (await route.handle({params:{sessionId:'app'},body:{kind:'answer',run_id:'parked',pending_id:'asked',pending_revision:1,answers:[{question:0,value:45}]}} as unknown as PluginRouteRequest)).body as {accepted:boolean;next_round?:{started:boolean;reason?:string};message:string};};
   try {
     const zh = pageTextForPacks("zh", chinesePagePacks("coding"));
-    const unknown=await call();
-    assert.deepEqual(unknown.next_round,{started:false,reason:zh("coding.server.start-unknown")},'without how the parked round started, no round is guessed');
-    assert.ok(unknown.message.includes(unknown.next_round!.reason!));
-    const last = {origin_task:'约复盘会'};
+    assert.deepEqual([(await call()).next_round, asked], [{ started: true }, [{ kind: "take-up", pending_id: "asked" }]], "the platform knows as which role, and nobody is named");
     for (const [locale, accepted, unverified, view, queue] of [
       ["zh", "回答已接受", "无法确认", "查看会话", "排队"],
       ["en", "answer was accepted", "couldn’t confirm", "Check the session", "queue"],
@@ -173,42 +167,29 @@ test("AC-07 an answer to a round parked at a restart opens the next round, or sa
     ] as const) {
       useText(locale);
       try {
-        for (const receipt of ["queued", "missing", "duplicate", "applied"] as const) {
-          const origin_run_id = receipt === "queued" ? "earlier" : "parked";
-          saved.delete("round-start:sdk:parked");
-          saved.set("round-start:sdk:" + origin_run_id, JSON.stringify({ ...last, origin_run_id }));
-          state = receipt; calls.length = 0;
-          const stale = await call();
-          assert.equal(stale.accepted, true);
-          assert.equal(stale.next_round?.started, false);
-          assert.ok(stale.message.includes(accepted) && stale.message.includes(view), stale.message);
-          assert.ok(!stale.message.includes(queue), "an unverified follow-up cannot promise an answer is still queued");
-          if (receipt !== "queued") assert.ok(stale.message.includes(unverified), stale.message);
-          assert.equal(calls.filter(key => key === agent.controlRun.capability_id).length, 1);
-          assert.ok(!calls.includes(agent.startRun.capability_id) && !calls.includes(projectDirectoryActions.get.capability_id));
-        }
+        refusals = [Object.assign(new Error("The handed work changed"), { code: "agent.handout_changed" })];
+        const stale = await call();
+        assert.deepEqual([stale.accepted, stale.next_round?.started, asked.length], [true, false, 1]);
+        for (const words of [accepted, unverified, view]) assert.ok(stale.message.includes(words), stale.message);
+        assert.ok(!stale.message.includes(queue), "an unverified follow-up cannot promise an answer is still queued");
       } finally { useText("zh"); }
     }
-    state = "queued";
-    busy=2;calls.length=0;
+    refusals = [busy(), busy()];
     const refused=await call();
-    assert.equal(calls.filter(id=>id===projectDirectoryActions.get.capability_id).length,2,'busy: the round is tried once more, not in a loop');
-    assert.equal(calls.filter(id=>id===agent.inspectRecovery.capability_id).length,1,'after one look at the session');
-    assert.equal(refused.next_round?.started,false);
-    assert.equal(refused.next_round?.reason,zh("coding.error.session-recovering"));
-    busy=1;calls.length=0;
-    const later=await call();
-    assert.equal(later.next_round?.reason,zh("coding.server.authorize-workspace"),'busy once, the second try is a real start, refused here for its own reason');
-    assert.equal(calls.filter(id=>id===agent.controlRun.capability_id).length,1,'the answer itself was handed over once');
+    assert.deepEqual([asked.length, calls.filter(id=>id===agent.inspectRecovery.capability_id).length],[2,1],'busy: one look at the session, and tried once more, not in a loop');
+    assert.deepEqual(refused.next_round,{started:false,reason:zh("coding.error.session-recovering")});
+    refusals = [busy()];
+    assert.equal((await call()).next_round?.started,true,'busy once, the second try starts it');
+    assert.equal(calls.filter(id=>id===agent.controlRun.capability_id).length,3,'the answer itself was handed over once');
+    assert.ok(!calls.includes(agent.startRun.capability_id),'Coding starts nothing of its own');
   }finally{db.close();}
 });
 
-test("AC-07 the round after a parked answer is started by the one who answered, not by who started the parked round",async()=>{
+test("AC-07 a delegated Work takes up exactly the answer it accepted, and a page cannot claim one",async()=>{
   const db = memoryPluginDatabase(CODING_DATABASE.schema, ["board"]);
   const sessions=new CodingSessionStore(db),at='2026-10-18T00:00:00Z';
   await sessions.create(noEffect, {project_id:'board',session_id:'app',title:'问卷',runtime_id:'prologue',at});await sessions.setRuntimeSession(noEffect, 'board','app','sdk',at);
-  // The parked round was started by someone else; what is saved of it names them.
-  const saved=new Map([['round-start:sdk:parked',JSON.stringify({actor_id:'who-started',origin_task:'约复盘会',origin_run_id:'parked'})]]);
+  const saved=new Map<string,string>();
   type Start = Pick<AgentStartRequest, "queued" | "resume_answer"> & { actor_id?: string };
   const started: Start[] = [];
   const view={ref:{session_id:'sdk',run_id:'parked'},phase:'reconcile-required',ended_at:null,awaiting_input:[{pending_id:'asked',pending_revision:1,parked:true}],frozen:{...parkedFrozen,history:'session',text_materials:[]},usage:{}};
@@ -230,41 +211,31 @@ test("AC-07 the round after a parked answer is started by the one who answered, 
   }}});
   (context as {actor_id?:string}).actor_id='who-answered';
   const routes = codingRoutes(context,sessions,[{provider_id:'p',model_id:'m',label:'M'}]);
-  const route = routes.find(item => item.route_id === "coding.control-run")!;
   try {
-    const answered=await route.handle({params:{sessionId:'app'},body:{kind:'answer',run_id:'parked',pending_id:'asked',pending_revision:1,answers:[{question:0,value:45}]}} as unknown as PluginRouteRequest);
-    assert.equal(started.length,1,`the next round was asked for: ${JSON.stringify(answered.body)}`);
-    // Who starts it is the answering call's caller, as the Host knows it (R8 batch 3): the input names no one, least of all who started the parked round.
     const resume_answer = { run_id: "parked", pending_id: "asked", queued_input_id: "queued-answer" };
-    assert.deepEqual(started[0]!.resume_answer, resume_answer);
-    assert.equal(started[0]!.queued, "carry", "the ordinary session takes the answer and other queued inputs");
-    assert.equal(started[0]!.actor_id,undefined,'the start names no actor of its own');
-    assert.doesNotMatch(JSON.stringify(started[0]),/who-started/,'nothing of the parked round\'s starter is carried over');
-
-    // A delegated Work has a separate request to take up exactly the answer it accepted.
     const start = (resume?: typeof resume_answer) => context.services!.actions!.invoke(codingExecutorActions["run.start"],
       { session_id: "app", task: "Continue this work.", ...(resume ? { resume_answer: resume } : {}) });
     await assert.rejects(start(resume_answer), { message: "不再往下" });
-    assert.deepEqual(started[1]!.resume_answer, resume_answer);
-    assert.deepEqual(started[1]!.queued, [resume_answer.queued_input_id], "the child receives no unrelated supplements");
+    assert.deepEqual(started[0]!.resume_answer, resume_answer);
+    assert.equal(started[0]!.actor_id, undefined, "the start names no actor of its own");
+    assert.deepEqual(started[0]!.queued, [resume_answer.queued_input_id], "the child receives no unrelated supplements");
     await assert.rejects(start(), { message: "不再往下" });
-    assert.equal(started[2]!.resume_answer, undefined);
-    assert.equal(started[2]!.queued, "carry");
+    assert.equal(started[1]!.resume_answer, undefined);
+    assert.equal(started[1]!.queued, "carry");
 
     const pageStart = routes.find(item => item.route_id === "coding.start-run")!;
-    for (const claim of [{ resume_answer }, { queued: ["extra"] }, { resumes: "parked_question_answered" },
-      { resumes: "parked_question_answered", resume_answer, queued: "carry" }]) {
+    for (const claim of [{ resume_answer }, { queued: ["extra"] }, { resume_answer, queued: "carry" }]) {
       const rejected = await pageStart.handle({ method: "POST", params: { sessionId: "app" },
         body: { intent: "discuss", provider_id: "p", model_id: "m", workspace_id: "w", task: "Continue.", ...claim } } as unknown as PluginRouteRequest);
       assert.equal(rejected.status, 400);
-      assert.equal(started.length, 3, "the page cannot manufacture a queue handoff");
+      assert.equal(started.length, 2, "the page cannot manufacture a queue handoff");
     }
 
     // A listed model can lose its connection. Keep the platform's refusal, including its arguments.
     const refusal = { code: "actions.connection_required", kind: "unavailable", text_key: "common.error.unavailable", text_args: { model: "M" } };
     Object.assign(context.services!.model!, { availability: () => ({ available: false, reason: "Model service disconnected", ...refusal }) });
     await assert.rejects(start(), { ...refusal, recovery: "reconnect" });
-    assert.equal(started.length, 3, "no further start after the model service refused");
+    assert.equal(started.length, 2, "no further start after the model service refused");
   }finally{db.close();}
 });
 

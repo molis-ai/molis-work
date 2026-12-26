@@ -389,6 +389,42 @@ const conclusionFixture = async () => {
   return { ...f, f, alice, bob, room, path, topic, thread, asked, tested, say, count, state };
 };
 
+test("IM-10 IM-11 identical words in namesake topics keep their place, topic number and source count", async () => {
+  const { f, alice, bob, path, thread, topic, asked, say, state } = await conclusionFixture();
+  try {
+    const first = f.domain.unreadByOwners().find(row => row.thread_id === thread)!;
+    assert.equal(first.topic_number, null, "the only topic needs no number");
+    const other = (await f.post(alice.session, path + "/threads", { title: "移动端", source_message_id: asked.id })).body.thread.id;
+    const second = path + "/threads/" + other;
+    f.db.prepare("UPDATE im_threads SET created_at = (SELECT created_at FROM im_threads WHERE id = ?) WHERE id = ?").run(thread, other);
+    assert.deepEqual(f.domain.unreadByOwners().find(row => row.thread_id === thread), first,
+      "adding a namesake must leave the earlier notification exactly as it was");
+    // Last activity and creation order disagree. A later read must not renumber the other topic.
+    const b = await say(bob.session, "已复测", second);
+    const a = await say(bob.session, "已复测", topic);
+    const order = (await state()).threads.map(t => t.id);
+    assert.deepEqual(order, [thread, other], "two creations within one clock tick stay in creation order");
+    const rank = (id: string) => id === thread ? null : 2;
+    const pending = () => f.domain.unreadByOwners().map(m => [m.thread_id, m.topic_number, m.message_id, m.body]);
+    assert.deepEqual(pending(), [[other, rank(other), b.id, b.body], [thread, rank(thread), a.id, a.body]]);
+    await f.post(alice.session, path + "/read", { message_id: b.id });
+    assert.deepEqual(pending(), [[thread, rank(thread), a.id, a.body]]);
+    const body = "等复测。";
+    for (const [place, id, source_ids] of [[topic, thread, [a.id]], [second, other, [asked.id, b.id]]] as const) {
+      const saved = await f.post(alice.session, place + "/conclusions", { body, open: false, source_ids });
+      assert.equal(saved.status, 200);
+      const mid = saved.body.message.id;
+      const entry = f.domain.messageIn("release", mid)!;
+      assert.deepEqual([entry.topic, entry.topic_number, entry.sources, entry.body], ["移动端", rank(id), source_ids.length, body]);
+      assert.equal(f.domain.messageIn("not-release", mid), undefined);
+      const share = (await f.post(alice.session, place + "/share", { message_id: mid })).body.message;
+      const main = f.domain.messageIn("release", share.id)!;
+      assert.deepEqual([main.topic, main.topic_number, main.sources, main.body], ["移动端", rank(id), source_ids.length, body]);
+      assert.deepEqual([main.message_id, main.thread_id], [share.id, null], "the link still goes to the share in main");
+    }
+  } finally { await f.close(); }
+});
+
 test("IM-11 a conclusion keeps the person's words, the messages it rests on and its place in the discussion", async () => {
   const c = await conclusionFixture(), { f, alice, bob, path, topic, thread, asked, tested } = c;
   try {

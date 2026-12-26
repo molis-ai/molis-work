@@ -1,5 +1,5 @@
 import { CODING_PLUGIN_ID } from "../../contract.js";
-import { listArg, t as uiText, format, dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, renderButton, renderOutcomes, t as uiText, format, dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readFileAsDataUrl, readStoredJson, svgIcon, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { sessionTitle, el, showFailure } from "../dom.js";
 import { codingGoalVersionLabel } from "../../words.js";
@@ -453,59 +453,21 @@ export function closeProgress(page: Page) {
 }
 
 // Merged from browser/main/recovery.ts
-/** One interrupted round: what it did, what is still open, and the button that ends it. */
+/** One interrupted round: what became of it, what is still open, and the button that ends it. */
 function recoverySection(page: Page, run: RecoveryRun, index: number): HTMLElement {
-  const { s } = page, section = el("section");
-  const labels = { completed: uiText.text("coding.recovery.done"), failed: uiText.text("coding.recovery.failed"), "not-dispatched": uiText.text("coding.recovery.not-dispatched"), unknown: uiText.text("coding.recovery.unknown") };
+  const { s } = page;
   // A subtask's interrupted round is named after the subtask, so the person knows what closing it settles.
   const child = run.subagent ? s.subagentGroups.flatMap(group => group.children || []).find(entry => entry.subagent_id === run.subagent?.subagent_id) : null;
   // Subtasks of one role read alike; the directory each one worked in tells them apart.
   const where = child?.workspace_path ? child.workspace_path.split("/").at(-1) || "" : "", role = child?.role_name || uiText.text("coding.results.subagents");
-  const title = !run.subagent ? uiText.text("coding.recovery.turn", { number: index + 1 }) : where ? uiText.text("coding.recovery.subtask-where", { role, where }) : uiText.text("coding.recovery.subtask", { role, where });
-  section.append(el("h4", title));
-
-  // 1. 停在哪
-  const stoppedBox = el("div");
-  stoppedBox.dataset.codingRecoveryGroup = "where";
-  stoppedBox.append(el("strong", uiText.text("coding.recovery.where-stopped")), el("p", run.subagent ? uiText.text("coding.recovery.subtask-note") : uiText.text("coding.recovery.stopped-turn")));
-  if (run.waiting) stoppedBox.append(el("p", uiText.text("coding.recovery.waiting", { count: run.waiting })));
-  section.append(stoppedBox);
-
-  // 2. 哪些已保留
-  const knownOps = run.operations.filter(op => op.outcome !== "unknown");
-  const unknownOps = run.operations.filter(op => op.outcome === "unknown");
-  const keptBox = el("div");
-  keptBox.dataset.codingRecoveryGroup = "kept";
-  keptBox.append(el("strong", uiText.text("coding.recovery.kept-label")));
-  if (knownOps.length) {
-    for (const operation of knownOps) keptBox.append(el("p", uiText.text("coding.goal.field", { label: labels[operation.outcome], value: operation.summary })));
-  } else if (!unknownOps.length) {
-    keptBox.append(el("p", uiText.text("coding.recovery.no-operations")));
-  } else {
-    keptBox.append(el("p", uiText.text("coding.recovery.none-confirmed")));
-  }
-  section.append(keptBox);
-
-  // 3. 不确定的是什么
-  const uncertainBox = el("div");
-  uncertainBox.dataset.codingRecoveryGroup = "uncertain";
-  uncertainBox.append(el("strong", uiText.text("coding.recovery.uncertain-label")));
-  if (unknownOps.length || run.blockers.length || !run.can_close) {
-    uncertainBox.append(el("p", uiText.text("coding.recovery.check-first")));
-    for (const operation of unknownOps) uncertainBox.append(el("p", uiText.text("coding.goal.field", { label: labels.unknown, value: operation.summary })));
-    for (const message of run.blockers) uncertainBox.append(el("p", message));
-  } else {
-    uncertainBox.append(el("p", uiText.text("coding.recovery.none-uncertain")));
-  }
-  section.append(uncertainBox);
-
-  const button = el("button", uiText.text("coding.recovery.end"), "mw-btn");
-  button.type = "button";
-  button.dataset.codingRecover = run.run_id;
-  button.dataset.version = String(run.version);
-  button.disabled = !run.can_close;
-  section.append(button);
-  return section;
+  const holder = el("div");
+  holder.innerHTML = renderOutcomes({
+    title: !run.subagent ? uiText.text("coding.recovery.turn", { number: index + 1 }) : where ? uiText.text("coding.recovery.subtask-where", { role, where }) : uiText.text("coding.recovery.subtask", { role, where }),
+    notes: [uiText.text(run.subagent ? "coding.recovery.subtask-note" : "coding.recovery.stopped-turn"), ...(run.waiting ? [uiText.text("coding.recovery.waiting", { count: run.waiting })] : [])],
+    items: run.operations.map(({ outcome, summary }) => ({ outcome, text: summary, verbatim: true })), blockers: run.blockers,
+    actions: renderButton({ variant: "secondary", size: "sm", label: uiText.text("coding.recovery.end"), disabled: !run.can_close, attrs: { "data-coding-recover": run.run_id, "data-version": String(run.version) } }),
+  });
+  return holder.firstElementChild as HTMLElement;
 }
 
 /** Reads what closing the session's interrupted rounds would settle, and lists it. */

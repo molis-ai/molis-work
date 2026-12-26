@@ -3,14 +3,15 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { PLATFORM_PROJECT_SETTINGS_REGISTRY, type WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
 import { projectPluginActions, type ProjectPluginMembership, type SetProjectPluginInput, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
-import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { captureWebSessionAuthority, hostErrors, readText } from "@molis-ai/molis-work-host-base";
-import { compileActionSchema } from "@molis-ai/molis-work-kernel";
+import { compileActionSchema, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
+import type { ActionCallLog } from "./action-call-log.js";
 import { webEffectControl } from "./authorization-settings-control.js";
 import { pluginChanged } from "./effective-plugin-manifests.js";
 import { isHomePluginStoreRefusal } from "./home-plugin-store.js";
@@ -23,9 +24,10 @@ import { readUnpublishedCopyProjectIds } from "./personal-project-copy.js";
 import { projectDeletedHooksFor } from "./project-deletion-service.js";
 import { ProjectDeletionService, type ProjectDeletionPorts } from "./project-deletion-service.js";
 import { namedProjectDataLabel, ownerLabel } from "./project-deleted-hooks.js";
-import type { HostProjects } from "./project-host-ports.js";
+import type { HostActionClients, HostProjects } from "./project-host-ports.js";
 import { readCatalogAccess, type CatalogAccess } from "./team-spaces.js";
 import { directoryWordResolver } from "./ui-text-provider.js";
+import { responseAbortSignal, webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import { decodeLocalWebPathPart, readLocalWebBody as readBody, respondLocalWebRefusal, sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { htmlLang } from "./web-locale.js";
 import { installationDiagnostics, projectNavigation, settingsProject, type WebRequestContext, type WebServerOptions } from "./web-routing.js";
@@ -150,6 +152,387 @@ export function projectDeletionLabels(home: string, projectId?: string) {
   return labels;
 }
 
+export const PROJECTS_PROVIDER_ID = "system.projects";
+
+export type ProjectSettingsHost = Pick<HostProjects, "lifecycle"> & Partial<Pick<HostActionClients, "actionClient" | "homeActionClient">>;
+
+const hasActionClients = (host: ProjectSettingsHost | undefined): host is Pick<HostProjects, "lifecycle"> & Pick<HostActionClients, "actionClient" | "homeActionClient"> =>
+  Boolean(host?.actionClient && host?.homeActionClient);
+
+interface ProjectSettingsEntry {
+  readonly homeDirectory: string | undefined;
+  readonly withCatalog?: LocalWebCatalogRunner;
+  readonly deletionPorts?: ProjectDeletionPorts;
+  readonly assertCurrent?: () => void;
+  readonly syncSpaceHeader?: string;
+}
+
+const projectSettingsDoor = webEntryDoor<ProjectSettingsEntry>("project-settings");
+
+function requireCatalog(entry: ProjectSettingsEntry): LocalWebCatalogRunner {
+  if (!entry.withCatalog) throw new ActionError("actions.service_unavailable", "Project catalog unavailable", { text_key: "common.error.unavailable" });
+  return entry.withCatalog;
+}
+
+function requireDeletionPorts(entry: ProjectSettingsEntry): ProjectDeletionPorts {
+  if (!entry.deletionPorts) throw new ActionError("actions.service_unavailable", "Project deletion ports unavailable", { text_key: "common.error.unavailable" });
+  return entry.deletionPorts;
+}
+
+function checkProjectRecycleSpace(home: string, syncSpaceHeader: string | undefined, check: () => void) {
+  check();
+  const space = ensureStorageSpace(home);
+  if (syncSpaceHeader && syncSpaceHeader !== space.spaceId) {
+    throw new ActionError("actions.forbidden", "Personal space changed", { text_key: "common.error.account-changed" });
+  }
+  if (space.kind === "local") throw new ActionError("actions.forbidden", "Recycling requires cloud space", { text_key: "workbench.web.error.cloud-recycle" });
+  const unpublished = space.kind === "personal" ? readUnpublishedCopyProjectIds(home, space.spaceId, check) : new Set<string>();
+  return { space, unpublished };
+}
+
+async function listRecycledProjectsCore(
+  home: string,
+  withCatalog: LocalWebCatalogRunner,
+  projectId: string | undefined,
+  syncSpaceHeader: string | undefined,
+  check: () => void,
+) {
+  const { space, unpublished } = checkProjectRecycleSpace(home, syncSpaceHeader, check);
+  const access = await readCatalogAccess(home);
+  check();
+  const items = await withCatalog({ homeDirectory: home }, catalog => {
+    const itemFor = (id: string) => {
+      const { database_path: _path, ...item } = catalog.recycle.inspect(id);
+      const options = item.recycled && space.kind === "team" ? { plugins: catalog.recycle.hasPortablePlugins(id) } : undefined;
+      return { ...item, canChange: access.allows(item.recycled ? "restoreProject" : "deleteProject", options) };
+    };
+    if (projectId !== undefined) {
+      if (unpublished.has(projectId) || catalog.recycle.isStagedCopy(projectId)) {
+        throw new ActionError("actions.conflict", "Cannot recycle or restore a staged copy", { text_key: "workbench.web.error.copy-pending" });
+      }
+      return [itemFor(projectId)];
+    }
+    const ids = [
+      ...catalog.listProjects().filter(project => project.data_class === "user").map(project => project.project_id),
+      ...catalog.recycle.list().map(project => project.project_id),
+    ].filter(id => !unpublished.has(id) && !catalog.recycle.isStagedCopy(id));
+    return ids.map(itemFor);
+  });
+  check();
+  return { items };
+}
+
+async function setRecycledProjectCore(
+  home: string,
+  withCatalog: LocalWebCatalogRunner,
+  ports: ProjectDeletionPorts,
+  projectId: string,
+  recycled: boolean,
+  operationId: string,
+  syncSpaceHeader: string | undefined,
+  check: () => void,
+) {
+  const { unpublished } = checkProjectRecycleSpace(home, syncSpaceHeader, check);
+  if (unpublished.has(projectId)) throw new ActionError("actions.conflict", "Cannot recycle or restore a staged copy", { text_key: "workbench.web.error.copy-pending" });
+  const result = await new ProjectDeletionService(withCatalog, ports).changeRecycled(home,
+    { project_id: projectId, actor_id: LOCAL_PERSON_ACTOR_ID, recycled, operation_id: operationId }, check);
+  const { database_path: _path, ...item } = result;
+  return item;
+}
+
+async function deleteScopeCore(homeDirectory: string | undefined, withCatalog: LocalWebCatalogRunner, projectId: string) {
+  // Whether the dialog asks about the files in the default location: only when it has some (§3 「永久删除怎么做」).
+  const defaultOutput = await withCatalog({ homeDirectory }, catalog => catalog.projectDeletion.outputContents(projectId));
+  const owners = projectDeletionLabels(homeDirectory ?? resolveConfiguredHome(), projectId);
+  return { project_id: projectId, owners, default_output: defaultOutput };
+}
+
+async function deleteProjectCore(
+  homeDirectory: string | undefined,
+  withCatalog: LocalWebCatalogRunner,
+  ports: ProjectDeletionPorts,
+  input: { readonly project_id: string; readonly delete_confirmed: boolean; readonly idempotency_key: string; readonly output_files?: string },
+  check: () => void,
+) {
+  const deletionKey = typeof input.idempotency_key === "string" ? input.idempotency_key.trim() : "";
+  if (input.delete_confirmed !== true || deletionKey.length < 8 || deletionKey.length > 200) {
+    throw new ActionError("actions.input_invalid", "Invalid deletion confirmation", { text_key: "workbench.project-deletion.confirm-project-deletion-provide-valid-deletion-request-key" });
+  }
+  // Only this page asks the person what happens to the files in the default location; nothing else is taken (SSC-23).
+  if (input.output_files !== undefined && input.output_files !== "keep" && input.output_files !== "delete") {
+    throw new ActionError("actions.input_invalid", "Default output folder must be kept", { text_key: "workbench.project-deletion.files-default-output-folder-can-only-be-kept" });
+  }
+  return new ProjectDeletionService(withCatalog, ports).deleteProject(homeDirectory, {
+    project_id: input.project_id,
+    actor_id: LOCAL_PERSON_ACTOR_ID,
+    delete_confirmed: true,
+    idempotency_key: deletionKey,
+    output_files: input.output_files === "delete" ? "delete" : "keep",
+  }, check);
+}
+
+async function createProjectCore(homeDirectory: string | undefined, withCatalog: LocalWebCatalogRunner, rawDisplayName: string, check: () => void) {
+  const displayName = typeof rawDisplayName === "string" ? rawDisplayName.trim() : "";
+  if (!displayName) {
+    throw new ActionError("actions.input_invalid", "Missing project name", { text_key: "workbench.project-settings.enter-project-name" });
+  }
+  return withCatalog({ homeDirectory }, async catalog => {
+    check();
+    const project = await catalog.createProject({ display_name: displayName, actor_id: LOCAL_PERSON_ACTOR_ID }, check,
+      { principal: { kind: "human", entry: "workbench" }, project_id: null });
+    return {
+      project: settingsProject(project),
+      project_path: `/projects/${encodeURIComponent(project.project_id)}/`,
+    };
+  });
+}
+
+async function renameProjectCore(
+  homeDirectory: string | undefined,
+  withCatalog: LocalWebCatalogRunner,
+  projectId: string,
+  rawDisplayName: string,
+  expectedName: string | undefined,
+  check: () => void,
+) {
+  const displayName = typeof rawDisplayName === "string" ? rawDisplayName.trim() : "";
+  if (!displayName) {
+    throw new ActionError("actions.input_invalid", "Empty project name", { text_key: "workbench.project-settings.project-name-cannot-be-empty" });
+  }
+  return withCatalog({ homeDirectory }, async catalog => {
+    check();
+    let access: CatalogAccess;
+    const project = await catalog.commit(() => {
+      check();
+      access.requireWritable();
+      return catalog.renameProject(projectId, displayName, LOCAL_PERSON_ACTOR_ID, expectedName,
+        { principal: { kind: "human", entry: "workbench" }, project_id: projectId });
+    }, async () => {
+      check();
+      access = await readCatalogAccess(catalog.homeDirectory);
+      access.requireWritable();
+    });
+    return { project: settingsProject(project) };
+  });
+}
+
+function writeNavigationPinsCore(homeDirectory: string | undefined, rawPinned: unknown, check: () => void) {
+  if (!homeDirectory || !Array.isArray(rawPinned) || !rawPinned.every(isValidNavigationPinId)) {
+    throw new ActionError("actions.input_invalid", "Invalid project settings request", { text_key: "common.error.invalid" });
+  }
+  check();
+  const pinned = writeNavigationPins(homeDirectory, rawPinned);
+  pluginChanged(homeDirectory);
+  return { pinned };
+}
+
+export const projectSettingsActions = {
+  list: projectSettingsDoor.define({
+    capability_id: "projects.list",
+    title: "List projects",
+    description: "List the person's projects shown in settings (excluding the personal space).",
+    scope: "home",
+    effect: "read",
+    input_schema: { type: "object", properties: {} },
+  }, async (entry, _input, caller) => {
+    caller.signal?.throwIfAborted();
+    caller.assert_authority_current?.();
+    entry.assertCurrent?.();
+    const withCatalog = requireCatalog(entry);
+    return { projects: await withCatalog({ homeDirectory: entry.homeDirectory }, catalog => catalog.listProjects().map(settingsProject)) };
+  }),
+  create: projectSettingsDoor.define({
+    capability_id: "projects.create",
+    title: "Create project",
+    description: "Create a new project in the current Home catalog.",
+    scope: "home",
+    effect: "local_write",
+    input_schema: {
+      type: "object",
+      properties: { display_name: { type: "string" } },
+      required: ["display_name"],
+    },
+  }, async (entry, { display_name }, caller) => {
+    const check = () => {
+      caller.signal?.throwIfAborted();
+      caller.assert_authority_current?.();
+      entry.assertCurrent?.();
+    };
+    check();
+    await caller.beforeEffect();
+    return createProjectCore(entry.homeDirectory, requireCatalog(entry), display_name, check);
+  }),
+  rename: projectSettingsDoor.define({
+    capability_id: "projects.rename",
+    title: "Rename project",
+    description: "Rename an existing project in the current Home catalog.",
+    scope: "home",
+    effect: "local_write",
+    input_schema: {
+      type: "object",
+      properties: {
+        project_id: { type: "string", minLength: 1 },
+        display_name: { type: "string" },
+        expected_display_name: { type: "string" },
+      },
+      required: ["project_id", "display_name"],
+    },
+  }, async (entry, { project_id, display_name, expected_display_name }, caller) => {
+    const check = () => {
+      caller.signal?.throwIfAborted();
+      caller.assert_authority_current?.();
+      entry.assertCurrent?.();
+    };
+    check();
+    await caller.beforeEffect();
+    return renameProjectCore(entry.homeDirectory, requireCatalog(entry), project_id, display_name, expected_display_name, check);
+  }),
+  recycleSet: projectSettingsDoor.define({
+    capability_id: "projects.recycle.set",
+    title: "Recycle or restore project",
+    description: "Move a cloud project into or out of the recycle bin.",
+    scope: "home",
+    effect: "local_write",
+    input_schema: {
+      type: "object",
+      properties: {
+        project_id: { type: "string", minLength: 1 },
+        recycled: { type: "boolean" },
+        operation_id: { type: "string" },
+      },
+      required: ["project_id", "recycled", "operation_id"],
+    },
+  }, async (entry, { project_id, recycled, operation_id }, caller) => {
+    const check = () => {
+      caller.signal?.throwIfAborted();
+      caller.assert_authority_current?.();
+      entry.assertCurrent?.();
+    };
+    check();
+    await caller.beforeEffect();
+    const home = entry.homeDirectory ?? resolveConfiguredHome();
+    return setRecycledProjectCore(home, requireCatalog(entry), requireDeletionPorts(entry), project_id, recycled, operation_id, entry.syncSpaceHeader, check);
+  }),
+  deleteScope: projectSettingsDoor.define({
+    capability_id: "projects.delete.scope",
+    title: "Inspect project deletion scope",
+    description: "List owners and default output contents affected by permanently deleting a project.",
+    scope: "home",
+    effect: "read",
+    input_schema: {
+      type: "object",
+      properties: { project_id: { type: "string", minLength: 1 } },
+      required: ["project_id"],
+    },
+  }, async (entry, { project_id }, caller) => {
+    caller.signal?.throwIfAborted();
+    caller.assert_authority_current?.();
+    entry.assertCurrent?.();
+    return deleteScopeCore(entry.homeDirectory, requireCatalog(entry), project_id);
+  }),
+  delete: projectSettingsDoor.define({
+    capability_id: "projects.delete",
+    title: "Delete project",
+    description: "Permanently delete a project and clean up its registered owner data.",
+    scope: "home",
+    effect: "destructive",
+    input_schema: {
+      type: "object",
+      properties: {
+        project_id: { type: "string", minLength: 1 },
+        delete_confirmed: { type: "boolean" },
+        idempotency_key: { type: "string" },
+        output_files: { type: "string" },
+      },
+      required: ["project_id", "delete_confirmed", "idempotency_key"],
+    },
+  }, async (entry, input, caller) => {
+    const check = () => {
+      caller.signal?.throwIfAborted();
+      caller.assert_authority_current?.();
+      entry.assertCurrent?.();
+    };
+    check();
+    await caller.beforeEffect();
+    return deleteProjectCore(entry.homeDirectory, requireCatalog(entry), requireDeletionPorts(entry), input, check);
+  }),
+  navigationPinsRead: projectSettingsDoor.define({
+    capability_id: "navigation.pins.read",
+    title: "Read navigation pins",
+    description: "Read the person's pinned navigation items for this Home.",
+    scope: "home",
+    effect: "read",
+    input_schema: { type: "object", properties: {} },
+  }, (entry, _input, caller) => {
+    caller.signal?.throwIfAborted();
+    caller.assert_authority_current?.();
+    entry.assertCurrent?.();
+    const pinned = readNavigationPins(entry.homeDirectory, () => defaultNavigationPinSeed(effectivePageDirectory(undefined, entry.homeDirectory)));
+    return { pinned };
+  }),
+  navigationPinsWrite: projectSettingsDoor.define({
+    capability_id: "navigation.pins.write",
+    title: "Update navigation pins",
+    description: "Save the person's pinned navigation items for this Home.",
+    scope: "home",
+    effect: "local_write",
+    input_schema: {
+      type: "object",
+      properties: { pinned: { type: "array", items: { type: "string" } } },
+      required: ["pinned"],
+    },
+  }, async (entry, { pinned }, caller) => {
+    const check = () => {
+      caller.signal?.throwIfAborted();
+      caller.assert_authority_current?.();
+      entry.assertCurrent?.();
+    };
+    check();
+    await caller.beforeEffect();
+    return writeNavigationPinsCore(entry.homeDirectory, pinned, check);
+  }),
+};
+
+export function projectSettingsProvider(): ActionProviderRegistration {
+  return webEntryProvider(
+    PROJECTS_PROVIDER_ID,
+    "项目",
+    Object.values(projectSettingsActions),
+    { owner: "workbench", key: "workbench.provider.projects" },
+  );
+}
+
+/** Records a completed MCP project deletion in ActionCallLog without touching disk on refused or conflicting calls (S-03/S-07). */
+export function recordMcpProjectDeletionCall(callLog: ActionCallLog | undefined, actorId: string): void {
+  if (!callLog) return;
+  const call_id = currentCallId() ?? newCallId();
+  callLog.record(
+    {
+      call_id,
+      actor_id: actorId,
+      audience: "mcp",
+      principal: { kind: "mcp_client", client_id: actorId },
+      project_id: null,
+      permissions: [],
+    },
+    {
+      operation: "command",
+      capability_id: projectSettingsActions.delete.definition.capability_id,
+      provider_id: PROJECTS_PROVIDER_ID,
+      provider_title: "项目",
+      title: projectSettingsActions.delete.definition.action.title,
+      words: {
+        title_text: { key: "workbench.capability-library.system-projects--projects-delete.title" },
+        provider: {
+          kind: "system",
+          title_text: { owner: "workbench", key: "workbench.provider.projects" },
+        },
+      },
+    },
+    { ok: true },
+  );
+}
+
 /** Mounted behind the existing settings Origin/control/mutation gate. Actor and Home come from that boundary. */
 export async function handleProjectRecycleHttp(
   request: IncomingMessage,
@@ -159,7 +542,7 @@ export async function handleProjectRecycleHttp(
   withCatalog: LocalWebCatalogRunner,
   ports: ProjectDeletionPorts,
   assertAccountCurrent?: () => void,
-  host?: Pick<HostProjects, "lifecycle">,
+  host?: ProjectSettingsHost,
 ): Promise<boolean> {
   const match = url.pathname.match(/^\/api\/settings\/projects(?:\/([^/]+))?\/recycle$/);
   if (!match) return false;
@@ -170,49 +553,31 @@ export async function handleProjectRecycleHttp(
     }
     control.assertCurrent();
   };
+  const syncSpaceHeader = typeof request.headers["x-molis-sync-space"] === "string" ? request.headers["x-molis-sync-space"] : undefined;
   try {
     check();
-    const space = ensureStorageSpace(home);
-    if (request.headers["x-molis-sync-space"] && request.headers["x-molis-sync-space"] !== space.spaceId) {
-      throw new ActionError("actions.forbidden", "Personal space changed", { text_key: "common.error.account-changed" });
-    }
-    if (space.kind === "local") throw new ActionError("actions.forbidden", "Recycling requires cloud space", { text_key: "workbench.web.error.cloud-recycle" });
-    const unpublished = space.kind === "personal" ? readUnpublishedCopyProjectIds(home, space.spaceId, check) : new Set<string>();
     if (request.method === "GET") {
-      const access = await readCatalogAccess(home);
-      check();
-      const items = await withCatalog({ homeDirectory: home }, catalog => {
-        const itemFor = (projectId: string) => {
-          const { database_path: _path, ...item } = catalog.recycle.inspect(projectId);
-          const options = item.recycled && space.kind === "team" ? { plugins: catalog.recycle.hasPortablePlugins(projectId) } : undefined;
-          return { ...item, canChange: access.allows(item.recycled ? "restoreProject" : "deleteProject", options) };
-        };
-        if (match[1]) {
-          const targetId = decodeLocalWebPathPart(match[1]);
-          if (unpublished.has(targetId) || catalog.recycle.isStagedCopy(targetId)) {
-            throw new ActionError("actions.conflict", "Cannot recycle or restore a staged copy", { text_key: "workbench.web.error.copy-pending" });
-          }
-          return [itemFor(targetId)];
-        }
-        const ids = [
-          ...catalog.listProjects().filter(project => project.data_class === "user").map(project => project.project_id),
-          ...catalog.recycle.list().map(project => project.project_id),
-        ].filter(id => !unpublished.has(id) && !catalog.recycle.isStagedCopy(id));
-        return ids.map(itemFor);
-      });
-      check();
-      sendJson(response, 200, { items });
+      const targetId = match[1] ? decodeLocalWebPathPart(match[1]) : undefined;
+      const result = await listRecycledProjectsCore(home, withCatalog, targetId, syncSpaceHeader, check);
+      sendJson(response, 200, result);
       return true;
     }
     if (request.method !== "POST" || !match[1]) throw new ActionError("actions.input_invalid", "Invalid recycle operation", { text_key: "common.error.invalid" });
     const targetId = decodeLocalWebPathPart(match[1]);
+    const { unpublished } = checkProjectRecycleSpace(home, syncSpaceHeader, check);
     if (unpublished.has(targetId)) throw new ActionError("actions.conflict", "Cannot recycle or restore a staged copy", { text_key: "workbench.web.error.copy-pending" });
     const body = await readBody(request);
     check();
     if (Object.keys(body).some(key => !["recycled", "operation_id"].includes(key))) throw new ActionError("actions.input_invalid", "Invalid recycle arguments", { text_key: "common.error.invalid" });
-    const result = await new ProjectDeletionService(withCatalog, ports).changeRecycled(home,
-      { project_id: targetId, actor_id: LOCAL_PERSON_ACTOR_ID, recycled: body.recycled as boolean, operation_id: body.operation_id as string }, check);
-    const { database_path: _path, ...item } = result;
+    const item = hasActionClients(host)
+      ? await projectSettingsDoor.invoke({
+        host,
+        request,
+        entry: { homeDirectory: home, withCatalog, deletionPorts: ports, assertCurrent: check, syncSpaceHeader },
+        signal: control.signal,
+        assertCurrent: check,
+      }, projectSettingsActions.recycleSet.definition, { project_id: targetId, recycled: body.recycled as boolean, operation_id: body.operation_id as string })
+      : await setRecycledProjectCore(home, withCatalog, ports, targetId, body.recycled as boolean, body.operation_id as string, syncSpaceHeader, check);
     sendJson(response, 200, item);
   } catch (error) {
     sendLocalWebRefusal(response, error);
@@ -235,7 +600,7 @@ export function createProjectDeletionHttp(withMolisWorkProjectCatalog: LocalWebC
     homeDirectory: string | undefined,
     deletionPorts: ProjectDeletionPorts,
     assertAccountCurrent?: () => void,
-    host?: Pick<HostProjects, "lifecycle">,
+    host?: ProjectSettingsHost,
   ): Promise<boolean> {
     if (await handleProjectRecycleHttp(request, response, url, homeDirectory ?? resolveConfiguredHome(), withMolisWorkProjectCatalog, deletionPorts, assertAccountCurrent, host)) return true;
     const scopeMatch = url.pathname.match(/^\/api\/settings\/projects\/([^/]+)\/delete-scope$/);
@@ -243,10 +608,16 @@ export function createProjectDeletionHttp(withMolisWorkProjectCatalog: LocalWebC
       // Every owner of project data in this Home that names itself, in the person's language.
       const projectId = decodeLocalWebPathPart(scopeMatch[1]);
       try {
-        // Whether the dialog asks about the files in the default location: only when it has some (§3 「永久删除怎么做」).
-        const defaultOutput = await withMolisWorkProjectCatalog({ homeDirectory }, catalog => catalog.projectDeletion.outputContents(projectId));
-        const owners = projectDeletionLabels(homeDirectory ?? resolveConfiguredHome(), projectId);
-        sendJson(response, 200, { project_id: projectId, owners, default_output: defaultOutput });
+        const result = hasActionClients(host)
+          ? await projectSettingsDoor.invoke({
+            host,
+            request,
+            entry: { homeDirectory, withCatalog: withMolisWorkProjectCatalog, assertCurrent: assertAccountCurrent },
+            signal: responseAbortSignal(response),
+            assertCurrent: assertAccountCurrent,
+          }, projectSettingsActions.deleteScope.definition, { project_id: projectId })
+          : await deleteScopeCore(homeDirectory, withMolisWorkProjectCatalog, projectId);
+        sendJson(response, 200, result);
       } catch (error) {
         sendLocalWebRefusal(response, error);
       }
@@ -269,13 +640,21 @@ export function createProjectDeletionHttp(withMolisWorkProjectCatalog: LocalWebC
           sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Default output folder must be kept", { text_key: "workbench.project-deletion.files-default-output-folder-can-only-be-kept" }));
           return true;
         }
-        const result = await new ProjectDeletionService(withMolisWorkProjectCatalog, deletionPorts).deleteProject(homeDirectory, {
+        const input = {
           project_id: decodeLocalWebPathPart(projectDeleteMatch[1]),
-          actor_id: LOCAL_PERSON_ACTOR_ID,
           delete_confirmed: true,
           idempotency_key: deletionKey,
           output_files: body.output_files === "delete" ? "delete" : "keep",
-        }, control.assertCurrent);
+        };
+        const result = hasActionClients(host)
+          ? await projectSettingsDoor.invoke({
+            host,
+            request,
+            entry: { homeDirectory, withCatalog: withMolisWorkProjectCatalog, deletionPorts, assertCurrent: control.assertCurrent },
+            signal: control.signal,
+            assertCurrent: control.assertCurrent,
+          }, projectSettingsActions.delete.definition, input)
+          : await deleteProjectCore(homeDirectory, withMolisWorkProjectCatalog, deletionPorts, input, control.assertCurrent);
         sendJson(response, 200, result);
       } catch (error) {
         sendLocalWebRefusal(response, error);
@@ -305,7 +684,7 @@ async function renameProjectFromHttp(
   homeDirectory: string | undefined,
   withCatalog: LocalWebCatalogRunner,
   assertAccountCurrent?: () => void,
-  host?: Pick<HostProjects, "lifecycle">,
+  host?: ProjectSettingsHost,
 ): Promise<void> {
   const control = webEffectControl(request, response, host, assertAccountCurrent);
   try {
@@ -314,26 +693,17 @@ async function renameProjectFromHttp(
     const body = await readBody(request);
     control.assertCurrent();
     const displayName = typeof body.display_name === "string" ? body.display_name.trim() : "";
-    if (!displayName) {
-      sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Empty project name", { text_key: "workbench.project-settings.project-name-cannot-be-empty" }));
-      return;
-    }
     const expectedName = typeof body.expected_display_name === "string" ? body.expected_display_name : undefined;
-    await withCatalog({ homeDirectory }, async catalog => {
-      control.assertCurrent();
-      let access: CatalogAccess;
-      const project = await catalog.commit(() => {
-        control.assertCurrent();
-        access.requireWritable();
-        return catalog.renameProject(id, displayName, LOCAL_PERSON_ACTOR_ID, expectedName,
-          { principal: { kind: "human", entry: "workbench" }, project_id: id });
-      }, async () => {
-        control.assertCurrent();
-        access = await readCatalogAccess(catalog.homeDirectory);
-        access.requireWritable();
-      });
-      sendJson(response, 200, { project: settingsProject(project) });
-    });
+    const result = hasActionClients(host)
+      ? await projectSettingsDoor.invoke({
+        host,
+        request,
+        entry: { homeDirectory, withCatalog, assertCurrent: control.assertCurrent },
+        signal: control.signal,
+        assertCurrent: control.assertCurrent,
+      }, projectSettingsActions.rename.definition, { project_id: id, display_name: displayName, ...(expectedName !== undefined ? { expected_display_name: expectedName } : {}) })
+      : await renameProjectCore(homeDirectory, withCatalog, id, displayName, expectedName, control.assertCurrent);
+    sendJson(response, 200, result);
   } catch (error) {
     sendProjectSettingsFailure(response, error);
   } finally {
@@ -353,14 +723,22 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
   }
 
   async function handle(request: IncomingMessage, response: ServerResponse, url: URL, homeDirectory: string | undefined, projectCount: number, deletionPorts: ProjectDeletionPorts,
-    setProjectPlugin: SetProjectPluginFromWeb, assertAccountCurrent?: () => void, host?: Pick<HostProjects, "lifecycle">): Promise<boolean> {
+    setProjectPlugin: SetProjectPluginFromWeb, assertAccountCurrent?: () => void, host?: ProjectSettingsHost): Promise<boolean> {
     if (await handlePluginSettings(withMolisWorkProjectCatalog, request, response, url, homeDirectory, setProjectPlugin)) return true;
     if (url.pathname === "/api/settings/navigation-pins") {
       if (request.method === "GET") {
         try {
           assertAccountCurrent?.();
-          const pinned = readNavigationPins(homeDirectory, () => defaultNavigationPinSeed(effectivePageDirectory(undefined, homeDirectory)));
-          sendJson(response, 200, { pinned });
+          const result = hasActionClients(host)
+            ? await projectSettingsDoor.invoke({
+              host,
+              request,
+              entry: { homeDirectory, assertCurrent: assertAccountCurrent },
+              signal: responseAbortSignal(response),
+              assertCurrent: assertAccountCurrent,
+            }, projectSettingsActions.navigationPinsRead.definition, {})
+            : { pinned: readNavigationPins(homeDirectory, () => defaultNavigationPinSeed(effectivePageDirectory(undefined, homeDirectory))) };
+          sendJson(response, 200, result);
         } catch (error) {
           if (response.destroyed) return true;
           sendLocalWebRefusal(response, error);
@@ -378,10 +756,16 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
             sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Invalid project settings request", { text_key: "common.error.invalid" }));
             return true;
           }
-          control.assertCurrent();
-          const pinned = writeNavigationPins(homeDirectory, rawPinned);
-          pluginChanged(homeDirectory);
-          sendJson(response, 200, { pinned });
+          const result = hasActionClients(host)
+            ? await projectSettingsDoor.invoke({
+              host,
+              request,
+              entry: { homeDirectory, assertCurrent: control.assertCurrent },
+              signal: control.signal,
+              assertCurrent: control.assertCurrent,
+            }, projectSettingsActions.navigationPinsWrite.definition, { pinned: rawPinned })
+            : writeNavigationPinsCore(homeDirectory, rawPinned, control.assertCurrent);
+          sendJson(response, 200, result);
         } catch (error) {
           if (response.destroyed) return true;
           sendLocalWebRefusal(response, error);
@@ -392,7 +776,16 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
       }
     }
     if (request.method === "GET" && url.pathname === "/api/settings/projects") {
-      sendJson(response, 200, { projects: await personProjects(homeDirectory) });
+      const result = hasActionClients(host)
+        ? await projectSettingsDoor.invoke({
+          host,
+          request,
+          entry: { homeDirectory, withCatalog: withMolisWorkProjectCatalog, assertCurrent: assertAccountCurrent },
+          signal: responseAbortSignal(response),
+          assertCurrent: assertAccountCurrent,
+        }, projectSettingsActions.list.definition, {})
+        : { projects: await personProjects(homeDirectory) };
+      sendJson(response, 200, result);
       return true;
     }
     if (request.method === "POST" && url.pathname === "/api/settings/projects") {
@@ -402,19 +795,16 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
         const body = await readBody(request);
         control.assertCurrent();
         const displayName = typeof body.display_name === "string" ? body.display_name.trim() : "";
-        if (!displayName) {
-          sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Missing project name", { text_key: "workbench.project-settings.enter-project-name" }));
-          return true;
-        }
-        await withMolisWorkProjectCatalog({ homeDirectory }, async catalog => {
-          control.assertCurrent();
-          const project = await catalog.createProject({ display_name: displayName, actor_id: LOCAL_PERSON_ACTOR_ID }, control.assertCurrent,
-            { principal: { kind: "human", entry: "workbench" }, project_id: null });
-          sendJson(response, 201, {
-            project: settingsProject(project),
-            project_path: `/projects/${encodeURIComponent(project.project_id)}/`,
-          });
-        });
+        const result = hasActionClients(host)
+          ? await projectSettingsDoor.invoke({
+            host,
+            request,
+            entry: { homeDirectory, withCatalog: withMolisWorkProjectCatalog, assertCurrent: control.assertCurrent },
+            signal: control.signal,
+            assertCurrent: control.assertCurrent,
+          }, projectSettingsActions.create.definition, { display_name: displayName })
+          : await createProjectCore(homeDirectory, withMolisWorkProjectCatalog, displayName, control.assertCurrent);
+        sendJson(response, 201, result);
       } catch (error) {
         sendProjectSettingsFailure(response, error);
       } finally {

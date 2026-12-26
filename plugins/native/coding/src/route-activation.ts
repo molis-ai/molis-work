@@ -5,15 +5,16 @@ import { codingSubtaskFollow } from "./delegation.js";
 import type { PluginKeptJob, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { delegationViewOf } from "./delegation-view.js";
-import { codingRouteEntry, type CodingBeforeWrite } from "./route-entry.js";
+import { codingActionControl, codingRouteEntry, type CodingBeforeWrite } from "./route-entry.js";
 import type { CodingExecution } from "./routes.js";
 import { summaryCache } from "./session-window.js";
 import { writeCheckCache } from "./writers.js";
 import type { CodingEnvironmentReadiness } from "./git-actions.js";
 import type { WorkspaceEntry } from "./materials.js";
-import { startRound } from "./start-round.js";
+import { roleForIntent, startRound } from "./start-round.js";
 import { codingWaits } from "./waits.js";
 import { codingText } from "./words.js";
+import { goalsGiven } from "./goal-context.js";
 import type { CodingSavedReport } from "./report.js";
 
 export type Capabilities = NonNullable<NonNullable<PluginStartContext["services"]>["actions"]>;
@@ -49,6 +50,7 @@ export interface CodingActivation {
   readonly waits: ReturnType<typeof codingWaits<CodingExecution>>;
   /** The waits the person was told of that only they can have it go on from. */
   readonly heldTold: Set<string>;
+  readonly goals: ReturnType<typeof goalsGiven>;
   /** The followers of subagents a person set going again (subtask-follow.ts). */
   readonly subtasks: ReturnType<typeof codingSubtaskFollow>;
 }
@@ -59,9 +61,10 @@ export function startCodingActivation(context: PluginStartContext, execution: Co
   const projectId = context.project_id ?? "";
   const busy = new Set<string>();
   const waits = codingWaits<CodingExecution>({ context, busy, execution, of: (runtimeId, runtimeSession) => execution.sessions.list(projectId).find(record => record.runtime_id === runtimeId && record.runtime_session_id === runtimeSession),
+    carries: (role, body, from, beforeWrite) => from.characters.carries(role, roleForIntent(body.intent), codingActionControl(beforeWrite)),
     startRound: (record, body, api, from, beforeWrite) => startRound(activation, record, body, api, from, beforeWrite) });
   const activation: CodingActivation = { context, execution, projectId, busy, summaries: summaryCache(), writeChecks: writeCheckCache(),
-    fileIndexes: createInFlightCoalescer(), environmentChecks: createInFlightCoalescer(), reports: createInFlightCoalescer(), following: new Map(), heldTold: new Set(),
+    fileIndexes: createInFlightCoalescer(), environmentChecks: createInFlightCoalescer(), reports: createInFlightCoalescer(), following: new Map(), heldTold: new Set(), goals: goalsGiven(),
     state: { coalescer: createInFlightCoalescer(), gates: { current: null, next: null }, running: null }, route: codingRouteEntry(context, execution, actions, failure), waits, subtasks: codingSubtaskFollow(context) };
   // The subagents' followers are kept while the activation starts, the one place outside a command or a job they may be kept from: a later
   // subagent route only wakes them. Idle, they ask the Agent runtime nothing.

@@ -1,6 +1,6 @@
 import { readCodingSessions, codingSavedHistoryPage } from "./session-observation.js";
 import { sessionTitleFor, codingErrors, codingText, noticeFields, requestWords } from "./words.js";
-import { characterSelection, characterSkillSelection, saveCharacter } from "./characters.js";
+import { characterNow, characterSelection, characterSkillSelection, roleAsKept, saveCharacter } from "./characters.js";
 import { checkPicks, materialSelection, savedMaterials, worktreeReads, worktreeSplit } from "./materials.js";
 import { planForExecution } from "./plans.js";
 import { type Capabilities, type CodingActivation, runCoalescedRead, selected } from "./route-activation.js";
@@ -315,6 +315,9 @@ const ROUTES: RouteMaker[] = [
       if (skills !== undefined) context.services!.storage!.set(`skills:${record.session_id}`, JSON.stringify(skills));
       if (character !== undefined) saveCharacter(context, record.session_id, character);
       if (characterSkills !== undefined) context.services!.storage!.set(`character-skills:${record.session_id}`, JSON.stringify(characterSkills));
+      // What the platform has go on here is of the role the person picked, as a round they send is.
+      if (record.runtime_session_id && (character !== undefined || characterSkills !== undefined)) await codingActions(context, beforeWrite).invoke(agentConversationActions.setCharacter,
+        { session: { runtime_id: record.runtime_id, session_id: record.runtime_session_id }, ...characterNow(context, record.session_id) });
       // The person's budget for this session: reaching it is reported, never enforced (the person's choice).
       if (budget === null) context.services!.storage!.delete(`budget:${record.session_id}`);
       else if (budget !== undefined) context.services!.storage!.set(`budget:${record.session_id}`, JSON.stringify(budget));
@@ -334,10 +337,7 @@ const ROUTES: RouteMaker[] = [
       if (busy.has(record.session_id)) throw codingStoreErrors.session_busy("A submission is in progress", { key: "coding.server.busy" });
       busy.add(record.session_id);
       try {
-        const body = bodyOf(request);
-        // Only a round that goes on by itself can supply a stored origin or a wait outcome (waits.ts).
-        if (body.resumes !== undefined)
-          throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
+        const body = bodyOf(request), role_then = roleAsKept(context, record.session_id);
         if (body.rerun_check !== undefined && (typeof body.rerun_check !== "string" || !body.rerun_check || !body.continued_from
           || body.reask !== undefined || body.plan_revision !== undefined || body.continue_plan_of !== undefined
           || body.task !== undefined || body.material_notice_offsets !== undefined || body.wait_for !== undefined
@@ -345,7 +345,7 @@ const ROUTES: RouteMaker[] = [
           throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
         // A skill redo takes its request entirely from one existing round. Never combine it with a different operation.
         if (body.repeat_run_id !== undefined && ["wait_for", "continued_from", "continue_plan_of", "plan_revision", "plan_version_uuid",
-          "origin_task", "reask", "board_go_on", "rerun_check", "resume_answer", "executor_material", "images"].some(key => body[key] !== undefined))
+          "reask", "board_go_on", "rerun_check", "resume_answer", "executor_material", "images"].some(key => body[key] !== undefined))
           throw codingErrors.invalid("Cannot replay the original round", { key: "coding.turn.redo-unavailable" });
         // A runtime without a task graph can still run a normal round. A saved wait always needs a live answer.
         const wait = await a.waits.openWaitOf(record).catch(error => {
@@ -396,13 +396,13 @@ const ROUTES: RouteMaker[] = [
           if (!record.runtime_session_id) await execution.sessions.setRuntimeSession(beforeWrite, projectId, record.session_id, session.session_id, new Date().toISOString());
           const { wait_for: _dropped, ...sent } = body;
           // What the person chose goes with the queued round now (materials-ui-contract §2): an explicit choice as sent, else the draft as
-          // it is; each piece is read by its reference when the round starts.
+          // it is; each piece is read by its reference when the round starts. A role they pick while it waits is the one it starts with, where that can carry it.
           const rest = { ...sent, materials, ...(tree ? { worktree_id: tree.worktree_id } : {}) };
           // A cell on this conversation's board waits on that conversation; the send is kept here, by the wait, to start when it is done.
           const item = await codingActions(context, beforeWrite).invoke(agent.queueProjectRound, [record.runtime_id, { session, directory, task, after: target.runtime_session_id, title: record.title }]);
           if (!item.wait_id) throw codingSessionErrors.wait_target_gone("Wait target ended or no longer overlaps", { key: "coding.server.wait-target-gone" });
           await beforeWrite(); beforeWrite.assert_current();
-          a.waits.keepQueued(item.wait_id, rest);
+          a.waits.keepQueued(item.wait_id, rest, role_then);
           const cleared_input_revision = !plan && savedInput.draft === body.task && await execution.sessions.inputs.clearIfUnchanged(beforeWrite, record.session_id, savedInput.revision) ? savedInput.revision + 1 : undefined;
           const latest = execution.sessions.get(projectId, record.session_id);
           await execution.sessions.setState(beforeWrite, projectId, record.session_id, "queued", nextUpdatedAt(latest.updated_at));
@@ -484,7 +484,7 @@ const ROUTES: RouteMaker[] = [
   },
   (a) => {
     const { context, route, busy } = a;
-    return route("coding.control-run", async (request, api, execution, beforeWrite) => {
+    return route("coding.control-run", async (request, _api, execution, beforeWrite) => {
       const record = selected(a, request, execution);
       if (!record.runtime_session_id) throw codingSessionErrors.never_run("Session has no execution", { key: "coding.server.session-no-run" });
       const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
@@ -521,7 +521,7 @@ const ROUTES: RouteMaker[] = [
       if (!question?.parked || body.continue_after_answer === false) return { accepted: true, message: say("coding.server.answered") };
       const next = busy.has(record.session_id) ? { started: false as const, reason: say("coding.server.submitting") } : await (async () => {
         busy.add(record.session_id);
-        try { return await roundAfterParkedAnswer(a, record, session, run.run_id, control.pending_id, api!, execution, beforeWrite); } finally { busy.delete(record.session_id); }
+        try { return await roundAfterParkedAnswer(a, session, run, control.pending_id, beforeWrite); } finally { busy.delete(record.session_id); }
       })();
       return { accepted: true, next_round: next,
         message: next.started ? say("coding.server.answered-next") : say("coding.server.answered-not-next", { reason: next.reason }) };

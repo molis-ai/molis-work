@@ -119,8 +119,6 @@ export function typedMemorySources(views: readonly AgentRunView[]): AssistantMem
   return sources;
 }
 
-export function typedWords(views: readonly AgentRunView[]): string[] { return typedMemorySources(views).map(source => source.text); }
-
 export function memoryLearningSources(views: readonly AgentRunView[]): { said: string[]; sources: AssistantMemorySourceRef[] } {
   const sources = typedMemorySources(views.filter(view => view.phase === "completed")).slice(-6);
   return { said: sources.map(source => source.text), sources: sources.map(({ text: _text, ...ref }) => ref) };
@@ -216,73 +214,71 @@ export function exactRevision(...revisions: Array<number | undefined>): number {
 }
 
 /** Messages supplement the running turn even while a question waits. Only the question card sends an answer. */
-export class AssistantInputs {
-  async deliver(round: AgentRunView, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, port: RunningRoundPort, intent: SendIntent = {}): Promise<RoundInputOutcome> {
-    if (carriesExternalSessionInput(materials, context)) {
-      throw assistantErrors.state("External context requires a new turn", { key: isTerminalAgentPhase(round.phase) ? "workbench.assistant.error.external-resend" : "workbench.assistant.error.external-next" });
-    }
-    port.beforeSteer?.();
-    const key = intent.id && new RegExp(AGENT_INPUT_KEY_PATTERN).test(`send.${intent.id}`) ? { key: `send.${intent.id}` } : {};
-    const original = !intent.byHost && intent.original_input?.written_by === "person" ? { text: intent.original_input.text, source: "person" as const } : undefined;
-    const event = inputEvent(intent, text);
-    const attached = Boolean(materials.length || context?.selection || intent.bindings);
-    const derived = intent.byHost || !original || attached || !!event;
-    // Words a page wrote for the person are shown as written; the instructions and materials that go with them, or an event's, never are.
-    const relayed = derived && !original && !event && text.trim() ? text : undefined;
-    const named = materials.flatMap(item => item.kind === "method" && item.method?.kind === "skill" ? [item.method.ref] : []);
-    const instructions = [...(event ? [event.prompt] : []), ...(intent.bindings ? [SKILL_BINDINGS] : [])];
-    const payload = this.compose(event ? "" : text, materials, context, { bindings: intent.bindings, event: event?.event, key: key.key });
-    const [first, ...rest] = instructions;
-    const message = first ? joinMaterialText(composePrompt(first.body, ...rest.map(item => item.body)), "\n\n", payload) : payload;
-    const receipt = await port.send(hostSupplement({ ...message, ...(derived && original ? { original } : {}), ...key,
-      ...(derived ? { source: "host" as const } : {}), ...(intent.about ? { about: intent.about } : {}),
-      ...(intent.delivery ? { mode: intent.delivery } : {}), ...(intent.subtask?.operation === "send" ? { require_running: true as const } : {}) },
-      attached || event ? [...instructions, MATERIALS_NOTICE] : [], named, intent.connector_categories, intent.roles?.map(item => item.use), relayed));
-    // A round that ended as the words arrived does not take them; they wait in its session for the next round.
-    if (!receipt) throw assistantErrors.pending_request("The executor accepted the input without its delivery receipt.",
-      { key: "workbench.assistant.error.pending-request" });
-    const outcome = receipt.delivered === "queued" ? "queued" : "steered";
-    intent.delivered?.(round.ref.run_id, outcome);
-    return outcome;
+export async function deliverAssistantInput(round: AgentRunView, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, port: RunningRoundPort, intent: SendIntent = {}): Promise<RoundInputOutcome> {
+  if (carriesExternalSessionInput(materials, context)) {
+    throw assistantErrors.state("External context requires a new turn", { key: isTerminalAgentPhase(round.phase) ? "workbench.assistant.error.external-resend" : "workbench.assistant.error.external-next" });
   }
+  port.beforeSteer?.();
+  const key = intent.id && new RegExp(AGENT_INPUT_KEY_PATTERN).test(`send.${intent.id}`) ? { key: `send.${intent.id}` } : {};
+  const original = !intent.byHost && intent.original_input?.written_by === "person" ? { text: intent.original_input.text, source: "person" as const } : undefined;
+  const event = inputEvent(intent, text);
+  const attached = Boolean(materials.length || context?.selection || intent.bindings);
+  const derived = intent.byHost || !original || attached || !!event;
+  // Words a page wrote for the person are shown as written; the instructions and materials that go with them, or an event's, never are.
+  const relayed = derived && !original && !event && text.trim() ? text : undefined;
+  const named = materials.flatMap(item => item.kind === "method" && item.method?.kind === "skill" ? [item.method.ref] : []);
+  const instructions = [...(event ? [event.prompt] : []), ...(intent.bindings ? [SKILL_BINDINGS] : [])];
+  const payload = composeAssistantInput(event ? "" : text, materials, context, { bindings: intent.bindings, event: event?.event, key: key.key });
+  const [first, ...rest] = instructions;
+  const message = first ? joinMaterialText(composePrompt(first.body, ...rest.map(item => item.body)), "\n\n", payload) : payload;
+  const receipt = await port.send(hostSupplement({ ...message, ...(derived && original ? { original } : {}), ...key,
+    ...(derived ? { source: "host" as const } : {}), ...(intent.about ? { about: intent.about } : {}),
+    ...(intent.delivery ? { mode: intent.delivery } : {}), ...(intent.subtask?.operation === "send" ? { require_running: true as const } : {}) },
+    attached || event ? [...instructions, MATERIALS_NOTICE] : [], named, intent.connector_categories, intent.roles?.map(item => item.use), relayed));
+  // A round that ended as the words arrived does not take them; they wait in its session for the next round.
+  if (!receipt) throw assistantErrors.pending_request("The executor accepted the input without its delivery receipt.",
+    { key: "workbench.assistant.error.pending-request" });
+  const outcome = receipt.delivered === "queued" ? "queued" : "steered";
+  intent.delivered?.(round.ref.run_id, outcome);
+  return outcome;
+}
 
-  /**
-   * A supplement reaches a running round as text; its materials go with it, marked as data. Everything goes whole (decision 91): the
-   * runtime keeps a supplement as it is, it does not cut it to a material's size.
-   */
-  compose(text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null,
-    { bindings, event, key, roles }: { bindings?: string; event?: NonNullable<ReturnType<typeof inputEvent>>["event"]; key?: string;
-      roles?: readonly PromptMaterial[] } = {}): MaterialText & { delivery?: TaskPromptDelivery } {
-    if (!context?.selection && !materials.length && !bindings && !event) return { text };
-    const data = { source: "supplement", event, bindings, selection: context?.selection, materials: materials.map(sentMaterial) };
-    const evidence = supplementMaterial(data, key);
-    const task = text ? joinMaterialText(text, "\n\n", evidence) : evidence;
-    if (!roles?.length) return task;
+/**
+ * A supplement reaches a running round as text; its materials go with it, marked as data. Everything goes whole (decision 91): the
+ * runtime keeps a supplement as it is, it does not cut it to a material's size.
+ */
+export function composeAssistantInput(text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null,
+  { bindings, event, key, roles }: { bindings?: string; event?: NonNullable<ReturnType<typeof inputEvent>>["event"]; key?: string;
+    roles?: readonly PromptMaterial[] } = {}): MaterialText & { delivery?: TaskPromptDelivery } {
+  if (!context?.selection && !materials.length && !bindings && !event) return { text };
+  const data = { source: "supplement", event, bindings, selection: context?.selection, materials: materials.map(sentMaterial) };
+  const evidence = supplementMaterial(data, key);
+  const task = text ? joinMaterialText(text, "\n\n", evidence) : evidence;
+  if (!roles?.length) return task;
 
-    // The fenced line ends in the material array. Only Host-selected roles contribute spans. An identical quote
-    // elsewhere (including in the person's original or another attachment) must not select a page for this role.
-    const offset = task.material_notice_offsets![0]!;
-    const line = task.text.indexOf("\n", offset + MATERIALS_NOTICE.body.length + 1) + 1;
-    let at = line + JSON.stringify({ ...data, materials: [] }).length - 2;
-    const selected = new Map(roles.map(item => [item.material_id, item]));
-    const spans: TaskPromptDelivery["spans"][number][] = [];
-    for (const [index, entry] of data.materials.entries()) {
-      const size = JSON.stringify(entry).length;
-      const material = materials[index]!;
-      if (material.method?.kind === "role") {
-        const mark = selected.get(roundMaterialId("role", material.material_id));
-        if (!mark || !material.text) throw assistantErrors.invalid("Role material revision changed", { key: "workbench.assistant.error.role-changed" });
-        const { start, end, use } = mark;
-        const original = material.text;
-        // sentMaterial keeps text last. Measure the extra escaping inside the outer JSON string.
-        const head = JSON.stringify({ ...entry, text: original.slice(0, start) }).length - 2;
-        const tail = JSON.stringify(original.slice(end)).length;
-        spans.push({ start: at + head, end: at + size - tail, use });
-      }
-      at += size + 1;
+  // The fenced line ends in the material array. Only Host-selected roles contribute spans. An identical quote
+  // elsewhere (including in the person's original or another attachment) must not select a page for this role.
+  const offset = task.material_notice_offsets![0]!;
+  const line = task.text.indexOf("\n", offset + MATERIALS_NOTICE.body.length + 1) + 1;
+  let at = line + JSON.stringify({ ...data, materials: [] }).length - 2;
+  const selected = new Map(roles.map(item => [item.material_id, item]));
+  const spans: TaskPromptDelivery["spans"][number][] = [];
+  for (const [index, entry] of data.materials.entries()) {
+    const size = JSON.stringify(entry).length;
+    const material = materials[index]!;
+    if (material.method?.kind === "role") {
+      const mark = selected.get(roundMaterialId("role", material.material_id));
+      if (!mark || !material.text) throw assistantErrors.invalid("Role material revision changed", { key: "workbench.assistant.error.role-changed" });
+      const { start, end, use } = mark;
+      const original = material.text;
+      // sentMaterial keeps text last. Measure the extra escaping inside the outer JSON string.
+      const head = JSON.stringify({ ...entry, text: original.slice(0, start) }).length - 2;
+      const tail = JSON.stringify(original.slice(end)).length;
+      spans.push({ start: at + head, end: at + size - tail, use });
     }
-    return { ...task, delivery: { text: task.text, offset, spans } };
+    at += size + 1;
   }
+  return { ...task, delivery: { text: task.text, offset, spans } };
 }
 
 type RoundTarget = Pick<SendIntent, "steer_run_id" | "delivery">;

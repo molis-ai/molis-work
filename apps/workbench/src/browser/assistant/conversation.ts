@@ -1,7 +1,7 @@
 import { assistantChildActivity, folderQuestion, type AssistantActivity, type AssistantMaterial, type AssistantSendResult, type AssistantWork, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_REPLY_KIND } from "@molis-ai/molis-work-contracts/services/contextual";
-import { paintReading, takenPictures, type PictureData } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
+import { paintReading, setOriginalReply, takenPictures, type PictureData } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { renderUnsettled } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { InteractionClient, InteractionClientHost } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { createAssistantCodeGrow } from "../../scripts/client/assistant-code-grow.js";
@@ -602,7 +602,11 @@ export function createConversation(options: Options) {
         if (bubble.getAttribute("data-assistant-context") !== reply) bubble.setAttribute("data-assistant-context", reply);
       }
       let changed = false;
-      if (kind === "assistant") { changed = drawReply(bubble, round, turn, live && work.state === "running"); if (sourcesChanged) sources.markers(bubble, round, true); }
+      if (kind === "assistant") {
+        changed = drawReply(bubble, round, turn, live && work.state === "running");
+        if (sourcesChanged) sources.markers(bubble, round, true);
+        setOriginalReply(bubble, parts.originalReply);
+      }
       else if (bubble.dataset.text !== turn.text) { bubble.dataset.text = turn.text; bubble.textContent = turn.text; }
       put(bubble);
       if (kind === "user") {

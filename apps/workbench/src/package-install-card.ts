@@ -43,6 +43,12 @@ export interface PackageInstallSheet extends PluginInstallDetails {
   /** The Agent prompts the package brings, by title with the opening of each body, and in an upgrade each one's change (the settings sheet's
    * 带来的角色说明). Publisher text. */
   agent_prompts?: Array<{ prompt_id: string; title: string; excerpt: string; body?: string; change?: "added" | "body_changed" | "removed" }>;
+  /** The Skills it brings, which AI may use by itself once installed, and in an upgrade each one's change. Publisher text. */
+  skills?: Array<{ skill_id: string; name: string; description: string; runs_scripts: boolean; change?: "added" | "body_changed" | "resources_changed" | "removed" }>;
+  /** The capabilities it needs that the project does not offer now, with the plugin that would when it is on. */
+  requires?: Array<{ capability_id: string; reason: string; provider?: string }>;
+  /** The other plugins agreeing turns on in this project with it, by name. */
+  turns_on?: readonly string[];
   /** Present when the package declares `supersedes` (S14): predecessor whose data this package may read once installed. */
   predecessor?: { plugin_id: string; name: string | null; can_inherit_grants: boolean };
   /** What the person had turned off for this plugin: agreeing turns it on again, so each one is marked. */
@@ -184,8 +190,9 @@ function contentHeight(view: PackageInstallView, wide: boolean): number {
   if (view.stage === "done") return wide ? 322 : 364;
   if (view.stage === "failed") return wide ? 344 : 388;
   const gap = wide ? 8 : 6, title = 18 + gap, head = wide ? 76 : 70 + 28 * (headRows(sheet) - 1), foot = wide ? 60 : 96, pad = wide ? 20 : 12;
-  if (sheet.installed_elsewhere) return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + head + (wide ? 44 : 58) + pad + foot);
-  const tiles = packageInstallTiles(sheet), strips = 1 + (sheet.jobs.length ? 1 : 0) + (sheet.artifact_reads?.length ? 1 : 0) + (sheet.agent_prompts?.length ?? 0);
+  if (sheet.installed_elsewhere) return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + head + (wide ? 44 : 58) + (sheet.turns_on?.length ? gap + STRIP[size] : 0) + pad + foot);
+  const tiles = packageInstallTiles(sheet), strips = 1 + (sheet.jobs.length ? 1 : 0) + (sheet.artifact_reads?.length ? 1 : 0) + (sheet.agent_prompts?.length ?? 0)
+    + (sheet.skills?.length ?? 0) + (sheet.requires?.length ?? 0) + (sheet.turns_on?.length ? 1 : 0);
   const tall = (tile: PackageInstallTile) => addressLines(tile) ? LISTED[size] + addressLines(tile) * ADDRESS : TILE[size];
   const body = title + tiles.reduce((sum, tile) => sum + tall(tile), 0) + Math.max(tiles.length - 1, 0) * gap + strips * (gap + STRIP[size]) - (tiles.length ? 0 : gap)
     + (tiles.length ? gap + (wide ? 36 : 54) : 0);
@@ -317,6 +324,12 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
     if (!prompt.body || prompt.body === prompt.excerpt) return strip("sparkles", label);
     return `<details class="${PART}prompt"><summary class="${PART}strip">${icon("sparkles")}<span title="${escape(label)}">${escape(label)}</span></summary><pre class="${PART}prompt-body">${escape(prompt.body)}</pre></details>`;
   }).join("");
+  const skillChanges = { ...changes, resources_changed: "workbench.settings-skills.files-changed" } as const;
+  const skills = (sheet.skills ?? []).map(skill => strip("zap", skill.change === "removed" ? `${t(changes.removed)} · ${skill.name}` : (skill.change ? `${t(skillChanges[skill.change])} · ` : "")
+    + t(skill.runs_scripts ? "workbench.package-install-card.skill-runs-code" : "workbench.package-install-card.skill", { name: skill.name, description: skill.description }))).join("");
+  const together = sheet.turns_on?.length ? strip("plus", uiText.text("workbench.package-install-card.turns-on", { list: listArg(sheet.turns_on) })) : "";
+  const missing = (sheet.requires ?? []).map(need => strip("alert-triangle", need.provider ? t("workbench.package-install-card.needs-plugin", { plugin: need.provider, reason: need.reason })
+    : t("workbench.package-install-card.needs-missing", { reason: need.reason }))).join("");
   const artifactReads = sheet.artifact_reads?.length ? strip("file-text", uiText.text("workbench.package-install-card.artifact-reads", {
     types: listArg(sheet.artifact_reads.map(type => `${type.artifact_type_id} @${type.schema_version}`)),
   })) : "";
@@ -326,12 +339,12 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
         + (asked.length ? `<p class="${PART}lasting">${escape(t("workbench.install-review.lasting"))}</p>` : "")
         + strip("eye", t(seesWorkKey(packageInstallRows(sheet).map(row => row.permission)))) + artifactReads
         + (sheet.jobs.length ? strip("clock", sheet.jobs.length > 1 ? t("workbench.package-install-card.background-count-things-first", { count: sheet.jobs.length, first: sheet.jobs[0]!.reason }) : t("workbench.package-install-card.background-reason", { reason: sheet.jobs[0]!.reason })) : "")
-        + prompts + "</section></div>";
+        + prompts + skills + together + missing + "</section></div>";
   if (sheet.installed_elsewhere && view.stage !== "working") {
     // The same bytes are installed in another space: the person agreed to them once, so nothing is asked again; one press adds it here.
     const joined = `<p class="${PART}news">${icon("check")}<span>${escape(t("workbench.package-install-card.already-installed-join"))}</span></p>`;
     const acts = `<span class="${PART}acts">${button("later", t("workbench.package-install-card.not-installing-now"), "ghost")}${button("confirm", t("workbench.package-install-card.add-to-project"), "primary")}</span>`;
-    return `${band}<div class="${PART}main" data-framed-scroll>${head}${joined}</div><footer class="${PART}foot" data-framed-area-foot>${view.note ? `<span class="${PART}sum is-note" role="status">${escape(view.note)}</span>` : ""}${acts}</footer>`;
+    return `${band}<div class="${PART}main" data-framed-scroll>${head}${joined}${together}</div><footer class="${PART}foot" data-framed-area-foot>${view.note ? `<span class="${PART}sum is-note" role="status">${escape(view.note)}</span>` : ""}${acts}</footer>`;
   }
   const said = view.note ? `<span class="${PART}sum is-note" role="status">${escape(view.note)}</span>` : "";
   const foot = view.stage === "working" ? packageInstallSteps(t, sheet, view.step, "doing")

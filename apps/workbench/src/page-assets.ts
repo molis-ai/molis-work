@@ -63,6 +63,7 @@ import {
   TYPEFACE_STYLES,
   VISUAL_FOUNDATION_CLIENT_SCRIPT,
   VISUAL_FOUNDATION_PAGE_STYLES,
+  FIELD_FOCUS,
 } from "@molis-ai/molis-work-design-system";
 import { ARTIFACT_EMBED_STYLES, ARTIFACT_WORKBENCH_STYLES } from "./artifacts/index.js";
 import {
@@ -144,7 +145,7 @@ body .mw-toggle-group {
     color: var(--ink); background: var(--paper); box-shadow: var(--lift-1), inset 0 1px 0 var(--edge-highlight);
   }
 }
-body.immersive-workbench .mw-select-picker__trigger:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }`;
+body.immersive-workbench .mw-select-picker__trigger:focus-visible { ${FIELD_FOCUS}; }`;
   const rootVars = new Set<string>();
   for (const match of sheet.matchAll(/:root(?:\s*,\s*\[data-ui-[^\]]+\])*\s*\{([^}]*)\}/g)) {
     for (const entry of match[1].split(";")) {
@@ -261,7 +262,11 @@ const SIDE_LINKS_SCRIPT = readFileSync(new URL("./side-links.js", import.meta.ur
 export const SYNC_INDICATOR_SCRIPT = readFileSync(new URL("../dist/sync-indicator-client.js", import.meta.url), "utf8").trim();
 
 export function workbenchClientSource(): string {
-  return `${UI_REQUEST_CLIENT_SCRIPT}${CAPABILITY_ASSET_LOADER}${DROP_ZONE_CLIENT_SCRIPT}${COMPOSER_LOADER_CLIENT_SCRIPT}${COMPOSER_SWEEP_CLIENT_SCRIPT}${SETTINGS_REREAD_CLIENT_SCRIPT}${SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT}${MODEL_SETTINGS_CLIENT_SCRIPT}${MEMORY_SETTINGS_CLIENT_SCRIPT}${WORK_RECORDS_SETTINGS_LOADER_SCRIPT}${EVALUATION_SETTINGS_LOADER_SCRIPT}${KIT_SETTINGS_LOADER_SCRIPT}${CHARACTERS_SETTINGS_LOADER_SCRIPT}${SETTINGS_UPDATE_CLIENT_SCRIPT}${CLIENT_SCRIPT}${WRITE_CHECKERS_CLIENT_SCRIPT}${PROJECT_DIRECTORIES_CLIENT_SCRIPT}${PROJECT_SETTINGS_CLIENT_SCRIPT}${RUNTIME_PLAN_CLIENT_SCRIPT}${WEB_SERVICE_SETTINGS_SCRIPT}${SETTINGS_VIEW_HEIGHT_CLIENT_SCRIPT}${VISUAL_FOUNDATION_CLIENT_SCRIPT}${SIDE_BROWSER_SCRIPT}${SIDE_COMPUTER_SCRIPT}${SIDE_HELP_SCRIPT}${SIDE_MEMORY_SCRIPT}${SIDE_LINKS_SCRIPT}${SYNC_INDICATOR_SCRIPT}${AUTOMATION_RECOMMENDATIONS_LOADER}${appearanceClientSource()}`;
+  // Keep the public factory at script scope. The page programs run in their original
+  // order and share private literals without adding any page globals.
+  return `${UI_REQUEST_CLIENT_SCRIPT}${WRITE_CHECKERS_CLIENT_SCRIPT};
+(()=>{${CAPABILITY_ASSET_LOADER}${DROP_ZONE_CLIENT_SCRIPT}${COMPOSER_LOADER_CLIENT_SCRIPT}${COMPOSER_SWEEP_CLIENT_SCRIPT}${SETTINGS_REREAD_CLIENT_SCRIPT}${SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT}${MODEL_SETTINGS_CLIENT_SCRIPT}${MEMORY_SETTINGS_CLIENT_SCRIPT}${WORK_RECORDS_SETTINGS_LOADER_SCRIPT}${EVALUATION_SETTINGS_LOADER_SCRIPT}${KIT_SETTINGS_LOADER_SCRIPT}${CHARACTERS_SETTINGS_LOADER_SCRIPT}${SETTINGS_UPDATE_CLIENT_SCRIPT}${CLIENT_SCRIPT}${PROJECT_DIRECTORIES_CLIENT_SCRIPT}${PROJECT_SETTINGS_CLIENT_SCRIPT}${RUNTIME_PLAN_CLIENT_SCRIPT}${WEB_SERVICE_SETTINGS_SCRIPT}${SETTINGS_VIEW_HEIGHT_CLIENT_SCRIPT}${VISUAL_FOUNDATION_CLIENT_SCRIPT}${SIDE_BROWSER_SCRIPT}${SIDE_COMPUTER_SCRIPT}${SIDE_HELP_SCRIPT}${SIDE_MEMORY_SCRIPT}${SIDE_LINKS_SCRIPT}${SYNC_INDICATOR_SCRIPT}${AUTOMATION_RECOMMENDATIONS_LOADER}${appearanceClientSource()}
+})();`;
 }
 let compiledClient: string | undefined;
 export function renderMolisWorkWorkbenchClientScript(): string {

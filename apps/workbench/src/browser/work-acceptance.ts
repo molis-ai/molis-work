@@ -50,28 +50,20 @@ function createAcceptanceReader(route: (path: string) => string, request: UiRequ
   };
 }
 
-function placeAcceptanceColumn(column: HTMLElement): void {
-  const stage = [...document.querySelectorAll<HTMLElement>("[data-plugin-stage]")].find(one => one.getClientRects().length)?.getBoundingClientRect();
-  if (stage) { column.style.setProperty("--acceptance-top", `${stage.top}px`); column.style.setProperty("--acceptance-bottom", `${innerHeight - stage.bottom}px`); }
-}
-
 function drawAcceptanceColumn(
   column: HTMLElement, request: UiRequest, now: KnownAcceptance | undefined, ui: AcceptanceUi,
   nextForm: string, prevDrawn: string, prevForm: string,
 ): [string, string] {
-  if (now && column.hidden) placeAcceptanceColumn(column);
-  column.hidden = !now; document.body.dataset.acceptanceOpen = String(Boolean(now));
   if (now?.view.review_reference) { column.dataset.reviewReference = now.view.review_reference.id; column.dataset.reviewVersion = now.view.review_reference.version; }
   else { delete column.dataset.reviewReference; delete column.dataset.reviewVersion; }
   const html = now ? renderRequirementColumn(now.view, ui) : "";
   if (html === prevDrawn) return [prevDrawn, prevForm];
   const prevField = nextForm && nextForm === prevForm ? column.querySelector<HTMLTextAreaElement>("textarea") : null;
   const draft = prevField ? { value: prevField.value, focus: document.activeElement === prevField, start: prevField.selectionStart, end: prevField.selectionEnd } : null;
-  const at = column.querySelector(".work-reqs-list")?.scrollTop ?? 0;
+  const view = column.closest<HTMLElement>(".mw-side-block__body"), at = view?.scrollTop ?? 0;
   column.innerHTML = html;
   if (now && ui.error) request.show(column.querySelector("[role=alert]")!, ui.failure, ui.error);
-  const list = column.querySelector(".work-reqs-list");
-  if (list) list.scrollTop = at;
+  if (view) view.scrollTop = at;
   const nextField = column.querySelector<HTMLTextAreaElement>("textarea");
   if (nextField) {
     if (draft) {
@@ -87,7 +79,7 @@ type Act = (work: (now: KnownAcceptance) => Promise<AcceptanceView>, after?: (ui
 
 function bindAcceptanceColumnInputs(
   column: HTMLElement, getUi: () => AcceptanceUi, setUi: (next: AcceptanceUi) => void, draw: () => void,
-  show: (key: string | null) => void, act: Act,
+  act: Act,
   post: (path: string, body: unknown) => Promise<AcceptanceView>, open: (subject: ActionSubject) => void,
 ): void {
   const item = (from: Element) => { const card = from.closest<HTMLElement>("[data-requirement]"); return card ? { id: card.dataset.requirement!, version: Number(card.dataset.requirementVersion) } : null; };
@@ -109,8 +101,7 @@ function bindAcceptanceColumnInputs(
     const target = event.target instanceof Element ? event.target.closest<HTMLElement>("button") : null, one = target ? item(target) : null;
     if (!target) return;
     const ui = getUi();
-    if (target.matches("[data-acceptance-close]")) show(null);
-    else if (target.matches("[data-acceptance-attach-cancel]")) { setUi({ ...ui, attaching: null, error: "" }); draw(); }
+    if (target.matches("[data-acceptance-attach-cancel]")) { setUi({ ...ui, attaching: null, error: "" }); draw(); }
     else if (target.matches("[data-acceptance-cancel]")) { setUi({ ...ui, returning: null, editing: null, adding: false, attaching: null, error: "" }); draw(); }
     else if (target.matches("[data-acceptance-add]")) { setUi({ ...ui, adding: true, returning: null, editing: null, attaching: null, error: "" }); draw(); }
     else if (target.matches("[data-acceptance-new-send]")) { const field = column.querySelector<HTMLTextAreaElement>("[data-acceptance-new]"); if (field) add(field); }
@@ -126,7 +117,12 @@ function bindAcceptanceColumnInputs(
   imeTail.bind(column);
   column.addEventListener("keydown", event => {
     const field = event.target instanceof HTMLTextAreaElement ? event.target : null, ui = getUi();
-    if (event.key === "Escape") { if (imeTail.isActive(event)) return; event.stopPropagation(); if (ui.attaching) { setUi({ ...ui, attaching: null, error: "" }); draw(); } else if (ui.returning || ui.editing || ui.adding) { setUi({ ...ui, returning: null, editing: null, adding: false }); draw(); } else show(null); }
+    // With a form open Escape puts that away first; with none, it is the block's own and closes it.
+    if (event.key === "Escape") {
+      if (imeTail.isActive(event) || !(ui.attaching || ui.returning || ui.editing || ui.adding)) return;
+      event.preventDefault(); event.stopPropagation();
+      setUi(ui.attaching ? { ...ui, attaching: null, error: "" } : { ...ui, returning: null, editing: null, adding: false, error: "" }); draw();
+    }
     else if (field && event.key === "Enter" && !event.shiftKey && !imeTail.isActive(event)) { event.preventDefault(); if (field.matches("[data-acceptance-new]")) add(field); else send(field); }
   });
 }
@@ -166,67 +162,92 @@ function bindEvidence(column: HTMLElement, getUi: () => AcceptanceUi, setUi: (ne
   });
 }
 
-export function installAcceptance(route: (path: string) => string, request: UiRequest, dialog: (open: boolean) => void, openObject: (subject: ActionSubject) => void): { overview(slot: HTMLElement, targets: () => AcceptanceTarget[]): AcceptanceOverview; refresh(): void } {
+/**
+ * The requirements of one deliverable, in a block of the right column (`side-panel.ts` "acceptance"): the column opens, folds, moves and
+ * closes it as it does every other block. Which deliverable it shows stays while it is folded or closed, and so does what the person was writing.
+ */
+export function installAcceptance(route: (path: string) => string, request: UiRequest, openObject: (subject: ActionSubject) => void): { overview(slot: HTMLElement, targets: () => AcceptanceTarget[]): AcceptanceOverview; refresh(): void } {
   const known = new Map<string, KnownAcceptance>(), slots = new Set<() => void>();
   let writeSeq = 0;
   const paintSlots = () => { for (const paint of slots) paint(); };
   const post = (path: string, body: unknown) => request(route(`/api/acceptance/${path}`), { body }) as Promise<AcceptanceView>;
   const read = createAcceptanceReader(route, request, known, () => writeSeq);
-  const column = document.createElement("aside");
-  column.className = "work-reqs"; column.hidden = true; column.dataset.acceptanceColumn = ""; column.setAttribute("aria-label", uiText.text("workbench.acceptance.title"));
-  document.body.append(column);
-  let open: string | null = null, opener: HTMLElement | null = null, back = false, watched = false, drawn = "", drawnForm = "", openSeq = 0, reviewSeq = 0;
-  let ui: AcceptanceUi = { returning: null, editing: null, adding: false, attaching: null, busy: false, error: "" };
-  const formKey = () => open ? `${open}\u001f${ui.returning ?? ""}\u001f${ui.editing ?? ""}\u001f${ui.adding ? "1" : "0"}` : "";
-  addEventListener("resize", () => { if (open) placeAcceptanceColumn(column); });
-  const draw = () => { [drawn, drawnForm] = drawAcceptanceColumn(column, request, open ? known.get(open) : undefined, ui, formKey(), drawn, drawnForm); };
-  const show = (key: string | null, from?: HTMLElement) => {
-    const was = open; openSeq++; reviewSeq++;
-    open = key; ui = { returning: null, editing: null, adding: false, attaching: null, busy: false, error: "" };
-    if (key) {
-      const panel = document.querySelector<HTMLElement>("[data-assistant-panel]");
-      opener = from ?? null; back = panel?.hidden === false; dialog(false);
-      if (panel && !watched) {
-        watched = true;
-        new MutationObserver(() => { if (open && !panel.hidden) { openSeq++; open = null; back = false; opener = null; draw(); } }).observe(panel, { attributes: true, attributeFilter: ["hidden"] });
-      }
-      draw(); column.querySelector("[data-lead]")?.scrollIntoView({ block: "nearest" });
-      column.querySelector<HTMLElement>("[data-lead] [data-acceptance-accept], [data-acceptance-close]")?.focus();
-    } else {
-      draw(); if (back) dialog(true); back = false;
-      const again = opener?.isConnected ? opener : [...document.querySelectorAll<HTMLElement>("[data-acceptance-open]")].find(one => one.dataset.acceptanceOpen === was && one.getClientRects().length > 0);
-      (again ?? document.querySelector<HTMLElement>("[data-work-line] [data-dialog-open]"))?.focus(); opener = null;
-    }
+  const column = document.querySelector<HTMLElement>("[data-acceptance-column]") ?? document.createElement("div");
+  const kept = `molis.acceptance-side:${document.body.dataset.projectId ?? ""}`, none = (): AcceptanceUi => ({ returning: null, editing: null, adding: false, attaching: null, busy: false, error: "" });
+  let open: string | null = null, drawn = "", drawnForm = "", openSeq = 0, reviewSeq = 0;
+  // Each deliverable keeps its own open form, and the words in it while another one is shown.
+  const forms = new Map<string, AcceptanceUi>(), words = new Map<string, string>();
+  const uiOf = (key: string | null): AcceptanceUi => key !== null && forms.get(key) || none();
+  const setUi = (next: AcceptanceUi) => { if (open) forms.set(open, next); };
+  const formKey = (ui = uiOf(open)) => open ? `${open}\u001f${ui.returning ?? ""}\u001f${ui.editing ?? ""}\u001f${ui.adding ? "1" : "0"}` : "";
+  const draw = () => { [drawn, drawnForm] = drawAcceptanceColumn(column, request, open ? known.get(open) : undefined, uiOf(open), formKey(), drawn, drawnForm); };
+  const side = (detail: { target?: AcceptanceTarget; close?: true }) => { document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "acceptance", focus: false, ...detail }, cancelable: true })); };
+  const field = () => column.querySelector<HTMLTextAreaElement>("textarea");
+  /** Opens the block on a deliverable already read. */
+  const show = (key: string) => {
+    if (open !== key) {
+      const left = field();
+      if (left) words.set(formKey(), left.value);
+      // What was let go here and not attached yet is held once for the whole block: it does not wait behind another deliverable.
+      if (open && uiOf(open).attaching) forms.set(open, { ...uiOf(open), attaching: null });
+      openSeq++; open = key; draw();
+      const written = words.get(formKey()), back = field();
+      words.delete(formKey());
+      if (back && written !== undefined) back.value = written;
+    } else draw();
+    reviewSeq++; side({ target: known.get(key)!.target });
+    column.querySelector("[data-lead]")?.scrollIntoView({ block: "nearest" });
+    (column.querySelector<HTMLElement>("[data-lead] [data-acceptance-accept]") ?? column.closest("[data-side-block]")?.querySelector<HTMLElement>("[data-side-fold]"))?.focus();
   };
+  /** The block came into sight. After a reload it goes back to the deliverable it was on; only which one is kept, never its words. */
+  const shown = (asked?: AcceptanceTarget | null) => {
+    if (asked) { try { sessionStorage.setItem(kept, JSON.stringify(asked)); } catch { /* A full or closed store: the next reload starts without it. */ } return; }
+    if (open) { void read(known.get(open)!.target).then(() => { draw(); paintSlots(); }, () => undefined); return; }
+    let target: AcceptanceTarget | null = null;
+    try { target = JSON.parse(sessionStorage.getItem(kept) ?? "null") as AcceptanceTarget | null; } catch { /* Not readable: nothing to go back to. */ }
+    if (!target?.subject) { side({ close: true }); return; }
+    const session = openSeq, key = acceptanceKey(target);
+    void read(target).then(() => { if (openSeq === session) { openSeq++; open = key; draw(); } }, error => {
+      if (openSeq !== session) return;
+      drawn = ""; column.innerHTML = `<p class="mw-alert mw-alert--danger" role="alert"></p>`;
+      request.show(column.firstElementChild as HTMLElement, error, uiText.text("common.request-client.can-t-do-that-right-now-try-again"));
+    });
+  };
+  document.addEventListener("molis:side-shown", event => {
+    const { tab, open: seen, target } = (event as CustomEvent<{ tab?: string; open?: boolean; target?: AcceptanceTarget | null }>).detail ?? {};
+    if (tab === "acceptance" && seen) shown(target);
+  });
+  // A reload may have put the block back before this ran: nobody says so again.
+  if (column.checkVisibility?.()) shown();
   const act: Act = async (work, after = () => ({ returning: null, editing: null, adding: false, attaching: null, busy: false, error: "" })) => {
-    const targetKey = open, session = openSeq, now = targetKey ? known.get(targetKey) : undefined;
-    if (!targetKey || !now || ui.busy) return;
-    ui = { ...ui, busy: true, error: "" }; draw();
+    const targetKey = open, now = targetKey ? known.get(targetKey) : undefined;
+    if (!targetKey || !now || uiOf(targetKey).busy) return;
+    forms.set(targetKey, { ...uiOf(targetKey), busy: true, error: "" }); draw();
     try {
       const updated = await work(now);
       writeSeq++; known.set(targetKey, { target: now.target, view: updated });
-      if (open === targetKey && openSeq === session) ui = { ...after(ui), busy: false, error: "" };
+      forms.set(targetKey, { ...after(uiOf(targetKey)), busy: false, error: "" });
     } catch (error) {
       await read(now.target).catch(() => undefined);
-      if (open === targetKey && openSeq === session) ui = { ...ui, busy: false, error: uiText.text("common.request-client.can-t-do-that-right-now-try-again"), failure: error };
+      forms.set(targetKey, { ...uiOf(targetKey), busy: false, error: uiText.text("common.request-client.can-t-do-that-right-now-try-again"), failure: error });
     }
-    if (open === targetKey && openSeq === session) draw();
+    if (open === targetKey) draw();
     paintSlots();
   };
-  bindAcceptanceColumnInputs(column, () => ui, next => { ui = next; }, draw, show, act, post, openObject);
-  bindEvidence(column, () => ui, next => { ui = next; }, draw, act, post, async file => {
+  bindAcceptanceColumnInputs(column, () => uiOf(open), setUi, draw, act, post, openObject);
+  bindEvidence(column, () => uiOf(open), setUi, draw, act, post, async file => {
     const saved = await (request(route("/api/artifacts/import/original"), { file, headers: { "x-molis-work-filename": encodeURIComponent(file.name) } }) as Promise<{ version_uuid: string }>);
     return { kind: ARTIFACT_SUBJECT_KIND, id: saved.version_uuid };
   });
   document.addEventListener("click", event => {
     const from = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-acceptance-open]") : null;
-    if (from && known.has(from.dataset.acceptanceOpen ?? "")) show(from.dataset.acceptanceOpen!, from);
+    if (from && known.has(from.dataset.acceptanceOpen ?? "")) show(from.dataset.acceptanceOpen!);
   });
   document.addEventListener("molis:acceptance-review-requested", event => {
     const target = (event as CustomEvent<{ subject?: AcceptanceTarget }>).detail?.subject;
     if (!target || typeof target.provider_id !== "string" || typeof target.subject?.kind !== "string" || typeof target.subject.id !== "string") return;
-    const from = document.activeElement instanceof HTMLElement ? document.activeElement : undefined, turn = ++reviewSeq;
-    void read(target).then(() => { if (turn === reviewSeq) show(acceptanceKey(target), from); }, error => { if (turn === reviewSeq) request.toast?.(document.querySelector("[data-toast]") as never, error); });
+    const turn = ++reviewSeq;
+    void read(target).then(() => { if (turn === reviewSeq) show(acceptanceKey(target)); }, error => { if (turn === reviewSeq) request.toast?.(document.querySelector("[data-toast]") as never, error); });
   });
   return {
     overview(slot, targets) {
@@ -242,8 +263,8 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
       return { update() { paint(); void Promise.all(targets().map(target => read(target).catch(() => undefined))).then(() => { if (!gone) paint(); }); }, destroy() { gone = true; slots.delete(paint); } };
     },
     refresh() {
-      const now = open ? known.get(open) : undefined;
-      if (now && !ui.busy && !ui.returning && !ui.editing && !ui.adding && !ui.attaching) void read(now.target).then(() => { draw(); paintSlots(); }, () => undefined);
+      const now = open ? known.get(open) : undefined, ui = uiOf(open);
+      if (now && column.checkVisibility?.() && !ui.busy && !ui.returning && !ui.editing && !ui.adding && !ui.attaching) void read(now.target).then(() => { draw(); paintSlots(); }, () => undefined);
     },
   };
 }
@@ -273,7 +294,7 @@ export interface EventCardLine {
 type ReceiversCache = { asked: boolean; targets?: Parameters<typeof renderCardResult>[0]["targets"] };
 
 function paintCardHeader(
-  facts: HTMLElement, now: HTMLElement, nothing: HTMLElement | null, factOwner: HTMLElement | null, factState: HTMLElement | null,
+  facts: HTMLElement, now: HTMLElement | null, nothing: HTMLElement | null, factOwner: HTMLElement | null, factState: HTMLElement | null,
   name: HTMLElement | null, event: WorkLineEvent | undefined, line: EventCardLine, page: boolean, prevNamed: string,
 ): [{ owner: string; state: string; glyph: StateGlyph } | null, string] {
   const said = event ? line.facts(event) : uiText.text("workbench.work-line.not-on-line-now");
@@ -288,7 +309,8 @@ function paintCardHeader(
       facts.replaceChildren(owner, state);
     }
   }
-  const nowHead = now.querySelector<HTMLElement>(":scope > .work-card-part-head > h4"), nowLabel = uiText.text("workbench.work-line.how-it-stands");
+  // An event's own page has no such part.
+  const nowHead = now?.querySelector<HTMLElement>(":scope > .work-card-part-head > h4"), nowLabel = uiText.text("workbench.work-line.how-it-stands");
   if (nowHead && nowHead.textContent !== nowLabel) nowHead.textContent = nowLabel;
   if (nothing) { const lbl = uiText.text("workbench.work-line.event-page-nothing-more"); if (nothing.textContent !== lbl) nothing.textContent = lbl; }
   if (factOwner && factState) {
@@ -316,7 +338,7 @@ function mountEventCard(
   slot.innerHTML = page ? renderEventPage({ id: line.keyOf(card.subject), place: host.placeName?.() ?? "" }) : renderEventCard({ id: line.keyOf(card.subject), facts: "", parked, ...(parked ? { title: card.title, mark: card.mark } : {}),
     body: `<div class="work-card-body" data-card-body></div><div class="work-card-own" data-card-own hidden></div><div class="work-card-result" data-card-result hidden></div><div data-card-tasks hidden></div><div data-card-acceptance hidden></div>` });
   const facts = slot.querySelector<HTMLElement>(".work-card-facts")!, tasks = slot.querySelector<HTMLElement>("[data-card-tasks]")!, decisions = slot.querySelector<HTMLElement>("[data-card-decisions]")!;
-  const askTitle = slot.querySelector<HTMLElement>("[data-card-ask-title]"), ask = slot.querySelector<HTMLElement>("[data-card-ask]")!, askBody = slot.querySelector<HTMLElement>("[data-card-ask-body]")!, now = slot.querySelector<HTMLElement>(".work-card-now")!;
+  const askTitle = slot.querySelector<HTMLElement>("[data-card-ask-title]"), ask = slot.querySelector<HTMLElement>("[data-card-ask]")!, askBody = slot.querySelector<HTMLElement>("[data-card-ask-body]")!, now = slot.querySelector<HTMLElement>(".work-card-now");
   const name = slot.querySelector<HTMLElement>("[data-card-name]"), gone = new AbortController();
   const result = slot.querySelector<HTMLElement>("[data-card-result]")!, body = slot.querySelector<HTMLElement>("[data-card-body]")!;
   const rest = slot.querySelector<HTMLElement>("[data-card-body-home]"), own = slot.querySelector<HTMLElement>("[data-card-own]")!, nothing = slot.querySelector<HTMLElement>("[data-card-nothing]");
@@ -354,7 +376,7 @@ function mountEventCard(
     named = nextNamed;
     const { html: asked, hasChanges } = line.decisions(card.subject);
     if (asked !== asks) { asks = asked; keepNote(decisions, () => { decisions.hidden = !asked; decisions.innerHTML = asked; }); }
-    const owners = Boolean(event?.needs_attention) && body.childElementCount > 0, home = owners ? askBody : rest ?? now;
+    const owners = Boolean(event?.needs_attention) && body.childElementCount > 0, home = owners ? askBody : rest ?? now!;
     if (body.parentElement !== home) { if (owners) askBody.append(body); else if (rest) rest.prepend(body); else facts.after(body); }
     const slim = composed && !body.querySelector(".mw-presentation:not(.mw-presentation--chip)");
     // Beside a conversation its own card only says how it stands: a round that ended was answered, and what it made is under its answer.

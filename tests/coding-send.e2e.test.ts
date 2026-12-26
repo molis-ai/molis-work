@@ -252,7 +252,7 @@ test("while a round runs the bar shows that round's own way of working, and its 
   let answer = () => {}; const { home, page, start } = await openConversation(t, async () => { await new Promise<void>(resolve => { answer = resolve; }); return cogniaModelResponse("好的。"); });
   await page.wait(CODING_READONLY_READY, { timeoutMs: 30_000 });
   // The next round is set to discuss; the one under way may write, so nothing may say that it changes no files.
-  for (const [intent, lock] of [["execute", false], ["discuss", true]] as const) {
+  for (const [intent, lock] of [["execute", false], ["review", false], ["discuss", true]] as const) {
     await page.viewport(1440, 900);
     const ref = await start("看看登录入口", intent);
     await page.wait(`document.querySelector('${CODING_COMPOSER} [data-composer-stop]')?.checkVisibility()`, { timeoutMs: 60_000 });
@@ -382,7 +382,8 @@ test("first-chunk data-streamed reveal, prep-fold toggle persistence, historical
     await frame.waitFor(`document.querySelector('[data-coding-session="${session}"]')?.getAttribute('aria-current')==='true'`, 60_000);
     await page.wait(CODING_OPEN, { timeoutMs: 60_000 });
   };
-  const longMessage = Array.from({ length: 24 }, (_, index) => `历史长消息第 ${index + 1} 段，用于验证超过三百像素的历史用户消息折叠与查词展开能力。`).join("\n\n");
+  const literal = '{"kind":"review-rejected","request":"保留 **原字**、<b> 和  两个空格"}';
+  const longMessage = [literal, ...Array.from({ length: 24 }, (_, index) => `历史长消息第 ${index + 1} 段，用于验证超过三百像素的历史用户消息折叠与查词展开能力。`)].join("\n\n");
   await page.fill(CODING_BOX, longMessage);
   await page.wait(`!document.querySelector('${CODING_SEND}').disabled`, { timeoutMs: 30_000 });
   await page.evaluate(`document.querySelector('${CODING_SEND}').click()`);
@@ -398,6 +399,8 @@ test("first-chunk data-streamed reveal, prep-fold toggle persistence, historical
   assert.ok(freshState.height > 300, `expected tall user turn >300px, got ${freshState.height}`);
   assert.equal(freshState.fresh, true);
   assert.equal(freshState.folded, false, "newly sent message must never auto-fold");
+  const original = "document.querySelector('[data-run] .coding-turn[data-kind=user]').innerText";
+  assert.equal(await frame.evaluate(original), longMessage, "CUI-25: the person's words remain selectable verbatim");
 
   // CUI-06: a line the person (or Chromium's own find) opened stays open across redraws, and across another conversation and back.
   const process = "document.querySelector('[data-run] > [data-coding-process] details')";
@@ -414,6 +417,7 @@ test("first-chunk data-streamed reveal, prep-fold toggle persistence, historical
   await frame.waitFor("Boolean(document.querySelector('[data-run] .coding-turn[data-kind=user][data-folded] [data-fold-tail][hidden=\"until-found\"]')) && Boolean(document.querySelector('[data-coding-msg-more]'))", 30_000);
   await frame.evaluate("document.querySelector('[data-run] .coding-turn[data-kind=user] [data-fold-tail]').dispatchEvent(new Event('beforematch', { bubbles: true }))");
   await frame.waitFor("!document.querySelector('[data-run] .coding-turn[data-kind=user]').hasAttribute('data-folded') && !document.querySelector('[data-run] .coding-turn[data-kind=user] [data-fold-tail]').hasAttribute('hidden')", 10_000);
+  assert.equal(await frame.evaluate(original), longMessage, "CUI-25: opening history restores the same literal text");
   await frame.click("[data-coding-msg-more]");
   await frame.waitFor("document.querySelector('[data-run] .coding-turn[data-kind=user]').hasAttribute('data-folded')", 10_000);
 });

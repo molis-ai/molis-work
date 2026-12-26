@@ -60,7 +60,7 @@ const requirement = object({ requirement_id: text,
   bound_type_ids: strings, created_in_config_version: count, created_at: text });
 const acceptanceSubject = object({ provider_id: text, subject: object({ kind: text, id: text }) });
 
-export const agreement: ActionSchema = object({ version: count, outcome: text, has_minimum_result_agreement: boolean, missing: array(enumeration(goalAgreementMissingParts)), updated_at: maybeText, updated_by: maybeText });
+export const agreement: ActionSchema = object({ version: count, outcome: text, has_minimum_result_agreement: boolean, missing: array(enumeration(goalAgreementMissingParts)), updated_at: maybeText, updated_by: maybeText, updated_by_person: boolean });
 
 export const goalStateSchema: ActionSchema = object({ project_id: text, goal_id: text,
   intent: object({ title: text, why: text, business_logic: text, source_kind: enumeration([...goalIntentSourceKinds, null]) }),

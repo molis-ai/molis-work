@@ -1,7 +1,7 @@
 import { ActionError, defineErrorCodes, pluginMayNameTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t, tryUiText, t as uiText, type MwComposerAiLabels } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { CodingSessionState } from "./projection.js";
-import { STOPPED_ROUND_MATERIAL_PREFIX, type AgentFrozenSkill, type AgentRunUsage, type AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentUsageFieldCoverage, STOPPED_ROUND_MATERIAL_PREFIX, type AgentFrozenSkill, type AgentRunUsage, type AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { MaterialNotices, MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -244,12 +244,11 @@ export function codingUsageSummary(usage: AgentRunUsage, readText: (text: string
     ["cost_usd", readText("coding.usage-line.cost_usd"), usage.cost_usd],
   ] as const;
   const rows = fields.map(([key, label, value]) => {
-    // A runtime that reports no per-field provenance and gives a warning does not tell placeholders from known values.
-    const coverage = usage.coverage?.[key] ?? (usage.unavailable_reason || value === undefined ? "unknown" : "reported");
-    if (coverage === "unknown" || value === undefined || !Number.isFinite(value) || value < 0) return readText("coding.usage-line.unknown", { label });
+    const coverage = agentUsageFieldCoverage(usage, key);
+    if (coverage === "unknown") return readText("coding.usage-line.unknown", { label });
     const qualifier = coverage === "partial-estimated" ? readText("coding.usage-line.partial-estimated") : coverage === "partial" ? readText("coding.usage-line.partial")
       : coverage === "estimated" ? readText("coding.usage-line.estimated") : usage.unavailable_reason ? readText("coding.usage-line.recorded") : "";
-    return `${label} ${key === "cost_usd" ? `$${value.toFixed(4)}` : value}${qualifier}`;
+    return `${label} ${key === "cost_usd" ? `$${value!.toFixed(4)}` : value!}${qualifier}`;
   });
   if (usage.unavailable_reason) {
     const reasons = { unreported: "common.agent.usage.unreported", partial: "common.agent.usage.partial",

@@ -21,7 +21,6 @@ import { AGENT_NETWORK_PATH, handleAgentNetworkHttp } from "./agent-network.js";
 import { assistantWords } from "./assistant/assistant-errors.js";
 import { assistantNotifications, assistantServiceFor, handleAssistantHttp, type AssistantHttpPorts } from "./assistant/assistant-http.js";
 import { handleAttentionHttp } from "./attention-http.js";
-import { tellPluginEvents } from "./notifications/platform-notices.js";
 import { handleNotificationsHttp } from "./notifications/http.js";
 import { installedPagesPort } from "./notifications/quiet-pages.js";
 import { handleAuthorizationManagementHttp } from "./agent-review-http.js";
@@ -66,7 +65,7 @@ import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import { webProjectDeletionPorts } from "./project-deletion-service.js";
 import { handleProjectGuidanceHttp } from "./project-arrival.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import { handleInstalledPluginHttp, handleProjectPluginHttp, waitingPluginEvents } from "./project-plugin-http.js";
+import { handleInstalledPluginHttp, handleProjectPluginHttp } from "./project-plugin-http.js";
 import { runtimePanelView } from "./project-plugin-stages.js";
 import { projectPluginPlatform } from "./project-plugin-state.js";
 import { PROJECT_RUNTIME_KEY, runtimeSettingsActions } from "./project-guidance-actions.js";
@@ -548,15 +547,10 @@ export const projectAssistantRoutes: readonly WebRoute<ProjectRuntimeContext>[] 
   } },
   { id: "attention", handle: async context => {
     const assistant = projectAssistant(context);
-    const { request, response, url, store, options, pluginPorts, localHost, hostReference, serverOptions } = context;
+    const { request, response, url, store, options, localHost, hostReference, serverOptions } = context;
     const home = url.searchParams.get("view") === "home" && !pluginPageRequest(request);
     return Boolean(assistant) && await handleAttentionHttp(request, response, url, {
-      notifications: async surface => {
-        // Reading is what notices deliveries that wait here, as it notices a conversation's change of state.
-        if (options.project) await waitingPluginEvents(pluginPorts).then(waiting => tellPluginEvents(assistant!.homeDirectory, options.projectId, waiting))
-          .catch(error => hostLog.warn("notifications", "plugin_events_unread", error, { project_id: options.projectId }));
-        return assistantNotifications(assistant!, surface);
-      }, personalAccess: personalAccessAttention(localHost, context.runtimeIntegrations),
+      notifications: surface => assistantNotifications(assistant!, surface), personalAccess: personalAccessAttention(localHost, context.runtimeIntegrations),
       ...(home ? backgroundTaskAttention(localHost)
         : { boardCursor: () => projectBoardCursor(store, options.projectId, serverOptions.homeDirectory), mainline: mainlineAttention(request, localHost, hostReference, true) }),
     });

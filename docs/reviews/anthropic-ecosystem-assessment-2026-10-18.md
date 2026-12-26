@@ -391,7 +391,7 @@ P2 新增：
 | 工作记忆、每日例程、前门路由、从对话生成 Skill、跨源搜索规划 | [proactive-assistant](../../specs/proactive-assistant/spec.md) §5.7–5.11、PWA-96–110 | 已补充方案 |
 | living page、一页式脉搏、使用回顾、交互式报告页 | [work-brief](../../specs/work-brief/spec.md) §3.1–3.4、WBR-10–16 | 已补充方案 |
 | 连接器类别占位符、未支持工具接入路径 | [assistant-service-connections](../../specs/assistant-service-connections/spec.md) §12、ASC-38–44 | 已补充方案 |
-| Skill Pack、目录元数据、hooks、LSP 声明 | [plugin-platform-v2](../../specs/plugin-platform-v2/spec.md) 补充节、PLP-01–08 | 现行规范已补充 |
+| Skill Pack、目录元数据、hooks、LSP 声明 | [plugin-platform-v2](../../specs/archive/plugin-platform-v2/spec.md) 补充节、PLP-01–08 | 现行规范已补充 |
 | 技能包作者/评测/校验 | [ai-development-handbook](../../specs/ai-development-handbook/spec.md) §10、ADH-19–23 | 已补充方案 |
 | 设计/无障碍内容包、技能包定制、插件目录审核、托管策略、Telemetry、MCP 作者工具 | [BACKLOG](../../specs/BACKLOG.md) BL-165–170 | 待排期 |
 | 评估、遗漏与优先级本身 | 本文 §1–§10；装配细节见 [能力装配笔记](anthropic-capability-assembly-2026-10-18.md) | 记录 |

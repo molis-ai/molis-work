@@ -73,3 +73,5 @@ export type { PrologueRunRef } from "./inference.js";
 export type { PrologueMemoryOptions } from "./adapters/prologue-memory-authority.js";
 export { symbolReplies } from "./adapters/prologue-symbol-tools.js";
 export { isProtectedWorkspacePath } from "./adapters/prologue-common.js";
+export { nextRound } from "./rounds/goes-on-like.js";
+export { asChosen, pickedSince } from "./rounds/going-on.js";

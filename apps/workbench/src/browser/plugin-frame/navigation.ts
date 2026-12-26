@@ -1,5 +1,5 @@
 import { SURFACE_LANDING_AT_EVENT, SURFACE_PUT_EVENT, type ContextActionChosen, type SurfaceLanding, type SurfaceLandingAt, type SurfacePut } from "@molis-ai/molis-work-contracts/services/contextual";
-import { CARRY_EDGE_EVENT, fileField, filesFromOutside, filesOf, isCarryStep, isDroppedFiles, putIn, reportCarry, stepIn, type CarriedLink, type CarryDetail, type CarryStep } from "../contextual/carry-source.js";
+import { carriesWords, CARRY_EDGE_EVENT, fileField, filesFromOutside, filesOf, isCarryStep, isDroppedFiles, putIn, reportCarry, stepIn, type CarriedLink, type CarryDetail, type CarryStep } from "../contextual/carry-source.js";
 import { playToEditor } from "./editor-playback.js";
 import { fallbackGestureCheck, type FrameGestureCheck, type TakeInteractionCredential } from "./interaction-credential.js";
 import { createPortRpc, errorMessage, plainRecord } from "./port-rpc.js";
@@ -422,7 +422,7 @@ export function frameContext(
 
 /** Surface events stay in the child; only their data and callbacks for a choice the shell actually offered cross the port. */
 export function childContext(port: MessagePort, scope: FrameScope, root: HTMLElement, takeCredential?: TakeInteractionCredential, rows?: FrameConfig["recordRow"], origin?: string): void {
-  let returnFocus: HTMLElement | null = null, inHand = false;
+  let returnFocus: HTMLElement | null = null, inHand: unknown = null;
   let landing: Element | null = null, tools: Element | null = null;
   const send = (message: ContextUp) => port.postMessage(message);
   const rpc = createPortRpc<unknown>(port, scope, raw => {
@@ -442,15 +442,15 @@ export function childContext(port: MessagePort, scope: FrameScope, root: HTMLEle
     }
   });
   scope.listen(document, "molis-work:item-unreadable", event => send({ type: "context-unreadable", itemId: (event as CustomEvent<{ itemId?: unknown }>).detail?.itemId }));
-  scope.listen(document, "molis:surface-focus", event => {
-    let value: unknown = (event as CustomEvent).detail;
-    inHand = Boolean(value);
+  const sayFocus = () => {
+    let value = inHand;
     if (value && typeof value === "object" && !("screen" in value)) {
       const selection = getSelection();
       if (selection?.rangeCount && !selection.isCollapsed) value = { ...value, screen: { rect: selection.getRangeAt(0).getBoundingClientRect().toJSON() } };
     }
     send({ type: "context-report", report: "focus", value });
-  });
+  };
+  scope.listen(document, "molis:surface-focus", event => { inHand = (event as CustomEvent).detail; sayFocus(); });
   scope.listen(document, "molis:surface-landing", event => {
     landing = event.target instanceof Element ? event.target : null;
     send({ type: "context-report", report: "landing", value: (event as CustomEvent).detail });
@@ -465,6 +465,7 @@ export function childContext(port: MessagePort, scope: FrameScope, root: HTMLEle
   };
   const carried = reportCarry(step => {
     if (step.phase === "put") { put({ link: step.link! }, step.at!); return; }
+    if (inHand && carriesWords(step)) sayFocus();
     const credential = step.phase === "start" ? takeCredential?.() : undefined;
     send({ type: "context-carry", step, ...(credential ? { credential } : {}) });
   }, scope.signal, (start, editor) => inHand ? playToEditor(start, editor) : null,

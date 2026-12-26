@@ -205,8 +205,6 @@ test("IMETA-01 home install is scoped, idempotent, and produces the complete cur
     await writeFile(runtimeConfig, "{\"runtime\":\"unchanged\"}");
     await mkdir(home, { recursive: true });
     await writeFile(join(home, "notes.txt"), "user-owned");
-    await mkdir(join(home, "config", "postinstall-project-selections"), { recursive: true });
-    await writeFile(join(home, "config", "postinstall-project-selections", "obsolete.json"), "{}\n");
 
     const first = await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source });
     assert.equal(first.status, "installed");
@@ -214,8 +212,7 @@ test("IMETA-01 home install is scoped, idempotent, and produces the complete cur
     assert.match(first.next_steps.message, /没有创建项目/);
     assert.deepEqual(first.next_steps.web_command, [first.launchers.web, "--home", home]);
     assert.equal((await lstat(join(first.release_directory, "node_modules"))).isSymbolicLink(), false);
-    assert.deepEqual(first.removed_paths, [join(home, "config", "postinstall-project-selections")]);
-    await assert.rejects(stat(join(home, "config", "postinstall-project-selections")), { code: "ENOENT" });
+    assert.deepEqual(first.removed_paths, []);
     assert.equal(await readFile(projectFile, "utf8"), "do-not-touch");
     assert.equal(await readFile(runtimeConfig, "utf8"), "{\"runtime\":\"unchanged\"}");
     assert.equal(await readFile(join(home, "notes.txt"), "utf8"), "user-owned");

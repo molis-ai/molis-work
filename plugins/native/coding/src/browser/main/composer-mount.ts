@@ -167,6 +167,13 @@ async function newRound(page: Page, id: string, task: string, materials: RoundSe
   return page.lifetime.alive && s.current === id && startFromComposer(page, id, task, selection, intent, model, commandPrompt);
 }
 
+/** Whether what the page has chosen for the next round is what the one under way has: its way of working and its model, and nothing given beside the words. */
+function asUnderWay(page: Page): boolean {
+  const { composerModels } = page.refs, { provider_id, model_id, reasoning_effort } = page.s.lastRun!.frozen;
+  return !Object.values(counts(page)).some(Boolean) && wayNow(page) === page.s.intent
+    && composerModels.value() === JSON.stringify([provider_id, model_id]) && composerModels.effort().reasoning_effort === reasoning_effort;
+}
+
 /**
  * The composer's words: to the round under way as a supplement in the delivery chosen, or as the task of a new round once the
  * person said who goes first when other work names the same files. Only a send that went clears the box (the composer's rule);
@@ -211,7 +218,14 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
     } else {
       // What the person just sent is what they want to see, wherever they were reading.
       s.follow.resume();
-      const went = await refs.inputReceipts.open(id, task, arrived, () => newRound(page, id, task, structuredClone(given), images, commandPrompt));
+      const went = await refs.inputReceipts.open(id, task, arrived, () => newRound(page, id, task, structuredClone(given), images, commandPrompt)).catch(async (error: { code?: unknown }) => {
+        // The conversation went on by itself as they were being sent: they go into the round that just began. What was chosen with them, pictures too, waits for a round of its own.
+        if (error.code !== "agent.session_busy" || await readCurrent(page) !== "read" || s.current !== id || !roundActive(page)) throw error;
+        if (images.length) throw new Unready(readText("coding.images.next-round"));
+        if (!asUnderWay(page)) throw error;
+        status(page, await refs.inputReceipts.steer(id, s.lastRun!.ref.run_id, task, input.delivery ?? "next-boundary", uniquePicks, arrived, commandPrompt));
+        return true;
+      });
       if (!went) return { state: "failed", message: readText("coding.composer.cancelled") };
     }
     taken();

@@ -1,4 +1,4 @@
-import { judgmentAvailable } from "@molis-ai/molis-work-service-models";
+import { hostTextOrigin, judgmentAvailable } from "@molis-ai/molis-work-service-models";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
@@ -373,7 +373,7 @@ interface Directory {
   names: ReadonlyMap<string, string>;
   fragments: ReturnType<typeof resolveActionLibraryWords>["fragments"];
 }
-type Caller = Pick<ContextualHttpPorts, "keptFromAi"> & { readonly directory: string; readonly actions: ContextualActions; catalog(): Promise<Directory> };
+type Caller = Pick<ContextualHttpPorts, "keptFromAi"> & { readonly project_id: string; readonly directory: string; readonly actions: ContextualActions; catalog(): Promise<Directory> };
 
 const DIRECTORY_TTL_MS = 3_000;
 /** One service per Home: per-pane cancellation and the judgment cache outlive a single request, and go with the Home's Host. */
@@ -410,7 +410,7 @@ function callerFor(ports: ContextualHttpPorts): Caller {
   const directory = JSON.stringify([home, ports.scope, ports.actor_id, activeLocale()]);
   const actions = wordedActions(ports);
   let held: Promise<Directory> | undefined;
-  return { directory, actions, ...(ports.keptFromAi ? { keptFromAi: ports.keptFromAi } : {}), catalog() {
+  return { project_id: ports.scope, directory, actions, ...(ports.keptFromAi ? { keptFromAi: ports.keptFromAi } : {}), catalog() {
     if (held) return held;
     const cached = directories.get(directory);
     if (cached && Date.now() - cached.at < DIRECTORY_TTL_MS) return held = cached.load;
@@ -565,12 +565,12 @@ function contextualModelReady(home: string): boolean {
 }
 
 /** The model the person has judgments made by, asked the bar's questions in one call; one that only picks may also say that nothing stands out. */
-const contextualEvaluator = (home: string): ContextualEvaluate => async ({ state, questions, signal, recordUse }) => {
+const contextualEvaluator = (home: string): ContextualEvaluate<Caller> => async ({ state, questions, caller, signal, recordUse }) => {
   const asked = Object.fromEntries(Object.entries(questions).map(([name, { instructions, criteria }]) => [name, { type: "choice" as const, instructions, options: criteria,
     ...(name === "next" ? { unsure: UNSURE_OPTION.body } : {}),
     // Only the entry's slot hangs on it: an answer without it still ranks the actions.
     ...(name === "place" ? { optional: true as const } : {}) }]));
-  const { answers, model } = await askJudgment(home)({ questions: asked, state, signal, recordUse });
+  const { answers, model } = await askJudgment(home, undefined, hostTextOrigin({ project_id: caller.project_id }))({ questions: asked, state, signal, recordUse });
   // A model that found nothing standing out says so in this module's own word for it.
   return { model, body: { answers: Object.fromEntries(Object.entries(answers).map(([name, { choice, probabilities }]) => [name, { choice: choice ?? UNSURE_KEY, ...(probabilities ? { probabilities } : {}) }])) } };
 };
@@ -633,7 +633,7 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
       const actions = wordedActions(ports);
       sendJson(response, 200, await whileWaited(response, async signal => {
         const views = await actions.discover();
-        return draftRequest(body, views, { actions, ports: draftPorts(ports.homeDirectory), signal }, kindOwners(views));
+        return draftRequest(body, views, { actions, ports: draftPorts(ports.homeDirectory, ports.scope), signal }, kindOwners(views));
       }));
       return true;
     }
@@ -659,7 +659,7 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
         const views = await actions.discover();
         const key = body.intake_id === undefined ? readString(body.key, "key") : namedKey(body, views, focus, landing);
         return createChosen({ project: ports.scope, actor: ports.actor_id }, views, focus, landing, key, readString(body.request_id, "request_id"),
-          { actions, ports: draftPorts(ports.homeDirectory), signal }, ports.undoLifetime);
+          { actions, ports: draftPorts(ports.homeDirectory, ports.scope), signal }, ports.undoLifetime);
       }));
       return true;
     }

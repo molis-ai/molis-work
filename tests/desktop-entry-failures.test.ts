@@ -47,9 +47,9 @@ function cli(t: TestContext, args: string[], mode?: string) {
   return { ...result, directory, observed: mode ? JSON.parse(readFileSync(report, "utf8")) as Observed : undefined };
 }
 
-async function message(child: ChildProcess, exited: Promise<Exit>, stderr: () => string = () => ""): Promise<Record<string, unknown>> {
+async function message(child: ChildProcess, exited: Promise<Exit>, stderr: () => string = () => "", timeout = 10_000): Promise<Record<string, unknown>> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 10_000);
+  const timer = setTimeout(() => controller.abort(), timeout);
   try {
     return await Promise.race([
       once(child, "message", { signal: controller.signal }).then(([value]) => value as Record<string, unknown>),
@@ -81,9 +81,11 @@ async function web(t: TestContext, mode: string, prepare?: typeof seedEntryProje
     child.once("error", reject);
     child.once("close", (code, signal) => resolve({ code, signal }));
   });
-  // D0169: permit the 10s startup observation plus the production 12s shutdown deadline.
-  const deadline = setTimeout(() => child.kill("SIGKILL"), 25_000 + waits);
-  deadline.unref();
+  let deadline: NodeJS.Timeout | undefined;
+  const reapAfter = (ms: number) => {
+    clearTimeout(deadline);
+    deadline = setTimeout(() => child.kill("SIGKILL"), ms).unref();
+  };
   child.once("close", () => clearTimeout(deadline));
   t.after(async () => {
     try {
@@ -93,12 +95,24 @@ async function web(t: TestContext, mode: string, prepare?: typeof seedEntryProje
       clearTimeout(deadline); rmSync(directory, { recursive: true, force: true });
     }
   });
-  const ready = await message(child, exited, () => stderr);
+  // Observe the preload separately. Arm the existing 10s handshake before letting the launcher run.
+  const loaded = await message(child, exited, () => stderr, 30_000);
+  assert.equal(loaded.type, "preloaded", stderr);
+  const listening = message(child, exited, () => stderr);
+  child.send({ type: "start" });
+  const ready = await listening;
   assert.equal(ready.type, "ready", stderr);
   assert.equal(typeof ready.port, "number");
   const origin = `http://127.0.0.1:${ready.port}`;
+  reapAfter(25_000 + waits);
   const identityHeaders = await account.login(directory, origin);
-  return { directory, businessHome, project, identityHeaders, child, exited, origin, stdout: () => stdout, stderr: () => stderr,
+  // D0169: measure the actual 12s shutdown from the first signal, with 3s for the parent to observe exit.
+  // A repeated signal goes straight to the child without moving this deadline.
+  const stop = (signal: "SIGINT" | "SIGTERM") => {
+    reapAfter(15_000);
+    return child.kill(signal);
+  };
+  return { directory, businessHome, project, identityHeaders, child, stop, exited, origin, stdout: () => stdout, stderr: () => stderr,
     observed: () => JSON.parse(readFileSync(report, "utf8")) as Observed };
 }
 
@@ -369,7 +383,7 @@ test("RAC-119 Desktop Web normal signal waits for real HTTP and Host cleanup, th
   const response = await fetch(`${f.origin}/health`);
   assert.equal(response.status, 200);
   assert.equal((await response.json() as { desktop_tui: boolean }).desktop_tui, true);
-  assert.equal(f.child.kill("SIGTERM"), true);
+  assert.equal(f.stop("SIGTERM"), true);
   assert.deepEqual(await f.exited, { code: 0, signal: null });
   assert.deepEqual(f.observed(), { transport: 1, transportClosed: true, host: 1, hostClosed: true, args: [], order: ["transport", "transport_done", "host"] });
   assert.equal(f.stderr(), "");
@@ -396,7 +410,7 @@ test("RAC-119 Desktop Web stops live SSE and upgraded PTY connections with real 
   assert.equal(body.workspace.workspace_id, workspaceId);
   assert.equal(stream.ended(), false);
   assert.equal(terminal.socket.readyState, terminal.socket.OPEN);
-  assert.equal(f.child.kill("SIGTERM"), true);
+  assert.equal(f.stop("SIGTERM"), true);
   assert.deepEqual(await f.exited, { code: 0, signal: null }, JSON.stringify({ stderr: f.stderr(), observed: f.observed() }));
   await Promise.all([stream.closed, terminal.closed, terminal.stopped()]);
   assert.equal(f.observed().transport, 1);
@@ -410,7 +424,7 @@ test("RAC-119 Desktop Web ends a real SSE whose owner has not ended it before HT
   assert.ok(f.project);
   const stream = await openEntryEventStream(t, f.origin, f.businessHome, f.project.projectId, f.identityHeaders);
   assert.equal(stream.ended(), false);
-  assert.equal(f.child.kill("SIGTERM"), true);
+  assert.equal(f.stop("SIGTERM"), true);
   assert.deepEqual(await f.exited, { code: 0, signal: null }, JSON.stringify({ stderr: f.stderr(), observed: f.observed() }));
   await stream.closed;
   assert.equal(f.observed().transportClosed, true);
@@ -430,7 +444,7 @@ test("RAC-119 Desktop Web disconnects an unfinished authorized HTTP request befo
   assert.equal((await entered).type, "pending-request");
   assert.equal(pending.destroyed, false);
   assert.equal(answered, false);
-  assert.equal(f.child.kill("SIGTERM"), true);
+  assert.equal(f.stop("SIGTERM"), true);
   assert.deepEqual(await f.exited, { code: 0, signal: null }, JSON.stringify({ stderr: f.stderr(), observed: f.observed() }));
   await disconnected;
   assert.equal(f.observed().pendingClosed, true, JSON.stringify({ stderr: f.stderr(), observed: f.observed() }));
@@ -446,7 +460,7 @@ test("RAC-119 Desktop Web reports callback or Host cleanup failure without claim
     const storageRoot=join(f.businessHome,"agent-runtime");
     assert.ok(existsSync(join(storageRoot,".molis-runtime-owner.db")));
     assert.throws(()=>acquireStorageOwner(storageRoot),{code:"storage.owner.busy"});
-    assert.equal(f.child.kill("SIGINT"), true);
+    assert.equal(f.stop("SIGINT"), true);
     assert.deepEqual(await f.exited, { code: 1, signal: null });
     assert.deepEqual(f.observed(), mode==="transport-reject"
       ? { transport: 1, transportClosed: true, host: 0, hostClosed: false, args: [], order: ["transport", "transport_done"] }
@@ -459,7 +473,7 @@ test("RAC-119 Desktop Web reports callback or Host cleanup failure without claim
 
 test("RAC-119 Desktop Web synchronous close refusal is diagnosed once without raw details", async t => {
   const f = await web(t, "transport-throw");
-  assert.equal(f.child.kill("SIGTERM"), true);
+  assert.equal(f.stop("SIGTERM"), true);
   assert.deepEqual(await f.exited, { code: 1, signal: null });
   assert.equal(f.observed().transport, 1);
   assert.equal(f.observed().host, 0);
@@ -475,7 +489,7 @@ test("RAC-119 Desktop Web unfinished cleanup keeps its deadline alive and repeat
     }
     const closing = message(f.child, f.exited);
     const started = Date.now();
-    assert.equal(f.child.kill("SIGTERM"), true);
+    assert.equal(f.stop("SIGTERM"), true);
     assert.equal((await closing).type, "closing");
     if (mode === "transport-blocked") assert.equal(f.child.kill("SIGINT"), true);
     assert.deepEqual(await f.exited, { code: 1, signal: null });
@@ -494,7 +508,7 @@ test("RAC-119 Desktop Web unfinished cleanup keeps its deadline alive and repeat
 test("D0169 Desktop Web lets a slow Home close finish beyond two seconds without a hard exit", async t => {
   const f = await web(t, "host-delayed");
   const closing = message(f.child, f.exited), started = Date.now();
-  assert.equal(f.child.kill("SIGTERM"), true);
+  assert.equal(f.stop("SIGTERM"), true);
   assert.equal((await closing).type, "closing");
   assert.deepEqual(await f.exited, { code: 0, signal: null });
   assert.ok(Date.now() - started >= 3_300, "the Home's delayed cleanup actually ran");

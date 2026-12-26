@@ -5,6 +5,7 @@ import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-
 import { MEMORY_PERMISSIONS, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { subagentExecution } from "@molis-ai/molis-work-service-agent-host";
+import { roundLookups } from "../horizontal/agent-host/dist/rounds/memory.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -74,22 +75,23 @@ test("115-2A: a subagent of a Coding round looks up what is kept and keeps nothi
   const KEPT = "回答先给结论", { memory, round, child } = await coding(t);
   await memory.invoke(memoryActions.write, { spaces: ["*"], text: KEPT, said: KEPT });
   let answer = "";
-  await round("execute", [request => ({ name: "delegate-work", input: { subagent: { instruction: "SUBAGENT_LOOKS: 看看记着什么", idempotencyKey: "looks",
-    character: /molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u.exec(JSON.stringify(request.system))![0] } } }), request => { answer = said(request); return undefined; }]);
+  await round("execute", [() => ({ name: "delegate-work", input: { subagent: { instruction: "SUBAGENT_LOOKS: 看看记着什么", idempotencyKey: "looks" } } }), request => { answer = said(request); return undefined; }]);
   assert.ok(child[0], answer);
   assert.deepEqual(offered(child[0]), ["list-memories"]);
   assert.ok(child[1] && said(child[1]).includes(KEPT), "its look-up brings what is kept");
 });
 
-test("115-2A: a helper of the Assistant looks up with the Assistant's own look-up and is given nothing else of its memory tools; gone, the look-up refuses", async () => {
-  const execution = (memory: object | undefined) => subagentExecution({
+test("115-2A: a helper of the Assistant looks up with the Assistant's own look-up and is given nothing else of its memory tools; that round gone, or none there to answer for what it is shown, the look-up refuses", async () => {
+  const execution = (memory: object | undefined, lookups?: ReturnType<typeof roundLookups>) => subagentExecution({
     manifest: { roles: [{ role_id: "assistant", execution: "operate", host_tools: ["dispatch-subagent"] }] },
     actions: async () => ({ discover: async () => [], invoke: async () => assert.fail("not through its actions"), ...(memory ? { memory } : {}) }),
-  } as never, "prologue", { role_id: "assistant", execution: "operate", host_tools: ["dispatch-subagent"] } as never, { actor_id: "person", project_id: "p1" });
-  const given = async (memory: object | undefined) => (await execution(memory).subagentGateway!({ role_id: "helper", execution: "operate", host_tools: [] } as never, { session_id: "child", runtime_id: "prologue" })).client.memory!;
+  } as never, "prologue", { role_id: "assistant", execution: "operate", host_tools: ["dispatch-subagent"] } as never, { actor_id: "person", project_id: "p1" }, undefined, undefined, lookups);
+  const given = async (memory: object | undefined, lookups?: ReturnType<typeof roundLookups>) => (await execution(memory, lookups).subagentGateway!({ role_id: "helper", execution: "operate", host_tools: [] } as never, { session_id: "child", runtime_id: "prologue" })).client.memory!;
   const kept = { items: [{ memory_id: "m1", used_in: "everywhere", text: "回答先给结论" }] }, call = { signal: new AbortController().signal, operation_id: "op" };
-  const own = await given({ list: async () => kept, remember: async () => assert.fail("a helper keeps nothing"), forget: async () => assert.fail("nor forgets") });
-  assert.deepEqual(Object.keys(own), ["list"], "without a round to answer for what it was shown, that is all");
+  const tools = { list: async () => kept, remember: async () => assert.fail("a helper keeps nothing"), forget: async () => assert.fail("nor forgets") }, lookups = roundLookups(() => {});
+  const own = await given(tools, lookups);
+  assert.deepEqual(Object.keys(own), ["list", "shown"]);
   assert.deepEqual(await own.list(call), kept);
-  await assert.rejects((await given(undefined)).list(call), { code: "memory.unavailable" });
+  // The Assistant's helper that goes on by itself: the look-up of a round just starting there is not its, and nobody would ask whether what it was shown still stands.
+  for (const gone of [await given(undefined, lookups), await given(tools)]) await assert.rejects(gone.list(call), { code: "memory.unavailable" });
 });

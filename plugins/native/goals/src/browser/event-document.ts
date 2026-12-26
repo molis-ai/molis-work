@@ -9,6 +9,7 @@ import { mountConcernReferences } from "./event-forms.js";
 import { eventDeliverables } from "./event-forms.js";
 import { buildPayload, fieldError, formPath, giveNewIds, syncConcernForm, typeFields } from "./event-forms.js";
 import { appendTimelineItems, applyLaneFilter, conflictLines, type EventState, type TimelineItem, typeFieldRow } from "./event-forms.js";
+import type { FormDrafts } from "./form-drafts.js";
 import { goalConversations } from "./goal-conversations.js";
 import type { Route } from "./dom.js";
 
@@ -19,6 +20,8 @@ export interface EventRestore {
   readonly reader?: string;
   readonly filter?: string;
   readonly form?: string;
+  /** Which record template's form, where each template has its own. */
+  readonly typeId?: string;
   readonly infoOpen?: boolean | null;
 }
 
@@ -32,13 +35,14 @@ export interface EventDocumentHost {
   readonly surfaceFor?: (kind: string) => string | null;
   readonly pluginTitle?: (surface: string) => string | undefined;
   readonly projectReview?: UiProjectReviewPort;
+  readonly drafts: Pick<FormDrafts, "save" | "clear" | "restore" | "restorePlans">;
   /** Reads the Goal's document again: `true` replaced it, `null` a newer read took over, `false` it could not be read. */
   readonly reloadDocument: (goalId: string, restore: EventRestore) => Promise<boolean | null>;
   /** The person's answer to an input or a deliverable changed the document where it stands, without it being read again. */
   readonly changedInPlace: () => void;
 }
 
-interface Reading { goal: string; item: string; filter: string; reader: string; form: string; infoOpen: boolean | null; hold: string }
+interface Reading { goal: string; item: string; filter: string; reader: string; form: string; typeId: string; infoOpen: boolean | null; hold: string }
 interface FormReply {
   readonly code?: string;
   readonly error?: string;
@@ -98,11 +102,11 @@ function createDecisionPoster(goalId: () => string, disconnected: () => Error, p
 
 /** The event document of a Goal: its readers, forms and decisions. */
 export function eventDocumentClient(host: EventDocumentHost) {
-  const { documentPane, route, isAbortError, showError, showStatus, projectReview, reloadDocument } = host;
+  const { documentPane, route, isAbortError, showError, showStatus, projectReview, drafts, reloadDocument } = host;
   let selectedRequest = 0;
   let moreRequest = 0;
   let returnFocusTarget: HTMLElement | null = null;
-  const reading: Reading = { goal: "", item: "", filter: "all", reader: "", form: "", infoOpen: null, hold: "" };
+  const reading: Reading = { goal: "", item: "", filter: "all", reader: "", form: "", typeId: "", infoOpen: null, hold: "" };
   const root = () => documentPane.querySelector<HTMLElement>("[data-goal-event-document]");
   const goalId = () => root()?.dataset.goalView || "";
   const goalPath = (goal: string, path: string) => route(GOALS_PLUGIN_API + "/goals/" + encodeURIComponent(goal) + path);
@@ -120,11 +124,12 @@ export function eventDocumentClient(host: EventDocumentHost) {
     reader: reading.reader,
     filter: reading.filter || "all",
     form: reading.form,
+    typeId: reading.typeId,
     infoOpen: root()?.querySelector<HTMLDetailsElement>("[data-goal-info]")?.open,
   });
   const resetReading = (nextGoal: string) => {
     selectedRequest += 1;
-    Object.assign(reading, { goal: nextGoal, item: "", filter: "all", reader: "", form: "", infoOpen: null, hold: "" });
+    Object.assign(reading, { goal: nextGoal, item: "", filter: "all", reader: "", form: "", typeId: "", infoOpen: null, hold: "" });
     returnFocusTarget = null;
   };
   const clearHold = (form: HTMLElement | null | undefined) => {
@@ -259,6 +264,17 @@ export function eventDocumentClient(host: EventDocumentHost) {
       requestAnimationFrame(() => { if (title.isConnected && reading.reader === name) title.focus({ preventScroll: true }); });
     }
   };
+  /** The form is drawn again as the Goal stands, without the draft; when it cannot be read, the draft stays. */
+  const startOver = async (form: HTMLFormElement) => {
+    form.inert = true;
+    drafts.clear(form);
+    form.removeAttribute("data-live-dirty");
+    try { await reread(goalId(), captureRestore()); }
+    catch { /* The page has said the Goal could not be read. */
+      form.setAttribute("data-live-dirty", "true");
+      drafts.save(form);
+    } finally { form.inert = false; }
+  };
   const showForm = (name: string, typeId?: string, trigger?: HTMLElement) => {
     const article = root();
     if (!article) return;
@@ -269,6 +285,7 @@ export function eventDocumentClient(host: EventDocumentHost) {
     const isReader = READERS.has(name);
     reading.reader = isReader ? name : "";
     reading.form = isReader ? "" : name;
+    reading.typeId = isReader ? "" : typeId ?? "";
     hidePanels();
     article.classList.add("is-editing-goal", "is-editing-record");
     syncPanelPresence();
@@ -284,17 +301,17 @@ export function eventDocumentClient(host: EventDocumentHost) {
       : article.querySelector<HTMLFormElement>('[data-event-form="' + CSS.escape(name) + '"]');
     if (form) {
       form.hidden = false;
-      if (name === "closure") {
-        void loadDeliverables(form);
-        if (reading.hold) {
-          const note = form.querySelector<HTMLElement>("[data-form-status]");
-          if (note) {
-            note.hidden = false;
-            note.innerHTML = reading.hold;
-          }
+      if (name === "closure" && reading.hold) {
+        const note = form.querySelector<HTMLElement>("[data-form-status]");
+        if (note) {
+          note.hidden = false;
+          note.innerHTML = reading.hold;
         }
       }
-      requestAnimationFrame(() => {
+      void drafts.restore(form, (to, cited) => references?.cite(to, cited)).then(() => {
+        if (name === "closure") void loadDeliverables(form);
+        return new Promise(requestAnimationFrame);
+      }).then(() => {
         if (!form.isConnected || form.hidden || reading.form !== name) return;
         [...form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input:not([type="hidden"]), textarea, select')]
           .find((field) => !field.disabled && field.getClientRects().length)?.focus({ preventScroll: true });
@@ -329,6 +346,9 @@ export function eventDocumentClient(host: EventDocumentHost) {
   const answerConflict = async (form: HTMLFormElement, kind: string, body: FormReply, statusCode: number, currentGoal: string, restore: EventRestore, status: HTMLElement | null, conflict: HTMLElement | null) => {
     const versionConflict = kind === "decision" && body.code === "actions.conflict";
     if (!versionConflict) {
+      // What this key recorded is an earlier sending: what the form says now is still to be sent, as a new one.
+      delete form.dataset.idempotencyKey;
+      drafts.save(form);
       if (status) {
         status.hidden = false;
         molisWorkRequest.show(status, responseFailure(body, statusCode, globalThis.t.text("goals.event-document-client.saved-reading-current-facts-back")));
@@ -353,6 +373,7 @@ export function eventDocumentClient(host: EventDocumentHost) {
   /** After a saved write: reads the document back, and closes the form unless the closure did not take effect. */
   const afterSaved = async (form: HTMLFormElement, kind: string, body: FormReply, currentGoal: string, restore: EventRestore, status: HTMLElement | null) => {
     form.dataset.writeReceipt = body.event_id || "recorded";
+    drafts.clear(form);
     const refused = kind === "closure" && body.completion_applied === false && Boolean(body.unmet_reasons?.length);
     if (refused) {
       reading.hold = escapeHtml(globalThis.t.text("goals.event-document-client.close-out-did-not-take-effect")) + "<ul>" + (body.unmet_reasons || []).map((item) => "<li>" + escapeHtml(unmetReasonWords(item)) + "</li>").join("") + "</ul>";
@@ -409,6 +430,7 @@ export function eventDocumentClient(host: EventDocumentHost) {
     const key = form.dataset.idempotencyKey || newKey();
     form.dataset.idempotencyKey = key;
     form.setAttribute("data-live-dirty", "true");
+    drafts.save(form);
     form.setAttribute("aria-busy", "true");
     const fields = form.querySelector<HTMLElement>(".event-form-body");
     if (fields) fields.inert = true;
@@ -453,6 +475,8 @@ export function eventDocumentClient(host: EventDocumentHost) {
       if (fields) fields.inert = false;
       buttons.forEach(button => { button.disabled = false; });
       if (submit) submit.textContent = submitLabel;
+      // A material whose pinning got no answer is no longer ticked: the draft follows.
+      if (form.isConnected && !form.dataset.writeReceipt) drafts.save(form);
       if (form.isConnected && !form.hidden) (form.querySelector<HTMLElement>(":invalid") || submit)?.focus();
     }
   };
@@ -495,6 +519,7 @@ export function eventDocumentClient(host: EventDocumentHost) {
     }
     clearDecision(form);
     delete form.dataset.idempotencyKey;
+    drafts.save(form);
     const box = article.querySelector<HTMLElement>("[data-event-conflict]");
     if (box) {
       box.hidden = false;
@@ -557,6 +582,7 @@ export function eventDocumentClient(host: EventDocumentHost) {
     ["[data-previous-event]", () => stepEvent(-1)],
     ["[data-next-event]", () => stepEvent(1)],
     ["[data-retry-read]", (button) => { void retryRead(button); }],
+    ["[data-form-draft-clear]", (button) => { const form = button.closest<HTMLFormElement>("[data-event-form]"); if (form) void startOver(form); }],
     ["[data-conflict-retry]", (_button, article) => { void retryAgainstCurrent(article); }],
     ["[data-load-more-timeline]", (button) => { if (button instanceof HTMLButtonElement) void loadMore(button); }],
     // The requirements are the platform's: 「逐项审阅」 asks the page for its requirement column on this Goal.
@@ -729,7 +755,12 @@ export function eventDocumentClient(host: EventDocumentHost) {
     bindGoalEventDocument(restore?: EventRestore | null) {
       const article = root();
       const current = goalId();
-      if (article) giveNewIds(article);
+      if (article) {
+        giveNewIds(article);
+        void drafts.restorePlans(article);
+      }
+      // A closure form kept through the redraw reads its list again when it is next shown.
+      delete article?.querySelector<HTMLElement>("[data-closure-deliverables]")?.dataset.loadedFor;
       void conversations?.load();
       const restoreForGoal = restore && (!restore.goal || restore.goal === current) ? restore : null;
       if (reading.goal !== current) resetReading(current);
@@ -741,11 +772,14 @@ export function eventDocumentClient(host: EventDocumentHost) {
       if (restoreForGoal?.item) reading.item = restoreForGoal.item;
       if (restoreForGoal?.filter) reading.filter = restoreForGoal.filter;
       if (restoreForGoal?.reader) reading.reader = restoreForGoal.reader;
-      if (restoreForGoal?.form !== undefined) reading.form = restoreForGoal.form;
+      if (restoreForGoal?.form !== undefined) {
+        reading.form = restoreForGoal.form;
+        reading.typeId = restoreForGoal.typeId ?? "";
+      }
       hidePanels();
       timelineItems().forEach((node) => applyLaneFilter(node, reading.filter || "all"));
       if (reading.item) timelineItems().forEach((node) => node.setAttribute("aria-current", String(node.dataset.timelineItem === reading.item)));
-      if (reading.form) showForm(reading.form);
+      if (reading.form) showForm(reading.form, reading.typeId);
       else if (reading.reader) showForm(reading.reader);
       else if (reading.item) void locateHistory(reading.item);
     },

@@ -1,3 +1,4 @@
+import { codingWithChild } from "./fixtures/coding-child.js";
 import { offeredChild } from "./fixtures/agent-prompts.js";
 import { codingPrompts, registeredCodingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
@@ -11,21 +12,21 @@ import { reply as respond } from "./fixtures/fixture-replies.js";
 import { releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { replyLanguage } from "../apps/local-host/dist/product-home.js";
-import { codingAgentManifest, codingManifest } from "@molis-ai/molis-work-plugin-coding";
+import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
-// Run real child turns. Only the Coding reviewer has permission to request a command.
-// Offering the reviewer to the parent does not send the reviewer's own instructions.
-test("packed SDK: the independent reviewer runs a reviewed command and cannot write", { timeout: 60_000 }, async t => {
+// Run real child turns. Only the child asks for a command here.
+// Offering the child to the parent does not send the child's own instructions.
+test("packed SDK: a child role a plugin declares runs a reviewed command and cannot write", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-review-register-"));
   t.after(async () => { releaseHeldHomeSqlite(home); await rm(home, { recursive: true, force: true }); });
-  const plugin_id = codingManifest.plugin_uuid, manifest = codingAgentManifest, role_id = "builder", reviewer = "coding-reviewer";
+  const plugin_id = codingManifest.plugin_uuid, manifest = codingWithChild(), role_id = "builder", checker = "coding-reviewer";
   const language = replyLanguage("en"), tail = replyLanguageLine(language.name);
   const prompts = await registeredCodingPrompts(home, plugin_id);
-  const key = `${plugin_id}/${reviewer}`;
-  const instructions = prompts.definition(plugin_id, reviewer).body, evidence = "42";
+  const key = `${plugin_id}/${checker}`;
+  const instructions = prompts.definition(plugin_id, checker).body, evidence = "42";
   const root = await mkdtemp(join(tmpdir(), "molis-review-child-")); await writeFile(join(root, "a.txt"), "original\n");
   let parentCalls = 0, childCalls = 0; const childTools: string[][] = [];
   const modelEndpoint = await loopbackModel(t, (_url, init) => {
@@ -41,7 +42,7 @@ test("packed SDK: the independent reviewer runs a reviewed command and cannot wr
       childTools.push((body.tools ?? []).map((tool: { name: string }) => tool.name));
       assert.equal(system.split(instructions).length, 2);
       if (childCalls === 1) return respond({ name: "run-command", input: { executable: "node", argv: ["-e", "console.log(6*7)"] } });
-      assert.ok(JSON.stringify(body.messages).includes(evidence), "reviewer sees the actual tool result");
+      assert.ok(JSON.stringify(body.messages).includes(evidence), "the child sees the actual tool result");
       return respond(undefined, "Checked: " + evidence);
     }
     parentCalls++;
@@ -54,7 +55,7 @@ test("packed SDK: the independent reviewer runs a reviewed command and cannot wr
     }
     const ref = JSON.stringify(body.messages).match(/sub-[a-z0-9-]+/)?.[0];
     if (parentCalls === 2 && ref) return respond({ name: "await-subagents", input: { refs: [ref], mode: "all", timeoutMs: 0 } });
-    return respond(undefined, "Reviewer reported " + evidence);
+    return respond(undefined, "The child reported " + evidence);
   });
   const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b"] }) });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "5e669fe2-4e48-4164-98ee-86a4824d66b1", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"), reviewQueue: queue,
@@ -63,7 +64,7 @@ test("packed SDK: the independent reviewer runs a reviewed command and cannot wr
     const host = new AgentHost({ prompts, reviews: queue }); host.register(adapter);
     const owner = { project_id: "b", plugin_id, install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, title: "Collaborate" });
-    const handle = await host.start("prologue", { ...owner, session, directory, role_id, task: "Have the reviewer run a check." },
+    const handle = await host.start("prologue", { ...owner, session, directory, role_id, task: "Have the child run a check." },
       { manifest, prompts: codingPrompts, authorizedDirectories: [root], reply_language: language });
     const kinds: string[] = []; const decided = new Set<string>();
     for (const deadline = Date.now() + 40_000; ;) {
@@ -77,7 +78,7 @@ test("packed SDK: the independent reviewer runs a reviewed command and cannot wr
       await new Promise(resolve => setTimeout(resolve, 10));
     }
     // This fixture sends only the command through review.
-    assert.deepEqual(kinds, ["command"], "only the reviewer's command is reviewed");
+    assert.deepEqual(kinds, ["command"], "only the child's command is reviewed");
     assert.equal(childCalls, 2);
     assert.ok(childTools.every(tools => tools.includes("run-command")));
     const uses = prompts.uses(key);
@@ -85,7 +86,7 @@ test("packed SDK: the independent reviewer runs a reviewed command and cannot wr
     assert.equal(uses[0]!.user_revision, null);
     assert.ok(uses[0]!.call_id);
     assert.ok(prompts.uses("system:agent-host/reply-language").some(use => use.call_id === uses[0]!.call_id));
-    assert.equal(childTools.some(tools => tools.some(name => ["write", "edit"].includes(name))), false, "asking for write gives the reviewer nothing to write with");
+    assert.equal(childTools.some(tools => tools.some(name => ["write", "edit"].includes(name))), false, "asking for write gives the child nothing to write with");
     const [child] = await adapter.subagents!.list(handle.ref);
     assert.equal(child!.state, "completed"); assert.ok(child!.result!.includes(evidence));
     assert.equal(await readFile(join(root, "a.txt"), "utf8"), "original\n");

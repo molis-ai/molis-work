@@ -18,7 +18,7 @@ import { kitPluginSource, kitPluginWords, scopeInstallations } from "../scope-in
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { workbenchDisplayReader, workbenchPlatformText } from "../ui-text-provider.js";
 import type { AgentDefinitions } from "./agent-definitions.js";
-import { builtinRegistrations } from "./builtin-agents.js";
+import { builtinAgents, builtinRegistrations } from "./builtin-agents.js";
 import { agentDisplayModel, agentSourceTitle } from "./display-words.js";
 import { pluginRolesOff } from "../character-runs.js";
 import { homeAgentDefinitions, promptEditor } from "./instructions.js";
@@ -232,12 +232,13 @@ export function projectAgentDefinitionEntries(home: string, definitions: AgentDe
       off: role => off.has(characterRefKey({ kind: "plugin", plugin_id: owner.owner_id, role_id: role.role_id })) }, counts, say, locale));
   }
   const registered = new Map(definitions.registrations().map(owner => [owner.owner_id, owner]));
+  const builtinManifests = new Map(builtinAgents().map(agent => [agent.owner_id, agent.manifest]));
   for (const { owner_id } of builtinRegistrations()) {
     const owner = registered.get(owner_id);
     if (!owner) continue;
     const title = agentSourceTitle(owner, locale);
     entries.push(...ownerEntries(definitions, owner, { pack: "system:builtin", source: { kind: "system", module: owner_id, title }, scope: "home", available: true,
-      tools: role => owner_id === ASSISTANT_PLUGIN_ID ? manifestTools(ASSISTANT_AGENT)(role) : [] }, counts, say, locale));
+      tools: manifestTools(builtinManifests.get(owner_id)) }, counts, say, locale));
   }
   return { entries };
 }

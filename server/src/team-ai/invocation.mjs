@@ -1,3 +1,4 @@
+import { teamChatTask } from '../ai-gateway/task-context.mjs';
 import {
   BillingInsufficientError,
   BillingUncertainError,
@@ -552,6 +553,7 @@ export class TeamAIInvocation {
       const occurredAt = Date.now();
       const expiresAt = initialHoldExpiresAt(occurredAt);
       const holdRequest = buildHoldRequest({
+        task: teamChatTask(task),
         actorUserId:actor.userId,
         owner:{kind:'TENANT', id:actor.teamId},
         referenceId,

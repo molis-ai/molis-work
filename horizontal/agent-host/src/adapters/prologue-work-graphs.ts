@@ -13,7 +13,7 @@ import { goingOnFrom, stillThere, type ContinuationKinds, type ContinuationStart
 import type { RoundState } from "./prologue-node-kit.js";
 import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import { planOfCell, sameSessionOwner, type SessionIndexStore } from "./prologue-session-index.js";
-import { calledBy, isPartStep, personsOwn } from "../dispatch/parts.js";
+import { calledBy, isPartStep, personsOwn, WAITS_FOR_PARTS } from "../dispatch/parts.js";
 import { projectQuestion } from "./prologue-questions.js";
 import { askedForFacts } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AgentBackgroundTask } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -123,8 +123,6 @@ const ENDED: readonly string[] = ["succeeded", "failed", "cancelled"];
 
 const codeOf = (error: unknown) => (error as { code?: unknown } | undefined)?.code;
 
-const partBackNote = () => tryUiText("workbench.agent-host.work.part-back") ?? "One subtask returned while the others are still running";
-
 /**
  * A conversation waits for its parts (specs/prologue-adoption §6.0n, specs/work-line/contract-design.md §9): the step its round handed
  * them out from (a work's root, a step a plugin's round holds) waits, by the Host, on every unfinished one under it. What one round handed
@@ -134,7 +132,7 @@ const partBackNote = () => tryUiText("workbench.agent-host.work.part-back") ?? "
  * it at its next model boundary; otherwise the continuation stays eligible until the conversation's next round is started under its request
  * key. One step has one continuation, so the Host changes only the waits it armed (`by: "app"`), and hands nothing out while the step waits
  * on one its round armed. Nothing here keeps a copy, and nothing here starts a round: the continuation is asked for through the Home's one
- * starter, like every other. `root`: a work's own step, which also waits for what no step of its own holds (`returned`, `hold`).
+ * starter, like every other. For helpers of the runtime's it registers a wait only where the runtime does not (`waitForHelpers`). `root`: a work's own step, which also waits for what no step of its own holds (`returned`, `hold`).
  */
 export function createWorkWaits(runtime: Runtime, root: string, again: ContinuationStarts["again"], index: Pick<SessionIndexStore, "read">, together: RoundsTogether) {
   const now = async () => (await runtime.readClock()).wallTimeMs;
@@ -143,7 +141,7 @@ export function createWorkWaits(runtime: Runtime, root: string, again: Continuat
   /** The parts a wait is for: steps of the same board. A round the person queued waits for another conversation's. */
   const partsOf = (graph: string, wait: { on: readonly { kind: string; board?: string; node?: string }[] }) =>
     wait.on.flatMap(condition => condition.kind === "node" && condition.board === graph && condition.node ? [condition.node] : []);
-  const forParts = (graph: string) => runtime.waits.list({ board: graph, states: ["waiting"] }).filter(isStepWait).filter(one => one.by === "app" && partsOf(graph, one).length > 0);
+  const forParts = (graph: string) => runtime.waits.list({ board: graph, states: ["waiting"] }).filter(isStepWait).filter(one => waiterOf(one) === "app" && partsOf(graph, one).length > 0);
   // One change of a step's wait at a time: two parts handed out at once would each cancel the wait the other armed.
   const queues = new Map<string, Promise<void>>();
   const serially = (graph: string, change: () => Promise<void>) => {
@@ -154,7 +152,7 @@ export function createWorkWaits(runtime: Runtime, root: string, again: Continuat
   };
   /** The Host's own open wait on the step ends; one that ended meanwhile is left as it ended. */
   const cancelOwn = async (graph: string, node: string, note: string) => {
-    for (const wait of open(graph, node).filter(one => one.by === "app")) {
+    for (const wait of open(graph, node).filter(one => waiterOf(one) === "app")) {
       await runtime.waits.cancel(wait.ref.id, note).catch(error => { if (codeOf(error) !== "TASKBOARD_CONFLICT") throw error; });
     }
   };
@@ -173,52 +171,73 @@ export function createWorkWaits(runtime: Runtime, root: string, again: Continuat
       .catch(error => { throw codeOf(error) === "TASKBOARD_CONTINUATION_CONFLICT" ? agentErrors.collaboration_conflict("Previous task results are still being consumed", { key: "workbench.prologue.error.results-pending" }) : error; });
   };
   const NOT_NOW: readonly unknown[] = ["TASKBOARD_CONFLICT", "TASKBOARD_CONTINUATION_CONFLICT", "WAIT_ALREADY_ARMED", "TASKBOARD_STALE_GENERATION"];
-  /**
-   * A part the work waits for ended while others it waits for are still under way: the work goes on now, from the Host's own wait, unless that part
-   * waits for the others handed out with it (`RoundsTogether`) or was stopped: that one brought nothing. The last one to end is left to the wait itself (the SDK settles it). A part
-   * the open wait does not name (it ended before that wait was armed) changes nothing.
-   */
+  /** A part ended. The step that waits for it goes on once the wait has seen it (`goOnWithBack`); one held for the person over it is looked at here. */
   const partEnded = (graph: string, node: string) => serially(graph, async () => {
-    const wait = forParts(graph).find(one => partsOf(graph, one).includes(node)), still = wait ? unfinished(graph) : [];
-    if (wait && stepOf(graph, node)?.state !== "cancelled" && partsOf(graph, wait).some(one => still.includes(one)) && !together.waitsForOthers(graph, wait.session.id, [node])) await goOnFrom(wait.ref.id);
     const step = stepOf(graph, stepOf(graph, node)?.parent);
-    if (!wait && step && lookedAt(graph, step)) askAgain(graph, step);
+    if (step && lookedAt(graph, step)) askAgain(graph, step);
   });
   /** The Host's wait ended on a part nobody could say anything of, and all it was for has an end now: the person looked at that one. The runtime asks for such a continuation no more. */
   const lookedAt = (graph: string, { continuation }: Node): boolean => {
     const wait = continuation?.state === "needs-reconciliation" ? runtime.waits.get(continuation.wait.ref.id) : undefined;
-    return wait?.by === "app" && partsOf(graph, wait).every(one => ENDED.includes(stepOf(graph, one)?.state ?? ""));
+    return !!wait && waiterOf(wait) === "app" && partsOf(graph, wait).every(one => ENDED.includes(stepOf(graph, one)?.state ?? ""));
   };
   const askAgain = (graph: string, { id, continuation: last }: Node) => {
     if (last) again({ session_id: last.target.session.id, request_key: last.requestKey, wait_id: last.wait.ref.id, taskboard_id: graph, node_id: id });
   };
-  const goOnFrom = (wait: string) => runtime.waits.continueEarly(wait, partBackNote()).then(() => undefined, error => { if (!NOT_NOW.includes(codeOf(error))) throw error; });
+  /** No words of anybody's are left on it: that is what tells it from the person's press (`byPerson`). */
+  const goOnFrom = (wait: string) => runtime.waits.continueEarly(wait, "").then(() => undefined, error => { if (!NOT_NOW.includes(codeOf(error))) throw error; });
   /** What `goOn` of the port says: the step that handed the part out goes on from the Host's wait it has; with nothing left to wait for, it is asked for again from the last. */
   const goOn = (graph: string, part: string, check: () => void, brought?: true) => serially(graph, async () => {
     check();
     const step = stepOf(graph, stepOf(graph, part)?.parent);
     if (!step || brought && step.assignee?.kind === "session" && together.waitsForOthers(graph, step.assignee.id, [part])) return;
     check();
-    const waiting = open(graph, step.id), mine = waiting.find(one => one.by === "app"), last = step.continuation;
+    const waiting = open(graph, step.id), mine = waiting.find(one => waiterOf(one) === "app"), last = step.continuation;
     if (mine) await goOnFrom(mine.ref.id);
     // Cancelled: a round the person started meanwhile has the step, and waited anew for one only they can end, which is no wait.
     else if (!waiting.length && (last?.state === "started" || last?.state === "eligible" || brought && last?.state === "cancelled" || lookedAt(graph, step))) askAgain(graph, step);
   });
   /**
-   * A round is under way on a step and the last thing the step waited for, by the Host, is over (taken up, given up, or
-   * held for the person): it waits again for the parts of that wait that have not ended. Nothing is armed over a
-   * wait or a continuation still pending, and nothing for a step whose last wait was its round's own.
+   * The last thing a step waited for is over (taken up, given up, or held for the person): it waits again for what has not ended. For the parts of the
+   * Host's own wait as soon as a round is under way on it; for helpers of the runtime's once that round is over, where the runtime left them
+   * (`waitForHelpers`). Nothing is armed over a wait or a continuation still pending.
    */
   const waitForRest = (graph: string, node: string) => serially(graph, async () => {
     const step = stepOf(graph, node), last = step?.continuation;
-    if (!step || step.assignee?.kind !== "session" || step.state !== "running" || !last || !["started", "cancelled", "blocked"].includes(last.state) || open(graph, node).length) return;
-    const before = runtime.waits.get(last.wait.ref.id);
-    if (before?.by !== "app") return;
-    await waitForParts(graph, { node, session: step.assignee, generation: step.generation }, before.reason, partsOf(graph, before)).catch(error => { if (!NOT_NOW.includes(codeOf(error)) && codeOf(error) !== "agent.collaboration_conflict") throw error; });
+    if (!step || step.assignee?.kind !== "session" || step.state !== "running" || last && !["started", "cancelled", "blocked"].includes(last.state) || open(graph, node).length) return;
+    const before = last && runtime.waits.get(last.wait.ref.id);
+    try {
+      if (before && waiterOf(before) === "app") await waitForParts(graph, { node, session: step.assignee, generation: step.generation }, before.reason, partsOf(graph, before));
+      if (!open(graph, node).length) await waitForHelpers(graph, step, step.assignee);
+    } catch (error) { if (!NOT_NOW.includes(codeOf(error)) && codeOf(error) !== "agent.collaboration_conflict") throw error; }
   });
+  /**
+   * A round ended without its last words. The runtime registers a wait for the helpers at work only as a round ends well, or as nothing but the reply of the one
+   * that sent them off is stopped; after any other end nothing would tell the conversation of them. A stop ends the reply and not them (S-continuation-start), and
+   * neither does a failure: the Host registers the same wait then. With all of them stopped as well, that wait brings nothing and is held for the person.
+   */
+  const waitForHelpers = async (graph: string, step: Node, session: ExactRef<"session">): Promise<void> => {
+    const over = step.attempts.at(-1), code = over?.state === "settled" ? over.reason?.code : undefined;
+    if (!over?.run || code !== "RUN_FAILED" && code !== "RUN_CANCELLED") return;
+    const on = helpersOf(runtime, graph, session.id).filter(({ authority, state, queued }) => (state === "running" || queued)
+      && authority!.parentNode === step.id && authority!.parentGeneration === step.generation);
+    if (!on.length) return;
+    const register = () => runtime.waits.arm({ session, reason: WAITS_FOR_PARTS, by: "app", arrangement: { scope: { kind: "board-step", board: graph, node: step.id, generation: step.generation },
+      on: on.map(child => ({ kind: "node" as const, board: graph, node: child.authority!.node, asks: {} })), mode: "all", until: "settled", early: true, onFailure: "continue", onEarlyContinue: "keep", autoContinue: true } });
+    // One that asks by now ends the wait as it is registered, with nothing left to go on from. A question ends a wait once, so the same wait registered again stands, unless another of
+    // them has come to ask meanwhile. The conversation goes on from it at once where a question is its own to answer and no round was told of it; one that is the person's waits for them.
+    const heard = heardOf(graph, step.id, session.id);
+    let { wait, already } = await register();
+    for (let left = on.length; left && already && askedIn(wait as StepWait).length; left--) ({ wait, already } = await register());
+    if (!already && stepOf(graph, step.id)?.state === "running") await runtime.boards.transition({ ref: boardRef(graph), nodeId: step.id, to: "waiting" });
+    if ((await nativeBack(graph, step.id, true, heard)).length) await goOnFrom(wait.ref.id);
+  };
+  /** The questions of its helpers that a step's conversation has gone on for already. */
+  const heardOf = (graph: string, node: string, session: string): string[] => runtime.waits.list({ board: graph, node }).filter(isStepWait).flatMap(wait =>
+    wait.session.id === session && ["satisfied", "failed"].includes(wait.state) ? askedIn(wait) : []);
   // A step has one wait. When the Host armed it for a part the SDK cannot also arm
   // its own background wait. Use the original child's board attempt and open Pending to wake that same step.
-  const nativeBack = async (graph: string, at: string, asking = false) => {
+  const nativeBack = async (graph: string, at: string, asking = false, heardBefore?: readonly string[]) => {
     const board = runtime.boards.get(boardRef(graph)), parent = board.nodes.find(node => node.id === at);
     const last = parent?.attempts.at(-1);
     if (parent?.assignee?.kind !== "session" || !last?.run || last.session.id !== parent.assignee.id) return [];
@@ -228,7 +247,7 @@ export function createWorkWaits(runtime: Runtime, root: string, again: Continuat
       if (!child.authority || child.authority.board.id !== graph || child.parentSession.id !== last.session.id
         || child.queued || child.unstartedRun === child.run.id || child.state === "cancelled" || child.state === "reconcile-required") continue;
       const step = board.nodes.find(node => node.id === child.authority!.node), attempt = step?.attempts.at(-1);
-      if (step?.parent !== at || attempt?.run?.id !== child.run.id || attempt.session.id !== child.session.id) continue;
+      if (child.authority.parentNode !== at || attempt?.run?.id !== child.run.id || attempt.session.id !== child.session.id) continue;
       if (child.state !== "running") { if (!asking) settled.set(child.run.id, subagentReturn(child)); }
       else {
         const pendings = runtime.effects.pendings.openOf(child.session.id)
@@ -249,13 +268,7 @@ export function createWorkWaits(runtime: Runtime, root: string, again: Continuat
         if (!attempt.run_id || attempt.refused || attempt.stop_intent === "cancelled") continue;
         for (const id of attempt.delivered_questions ?? []) heard.add(id);
       }
-      for (const wait of runtime.waits.list({ board: graph, node: at })) {
-        if (wait.by !== "agent" || wait.state !== "satisfied" || wait.session.id !== last.session.id) continue;
-        wait.on.forEach((condition, i) => {
-          const one = wait.observations[i];
-          if (condition.kind === "node" && condition.asks !== undefined && one?.status === "satisfied" && one.source?.ref) heard.add(one.source.ref);
-        });
-      }
+      for (const id of heardBefore ?? heardOf(graph, at, last.session.id)) heard.add(id);
       for (const item of pendingQuestions) {
         const asks = item.pendings.filter(id => !heard.has(id));
         if (asks.length) questions.push({ ...item.child, asks });
@@ -282,18 +295,33 @@ export function createWorkWaits(runtime: Runtime, root: string, again: Continuat
     return stepOf(graph, at)?.attempts.at(-1)?.run?.id === last.run.id ? [...questions, ...settled.values()] : [];
   };
   /**
-   * A sub-task of the runtime's came back, or one of those at work asks something: a step the Host has waiting for its parts goes on from the Host's wait
-   * with what is back, and one whose wait is over but was for others too (`gathering`) is asked for, each once it waits for none.
+   * Whether the runtime ends a wait for helpers itself with what is there now: it does once none is at work, and as one asks. It looks at the last question of each,
+   * and not again at one it went on for. What else is a reason to go on before all is back it does not know (`waitsForOthers`).
    */
+  const endsItself = (graph: string, wait: StepWait): boolean => {
+    const back = backIn(wait), heard = heardOf(graph, wait.scope.node, wait.session.id), out = partsOf(graph, wait).filter(id => !back.includes(id));
+    const left = helpersOf(runtime, graph, wait.session.id).filter(child => out.includes(child.authority!.node) && (child.state === "running" || child.queued));
+    return !left.length || left.some(child => {
+      const last = runtime.effects.pendings.openOf(child.session.id).filter(one => one.kind !== "effect-approval").sort((a, b) => b.preparedAtMs - a.preparedAtMs)[0];
+      return last !== undefined && !heard.includes(last.ref.id);
+    });
+  };
+  /**
+   * What was handed out is back in part: each step that waits for it goes on from its wait, the Host's or the runtime's, as soon as one that is back waits for no other
+   * (`waitsForOthers`). What is back is what the wait has seen, so the round that goes on is told of that one; a helper some round was told of already is no news. One wait
+   * has one end and one continuation, so whichever ends it first, one round goes on.
+   */
+  const goOnWithBack = (graph: string) => void serially(graph, async () => {
+    for (const wait of runtime.waits.list({ board: graph, states: ["waiting"] }).filter(isStepWait).filter(onSubtasks)) {
+      const mine = waiterOf(wait) === "app", returned = await nativeBack(graph, wait.scope.node), helpers = helpersOf(runtime, graph, wait.session.id);
+      const unheard = returned.flatMap(({ child_run }) => helpers.filter(child => child.run.id === child_run.run_id).map(child => child.authority!.node));
+      const back = mine ? [...backIn(wait), ...unheard] : backIn(wait).filter(id => unheard.includes(id));
+      if (mine && returned.some(one => one.asks) || back.some(id => !together.waitsForOthers(graph, wait.session.id, [id])) && (mine || !endsItself(graph, wait))) await goOnFrom(wait.ref.id);
+    }
+  }).catch(() => undefined);
+  /** A sub-task came back, or one of those at work asks something: the step that waits goes on, and one whose wait is over but was for others too (`gathering`) is asked for once it waits for none. */
   const wakeMixed = (graph: string) => {
-    if (forParts(graph).length) void serially(graph, async () => {
-      for (const wait of forParts(graph)) {
-        const back = await nativeBack(graph, wait.scope.node), helpers = helpersOf(runtime, graph, wait.session.id);
-        const at = [...partsOf(graph, wait).filter(id => stepOf(graph, id)?.state === "succeeded"),
-          ...back.flatMap(({ child_run }) => helpers.filter(child => child.run.id === child_run.run_id).map(child => child.authority!.node))];
-        if (back.some(one => one.asks) || at.length && !together.waitsForOthers(graph, wait.session.id, at)) await goOnFrom(wait.ref.id);
-      }
-    }).catch(() => undefined);
+    goOnWithBack(graph);
     for (const node of runtime.boards.get(boardRef(graph)).nodes) {
       const next = node.continuation, wait = next?.state === "eligible" && next.auto ? runtime.waits.get(next.wait.ref.id) : undefined;
       if (next && wait && isStepWait(wait) && onSubtasks(wait) && !together.gathering(wait))
@@ -304,12 +332,13 @@ export function createWorkWaits(runtime: Runtime, root: string, again: Continuat
     const graph = event.handle.authority?.board.id;
     if (graph && event.type === "settled") wakeMixed(graph);
   });
+  runtime.waits.subscribe(({ type, wait }) => { if (type === "observed" && isStepWait(wait) && onSubtasks(wait)) goOnWithBack(wait.scope.board); });
   runtime.effects.pendings.subscribe(() => {
     const graphs = new Set<string>();
     for (const child of runtime.subagents.list()) {
       if (child.authority && child.state === "running" && runtime.effects.pendings.openOf(child.session.id).length) graphs.add(child.authority.board.id);
     }
-    for (const wait of runtime.waits.list({ states: ["waiting"] })) if (wait.by === "app" && isStepWait(wait) && partsOf(wait.scope.board, wait).some(id => {
+    for (const wait of runtime.waits.list({ states: ["waiting"] })) if (waiterOf(wait) === "app" && isStepWait(wait) && partsOf(wait.scope.board, wait).some(id => {
       const who = stepOf(wait.scope.board, id)?.assignee;
       return who?.kind === "session" && runtime.effects.pendings.openOf(who.id).length > 0;
     })) graphs.add(wait.scope.board);
@@ -331,11 +360,11 @@ export function createWorkWaits(runtime: Runtime, root: string, again: Continuat
       if (!step || step.assignee?.kind !== "session") throw agentErrors.collaboration_unknown("Work graph has no root", { key: "common.error.invalid" });
       // The SDK hands the last wait's result to the round at its next model boundary; arming another before that would drop it.
       if (step.continuation?.state === "claimed") throw agentErrors.collaboration_conflict("Previous task results are still being consumed", { key: "workbench.prologue.error.results-pending" });
-      if (open(graph, at).some(wait => wait.by !== "app")) throw agentErrors.collaboration_conflict("Work already has a pending wait", { key: "workbench.prologue.error.work-waiting" });
+      if (open(graph, at).some(wait => waiterOf(wait) !== "app")) throw agentErrors.collaboration_conflict("Work already has a pending wait", { key: "workbench.prologue.error.work-waiting" });
       if (step.state !== "running") throw agentErrors.collaboration_conflict("Cannot wait without an active round", { key: "workbench.prologue.error.work-idle" });
-      const previous = open(graph, at).filter(one => one.by === "app").flatMap(one => partsOf(graph, one));
+      const previous = open(graph, at).filter(one => waiterOf(one) === "app").flatMap(one => partsOf(graph, one));
       const inherited = step.continuation && runtime.waits.get(step.continuation.wait.ref.id);
-      if (inherited?.by === "app") previous.push(...partsOf(graph, inherited));
+      if (inherited && waiterOf(inherited) === "app") previous.push(...partsOf(graph, inherited));
       await part.add();
       const waiting = { node: at, session: step.assignee, generation: step.generation };
       try { await waitForParts(graph, waiting, reason, [...previous, part.node]); } catch (error) {
@@ -362,15 +391,15 @@ export function createWorkWaits(runtime: Runtime, root: string, again: Continuat
     /** A round of the conversation is over, or its owner is back: a sub-task that came back meanwhile moves it on. */
     look: wakeMixed,
     hold: (input => serially(input.taskboard_id, async () => {
-      const graph = input.taskboard_id, forItsParts = (wait: ReturnType<Runtime["waits"]["get"]>) => wait?.by === "app" && isStepWait(wait) && partsOf(graph, wait).length > 0;
+      const graph = input.taskboard_id, forItsParts = (wait: ReturnType<Runtime["waits"]["get"]>) => !!wait && waiterOf(wait) === "app" && isStepWait(wait) && partsOf(graph, wait).length > 0;
       for (const { id } of runtime.boards.get(boardRef(graph)).nodes) {
         const waited = (continuation = stepOf(graph, id)?.continuation) => continuation && runtime.waits.get(continuation.wait.ref.id);
         if (id !== root && !open(graph, id).some(forItsParts) && !forItsParts(waited())) continue;
         await cancelOwn(graph, id, input.note);
         // Over already, or being started now: taken from the conversation's next round (the SDK's board offers the Host no hold for a continuation;
         // handing the step over to its own holder cancels it), if the Host armed it. The person's next round goes on without it.
-        const step = stepOf(graph, id), continuation = step?.continuation;
-        if (step && (continuation?.state === "eligible" || continuation?.state === "claimed" && continuation.claim?.mode === "start") && waited()?.by === "app")
+        const step = stepOf(graph, id), continuation = step?.continuation, wait = waited(continuation);
+        if (step && (continuation?.state === "eligible" || continuation?.state === "claimed" && continuation.claim?.mode === "start") && wait && waiterOf(wait) === "app")
           await runtime.boards.handOver({ ref: boardRef(graph), nodeId: id, from: step.assignee, to: step.assignee, scope: { node: id, generation: step.generation },
             note: input.note, atMs: await now() });
       }
@@ -908,12 +937,30 @@ export function subagentReturn(child: SubagentHandle): AgentSubagentReturn {
     child_run: { session_id: child.session.id, run_id: child.run.id } };
 }
 
+/** A wait for helpers of the runtime's, heard as soon as one asks: the runtime's own, or the Host's in its place. Nothing else is registered so. */
+const forHelpers = (wait: HeldWait) => wait.on.length > 0 && wait.on.every(one => one.kind === "node" && one.asks !== undefined);
+
+/** Whose wait it is: one for helpers is the conversation's own, whoever registered it, and is gone on from under the grants they were sent off with. */
+const waiterOf = (wait: HeldWait): HeldWait["by"] => forHelpers(wait) ? "agent" : wait.by;
+
+/** The steps a wait is for that have settled, as it was last looked at. */
+const settledOf = (wait: StepWait, as: readonly string[] = ["satisfied", "failed"]) =>
+  wait.on.flatMap((item, i) => item.kind === "node" && item.board === wait.scope.board && as.includes(wait.observations[i]!.status) ? [item.node] : []);
+
+/** The same, without those that were stopped, which brought nothing. */
+const backIn = (wait: StepWait) => settledOf(wait).filter(id => !wait.on.some((item, i) => item.kind === "node" && item.node === id && wait.observations[i]!.fact === "node-called-off"));
+
+/** What the helpers a wait is for asked as it ended, by the questions' ids. */
+const askedIn = (wait: StepWait): string[] => wait.on.flatMap((one, i) => {
+  const seen = wait.observations[i];
+  return one.kind === "node" && one.asks !== undefined && seen?.status === "satisfied" && seen.source?.ref ? [seen.source.ref] : [];
+});
+
 // Only conditions met by this wait can cause a background turn. A still running sibling
 // must not lend its grant to the result of another child.
 function returnedChildren(runtime: Runtime, wait: StepWait): AgentSubagentReturn[] {
-  // On an early continuation no child has to be done. Verify the grants of the steps the person continued from.
-  const nodes = new Set(wait.on.flatMap((item, i) => item.kind === "node" && item.board === wait.scope.board
-    && (wait.continued || ["satisfied", "failed"].includes(wait.observations[i]!.status)) ? [item.node] : []));
+  // The person may go on with none of them back: then the grants of the steps they went on from are verified.
+  const back = settledOf(wait), nodes = new Set(back.length || !wait.continued ? back : wait.on.flatMap(item => item.kind === "node" && item.board === wait.scope.board ? [item.node] : []));
   if (!nodes.size) return [];
   return runtime.subagents.list().flatMap(child => {
     const scope = child.authority;
@@ -965,9 +1012,9 @@ export function roundsTogether(runtime: Runtime, handouts: Pick<SessionIndexStor
   };
   return {
     waitsForOthers,
-    /** A wait is over with the first helper that ends or asks, or with the roles alone, while others of that round are at work: it still waits, whoever looks at it. */
+    /** A wait is over with the helpers of one step, or with the roles alone, while others of that round are at work: it still waits, whoever looks at it, unless one of them asks. */
     gathering(wait: StepWait): boolean {
-      if (!onSubtasks(wait) || !["satisfied", "failed"].includes(wait.state)) return false;
+      if (!onSubtasks(wait) || !["satisfied", "failed"].includes(wait.state) || askedIn(wait).length) return false;
       const helpers = helpersOf(runtime, wait.scope.board, wait.session.id).filter(child => child.state === "running" || child.queued).map(child => child.authority!.node);
       return waitsForOthers(wait.scope.board, wait.session.id, wait.on.flatMap(one => one.kind === "node" && !helpers.includes(one.node) ? [one.node] : []));
     },
@@ -995,10 +1042,10 @@ function waitingRound(runtime: Runtime, wait: StepWait): string | undefined {
 }
 
 /** The Host's own wait for what a round handed to roles: steps of the same board, where a round the person queued waits for another conversation's. */
-const onParts = (wait: StepWait) => wait.by === "app" && wait.on.length > 0 && wait.on.every(one => one.kind === "node" && one.board === wait.scope.board);
+const onParts = (wait: StepWait) => waiterOf(wait) === "app" && wait.on.length > 0 && wait.on.every(one => one.kind === "node" && one.board === wait.scope.board);
 
 /** A round the person queued behind another conversation: any other wait the Host arms. */
-const personQueued = (runtime: Runtime, { wait_id }: DueContinuation) => { const wait = runtime.waits.get(wait_id); return wait?.by === "app" && !(isStepWait(wait) && onParts(wait)); };
+const personQueued = (runtime: Runtime, { wait_id }: DueContinuation) => { const wait = runtime.waits.get(wait_id); return !!wait && waiterOf(wait) === "app" && !(isStepWait(wait) && onParts(wait)); };
 
 /**
  * What the Host is having this very session go on from now: a round queued behind another conversation, or the round that waited. Undefined
@@ -1013,7 +1060,16 @@ export function goesOnFrom(runtime: Runtime, sessionId: string): { readonly queu
 }
 
 /** A wait for what a reply left at work: the runtime's own for its sub-tasks, which listens for their questions as well as their results, or the Host's for its parts. A model's explicit board-wait has no question condition, and keeps its reason verbatim. */
-const onSubtasks = (wait: StepWait) => onParts(wait) || wait.by === "agent" && wait.on.length > 0 && wait.on.every(one => one.kind === "node" && one.asks !== undefined);
+const onSubtasks = (wait: StepWait) => onParts(wait) || forHelpers(wait);
+
+/** Whether the person had it go on before it was over: their press leaves its words on the wait, and the Host going on by itself leaves none (`goOnFrom`). */
+const byPerson = (wait: StepWait) => wait.continued === true && !!wait.note;
+
+/** How a wait stands. One for what was handed out that went on with some of it back is over with that, as if it had been for no more. */
+const standsAt = (wait: StepWait): AgentCollaborationWait["state"] => {
+  if (!wait.continued || !onSubtasks(wait)) return wait.state;
+  return settledOf(wait, ["satisfied"]).length ? "satisfied" : backIn(wait).length ? "failed" : wait.state;
+};
 
 const waitView = async (runtime: Runtime, sessions: WaitSessions, together: RoundsTogether, wait: StepWait): Promise<AgentCollaborationWait> => {
   const conditions: AgentCollaborationCondition[] = [];
@@ -1026,9 +1082,9 @@ const waitView = async (runtime: Runtime, sessions: WaitSessions, together: Roun
   const handed = onParts(wait) ? [...new Set(await Promise.all(wait.on.flatMap(one => one.kind === "node" ? [sessions.handedBy(wait.session.id, one.node)] : [])))].filter(run => run !== undefined) : [];
   const waited = waitingRound(runtime, wait), round = waited === undefined || handed.length && !handed.includes(waited) ? handed[0] : waited, background = onSubtasks(wait);
   return { wait_id: wait.ref.id, session_id: wait.session.id, ...(background ? { background_subtasks: returnedChildren(runtime, wait), ...(onlyStopped(runtime, wait) ? { background_stopped: true as const } : {}) } : {}), ...(round ? { run_id: round } : {}), for_rounds: handed.length ? handed : round ? [round] : [], taskboard_id: wait.scope.board, node_id: wait.scope.node,
-    by: wait.by, reason: wait.reason, mode: wait.mode, until: wait.until, on_failure: wait.onFailure, ...(wait.deadlineMs === undefined ? {} : { deadline_at: iso(wait.deadlineMs) }), conditions, state: together.gathering(wait) ? "waiting" : wait.state,
-    ...(wait.continued ? { continued: true as const } : {}), created_at: iso(wait.createdAtMs), ...(wait.settledAtMs === undefined || together.gathering(wait) ? {} : { settled_at: iso(wait.settledAtMs) }),
-    ...(wait.note === undefined ? {} : { note: wait.note }) };
+    by: waiterOf(wait), reason: wait.reason, mode: wait.mode, until: wait.until, on_failure: wait.onFailure, ...(wait.deadlineMs === undefined ? {} : { deadline_at: iso(wait.deadlineMs) }), conditions, state: together.gathering(wait) ? "waiting" : standsAt(wait),
+    ...(byPerson(wait) ? { continued: true as const } : {}), created_at: iso(wait.createdAtMs), ...(wait.settledAtMs === undefined || together.gathering(wait) ? {} : { settled_at: iso(wait.settledAtMs) }),
+    ...(wait.note ? { note: wait.note } : {}) };
 };
 
 /**
@@ -1038,7 +1094,7 @@ const waitView = async (runtime: Runtime, sessions: WaitSessions, together: Roun
  * that round by the SDK; otherwise the continuation stays eligible until the session's next round is started under its
  * request key.
  */
-export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions, starts: Pick<ContinuationStarts, "starting" | "refusal">, together: RoundsTogether) {
+export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions, starts: Pick<ContinuationStarts, "starting" | "refusal" | "oneAtATime" | "underWay">, together: RoundsTogether) {
   const now = async () => (await runtime.readClock()).wallTimeMs;
   const inProject = async (project: string, sessionId: string) => (await sessions.project(sessionId)) === project;
   const nodeOf = (board: string, node: string) => boardNode(runtime, board, node);
@@ -1107,12 +1163,27 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions, st
     if (!wait || !isStepWait(wait) || !(await inProject(project, wait.session.id))) throw agentErrors.collaboration_unknown("Wait belongs to another project", { key: "common.error.invalid" });
     return wait;
   };
+  /** By session, what ends the wait the person has it go on from while it is held for them, until the round they pressed for begins. */
+  const pressed = new Map<string, () => Promise<unknown>>();
   // A person's plan change (`revise`) is the step boards' own; the adapter adds it.
   const collaboration: Omit<AgentCollaborationPort, "revise" | "serveStarts" | "ownerRuns"> = {
     read,
     lastStarted: (sessionId, upTo) => sessions.lastStarted(sessionId, upTo),
-    async control(project, control: AgentCollaborationControl, actorId) {
+    async control(project, control: AgentCollaborationControl, actorId, start) {
       const wait = await owned(project, control.wait_id), at = await now();
+      if (start) {
+        const session = wait.session.id, next = continuationOf(wait), under = starts.underWay(session), end = () => collaboration.control(project, control, actorId);
+        // The press may hold the project's line: it does not wait for a start under way there. That one, or the one the runtime has claimed to follow it, is what they ask for; any other comes first.
+        if (under && (under === wait.ref.id || next?.state === "claimed")) return sessionView(session);
+        if (under) throw agentErrors.session_busy("Another round of the session is being started", { key: "workbench.prologue.error.session-busy" });
+        await starts.oneAtATime({ session_id: session, wait_id: wait.ref.id }, async () => {
+          // Held for them, its step is given back by the round itself (`giveBack`): one that cannot begin leaves it held, to be pressed again. Over, with nothing holding its step, it is taken up as it is.
+          if (next && stillHeld(wait, next)) pressed.set(session, end); else if (next?.state !== "eligible" && next?.state !== "claimed") await end();
+          // The runtime may claim it for the platform's start while theirs is on its way: that one waits its turn, so theirs begins under the claim.
+          await start().catch(error => { if (codeOf(error) !== "TASKBOARD_CONTINUATION_CONFLICT" || continuationOf(wait)?.state !== "claimed") throw error; return start(); }).finally(() => pressed.delete(session));
+        });
+        return sessionView(session);
+      }
       // Written first: whoever hears that the wait is gone finds why.
       if (control.kind === "cancel-wait") await sessions.givenUp(wait.session.id, iso(at));
       const continuation = continuationOf(wait);
@@ -1126,7 +1197,7 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions, st
             scope: wait.scope, note: control.note ?? tryUiText("workbench.agent-host.wait.cancelled-continuation") ?? "User cancelled the follow-up wait", atMs: at, human: { kind: "human", id: actorId ?? "user" } });
           return sessionView(wait.session.id);
         }
-        // Over with the first helper that came back, and waiting for the others: the round started now takes it up.
+        // Over with some of what the round handed out, and waiting for the rest: the round started now takes it up.
         if (together.gathering(wait)) return sessionView(wait.session.id);
         if (!continuation || !stillHeld(wait, continuation)) throw agentErrors.collaboration_conflict("Wait already ended", { key: "workbench.prologue.error.wait-ended" });
         // The step the wait held for the person goes back to ready, whether they give the wait up or go on now: their decision, on its record. Held still, the
@@ -1139,13 +1210,15 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions, st
         return sessionView(wait.session.id);
       }
       if (control.kind === "cancel-wait") await runtime.waits.cancel(wait.ref.id, control.note ?? tryUiText("workbench.agent-host.wait.cancelled") ?? "User cancelled the wait");
-      else await runtime.waits.continueEarly(wait.ref.id, control.note ?? tryUiText("workbench.agent-host.wait.continued-early") ?? "User chose to continue without waiting");
+      else await runtime.waits.continueEarly(wait.ref.id, control.note || (tryUiText("workbench.agent-host.wait.continued-early") ?? "User chose to continue without waiting"));
       return sessionView(wait.session.id);
     },
   };
   return {
     collaboration,
     due, kinds, waitedFor,
+    /** The round begins: nothing it was given keeps it from that, and the step that was held for the person is its own to take up. */
+    async giveBack(session: string): Promise<void> { await pressed.get(session)?.(); },
     background: {
       async read(project: string, sessionId?: string, allowSession?: (sessionId: string) => Promise<boolean> | boolean): Promise<AgentBackgroundTask[]> {
         if (sessionId && allowSession && !(await allowSession(sessionId))) return [];

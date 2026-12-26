@@ -142,13 +142,27 @@ export function operationsFor(object: PresentationObject, owner: SurfacePlugin, 
   return { actions, dependencies, ...(notices.length ? { notices } : {}) };
 }
 
+const SYSTEM_META_AUTHORING_PROVIDERS: ReadonlySet<string> = new Set(["system.plugin-studio"]);
+
+function isSystemMetaAuthoring({ provider, capability_id }: Pick<ActionView, "provider" | "capability_id">): boolean {
+  return provider.kind === "system" && (
+    SYSTEM_META_AUTHORING_PROVIDERS.has(provider.provider_id)
+    || capability_id.startsWith("functions.authoring.")
+  );
+}
+
 /**
- * A model proposes it and the person presses it, so its provider offers it to both. A query with an `input_type` answers the platform
- * surface that speaks that type (a values read, a search source, a kit report): nobody presses it.
+ * A model proposes it and the person presses it, so its provider offers it to both. Any action carrying `input_type` speaks a fixed
+ * platform protocol envelope (values read, search source, kit report, file-copy intake, placement/artifact/slot command) rather than a
+ * free-standing surface button. Personal-space actions and system meta-authoring tools stay out of project surfaces.
  */
-function canBeProposed({ operation, action, availability }: ActionView): boolean {
-  return availability.available && actionReachesAudience(action, "user") && actionReachesAudience(action, "agent")
-    && !(operation === "query" && action.input_type !== undefined);
+function canBeProposed(view: ActionView, projectId?: string | null): boolean {
+  const { action, availability } = view;
+  if (!availability.available || !actionReachesAudience(action, "user") || !actionReachesAudience(action, "agent")) return false;
+  if (action.input_type !== undefined) return false;
+  if (action.space === "personal" && projectId !== PERSONAL_SPACE_PROJECT_ID) return false;
+  if (isSystemMetaAuthoring(view)) return false;
+  return true;
 }
 
 /** Read off the declaration: building every contract's validator here would hold the Host up for seconds, and most are never called. */
@@ -158,9 +172,14 @@ const needsInput = ({ required, anyOf, oneOf, allOf }: ActionSchema): boolean =>
  * Everything in the caller's own directory and Skill catalog that can go on a surface, in their order. Nothing is listed here by name, so
  * what is installed, connected or enabled later is here too. `isMcpTool` is the Host's, which gives those tools their ids.
  */
-export function surfaceCandidates(views: readonly ActionView[], skills: readonly SkillCatalogEntry[], isMcpTool: (view: ActionView) => boolean): SurfaceCandidate[] {
+export function surfaceCandidates(
+  views: readonly ActionView[],
+  skills: readonly SkillCatalogEntry[],
+  isMcpTool: (view: ActionView) => boolean,
+  options?: { readonly project_id?: string | null },
+): SurfaceCandidate[] {
   return [
-    ...views.filter(canBeProposed).map((view): SurfaceCandidate => {
+    ...views.filter(view => canBeProposed(view, options?.project_id)).map((view): SurfaceCandidate => {
       const { primary: _primary, ...identity } = directoryAction(view, false), { title, description, effect, subject_kinds, input_schema } = view.action;
       return { kind: isMcpTool(view) ? "mcp_tool" : "action", title, description, provider: view.provider.title, ...identity, effect, subject_kinds: [...subject_kinds], needs_input: needsInput(input_schema) };
     }),

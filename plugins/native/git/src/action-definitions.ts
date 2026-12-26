@@ -93,13 +93,13 @@ const sObj = { type: "object" } as const;
 /**
  * A repository read, scoped by a folder of the project the call names, never by a path. `summary` is branch, upstream, remotes and what is
  * staged; `conflict` the current text of a file a merge or pull left conflicted, with its markers; `commits` which branch the folder is on, or a
- * local `branch` named, what it is at, and with `since` what it gained after that commit.
+ * local `branch` named, what it is at, or was `as_of` a moment, by when its commits were made, and with `since` what it gained after that commit.
  */
 const gitQueryInput = { type: "object", oneOf: [
   { ...sObj, properties: { workspace_id: sId, kind: { enum: ["status", "summary"] } }, required: ["workspace_id", "kind"] },
   { ...sObj, properties: { workspace_id: sId, kind: { const: "diff" }, path: sPath, side: { enum: ["index", "worktree"] } }, required: ["workspace_id", "kind", "path", "side"] },
   { ...sObj, properties: { workspace_id: sId, kind: { const: "conflict" }, path: { type: "string", minLength: 1, maxLength: 1000 } }, required: ["workspace_id", "kind", "path"] },
-  { ...sObj, properties: { workspace_id: sId, kind: { const: "commits" }, branch: { type: "string", minLength: 1, maxLength: 1000 }, since: { type: "string", pattern: "^[0-9a-f]{40,64}$" } }, required: ["workspace_id", "kind"] },
+  { ...sObj, properties: { workspace_id: sId, kind: { const: "commits" }, branch: { type: "string", minLength: 1, maxLength: 1000 }, since: { type: "string", pattern: "^[0-9a-f]{40,64}$" }, as_of: { type: "string", format: "date-time" } }, required: ["workspace_id", "kind"] },
 ] } as const;
 const reconcileInput = { ...sObj, properties: { review_id: sId, operation_id: sId, workspace_id: sId }, required: ["review_id", "operation_id", "workspace_id"] } as const;
 const writersListInput = { ...sObj, properties: { workspace_id: sId }, required: ["workspace_id"] } as const;

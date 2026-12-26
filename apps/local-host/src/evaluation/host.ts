@@ -19,7 +19,7 @@ import { withObservationSource } from "@molis-ai/molis-work-service-observation"
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
 import { EVALUATION_JUDGE } from "../agent-definitions/system-prompts.js";
 import {
-  hostTextForCommit, hostTextGeneration, type HostCompleteText, type HostTextReceipt, observeHostTextUsage, type ModelProviderStore,
+  hostTextForCommit, hostTextGeneration, type HostCompleteText, type HostTextReceipt, type ModelProviderStore,
   configuredRunModel,
 } from "@molis-ai/molis-work-service-models";
 import { LOCAL_OWNER_PERMISSIONS } from "../local-web-actions.js";
@@ -200,11 +200,10 @@ export function evaluationJudge(home: string, injected?: HostCompleteText | null
     }
     const sent = materialPrompt(home, EVALUATION_JUDGE, fencedMaterials({ request, text, points: points.map(({ point_id, requirement }) => ({ point_id, statement: requirement })), ...(done?.length ? { done: stepsForJudge(done) } : {}), ...(board?.length ? { board } : {}) },
       randomBytes(8).toString("hex")));
-    const observe = observeHostTextUsage(home, caller, EVALUATION_JUDGE.prompt_id);
     let receipt: HostTextReceipt | undefined;
     const answer = await withObservationSource("system_check", () => chosen(sent.user, promptRequest(sent, {
       signal: caller.signal, beforeDispatch: () => caller.beforeEffect(), structured: { name: "evaluation_judge", schema: ANSWER_SCHEMA },
-      onReceipt: value => { receipt = value; observe?.(value); },
+      onReceipt: value => { receipt = value; }, origin: caller,
     })));
     answer.validateResult();
     if (answer.structured === undefined) throw new Error("The judge's answer is not in the shape asked for");

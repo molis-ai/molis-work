@@ -309,7 +309,7 @@ function placeOpeningLines(page: Page, block: HTMLElement, run: RunView, all: re
   const title = entry?.plan?.content.title ?? "", problem = entry?.error || entry?.board_error || "";
   ordered.splice(under, 0, ...[roundGiven(page, block, run), runPrep(page, block, run, run === all.at(-1))].filter(node => node !== null), process);
   placeLine(block, ordered, "data-coding-round-plan", ordered.indexOf(process), !entry ? [] : problem ? [problem] : [uiText.text("coding.records.plan"), lineLink(title, { codingPlanRecord: run.ref.run_id, title })], problem || title);
-  const goal = run.round?.goal_changed ? uiText.text("coding.turn.goal-changed") : "";
+  const goal = run.round?.goal_changed ? uiText.text("coding.turn.goal-changed") : run.round?.goal_passed_over ? uiText.text("coding.turn.goal-passed-over") : "";
   placeLine(block, ordered, "data-coding-goal-changed", ordered.indexOf(process), goal ? [goal] : [], goal);
 }
 
@@ -388,7 +388,7 @@ export function drawRun(page: Page, block: HTMLElement, run: RunView, all: reado
   block.toggleAttribute("data-live", !over);
   page.refs.hooks.renderQuestions(page, block, run);
   const ordered = entryNodes(page, block, run, all), stand = graphStand(page, run, all), settled = !s.recovery && !s.checkpointBusy && !s.unsettledWrite;
-  const { process, after, now } = roundView.draw(block, run, { last, goesOn: last && (run.phase === "reconcile-required" && !s.unsettledWrite || settled), planOpen: !last && stand.latest && settled,
+  const { process, after, now } = roundView.draw(block, run, ordered, { last, goesOn: last && (run.phase === "reconcile-required" && !s.unsettledWrite || settled), planOpen: !last && stand.latest && settled,
     asked: s.unsettledWrite && run.stop_category === "outcome-unknown", answered: s.answeredAfter === run.ref.run_id && !run.awaiting_input?.length });
   placeOpeningLines(page, block, run, all, ordered, stand, process);
   markWriting(run, all, ordered);

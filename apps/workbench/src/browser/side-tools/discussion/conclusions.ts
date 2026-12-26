@@ -68,6 +68,7 @@ export function createConclusionList(state: DiscussionState, rooms: Pick<Room, "
         [
           message.conclusion?.open ? t.text("workbench.discussion.question-label") : "",
           titleOf(state, thread),
+          t.text("workbench.discussion.conclusion-sources", { count: message.conclusion!.sources.length }),
           message.author?.display_name,
           globalThis.format.date(message.created_at, "datetime"),
         ]

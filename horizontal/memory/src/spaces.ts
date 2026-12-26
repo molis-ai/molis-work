@@ -72,7 +72,7 @@ export const pluginReadsKind = (kind: MemoryFormalKind | string | undefined, spa
  * Whether a reader's call may be handed this memory once its spaces allow it: a plugin's own memories are read by that plugin alone, and
  * what a card lets through is `access` (谁会翻), as any AI is given when no card says otherwise.
  */
-export function readableBy(caller: Pick<MemoryCaller, "person" | "consumer" | "plugin_id" | "for_plugin" | "project_id">, meta: Pick<MemoryMetaRecord, "kind" | "spaces" | "plugin_id">,
+export function readableBy(caller: Pick<MemoryCaller, "person" | "consumer" | "plugin_id" | "for_plugin" | "project_id">, meta: Pick<MemoryMetaRecord, "spaces" | "plugin_id"> & { readonly kind: MemoryFormalKind | undefined },
   access: MemoryCardAccess = "usual"): boolean {
   if (caller.person) return true;
   if (meta.plugin_id && meta.plugin_id !== caller.plugin_id || access === "none") return false;

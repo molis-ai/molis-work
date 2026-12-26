@@ -958,7 +958,9 @@ test("IM-11 where conclusions are not recorded nothing offers to, one that does 
   await page.command("Network.setBlockedURLs", { urls: [] });
   await act(page, agreed, "note");
   await page.wait(`document.querySelector('${rail} ${noteText}')`);
-  assert.deepEqual(await page.evaluate(`[document.querySelector('${noteForm} details').open, ${said(side, agreed)}.getBoundingClientRect().bottom <= document.querySelector('${side}').getBoundingClientRect().bottom + 1]`), [false, true]);
+  assert.equal(await page.evaluate(`document.querySelector('${noteForm} details').open`), false);
+  // The form takes some of the messages' room. What is ticked is put back in view in the frame after that, not with the form.
+  await page.wait(`${said(side, agreed)}.getBoundingClientRect().bottom <= document.querySelector('${side}').getBoundingClientRect().bottom + 1`);
   await page.command("Page.enable");
   await page.command("Page.addScriptToEvaluateOnNewDocument", { source: `{
     const send = window.fetch;

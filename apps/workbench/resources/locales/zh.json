@@ -6849,6 +6849,8 @@
       }
     },
     "workbench.arrange.held.preview": "里面的变量名",
+    "workbench.arrange.folder.access-failed": "未能获取「{name}」的读取权限。请重新选择文件夹并允许访问。",
+    "workbench.arrange.folder.read-failed": "无法读取「{name}」。请检查文件夹位置和读取权限，然后重试。",
     "workbench.arrange.folder.closed": "无法读取「{name}」",
     "workbench.arrange.folder.closed-sub": "请在系统设置的「隐私与安全性」中允许 Molis Work 访问该文件夹，然后重试。",
     "workbench.arrange.folder.empty": "「{name}」中没有可读取的文件",
@@ -8671,6 +8673,9 @@
     "workbench.roles.tools": "能用什么",
     "workbench.roles.turn-back-on": "重新启用",
     "workbench.roles.turn-back-on-named": "重新启用：{name}",
+    "workbench.roles.stop-member": "停用后，本项目的新任务将无法使用这个角色。进行中的任务不受影响。",
+    "workbench.roles.stop-original": "停用后，所有项目的新任务都将无法使用这个角色。进行中的任务不受影响。",
+    "workbench.roles.stop-title": "停用「{name}」？",
     "workbench.roles.turn-off": "停用",
     "workbench.roles.turned-off": "已停用",
     "workbench.roles.turned-off-done": "已停用「{name}」",

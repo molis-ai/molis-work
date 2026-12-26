@@ -6804,6 +6804,8 @@
       }
     },
     "workbench.arrange.held.preview": "含まれる変数名",
+    "workbench.arrange.folder.access-failed": "「{name}」の読み取り権限を取得できません。フォルダを選び直してアクセスを許可してください。",
+    "workbench.arrange.folder.read-failed": "「{name}」を読み取れません。フォルダの場所と読み取り権限を確認し、もう一度お試しください。",
     "workbench.arrange.folder.closed": "「{name}」はまだ読めません。",
     "workbench.arrange.folder.closed-sub": "このパソコンが Molis Work による読み取りを許可していません。システム設定の「プライバシーとセキュリティ」で許可すれば、ここから続けられます。",
     "workbench.arrange.folder.empty": "「{name}」には読めるものがありません。",
@@ -8541,6 +8543,9 @@
     "workbench.roles.tools": "使えるツール",
     "workbench.roles.turn-back-on": "再び有効にする",
     "workbench.roles.turn-back-on-named": "再び有効にする：{name}",
+    "workbench.roles.stop-member": "このプロジェクトの新しいタスクでこのロールを使えなくなります。進行中のタスクには影響しません。",
+    "workbench.roles.stop-original": "すべてのプロジェクトの新しいタスクでこのロールを使えなくなります。進行中のタスクには影響しません。",
+    "workbench.roles.stop-title": "「{name}」を無効にしますか？",
     "workbench.roles.turn-off": "無効にする",
     "workbench.roles.turned-off": "無効",
     "workbench.roles.turned-off-done": "「{name}」を無効にしました",

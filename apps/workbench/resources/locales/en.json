@@ -7356,6 +7356,8 @@
       }
     },
     "workbench.arrange.held.preview": "Names in it",
+    "workbench.arrange.folder.access-failed": "Read access to {name} could not be granted. Select the folder again and allow access.",
+    "workbench.arrange.folder.read-failed": "Cannot read {name}. Check its location and read permissions, then try again.",
     "workbench.arrange.folder.closed": "I can't read {name} yet.",
     "workbench.arrange.folder.closed-sub": "This computer hasn't allowed Molis Work to read it. Allow it once under Privacy & Security in System Settings, then carry on from here.",
     "workbench.arrange.folder.empty": "I found nothing to read in {name}.",
@@ -9303,6 +9305,9 @@
     "workbench.roles.tools": "What it can use",
     "workbench.roles.turn-back-on": "Turn back on",
     "workbench.roles.turn-back-on-named": "Turn back on: {name}",
+    "workbench.roles.stop-member": "New tasks in this project won’t be able to use this role. Tasks in progress won’t change.",
+    "workbench.roles.stop-original": "New tasks in any project won’t be able to use this role. Tasks in progress won’t change.",
+    "workbench.roles.stop-title": "Turn off “{name}”?",
     "workbench.roles.turn-off": "Turn off",
     "workbench.roles.turned-off": "Turned off",
     "workbench.roles.turned-off-done": "“{name}” is now turned off",

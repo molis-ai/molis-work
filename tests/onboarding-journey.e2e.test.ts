@@ -203,6 +203,76 @@ test("the opening lays out cleanly at every width, in light and dark", { timeout
   }
 });
 
+test("ONB-FOLDER-01 menu selections, shared date range and recovery keep the other folder intact", { timeout: 90_000 }, async t => {
+  const page = await openPage(t, { model: false });
+  if (!page) return;
+  const { go, click, evaluate, waitFor, command, sessionId } = page;
+  // Only the native dialog and scan are stood in. The page saves and restores its journey through the host.
+  await command("Page.addScriptToEvaluateOnNewDocument", { source: `{
+    const grants = new Map();
+    window.picks = [];
+    window.scans = [];
+    window.__TAURI__ = { core: { async invoke(command, args) {
+      if (command === 'context_directory_status') return [...grants.values()];
+      if (command === 'context_directory_authorize') {
+        window.picks.push(args.id);
+        if (window.dialog === 'cancel') return null;
+        if (window.dialog === 'reject') throw 'private native diagnostic';
+        const grant = { id: args.id, state: 'ready', path: '/qa/' + args.id };
+        grants.set(args.id, grant);
+        return grant;
+      }
+      if (command === 'context_directory_preview') {
+        window.scans.push([args.id, args.days]);
+        if (window.dialog === 'unreadable') throw 'private read diagnostic';
+        return { files: window.dialog === 'empty' ? [] : [{ path: args.id + '.md', size: 42, modified_ms: Date.now() }], skipped: 0, truncated: false };
+      }
+      throw new Error('Unexpected native operation ' + command);
+    } } };
+  }` }, sessionId);
+  await go(NEW); await waitFor(on("ask"));
+  const choose = async (kind: string, dialog = "accept") => {
+    await evaluate(`window.dialog = ${JSON.stringify(dialog)}`);
+    await click("#ob-sources-button");
+    await waitFor("document.querySelector('#ob-sources').matches(':popover-open')");
+    await click(`#ob-sources [data-bring="${kind}"]`);
+    await waitFor(`${on("ask")} && !document.querySelector('#ob-sources').matches(':popover-open')`);
+  };
+  const picked = () => evaluate("[...document.querySelectorAll('.ob-brought [data-remove]')].map(el => el.dataset.remove).sort()");
+  const alert = () => evaluate<string>("document.querySelector('.cx-error')?.textContent ?? ''");
+  await choose("downloads"); await choose("documents");
+  assert.deepEqual(await picked(), ["documents", "downloads"]);
+  await choose("downloads");
+  assert.deepEqual(await picked(), ["documents"]);
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('#ob-sources [aria-checked=true]')].map(el => el.dataset.bring)"), ["documents"]);
+  await click("[data-action=begin]"); await waitFor(on("materials"));
+  await click("[data-folder-days]");
+  await waitFor(`${on("materials")} && window.scans.at(-1)[1] === 90`);
+  await click("[data-action=back]"); await waitFor(on("ask"));
+  await choose("downloads");
+  assert.deepEqual(await evaluate("window.picks"), ["downloads", "documents"], "removing a selection kept its grant");
+  assert.deepEqual(await evaluate("window.scans.at(-1)"), ["downloads", 90], "rejoining the current time range");
+  await choose("desktop", "cancel");
+  assert.equal(await alert(), "");
+  await choose("desktop", "reject");
+  const rejected = await alert();
+  assert.ok(rejected && !rejected.includes("private native diagnostic"));
+  await choose("desktop", "unreadable");
+  const unreadable = await alert();
+  assert.ok(unreadable && unreadable !== rejected && !unreadable.includes("private read diagnostic"));
+  await choose("desktop", "empty");
+  assert.ok(await alert());
+  assert.deepEqual(await picked(), ["documents", "downloads"]);
+  await choose("desktop");
+  assert.deepEqual(await picked(), ["desktop", "documents", "downloads"]);
+  await click("[data-action=begin]"); await waitFor(on("materials"));
+  await click("[data-folder-days]");
+  await waitFor(`${on("materials")} && window.scans.at(-1)[1] === 0`);
+  assert.deepEqual(await evaluate("window.scans.slice(-3).sort()"), [["desktop", 0], ["documents", 0], ["downloads", 0]]);
+  const saved = page.round(await page.id()).sources.filter(source => source.selected);
+  assert.deepEqual(saved.map(source => [source.kind, source.days]).sort(), [["desktop", 0], ["documents", 0], ["downloads", 0]]);
+});
+
 test("118-2 what the person brings is told apart by kind, a password-like file is asked about, and it all survives a reload", { timeout: 180_000 }, async t => {
   const page = await openPage(t, { round: inOrder([QUESTIONS, EVENT]) });
   if (!page) return;

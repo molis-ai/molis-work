@@ -389,11 +389,11 @@ test("P2-24 disabled character rows keep their remaining menu actions (remove fo
 
   const projectHtml = view.projectBody(catalog, { add: false, menu: "member:mem-1", diff: null, flash: null });
   assert.match(projectHtml, /data-roles-act="member-remove"/u, "disabled member keeps remove action in menu");
-  assert.doesNotMatch(projectHtml, /data-roles-act="stop-do"/u, "disabled member hides turn-off action");
+  assert.doesNotMatch(projectHtml, /data-roles-act="stop(?:-do)?"/u, "disabled member hides turn-off and confirmation actions");
 
   const personalHtml = view.personalBody(catalog, { add: false, menu: "original:orig-1", diff: null, flash: null });
   assert.match(personalHtml, /data-roles-act="copy"/u, "disabled original keeps duplicate action in menu");
-  assert.doesNotMatch(personalHtml, /data-roles-act="stop-do"/u, "disabled original hides turn-off action");
+  assert.doesNotMatch(personalHtml, /data-roles-act="stop(?:-do)?"/u, "disabled original hides turn-off and confirmation actions");
 });
 
 test("G-10 the role page offers each plugin's role with its plugin's name and a switch, and says why one cannot be used", () => {

@@ -10,13 +10,14 @@ The Host opens the Home block `home` with `NOTIFICATION_HOME_TABLES` and builds 
 
 Saying the same occurrence again in the same words changes nothing, whatever the person did with it. In other words, it has arrived again.
 
-`current` is what counts now, `earlier` the rest, a page at a time. `later` puts one off, `putOff` puts off something where it waits (a card) together with what was said about it, and `comeBackDue` brings back everything whose time has come; the Host only says when to look. `standing` lists what an owner has said and not taken back. A window asks `claimBanners` before it shows a banner, so that only one does. `choose` sets the level of a kind, `quiet` says which quiet time holds a banner back now.
+`current` is what counts now, `earlier` the rest, a page at a time. `later` puts one off, `putOff` puts off something where it waits (a card) together with what was said about it, and `comeBackDue` brings back everything whose time has come; the Host only says when to look. `standing` lists what an owner has said and not taken back. A window asks `claimBanners` before it shows a banner, so that only one does. `choose` sets the level of a kind, `changeQuiet` checks and keeps a quiet time, `quiet` says which quiet time holds a banner back now.
 
 ## Where to read the code
 
 | File | Purpose |
 | --- | --- |
 | [src/index.ts](src/index.ts) | The tables, `Notifications`, and how long things stay |
+| [src/quiet.ts](src/quiet.ts) | What a quiet time may say, and whether one holds now |
 
 The Host's side is [apps/local-host/src/notifications](../../apps/local-host/src/notifications): which kinds the platform has, who says what, and the page's list.
 

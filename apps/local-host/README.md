@@ -53,7 +53,7 @@ The public entry is [src/index.ts](src/index.ts). Production calls use the packa
 | [src/project-deletion-service.ts](src/project-deletion-service.ts) | Project deletion receipts and the coordination of cleanup by each data owner |
 | [`horizontal/models`](../../horizontal/models/README.md) (`src/model-provider-setup.ts`) | Saving a model provider, the connectivity probe and the same-origin rule for exclusive secrets |
 | [src/kit-catalog.ts](src/kit-catalog.ts) | AI kit gatherer (`gatherKit`, `KIT_SYSTEM_REPORTERS`; folded from `horizontal/kit`) |
-| [src/attention-dispositions.ts](src/attention-dispositions.ts) | Platform attention dispositions (`attention_dispositions`), effective-status merge, and replication (folded from `modules/attention-resumption`) |
+| [src/attention-owners.ts](src/attention-owners.ts) | Who keeps entries in a partition now, for [`horizontal/attention`](../../horizontal/attention/README.md): installed and on, permitted, and which file |
 | [src/cli-protocol.ts](src/cli-protocol.ts) | CLI protocol parsing, dispatch, and presentation (`dispatchCli`, `cliText`; folded from `apps/cli`) |
 
 To see how it is assembled, read the existing caller [apps/desktop/src/web-host.ts](../desktop/src/web-host.ts).

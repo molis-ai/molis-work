@@ -183,6 +183,38 @@ export function restoreDisclosures(root: Element | null, keys: unknown): void {
   });
 }
 
+/**
+ * The same event form in another drawing of its Goal. An answer belongs to its question, and a template's edit to the version it makes:
+ * for the next question, or once that version exists, the form is another one, as the old one could no longer be sent.
+ */
+const eventFormKey = (form: HTMLFormElement) => JSON.stringify([form.closest<HTMLElement>("[data-goal-view]")?.dataset.goalView, form.dataset.eventForm,
+  form.dataset.typeId, ...["request_id", "version"].map((name) => form.querySelector<HTMLInputElement>(`[name="${name}"]`)?.value)]);
+
+/**
+ * Holds what the person wrote in `root`'s forms and has not sent, folded away or not; call the result once `root` is drawn again to put
+ * it back. An event form returns whole, as it was left: an answer whose tick went missing would be another answer (the platform's
+ * `formDraft` keeps text only), and the versions it was written against still say, on sending, when the Goal has moved on. A form being
+ * sent, or saved already, is drawn new. A plan's decision keeps its reason only: its checks and buttons are always the new ones.
+ */
+export function keepUnsent(root: Element | null): () => void {
+  const unsent = (forms: string) => [...root?.querySelectorAll<HTMLFormElement>(forms + "[data-live-dirty=true]") ?? []];
+  const events = new Map(unsent("[data-event-form]:not([aria-busy=true], [data-write-receipt])").map((form) => [eventFormKey(form), form]));
+  const plans = unsent("[data-goal-tree-decision-form]");
+  return () => {
+    for (const fresh of root?.querySelectorAll<HTMLFormElement>("[data-event-form]") ?? []) {
+      const written = events.get(eventFormKey(fresh));
+      if (written && written !== fresh) fresh.replaceWith(written);
+    }
+    for (const form of plans) {
+      const fresh = root?.querySelector<HTMLFormElement>('[data-live-form="' + CSS.escape(form.dataset.liveForm || "") + '"]');
+      const reason = form.elements.namedItem("reason"), freshReason = fresh?.elements.namedItem("reason");
+      if (!fresh || !(reason instanceof HTMLTextAreaElement && freshReason instanceof HTMLTextAreaElement)) continue;
+      freshReason.value = reason.value;
+      fresh.dataset.liveDirty = "true";
+    }
+  };
+}
+
 export function revealDetails(target: Element): void {
   let disclosure = target.matches("details") ? target : target.closest("details");
   while (disclosure instanceof HTMLDetailsElement) {

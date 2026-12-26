@@ -626,6 +626,8 @@ export interface SyncSectionTable {
   readonly keepRoot?: boolean;
   readonly projectColumn?: string;
   readonly parent?: { readonly table: string; readonly column: string; readonly key: string; readonly projectColumn?: string };
+  /** In a `per_record` collection: the columns naming the record a row belongs to, the first that is not null. A table with a `parent` has its parent row's. */
+  readonly record?: readonly string[];
 }
 export interface SyncSectionDeclaration {
   readonly id: string;
@@ -639,6 +641,8 @@ export interface SyncSectionDefinition extends SyncSectionDeclaration {
   project?(rows: ProjectReplicaRows, projectId: string): ProjectReplicaRows;
   beforeClear?(local: ProjectReplicaRows, projectId: string): void;
   restore?(rows: ProjectReplicaRows, local: ProjectReplicaRows, projectId: string): ProjectReplicaRows;
+  /** Only in a `per_record` collection (see `ProjectReplicaDefinition.merge`). */
+  merge?(local: ProjectReplicaRows, incoming: ProjectReplicaRows, projectId: string): ProjectReplicaRows | null;
   /** Read on the copy as it came, before `validate`: a row may lack a column (see `ProjectReplicaDefinition.contentRefs`). */
   contentRefs?(rows: ProjectReplicaRows, projectId: string): readonly string[];
 }
@@ -648,6 +652,12 @@ export interface SyncSectionsDeclaration {
   /** Narrow platform projections, admitted only with their corresponding service permissions. */
   readonly platform: readonly 'relation-edges'[];
   readonly journal: boolean;
+  /**
+   * One copy per record instead of one for the whole project, so two devices that change different records never meet, and what one
+   * record grows to is not the project's. Its tables are the partition's own (no project column), each with a `record` or a `parent`
+   * that has one, and it carries no journal and no platform part: those belong to the project.
+   */
+  readonly per_record?: true;
   /** Owner bootstrap events remain in snapshots but do not create an upload by themselves. */
   readonly journalIgnoredTypes?: readonly string[];
 }

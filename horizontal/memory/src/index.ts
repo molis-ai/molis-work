@@ -3,10 +3,10 @@ export {
   type MemoryBackendPort, type MemoryCaller, type MemoryServicePorts, type MemoryProposal, type MemoryLearned,
 } from "./service.js";
 export { memoryDuplicateState } from "./mutations.js";
+export { type MemoryConversationState } from "./conversations.js";
 export { isUnreadableRow, memoryErrors } from "./support.js";
 export { purgeProjectMemories, type MemoryForgettingPhase } from "./forgetting.js";
 export { MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, MEMORY_GATE_RULE, MEMORY_MAY_CHANGE, MEMORY_UPKEEP_RULE } from "./policy.js";
-export { createMemoryTold, type MemoryToldPort } from "./told.js";
 export { type BroughtCategories, type BroughtGuide, type MemoryCardsPort } from "./cards.js";
 export { bindableSpaces, pluginReadsKind, spaceOf, switchesOf, usedIn, type MemoryReaderAccess, type MemoryReaderIdentity } from "./spaces.js";
 export {

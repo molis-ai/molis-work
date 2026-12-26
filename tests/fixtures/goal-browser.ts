@@ -402,6 +402,10 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
     const timeoutError = new Error("Navigation did not finish");
     let timer: ReturnType<typeof setTimeout>;
     let stopListening = () => {};
+    // While the page asks whether to leave it, nothing loads and nothing in it can be read: only the event says so.
+    let asked: string | undefined;
+    const stopAsking = browser.on("Page.javascriptDialogOpening", (event, eventSession) => { if (eventSession === targetSessionId) asked = String(event.type); });
+    const stopAnswered = browser.on("Page.javascriptDialogClosed", (_event, eventSession) => { if (eventSession === targetSessionId) asked = undefined; });
     // Hidden plugin frames and optional external assets must not block interaction with an initialized page.
     // Feature tests below still wait for the state they operate on (loaded rows, saved results, etc.).
     const loaded = new Promise<void>((resolve, reject) => {
@@ -412,7 +416,8 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
     try {
       await Promise.all([loaded, action()]);
     } catch (error) {
-      if (error === timeoutError) {
+      if (error === timeoutError && asked) timeoutError.message += `; the page is waiting on its ${asked} prompt`;
+      else if (error === timeoutError) {
         try {
           timeoutError.message += "; " + await evaluate("JSON.stringify({url:location.pathname,error:document.querySelector('[role=alert]:not([hidden])')?.textContent,invalid:Array.from(document.querySelectorAll(':invalid')).map(x=>x.name)})");
         } catch (diagnosticError) {
@@ -422,7 +427,7 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
       throw error;
     } finally {
       clearTimeout(timer!);
-      stopListening();
+      for (const stop of [stopListening, stopAsking, stopAnswered]) stop();
     }
   }
   const reloadPage = () => navigate(() => command("Page.reload", { ignoreCache: true }, sessionId));

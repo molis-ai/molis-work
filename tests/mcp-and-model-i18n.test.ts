@@ -4,7 +4,8 @@ import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PrologueInferenceError, type ResolvedModelSelection } from "@molis-ai/molis-work-service-agent-host";
 import { assertMcpToolAllowed, requireMcpRuntimeContextHost } from "../apps/local-host/dist/mcp-authority.js";
-import { REDACTED_CREDENTIAL_MARKER, testConfiguredModel, bindPrologueInference } from "@molis-ai/molis-work-service-models";
+import { testConfiguredModel, bindPrologueInference } from "@molis-ai/molis-work-service-models";
+import { REDACTED_CREDENTIAL_MARKER } from "@molis-ai/molis-work-service-models/testing";
 import { resolveActionErrorText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import type { RuntimeProjectConnection } from "../apps/local-host/dist/runtime-context.js";
 

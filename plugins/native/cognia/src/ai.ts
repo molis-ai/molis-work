@@ -71,7 +71,7 @@ export async function generateCogniaDraft(stores: CogniaStores, input: DraftInpu
     reply.validateResult?.();
     return store.addDraft({
       id: randomUUID(), title, body: answer.body, references, mode, domain_id, saved_id: null, created_at: new Date().toISOString(),
-      ...flags, ...(!references.length ? { uncited: true as const } : {}), ...(question ? { question } : {}), ...(again === undefined ? {} : { replaces: again }),
+      ...flags, ...(!references.length ? { uncited: true as const } : {}), ...(question ? { question } : {}), ...(again === undefined ? {} : { replaces: again, replaces_revision: basis!.revision }),
     });
   });
   return { draft, ...flags, ...(flags.json_invalid && { raw_text: reply.text }) };

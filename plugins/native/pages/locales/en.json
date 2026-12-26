@@ -44,7 +44,6 @@
     "pages.error.sync-folder-id-invalid": "The document’s folder ID is invalid.",
     "pages.error.sync-folder-pending": "Waiting for the document’s folder to sync.",
     "pages.error.sync-generation-busy": "A document is being generated. Try syncing again when it’s ready.",
-    "pages.error.sync-goal-pending": "Waiting for the linked goal to sync.",
     "pages.error.sync-image-depth-limit": "The document’s image data is nested too deeply.",
     "pages.error.sync-image-encoding-invalid": "An image in the document has invalid encoding.",
     "pages.error.sync-image-reference-invalid": "An image reference in the document is invalid.",

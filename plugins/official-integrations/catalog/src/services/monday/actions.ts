@@ -26,6 +26,20 @@ const search = serviceAction("monday.task.search", {
   return { items: page.items, next_cursor: typeof next === "string" ? cursor.next(next) : null };
 });
 
+const column = objectSchema({ id: str, title: { type: "string" }, type: str });
+const layout = { path: "/v2", parameters: ["board"], graphql: `query Columns($board: ID!) { boards(ids: [$board]) { columns { id title type } } }` };
+// monday makes up a column's ID when the column is added, so it cannot be told from the column's name.
+const columns = serviceAction("monday.board.columns", {
+  title: "monday · List a board's columns", description: "List the columns of a monday board with the IDs an item is edited by.",
+  title_text: { key: "monday.board.columns" }, description_text: { key: "monday.board.columns.help" },
+  account: { ...account, scopes: ["boards:read"], post: layout }, effect: "read", result_items: { list: "items", id: "id", title: "title" },
+  input: objectSchema({ board: str }), output: objectSchema({ items: arraySchema(column) }),
+}, async ({ board: id }, { request, refuse }) => {
+  const { data } = await request(layout.path, { parameters: { board: id },
+    response: objectSchema({ data: objectSchema({ boards: arraySchema(objectSchema({ columns: arraySchema(column) })) }) }) });
+  return { items: data.data.boards[0]?.columns ?? refuse("not_found") };
+});
+
 const message = objectSchema({ id: str, body: { type: "string" } });
 const detail = objectSchema({ ...item.properties, updates: arraySchema(message) });
 const post = { path: "/v2", parameters: ["id", "page"],
@@ -63,12 +77,12 @@ const create = serviceAction("monday.task.create", {
 }, deliver);
 
 const update = serviceAction("monday.task.update", {
-  title: "monday · Edit an item", description: "Set the name, status, person or date column on a monday item using its text value.",
+  title: "monday · Edit an item", description: "Set one column on a monday item using its text value. The column is \"name\" or an ID from monday.board.columns.",
   title_text: { key: "monday.task.update" }, description_text: { key: "monday.task.update.help" },
   account: { ...account, scopes: ["boards:write"], send }, effect: "external_send",
   input: objectSchema({
     query: { type: "string", const: "mutation($board:ID!,$item:ID!,$column:String!,$value:String!){result:change_simple_column_value(board_id:$board,item_id:$item,column_id:$column,value:$value){id}}" },
-    variables: { ...objectSchema({ board: str, item: str, column: { type: "string", enum: ["name", "status", "person", "date"] }, value: str }), additionalProperties: false },
+    variables: { ...objectSchema({ board: str, item: str, column: { ...str, pattern: "^\\w+$" }, value: str }), additionalProperties: false },
   }), output: receipt,
 }, deliver);
 
@@ -82,4 +96,4 @@ const comment = serviceAction("monday.task.comment", {
   }), output: receipt,
 }, deliver);
 
-export default { actions: [search, read, create, update, comment], additional_scopes: ["boards:write", "updates:write"], scope_upgrade: "reconnect" } satisfies ServiceActions;
+export default { actions: [search, read, columns, create, update, comment], additional_scopes: ["boards:write", "updates:write"], scope_upgrade: "reconnect" } satisfies ServiceActions;

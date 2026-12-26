@@ -270,7 +270,7 @@ export const ASSISTANT_BOARD_STYLES = /* @__PURE__ */ (() => {
   ${PANEL}[data-personal-thread][data-layout=drawer] .assistant-side:not([data-details]) .info-context { display:flex }
   ${PANEL}[data-personal-thread][data-layout=drawer][data-side=closed] .assistant-side { display:none }
   ${PANEL}:is([data-with-board],[data-with-terminal]):not([data-max]) {
-    top:auto; min-height:0; height:var(--reading-height,min(62dvh,400px,var(--assistant-room-y))); max-height:var(--assistant-room-y);
+    top:auto; min-height:min(var(--assistant-card-room,0px),var(--assistant-room-y)); height:var(--reading-height,min(62dvh,400px,var(--assistant-room-y))); max-height:var(--assistant-room-y);
   }
   [data-thread-scope] [data-work-state], [data-thread-scope] [data-work-pop] { display:none }
   ${PANEL}[data-with-board] :is(.info-tabs, .assistant-strip-state, .assistant-strip-now), ${PANEL}[data-with-terminal] .info-tabs,

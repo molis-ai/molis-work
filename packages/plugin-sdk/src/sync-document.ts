@@ -325,6 +325,16 @@ export function documentReplica<T>(access: DocumentAccess<T>): SyncReplicaAdapte
       }
       return null;
     }),
+    uploadMark: key => inspect(state => {
+      authorizeDocumentKey(access, state, key);
+      return state.outbox.find(row => row.operation.key === key)?.through ?? state.changes.reduce((max, row) => row.key === key ? Math.max(max, row.seq) : max, 0);
+    }),
+    renewUpload: (key, mark) => transaction(state => {
+      authorizeDocumentKey(access, state, key);
+      if (!state.changes.some(row => row.key === key && row.seq > mark)) return false;
+      state.outbox = state.outbox.filter(row => row.operation.key !== key || row.through > mark);
+      return true;
+    }),
     acknowledge: (key, operationId, revision) => transaction(state => {
       authorizeDocumentKey(access,state,key);
       if (!Number.isSafeInteger(revision) || revision < 1) throw syncError('invalid', 'sync.receipt_revision_invalid');

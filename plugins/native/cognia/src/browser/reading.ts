@@ -187,7 +187,7 @@ export async function openDraft(page: CogniaPage, id: string, from?: Place[]): P
   q(page, "[data-cognia-action=save-draft]").textContent = uiText.text(draft.replaces ? "cognia.draft.update" : "cognia.draft.save");
   const domain = domainName(page, draft.domain_id);
   paint(page, `<article class="cognia-page"><h2 class="cognia-title">${esc(draft.title)}</h2>${metaLine([uiText("cognia.draft.by-ai"), esc(draftFacts({ mode: draft.mode, cited: draft.references.length })),
-    esc(draft.replaces ? uiText.text("cognia.draft.replaces") : domain ? uiText.text("cognia.draft.saves-to", { name: domain }) : uiText.text("cognia.draft.saves-unfiled")), esc(whenOf(draft.created_at))])}${draft.references.length ? "" : uncitedNote(Boolean(draft.replaces))}`
+    esc(draft.replaces ? uiText.text(draft.replaces_changed ? "cognia.draft.replaces-changed" : "cognia.draft.replaces") : domain ? uiText.text("cognia.draft.saves-to", { name: domain }) : uiText.text("cognia.draft.saves-unfiled")), esc(whenOf(draft.created_at))])}${draft.references.length ? "" : uncitedNote(Boolean(draft.replaces))}`
     + `<div class="cognia-body">${renderBody(draft.body, draft, draft.references)}</div></article>${aside(renderReferences(draft.references))}`, false);
 }
 

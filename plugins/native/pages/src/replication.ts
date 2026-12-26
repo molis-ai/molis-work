@@ -20,7 +20,6 @@ export const syncError = definePluginSyncErrors("pages", {
   "pages.error.sync_folder_id_invalid": "pages.error.sync-folder-id-invalid",
   "pages.error.sync_folder_pending": "pages.error.sync-folder-pending",
   "pages.error.sync_generation_busy": "pages.error.sync-generation-busy",
-  "pages.error.sync_goal_pending": "pages.error.sync-goal-pending",
   "pages.error.sync_image_depth_limit": "pages.error.sync-image-depth-limit",
   "pages.error.sync_image_encoding_invalid": "pages.error.sync-image-encoding-invalid",
   "pages.error.sync_image_reference_invalid": "pages.error.sync-image-reference-invalid",
@@ -264,7 +263,7 @@ export function pagesCollection(projectId: string): PluginSyncCollectionDefiniti
         db.prepare('INSERT INTO folders(id,title,created_at,updated_at) VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,created_at=excluded.created_at,updated_at=excluded.updated_at').run(id,row.title,row.created_at,row.updated_at);
       }else{
         const row=parsed.documents[0]!;
-        if(row.goal_id&&!caller.hasReference?.(projectId,{owner:'1bb0edb2-133e-4ec8-a8aa-f6461b1ba891',collectionId:'project_goals',assetId:row.goal_id}))throw syncError('dependencies','pages.error.sync_goal_pending');
+        // The goal it is linked to may come later, or not be synced here at all: the document is readable either way, and the link works once the goal is here.
         const high=Number(db.prepare('SELECT version FROM pages_editor_versions WHERE id=?').get(id)?.version??0);
         // The version is worked out here, not in the upsert, so the blocks that arrived are stamped with it (roadmap item 75).
         const here=db.prepare('SELECT version,body_json,block_stamps_json FROM pages WHERE id=?').get(id);

@@ -33,7 +33,6 @@
     "@molis-ai/molis-work-host-base": "workspace:*",
     "@molis-ai/molis-work-plugin-runtime": "workspace:*",
     "@molis-ai/molis-work-plugin-sdk": "workspace:*",
-    "@molis-ai/molis-work-service-agent-host": "workspace:*",
     "@molis-ai/molis-work-storage": "workspace:*",
     "fflate": "0.8.3",
     "mammoth": "1.12.3",

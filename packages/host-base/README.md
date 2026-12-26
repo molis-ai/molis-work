@@ -22,6 +22,8 @@ The platform's own words and languages belong to the Workbench, which this packa
 
 `web-sessions.ts` and `socket-authority.ts` are the page-session and socket-authority checks every HTTP and WebSocket surface of the Host goes through. A Host listener takes its upgrades through `receiveUpgrades` only (it holds the raw socket from the first moment, makes the Host and Origin check and answers 404 to what nobody claims); the Host serves each page socket (`/pty`, `/browser`, `/computer`, `/voice`) behind it with `servePageSocket` (`apps/local-host/src/page-socket.ts`); `control-token.ts` compares a presented Host control token in constant time. Reading and writing the control token file stays with the Host (`web-control-token.ts`), which knows the Home.
 
+`address-records.ts` asks the DNS servers this machine is configured with for one name's own addresses, past the system resolver, which may answer with a proxy's placeholders.
+
 `public-https.ts` and `source-https.ts` are the only doors a plugin's or a feed's request takes to a public address (S-10): the address is checked against the shared public-address table and the connection is pinned to the checked address.
 
 ## Development requirements

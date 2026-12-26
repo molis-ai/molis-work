@@ -4,6 +4,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { CODING_BOX, CODING_COMPOSER, CODING_OPEN, CODING_SEND, CODING_STOP, CODING_TAKEN, codingType } from "./fixtures/coding-composer.js";
 import { openConversation, TASK_COLUMN as column, TASK_COLUMN_SHOWN } from "./fixtures/coding-conversation.js";
+import { notifyPluginPage } from "./fixtures/plugin-frame-browser.js";
 import type { CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 
@@ -392,7 +393,7 @@ async function readInTheMiddle(frame: Awaited<ReturnType<typeof openConversation
 const readAt = (place: number) => `${talkTurns}.checkVisibility() && Math.abs(${talkTurns}.scrollTop - ${place}) <= 1`;
 
 for (const waits of [true, false]) test(`on the directory of a narrow page, a press on a ${waits ? "waiting" : "finished"} task brings the conversation with ${waits ? "the question" : "the record"}`, { timeout: 120_000 }, async t => {
-  const { page, frame, side } = await asksInSecondRound(t);
+  const { home, page, frame, side } = await asksInSecondRound(t);
   await page.viewport(1000, 900);
   await frame.waitFor(oneAtATime, 30_000);
   const place = await readInTheMiddle(frame);
@@ -403,6 +404,12 @@ for (const waits of [true, false]) test(`on the directory of a narrow page, a pr
   if (waits) return;
   await frame.evaluate("document.querySelector('[data-coding-records] [data-record-tab=\"\"]').click()");
   await frame.waitFor(readAt(place), 10_000);
+  // Read again, as anything new in the session makes it: the reader stays where they are.
+  await page.evaluate("performance.clearResourceTimings()");
+  notifyPluginPage({ homeDirectory: home.home, projectId: home.project.project_id }, CODING_PLUGIN_ID);
+  await page.wait("performance.getEntriesByType('resource').some(one => one.name.includes('?window='))", { timeoutMs: 10_000 });
+  await frame.evaluate("new Promise(done => setTimeout(done, 500))");
+  assert.equal(await frame.evaluate(`Math.round(${talkTurns}.scrollTop)`), Math.round(place), "a read of the session moves nobody");
 });
 
 /** What the workbench tells the page when the session's tab is closed: no hand touches the page itself. */

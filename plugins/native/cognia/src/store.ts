@@ -29,7 +29,8 @@ interface SavedPreview extends Preview { files: Staged[] }
  * deleted. `question`: what was asked, to ask it again. `saved_revision`: the version of the conclusion it became, when not its first.
  * `checked`: the texts of its materials the person has looked at since and found the conclusion unaffected by.
  */
-export interface StoredDraft extends Omit<Draft, "references"> { references: Pick<Reference, "label" | "material_id" | "revision">[]; earlier_ids?: string[]; question?: string; saved_revision?: number; checked?: { material_id: string; hash: string }[] }
+/** `replaces_revision`: the version of the conclusion the draft was written from. */
+export interface StoredDraft extends Omit<Draft, "references" | "replaces_changed"> { replaces_revision?: number; references: Pick<Reference, "label" | "material_id" | "revision">[]; earlier_ids?: string[]; question?: string; saved_revision?: number; checked?: { material_id: string; hash: string }[] }
 
 type Row = Readonly<Record<string, unknown>>;
 const MANUAL_SOURCE: Source = { id: "manual", name: "manual", locator: "manual", kind: "markdown", domain_id: null };
@@ -106,7 +107,7 @@ function queryWorkspacePage(db: CogniaSql, filters: Filters, request: PageReques
   const sources = sidePage<Source>(db, `SELECT body, rowid AS position FROM cognia_sources
     WHERE (? IS NULL OR rowid < CAST(? AS INTEGER)) ORDER BY rowid DESC LIMIT ?`, cursors[2], size, parseBody<Source>);
   const drafts = sidePage<DraftSummary>(db, `SELECT d.rowid AS position,
-    json_remove(d.body, '$.body', '$.references', '$.earlier_ids', '$.question', '$.saved_revision', '$.checked') AS summary, json_array_length(d.body, '$.references') AS cited, m.id AS saved_id
+    json_remove(d.body, '$.body', '$.references', '$.earlier_ids', '$.question', '$.replaces_revision', '$.saved_revision', '$.checked') AS summary, json_array_length(d.body, '$.references') AS cited, m.id AS saved_id
     FROM cognia_drafts d LEFT JOIN cognia_materials m ON m.id = json_extract(d.body, '$.saved_id')
     WHERE archived = 0 AND (? IS NULL OR d.rowid < CAST(? AS INTEGER)) ORDER BY d.rowid DESC LIMIT ?`, cursors[3], size,
     row => ({ ...JSON.parse(String(row.summary)) as DraftSummary, saved_id: row.saved_id == null ? null : String(row.saved_id), cited: Number(row.cited) }));
@@ -184,9 +185,9 @@ const cited = (db: CogniaSql, references: StoredDraft["references"]): Reference[
   return { ...reference, title, path, body };
 });
 /** A draft as it is read: what only the library needs is left out, and so is a material it was adopted as, or would replace, that is gone. */
-function viewDraft(db: CogniaSql, { earlier_ids: _earlier, question: _question, saved_revision: _revision, checked: _checked, replaces, ...draft }: StoredDraft): Draft {
+function viewDraft(db: CogniaSql, { earlier_ids: _earlier, question: _question, saved_revision: _revision, checked: _checked, replaces, replaces_revision, ...draft }: StoredDraft): Draft {
   const kept = (id: string | null | undefined) => id && revisionOf(db, id) !== null ? id : null, target = kept(replaces);
-  return { ...draft, references: cited(db, draft.references), saved_id: kept(draft.saved_id), ...(target ? { replaces: target } : {}) };
+  return { ...draft, references: cited(db, draft.references), saved_id: kept(draft.saved_id), ...(target ? { replaces: target, ...(!draft.saved_id && replaces_revision !== undefined && revisionOf(db, target) !== replaces_revision ? { replaces_changed: true as const } : {}) } : {}) };
 }
 
 export class CogniaStore {
@@ -415,12 +416,12 @@ export class CogniaStore {
     return draft;
   }
   /** What a conclusion is written again from: the same question, and its materials as they are now. One no longer in the library is read as it was cited. */
-  recheckBasis(id: string): { mode: Draft["mode"]; question: string; domain_id: string | null; materials: Material[] } {
+  recheckBasis(id: string): { revision: number; mode: Draft["mode"]; question: string; domain_id: string | null; materials: Material[] } {
     const draft = this.conclusionDraft(id);
-    return { mode: draft.mode, question: draft.question ?? (draft.mode === "query" ? draft.title : ""), domain_id: this.read(id).domain_id,
+    return { revision: this.read(id).revision, mode: draft.mode, question: draft.question ?? (draft.mode === "query" ? draft.title : ""), domain_id: this.read(id).domain_id,
       materials: draft.references.map(cited => revisionOf(this.db, cited.material_id) === null ? this.read(cited.material_id, cited.revision) : this.read(cited.material_id)) };
   }
-  addDraft(draft: Draft & Pick<StoredDraft, "question">): Draft { return this.transaction(() => {
+  addDraft(draft: Draft & Pick<StoredDraft, "question" | "replaces_revision">): Draft { return this.transaction(() => {
     // Domain deletion during generation must not reintroduce a dangling classification.
     resolveDomain(this.db, draft.domain_id);
     const stored: StoredDraft = { ...draft, references: draft.references.map(({ label, material_id, revision }) => ({ label, material_id, revision })) };

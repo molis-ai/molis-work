@@ -1,3 +1,4 @@
+import { CHAT_BODY_BYTES, admitAccount, admitIp, admitTeamAi, boundedText } from './admission.mjs';
 import { verifySubject } from './auth-client.mjs';
 import {
   canonicalUnsignedString,
@@ -186,6 +187,21 @@ async function guardComplete(env, context) {
     requestId: context.requestId,
     attemptId: context.attemptId,
   });
+}
+
+/** False when the receipt is stored but the closing is not confirmed: the open guard finishes it. */
+async function closeHold(env, context, summary) {
+  const { settled } = await finalizeWithHold(env, context, summary);
+  if (settled) await guardComplete(env, context);
+  return settled;
+}
+
+/** For a call that has no answer to give: an unconfirmed closing is what the person hears. */
+async function closeFailedCall(env, context, summary) {
+  let settled;
+  try { settled = await closeHold(env, context, summary); }
+  catch (settleError) { throw billingSettlementError(settleError); }
+  if (!settled) throw new GatewayError(503, 'BILLING_UNAVAILABLE', { retryable: false });
 }
 
 function startHeartbeat(env, context) {
@@ -501,8 +517,9 @@ function streamResponse(request, env, ctx, context, upstream, stopHeartbeat) {
     }
     let settleError = null;
     try {
-      await finalizeWithHold(env, context, summary);
-      await guardComplete(env, context);
+      const settled = await closeHold(env, context, summary);
+      // The answer is already with the person: an unconfirmed closing is the guard's to finish, not an error of the answer.
+      if (!settled && summary.upstreamError) settleError = new GatewayError(503, 'BILLING_UNAVAILABLE');
     } catch (error) {
       settleError = error;
     } finally {
@@ -545,12 +562,7 @@ async function failNonStream(env, context, errorCode, gatewayError) {
     errorCode,
     endedAt: Date.now(),
   };
-  try {
-    await finalizeWithHold(env, context, summary);
-    await guardComplete(env, context);
-  } catch (settleError) {
-    throw billingSettlementError(settleError);
-  }
+  await closeFailedCall(env, context, summary);
   throw gatewayError;
 }
 
@@ -608,8 +620,7 @@ async function nonStreamResponseInner(env, context, upstream, { wrapSse = false 
     endedAt: Date.now(),
   };
   try {
-    await finalizeWithHold(env, context, summary);
-    await guardComplete(env, context);
+    await closeHold(env, context, summary);
   } catch (settleError) {
     throw billingSettlementError(settleError);
   }
@@ -634,7 +645,9 @@ async function nonStreamResponseInner(env, context, upstream, { wrapSse = false 
 }
 
 async function handleModels(request, env, requestId) {
-  await verifySubject(env, { authorization: request.headers.get('Authorization'), requestId });
+  await admitIp(request, env);
+  const subject = await verifySubject(env, { authorization: request.headers.get('Authorization'), requestId });
+  await admitAccount(env, subject.userId);
   const models = (await loadActivePricing(env.DB)).map(publicModel);
   return jsonResponse({ object: 'list', models, data: models });
 }
@@ -648,12 +661,14 @@ async function handleStatus(request, env, url, requestId) {
   if (spaceKind === 'team' && (!teamId || teamId.length > 512)) {
     throw new GatewayError(400, 'INVALID_REQUEST');
   }
+  await admitIp(request, env);
   const bearer = request.headers.get('Authorization');
   const subject = await verifySubject(env, {
     authorization: bearer,
     teamId: teamId ?? undefined,
     requestId,
   });
+  await admitAccount(env, subject.userId);
   const owner = spaceKind === 'team'
     ? { kind: 'TENANT', id: teamId }
     : { kind: 'USER', id: subject.userId };
@@ -662,25 +677,18 @@ async function handleStatus(request, env, url, requestId) {
   const now = Date.now();
   const date = new Date(now);
   const monthStart = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
-  let monthlyUsedCreditsBig = 0n;
-  let cacheHitTokensBig = 0n;
-  let promptTokensBig = 0n;
-  let monthlyRequestCount = 0;
-  if (env.DB?.prepare) {
-    const { results = [] } = await env.DB.prepare(`SELECT
-        CAST(settled_credits AS TEXT) AS settled_credits,
-        CAST(cache_hit_tokens AS TEXT) AS cache_hit_tokens,
-        CAST(prompt_tokens AS TEXT) AS prompt_tokens
-      FROM ai_usage_ledger
-      WHERE owner_kind = ?1 AND owner_id = ?2 AND space_kind = ?3 AND created_at >= ?4`)
-      .bind(owner.kind, owner.id, spaceKind, monthStart).all();
-    for (const row of results) {
-      monthlyRequestCount += 1;
-      monthlyUsedCreditsBig += parseUnsignedDecimal(row.settled_credits, 'settled_credits');
-      cacheHitTokensBig += parseUnsignedDecimal(row.cache_hit_tokens, 'cache_hit_tokens');
-      promptTokensBig += parseUnsignedDecimal(row.prompt_tokens, 'prompt_tokens');
-    }
-  }
+  // Summed where the rows are: a busy team has too many of them in a month to carry here.
+  const month = env.DB?.prepare ? await env.DB.prepare(`SELECT COUNT(*) AS requests,
+      CAST(COALESCE(SUM(settled_credits), 0) AS TEXT) AS settled_credits,
+      CAST(COALESCE(SUM(cache_hit_tokens), 0) AS TEXT) AS cache_hit_tokens,
+      CAST(COALESCE(SUM(prompt_tokens), 0) AS TEXT) AS prompt_tokens
+    FROM ai_usage_ledger
+    WHERE owner_kind = ?1 AND owner_id = ?2 AND space_kind = ?3 AND created_at >= ?4`)
+    .bind(owner.kind, owner.id, spaceKind, monthStart).first() : null;
+  const monthlyRequestCount = Number(month?.requests ?? 0);
+  const monthlyUsedCredits = canonicalUnsignedString(month?.settled_credits ?? '0', 'settled_credits');
+  const cacheHitTokensBig = parseUnsignedDecimal(month?.cache_hit_tokens ?? '0', 'cache_hit_tokens');
+  const promptTokensBig = parseUnsignedDecimal(month?.prompt_tokens ?? '0', 'prompt_tokens');
   const cacheHitRatio = promptTokensBig > 0n
     ? Number(roundDiv(cacheHitTokensBig * 10_000n, promptTokensBig, 'cache_hit_ratio')) / 10_000
     : 0;
@@ -693,7 +701,6 @@ async function handleStatus(request, env, url, requestId) {
   const reservedCredits = balance.reserved === null || balance.reserved === undefined
     ? null
     : canonicalUnsignedString(balance.reserved, 'reservedCredits');
-  const monthlyUsedCredits = formatUnsignedDecimal(monthlyUsedCreditsBig, 'monthlyUsedCredits');
   return jsonResponse({
     spaceKind,
     ownerKind: owner.kind,
@@ -752,22 +759,32 @@ async function existingOperationGate(env, identity) {
   });
 }
 
-async function handleChat(request, env, ctx, route, requestId) {
+async function handleChat(request, env, ctx, route, requestId, admit) {
   const startedAt = Date.now();
   const authorization = request.headers.get('Authorization');
+  // A team's own check limits the caller itself; every other call is limited here, by address and then by account.
+  const member = route.teamId ? await admitTeamAi(request, admit, route.teamId) : await admitIp(request, env);
   const subject = await verifySubject(env, {
     authorization,
     teamId: route.teamId ?? undefined,
     requestId,
   });
+  if (!route.teamId) await admitAccount(env, subject.userId);
+  else if (member !== subject.userId) throw new GatewayError(403, 'FORBIDDEN');
   const owner = route.spaceKind === 'team'
     ? { kind: 'TENANT', id: route.teamId }
     : { kind: 'USER', id: subject.userId };
-  let rawText;
-  try { rawText = await request.text(); } catch { throw new GatewayError(400, 'INVALID_REQUEST'); }
-  const rawByteLength = new TextEncoder().encode(rawText).byteLength;
   let body;
-  try { body = JSON.parse(rawText); } catch { throw new GatewayError(400, 'INVALID_REQUEST'); }
+  let rawByteLength;
+  try {
+    const raw = await boundedText(request, CHAT_BODY_BYTES, () => new GatewayError(413, 'INPUT_LIMIT_EXCEEDED', {
+      details: { maxBodyBytes: CHAT_BODY_BYTES },
+    }));
+    rawByteLength = raw.bytes;
+    body = JSON.parse(raw.text);
+  } catch (error) {
+    throw error instanceof GatewayError ? error : new GatewayError(400, 'INVALID_REQUEST');
+  }
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new GatewayError(400, 'INVALID_REQUEST');
   if (!Array.isArray(body.messages) || body.messages.length === 0) throw new GatewayError(400, 'INVALID_MESSAGES');
   if (typeof body.model !== 'string' || !body.model) throw new GatewayError(400, 'INVALID_MODEL');
@@ -1009,12 +1026,7 @@ async function handleChat(request, env, ctx, route, requestId) {
       endedAt: Date.now(),
     };
     try {
-      try {
-        await finalizeWithHold(env, context, summary);
-        await guardComplete(env, context);
-      } catch (settleError) {
-        throw billingSettlementError(settleError);
-      }
+      await closeFailedCall(env, context, summary);
     } finally {
       stopHeartbeat();
     }
@@ -1031,7 +1043,8 @@ async function handleChat(request, env, ctx, route, requestId) {
   });
 }
 
-export async function aiGateway(request, env, ctx) {
+/** `admit` asks the Worker's own team AI check (`admitTeamAi`). */
+export async function aiGateway(request, env, ctx, admit) {
   const url = new URL(request.url);
   const requestId = requestIdOf(request);
   try {
@@ -1046,7 +1059,7 @@ export async function aiGateway(request, env, ctx) {
     const route = matchChatRoute(url.pathname);
     if (route) {
       if (request.method !== 'POST') throw new GatewayError(405, 'METHOD_NOT_ALLOWED');
-      return await handleChat(request, env, ctx, route, requestId);
+      return await handleChat(request, env, ctx, route, requestId, admit);
     }
     throw new GatewayError(404, 'NOT_FOUND');
   } catch (error) {
@@ -1083,77 +1096,5 @@ export async function internalQuote(env, payload, _referenceId) {
     model: pricing.logical_model,
     taskId,
     promptId,
-  };
-}
-
-/** Internal run for /v1/team/ai/invoke: direct DeepSeek text completion plus metered credits segment. */
-export async function internalRun(env, payload, _referenceId, signal) {
-  const pricing = await loadPricing(env.DB, DEFAULT_MANAGED_MODEL);
-  if (!pricing) throw new GatewayError(503, 'TEAM_AI_SERVICE_UNAVAILABLE');
-  if (typeof payload?.prompt !== 'string' || !payload.prompt.trim()) {
-    throw new GatewayError(400, 'INVALID_TEAM_AI_INPUT');
-  }
-  if (typeof env.DEEPSEEK_API_KEY !== 'string' || !env.DEEPSEEK_API_KEY.trim()) {
-    throw new GatewayError(503, 'TEAM_AI_SERVICE_UNAVAILABLE');
-  }
-  const { taskId, promptId } = validateTaskMetadata({
-    taskId: payload?.taskId,
-    promptId: payload?.promptId,
-  });
-  const rawByteLength = measureInputBytes({
-    prompt: payload.prompt,
-    system: typeof payload.system === 'string' ? payload.system : '',
-  });
-  const maxOutput = effectiveMaxOutput({
-    requestedMaxOutput: payload.maxOutputTokens,
-    pricing,
-    promptId,
-  });
-  const quoted = quoteHoldCredits({
-    rawByteLength,
-    maxOutputTokens: maxOutput,
-    pricing,
-  });
-  const messages = [];
-  if (typeof payload.system === 'string' && payload.system) {
-    messages.push({ role: 'system', content: payload.system });
-  }
-  messages.push({ role: 'user', content: payload.prompt });
-  const upstreamBody = buildUpstreamBody({ messages, stream: false }, pricing, quoted.cappedMaxOutput);
-  const startedAt = Date.now();
-  const response = await callDeepSeek(env, { pricing, upstreamBody, signal });
-  let json;
-  try { json = JSON.parse(await response.text()); } catch {
-    throw new GatewayError(502, 'TEAM_AI_SERVICE_UNAVAILABLE');
-  }
-  if (json && typeof json === 'object' && json.error) {
-    throw new GatewayError(502, 'TEAM_AI_SERVICE_UNAVAILABLE');
-  }
-  const message = json?.choices?.[0]?.message;
-  const text = typeof message?.content === 'string' ? message.content : '';
-  const parsedUsage = parseOfficialUsage(json?.usage);
-  const metering = meterUsage({
-    pricing,
-    officialUsage: parsedUsage.status === 'MISSING' ? null : parsedUsage,
-    ttftMs: Math.max(0, Date.now() - startedAt),
-    inputUtf8Bytes: measureInputBytes({ messages }),
-    outputUtf8Bytes: measureMessageBytes(message),
-    platformFault: false,
-    cancelledByUser: false,
-    reservedUnits: quoted.holdCredits,
-    estimatedInputTokens: quoted.estimatedInputTokens,
-    estimatedOutputTokens: String(quoted.cappedMaxOutput),
-  });
-  const amount = metering.billedUnits;
-  return {
-    text,
-    configuredModel: pricing.logical_model,
-    segments: amount !== '0' ? [{ occurredAt: Date.now(), amount }] : [],
-    taskId,
-    promptId,
-    pricingVersion: pricing.pricing_version,
-    model: pricing.logical_model,
-    usageSource: metering.usageSource,
-    attribution: metering.attribution,
   };
 }

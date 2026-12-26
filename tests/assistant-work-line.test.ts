@@ -91,8 +91,10 @@ test("a round's own record puts what it made into the work item once; an object 
   const f = await rigged(t), work = f.work("庆功宴"), { item_id } = await f.call<Joined>("join", { name: "安排庆功宴" }, f.round(work.session_id!));
   const puts: string[] = [], signal = new AbortController().signal;
   const outcomes = new AssistantOutcomes(f.store, { scopeActions: async () => ({ invoke: async (action: { capability_id: string }, input: { subject?: ActionSubject }) => {
+    const done = await f.person.invoke(action as never, input);
+    // Counted once it is in: what the person takes out below is there to take.
     if (action.capability_id === mainlineItemActions.holdsBind.capability_id) puts.push(input.subject!.id);
-    return f.person.invoke(action as never, input);
+    return done;
   } }) } as never, PERSON, () => new Date("2026-12-24T02:00:00.000Z"), { jobs: { follow: async () => {} }, signal, parentOf: () => undefined } as never);
   const view = (more: object): ActionView => ({ capability_id: "notes.save", operation: "command", provider: { provider_id: "fixture.notes", kind: "plugin", title: "Notes" }, availability: { available: true },
     action: { title: "Save", description: "", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: ["note"], result_subject: { kind: "note", id: "id", revision: "version" }, ...more } }) as never;

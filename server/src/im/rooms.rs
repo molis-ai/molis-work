@@ -1,17 +1,73 @@
 use super::messages::{MESSAGE, messages, number, rows};
 use super::*;
+use wasm_bindgen::JsValue;
 
 pub(super) const ROOM: &str =
     "id,tenant_id AS tenantId,project_id AS projectId,title,last_sequence AS lastSequence";
+const THREADS_PAGE: usize = 100;
+
+fn prepare_threads(
+    db: &D1Database,
+    room: &str,
+    before: Option<(i64, &str)>,
+) -> ApiResult<D1PreparedStatement> {
+    let (created, id) = match before {
+        Some((created, id)) => ((created as f64).into(), id.into()),
+        None => (JsValue::NULL, JsValue::NULL),
+    };
+    Ok(db.prepare(include_str!("threads_page.sql")).bind(&[
+        room.into(),
+        created,
+        id,
+        ((THREADS_PAGE + 1) as f64).into(),
+    ])?)
+}
+
+/// `createdAt:id` of the last topic of a page; topics after it are older.
+fn thread_cursor(raw: &str) -> ApiResult<(i64, &str)> {
+    raw.split_once(':')
+        .and_then(|(created, id)| Some((created.parse::<i64>().ok()?, id)))
+        .filter(|(created, id)| *created >= 0 && !id.is_empty())
+        .ok_or(Failure(400, "INVALID_CURSOR"))
+}
+
+/// One page of topics, newest first, and where the next one starts (null on the last).
+fn threads_page(mut page: Vec<Value>) -> (Vec<Value>, Value) {
+    let more = page.len() > THREADS_PAGE;
+    page.truncate(THREADS_PAGE);
+    let next = page
+        .last()
+        .filter(|_| more)
+        .map(|row| {
+            json!(format!(
+                "{}:{}",
+                row["createdAt"],
+                row["id"].as_str().unwrap_or_default()
+            ))
+        })
+        .unwrap_or(Value::Null);
+    (page, next)
+}
+
+pub(super) async fn threads(db: &D1Database, room: &str, url: &Url) -> ApiResult<Value> {
+    let before = crate::http::query(url, "before");
+    let rows = prepare_threads(db, room, Some(thread_cursor(&before)?))?
+        .all()
+        .await?;
+    let (threads, next) = threads_page(rows.results()?);
+    Ok(json!({"threads":threads,"nextThread":next}))
+}
+
 pub(super) async fn bootstrap(db: &D1Database, room: &str, user: &User) -> ApiResult<Value> {
     let results=db.batch(vec![
         db.prepare(format!("SELECT {ROOM} FROM im_rooms WHERE id=?")).bind(&[room.into()])?,
-        db.prepare("SELECT id,title,source_message_id AS sourceMessageId,created_at AS createdAt FROM im_threads WHERE room_id=? ORDER BY updated_at DESC,id DESC").bind(&[room.into()])?,
+        prepare_threads(db, room, None)?,
         db.prepare(format!("SELECT {MESSAGE} FROM im_messages WHERE room_id=? AND thread_id IS NULL ORDER BY sequence DESC LIMIT 50")).bind(&[room.into()])?,
         db.prepare("SELECT target,sequence FROM im_read_positions WHERE user_id=? AND room_id=?").bind(&[(&user.id).into(),room.into()])?
     ]).await?;
+    let (threads, next) = threads_page(rows(&results[1])?);
     Ok(
-        json!({"room":rows(&results[0])?.pop(),"threads":rows(&results[1])?,"messages":messages(rows(&results[2])?)?,"reads":rows(&results[3])?}),
+        json!({"room":rows(&results[0])?.pop(),"threads":threads,"nextThread":next,"messages":messages(rows(&results[2])?)?,"reads":rows(&results[3])?}),
     )
 }
 /// Messages whose body or topic title holds `q`, newest first, `limit` at a time (as `messages` pages). A page that stops
@@ -149,4 +205,23 @@ pub(super) async fn ensure(
     ]).await.map_err(access::transaction_error)?;
     let room = rows(&sets[2])?.pop().ok_or(Failure(403, "FORBIDDEN"))?;
     Ok(Response::from_json(&room)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_full_page_of_topics_names_where_the_next_starts() {
+        let row = |n: usize| json!({"id": format!("t{n}"), "createdAt": 1000 - n});
+        let (page, next) = threads_page((0..=THREADS_PAGE).map(row).collect());
+        assert_eq!(page.len(), THREADS_PAGE);
+        assert_eq!(next, "901:t99");
+        assert_eq!(thread_cursor(next.as_str().unwrap()), Ok((901, "t99")));
+        let (page, next) = threads_page((0..THREADS_PAGE).map(row).collect());
+        assert_eq!((page.len(), next), (THREADS_PAGE, Value::Null));
+        for bad in ["", "t1", "x:t1", "-1:t1", "5:"] {
+            assert_eq!(thread_cursor(bad), Err(Failure(400, "INVALID_CURSOR")));
+        }
+    }
 }

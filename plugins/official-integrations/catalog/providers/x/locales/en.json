@@ -13,7 +13,7 @@
     "x.cli.app-client-id": "App Client ID",
     "x.cli.app-client-secret": "App Client Secret",
     "x.connection.auth-help": "Don’t paste an App-Only Bearer from the developer dashboard: /users/me returns 403. Use an OAuth 2.0 User Access Token (PKCE) or another user-context token with tweet.read and users.read. The public API charges by plan and your developer account needs the appropriate API access.",
-    "x.connection.inbound": "Feed retrieves posts and accounts",
+    "x.connection.inbound": "Feed reads your posts",
     "x.connection.summary": "Posts and accounts.",
     "x.connection.token-label": "X Bearer / User Token",
     "x.guide.cli-link": "X xurl",
@@ -26,6 +26,6 @@
     "x.permission.secret.reason": "Use your securely stored X connection credentials",
     "x.does.things": "posts",
     "x.does.writes": "posting",
-    "x.does.watches": "posts and account activity"
+    "x.does.watches": "your posts"
   }
 }

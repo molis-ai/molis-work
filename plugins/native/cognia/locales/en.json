@@ -328,6 +328,7 @@
     "cognia.recheck.blanks": "Only spaces and line breaks changed. The words are the same.",
     "cognia.reading.version-before": "See previous version",
     "cognia.draft.replaces": "Saving updates the original conclusion and keeps its previous version",
+    "cognia.draft.replaces-changed": "You changed the original conclusion after this was written. Updating replaces all of it; your version stays in its history",
     "cognia.draft.update": "Update conclusion",
     "cognia.draft.updated": "“{title}” is updated. The previous version is kept",
     "cognia.error.recheck-uncited": "This material cites no sources, so there is nothing to recheck.",

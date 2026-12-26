@@ -3566,12 +3566,13 @@ test("SLIM-20-L1g BL-1076 memory lookup returns complete bodies and can resume a
   const memories = Array.from({ length: 120 }, (_, index) => ({ memory_id: "m" + String(index).padStart(3, "0"), used_in: "everywhere" as const,
     text: index === 0 ? "长".repeat(6_001) : "第 " + index + " 条" }));
   const directory = { cards: [{ card_id: "system.assistant/conversation/notices", category: "Conversation", name: "Writing notices", open_when: "Before writing for others.", count: 3 }], unfiled: 117, places: [] }, asked: unknown[] = [];
-  const { executors } = prologueActionGateway({ client: { discover: async () => [], memory: { list: async (_call: unknown, what: { card_id?: string; query?: string }) => { asked.push(what); return { directory, items: what.card_id || what.query ? memories : [] }; } } }, operate: true } as never);
+  const shown: string[][] = [], { executors } = prologueActionGateway({ client: { discover: async () => [], memory: { shown: (ids: string[]) => { shown.push(ids); }, list: async (_call: unknown, what: { card_id?: string; query?: string }) => { asked.push(what); return { directory, items: what.card_id || what.query ? memories : [] }; } } }, operate: true } as never);
   const read = async (args: Record<string, unknown>) => JSON.parse(String(await executors["list-memories"]!({ args } as never))) as { items: typeof memories; next_cursor: string | null };
   // First the directory; a card, or words to look for, brings the memories.
   assert.deepEqual(await read({}), { ...directory, next_cursor: null });
   const first = await read({ card_id: "unfiled" });
   assert.deepEqual(first.items, memories.slice(0, 40));
+  assert.deepEqual(shown, [memories.slice(0, 40).map(one => one.memory_id)], "the round answers for what it was shown, not for the pages it never asked for");
   assert.ok(first.next_cursor);
   assert.deepEqual(await read({ card_id: "unfiled", cursor: first.next_cursor, page_size: 100 }), { items: memories.slice(40), next_cursor: null });
   assert.deepEqual(await read({ query: "条", page_size: memories.length }), { items: memories, next_cursor: null });

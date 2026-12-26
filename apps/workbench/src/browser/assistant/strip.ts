@@ -120,6 +120,8 @@ export function createLayout({ wide, conversation, signal, changed, paintStrip, 
 }
 
 interface Options {
+  /** The person is taken to something in the conversation: the panel makes room for a waiting card before the way there is measured. */
+  arrive: (node: HTMLElement) => void;
   handback: ReturnType<typeof createBrowserHandback>;
   kit: ReturnType<typeof createSideKit>;
   readText: ReadText;
@@ -139,7 +141,7 @@ interface Options {
 }
 
 export function createStrip({
-  handback, kit, readText, when, conversation, thread, island, getWork, display, session, isLive, panel, layout,
+  arrive, handback, kit, readText, when, conversation, thread, island, getWork, display, session, isLive, panel, layout,
   WAITING, workLabel, ringState,
 }: Options) {
   const nowLine = (work: AssistantWork | null) => {
@@ -168,7 +170,7 @@ export function createStrip({
     if (!node) return;
     if (!layout.spacious() && display.drawerOpen) { display.drawerOpen = false; layout.paintLayout(); }
     const still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    conversation.scrollOwner()?.release(); thread.scrollTo({ top: node.getBoundingClientRect().top - thread.getBoundingClientRect().top + thread.scrollTop - 16, behavior: still ? "auto" : "smooth" });
+    conversation.scrollOwner()?.release(); arrive(node); thread.scrollTo({ top: node.getBoundingClientRect().top - thread.getBoundingClientRect().top + thread.scrollTop - 16, behavior: still ? "auto" : "smooth" });
     node.removeAttribute("data-flash"); void node.offsetWidth; node.setAttribute("data-flash", "");
     setTimeout(() => node.removeAttribute("data-flash"), 700);
     (node.querySelector<HTMLElement>('.assistant-card-actions button:not([disabled]), [data-ix-action]:not([disabled]), [data-ix-focus]')

@@ -3,7 +3,7 @@ import { listArg, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isRoundDirectory, materialLabels, methodLabel, explainCodingFailure, codingUsageSummary, codingGoalVersionLabel, childStepLabel, codingErrors, codingText } from "./words.js";
 import { capabilityStepName, isTerminalAgentPhase, type AgentCommandOutput, type AgentRunView, type AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { roundRequest, type CodingRunView, personalSupplement } from "./rounds.js";
-import { checkWords, roundChecks, writeCheckWords, type WriteCheck } from "./round-checks.js";
+import { checkWords, delegated, roundChecks, writeCheckWords, type WriteCheck } from "./round-checks.js";
 import { activeLeafSteps } from "./active-steps.js";
 import type { ArtifactReference, ArtifactVersionRecord, FixedVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError, bindArtifactPreview, defineArtifactPreviewAction, type KeptVersionReader, bindActionHandler, defineErrorCodes, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -141,7 +141,7 @@ export function createCodingExecutionReport(input: {
       more: changedFiles.length > 12 ? codingText("coding.report.doc.delivered-more", { count: changedFiles.length }) : "" })
     : codingText("coding.report.doc.delivered-none");
   const verifiedSummary = input.commands.length === 0
-    ? codingText("coding.report.doc.verified-none")
+    ? codingText(delegated(run) ? "coding.report.doc.verified-subtasks" : "coding.report.doc.verified-none")
     : [
         codingText("coding.report.doc.verified-counts", { count: input.commands.length, passed: passedCmdCount, failed: failedCmdCount,
           cancelled: cancelledCmdCount > 0 ? codingText("coding.report.doc.verified-cancelled", { count: cancelledCmdCount }) : "", unknown: unknownCmdCount }),

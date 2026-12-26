@@ -1,5 +1,6 @@
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { resolveModelPrice, ModelProviderStore, createModelProviderTables, type ModelSecretPort } from "@molis-ai/molis-work-service-models";
+import { ModelProviderStore, createModelProviderTables } from "@molis-ai/molis-work-service-models";
+import { resolveModelPrice, type ModelSecretPort } from "@molis-ai/molis-work-service-models/testing";
 import { UNMARKED_IMAGES } from "@molis-ai/molis-work-service-agent-host";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";

@@ -96,7 +96,8 @@ export interface SyncProblem {
   code: string;
   collection?: string;
   namespace?: string;
-  details?: { count?: number; collection_id?: string; reasons?: string[]; status?: number; server_code?: string };
+  /** `automatic`: how many of the failed items are tried again by themselves. */
+  details?: { count?: number; automatic?: number; collection_id?: string; reasons?: string[]; status?: number; server_code?: string };
 }
 
 export function syncProblem(error: unknown, fallback: string, collection?: string, namespace?: string): SyncProblem {

@@ -351,12 +351,13 @@ export function bindSideMessages(side: {
     } else if (type === "molis:side-open") {
       // Only a visible, active side frame may open a side block, and never with `close` (S-30).
       if (!sideVisible(frame)) return;
-      const { tab, view, target, focus } = data;
+      const { tab, view, target, focus, follow } = data;
       side.request({
         ...(typeof tab === "string" || tab === null ? { tab } : {}),
         ...(typeof view === "string" ? { view } : {}),
         ...(target !== undefined ? { target } : {}),
         ...(typeof focus === "boolean" ? { focus } : {}),
+        ...(follow === true ? { follow } : {}),
       });
     } else if (type === "molis:side-close" && frame) side.request({ tab: sideKeyOf(frame), close: true });
     else if (type === "molis:side-place?" && frame)

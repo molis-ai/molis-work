@@ -6,11 +6,11 @@
     "monday.task.create": "monday · アイテムを作成",
     "monday.task.create.help": "指定した monday ボードにアイテムを追加します。",
     "monday.task.update": "monday · アイテムを編集",
-    "monday.task.update.help": "monday アイテムの名前、ステータス、担当者、日付の列をテキスト値で更新します。",
+    "monday.task.update.help": "monday アイテムの 1 つの列をテキスト値で更新します。列は name か、ボードの列一覧にある ID で指定します。",
     "monday.task.comment": "monday · アイテムにコメント",
     "monday.task.comment.help": "指定した monday アイテムにコメントを投稿します。",
     "monday.connection.auth-help": "monday.com の個人 API token を入力してください。Authorization ヘッダーに Bearer を付けずそのまま送信されます。",
-    "monday.connection.inbound": "Feed でボードとワークフローを取得",
+    "monday.connection.inbound": "Feed でボード一覧を取得",
     "monday.connection.summary": "ボードとワークフロー。",
     "monday.connection.token-label": "monday.com API Token",
     "monday.guide.mcp-link": "monday 公式 MCP を見る",
@@ -27,6 +27,8 @@
     "monday.task.read.help": "ID を指定して monday のアイテムと更新内容を読み取ります。",
     "monday.does.things": "タスク",
     "monday.does.writes": "作成・変更・コメント",
-    "monday.does.watches": "タスクの更新"
+    "monday.does.watches": "ボード一覧",
+    "monday.board.columns": "monday · ボードの列を一覧表示",
+    "monday.board.columns.help": "monday ボードの列と、編集に使う ID を一覧表示します。"
   }
 }

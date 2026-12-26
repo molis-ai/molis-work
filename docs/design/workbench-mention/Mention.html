@@ -5023,8 +5023,15 @@ function header() {
  <div class="review">${s.comparing && !studio ? layoutTabs() : ""}${ib("theme", s.night ? "换浅色" : "换深色", s.night ? "sun" : "moon")}${!studio ? ib("split", "分屏查看", "columns") + ib("side", "打开侧栏", "sidebar") : ""}
  <button class="explore" data-act="nav">${i("grid")}<span>试用场景</span>${i("chevron-down")}</button></div></header>`;
 }
+// The shared input brings its own microphone; this page places and answers its own (.voice), so that one is left out.
+function aiInput(options) {
+  const tpl = document.createElement("template");
+  tpl.innerHTML = k.renderComposer({ kind: "ai", labels: p.labels, ...options });
+  $("[data-composer-voice]", tpl.content).remove();
+  return tpl.innerHTML;
+}
 function composer(text, placeholder, target = "send") {
-  return `<div class="mw-board-part compose" data-post="${target}">${k.renderComposer({ kind: "ai", labels: p.labels, text, placeholder })}</div>`;
+  return `<div class="mw-board-part compose" data-post="${target}">${aiInput({ text, placeholder })}</div>`;
 }
 // Keep the workbench avatar. The three account actions live in the menu.
 function bindAccount(bar) {
@@ -5235,7 +5242,7 @@ function dock() {
       : "";
   const slot = `<div class="dock-surface mw-board-part" data-post="send">
  ${s.attachment ? `<div class="attach">${i("file")}<span>场地通知.pdf</span>${ib("detach", "移除附件", "x")}</div>` : ""}
- ${k.renderComposer({ kind: "ai", labels: p.labels, text: s.draft, placeholder: s.byAt ? (s.tagged === null ? "发消息，@ 角色，/ 命令" : "写下消息…") : "发消息，或输入 / 开始" })}
+ ${aiInput({ text: s.draft, placeholder: s.byAt ? (s.tagged === null ? "发消息，@ 角色，/ 命令" : "写下消息…") : "发消息，或输入 / 开始" })}
  <div class="to"><button data-act="roles" title="切换角色">${i(s.recipient ? "user" : "sparkles")}${roles[s.recipient]}${i("chevron-down")}</button>${s.incognito ? i("eye-off") : ""}</div>
  ${next && !s.cardMode ? next : ""}<span class="voice">${ib("record", "语音输入", "mic")}</span></div>`;
   const tpl = document.createElement("template");

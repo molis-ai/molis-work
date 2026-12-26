@@ -20,7 +20,7 @@ What stays with the Host: the settings routes and pages (`web-model-settings.ts`
 
 - Owns: the tables `model_providers` and `model_preferences` in `projects/catalog.db`, `model_settings` and `model_setting_receipts` in `home.db`; the actions `models.preferences.read` and `models.preferences.write`; the choice and the send comparison named above; the port to the Host (`ModelHost`).
 - Does not own: the catalog's file and version, pages, permissions, prompts (`apps/local-host`, `horizontal/permissions`, `horizontal/prompts`); connections and their secrets (`horizontal/connectors`, `packages/storage`); the runtime and its retries (`horizontal/agent-host`).
-- Public entry: `@molis-ai/molis-work-service-models` (`src/index.ts`), exported through `dist`; contract `@molis-ai/molis-work-contracts/services/models`.
+- Public entry: `@molis-ai/molis-work-service-models` (`src/index.ts`) and, for tests that check one rule, template or price, `@molis-ai/molis-work-service-models/testing` (`src/testing.ts`), both exported through `dist`; contract `@molis-ai/molis-work-contracts/services/models`.
 - Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-host-base`, `@molis-ai/molis-work-kernel`, `@molis-ai/molis-work-plugin-sdk`, `@molis-ai/molis-work-service-agent-host`, `@molis-ai/molis-work-service-connectors`, `@molis-ai/molis-work-service-prompts`, `@molis-ai/molis-work-storage`. Direction: a Horizontal Service; `apps/local-host` depends on it, and it depends on no app, module or plugin ([package boundary rules](../../docs/system/PACKAGE-BOUNDARIES.md), section 1).
 - Invariants:
   - A key is read only at the send that carries it, and never reaches a page, a log or a plugin (S-12).

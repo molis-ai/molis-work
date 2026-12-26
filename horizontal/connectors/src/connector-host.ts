@@ -2,7 +2,7 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 import type { BoundSource, PluginContribution, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type {
   ConnectorRequestService, IntegrationKind, IntegrationSourceBinding, IntegrationSourceReadMethod, OAuthGrant, PluginAuthMethodDeclaration,
-  PluginMcpMethodDeclaration,
+  PluginMcpMethodDeclaration, SourceReadPost,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { WebSearchReader } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import type { ConnectorCallObservation } from "@molis-ai/molis-work-contracts/services/connector-host";
@@ -44,6 +44,8 @@ export interface SourceAccountScope {
   readonly origins?: readonly string[];
   readonly requestService?: ConnectorRequestService;
   readonly readMethods?: readonly IntegrationSourceReadMethod[];
+  /** The reads by POST that the service's own plugin declares for this source. */
+  readonly readPosts?: readonly SourceReadPost[];
   readonly install_id: string;
   /** Whether the integration this scope was read for still runs: the same driver, its instance not let go (stopped, disabled, uninstalled). */
   live(): boolean;

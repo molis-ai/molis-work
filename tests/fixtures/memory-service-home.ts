@@ -79,7 +79,7 @@ const STORE_ROW = `${STORE.scope}-${encodeURIComponent(STORE.owner).replace(/%(.
 
 /** Production policy and persistent owners; only the declared scratch projects exist. No classifier defaults. */
 export async function memoryServiceHome(t: Pick<TestContext, "after" | "mock">, options: {
-  projects: readonly string[]; answersTo?: MemoryServicePorts["answersTo"]; told?: MemoryServicePorts["told"]; now?: () => Date; projectTitle?: (id: string) => Promise<string>;
+  projects: readonly string[]; answersTo?: MemoryServicePorts["answersTo"]; now?: () => Date; projectTitle?: (id: string) => Promise<string>;
   sources?: NonNullable<PrologueNodeAdapterOptions["memory"]>["sources"];
   extractor?: NonNullable<PrologueNodeAdapterOptions["memory"]>["extractor"];
   generate?: Generation;
@@ -117,7 +117,7 @@ export async function memoryServiceHome(t: Pick<TestContext, "after" | "mock">, 
         promotion: { policy: "memory.write-gate", version: 1, decide: (caller, request) => service.promotion.decide(caller, request) } }, modelConfiguration: async () => { throw new Error("Memory fixture does not call a model"); } });
     service = new MemoryService({ backend: backend(), ledger, access, ...(options.cards ? { cards: options.cards } : {}), timeZone: "Asia/Shanghai", projectExists: async id => projects.has(id),
       ...(options.now ? { now: options.now } : {}), ...(options.projectTitle ? { projectTitle: options.projectTitle } : {}),
-      ...(options.sourceSession ? { sourceSession: options.sourceSession } : {}), ...(options.answersTo ? { answersTo: options.answersTo } : {}), ...(options.told ? { told: options.told } : {}) });
+      ...(options.sourceSession ? { sourceSession: options.sourceSession } : {}), ...(options.answersTo ? { answersTo: options.answersTo } : {}) });
     alive = true;
     return service;
   };

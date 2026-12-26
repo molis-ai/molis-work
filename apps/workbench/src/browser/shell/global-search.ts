@@ -193,7 +193,16 @@ function releasePointer(s: SearchState, keep = false) {
 
 function closePalette(s: SearchState, returnTo?: HTMLElement | null) {
   if (returnTo?.nodeType === 1) s.from = returnTo;
-  if (s.dlg.open) s.dlg.close();
+  if (!s.dlg.open) return;
+  s.dlg.close();
+  giveFocusBack(s);
+}
+
+/** Once, as it closes: the dialog's `close` event comes a moment later, when the person may already be somewhere else. */
+function giveFocusBack(s: SearchState) {
+  const { from } = s;
+  s.from = null;
+  if (from?.nodeType === 1) from.focus();
 }
 
 function resetQuery(s: SearchState) {
@@ -287,8 +296,11 @@ function renderPalette(s: SearchState) {
         escapeHtml(globalThis.t.text("workbench.global-search.ask-assistant-about", { query: query.trim() })) +
         "</button>"
       : "";
+  // Whatever else carries the words, a letter or a note, a project of that name can still be made; only a project already called that stands in the way.
+  const named = query.trim().toLowerCase();
+  const taken = [...document.querySelectorAll<HTMLElement>("#chooser-dir [data-name]")].some((row) => row.dataset.id !== "new" && row.dataset.name!.trim().toLowerCase() === named);
   const create =
-    noContent && !ordered.length && s.scope === "everywhere" && s.host.createProject
+    named && !taken && s.res.status === "done" && s.scope === "everywhere" && s.host.createProject
       ? '<button class="mw-btn mw-btn--secondary global-search-ask" type="button" data-global-search-create>' +
         icon("plus") +
         '<span data-slot="button-label">' +
@@ -335,7 +347,7 @@ function renderPalette(s: SearchState) {
     s.input.removeAttribute("aria-activedescendant");
     return;
   }
-  s.list.innerHTML = renderPaletteResultsHtml(ordered, s.sel, retryButton, s.res.next, widen, ask);
+  s.list.innerHTML = renderPaletteResultsHtml(ordered, s.sel, retryButton, s.res.next, widen, create + ask);
   paintSelection(s);
   presentDrawn(s);
 }
@@ -552,7 +564,7 @@ function bindSearchPaletteEvents(s: SearchState) {
     s.seq += 1;
     input.setAttribute("aria-expanded", "false");
     input.removeAttribute("aria-activedescendant");
-    if (s.from?.nodeType === 1) s.from.focus();
+    giveFocusBack(s);
   });
   dlg.querySelector<HTMLElement>("[data-global-search-close]")?.addEventListener("click", () => closePalette(s));
   document.addEventListener("click", (event) => {

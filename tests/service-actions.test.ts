@@ -285,7 +285,8 @@ test("Slack scope upgrade keeps the same account, never replays, and every Agent
   const service = (await homeIntegrationRegistry(home)).connectionService(account.service_id)!.declaration;
   const addable = service.additional_scopes!;
   const forSend = account.scopes!.filter(scope => addable.includes(scope));
-  assert.deepEqual(initial?.missing_scopes, addable);
+  // Search is only for a pasted key: a signed-in account is not offered its permission, which Slack would not give it.
+  assert.deepEqual([addable.includes("search:read"), initial?.missing_scopes], [true, addable.filter(scope => scope !== "search:read")]);
   assert.deepEqual(forSend, ["chat:write"]);
   await assert.rejects(call(operation, input), (error: any) => {
     assert.equal(error.code, "service.scope_required");
@@ -297,7 +298,7 @@ test("Slack scope upgrade keeps the same account, never replays, and every Agent
   await assert.rejects(authorize(home, origin, id, true), ApiOAuthError);
   assert.deepEqual(connection(), initial);
   assert.equal(await authorize(home, origin, id), id);
-  const remaining = addable.filter(scope => !forSend.includes(scope));
+  const remaining = initial!.missing_scopes!.filter(scope => !forSend.includes(scope));
   assert.deepEqual(connection()?.missing_scopes, remaining.length ? remaining : undefined);
   await assert.rejects(call(operation, input, { ...person, audience: "workflow" }), { code: "actions.person_required" });
   const agent = { ...person, actor_id: "agent:prologue", principal: { kind: "assistant" as const }, audience: "agent" as const };

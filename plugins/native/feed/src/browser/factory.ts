@@ -1,4 +1,5 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk";
+import { pressOver } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { markRecordText } from "@molis-ai/molis-work-plugin-sdk/open-record";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -31,6 +32,8 @@ export interface FeedPage {
   send<T = Record<string, unknown>>(path: string, method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", body?: unknown): Promise<T>;
   /** The read after a write. A newer view takes it over without stopping the caller, so the write is still told. */
   reread(check: () => void, read: Promise<void>): Promise<void>;
+  /** Between what was read and drawing it: what is drawn again under a press takes the click with it. */
+  unpressed(): Promise<void>;
   /**
    * How a write that did not get through is told: `inPlace` while the person is still where they pressed it. After they moved on it is a
    * toast, led by `lead`, and what is on screen now is read again (the Host does not echo a page's own command back to it).
@@ -69,6 +72,7 @@ export default function feedClient(host: FeedHost): void {
   const refreshErrors = new WeakSet<object>();
   const page: FeedPage = {
     host, selection: "all", panel: "messages",
+    unpressed: pressOver(target => root.contains(target), scope.signal),
     q: <T extends HTMLElement = HTMLElement>(selector: string, within: ParentNode = root) => within.querySelector<T>(selector),
     all: <T extends HTMLElement = HTMLElement>(selector: string, within: ParentNode = root) => [...within.querySelectorAll<T>(selector)],
     listen: (type, handler) => { root.addEventListener(type, handler, { capture: type === "scroll" || type === "toggle" }); scope.own(() => root.removeEventListener(type, handler, { capture: type === "scroll" || type === "toggle" })); },
@@ -138,6 +142,7 @@ export default function feedClient(host: FeedHost): void {
       if (error && typeof error === "object") refreshErrors.add(error);
       throw error;
     });
+    await page.unpressed();
     check();
     const html = next.innerHTML;
     const refreshDetail = !more && stage.detailAffected(subjects);

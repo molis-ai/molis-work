@@ -1,7 +1,7 @@
 import type { PluginDirectoryGrant } from "@molis-ai/molis-work-contracts/platform/plugin-directory";
 import type { UiFailureSteps, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
-import { isAbort, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { afterPress, isAbort, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { DraftStore, type FormDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { createPageWork, type PageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { dateArg, escapeHtml as esc, renderButton, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -72,6 +72,10 @@ export interface CogniaPage {
   allRechecks: boolean;
   /** The conclusions to look at again are to be read with the next load: they may have changed since. */
   rechecksDue: boolean;
+  /** Runs what draws the list, or needs what was just drawn in it, once no press is on it: a row drawn again under a press takes the click with it. */
+  readonly listSettled: (draw: () => void) => void;
+  drawList?: () => void;
+  drawRechecks?: () => void;
   /** Draws the rows' selection and the bar that goes with it. */
   paintPicks(): void;
   /** The material open in the reader, and what came with it. */
@@ -170,8 +174,9 @@ export function grantDirectory(host: CogniaClientHost, fallback: string, signal:
 }
 
 export function cogniaPage(host: CogniaClientHost, root: HTMLElement): CogniaPage {
+  const parts = ["ask-slot", "rechecks", "drafts", "rows"].map(name => part(root, `[data-cognia-${name}]`));
   const page: CogniaPage = {
-    host, root, api: cogniaApi(host), work: createPageWork(root), drafts: new DraftStore(host.drafts, { changed: () => page.editing?.follow() }), dialog: part<HTMLDialogElement>(root, "[data-cognia-dialog]"),
+    host, root, listSettled: afterPress(target => parts.some(one => one.contains(target)), host.scope.signal), api: cogniaApi(host), work: createPageWork(root), drafts: new DraftStore(host.drafts, { changed: () => page.editing?.follow() }), dialog: part<HTMLDialogElement>(root, "[data-cognia-dialog]"),
     state: { materials: [], domains: [], sources: [], drafts: [], rechecks: [], ai_available: false, ai_unavailable_reason: null },
     picks: new Set(), allRechecks: false, rechecksDue: true, paintPicks: () => {}, cur: null, drawn: "", draft: null, editing: null, trail: [], asks: [], modelReady: false, loaded: false, listFailed: false, seq: 0, nextCursor: null, filterKey: "",
     timer: undefined, listScroll: 0, listFocus: null,

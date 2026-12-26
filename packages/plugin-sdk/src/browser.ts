@@ -237,6 +237,19 @@ export function afterPress(inside: (target: Node) => boolean, signal?: AbortSign
   };
 }
 
+/**
+ * For a page that reads first and then decides what to draw: awaited between the two, it goes on once no press that `inside` holds is
+ * under way (`afterPress`), or `signal` is over.
+ */
+export function pressOver(inside: (target: Node) => boolean, signal?: AbortSignal): () => Promise<void> {
+  const settled = afterPress(inside, signal);
+  return () => new Promise(resolve => {
+    const over = () => { signal?.removeEventListener("abort", over); resolve(); };
+    signal?.addEventListener("abort", over);
+    if (signal?.aborted) over(); else settled(over);
+  });
+}
+
 /** Self-contained CJK IME guard factory (zero outer references, safe to serialize via `.toString()`). */
 export function createImeGuard(tailMs = 500): ImeGuard {
   let active = false, endedAt = -1;

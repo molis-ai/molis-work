@@ -61,4 +61,4 @@ const rename = serviceAction("box.file.rename", {
   return { id: data.id, name: data.name };
 });
 
-export default { actions: [search, read, upload, rename], additional_scopes: ["root_readonly", "root_readwrite"], scope_upgrade: "reconnect" } satisfies ServiceActions;
+export default { actions: [search, read, upload, rename], additional_scopes: ["root_readwrite"], scope_upgrade: "reconnect" } satisfies ServiceActions;

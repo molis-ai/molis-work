@@ -12,7 +12,15 @@ A business failure inside an HTTP 200 maps only to a closed set of error types w
 
 `documents[integration_id].read({ url }, control)` reads the body of Notion, Feishu, Lark or Google Docs and returns the title, the body, the source and a notice of format limits. It re-checks this call before every request and requests only the official API that the matching service declares. The reason for a cancel is thrown as it is, and exceeding the limit, a failure and a cancel all release the response stream. Versioning and de-duplication are handled by [the Artifacts library](../../../docs/modules/artifacts.md#从文档工具导入).
 
-A catalog service's Feed source asks for its newest entries first where the service can order them ([services/](src/services/), each `spec.ts`). Google Calendar cannot, so it reads every event from a day ago to 30 days ahead, page by page; Asana documents no order, so it reads every unfinished task assigned to the person.
+A catalog service's Feed source says how it goes on from what it has read ([services/](src/services/), the `feed` of each `spec.ts`), and [src/provider.ts](src/provider.ts) keeps the position. One `sync` reads one page and says `more` while there is another, so a long absence loses nothing.
+
+- **Newest first** (Outlook's inbox, Teams, Google Drive, Notion, Jira, Confluence, HubSpot, Salesforce, X, Linear, GitLab, Stripe, Vercel, Sentry, Hugging Face, Canva, ClickUp, Intercom): pages are read until one holds an entry older than the newest of the last pull, by the service's clock. A first pull brings the newest page. HubSpot's search reaches ten thousand results, so a longer absence goes on from the time of the last one read. Intercom's search states no order, so a pull reads everything that changed since the last one (a day back the first time).
+- **Changes** (OneDrive, Dropbox, Box): the service keeps a position and tells what changed since, in every folder. A first pull takes the present position and brings nothing; a preview and a record read list the top folder instead. When the service no longer keeps the position, the source fails with `stale_history`, and Pull now takes a new position (`mode: "rebuild_cursor"`).
+- **Whole list** (Slack, Discord, Zoom, SharePoint, monday, Airtable, Cloudflare, Supabase, Google Calendar, Asana): read whole each time. All but the last two keep the page they reached, so a rate limit in the middle loses nothing. Google Calendar reads from a day ago to 30 days ahead; Asana reads every unfinished task assigned to the person.
+
+A position belongs to the account it was read with: when the source is given another account, it starts again there. The Host carries answers up to 1 MiB, so services that answer whole objects are asked for small pages.
+
+A 403 asks for a new sign-in only when the answer does not say something else: [src/refusals.ts](src/refusals.ts) reads a rate limit and, for Google, an API that is not turned on. The stable account id is stated once, as `account_id` in the service's `spec.ts`; its OAuth method and a pasted token both read it there.
 
 ## Language files and service implementations
 
@@ -33,7 +41,7 @@ Credentials are not written into the Source or Signal body; none of the three se
 | [src/provider-words.ts](src/provider-words.ts) | Reading and looking up service text by the reader's language |
 | [src/catalog.ts](src/catalog.ts) | Each provider's official API catalog |
 | [src/provider.ts](src/provider.ts) | health / poll |
-| [src/http.ts](src/http.ts) | Requests and failure classification |
+| [src/http.ts](src/http.ts), [src/refusals.ts](src/refusals.ts) | Requests and failure classification |
 | [src/registration.ts](src/registration.ts) | Each plugin's build registration, Manifest and language files |
 | [src/plugin.ts](src/plugin.ts) | The plugin factory in the isolated process, the source binding and the read interface |
 | [assets/marks](assets/marks/README.md) | The in-package brand icons that services reference through `mark.svg_path` |
@@ -54,7 +62,7 @@ pnpm --filter @molis-ai/molis-work-integration-catalog build
 - Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk`. Direction: depends only on the contracts and the plugin SDK; the Provider protocol stays in this package ([package boundary rules](../../../docs/system/PACKAGE-BOUNDARIES.md) section 1).
 - Invariants:
   - Reads and outbound sends are authorized separately by the action declaration. The Host reads only the declaration, and platform code does not choose an implementation by service name.
-- Run after a change: `node scripts/run-tests.mjs tests/catalog-connectors.test.ts tests/catalog-trust-boundaries.test.ts tests/connector-method-directory.test.ts tests/connector-oauth-choice.test.ts tests/connector-oauth-declarations.test.ts tests/connector-provider-contracts.test.ts`
+- Run after a change: `node scripts/run-tests.mjs tests/catalog-connectors.test.ts tests/catalog-feeds.test.ts tests/catalog-trust-boundaries.test.ts tests/connector-method-directory.test.ts tests/connector-oauth-choice.test.ts tests/connector-oauth-declarations.test.ts tests/connector-provider-contracts.test.ts`
 - Extra checks for the three services: `node scripts/run-tests.mjs tests/github-oauth.test.ts tests/gmail-factory-boundaries.test.ts tests/feed-connectors.test.ts tests/integration-pagination.test.ts tests/integration-registry.test.ts`, and `node scripts/run-tests.mjs tests/feed-sources.test.ts tests/feed-source-actions.test.ts tests/security-invariants-urls.test.ts tests/rss-socket.test.ts` (the socket cases need Node 24.5+ and OpenSSL, and run only in an isolated process and on temporary CA/TLS/TCP endpoints).
 - Extra checks for document reading: `node scripts/run-tests.mjs tests/document-import-providers.test.ts tests/connector-document-import.test.ts`
 - Related handbooks: [skills/molis-plugin-dev/integrations.md](../../../skills/molis-plugin-dev/integrations.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md).

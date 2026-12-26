@@ -10,7 +10,7 @@
     "airtable.record.read": "Airtable · 读取记录",
     "airtable.record.read.help": "按 ID 读取一条 Airtable 记录。",
     "airtable.connection.auth-help": "Airtable PAT，需要 schema.bases:read。",
-    "airtable.connection.inbound": "Feed 拉表格与记录",
+    "airtable.connection.inbound": "Feed 读取 Base 列表",
     "airtable.connection.summary": "表格与记录。",
     "airtable.connection.token-label": "Airtable Personal Access Token",
     "airtable.guide.mcp-link": "查看 Airtable 官方 MCP",
@@ -25,6 +25,6 @@
     "airtable.record.update.help": "只修改指定 Airtable 记录中给出的字段。",
     "airtable.does.things": "表格和记录",
     "airtable.does.writes": "新增、修改记录",
-    "airtable.does.watches": "表格更新"
+    "airtable.does.watches": "Base 列表"
   }
 }

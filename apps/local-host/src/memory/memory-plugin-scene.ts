@@ -11,7 +11,7 @@ import { MEMORY_READ_PERMISSION, type MemoryItem, type MemoryPluginScene } from 
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
   defaultPrefs, hasMemoryLedger, isCompletePrefs,
-  memoryErrors, openMemoryLedger, savePreferenceLayer,
+  memoryErrors, openMemoryLedger, savePreferenceLayer, theirMessage,
 } from "@molis-ai/molis-work-service-memory";
 import {
   acquireStorageOwner, assertStorageOwner, hasOnlyStorageOwnerFiles, hasStorageBusinessFiles, HOME_BLOCKS, HOME_SECURITY_DIRNAME, onHeldHomeSqliteReleased,
@@ -34,12 +34,9 @@ export function skillConsumerOf(pluginId: string, projectId?: string | null, hom
 }
 
 function sceneDirectory(home?: string) {
-  const names = new Map<string, string>();
-  for (const manifest of effectivePluginManifests(undefined, home)) {
-    if (isPluginSceneName(manifest.memory_scene) && !names.has(manifest.memory_scene)) names.set(manifest.memory_scene, manifest.name);
-  }
+  const scenes = new Set(effectivePluginManifests(undefined, home).flatMap(({ memory_scene }) => isPluginSceneName(memory_scene) ? [memory_scene] : []));
   // R8, directory data: plugin-declared scenes plus the platform's own two memory consumers.
-  return { revision: pluginManifestRevision, names, taxonomy: Object.freeze([...names.keys()].sort().concat("assistant", "common")) };
+  return { revision: pluginManifestRevision, taxonomy: Object.freeze([...scenes].sort().concat("assistant", "common")) };
 }
 
 const directories = new Map<string | undefined, ReturnType<typeof sceneDirectory>>();
@@ -55,10 +52,6 @@ function scenesFor(home = scopedMolisWorkHome()) {
 }
 
 export const memorySceneTaxonomy = (home?: string): readonly string[] => scenesFor(home).taxonomy;
-export function memorySceneChoices(home: string): Array<{ scene: string; name: string }> {
-  const { names, taxonomy } = scenesFor(home);
-  return taxonomy.filter(isPluginSceneName).map(scene => ({ scene, name: names.get(scene)! }));
-}
 
 // --- Memory Home initialization ---
 
@@ -191,6 +184,12 @@ export function memoryInputSnapshots(actorId: string, views: readonly AgentRunVi
 
 /** When the first of these was said: 无痕 asks whether that was during it. */
 export const saidAt = (sources: readonly AgentMemorySourceSnapshot[]): string => new Date(Math.min(...sources.map(one => one.occurred_at_ms))).toISOString();
+
+/** When these words were last said, by the messages given; undefined where none of them has them. */
+export function lastSaid(words: string, sources: readonly Pick<AgentMemorySourceSnapshot, "text" | "occurred_at_ms">[]): string | undefined {
+  const at = sources.filter(one => theirMessage(words, [one.text]) !== null).map(one => one.occurred_at_ms);
+  return at.length ? new Date(Math.max(...at)).toISOString() : undefined;
+}
 
 // --- Memory work events ---
 

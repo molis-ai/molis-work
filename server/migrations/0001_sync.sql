@@ -5,6 +5,8 @@ INSERT INTO sync_schema(version) VALUES (1);
 CREATE TABLE team_revocations (
   space TEXT NOT NULL, user_id TEXT NOT NULL, scope TEXT NOT NULL,
   version INTEGER NOT NULL CHECK(version > 0),
+  -- 1 while a standing refusal is on record: asking again and being refused again writes nothing.
+  denied INTEGER NOT NULL DEFAULT 0 CHECK(denied IN (0,1)),
   PRIMARY KEY(space,user_id,scope)
 ) WITHOUT ROWID;
 
@@ -250,5 +252,7 @@ CREATE TABLE team_room_ops (
 -- Cancelling competes for the same reference, never a second billable operation.
 CREATE TABLE team_ai_results (
   reference TEXT PRIMARY KEY, parts INTEGER, model TEXT,
+  -- The model stopped at the output limit: the text is what it wrote until then.
+  truncated INTEGER NOT NULL DEFAULT 0,
   cancelled INTEGER NOT NULL DEFAULT 0
 );

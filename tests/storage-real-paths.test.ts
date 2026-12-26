@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, sy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { canonicalHomePath, homeKey, realPathThroughExisting } from "@molis-ai/molis-work-storage";
+import { canonicalHomePath, homeKey, isPathInsideRoot, realPathThroughExisting } from "@molis-ai/molis-work-storage";
 
 function folder(t: TestContext): string {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), "molis-real-paths-")));
@@ -62,4 +62,22 @@ test("C-03 the walk a write goes through follows links and throws on anything bu
   assert.equal(realPathThroughExisting(join(root, "link", "new", "file.txt")), join(root, "real", "new", "file.txt"));
   assert.throws(() => realPathThroughExisting(join(root, "file", "below")), { code: "ENOTDIR" });
   assert.throws(() => realPathThroughExisting(join(root, "loop")), { code: "ELOOP" });
+});
+
+test("C-03 a link to nowhere is not taken for a place inside: what would be written through it is refused", t => {
+  const root = folder(t), space = join(root, "space"), outside = join(root, "outside");
+  mkdirSync(space); mkdirSync(outside); writeFileSync(join(outside, "file"), "");
+  symlinkSync(join(outside, "not-there-yet"), join(space, "file-link"));
+  symlinkSync(join(outside, "no-folder"), join(space, "folder-link"));
+  symlinkSync(join(outside, "file", "below"), join(space, "below-a-file"));
+  symlinkSync(join(space, "later"), join(space, "own-link"));
+  for (const path of ["file-link", "folder-link/new.txt", "below-a-file", "own-link"].map(name => join(space, name))) {
+    assert.throws(() => canonicalHomePath(path), { code: "actions.forbidden", text_key: "common.error.forbidden" }, path);
+    assert.throws(() => realPathThroughExisting(path), error => ["actions.forbidden", "ENOTDIR"].includes((error as { code: string }).code), path);
+    assert.equal(isPathInsideRoot(space, path), false, path);
+  }
+  const fresh = join(space, "new", "file.txt");
+  assert.deepEqual([canonicalHomePath(fresh), realPathThroughExisting(fresh), isPathInsideRoot(space, fresh)], [fresh, fresh, true]);
+  const belowFile = join(outside, "file", "below", "deeper");
+  assert.equal(canonicalHomePath(belowFile), belowFile, "below a plain file is only not there");
 });

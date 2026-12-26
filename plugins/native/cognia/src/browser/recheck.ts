@@ -54,11 +54,17 @@ function fill(slot: HTMLElement | null, html: string): void {
   (next ?? slot.closest<HTMLElement>("[tabindex]") ?? slot.parentElement?.querySelector<HTMLElement>("textarea, button"))?.focus({ preventScroll: true });
 }
 
-/** Above the library, whatever it is filtered to; words in the search box are for materials, so they put these aside. And beside what is open in the reader. */
-export function paintRechecks(page: CogniaPage): void {
+/** Above the library, whatever it is filtered to; words in the search box are for materials, so they put these aside. */
+function drawListed(page: CogniaPage): void {
   const all = page.state.rechecks, listed = filterValue(page, "search").trim() ? [] : page.allRechecks ? all : all.slice(0, FEW), more = listed.length ? all.length - listed.length : 0;
   fill(q(page, "[data-cognia-rechecks]"), listed.length ? `<h2 class="cognia-group">${uiText("cognia.recheck.group")}<span>${all.length}</span></h2>${listed.map(item => recheckRow(page, item, "list")).join("")}${
     more ? renderButton({ label: uiText.text("cognia.recheck.more", { count: more }), variant: "ghost", size: "sm", attrs: { "data-cognia-action": "all-rechecks" } }) : ""}` : "");
+}
+
+/** In the list, and beside what is open in the reader. */
+export function paintRechecks(page: CogniaPage): void {
+  page.listSettled(page.drawRechecks ??= () => drawListed(page));
+  const all = page.state.rechecks;
   const reading = q(page, "[data-cognia-reading]"), open = page.fixedRevision === undefined ? page.cur?.material.id : undefined;
   const here = all.find(item => item.id === open), citing = open === undefined ? [] : all.filter(item => item.sources.some(source => source.material_id === open));
   fill(reading.querySelector<HTMLElement>("[data-cognia-recheck-here]"), here ? recheckRow(page, here, "here") : "");

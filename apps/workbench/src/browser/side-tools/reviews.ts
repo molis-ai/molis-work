@@ -20,6 +20,8 @@ export type SideShown<T = never> = CustomEvent<{
   open: boolean;
   target?: T | null;
   restore?: () => void;
+  /** Nothing was opened: this is what the work it stands beside is about now. */
+  follow?: true;
 }>;
 
 export type SurfaceReview = AgentReviewRow & { request: { document: AgentToolOperationReviewDocument } };

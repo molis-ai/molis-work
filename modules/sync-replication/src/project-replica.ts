@@ -132,8 +132,11 @@ export function installProjectReplicaJournal(db: ReplicaDatabase, namespace: str
   });
 }
 
-/** SQL is derived exclusively from owner declarations. This layer does not discover business tables. */
-export function createProjectReplicaSection(db: ReplicaDatabase, definition: ProjectReplicaDefinition, projectId: string): ProjectReplicaSection {
+/**
+ * SQL is derived exclusively from owner declarations. This layer does not discover business tables. `selected` is what the tables' `where`
+ * is asked for: the project, or in a `per_record` collection the one record.
+ */
+export function createProjectReplicaSection(db: ReplicaDatabase, definition: ProjectReplicaDefinition, projectId: string, selected = projectId): ProjectReplicaSection {
   for (const table of definition.tables) {
     for (const identifier of [definition.id, definition.assetKind, table.name, ...table.columns, ...table.keys]) {
       if (typeof identifier !== 'string' || !/^[a-z][a-z0-9_]*$/.test(identifier)) throw replicaError('replica_identifier_invalid');
@@ -142,7 +145,7 @@ export function createProjectReplicaSection(db: ReplicaDatabase, definition: Pro
   }
   const where = (table: ProjectReplicaTable) => table.where ?? `${table.projectColumn ?? 'project_id'} = ?`;
   const local = (): ProjectReplicaRows => Object.fromEntries(definition.tables.map(table => [table.name,
-    db.prepare(`SELECT ${table.columns.join(',')} FROM ${table.name} WHERE ${where(table)} ORDER BY ${table.keys.join(',')}`).all(projectId) as ProjectReplicaRow[],
+    db.prepare(`SELECT ${table.columns.join(',')} FROM ${table.name} WHERE ${where(table)} ORDER BY ${table.keys.join(',')}`).all(selected) as ProjectReplicaRow[],
   ]));
   const read = () => { const rows = local(); return definition.project?.(rows, projectId) ?? rows; };
   // A column's DEFAULT from this device's own schema (trusted DDL, never wire data), evaluated once when a new row lacks it.
@@ -180,7 +183,7 @@ export function createProjectReplicaSection(db: ReplicaDatabase, definition: Pro
         const identity = table.keys.map(key => row[key]);
         const clause = table.keys.map(key => `${key}=?`).join(' AND ');
         const existing = db.prepare(`SELECT 1 FROM ${table.name} WHERE ${clause}`).get(...identity);
-        if (existing && !db.prepare(`SELECT 1 FROM ${table.name} WHERE (${where(table)}) AND ${clause}`).get(projectId, ...identity)) {
+        if (existing && !db.prepare(`SELECT 1 FROM ${table.name} WHERE (${where(table)}) AND ${clause}`).get(selected, ...identity)) {
           throw replicaError('replica_identity_scope_mismatch');
         }
       }
@@ -197,7 +200,7 @@ export function createProjectReplicaSection(db: ReplicaDatabase, definition: Pro
       for (const table of [...definition.tables].reverse()) {
         if (table.keepRoot) continue;
         const wanted = new Set(rows[table.name]!.map(row => identityOf(table, row))), clause = table.keys.map(key => `${key}=?`).join(' AND ');
-        for (const row of captured[table.name]!) if (!wanted.has(identityOf(table, row))) db.prepare(`DELETE FROM ${table.name} WHERE (${where(table)}) AND ${clause}`).run(projectId, ...table.keys.map(key => row[key]!));
+        for (const row of captured[table.name]!) if (!wanted.has(identityOf(table, row))) db.prepare(`DELETE FROM ${table.name} WHERE (${where(table)}) AND ${clause}`).run(selected, ...table.keys.map(key => row[key]!));
       }
       // Then each row in place: an unchanged row is left alone, a changed one updated, a new one inserted.
       for (const table of definition.tables) {
@@ -206,13 +209,13 @@ export function createProjectReplicaSection(db: ReplicaDatabase, definition: Pro
           const old = before.get(identityOf(table, row));
           if (old) {
             if (!values.length || values.every(c => old[c] === row[c])) continue;
-            db.prepare(`UPDATE ${table.name} SET ${values.map(c => `${c}=?`).join(',')} WHERE (${where(table)}) AND ${table.keys.map(key => `${key}=?`).join(' AND ')}`).run(...values.map(c => row[c]!), projectId, ...table.keys.map(key => row[key]!));
+            db.prepare(`UPDATE ${table.name} SET ${values.map(c => `${c}=?`).join(',')} WHERE (${where(table)}) AND ${table.keys.map(key => `${key}=?`).join(' AND ')}`).run(...values.map(c => row[c]!), selected, ...table.keys.map(key => row[key]!));
           } else {
             const update = table.keepRoot && values.length ? ` ON CONFLICT(${table.keys.join(',')}) DO UPDATE SET ${values.map(c => `${c}=excluded.${c}`).join(',')}` : '';
             db.prepare(`INSERT INTO ${table.name} (${table.columns.join(',')}) VALUES (${sqlPlaceholders(table.columns.length)})${update}`).run(...table.columns.map(c => row[c]!));
           }
           // C-11: a new or changed parent can move the row outside the partition even when a foreign key exists.
-          if (table.where && !db.prepare(`SELECT 1 FROM ${table.name} WHERE (${where(table)}) AND ${table.keys.map(key => `${key}=?`).join(' AND ')}`).get(projectId, ...table.keys.map(key => row[key]!))) {
+          if (table.where && !db.prepare(`SELECT 1 FROM ${table.name} WHERE (${where(table)}) AND ${table.keys.map(key => `${key}=?`).join(' AND ')}`).get(selected, ...table.keys.map(key => row[key]!))) {
             throw replicaError('replica_identity_scope_mismatch');
           }
         }

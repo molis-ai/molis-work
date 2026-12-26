@@ -204,7 +204,6 @@ export const WORKSPACE_PACKAGES = [
     ],
     extraOptionalDependencies: { "node-pty": "1.1.0" },
     extraDependencies: {
-      typescript: "^5.8.0",
       esbuild: "^0.28.2",
       ws: "^8.23.1",
       "@xterm/xterm": "^6.0.0",
@@ -242,6 +241,7 @@ export const WORKSPACE_PACKAGES = [
       "plugin.recovery.v1"
     ],
     extraWorkspaceDependencies: [
+      "@molis-ai/molis-work-kernel",
       "@molis-ai/molis-work-plugin-sdk"
     ]
   }),
@@ -476,7 +476,6 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-host-base",
       "@molis-ai/molis-work-plugin-runtime",
       "@molis-ai/molis-work-plugin-sdk",
-      "@molis-ai/molis-work-service-agent-host",
       "@molis-ai/molis-work-storage"
     ],
     // The document parsers, each run in a worker of this package.

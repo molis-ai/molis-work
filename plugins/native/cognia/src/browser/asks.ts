@@ -69,10 +69,12 @@ async function run(page: CogniaPage, ask: Ask): Promise<void> {
     ask.control = null;
     page.asks = page.asks.filter(item => item !== ask);
     await reload(page);
-    const row = q(page, "[data-cognia-drafts]").querySelector<HTMLElement>(`[data-id="${CSS.escape(draft.id)}"]`);
-    row?.setAttribute("data-fresh", "");
-    if (held) row?.focus({ preventScroll: true });
-    if (page.root.dataset.expanded === "true" || !row) page.host.showToast(uiText.text("cognia.ask.ready", { title: draft.title }), { tone: "success" });
+    page.listSettled(() => {
+      const row = q(page, "[data-cognia-drafts]").querySelector<HTMLElement>(`[data-id="${CSS.escape(draft.id)}"]`);
+      row?.setAttribute("data-fresh", "");
+      if (held) row?.focus({ preventScroll: true });
+      if (page.root.dataset.expanded === "true" || !row) page.host.showToast(uiText.text("cognia.ask.ready", { title: draft.title }), { tone: "success" });
+    });
   } catch (error) {
     if (isAbort(error) || control.signal.aborted || !page.host.scope.alive) return;
     ask.control = null;

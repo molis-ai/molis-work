@@ -1,6 +1,6 @@
 {
-  "revision": "ea98d5d0cfa964da7cf2fcf5209c8a3e1970e661",
-  "generatedAt": "2026-12-26T05:41:51Z",
+  "revision": "3e28a2981bc02483c845648d3014fa956c508814",
+  "generatedAt": "2026-12-26T06:13:57Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -8187,12 +8187,13 @@
       "group": "merged",
       "prs": [
         "3975",
-        "4002"
+        "4002",
+        "4101"
       ],
       "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "个人助理浮窗和最大化按轮读，产出、资料、查看改动、核对、显示设置与对话接续接好，补齐了归属记录；未验桌面版、真机触屏与本人验收；#4002 审查补修：撤销的说法跟着要撤的那一条；文件和命令重做成了不再算没做成",
+      "note": "个人助理浮窗和最大化按轮读，产出、资料、查看改动、核对、显示设置与对话接续接好，补齐了归属记录；未验桌面版、真机触屏与本人验收；#4002 审查补修：撤销的说法跟着要撤的那一条；文件和命令重做成了不再算没做成；#4101 按每轮交付的版本提示同一文档之后的修改",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8208,12 +8209,13 @@
       "condition": "",
       "group": "merged",
       "prs": [
-        "4000"
+        "4000",
+        "4102"
       ],
       "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "Coding 按轮读：过程一行、改动与提交、检查范围、就地核对、附件与每轮成果、同步历史同一套解析接好；未验桌面版、真机触屏与本人验收",
+      "note": "Coding 按轮读：过程一行、改动与提交、检查范围、就地核对、附件与每轮成果、同步历史同一套解析接好；未验桌面版、真机触屏与本人验收；#4102 按实际写入区分同前缀和脱敏重名文件，保留失败检查",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8958,7 +8960,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/ea98d5d0cfa964da7cf2fcf5209c8a3e1970e661/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/3e28a2981bc02483c845648d3014fa956c508814/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10115,14 +10117,6 @@
     {
       "number": 4098,
       "title": "124-7 · 修复 GitHub Blog 预设同步失败，保留跨域拦截"
-    },
-    {
-      "number": 4101,
-      "title": "助理 · 旧回答按当时的文档版本提示后续改动"
-    },
-    {
-      "number": 4102,
-      "title": "Coding · 分开统计同前缀文件，保留失败的写后检查"
     }
   ]
 }

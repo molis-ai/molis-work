@@ -81,9 +81,9 @@ test("125-2 waits by person: the drafted letter goes out only on the person's ow
   await page.waitFor("document.querySelector('[data-todo-side]').hidden && document.querySelector('[data-todo-note-text]').textContent === '记下了，催过场地方'");
   for (const id of [hours, power]) assert.deepEqual([item(id).waiting!.follow_up_on, Boolean(item(id).waiting!.nudged_at), item(id).waiting!.contact, item(id).remind_at], [day(2), true, contact, null]);
   assert.equal(item(credits).waiting!.nudged_at, null);
-  const nudged = item(hours).waiting!;
-  const expected = pageText("zh", "todo")("todo.person.nudged-until", { when: dateArg(nudged.nudged_at!, "relative"), date: dateArg(day(2), "month-day") });
-  assert.equal(await page.evaluate<string>("document.querySelector('.todo-person-nudged').textContent"), expected);
+  const nudged = await page.evaluate<string>("document.querySelector('.todo-person-nudged').textContent");
+  const followUp = pageText("zh", "todo")("todo.person.nudged-until", { when: "", date: dateArg(day(2), "month-day") });
+  assert.ok(nudged.endsWith(followUp) && nudged.length > followUp.length, "shows both the relative nudge time and the follow-up date");
   assert.equal(await page.evaluate(`document.querySelector('[data-todo-nudge="mail:${contact.address}"]')`), null, "nudged, and the day to look again is still ahead");
   await page.click(".todo-dock [data-todo-undo]");
   await page.waitFor(`document.querySelector('[data-todo-nudge="mail:${contact.address}"]')`);

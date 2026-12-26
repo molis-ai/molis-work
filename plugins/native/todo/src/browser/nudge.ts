@@ -134,15 +134,16 @@ export function installNudge(page: TodoPage): void {
         }
         letters.delete(person.key);
         if (!signal.aborted) page.closeSide(true);
-        if (payload.batch_id) page.showNote(uiText.text("todo.note.nudged", { who: person.who }), { undo: { batch_id: payload.batch_id } });
-        else page.showNote(uiText.text("todo.note.no-longer-waiting"));
         // A failed refresh does not undo the record or call for another send.
         try {
           await page.load();
           if (state.selected && ids.includes(state.selected.id)) await page.openDetail(state.selected.id, true);
         } catch (failure) {
           if (!isAbort(failure)) page.showFailure(failure);
+          return;
         }
+        if (payload.batch_id) page.showNote(uiText.text("todo.note.nudged", { who: person.who }), { undo: { batch_id: payload.batch_id } });
+        else page.showNote(uiText.text("todo.note.no-longer-waiting"));
       };
       $<HTMLSelectElement>("[data-nudge-follow]").addEventListener("change", event => { const { value } = event.target as HTMLSelectElement; letter.follow = value ? Number(value) : null; }, { signal });
       sent.addEventListener("click", () => void record(), { signal });

@@ -4,7 +4,9 @@ import { affectsGoalSlices, goalEntryActions, text, identifier, boolean, object 
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { parseArtifactSubjectId, ARTIFACT_REFERENCE_SCHEMA as reference, artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError, bindActionHandler, definePlacementRelationAction, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSubject, type PlacementRelationResult, type ActionCallContext, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ARTIFACTS_READ_PERMISSION, CONTEXT_LEDGER_WRITE_PERMISSION, usingServices, goalActor, isDirectGoalHuman, personAsked } from "./action-schema.js";
+import { ARTIFACTS_READ_PERMISSION, CONTEXT_LEDGER_WRITE_PERMISSION, usingServices, goalActor, isDirectGoalHuman, isSourcePromotion, personAsked } from "./action-schema.js";
+import { OBJECT_INTENT, type GoalObjectIntent } from "./goal-event-application.js";
+import type { CreateGoalIntentResult } from "./contract/goals.js";
 import { goalsInputActions, type GoalBoundObject } from "./input-actions.js";
 import { goalPage, type GoalPageRequest } from "./action-schema.js";
 import { pageByKey, pageSchema } from "./pagination.js";
@@ -116,18 +118,25 @@ export function createGoalsAttachActionHandlers(windowed: readonly ActionHandler
         target => (target.current ? "0" : "1") + target.subject.id, pageCaller(caller), ["placement.candidates", input.subject.kind, input.subject.id]);
     }),
     bindActionHandler(goalsAttachActions.create, async (input, caller) => {
-      // The start of the content becomes the Goal's outcome; where it came from is its why.
-      const source = input.read?.title.trim(), request = input.request_id === undefined ? [input.subject.kind, input.subject.id, input.name] : [input.request_id];
-      const goal = { title: input.name, outcome: input.read?.excerpt?.trim() || input.name, ...(source ? { why: uiText.text("goals.attach.source", { source }) } : {}),
-        ...(personAsked(caller, input.subject.kind) ? { source_kind: "web" as const } : {}) };
+      // A promotion supplies a localized name for an untitled item. Every other name is the caller's, even with an empty source title.
+      const { kind, id } = input.subject;
+      const untitled = input.read?.title === "" && isSourcePromotion(caller, kind);
+      const title = input.read?.title.trim() ?? "", excerpt = input.read?.excerpt?.trim() ?? "";
+      const source = untitled ? input.name : title;
+      // Compare the source and the requested words on retry, independent of translated labels and the reading revision.
+      const intent: GoalObjectIntent = { subject: { kind, id }, name: untitled ? null : input.name, title, excerpt };
+      const request = input.request_id === undefined ? [kind, id, intent.name] : [input.request_id];
+      const goal = { [OBJECT_INTENT]: intent, title: input.name, outcome: excerpt || input.name, ...(source ? { why: uiText.text("goals.attach.source", { source }) } : {}),
+        ...(personAsked(caller, kind) ? { source_kind: "web" as const } : {}) };
       // The same request makes the same Goal, unless the person has put that one away since: each key that answers with such a Goal is one earlier attempt.
-      let goalId: string;
+      let made: CreateGoalIntentResult;
       for (let attempt = 1; ; attempt++) {
-        const made = await create(caller, { ...goal, idempotency_key: sha256Json(attempt > 1 ? [...request, attempt] : request) }) as { goal: { goal_id: string }; replayed: boolean };
-        goalId = made.goal.goal_id;
-        if (!made.replayed || await directoryItem(caller, { goal_id: goalId })) break;
+        made = await create(caller, { ...goal, idempotency_key: sha256Json(attempt > 1 ? [...request, attempt] : request) }) as CreateGoalIntentResult;
+        if (!made.replayed || await directoryItem(caller, { goal_id: made.goal.goal_id })) break;
       }
-      await bind(caller, { goal_id: goalId, subject: input.subject, title: source || input.subject.id,
+      // The first call may have stopped before binding its input. Keep the label that named the original Goal.
+      const goalId = made.goal.goal_id;
+      await bind(caller, { goal_id: goalId, subject: input.subject, title: untitled ? made.goal.title : source || input.subject.id,
         ...(input.read?.revision ? { read_revision: input.read.revision } : {}) });
       return targets(caller, input.subject, goalId);
     }),

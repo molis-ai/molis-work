@@ -333,6 +333,10 @@ export interface EvaluationRunUsage {
   readonly input_tokens: number;
   readonly output_tokens: number;
   readonly cache_read_tokens: number;
+  /** Cache hit rate uses only requests with a valid read/prompt pair, independently of output coverage. */
+  readonly matched_prompt_tokens: number;
+  readonly matched_cache_read_tokens: number;
+  readonly requests_without_cache_pair: number;
 }
 
 export interface EvaluationObservedConditions {

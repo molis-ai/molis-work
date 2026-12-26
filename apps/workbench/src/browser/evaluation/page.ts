@@ -154,7 +154,8 @@ function renderCosts(detail: EvaluationRoundDetail): string {
     return [
       seconds(round.usage.elapsed_ms === null || !round.usage.timed_runs ? null : round.usage.elapsed_ms / round.usage.timed_runs),
       tokenText,
-      missing ? "–" : percent(round.usage.cache_read_tokens, round.usage.input_tokens),
+      percent(round.usage.matched_cache_read_tokens, round.usage.matched_prompt_tokens)
+        + (round.usage.matched_prompt_tokens && round.usage.requests_without_cache_pair ? partialMark() : ""),
       readText("workbench.settings-evaluation.count-questions", { count: number(round.usage.requests_without_usage) }),
     ];
   };

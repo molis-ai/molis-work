@@ -56,11 +56,11 @@ test("what a request made and the record of it are there together or not at all"
   assert.equal(s.count(), 1);
 });
 
-test("C-09 the record asks the plugin's grants before each call, and no statement of the plugin reaches it", async t => {
+test("S-63 C-09 the record asks the plugin's grants before each call, and no statement of the plugin reaches it", async t => {
   const s = await library(t);
   await s.note("r1", "milk");
-  assert.throws(() => s.client().get("SELECT * FROM idempotency_records"));
-  await assert.rejects(s.client().transaction(tx => tx.run("DELETE FROM idempotency_records")));
+  assert.throws(() => s.client().get("SELECT * FROM idempotency_records"), /not authorized|prohibited/u);
+  await assert.rejects(s.client().transaction(tx => tx.run("DELETE FROM idempotency_records")), /not authorized|prohibited/u);
   await assert.rejects(s.client().transaction(tx => { s.grants.revoked = true; return tx.requests.once({ operation: "create", key: "r9", input: null }, () => 1); }), /revoked/u);
   assert.throws(() => s.done("r1"), /revoked/u);
   s.grants.revoked = false;

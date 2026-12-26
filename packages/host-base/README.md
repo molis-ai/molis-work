@@ -4,7 +4,7 @@ What every part of the local Host shares below its services: the Host log, the H
 
 ## Integration and boundaries
 
-The platform's own words and languages belong to the Workbench, which this package must not import (a foundation package depends on no app). The Host provides them once, when its text tools load: `apps/local-host/src/ui-text-provider.ts` calls `providePlatformText({ languages, words, hostTextInstalled })`. Until then `platformText()` throws, so a process that reads error wording or the request's language without loading the Host's text tools fails loudly instead of falling back to a guess.
+The platform's own words and languages belong to the Workbench, which this package must not import (a foundation package depends on no app or service contract). The Host provides them once, when its text tools load: `apps/local-host/src/ui-text-provider.ts` calls `providePlatformText({ languages, words, hostTextInstalled, modelFailureText, modelFailureRecovery })`. Until then `platformText()` throws, so a process that reads error wording or the request's language without loading the Host's text tools fails loudly instead of falling back to a guess.
 
 `request-locale.ts` holds the language scopes (`runWithLocale`, `runBackgroundWork`, `runDevelopmentText`, `runWithPluginText`, `runWithRegisteredText`) and what reads them (`activeLocale`, `pageLocale`, `appearanceLocale`, `textScope`). The Workbench's own language helpers bound to the request (`resolveWebLocale`, `localeSetCookie`, `renderLocaleSwitch` and the rest) stay in `apps/local-host/src/web-locale.ts`, because they are the Workbench's.
 
@@ -22,7 +22,7 @@ The platform's own words and languages belong to the Workbench, which this packa
 
 `web-sessions.ts` and `socket-authority.ts` are the page-session and socket-authority checks every HTTP and WebSocket surface of the Host goes through. A Host listener takes its upgrades through `receiveUpgrades` only (it holds the raw socket from the first moment, makes the Host and Origin check and answers 404 to what nobody claims); the Host serves each page socket (`/pty`, `/browser`, `/computer`, `/voice`) behind it with `servePageSocket` (`apps/local-host/src/page-socket.ts`); `control-token.ts` compares a presented Host control token in constant time. Reading and writing the control token file stays with the Host (`web-control-token.ts`), which knows the Home.
 
-`address-records.ts` asks the DNS servers this machine is configured with for one name's own addresses, past the system resolver, which may answer with a proxy's placeholders.
+`address-records.ts` owns configured-DNS lookups (`resolveSystemAddressRecords`) and the shared fake-IP / public-address resolution policies (`resolveHostWithFakeIpFallback`, `resolvePublicAddresses`), re-exported through `@molis-ai/molis-work-host-base/pinned-http` as well so the network forwarder process stays lightweight.
 
 `public-https.ts` and `source-https.ts` are the only doors a plugin's or a feed's request takes to a public address (S-10): the address is checked against the shared public-address table and the connection is pinned to the checked address.
 

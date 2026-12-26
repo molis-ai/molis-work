@@ -17,6 +17,7 @@ import { computerSurfacesFor } from "./computer/computer-http.js";
 import { hostErrors } from "@molis-ai/molis-work-host-base";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
+import { assistantMemorySourcePort } from "./assistant/assistant-memory-bridge.js";
 import { memoryRuntime, recordMemoryUsage, registerMemoryHost } from "./memory/memory-host.js";
 import { preflightMemoryHome, prepareMemoryHome } from "./memory/memory-plugin-scene.js";
 import { agentContinuationStarts } from "./agent-continuation-starts.js";
@@ -197,7 +198,7 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
     // The Web server and the embedded MCP pass the catalog owner: they have taken this service as their own and run the Home's
     // runtime. The lazy binding every Host with a Home gets in its constructor, all a forwarding stdio MCP has, does not.
     const memory = registerMemoryHost({ localHost, homeDirectory: storageHome, storageOwner, agentHost: service.agentHost, ready: () => service.ready, started: () => service.started,
-      executes: () => owner.withCatalog !== undefined, projectReference,
+      executes: () => owner.withCatalog !== undefined, projectReference, assistantSources: assistantMemorySourcePort(storageHome),
       projects: async () => owner.withCatalog ? owner.withCatalog({ homeDirectory: storageHome }, catalog => catalog.listPartitions().map(project => project.project_id)) : [],
       projectExists: async projectId => owner.withCatalog ? owner.withCatalog({ homeDirectory: storageHome }, catalog => catalog.listPartitions().some(project => project.project_id === projectId)) : null,
       projectTitle: async projectId => owner.withCatalog ? owner.withCatalog({ homeDirectory: storageHome }, catalog => projectOrNull(catalog, projectId)?.display_name ?? null) : null });

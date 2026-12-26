@@ -7,30 +7,33 @@ import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-w
 import { evaluationActions, type EvaluationSampleInput } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { ActionService } from "@molis-ai/molis-work-kernel";
+import { EVALUATION_BANK, EvaluationService } from "@molis-ai/molis-work-service-evaluation";
 import {
   CUI91_3_BASELINE_COMMIT,
   CUI91_3_BASELINE_OBSERVATIONS,
   CUI91_3_BASELINE_SUMMARY,
   CUI91_3_EVIDENCE_PATH,
   CUI91_3_FROZEN_SAMPLES,
-  EVALUATION_BANK,
-  EvaluationService,
+  scoreCui91_3Bank,
+  scoreCui91_3Case,
+  type Cui91_3Observation,
+} from "./fixtures/pre115-117-gate/cui91-3-regression.js";
+import {
   PRE_115_117_BASELINE_GATE_RECORD,
   PRE_115_117_GATE_THRESHOLDS,
   PRE_115_117_LIVE_MODEL_STATUS,
+  evaluatePre115117ReadinessGate,
+} from "./fixtures/pre115-117-gate/readiness-gate.js";
+import {
   SKL17_AUTO_READ_LIMIT,
   SKL17_BASELINE_MODEL,
   SKL17_BASELINE_OBSERVATIONS,
   SKL17_EVIDENCE_PATH,
   SKL17_FROZEN_SAMPLES,
-  evaluatePre115117ReadinessGate,
-  scoreCui91_3Bank,
-  scoreCui91_3Case,
   scoreSkl17Bank,
   scoreSkl17Case,
-  type Cui91_3Observation,
   type Skl17Observation,
-} from "@molis-ai/molis-work-service-evaluation";
+} from "./fixtures/pre115-117-gate/skl17-regression.js";
 import { ObservationLayer, observationKeys } from "@molis-ai/molis-work-service-observation";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { permitsInOneSpace } from "./fixtures/plugin-permits.js";

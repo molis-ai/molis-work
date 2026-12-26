@@ -3,7 +3,7 @@ import { ActionError, bindActionHandler, type ActionDefinition, type ActionHandl
 import type { MaterialSourceContent } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import type { SourcePullMaterial, SourcePullRequest, SourcePullResult } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
-import { isMaterialProxyConfigurationError } from "@molis-ai/molis-work-contracts/services/materials";
+import { isProxyConfigurationError } from "@molis-ai/molis-work-contracts/platform/public-address";
 import type { WebSearchQueryResponse, WebSearchSettingsView } from "@molis-ai/molis-work-contracts/services/web-search";
 import { evidenceContentRef, type EvidenceContentStore } from "@molis-ai/molis-work-storage";
 import { defaultWebSearchService, runWebSearch, setWebSearchDefault, webSearchSettings } from "@molis-ai/molis-work-service-connectors";
@@ -99,7 +99,7 @@ const searchRefusal = (error: unknown): error is ActionError => error instanceof
 
 /** A page the reader would not or could not read is left out; a stopped call, a proxy that cannot be used or anything else stops the pull. */
 const pageRefusal = (error: unknown): error is ActionError => error instanceof ActionError && error.code.startsWith("material.")
-  && !isMaterialProxyConfigurationError(error) && error.kind !== "forbidden" && error.kind !== "cancelled";
+  && !isProxyConfigurationError(error) && error.kind !== "forbidden" && error.kind !== "cancelled";
 
 export async function pullWebQuery(home: string, request: WebQueryRequest, run: WebQueryRun, ports: {
   readonly content: EvidenceContentStore;

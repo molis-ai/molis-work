@@ -704,10 +704,29 @@ test("C-04 D-19 a SOCKS-only material read returns the proxy remedy before sendi
   try {
     process.env.ALL_PROXY = "socks5h://proxy.example:1080";
     await assert.rejects(readMaterialSource("https://docs.example.test/guide"), {
-      name: "ActionError", code: "material.source.unavailable", kind: "unavailable",
+      name: "ActionError", code: "network.proxy.unavailable", kind: "unavailable",
       details: { reason: "proxy_configuration" }, text_key: "common.error.socks-proxy",
     });
     assert.equal(send.mock.callCount(), 0);
+    // A site reader encountering the same proxy configuration refusal propagates it instead of falling back to the article parser.
+    await assert.rejects(readMaterialSource("https://docs.example.test/guide", {
+      fetch: async target => target === "https://docs.example.test/guide"
+        ? { data: Buffer.from("<article>Fallback</article>"), type: "text/html", final_url: target, status: 200 }
+        : fetchMaterialPublicBytes(target),
+      siteReader: async () => ({
+        current() {},
+        onPermissionRevoked: () => () => {},
+        reader: {
+          read: async (_source, _response, ports) => {
+            await ports.fetch("https://api.example.test/item");
+            return null;
+          },
+        },
+      }),
+    }), {
+      name: "ActionError", code: "network.proxy.unavailable", kind: "unavailable",
+      details: { reason: "proxy_configuration" }, text_key: "common.error.socks-proxy",
+    });
   } finally {
     for (const [key, value] of previous) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
     t.mock.restoreAll(); syncBuiltinESMExports();

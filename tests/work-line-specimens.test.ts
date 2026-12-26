@@ -66,7 +66,7 @@ test("121-2 (the parts): what the circle opens is one flat list, a row each with
     // The owner's own card has its place in an open one, and only there.
     assert.match(asked, /data-open[\s\S]*class="work-stack-ask"[\s\S]*data-work-stack-object/u);
     assert.doesNotMatch(row, /data-open|data-work-stack-(object|open|later)/u, "one that is closed is its row and nothing else");
-    assert.match(bare(stack), locale === "zh" ? /已同意/u : /Agreed/u);
+    assert.match(bare(stack), locale === "zh" ? /已同意/u : /Approved/u);
     // …and the objects that want a look (the bell's objects, user 2026-11-17 第 19 条) are one row that lists them.
     assert.match(stack, /data-work-stack-look aria-haspopup="true"/u);
     assert.match(bare(stack), locale === "zh" ? /有 3 项待查看/u : /3 items to review/u);

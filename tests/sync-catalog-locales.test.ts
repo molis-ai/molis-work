@@ -25,7 +25,7 @@ test('the sync API presents catalog refusals in the request language', async () 
   for (const [code, zh, en, ja] of [
     ['catalog.sync_enablement_invalid','启用记录格式无效','enablement record is invalid','有効化記録の形式'],
     ['catalog.sync_enablement_scope','启用记录的标识无效','invalid ID','記録の識別子'],
-    ['catalog.sync_enablement_waiting','等待项目目录同步','Waiting for the project catalog','一覧の同期を待っています'],
+    ['catalog.sync_enablement_waiting','等待项目列表同步','Waiting for the project list to sync','一覧の同期を待っています'],
     ['catalog.sync_enablement_unavailable','插件启用清单暂不可用','enabled plugin list is unavailable','プラグインの一覧を利用できません'],
     ['catalog.sync_catalog_unavailable','暂时无法更新项目列表','project catalog is unavailable','プロジェクト一覧を利用できません'],
     ['catalog.sync_project_scope','当前个人空间','this personal space','この個人スペース'],

@@ -41,7 +41,7 @@ function drawn(use: WebStorageUse, view: "space" | "plugin", locale: WebLocale =
 
 test("by space: the largest first and open, its plugins by size, then the space's own, then what is shared", () => {
   const { rows, total, html } = drawn(USE, "space");
-  assert.deepEqual(rows.map(row => row.head), ["River &lt;b&gt; 800 MB", "Personal space 210 MB", "Boat Recycled At least 80 MB", "Lost Couldn’t read", "Shared across spaces Search, work records, installed plugins 200 MB"]);
+  assert.deepEqual(rows.map(row => row.head), ["River &lt;b&gt; 800 MB", "Personal space 210 MB", "Boat In trash At least 80 MB", "Lost Couldn’t read", "Shared across spaces Search, work records, installed plugins 200 MB"]);
   assert.deepEqual(rows.map(row => [row.open, row.hidden]), [[true, false], [false, true], [false, true], [false, true], [false, false]]);
   assert.deepEqual(rows[0]!.lines, ["Images 1 kB — 700 MB", "Plugins not installed here 35 MB — —", "Pages 20 MB — —", "Space data 40 MB — 5 MB"]);
   assert.deepEqual(rows[1]!.lines, ["Pages 100 MB 50 MB 50 MB", "Space data 10 MB — —"]);
@@ -64,13 +64,13 @@ test("a place that could not be read is never shown as empty, and can be measure
 test("by plugin: the same numbers the other way round, adding up to the same total", () => {
   const { rows, total } = drawn(USE, "plugin");
   assert.deepEqual(rows.map(row => row.head), ["Images At least 780 MB", "Pages 220 MB", "Plugins not installed here 35 MB", "Space data At least 55 MB", "Shared across spaces Search, work records, installed plugins 200 MB"]);
-  assert.deepEqual(rows[0]!.lines, ["River &lt;b&gt; 1 kB — 700 MB", "Boat Recycled Couldn’t read — 80 MB", "Lost Couldn’t read — Couldn’t read"]);
+  assert.deepEqual(rows[0]!.lines, ["River &lt;b&gt; 1 kB — 700 MB", "Boat In trash Couldn’t read — 80 MB", "Lost Couldn’t read — Couldn’t read"]);
   assert.deepEqual(rows[1]!.lines, ["Personal space 100 MB 50 MB 50 MB", "River &lt;b&gt; 20 MB — —"]);
   assert.equal(total, drawn(USE, "space").total);
 });
 
 test("sizes and names are in the page's language", () => {
-  assert.deepEqual(drawn(USE, "space", "zh").rows.map(row => row.head), ["River &lt;b&gt; 800 MB", "个人空间 210 MB", "Boat 已回收 至少 80 MB", "Lost 无法读取", "各空间共用 搜索、工作记录、已装的插件 200 MB"]);
+  assert.deepEqual(drawn(USE, "space", "zh").rows.map(row => row.head), ["River &lt;b&gt; 800 MB", "个人空间 210 MB", "Boat 已移入回收站 至少 80 MB", "Lost 无法读取", "各空间共用 搜索、工作记录、已装的插件 200 MB"]);
   assert.equal(drawn(USE, "space", "ja").total, "少なくとも 1.3 GB");
 });
 

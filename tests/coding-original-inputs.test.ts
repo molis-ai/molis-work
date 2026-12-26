@@ -315,18 +315,20 @@ test("Long question drafts are paged on reask and skill redo. A parked answer re
   assert.equal(parked.status, 200);
   assert.ok(parked.body.session.queued_inputs?.some(input => input.input_id === queued.body.receipt.input_id && input.text === supplement));
   const prior = builders(), answer = "本人对新问题的答复";
-  const submit = () => f.call<{ accepted: boolean; next_round: { started: boolean; run_id: string } }>(project, path + "/control", {
+  const submit = () => f.call<{ accepted: boolean; next_round: { started: boolean } }>(project, path + "/control", {
     kind: "answer", run_id: round.run_id, pending_id: next!.pending_id, pending_revision: next!.pending_revision, answers: [{ question: 0, value: answer }],
   });
   const accepted = await submit();
   assert.equal(accepted.body.accepted, true);
   assert.equal(accepted.body.next_round?.started, true, JSON.stringify(accepted.body));
-  const resumed = await f.ended({ session_id: round.session_id, run_id: accepted.body.next_round.run_id });
+  const begun = (await f.call<{ runs: Array<{ ref: AgentRunRef }> }>(project, path)).body.runs.at(-1)!.ref;
+  assert.notEqual(begun.run_id, round.run_id);
+  const resumed = await f.ended(begun);
   assert.equal(resumed.phase, "completed", resumed.stop_reason);
   checkUsage(prior, "question.resume");
   const opening = resumed.turns.find(turn => turn.kind === "user" && !turn.steer)!.text;
   assert.ok(!opening.includes(QUESTION_REASK.task));
-  assert.deepEqual(requestData(opening, "resume_event"), { event: "parked_question_answered" });
+  assert.ok(opening.includes('"event":"parked_question_answered"'));
   assert.ok(!resumed.frozen.text_materials.some(row => row.material_id === materialId));
   const messages = JSON.stringify(f.requests.at(-1)!.messages);
   assert.ok(messages.includes("answered-after-interruption"));

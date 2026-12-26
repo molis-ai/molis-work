@@ -1589,7 +1589,6 @@
     "coding.server.session-no-run": "This session hasn’t run yet",
     "coding.server.session-unreadable": "The session can’t be read right now",
     "coding.server.skill-repeat": "A skill was chosen twice",
-    "coding.server.start-unknown": "Can’t read how this turn was started",
     "coding.server.started-no-decline": "A delegation already under way can’t be declined; deliver results, or ask the sending session to cancel",
     "coding.server.step-no-report": "The step has no report to rate yet",
     "coding.server.step-report-changed": "The step’s report changed; read it again before rating",

@@ -136,7 +136,7 @@ export function installDetail(page: IssuesPage): void {
     el.detail.hidden = true;
     el.home.hidden = false;
     page.render();
-    (el.list.querySelector<HTMLElement>('[data-issue-id="' + CSS.escape(id || "") + '"]') ?? el.desc).focus();
+    page.listSettled(() => (el.list.querySelector<HTMLElement>('[data-issue-id="' + CSS.escape(id || "") + '"]') ?? el.desc).focus());
     if (state.dirtyRows.size) {
       const ids = state.dirtyRows;
       state.dirtyRows = new Set();

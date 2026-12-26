@@ -1534,7 +1534,6 @@
     "coding.server.session-no-run": "このセッションはまだ実行されていません。",
     "coding.server.session-unreadable": "セッションを一時的に読み込めません。",
     "coding.server.skill-repeat": "同じスキルが重複して選択されています。",
-    "coding.server.start-unknown": "このターンがどのように開始されたか読み取れません。",
     "coding.server.started-no-decline": "すでに実行が始まった委任は辞退できません。成果を納品するか、委任元のセッションにキャンセルを依頼してください。",
     "coding.server.step-no-report": "元のステップには評価できる報告がまだありません。",
     "coding.server.step-report-changed": "ステップの報告が更新されました。読み込み直してから評価してください。",

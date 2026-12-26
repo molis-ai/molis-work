@@ -964,7 +964,7 @@ test("Wave 2C Risk UI: closing a risk asks nothing, with or without a scheduled 
     HTMLElement: FakeElement, HTMLInputElement: FakeElement, HTMLTextAreaElement: FakeElement,
     CSS: { escape: (s: string) => s },
     molisWorkRequest: { show() {}, toast() {} },
-    AbortController, CustomEvent, Event, setTimeout, clearTimeout,
+    window: { addEventListener() {} }, AbortController, CustomEvent, Event, setTimeout, clearTimeout,
   };
   const mount = runInNewContext(pageTextScript("zh", "risk") + "\n" + pageClientScript("risk"), ctx) as (h: typeof host) => void;
   mount(host);
@@ -1081,7 +1081,7 @@ test("Risk UI: setStatus offers an Undo toast that restores previous status and 
     HTMLElement: FakeElement, HTMLInputElement: FakeElement, HTMLTextAreaElement: FakeElement,
     CSS: { escape: (s: string) => s },
     molisWorkRequest: { show() {}, toast() {} },
-    AbortController, CustomEvent, Event, setTimeout, clearTimeout,
+    window: { addEventListener() {} }, AbortController, CustomEvent, Event, setTimeout, clearTimeout,
   };
   const mount = runInNewContext(pageTextScript("zh", "risk") + "\n" + pageClientScript("risk"), ctx) as (h: typeof host) => void;
   mount(host);
@@ -1217,7 +1217,7 @@ test("Risk isolates linkSlots, searchTimer, searchSeq and drafts per mounted ins
       show() {},
       toast(target: El, error: unknown, fallback?: string) { toastCalls.push({ target, error, fallback }); },
     },
-    AbortController, CustomEvent, Event, setTimeout: fakeSetTimeout, clearTimeout: fakeClearTimeout,
+    window: { addEventListener() {} }, AbortController, CustomEvent, Event, setTimeout: fakeSetTimeout, clearTimeout: fakeClearTimeout,
   };
   // Load ONE shared module instance and mount TWO Risk pages in parallel.
   const mount = runInNewContext(pageTextScript("zh", "risk") + "\n" + pageClientScript("risk"), ctx) as (h: unknown) => void;
@@ -1385,7 +1385,7 @@ test("91B-2 Risk UI: a review round that ends while its risk is open is marked o
     format: { date: (v: string) => v },
     document: { documentElement: { lang: "zh" }, activeElement: null, createElement: () => new El(), addEventListener() {}, removeEventListener() {} },
     HTMLElement: El, HTMLInputElement: El, HTMLTextAreaElement: El, CSS: { escape: (s: string) => s },
-    window: { molisCraft: { ask: (node: unknown) => marks.push(`ask:${node === result}`), land: (node: unknown) => marks.push(`land:${node === result}`) } },
+    window: { addEventListener() {}, molisCraft: { ask: (node: unknown) => marks.push(`ask:${node === result}`), land: (node: unknown) => marks.push(`land:${node === result}`) } },
     AbortController, CustomEvent, Event, setTimeout, clearTimeout,
   };
   const mount = runInNewContext(pageTextScript("zh", "risk") + "\n" + pageClientScript("risk"), ctx) as (h: typeof host) => void;

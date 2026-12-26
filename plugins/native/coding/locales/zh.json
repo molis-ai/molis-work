@@ -1469,7 +1469,6 @@
     "coding.server.session-no-run": "这个会话还没有执行过",
     "coding.server.session-unreadable": "会话暂不可读",
     "coding.server.skill-repeat": "技能选择重复",
-    "coding.server.start-unknown": "读不到这一轮是怎样开始的",
     "coding.server.started-no-decline": "已经开始执行的委派不能再拒绝；可以交付成果，或请发起的会话取消",
     "coding.server.step-no-report": "原步骤尚无可评价的回报",
     "coding.server.step-report-changed": "步骤回报已变化，请重新读取后评价",

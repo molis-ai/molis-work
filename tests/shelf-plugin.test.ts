@@ -506,7 +506,8 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.match(withClip, /class="shelf-name">本周待办：完善文件预览与结果对照。<\/span>/, "a short text is listed as it is");
   assert.match(withClip, /data-shelf-clip="clip_url"[^>]*data-shelf-name="cdn\.example\.com"/, "a link is listed by its site");
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /href="#icon-/);
-  assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-expanded|dataset\.expanded/);
+  // The build may keep a name it uses often once, as a word of its own.
+  assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-expanded|dataset\.expanded|"expanded"/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-collapse/);
   // Soft Workbench (DESIGN.md → Typography): the confirm heading takes the 600 title role.
   assert.match(SHELF_STYLES, /shelf-confirm-title \{[^}]*font-weight: var\(--weight-title, 600\)/);

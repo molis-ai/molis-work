@@ -634,7 +634,7 @@ export const assistantPanelActions = {
   redoCard: panel("works.cards.redo", "local_write", "重新准备一张操作卡", ofItem, async (entry, input, caller) => {
     // A stale card is prepared again only when asked: the request goes in as the page's words, nothing runs in its place.
     const control = assistantPermissionCaller(caller, entry.page);
-    const { service } = of(entry), card = service.offers.card(input.work_id, input.item);
+    const { service } = of(entry), card = service.offers.cardToRefresh(input.work_id, input.item);
     const page_event = { source: "refresh-offer" as const, title: card.title,
       outcome: card.outcome ?? { owner: "workbench", key: "workbench.assistant-http.data-changed-after-was-suggested" } };
     return service.send({ work_id: input.work_id, request_id: randomUUID(), written_by: "page", ...(card.run_id ? { goes_on_run: card.run_id } : {}),

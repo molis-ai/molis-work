@@ -188,9 +188,19 @@ test("Assistant HTTP routes mark page-written rounds and stale-card redos as pag
   };
   const cards = new DatabaseSync(homeSqlitePath(home, "home"));
   try {
-    cards.prepare("INSERT INTO assistant_cards(card_id, work_id, revision, status, created_at, body) VALUES (?,?,?,?,?,?)")
-      .run(staleCard.card_id, work.work_id, 1, "stale", at, JSON.stringify(staleCard));
+    const insert = cards.prepare("INSERT INTO assistant_cards(card_id, work_id, revision, status, created_at, body) VALUES (?,?,?,?,?,?)");
+    insert.run(staleCard.card_id, work.work_id, 1, "stale", at, JSON.stringify(staleCard));
+    for (const status of ["done", "unknown", "dismissed"]) {
+      const card = { ...staleCard, card_id: `card-${status}`, status };
+      insert.run(card.card_id, work.work_id, 1, status, at, JSON.stringify(card));
+    }
   } finally { cards.close(); }
+  const beforeRedo = requests.length;
+  for (const status of ["done", "unknown", "dismissed"]) {
+    const refused = await f.request(`${api}/works/${work.work_id}/cards/card-${status}/redo`, { method: "POST", body: {} });
+    assert.equal(refused.status, 409, await refused.clone().text());
+  }
+  assert.equal(requests.length, beforeRedo, "a decision from a stale window cannot start another paid round");
   const redoRes = await f.request(`${api}/works/${work.work_id}/cards/${staleCard.card_id}/redo`, { method: "POST", body: {} });
   assert.equal(redoRes.status, 200, await redoRes.clone().text());
   await roundsDone(4);

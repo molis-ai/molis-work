@@ -36,10 +36,10 @@ import { tightenServedCss, tightenServedJs } from "./served-page-text.js";
 import { sendLocalWebRefusal } from "./web-http.js";
 import { currentLocale } from "./web-locale.js";
 
-interface ScriptAsset { readonly body: string; readonly etag: string }
-interface CompiledAsset { readonly body: string | Buffer; readonly contentType: string; readonly etag: string }
+interface StaticAsset { readonly body: string | Buffer; readonly etag: string }
+interface CompiledAsset extends StaticAsset { readonly contentType: string; readonly negotiateEncoding?: boolean }
 
-const compressedScripts = new WeakMap<ScriptAsset, { body: Buffer; etag: string }>();
+const compressedAssets = new WeakMap<StaticAsset, { body: Buffer; etag: string }>();
 const arrivalScript = { body: ARRIVAL_CLIENT_SCRIPT, etag: `"${createHash("sha256").update(ARRIVAL_CLIENT_SCRIPT).digest("base64url")}"` };
 
 /** The addresses of the platform pages' programs. Spelled out here because the page-asset budget measures the literals of this file; the type keeps them the registration's. */
@@ -52,7 +52,7 @@ const isSurfaceClientPath = (pathname: string): pathname is PlatformSurfaceClien
 
 export const APPEARANCE_STYLESHEET_HREF = "/assets/ui-skin/folio-1.css";
 
-function preferredScriptEncoding(accepted: string | undefined): "gzip" | "identity" | null {
+function preferredEncoding(accepted: string | undefined): "gzip" | "identity" | null {
   const weights = new Map<string, number>();
   for (const entry of (accepted ?? "").split(",")) {
     const match = /^[\t ]*(gzip|identity|\*)(?:[\t ]*;[\t ]*q=(0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?))?[\t ]*$/iu.exec(entry);
@@ -66,25 +66,25 @@ function preferredScriptEncoding(accepted: string | undefined): "gzip" | "identi
   return (identity ?? (wildcard === 0 ? 0 : 1)) > 0 ? "identity" : null;
 }
 
-function gzipScript(script: ScriptAsset): { body: Buffer; etag: string } {
-  let asset = compressedScripts.get(script);
+function gzipAsset(source: StaticAsset): { body: Buffer; etag: string } {
+  let asset = compressedAssets.get(source);
   if (!asset) {
-    const body = gzipSync(script.body, { level: constants.Z_BEST_SPEED });
+    const body = gzipSync(source.body, { level: constants.Z_BEST_SPEED });
     asset = { body, etag: `"${createHash("sha256").update(body).digest("base64url")}"` };
-    compressedScripts.set(script, asset);
+    compressedAssets.set(source, asset);
   }
   return asset;
 }
 
-function sendPrecompressedScript(request: IncomingMessage, response: ServerResponse, script: ScriptAsset): true {
+function sendNegotiatedAsset(request: IncomingMessage, response: ServerResponse, source: StaticAsset, contentType: string, immutable: boolean): true {
   const vary = "Accept-Encoding";
-  const encoding = preferredScriptEncoding(request.headers["accept-encoding"]);
+  const encoding = preferredEncoding(request.headers["accept-encoding"]);
   if (encoding === null) { response.writeHead(406, { vary }); response.end(); return true; }
-  const asset = encoding === "gzip" ? gzipScript(script) : script;
+  const asset = encoding === "gzip" ? gzipAsset(source) : source;
   const status = request.headers["if-none-match"] === asset.etag ? 304 : 200;
   const headers = {
-    "content-type": "text/javascript; charset=utf-8",
-    "cache-control": script === arrivalScript ? "private, max-age=0, must-revalidate" : "private, max-age=31536000, immutable",
+    "content-type": contentType,
+    "cache-control": immutable ? "private, max-age=31536000, immutable" : "private, max-age=0, must-revalidate",
     etag: asset.etag, "x-content-type-options": "nosniff", vary,
     ...(status === 200 && encoding === "gzip" ? { "content-encoding": "gzip" } : {}),
     ...(status === 200 ? { "content-length": Buffer.byteLength(asset.body) } : {}),
@@ -95,6 +95,7 @@ function sendPrecompressedScript(request: IncomingMessage, response: ServerRespo
 }
 
 function sendCompiledAsset(request: IncomingMessage, response: ServerResponse, asset: CompiledAsset): true {
+  if (asset.negotiateEncoding) return sendNegotiatedAsset(request, response, asset, asset.contentType, false);
   const { etag } = asset;
   const headers = {
     "content-type": asset.contentType,
@@ -163,7 +164,7 @@ function bundledAppearanceFile(route: string): { body: string | Buffer; contentT
   }
 }
 
-type LoadedAsset = { body: string | Buffer; contentType: string; compact?: boolean };
+type LoadedAsset = Omit<CompiledAsset, "etag"> & { compact?: boolean };
 
 /** The static files the document of a plugin's page loads: the platform's frame programs, its base styles, fonts and pictures. */
 function frameAsset(pathname: string, baseStylesheet: () => string = defaultPluginBaseStylesheet): LoadedAsset | null {
@@ -189,7 +190,7 @@ function assetServer(load: (pathname: string) => LoadedAsset | null) {
         const body = loaded.compact ? loaded.body
           : loaded.contentType.startsWith("text/javascript") ? await tightenServedJs(loaded.body.toString())
           : loaded.contentType.startsWith("text/css") ? await tightenServedCss(loaded.body.toString()) : loaded.body;
-        return { body, contentType: loaded.contentType, etag: `"${createHash("sha256").update(body).digest("base64url")}"` };
+        return { body, contentType: loaded.contentType, negotiateEncoding: loaded.negotiateEncoding, etag: `"${createHash("sha256").update(body).digest("base64url")}"` };
       })();
       asset = compacting;
       compiled.set(key, compacting);
@@ -257,7 +258,7 @@ export function createLocalWebAssets(ports: {
       : pathname === "/assets/molis-work-publishing.js" ? { body: renderMolisWorkPublishingClientScript(), contentType: "text/javascript; charset=utf-8" }
       : pathname === "/assets/molis-work-setup-save.js" ? { body: renderMolisWorkSetupSaveClientScript(), contentType: "text/javascript; charset=utf-8" }
       : isSurfaceClientPath(pathname) ? { body: platformSurfaceClientScript(pathname), contentType: "text/javascript; charset=utf-8" }
-      : pathname === "/assets/molis-work-arrival.css" ? arrivalSheet()
+      : pathname === "/assets/molis-work-arrival.css" ? { ...arrivalSheet(), negotiateEncoding: true }
       : pathname === "/assets/molis-work-settings.css" ? { body: renderMolisWorkSettingsStylesheet(), contentType: "text/css; charset=utf-8" }
       : frameAsset(pathname, renderMolisWorkPluginBaseStylesheet);
   });
@@ -265,7 +266,7 @@ export function createLocalWebAssets(ports: {
   function serveWorkbenchAsset(request: IncomingMessage, response: ServerResponse, pathname: string): boolean | Promise<true> {
     if (request.method !== "GET" && request.method !== "HEAD") return false;
     const script = pathname === "/assets/molis-work-arrival.js" ? arrivalScript : workbenchLanguageResource(pathname);
-    if (script) return sendPrecompressedScript(request, response, script);
+    if (script) return sendNegotiatedAsset(request, response, script, "text/javascript; charset=utf-8", script !== arrivalScript);
     return serve(request, response, pathname);
   }
 

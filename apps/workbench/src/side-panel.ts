@@ -176,7 +176,6 @@ export const SIDE_BROWSER_STYLES = String.raw`
 .side-browser-live[hidden]{display:none}
 .side-browser-approval,.side-browser-sites{display:grid;gap:8px;flex:none;padding:12px;border-bottom:1px solid var(--line);font-size:13px;line-height:1.6}
 .side-browser-approval{grid-template-columns:minmax(0,1fr);background:var(--amber-soft);max-height:100%;overflow:auto;overflow-wrap:anywhere}
-.side-browser-approval .side-browser-actions-row{justify-content:flex-end}
 .side-browser :is(.side-browser-approval,.side-browser-control,.side-browser-strip) .mw-btn{max-width:100%;white-space:normal;height:auto}
 @media(pointer:coarse){
   .side-browser :is(.mw-btn,.side-browser-tool,.side-browser-address,.side-browser-address input){min-width:44px;min-height:44px}
@@ -189,12 +188,8 @@ export const SIDE_BROWSER_STYLES = String.raw`
   }
 }
 .side-browser-approval[hidden],.side-browser-sites[hidden]{display:none}
-.side-browser-approval-note{margin:0;color:var(--muted)}
-.side-browser-approval h2,.side-browser-sites h2{margin:0;font-size:13px;font-weight:600}
-.side-browser-approval p,.side-browser-sites p{margin:0;overflow-wrap:anywhere}
-.side-browser-approval-copy{display:contents}
-.side-browser-approval dl{display:grid;grid-template-columns:fit-content(40%) minmax(0,1fr);gap:2px 12px;margin:0;font-size:12px}
-.side-browser-approval dt{color:var(--muted)}.side-browser-approval dd{margin:0;overflow-wrap:anywhere}
+.side-browser-sites h2{margin:0;font-size:13px;font-weight:600}
+.side-browser-sites p{margin:0;overflow-wrap:anywhere}
 .side-browser-actions-row{display:flex;flex-wrap:wrap;gap:8px}
 .side-browser-sites ul{display:grid;gap:4px;margin:0;padding:0;list-style:none}
 .side-browser-sites li{display:flex;align-items:center;gap:8px;font-size:12px}
@@ -203,16 +198,16 @@ export const SIDE_BROWSER_STYLES = String.raw`
 @media(pointer:coarse), (min-width:601px) and (max-width:760px){
   @container side-panel (max-width:420px){
     .side-browser-approval{gap:6px;padding-block:8px}
-    .side-browser-approval .side-browser-actions-row{flex-wrap:nowrap;gap:6px}
+    .side-browser-approval .side-review-answers{flex-wrap:nowrap;gap:6px}
     .side-browser-approval .mw-btn{flex:1 1 0;min-width:0;padding-inline:6px;white-space:normal;overflow-wrap:anywhere;line-height:1.2;text-align:center}
     .side-browser-approval [data-browser-action=approve-site]{flex-grow:1.6}
   }
 }
 @media(min-width:601px) and (max-width:760px){
   @container side-panel (max-width:420px){
-    .side-browser-approval-copy{display:block;max-height:clamp(26px,calc(33dvh - 159px),120px);overflow:auto}
-    .side-browser-approval-copy:focus-visible{outline:var(--focus-stroke);outline-offset:var(--focus-stroke-inset,-1px)}
-    .side-browser-approval-copy dl{margin-block-start:4px}
+    .side-browser-approval .side-review-copy{display:block;max-height:clamp(26px,calc(33dvh - 159px),120px);overflow:auto}
+    .side-browser-approval .side-review-copy:focus-visible{outline:var(--focus-stroke);outline-offset:var(--focus-stroke-inset,-1px)}
+    .side-browser-approval .side-review-copy dl{margin-block-start:4px}
     .side-browser:has(.side-browser-sites:not([hidden])){display:grid;grid-template:min-content min-content min-content minmax(0,1fr) min-content/minmax(0,1fr)}
     .side-browser>*{grid-column:1}
     .side-browser-bar{grid-row:1}
@@ -286,7 +281,6 @@ export const SIDE_COMPUTER_STYLES = String.raw`
 .side-computer-status .side-computer-perm{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .side-computer-approval{position:absolute;left:10px;right:10px;top:10px;z-index:3;padding:12px 14px;max-height:calc(100% - 20px);overflow:auto;overflow-wrap:anywhere;border-radius:var(--r-card);background:var(--amber-soft);box-shadow:var(--lift-2);display:flex;flex-direction:column;gap:10px}
 .side-computer-approval[hidden]{display:none}
-.side-computer-approval-row{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .side-computer :is(.side-computer-approval,.side-computer-status) .mw-btn{max-width:100%;white-space:normal;height:auto}
 @media(pointer:coarse){.side-computer .side-computer-btn,.side-computer .mw-btn{min-height:44px;min-width:44px}}
 .side-computer-live{flex:none;margin:0;padding:6px 10px;font:12px/1.3 var(--font);color:var(--muted);min-height:1.3em}
@@ -547,6 +541,13 @@ html body.immersive-workbench .mw-side-column[hidden]{display:none}
 [data-side-pane-tab]>[data-work-surface]{position:absolute;inset:0}
 .mw-side-block__body>iframe{border:0;display:block;flex:1;width:100%;min-height:0}
 .mw-bar-tool{position:relative}
+.side-review-copy{display:contents}
+.side-review-note{color:var(--muted)}
+:is(.side-browser-approval,.side-computer-approval) :is(h2,p,dl,dd){margin:0;overflow-wrap:anywhere}
+:is(.side-browser-approval,.side-computer-approval) h2{font-size:13px;font-weight:600}
+:is(.side-browser-approval,.side-computer-approval) dl{display:grid;grid-template-columns:fit-content(40%) minmax(0,1fr);gap:2px 12px;font-size:12px}
+:is(.side-browser-approval,.side-computer-approval) dt{color:var(--muted)}
+.side-review-answers{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
 .side-busy-mark{position:absolute;right:1px;top:1px;width:12px;height:12px}
 [data-side-body=discussion]{min-height:0}
 ${DISCUSSION_UNIFIED_STYLES}

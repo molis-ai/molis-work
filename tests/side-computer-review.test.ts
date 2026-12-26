@@ -19,10 +19,10 @@ test("a computer review asks once per request, keeps rejection first and withdra
     round_allow: { app: "test.calculator", label: "Calculator" },
   };
   const document = Object.assign(new EventTarget(), { querySelector: () => ({ textContent: JSON.stringify({ coding: "Coding" }) }) });
-  const approval = { hidden: true, innerHTML: "", contains: () => false, querySelectorAll: () => [] };
+  const approval = { dataset: {}, hidden: true, innerHTML: "", contains: () => false, querySelector: () => null, querySelectorAll: () => [] };
   let mode = "assistant", id = "first", asks = 0;
   const { bindComputerReviews } = browserModule("side-tools/computer/reviews", {
-    document,
+    document, setTimeout, clearTimeout,
     window: { molisCraft: { ask(node: unknown) { assert.equal(node, approval); asks++; } } },
     t: { text: pageTextForPacks("en", packs) },
     say: createTextReader({ locale: "en", packs }),
@@ -41,7 +41,7 @@ test("a computer review asks once per request, keeps rejection first and withdra
   assert.match(approval.innerHTML, /Coding asks you to confirm/u);
   assert.match(approval.innerHTML, /In app Calculator · Click/u);
   assert.match(approval.innerHTML, /<dt>App<\/dt><dd>Calculator<\/dd>/u);
-  assert.deepEqual(actions(), ["reject", "approve", "approve-permanent"]);
+  assert.deepEqual(actions(), ["reject", "approve-once", "approve-permanent"]);
   assert.equal(asks, 1);
   mode = "taken-over";
   panel.follow();

@@ -3,18 +3,20 @@
 // `greet` function it points at; it records the handshake in the file named by FAKE_LSP_LOG so a test can see that it ran
 // and that it was asked to shut down.
 
-import { appendFileSync, existsSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync, writeFileSync } from "node:fs";
 
 import { spawnSync } from "node:child_process";
 import { connect } from "node:net";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
- * What this process gets done that a confined service may not: write a file, run a program that is not its own, reach the network.
+ * What this process gets done that a confined service may not: read the project, write a file, run a program that is not its own, reach the network.
  * `--probe` asks it of a process this one started, which is this same program again and held the same way.
  */
 const breachesOf = async ({ marker, port }) => {
   const breaches = [];
+  try { readdirSync(dirname(marker)); breaches.push("read"); } catch { /* expected denial */ }
   try { writeFileSync(marker, "unexpected"); breaches.push("write"); } catch { /* expected denial */ }
   if (["/bin/sh", "/usr/bin/env", "/usr/bin/true"].some(program => existsSync(program) && spawnSync(program, program.endsWith("sh") ? ["-c", ":"] : []).status === 0)) breaches.push("command");
   const connected = await new Promise(resolve => {

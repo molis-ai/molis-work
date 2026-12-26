@@ -170,7 +170,7 @@ test("S-code-intelligence: a TypeScript service finds definitions through the ts
     prefix + "/sessions/" + created.body.session.session_id + "/symbols?workspace_id=" + encodeURIComponent(f.workspaceId) + "&path=greeting.ts");
   assert.equal(found.body.outcome, "symbols", JSON.stringify(found.body));
   assert.deepEqual((found.body as Extract<WorkspaceSymbols, { outcome: "symbols" }>).symbols.map(symbol => symbol.name).sort(), ["farewell", "greet"]);
-  const running = () => execFileSync("ps", ["-axww", "-o", "command="], { encoding: "utf8" }).split("\n").filter(line => line.includes("tsserver.js") && line.includes(f.directory));
+  const running = () => execFileSync("ps", ["-axww", "-o", "command="], { encoding: "utf8" }).split("\n").filter(line => /tsserver\.js|stays/u.test(line) && line.includes(f.directory));
   for (const until = Date.now() + 5_000; running().length && Date.now() < until;) await new Promise(resolve => setTimeout(resolve, 100));
   assert.deepEqual(running(), []);
 });

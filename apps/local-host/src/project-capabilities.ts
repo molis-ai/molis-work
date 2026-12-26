@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { open, realpath, stat } from "node:fs/promises";
+import { open, readFile, realpath, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,12 +24,16 @@ import { credentialPathForbidden, workspacePathForbidden } from "./workspace-pat
 import { readWorkspaceFile, readWorkspaceWindow, type WorkspaceWindowPosition, type WorkspaceWindowResult } from "./workspace-files.js";
 
 /**
- * The `typescript` package a service's own code would load, as Node looks it up from there. A TypeScript service does its work in that
- * package's `tsserver`, which npm puts beside the service and not inside it.
+ * The `typescript` package a service's own code would load, as Node looks it up from there: under the name it has beside the service, and
+ * where it really is. A TypeScript service does its work in that package's `tsserver`, which npm puts beside the service and not inside it.
+ * A link that leads anywhere but to an installed package of that name opens nothing.
  */
-function typescriptBeside(code: string): string | undefined {
+async function typescriptBeside(code: string): Promise<{ readonly link: string; readonly real: string } | undefined> {
   const beside = (createRequire(code).resolve.paths("typescript") ?? []).filter(directory => path.basename(directory) === "node_modules");
-  return beside.map(directory => path.join(directory, "typescript")).find(directory => existsSync(path.join(directory, "package.json")));
+  const link = beside.map(directory => path.join(directory, "typescript")).find(directory => existsSync(path.join(directory, "package.json")));
+  if (!link) return undefined;
+  const real = await realpath(link), { name } = JSON.parse(await readFile(path.join(real, "package.json"), "utf8")) as { name?: unknown };
+  return name === "typescript" && real.endsWith("/node_modules/typescript") ? { link, real } : undefined;
 }
 
 /** R8 C-03/C-04/C-06: only installed program code and OS libraries are mounted; the one program that runs is the service's own, which may
@@ -43,7 +47,7 @@ export async function confinedLanguageServer(
   let executable = await realpath(command);
   const args = [...(spec.args ?? [])];
   const files: string[] = [], packages: string[] = [];
-  let typescript = "";
+  let typescript: Awaited<ReturnType<typeof typescriptBeside>>;
   // R8: the kernel shebang format. Run an installed Node entry point directly, without env or a shell.
   const file = await open(executable, "r");
   try {
@@ -63,8 +67,8 @@ export async function confinedLanguageServer(
     // R8: npm's installed package layout, including scoped packages.
     const match = /^(.*\/node_modules\/(?:@[^/]+\/)?[^/]+)\//u.exec(code);
     if (match) packages.push(match[1]!);
-    typescript = typescriptBeside(code) ?? "";
-    if (typescript) packages.push(await realpath(typescript));
+    typescript = await typescriptBeside(code);
+    if (typescript) packages.push(typescript.real);
   }
   let launcher: string, launchArgs: string[];
   if (process.platform === "darwin") {
@@ -81,7 +85,7 @@ export async function confinedLanguageServer(
     launchArgs = ["--unshare-all", "--unshare-user", "--die-with-parent", "--new-session", "--disable-userns", "--cap-drop", "ALL",
       ...mounts.flatMap(source => ["--ro-bind", source, source]),
       // Node finds the package under the name it has beside the service, which pnpm makes a link.
-      ...(typescript && !mounts.some(mounted => typescript === mounted || typescript.startsWith(mounted + "/")) ? ["--ro-bind", typescript, typescript] : []), "--proc", "/proc", "--remount-ro", "/proc",
+      ...(typescript && !mounts.some(mounted => `${typescript.link}/`.startsWith(`${mounted}/`)) ? ["--ro-bind", typescript.real, typescript.link] : []), "--proc", "/proc", "--remount-ro", "/proc",
       "--remount-ro", "/", "--", restrict, executable, ...args];
   } else {
     throw new Error("Read-only language services are unavailable on this platform");

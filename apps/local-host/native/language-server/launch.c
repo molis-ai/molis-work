@@ -1,7 +1,8 @@
 /* F4, C-03/C-04/C-06. Runs inside bubblewrap's read-only private mount, PID and
- * network namespaces, and becomes the installed service. Landlock lets the kernel execute
- * nothing but that service's own program and its ELF interpreter, for the service and for
- * everything it starts; seccomp takes away sockets and other processes' memory.
+ * network namespaces, which are what holds the service: it becomes the installed service,
+ * and what it starts stays in them. Landlock narrows what a plain exec can start, for the
+ * service and for everything it starts, to its own program and the ELF interpreter the
+ * kernel opens for it; seccomp takes away sockets and other processes' memory.
  * All constants here are Linux syscall / Landlock / seccomp ABI values from the system headers. */
 #define _GNU_SOURCE
 #include <elf.h>

@@ -1,6 +1,6 @@
 {
-  "revision": "a8500d0f052e6d06caac6d33945e4cc35a8412c8",
-  "generatedAt": "2026-12-26T08:24:40Z",
+  "revision": "611148ef50efd57ac447737c05e10f2a73da165e",
+  "generatedAt": "2026-12-26T08:35:58Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -8959,7 +8959,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/a8500d0f052e6d06caac6d33945e4cc35a8412c8/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/611148ef50efd57ac447737c05e10f2a73da165e/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10108,10 +10108,6 @@
     {
       "number": 4098,
       "title": "124-7 · 修复 GitHub Blog 预设同步失败，保留跨域拦截"
-    },
-    {
-      "number": 4104,
-      "title": "fix(assistant): 修复普通引文中加粗标记外露"
     },
     {
       "number": 4105,

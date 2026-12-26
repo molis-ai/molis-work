@@ -1,6 +1,6 @@
 {
-  "revision": "be77fb05e664df6655ef34c31f2485e8e3de1e46",
-  "generatedAt": "2026-12-26T19:17:30Z",
+  "revision": "48940bcda37edf4617e711c857f2cbe4a80d2a6f",
+  "generatedAt": "2026-12-26T19:31:45Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -8957,7 +8957,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/be77fb05e664df6655ef34c31f2485e8e3de1e46/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/48940bcda37edf4617e711c857f2cbe4a80d2a6f/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10082,10 +10082,6 @@
     {
       "number": 3790,
       "title": "fix: 修复 2026-12-21 日评复核确认的 P1/P2 缺陷与文档/Skill 收口"
-    },
-    {
-      "number": 4125,
-      "title": "评测开始前不再把历史题数当成本次题数"
     },
     {
       "number": 4129,

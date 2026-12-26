@@ -1,6 +1,7 @@
 import type { UiPageReviewQuery } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AgentReviewReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { FRAMED_AREA_STEADY_MS } from "../plugin-frame/card-cover.js";
 import type { FrameScope } from "../plugin-frame/types.js";
 import { deckAnswers } from "./answers.js";
 import type { ReviewDecision } from "./decisions.js";
@@ -31,10 +32,14 @@ export interface ReviewList {
   showing(): { readonly control: ReviewControl; alive(): boolean; current(): boolean };
   refresh(): Promise<void>;
 }
-interface Mounted { readonly lifetime: FrameScope; key: string; ticket: number; more: number; control: ReviewControl; again(): Promise<void> }
+interface Mounted { readonly lifetime: FrameScope; key: string; ticket: number; more: number; control: ReviewControl; again(): Promise<void>;
+  /** The cards the last redraw put in another place, or put in for the first time beside others. */
+  slid: { readonly at: number; readonly ids: ReadonlySet<string> } }
 
 const RECOVERY = "[data-agent-review-inspect],[data-review-said],[data-review-recheck],[data-review-confirm-not],[data-review-acknowledge],[data-review-undo-not]";
-const rowOf = (node: Element) => node.closest<HTMLElement>("[data-agent-review-item]")!;
+const ROW = "[data-agent-review-item]";
+const rowOf = (node: Element) => node.closest<HTMLElement>(ROW)!;
+const placesOf = (root: HTMLElement) => new Map(all(root, ROW).filter(row => row.getClientRects().length).map(row => [cardId(row), row.getBoundingClientRect().top]));
 const feedbackOf = (row: HTMLElement) => row.querySelector<HTMLTextAreaElement>("[data-agent-review-feedback]");
 /** The line under a card that says what went wrong there; one per place, `mark` its attribute. */
 const errorLine = (place: HTMLElement, mark: string, className = "") => {
@@ -143,7 +148,7 @@ export function agentReviews(host: AgentReviewHost): ShowReviews {
   };
 
   const mount = (root: HTMLElement, lifetime: FrameScope, control: ReviewControl): Mounted => {
-    const state: Mounted = { lifetime, key: "", ticket: 0, more: 0, control, again: async () => {} };
+    const state: Mounted = { lifetime, key: "", ticket: 0, more: 0, control, again: async () => {}, slid: { at: 0, ids: new Set() } };
     const list: ReviewList = { container: root, refresh: () => state.again(), showing() {
       const { control, key } = state, alive = () => isCurrent(state, control);
       return { control, alive, current: () => alive() && key === state.key };
@@ -179,6 +184,9 @@ export function agentReviews(host: AgentReviewHost): ShowReviews {
       const pressed = event.target as Element, at = <T extends HTMLElement = HTMLButtonElement>(selector: string) => pressed.closest<T>(selector);
       if (at("[data-review-more]")) { state.more += 50; void state.again(); return; }
       if (!event.isTrusted || !state.control.lifetime.visible) return;
+      // Another card that has just come under the pointer, as the one before it went, is read before it is answered.
+      const card = pressed.closest<HTMLElement>(ROW) ?? deckOf(pressed)?.querySelector<HTMLElement>(ROW);
+      if ((event as MouseEvent).detail && card && state.slid.ids.has(cardId(card)) && event.timeStamp - state.slid.at < FRAMED_AREA_STEADY_MS) return;
       const permission = at("[data-agent-review-permission]");
       if (permission && host.permission) {
         const row = rowOf(permission);
@@ -221,11 +229,14 @@ export function agentReviews(host: AgentReviewHost): ShowReviews {
       if (!stands()) return;
       root.hidden = reply.reviews.length === 0;
       root.querySelector("[data-review-load-error]")?.remove();
-      if (root.dataset.reviewHtml !== reply.html) redrawList(root, reply.html, memory, decks.hydrate);
+      const drawn = root.dataset.reviewHtml, stood = placesOf(root);
+      if (drawn !== reply.html) redrawList(root, reply.html, memory, decks.hydrate);
       root.dataset.reviewHtml = reply.html;
       all(root, "[data-agent-review-item]").forEach(syncActions);
       all(root, "[data-agent-review-deck]").forEach(decks.hydrate);
       offerOlder(root, query.limit === 0 ? 0 : reply.omitted);
+      const ids = drawn === reply.html || !stood.size ? [] : [...placesOf(root)].filter(([id, top]) => stood.get(id) !== top).map(([id]) => id);
+      if (ids.length) shown.slid = { at: performance.now(), ids: new Set(ids) };
     } catch (error) {
       if (!stands()) return;
       root.hidden = false;

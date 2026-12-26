@@ -580,6 +580,21 @@ test("SRB-03 SRB-04 SRB-11 SRB-18: the bar's words go to a resumed session, its 
   assert.equal(await evaluate(`Boolean(document.activeElement?.closest('[data-agent-review-deck]'))`), false);
   await answer("skip");
   await waitFor(`!${card} && !document.querySelector('[data-control=stop]')`);
+  // Nor does the pointer: as the first goes, the second stands where it was, and pressing on answers nothing.
+  await say("ask twice");
+  await waitFor("document.querySelectorAll('[data-session-asks] [data-deck-card]').length === 2");
+  const under = (at: { x: number; y: number }) => evaluate<string | null>(`document.elementFromPoint(${at.x}, ${at.y})?.closest('[data-deck-choice]')?.dataset.deckChoice ?? null`);
+  const place = await evaluate<{ x: number; y: number }>(`(() => { const box = ${card}.closest('[data-agent-review-deck]').querySelector('[data-deck-choice=approve]').getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
+  const click = async () => { for (const type of ["mousePressed", "mouseReleased"]) await harness.command("Input.dispatchMouseEvent", { type, ...place, button: "left", clickCount: 1 }, sessionId); };
+  assert.equal(await under(place), "approve");
+  await click();
+  await waitFor("document.querySelectorAll('[data-session-asks] [data-deck-card]').length === 1");
+  assert.equal(await under(place), "approve", "the second has come up under the pointer");
+  await click();
+  await new Promise(resolve => setTimeout(resolve, 600));
+  assert.equal(await cards(), 1, "read first, then answered");
+  await click();
+  await waitFor(`!${card} && !document.querySelector('[data-control=stop]')`);
 
   // One that comes while the window is out of sight is there when the person is back.
   const seen = (hidden: boolean) => evaluate(`(() => { Object.defineProperty(document, "hidden", { configurable: true, get: () => ${hidden} }); document.dispatchEvent(new Event("visibilitychange")); })()`);

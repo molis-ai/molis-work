@@ -7,11 +7,12 @@ import { turnHtml, writtenHtml } from "../rich-text.js";
 import { el } from "../dom.js";
 import { enrichCode, linkedText } from "./results-index.js";
 import { foldTurn } from "./run-folds.js";
+import { sentPictures } from "./run-pictures.js";
 import type { Page } from "./page.js";
 import { showStep, listedOf } from "./board.js";
 import { stateWord } from "../task-lines.js";
 import { openingOf } from "./run-entries.js";
-import { api, roundsAfter, sessionPath } from "./helpers.js";
+import { roundsAfter } from "./helpers.js";
 import type { RunView, TurnView } from "./shapes.js";
 
 /** Signature of a round's citation sources so mid-stream citation changes rebuild the incremental Markdown writer (CUI-11). */
@@ -44,35 +45,6 @@ function drawText(page: Page, node: HTMLElement, run: RunView, turn: TurnView, w
     setContentHtml(node, html);
   }
   if (!html) linkedText(node, turn.text);
-}
-
-/**
- * The pictures a round was sent with, under the person's words (A3 「发出后在消息里」): each read back from the platform once and
- * shown as a thumbnail that opens larger in the board's dialog; one that cannot be read says so by its name.
- */
-function roundPictures(page: Page, node: HTMLElement, run: RunView) {
-  if (node.querySelector(":scope > .coding-turn__pictures")) return;
-  const { readText, s } = page, row = el("ul", "", "coding-turn__pictures");
-  const images = run.frozen.image_materials!;
-  row.setAttribute("aria-label", readText("coding.images.sent", { n: images.length }));
-  node.append(row);
-  void api<{ images: { material_id: string; media_type: string; data: string }[] }>(page, sessionPath(s.current, run.ref.run_id) + "/images").catch(() => null).then(result => {
-    if (!row.isConnected) return;
-    for (const image of images) {
-      const open = el("button", "", "coding-turn__picture");
-      const found = result?.images.find(item => item.material_id === image.material_id);
-      open.type = "button";
-      open.title = image.title;
-      open.setAttribute("aria-label", readText("coding.images.open", { name: image.title }));
-      open.disabled = !found;
-      row.appendChild(el("li")).append(open);
-      if (!found) { open.textContent = readText("coding.images.unreadable", { name: image.title }); continue; }
-      const src = "data:" + found.media_type + ";base64," + found.data, thumb = el("img");
-      thumb.src = src; thumb.alt = "";
-      open.append(thumb);
-      open.onclick = () => window.molisPicture?.(open, { src, title: image.title, close: readText("coding.images.close") });
-    }
-  });
 }
 
 /** The row of them under the person's words. One that can be read back opens its preview where it stands, like a source of the answer. */
@@ -134,9 +106,11 @@ export function turnNode(page: Page, block: HTMLElement, turn: TurnView, run: Ru
     const fresh = live || Boolean(s.freshRuns?.has(run.ref.run_id)) || Boolean(turn.steer && s.freshSentText?.has(turn.text));
     if (fresh) node.dataset.fresh = "";
     if (!node.hasAttribute("data-fresh")) page.refs.historyFolds?.observe(node);
+    // What another conversation's AI handed over opens the round too, and is not the person's own bubble: the Host says whose the words are.
+    node.toggleAttribute("data-handed", !turn.steer && run.original_input?.written_by === "host" && openingOf(run) === turn);
   }
   if (turn.kind === "assistant" && citedSources(run).length) page.refs.citations.markers(node, run);
-  if (turn.kind === "user" && run.frozen.image_materials?.length && openingOf(run) === turn) roundPictures(page, node, run);
+  if (turn.kind === "user" && run.frozen.image_materials?.length && openingOf(run) === turn) sentPictures(page, node, run);
   const receipt = host.receipts.line(turns, turn, { run_id: run.ref.run_id, awaiting_input: run.awaiting_input,
     added: (readBy: string) => { const tasks = listedOf(page); return tasks && stepsAddedOn(run.ref.run_id, readBy, tasks).map(({ id, title, state }) => ({ id, title, state: stateWord(state) })); },
     openStep: (id: string) => showStep(page, id) }, inputReceipts.act(s.current, run.ref.run_id));

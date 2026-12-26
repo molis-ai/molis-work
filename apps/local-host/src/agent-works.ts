@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionCallContext, type WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { capability, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginAgentRole, PluginAgentWork } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { CharacterRoleCatalog, CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
 import { queuedByPerson, type AgentContinuationStartAnswer, type AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { isTerminalAgentPhase, planTextMaterial, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentRoundOver, planTextMaterial, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
@@ -16,11 +16,10 @@ import { HOSTED_STATE, hostedPlaceOf, type HostedPlace } from "./assistant/assis
 import { stateOf } from "./assistant/assistant-present.js";
 import { cameThere, endRounds, type RoundsKeeper } from "./assistant/handed-conversation.js";
 import { tellPart } from "./notifications/parts.js";
-import { existingPartitionPluginHost, startPartitionPeer } from "./partition-plugin-hosts.js";
+import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { onPluginChanged } from "./partition-plugin-scope.js";
-import { mayRunAgents } from "./may-run-agents.js";
+import { mayWork } from "./may-run-agents.js";
 import { onHomePermissionRevoked } from "./permission-host.js";
-import { AGENT_RUN_PERMISSION } from "./plugin-callers.js";
 
 /** Where the Assistant does it; any other place is a plugin, by its id. */
 const ASSISTANT = "assistant";
@@ -51,6 +50,8 @@ export interface AgentWorkAsked {
   readonly materials: readonly { readonly title: string; readonly text: string }[];
   readonly workspace_id?: string | undefined; readonly caller_tells: readonly WorkExecutorTelling[];
   readonly pieces_of_work?: Pieces;
+  /** The session of the AI that asked for it, where one did. */
+  readonly asked_in?: string | undefined;
   readonly by: OwnRole | { readonly role?: CharacterTaskSelection | undefined };
 }
 /** The call that asks, whose word counts until the work is under way. */
@@ -73,10 +74,10 @@ const refusal = {
   starting: () => new ActionError("actions.conflict", "This piece of work is being started", { text_key: "common.error.conflict" }),
   theirs: () => new ActionError("actions.conflict", "The person began to use this conversation: ask again, and the work is done in another one", { text_key: "common.error.conflict" }),
   unserved: () => new ActionError("actions.unavailable", "Nobody does this work here now", { text_key: "common.error.unavailable" }),
+  denied: () => new ActionError("actions.plugin_permission", "Plugin lacks an action grant", { text_key: "workbench.kernel.error.plugin-permission" }),
   folder: () => new ActionError("actions.input_invalid", "Agent role does not accept a workspace", { text_key: "common.error.invalid" }),
   noFolder: () => new ActionError("actions.forbidden", "Project has no verified workspace for the agent", { text_key: "workbench.plugin-agent.error.workspace-required" }),
   role: () => new ActionError("actions.input_invalid", "The plugin takes no work as that role now", { text_key: "workbench.agent-host.error.role-unavailable" }),
-  stopped: () => new ActionError("actions.forbidden", "The plugin may not run Agents any more", { text_key: "workbench.plugins.error.access-lost" }),
 };
 /** While nobody can tell, whatever goes on from it asks again. */
 const stands = (ask: () => boolean): boolean => { try { return ask(); } catch { return true; } };
@@ -100,10 +101,8 @@ export class AgentWorks {
   #looking: boolean | undefined;
 
   constructor(private readonly ports: AgentWorkPorts) {
-    const revoked = capability.service(AGENT_RUN_PERMISSION);
     const home = resolveHomeDirectory(ports.homeDirectory), offRevoked = onHomePermissionRevoked(ports.homeDirectory, event => {
-      if (event.capability !== revoked) return;
-      void this.#endAll(this.#rows("over IS NULL AND run_id IS NOT NULL").filter(row => event.subjectKey === `plugin:${row.plugin_id}` && this.#may(row) === false));
+      if (event.subjectKey.startsWith("plugin:")) void this.#endAll(this.#rows("over IS NULL AND run_id IS NOT NULL").filter(row => event.subjectKey === `plugin:${row.plugin_id}` && this.#may(row) === false));
     });
     const offChanged = onPluginChanged(which => { if (which === undefined || which === home) setImmediate(() => { void this.lookAtTurnedOff(); }); });
     this.#off = () => { offRevoked(); offChanged(); };
@@ -120,16 +119,18 @@ export class AgentWorks {
       control.assertCurrent();
       const before = this.#rows("plugin_id = ? AND project_id = ? AND request_id = ?", whose.plugin_id, whose.project_id, asked.request_id)[0];
       if (before?.run_id) return { id: before.id };
+      // Wherever it would be done, and before anything is opened there.
+      if (this.#may(whose) === false) throw refusal.denied();
       // The person's no stands for the request, however often it is made again: what they press anew is another one.
       if (before?.over === "refused") throw workDeclined();
       // Accepted then, and the answer was lost.
       const accepted = before && await this.#firstRound(before);
-      if (before && accepted) { this.#keepUp(this.#keep({ ...before, run_id: accepted.run_id }), accepted); return { id: before.id }; }
+      if (before && accepted) { this.#follow(this.#keep({ ...before, run_id: accepted.run_id }), accepted); return { id: before.id }; }
       const asking = { ...whose, id: before?.id ?? randomUUID(), request_id: asked.request_id }, { by } = asked, over = new AbortController();
       const left = before && await this.#unused(before) ? before : undefined;
       const row = "own" in by ? await this.#inOwn(caller, asking, left, asked, by, control, over.signal)
         : by.role?.kind === "plugin" ? await this.#withPlugin(caller, asking, left, asked, by.role, control) : await this.#withAssistant(asking, asked, by.role, control);
-      this.#keepUp(row, { session_id: row.session_id, run_id: row.run_id }, () => over.abort());
+      this.#follow(row, { session_id: row.session_id, run_id: row.run_id }, () => over.abort());
       // Taken back in the moment it was accepted.
       if (!stands(() => this.#stands(row))) await this.#endAll([row]);
       return { id: row.id };
@@ -137,20 +138,21 @@ export class AgentWorks {
   }
 
   /** A conversation of the plugin's own, opened and started as its other ones are (`PluginDispatches`). */
-  #inOwn(caller: HostPluginCaller, asking: Asking, before: Row | undefined, { title, task, goal, materials, workspace_id, caller_tells, pieces_of_work }: AgentWorkAsked, { own: role, round, report }: OwnRole, control: AgentWorkControl, over: AbortSignal): Promise<Begun> {
+  #inOwn(caller: HostPluginCaller, asking: Asking, before: Row | undefined, { title, task, goal, materials, workspace_id, caller_tells, pieces_of_work, asked_in }: AgentWorkAsked, { own: role, round, report }: OwnRole, control: AgentWorkControl, over: AbortSignal): Promise<Begun> {
     // A role that only reads, or reports, does it in the one round: that is given less than a conversation's rounds are, and nothing goes on from it.
     const one_call = report !== undefined || round.reads !== undefined;
     return this.ports.taking(caller, control, async ({ conversations, authority, folders, folder }) => {
       const works = roleWorksInFolder(role), place = !works ? undefined : workspace_id === undefined ? folder : folders.find(one => one.workspace_id === workspace_id);
       if (!works && workspace_id !== undefined) throw refusal.folder();
       if (works && !place) throw refusal.noFolder();
-      const directory = place ? { canonical_path: place.canonical_path, realpath_verified: true as const } : undefined, asked = askedAs(role.role_id, place?.canonical_path, title, task, goal, materials), again = sameAs(before, asking.plugin_id, asked);
-      const of = again ? await conversations.own(again.session_id) : await conversations.open({ title, role_id: role.role_id, ...(directory ? { directory } : {}) }, authority);
+      const directory = place ? { canonical_path: place.canonical_path, realpath_verified: true as const } : undefined, asked = askedAs(role.role_id, place?.canonical_path, title, task, goal, materials, asked_in), again = sameAs(before, asking.plugin_id, asked);
+      const of = again ? await conversations.own(again.session_id) : await conversations.open({ title, role_id: role.role_id, ...(directory ? { directory } : {}), asked_in }, authority);
       const row = this.#keep({ ...asking, place: asking.plugin_id, conversation_id: of.id, session_id: of.id, run_id: null, asked, over: null });
-      if (goal !== undefined) await this.#adapter().conversation!.setGoal({ runtime_id: RUNTIME, session_id: of.id }, { description: goal }, withDefaults(authority.manifest).conversation.done);
+      const session = { runtime_id: RUNTIME, session_id: of.id };
+      if (goal !== undefined) await this.#adapter().conversation!.setGoal(session, { description: goal }, withDefaults(authority.manifest).conversation.done);
       const { run_id } = await this.#accepted(row, () => conversations.startOwn(of, { task, original_input: hostWords(task), action_gateway: report || round.reads !== false ? true : undefined,
         ...(materials.length ? { text_materials: materials.map((item, index) => planTextMaterial({ material_id: `given-${index + 1}`, ...item, told_once: true })) } : {}) },
-      { ...authority, caller_tells, ...(one_call ? { one_call } : {}), assertBeforeDispatch: purpose => { requireSynchronous(authority.assertBeforeDispatch?.(purpose)); this.#assertStands(row); this.#assertNotTheirs(row); } }));
+      { ...authority, caller_tells, ...(one_call ? { one_call } : {}), assertBeforeDispatch: purpose => { requireSynchronous(authority.assertBeforeDispatch?.(purpose)); this.#assertNotTheirs(row); } }), goal === undefined ? undefined : () => this.#adapter().conversation!.closeGoal(session));
       return this.#keep({ ...row, run_id });
     }, { ...round, pieces_of_work, ...(report ? { report: { reference: report.reference, accept: () => {},
       beforeEffect: async () => { over.throwIfAborted(); await report.beforeEffect(); }, assertCurrent: () => { over.throwIfAborted(); report.assertCurrent(); } } } : {}) });
@@ -178,7 +180,7 @@ export class AgentWorks {
       : await takers.open(project_id, { plugin_id, title: taker.title, role_id: role.role_id, workspace_id: yes.workspace_id }, { title, ...(goal === undefined ? {} : { done_when: goal }) }, check);
     const row = this.#keep({ ...asking, place: plugin_id, conversation_id, session_id, run_id: null, asked: opened_for, over: null });
     await control.beforeEffect();
-    const { run_id } = await this.#accepted(row, () => takers.start(project_id, { plugin_id, session_id: conversation_id }, { task, original_input: hostWords(task), caller_tells: [...caller_tells], ...(materials.length ? { materials: [...materials] } : {}), ...(pieces_of_work?.length ? { pieces_of_work } : {}) }, () => { check(); this.#assertNotTheirs(row); }));
+    const { run_id } = await this.#accepted(row, () => takers.start(project_id, { plugin_id, session_id: conversation_id }, { task, original_input: hostWords(task), caller_tells: [...caller_tells], ...(materials.length ? { materials: [...materials] } : {}), pieces_of_work: pieces_of_work ?? [] }, () => { check(); this.#assertNotTheirs(row); }));
     return this.#keep({ ...row, run_id });
   }
 
@@ -192,11 +194,17 @@ export class AgentWorks {
     return this.#keep({ ...asking, place: ASSISTANT, conversation_id: work_id, session_id, run_id, asked: null, over: null });
   }
 
-  /** Starts the first round of a conversation opened for it. One that was accepted and whose answer was lost is there all the same. */
-  async #accepted(row: Row, start: () => Promise<{ readonly run_id: string }>): Promise<{ readonly run_id: string }> {
+  /**
+   * Starts the first round of a conversation opened for it. One that was accepted and whose answer was lost is there all the same. Else nothing of the
+   * work is left there (`undo`), and where the person began the conversation meanwhile, that is why.
+   */
+  async #accepted(row: Row, start: () => Promise<{ readonly run_id: string }>, undo?: () => Promise<void>): Promise<{ readonly run_id: string }> {
     try { return await start(); } catch (error) {
       const begun = await this.#firstRound(row).catch(() => undefined);
       if (begun) return begun;
+      // Should that fail as well, why the work did not start is still what is said.
+      await undo?.().catch(() => undefined);
+      this.#assertNotTheirs(row);
       throw error;
     }
   }
@@ -286,7 +294,7 @@ export class AgentWorks {
     if (!row) return start();
     if (!may) return { refused: { code: "agent.continuation_stopped" } };
     const answer = await start();
-    if ("run" in answer) this.#keepUp(row, answer.run);
+    if ("run" in answer) this.#follow(row, answer.run);
     await this.#endedMeanwhile(row);
     return answer;
   }
@@ -305,6 +313,9 @@ export class AgentWorks {
   atWork({ plugin_id, project_id }: Whose): readonly string[] {
     return this.#rows("plugin_id = ? AND project_id = ? AND place = ? AND over IS NULL AND run_id IS NOT NULL", plugin_id, project_id, plugin_id).map(row => row.session_id);
   }
+
+  /** Whether a conversation was opened in another plugin for work of this kind. The Assistant's own are its as any other. */
+  sentTo(session_id: string): boolean { return this.#rows("session_id = ? AND place NOT IN (plugin_id, ?)", session_id, ASSISTANT).length > 0; }
 
   /** Not once it was ended, nor when the plugin may not have it done now: then it is over for good, a permission given anew later included. */
   async #mayGoOn(row: Begun): Promise<boolean> {
@@ -330,8 +341,17 @@ export class AgentWorks {
 
   async #look(row: Begun): Promise<Look | undefined> {
     const at = await this.#lookAt(row);
+    if (at?.state === "running" && await this.#asksThem(row, at.last)) return { ...at, state: "waiting" };
     // What its last round waited for was given up: it did not get done, however well that round ended.
     return at?.state === "succeeded" && row.over === null && await this.#gaveUp(at.last) ? { ...at, state: "failed" } : at;
+  }
+  /** Something it goes on from waits for the person, and so does the work: for their approval, however many steps down, or for what a part of it asks them. */
+  async #asksThem({ place, project_id, conversation_id }: Begun, { session_id }: AgentRunRef): Promise<boolean> {
+    const adapter = this.#adapter(), [view] = await adapter.collaboration?.read(project_id, session_id) ?? [];
+    if (view?.asks_approval) return true;
+    if (place === ASSISTANT) return this.#assistant().partsAsk(conversation_id);
+    const scene = view && this.ports.agentHost.dispatches((await adapter.readSession({ runtime_id: RUNTIME, session_id })).owner);
+    return (await scene?.seen(view!))?.asks !== undefined;
   }
   async #gaveUp({ session_id, run_id }: AgentRunRef): Promise<boolean> {
     return (await this.#rounds(session_id)).find(one => one.run_id === run_id)?.given_up !== undefined;
@@ -355,7 +375,7 @@ export class AgentWorks {
     const ref = (run_id: string) => ({ session_id: row.session_id, run_id }), last = await adapter.read(ref(came.at(-1)?.run_id ?? row.run_id));
     const recovery = latest && Boolean(session.recovery) && last.phase !== "awaiting-input";
     const home = this.ports.homeDirectory, of = { id: row.session_id, session_id: row.session_id, title: session.title }, undone = { what: "unfinished", key: `round-done:${last.ref.run_id}` } as const;
-    const state = recovery || !isTerminalAgentPhase(last.phase) ? HOSTED_STATE[stateOf(last.phase, recovery)] : next ?? HOSTED_STATE[stateOf(last.phase, false)];
+    const state = recovery || !agentRoundOver(last) ? HOSTED_STATE[stateOf(last.phase, recovery)] : next ?? HOSTED_STATE[stateOf(last.phase, false)];
     return { state, reply: state === "running" ? null : saidLast(last), ...(last.submitted_result ? { submitted_result: last.submitted_result } : {}),
       // One that only read answered a call of the plugin's: there is no conversation in it to open.
       open: last.frozen.one_call ? null : { surface: row.place, id: row.conversation_id }, settled: over(state), last: last.ref,
@@ -398,19 +418,16 @@ export class AgentWorks {
     })));
   }
 
-  /** The plugins a round needs stay up until it is over: with the project closed nobody else keeps them, and one that stands idle is stopped with what it does. */
-  #keepUp(row: Begun, run: AgentRunRef, over?: () => void): void {
-    const held = [...new Set([row.plugin_id, ...(row.place === ASSISTANT ? [] : [row.place])])].map(plugin_id =>
-      outsidePluginAction(() => startPartitionPeer(this.ports.homeDirectory, row.project_id, plugin_id)).catch(() => undefined));
+  /** Hears a round of it end. The plugin that does the round is kept up by whoever starts any round (`dispatch/kept.ts`). */
+  #follow(row: Begun, run: AgentRunRef, over?: () => void): void {
     let ended = false;
-    const off = this.#adapter().observe(run, ({ phase }) => {
-      if (ended || !isTerminalAgentPhase(phase)) return;
+    const off = this.#adapter().observe(run, view => {
+      if (ended || !agentRoundOver(view)) return;
       ended = true;
       queueMicrotask(() => off());
       over?.();
       // Whether it is turned off for good is on record only a moment later.
       if ([row.plugin_id, row.place].some(id => existingPartitionPluginHost(this.ports.homeDirectory)?.platform(id, row.project_id)?.supervisor.state(id)?.code === "plugin.revoked")) { this.#cut.add(row.id); void this.lookAtTurnedOff(); }
-      for (const lease of held) void lease.then(up => up?.release());
       void outsidePluginAction(() => this.#look(row)).then(at => { if (at?.settled) this.#settle(row, overAs(at)); this.#failures.worked(row.id); }).catch(error => this.#failures.failed(row.id, error));
     });
   }
@@ -422,15 +439,13 @@ export class AgentWorks {
     return may && !this.#leftBy(row);
   }
   /** Undefined while nobody can tell. */
-  #may(whose: Whose): boolean | undefined { return this.ports.hosted() === "running" ? mayRunAgents(this.ports.homeDirectory, () => this.ports.permissions(), whose) : undefined; }
+  #may(whose: Whose): boolean | undefined { return this.ports.hosted() === "running" ? mayWork(this.ports.homeDirectory, () => this.ports.permissions(), whose, true) : undefined; }
   /** Undefined while nobody can tell. */
   #isOn(plugin_id: string, { project_id }: Whose): boolean | undefined {
     return this.ports.hosted() === "running" ? existingPartitionPluginHost(this.ports.homeDirectory)?.isOn(plugin_id, project_id) : undefined;
   }
   /** The plugin that does it for another one was turned off. */
   #leftBy(row: Row): boolean { return row.place !== ASSISTANT && row.place !== row.plugin_id && this.#isOn(row.place, row) === false; }
-  /** Asked in the tick before each step of a round of the plugin's own: whether the plugin runs its activation answers itself. */
-  #assertStands(row: Row): void { if (this.#may(row) === false) throw refusal.stopped(); }
 
   #adapter() { return this.ports.agentHost.adapter(RUNTIME); }
   #assistant(): HostedPlace {

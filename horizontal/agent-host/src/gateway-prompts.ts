@@ -58,12 +58,16 @@ export const FIXED_SUGGEST = {
   editable: SUGGEST_FIELDS.editable, missing: SUGGEST_FIELDS.missing,
 } as const;
 
+/** The fields of an assignment, as they go together in one call (`DELEGATION_TOOLS.start`). */
+const ASSIGNMENT_FORM = `Give title, brief and acceptance, and role when one of the roles should do it: {"title": "Check the export", "brief": "...", "acceptance": "...", "role": "<an id from the roles directory>"}. With no role it is done as you would do it. Source text goes into materials as [{title, text}]. It runs on its own under the step you hold, so take one up with board-open first if you hold none, and its result comes back by itself: it has no idempotencyKey and no background.`;
+const HANDED_OUT = "Whoever does it sees only what you send, may use a helper of its own and hands nothing to a role. The Host enforces permissions and reviews. A result can list `writes`: the kinds of write that work sent and got no answer for; what they said stays there. With outcome `unknown` nobody knows whether it happened, and the person is asked: until they have said, do not do it again in any form, and nothing else is written or handed out either, by you or by what you handed out. Go on with what needs no write. `happened` means it was done: do not do it again. `not-happened` means it was not: do it only if it is still wanted.";
+
 /** Each main description and each parameter hint can be traced independently. A deferred tool
  * can appear in the SDK roster long before its parameter schema reaches a request. */
 export const GATEWAY_GUIDES = {
   [GATEWAY_TOOLS.find]: {
     description: internalPrompt("system:agent-host", "tool.find",
-      "Browse the capability catalog in this scope. Choose by identity, description, effects and input schema. needs lists the fields to settle before making one, item_kind being the kind of object a field picks: take them from what you were given, ask the person for a required one that is missing, and leave the others empty unless they matter to the request. Pass provider_id to list one provider's entries, for example to get the schema of a capability named in the capability directory. Pass next_cursor as cursor, with the same provider_id, to continue. If a single entry is returned as a text reference, read it with the indicated tool to get its schema and next_cursor."),
+      "Browse the capability catalog in this scope. Choose by identity, description, effects and input schema. needs lists the fields to settle before making one, item_kind being the kind of object a field picks: take them from what you were given, ask the person for a required one that is missing, and leave the others empty unless they matter to the request. Pass provider_id to list one provider's entries, for example to get the schema of a capability named in the capability directory. A page holds as many entries as fit: pass its next_cursor as cursor, with the same provider_id, for the rest. If a single entry is returned as a text reference, read it with the indicated tool to get its schema and next_cursor."),
     provider: internalPrompt("system:agent-host", "tool.find.provider",
       "Optional: the exact provider id of the entries to list. Leave it out to browse every provider."),
   },
@@ -89,7 +93,14 @@ export const GATEWAY_GUIDES = {
   },
   [DELEGATION_TOOLS.start]: {
     description: internalPrompt("system:agent-host", "tool.delegate",
-      "Hand out one part of your work. Where this tool has a subagent field, use it for a helper that does one small piece of this turn's work; give title, brief and acceptance instead for a part worth a conversation of its own, done by the role you name or, with none named, as you would do it. That form is always asynchronous. The worker sees only the assignment, so put source text in materials as [{title, text}]; it may use a helper and hands nothing to a role. The Host enforces permissions and reviews."),
+      `Hand out one part of your work, one that is worth a conversation of its own. ${ASSIGNMENT_FORM} ${HANDED_OUT}`),
+    /** Where the round has helpers as well: the runtime offers both forms under this one name and refuses a call that mixes them. */
+    withHelper: internalPrompt("system:agent-host", "tool.delegate.with-helper", [
+      "Hand out one part of your work. Each call takes exactly one of two forms. A field of one form beside a field of the other is refused, and nothing runs.",
+      `1. A helper, for one small piece of this turn's work: subagent, and nothing beside it. {"subagent": {"instruction": "Count the orders marked returned in data/week-1.csv and give the number.", "idempotencyKey": "count-week-1"}} Everything about the helper goes inside subagent: tools and background too. The text it needs goes into instruction. It has no title, brief, acceptance, materials or role.`,
+      `2. An assignment, for a part worth a conversation of its own: no subagent. ${ASSIGNMENT_FORM}`,
+      HANDED_OUT,
+    ].join("\n")),
     title: internalPrompt("system:agent-host", "tool.delegate.title",
       "Short name of the sub-task, as the person would recognise it."),
     brief: internalPrompt("system:agent-host", "tool.delegate.brief",
@@ -99,9 +110,9 @@ export const GATEWAY_GUIDES = {
     materials: internalPrompt("system:agent-host", "tool.delegate.materials",
       "Provide the text needed for this task. Long originals can be read by range."),
     role: internalPrompt("system:agent-host", "tool.delegate.role",
-      "Optional: the id of one role from the roles directory (\"Available delegates\") when this part needs that role: it works in a conversation of its own, with no tool you do not have. One whose row says it works in another plugin (`works`) works there instead, with that plugin's own tools and folders, and the person is asked before it goes there. Leave it out to have it done as you would."),
+      "Optional: the id of one role from the roles directory (\"Available delegates\") when this part needs that role. That id goes here and never into subagent.character. The role works in a conversation of its own, with no tool you do not have. One whose row says it works in another plugin (`works`) works there instead, with that plugin's own tools and folders, and the person is asked before it goes there. Leave it out to have it done as you would."),
     folder: internalPrompt("system:agent-host", "tool.delegate.folder",
-      "Only for a role that works in another plugin and lists `folders`: the name of the one the person said it is about. Leave it out when they did not say, and they are asked. Never pick one for them."),
+      "Only for a role that works in another plugin and lists `folders`: the name of the one this task is about, going by what the person said and by what you have seen of the work. With several listed, name it: the person sees your choice on the card and can change it there. Leave it out when nothing tells which."),
     requirements: internalPrompt("system:agent-host", "tool.delegate.requirements",
       "Optional: what the result must satisfy, one item each, when the person asked for several things or will want to go through the result item by item. The sub-task reports against each, the platform records which were verified, and the person can accept or return them one by one. Set requires_person only on an item the person said they want to look at themselves."),
     statement: internalPrompt("system:agent-host", "tool.delegate.statement",
@@ -246,6 +257,11 @@ export const TOOL_PROMPTS = {
     "The host could not verify the parent run's authority to start a subtask."),
   childSetup: internalPrompt("system:agent-host", "tool.child.setup",
     "The host could not prepare and record this subtask. Check the board before trying again."),
+  /** Beside a helper's start, when it goes without some of what was asked for it. */
+  helperTools: internalPrompt("system:agent-host", "tool.child.helper-tools",
+    "Platform notice, not from the person. The helper you just handed work to does not have the tools listed under without: a helper has only those listed for it in the section on sub-tasks. What needs them stays with you. If the helper cannot do its part so, stop it and do that part yourself or hand it out as an assignment."),
+  childCharacter: internalPrompt("system:agent-host", "tool.child.character",
+    "Nothing was handed out: subagent.character takes only the characters listed for your sub-tasks: {{listed}}. A role from the roles directory takes the other form of this tool: title, brief and acceptance, with its id as role and no subagent"),
   childMessages: internalPrompt("system:agent-host", "tool.child.no-messages",
     "The child request has no messages. The subtask did not start."),
   readMaterial: internalPrompt("system:agent-host", "tool.read-material",
@@ -400,7 +416,7 @@ const DELEGATION_REFUSALS = {
   delegateDeclined: internalPrompt("system:agent-host", "tool.feedback.delegate-declined",
     "The person did not let this part go to that plugin, or no longer does. Nothing was handed over. Do not ask for it again or hand it out another way: go on with what you can do yourself and tell the person what is left."),
   delegateFolder: internalPrompt("system:agent-host", "tool.feedback.delegate-folder",
-    "No such folder there. Nothing was handed over. Pass one of the folder names in the role's row, only when the person said which. Leave folder out to have the person asked."),
+    "No such folder there. Nothing was handed over. Pass one of the folder names in the role's row: the one the task is about. Leave folder out when nothing tells which."),
   delegateScope: internalPrompt("system:agent-host", "tool.feedback.delegate-scope",
     "This work did not delegate that task. Use a task belonging to this work."),
   delegateMaterials: internalPrompt("system:agent-host", "tool.feedback.delegate-materials",
@@ -620,6 +636,8 @@ export const GATEWAY_FEEDBACK = {
     "The original review authorization could not be verified. Nothing was dispatched."),
   workReadOnly: internalPrompt("system:agent-host", "tool.feedback.work-read-only",
     "This work has read-only permission."),
+  heldByGroup: internalPrompt("system:agent-host", "tool.feedback.held-by-group",
+    "Something was sent in this work, here or in another part of it, and nobody knows yet whether it happened. Until the person has said, no part of the work writes anything, hands anything out, puts a step on another conversation's board or writes to another conversation: do not try again or work around it. Go on with what needs no write, and say in your reply what is left to do. Nothing was run."),
   workSuggest: internalPrompt("system:agent-host", "tool.feedback.work-suggest",
     "This work has read-only permission. Give the person your suggestion in the reply."),
   searchQuota: internalPrompt("system:agent-host", "tool.feedback.search-quota",

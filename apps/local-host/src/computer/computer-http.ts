@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import type { WebSocket } from "ws";
 import { ACTION_ERROR_TEXT_KEYS, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isTerminalAgentPhase, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentRoundOver, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { COMPUTER_SOCKET_PATH, type ComputerClientMessage, type ComputerServerMessage } from "@molis-ai/molis-work-contracts/services/computer";
 import type { HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
@@ -51,7 +51,7 @@ export function computerRoundStop(ports: {
     await ports.ready();
     if (await ports.assistant().stopSession(sessionId)) return;
     const round = (await ports.runtime().readSession({ runtime_id: "prologue", session_id: sessionId })).latest_run;
-    if (round && !isTerminalAgentPhase(round.phase)) await ports.runtime().control(round.ref, { kind: "stop" });
+    if (round && !agentRoundOver(round)) await ports.runtime().control(round.ref, { kind: "stop" });
   };
 }
 

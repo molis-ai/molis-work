@@ -208,6 +208,26 @@ test("「核对」 asks about that one step, says in place what came of it, and 
   assert.deepEqual(way("completed"), ["可以从停下的地方接着做", "stopped", closes]);
 });
 
+test("once the person has said what became of a write, its round says so and goes on by one press; nothing is asked twice", () => {
+  const run = (phase: string) => ended([step("letter", "change-capability", "desk.send", "unknown")], { phase, stop_category: "outcome-unknown" });
+  const at = (phase: string, context: Parameters<typeof readRound>[1] = {}) => { const { unsettled, results } = readRound(run(phase), context), way = results.at(-1); return [unsettled.map(one => one.state), way?.name, way?.mark, way?.attention, way?.actions?.map(one => [one.label, one.attrs])]; };
+  // Its card asks at the end of the conversation: not the round as well, and nothing goes on before the answer.
+  assert.deepEqual(at("failed", { asked: true, goesOn: false })[0], []);
+  assert.equal(at("failed", { asked: true, goesOn: false })[4], undefined);
+  const told = "有一步当时不确定有没有做成，现在已经核对过了", on = [["接着做", { "data-coding-continue": "r1" }]];
+  assert.deepEqual(at("failed", { answers: new Map([["letter", "completed"]]) }), [["settled"], told, "stopped", undefined, on]);
+  const heard = readRound(ended([step("letter", "change-capability", "desk.send", "unknown", { settled: { outcome: "failed", at: "" } })], { phase: "failed", stop_category: "outcome-unknown" })).unsettled;
+  assert.deepEqual(heard.map(one => [one.state, one.action]), [["settled", undefined]], "the round itself carries what was said, on whichever card");
+  assert.equal(at("reconcile-required")[3], true, "until then something is amiss");
+  const hint = (goesOn: boolean) => readRound(run("failed"), { goesOn }).results.at(-1)!.meta;
+  assert.deepEqual([hint(true), hint(false)], ["这一轮停在那里，可以接着做。", ""], "going on is spoken of where it can be pressed");
+  // Said of an earlier round's: the round that ended well since offers it, until another begins.
+  const later = (answered: boolean) => readRound(ended([]), { answered }).results.map(row => [row.name, row.mark, row.actions?.map(one => [one.label, one.attrs])]);
+  assert.deepEqual(later(true), [[told, "stopped", [["接着做", { "data-coding-answered-go-on": "" }]]]]);
+  assert.deepEqual(later(false), []);
+  assert.deepEqual(readRound(ended([]), { answered: true, goesOn: false }).results, [], "not while something else is open");
+});
+
 test("what a round changed shows only what reached the disk: a write that was refused or failed is no change of it", () => {
   const file = (path: string, before_text: string | null, after_text: string, decision = "approved", execution = "applied") => ({ path, kind: before_text === null ? "added" : "modified", added_lines: 1, removed_lines: 0,
     review: { review_id: path + after_text, before_text, after_text, decision, execution } });

@@ -26,6 +26,7 @@ import type { AssistantMaterial } from "@molis-ai/molis-work-contracts/services/
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { AssistantService, AssistantStore, assistantRoundActions, assistantServiceFor, homeAgentDefinitions, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { checkMaterials } from "../apps/local-host/dist/assistant/assistant-attachments.js";
+import { roundSkillPicks } from "../apps/local-host/dist/assistant/assistant-work-reads.js";
 import { registerPluginAgentDefinitions } from "../apps/local-host/dist/plugin-instructions.js";
 import { hostErrorResponse } from "./fixtures/host-error-response.js";
 import { withObservedSdk } from "./fixtures/observed-prologue-sdk.js";
@@ -861,3 +862,11 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
     service.continuations.close(); await adapter.close(); await rm(home, { recursive: true, force: true });
   }
 }));
+
+test("CUI-16 the methods a round used are listed once each: one the person named as theirs, also where the round read it, and the same method of another installation as its own choice", () => {
+  const ref = { skill_id: "audit", source: { kind: "plugin" as const, plugin_id: "provider" }, install_id: "installation" }, other = { ...ref, install_id: "different-install" };
+  const named = { material_id: "requested", kind: "method", title: "统计核验", explicit: true, method: { kind: "skill", ref } } as const;
+  const read = [{ name: "requested", ref, call_id: "selected" }, { name: "统计核验", ref: other, call_id: "auto" }], own = { ref: other, name: "统计核验", picked: "auto", call_id: "auto" };
+  assert.deepEqual(roundSkillPicks({ materials: [named] }, { skill_reads: read }), [{ ref, name: "统计核验", picked: "named" }, own]);
+  assert.deepEqual(roundSkillPicks({ materials: [] }, { skill_reads: read.slice(1) }), [own]);
+});

@@ -54,8 +54,8 @@ async function conversation(t: TestContext, reply: (turn: number, request: strin
   host.register(adapter);
   const session = await adapter.createSession({ ...owner, title: "Quotes" });
   const read = () => adapter.conversationBoard!.read(session);
-  const start = async (task: string, extra: object = {}) => (await host.start("prologue", { ...owner, session, directory: { canonical_path: root, realpath_verified: true }, role_id: "builder", task, ...extra },
-    { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] })).ref;
+  const start = async (task: string, extra: object = {}, manifest = codingAgentManifest) => (await host.start("prologue", { ...owner, session, directory: { canonical_path: root, realpath_verified: true }, role_id: "builder", task, ...extra },
+    { manifest, prompts: codingPrompts, authorizedDirectories: [root] })).ref;
   return { adapter, session, reviewQueue, root, read, start,
     startPlan: () => start("Follow the plan.", { execution_plan: plan, text_materials: [{ material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) }] }),
     change: (change: AgentBoardChange) => adapter.collaboration!.revise(session.session_id, change, "user"),
@@ -107,8 +107,10 @@ test("the person rewords, orders, takes on, takes off and adds the AI's own step
   go.resolve();
   assert.equal((await place.end(ref)).phase, "completed");
 
-  // The Host's own note, in its own words; the person's words are data in it, exactly as they were typed.
-  assert.match(heard, /The person changed the task board of this conversation while you work/);
+  // The Host's own note, in its own words. A plugin's page makes the change and its own code can too, so the note says that it was changed and
+  // not by whom; what was typed there is data in it, exactly as it was.
+  assert.match(heard, /The task board of this conversation was changed from its page while you work/);
+  assert.doesNotMatch(heard, /The person changed|\\"source\\":\\"person\\"/);
   assert.deepEqual(noted(heard, "rename"), { kind: "rename", node: "docs", title: `  ${words}\n` }, "the new words, untouched");
   for (const kind of ["assign", "remove", "add", "order"]) assert.ok(noted(heard, kind), kind);
   // It did what is now its to do, and left the rest: the step the person took on and the one taken off.
@@ -116,6 +118,25 @@ test("the person rewords, orders, takes on, takes off and adds the AI's own step
   // What the person holds they finish themselves; a finished step takes no more changes.
   await place.change({ kind: "resolve", node: "ship", state: "succeeded" });
   await assert.rejects(place.change({ kind: "rename", node: "ship", title: "Ship again" }), { code: "agent.board_step_started", text_key: "workbench.agent-host.error.step-ended" });
+});
+
+test("a round that works in no folder is told of a change like any other", { timeout: 60_000 }, async t => {
+  const reached = Promise.withResolvers<void>(), go = Promise.withResolvers<void>();
+  t.after(() => go.resolve());
+  let heard = "";
+  const place = await conversation(t, async (turn, request) => {
+    if (turn === 1) { reached.resolve(); await go.promise; return cogniaScriptedResponse({ name: "board-open", input: { id: "look", title: "Look around" } }); }
+    if (turn === 2) heard = request;
+    return cogniaModelResponse("Done.");
+  });
+  // One that hands nothing on: a helper works in a folder.
+  const { subagents: _none, ...alone } = codingAgentManifest;
+  const ref = await place.start("Get this out.", { directory: undefined }, { ...alone, roles: alone.roles.map(role => ({ ...role, host_tools: role.host_tools?.filter(tool => tool.startsWith("board-")) })) });
+  await reached.promise;
+  assert.equal((await place.change({ kind: "add", title: "Rename the button" })).told, true);
+  go.resolve();
+  await place.end(ref);
+  assert.deepEqual(noted(heard, "add"), { kind: "add", title: "Rename the button" });
 });
 
 test("with nothing running the change waits on the board for the next round, which reads it there and does it", { timeout: 60_000 }, async t => {

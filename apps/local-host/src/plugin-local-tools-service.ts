@@ -309,7 +309,7 @@ export function projectPluginRoles(home: string, project: string, rows: PluginRu
       const names = new Map(installedPluginDeclarations(home).flatMap(({ manifest }) => manifest ? [[manifest.plugin_uuid, manifest] as const] : []));
       return [...found.values()].map(({ role, standing, twice }) => {
         const manifest = names.get(role.owner_id);
-        return { ref: refOf(role), title: role.name, purpose: role.purpose, plugin_title: manifest ? pluginDisplayName(manifest, null) : pluginTitleOf(role),
+        return { ref: refOf(role), title: role.name, purpose: role.purpose, ...(role.host_tools ? { host_tools: role.host_tools } : {}), plugin_title: manifest ? pluginDisplayName(manifest, null) : pluginTitleOf(role),
           ...(standing !== "running" ? { unavailable: "plugin_stopped" as const } : twice ? { unavailable: "plugin_duplicate" as const } : {}) };
       });
     },
@@ -317,8 +317,8 @@ export function projectPluginRoles(home: string, project: string, rows: PluginRu
       const key = characterRefKey(ref), { definitions, found } = find(key), held = found.get(key);
       if (!held || held.standing === "stopped") return null;
       if (held.twice) throw characterErrors.conflict("Multiple installations offer the same role", { key: "workbench.plugin-role-offers.error.duplicate" });
-      const { body, prompt_id } = definitions.roleMaterial(held.role.install_id, ref.plugin_id, ref.role_id, "effective", held.standing === "asleep");
-      return { title: held.role.name, instructions: body, internal: definitions.prompts.isInternal(`${ref.plugin_id}/${prompt_id}`) };
+      const { body, prompt_id, brings } = definitions.roleMaterial(held.role.install_id, ref.plugin_id, ref.role_id, "effective", held.standing === "asleep");
+      return { title: held.role.name, instructions: body, ...brings, internal: definitions.prompts.isInternal(`${ref.plugin_id}/${prompt_id}`) };
     },
   };
 }

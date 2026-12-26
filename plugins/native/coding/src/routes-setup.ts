@@ -6,11 +6,12 @@ import { withRound } from "./rounds.js";
 import { confirmedPlan, planFromRun, planMaterial, planLine, portableCodingPlan } from "./plans.js";
 import { parseCodingPlan } from "./active-steps.js";
 import { type CodingActivation, runCoalescedRead, selected } from "./route-activation.js";
+import { codingRouteActions } from "./route-actions.js";
 import { bodyOf, codingActions, codingActionControl, projectFolders } from "./route-entry.js";
 import { filled, text } from "./run-inputs.js";
 import { libraryRuntime, limitsCharacters, runtimeDirectory, supports } from "./runtime-choice.js";
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentHostCapabilities as agent, type AgentRunView, type AgentMcpServerInput } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities as agent, type AgentRunView, type AgentMcpServerInput, type AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isDeepStrictEqual } from "node:util";
 import { codingErrors, codingRefusalText } from "./words.js";
 import { currentGoalDirectory, readCurrentGoalSnapshot, currentGoalContext, savedGoalContext, keepGoalContext } from "./goal-context.js";
@@ -359,15 +360,15 @@ const WRITER_ROUTES: RouteMaker[] = [
         const target = body.child_run as { session_id?: unknown; run_id?: unknown } | undefined;
         const child_run = { session_id: text(target?.session_id, "coding.field.original-run"), run_id: text(target?.run_id, "coding.field.original-run") };
         const request_id = text(body.request_id, "coding.field.original-run");
-        const result = await codingActions(context, beforeWrite).invoke(agent.commandSubagent, [session, run, child.subagent_id, {
+        // Through the action of the sub-task's own page, as the person's call: only that counts as theirs for a part.
+        const result = await context.services!.actions!.invoke(codingRouteActions["coding.command-subtask"]!.definition, { session_id: record.session_id, run_id: run.run_id, child_id: child.subagent_id, command: {
           child_run, request_id, ...(body.action === "stop" ? { kind: "stop" as const }
             : body.action === "extend-budget" ? { kind: "extend-budget" as const, attempts: typeof body.extend_attempts === "number" ? body.extend_attempts : 3 }
               : { kind: "retry" as const, source: body.source === "check-failed" || body.source === "model-error" ? body.source : "user-requested",
                 ...(typeof body.reason === "string" ? { reason: body.reason } : {}) }),
-        }]);
+        } }, request.execution) as AgentSubagentRequestResult;
         if (result.state === "unknown") throw codingErrors.invalid("Subtask change outcome is unknown", { key: "coding.subtask.unknown" });
         if (result.state === "not-applied") throw codingErrors.invalid("Subtask change was not applied", { key: "coding.subtask.unavailable" });
-        a.subtasks.follow(record.session_id, session, run, child.subagent_id);
         return { ok: true, result };
       } else {
         if (!["accepted", "needs-work"].includes(String(body.action)) || child.state !== "completed") throw codingErrors.invalid("Only completed runs can be rated", { key: "coding.server.rate-ended-only" });

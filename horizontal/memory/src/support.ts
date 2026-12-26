@@ -105,6 +105,8 @@ export interface MemoryCaller {
   project_id: string | null;
   consumer: MemoryConsumer;
   plugin_id?: string | null;
+  /** The Assistant doing a piece of this plugin's work (`AgentRecalledMemory.for_plugin`). */
+  for_plugin?: string;
   /** The work on whose behalf it asks (the Assistant's work, an Agent run), for provenance and 最近用于. */
   work?: { work_id: string; title: string } | null;
   /** The person acting directly (settings, the panel's buttons) rather than a model on their behalf. */

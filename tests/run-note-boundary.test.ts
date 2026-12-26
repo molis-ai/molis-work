@@ -80,7 +80,7 @@ test("CUI-25: both pages word a message, a priority and a plan change, and leave
     turn("letter", { notice: "session-message", other_session: { title: "调用方" } }), turn("priority", { notice: "session-priority", other_session: { title: "调用方" } }), turn("plan", { notice: "plan-updated" })];
   const kept = ["letter", "priority", "plan"];
   assert.deepEqual(roundEntries({ turns, activity: [] } as never).flatMap(group => group.kind === "turn" ? [group.value.turn_id] : []), kept, "Coding");
-  assert.deepEqual(spokenTurns(turns, {}, "").map(item => item.turn_id), kept, "the Assistant");
+  assert.deepEqual(spokenTurns(turns, "").map(item => item.turn_id), kept, "the Assistant");
   for (const locale of ["zh", "en", "ja"]) {
     const read = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);
     for (const item of turns.slice(2)) {

@@ -10,7 +10,7 @@ export function coder() {
   const world = { workspace_id: null as string | null, given: [] as Record<string, any>[], runs: [] as Record<string, any>[], stops: [] as unknown[], /** It takes no work now. */ refuses: false, /** The person deleted its conversations. */ deleted: false };
   const definitions = roleDefinitions(PREFIX, "example_session");
   const handle = (role: string, input: Record<string, any>): unknown => {
-    if (role === "state") return { modes: EXECUTOR_MODES, default_mode: "execute", images: false, workspace_id: world.workspace_id };
+    if (role === "state") return { modes: EXECUTOR_MODES, default_mode: "execute", workspace_id: world.workspace_id };
     if (role === "session.open") { const session_id = `session-${world.given.length + 1}`; return { session_id, runtime_session_id: session_id }; }
     if (role === "session.read" && world.deleted) throw new ActionError("example.session_unknown", "Session not found", { kind: "not_found", text_key: "common.error.not-found" });
     if (role === "session.read") return { session_id: input.session_id, title: "", mode: null, state: standingOf(world.runs.filter(run => run.of === input.session_id) as { phase: string }[]), runs: world.runs.filter(run => run.of === input.session_id), runtime_session_id: null, recovery: null, for_caller: null };

@@ -87,12 +87,18 @@ test("125-3a S-notification-source the first round's end is told under the plugi
     await assert.rejects(b.run("one", KEEPER, keeper, { tell }), { code: "plugin.notification_channel_not_declared" }, JSON.stringify(tell));
   }
   assert.equal(b.store.list("person", { archived: "any", limit: -1 }).length, 0, "a kind it does not declare opens nothing");
-  const notices = new AssistantNotices(b.store, {} as never, "person", () => new Date("2026-12-14T01:00:00.000Z"), { assistantPart: async () => ({ sourceViews: [] }) } as never, new AbortController().signal);
+  // It has ended once nothing it handed out is still to come back, which is looked up: told a moment later.
+  let partsOut: "running" | null = "running";
+  const looked = () => new Promise(resolve => setImmediate(resolve));
+  const notices = new AssistantNotices(b.store, {} as never, "person", () => new Date("2026-12-14T01:00:00.000Z"), { assistantPart: async () => ({ sourceViews: [] }), continuations: { fromParts: async () => partsOut } } as never, new AbortController().signal);
   const told = () => b.store.notices.all.current().filter(row => row.state === "new").map(row => [row.owner_id, row.install_id, row.partition_id, row.channel_id, row.level, row.work_id]);
   const own = (channel: string, level: string, work_id: string) => [KEEPER, "keeper-install", PROJECT, channel, level, work_id];
 
   const { work_id } = await b.run("one", KEEPER, keeper, { tell: { done: "ran", failed: "broke" } }), work = () => b.store.get("person", work_id)!;
-  notices.notice(work(), "running"); notices.notice(work(), "completed");
+  notices.notice(work(), "running"); notices.notice(work(), "completed"); await looked();
+  assert.deepEqual(told(), [], "a part of it is still at work");
+  partsOut = null;
+  notices.notice(work(), "running"); notices.notice(work(), "completed"); await looked();
   assert.deepEqual(told(), [own("ran", "gentle", work_id)]);
   b.addRound(work_id, "run-2");
   notices.notice(work(), "running");

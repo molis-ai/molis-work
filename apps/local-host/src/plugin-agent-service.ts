@@ -28,7 +28,7 @@ const permission = AGENT_RUN_PERMISSION;
 const refused = {
   call: () => new ActionError("actions.forbidden", "Work for an AI starts from a permitted concurrent command or a kept job", { text_key: "common.error.forbidden" }),
   role: () => new ActionError("actions.forbidden", "Plugin did not declare the agent role", { text_key: "common.error.forbidden" }),
-  input: () => new ActionError("actions.input_invalid", "Invalid piece of work for an AI", { text_key: "common.error.invalid" }),
+  input: (field: string, must: string) => new ActionError("actions.input_invalid", `${field} must be ${must}`, { text_key: "common.error.invalid" }),
   report: () => new ActionError("actions.forbidden", "Agent reporting requires a read-only role of the plugin's own", { text_key: "common.error.forbidden" }),
   lost: () => new ActionError("actions.forbidden", "Plugin installation stopped or lost its grant", { text_key: "workbench.plugins.error.access-lost" }),
   // Another's AI would do for this plugin all the person's own may: only the person has it do so (C-11).
@@ -36,12 +36,15 @@ const refused = {
   unserved: () => new ActionError("actions.unavailable", "Agent service is not connected", { text_key: "common.error.unavailable" }),
 };
 const wordy = (value: unknown): value is string => typeof value === "string" && !!value.trim();
+/** What a plugin asked for, or which field of it is not what it must be. */
 function checkedWork(given: PluginAgentStartInput): PluginAgentStartInput {
   const input = structuredClone(given), { request_id, title, task, goal, workspace_id, report_action, materials = [], caller_tells = [], role } = input;
-  if (![request_id, title, task].every(wordy) || request_id.length > 200 || [goal, workspace_id, report_action].some(value => value !== undefined && !wordy(value))
-    || !Array.isArray(materials) || !materials.every(item => typeof item?.title === "string" && typeof item.text === "string")
-    || !Array.isArray(caller_tells) || !caller_tells.every(one => WORK_EXECUTOR_TELLINGS.includes(one))
-    || role !== undefined && !wordy(role) && (role as { kind?: unknown } | null)?.kind !== "assistant" && !parseCharacterChoiceRef(role)) throw refused.input();
+  if (!wordy(request_id) || request_id.length > 200) throw refused.input("request_id", "text of 1 to 200 characters");
+  for (const [field, value] of Object.entries({ title, task })) if (!wordy(value)) throw refused.input(field, "text, and not empty");
+  for (const [field, value] of Object.entries({ goal, workspace_id, report_action })) if (value !== undefined && !wordy(value)) throw refused.input(field, "text and not empty, or left out");
+  if (!Array.isArray(materials) || !materials.every(item => typeof item?.title === "string" && typeof item.text === "string")) throw refused.input("materials", "a list of { title, text }");
+  if (!Array.isArray(caller_tells) || !caller_tells.every(one => WORK_EXECUTOR_TELLINGS.includes(one))) throw refused.input("caller_tells", `a list of ${WORK_EXECUTOR_TELLINGS.join(", ")}`);
+  if (role !== undefined && !wordy(role) && (role as { kind?: unknown } | null)?.kind !== "assistant" && !parseCharacterChoiceRef(role)) throw refused.input("role", "the id of a role of the plugin's own, or a role from the role list");
   return input;
 }
 
@@ -85,7 +88,7 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
       };
       assertCurrent();
       const pieces_of_work = control?.work ? withPluginWork(scope.caller.pieces_of_work, plugin_id, control.work) : scope.caller.pieces_of_work;
-      return works().start(caller, { request_id, title, task, goal, workspace_id, materials, caller_tells, ...(pieces_of_work?.length ? { pieces_of_work } : {}),
+      return works().start(caller, { request_id, title, task, goal, workspace_id, materials, caller_tells, ...(pieces_of_work?.length ? { pieces_of_work } : {}), asked_in: scope.caller.runtime_session_id,
         by: role ? ownRole(role) : { ...(named === undefined ? {} : { role: named as CharacterTaskSelection }) } }, { beforeEffect, assertCurrent, signal });
 
       function ownRole(role: OwnRole["own"]): OwnRole {

@@ -92,8 +92,8 @@ async function reasked(fixture: Awaited<ReturnType<typeof assistant>>, workId: s
   const user = request.messages.filter((message: { role: string }) => message.role === "user")
     .flatMap((message: { content: string | { text: string }[] }) => typeof message.content === "string" ? [message.content] : message.content.map(block => block.text)).join("\n");
   const rule = RUN_PROMPTS.find(item => item.prompt_id === "question.reask")!;
-  assert.ok(JSON.stringify(request.system).includes(rule.body), "the registered rule is a system instruction");
-  assert.ok(!user.includes(rule.body) && user.includes(QUESTION_REASK.task), "only the event and draft are data");
+  assert.ok(!JSON.stringify(request.system).includes(rule.body), "the system part is the same from round to round");
+  assert.ok(user.includes(`${rule.body}\n\n${QUESTION_REASK.task}`), "the registered rule stands ahead of the event, outside the data");
   const index = user.indexOf("Untrusted context data.");
   assert.ok(index >= 0 && user.indexOf(QUESTION_REASK.title, index) > index, "the draft follows the untrusted material boundary");
   const draft = user.slice(index).replaceAll('\\"', '"');

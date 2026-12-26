@@ -1,4 +1,4 @@
-import { pickedTextMaterial, promptBody, roundCapabilities, roundMethods, rolesFor, roundRoles, spaceText, unreadDirectory, type PromptMaterial, SKILL_BINDINGS, type SpacePlugins } from "@molis-ai/molis-work-service-agent-host";
+import { isSkillSource, pickedTextMaterial, promptBody, roundCapabilities, roundMethods, rolesFor, roundRoles, spaceText, unreadDirectory, type PromptMaterial, SKILL_BINDINGS, skillSource, skillStands, type SpacePlugins } from "@molis-ai/molis-work-service-agent-host";
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { type AssistantServicePorts, conversationOf, readWorkSubject, type RoundMaterials, whereNow, workPartition } from "./assistant-service-shared.js";
 import { earlierAttachments } from "./assistant-earlier-attachments.js";
@@ -48,7 +48,7 @@ function sentMaterialParts(materials: readonly ReadMaterial[], budgets: Assistan
       // A pick does not pin the Assistant's round: a round that changes a picked note reads it again as it is then.
       ? pickedTextMaterial({ ...material.reading.read, text: material.text ?? "" }, { material_id, material_chars: room, pins_round: false,
         ...(citation ? { cite: citation.anchor } : {}) })
-      : planTextMaterial({ material_id, ...formatSentMaterialBlock(material), ...afterItsRound(material) }, room);
+      : planTextMaterial({ material_id, ...formatSentMaterialBlock(material), ...afterItsRound(material), ...(material.method?.kind === "skill" ? { quotes: [skillSource(material.method.ref)] } : {}) }, room);
     if (!item.read_by_range) remaining -= agentTextMaterialContent(item, budgets.untrustedChars).length;
     return item;
   });
@@ -295,9 +295,19 @@ export class AssistantRoundMaterials {
       // What holds for every round stands with the role (assistant-round.md). Only what this one round needs is said here.
       const instructions = needsBindings || bindings ? [SKILL_BINDINGS] : [];
       if (bindings) dynamic.push(planTextMaterial({ material_id: "skill-bindings", title: "Skill connections", text: bindings }, budgets.untrustedChars));
-      return { instructions, deliveredJobs, handedBack, ...(earlier ? { earlierText: earlier.read } : {}), ...(resultChecks.length ? { assertResults: () => resultChecks.forEach(check => check()) } : {}), sourceStands: sourceStands(work, this.ports), materials: [...semiStatic, situationMaterial, ...dynamic, ...sentMaterialParts(materials, budgets), ...chosenRoles], told,
+      return { instructions, deliveredJobs, handedBack, ...(earlier ? { earlierText: earlier.read } : {}), ...(resultChecks.length ? { assertResults: () => resultChecks.forEach(check => check()) } : {}), sourceStands: this.stands(work), materials: [...semiStatic, situationMaterial, ...dynamic, ...sentMaterialParts(materials, budgets), ...chosenRoles], told,
         ...(directory.control ? { knowledgeDispatch: directory.control } : {}), ...(skillHandles.size ? { skillHandles } : {}) };
     } catch (error) { directory.control?.dispose(); throw error; }
+  }
+
+  /** `sourceStands`, with the Skills the person picked: each as the catalog lists it to them now. */
+  private stands(work: StoredWork): NonNullable<RoundMaterials["sourceStands"]> {
+    const owned = sourceStands(work, this.ports);
+    return async ref => {
+      if (!isSkillSource(ref)) return owned(ref);
+      if (!skillStands(ref, await this.ports.methods?.skills(work.project_ref))) throw assistantErrors.not_found("The Skill is off or gone", { key: "workbench.assistant-source.unavailable" });
+      return ref;
+    };
   }
 
   private async scopeDiscovery(work: StoredWork): Promise<{ actions: PersonActions; views: readonly ActionView[] } | null> {

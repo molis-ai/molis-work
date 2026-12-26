@@ -13,7 +13,7 @@ import type { WorkExecutorTelling } from "./work-schedule-types.js";
 
 /** One piece of work for an AI. Who asks, and whose piece of work it is, come from the call it is started in. */
 export interface PluginAgentStartInput {
-  /** The same for the same piece of work: asked again, also after a restart, the work that is there is answered. */
+  /** The same for the same piece of work, at most 200 characters: asked again, also after a restart, the work that is there is answered. */
   request_id: string;
   /** What its conversation is called. */
   title: string;

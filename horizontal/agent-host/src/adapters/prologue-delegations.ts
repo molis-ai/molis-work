@@ -9,6 +9,7 @@ import {
 } from "../delegations.js";
 import { currentDelegation, readDelegationState, type StoredDelegationState } from "../delegations.js";
 import { agentErrors } from "../errors.js";
+import { CONVERSATION_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { AGENT_TOOLS } from "../tool-catalog.js";
 import { GATEWAY_TOOLS, MEMORY_TOOLS, SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
 import type { PrologueStartInput } from "./prologue-node-kit.js";
@@ -180,6 +181,26 @@ export function actionWorkVerdict(work: PrologueWorkDelegation | undefined, feed
   return work.permission.mode === "read-only" ? { kind: "deny", why: feedback("workReadOnly") } : { kind: "ask" };
 }
 
+/** Whether a call writes something, by its name and what it is given. An action's own tool is known by its action, not here. */
+function callWrites({ toolName, input }: Pick<HookContext, "toolName" | "input">, trustedMcpRead: boolean): boolean {
+  if (!toolName || toolName === "surface-act" && typeof input === "object" && input !== null && "do" in input && input.do === "wait") return false;
+  return toolName === "surface-act" || toolName.startsWith("mcp:") && !trustedMcpRead || WRITING_TOOLS.has(toolName);
+}
+
+/** Whether the runtime would hold this call back in a conversation whose write is unknown: every write and hand-out but what is kept on the task board or said to another conversation. */
+export const callIsHeld = (call: Pick<HookContext, "toolName" | "input">, trustedMcpRead: boolean): boolean =>
+  callWrites(call, trustedMcpRead) && !(CONVERSATION_HOST_TOOLS as readonly string[]).includes(call.toolName!) && call.toolName !== "session-send";
+
+/** The conversations a step put on a task board goes to, by the board and the sessions it names, or those a letter is for. */
+export interface HandedTo { readonly board?: string; readonly sessions: readonly string[] }
+export function handedTo({ toolName, input }: Pick<HookContext, "toolName" | "input">): HandedTo | undefined {
+  if (toolName !== "session-send" && toolName !== "board-plan" && toolName !== "board-revise") return undefined;
+  const { board, nodes, to, recipients } = (typeof input === "string" ? JSON.parse(input) : input ?? {}) as { board?: unknown; nodes?: unknown; to?: unknown; recipients?: unknown };
+  if (toolName === "session-send") return { sessions: Array.isArray(recipients) ? recipients.map(String) : [String(to)] };
+  const sessions = Array.isArray(nodes) ? nodes.flatMap((node: { session?: unknown } | null) => typeof node?.session === "string" ? [node.session] : []) : [];
+  return typeof board === "string" || sessions.length ? { ...(typeof board === "string" ? { board } : {}), sessions } : undefined;
+}
+
 export function workToolVerdict(work: PrologueWorkDelegation | undefined, { toolName, input }: HookContext, feedback: GatewayFeedback, trustedMcpRead = false): HookVerdict | undefined {
   if (!work || work.permission.mode === "original" || !toolName) return;
   work.assertCurrent();
@@ -190,8 +211,6 @@ export function workToolVerdict(work: PrologueWorkDelegation | undefined, { tool
   if (toolName === "command-input" || toolName === "start-command" && typeof input === "object" && input !== null && "interactive" in input && input.interactive === true) {
     return { kind: "deny", why: feedback("nonInteractive") };
   }
-  if (toolName === "surface-act" && typeof input === "object" && input !== null && "do" in input && input.do === "wait") return;
-  const writes = toolName === "surface-act" || toolName.startsWith("mcp:") && !trustedMcpRead || WRITING_TOOLS.has(toolName);
-  if (!writes || toolName === MEMORY_TOOLS.remember && work.permission.mode !== "read-only") return;
+  if (!callWrites({ toolName, input }, trustedMcpRead) || toolName === MEMORY_TOOLS.remember && work.permission.mode !== "read-only") return;
   return actionWorkVerdict(work, feedback);
 }

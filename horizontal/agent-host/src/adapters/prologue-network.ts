@@ -71,7 +71,7 @@ export interface NetworkCommands {
   portsOpened(commandId: string, rootId: string): void;
 }
 
-/** The session whose running turn works in this root; each turn is authorized one of its own. */
+/** The session whose running turn works in this root; a conversation shares it with nobody but its sub-tasks. */
 function sessionAt(state: Pick<RoundState, "runRoots" | "runSessions">, rootId: string): string | undefined {
   for (const [run, root] of state.runRoots) if (root.id === rootId) return state.runSessions.get(run);
   return undefined;

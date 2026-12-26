@@ -8,7 +8,7 @@ import type { PluginJobControl, PluginStartContext, PluginActionClient } from "@
 import { GIT_ACTIONS, gitAnswers, type GitCommitsRead } from "./git-actions.js";
 import { codingDraft } from "./drafts.js";
 import { projectFolders, codingActions, codingActionControl, codingJobWrite, type CodingBeforeWrite, skillSelection, mcpSources } from "./route-entry.js";
-import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, agentHostCapabilities as agent, type AgentRunView, type AgentSessionView, type AgentStartRequest, type AgentSubagentWorkspace, type AgentTextMaterial, type AgentRunRef, planTextMaterial, unreadMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentRoundOver, agentHostCapabilities as agent, goesOnLike, type AgentRunView, type AgentSessionView, type AgentStartRequest, type AgentSubagentWorkspace, type AgentTextMaterial, type AgentRunRef, planTextMaterial, unreadMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { characterSelection, characterSkillSelection, saveCharacter, savedCharacter, savedCharacterSkills } from "./characters.js";
 import { CODING_RUN_UPDATED_EVENT } from "./events.js";
 import { resolveGoalContext } from "./goal-context.js";
@@ -25,7 +25,6 @@ import { checkCarried, checkPicks, codingMaterialKey, leftOutMentions, worktreeR
 import type { CodingExecution } from "./routes.js";
 import { startDelegation } from "./delegation.js";
 import { checkRoundNotices, chosenEffort, chosenModel, text } from "./run-inputs.js";
-import { continuedBody } from "./waits.js";
 import { sessionNotices } from "./notices.js";
 import { codingWriterAssignments } from "./writers.js";
 import english from "../locales/en.json" with { type: "json" };
@@ -63,7 +62,7 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
       const waited: { version: string; view: AgentRunView } = await context.services!.actions!.invoke(agent.waitRun, [session, run, since, 25_000],
         { signal: control.signal, beforeEffect: control.beforeEffect });
       control.signal.throwIfAborted();
-      const view = waited.view;
+      const view = waited.view, over = agentRoundOver(view);
       since = waited.version;
       // What open pages draw from the session read besides the round's live text: its phase, each step of work (a subagent's among
       // them), a question asked, the task board. A change there is told; growing text the page draws from the stream it follows.
@@ -71,14 +70,13 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
       if (drawn !== shape) { shape = drawn; tellSessionChanged(context, sessionId); }
       const record = execution.sessions.get(projectId, sessionId), next = sessionState(view);
       if (next !== record.state) {
-        const terminal = isTerminalAgentPhase(view.phase);
         await execution.sessions.setObservedState(control.beforeEffect, projectId, sessionId, next, current =>
           following.get(sessionId) === job && !a.busy.has(sessionId)
           && current.runtime_session_id === session.session_id && current.state !== "queued"
-          && (terminal || (!current.archived && current.updated_at === record.updated_at)));
+          && (over || (!current.archived && current.updated_at === record.updated_at)));
       }
       await notices?.asks(view);
-      if (!isTerminalOrReconcilingAgentPhase(view.phase)) continue;
+      if (!over) continue;
       // Notification only: terminal does not mean every tool succeeded or that a file changed.
       // The activation-owned events client rejects publication after stop/revocation.
       try { context.services?.events?.publish({ event_type_id: CODING_RUN_UPDATED_EVENT, type_version: 1,
@@ -124,6 +122,13 @@ function originalForStart(body: Record<string, unknown>, beforeWrite: CodingBefo
   const { input_id, text, written_by, occurred_at } = original;
   return { input_id, text, written_by, occurred_at };
 }
+
+/** The platform's answer in the terms of Coding's own start, which checks each again as it stands now: the model, the folder or the worktree in it, and what it was given. */
+const asStarted = ({ model_selection, reasoning_effort, skills, mcp_sources, auto_skills }: ReturnType<typeof goesOnLike>, { directories }: AgentRunView["frozen"]) => {
+  const at = directories?.execution;
+  return { provider_id: model_selection?.provider_id ?? "", model_id: model_selection?.model_id ?? "", reasoning_effort, skills, mcp_sources, auto_skills,
+    ...(at?.kind === "worktree" ? { workspace_id: directories!.default, worktree_id: at.worktree_id } : { workspace_id: at?.workspace_id }) };
+};
 
 export function roleForIntent(intent: unknown): "writers" | "planner" | "reviewer" | "builder" | "writer" | "reader" {
   const role = intent === "parallel" ? "writers" : intent === "plan" ? "planner" : intent === "review" ? "reviewer" : intent === "execute" ? "builder" : intent === "edit" ? "writer" : intent === "discuss" ? "reader" : null;
@@ -178,11 +183,13 @@ async function keepRoundCommits(a: CodingActivation, beforeWrite: CodingBeforeWr
  * both again at start). Read here so a round's own steps stay apart from this resolution.
  */
 async function roundCharacter(context: PluginStartContext, record: CodingSessionRecord, body: Record<string, unknown>, execution: CodingExecution, beforeWrite: CodingBeforeWrite,
-  priorSession: () => Promise<AgentSessionView | null>) {
+  priorSession: () => Promise<AgentSessionView | null>, like: ReturnType<typeof goesOnLike> | undefined) {
   const saved = savedCharacter(context, record.session_id), control = codingActionControl(beforeWrite);
   if (body.character === undefined && saved === "unreadable") throw codingErrors.invalid("Invalid character reference", { key: "coding.server.character-reference" });
   let character = body.character === undefined ? (saved && saved !== "unreadable" ? saved.ref : null) : characterSelection(body.character);
-  const character_skill_ids = body.character_skill_ids === undefined ? savedCharacterSkills(context, record.session_id) : characterSkillSelection(body.character_skill_ids);
+  let character_skill_ids = body.character_skill_ids === undefined ? savedCharacterSkills(context, record.session_id) : characterSkillSelection(body.character_skill_ids);
+  // Picked while the round before waited: one its role cannot be carried by keeps nothing from going on, which then goes on as it was.
+  if (like && character && !await execution.characters.carries(character, like.role_id, control)) ({ character = null, character_skill_ids } = like);
   let characterTools: readonly ExactActionReference[] | null | undefined;
   let limits: Promise<boolean> | undefined;
   const limited = () => limits ??= codingActions(context, beforeWrite).invoke(agent.listRuntimes, []).then(list => limitsCharacters(list, record.runtime_id));
@@ -210,11 +217,16 @@ const PLAN_STARTING = "starting";
  * Start a round in a session: from the person's send, or later from a queued round when the work it waited for is
  * done. The same checks run either way; nothing about a queued round is decided at the moment it starts.
  */
-export const startRound = async (a: CodingActivation, record: CodingSessionRecord, body: Record<string, unknown>,
+export const startRound = async (a: CodingActivation, record: CodingSessionRecord, given: Record<string, unknown>,
   // A round that goes on by itself (an answer arrived, a wait ended) answers to the job the platform runs it as (`onContinue`, waits.ts).
   api: Capabilities, execution: CodingExecution, beforeWrite: CodingBeforeWrite) => {
   const { context, projectId } = a;
-  checkRoundNotices(body);
+  checkRoundNotices(given);
+  // One that takes up a wait or an answer works as the round it goes on from did, as the platform says it for every plugin (`goesOnLike`), with the
+  // Character the person picked last, where that can carry it (`roundCharacter`).
+  const from = given.resumes === undefined ? undefined : await codingActions(context, beforeWrite).invoke(agent.readRun, [{ runtime_id: record.runtime_id, session_id: record.runtime_session_id! },
+    { session_id: record.runtime_session_id!, run_id: text(given.origin_run_id, "coding.field.continued-run", 200) }]);
+  const like = from && goesOnLike(from, {}), body: Record<string, unknown> = like ? { ...given, ...asStarted(like, from.frozen) } : given;
   const savedInput=execution.sessions.inputs.read(record.session_id);
   // Continuing an earlier round's unfinished graph uses that round's own confirmed revision, whatever the draft is now.
   const original_input = originalForStart(body, beforeWrite);
@@ -242,15 +254,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     }
   }
   const background = body.resumes === "wait" && typeof body.background_wait_id === "string" ? body.background_wait_id : undefined;
-  // A report from an isolated writer must return to the read-only round that sent it. The saved
-  // next-turn draft is for a person's later start and may select a different role.
-  const previous = background && record.runtime_session_id && typeof body.origin_run_id === "string"
-    ? (await codingActions(context, beforeWrite).invoke(agent.readRun, [
-      { runtime_id: record.runtime_id, session_id: record.runtime_session_id },
-      { session_id: record.runtime_session_id, run_id: body.origin_run_id },
-    ])).frozen : undefined;
-  if (background && !previous?.role_id) throw codingErrors.invalid("Original role unavailable", { key: "coding.server.role-unavailable" });
-  const role = previous?.role_id ?? roleForIntent(body.intent);
+  const role = like?.role_id ?? roleForIntent(body.intent);
   const workspaces = await projectFolders(api!);
   const workspace = workspaces.find(entry => entry.workspace_id === body.workspace_id);
   if (!workspace?.realpath_verified) throw codingErrors.invalid("No authorized project directory selected", { key: "coding.server.authorize-workspace" });
@@ -273,18 +277,18 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const directory = { canonical_path: tree?.canonical_path ?? workspace.canonical_path, realpath_verified: true };
   if (plan) await requireLocalPlanningRun(api, record, plan, directory.canonical_path);
   // Repairing a folder can retain its id while changing which repository it names.
-  if (previous && previous.directory?.canonical_path !== directory.canonical_path)
+  if (like && like.directory?.canonical_path !== directory.canonical_path)
     throw codingErrors.invalid("Original project directory changed", { key: "coding.server.authorize-workspace" });
   const control = codingActionControl(beforeWrite);
   let task = ownReads.length ? joinMaterialText(opening, "\n\n", worktreeReads(ownReads)) : opening;
   if (carried.left.length) task = joinMaterialText(task, "\n\n", leftOutMentions(carried.left));
   const subagent_workspaces: AgentSubagentWorkspace[] = [];
   let writers: CodingRound["writers"];
-  if (previous) {
+  if (like) {
     if (codingWriterAssignments(body.writer_assignments ?? []).length) throw codingErrors.invalid("A result pickup cannot add writer assignments", { key: "coding.server.parallel-only" });
     // The Host checks these exact ids and paths against the current Git registry again.
     // There is no new writer assignment or integration request in a result pickup.
-    subagent_workspaces.push(...previous.subagent_workspaces ?? []);
+    subagent_workspaces.push(...like.subagent_workspaces ?? []);
   } else if (role === "writers") {
     const assignments = codingWriterAssignments(body.writer_assignments, true);
     // A listed directory with a problem (its branch was switched by hand) is shown to the person, never assigned. Each writer works in a
@@ -312,8 +316,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   let listed: Promise<AgentSessionView | null> | undefined;
   const readSession = (session: { runtime_id: string; session_id: string }) => codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
   const priorSession = () => listed ??= record.runtime_session_id ? readSession({ runtime_id: record.runtime_id, session_id: record.runtime_session_id }) : Promise.resolve(null);
-  const selection = previous ? { character: previous.character?.ref ?? null, character_skill_ids: previous.character_skill_ids ?? [] } : body;
-  const { character, character_skill_ids, characterTools, pinCharacter } = await roundCharacter(context, record, selection, execution, beforeWrite, priorSession);
+  const { character, character_skill_ids, characterTools, pinCharacter } = await roundCharacter(context, record, body, execution, beforeWrite, priorSession, like);
   const chosenSkills = skillSelection(body.skills ?? []);
   const chosenMcpSources = mcpSources(body.mcp_sources ?? []);
   // Read the repository HEAD revision before `knowledge.list`, so read-only Git inspection does not contend with background knowledge
@@ -357,13 +360,11 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     ...(plan ? { execution_plan: { source: plan.confirmed!, title: plan.content.title, steps: executionSteps(plan.content) } } : {}),
     ...(continueOf !== undefined ? { continue_plan_of: continueOf } : {}),
     // A round queued behind another conversation takes over the cell that waited (named by its wait).
-    ...(background ? { background_wait_id: background } : {}),
+    ...(background ? { background_wait_id: background } : {}), ...(body.resumes === "wait" ? { takes_up_wait: true as const } : {}),
     ...(typeof body.queued_wait_id === "string" ? { queued_wait_id: body.queued_wait_id } : {}),
     // Listed in the project's work by the name the person sees (a new session is named from its first task).
     session_title: record.title, session_item: record.session_id,
     queued, ...(answer ? { resume_answer: answer } : {}),
-    // What the space has reaches the round through the platform's gateway; the role and its Character narrow it (decision 118).
-    action_gateway: true,
     ...(model ? { model_selection: model } : {}), ...(effort ? { reasoning_effort: effort } : {}), skills: chosenSkills, ...(body.auto_skills === false ? { auto_skills: false as const } : {}), mcp_sources: chosenMcpSources }]);
   if (planStartKey) { await beforeWrite(); beforeWrite.assert_current(); context.services!.storage!.set(planStartKey, PLAN_STARTING); }
   const follower = follow(a, execution, record.session_id, session, workspace.workspace_id, model);
@@ -385,19 +386,12 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     // An untitled session keeps its marker here; the round's follower asks the model for a title once it has started (session-naming.ts).
     const latest = execution.sessions.get(projectId, record.session_id);
     await execution.sessions.roundStarted(beforeWrite, projectId, record.session_id, nextUpdatedAt(latest.updated_at), null);
-    // How this round was started, so a round woken later (an answer arrived) starts the same way.
-    // A round woken later is a plain round in the same way of working: without the plan it ran or the directory split.
     // The Goal this round went by becomes the conversation's with it: a start that failed leaves the next one to say the Goal had changed.
     if (goal) { goal.link(); execution.goalTitles.remember(record.goal_id!, goal.snapshot.goal.title); }
     saveRound(context.services!.storage!, run.ref, { ...receipt, ...(goal?.changed ? { goal_changed: true as const } : {}),
       ...(writers ? { writers } : {}), ...(tree ? { in_worktree: true as const } : {}) });
-    saveStart(context.services!.storage!, run.ref, { intent: body.intent === "parallel" ? "execute" : body.intent, provider_id: body.provider_id, model_id: body.model_id,
-      ...(effort ? { reasoning_effort: effort } : {}),
-      workspace_id: body.workspace_id, ...(tree ? { worktree_id: tree.worktree_id } : {}),
-      ...(chosenSkills.length ? { skills: chosenSkills } : {}),
-      ...(chosenMcpSources.length ? { mcp_sources: chosenMcpSources } : {}),
-      ...(body.auto_skills === false ? { auto_skills: false } : {}),
-      ...(body.caller_tells === undefined ? {} : { caller_tells: body.caller_tells }),
+    // What a round that goes on from this one has to know and its own record does not say.
+    saveStart(context.services!.storage!, run.ref, { ...(body.caller_tells === undefined ? {} : { caller_tells: body.caller_tells }),
       ...(body.done_when === undefined ? {} : { done_when: body.done_when }),
       ...savedOrigin, origin_run_id: run.ref.run_id });
     receipted = true;
@@ -422,9 +416,9 @@ export const roundAfterParkedAnswer = async (a: CodingActivation, record: Coding
   const start = async () => {
     const current = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
     const latest = current.latest_run, queued = queuedAnswerFor(current.queued_inputs, runId, pendingId);
-    if (!queued || latest?.ref.session_id !== session.session_id || latest.ref.run_id !== runId || !isTerminalAgentPhase(latest.phase))
+    if (!queued || latest?.ref.session_id !== session.session_id || latest.ref.run_id !== runId || !agentRoundOver(latest))
       throw codingErrors.invalid("Follow-up round start could not be verified", { key: "coding.server.answer-followup-unknown" });
-    return startRound(a, record, { ...continuedBody(saved, { event: "parked_question_answered" }),
+    return startRound(a, record, { ...saved, resumes: "parked_question_answered", ...taskFields(codingData("resume_event", { event: "parked_question_answered" })),
       resume_answer: { run_id: runId, pending_id: pendingId, queued_input_id: queued.input_id } }, api, execution, beforeWrite);
   };
   const reason = (error: unknown) => codingRefusalText(error, (error as { code?: unknown }).code === "agent.session_busy"

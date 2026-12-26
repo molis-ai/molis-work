@@ -13,7 +13,7 @@ import { markManagedCredentialRef } from "./prologue-managed-metadata.js";
 import type { DispatchControl } from "./prologue-node-kit.js";
 import type { RunDeps } from "./prologue-node-port.js";
 import { createPrologueCompactor } from "./prologue-round-lifecycle.js";
-import { conversationCharacterId } from "./prologue-round-setup.js";
+import { conversationCharacterId, heldRoot, lastRan } from "./prologue-round-setup.js";
 import { pluginRevocationSignal } from "./prologue-run.js";
 import type { PrologueUsageReceipt } from "./prologue-stream.js";
 import { sessionOpeningReader } from "./prologue-session-index.js";
@@ -35,13 +35,11 @@ export async function compactConversation(deps: RunDeps, { session_id }: AgentSe
   }
   const index = await deps.index.read(session_id), session = index && await runtime.sessions.open(index.ref);
   if (!index || !session || session.state === "purged") throw agentErrors.session_unknown("Session missing or permanently closed", { key: "workbench.prologue.error.session-ended" });
-  // The next round goes on with the model and folder of the last one, unless the person picks others: compact for those.
-  const last = [...index.attempts].reverse().find(attempt => attempt.run_id && !attempt.refused);
+  // Compact for the model and the folder the next round goes on with.
+  const last = lastRan(index);
   if (!last) return { status: "nothing" };
-  const model = await deps.options.modelConfiguration(last.model_selection);
+  const model = await deps.options.modelConfiguration(last.switched_to ?? last.model_selection);
   if (!model) throw new ActionError("actions.model_required", "No model configured for the compaction", { text_key: "common.error.model-required" });
-  const directory = last.frozen.directory?.canonical_path;
-  const root = directory === undefined ? undefined : await runtime.workspace.authorize({ path: directory, posture: "read-only" });
   const window = effectiveContextWindow(model.context_tokens, DEFAULT_CONTEXT_WINDOW_TOKENS);
   const context = window && { ...window, ...(model.compact_at_percent === undefined ? {} : { compact_at_percent: model.compact_at_percent }) };
   const { maxOutputTokens } = runModelParams(model, undefined, undefined, window?.window_tokens);
@@ -90,6 +88,12 @@ export async function compactConversation(deps: RunDeps, { session_id }: AgentSe
     // that ran: one on its way has a record already, and what it brings is its own.
     if (starting()) throw busy();
     await withdrawTold(runtime, { ...index, attempts: index.attempts.filter(attempt => attempt.run_id || attempt.refused) }, execution.goneSources);
+    // What was read in the folder is there to sum up under the handle it was read by, and only while the project may still work there (C-09). A
+    // summary is of use in the folder it was made in alone: where no round of the project may work any more, none is paid for.
+    const { directory } = last.frozen, path = directory?.canonical_path;
+    const mayWork = path === undefined ? undefined : await deps.options.checks?.directoryAuthorized?.(index.owner.project_id, path);
+    if (mayWork === false && !directory!.read_only) { await settle("nothing"); return { status: "nothing" }; }
+    const root = path === undefined ? undefined : (mayWork ? heldRoot(runtime, index, path) : undefined) ?? await runtime.workspace.authorize({ path, posture: "read-only" });
     assertCurrent();
     signal.throwIfAborted();
     // From this check to the runtime's own hold on the session nothing is awaited: a round on its way registers the same Character.

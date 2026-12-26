@@ -215,10 +215,11 @@ export class PluginStudioRounds implements StudioAgentPort {
       onward: (_round, start) => start(),
       // The Studio hands out from its own conversation alone; it has nothing done through `services.agents`.
       atWork: () => [],
-      tell: (of, part, news) => tellPart(homeDirectory, owner, of, part, news) }, bound.over.signal);
+      // Of the draft's own conversation the person is told what waits for their word; how a turn of it ended its page shows.
+      answered: { changed: () => {} }, tell: (of, part, news) => tellPart(homeDirectory, owner, of, part, of.id !== part.id || news?.what === "held" ? news : null) }, bound.over.signal);
     agentHost.bindDispatches(owner, dispatches, bound.over.signal);
     const withdraw = continuations.serve(owner, async request => mayGoOnAlone(request, PLUGIN_STUDIO_AGENT)
-      ?? (await dispatches.carries(request.session_id) ? dispatches.goOn(request) : goOn(agentHost, request, owner, this.#authority(bound, {}))));
+      ?? await dispatches.goOn(request) ?? goOn(agentHost, request, owner, this.#authority(bound, {})));
     bound.over.signal.addEventListener("abort", withdraw, { once: true });
     // Helpers that were still waiting for their turn when the Home closed come up again with the draft, each under the round that called it.
     this.ports.recoverHelpers({ ...owner, signal: bound.over.signal, assertActive }, async session => {
@@ -363,7 +364,7 @@ export class PluginStudioRounds implements StudioAgentPort {
 /** The model, effort and turns the person chose for a role in Advanced Settings; what they left open is as the round that hands out works. */
 function preferencesOf(draft: StudioDraftWork, role_id: string) {
   const { model, reasoning_effort, max_turns } = draft.settings(role_id).agent;
-  return { budget: { max_turns }, ...(model ? { model_selection: { ...model } } : {}), ...(reasoning_effort ? { reasoning_effort } : {}) };
+  return { ...(max_turns ? { budget: { max_turns } } : {}), ...(model ? { model_selection: { ...model } } : {}), ...(reasoning_effort ? { reasoning_effort } : {}) };
 }
 
 /** The Studio's rounds in each running Host, once its Agent service is up. */

@@ -15,7 +15,7 @@ import {
   type PrologueEvent,
 } from "@molis-ai/molis-work-service-agent-host/testing";
 import { KIT_TOOL_ORIGINS } from "@molis-ai/molis-work-contracts/platform/kit-report";
-import { CONVERSATION_HOST_TOOLS, SKILL_TOOLS, type AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { AGENT_HOST_TOOLS, CONVERSATION_HOST_TOOLS, SKILL_TOOLS, type AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { AGENT_ACTIVITY_KINDS, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
@@ -37,6 +37,8 @@ test("CPK-07: the tool set matches the SDK's tools — each runtime tool exists 
   assert.equal(AGENT_RUNTIME.version, sdkPackage.version, "AGENT_RUNTIME.version stays aligned with the vendored @prologue/sdk package version");
   const names = AGENT_TOOLS.map(tool => tool.name);
   assert.equal(new Set(names).size, names.length, "one entry per name");
+  assert.deepEqual(names.filter(name => !Object.hasOwn(AGENT_HOST_TOOLS, name)), AGENT_TOOLS.flatMap(({ origin, name }) => origin === "gateway" && name !== "suggest-action" ? [name] : []), "a plugin may write each name but those a round is given by itself");
+  assert.deepEqual(Object.keys(AGENT_HOST_TOOLS).filter(name => !names.includes(name)), [], "and no other");
   assert.ok(AGENT_TOOLS.every(tool => (KIT_TOOL_ORIGINS as readonly string[]).includes(tool.origin) && tool.description.length > 0));
   const mapped = AGENT_TOOLS.flatMap(tool => tool.runtime_name ? [tool.runtime_name] : []);
   assert.ok(AGENT_TOOLS.filter(tool => tool.origin === "runtime").every(tool => tool.runtime_name), "a runtime tool names the SDK's tool");

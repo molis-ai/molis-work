@@ -198,6 +198,24 @@ test("C-08: the decision door refuses to approve an unreadable card of any kind,
   }
 });
 
+test("the folder picked on a card reaches whoever asked, answered alone or with others, and one the card did not offer is refused", async () => {
+  const item = await fixture();
+  try {
+    const picked: unknown[] = [], headers = { "content-type": "application/json" };
+    const respond = (body: object) => fetch(item.base + "/api/agent/reviews/decide", { method: "POST", headers, body: JSON.stringify(body) });
+    for (const id of ["alone", "batch"]) {
+      item.agentHost.reviews.request({ ...pending(id), kind: "tool-operation", document: { kind: "tool-operation", tool: "delegate-work", summary_text: ["Hand it over"], fields: [{ key: "hand-task", label_text: ["Task"], value: "Fix the form" }],
+        folders: { chosen: "main", items: [{ workspace_id: "main", name: "Site" }, { workspace_id: "docs", name: "Docs" }] } } });
+      item.agentHost.reviews.registerDecisionHandler(id, async (input, commit) => { const receipt = await commit(); picked.push([id, input.folder]); return receipt; });
+    }
+    const answer = (review_id: string, folder: string) => ({ review_id, version: "proposal-1", decision: "approve", folder });
+    assert.equal((await respond(answer("alone", "elsewhere"))).status, 409);
+    assert.equal((await respond(answer("alone", "docs"))).status, 200);
+    assert.equal((await respond({ items: [answer("batch", "docs")] })).status, 200);
+    assert.deepEqual(picked, [["alone", "docs"], ["batch", "docs"]]);
+  } finally { item.server.close(); }
+});
+
 test("同一条不能决定两次——换个入口重放也不行", async () => {
   const item = await fixture();
   try {
@@ -493,14 +511,14 @@ test('SUP-04: recovery enforces project ownership and Host identity, closes not-
     const queue = item.agentHost.reviews;
     queue.request(pending('mine')); queue.request(pending('foreign', 'other-project'));
     queue.registerRecoveryHandler('mine', {
-      inspect: async observe => ({ review_id: 'mine', receipt: queue.receipt('mine')!, observation: await observe(), can_confirm_not_happened: false, can_acknowledge: false, message: original }),
+      inspect: async observe => ({ review_id: 'mine', receipt: queue.receipt('mine')!, observation: await observe(), can_confirm_happened: false, can_confirm_not_happened: false, can_acknowledge: false, message: original }),
       resolve: async (input, observe, control) => {
         assert.equal(input.actor_id, 'user');
         seenActions.push({ action: input.action, reason: input.reason });
         const observation = await observe(); assert.equal(observation.revision, 'host-version');
         await control.beforeEffect(); control.assertCurrent();
         if (input.action === 'undo') undos++; else resolves++;
-        return { review_id: 'mine', receipt: queue.receipt('mine')!, observation, can_confirm_not_happened: input.action === 'undo', can_acknowledge: false, message: { owner: 'workbench', key: 'workbench.agent-review.recovery-settled' } };
+        return { review_id: 'mine', receipt: queue.receipt('mine')!, observation, can_confirm_happened: false, can_confirm_not_happened: input.action === 'undo', can_acknowledge: false, message: { owner: 'workbench', key: 'workbench.agent-review.recovery-settled' } };
       },
     });
     const post = (body: unknown) => fetch(`${item.base}/api/agent/reviews/recovery`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -708,6 +726,27 @@ test("QEA-21 a revoked live review only offers rejection, while a disconnected p
     assert.equal(item.agentHost.reviews.receipt("no-execution")?.status, "pending");
     assert.equal(effects, 0);
   } finally { item.server.close(); }
+});
+
+test("the person settles an unknown write of a conversation in no project; nobody there can look at any other operation", async () => {
+  const host = await hostForReviews(), { AgentHost: Host } = await import("@molis-ai/molis-work-service-agent-host"), answers: string[] = [];
+  const agentHost = new Host({ reviews: new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }) }), queue = agentHost.reviews;
+  for (const id of ["write", "place"]) {
+    queue.restoreDecision(pending(id, PERSONAL_SPACE_PROJECT_ID), { status: "approved", decided_by: "user", decided_at: "now", note: null });
+    queue.uncertain(id, { code: "actions.outcome_unknown", text_key: "workbench.agent-review.unknown-write" }, id === "write" ? { holds: "conversation" } : {});
+    const view = () => ({ review_id: id, receipt: queue.receipt(id)!, observation: null, can_confirm_happened: true, can_confirm_not_happened: true, can_acknowledge: false, message: { owner: "workbench", key: "workbench.agent-review.unknown-write" } as const });
+    queue.registerRecoveryHandler(id, { inspect: async () => view(), resolve: async input => { answers.push(`${id} ${input.action} ${input.actor_id}`); return view(); } });
+  }
+  const server = createServer((request, response) => {
+    void withWebSessionRequest(request, () => runWithLocale("en", () => handleUnscopedAgentReviews(request, response, new URL(request.url ?? "/", "http://127.0.0.1"), { host, agentHost, actorId: "user", assertAccountCurrent: () => undefined })))
+      .then(handled => { if (!handled) { response.writeHead(404); response.end(); } });
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const say = async (review_id: string) => (await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/agent/reviews/recovery`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ review_id, action: "happened" }) })).status;
+    assert.deepEqual([await say("write"), await say("place")], [200, 409]);
+    assert.deepEqual(answers, ["write happened user"]);
+  } finally { server.close(); }
 });
 
 test("F-hc-11: /api/agent/reviews/decide rechecks account currency after refresh, preserves actions.unavailable as 503, and handleUnscopedAgentReviews forwards it", async () => {

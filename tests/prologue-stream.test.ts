@@ -388,8 +388,8 @@ test("BL-100: exact pending origins close every matching call and leave another 
       : ending === "tripped" ? { type: ending, stage: "input", rail: "fixture", why: "stop" } : { type: ending }, AT, readCall);
     assert.deepEqual(state.activity.slice(0, 2).map(item => item.state), ["failed", "failed"], ending);
     assert.ok(state.activity.slice(0, 2).every(item => item.ended_by === "round-ended"), ending);
-    // Ending surfaces map a started call to unknown; an interrupted prefix stores unknown itself.
-    assert.equal(state.activity[2]!.state, ending === "prefix" || ending === "run-recovered" ? "unknown" : "started", ending);
+    // However the round was cut short: nobody knows what became of a command that was out. One that completed had all its answers.
+    assert.equal(state.activity[2]!.state, ending === "completed" ? "started" : "unknown", ending);
     assert.equal(state.activity[2]!.ended_by, undefined);
   }
 });
@@ -891,4 +891,11 @@ test("fact collections shared with a frozen published view are replaced on write
   assert.equal(state.offers.length, 2);
   assert.equal(state.skill_reads.length, 2);
   assert.equal(state.retry_wait?.attempt, 2);
+});
+
+test("CUI-16: two tools that use one call id each get their own result", () => {
+  const state = emptyPrologueStreamState();
+  apply(state, ...["glob", "read"].map(name => ({ type: "tool-call" as const, call: { id: "same", name } })),
+    { type: "tool-result", callId: "same", name: "read", outcome: "failed", text: "No such entry" }, { type: "tool-result", callId: "same", name: "glob", outcome: "returned", text: "Ready" });
+  assert.deepEqual(state.activity.map(step => [step.name, step.state, step.output]), [["glob", "completed", "Ready"], ["read", "failed", "No such entry"]]);
 });

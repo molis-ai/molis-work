@@ -139,9 +139,9 @@ export function actionToolReview(view: ActionView, tool: string, sent: unknown, 
   const { provider } = view, owner = provider.kind === "system" ? WORKBENCH_TEXT_OWNER : providerTextOwner(provider);
   // A name with arguments of its own is composed only where every owner's words are at hand: the plain title stands for it here.
   const named = provider.title_args ? undefined : provider.title_text;
-  const summary_text = [named && "key" in named && named.owner === owner?.owner ? { ...named, fallback: provider.title } : provider.title, ownWord(view.action.title_text, view.action.title, owner) ?? view.action.title, accountSelection?.label]
-    .flatMap(part => part ? [part] : []).flatMap((part, index) => index ? [" · ", part] : [part]);
-  return { kind: "tool-operation", tool, summary_text, ...(pluginReview ? { plugin_review: pluginReview } : {}), fields: [
+  const action_text = [named && "key" in named && named.owner === owner?.owner ? { ...named, fallback: provider.title } : provider.title, " · ", ownWord(view.action.title_text, view.action.title, owner) ?? view.action.title];
+  const summary_text = accountSelection?.label ? [...action_text, " · ", accountSelection.label] : action_text;
+  return { kind: "tool-operation", tool, summary_text, action_text, ...(pluginReview ? { plugin_review: pluginReview } : {}), fields: [
     reviewField("effect", { value_text: [reviewText(effect === "read" ? "workbench.assistant-review.value.scoped-query"
       : isIrreversible(effect) ? "workbench.assistant-review.value.irreversible" : "workbench.assistant-review.value.reversible")] }),
     ...delivery ? [

@@ -1,7 +1,7 @@
 import type { PluginNotificationPost } from "@molis-ai/molis-work-contracts/platform/notifications";
 import type { WorkExecutorNews, WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentRoundOver, endedOnUnknownWrite, stoppedByPerson, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { CODING_PLUGIN_ID } from "./contract.js";
 import { readStart } from "./rounds.js";
@@ -12,8 +12,11 @@ import { sessionTitleFor } from "./words.js";
 /** The job that tells the person. It alone holds `notifications:write`: a round is followed all the same once that is taken back. */
 export const CODING_TELL_JOB = "tell";
 
-type Run = Pick<AgentRunView, "ref" | "phase" | "awaiting_input" | "stop_reason_code" | "error_code">;
+type Run = Pick<AgentRunView, "ref" | "phase" | "ended_at" | "awaiting_input" | "stop_reason_code" | "stop_category" | "error_code"> & Partial<Pick<AgentRunView, "activity">>;
 type Host = Pick<PluginStartContext, "services">;
+
+/** The person has to look at it before anything of it goes on. */
+const lookFirst = ({ ref }: Pick<Run, "ref">): WorkExecutorNews => ({ what: "unfinished", key: `look-first:${ref.run_id}` });
 
 const about = (session: CodingSessionRecord, key: `coding.notice.${string}`) => {
   const title = sessionTitleFor(session);
@@ -21,14 +24,16 @@ const about = (session: CodingSessionRecord, key: `coding.notice.${string}`) => 
 };
 
 /**
- * What there is to tell of a round as it stands: the question it is stopped on, or how it ended. One the person stopped is no news to them, and one
- * to be checked first has not ended: it ends as `RUN_INTERRUPTED` when they close it. `cancelled` is not the person's stop, which reads `stopped`: the app closed or Coding was turned off while it went on.
+ * What there is to tell of a round as it stands: the question it is stopped on, or how it ended. One the person stopped is no news to them, nor what they
+ * said became of a write nobody knew the outcome of: that it ended on one is told as it does. One cut off, to be checked first, has not ended: it ends as
+ * `RUN_INTERRUPTED` when they close it. `cancelled` is not the person's stop, which reads `stopped`: the app closed or Coding was turned off while it went on.
  */
 function newsOf(run: Run): WorkExecutorNews | undefined {
   const asked = run.phase === "awaiting-input" ? run.awaiting_input[0] : undefined;
   if (asked) return { what: "asks", key: `asks:${run.ref.run_id}:${asked.pending_id}:${asked.pending_revision ?? 0}` };
-  const done = run.phase === "completed", unfinished = run.phase === "failed" && run.error_code !== "RUN_INTERRUPTED" || run.phase === "cancelled" || run.phase === "stopped" && run.stop_reason_code === "host";
-  return done || unfinished ? { what: done ? "done" : "unfinished", key: `round-done:${run.ref.run_id}` } : undefined;
+  if (run.phase === "reconcile-required") return agentRoundOver(run) ? lookFirst(run) : undefined;
+  if (!agentRoundOver(run) || stoppedByPerson(run) || endedOnUnknownWrite(run) || run.error_code === "RUN_INTERRUPTED") return undefined;
+  return { what: run.phase === "completed" ? "done" : "unfinished", key: `round-done:${run.ref.run_id}` };
 }
 
 /**
@@ -43,6 +48,8 @@ const elsewhere = (context: Host, run: Pick<Run, "ref">, what: WorkExecutorTelli
  * ended. Held until the person decides, it is told like a question, but for one held as they stopped it themselves and for a round they queued.
  */
 export async function newsForCaller(context: Host, run: Run, wait: () => Promise<CodingWaitView | undefined>): Promise<WorkExecutorNews | null> {
+  // Broken off in the middle of something, it goes on nowhere until the person has looked at it: whoever handed it over tells them.
+  if (run.phase === "reconcile-required") return elsewhere(context, run, "end") ? lookFirst(run) : null;
   const news = newsOf(run);
   if (!news) return null;
   if (news.what === "asks") return elsewhere(context, run, "asks") ? news : null;

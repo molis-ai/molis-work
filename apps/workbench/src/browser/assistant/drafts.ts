@@ -278,6 +278,7 @@ function createWorkDraft(
   const { workAddress, host, api, session } = options;
   const path = workApiPath(id, "/draft");
   let edited = false;
+  let interrupted: { text: string; revision: number } | undefined;
   const syncCached = (saved: AssistantWork, guard: boolean) => {
     const cached = session.works.find(row => row.work_id === id);
     if (cached && guard && cached.draft_revision <= saved.draft_revision) {
@@ -286,24 +287,30 @@ function createWorkDraft(
       cached.revision = Math.max(cached.revision, saved.revision);
     }
   };
-  const write = (text: string) => {
+  const write = (text: string, expected?: number) => {
     const pending = writing.get(id), work = session.works.find(row => row.work_id === id);
-    if (!edited) {
+    if (!edited && expected === undefined) {
       if (pending?.text === text) return pending.promise;
       if (!pending && work?.draft === text) return Promise.resolve(work.draft_revision);
     }
     edited = false;
+    interrupted = undefined;
     if (going.has(id)) later.set(id, text);
     if (work) work.draft = text;
     const route = workAddress(path);
-    const save = () => api("", "POST", { draft: text }, route);
-    const run = (pending ? pending.promise.then(save, save) : save()).then(result => {
+    let base = expected ?? work?.draft_revision;
+    const offline = globalThis.navigator?.onLine === false;
+    const save = () => api("", "POST", { draft: text, expected_draft_revision: expected }, route);
+    const run = (pending ? pending.promise.then(revision => { base = revision; return save(); }, save) : save()).then(result => {
       const saved = savedDraft(result, id, host.translate);
+      // A conditional write returns the other window's draft if its revision has moved.
+      if (expected !== undefined && saved.draft !== text) throw new Error(globalThis.t.text("workbench.assistant-send.draft-unconfirmed"));
       syncCached(saved, writing.get(id)?.promise === run);
       return saved.draft_revision;
     });
     const done = (failed: boolean) => {
       if (writing.get(id)?.promise !== run) return;
+      if (failed && !edited && base !== undefined && (offline || globalThis.navigator?.onLine === false)) interrupted = { text, revision: base };
       if (failed) edited = true;
       writing.delete(id);
     };
@@ -331,14 +338,18 @@ function createWorkDraft(
       // One offered here from a closed window's draft is still in the new conversation's list.
       drop: drop => inOrder(async () => { await before?.drop(drop); await changeHeld({ drop }); }),
     },
-    sent: async () => {},
+    sent: async () => { interrupted = undefined; },
+    retryWrite() {
+      if (!interrupted || going.has(id) || writing.has(id)) return;
+      return write(interrupted.text, interrupted.revision).then(() => undefined);
+    },
     read: () => later.has(id) ? Promise.resolve(later.get(id)!) : going.has(id) ? Promise.resolve("")
       : worksIn.then(() => writing.get(id)?.text ?? session.works.find((work) => work.work_id === id)?.draft ?? ""),
     async settle(revision: number) {
       const saved = savedDraft(await api("", "POST", { draft: "", expected_draft_revision: revision }, workAddress(path)), id, host.translate);
       syncCached(saved, !writing.has(id));
     },
-    capture() { edited = true; },
+    capture() { edited = true; interrupted = undefined; },
     prepare: write,
     write,
   };

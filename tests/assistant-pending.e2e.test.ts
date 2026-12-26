@@ -154,6 +154,57 @@ for (const place of ["a new conversation", "a saved conversation"] as const) tes
   assert.equal(await browser.evaluate(`${field}.value`), b);
 });
 
+test("CUI-29: reconnect saves an offline draft without more typing and leaves another window's newer draft alone", { timeout: 120_000 }, async t => {
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
+  const id = await seedWork(browser, "核对明天的交接单");
+  await openWork(browser, id);
+  const network = (offline: boolean) => browser.command("Network.emulateNetworkConditions",
+    { offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }, browser.sessionId);
+  const interrupted = async (text: string) => {
+    await network(true);
+    await browser.waitFor("!navigator.onLine");
+    await putInput(browser, text); await browser.evaluate(flush);
+    await browser.waitFor(`!${field}.hasAttribute("data-draft-kept")`);
+    assert.equal(await browser.evaluate(`${field}.value`), text);
+  };
+  await browser.command("Network.enable", {}, browser.sessionId);
+  try {
+    await putInput(browser, a); await browser.evaluate(flush);
+    const before = await waitWork(browser, id, view => view.work.draft === a);
+    await interrupted(b); await network(false);
+    await browser.waitFor(`navigator.onLine && ${field}.hasAttribute("data-draft-kept")`);
+    const restored = await readWork(browser, id);
+    assert.equal(restored.work.draft, b);
+    assert.equal(restored.work.draft_revision, before.work.draft_revision + 1);
+    await browser.reloadPage(); await openWork(browser, id);
+    await browser.waitFor(`${field}.value === ${JSON.stringify(b)}`);
+
+    const second = await otherWindow(t, browser);
+    await second.evaluate(`document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id: "${id}" } }))`);
+    await second.wait(`${CURRENT_WORK} === "${id}" && ${field}.value === ${JSON.stringify(b)}`);
+    await interrupted(a);
+    const barrier = await sendBarrier(browser, [{ urlPattern: `*/api/assistant/works/${id}/draft`, requestStage: "Request" }]);
+    try {
+      await network(false);
+      const retry = await barrier.next();
+      const newer = "以另一窗口刚保存的清单为准";
+      await second.evaluate(`(() => {
+        const input = ${field}; input.value = ${JSON.stringify(newer)}; input.dispatchEvent(new Event("input", { bubbles: true }));
+      })()`);
+      await second.evaluate(flush);
+      const saved = await waitWork(browser, id, view => view.work.draft === newer);
+      await barrier.release(retry); await browser.evaluate(flush);
+      const final = await readWork(browser, id);
+      assert.equal(final.work.draft, newer);
+      assert.equal(final.work.draft_revision, saved.work.draft_revision);
+      assert.equal(await browser.evaluate(`${field}.value`), a);
+      assert.equal(await browser.evaluate(`${field}.hasAttribute("data-draft-kept")`), false);
+      assert.equal(final.rounds.length, 1);
+      assert.equal(browser.model!.requests.length, 1);
+    } finally { await barrier.close(); }
+  } finally { await network(false); }
+});
+
 test("CUI-18: a missing draft acknowledgement keeps the edit without claiming that Send is pending", { timeout: 90_000 }, async t => {
   const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
   const id = await seedWork(browser, "等待草稿");

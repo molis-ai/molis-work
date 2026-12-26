@@ -940,6 +940,38 @@ test("91-3: handoff disconnects its layout MutationObserver on abort and followe
   assert.equal(streamClosed, 1, "follower stops its subscription on 401");
 });
 
+test("CUI-29: a draft whose receipt was lost is acknowledged once, and a later edit retires the interrupted save", async () => {
+  const navigator = { onLine: true }, work = { ...assistantWorkFixture, work_id: "work-1", draft: "", draft_revision: 4 };
+  const input = Object.assign(new EventTarget(), { value: "" }), writes: string[] = [];
+  const received = "先核对 **北门**\n  再点样书";
+  const drafts = assistantModule("drafts", { crypto, navigator }).createDrafts({
+    input, session: { works: [work], signal: new AbortController().signal }, getDraft: () => draft,
+    workAddress: String, host: { translate: String },
+    api: async (_path: string, _method: string, body: { draft: string; expected_draft_revision?: number }) => {
+      writes.push(body.draft);
+      if (writes.length === 1) { navigator.onLine = false; throw new Error("receipt lost"); }
+      if (!navigator.onLine) throw new Error("offline");
+      assert.equal(body.expected_draft_revision, 4);
+      return { work: { ...work, draft_revision: 5, draft: received } };
+    },
+  });
+  const draft = drafts.draftFor(work.work_id);
+  drafts.worksArrived();
+  await assert.rejects(draft.write(received), /receipt lost/);
+  navigator.onLine = true;
+  await draft.retryWrite();
+  assert.equal(work.draft_revision, 5);
+  assert.equal(await draft.read(), received);
+  await draft.retryWrite();
+  navigator.onLine = false;
+  await assert.rejects(draft.write("没写完"), /offline/);
+  input.value = "新的文字，尚未到保存时间";
+  input.dispatchEvent(new Event("input"));
+  navigator.onLine = true;
+  await draft.retryWrite();
+  assert.deepEqual(writes, [received, received, "没写完"]);
+});
+
 test("messages displaced from a new conversation's draft stay whole beside it, and move with it to the work it becomes", async () => {
   const kept = new Map<string, string>(), input = Object.assign(new EventTarget(), { value: "" });
   const store = { get: (key: string) => kept.get(key) ?? null, set: (key: string, value: string | null) => { if (value === null) kept.delete(key); else kept.set(key, value); } };

@@ -144,16 +144,19 @@ function composerEdits(document: Document, key: ReturnType<typeof owner>, state:
   let timer = 0, pending: string | undefined, edited = false, unsaved = false;
   let status: (failed: boolean) => void;
   const refused = (failed: boolean) => { unsaved = failed; status(failed); };
+  const track = (save: Promise<void>) => {
+    const current = save.then(() => refused(false), () => refused(true));
+    state.writing = current;
+    void current.then(() => { if (state.writing === current) state.writing = undefined; });
+    return current;
+  };
   const write = (text: string, sent = false) => {
     if (local) { refused(!local.write(text)); return; }
     if (!adapter) return;
     const send = async () => sent && adapter.sent ? adapter.sent() : adapter.write(text);
     // An owner with its own queue must see the submitted edit before submit captures its revision.
     const prior = state.writing;
-    const current = (prior && !adapter.serializesWrites ? prior.then(send) : send()).then(() => refused(false), () => refused(true));
-    state.writing = current;
-    void current.then(() => { if (state.writing === current) state.writing = undefined; });
-    return current;
+    return track(prior && !adapter.serializesWrites ? prior.then(send) : send());
   };
   const flush = () => {
     clearTimeout(timer);
@@ -169,6 +172,13 @@ function composerEdits(document: Document, key: ReturnType<typeof owner>, state:
     observe(signal: AbortSignal, update: (failed: boolean) => void) {
       status = update;
       window.addEventListener("pagehide", flush, { signal });
+      if (adapter) window.addEventListener("online", async () => {
+        // Reconnection can arrive before the offline request has finished failing.
+        await state.writing;
+        if (signal.aborted || pending !== undefined || state.writing) return;
+        const retry = adapter.retryWrite?.();
+        if (retry) track(retry);
+      }, { signal });
       saveOnDraftFlush(document, flush, signal);
       if (unsaved) status(true);
     },

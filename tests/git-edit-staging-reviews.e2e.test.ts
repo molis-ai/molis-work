@@ -226,6 +226,7 @@ for (const reply of ["success", "failure"] as const) test(`QEA-78 git keeps the 
 test(`QEA-78 git finds what became of a lost staging response, or retries it as the original operation, and writes only once`, { timeout: 120_000 }, async t => {
   const ctx = await gitEditor(t, false, chrome); if (!ctx) return;
   const { frame, root, browser, git } = ctx;
+  await browser.setViewport(780, 493);
   await writeFile(join(root, "one.txt"), "retry original staging review\n");
   await frame.click("[data-git-refresh]"); await ctx.show();
   await frame.click("[data-git-path]");
@@ -250,6 +251,7 @@ test(`QEA-78 git finds what became of a lost staging response, or retries it as 
   const reviews = await browser.web.get<{ reviews: Array<{ request: { operation?: { kind: string } } }> }>(`/projects/${browser.projectId}/api/agent/reviews`);
   assert.equal(reviews.reviews.filter(row => row.request.operation?.kind === "git-index").length, 1);
   assert.equal(git("show", ":one.txt"), "retry original staging review");
+  assert.equal(await frame.evaluate("document.querySelector('[data-git-failed]').hidden"), true, "what was done is not said to have failed");
 
   // With its record readable, a lost answer needs no second try.
   await frame.evaluate("{const request=molisWorkRequest;let lost=false;window.molisWorkRequest=Object.assign(async(url,options)=>{const value=await request(url,options);if(String(url).endsWith('/prepare-index')&&!lost){lost=true;throw new Error('qea-staging-reply-lost');}return value;},request);}");

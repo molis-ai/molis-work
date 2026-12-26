@@ -2708,3 +2708,46 @@ test("an experiment compares costs for matching trials and counts each run only 
   await assert.rejects(fx.user.invoke(evaluationActions.experimentsDecide, keep), { code: "evaluation.experiment_note_required" });
   assert.equal((await fx.user.invoke(evaluationActions.experimentsDecide, { ...keep, note: "另有实测依据" })).decision, "kept");
 });
+
+test("a shorter series can change the displayed score but cannot earn admission by dropping a failure", async t => {
+  const fx = createEvaluationFixture(t);
+  const agent = fx.layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: "assistant", project_id: "p1" });
+  const log = (run_id: string, model_call_id: string) => agent.record({
+    fact: "agent.model_request", outcome: "succeeded", stage: "response-observed", work: { run_id },
+    detail: { model_call_id }, occurred_at: "2026-11-15T09:00:00.000Z",
+  });
+  for (const purpose of ["validation", "holdout_ood"] as const) {
+    await fx.user.invoke(evaluationActions.samplesPut, workEvaluationSample(purpose, { run_id: purpose }, {
+      purpose, expectations: [{ expectation_id: "lookup", stage: "execution", source: "deterministic", description: "Only one request",
+        rule: { check: "record_count", fact: "agent.model_request", min_count: 1, max_count: 1 } }],
+    }));
+    log(purpose, purpose);
+  }
+  const trial = async (sample_id: string, verdict: "passed" | "failed") => {
+    fx.layer.flush();
+    const run = await fx.user.invoke(evaluationActions.runsExecute, { sample_id });
+    assert.equal(run.effective_verdict, verdict);
+    return run.run_id;
+  };
+  const first = await trial("validation", "passed"), held = await trial("holdout_ood", "passed");
+  const fresh = [await trial("validation", "passed"), await trial("validation", "passed"), await trial("validation", "passed")];
+  const other = await trial("holdout_ood", "passed");
+  log("validation", "second-request");
+  const baseline = [first, await trial("validation", "failed"), await trial("validation", "failed"), held];
+  const compare = (baseline_run_ids: string[], candidate_run_ids: string[]) => fx.user.invoke(evaluationActions.experimentsRecord, {
+    title: "同一道题", hypothesis: "减少重复请求", changes: [{ kind: "model", id: "check" }], baseline_run_ids, candidate_run_ids,
+  });
+  for (const candidate of [[first, held], [fresh[0]!, other], [first, first, first, held]]) {
+    const result = await compare(baseline, candidate);
+    const layer = result.layers.find(row => row.purpose === "validation")!;
+    assert.deepEqual([layer.baseline.failed, layer.candidate.passed], [1, 1]);
+    assert.deepEqual(result.gate, { admitted: false, reasons: ["nothing_better"] });
+    const keep = { experiment_id: result.experiment_id, decision: "kept" } as const;
+    await assert.rejects(fx.user.invoke(evaluationActions.experimentsDecide, keep), { code: "evaluation.experiment_note_required" });
+    assert.equal((await fx.user.invoke(evaluationActions.experimentsDecide, { ...keep, note: "另有独立证据" })).decision, "kept");
+  }
+  assert.equal((await compare(baseline, [...fresh, other])).gate.admitted, true);
+  const worse = await compare([fresh[0]!, other], baseline);
+  assert.equal(worse.gate.admitted, false);
+  assert.ok(worse.gate.reasons.includes("validation_worse"));
+});

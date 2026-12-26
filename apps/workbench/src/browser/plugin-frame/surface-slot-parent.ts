@@ -75,15 +75,15 @@ function drawSurfaceSlot(entry: SlotEntry, unsettled: ReturnType<typeof unsettle
   entry.focusAfter = undefined;
   if (focus && (doc.activeElement === doc.body || doc.activeElement === focus.original))
     (surface.querySelector<HTMLElement>(focus.selector) ?? (focus.fallback ? surface.querySelector<HTMLElement>(focus.fallback) : null)
-      ?? surface.querySelector<HTMLElement>(".surface-correction-default summary"))?.focus({ preventScroll: true });
+      ?? surface.querySelector<HTMLElement>("button.surface-correction-default"))?.focus({ preventScroll: true });
 }
 
 function correctionFocus(input: SurfaceDisplayCorrection, original: HTMLElement) {
   const subject = input.subject;
-  if (!subject) return { original, selector: ".surface-correction-default summary" };
+  if (!subject) return { original, selector: "button.surface-correction-default" };
   if (input.correction === "remove") return { original, selector: '[data-presentation-action="surface-correction:restore"]' };
   const row = '[data-home-subject-kind="' + CSS.escape(subject.kind) + '"][data-home-subject-id="' + CSS.escape(subject.id) + '"]';
-  return { original, selector: row + " .surface-correction-menu summary", fallback: row + " .mw-presentation__more summary" };
+  return { original, selector: row + " .surface-correction-menu:is(button), " + row + " .surface-correction-menu summary", fallback: row + " .mw-presentation__more summary" };
 }
 
 function clearSlotChoice(entry: SlotEntry) {

@@ -4,7 +4,7 @@ Composes the surface slots, conversations, discussions, “Needs you” and the 
 
 ## Development requirements
 
-- The project home returns the slices available in three seconds, counted from its first content read; the plugin and action directories read before that are bound only by the page's own cancel. Up to four provider reads continue under the original reader and installation authority. Late results notify only their home slice. A result without a revision is handed off once.
+- The project home returns the slices available in three seconds, counted from its first content read; the plugin and action directories read before that are bound only by the page's own cancel. Up to four provider reads continue under the original reader and installation authority. Late results, a late failure included, notify only their home slice. A result without a revision is handed off once. A group whose first read has not answered yet is `reading`, not `failed`: the page says it is being read and keeps what it showed before; `failed` is for a read that answered with an error.
 
 - Owns: the deterministic composition rules, classifying and filtering action surface candidates, the person's corrections of positions, and the per-person home page layout (`home_layouts`, the first cut of the home page in batch 113).
 - Does not own: the values and bodies of plugin objects, action grants, the “Needs you” entries, object relations and page drawing.

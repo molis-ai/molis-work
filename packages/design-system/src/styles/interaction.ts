@@ -534,7 +534,6 @@ export const INTERACTION_TEXTURE_STYLES = `
     background: color-mix(in srgb, var(--plugin-tint, var(--ink)) 10%, transparent);
   }
   body.immersive-workbench .mw-empty > svg { color: var(--plugin-tint, var(--muted)); }
-  body.immersive-workbench .plugin-stage-chrome .tree-create svg { color: var(--plugin-tint, var(--muted)); }
 
   /* Floating surfaces have no outline: the one floating lift separates them in Light, and in Dark that lift is a
    * light edge (see --shadow) with a top highlight, so they read as the third layer.

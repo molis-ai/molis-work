@@ -141,7 +141,6 @@ export class ProjectsModule implements ProjectsApplicationApi {
     this.commands = {
       addProjectPlugin: (input) => this.records.addPlugin(input),
       removeProjectPlugin: (input) => this.records.removePlugin(input),
-      setProjectPlugin: (projectId, actorId, input) => membership.set(projectId, actorId, input),
       setPartitionPlugins: (partitionId, actorId, input) => membership.setMany(partitionId, actorId, input),
       setPartitionPluginDisabled: (partitionId, pluginId, actorId, disabled) => this.records.setPluginDisabled(partitionId, pluginId, actorId, disabled),
       renameProject: (projectId, displayName, actorId, expectedDisplayName, author) => this.records.rename(projectId, displayName, actorId, expectedDisplayName, author),

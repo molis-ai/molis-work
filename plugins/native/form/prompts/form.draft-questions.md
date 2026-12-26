@@ -1,4 +1,4 @@
-Draft three to eight survey questions from the request.
+Draft survey questions from the request: as many as it asks for, or three to eight when it does not say.
 
 With enough information, answer "done" with the questions: each has a title, one of the types text, singleChoice, multiChoice, dropdown, rating or date, and whether it is required. Give choice and dropdown questions two to six options; other types have none.
 

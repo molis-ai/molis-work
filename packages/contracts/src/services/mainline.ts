@@ -4,7 +4,7 @@ import { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, BACKGROUND_TASK_DECISIO
 import { REVIEW_REFERENCE_SCHEMA, type ReviewReference, definePlacementRelationAction } from "../platform/placement-review-types.js";
 import type { StateRingState } from "../platform/ui-core-types.js";
 import { defineSubjectContextAction } from "../platform/action-presentation.js";
-import { WORK_ITEM_NEXT_STEP_SCHEMA, type WorkItemDate, type WorkItemNextStep } from "../platform/work-schedule-types.js";
+import { SELF_RUNNING_SCHEMA, WORK_ITEM_NEXT_STEP_SCHEMA, type SelfRunning, type WorkItemDate, type WorkItemNextStep } from "../platform/work-schedule-types.js";
 
 export { WAITING_ASKED, WORK_LINE_ASKING, WORK_LINE_FAILED, WORK_LINE_TO_CHECK, WORK_LINE_UNDER_WAY_STATES, eventSaid, placedWorkLineEvent, rankWorkLineEvents, toldOnce, waitingMark, workLineTasksBySubject, workPathOf, type WorkPath, type WorkPathAhead, type WorkPathInput, type WorkPathNow, type WorkPathReason, type WorkPathStep } from "./work-line.js";
 
@@ -393,6 +393,42 @@ const reads = { ...metadata, kind: "query" as const, effect: "read" as const, au
 /** The person, an Agent and MCP arrange the same way (MLN-13); a workflow only reads. */
 const writes = { ...metadata, kind: "operation" as const, effect: "local_write" as const, audiences: ["user" as const, "agent" as const, "mcp" as const], permissions: [MAINLINE_ARRANGE_PERMISSION] };
 const holds = { kinds: [], permissions: [MAINLINE_ARRANGE_PERMISSION] };
+
+/** One thing the project does by itself (`SelfRunning`), with whose it is. */
+export interface AutomaticRow extends SelfRunning { source: Required<ActionReference>; origin: { title: string; plugin_id?: string; icon?: string } }
+export interface AutomaticReadResult {
+  items: AutomaticRow[];
+  /** The sources that could not be read. What they keep runs all the same. */
+  issues: MainlineIssue[];
+  /** Until when all of it is held back, or null. */
+  held_until: string | null;
+}
+export interface AutomaticStopRequest { source: Required<ActionReference>; id: string }
+export interface AutomaticHoldRequest { until: string | null }
+const instant = { type: "string", format: "date-time" } as const;
+/**
+ * What the project does by itself, from everyone who says so (`defineSelfRunningAction`). The platform only lists it, asks the owner to stop one, and
+ * holds the times themselves back: whether something may run at all stays its owner's and the permissions' to say.
+ */
+export const automaticActions = {
+  read: { capability_id: "automatic.read", operation: "query", action: { ...reads,
+    title: "View what runs by itself", description: "List everything this project does by itself, from every source: scheduled tasks, workflows, follow-ups in conversations and fetching. Each row says when it runs next, how it last went and whether it waits for the person. held_until says that all of it is paused.",
+    input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
+    output_schema: { type: "object", properties: { items: { type: "array", items: { ...SELF_RUNNING_SCHEMA, properties: { ...SELF_RUNNING_SCHEMA.properties, source,
+      origin: { type: "object", properties: { title: { type: "string" }, plugin_id: { type: "string" }, icon: { type: "string" } }, required: ["title"] } }, required: [...SELF_RUNNING_SCHEMA.required, "source", "origin"] } },
+      issues: { type: "array", items: ISSUE_SCHEMA }, held_until: { anyOf: [{ type: "null" }, instant] } }, required: ["items", "issues", "held_until"] } } } as ActionDefinition<Record<string, never>, AutomaticReadResult>,
+  /** The owner is asked again, and only what it still offers for this one is run, as the caller. */
+  stop: { capability_id: "automatic.stop", operation: "command", action: { ...metadata,
+    title: "Stop something from running by itself", description: "Stop one row of automatic.read from running by itself. Pass its source and id. Nothing it did or keeps is deleted; its owner turns it on again.",
+    kind: "operation", effect: "local_write", audiences: ["user", "agent", "workflow"], permissions: [MAINLINE_CONTROL_PERMISSION],
+    input_schema: inputSchemaFor<AutomaticStopRequest>()({ type: "object", properties: { source, id: { type: "string", minLength: 1, maxLength: 400 } }, required: ["source", "id"] } as const),
+    output_schema: { type: "object", properties: { stopped: { const: true } }, required: ["stopped"] } } } as ActionDefinition<AutomaticStopRequest, { stopped: true }>,
+  hold: { capability_id: "automatic.hold", operation: "command", action: { ...metadata,
+    title: "Pause everything that runs by itself", description: "Hold back all this project does by itself until a time, or let it go on now with until null. Times of a repeat rule in between are skipped, one-time work and changes wait until then. What is under way goes on, and reminders still come. Only the person holds and lets go.",
+    kind: "operation", effect: "local_write", audiences: ["user", "workflow"], permissions: [MAINLINE_CONTROL_PERMISSION],
+    input_schema: inputSchemaFor<AutomaticHoldRequest>()({ type: "object", properties: { until: { anyOf: [{ type: "null" }, instant] } }, required: ["until"] } as const),
+    output_schema: { type: "object", properties: { held_until: { anyOf: [{ type: "null" }, instant] } }, required: ["held_until"] } } } as ActionDefinition<AutomaticHoldRequest, { held_until: string | null }>,
+};
 
 /**
  * The work items of one person's mainline in one project (specs/work-mainline/contract-design.md §3), all on `system.mainline`. Writes

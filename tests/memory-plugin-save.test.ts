@@ -14,6 +14,7 @@ import { memoryRuntimePolicy, prologueMemoryBackend, type MemoryRuntimePolicyOwn
 import { observeMemoryBackend } from "./fixtures/memory-service-home.ts";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { savePrefs } from "./fixtures/memory-prefs.js";
 
 const PLUGIN = "36c0caec-8f06-4e7a-b6a8-e3842d06334e", OTHER = "f64208a8-629a-4b23-84e8-8ac6d9331bfc";
 const START = Date.parse("2026-10-23T08:00:00Z"), EXPIRES = "2026-11-22T08:00:00.000Z";
@@ -28,7 +29,7 @@ async function fixture(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "molis-memory-plugin-save-"));
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
   let ledger = openMemoryLedger({ homeDirectory: home, storageOwner }), service!: MemoryService;
-  ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, "project-default", defaultPrefs("reviewed"));
+  ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, "project-default", { ...defaultPrefs(), auto: false });
   // 谁能用 is the permission service's: a plugin in this set is refused the memories of every space.
   const denied = new Set<string>();
   const access = { ...openAccess, mayUse: (_space: string, reader: { plugin_id?: string | null }) => !reader.plugin_id || !denied.has(reader.plugin_id) };
@@ -156,11 +157,11 @@ test("missing plugin identity, current denial and foreign namespaces never acqui
 test("plugin kind, formation and expiry restrictions remain effective without promotion", async t => {
   const f = await fixture(t);
   await assert.rejects(f.service.write(plugin("kind"), { ...input("Last Friday's release went out late"), kind: "experience" }), { code: "MEMORY_SCOPE_DENIED" });
-  f.service.savePrefs(person("form-off"), "project", { form: false });
+  savePrefs(f.service, person("form-off"), "project", { form: false });
   assert.equal((await f.service.write(plugin("form"), input("Use one-page summaries"))).outcome, "refused");
   assert.deepEqual(await f.raw().list(), []);
   assert.deepEqual(await f.raw().candidates.list(), []);
-  f.service.savePrefs(person("form-on"), "project", { form: true });
+  savePrefs(f.service, person("form-on"), "project", { form: true });
   await assert.rejects(f.service.write(plugin("expired"), { ...input("Temporary convention"), expires_at: new Date(START - 1).toISOString() }), { code: "MEMORY_SCOPE_DENIED" });
   assert.deepEqual(await f.raw().list(), []);
 });

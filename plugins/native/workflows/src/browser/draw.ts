@@ -147,7 +147,7 @@ function result(page: WorkflowsPage, run: WorkflowRun, index: number): string {
   // Nothing went wrong: it is the person's to begin, and is done as them. In a run of the workflow's own that is this step alone.
   const { by } = run.outer?.run ?? run, itself = !!by && !by.taken;
   if ((step.state === "held" || step.state === "failed") && step.press) return problem(`${words(step.problem)} <span class="wf-low">${itself ? t("workflows.work.as-you") : t("workflows.work.as-you-on")}</span>`, again(t("workflows.work.begin")) + stop);
-  if (step.state === "held" || step.state === "failed") return (step.problem && "key" in step.problem && step.problem.key === "workflows.ready.no-model" && !page.ui.ai ? noModel() : "") + problem(words(step.problem) || t("workflows.run.step-failed"), again(isHalf(step) ? t("workflows.each.go-on") : t("workflows.page.try-again")) + stop);
+  if (step.state === "held" || step.state === "failed") return (step.problem && "key" in step.problem && step.problem.key === "workflows.ready.no-model" && !page.ui.ai ? noModel() : "") + problem((words(step.problem) || t("workflows.run.step-failed")) + (step.because ? ` <span class="wf-low">${words(step.because)}</span>` : ""), again(isHalf(step) ? t("workflows.each.go-on") : t("workflows.page.try-again")) + stop);
   // A send the person left.
   return step.state === "skipped" && step.send ? note(t("workflows.result.not-sent")) + letterHtml(page.ui, run, index) : "";
 }

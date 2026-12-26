@@ -204,6 +204,54 @@ test("PWA-134: an open round still awaiting input or review has not paused, but 
   assert.equal(shown.pending_control, undefined);
 });
 
+test("PWA-134: failed pause or pre-dispatch stop rolls back continuation_hold unless concurrently changed", async t => {
+  const { service, store } = await scheduledAssistant(t);
+  const work = store.create({ actor_id: "user", title: "Live pause retry", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+  const host = await (Reflect.get(service, "ports") as { host(): Promise<AgentHost> }).host();
+  const adapter = host.adapter("prologue");
+  const session = await adapter.createSession({ project_id: "assistant-personal", plugin_id: "system.assistant", actor_id: "user", install_id: "assistant", title: work.title });
+  const run = { session_id: session.session_id, run_id: "live-run" };
+  store.update("user", work.work_id, null, { session_id: run.session_id });
+  t.mock.method(service.reads, "latestRun", async () => ({ ref: run, phase: "running" }));
+
+  // 1. Transient pause failure while the run is still open must clear continuation_hold so Pause can be retried.
+  let pauseAttempts = 0;
+  t.mock.method(adapter, "read", async () => ({ ref: run, phase: "running" }));
+  t.mock.method(adapter, "control", async (_ref: unknown, action: { kind: string }) => {
+    if (action.kind === "pause") {
+      pauseAttempts += 1;
+      if (pauseAttempts === 1) throw new Error("transient runtime error");
+    }
+  });
+  await assert.rejects(service.control(work.work_id, { kind: "pause" }), { message: "transient runtime error" });
+  const afterFailedPause = store.get("user", work.work_id);
+  assert.equal(afterFailedPause.continuation_hold, undefined);
+  assert.equal(service.reads.publicWork(afterFailedPause, "running").pending_control, undefined);
+
+  // Retrying Pause now succeeds and records the pause hold.
+  await service.control(work.work_id, { kind: "pause" });
+  assert.equal(store.get("user", work.work_id).continuation_hold, "paused");
+  assert.equal(service.reads.publicWork(store.get("user", work.work_id), "running").pending_control, "pausing");
+
+  // 2. Pre-dispatch stop failure rolls back continuation_hold to its previous value ("paused").
+  t.mock.method(service.delegations, "hold", async () => { throw new Error("hold failed before dispatch"); });
+  await assert.rejects(service.control(work.work_id, { kind: "stop" }), { message: "hold failed before dispatch" });
+  assert.equal(store.get("user", work.work_id).continuation_hold, "paused");
+
+  // 3. If continuation_hold changed concurrently during a failed pause, rollback must not clobber the newer hold.
+  const work2 = store.create({ actor_id: "user", title: "Concurrent hold change", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+  const session2 = await adapter.createSession({ project_id: "assistant-personal", plugin_id: "system.assistant", actor_id: "user", install_id: "assistant", title: work2.title });
+  const run2 = { session_id: session2.session_id, run_id: "live-run-2" };
+  store.update("user", work2.work_id, null, { session_id: run2.session_id });
+  t.mock.method(service.reads, "latestRun", async () => ({ ref: run2, phase: "running" }));
+  t.mock.method(adapter, "control", async () => {
+    store.update("user", work2.work_id, null, { continuation_hold: "stopped" }, false);
+    throw new Error("pause lost race");
+  });
+  await assert.rejects(service.control(work2.work_id, { kind: "pause" }), { message: "pause lost race" });
+  assert.equal(store.get("user", work2.work_id).continuation_hold, "stopped");
+});
+
 test("ASC-18: rejecting controls on an idle work changes neither its stored choice nor its setup requests", async () => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   let cancellations = 0;

@@ -2,29 +2,30 @@ import { NOTIFICATION_LEVELS, type NotificationLevel } from "@molis-ai/molis-wor
 import type { NotificationChoice, NotificationKindRef, NotificationQuietInput, NotificationQuietRule, NotificationSettings } from "@molis-ai/molis-work-contracts/services/notifications";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { LEVEL_WORD } from "../../../notification-parts.js";
-import { currentQuiet, kindName, levelOf, quietWords, renderNotificationKinds, renderQuietExceptions, renderQuietTimes, sameKind } from "../../../settings-notifications.js";
+import { currentQuiet, kindName, levelOf, quietWords, renderNotificationKinds, renderQuietExceptions, renderQuietNow, renderQuietTimes, sameKind } from "../../../settings-notifications.js";
 import { createBannerPlace } from "../../notifications/banner.js";
 import { addNotificationStyles } from "../../notifications/entry.js";
+import { nextMorning, openChoices } from "../../notifications/later.js";
 import { systemDelivery } from "../../notifications/system.js";
 
 type Change = NotificationKindRef & { readonly level: NotificationLevel | null };
 const HOUR_MS = 3_600_000;
 const send = <T>(body: object) => molisWorkRequest<T>("/api/notifications", { body });
 
-/** 设置 › 通知: a level is kept as it is picked, one change after another, and goes back with the reason when it could not be kept. */
+/** 设置 › 通知: a kind goes to another group as it is picked, one change after another, and goes back with the reason when it could not be kept. */
 export function mount(root: HTMLElement): void {
   if (root.dataset.bound) return;
   root.dataset.bound = "";
   const settings = JSON.parse(root.querySelector("[data-notification-data]")!.textContent!) as { -readonly [Field in keyof NotificationSettings]: NotificationSettings[Field] };
   const kinds = root.querySelector<HTMLElement>("[data-notice-kinds]")!, quiet = root.querySelector<HTMLElement>("[data-quiet-rules]")!, quietError = root.querySelector<HTMLElement>("[data-quiet-error]")!;
-  const inKind = ({ owner_id, channel_id }: NotificationKindRef, part = "") => kinds.querySelector<HTMLElement>(`[data-kind][data-owner="${CSS.escape(owner_id)}"][data-channel="${CSS.escape(channel_id)}"]${part}`);
+  const inKind = ({ owner_id, channel_id }: NotificationKindRef) => kinds.querySelector<HTMLElement>(`[data-kind][data-owner="${CSS.escape(owner_id)}"][data-channel="${CSS.escape(channel_id)}"]`);
   const find = (ref: NotificationKindRef) => { const group = settings.groups.find(one => one.owner_id === ref.owner_id)!; return { group, kind: group.kinds.find(one => one.channel_id === ref.channel_id)! }; };
   const refOf = (row: HTMLElement): NotificationKindRef => ({ owner_id: row.dataset.owner!, channel_id: row.dataset.channel! });
 
   const drawKinds = () => {
-    const held = document.activeElement?.closest<HTMLElement>("[data-kind]"), ref = held && kinds.contains(held) ? refOf(held) : undefined, tried = document.activeElement?.hasAttribute("data-notice-try");
+    const held = document.activeElement?.closest<HTMLElement>("[data-kind]"), ref = held && kinds.contains(held) ? refOf(held) : undefined;
     kinds.innerHTML = renderNotificationKinds(settings);
-    if (ref) inKind(ref, tried ? " [data-notice-try]" : " [aria-checked=true]")?.focus({ preventScroll: true });
+    if (ref) inKind(ref)?.focus({ preventScroll: true });
     for (const box of root.querySelectorAll<HTMLElement>("[data-quiet-exceptions]")) {
       const chosen = new Set([...box.querySelectorAll<HTMLElement>("[aria-pressed=true]")].map(one => one.dataset.quietExcept));
       box.innerHTML = renderQuietExceptions(settings);
@@ -57,7 +58,8 @@ export function mount(root: HTMLElement): void {
     const { group, kind } = find(ref);
     if (levelOf(settings, ref.owner_id, kind) === level) return;
     choose([{ ...ref, level: level === kind.recommended ? null : level }], t.text("workbench.notification.level-changed", { kind: kindName(group, kind), level: t.text(LEVEL_WORD[level]) }));
-    inKind(ref, " [aria-checked=true]")?.focus({ preventScroll: true });
+    const row = inKind(ref);
+    row?.focus(); if (row) window.molisCraft?.land(row);
   };
   let banner: ReturnType<typeof createBannerPlace> | undefined;
   /** Shows what this level does: nothing is sent and nothing is kept. A banner comes from the system where the system shows them. */
@@ -66,25 +68,30 @@ export function mount(root: HTMLElement): void {
     if (level === "strong") { if (await systemDelivery("sample") === "on") return; addNotificationStyles(); (banner ??= createBannerPlace()).show({ from: kindName(group, kind), text: { literal: t.text("workbench.notification.sample-text") }, sample: true }); return; }
     window.molisToast?.(level === "gentle" ? t.text("workbench.notification.tried-gentle") : level === "silent" ? t.text("workbench.notification.tried-silent", { name: group.name }) : t.text("workbench.notification.tried-off"));
   };
+  /** Where this kind can go, and what the group it is in looks like. */
+  const offer = (row: HTMLElement) => {
+    const ref = refOf(row), { group, kind } = find(ref), now = levelOf(settings, ref.owner_id, kind);
+    addNotificationStyles();
+    openChoices({ from: row, within: root, title: kindName(group, kind), numbered: true, groups: [
+      NOTIFICATION_LEVELS.map(level => ({ label: t.text(LEVEL_WORD[level]), checked: level === now, pick: () => pick(ref, level),
+        ...(level === kind.recommended ? { note: t.text("workbench.notification.recommended") } : {}) })),
+      [{ label: t.text("workbench.notification.try"), pick: () => void attempt(ref) }],
+    ] });
+  };
   kinds.addEventListener("click", event => {
-    const target = event.target as Element, row = target.closest<HTMLElement>("[data-kind]"), level = target.closest<HTMLElement>("[data-level]")?.dataset.level;
-    if (row && level) pick(refOf(row), level as NotificationLevel);
-    else if (row && target.closest("[data-notice-try]")) void attempt(refOf(row));
+    const target = event.target as Element, row = target.closest<HTMLElement>("button[data-kind]");
+    if (row) offer(row);
     else if (target.closest("[data-notice-recommended]")) {
-      const group = settings.groups.find(one => one.owner_id === target.closest<HTMLElement>("[data-kind-group]")!.dataset.kindGroup)!;
-      choose(group.kinds.map(({ channel_id }) => ({ owner_id: group.owner_id, channel_id, level: null })), t.text("workbench.notification.back-to-recommended", { name: group.name }));
-      const first = group.kinds[0]; if (first) inKind({ owner_id: group.owner_id, channel_id: first.channel_id }, " [aria-checked=true]")?.focus({ preventScroll: true });
+      choose(settings.groups.flatMap(({ owner_id, plugin, kinds: own }) => plugin === "off" ? [] : own.filter(kind => levelOf(settings, owner_id, kind) !== kind.recommended).map(({ channel_id }) => ({ owner_id, channel_id, level: null }))),
+        t.text("workbench.notification.back-to-recommended"));
+      kinds.querySelector<HTMLElement>("button[data-kind]")?.focus({ preventScroll: true });
     }
   });
   kinds.addEventListener("keydown", event => {
-    const dot = (event.target as Element).closest<HTMLElement>("[data-level]");
-    if (!dot || event.metaKey || event.ctrlKey || event.altKey) return;
-    const row = dot.closest<HTMLElement>("[data-kind]")!, at = NOTIFICATION_LEVELS.indexOf(dot.dataset.level as NotificationLevel);
-    if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); const to = NOTIFICATION_LEVELS[at + (event.key === "ArrowRight" ? 1 : -1)]; if (to) pick(refOf(row), to); }
-    else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-      const rows = [...kinds.querySelectorAll<HTMLElement>("[data-kind]:not([data-off])")];
-      event.preventDefault(); rows[rows.indexOf(row) + (event.key === "ArrowDown" ? 1 : -1)]?.querySelector<HTMLElement>("[aria-checked=true]")?.focus();
-    }
+    const row = (event.target as Element).closest<HTMLElement>("button[data-kind]"), step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+    if (!row || !step || event.metaKey || event.ctrlKey || event.altKey) return;
+    const rows = [...kinds.querySelectorAll<HTMLElement>("button[data-kind]")];
+    event.preventDefault(); rows[rows.indexOf(row) + step]?.focus();
   });
 
   const system = globalThis.molisWorkSystemNotices, off = root.querySelector<HTMLElement>("[data-system-off]")!;
@@ -95,14 +102,15 @@ export function mount(root: HTMLElement): void {
     off.addEventListener("click", event => {
       const target = event.target as Element;
       if (target.closest("[data-system-settings]")) system.openSettings().catch(failure => window.molisToast?.(String(failure)));
-      else if (target.closest("[data-system-leave]")) { left = true; off.hidden = true; root.querySelector<HTMLElement>("[data-level][tabindex='0']")?.focus({ preventScroll: true }); }
+      else if (target.closest("[data-system-leave]")) { left = true; off.hidden = true; kinds.querySelector<HTMLElement>("button[data-kind]")?.focus({ preventScroll: true }); }
     });
     const back = new MutationObserver(() => { if (!root.isConnected) back.disconnect(); else if (document.documentElement.dataset.windowActive === "true") void show(); });
     back.observe(document.documentElement, { attributes: true, attributeFilter: ["data-window-active"] });
     void show();
   }
 
-  const drawQuiet = () => { quiet.innerHTML = renderQuietTimes(settings); };
+  const quietNow = root.querySelector<HTMLElement>("[data-quiet-now]")!;
+  const drawQuiet = () => { quiet.innerHTML = renderQuietTimes(settings); quietNow.innerHTML = renderQuietNow(settings); };
   /** One change of the quiet times; the page shows what the Host kept. True when it was kept. */
   const changeQuiet = async (body: object): Promise<boolean> => {
     quietError.hidden = true;
@@ -117,13 +125,19 @@ export function mount(root: HTMLElement): void {
       .then(() => quiet.querySelector<HTMLElement>(`[data-quiet-rule="${CSS.escape(rule.rule_id)}"] input`)?.focus({ preventScroll: true }));
   });
   quiet.addEventListener("click", event => {
-    const target = event.target as Element, rule = ruleAt(target), mute = target.closest<HTMLElement>("[data-quiet-mute]")?.dataset.quietMute;
+    const target = event.target as Element, rule = ruleAt(target);
     if (rule && target.closest("[data-quiet-remove]")) {
       const { name } = quietWords(rule, settings);
-      void changeQuiet({ rule_id: rule.rule_id }).then(kept => { if (!kept) return; quiet.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+      void changeQuiet({ rule_id: rule.rule_id }).then(kept => { if (!kept) return; (quiet.querySelector<HTMLElement>("input") ?? root.querySelector<HTMLElement>("[data-quiet-form] summary"))?.focus({ preventScroll: true });
         window.molisToast?.(t.text("workbench.notification.quiet-removed", { name }), { undo: () => void changeQuiet({ quiet: inputOf(rule) }) }); });
-    } else if (mute !== undefined) void changeQuiet(mute ? { rule_id: mute } : { quiet: { kind: "pause", until: new Date(Date.now() + HOUR_MS).toISOString() } })
-      .then(() => quiet.querySelector<HTMLElement>("[data-quiet-mute]")?.focus({ preventScroll: true }));
+    }
+  });
+  quietNow.addEventListener("click", event => {
+    const button = (event.target as Element).closest<HTMLElement>("[data-quiet-mute],[data-quiet-end]"), { quietMute, quietEnd } = button?.dataset ?? {};
+    if (!button) return;
+    const until = quietMute === "morning" ? nextMorning() : new Date(Date.now() + HOUR_MS);
+    void changeQuiet(quietEnd ? { rule_id: quietEnd } : { quiet: { kind: "pause", until: until.toISOString() } })
+      .then(() => quietNow.querySelector<HTMLElement>("button")?.focus({ preventScroll: true }));
   });
   const paintChosen = () => {
     const count = root.querySelectorAll("[data-quiet-page][aria-pressed=true]").length;

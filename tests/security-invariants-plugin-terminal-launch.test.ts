@@ -978,7 +978,6 @@ test("BTR-01 BTR-02 BTR-03 a terminal record whose arguments are damaged is refu
   const replaceArgs = db.prepare("UPDATE terminal_panels SET launch_args = ? WHERE panel_id = ?");
   const facts = () => ({
     panels: db.prepare("SELECT * FROM terminal_panels ORDER BY panel_id").all(),
-    aliases: db.prepare("SELECT * FROM terminal_panel_aliases ORDER BY panel_id").all(),
     events: db.prepare("SELECT * FROM project_events WHERE project_id = ? AND type IN ('project.terminal_opened', 'project.terminal_closed') ORDER BY event_id").all(project.project_id),
   });
   const original = facts();
@@ -989,7 +988,7 @@ test("BTR-01 BTR-02 BTR-03 a terminal record whose arguments are damaged is refu
     const corrupted = facts();
     for (const [answer, why] of [[await list(), "list"], [await reopen(), "reopen"]] as const)
       assert.deepEqual({ outcome: answer.outcome, text_key: answer.text_key }, { outcome: "actions.execution_failed", text_key: "common.error.internal" }, `${why} refuses ${damaged}`);
-    assert.deepEqual(facts(), corrupted, `refusing ${damaged} leaves the panel, its aliases and the project's terminal events as they are`);
+    assert.deepEqual(facts(), corrupted, `refusing ${damaged} leaves the panel and the project's terminal events as they are`);
     await nothingRan(f, marker, panelId, `refusing ${damaged}`);
   }
 

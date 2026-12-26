@@ -1141,6 +1141,62 @@
       }
     },
     {
+      "capability_id": "com.example.notes.notes.remind",
+      "operation": "command",
+      "action": {
+        "title": "Remind me about a note",
+        "description": "Set the time at which the person is told about one sample note. Setting it again moves the time.",
+        "audiences": [
+          "user",
+          "agent"
+        ],
+        "permissions": [
+          "storage:private"
+        ],
+        "subject_kinds": [
+          "sample_note"
+        ],
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "subject_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "at": {
+              "type": "string",
+              "format": "date-time",
+              "description": "When, as an ISO 8601 time with its offset."
+            }
+          },
+          "required": [
+            "subject_id",
+            "at"
+          ]
+        },
+        "output_schema": {
+          "type": "object",
+          "properties": {
+            "due_at": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "due_at"
+          ]
+        },
+        "scope": "project",
+        "kind": "operation",
+        "effect": "local_write",
+        "title_text": {
+          "key": "notes.action.notes-remind.title"
+        },
+        "description_text": {
+          "key": "notes.action.notes-remind.description"
+        }
+      }
+    },
+    {
       "capability_id": "com.example.notes.attach.bind",
       "operation": "command",
       "action": {

@@ -136,7 +136,6 @@ export interface FrozenSetup {
   readonly reasoning_effort?: string;
   readonly role_id: string;
   readonly directory?: { readonly canonical_path: string };
-  readonly subagent_workspaces?: readonly { readonly directory: { readonly canonical_path: string } }[];
   /** Where the round ran, as the Host froze it: the project's output, or one of the Host's worktrees of it (by id). */
   readonly directories?: { readonly execution: { readonly kind: "folder"; readonly workspace_id: string } | { readonly kind: "worktree"; readonly worktree_id: string } };
   readonly skills: readonly Pick<AgentFrozenSkill, "name" | "origin" | "ref">[];
@@ -215,7 +214,7 @@ export interface RunView {
   readonly command_preview?: AgentRunView["command_preview"];
   readonly tool_previews?: AgentRunView["tool_previews"];
   /** The after-write checks whose receipts the round holds (write-checks.ts). */
-  readonly write_checks?: readonly import("../../writers.js").CodingWriteCheck[];
+  readonly write_checks?: readonly import("../../write-checks.js").CodingWriteCheck[];
   /** Set on the summary of a round the page has not opened. */
   readonly light?: boolean;
   readonly fingerprint?: string;
@@ -264,7 +263,6 @@ export interface SessionConfiguration {
   readonly model_id: string;
   readonly workspace_id: string;
   readonly reasoning_effort?: string;
-  readonly writer_assignments?: readonly { readonly worktree_id: string; readonly task: string }[];
   /** The Host's worktree of the folder the session's rounds run in, when the person chose one. */
   readonly worktree?: { readonly worktree_id: string; readonly canonical_path: string };
   readonly [field: string]: unknown;
@@ -314,9 +312,7 @@ export interface SessionRecord {
   readonly execution_state?: "active" | "archived" | null;
   readonly session_id: string;
   readonly title: string;
-  /** Made to take on another session's delegation: the page draws the delegation mark beside the title. */
   readonly untitled?: boolean;
-  readonly delegated?: boolean;
   readonly runtime_id?: string;
   readonly goal_id?: string | null;
   readonly goal_title?: string;
@@ -326,6 +322,8 @@ export interface SessionRecord {
   readonly state: string;
   readonly background_unreadable?: boolean;
   readonly steps?: { readonly mine?: number; readonly subtasks?: number; readonly unowned?: number };
+  /** Nobody has begun it; `words`: something written in it was never sent. */
+  readonly unstarted?: "empty" | "words";
   readonly [field: string]: unknown;
 }
 
@@ -376,7 +374,6 @@ export interface RoundSelection {
   readonly mcp_sources: readonly McpSourceRef[];
   readonly materials: readonly unknown[];
   readonly character: CharacterRef | null;
-  writer_assignments: readonly { readonly worktree_id: string; readonly task: string }[];
   /** Pictures from the composer, kept by the platform; the round names them and the Agent Host reads them again (A3). */
   readonly images?: readonly KeptImage[];
 }

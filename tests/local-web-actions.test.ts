@@ -11,7 +11,7 @@ import { feedItemActions, feedManifest } from "@molis-ai/molis-work-plugin-feed"
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import type { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { ActionError, actionViewFor, LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PROJECT_WORKSPACE_PROVIDER_ID, projectDirectoryActions, projectPluginActions, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
+import { PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions, projectDirectoryActions, type VersionedPartitionPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo/contract";
 import { MATERIALS_PROVIDER_ID, materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
@@ -48,11 +48,11 @@ test("SPC-C08 S-15 the Web Catalog caller refuses foreign providers, missing rou
   const project = await f.project("Catalog authority");
   const client = f.host.actionClient(project.reference, false);
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
-  const read = () => client.invoke(caller, projectPluginActions.get, {});
-  const initial = await read() as VersionedProjectPluginMembership;
+  const read = () => client.invoke(caller, partitionPluginActions.get, {});
+  const initial = await read() as VersionedPartitionPluginMembership;
   assert.ok(initial.plugins.includes(builtinPluginUuid("schedule")));
-  const input = { plugin_id: builtinPluginUuid("schedule"), enabled: false, expected_revision: initial.revision };
-  const membership = { ...projectPluginActions.set, provider_id: PROJECT_WORKSPACE_PROVIDER_ID };
+  const input = { changes: [{ plugin_id: builtinPluginUuid("schedule"), enabled: false }], expected_revision: initial.revision };
+  const membership = { ...partitionPluginActions.set, provider_id: PROJECT_WORKSPACE_PROVIDER_ID };
   const authority = { signal: new AbortController().signal, sessionCurrent() {} };
   let lookups = 0;
   const resolveProject = async () => { lookups++; return project.reference; };
@@ -88,7 +88,7 @@ test("SPC-C08 the Web Catalog entry does not start a project if its registration
   const readIndex = async () => {
     const response = await f.request("/api/settings/project-plugins");
     assert.equal(response.status, 200);
-    const { projects } = await response.json() as { projects: Array<VersionedProjectPluginMembership & { project_id: string }> };
+    const { projects } = await response.json() as { projects: Array<{ project_id: string; plugins: string[]; revision: string }> };
     const row = projects.find(row => row.project_id === project.project_id);
     assert.ok(row);
     return row;
@@ -97,9 +97,9 @@ test("SPC-C08 the Web Catalog entry does not start a project if its registration
   assert.ok(retire && shelf);
   const ready = shelf.ready.bind(shelf), entered = deferred(), release = deferred();
   t.mock.method(shelf, "ready", async () => { entered.resolve(); await release.promise; return ready(); });
-  const action = { ...projectPluginActions.set, provider_id: PROJECT_WORKSPACE_PROVIDER_ID };
+  const action = { ...partitionPluginActions.set, provider_id: PROJECT_WORKSPACE_PROVIDER_ID };
   const refused = assert.rejects(invokeLocalWebCatalogAction(f.host, async () => project.reference, action,
-    { plugin_id: builtinPluginUuid("schedule"), enabled: false, expected_revision: initial.revision },
+    { changes: [{ plugin_id: builtinPluginUuid("schedule"), enabled: false }], expected_revision: initial.revision },
     { signal: new AbortController().signal, sessionCurrent() {} }), { code: "actions.forbidden" });
   let replacementCalls = 0;
   try {
@@ -487,7 +487,7 @@ test("S-15 with images:read revoked from its installation, the Images jobs route
   await regrant(install.grants.filter(permission => permission !== "images:read"));
   const refused = await request(jobs);
   assert.deepEqual([refused.status, (await refused.json() as { code: string }).code], [403, "actions.forbidden"]);
-  assert.equal((await request(`/projects/${project_id}/api/plugins/${plugin}/connections`)).status, 200, "the connections read it still holds keeps working");
+  assert.equal((await request(`/projects/${project_id}/api/plugins/${plugin}/models`)).status, 200, "the models read it still holds keeps working");
 });
 
 // PG-008 (RAC-651): the routes that bound a hand-written client (the 成果库's owner previews, project references, the Shelf settings,

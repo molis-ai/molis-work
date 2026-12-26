@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { LocalMcpServer, MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import * as goalsPlugin from "@molis-ai/molis-work-plugin-goals";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
@@ -18,7 +18,7 @@ import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/a
 import { managementCaller, managementGoals } from "./goal-management-caller.js";
 import { callAs, callerPlugin, issuedCaller, registerProbe, startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { goalApplicationOf } from "./fixtures/goal-application.js";
-import { mcpGoalReviews, projectRulesPage, webGoalReviews } from "./fixtures/project-review-entry.js";
+import { projectRulesPage, webGoalReviews } from "./fixtures/project-review-entry.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 import { hostOwnClient } from "./fixtures/principals.js";
@@ -208,10 +208,7 @@ async function approvalProject(name: string) {
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const project_id = project.project_id, management = managementGoals(host.actionClient(ref), project_id);
   const served = await serveTestHost(null, { home, host });
-  const server = new LocalMcpServer(withCatalog, "management", null, { homeDirectory: home,
-    runtimeContext: { runtime_id: "approval-project", stable_work_context_id: name, host_declares_stable: true } },
-    host, served.origin, async () => undefined);
-  const webReview = webGoalReviews(served.web, project_id), mcp = mcpGoalReviews(server, project_id, project.database_path);
+  const webReview = webGoalReviews(served.web, project_id);
   const rule = projectRulesPage(served, project_id);
   type DecideInput = typeof goalsActions.decide extends ActionDefinition<infer Input, infer _Output> ? Input : never;
   const decide = async (input: DecideInput) => {
@@ -249,8 +246,8 @@ async function approvalProject(name: string) {
     return { goal_id, kind: "complete" as const, result: "结果可以检查", reason: "试着完成", idempotency_key,
       expected_config_version: state.config.version, expected_agreement_version: state.agreement.version };
   };
-  return { host, ref, mcp, management, project_id, runtime, web, decide, accept, addRequirement, personOn, rule, requirement, supported, closeInput,
-    done: async () => { await server.close(); await served.close(); await host.close(); await rm(home, { recursive: true, force: true }); } };
+  return { host, ref, management, project_id, runtime, web, decide, accept, addRequirement, personOn, rule, requirement, supported, closeInput,
+    done: async () => { await served.close(); await host.close(); await rm(home, { recursive: true, force: true }); } };
 }
 
 const SELF_REPORTED = "goals.event_closure.requirement_unsupported";
@@ -258,11 +255,11 @@ const SELF_REPORTED = "goals.event_closure.requirement_unsupported";
 /**
  * The management door records its closes as the person on this machine, a user. Under the project rule 「完成前必须你点头」 that is
  * still not the approval (specs/goal-closure-identity): neither is the Web's complete button or a runtime's close. What releases the
- * rule is a trusted user decision that authorizes completing, and the door can record one as the person too. An accepted requirement
+ * rule is a trusted user decision that authorizes completing, which the person makes in the workbench. An accepted requirement
  * is not it (user decision 2026-11-05: accepting requirements and approving completion are separate).
  */
 test("under the project approval rule a close from the management door, the Web or a runtime is not the approval, and neither is an accepted requirement (user decision 2026-11-05)", async () => {
-  const { host, ref, mcp, management, project_id, runtime, web, decide, accept, rule, requirement, supported, closeInput, done } = await approvalProject("approval");
+  const { host, ref, management, project_id, runtime, web, decide, accept, rule, requirement, supported, closeInput, done } = await approvalProject("approval");
   const closers = {
     runtime: async (goal_id: string, key: string) => runtime.invoke(goalsActions.close, await closeInput(goal_id, key)),
     web: async (goal_id: string, key: string) => web.invoke(goalsActions.close, await closeInput(goal_id, key)),
@@ -286,11 +283,9 @@ test("under the project approval rule a close from the management door, the Web 
         assert.deepEqual([recorded.actor_id, recorded.actor_kind], [LOCAL_PERSON_ACTOR_ID, "user"]);
       }
     }
-    // A decision from the person that authorizes complete releases it, for the same door that was held back before. The door sends no
-    // authority: the Host decides as the person on this machine.
-    const draft = { goal_id: "DECIDED", idempotency_key: "allow", conclusion: "可以完成",
-      effects: [{ kind: "authorize_action", action: "complete" }], scope: { action: "complete" } };
-    await mcp.submit(await mcp.prepare(goalsActions.decide, draft));
+    // A decision from the person that authorizes complete releases it, for the same door that was held back before.
+    await decide({ goal_id: "DECIDED", idempotency_key: "allow", conclusion: "可以完成",
+      effects: [{ kind: "authorize_action", action: "complete" }], scope: { action: "complete" } });
     assert.equal((await closers.management("DECIDED", "close-management-after")).completion_applied, true);
 
     // The person's acceptance on the platform meets the requirement and does not release the rule: with no decision about

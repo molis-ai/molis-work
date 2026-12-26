@@ -4,7 +4,7 @@
   "locale": "zh",
   "messages": {
     "bitbucket.connection.auth-help": "Bitbucket App Password 已停用。API Token 用 Atlassian 邮箱:api-token；OAuth 用户访问令牌可直接粘贴。",
-    "bitbucket.connection.inbound": "Feed 拉仓库与 PR",
+    "bitbucket.connection.inbound": "订阅拉仓库与 PR",
     "bitbucket.connection.summary": "仓库与 PR。",
     "bitbucket.connection.token-label": "Bitbucket 令牌",
     "bitbucket.connection.token-placeholder": "email:api-token 或 OAuth 访问令牌",

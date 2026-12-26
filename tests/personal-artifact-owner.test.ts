@@ -22,7 +22,7 @@ import { simulatedPrincipal } from "./fixtures/principals.js";
 // Who a personal 成果 belongs to (specs/artifact-positioning, 2026-10-07): in a Home it is the person, whoever produced it.
 // The producing workflow, Agent or MCP client is provenance in `created_by`.
 const person = LOCAL_PERSON_ACTOR_ID;
-const producer = { plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4", plugin_version: "1.0.0", binding_signature: "writer-binding" };
+const producer = { plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4", plugin_version: "1.0.0" };
 // Where these 成果 keep their bodies (batch 111-3b): every 成果 is a reference to the body the 成果库 keeps in the Home's asset store.
 const assetHome = mkdtempSync(join(tmpdir(), "molis-artifact-owner-"));
 after(() => rmSync(assetHome, { recursive: true, force: true }));
@@ -95,12 +95,8 @@ test("an identity written before the Home named its owner is read as the person'
   assert.equal(h.open().query.getArtifactVersion("p", { version_uuid })!.owner_actor_id, "workflow-events");
 });
 
-test("the team-shared rule is unchanged: a shared 成果 stays with the actor that shared it, and process items stay with their producer", async () => {
-  const h = harness(), artifacts = h.open(person);
-  const shared = await keep(artifacts, h.registration("agent", 1, { artifact_id: "shared", scope: "team_project", team_share_authorized: true }));
-  assert.deepEqual([shared.artifact.scope, shared.artifact.owner_actor_id, shared.artifact.created_by], ["team_project", "agent", "agent"]);
-  assert.equal(await codeOf(() => keep(artifacts, h.registration("workflow", 2, { artifact_id: "shared", scope: "team_project", team_share_authorized: true }))), "artifacts.artifact.not_owner");
-
+test("process items stay with their producer, whoever the Home belongs to", async () => {
+  const h = harness();
   const items = new ProcessItemsModule({ db: h.db as unknown as ArtifactsSqliteDatabase, appendEvent: event => Number(h.db.prepare("INSERT INTO events (project_id) VALUES (?)").run(event.projectId).lastInsertRowid), eventCursor: eventCursorOf(h.db) });
   // A process item keeps its content inline in its row.
   const { origin: _origin, title: _title, media_type: _mediaType, payload, ...fields } = h.registration("shelf", 1, { artifact_id: "item", artifact_type_id: "fd845efb-31fa-43ae-8293-afa9bcd67ee1" });

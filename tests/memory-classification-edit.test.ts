@@ -5,6 +5,7 @@ import { MEMORY_FORMAL_KINDS, MEMORY_KINDS, type MemoryChangeRequest, type Memor
 import { MemoryService, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { openAccess, memoryServiceHome, observeMemoryBackend } from "./fixtures/memory-service-home.js";
 import { operationStep } from "./fixtures/memory-operation-steps.js";
+import { savePrefs } from "./fixtures/memory-prefs.js";
 
 const START = Date.parse("2026-11-04T08:00:00Z"), DAY = 86_400_000;
 const caller = (operation_id: string, extra: Partial<MemoryCaller> = {}): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID,
@@ -224,8 +225,8 @@ test("stale versions, expired or Session targets, invalid classes, off and cance
   const current = (await f.raw().list())[0]!;
   now += 2 * DAY; await assert.rejects(service.change(caller("expired"), target(current.memory_id, current.version)), { code: "memory.invalid" });
   assert.equal((await f.raw().list())[0]!.version, current.version);
-  service.savePrefs(caller("off"), "project", "off"); await assert.rejects(service.change(caller("off-change"), target(current.memory_id, current.version)), { code: "memory.off" });
-  service.savePrefs(caller("on"), "project", "reviewed"); now = START;
+  savePrefs(service, caller("off"), "project", "off"); await assert.rejects(service.change(caller("off-change"), target(current.memory_id, current.version)), { code: "memory.off" });
+  savePrefs(service, caller("on"), "project", "reviewed"); now = START;
   const session = await f.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
     install_id: "coding", role_id: "coding", title: "Session classification boundary" });
   const who = caller("session", { session_id: session.session_id, current_scene: "coding" });

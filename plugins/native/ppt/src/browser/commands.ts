@@ -129,7 +129,7 @@ async function downloadExport(
   format: string,
 ): Promise<void> {
   if (seq !== page.s.editorSeq || page.s.selected?.id !== open.id) return;
-  await page.host.download(blob, filename);
+  if (!await page.host.download(blob, filename)) return;
   page.placed({ verb: "exported", title: deckTitle(open.title), file: { name: filename, format } });
 }
 
@@ -142,7 +142,7 @@ async function exportDeck(page: PptPage, button: HTMLElement): Promise<void> {
   const format = button.dataset.pptExport || "pptx";
   if (format === "pdf") {
     await page.picturesReady(s.selected);
-    if (seq === s.editorSeq) page.printDeck(page.liveRecord());
+    if (seq === s.editorSeq) await page.printDeck(page.liveRecord());
     return;
   }
   const open = page.open();

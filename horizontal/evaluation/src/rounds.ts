@@ -71,6 +71,7 @@ interface EvaluationRoundsOptions {
   /** The questions the platform ships. */
   readonly bank: readonly EvaluationSampleInput[];
   readonly titles: ReadonlyMap<string, OwnedTextRef>;
+  readonly expectationTexts: ReadonlyMap<string, Readonly<Record<string, OwnedTextRef>>>;
   readonly bench: () => EvaluationBench | undefined;
   readonly nowIso: () => string;
   readonly platformVersion: () => string;
@@ -265,8 +266,9 @@ export class EvaluationRounds {
       if (!sample || verdict === undefined) return [];
       const run_ids = question.runs.map(run => run.run_id);
       const unknown_reasons = verdict === "unknown" ? [...new Set(store.getRuns(run_ids).flatMap(run => run.unknown_reasons))] : [];
+      const expectation_texts = this.options.expectationTexts.get(`${sample.sample_id}@${sample.version}`);
       return [{ sample_id: sample.sample_id, sample_version: sample.version, set_id: sample.set_id ?? null, purpose: sample.purpose, title: sample.title,
-        ...(this.options.titles.has(sample.sample_id) ? { title_text: this.options.titles.get(sample.sample_id)! } : {}), ...(sample.origin ? { origin: sample.origin } : {}), verdict, run_ids, unknown_reasons }];
+        ...(this.options.titles.has(sample.sample_id) ? { title_text: this.options.titles.get(sample.sample_id)! } : {}), ...(expectation_texts ? { expectation_texts } : {}), ...(sample.origin ? { origin: sample.origin } : {}), verdict, run_ids, unknown_reasons }];
     });
   }
 

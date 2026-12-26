@@ -120,7 +120,7 @@ CREATE TABLE artifact_versions (
     content_digest TEXT NOT NULL,
     size_bytes INTEGER NOT NULL CHECK (size_bytes >= 0),
     metadata_json TEXT NOT NULL DEFAULT '{}',
-    scope TEXT NOT NULL CHECK (scope IN ('personal', 'team_project')),
+    scope TEXT NOT NULL CHECK (scope = 'personal'),
     availability TEXT NOT NULL CHECK (availability IN ('available', 'unavailable')),
     unavailable_reason TEXT,
     lifecycle_state TEXT NOT NULL CHECK (lifecycle_state IN ('active', 'archived')),
@@ -155,7 +155,6 @@ CREATE TABLE artifacts (
     project_id TEXT NOT NULL REFERENCES project_root(project_id) ON DELETE CASCADE,
     owner_actor_id TEXT NOT NULL,
     producer_plugin_id TEXT NOT NULL,
-    producer_binding_signature TEXT NOT NULL,
     created_at TEXT NOT NULL,
     -- 1 for a line that only indexes versions its owner keeps (batch 111): rebuilt from the owner on each device, never replicated.
     kept_by_owner INTEGER NOT NULL DEFAULT 0 CHECK (kept_by_owner IN (0, 1)),
@@ -197,7 +196,7 @@ CREATE TABLE boards (
           updated_at TEXT NOT NULL
         );
 CREATE TABLE context_edges (
-    scope_kind TEXT NOT NULL CHECK (scope_kind IN ('personal', 'team_project')),
+    scope_kind TEXT NOT NULL CHECK (scope_kind = 'personal'),
     scope_id TEXT NOT NULL,
     edge_key TEXT NOT NULL,
     revision INTEGER NOT NULL CHECK (revision > 0),
@@ -496,7 +495,6 @@ CREATE TABLE goal_trash_records (
 CREATE TABLE goal_trash_relation_records (
     trash_record_id TEXT NOT NULL REFERENCES goal_trash_records(trash_record_id) ON DELETE CASCADE,
     relation_id TEXT NOT NULL REFERENCES goal_relations(relation_id) ON DELETE CASCADE,
-    prior_state TEXT NOT NULL CHECK (prior_state = 'active'),
     deactivated_at TEXT NOT NULL,
     restored_at TEXT,
     PRIMARY KEY (trash_record_id, relation_id)
@@ -526,7 +524,6 @@ CREATE TABLE goal_tree_proposal_items (
     confidence REAL NOT NULL,
     affected_objects_json TEXT NOT NULL,
     baseline_versions_json TEXT NOT NULL,
-    requires_user_confirmation INTEGER NOT NULL DEFAULT 1,
     state TEXT NOT NULL CHECK (state IN ('pending', 'conflict', 'superseded', 'approved', 'applied', 'rejected', 'dismissed')),
     conflict_json TEXT,
     materialized_objects_json TEXT NOT NULL DEFAULT '[]',
@@ -954,9 +951,6 @@ CREATE TABLE signals (
       provenance_json TEXT NOT NULL,
       revision INTEGER NOT NULL,
       content_hash TEXT NOT NULL,
-      validation TEXT NOT NULL CHECK (validation = 'accepted'),
-      superseded_by TEXT,
-      withdrawn_at TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       PRIMARY KEY (signal_id),
@@ -1040,7 +1034,7 @@ CREATE TABLE sync_c84d4c4e5cf33c0cd25515d359db_replica_reasserts (key TEXT PRIMA
 CREATE TABLE sync_c84d4c4e5cf33c0cd25515d359db_replica_resolutions (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL, choice TEXT NOT NULL, local_json TEXT NOT NULL, remote_json TEXT NOT NULL);
 CREATE TABLE sync_c84d4c4e5cf33c0cd25515d359db_replica_state (id INTEGER PRIMARY KEY CHECK(id=1), device TEXT NOT NULL, cursor INTEGER NOT NULL DEFAULT 0, applying INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX artifact_versions_type_idx
-    ON artifact_versions(visibility, artifact_type_id, schema_version, scope, lifecycle_state);
+    ON artifact_versions(visibility, artifact_type_id, schema_version, lifecycle_state);
 CREATE UNIQUE INDEX artifact_versions_uuid_idx ON artifact_versions(version_uuid);
 CREATE INDEX artifacts_project_idx
     ON artifacts(project_id, visibility, created_at DESC, artifact_id);

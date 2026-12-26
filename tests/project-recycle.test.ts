@@ -21,7 +21,7 @@ test('PCSYNC-17/20 owner recycling keeps facts, answers a request for the curren
   try {
     db.pragma('foreign_keys=ON');createProjectsSchema(db);
     const projects = new ProjectsModule({ db, projects_directory:'/tmp/recycle', outputs_directory:'/tmp/recycle-outputs', spaceId: 'personal:test', plugins: { has: id => id === builtinPluginUuid('pages'), companions: () => [] } });
-    const p = projects.lifecycle.prepareRecord({ display_name: '原项目', data_class: 'user' });
+    const p = projects.lifecycle.prepareRecord({ display_name: '原项目' });
     projects.lifecycle.register(p, 'project.created', 'alice');
     projects.commands.addProjectPlugin({ project_id: p.project_id, plugin_id: builtinPluginUuid('pages'), actor_id: 'alice' });
     const workspace = projects.commands.addWorkspaceProject({ project_id: p.project_id, canonical_path: folder, actor_id: 'alice' });
@@ -125,7 +125,7 @@ test('PCSYNC-20 receiver retains unknown project tombstones without ghost projec
   assert.deepEqual(projects.recycle.list(),[],'unknown tombstones do not become user-visible fake projects');
   replica.receive({key:'other-unseen',operationId:'old',base:0,revision:1,value:{bad:true}});
   assert.equal((db.prepare('SELECT generation FROM project_recycle WHERE project_id=?').get('other-unseen') as { generation: number } | undefined)?.generation,1,'old events cannot revive or change tombstone');
-  const p=projects.lifecycle.prepareRecord({display_name:'Restored',data_class:'user'});p.project_id='other-unseen';projects.lifecycle.register(p,'project.created','alice');
+  const p=projects.lifecycle.prepareRecord({display_name:'Restored'});p.project_id='other-unseen';projects.lifecycle.register(p,'project.created','alice');
   const local=replica.next()!;replica.acknowledge(local.key,local.operationId,3);
   const body={format:1,spaceId:'personal:test',project:{id:p.project_id,title:p.display_name,created_at:p.created_at,updated_at:p.updated_at}};
   permitted=false;replica.receive({key:p.project_id,operationId:'restore-denied',base:3,revision:4,value:body});

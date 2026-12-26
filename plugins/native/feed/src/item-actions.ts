@@ -24,18 +24,18 @@ export interface FeedPromoteResult { item: FeedItemRecord; goal_id: string; crea
 /** Each command acts on the item as it is now: on this machine the last action wins (spec slimming §5.8). */
 export const feedItemActions = {
   offers: defineSubjectOffersAction("feed.items.offers", ["feed_item"], "Feed 可用动作", ["feed:read"], [
-    { offer_id: "feed.inbox", title: "加入 Inbox", action: { capability_id: "feed.items.inbox" } },
+    { offer_id: "feed.inbox", title: "加入收件箱", action: { capability_id: "feed.items.inbox" } },
     { offer_id: "feed.save", title: "保存为资料", action: { capability_id: "feed.items.disposition" } },
     { offer_id: "feed.promote", title: "转为目标", action: { capability_id: "feed.items.promote" } },
     { offer_id: "feed.archive", title: "忽略", action: { capability_id: "feed.items.disposition" } },
-    { offer_id: "feed.restore", title: "恢复到 Feed", action: { capability_id: "feed.items.restore" } },
+    { offer_id: "feed.restore", title: "恢复到订阅", action: { capability_id: "feed.items.restore" } },
   ]),
   read: define<FeedItemResult>()("read", "标为已读", "Mark one Feed item as read without changing its destination.", closed({ item_id: id }, ["item_id"]), itemResult, ["feed:read", "feed:write"]),
-  inbox: define<FeedItemResult>()("inbox", "加入 Inbox", "Send this item to Inbox and apply the current Inbox rules to decide the next step.",
+  inbox: define<FeedItemResult>()("inbox", "加入收件箱", "Send this item to Inbox and apply the current Inbox rules to decide the next step.",
     closed({ item_id: id }, ["item_id"]), itemResult, ["feed:read", "feed:write", "inbox:write"], { scheduling: "concurrent" }),
   disposition: define<FeedItemResult>()("disposition", "保存或忽略", "Save the item as material (saved) or ignore it (archived). The last choice takes effect.",
     closed({ item_id: id, disposition: { enum: ["saved", "archived"] } }, ["item_id", "disposition"]), itemResult, ["feed:read", "feed:write"]),
-  restore: define<FeedItemResult>()("restore", "恢复到 Feed", "Return an ignored or processed item to Feed.",
+  restore: define<FeedItemResult>()("restore", "恢复到订阅", "Return an ignored or processed item to Feed.",
     closed({ item_id: id }, ["item_id"]), itemResult, ["feed:read", "feed:write"]),
   undoIgnore: define<FeedItemResult>()("undo_ignore", "撤销忽略", "Undo ignoring an item: put it back where it was when it was ignored (in Feed, saved, or made a goal) and reopen the Inbox entries ignoring closed. An item that is not ignored is left as it is.",
     closed({ item_id: id }, ["item_id"]), itemResult, ["feed:read", "feed:write"]),

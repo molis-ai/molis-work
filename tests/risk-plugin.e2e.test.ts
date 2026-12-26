@@ -43,6 +43,19 @@ test("Risk opens a saved risk in the side panel, edits it there and expands the 
   await side.click("[data-rk-form=edit] [name=treatment]");
   const plan = "Allow a second day for field work.";
   await side.frameCommand("Input.insertText", { text: plan });
+  // R-65: Esc puts the form away and keeps what was typed; opening it again gives it back and says so. Cancel lets it go.
+  const planText = "document.querySelector('[data-rk-form=edit] [name=treatment]').value", edit = () => side.click("[data-rk-act=edit]").then(() => side.waitFor("document.querySelector('[data-rk-form=edit]')"));
+  await side.waitFor("document.querySelector('[data-rk-form=edit] [name=treatment]').dataset.draftKept !== undefined");
+  for (const type of ["keyDown", "keyUp"]) await side.frameCommand("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await side.waitFor("!document.querySelector('[data-rk-form=edit]') && document.querySelector('[data-rk-act=edit]')?.checkVisibility()");
+  await edit();
+  await side.waitFor(`${planText} === ${JSON.stringify(plan)} && document.querySelector('[data-rk-form=edit] [role=status]')`);
+  await side.click("[data-rk-act=cancel-edit]");
+  await side.waitFor("!document.querySelector('[data-rk-form=edit]')");
+  await edit();
+  assert.equal(await side.evaluate(planText), "");
+  await side.click("[data-rk-form=edit] [name=treatment]");
+  await side.frameCommand("Input.insertText", { text: plan });
   const sideFrame = `[data-side-body="plugin:${id}/record"] iframe[data-side-frame]`;
   const sideHostToast = `document.querySelector(${JSON.stringify(sideFrame)})?.contentDocument?.querySelector('[data-toast], [data-molis-host-toast]')`;
   const savedText = await side.evaluate<string>("globalThis.t.text('risk.record.saved')");

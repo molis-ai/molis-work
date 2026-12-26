@@ -5,7 +5,7 @@ import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./dedicated-headless-browser.js";
 import { pluginFrameBrowser } from "./plugin-frame-browser.js";
-import { CODING_OPEN } from "./coding-composer.js";
+import { CODING_BOX, CODING_ON_SHOW, CODING_OPEN, codingSelect } from "./coding-composer.js";
 import { codingProductHost, type CodingProviderRequest } from "./coding-product-host.js";
 import { cogniaModelResponse } from "./cognia-model-response.js";
 import { asideReply } from "./background-calls.js";
@@ -56,6 +56,17 @@ export async function openConversation(t: TestContext, respond: (request: Coding
       const answer = await home.call<Result>(project, api + "/sessions/" + id + path, body);
       assert.equal(answer.status, 200, JSON.stringify(answer.body));
       return answer.body;
+    },
+    /** Turns to another of the project's conversations, as choosing its tab does. */
+    async open(session: string) {
+      await page.evaluate("window.dispatchEvent(new Event('focus'))");
+      // What was just typed crosses into the frame first, as it does before a press on the tab gets there.
+      const written = await page.evaluate<string>(`document.querySelector(${JSON.stringify(CODING_BOX)})?.value ?? ''`);
+      // Words being sent have left the box and stay in the page until they are taken.
+      if (written) await frame.waitFor(`(document.querySelector('[data-coding-input] textarea')?.value ?? '') === ${JSON.stringify(written)}`, 10_000);
+      await frame.evaluate(codingSelect(session));
+      await frame.waitFor(`${CODING_ON_SHOW} === ${JSON.stringify(session)}`, 60_000);
+      await page.wait(CODING_OPEN, { timeoutMs: 60_000 });
     },
     async another(title: string) { return (await home.web.post<{ session: { session_id: string } }>("/projects/" + project + api + "/sessions", { title })).session.session_id; },
     draft: async (of = id) => (await home.call<{ draft: string }>(project, api + "/sessions/" + of)).body.draft,

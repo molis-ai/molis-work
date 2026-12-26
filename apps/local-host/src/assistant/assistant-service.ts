@@ -88,7 +88,7 @@ async function stoppedByPerson(ports: Pick<AssistantServicePorts, "host">, exist
 }
 
 const noDue = (): never => { throw assistantErrors.unsupported("Follow-up scheduler missing", { key: "common.error.unavailable" }); };
-const NO_DUE: NonNullable<AssistantServicePorts["due"]> = { register: noDue, repeat: noDue, cancel: () => undefined, attach: () => () => undefined };
+const NO_DUE: NonNullable<AssistantServicePorts["due"]> = { register: noDue, repeat: noDue, next: () => null, missedAt: () => true, cancel: () => undefined, attach: () => () => undefined };
 
 export class AssistantService {
   /** The maps a round being started keeps until it is recorded, shared by the collaborators that prepare it. */
@@ -416,7 +416,7 @@ function wireAssistantCollaborators(
     unconfirmed: id => !delegations.slots.waiting(id) && !delegations.slots.reserved(id),
     host: () => ports.host(),
     ...(ports.onProgress ? { onProgress: ports.onProgress } : {}),
-    notify: (work, text, key) => void store.notices.raise("stuck", workPartition(work), { work_id: work.work_id, text }, key),
+    held: (work, text) => service.notices.held(work, text),
     handedBack: (...args) => delegations.handedBack(...args), nothingBack: (...args) => delegations.nothingBack(...args),
     start: (work, from, current) => hostStarted(() => service.dispatcher.dispatch(work, "event" in from ? from.event.results.join("\n") : from.wait.reason, [], null, undefined, "host", current, undefined, undefined,
       { byHost: true, ...(from.rounds.length ? { goes_on_from: from.rounds } : {}), ...("event" in from ? { event: from.event } : { resume_wait: from.wait.background_subtasks ? "subtask-update" : "explicit", continued_from: from.continued_from }) })),
@@ -427,7 +427,7 @@ function wireAssistantCollaborators(
     readSubject: (work, subject) => materials.readSubject(work, subject), authority: (work, round) => ports.authority(work, { source: "card" }, undefined, undefined, undefined, undefined, round), jobs, personRan: (work, view, input, output) => service.outcomes.recordResult(work, view, input, output, false),
     createWork: async (title, scope, context, caller) => w.createWork(title, context, caller, await service.partitionOf(caller.project_ref, scope), undefined) });
   const followUps = new AssistantFollowUps<StoredWork>({ actorId, records: store.followUps, now, ...(ports.timeZone ? { timeZone: ports.timeZone } : {}),
-    work: workId => store.get(actorId, workId), tellMissed: (work, text, key) => void store.notices.raise("stuck", workPartition(work), { work_id: work.work_id, text }, key),
+    work: workId => store.get(actorId, workId), tell: (work, text, key) => void store.notices.raise("stuck", workPartition(work), { work_id: work.work_id, text }, key),
     holdWork: async work => {
       const local = store.permissionTransitions.holdWorkInput(work.work_id);
       try {
@@ -486,11 +486,11 @@ function wireAssistantCollaborators(
   const workSubtasks = new AssistantWorkSubtasks(store, ports, actorId, { outcomes, dispatch: (...args) => dispatcher.dispatch(...args), executorOf: (...args) => dispatcher.executorOf(...args), parentOf: work => delegations.parentOf(work), read: workId => service.read(workId), summary: work => reads.summary(work),
     publicWork: (work, state) => reads.publicWork(work, state),
     applyControl: (work, control, caller) => controlAssistantWork(work, control, w.controlPorts(), caller) });
-  const materials = new AssistantRoundMaterials(store, ports, actorId, now, w.starting, { workObjects: (...a) => reads.workObjects(...a), related: (...a) => reads.related(...a), methods: (...a) => reads.methods(...a), readRole: (...a) => reads.readRole(...a), readSkills: (...a) => reads.readSkills(...a), memoryTools: (...a) => memory.memoryTools(...a), remembering: work => memory.remembering(work), jobs, delegations });
+  const materials = new AssistantRoundMaterials(store, ports, actorId, now, w.starting, { workObjects: (...a) => reads.workObjects(...a), related: (...a) => reads.related(...a), methods: (...a) => reads.methods(...a), readRole: (...a) => reads.readRole(...a), readSkills: (...a) => reads.readSkills(...a), memoryTools: (...a) => memory.memoryTools(...a), memoryUnread: work => memory.memoryUnread(work), remembering: work => memory.remembering(work), jobs, delegations });
   const memory = new AssistantMemoryBridge(store, ports, actorId, w.chosenMemory, w.memorySourceWithdrawals, { assistantPart: (...a) => reads.assistantPart(...a), continuations, delegations });
   const usage = new AssistantUsageStats(store, ports, actorId, now, delegations);
   continuations.signal.addEventListener("abort", () => delegations.close(), { once: true });
-  const notices = new AssistantNotices(store, ports, actorId, now, { assistantPart: (...a) => reads.assistantPart(...a), news: reads.news, phases: reads.phases, workObjects: (...a) => reads.workObjects(...a), continuations, followUps, jobs, delegations }, background.signal);
+  const notices = new AssistantNotices(store, ports, actorId, now, { assistantPart: (...a) => reads.assistantPart(...a), news: reads.news, phases: reads.phases, rewinding: reads.rewinding, stateSafely: (...a) => reads.stateSafely(...a), workObjects: (...a) => reads.workObjects(...a), continuations, followUps, jobs, delegations }, background.signal);
   const sdkSubtasks = new AssistantSdkSubtasks(store, actorId, ports, delegations, (...args) => notices.subtaskResult(...args), (run, workId) => continuations.watchSubagent(run, workId));
   const subtaskReports = new AssistantSubtaskReports({ store, actorId, signal: continuations.signal, host: () => ports.host(), authority: (...args) => ports.authority(...args),
     settled: (work, phase) => reads.publicWork(work, stateOf(phase, false)),

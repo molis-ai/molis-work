@@ -414,7 +414,7 @@ test("DRT-20 the return and dismissal share the input width, with no banner in t
   await browser.waitFor("document.querySelector('[data-settings-return-bar]')?.dataset.returnBarState === 'waiting'", 15_000);
   await browser.waitFor("document.querySelector('[data-model-settings] [data-model-template]')", 15_000);
   assert.equal(await browser.evaluate("!!document.querySelector('[data-settings-stage-body] [data-return-bar]')"), false);
-  assert.equal(await browser.evaluate("document.querySelector('[data-return-bar-back]').getAttribute('aria-label')"), "返回 Schedule");
+  assert.equal(await browser.evaluate("document.querySelector('[data-return-bar-back]').getAttribute('aria-label')"), "返回 自动");
   assert.match(await browser.evaluate<string>("document.querySelector('[data-return-bar-back]').getAttribute('aria-description')"), /配好模型后自动回去。你写的都还在/u);
   for (const [width, left] of before) {
     const expanded = await sendPosition(width);
@@ -496,7 +496,7 @@ test("DRT-23 and DRT-03 the person closes the settings themselves: read once, th
   await go(source, { kind: "model" }, CARRY);
   await browser.waitFor("document.querySelector('[data-settings-return-bar]')?.dataset.returnBarState === 'look'", 15_000);
   assert.match(await browser.evaluate<string>("document.querySelector('[data-settings-return-bar]').textContent"), /看完后可返回原来的页面/u);
-  assert.equal(await browser.evaluate("document.querySelector('[data-return-bar-back] [data-slot=button-label]').textContent"), "返回 Schedule");
+  assert.equal(await browser.evaluate("document.querySelector('[data-return-bar-back] [data-slot=button-label]').textContent"), "返回 自动");
   // Wait for model settings to finish hydrating and flush animation frames/microtasks — settings must stay open in look state.
   await browser.waitFor("Boolean(document.querySelector('[data-model-settings]'))", 15_000);
   await browser.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
@@ -806,7 +806,7 @@ test("Schedule’s model hint opens settings and returns to the same draft", { t
   const { browser, source } = at;
   const draft = "Daily status · unsaved 4051";
   const field = "[data-schedule-form] input[name=title]";
-  const link = '.sch-nomodel [data-schedule-act="model"]';
+  const link = '.sch-notice [data-schedule-act="model"]';
   const add = '[data-schedule-act="new"]';
   await source.waitFor(`document.querySelector('${add}')?.getClientRects().length > 0`, 20_000);
   // The hint is there once something waits for a model: one task is set first.

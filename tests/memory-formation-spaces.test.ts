@@ -9,6 +9,7 @@ import { MemoryService, type MemoryCaller } from "@molis-ai/molis-work-service-m
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { openAccess, memoryServiceHome, observeMemoryBackend, originalMemorySources, purgeCandidate } from "./fixtures/memory-service-home.js";
 import { appStore } from "./fixtures/sdk-app-store.js";
+import { savePrefs } from "./fixtures/memory-prefs.js";
 
 const person: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui", person: true };
 const worker = (operation_id: string): MemoryCaller => ({ ...person, person: false, consumer: "assistant", current_scene: "assistant", source_use: "learning", operation_id });
@@ -101,9 +102,9 @@ test("deduplication and the three-suggestion limit count only this project's own
   assert.equal((await env.raw(person).candidates.get(lookup))?.candidate_id, lookup.candidate_id);
   const controller = new AbortController(); controller.abort();
   await assert.rejects(env.raw(person).candidates.get({ ...lookup, signal: controller.signal }), { name: "AbortError" });
-  memory.savePrefs(person, "project", { form: false });
+  savePrefs(memory, person, "project", { form: false });
   await assert.rejects(memory.propose({ ...caller, work: undefined, operation_id: "closed" }, input("发布先做安全核验")), { code: "memory.off" });
-  memory.savePrefs(person, "project", { form: true });
+  savePrefs(memory, person, "project", { form: true });
   await env.close(); memory = await env.open();
   await assert.rejects(memory.propose({ ...caller, operation_id: "same-after-restart" }, input(allowed.text)), { code: "memory.invalid", text_key: "workbench.memory.error.already-suggested" });
   await assert.rejects(memory.propose({ ...caller, operation_id: "fourth-after-restart" }, input("测试报告附性能数据")), limited);
@@ -122,7 +123,7 @@ for (const boundary of ["formal-read", "candidate-read"] as const) test(`a sugge
   const service = new MemoryService({ access: openAccess, backend, ledger: env.ledger() });
   const pending = service.propose({ ...worker("closing"), source_use: "explicit" }, { text: "账单采用季度汇总", kind: "convention", basis: "inferred", why: "待本人核对", from: "gate" });
   await reached.promise;
-  memory.savePrefs(person, "project", { form: false });
+  savePrefs(memory, person, "project", { form: false });
   gate.resolve();
   await assert.rejects(pending, { code: "memory.off" });
   assert.deepEqual([env.ledger().candidates(person.actor_id), await env.raw(person).candidates.list(), await env.raw(person).list()], [[], [], []]);
@@ -203,7 +204,7 @@ for (const where of ["personal", "project"] as const) test(`forming switched off
   const env = await memoryServiceHome(t, { projects: ["project-a"], sources: sources.port,
     extractor: { async extract() { calls++; return { drafts: [] }; } } });
   const memory = await env.open();
-  memory.savePrefs(person, where, { form: false });
+  savePrefs(memory, person, where, { form: false });
   const text = "以后发布前都检查风险";
   const result = await memory.learnFromWork(worker("all-form-closed"), { said: [text], sources: [sources.add("closed-source", text)] });
   assert.equal(result.formation.outcome, "skipped"); assert.equal(result.formation.extraction.calls, 0);
@@ -221,7 +222,7 @@ test("switching forming off while extraction is pending creates no late candidat
     extractor: { async extract(_caller, input) { entered(); await gate; return draft(input, text); } } });
   const memory = await env.open();
   const pending = memory.learnFromWork(worker("late-class-result"), { said: [text], sources: [sources.add("late-source", text)] });
-  await started; memory.savePrefs(person, "project", { form: false }); release();
+  await started; savePrefs(memory, person, "project", { form: false }); release();
   const result = await pending;
   assert.equal(result.formation.extraction.calls, 1);
   assert.ok(result.formation.outcome !== "completed");
@@ -239,7 +240,7 @@ test("switching forming off before actual model dispatch prevents provider calls
       close(); await input.before_dispatch(); dispatches++; return { drafts: [] };
     } } });
   const memory = await env.open();
-  close = () => { memory.savePrefs(person, "project", { form: false }); };
+  close = () => { savePrefs(memory, person, "project", { form: false }); };
   const text = "以后发布前先核对风险";
   const result = await memory.learnFromWork(worker("dispatch-class-closed"), { said: [text], sources: [sources.add("dispatch-source", text)] });
   assert.equal(dispatches, 0); assert.ok(result.formation.outcome !== "completed");
@@ -274,7 +275,7 @@ test("closing the person's own memory during the last reread prevents dispatch o
   const caller = worker("read-revoked"), recipe = await memory.forRun(caller, { query: text });
   const pending = service.learnFromWork({ ...caller, spaces: recipe!.spaces }, { said: [text], sources: [sources.add("read-revoked-source", text)] });
   await waiting.promise;
-  memory.savePrefs(person, "personal", { enabled: false });
+  savePrefs(memory, person, "personal", { enabled: false });
   gate.resolve();
   const result = await pending;
   assert.equal(dispatches, 0);
@@ -330,7 +331,7 @@ test("switching forming off after extraction, before the commit, leaves no durab
     return output;
   } } });
   const memory = await env.open();
-  closeDestination = () => { memory.savePrefs(person, "project", { form: false }); };
+  closeDestination = () => { savePrefs(memory, person, "project", { form: false }); };
   await memory.write(person, { kind: "fact", text: "本项目交付日为周五" });
   const original = await env.raw(person).list(), history = (await memory.changes(person));
   const source = sources.add("final-commit-source", text), originals = structuredClone([...sources.entries]);
@@ -369,7 +370,7 @@ test("only a confirmed created/replayed formation ref permits exact receipt get 
   } }));
   const service = new MemoryService({ access: openAccess, backend, ledger: env.ledger() });
   const caller = worker("original-unknown-formation"), source = sources.add("original-unknown-source", text);
-  service.savePrefs(person, "project", { auto: false });
+  savePrefs(service, person, "project", { auto: false });
   const first = await service.learnFromWork(caller, { said: [text], sources: [source] });
   assert.equal(first.formation.outcome, "partial"); assert.equal(gets, 0); assert.deepEqual(env.ledger().candidates(person.actor_id), []);
   const originalRef = first.formation.items.find(item => item.candidate)?.candidate; assert.ok(originalRef);

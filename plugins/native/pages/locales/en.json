@@ -365,7 +365,6 @@
     "pages.export.print": "Print or save as PDF",
     "pages.export.word": "Export Word",
     "pages.export.web": "Web page",
-    "pages.export.press-again": "The pictures are ready. Choose it once more to finish.",
     "pages.export.pictures-left-out": {
       "plural_arg": "count",
       "forms": {
@@ -458,6 +457,7 @@
     "pages.leave.deleted": "This document was deleted elsewhere",
     "pages.leave.deleted-hint": "What you wrote here is not saved. You can keep it as a new document.",
     "pages.leave.keep-new": "Keep as new document",
+    "pages.leave.not-taken": "The file isn’t on your computer yet, so nothing was given up.",
     "pages.leave.pictures-missing": {
       "plural_arg": "count",
       "forms": {
@@ -605,8 +605,6 @@
       }
     },
     "pages.word.preview": "What this version says",
-    "pages.word.ready": "The file is ready. Press once more to save it to your computer.",
-    "pages.word.save": "Save file",
     "pages.word.version": "Version to export",
     "pages.word.writing": "Making the Word file…",
     "pages.version.added": "Added",

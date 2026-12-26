@@ -1,15 +1,21 @@
 import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  EVALUATION_SETS, evaluationActions, type EvaluationRoundDetail, type EvaluationRoundScope, type EvaluationRoundView, type EvaluationSetId,
+  EVALUATION_SETS, evaluationActions, type EvaluationRoundDetail, type EvaluationRoundScope, type EvaluationRoundView,
 } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { EVALUATION_BANK } from "@molis-ai/molis-work-service-evaluation";
 import { MolisWorkLocalHost, installHostUiText, projectActionAvailability, type LocalWebCatalogRunner } from "@molis-ai/molis-work-app-local-host";
 import { configureIsolatedModelProvider, startEvaluationStandInServer, STAND_IN_DUMMY_TOKEN } from "./stand-in-server.mjs";
 import type { WorkloadModelConfig } from "./workload.mjs";
 
-export type QuestionsScope = "all" | EvaluationSetId;
-
-export const isQuestionsScope = (value: string): value is QuestionsScope => value === "all" || (EVALUATION_SETS as readonly string[]).includes(value);
+/** What `--questions` names: every shipped question, one set, or single questions by sample ID with commas between them. Undefined when it names none. */
+export function parseQuestionsScope(value: string): EvaluationRoundScope | undefined {
+  if (value === "all") return { kind: "all" };
+  const set_id = EVALUATION_SETS.find(set => set === value);
+  if (set_id) return { kind: "set", set_id };
+  const sample_ids = [...new Set(value.split(",").map(id => id.trim()))];
+  return sample_ids.every(id => EVALUATION_BANK.some(sample => sample.sample_id === id && sample.task && !sample.awaits)) ? { kind: "samples", sample_ids } : undefined;
+}
 
 /**
  * The shipped questions, done as the settings page does them: one round through `evaluation.rounds.start`, each question in a process and Home of its
@@ -18,7 +24,7 @@ export const isQuestionsScope = (value: string): value is QuestionsScope => valu
 /** A model that judges apart from the one that answers (`--judge-model`): its own provider in the scratch Home, with its own key. */
 export interface QuestionsJudge { readonly modelId: string; readonly baseUrl: string; readonly apiFormat: WorkloadModelConfig["apiFormat"]; readonly apiKey: string }
 
-export async function runQuestionsInHome(home: string, model: WorkloadModelConfig, scope: QuestionsScope, times = 1, judge?: QuestionsJudge): Promise<EvaluationRoundDetail> {
+export async function runQuestionsInHome(home: string, model: WorkloadModelConfig, scope: EvaluationRoundScope, times = 1, judge?: QuestionsJudge): Promise<EvaluationRoundDetail> {
   installHostUiText();
   const standIn = model.mode === "stand-in" ? await startEvaluationStandInServer() : undefined;
   let withCatalog!: LocalWebCatalogRunner;
@@ -35,9 +41,8 @@ export async function runQuestionsInHome(home: string, model: WorkloadModelConfi
     const client = host.homeActionClient();
     const call = async <O>(action: ActionDefinition<never, O>, input: unknown): Promise<O> =>
       await client.invoke({ ...await host.localPersonContext(), actor_id: LOCAL_PERSON_ACTOR_ID }, action, input as never) as O;
-    const roundScope: EvaluationRoundScope = scope === "all" ? { kind: "all" } : { kind: "set", set_id: scope };
     // Both named: with a judge set up beside it, the Home's first text model need not be the one that answers.
-    const round = await call<EvaluationRoundView>(evaluationActions.roundsStart as ActionDefinition<never, EvaluationRoundView>, { scope: roundScope, times,
+    const round = await call<EvaluationRoundView>(evaluationActions.roundsStart as ActionDefinition<never, EvaluationRoundView>, { scope, times,
       model: { provider_id: answering, model_id: model.modelId }, ...(judge ? { judge: { model: { provider_id: "eval-judge", model_id: judge.modelId } } } : {}) });
     for (;;) {
       const detail = await call<EvaluationRoundDetail>(evaluationActions.roundsGet as ActionDefinition<never, EvaluationRoundDetail>, { round_id: round.round_id });

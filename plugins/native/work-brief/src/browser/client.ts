@@ -245,7 +245,7 @@ async function write<O>(page: BriefPage, capability: string, input: Record<strin
 const briefOf = (page: BriefPage) => page.state.head?.brief ?? null;
 const rereadQuiet = (page: BriefPage) => loadHead(page, { quiet: true, finishWrite: true });
 const assistantSource = () => ({ surface: WORK_BRIEF_PLUGIN_ID, title: uiText.text("work-brief.page.title") });
-const briefObject = (brief: NonNullable<BriefView["brief"]>) => ({ kind: BRIEF_KIND, id: brief.brief_id, title: brief.title || uiText.text("work-brief.page.title") });
+const briefObject = (brief: NonNullable<BriefView["brief"]>) => ({ kind: BRIEF_KIND, id: brief.brief_id, title: brief.title || uiText.text("work-brief.presentation.home-title") });
 
 async function refresh(page: BriefPage): Promise<void> {
   const { state } = page;

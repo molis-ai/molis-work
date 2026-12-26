@@ -69,8 +69,6 @@ export function createStarters({ signal, readText, tray, heading, materials, inp
   return { startersFor, useStarter, setWords };
 }
 
-type Capability = NonNullable<AssistantMaterial["capability"]> & { provider: string; enabled: boolean; description?: string };
-interface Rows { capabilities: Capability[]; methods: AssistantMethod[] }
 interface Options {
   choices: ReturnType<typeof createChoosers>;
   compose: HTMLElement;
@@ -83,21 +81,20 @@ interface Options {
 }
 
 export function createCatalog({ choices, compose, tray, materials, starters, input, session, readText }: Options) {
-  let catalog: Promise<void> | null = null, catalogSeq = 0, catalogFor: string | null = null, rows: Rows = { capabilities: [], methods: [] }, rowsIn = false, unread = false;
+  let catalog: Promise<void> | null = null, catalogSeq = 0, catalogFor: string | null = null, rows: AssistantMethod[] = [], rowsIn = false, unread = false;
   const isInput = (event: Event) => (event.target as Element).matches?.(".mw-composer__input");
   const catalogReady = () => rowsIn && catalogFor === choices.selectedPartition();
   const readCatalog = () => {
     const partition = choices.selectedPartition();
     if (catalogFor === partition && catalog) return catalog;
-    if (catalogFor !== partition) { rowsIn = unread = false; rows = { capabilities: [], methods: [] }; }
+    if (catalogFor !== partition) { rowsIn = unread = false; rows = []; }
     catalogFor = partition;
     const seq = ++catalogSeq;
-    return catalog = Promise.all([choices.partitionApi<Pick<Rows, "capabilities">>(partition, "capabilities").then((res) => (res.capabilities || []).filter((row) => row.enabled), () => undefined),
-      choices.partitionApi<Pick<Rows, "methods">>(partition, "methods").then((res) => res.methods || [], () => undefined)]).then(([capabilities, methods]) => {
+    return catalog = choices.partitionApi<{ methods: AssistantMethod[] }>(partition, "methods").then((res) => res.methods || [], () => undefined).then((methods) => {
         if (seq !== catalogSeq || partition !== choices.selectedPartition()) return;
         // A failed read is not an empty list: what was read before stays, and the menu says so and offers another try.
-        const next = { capabilities: capabilities ?? rows.capabilities, methods: methods ?? rows.methods }, wasUnread = unread;
-        unread = !capabilities || !methods;
+        const next = methods ?? rows, wasUnread = unread;
+        unread = !methods;
         const changed = unread !== wasUnread || JSON.stringify(next) !== JSON.stringify(rows);
         rows = next; rowsIn = true;
         const before = input.value.slice(0, input.selectionStart ?? input.value.length);
@@ -117,7 +114,7 @@ export function createCatalog({ choices, compose, tray, materials, starters, inp
       label: tab.getAttribute("aria-label") || "", hint: readText("workbench.work-line.at-hand-hint"), run: () => document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: tab.dataset.sideTool } })) })) : []),
     ...starters.startersFor().map((starter) => ({ slash: readText("workbench.context-onboarding.begin"), icon: "sparkles" as const, label: starter.label + (starter.kind ? " · " + starter.kind : ""), ...(starter.hint ? { hint: starter.hint } : {}),
       run: () => { if (starters.useStarter(starter)) input.focus(); } })),
-    ...(catalogReady() ? rows.methods : []).filter((row) => row.kind !== "skill" || row.skill.user_invocable).map((row) => {
+    ...(catalogReady() ? rows : []).filter((row) => row.kind !== "skill" || row.skill.user_invocable).map((row) => {
       if (row.kind === "skill") {
         const skill = row.skill, same = (ref: typeof skill.ref) => ref && ref.install_id === skill.ref.install_id && ref.skill_id === skill.ref.skill_id;
         return { slash: readText("workbench.assistant-composer.method"), icon: "list" as const, label: skill.name + " · " + skill.pack.title, hint: skill.description || skill.name, run: choose({ kind: "method", title: readText("workbench.assistant-composer.method-title", { name: skill.name }),
@@ -127,16 +124,11 @@ export function createCatalog({ choices, compose, tray, materials, starters, inp
         method: { kind: "role", plugin_id: row.plugin_id, role_id: row.role_id } },
         (file) => file.method?.kind === "role" && file.method.plugin_id === row.plugin_id && file.method.role_id === row.role_id) };
     }),
-    ...(catalogReady() ? rows.capabilities : []).map((row) => {
-      const title = row.provider + " · " + row.title;
-      return { slash: readText("workbench.assistant-composer.use"), icon: "workflow" as const, label: title, hint: row.description || title, run: choose({ kind: "capability", title: readText("workbench.assistant-composer.use-title", { title }),
-        capability: { capability_id: row.capability_id, provider_id: row.provider_id, title } }, (file) => file.capability!.capability_id === row.capability_id && file.capability!.provider_id === row.provider_id) };
-    }),
-    ...(catalogReady() && unread ? [{ slash: readText("workbench.assistant-composer.use"), icon: "workflow" as const, label: readText("workbench.assistant-composer.catalog-unread"),
+    ...(catalogReady() && unread ? [{ slash: readText("workbench.assistant-composer.method"), icon: "list" as const, label: readText("workbench.assistant-composer.catalog-unread"),
       hint: readText("common.control.retry"), run: () => void readCatalog() }] : []),
     ...(session.project && document.documentElement.dataset.knowledgePicker === "1" ? [{ slash: readText("workbench.settings-agent-diagnostics.materials"), icon: "paperclip" as const, label: readText("workbench.assistant-composer.choose-project-knowledge"), hint: readText("workbench.assistant-composer.several-once-their-text-goes-assistant"),
       run: () => emit(new CustomEvent("molis-work:knowledge-pick", { detail: { request_id: "assistant:" + uuid(), max: 10 } })) }] : []),
   ];
-  const resetCatalog = () => { catalogSeq++; catalog = null; rows = { capabilities: [], methods: [] }; rowsIn = unread = false; };
+  const resetCatalog = () => { catalogSeq++; catalog = null; rows = []; rowsIn = unread = false; };
   return { readCatalog, commands, resetCatalog };
 }

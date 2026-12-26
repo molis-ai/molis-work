@@ -1,0 +1,21 @@
+{
+  "format_version": 1,
+  "owner": "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40",
+  "locale": "en",
+  "messages": {
+    "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.main.saved": "Saved results: {count}",
+    "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.main.saved-count": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} result saved",
+        "other": "{count} results saved"
+      }
+    },
+    "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.main.source": "Sources: {names}",
+    "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.error.result-missing": "This sample result is no longer available. Save a new one and try again.",
+    "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.main.title": "Saved results",
+    "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.permission.artifact-read.reason": "Read previously saved versions of sample results",
+    "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.permission.artifact-write.reason": "Save sample results into the artifact library",
+    "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.permission.storage-private.reason": "Save private counter data for this sample plugin"
+  }
+}

@@ -10,7 +10,7 @@
 
 - **复测现状**：未构建工作树上运行 `biome lint --max-diagnostics=none --reporter=json` 共报 488 条诊断，其中 `nursery/noFloatingPromises` 为 `0`——原因正是 `biome.jsonc` 注释所述盲区（未生成跨包 `dist/*.d.ts` 且缺少子包 `node_modules` 时，Biome 无法穿透包名识别跨包 `Promise` 返回值）。
 - **已确认的具体跨包违规点**：
-  - `horizontal/agent-host/src/adapters/prologue-run.ts`（原 298 / 现 380 行）：**2026-12-14 本分支已修**（见 [bl-next-1214](../bl-next-1214/spec.md)）——将 `horizontal/agent-host/src/adapters/prologue-subagents.ts` 中 `verifySubagentStart` 返回类型收窄为同步 `void`，构建后原地 `biome lint` 报 `0` 处 `noFloatingPromises`。
+  - `horizontal/agent-host/src/adapters/prologue-run.ts`（原 298 / 现 380 行）：**2026-12-14 本分支已修**（见 [bl-next-1214](../archive/bl-next-1214/spec.md)）——将 `horizontal/agent-host/src/adapters/prologue-subagents.ts` 中 `verifySubagentStart` 返回类型收窄为同步 `void`，构建后原地 `biome lint` 报 `0` 处 `noFloatingPromises`。
   - `tests/security-invariants-*.test.ts`（待清零）：构建后原地扫描并清理未等待的异步清理／关闭调用（如测试 teardown 中的跨包异步句柄与 `server.close()` 回调衔接）。
 - **第 113 批收口完成后集中优化波执行清单**：
   1. 在 `pnpm build` 后的完整检出中运行原地 `biome lint --max-diagnostics=none`（聚焦 `nursery/noFloatingPromises`），逐条清零生产代码与 `tests/` 中的跨包浮动 Promise。

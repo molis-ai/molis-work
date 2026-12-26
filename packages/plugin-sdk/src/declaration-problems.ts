@@ -30,9 +30,9 @@ export function readPackagedPrompts(manifest: Pick<PluginManifest, "prompts">, f
   for (const { prompt_id } of manifest.prompts ?? []) {
     const path = promptBodyPath(prompt_id), bytes = files.get(path);
     paths.add(path);
-    if (!bytes) { problems.push({ path, reason: `Prompt ${prompt_id}：包里找不到` }); continue; }
+    if (!bytes) { problems.push({ path, reason: `Prompt ${prompt_id}: not found in the package` }); continue; }
     try { bodies[prompt_id] = new TextDecoder("utf-8", { fatal: true }).decode(bytes).trimEnd(); }
-    catch { problems.push({ path, reason: `Prompt ${prompt_id}：正文不是 UTF-8 文字` }); }
+    catch { problems.push({ path, reason: `Prompt ${prompt_id}: the text is not UTF-8` }); }
   }
   return { paths, bodies, problems };
 }
@@ -113,26 +113,26 @@ const EMPTY_LISTS: ReadonlyArray<readonly [string, readonly string[]]> = [
  */
 export function inspectDeclarationsOnly(manifest: Readonly<Record<string, unknown>>): PluginDeclarationProblem[] {
   const problems: PluginDeclarationProblem[] = [];
-  for (const key of Object.keys(manifest)) if (!ALLOWED_KEYS.has(key)) problems.push({ reason: `没有代码入口的插件不能写 ${quoted(key)}` });
-  if (isRecord(manifest.ui)) for (const key of Object.keys(manifest.ui)) if (!ALLOWED_UI_KEYS.has(key)) problems.push({ reason: `没有代码入口的插件不能写 ui 下的 ${quoted(key)}` });
+  for (const key of Object.keys(manifest)) if (!ALLOWED_KEYS.has(key)) problems.push({ reason: `A plugin without code entrypoints cannot declare ${quoted(key)}` });
+  if (isRecord(manifest.ui)) for (const key of Object.keys(manifest.ui)) if (!ALLOWED_UI_KEYS.has(key)) problems.push({ reason: `A plugin without code entrypoints cannot declare ${quoted(key)} under ui` });
   for (const [key, fields] of EMPTY_LISTS) {
     const value = manifest[key];
-    if (!fields.length) { if (!Array.isArray(value) || value.length) problems.push({ reason: `没有代码入口的插件的 ${key} 必须是空列表` }); continue; }
+    if (!fields.length) { if (!Array.isArray(value) || value.length) problems.push({ reason: `A plugin without code entrypoints: ${key} must be an empty list` }); continue; }
     if (key === "capabilities" && value === undefined) continue;
-    if (!isRecord(value)) { problems.push({ reason: `没有代码入口的插件的 ${key} 必须写成空列表的 ${fields.join("、")}` }); continue; }
-    for (const field of Object.keys(value)) if (!fields.includes(field) && key !== "ui") problems.push({ reason: `没有代码入口的插件不能写 ${key} 下的 ${quoted(field)}` });
-    for (const field of fields) if (!Array.isArray(value[field]) || (value[field] as unknown[]).length) problems.push({ reason: `没有代码入口的插件的 ${key}.${field} 必须是空列表` });
+    if (!isRecord(value)) { problems.push({ reason: `A plugin without code entrypoints: ${key} must give ${fields.join(", ")} as empty lists` }); continue; }
+    for (const field of Object.keys(value)) if (!fields.includes(field) && key !== "ui") problems.push({ reason: `A plugin without code entrypoints cannot declare ${quoted(field)} under ${key}` });
+    for (const field of fields) if (!Array.isArray(value[field]) || (value[field] as unknown[]).length) problems.push({ reason: `A plugin without code entrypoints: ${key}.${field} must be an empty list` });
   }
   // The cards of a content package are filed and read by the AI already there; it brings none of its own to read with.
   if (isRecord(manifest.memory) && manifest.memory.reads !== undefined) problems.push({ reason: "A plugin without code has no AI of its own, so it cannot declare memory.reads" });
   const methods = manifest.methods;
   if ((!Array.isArray(methods) || !methods.length) && manifest.blueprint === undefined) {
-    problems.push({ reason: "没有代码入口的插件至少要声明一个方法（methods）或场景包（blueprint）" });
+    problems.push({ reason: "A plugin without code entrypoints must declare at least one skill (methods) or scene pack (blueprint)" });
   }
   if (Array.isArray(methods)) for (const method of methods as Array<Partial<AgentSkillDeclaration> | null>) {
     // Nothing runs to hand the Host a body, so each one ships in the package at the path the declaration names.
     if (isRecord(method) && validToken(method.skill_id) && method.body === undefined) {
-      problems.push({ skill_id: method.skill_id, reason: `方法 ${method.skill_id} 要写 body：没有代码入口的插件的正文随包发布` });
+      problems.push({ skill_id: method.skill_id, reason: `Skill ${method.skill_id} needs body: the text of a plugin without code entrypoints ships with the package` });
     }
   }
   return problems;

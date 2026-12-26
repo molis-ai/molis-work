@@ -207,6 +207,12 @@ async function startVcsRunProcess(
   }
 }
 
+/** The writes one press approves: what fills and publishes the staging area, a commit, and taking the last one back. Everything else needs its card read. */
+const PRESS_WRITES: ReadonlySet<string> = new Set(["hash-object -w", "read-tree", "update-index --index-info", "update-index --refresh", "commit", "reset --soft"]);
+function assertPressAllows(call: VcsCall, write: string): void {
+  if (call.review?.local_press && !PRESS_WRITES.has(write)) throw vcsErrors.call_unbound(`${write} requires a review the person read`, { key: "workbench.agent-review.error.approval-required" });
+}
+
 // ── Runs ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export async function executeVcsRun(core: VcsRuntimeCore, call: VcsCall, input: unknown): Promise<PluginVcsRunResult> {
@@ -221,6 +227,7 @@ export async function executeVcsRun(core: VcsRuntimeCore, call: VcsCall, input: 
     const reviewedBlob = typeof stdin === "string" && stdin.length > VCS_LIMITS.stdin
       && document?.shape === "file-changes" && document.files.some(file => file.after_text === stdin);
     plan = planVcsRun({ program: input.program, args: input.args, stdin, hasScratchIndex: input.scratch_index !== undefined, reviewedBlob }, call.mode, core.programs);
+    if (plan.mode === "write") assertPressAllows(call, plan.subcommand);
     const { timeout_ms } = input;
     if (timeout_ms !== undefined && !(plan.asksRemote && Number.isInteger(timeout_ms) && Number(timeout_ms) >= 1000 && Number(timeout_ms) <= 60_000)) throw vcsErrors.value_invalid("timeout_ms is for ls-remote, 1 to 60 seconds", { key: "common.error.invalid" });
     const stdout = input.stdout_to;
@@ -449,6 +456,7 @@ export async function publishVcsIndex(core: VcsRuntimeCore, call: VcsCall, input
  */
 export async function writeVcsReviewedFiles(core: VcsRuntimeCore, call: VcsCall, input: unknown): Promise<void> {
   core.alive(call);
+  assertPressAllows(call, "Writing reviewed files");
   if (!plain(input) || !exactKeys(input, ["directory", "files"]) || !Array.isArray(input.files) || !input.files.length || input.files.length > 2048) {
     throw vcsErrors.value_invalid("Invalid writeReviewedFiles request", { key: "common.error.invalid" });
   }
@@ -482,6 +490,7 @@ export async function writeVcsReviewedFiles(core: VcsRuntimeCore, call: VcsCall,
 
 export async function allocateVcsDerived(core: VcsRuntimeCore, call: VcsCall, input: unknown): Promise<PluginVcsDirectory> {
   core.alive(call);
+  assertPressAllows(call, "Allocating a directory");
   if (!plain(input) || !exactKeys(input, ["workspace_id", "name"]) || typeof input.name !== "string" || !DERIVED_NAME.test(input.name)) throw vcsErrors.value_invalid("Invalid workspace or derived directory name for allocation", { key: "common.error.invalid" });
   const place = await resolveVcsPlace(core, call, { workspace_id: input.workspace_id }, true);
   if (place.kind !== "workspace" || !place.output) throw vcsErrors.directory_denied("Derived directories require a writable workspace", { key: "workbench.plugin-vcs.error.writable-folder" });

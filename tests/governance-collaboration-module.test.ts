@@ -89,7 +89,6 @@ test("Governance decision provenance and target-owner materialization share one 
       confidence: 1,
       affected_objects: [{ object_type: "goal", object_id: "V1-child" }],
       baseline_versions: [{ object_type: "goal", object_id: "V1-child", exists: false, version: "absent" }],
-      requires_user_confirmation: true,
       state: "pending",
       supersedes_item_id: null,
       created_at: "2026-09-02T00:00:00.000Z",
@@ -105,11 +104,11 @@ test("Governance decision provenance and target-owner materialization share one 
       item_id: itemId,
       decision: "confirmed" as const,
       actor_id: "user-a",
-      authority_source: "management" as const,
+      authority_source: "web" as const,
       runtime_actor_id: "runtime-a",
       conversation_ref: "codex://threads/test",
       message_ref: "message-test",
-      reason: "confirmed in the management entry",
+      reason: "confirmed in the workbench",
       revision_proposal_id: null,
       materialized_objects: [{ object_type: "goal" as const, object_id: "V1-child" }],
       created_at: "2026-09-02T00:00:01.000Z",
@@ -140,7 +139,7 @@ test("Governance decision provenance and target-owner materialization share one 
     materialize("materialized", () => undefined);
     assert.equal(history.count(), historyBefore + 1);
     const persisted = governance.query.getGoalTreeProposal(DEMO_PROJECT_ID, proposalId);
-    assert.equal(persisted?.decisions[0]?.authority_source, "management");
+    assert.equal(persisted?.decisions[0]?.authority_source, "web");
     assert.equal(persisted?.decisions[0]?.conversation_ref, "codex://threads/test");
     assert.equal(persisted?.decisions[0]?.message_ref, "message-test");
     assert.equal(persisted?.items[0]?.state, "applied");
@@ -202,7 +201,6 @@ function insertProposalWithItem(store: LocalProjectDatabase, governance: Governa
     confidence: 1,
     affected_objects: [{ object_type: "goal", object_id: `child-${name}` }],
     baseline_versions: [{ object_type: "goal", object_id: `child-${name}`, exists: false, version: "absent" }],
-    requires_user_confirmation: true,
     state: "pending",
     supersedes_item_id: null,
     created_at: "2026-09-02T00:00:00.000Z",

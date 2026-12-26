@@ -76,7 +76,7 @@
   "permission": "Invitation access",
   "plugin-required": "Open this result in its plugin. The asset package keeps the pinned version.",
   "preview": "Interactive preview · sample data",
-  "private-artifact": "Some results are private. Share them from your desktop first.",
+  "private-artifact": "This project includes results that belong only to its owner, so it can't be shared with other members.",
   "progress": "Progress so far",
   "progress-hint": "Describe what you finished and what’s still open",
   "progress-unavailable": "No plugin is available to record progress for this project.",

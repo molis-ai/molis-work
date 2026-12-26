@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import type { IssuesPage, IssueSummary, Pending } from "../plugins/native/issues/src/browser/types.js";
 
 // P1-69: a failed background refresh must keep state.pending draft rows (and loaded rows) visible and clickable,
@@ -21,6 +23,7 @@ class FakeEl {
   hasAttribute(name: string) { return this.attrs.has(name); }
   contains() { return false; }
   querySelector() { return null; }
+  closest() { return null; }
   append(...nodes: FakeEl[]) { this.children.push(...nodes); }
   replaceChildren(...nodes: FakeEl[]) { this.children = [...nodes]; this._innerHTML = ""; }
   focus() {}
@@ -42,6 +45,8 @@ Object.assign(globalThis, {
   },
 });
 
+// The page head and the list's “more” are the platform's, with its own words.
+installTextForTest({ locale: "zh", packs: [shippedPagePack("workbench", "zh")] });
 const { installList } = await import("../plugins/native/issues/src/browser/list.js");
 const { renderIssuesWorkbench } = await import("../plugins/native/issues/src/browser/workbench.js");
 
@@ -76,7 +81,7 @@ function makePage(api: IssuesPage["api"]) {
 
 test("P1-69 workbench declares a hidden list error banner alongside the list", () => {
   const root = { dataset: {} as Record<string, string>, innerHTML: "" } as unknown as HTMLElement;
-  renderIssuesWorkbench(root);
+  renderIssuesWorkbench(root, false);
   assert.match(root.innerHTML, /data-issue-list-error[^>]*\bhidden\b/);
   const listIndex = root.innerHTML.search(/\bdata-issue-list(?=[\s>])/);
   assert.ok(listIndex > root.innerHTML.indexOf("data-issue-list-error"));

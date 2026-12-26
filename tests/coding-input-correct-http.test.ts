@@ -25,7 +25,7 @@ test("RCPT-322: through Coding's control, a supplement the round has not read is
   // As the page sends what the person typed: with the original its protected route attests.
   const say = (body: { run_id: string; text: string; key: string; about?: string }) => control({ kind: "steer", ...body, original_input: { input_id: body.key.slice(5), text: body.text, use: "supplement" } });
   const first = await f.call<{ run: { ref: AgentRunRef } }>(project, coding + `/sessions/${session.body.session.session_id}/runs`, {
-    task: "把登录改到新接口", intent: "edit", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
+    task: "把登录改到新接口", intent: "execute", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
   assert.equal(first.status, 200, JSON.stringify(first.body));
   const run = first.body.run.ref.run_id, deadline = Date.now() + 15_000;
   while (!f.requests.length) { assert.ok(Date.now() < deadline, "the first model request was sent"); await new Promise(resolve => setTimeout(resolve, 20)); }

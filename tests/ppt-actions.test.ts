@@ -787,7 +787,7 @@ test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not
     scope: { signal: stop.signal, own: (fn: () => void) => { cleanups.push(fn); } },
     onRefresh: (fn: (event: RefreshEvent) => Promise<void> | void) => { deliverRefresh = fn; return () => { deliverRefresh = undefined; }; },
     actionAvailability: async () => ({ available: false, reason: "no model" }),
-    download: async () => {},
+    download: async () => true,
     confirmBox: async () => true,
   };
   (vm.runInContext(pageClientScript("ppt"), ctx) as (h: typeof host) => void)(host);
@@ -1092,7 +1092,7 @@ test("Wave 2C PPT: outline is concurrent; the dialog keeps invalid and cut repli
     scope: { signal: stop.signal, own: (fn: () => void) => stop.signal.addEventListener("abort", fn) },
     onRefresh: () => () => {},
     actionAvailability: async () => ({ available: true }),
-    download: async () => {},
+    download: async () => true,
     confirmBox: async (dialog: { querySelector(selector: string): { textContent: string | null } | null }, _ok: unknown, run?: () => Promise<unknown>) => {
       confirmCalls.push(dialog.querySelector("[data-confirm-text]")?.textContent ?? "");
       if (run) await run();
@@ -1197,7 +1197,7 @@ test("P1-72: molis-work:model-ready localizes availability via text_key and fall
       scope: { signal: stop.signal, own: (fn: () => void) => stop.signal.addEventListener("abort", fn) },
       onRefresh: () => () => {},
       actionAvailability: async () => availability,
-      download: async () => {},
+      download: async () => true,
       confirmBox: async () => true,
     };
     (vm.runInContext(pageClientScript("ppt"), ctx) as (h: typeof host) => void)(host);
@@ -1324,7 +1324,7 @@ test("P2-10 PPT: leaveDeck surfaces save failure note when user cancels discard 
     scope: { signal: stop.signal, own: (fn: () => void) => stop.signal.addEventListener("abort", fn) },
     onRefresh: () => () => {},
     actionAvailability: async () => ({ available: true }),
-    download: async () => {},
+    download: async () => true,
     confirmBox: async () => { confirmCalls += 1; return false; },
   };
   (vm.runInContext(pageClientScript("ppt"), ctx) as (h: typeof host) => void)(host);

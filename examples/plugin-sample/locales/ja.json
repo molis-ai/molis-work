@@ -64,6 +64,8 @@
     "notes.permission.agent-run.reason": "サンプルのメモ係に頼みごとを任せるため",
     "notes.action.notes-from-file.title": "ファイルからメモを作る",
     "notes.action.notes-from-file.description": "PDF、Word、Excel、Web ページ、テキストファイルの文字を読み取り、サンプルメモとして保存します",
+    "notes.action.notes-remind.title": "メモをリマインドする",
+    "notes.action.notes-remind.description": "設定した時刻にサンプルメモをお知らせします",
     "notes.permission.materials-read.reason": "メモにするファイルの文字を読み取る",
     "notes.permission.notifications-write.reason": "サンプルが設定した時刻になったことを知らせるため",
     "notes.notification.time-came": "時刻になった",

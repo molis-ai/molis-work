@@ -11,7 +11,7 @@ import test from "node:test";
 import { HOST_EVENT_SOURCE, HOST_REVIEW_SETTLED_EVENT, HOST_WORKSPACE_CHANGED_EVENT, type HostReviewSettledPayload, type HostWorkspaceChangedPayload,
   type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginEventDeliveryContext, PluginEventRecord } from "@molis-ai/molis-work-contracts/platform/plugin-events";
-import { CODING_FILE_CHANGED_EVENT } from "@molis-ai/molis-work-plugin-coding";
+import { CODING_RUN_UPDATED_EVENT } from "@molis-ai/molis-work-plugin-coding";
 import { postChunkedJson } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
 import {
   GIT_PLUGIN_ID,
@@ -124,7 +124,7 @@ test("PG061-GIT-01 Git's own pages read again after a delivery or a settled oper
   assert.ok(gitManifest.events?.subscribes.some(item => item.event_type_id === HOST_REVIEW_SETTLED_EVENT && item.type_version === 1 && item.from_plugin_ids === undefined),
     "Git subscribes to the Host's settlement by type and version only");
   const contribution = await plugin.start(context);
-  const record: PluginEventRecord = { event_id: "event-1", project_id: "project", sequence: 1, event_type_id: CODING_FILE_CHANGED_EVENT, type_version: 1,
+  const record: PluginEventRecord = { event_id: "event-1", project_id: "project", sequence: 1, event_type_id: CODING_RUN_UPDATED_EVENT, type_version: 1,
     source_plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", source_install_id: "coding", payload: {}, correlation_id: null, occurred_at: new Date(0).toISOString() };
   const delivery = (beforeEffect: () => void): PluginEventDeliveryContext => ({ project_id: "project", plugin_id: gitManifest.plugin_uuid,
     install_id: context.install_id, installation_generation: "1", actor_id: `plugin:${gitManifest.plugin_uuid}`, signal: new AbortController().signal, beforeEffect });

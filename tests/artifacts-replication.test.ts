@@ -28,7 +28,7 @@ function fixture(t:TestContext,board='project-shared',now=()=> '2026-09-30T00:00
   const home=libraryHome(t);
   const publish=(version=1,payload:unknown={title:'Report',text:'Full content'})=>keepLibraryVersion(home,owner,{
     project_id:board,artifact_id:'artifact',version,actor_id:'user-alice',artifact_type_id:'d91a8c21-a846-4afb-8463-25cf375569c2',schema_version:1,origin:{kind:'imported',file_name:'report.json'},title:'Report',media_type:'application/json',
-    producer:{plugin_id:'db155760-96b5-4c7f-aa1c-ce05ad88f8c4',binding_signature:'publisher-binding'},payload,
+    producer:{plugin_id:'db155760-96b5-4c7f-aa1c-ce05ad88f8c4'},payload,
     ...(version>1?{supersedes_version:version-1}:{})});
   return {db,owner,replication,publish,context,options,home,revoke:()=>active=false};
 }
@@ -97,7 +97,7 @@ test('F-modules-server-04 artifact archived by homeOwner or local person round-t
   const {artifact:{version_uuid}}=await keepLibraryVersion(a.home,aOwner,{
     project_id:'project-shared',artifact_id:'artifact',version:1,actor_id:'plugin-writer',artifact_type_id:'d91a8c21-a846-4afb-8463-25cf375569c2',schema_version:1,
     origin:{kind:'imported',file_name:'report.json'},title:'Report',media_type:'application/json',
-    producer:{plugin_id:'db155760-96b5-4c7f-aa1c-ce05ad88f8c4',binding_signature:'publisher-binding'},
+    producer:{plugin_id:'db155760-96b5-4c7f-aa1c-ce05ad88f8c4'},
     payload:{title:'Report',text:'Body'},
   });
   aOwner.commands.archiveVersion({project_id:'project-shared',version_uuid,actor_id:homeOwner});
@@ -150,7 +150,7 @@ test('P1-09 data-11 & data-12: fixed-version artifacts accept extra unknown fiel
     project_id: 'project-shared', artifact_id: 'artifact', version: 1, actor_id: 'user-alice',
     artifact_type_id: 'd91a8c21-a846-4afb-8463-25cf375569c2', schema_version: 1,
     origin: { kind: 'imported', file_name: 'report.json' }, title: 'Report', media_type: 'application/json',
-    producer: { plugin_id: 'db155760-96b5-4c7f-aa1c-ce05ad88f8c4', binding_signature: 'publisher-binding' },
+    producer: { plugin_id: 'db155760-96b5-4c7f-aa1c-ce05ad88f8c4' },
     payload: { title: 'Shared', text: 'Identical bytes' },
   });
   const payloadA = a.replication.read('artifact')!;
@@ -214,7 +214,7 @@ test('two devices that keep the same file in the 成果库 name the same body, c
       await store.put(body.asset);
       return f.owner.commands.registerVersion({ project_id: projectId, artifact_id: 'artifact', version: 1, version_uuid, actor_id: 'user-alice',
         artifact_type_id: 'd91a8c21-a846-4afb-8463-25cf375569c2', schema_version: 1, origin: { kind: 'imported', file_name: 'report.json' }, title: 'Report',
-        media_type: 'application/json', producer: { plugin_id: 'db155760-96b5-4c7f-aa1c-ce05ad88f8c4', binding_signature: 'publisher-binding' }, content: body.content }).artifact;
+        media_type: 'application/json', producer: { plugin_id: 'db155760-96b5-4c7f-aa1c-ce05ad88f8c4' }, content: body.content }).artifact;
     };
     return { ...f, store, codec, keep };
   };
@@ -249,7 +249,7 @@ test('the library journal carries a library-kept reference and still refuses eve
   const register = (artifact_id: string, content: Parameters<typeof a.owner.commands.registerVersion>[0]['content'], uuid?: string) => a.owner.commands.registerVersion({
     project_id: 'project-shared', artifact_id, version: 1, ...(uuid ? { version_uuid: uuid } : {}), actor_id: 'user-alice', artifact_type_id: 'd91a8c21-a846-4afb-8463-25cf375569c2',
     schema_version: 1, origin: { kind: 'imported', file_name: 'report.json' }, title: 'Report', media_type: 'application/json',
-    producer: { plugin_id: 'db155760-96b5-4c7f-aa1c-ce05ad88f8c4', binding_signature: 'publisher-binding' }, content });
+    producer: { plugin_id: 'db155760-96b5-4c7f-aa1c-ce05ad88f8c4' }, content });
   register('artifact', body.content, version_uuid);
   const snapshot = a.replication.read('artifact')!;
   assert.deepEqual(snapshot.versions.map(version => [version.content_kind, version.content_ref, version.payload]), [['reference', body.content.content_ref, null]]);

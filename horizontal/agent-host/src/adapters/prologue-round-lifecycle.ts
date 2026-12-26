@@ -27,6 +27,7 @@ import type { PrologueWorkDelegation } from "./prologue-delegations.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import type { RunDeps, Started, Session } from "./prologue-node-port.js";
 import { roundMaterials } from "./prologue-round-setup.js";
+import { writeForWaiting } from "./prologue-wakes.js";
 import type { SelectPrompt } from "../model-dispatch.js";
 import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import { goalAbles } from "./prologue-board-view.js";
@@ -171,6 +172,10 @@ function roundEnded(deps: RunDeps, at: RoundLifecycle, type: TerminalRunState): 
   const authorized = registered !== undefined && passes(registered.assertAuthority);
   if (type === "cancelled" || type === "tripped") onAborted();
   const current = end !== "stopped" && authorized;
+  // Tried again only as this round's own act: not once its caller is withdrawn (C-09), nor when a newer round of the session has the word.
+  // Asked of the caller alone: a round a guardrail stopped counts as stopping, and those who wait on it are told all the same.
+  const forWaiting = (what: Parameters<typeof writeForWaiting>[1], write: () => Promise<unknown>) => void writeForWaiting(deps.options.unwoken, what, session.ref.id, write,
+    () => { try { at.assertCallerCurrent(); return !state.liveSessions.has(session.ref.id); } catch { return false; } });
   actionController.abort(roundOver(current)); state.actionControllers.delete(started.run.ref.id); state.dispatchChecks.delete(started.run.ref.id); state.activeRuns.delete(started.run.ref.id);
   deps.options.reviewQueue?.releaseRun(started.run.ref.id);
   state.childAdmissions.delete(started.run.ref.id); state.heldSteps.delete(started.run.ref.id);
@@ -189,18 +194,18 @@ function roundEnded(deps: RunDeps, at: RoundLifecycle, type: TerminalRunState): 
     state.liveSessions.delete(session.ref.id);
     // Whoever queued behind this conversation waits on its project cell, which goes once nothing else is in hand. A round
     // stopped or withdrawn leaves that cell as it was: what it had in hand waits for the person's next step (S-18, C-09).
-    if (current) void deps.conversationBoards.project.ended(session.ref.id).catch(() => undefined);
+    if (current) forWaiting("project-cell", () => deps.conversationBoards.project.ended(session.ref.id));
   }
   // The side panel stops saying the Assistant is using the page the moment its round is over. The SDK drops this run's
   // run-bound approvals itself when the run ends.
   void surface.release(end).catch(() => undefined);
   state.runRefs.delete(started.run.ref.id); state.runRoots.delete(started.run.ref.id);
   // A round that finished normally saw every message given to it; unanswered requests are settled.
-  if (at.projectDirectory && type === "completed" && current) void deps.messages.settle(session.ref.id).catch(() => undefined);
+  if (at.projectDirectory && type === "completed" && current) forWaiting("letters-settled", () => deps.messages.settle(session.ref.id));
   // A failure or a guardrail stop will not answer the requests someone waits on; they are ended so the waiting session wakes.
   // A person's cancellation stays on its existing wait-cancellation path. A caller withdrawn by now writes neither (C-09):
   // its requests stay open, as a cancelled round's do, and its next round is reminded of them.
-  if (at.projectDirectory && type !== "completed" && type !== "cancelled" && authorized) void deps.messages.endUnanswered(session.ref.id, type).catch(() => undefined);
+  if (at.projectDirectory && type !== "completed" && type !== "cancelled" && authorized) forWaiting("letters-ended", () => deps.messages.endUnanswered(session.ref.id, type));
 }
 
 interface RoundLifecycle {
@@ -212,7 +217,7 @@ interface RoundLifecycle {
   readonly extensions?: { close(): Promise<void> };
   readonly codeIntelligence?: { close(): Promise<void> };
   readonly work?: PrologueWorkDelegation;
-  readonly assertCallerCurrent?: () => void;
+  readonly assertCallerCurrent: () => void;
   /**
    * Passes only for a round whose work the person ended while its caller stayed current: not revoked (its revocation signal or
    * the plugin's own), its work's permission not withdrawn or changed, and the original caller's own check still passing.

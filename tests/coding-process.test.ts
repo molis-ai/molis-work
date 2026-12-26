@@ -162,7 +162,7 @@ test("62-4B-1: Coding shows the Host's recovery and omission facts in the curren
       { outcome: "completed", summary: "read a" }, { outcome: "failed", summary: "write b" },
       { outcome: "not-dispatched", summary: "write c" }, { outcome: "unknown", summary: "check d" },
     ] } },
-    { turn_id: "private", kind: "notice", text: "", notice: "execution-reminder" },
+    { turn_id: "private", kind: "notice", text: "", notice: "host-note" },
     { turn_id: "gap", kind: "notice", text: "", notice: "history-omitted", history: { omitted: 7 } },
   ] });
   const visible = roundEntries(run).flatMap(entry => entry.kind === "turn" ? [entry.value] : []);

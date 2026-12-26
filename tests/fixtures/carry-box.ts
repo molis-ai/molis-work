@@ -12,7 +12,7 @@ export const passage: SurfaceFocus = { context_id: "c1", plugin_id: "goals", act
 export const whole = (kind = "pages_document", id = "d1"): SurfaceFocus => ({ context_id: "c2", plugin_id: "pages", activity: "browsing", granularity: "object", object: { kind, id, title: "名单" },
   targets: [{ kind: "object", role: "object", text: "名单" }] });
 
-export interface CarryBoxSetup { front?: false; receiver?: "page" | "discussion"; excerpts?: boolean; takes?: boolean; alive?: () => boolean; put?: (given: readonly ComposerReference[]) => ComposerPut; read?: (body: unknown) => unknown;
+export interface CarryBoxSetup { front?: false; receiver?: "page"; excerpts?: boolean; takes?: boolean; alive?: () => boolean; put?: (given: readonly ComposerReference[]) => ComposerPut; read?: (body: unknown) => unknown;
   /** What the person may read of where words come from in the discussion; its box on the right is there. */
   source?: "gone" | "unread"; dock?: true;
   /** A conclusion is being written, and whether it stands in the place of the box. */
@@ -25,7 +25,7 @@ export const lying = (...items: readonly ShelfEntry[]): SurfaceFocus => {
   const refs = items.map(({ item_id: id, name: title }) => ({ kind: "shelf_item", id, title }));
   return { context_id: "s", plugin_id: "system.shelf", activity: "browsing", granularity: refs.length > 1 ? "objects" : "object", object: refs[0]!, targets: refs.map(ref => ({ kind: "object", role: "object", text: ref.title, ...(refs.length > 1 ? { ref } : {}) })) };
 };
-/** The workbench's one message box with a framed page in front, the discussion, or nobody but the Assistant; what is let go over it is kept in lists. */
+/** The workbench's one message box with a framed page in front or nobody but the Assistant, and the discussion's own (`dock`); what is let go over them is kept in lists. */
 export function carryBox(t: TestContext, options: CarryBoxSetup) {
   const kept = { document: globalThis.document, words: globalThis.t, bar: globalThis.molisBarReceivers, request: globalThis.molisWorkRequest, frame: globalThis.requestAnimationFrame, room: globalThis.molisWorkDiscussion };
   t.after(() => { Object.assign(globalThis, { document: kept.document, t: kept.words, molisBarReceivers: kept.bar, molisWorkRequest: kept.request, requestAnimationFrame: kept.frame, molisWorkDiscussion: kept.room }); });
@@ -41,7 +41,7 @@ export function carryBox(t: TestContext, options: CarryBoxSetup) {
   now.page = options.front === false ? null : page;
   const seen: boolean = options.note !== "covers", field: Pick<HTMLElement, "checkVisibility"> = { checkVisibility: () => seen };
   Object.assign(globalThis, {
-    document: { querySelector: (selector: string) => selector.includes("mw-composer__to") ? now.named ? { textContent: now.named } : null : selector === "[data-assistant-island]" ? island : ["[data-assistant-composer]", "[data-discussion-dock-input]"].includes(selector) ? field : options.dock && selector === "[data-discussion-dock-form]" ? { checkVisibility: () => true, getAnimations: () => [] } : null, body: { dataset: { routePrefix: "/projects/p1" } }, dispatchEvent: (event: CustomEvent) => {
+    document: { querySelector: (selector: string) => selector.includes("mw-composer__to") ? now.named ? { textContent: now.named } : null : selector === "[data-assistant-island]" ? island : ["[data-assistant-composer]", "[data-discussion-input]"].includes(selector) ? field : options.dock && selector === "[data-discussion-form]" ? { checkVisibility: () => true, getAnimations: () => [] } : null, body: { dataset: { routePrefix: "/projects/p1" } }, dispatchEvent: (event: CustomEvent) => {
       const detail = event.detail as Record<string, unknown>;
       opened.push(detail);
       const files = detail.files as File[] | undefined, materials = detail.materials as { text?: string; subject?: { id: string } }[] | undefined;
@@ -52,7 +52,7 @@ export function carryBox(t: TestContext, options: CarryBoxSetup) {
     t: { text: (key: string, args?: Record<string, string>) => key.replace("workbench.", "") + (args ? ":" + Object.values(args).join(",") : "") },
     molisWorkDiscussion: { activeTitle: () => "项目主讨论", intake: { ensureReady: async () => true, state: { room: { id: "r1" }, booted: true, member: { id: "me" }, note: options.note ? "notes/new" : "", checked: new Map(), origins: new Map() },
       drafts: { draftKey: () => now.room, readDraft: () => draft, text: () => draft.text, attach: (_key: string, next: object) => { Object.assign(draft, next); } },
-      view: { activeTitle: () => "项目主讨论", paintAll: () => undefined, anyBridge: () => ({
+      view: { activeTitle: () => "项目主讨论", paintAll: () => undefined, bridge: () => ({
         sources: async (_room: string, subjects: object[]) => ({ sources: subjects.map(subject => options.source ? { state: options.source } : { state: "read", subject, title: "入场指引" }) }),
         named: async (_room: string, objects: object[]) => ({ items: objects.map(object => ({ ...object, label: "名单" })) }) }) } } as unknown as DiscussionIntake },
     molisBarReceivers: { front: () => now.page }, requestAnimationFrame: (run: () => void) => { run(); return 0; },

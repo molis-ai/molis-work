@@ -38,7 +38,7 @@ const source = (over: Part = {}, top: Part = {}): ActionDefinition => ({
     composer_source: { title: "笔记", layers: ["ai", "plain"] }, ...over },
   ...top,
 } as ActionDefinition);
-const NOT_A_SOURCE = "能力 notes.pick 没有兑现输入框来源协议 v1：需要平台给的输入输出、对本机用户开放的只读查询，动作自己的对象种类，以及名称和所在的层（ai、plain）";
+const NOT_A_SOURCE = "Action notes.pick does not satisfy composer source protocol v1: it needs the input and output given by the platform, a read-only query open to the local user, the action's own object kind, and a name and layer (ai, plain)";
 const parsed = (...actions: ActionDefinition[]) => manifestProblems(declarationManifest({ actions }));
 /** Registers a source (and a reader) with a Kernel as a provider does; `pick` handles the source, the reader is not called here. */
 const registered = (pickDefinition: ActionDefinition, readerDefinition?: ActionDefinition, pick: ActionHandlerBinding["handle"] = () => ({ items: [] })) => {
@@ -112,10 +112,10 @@ test("S-composer-source-call UIC-02 item 2 a source on an action that is not a r
 });
 
 test("S-composer-source-call UIC-02 item 2 a source of a kind its provider has no reader for is refused", () => {
-  const foreign = "能力 notes.pick 的输入框来源种类 note 不是同一提供方有对象读取器的种类";
+  const foreign = "Action notes.pick: composer source kind note is not a kind that has an object reader from the same provider";
   assert.deepEqual(inspectActionCrossReferences([source()]), [foreign], "no reader at all");
   assert.deepEqual(inspectActionCrossReferences([source(), defineSubjectContextAction("pages.read", "page", "页面", [])]), [foreign], "a reader of another kind");
-  assert.deepEqual(inspectActionCrossReferences([source({ subject_kinds: ["note", "page"] }), reader]), ["能力 notes.pick 的输入框来源种类 page 不是同一提供方有对象读取器的种类"],
+  assert.deepEqual(inspectActionCrossReferences([source({ subject_kinds: ["note", "page"] }), reader]), ["Action notes.pick: composer source kind page is not a kind that has an object reader from the same provider"],
     "every kind of the action's own is checked, not only the first");
   assert.equal(parsed(source()), foreign);
   assert.throws(() => registered(source()), (error: unknown) => error instanceof ActionError && error.code === "actions.definition_invalid" && error.text_key === "common.error.invalid" && Array.isArray(error.cause) && error.cause.length === 1 && error.cause[0] === foreign);

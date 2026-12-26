@@ -18,14 +18,14 @@ const fields = ROLE_TEMPLATE_SCHEMA.properties;
 
 /** Inspect declared content. For a package, pass the owner from its trusted Manifest. */
 export function inspectRoleTemplate(value: unknown, options: RoleTemplateInspectionOptions): readonly PluginDeclarationProblem[] {
-  if (!isJsonObject(value)) return [{ path: "$", reason: "角色模板必须是对象" }];
+  if (!isJsonObject(value)) return [{ path: "$", reason: "A role template must be an object" }];
   if (options.source === "package" && !isPluginUuid(options.owner.owner)) {
-    return [{ path: "$", reason: "场景包校验需要调用方提供插件 UUID" }];
+    return [{ path: "$", reason: "Scene pack validation needs the caller to give the plugin UUID" }];
   }
   const problems = unexpectedFields(value, fields, "$");
   const { title, instructions, host_tools, action_tools, skills, materials, outputs, works_with } = value;
   if (typeof instructions !== "string") {
-    problems.push({ path: "$.instructions", reason: "角色正文必须是字符串" });
+    problems.push({ path: "$.instructions", reason: "Role instructions must be a string" });
   }
   problems.push(...textProblems(title, "$.title", options));
   if (materials !== undefined) problems.push(...textProblems(materials, "$.materials", options));
@@ -42,12 +42,12 @@ export function inspectCharacterTemplateAdoption(input: CharacterTemplateAdoptio
   if (problems.length > 0) return problems.map(problem => ({ ...problem, path: `$.template${problem.path?.slice(1) ?? ""}` }));
   const title = input.template.title;
   if ("literal" in title && title.literal.trim().length > 0) return [];
-  return [{ path: "$.template.title", reason: "角色标题不能为空" }];
+  return [{ path: "$.template.title", reason: "Role title cannot be empty" }];
 }
 
 function unexpectedFields(value: Record<string, unknown>, allowed: Readonly<Record<string, unknown>>, path: string): PluginDeclarationProblem[] {
   return Object.keys(value).filter(key => !Object.hasOwn(allowed, key))
-    .map(key => ({ path: `${path}.${key}`, reason: `不认识字段 ${quoted(key)}` }));
+    .map(key => ({ path: `${path}.${key}`, reason: `Unknown field ${quoted(key)}` }));
 }
 
 export function textProblems(value: unknown, path: string, options: RoleTemplateInspectionOptions): PluginDeclarationProblem[] {
@@ -57,7 +57,7 @@ export function textProblems(value: unknown, path: string, options: RoleTemplate
   }
   const problems = textRefProblems(value, options.source === "package" ? { literal: false } : { key: false });
   if (problems.length > 0 || options.source === "draft") return problems.map(reason => ({ path, reason }));
-  return [{ path, reason: "键必须使用本包的文字前缀或平台共有的 common." }];
+  return [{ path, reason: "The key must use this pack's text prefix or the platform's shared common." }];
 }
 
 function inspectTools(value: unknown, path: string, parse: (value: unknown) => unknown): PluginDeclarationProblem[] {
@@ -67,7 +67,7 @@ function inspectTools(value: unknown, path: string, parse: (value: unknown) => u
     // The parsers bound the lists. JSON validation also refuses sparse arrays and objects with a custom prototype.
     assertJson(value, (_kind, reason) => { throw pluginErrors.declaration_invalid(reason, { key: "common.error.invalid" }); });
   } catch (error) {
-    return [{ path, reason: error instanceof Error ? error.message : "工具列表无效" }];
+    return [{ path, reason: error instanceof Error ? error.message : "Invalid tool list" }];
   }
   return [];
 }
@@ -82,32 +82,32 @@ function inspectActionTools(value: unknown): PluginDeclarationProblem[] {
 
 function inspectSkills(value: unknown): PluginDeclarationProblem[] {
   if (value === undefined) return [];
-  if (!Array.isArray(value)) return [{ path: "$.skills", reason: "Skill 引用必须是数组" }];
+  if (!Array.isArray(value)) return [{ path: "$.skills", reason: "Skill references must be an array" }];
   const skills: readonly unknown[] = value;
   const problems: PluginDeclarationProblem[] = [];
   for (const [index, skill] of skills.entries()) {
     const path = `$.skills[${index}]`;
-    if (!isJsonObject(skill)) { problems.push({ path, reason: "Skill 引用必须是对象" }); continue; }
+    if (!isJsonObject(skill)) { problems.push({ path, reason: "A Skill reference must be an object" }); continue; }
     problems.push(...unexpectedFields(skill, fields.skills.items.properties, path));
     const source = skill.source;
     if (!isJsonObject(source) || source.kind !== "plugin" || typeof source.plugin_id !== "string" || !source.plugin_id.trim()) {
-      problems.push({ path: `${path}.source`, reason: "source 必须写成 { kind: \"plugin\", plugin_id }，指向提供这个 Skill 的插件" });
+      problems.push({ path: `${path}.source`, reason: "source must be written as { kind: \"plugin\", plugin_id }, naming the plugin that provides this Skill" });
     } else problems.push(...unexpectedFields(source, fields.skills.items.properties.source.properties, `${path}.source`));
-    if (!validToken(skill.skill_id)) problems.push({ path: `${path}.skill_id`, reason: "skill_id 必须是以小写字母或数字开头的 Skill 标识" });
+    if (!validToken(skill.skill_id)) problems.push({ path: `${path}.skill_id`, reason: "skill_id must be a Skill id that starts with a lowercase letter or digit" });
   }
   return problems;
 }
 
 function inspectCollaborators(value: unknown): PluginDeclarationProblem[] {
   if (value === undefined) return [];
-  if (!Array.isArray(value)) return [{ path: "$.works_with", reason: "协作角色引用必须是数组" }];
+  if (!Array.isArray(value)) return [{ path: "$.works_with", reason: "Collaborator role references must be an array" }];
   const ids: readonly unknown[] = value;
   const problems: PluginDeclarationProblem[] = [];
   const seen = new Set<string>();
   for (const [index, id] of ids.entries()) {
     const path = `$.works_with[${index}]`;
-    if (typeof id !== "string" || id.trim().length === 0) problems.push({ path, reason: "协作角色标识必须是非空字符串" });
-    else if (seen.has(id)) problems.push({ path, reason: "协作角色标识重复" });
+    if (typeof id !== "string" || id.trim().length === 0) problems.push({ path, reason: "A collaborator role id must be a non-empty string" });
+    else if (seen.has(id)) problems.push({ path, reason: "Collaborator role id is repeated" });
     else seen.add(id);
   }
   return problems;
@@ -146,7 +146,7 @@ export function inspectBlueprintLocales(
     problems.push(...inFile(file, translated));
     if (defaults.length > 0 || translated.length > 0) continue;
     const path = firstDifference(defaultBlueprint, blueprint, "$", translatable);
-    if (path !== undefined) problems.push({ path: `${file}:${path}`, reason: "译文的结构必须与默认场景包一致" });
+    if (path !== undefined) problems.push({ path: `${file}:${path}`, reason: "A translation must have the same structure as the default scene pack" });
   }
   return problems;
 }
@@ -179,7 +179,7 @@ export function blueprintInWords(blueprint: Blueprint, say: (ref: TextRef) => st
 
 function inspect(value: unknown, options: RoleTemplateInspectionOptions, translatable?: Set<string>): PluginDeclarationProblem[] {
   if (options.source === "package" && !isPluginUuid(options.owner.owner)) {
-    return [{ path: "$", reason: "场景包校验需要调用方提供插件 ID" }];
+    return [{ path: "$", reason: "Scene pack validation needs the caller to give the plugin ID" }];
   }
   const problems: PluginDeclarationProblem[] = [];
   const inspection = { options, problems, translatable };
@@ -188,7 +188,7 @@ function inspect(value: unknown, options: RoleTemplateInspectionOptions, transla
 
   inspectText(blueprint.title, "$.title", inspection);
   const parts = listAt(blueprint.parts, "$.parts", problems);
-  if (parts?.length === 0) problems.push({ path: "$.parts", reason: "场景包至少要有一个部分" });
+  if (parts?.length === 0) problems.push({ path: "$.parts", reason: "A scene pack needs at least one part" });
   for (const [index, part] of parts?.entries() ?? []) inspectPart(part, `$.parts[${index}]`, inspection);
   // What a package hands out has to say what it is for and show a first task; a person's own setup or draft may say neither.
   const whole = options.source === "package";
@@ -201,13 +201,13 @@ function inspect(value: unknown, options: RoleTemplateInspectionOptions, transla
     const path = `$.steps[${index}]`;
     const step = objectAt(value, path, ["step_id", "title", "part_ids"], problems);
     if (!step) continue;
-    if (!isText(step.step_id)) problems.push({ path: `${path}.step_id`, reason: "步骤标识必须是非空字符串" });
+    if (!isText(step.step_id)) problems.push({ path: `${path}.step_id`, reason: "A step id must be a non-empty string" });
     inspectText(step.title, `${path}.title`, inspection);
     inspectIds(step.part_ids, `${path}.part_ids`, problems);
   }
   if (whole || blueprint.example_task !== undefined) inspectExample(blueprint.example_task, inspection);
   if (blueprint.opening !== undefined) inspectOpening(blueprint.opening, "$.opening", problems);
-  if (blueprint.place !== undefined && blueprint.place !== "personal") problems.push({ path: "$.place", reason: "place 只能是 personal；放新项目时不写" });
+  if (blueprint.place !== undefined && blueprint.place !== "personal") problems.push({ path: "$.place", reason: "place can only be personal; leave it out when a new project is created" });
   if (blueprint.ask !== undefined) inspectAsk(blueprint.ask, inspection);
   if (problems.length === 0) inspectReferences(value as Blueprint, inspection);
   return problems;
@@ -217,10 +217,10 @@ function inspectPart(value: unknown, path: string, inspection: Inspection): void
   const { problems } = inspection;
   const part = objectAt(value, path, ["part_id", "required", "layer", "proposal"], problems);
   if (!part) return;
-  if (!isText(part.part_id)) problems.push({ path: `${path}.part_id`, reason: "部分标识必须是非空字符串" });
-  if (typeof part.required !== "boolean") problems.push({ path: `${path}.required`, reason: "required 必须是布尔值" });
+  if (!isText(part.part_id)) problems.push({ path: `${path}.part_id`, reason: "A part id must be a non-empty string" });
+  if (typeof part.required !== "boolean") problems.push({ path: `${path}.required`, reason: "required must be a boolean" });
   if (!SETTINGS_LAYERS.some(layer => layer === part.layer)) {
-    problems.push({ path: `${path}.layer`, reason: "layer 必须是 project 或 personal" });
+    problems.push({ path: `${path}.layer`, reason: "layer must be project or personal" });
   }
   inspectProposal(part.proposal, `${path}.proposal`, inspection);
 }
@@ -228,22 +228,22 @@ function inspectPart(value: unknown, path: string, inspection: Inspection): void
 function inspectProposal(value: unknown, path: string, inspection: Inspection): void {
   const { problems } = inspection;
   if (!isJsonObject(value)) {
-    problems.push({ path, reason: "建议必须是对象" });
+    problems.push({ path, reason: "A proposal must be an object" });
     return;
   }
   switch (value.kind) {
     case "plugin":
       inspectFields(value, path, ["kind", "plugin_uuid", "name", "put_away"], problems);
-      if (value.put_away !== undefined && (value.put_away !== true || inspection.options.source !== "draft")) problems.push({ path: `${path}.put_away`, reason: "只有为某个空间拟的草稿能把插件收起来" });
-      if (!isPluginUuid(value.plugin_uuid)) problems.push({ path: `${path}.plugin_uuid`, reason: "plugin_uuid 必须是插件 UUID" });
+      if (value.put_away !== undefined && (value.put_away !== true || inspection.options.source !== "draft")) problems.push({ path: `${path}.put_away`, reason: "Only a draft made for one space can put a plugin away" });
+      if (!isPluginUuid(value.plugin_uuid)) problems.push({ path: `${path}.plugin_uuid`, reason: "plugin_uuid must be a plugin UUID" });
       inspectText(value.name, `${path}.name`, inspection);
       break;
     case "skill": {
       inspectFields(value, path, ["kind", "skill", "state", "name"], problems);
       const skill = objectAt(value.skill, `${path}.skill`, ["pack", "skill_id"], problems);
-      if (skill && !isPluginUuid(skill.pack)) problems.push({ path: `${path}.skill.pack`, reason: "pack 必须是插件 UUID" });
-      if (skill && !validToken(skill.skill_id)) problems.push({ path: `${path}.skill.skill_id`, reason: "skill_id 必须是有效的 Skill 标识" });
-      if (value.state !== "auto" && value.state !== "manual" && !(value.state === "off" && inspection.options.source === "draft")) problems.push({ path: `${path}.state`, reason: "state 必须是 auto 或 manual" });
+      if (skill && !isPluginUuid(skill.pack)) problems.push({ path: `${path}.skill.pack`, reason: "pack must be a plugin UUID" });
+      if (skill && !validToken(skill.skill_id)) problems.push({ path: `${path}.skill.skill_id`, reason: "skill_id must be a valid Skill id" });
+      if (value.state !== "auto" && value.state !== "manual" && !(value.state === "off" && inspection.options.source === "draft")) problems.push({ path: `${path}.state`, reason: "state must be auto or manual" });
       if (value.name !== undefined) inspectText(value.name, `${path}.name`, inspection);
       break;
     }
@@ -254,25 +254,25 @@ function inspectProposal(value: unknown, path: string, inspection: Inspection): 
     case "setting":
       inspectFields(value, path, ["kind", "key", "value", "name"], problems);
       if (value.name !== undefined) inspectText(value.name, `${path}.name`, inspection);
-      if (!isText(value.key)) problems.push({ path: `${path}.key`, reason: "设置 key 必须是非空字符串" });
+      if (!isText(value.key)) problems.push({ path: `${path}.key`, reason: "The setting key must be a non-empty string" });
       inspectJson(value.value, `${path}.value`, problems);
       break;
     case "connection":
       inspectFields(value, path, ["kind", "category", "purpose"], problems);
-      if (!isText(value.category)) problems.push({ path: `${path}.category`, reason: "连接类别必须是非空字符串" });
+      if (!isText(value.category)) problems.push({ path: `${path}.category`, reason: "The connection category must be a non-empty string" });
       inspectText(value.purpose, `${path}.purpose`, inspection);
       break;
     case "content":
       inspectFields(value, path, ["kind", "type", "body", "kind_name", "name", "lines"], problems);
       for (const field of ["kind_name", "name"] as const) if (value[field] !== undefined) inspectText(value[field], `${path}.${field}`, inspection);
-      if (value.lines !== undefined && !(Array.isArray(value.lines) && value.lines.every(line => typeof line === "string"))) problems.push({ path: `${path}.lines`, reason: "lines 必须是文字数组" });
+      if (value.lines !== undefined && !(Array.isArray(value.lines) && value.lines.every(line => typeof line === "string"))) problems.push({ path: `${path}.lines`, reason: "lines must be an array of strings" });
       inspection.translatable?.add(`${path}.lines`);
-      if (!isBlueprintContentType(value.type)) problems.push({ path: `${path}.type`, reason: "内容类型必须是 <主人>.<名字>.v<正整数>" });
+      if (!isBlueprintContentType(value.type)) problems.push({ path: `${path}.type`, reason: "The content type must be <owner>.<name>.v<positive integer>" });
       inspectJson(value.body, `${path}.body`, problems);
       inspection.translatable?.add(`${path}.body`);
       break;
     default:
-      problems.push({ path: `${path}.kind`, reason: "未知的建议种类" });
+      problems.push({ path: `${path}.kind`, reason: "Unknown proposal kind" });
   }
 }
 
@@ -298,7 +298,7 @@ function inspectExample(value: unknown, inspection: Inspection): void {
   inspectIds(example.step_ids, `${path}.step_ids`, problems);
   const result = objectAt(example.result, `${path}.result`, ["part_id", "location"], problems);
   if (!result) return;
-  if (!isText(result.part_id)) problems.push({ path: `${path}.result.part_id`, reason: "结果部分标识必须是非空字符串" });
+  if (!isText(result.part_id)) problems.push({ path: `${path}.result.part_id`, reason: "A result part id must be a non-empty string" });
   inspectText(result.location, `${path}.result.location`, inspection);
 }
 
@@ -306,17 +306,17 @@ function inspectExample(value: unknown, inspection: Inspection): void {
 function inspectOpening(value: unknown, path: string, problems: PluginDeclarationProblem[]): void {
   if (isJsonObject(value) && "direction" in value) {
     inspectFields(value, path, ["direction", "ratio", "panes"], problems);
-    if (value.direction !== "row" && value.direction !== "column") problems.push({ path: `${path}.direction`, reason: "direction 必须是 row 或 column" });
-    if (typeof value.ratio !== "number" || !(value.ratio > 0 && value.ratio < 1)) problems.push({ path: `${path}.ratio`, reason: "ratio 必须在 0 和 1 之间" });
-    if (!Array.isArray(value.panes) || value.panes.length !== 2) problems.push({ path: `${path}.panes`, reason: "一次分屏必须是两格" });
+    if (value.direction !== "row" && value.direction !== "column") problems.push({ path: `${path}.direction`, reason: "direction must be row or column" });
+    if (typeof value.ratio !== "number" || !(value.ratio > 0 && value.ratio < 1)) problems.push({ path: `${path}.ratio`, reason: "ratio must be between 0 and 1" });
+    if (!Array.isArray(value.panes) || value.panes.length !== 2) problems.push({ path: `${path}.panes`, reason: "A split must have exactly two panes" });
     else value.panes.forEach((pane: unknown, index) => inspectOpening(pane, `${path}.panes[${index}]`, problems));
     return;
   }
   const pane = objectAt(value, path, ["plugins", "shown"], problems);
   if (!pane) return;
   const plugins = listAt(pane.plugins, `${path}.plugins`, problems);
-  if (plugins?.some(id => !isPluginUuid(id))) problems.push({ path: `${path}.plugins`, reason: "每一格按插件 UUID 写" });
-  if (pane.shown !== undefined && !plugins?.includes(pane.shown)) problems.push({ path: `${path}.shown`, reason: "shown 必须是这一格里的插件" });
+  if (plugins?.some(id => !isPluginUuid(id))) problems.push({ path: `${path}.plugins`, reason: "Name the plugins of a pane by plugin UUID" });
+  if (pane.shown !== undefined && !plugins?.includes(pane.shown)) problems.push({ path: `${path}.shown`, reason: "shown must be a plugin of this pane" });
 }
 
 function inspectAsk(value: unknown, inspection: Inspection): void {
@@ -329,7 +329,7 @@ function inspectAsk(value: unknown, inspection: Inspection): void {
     inspectText(ask[field], `${path}.${field}`, inspection);
     // A package's sentence is in its dictionary; one written here has to say where the answer goes.
     const { literal } = isJsonObject(ask[field]) ? ask[field] : {};
-    if (typeof literal === "string" && !literal.includes(BLUEPRINT_ANSWER)) problems.push({ path: `${path}.${field}`, reason: `要用 ${BLUEPRINT_ANSWER} 写明回答放在哪里` });
+    if (typeof literal === "string" && !literal.includes(BLUEPRINT_ANSWER)) problems.push({ path: `${path}.${field}`, reason: `${BLUEPRINT_ANSWER} must say where the answer goes` });
   }
 }
 
@@ -341,12 +341,12 @@ function inspectText(value: unknown, path: string, inspection: Inspection): void
 
 function inspectJson(value: unknown, path: string, problems: PluginDeclarationProblem[]): void {
   try { assertJson(value, (_kind, reason) => { throw pluginErrors.declaration_invalid(reason, { key: "common.error.invalid" }); }); }
-  catch (error) { problems.push({ path, reason: error instanceof Error ? error.message : "需要有界 JSON 值" }); }
+  catch (error) { problems.push({ path, reason: error instanceof Error ? error.message : "A bounded JSON value is required" }); }
 }
 
 function objectAt(value: unknown, path: string, fields: readonly string[], problems: PluginDeclarationProblem[]): Record<string, unknown> | undefined {
   if (!isJsonObject(value)) {
-    problems.push({ path, reason: "必须是对象" });
+    problems.push({ path, reason: "Must be an object" });
     return;
   }
   inspectFields(value, path, fields, problems);
@@ -355,31 +355,31 @@ function objectAt(value: unknown, path: string, fields: readonly string[], probl
 
 function inspectFields(value: Record<string, unknown>, path: string, fields: readonly string[], problems: PluginDeclarationProblem[]): void {
   for (const key of Object.keys(value)) {
-    if (!fields.includes(key)) problems.push({ path: childPath(path, key), reason: `不认识字段 ${quoted(key)}` });
+    if (!fields.includes(key)) problems.push({ path: childPath(path, key), reason: `Unknown field ${quoted(key)}` });
   }
 }
 
 function listAt(value: unknown, path: string, problems: PluginDeclarationProblem[]): readonly unknown[] | undefined {
-  if (!Array.isArray(value)) problems.push({ path, reason: "必须是数组" });
+  if (!Array.isArray(value)) problems.push({ path, reason: "Must be an array" });
   else return value;
 }
 
 function inspectIds(value: unknown, path: string, problems: PluginDeclarationProblem[]): void {
   const ids = listAt(value, path, problems);
   for (const [index, id] of ids?.entries() ?? []) {
-    if (!isText(id)) problems.push({ path: `${path}[${index}]`, reason: "引用标识必须是非空字符串" });
+    if (!isText(id)) problems.push({ path: `${path}[${index}]`, reason: "A referenced id must be a non-empty string" });
   }
 }
 
 function inspectReferences(blueprint: Blueprint, { options, problems }: Inspection): void {
   const parts = new Map<string, Blueprint["parts"][number]>();
   for (const [index, part] of blueprint.parts.entries()) {
-    if (parts.has(part.part_id)) problems.push({ path: `$.parts[${index}].part_id`, reason: "部分标识重复" });
+    if (parts.has(part.part_id)) problems.push({ path: `$.parts[${index}].part_id`, reason: "Part id is repeated" });
     else parts.set(part.part_id, part);
   }
   const steps = new Map<string, Blueprint["steps"][number]>();
   for (const [index, step] of blueprint.steps.entries()) {
-    if (steps.has(step.step_id)) problems.push({ path: `$.steps[${index}].step_id`, reason: "步骤标识重复" });
+    if (steps.has(step.step_id)) problems.push({ path: `$.steps[${index}].step_id`, reason: "Step id is repeated" });
     else steps.set(step.step_id, step);
     inspectIdReferences(step.part_ids, `$.steps[${index}].part_ids`, parts, problems);
   }
@@ -388,11 +388,11 @@ function inspectReferences(blueprint: Blueprint, { options, problems }: Inspecti
     if (part.proposal.kind !== "role" || !part.proposal.template.works_with) continue;
     const path = `$.parts[${index}].proposal.template.works_with`;
     const collaborators = part.proposal.template.works_with;
-    if (collaborators.length > roleCount - 1) problems.push({ path, reason: "协作引用不能多于其他角色" });
+    if (collaborators.length > roleCount - 1) problems.push({ path, reason: "There cannot be more collaborator references than other roles" });
     for (const [position, id] of collaborators.entries()) {
       const at = `${path}[${position}]`;
-      if (id === part.part_id) problems.push({ path: at, reason: "角色不能引用自己" });
-      else if (parts.get(id)?.proposal.kind !== "role") problems.push({ path: at, reason: "协作引用必须指向另一个角色部分" });
+      if (id === part.part_id) problems.push({ path: at, reason: "A role cannot refer to itself" });
+      else if (parts.get(id)?.proposal.kind !== "role") problems.push({ path: at, reason: "A collaborator reference must point to another role part" });
     }
   }
   if (!blueprint.example_task) return;
@@ -401,19 +401,19 @@ function inspectReferences(blueprint: Blueprint, { options, problems }: Inspecti
   const resultKind = parts.get(result.part_id)?.proposal.kind;
   // A draft for a space the person has may only add a role; what a package hands out has to show where its first result appears.
   if (resultKind !== "plugin" && resultKind !== "content" && !(options.source === "draft" && resultKind === "role")) {
-    problems.push({ path: "$.example_task.result.part_id", reason: "结果必须指向存在的 plugin 或 content 部分" });
+    problems.push({ path: "$.example_task.result.part_id", reason: "A result must point to an existing plugin or content part" });
   } else if (!step_ids.some(id => steps.get(id)?.part_ids.includes(result.part_id))) {
-    problems.push({ path: "$.example_task.result.part_id", reason: "示范任务所选步骤必须引用结果部分" });
+    problems.push({ path: "$.example_task.result.part_id", reason: "The steps chosen for the example task must reference the result part" });
   }
 }
 
 function inspectIdReferences(ids: readonly string[], path: string, target: ReadonlyMap<string, unknown>, problems: PluginDeclarationProblem[]): void {
-  if (ids.length > target.size) problems.push({ path, reason: "引用项不能多于可引用项" });
+  if (ids.length > target.size) problems.push({ path, reason: "There cannot be more references than items to refer to" });
   const seen = new Set<string>();
   for (const [index, id] of ids.entries()) {
     const at = `${path}[${index}]`;
-    if (seen.has(id)) problems.push({ path: at, reason: "引用标识重复" });
-    else if (!target.has(id)) problems.push({ path: at, reason: "找不到所引用的标识" });
+    if (seen.has(id)) problems.push({ path: at, reason: "Referenced id is repeated" });
+    else if (!target.has(id)) problems.push({ path: at, reason: "The referenced id was not found" });
     seen.add(id);
   }
 }

@@ -7,6 +7,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { isImageModelApiFormat } from "@molis-ai/molis-work-contracts/services/models";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { type HostTextOptions } from "@molis-ai/molis-work-service-models";
@@ -81,7 +82,7 @@ test("没有模型时设置页给出一键模板；模板只预填地址、格�
     assert.equal((empty.match(/data-model-template=/g) ?? []).length, MODEL_PROVIDER_TEMPLATES.length, "每个模板一个按钮，没有别的");
     for (const template of MODEL_PROVIDER_TEMPLATES) if (template.base_url !== "") assert.ok(!empty.includes(new URL(template.base_url).host), `${template.template_id}: 页面数据只带显示名，厂商地址留在宿主`);
     assert.match(empty, /data-model-add-provider/, "空状态下仍可以手填一个");
-    for (const label of ["云端供应商", "本机模型", "兼容接口", "手动配置"]) assert.ok(empty.includes(label), label);
+    for (const label of ["云端供应商", "本机模型", "兼容接口", "生图服务", "手动配置"]) assert.ok(empty.includes(label), label);
     assert.doesNotMatch(empty, /data-model-detail=|data-model-provider-remove/, "选择供应商前没有正在编辑的表单");
     assert.ok(MODEL_PROVIDER_TEMPLATES.some((t) => t.api_format === "anthropic-messages") && MODEL_PROVIDER_TEMPLATES.some((t) => t.api_format === "openai-chat-completions"), "Prologue 支持的两种格式都有模板");
     // 模板只写供应商现行文档列出的名字和地址：停用的名字在一键流程里要到保存时才被发现，太晚。
@@ -95,7 +96,8 @@ test("没有模型时设置页给出一键模板；模板只预填地址、格�
     // 预填的模型名只有供应商文档当作现行名字列出的才留（2026-10-09 核对）：通义千问的文档只把 qwen-plus 当示例和系列名，
     // 现行列表是带版本号的名字，所以那一行留空让人填。新增一个预填名要先对照文档，再改这张表。
     assert.deepEqual(Object.fromEntries(MODEL_PROVIDER_TEMPLATES.filter((t) => t.models.length > 0).map((t) => [t.template_id, t.models.map((m) => [m.model_id, m.context_tokens])])),
-      { deepseek: [["deepseek-flash", 1_000_000]], minimax: [["MiniMax-M3", 512_000]] });
+      { deepseek: [["deepseek-flash", 1_000_000]], minimax: [["MiniMax-M3", 512_000]],
+        "openai-images": [["gpt-image-1.5", undefined]], "gemini-images": [["gemini-3.1-flash-image", undefined]] });
 
     const deepseek = await html("?new=1&template=deepseek");
     assert.match(deepseek, /data-model-base-url="deepseek-[0-9a-f]{8}"/, "模板每次换一个新 id，选两次不会覆盖已有的供应商");
@@ -126,6 +128,21 @@ test("没有模型时设置页给出一键模板；模板只预填地址、格�
     const english = await html("?new=1&template=deepseek", "en");
     assert.match(english, /address, format and model are filled in\. Still needed: API key\./);
     assert.match(english, /Start from a common provider/);
+  });
+});
+
+test("设置页的「生图」一行：没有时给出添加，存好带密钥的生图服务就用它，没有密钥的不算", async () => {
+  await withHost(async ({ html, save }) => {
+    assert.equal((await save("text-fixture", form("https://text.example.com/v1", [{ model_id: "text-1", enabled: true }], { api_key: goodKey }))).status, 200);
+    assert.match(await html(""), /data-model-choose="image"/);
+    const image = { api_format: "openai-images", display_name: "生图甲" }, models = [{ model_id: "draw-1", enabled: true }];
+    assert.equal((await save("image-keyless", form("https://images.example.com/v1", models, image))).status, 200);
+    assert.doesNotMatch(await html(""), /data-model-image-choice/);
+    assert.equal((await save("image-fixture", form("https://images.example.com/v1", models, { ...image, api_key: goodKey }))).status, 200);
+    const page = await html("");
+    assert.match(page, /data-model-image-choice[^>]*>\s*<option value="[^"]*image-fixture[^"]*" selected>生图甲 · draw-1/);
+    assert.doesNotMatch(page, /<option value="[^"]*image-keyless/);
+    assert.doesNotMatch(page.slice(page.indexOf("data-model-default-choice"), page.indexOf("data-model-image")), /draw-1/, "a text use never offers an image model");
   });
 });
 
@@ -172,7 +189,8 @@ test("每个模板都是一份存得下的供应商配置", async () => {
     const named = MODEL_PROVIDER_TEMPLATES.filter((t) => t.base_url !== "");
     assert.equal((await providers()).providers.length, named.length);
     assert.equal(new Set(MODEL_PROVIDER_TEMPLATES.map((t) => t.template_id)).size, MODEL_PROVIDER_TEMPLATES.length, "模板 id 不重复");
-    assert.equal(new Set(named.map((t) => t.base_url)).size, named.length, "一个地址一个模板");
+    // A maker's text and image models may stand at one address; within one kind an address has one template.
+    assert.equal(new Set(named.map((t) => `${isImageModelApiFormat(t.api_format)} ${t.base_url}`)).size, named.length, "一个地址一个模板");
   });
 });
 
@@ -377,7 +395,7 @@ test("模板的名字也是界面文字：中文界面给中文名，英文界�
   await withHost(async ({ html }) => {
     const han = /\p{Script=Han}/u;
     const named = MODEL_PROVIDER_TEMPLATES.filter((template) => han.test(template.display_name));
-    assert.deepEqual(named.map((template) => template.template_id).sort(), ["anthropic-compatible", "glm", "kimi", "openai-compatible", "qwen"],
+    assert.deepEqual(named.map((template) => template.template_id).sort(), ["anthropic-compatible", "compatible-images", "gemini-images", "glm", "kimi", "openai-compatible", "openai-images", "qwen"],
       "the names that carry Chinese are the ones that are not brand names alone");
     const choiceLabels = (page: string) => [...page.matchAll(/<span class="mw-choice__label">([^<]*)<\/span>/g)].map((match) => match[1]!);
     const zh = await html("");

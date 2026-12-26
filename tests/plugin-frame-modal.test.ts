@@ -72,6 +72,7 @@ function createModalHarness(options: ModalHarnessOptions = {}) {
   class MockElement {
     tagName: string;
     className = "";
+    readonly classList = { contains: (name: string): boolean => this.className.split(" ").includes(name) };
     popover = "";
     inert = false;
     style: Record<string, string> = {};

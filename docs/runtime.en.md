@@ -52,7 +52,7 @@ Retrying the same input with the same idempotency key does not duplicate writes.
 
 Adding an initial outcome, taking notes, and working within existing authority do not create an extra approval step. Replacing a committed outcome, retiring or weakening requirements, or removing human acceptance requires a valid decision about that concrete change. An unrelated approval, a generic `authorize_action`, or a caller-supplied `user_confirmed` cannot approve a different change. An existing decision can be reused while its exact scope remains valid.
 
-The Runtime can request, read, and cite decisions. Present the concrete change and the returned Goal page so the user can choose through the protected Web or management entry. Work already authorized can continue.
+The Runtime can request, read, and cite decisions. Present the concrete change and the returned Goal page so the user can choose in the Molis Work workbench. Work already authorized can continue.
 
 The configuration version identifies the type configuration. The agreement version identifies outcomes and commitments. Agreement edits and closure accept `expected_config_version` and `expected_agreement_version` as optional observation baselines. Supplied values must be valid. A stale baseline alone does not block the operation, which uses the current state. Use `goals.state.read` to review changes. Historical reports keep their actual type version.
 

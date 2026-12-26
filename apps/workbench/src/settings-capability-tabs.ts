@@ -71,7 +71,7 @@ export function renderMolisWorkMemorySettingsClientScript(): string {
 export const SKILL_SETTINGS_CLIENT_SCRIPT = readFileSync(new URL("../dist/settings-skills-client.js", import.meta.url), "utf8").trim();
 
 /**
- * 「能力包」 in settings (specs/capability-pack, decided scheme A in docs/design/capability-pack): the toolbar is drawn here, the
+ * 「能力包」 in settings (specs/archive/capability-pack, decided scheme A in docs/design/capability-pack): the toolbar is drawn here, the
  * rest by the page's own program (`src/browser/kit/`), which reads `kit.catalog.list` through `/api/kit/*` as the person.
  */
 

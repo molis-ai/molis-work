@@ -49,7 +49,7 @@ export interface PromptDeclaration {
   readonly layer?: AgentPromptLayer;
   /**
    * `instruction` only: the role these instructions work for, one the same owner declares. Absent, they belong to the personal
-   * assistant, which runs them by default (specs/capability-pack/contract-design.md §4.2).
+   * assistant, which runs them by default (specs/archive/capability-pack/contract-design.md §4.2).
    */
   readonly role_id?: string;
   /**

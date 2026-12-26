@@ -23,8 +23,8 @@ const presentation = {
 test("SSC-06 (words): with its plugin_uuid the declaration is clean, and without one the words are refused rather than skipped", () => {
   assert.deepEqual(validatePresentationDeclaration({ plugin_uuid: DECLARATION_PLUGIN_ID, ui: DECLARATION_UI, actions, presentation }), []);
   assert.deepEqual(validatePresentationDeclaration({ actions, presentation }), [
-    "presentation.objects[0].fields[0].label：plugin_uuid 缺失，无法核对文字前缀",
-    "presentation.overview.note：plugin_uuid 缺失，无法核对文字前缀",
+    "presentation.objects[0].fields[0].label: plugin_uuid is missing, so the text prefix cannot be checked",
+    "presentation.overview.note: plugin_uuid is missing, so the text prefix cannot be checked",
   ]);
 });
 

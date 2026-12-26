@@ -198,7 +198,7 @@ test("S-agent-handover the Assistant's AI hands a part to Coding: asked once, do
   const id = await h.say("把登录页按钮改成蓝色");
   const card = await h.card(id);
   assert.deepEqual([card.kind, card.hand_over, card.remember_tool, card.summary], ["tool-operation", {}, true, "把「登录页按钮」交给 Coding 做"]);
-  assert.deepEqual(card.fields.map(({ label, value }) => [label, value]), [["由谁做", "Coding"], ["怎么做", "执行"], ["在哪个文件夹", "work"], ["要做的事", "把登录页按钮改成蓝色"], ["做到什么算完", "按钮是蓝色的\n- 字号不变"], ["一起交过去的 · 备注", `${NOTE}\n${"很长的说明。".repeat(40)}`]]);
+  assert.deepEqual(card.fields.map(({ label, value }) => [label, value]), [["由谁做", "Coding"], ["怎么做", "直接改"], ["在哪个文件夹", "work"], ["要做的事", "把登录页按钮改成蓝色"], ["做到什么算完", "按钮是蓝色的\n- 字号不变"], ["一起交过去的 · 备注", `${NOTE}\n${"很长的说明。".repeat(40)}`]]);
   assert.deepEqual([await h.sessions(), await h.parts(id)], [[], []], "nothing exists before the yes");
   // The work line has no second card with fewer words: it says what is asked and leads to this one.
   const waiting = await h.read(id), [row] = assistantBackgroundTasks([{ work: assistantStoreFor(h.f.home)().get("web-user", id), state: waiting.work.state, reviews: waiting.reviews }]);
@@ -271,7 +271,7 @@ test("S-agent-handover C-08 a no hands nothing over, and 「以后都行」 stan
 
 test("S-agent-handover C-11 S-51 the six actions are closed to every Agent, and a plugin that is off takes nothing", { timeout: 300_000 }, async t => {
   const h = await chain(t, { assistant: [() => ({ name: "change-capability", input: { id: "coding.executor.session.open", provider: CODING, input: { title: "绕过去" } } }), said => { assert.doesNotMatch(said, /runtime_session_id/u); return "没有这个能力。"; },
-    () => hand(), said => { assert.match(said, /handout_unknown/u); return "Coding 现在接不了。"; }], coding: [] });
+    () => hand(), said => { assert.match(said, /handout_invalid: The selected role is unavailable/u); return "Coding 现在接不了。"; }], coding: [] });
   const first = await h.say("自己去开一个 Coding 会话");
   await h.settled(first, 1);
   assert.deepEqual([await h.sessions(), (await h.read(first)).reviews], [[], []]);

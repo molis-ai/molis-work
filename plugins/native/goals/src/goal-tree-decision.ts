@@ -38,7 +38,6 @@ export function createGoalTreeDecisionNormalizer(provenance: GovernanceProvenanc
     if (![
       "runtime_dialogue",
       "web",
-      "management",
     ].includes(authority.authority_source)) {
       throw treeErrors["goals.goal_tree_proposal.authority_source_invalid"]("Unrecognized proposal decision source", { key: "common.error.invalid" });
     }
@@ -269,7 +268,6 @@ export function createGoalTreeDecisionFollowup(ports: {
         confidence: item.confidence,
         affected_objects: item.affected_objects,
         baseline_versions: baselineVersions,
-        requires_user_confirmation: true,
         state: "pending",
         supersedes_item_id: revision.item_id,
         created_at: at,
@@ -385,8 +383,8 @@ export type GoalTreeCheckApplication = ReturnType<typeof createGoalTreeCheckAppl
 
 /**
  * What makes two decisions the same request: who decided, from which entry, and what was decided. Which message carried it (the page's
- * one-time key, a management command's evidence) is an audit locator the entry names, not part of what was decided, so the same decision
- * retried under another transport key is still the same request and replays its result.
+ * one-time key) is an audit locator the entry names, not part of what was decided, so the same decision retried under another transport key
+ * is still the same request and replays its result.
  */
 function decisionIdentity<A extends { conversation_ref: string; message_ref: string }>(authority: A): Omit<A, "conversation_ref" | "message_ref"> {
   const { conversation_ref: _conversation, message_ref: _message, ...decider } = authority;

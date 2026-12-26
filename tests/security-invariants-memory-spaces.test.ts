@@ -6,6 +6,7 @@ import type { MemoryConsumer, MemoryForgetting, MemoryPageResponse, MemorySpaces
 import type { MemoryCaller, MemoryReaderIdentity } from "@molis-ai/molis-work-service-memory";
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
 import { memoryServiceHome, STORE } from "./fixtures/memory-service-home.js";
+import { savePrefs } from "./fixtures/memory-prefs.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 // MR-15, MR-20, MR-21, MR-27, MR-30: where a memory is used is one tag on it, and it is the only thing that decides who may read it. Every read
@@ -97,9 +98,9 @@ test("nothing is stored without its spaces, and only the person chooses them", {
 test("an unknown memory that names no space is shown to no one, and a closed space is read by no one", { timeout: 60_000 }, async t => {
   const f = await home(t);
   await f.keep("到处：先写结论", ["*"]); await f.keep("甲：接口叫 atlas", ["project-a"]);
-  f.service.savePrefs(person("project-a"), "project", { enabled: false });
+  savePrefs(f.service, person("project-a"), "project", { enabled: false });
   assert.deepEqual([await f.reads(reader("project-a")), await f.reads(reader("project-b"))], [["到处：先写结论"], ["到处：先写结论"]]);
-  f.service.savePrefs(person(), "personal", { enabled: false });
+  savePrefs(f.service, person(), "personal", { enabled: false });
   assert.deepEqual([await f.reads(reader("project-a")), await f.reads(reader(PERSONAL))], [[], []]);
   assert.equal((await f.service.list(person())).items.length, 2, "the person still sees what is kept");
 });

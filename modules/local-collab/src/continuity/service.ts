@@ -136,16 +136,17 @@ export class ContinuityService {
     if (!itemIds.length) return [];
     throw new ImError("im.continuity.progress_unavailable", "No progress provider enabled for this project", 503, { text_key: "workbench.local-collab.error.progress-unavailable" });
   }
-  private async artifacts(bound: BoundActions, scope: ProjectScope, team: boolean): Promise<ArtifactVersionRecord[]> {
+  private async artifacts(bound: BoundActions, scope: ProjectScope): Promise<ArtifactVersionRecord[]> {
     const records: ArtifactVersionRecord[] = [];
-    for (const reference of scope.artifacts) records.push(sharedRecord(await readArtifactAction(bound, { reference, with_content: true }), reference, team));
+    for (const reference of scope.artifacts) records.push(selectedRecord(await readArtifactAction(bound, { reference, with_content: true }), reference));
     return records;
   }
   async read(session: Session, projectId: string) {
     return this.authorized(session, projectId, "viewer", async (bound, validate, role) => {
       const scope = this.scope(projectId);
+      if (role !== "owner") assertNothingPrivate(scope);
       const items = this.items(scope.item_ids);
-      const artifacts = await this.artifacts(bound, scope, role !== "owner");
+      const artifacts = await this.artifacts(bound, scope);
       validate();
       return {
         project: { id: scope.id, title: scope.title, role },
@@ -161,8 +162,8 @@ export class ContinuityService {
   }
   async invite(session: Session, projectId: string, role: unknown) {
     if (role !== "viewer" && role !== "editor") throw new ImError("im.continuity.invalid_role", "Invalid invitation role", 400, { text_key: "workbench.local-collab.error.role-required" });
-    return this.authorized(session, projectId, "owner", async (bound, validate) => {
-      await this.artifacts(bound, this.scope(projectId), true);
+    return this.authorized(session, projectId, "owner", async (_bound, validate) => {
+      assertNothingPrivate(this.scope(projectId));
       validate();
       return this.identity.code("invite", session.member_id!, { projectId, role, session });
     });
@@ -206,16 +207,17 @@ export class ContinuityService {
   async assets(session: Session, projectId: string): Promise<WorkAssetBundle> {
     return this.authorized(session, projectId, "viewer", async (bound, validate, role) => {
       const scope = this.scope(projectId);
+      if (role !== "owner") assertNothingPrivate(scope);
       const artifacts: WorkAssetVersion[] = [];
       let carried = 0;
       for (const reference of scope.artifacts) {
         const bytes_up_to = Math.min(WORK_ASSET_VERSION_MAX_BYTES, WORK_ASSET_BUNDLE_MAX_BYTES - carried);
         const read = await readArtifactAction(bound, { reference, with_content: true, bytes_up_to });
-        const a = sharedRecord(read, reference, role !== "owner"), content = bundledContent(a, read);
+        const a = selectedRecord(read, reference), content = bundledContent(a, read);
         if (content.kind !== "unavailable") carried += a.size_bytes + (read.original_base64 === undefined ? 0 : Buffer.byteLength(read.original_base64, "base64"));
         artifacts.push({
           version_uuid: a.version_uuid, artifact_id: a.artifact_id, version: a.version, artifact_type_id: a.artifact_type_id, schema_version: a.schema_version,
-          owner_actor_id: a.owner_actor_id, producer: { plugin_id: a.producer_plugin_id, binding_signature: a.producer_binding_signature },
+          owner_actor_id: a.owner_actor_id, producer: { plugin_id: a.producer_plugin_id },
           content, content_digest: a.content_digest, size_bytes: a.size_bytes, metadata: typeof a.metadata.title === "string" ? { title: a.metadata.title } : {}, scope: a.scope,
           // A 成果 travels with its origin, title and media type; its trace names process items that stay on the source device.
           origin: a.origin, title: a.title, media_type: a.media_type, trace: [], availability: a.availability, lifecycle_state: a.lifecycle_state, supersedes_version: null,
@@ -231,10 +233,14 @@ export class ContinuityService {
   }
 }
 
-/** The version a read answered, once it is the one asked for and, for a team member, shared with the team. */
-function sharedRecord(result: ArtifactRead, reference: ProjectScope["artifacts"][number], team: boolean): ArtifactVersionRecord {
+/** Every fixed version is its owner's own: a project that has selected any admits no other member and answers none. */
+function assertNothingPrivate(scope: ProjectScope): void {
+  if (scope.artifacts.length) throw new ImError("im.continuity.private_artifact", "Shared version is still private", 403, { text_key: "workbench.local-collab.error.artifact-private" });
+}
+
+/** The version a read answered, once it is the one asked for. */
+function selectedRecord(result: ArtifactRead, reference: ProjectScope["artifacts"][number]): ArtifactVersionRecord {
   if (!result.selected || result.selected.version_uuid !== reference.version_uuid) throw new ImError("im.continuity.artifact_missing", "Shared artifact version unavailable", 503, { text_key: "workbench.local-collab.error.artifact-unavailable" });
-  if (team && result.selected.scope !== "team_project") throw new ImError("im.continuity.private_artifact", "Shared version is still private", 403, { text_key: "workbench.local-collab.error.artifact-private" });
   return result.selected;
 }
 

@@ -8,7 +8,7 @@ Runtime 经 MCP 连接 Molis Work 的项目。Runtime 消费 `molis_work_v1_cont
 
 Runtime 宿主只在自己能保证稳定性的情况下提供 Session ID；它不是 Git 地址、目录名、仓库结构或模型从对话中推断的字符串。Molis Work 支持任意 MCP Runtime 在每次 `tools/call` 的 `_meta.threadId`、`_meta.sessionId` 或 `_meta["molis-work/sessionId"]` 中提供 Session ID，也支持 Claude Code 等 adapter 的稳定环境信号；普通工具参数不会被当成宿主身份。同一个长驻 MCP 进程收到不同 Session ID 时会清掉前一个 Session 的连接。没有 Session ID 时，Molis Work 仍可把 canonical workspace 用于查找历史候选，但绝不把目录或 MCP 进程伪装成 Session。一个 workspace 可关联多个 `project_id`；普通选择不自动设默认。
 
-安装本身不会写入 Runtime 配置。目前能接入的是 Codex、Claude Code、OpenCode、Pi Agent 和 Grok Build：在「设置 › AI 与执行工具」预览并确认后，Molis Work 为它生成独立凭据，并把下面这组启动配置写进它的 MCP 设置。其他客户端还没有接入入口，手写同样的配置没有凭据，只能看到连接工具，读不到任何项目动作。接入后，还要在「能力 › 对外接入」打开允许它使用的空间。
+安装本身不会写入 Runtime 配置。目前能接入的是 Codex、Claude Code、OpenCode、Pi Agent 和 Grok Build：在「设置 › 外部 AI 工具」预览并确认后，Molis Work 为它生成独立凭据，并把下面这组启动配置写进它的 MCP 设置。其他客户端还没有接入入口，手写同样的配置没有凭据，看得到连接工具的名字，但用不了：列项目、新建、绑定和所有动作都会被拒绝。接入后，还要在「设置 › 外部 AI 工具」打开允许它使用的空间。
 
 ```bash
 MOLIS_WORK_HOME="$HOME/.molis-work" \
@@ -33,7 +33,7 @@ MOLIS_WORK_MCP_AUDIENCE="runtime" \
 - 用户在当前对话明确要求新建一个命名项目后，Runtime 调用 `molis_work_v1_context_create_and_bind`，传入项目名称、幂等键及可选 `binding_scope`（`session` 或 `workspace_default`）。它只在 `~/.molis-work` 创建项目 DB 并绑定；失败不会留下孤儿项目。
 - 用户要求查看项目时，Runtime 调用 `molis_work_v1_context_list_projects`；它不暴露数据库路径，也不改变当前连接。
 - 用户明确要求仅解绑当前工作入口时，Runtime 调用 `molis_work_v1_context_unbind`。它不删除项目、DB 或其他 Runtime 的绑定。
-- 用户要解除当前目录与某个项目的长期关联时，Runtime 调用同一个工具，再传 `binding_scope=workspace` 和 `project_id`。工具只解除工具带进来的关联。用户本人建的目录关系不解除：返回 `changed=false`、`unbound_project=null` 和 `kept`（`work.context.person_relation_kept`），Runtime 转告用户到项目设置里解除，不说成已解除。
+- 用户要解除当前目录与某个项目的长期关联时，Runtime 调用同一个工具，再传 `binding_scope=workspace_default` 和 `project_id`。工具只解除工具带进来的关联。用户本人建的目录关系不解除：返回 `changed=false`、`unbound_project=null` 和 `kept`（`work.context.person_relation_kept`），Runtime 转告用户到项目设置里解除，不说成已解除。
 - 删除项目及其 DB 是另一项单独确认：用户明确点名项目并确认删除后，Runtime 调用 `molis_work_v1_project_delete` 并传入 `delete_confirmed=true` 和幂等键。成功后返回删除收据（含各插件数据所有者的清理步骤，未完成的步骤用同一个幂等键重试），Runtime 不能继续使用旧连接。各插件为这个项目保存的数据（文稿、问卷与回答、待办、记忆、助理工作等）一并删除。Molis Work 正在运行时，stdio MCP 把删除交给它执行（项目的终端和运行环境都在它那里）：项目里还有正在运行的终端时拒绝（`catalog.project_terminal_live`，请用户先关闭终端，再用同一个幂等键重试），否则它先释放项目的运行环境再删除，记忆一步也由它当场完成。Molis Work 没有运行时，MCP 进程自己删除（此时没有终端可检查）：记忆放在 Agent 执行服务里，MCP 进程不运行它，所以 Home 里有 Agent 运行环境时这一步留在收据里（pending），由之后运行的 Molis Work 接着清理（它启动时和运行中每分钟做一次），收据完成之前不能把它当作已经删净；Molis Work 没有运行时，用同一个幂等键重试也只会得到同样的 pending。MCP 入口不删默认位置（`outputs/<项目>`）里的文件：结果里的 `kept_output_directory` 指明留下的文件夹位置。
 
 Web 是可选查看和用户确认界面，不是连接项目或推进 Goal 的前置条件。浏览页面不会绑定 Runtime；项目设置管理 Session 关联、workspace membership 与目录默认项目（`workspace_default`）。项目创建、Runtime 配置、解除关联与删除仍各有自己的授权。
@@ -44,9 +44,9 @@ Web 是可选查看和用户确认界面，不是连接项目或推进 Goal 的�
 
 - **连接工具**（平台工具，名称以 `molis_work_v1_` 开头）：`context_resolve`、`context_list_projects`、`context_reject_suggestion`、`context_bind`、`context_unbind`、`context_create_and_bind`、`project_delete`。连接工具不收 `actor_id`：宿主记录这次调用的 MCP 客户端与 Runtime 会话（`runtime:<runtime_id>:<会话>`；宿主没有声明稳定会话时只记 `runtime:<runtime_id>`），参数里带了身份字段会被 `mcp.unexpected_field` 拒绝，什么也不写。
 - **动作工具**：系统同一能力注册表里的每个动作，名称是 `molis_work_v1_action_<动作>`，例如 `molis_work_v1_action_goals.list`。两个插件有同名动作时，只有撞名的这几个工具在动作前加上提供方编号（`molis_work_v1_action_<提供方>.<动作>`），描述里写明提供方，其余工具名不变。Goals、判断规则和各插件的能力都只经这一种方式对外。
-- **管理工具**（`MOLIS_WORK_MCP_AUDIENCE=management`）提供平台审查工具 `molis_work_v1_review_request` 和 `molis_work_v1_review_decide`。插件不再声明管理工具（第 44B 批删掉了 `management_actions` 与 Goals 的 `molis_work_v1_initialize`）：要用插件动作的客户端和别的客户端一样，按授权调动作工具。项目审批由平台把决定送到原动作提供方，同一入口适用于各插件。
+- **管理工具**（`MOLIS_WORK_MCP_AUDIENCE=management`）提供平台审查工具 `molis_work_v1_review_request`，只能读取审批请求，不能作决定。插件不再声明管理工具（第 44B 批删掉了 `management_actions` 与 Goals 的 `molis_work_v1_initialize`）：要用插件动作的客户端和别的客户端一样，按授权调动作工具。项目审批在工作台里作出，由平台把决定送到原动作提供方，同一入口适用于各插件。
 
-外部 MCP 客户端在每个空间只有一个开关（`client:use`，见 [S-08](system/security-invariants/S-08.md)）。在「能力 → 对外接入」打开该客户端在某个空间的开关后，读与一般修改动作按空间默认放行（`scope_default`），向外发送与删除动作须由用户逐项允许（允许声明了 `required_actions` 的动作时，其依赖动作一并允许）；无权限、可逆的系统动作另按 `S-08` `openByDefault` 例外处理。授权默认长期有效并统一收口至 `UnifiedPermissionService`，精确绑定动作标识与提供方（按决定 70 动作无版本后缀）；发现和每次实际执行都检查最新授权，撤销后原连接的下一次调用也会被拒绝（`C-09`）；客户端自己的工具列表可能需要刷新。项目绑定本身不授予任何动作。在途搜索与已受理后台任务保留这次受理时的原精确授权代次；撤销后同值重新授权只对新受理调用生效，无关授权编辑和幂等保存不会打断合法调用。损坏或格式非法的授权记录在运行时拒绝且不静默覆盖（开发前阶段遵循 Clean v1，无离线迁移窗口）。
+外部 MCP 客户端在每个空间只有一个开关（`client:use`，见 [S-08](system/security-invariants/S-08.md)）。在「设置 › 外部 AI 工具」打开该客户端在某个空间的开关后，读与一般修改动作按空间默认放行（`scope_default`），向外发送与删除动作须由用户逐项允许（允许声明了 `required_actions` 的动作时，其依赖动作一并允许）；无权限、可逆的系统动作另按 `S-08` `openByDefault` 例外处理。授权默认长期有效并统一收口至 `UnifiedPermissionService`，精确绑定动作标识与提供方（按决定 70 动作无版本后缀）；发现和每次实际执行都检查最新授权，撤销后原连接的下一次调用也会被拒绝（`C-09`）；客户端自己的工具列表可能需要刷新。项目绑定本身不授予任何动作。在途搜索与已受理后台任务保留这次受理时的原精确授权代次；撤销后同值重新授权只对新受理调用生效，无关授权编辑和幂等保存不会打断合法调用。损坏或格式非法的授权记录在运行时拒绝且不静默覆盖（开发前阶段遵循 Clean v1，无离线迁移窗口）。
 
 `goals.events.list`、`goals.events.latest`、`goals.events.read` 的输出包含 `input_acknowledged` 系统记录。
 
@@ -71,7 +71,7 @@ Web 是可选查看和用户确认界面，不是连接项目或推进 Goal 的�
 
 最短工作路径是 `goals.create` → `goals.note`，无需类型或规划。需要结构化结果时用 `goals.events.configure` / `goals.events.report`。报告可以含多个事实和进展，整批有效才保存，回执给出当前状态、差距和游标。
 
-用户在受保护的 Web 或管理入口作出决定。管理 MCP 先调用 `molis_work_v1_review_request`，传入原动作的 `action` 和 `request_id`，或直接传 `reference` 回看。同一请求有多个可能的业务效果时，先在只读调用中提交本人选定的 `draft`。确认当前选项之后，调用 `molis_work_v1_review_decide` 并传同一 `reference`、`choice_id` 和 `request_key`，可以附备注。原版本、项目、安装、授权与规则仍有效时才执行；原操作编号的相同重试返回原回执。身份和出处由 Host 注入。Runtime 可请求或引用已保存的决定。管理工具使用显式 `database_path` 或 `MOLIS_WORK_DATABASE` 指定项目库。
+用户只在 Molis Work 工作台里作出决定。MCP 连接和命令行的另一端可能是模型，所以管理 MCP 只能读：调用 `molis_work_v1_review_request`，传入原动作的 `action` 和 `request_id`，或直接传 `reference` 回看；同一请求有多个可能的业务效果时，可以在读取时带上 `draft`。读到之后请用户到工作台里打开这条请求。工作台提交时，原版本、项目、安装、授权与规则仍有效才执行，身份和出处由 Host 注入。Runtime 可请求或引用已保存的决定。管理工具使用显式 `database_path` 或 `MOLIS_WORK_DATABASE` 指定项目库。
 
 服务不可用时报告失败，不切换数据库、改 URL 或使用 CLI 兜底。`mcp.context_refresh_required` 仅要求只读 `context_resolve`：返回 bound 后用原 idempotency_key 原样重试；未绑定则按项目选择流程处理。
 

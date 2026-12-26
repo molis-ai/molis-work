@@ -10,7 +10,7 @@ import { cogniaModelResponse } from "./cognia-model-response.js";
 import { contentBundle } from "./content-package.js";
 import { packageAuthor } from "./code-package.js";
 
-// A real Host with Coding, a project, and the person who reads the AI kit (specs/capability-pack/contract-design.md §4, §7): shared by the
+// A real Host with Coding, a project, and the person who reads the AI kit (specs/archive/capability-pack/contract-design.md §4, §7): shared by the
 // kit catalog, export and security tests.
 
 export async function kitHost(t: TestContext) {

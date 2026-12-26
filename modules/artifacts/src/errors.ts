@@ -17,7 +17,6 @@ export const artifactErrors = defineErrorCodes("artifacts.artifact", {
   scope_invalid: "invalid",
   supersession_invalid: "invalid",
   supersession_missing: "invalid",
-  team_share_not_authorized: "invalid",
   type_undeclared: "invalid",
   version_conflict: "invalid",
   version_not_increasing: "invalid",

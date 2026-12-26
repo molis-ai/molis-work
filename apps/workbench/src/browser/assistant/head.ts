@@ -277,10 +277,10 @@ export function createWorkList({
 }
 
 interface Options {
-  WAITING: Set<string>; ringState: (state: string) => string; display: Display; side: HTMLElement;
+  WAITING: Set<string>; ringState: (state: string) => string; display: Display;
   conversation: ReturnType<typeof createConversation>; startersFor: () => Starter[];
   useStarter: (starter: Starter) => boolean; workLabel: (work: AssistantWork) => string;
-  readText: ReadText; leaveDiscussion: () => void; askAssistant: () => void;
+  readText: ReadText; askAssistant: () => void;
   setPanel: (open: boolean) => void; MAX_EVENTS: number;
   showWork: (id: string | null, about?: string | null) => Promise<void>;
   island: HTMLElement; choices: ReturnType<typeof createChoosers>; targeting: Selection;
@@ -302,35 +302,15 @@ function bindMoreMenu(island: HTMLElement, signal: AbortSignal) {
   document.addEventListener("pointerdown", (event) => { if (moreMenu && !moreMenu.hidden && event.target instanceof Element && !moreMenu.contains(event.target) && !moreKey.contains(event.target)) setMore(false); }, { capture: true, signal });
 }
 
-function createHeadBar(options: Pick<Options, "display" | "side" | "island" | "readText" | "session" | "host" | "WORK_KIND" | "workLabel" | "targeting" | "thread">,
+function createHeadBar(options: Pick<Options, "display" | "island" | "readText" | "session" | "host" | "WORK_KIND" | "workLabel" | "targeting">,
   workById: (id: string | null) => AssistantWork | null, eventOf: (key?: string | null) => LineEvent | null) {
-  const { display, side, island, readText, session, host, WORK_KIND, workLabel, targeting, thread } = options;
+  const { display, island, readText, session, host, WORK_KIND, workLabel, targeting } = options;
   const headMark = island.querySelector<HTMLElement>("[data-assistant-head-mark]")!, headTitle = island.querySelector<HTMLElement>("[data-assistant-head-title]"), headNote = island.querySelector<HTMLElement>("[data-assistant-head-note]")!;
   const pageTakes = island.querySelector<HTMLElement>("[data-assistant-page-takes]");
   const sparkle = island.querySelector<HTMLTemplateElement>("[data-assistant-glyphs]")?.content.querySelector<HTMLElement>('[data-glyph="sparkles"]')?.innerHTML || "";
-  const messageGlyph = island.querySelector<HTMLTemplateElement>("[data-assistant-glyphs]")?.content.querySelector<HTMLElement>('[data-glyph="message"]')?.innerHTML || "";
-  const discBottomEl = island.querySelector<HTMLElement>("[data-discussion-bottom]"), discSideEl = island.querySelector<HTMLElement>("[data-discussion-side]");
-  const discDockRightBtn = island.querySelector<HTMLElement>("[data-discussion-dock-right]"), infoTabsEl = island.querySelector<HTMLElement>("[data-info-tabs]");
-  const infoPaneEl = island.querySelector<HTMLElement>("[data-info-pane]"), infoListsEl = island.querySelector<HTMLElement>("#work-lists"), stripEl = island.querySelector<HTMLElement>("[data-assistant-strip]");
   let headShown = "";
   const drawHead = () => {
     display.presentation?.paint();
-    if (display.discussionMode) {
-      const disc = globalThis.molisWorkDiscussion, { title, note } = disc?.head() ?? { title: readText("workbench.discussion.main-title"), note: session.project?.title || readText("workbench.assistant-island.project") };
-      const next = JSON.stringify({ disc: true, title, note });
-      if (headTitle) headTitle.parentElement!.dataset.about = "discussion:" + (display.discussionThreadId || "main");
-      if (headTitle && next !== headShown) { headShown = next; if (headMark) headMark.innerHTML = messageGlyph || sparkle; headTitle.textContent = title; headTitle.title = title; headNote.textContent = note; headNote.title = note; }
-      if (pageTakes) pageTakes.hidden = true; island.querySelector<HTMLElement>(".assistant-main")?.removeAttribute("data-page-takes");
-      if (thread) thread.hidden = true; if (stripEl) stripEl.hidden = true;
-      if (discBottomEl) discBottomEl.hidden = false; if (discSideEl) discSideEl.hidden = false; if (discDockRightBtn) discDockRightBtn.hidden = !document.querySelector("[data-discussion-dock]");
-      if (infoTabsEl) infoTabsEl.hidden = true; if (infoPaneEl) infoPaneEl.hidden = true; if (infoListsEl) infoListsEl.hidden = true;
-      disc?.syncPrimaryYield?.();
-      host.lineConversation?.({ discussion: Boolean(disc?.unread()[display.discussionThreadId]) });
-      return;
-    }
-    if (thread) thread.hidden = false;
-    if (discBottomEl) discBottomEl.hidden = true; if (discSideEl) discSideEl.hidden = true; if (discDockRightBtn) discDockRightBtn.hidden = true;
-    if (infoTabsEl) infoTabsEl.hidden = false; if (infoPaneEl && side?.dataset.info === "info") infoPaneEl.hidden = false;
     const work = session.curId ? workById(session.curId) : null, about = eventOf(), talk = !session.curId && !session.curEvent && targeting.nextChar ? targeting.nextChar : null;
     const own = !about && work ? host.lineEvent?.({ kind: WORK_KIND, id: session.curId! }) : null;
     const projectLabel = session.project ? session.project.title || readText("workbench.assistant-island.project") : readText("workbench.assistant-island.personal");
@@ -352,28 +332,26 @@ function createHeadBar(options: Pick<Options, "display" | "side" | "island" | "r
     if (pageTakes) pageTakes.hidden = !page;
     island.querySelector<HTMLElement>(".assistant-main")?.toggleAttribute("data-page-takes", page);
     host.lineFocus?.(session.curEvent ? eventOf()?.subject || null : session.curId ? { kind: WORK_KIND, id: session.curId! } : null);
-    host.lineConversation?.({ discussion: null });
   };
-  return { drawHead, discDockRightBtn };
+  return { drawHead };
 }
 
 export function createHead(options: Options) {
   const {
-    WAITING, ringState, conversation, startersFor, useStarter, workLabel, readText, leaveDiscussion,
+    WAITING, ringState, conversation, startersFor, useStarter, workLabel, readText,
     askAssistant, setPanel, MAX_EVENTS, showWork, island, choices, targeting, switchTo, paintAim, info, input,
     thread, host, render, session, WORK_KIND, reload,
   } = options;
   const eventKey = (subject: Subject) => subjectKey(subject);
   const eventOf = (key = session.curEvent) => session.eventTabs.find((one) => one.key === key) || null;
   const workById = (id: string | null) => session.works.find((work) => work.work_id === id) || (session.view && session.view.work.work_id === id ? session.view.work : null);
-  const { drawHead, discDockRightBtn } = createHeadBar(options, workById, eventOf);
-  function startNew() { leaveDiscussion(); askAssistant(); targeting.nextChar = undefined; targeting.nextRemembering = undefined; targeting.talkDraft = ""; if (session.curId || session.curEvent) return showWork(null); drawHead(); render(); }
+  const { drawHead } = createHeadBar(options, workById, eventOf);
+  function startNew() { askAssistant(); targeting.nextChar = undefined; targeting.nextRemembering = undefined; targeting.talkDraft = ""; if (session.curId || session.curEvent) return showWork(null); drawHead(); render(); }
   const markOf = (work: AssistantWork) => !work ? "" : WAITING.has(work.state) || session.urgentWorks.has(work.work_id) ? "waiting" : work.state === "running" ? "running"
     : session.unreadWorks.has(work.work_id) ? "unread" : work.state === "failed" ? "failed" : "";
   const tabMark = (mark: string, work?: AssistantWork | null) => { const node = el("span", "assistant-tab-mark"); if (mark) node.dataset.mwState = mark === "waiting" ? (work && WAITING.has(work.state) ? ringState(work.state) : "answer") : mark; node.setAttribute("aria-hidden", "true"); return node; };
   bindMoreMenu(island, session.signal);
-  island.querySelector<HTMLElement>("[data-assistant-ask-assistant]")?.addEventListener("click", () => { leaveDiscussion(); askAssistant(); input.focus(); });
-  discDockRightBtn?.addEventListener("click", () => { void globalThis.molisWorkDiscussion?.dockRight?.(); });
+  island.querySelector<HTMLElement>("[data-assistant-ask-assistant]")?.addEventListener("click", () => { askAssistant(); input.focus(); });
   const jump = island.querySelector<HTMLElement>("[data-assistant-jump]");
   const paintJump = () => {
     if (!jump) return;
@@ -422,7 +400,7 @@ export function createHead(options: Options) {
     .sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || "")))[0] || null;
   const showEvent = (key: string) => { if (session.curEvent !== key) targeting.nextChar = undefined; return showWork(aboutEvent(eventOf(key)!.subject)?.work_id || null, key); };
   const openEvent = (event: LineEvent, quiet?: boolean) => {
-    if (!quiet) { leaveDiscussion(); askAssistant(); setPanel(true); }
+    if (!quiet) { askAssistant(); setPanel(true); }
     if (event.subject.kind === WORK_KIND) return switchTo(event.subject.id);
     const key = eventKey(event.subject), had = eventOf(key);
     if (had) Object.assign(had, event); else session.eventTabs.push({ key, ...event });

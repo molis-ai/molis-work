@@ -7,8 +7,8 @@ import { MolisWorkServer } from '@molis-ai/molis-work-app-desktop';
 import { molisWorkHostProjectReference } from '@molis-ai/molis-work-app-local-host';
 import { goalsActions, goalsManifest } from '@molis-ai/molis-work-plugin-goals';
 import type { ReviewRequest } from '@molis-ai/molis-work-contracts/platform/ui';
-import type { ProjectTrustedDecision } from '@molis-ai/molis-work-contracts/services/project-approvals';
-import { mcpGoalReviews } from './fixtures/project-review-entry.js';
+import type { TrustedReviewCommand } from '@molis-ai/molis-work-contracts/services/project-approvals';
+import { hostGoalReviews } from './fixtures/project-review-entry.js';
 
 type GoalWire = { spaceId: string; project: { id: string; title: string }; facts: Record<string, ProjectReplicaRows>; journal: { events: Array<Record<string, string>> } };
 test('GSYNC-05 invalid journal anchors, cross-project rows and decisions fail atomically even during explicit resolution', async t => {
@@ -86,9 +86,7 @@ test('APR-19 Goal sync preserves the exact recorded outcome across invalid snaps
       { option_id: 'no', label: 'More work', impact: 'Keep working' }], purpose: 'action',
     scope: { action: 'complete' },
   }) as { decision_request: { request_id: string } };
-  const server = new MolisWorkServer('management', null, null, f.host);
-  t.after(() => server.close());
-  const reviews = mcpGoalReviews(server, p, f.project.database_path);
+  const reviews = hostGoalReviews(f.host, reference);
   const review = await reviews.prepare(goalsActions.decide, { goal_id: goal, request_id: decision_request.request_id,
     idempotency_key: 'sync-owner-decision', selected_option_id: 'yes', conclusion: 'Compared the delivered result',
     scope: { action: 'complete' }, effects: [{ kind: 'authorize_action', action: 'complete' }] });
@@ -141,15 +139,14 @@ async function confirmTree(t: TestContext, f: Awaited<ReturnType<typeof fixture>
     project_id: p, database_path: databasePath, request_id: proposal.proposal_id,
     action: { capability_id: goalsActions.treeDecide.capability_id, provider_id: goalsManifest.plugin_uuid },
   })) as ReviewRequest;
-  const approved = JSON.parse(await server.callTool('molis_work_v1_review_decide', {
-    project_id: p, database_path: databasePath, reference: read.reference, choice_id: 'confirm', request_key: 'tree-sync-approval',
-  })) as { result: { applied_item_ids: string[] }; record: ProjectTrustedDecision };
-  assert.deepEqual(approved.result.applied_item_ids, ['tree-sync-item']);
+  const approved = await hostGoalReviews(f.host, reference).submit<{ applied_item_ids: string[] }>({
+    reference: read.reference as TrustedReviewCommand['reference'], choice_id: 'confirm', request_key: 'tree-sync-approval' });
+  assert.deepEqual(approved.result?.applied_item_ids, ['tree-sync-item']);
   assert.match(approved.record.outcome_digest ?? '', /^sha256:[a-f0-9]{64}$/u);
   return { proposal, record: approved.record };
 }
 
-test('APR-19 a Goal Tree decision from the management entry preserves exact owner effects on another Home', async t => {
+test('APR-19 a Goal Tree decision from the workbench preserves exact owner effects on another Home', async t => {
   const f = await fixture(t), p = f.project.project_id;
   const { proposal, record } = await confirmTree(t, f);
   await f.enable(true);
@@ -174,7 +171,7 @@ test('APR-19 a Goal Tree decision from the management entry preserves exact owne
   assert.deepEqual(f.replica(1, replica => replica.conflicts()), []);
   const before = snapshot(1);
   assert.equal(before.child?.title, 'Synced child');
-  assert.equal(before.proposal?.decisions[0]?.authority_source, 'management');
+  assert.equal(before.proposal?.decisions[0]?.authority_source, 'web');
   assert.equal(before.approvals.length, 1);
   assert.deepEqual(comparable(before), comparable(snapshot(0)));
   const effects = (wire: unknown) => (goalWire(wire) as GoalWire).facts.governance!.goal_tree_item_effects!;

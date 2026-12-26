@@ -12,7 +12,7 @@ import { installHostUiText, LocalProjectDatabase, MolisWorkLocalHost, composeAge
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
-import { agentHostCapabilities as agent, type AgentBackgroundTask, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionMessage, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities as agent, type AgentBackgroundTask, type AgentProjectConversation, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionMessage, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentCollaborationActions as collaboration } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
@@ -32,9 +32,9 @@ import { simulatedPrincipal, hostOwnCall } from "./fixtures/principals.js";
  */
 
 const RUNTIME = "fixture-letters", PROJECT = "project-a";
-const SEVEN = [agent.readMessages, agent.prioritizeSession, agent.sendPeopleMessage, agent.actOnPeopleMessage, agent.cancelMessage, agent.readBackground, agent.stopBackground];
+const LETTER_ACTIONS = [agent.readMessages, agent.prioritizeSession, agent.cancelMessage, agent.readBackground, agent.stopBackground];
 const letter = (message_id: string, from_session = "s1", to_session = "s2"): AgentSessionMessage => ({ message_id, from_session, to_session, from_title: "一", to_title: "二", kind: "request", body: "补测试",
-  state: "delivered", sent_at_ms: 1, audience: "people" });
+  state: "delivered", sent_at_ms: 1 });
 const bgTask = (task_id: string, session_id = "s1"): AgentBackgroundTask => ({ task_id, session_id, summary: "command", state: "running", started_at_ms: 1 });
 
 /** A Runtime that carries letters and background commands, and records what reached it (the Runtime's method, then its arguments). */
@@ -53,8 +53,6 @@ function lettersRuntime(seen: Array<[string, unknown[]]>, ownerOf: (session_id: 
       read: answer("read", () => [...letters]),
       cancel: answer("cancel", () => undefined),
       prioritize: answer("prioritize", () => ({ notified: ["s2"], paths: ["src/x.ts"] })),
-      sendForPeople: answer("send", () => { const sent = letter("m2"); letters.push(sent); return sent; }),
-      act: answer("act", args => letter(String(args[1]))),
     },
     background: { read: answer("background", () => [...tasks]), stop: answer("stop", () => true) },
   } as AgentRuntimeAdapter;
@@ -81,8 +79,8 @@ async function lettersSetup(t: TestContext) {
 
 const person = (audience: ActionCallContext["audience"]): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PROJECT, audience, principal: simulatedPrincipal(audience, LOCAL_PERSON_ACTOR_ID), permissions: [] });
 
-test("RAC-188 the seven are plugin-only actions needing no permission, and a consuming plugin reaches each in its own project", async t => {
-  for (const definition of SEVEN as ActionDefinition[]) {
+test("RAC-188 the message and background actions are plugin-only actions needing no permission, and a consuming plugin reaches each in its own project", async t => {
+  for (const definition of LETTER_ACTIONS as ActionDefinition[]) {
     assert.deepEqual([definition.action.scope, definition.action.audiences, definition.action.permissions], ["project", ["plugin"], []], definition.capability_id);
     assert.equal(definition.action.kind, definition.operation === "query" ? "query" : "operation", definition.capability_id);
   }
@@ -90,16 +88,12 @@ test("RAC-188 the seven are plugin-only actions needing no permission, and a con
   const actions = consumer.actions(PROJECT);
   assert.deepEqual(await actions.invoke(agent.readMessages, [RUNTIME, "s1"]), [letter("m1")]);
   assert.deepEqual(await actions.invoke(agent.prioritizeSession, [RUNTIME, "s1"]), { notified: ["s2"], paths: ["src/x.ts"] });
-  const sent = { from_session: "s1", to_session: "s2", kind: "request" as const, body: "补测试", attachments: [{ kind: "artifact" as const, id: "a1", version: 1 }], ttl_ms: 60_000, hops: 1 };
-  assert.equal((await actions.invoke(agent.sendPeopleMessage, [RUNTIME, sent])).message_id, "m2");
-  assert.equal((await actions.invoke(agent.actOnPeopleMessage, [RUNTIME, "m2", "deliver", {}])).message_id, "m2");
-  await actions.invoke(agent.cancelMessage, [RUNTIME, "m2"]);
+  await actions.invoke(agent.cancelMessage, [RUNTIME, "m1"]);
   assert.deepEqual(await actions.invoke(agent.readBackground, [RUNTIME]), [bgTask("t1")]);
   assert.equal(await actions.invoke(agent.stopBackground, [RUNTIME, "t1"]), true);
-  assert.deepEqual(seen.map(([name]) => name), ["read", "prioritize", "send", "read", "act", "read", "cancel", "background", "background", "stop"]);
+  assert.deepEqual(seen.map(([name]) => name), ["read", "prioritize", "read", "cancel", "background", "background", "stop"]);
   // The project is the one the Host started the plugin in; the input names none.
   assert.ok(seen.every(([, args]) => args[0] === PROJECT), "every call ran in the plugin's own project");
-  assert.deepEqual(seen.find(([name]) => name === "send")![1][1], sent, "the letter reached the Runtime as sent");
 });
 
 test("RAC-189 113 P 0b PW-6 another plugin reaches none of the first plugin's sessions, and the person, the Agent, workflows and MCP clients neither see nor call them", async t => {
@@ -110,40 +104,23 @@ test("RAC-189 113 P 0b PW-6 another plugin reaches none of the first plugin's se
   const client = localHost.actionClient(reference);
   for (const audience of ["user", "agent", "workflow", "mcp"] as const) {
     const listed = await client.discover(person(audience));
-    for (const definition of SEVEN) assert.ok(!listed.some(row => row.capability_id === definition.capability_id), `${audience} does not see ${definition.capability_id}`);
+    for (const definition of LETTER_ACTIONS) assert.ok(!listed.some(row => row.capability_id === definition.capability_id), `${audience} does not see ${definition.capability_id}`);
     await assert.rejects(client.invoke(person(audience), agent.cancelMessage, [RUNTIME, "m1"]), { code: "actions.forbidden" }, audience);
   }
   assert.deepEqual(seen.map(([name]) => name), ["background"], "no refused call reached the Runtime beyond the stop's ownership lookup: nothing was read or stopped");
 });
 
-test("SLIM-20-L1 RAC-190 malformed calls stop before the Runtime and long letters reach it intact", async t => {
+test("RAC-190 malformed calls stop before the Runtime", async t => {
   const { seen, consumer } = await lettersSetup(t);
   const actions = consumer.actions(PROJECT);
-  const sent = { from_session: "s1", to_session: "s2", kind: "request" as const, body: "补测试" };
   const refused: Array<[string, () => Promise<unknown>]> = [
     ["an empty Runtime id", () => actions.invoke(agent.readMessages, ["", "s1"])],
     ["a session missing", () => actions.invoke(agent.prioritizeSession, [RUNTIME] as never)],
     ["one more argument than declared", () => actions.invoke(agent.cancelMessage, [RUNTIME, "m1", "more"] as never)],
-    ["an empty letter", () => actions.invoke(agent.sendPeopleMessage, [RUNTIME, { ...sent, body: "" }])],
-    ["a kind only a Runtime sends", () => actions.invoke(agent.sendPeopleMessage, [RUNTIME, { ...sent, kind: "notice" } as never])],
-    ["a step the letter has not got", () => actions.invoke(agent.actOnPeopleMessage, [RUNTIME, "m1", "approve" as never, {}])],
   ];
   for (const [label, call] of refused) await assert.rejects(call(), { code: "actions.input_invalid" }, label);
   assert.equal(seen.length, 0, "no refused input reached the Runtime");
-  const note = "字".repeat(100_001), attachments = Array.from({ length: 51 }, (_, i) => ({ kind: "artifact" as const, id: `a${i}` }));
-  await actions.invoke(agent.actOnPeopleMessage, [RUNTIME, "m1", "record", { note }]);
-  await actions.invoke(agent.sendPeopleMessage, [RUNTIME, { ...sent, attachments }]);
-  assert.deepEqual(seen.map(([name]) => name), ["read", "act", "send"]);
-  assert.deepEqual(seen.find(([name]) => name === "act")?.[1][3], { note });
-  const delivered = seen.find(([name]) => name === "send")?.[1][1] as { attachments: unknown[] };
-  assert.deepEqual(delivered.attachments, attachments);
   await assert.rejects(actions.invoke(agent.readBackground, ["r".repeat(201)]), { code: "agent.runtime_unknown" });
-  // A sender named in the letter, or a field the step does not take, is dropped before the Runtime: it gets the declared input only.
-  const accepted = seen.length;
-  await actions.invoke(agent.sendPeopleMessage, [RUNTIME, { ...sent, actor_id: "someone-else" } as never]);
-  await actions.invoke(agent.actOnPeopleMessage, [RUNTIME, "m1", "record", { by: "someone-else" } as never]);
-  assert.ok(seen.length > accepted, "the calls reached the Runtime");
-  assert.doesNotMatch(JSON.stringify(seen), /someone-else/u, "without the undeclared fields");
 });
 
 
@@ -153,7 +130,6 @@ test("RAC-190 Runtime message and background reads with malformed output are han
   const readBackgroundSchema = compileActionSchema(agent.readBackground.action.output_schema!);
   const malformed = [
     { ...letter("m1"), from_title: undefined },
-    { ...letter("m1"), attachments: [{ kind: "artifact" }] },
     { ...letter("m1"), await_reply: false },
   ];
   for (const value of malformed) {
@@ -161,12 +137,6 @@ test("RAC-190 Runtime message and background reads with malformed output are han
     runtime.messages!.read = async () => [value as never];
     assert.deepEqual(await actions.invoke(agent.readMessages, [RUNTIME, "s1"]), [value]);
   }
-  runtime.messages!.sendForPeople = async () => ({ ...letter("m2"), kind: "other" } as never);
-  // A sent letter whose answer is outside the declared shape is still sent, and its answer handed over (decision 70, D-34).
-  assert.equal((await actions.invoke(agent.sendPeopleMessage, [RUNTIME, { from_session: "s1", to_session: "s2", kind: "request", body: "Hi" }]) as { kind: string }).kind, "other");
-  runtime.messages!.read = async () => [letter("m2")];
-  runtime.messages!.act = async () => ({ ...letter("m2"), history: [{ event: "done", state: "completed" }] } as never);
-  assert.deepEqual((await actions.invoke(agent.actOnPeopleMessage, [RUNTIME, "m2", "record", {}]) as { history: unknown }).history, [{ event: "done", state: "completed" }]);
   const badBackground = [{ task_id: "t1", session_id: "s1", summary: "command", state: "done", started_at_ms: 1 } as never];
   assert.equal(readBackgroundSchema(badBackground), false, "output_schema still flags malformed background task");
   runtime.background!.read = async () => badBackground;
@@ -175,9 +145,8 @@ test("RAC-190 Runtime message and background reads with malformed output are han
 
 test("RAC-190 stored outputs include optional history and task fields without input size limits", async t => {
   const { consumer, runtime } = await lettersSetup(t), actions = consumer.actions(PROJECT);
-  const stored: AgentSessionMessage = { ...letter("stored"), body: "x".repeat(1_000_001), in_reply_to: "m0", await_reply: true, hops: 2,
-    attachments: [{ kind: "artifact", id: "a1", version: 3, title: "Saved" }],
-    history: [{ event: "recorded", state: "delivered", at_ms: 2, by: "person", note: "saved note", attachments: [{ kind: "artifact", id: "a1" }], late: true }] };
+  const stored: AgentSessionMessage = { ...letter("stored"), body: "x".repeat(1_000_001), in_reply_to: "m0", await_reply: true,
+    history: [{ event: "recorded", state: "delivered", at_ms: 2, by: "person", note: "saved note", late: true }] };
   runtime.messages!.read = async () => [stored];
   assert.deepEqual(await actions.invoke(agent.readMessages, [RUNTIME]), [stored]);
   const task = { task_id: "t1", session_id: "s1", run_id: "r1", summary: "command", state: "succeeded" as const, exit_code: 0, started_at_ms: 1, ended_at_ms: 2 };
@@ -193,6 +162,9 @@ test("RAC-190 stored outputs include optional history and task fields without in
 const FOUR = [agent.readSessionStatuses, agent.readProjectBoard, agent.queueProjectRound, agent.releaseProjectRound];
 const conversation = (session_id: string, wait_id?: string) => ({ session_id, title: "二", doing: "改 src/x.ts", state: wait_id ? "waiting-conversation" as const : "running" as const,
   directory: "/w", paths: ["src/x.ts"], updated_at_ms: 1, ...(wait_id ? { waits_for: ["s9"], wait_id } : {}) });
+
+const queueOne: ActionDefinition = { capability_id: "project-work.queue", operation: "command", action: { title: "Queue", description: "Queues the next round behind another conversation",
+  kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user", "agent"], permissions: [], subject_kinds: [], input_schema: { type: "array" } } };
 
 async function projectWorkSetup(t: TestContext) {
   const directory = await mkdtemp(join(tmpdir(), "agent-host-project-work-"));
@@ -219,6 +191,10 @@ async function projectWorkSetup(t: TestContext) {
   } as unknown as AgentRuntimeAdapter);
   const store = new LocalProjectDatabase(join(directory, "plugins.sqlite"));
   const consumer = callerPlugin("project-work", {});
+  // As Coding offers it: the person presses, and the plugin queues the round in their call.
+  const { start } = consumer.definition;
+  consumer.definition.manifest.actions = [queueOne];
+  consumer.definition.start = async context => { await start(context); return { actions: [{ ...queueOne, handle: (_caller, input) => context.services!.actions!.invoke(agent.queueProjectRound, input as never) }] }; };
   const bystander = callerPlugin("project-work-bystander");
   await startPlugin(localHost, reference, store, consumer, { actorId: "web-user" });
   await startPlugin(localHost, reference, store, bystander, { actorId: "web-user" });
@@ -232,6 +208,7 @@ test("RAC-197 113 P 0b PW-6 the project's work and the sessions' standing are pl
   const mine = { project_id: PROJECT, plugin_id: consumer.id, install_id: consumer.context(PROJECT).install_id, actor_id: "web-user" };
   owner.current = mine;
   owner.of.s3 = { ...mine, plugin_id: bystander.id, install_id: bystander.context(PROJECT).install_id };
+  const queue = (runtime: string, input: unknown, audience: "user" | "agent" = "user") => localHost.actionClient(reference).invoke(person(audience), queueOne, [runtime, input]) as Promise<AgentProjectConversation>;
   const last = (name: string) => seen.filter(([entry]) => entry === name).at(-1)?.[1], count = (name: string) => seen.filter(([entry]) => entry === name).length;
   // Giving up its own conversation's wait: the Runtime is told the project and who gave it up, both from the call.
   await actions.invoke(agent.releaseProjectRound, [RUNTIME, "wait-2", "用户取消了等待"]);
@@ -262,7 +239,7 @@ test("RAC-197 113 P 0b PW-6 the project's work and the sessions' standing are pl
       assert.deepEqual(await actions.invoke(agent.readSessionStatuses, [RUNTIME, ["s1"]]),
         [{ session_id: "s1", code: "agent.session_unknown", text_key, error: uiText.text(text_key) }], JSON.stringify(other));
     });
-    await assert.rejects(actions.invoke(agent.queueProjectRound, [RUNTIME, round]), { code: "agent.session_unknown" }, JSON.stringify(other));
+    await assert.rejects(queue(RUNTIME, round), { code: "agent.session_unknown" }, JSON.stringify(other));
     assert.deepEqual(await actions.invoke(agent.readProjectBoard, [RUNTIME]), { items: [], overlaps: [] }, JSON.stringify(other));
     await assert.rejects(actions.invoke(agent.releaseProjectRound, [RUNTIME, "wait-2", "清理"]), { code: "agent.session_unknown" }, JSON.stringify(other));
   }
@@ -271,13 +248,22 @@ test("RAC-197 113 P 0b PW-6 the project's work and the sessions' standing are pl
 
   owner.current = mine;
   assert.deepEqual(await actions.invoke(agent.readSessionStatuses, [RUNTIME, ["s1"]]), [{ session_id: "s1", latest_phase: "completed", recovery: false, checkpoint_busy: false }]);
-  const queued = await actions.invoke(agent.queueProjectRound, [RUNTIME, round]);
+  const many = await actions.invoke(agent.readSessionStatuses, [RUNTIME, Array.from({ length: 1_050 }, (_, index) => `many-${index}`)]);
+  assert.deepEqual([many.length, many.every(one => "latest_phase" in one), many.at(-1)!.session_id], [1_050, true, "many-1049"], "a long directory is read whole");
+  const queued = await queue(RUNTIME, round);
   assert.deepEqual([queued.session_id, queued.waits_for, queued.wait_id], ["s1", ["s2"], "wait-1"]);
   assert.deepEqual(last("queue"), [PROJECT, round, "web-user", undefined], "queued for the plugin's own actor, as the person asked, in nobody's words where the call brought none");
 
+  // The round it starts stands as the person's own, with the side panel (S-surface-round): an Agent's call and the plugin's own background
+  // work, which is in nobody's call, queue none.
+  const byPerson = count("queue");
+  await assert.rejects(queue(RUNTIME, round, "agent"), { code: "actions.forbidden" });
+  await assert.rejects(actions.invoke(agent.queueProjectRound, [RUNTIME, round]), { code: "actions.forbidden" });
+  assert.equal(count("queue"), byPerson);
+
   // Nothing but a consuming plugin calls them, and the schemas refuse what the handlers never see.
   const before = seen.length;
-  await assert.rejects(actions.invoke(agent.queueProjectRound, ["another-runtime", round]), { code: "agent.session_unknown" }, "the session is on the runtime the round is queued on");
+  await assert.rejects(queue("another-runtime", round), { code: "agent.session_unknown" }, "the session is on the runtime the round is queued on");
   for (const audience of ["user", "agent", "workflow", "mcp"] as const)
     await assert.rejects(localHost.actionClient(reference).invoke(person(audience), agent.releaseProjectRound, [RUNTIME, "wait-2", "x"]), { code: "actions.forbidden" }, audience);
   await assert.rejects(actions.invoke(agent.readSessionStatuses, [RUNTIME, [""]]), { code: "actions.input_invalid" });
@@ -287,15 +273,15 @@ test("RAC-197 113 P 0b PW-6 the project's work and the sessions' standing are pl
   const theirs = await bystander.actions(PROJECT).invoke(agent.readProjectBoard, [RUNTIME]);
   assert.deepEqual([theirs.items.map(item => item.session_id), theirs.overlaps.map(overlap => overlap.conversation.session_id)], [["s3"], ["s3"]], "another plugin sees its own conversation, none of the first plugin's");
   // An identity named in the round is dropped before the Runtime: it queues the declared round only.
-  await actions.invoke(agent.queueProjectRound, [RUNTIME, { ...round, actor_id: "someone-else" } as never]);
+  await queue(RUNTIME, { ...round, actor_id: "someone-else" });
   assert.ok(seen.length > before);
   assert.doesNotMatch(JSON.stringify(seen.slice(before)), /someone-else/u);
 });
 
-test("RAC-197 F-horiz-runtime-01: all seven message and background actions enforce (project_id, plugin_id, install_id, actor_id) ownership", async t => {
+test("RAC-197 F-horiz-runtime-01: every message and background action enforces (project_id, plugin_id, install_id, actor_id) ownership", async t => {
   const { seen, owner, consumer, bystander } = await lettersSetup(t), actions = consumer.actions(PROJECT);
   const mine = { project_id: PROJECT, plugin_id: consumer.id, install_id: consumer.context(PROJECT).install_id, actor_id: LOCAL_PERSON_ACTOR_ID };
-  const mutating = () => seen.filter(([name]) => ["prioritize", "send", "act", "cancel", "stop"].includes(name));
+  const mutating = () => seen.filter(([name]) => ["prioritize", "cancel", "stop"].includes(name));
   // Mismatches on any of the four owner fields are refused and filtered out; no mutating runtime method is called.
   for (const other of [
     { ...mine, project_id: "project-b" },
@@ -308,8 +294,6 @@ test("RAC-197 F-horiz-runtime-01: all seven message and background actions enfor
     assert.deepEqual(await actions.invoke(agent.readMessages, [RUNTIME]), [], `unscoped readMessages ${tag}`);
     await assert.rejects(actions.invoke(agent.readMessages, [RUNTIME, "s1"]), { code: "agent.session_unknown" }, `scoped readMessages ${tag}`);
     await assert.rejects(actions.invoke(agent.prioritizeSession, [RUNTIME, "s1"]), { code: "agent.session_unknown" }, `prioritizeSession ${tag}`);
-    await assert.rejects(actions.invoke(agent.sendPeopleMessage, [RUNTIME, { from_session: "s1", to_session: "s2", kind: "request", body: "越权" }]), { code: "agent.session_unknown" }, `sendPeopleMessage ${tag}`);
-    await assert.rejects(actions.invoke(agent.actOnPeopleMessage, [RUNTIME, "m1", "deliver", {}]), { code: "agent.session_unknown" }, `actOnPeopleMessage ${tag}`);
     await assert.rejects(actions.invoke(agent.cancelMessage, [RUNTIME, "m1"]), { code: "agent.session_unknown" }, `cancelMessage ${tag}`);
     assert.deepEqual(await actions.invoke(agent.readBackground, [RUNTIME]), [], `unscoped readBackground ${tag}`);
     await assert.rejects(actions.invoke(agent.readBackground, [RUNTIME, "s1"]), { code: "agent.session_unknown" }, `scoped readBackground ${tag}`);
@@ -368,6 +352,9 @@ test("RAC-197 F-horiz-runtime-01: dual-plugin same-project isolation on real Pro
     return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
   };
   const seenByTag: Record<string, string[]> = {};
+  /** The session A1 writes to: Plugin A's own, with no round, so the letter stays queued. */
+  let neighbour = "";
+  const letterBody = "A 的内部请求\n\n保留  每一段";
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init?: RequestInit) => {
     const raw = typeof init?.body === "string" ? init.body : new TextDecoder().decode(init?.body as Uint8Array);
     const body = JSON.parse(raw) as { messages: Array<{ role: string; content: unknown }> };
@@ -380,8 +367,15 @@ test("RAC-197 F-horiz-runtime-01: dual-plugin same-project isolation on real Pro
     turns.push(JSON.stringify(body.messages));
     const turn = turns.length;
     if (who === "A1") {
-      if (turn === 1) return sseResponse("", { name: "start-command", input: { executable: "node", argv: ["-e", "setTimeout(()=>{}, 30000)"] } });
-      if (turn === 2) { await holdRounds.promise; return sseResponse("A1 完成。"); }
+      if (turn === 1) return sseResponse("", { name: "board-open", input: { id: "write", title: "改 src/shared.ts", onFailure: "block-for-human" } });
+      if (turn === 2) return sseResponse("", { name: "session-send", input: { to: neighbour, kind: "request", body: letterBody, idempotencyKey: "letter-1" } });
+      if (turn === 3) return sseResponse("", { name: "start-command", input: { executable: "node", argv: ["-e", "setTimeout(()=>{}, 30000)"] } });
+      if (turn === 4) {
+        await holdRounds.promise;
+        const [, board, version] = [...JSON.stringify(body.messages).matchAll(/board ([a-z0-9-]+) at version (\d+)/gu)].at(-1)!;
+        return sseResponse("", { name: "board-report", input: { board, node: "write", state: "succeeded", note: "写好了", version: Number(version) } });
+      }
+      if (turn === 5) return sseResponse("A1 完成。");
       return sseResponse("A1 收到。");
     }
     if (turn === 1) { await holdRounds.promise; return sseResponse(`${who} 完成。`); }
@@ -392,7 +386,7 @@ test("RAC-197 F-horiz-runtime-01: dual-plugin same-project isolation on real Pro
   const ownerB = { project_id: PROJECT, plugin_id: pluginB.id, install_id: pluginB.context(PROJECT).install_id, actor_id: "web-user" };
   const authority = {
     manifest: {
-      roles: [{ role_id: "worker", name: "Worker", execution: "operate" as const, prompts: ["worker"], host_tools: ["start-command"] }],
+      roles: [{ role_id: "worker", name: "Worker", execution: "operate" as const, prompts: ["worker"], host_tools: ["board-open", "board-report", "start-command", "session-send"] }],
     },
     prompts: [agentPrompt("worker", "Work on the requested file.", { layer: "role" as const })],
     authorizedDirectories: [workspaceDir],
@@ -403,8 +397,9 @@ test("RAC-197 F-horiz-runtime-01: dual-plugin same-project isolation on real Pro
   }
   const sA1 = await adapter.createSession({ ...ownerA, title: "A1" });
   const sA2 = await adapter.createSession({ ...ownerA, title: "A2" });
+  const sA3 = await adapter.createSession({ ...ownerA, title: "A3" });
+  neighbour = sA3.session_id;
   const sB1 = await adapter.createSession({ ...ownerB, title: "B1" });
-  const sB2 = await adapter.createSession({ ...ownerB, title: "B2" });
 
   const rA1 = await composition.agentHost.start("prologue", { ...ownerA, session: sA1, directory, role_id: "worker", session_title: "A1", task: "A1_TASK 改 src/shared.ts" } as never, authority);
   const rA2 = await composition.agentHost.start("prologue", { ...ownerA, session: sA2, directory, role_id: "worker", session_title: "A2", task: "A2_TASK 测 src/shared.ts" } as never, authority);
@@ -418,7 +413,7 @@ test("RAC-197 F-horiz-runtime-01: dual-plugin same-project isolation on real Pro
         await queue.respond({ review_id: rev.review_id, version: rev.reference.version, decision: "approve", actor_id: "web-user" });
       }
     }
-    if ((seenByTag.A1?.length ?? 0) >= 2 && (seenByTag.A2?.length ?? 0) >= 1 && (seenByTag.B1?.length ?? 0) >= 1) break;
+    if ((seenByTag.A1?.length ?? 0) >= 4 && (seenByTag.A2?.length ?? 0) >= 1 && (seenByTag.B1?.length ?? 0) >= 1) break;
     if (Date.now() > deadline) throw new Error("timed out waiting for active rounds and background command");
     await new Promise(resolve => setTimeout(resolve, 20));
   }
@@ -430,22 +425,16 @@ test("RAC-197 F-horiz-runtime-01: dual-plugin same-project isolation on real Pro
   const bgA = bgListA[0]!;
   assert.equal(bgA.state, "running");
 
-  const body = "A 的内部委派\r\n\r\n" + "保留  每一段\n".repeat(10_000) + "最后一行";
-  const mA = await actionsA.invoke(agent.sendPeopleMessage, ["prologue", { from_session: sA1.session_id, to_session: sA2.session_id, kind: "request", body }]);
-  assert.equal(mA.state, "queued");
-  assert.equal(mA.body, body);
-  assert.equal((await actionsA.invoke(agent.readMessages, ["prologue", sA2.session_id])).find(letter => letter.message_id === mA.message_id)?.body, body);
+  const [mA] = await actionsA.invoke(agent.readMessages, ["prologue", sA3.session_id]);
+  assert.ok(mA);
+  assert.deepEqual([mA.from_session, mA.kind, mA.state, mA.body], [sA1.session_id, "request", "queued", letterBody]);
 
-  // Plugin B (same project, same actor, different plugin) is refused across all 7 actions and sees nothing of Plugin A.
+  // Plugin B (same project, same actor, different plugin) is refused across all of them and sees nothing of Plugin A.
   await assert.rejects(actionsB.invoke(agent.readMessages, ["prologue", sA1.session_id]), { code: "agent.session_unknown" });
   assert.deepEqual(await actionsB.invoke(agent.readMessages, ["prologue"]), [], "unscoped readMessages must not leak Plugin A's letters");
   await assert.rejects(actionsB.invoke(agent.prioritizeSession, ["prologue", sA1.session_id]), { code: "agent.session_unknown" });
   // Even prioritizing Plugin B's own overlapping session must never discover A's paths or steer A's live rounds.
   assert.deepEqual(await actionsB.invoke(agent.prioritizeSession, ["prologue", sB1.session_id]), { notified: [], paths: [] });
-  await assert.rejects(actionsB.invoke(agent.sendPeopleMessage, ["prologue", { from_session: sA1.session_id, to_session: sA2.session_id, kind: "request", body: "伪造" }]), { code: "agent.session_unknown" });
-  await assert.rejects(actionsB.invoke(agent.sendPeopleMessage, ["prologue", { from_session: sB1.session_id, to_session: sA1.session_id, kind: "request", body: "跨插件发信" }]), { code: "agent.session_unknown" });
-  await assert.rejects(actionsB.invoke(agent.sendPeopleMessage, ["prologue", { from_session: sB1.session_id, to_session: sB2.session_id, kind: "reply", in_reply_to: mA.message_id, body: "劫持回复" }]), { code: "agent.session_unknown" });
-  await assert.rejects(actionsB.invoke(agent.actOnPeopleMessage, ["prologue", mA.message_id, "deliver", {}]), { code: "agent.session_unknown" });
   await assert.rejects(actionsB.invoke(agent.cancelMessage, ["prologue", mA.message_id]), { code: "agent.session_unknown" });
   await assert.rejects(actionsB.invoke(agent.readBackground, ["prologue", sA1.session_id]), { code: "agent.session_unknown" });
   assert.deepEqual(await actionsB.invoke(agent.readBackground, ["prologue"]), [], "unscoped readBackground must not leak Plugin A's commands");
@@ -455,10 +444,9 @@ test("RAC-197 F-horiz-runtime-01: dual-plugin same-project isolation on real Pro
   assert.equal((await actionsA.invoke(agent.readMessages, ["prologue", sA1.session_id]))[0]?.state, "queued");
   assert.equal((await actionsA.invoke(agent.readBackground, ["prologue", sA1.session_id]))[0]?.state, "running");
 
-  // Plugin A's own legitimate calls across all 7 actions succeed, and prioritize steers only A's overlapping session A2 (never B1).
+  // Plugin A's own legitimate calls succeed, and prioritize steers only A's overlapping session A2 (never B1).
   assert.deepEqual((await actionsA.invoke(agent.readMessages, ["prologue"])).map(item => item.message_id), [mA.message_id]);
   assert.deepEqual(await actionsA.invoke(agent.prioritizeSession, ["prologue", sA1.session_id]), { notified: [sA2.session_id], paths: ["src/shared.ts"] });
-  assert.equal((await actionsA.invoke(agent.actOnPeopleMessage, ["prologue", mA.message_id, "deliver", {}])).state, "delivered");
   await actionsA.invoke(agent.cancelMessage, ["prologue", mA.message_id]);
   assert.equal((await actionsA.invoke(agent.readMessages, ["prologue", sA1.session_id]))[0]?.state, "cancelled");
   assert.deepEqual((await actionsA.invoke(agent.readBackground, ["prologue"])).map(task => task.task_id), [bgA.task_id]);
@@ -475,7 +463,7 @@ test("RAC-197 F-horiz-runtime-01: dual-plugin same-project isolation on real Pro
   };
   for (const ref of [rA1.ref, rA2.ref, rB1.ref]) assert.equal((await settle(ref)).phase, "completed");
 
-  assert.equal(seenByTag.A1!.length, 2, "A1 never received a steer from Plugin B");
+  assert.equal(seenByTag.A1!.length, 5, "A1 never received a steer from Plugin B");
   assert.doesNotMatch(seenByTag.A1!.join("\n"), /session-priority/);
   assert.equal(seenByTag.B1!.length, 1, "B1 never received a steer from Plugin A");
   assert.doesNotMatch(seenByTag.B1!.join("\n"), /session-priority/);

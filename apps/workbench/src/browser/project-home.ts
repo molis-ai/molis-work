@@ -6,7 +6,7 @@ import type { HomeLayout, HomeLayoutState, SURFACES_PROVIDER_ID } from "@molis-a
 import type { SurfaceHomeDisplay, SurfaceHomeRowDisplay } from "@molis-ai/molis-work-design-system";
 import { escapeHtml, icon, renderAlert, renderBadge, renderButton, renderPopover, renderStatusMark, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { positionMenuKey } from "./browser-utils.js";
-import { replaceHomeRecent, replaceHomeSlice } from "./home-slice.js";
+import { keepWhileReading, replaceHomeRecent, replaceHomeSlice } from "./home-slice.js";
 import { bindJotLine } from "./jot.js";
 import type { installRenderers } from "./mainline-ui.js";
 import { createCustomBlockController, type CustomPageBlockAsset, type CustomPageBlockRefreshDetail } from "./project-home-custom-block.js";
@@ -102,6 +102,11 @@ function releaseHomeText(host: HomeHost, old: SurfaceHomeDisplay | null) {
   if (!text?.length) return;
   globalThis.molisWorkSurfaceText?.release(text);
   void host.read("", { release_text: text }, new AbortController().signal).catch(() => undefined);
+}
+/** Lets go of the words the page no longer shows. */
+function releaseHomeTextBut(host: HomeHost, old: SurfaceHomeDisplay | null, shown: SurfaceHomeDisplay) {
+  const kept = new Set(shown.surface_text?.map(text => text.ref));
+  releaseHomeText(host, old && { ...old, surface_text: old.surface_text?.filter(text => !kept.has(text.ref)) });
 }
 const sameShown = (a: SurfaceHomeDisplay | null, b: SurfaceHomeDisplay) =>
   !!a && JSON.stringify({ ...a, surface_text: undefined }) === JSON.stringify({ ...b, surface_text: undefined });
@@ -266,8 +271,7 @@ function createHomeSliceApplier(
         const merged = replaceHomeSlice(previous, slice, owner, frame.partition_id);
         if (merged.surface_text?.length) await host.words(merged.surface_text, request.signal).catch(() => undefined);
         if (!visible() || state[0] !== previous || request.signal.aborted) { releaseHomeText(host, slice); continue; }
-        const retained = new Set(merged.surface_text?.map(text => text.ref));
-        releaseHomeText(host, { ...previous, surface_text: previous.surface_text?.filter(text => !retained.has(text.ref)) });
+        releaseHomeTextBut(host, previous, merged);
         checkChanged(previous, merged);
         state[0] = merged; dirtySlices.delete(key); onPainted(merged);
         refreshBlocks({ trigger: "invalidate", plugin_uuid: owner });
@@ -429,13 +433,14 @@ export function mountHome(host: HomeHost) {
     if (!shared[0]) caption("workbench.home.loading");
     try {
       const verify = dirtySlices(); shared[2] = crypto.randomUUID();
-      const result = await host.read<SurfaceHomeDisplay>("", { recent_reader: shared[2], ...(verify.length ? { verify } : {}) }, request.signal);
-      if (request.signal.aborted || shared[1] !== request || !visible()) { releaseHomeText(host, result); return; }
+      const read = await host.read<SurfaceHomeDisplay>("", { recent_reader: shared[2], ...(verify.length ? { verify } : {}) }, request.signal);
+      if (request.signal.aborted || shared[1] !== request || !visible()) { releaseHomeText(host, read); return; }
+      const result = keepWhileReading(shared[0], read);
       if (result.surface_text?.length) await host.words(result.surface_text, request.signal).catch(() => undefined);
-      if (request.signal.aborted || shared[1] !== request || !visible()) { releaseHomeText(host, result); return; }
+      if (request.signal.aborted || shared[1] !== request || !visible()) { releaseHomeText(host, read); return; }
       const before = sameShown(shared[0], result);
       checkPeekChanged(shared[0], result);
-      releaseHomeText(host, shared[0]); shared[0] = result; needsRead = false; clearDirtySlices(verify);
+      releaseHomeTextBut(host, shared[0], result); shared[0] = result; needsRead = false; clearDirtySlices(verify);
       if (!before) { placement.close(false); paint(result); }
       else { corrections.rendering(result); const read = margin.querySelector(".mw-first-page__margin-head small"); if (read) read.textContent = homeReadAt(new Date().toISOString()); }
       refreshBlocks({ trigger: "manual" });

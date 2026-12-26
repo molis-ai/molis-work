@@ -467,7 +467,7 @@ export async function handleComputerHttp(request: IncomingMessage, response: Ser
         try {
           assertWorkbench();
           let status: Awaited<ReturnType<HelperConnection["ensure"]>>;
-          try { status = await ports.helper.ensure(); }
+          try { status = await ports.helper.ensure({ by_person: true }); }
           catch (error) {
             assertWorkbench();
             const problem = localizeWebErrorMessage(error, "common.error.unavailable");

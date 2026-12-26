@@ -1,4 +1,4 @@
-import { ACTION_ERROR_TEXT_KEYS, ActionError, isSearchEntriesSource } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, ActionError, isSearchEntriesSource, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, type ActionMetadata } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AggregateReplicaContext } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import type { InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -130,10 +130,17 @@ export interface LocalSyncRegistration extends SyncRegistration {
   coversProject?(projectId: string): boolean;
 }
 
-/** Synced rows change what an installation lists into search as much as its own commands do, so the next search re-lists it. */
+/**
+ * What an installation's synced rows can change besides its own views: every aggregate it takes part in, found as each one finds it, so what
+ * another device wrote shows on the home, the work line and in search as this device's own commands do.
+ */
 function syncedTopics(manifest: PluginManifest): InvalidateTopic[] {
-  const listsIntoSearch = manifest.actions?.some(({ action }) => isSearchEntriesSource(action) && Boolean(action.search_source?.kinds.length));
-  return listsIntoSearch ? ["self", "search"] : ["self"];
+  const has = (joins: (action: ActionMetadata) => boolean) => manifest.actions?.some(({ action }) => joins(action)) === true;
+  return ["self",
+    ...(has(action => isSearchEntriesSource(action) && Boolean(action.search_source?.kinds.length)) ? ["search" as const] : []),
+    ...(manifest.presentation?.overview ? ["home" as const] : []),
+    ...(has(action => action.input_type === WORK_EVENTS_INPUT_TYPE && action.output_type === WORK_EVENTS_OUTPUT_TYPE) ? ["mainline" as const] : []),
+    ...(manifest.overview_projection ? ["overview" as const] : [])];
 }
 
 function dependencies(binding: RuntimeSyncCollection): string {

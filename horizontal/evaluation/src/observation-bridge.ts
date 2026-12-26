@@ -37,7 +37,7 @@ import {
   type ObservationSummaryInput,
   type ObservationSummaryTotals,
 } from "@molis-ai/molis-work-contracts/services/observation";
-import { isActionCommandRecord, unknownReasonForMissingEvidence } from "./unknown-and-funnel.js";
+import { isActionCommandRecord, MISSING_EVIDENCE } from "./unknown-and-funnel.js";
 
 function obsRef(action: { readonly capability_id: string }): ActionReference {
   return { capability_id: action.capability_id, provider_id: OBSERVATION_PROVIDER_ID };
@@ -289,7 +289,7 @@ export async function draftSample(clientFor: (caller: ActionCallContext) => Acti
     const [kind, ...rest] = item.role.split(":"), material_id = rest.join(":");
     if (!material_id) return [];
     if (kind === "material" && item.status === "available") return [{ material_id, title: material_id, text: item.text }];
-    missing.push({ what: "material", name: material_id, reason: item.status === "missing" ? unknownReasonForMissingEvidence(item.reason) : "evidence_missing" });
+    missing.push({ what: "material", name: material_id, reason: MISSING_EVIDENCE });
     return [];
   }));
 
@@ -314,7 +314,7 @@ export async function draftSample(clientFor: (caller: ActionCallContext) => Acti
       if (record.outcome !== "succeeded") return [{ ...when, failure_class: OBSERVATION_FAILURE_CLASSES.find(sort => sort === record.detail.failure_class) ?? "unclassified" }];
       const result = evidence.get(record.record_id)?.find(item => item.role === "result");
       if (result?.status === "available") return [{ ...when, output: parsedEvidence(result) }];
-      missing.push({ what: "result", name: view.action.title, reason: result?.status === "missing" ? unknownReasonForMissingEvidence(result.reason) : "evidence_missing" });
+      missing.push({ what: "result", name: view.action.title, reason: MISSING_EVIDENCE });
       return [];
     });
     capabilities.push(recordedOf(view, answers));

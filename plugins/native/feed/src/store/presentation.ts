@@ -34,8 +34,8 @@ export function feedPresentationRecords(sql: FeedSql) {
       }
       return result;
     },
-    recent: (limit: number) => sql.all(`SELECT item_id FROM feed_items WHERE disposition != 'archived'
-      ORDER BY updated_at DESC, item_id LIMIT ?`, limit) as Pick<ItemMetadata, "item_id">[],
+    recent: () => sql.all(`SELECT item_id FROM feed_items WHERE disposition != 'archived'
+      ORDER BY updated_at DESC, item_id`) as Pick<ItemMetadata, "item_id">[],
     briefItems: (ids: readonly string[], categories: ServiceCategoryMap) => {
       const result = new Map<string, FeedItemBriefRow>();
       for (const row of readInChunks(ids, (chunk, ph) => sql.all(`SELECT i.item_id, i.title, i.source_label, i.source_kind, i.summary, i.disposition, s.sync_kind, s.kind

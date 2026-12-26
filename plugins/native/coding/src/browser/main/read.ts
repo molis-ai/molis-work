@@ -4,8 +4,9 @@ import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { sessionTitle, showFailure, el } from "../dom.js";
 import { isRoundDirectory, materialLabels, SESSION_WINDOW, SESSION_PAGE } from "../../words.js";
 import { jsonComparisonText, setContentHtml, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { controls, followMemory, showReviews, api, sessionPath, status, holdPlace, roundActive } from "./helpers.js";
-import { renderDirectory, followWorkspace } from "./workspace.js";
+import { controls, defaultWay, followMemory, showReviews, api, sessionPath, status, holdPlace, roundActive } from "./helpers.js";
+import { renderHome } from "./home.js";
+import { drawGoal } from "./goals.js";
 import type { Page } from "./page.js";
 import { readCheckpoints, readRecovery } from "./goals.js";
 import type { SessionData, RunView, QueuedRound } from "./shapes.js";
@@ -47,25 +48,33 @@ function adoptRuns(page: Page, id: string, data: SessionData) {
   q("[data-coding-recovery]").hidden = !s.recovery;
   const label = s.recovery || s.checkpointBusy || s.unsettledWrite || data.runs.some(run => run.phase === "awaiting-review") ? uiText.text("coding.results.pending") : uiText.text("coding.results.title");
   q("[data-coding-results-label]").textContent = label;
-  q("[data-coding-results-open]").setAttribute("aria-label", label);
+  const open = q<HTMLButtonElement>("[data-coding-results-open]");
+  open.setAttribute("aria-label", label);
+  open.title = label;
   if (s.recovery && s.recoveryKey !== id) {
     s.recoveryKey = id;
     void readRecovery(page);
   }
 }
 
+/** What the person is on, for the Assistant: the conversation on show, at its round count, or none on the front page. Data about the screen only. */
+export function tellAssistant(page: Page) {
+  const { host, root, s } = page;
+  if (!s.sessionOnShow || s.read?.id !== s.current) { root.removeAttribute("data-assistant-context"); return; }
+  root.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: host.pluginId, surface_title: "Coding", object: { kind: "coding_session", id: s.current, title: s.read.title || uiText.text("coding.session.untitled"), version: s.read.version } }));
+}
+
 /** The title, what the Assistant is told about the screen, and the goal the next round is for. */
 function adoptHeader(page: Page, id: string, data: SessionData) {
-  const { host, q, root, s } = page;
-  if (!root.querySelector("[data-coding-title] input")) q("[data-coding-title]").textContent = sessionTitle(data.session);
-  // What the person is on, for the bottom Assistant: this session, at its round count. Data about the screen only.
-  root.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: host.pluginId, surface_title: "Coding", object: { kind: "coding_session", id, title: sessionTitle(data.session) || uiText.text("coding.session.untitled"), version: String(data.run_count ?? data.runs.length) } }));
-  q("[data-coding-goal-label]").textContent = data.session.goal_id ? uiText.text("coding.goal.next", { title: data.session.goal_title || data.session.goal_id }) : uiText.text("coding.goal.none-next-label");
+  const { q, s } = page;
+  q("[data-coding-title]").textContent = sessionTitle(data.session);
+  s.read = { id, title: sessionTitle(data.session), version: String(data.run_count ?? data.runs.length) };
+  tellAssistant(page);
+  drawGoal(page, data.session.goal_id, data.session.goal_title);
   const beforeRecord = s.state.sessions.find(record => record.session_id === id);
-  s.read = { id, title: sessionTitle(data.session) };
   page.refs.hooks.retitle(page, id, beforeRecord ? sessionTitle(beforeRecord) : undefined, sessionTitle(data.session));
   // The same current state response owns SDK lifecycle; a detail's business record cannot replace that field.
-  s.state.sessions = s.state.sessions.map(record => record.session_id === id ? { ...data.session, execution_state: record.execution_state } : record);
+  s.state.sessions = s.state.sessions.map(record => record.session_id === id ? { ...data.session, execution_state: record.execution_state, ...(record.unstarted && !data.runs.length && !data.session.goal_id ? { unstarted: record.unstarted } : {}) } : record);
 }
 
 /**
@@ -91,12 +100,11 @@ function adoptChoices(page: Page, id: string, data: SessionData, fresh: boolean,
   }
   if (!s.configurations.get(id)) {
     const first = s.state.starting_model;
-    s.intent = "discuss";
+    s.intent = defaultWay(page);
     page.refs.composerModels.choose(first ? JSON.stringify([first.provider_id, first.model_id]) : "");
     s.workspaceId = s.state.workspace?.workspace_id || (s.state.workspaces?.length === 1 ? s.state.workspaces[0]!.workspace_id : "");
   }
   page.refs.hooks.applyConfiguration(page);
-  void followWorkspace(page);
   if (s.workspaceId && s.stateLoaded && s.state.environment_readiness?.workspace_id !== s.workspaceId) {
     void page.refs.hooks.refreshState(page);
   }
@@ -114,9 +122,27 @@ function claimDraft(page: Page, id: string, data: SessionData, fresh: boolean) {
   if (!s.offsets.has(id)) s.follow.resume();
 }
 
+/** The results panel lists a session's reviews by session, not by naming every round: open items always, and the latest settled history with the rest one click away. */
+function listReviews(page: Page, data: SessionData) {
+  const children = (data.subagents || []).flatMap(group => (group.children || []).flatMap(child => child.child_run ? [child.child_run] : [])), session = data.session.runtime_session_id;
+  return showReviews(page, page.q("[data-coding-host-reviews]"), children, session, undefined, session ? { runSession: session, limit: 30 } : undefined);
+}
+
+/** Brings what waits for the person's yes in front of them, with the panel it is in: a rewind's before and after, which holds the conversation until it is settled. */
+export async function showWaitingReview(page: Page) {
+  const { q, root, s } = page, id = s.current, box = q("[data-coding-host-reviews]");
+  root.dataset.codingResults = "true";
+  if (!s.lastData) return;
+  await listReviews(page, s.lastData);
+  if (s.current !== id || !page.lifetime.alive) return;
+  box.tabIndex = -1;
+  box.scrollIntoView({ block: "start" });
+  box.focus({ preventScroll: true });
+}
+
 /** Draws the session: its rounds, the meters, the queue, the reviews and the checkpoints. */
 function drawSession(page: Page, id: string, data: SessionData, fresh: boolean) {
-  const { q, root, s } = page, { cooperationUi, plans, stepReports, subagents, usageMeter } = page.refs;
+  const { q, root, s } = page, { mail, plans, stepReports, subagents, usageMeter } = page.refs;
   s.runtimeSessionId = data.session.runtime_session_id;
   const { runtime_id, runtime_session_id } = data.session;
   s.runtimeId = runtime_id ?? null;
@@ -137,7 +163,7 @@ function drawSession(page: Page, id: string, data: SessionData, fresh: boolean) 
   renderEarlier(page);
   usageMeter.render(data, s.lastRun);
   followMemory(page);
-  void cooperationUi.refresh();
+  void mail.refresh();
   if (s.lastRun && !isTerminalOrReconcilingAgentPhase(s.lastRun.phase)) followLive(page, data.session, s.lastRun);
   renderQueued(page, id, data.session.queued);
   renderPriority(page, id, data.session.priority === true);
@@ -147,24 +173,22 @@ function drawSession(page: Page, id: string, data: SessionData, fresh: boolean) 
   stepReports.sync(id);
   if (s.checkpointBusy) {
     s.statusKey = "checkpoint";
-    status(page, uiText.text("coding.checkpoints.busy-right"));
+    status(page, uiText.text("coding.checkpoints.busy"));
   }
-  // The results panel lists this session's reviews by session, not by naming every round: open items always, and the
-  // latest settled history with the rest one click away. It is only read while the panel is open.
-  if (root.dataset.codingResults === "true") {
-    const children = (data.subagents || []).flatMap(group => (group.children || []).flatMap(child => child.child_run ? [child.child_run] : []));
-    void showReviews(page, q("[data-coding-host-reviews]"), children, data.session.runtime_session_id, undefined, data.session.runtime_session_id ? { runSession: data.session.runtime_session_id, limit: 30 } : undefined);
-  }
+  // Only read while the panel is open.
+  if (root.dataset.codingResults === "true") void listReviews(page, data);
   const last = data.runs.at(-1), checkpointKey = JSON.stringify([id, last?.ref.run_id, last?.ended_at, s.checkpointBusy]);
   if (fresh || s.checkpointKey !== checkpointKey) {
     s.checkpointKey = checkpointKey;
     void readCheckpoints(page);
+    // A round that ended may have made files: `@` finds them at once.
+    page.refs.mentions.forget();
   }
   if (data.error) status(page, data.error, true);
   const top = s.offsets.get(id);
   if (fresh && top !== undefined) s.follow.restore(top);
   s.drawn = id;
-  renderDirectory(page);
+  renderHome(page);
   controls(page);
 }
 
@@ -177,7 +201,7 @@ function failRead(page: Page, id: string, error: unknown): ReadEnd {
   const refused = error as { name?: string; code?: string; status?: number };
   if (refused.name === "AbortError") return "gone";
   const gone = refused.code === "coding.session_unknown" || refused.status === 403;
-  if (gone) root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
+  if (gone && page.s.sessionOnShow) root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
   status(page, { error, steps: { retry: () => { if (page.s.current === id) void readCurrent(page); } } });
   return gone ? "gone" : "failed";
 }
@@ -436,8 +460,6 @@ export async function loadEarlier(page: Page) {
 /** Marked the priority: others whose work overlaps it are asked to make way; nothing is paused. */
 export function renderPriority(page: Page, id: string, on: boolean) {
   const { q } = page, button = q("[data-coding-priority]");
-  // It is the one thing in the header's ⋯ menu (screen-polish §6.4): with no session to mark, the menu has nothing to offer.
-  q("[data-coding-head-more]").hidden = !id;
   button.dataset.session = id || "";
   // The item keeps its words; the tick in its leading slot says whether the session is marked.
   button.setAttribute("aria-checked", String(on));

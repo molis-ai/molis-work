@@ -14,9 +14,6 @@ import { GOALS_DETAIL_STYLES } from "./goal-styles.js";
 export const GOALS_BASE_STYLES = `
   .tree-chrome { position: relative; z-index: 4; display: grid; gap: 8px; }
   .tree-tools { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; min-width: 0; width: 100%; }
-  body.immersive-workbench .tree-create { flex: 1; min-width: 0; height: var(--control-h, 28px); min-height: var(--control-h, 28px); padding: 0 var(--control-pad-x, 12px); border: 1px solid transparent; border-radius: var(--radius-control, 8px); display: inline-flex; align-items: center; justify-content: center; gap: 8px; font: inherit; font-size: 13px; font-weight: var(--weight-control, 500); cursor: pointer; }
-  body.immersive-workbench .tree-create span { display: inline; font: inherit; color: inherit; }
-  body.immersive-workbench .tree-create svg { width: 14px; height: 14px; flex: none; color: inherit; }
   body.immersive-workbench [data-tree-filter-trigger] { width: var(--control-h, 28px); min-width: var(--control-h, 28px); height: var(--control-h, 28px); min-height: var(--control-h, 28px); padding: 0; border: 1px solid transparent; border-radius: var(--radius-control, 8px); background: var(--control-fill); color: var(--ink); box-shadow: none; font-weight: var(--weight-control, 500); display: inline-grid; place-items: center; flex: none; cursor: pointer; }
   body.immersive-workbench [data-tree-filter-trigger] > span { display: none; }
   body.immersive-workbench [data-tree-filter-trigger] svg { width: 14px; height: 14px; color: inherit; }
@@ -531,9 +528,6 @@ export const GOALS_OVERLAY_STYLES = `
     body[data-desktop-shell="true"] .goal-mode-switch { display: none !important; }
   }
   body[data-desktop-shell="true"] .desktop-work-surface:has(> .goal-event-document) { display: flex; }
-  body.immersive-workbench .tree-chrome .tree-create { border-color: transparent; box-shadow: none; background: var(--action); color: var(--action-ink); }
-  body.immersive-workbench .tree-chrome .tree-create svg { color: currentColor; }
-  body.immersive-workbench .tree-chrome .tree-create:hover { border-color: transparent; box-shadow: none; background: var(--action-hover, color-mix(in srgb, var(--action) 90%, var(--action-ink))); color: var(--action-ink); }
   body.immersive-workbench .goal-canvas-shell .tree-entry.is-selected :is(.tree-node, .tree-row) { background: transparent; }
   body.immersive-workbench :is(.goal-canvas-viewport, .goal-frame-canvas) { background-color: var(--paper); background-image: none; }
   body.immersive-workbench .goal-canvas-viewport.is-panning { cursor: grabbing; }

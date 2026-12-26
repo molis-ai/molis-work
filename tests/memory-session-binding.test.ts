@@ -13,6 +13,7 @@ import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { inspectMemoryForgetting } from "./fixtures/memory-forgetting.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { MEMORY_PROVIDER_ID, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
+import { asked, changeMemoryPrefsByPage } from "./fixtures/memory-prefs.js";
 
 test("A4-M binding: Coding accepts one execution identity and retains it after a competing first binding and reopen", async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-session-binding-coding-"));
@@ -360,7 +361,7 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   const projectRef = { project_id: project, storage_key: f.project.database_path };
   const codingPrefix = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   // Asked about each: whose suggestion is seen where is what this looks at.
-  assert.equal((await f.call(project, "/api/memory/prefs", { scope: "project", preset: "reviewed" })).status, 200);
+  await changeMemoryPrefsByPage(asked(f, project), "project", "reviewed");
   const system = ensureSystemAgentService(f.host, f.home);
   await system.ready;
   const schedule = system.agentHost.adapter("prologue").schedule!;

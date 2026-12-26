@@ -48,24 +48,6 @@ test("the ＋ menu starts and switches conversations without mixing their drafts
   assert.equal(page.model!.requests.length, 1);
 });
 
-test("a discussion sends at once: the assistant's next turn is not offered in it, and its key says so and keeps the words", { timeout: 90_000 }, async t => {
-  const page = await sendBrowser(t, true, [], {}, chrome);
-  if (!page) return;
-  const { waitFor, evaluate, command, sessionId } = page, choose = "document.querySelector('[data-assistant-composer] [data-compose-menu-toggle]')?.checkVisibility()";
-  await openWork(page, await seedWork(page, "你好"));
-  await putInput(page, "接着做");
-  await waitFor(choose);
-  await evaluate("document.dispatchEvent(new CustomEvent('molis:discussion-return-bottom', { detail: { threadId: '' } }))");
-  await waitFor("document.querySelector('[data-assistant-island]').dataset.receiver === 'discussion'");
-  await putInput(page, "周五发布");
-  await waitFor("document.querySelector('[data-assistant-composer] [data-composer-send]')?.checkVisibility() && !document.querySelector('[data-assistant-composer] [data-composer-send]').disabled");
-  assert.ok(!await evaluate(choose));
-  await evaluate(`${field}.focus()`);
-  for (const type of ["keyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: 2 | 8 }, sessionId);
-  await waitFor("document.querySelector('[data-assistant-composer]').textContent.includes(t.text('workbench.discussion.no-next-turn'))");
-  assert.equal(await evaluate(`${field}.value`), "周五发布");
-});
-
 test("D-41: repeated genuine modifier and middle clicks open the chosen conversation without switching the original", { timeout: 90_000 }, async t => {
   const page = await sendBrowser(t, true, [], {}, chrome);
   if (!page) return;

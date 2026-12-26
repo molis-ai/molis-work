@@ -379,3 +379,63 @@ test("followClock deletes finite local-clock entries that ended after moving eas
   await timer.fire();
   assert.deepEqual(woken, ["ending-fixed"], "deleted local-clock entry must never fire at its stale time");
 });
+
+test("R-46 a hold skips the repeats of its own project, keeps one-time work until it is over, and leaves reminders and other projects alone", () => {
+  const home = mkdtempSync(join(tmpdir(), "due-registry-hold-"));
+  let now = new Date("2026-12-24T10:00:00.000Z");
+  const owner = { install_id: "inst-hold", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", partition_id: "personal" }, other = { ...owner, partition_id: "elsewhere" };
+  const due = openDueRegistry(home, { now: () => now });
+  try {
+    const hourly = { every_minutes: 60, from: "2026-12-24T11:00:00.000Z" }, until = "2026-12-25T00:00:00.000Z", morning = "2026-12-24T12:00:00.000Z";
+    for (const key of [owner, other]) due.repeat(key, "hourly", hourly);
+    due.register(owner, { entry_key: "work", due_at: morning, work: true });
+    due.register(owner, { entry_key: "reminder", due_at: morning });
+    assert.throws(() => due.hold("personal", "2026-12-24T09:00:00.000Z"), { code: "actions.input_invalid" });
+    due.hold("personal", until);
+    assert.equal(due.heldUntil("personal"), until);
+    assert.deepEqual([due.readyAt(owner, "hourly"), due.readyAt(owner, "work"), due.readyAt(owner, "reminder"), due.readyAt(other, "hourly")], [until, until, morning, hourly.from]);
+    // What is set up meanwhile waits as well, and the same rule said again brings no time forward.
+    due.repeat(owner, "hourly", hourly);
+    due.register(owner, { entry_key: "later", due_at: "2026-12-24T13:00:00.000Z", work: true });
+    assert.deepEqual([due.readyAt(owner, "hourly"), due.readyAt(owner, "later")], [until, until]);
+    now = new Date("2026-12-24T12:00:30.000Z");
+    assert.deepEqual(due.dueNow().due.map(entry => [entry.partition_id, entry.entry_key]).sort(), [["elsewhere", "hourly"], ["personal", "reminder"]]);
+    // Over: the work whose time went by in between is done now, not missed.
+    now = new Date("2026-12-25T00:00:30.000Z");
+    const { due: ready, expired } = due.dueNow();
+    assert.deepEqual([ready.filter(entry => entry.partition_id === "personal").map(entry => entry.entry_key).sort(), expired.filter(entry => entry.entry_key === "work" || entry.entry_key === "later")], [["hourly", "later", "work"], []]);
+    assert.equal(due.heldUntil("personal"), null);
+  } finally { due.close(); rmSync(home, { recursive: true, force: true }); }
+});
+
+test("R-46 one-time work that was held while nobody was there is done after the hold, however often its owner says it again, and counts as missed only when that is long past", () => {
+  const home = mkdtempSync(join(tmpdir(), "due-registry-held-"));
+  let now = new Date("2026-12-24T22:00:00.000Z");
+  const owner = { install_id: "inst-hold", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", partition_id: "personal" }, due = openDueRegistry(home, { now: () => now });
+  try {
+    const entry = { entry_key: "work", due_at: "2026-12-25T02:00:00.000Z", work: true } as const, until = "2026-12-25T08:00:00.000Z";
+    due.register(owner, entry);
+    due.repeat(owner, "hourly", { every_minutes: 60, from: "2026-12-24T23:00:00.000Z" });
+    due.hold("personal", until);
+    assert.equal(due.register(owner, entry).held_until, until, "said again, it waits as before");
+    now = new Date("2026-12-25T08:05:00.000Z");
+    assert.deepEqual([due.missedAt(owner, "work", entry.due_at), due.missedAt(owner, "hourly", "2026-12-25T03:00:00.000Z"), due.missedAt(owner, "hourly", "2026-12-24T20:00:00.000Z")], [false, false, true]);
+    due.register(owner, entry);
+    assert.deepEqual(due.dueNow().due.map(({ entry_key }) => entry_key).sort(), ["hourly", "work"]);
+    now = new Date("2026-12-25T12:00:00.000Z");
+    assert.equal(due.missedAt(owner, "work", entry.due_at), true);
+  } finally { due.close(); rmSync(home, { recursive: true, force: true }); }
+});
+
+test("R-46 letting go of a hold early brings every time back to where it was", () => {
+  const home = mkdtempSync(join(tmpdir(), "due-registry-release-")), now = new Date("2026-12-24T10:00:00.000Z");
+  const owner = { install_id: "inst-hold", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", partition_id: "personal" }, due = openDueRegistry(home, { now: () => now });
+  try {
+    due.repeat(owner, "hourly", { every_minutes: 60, from: "2026-12-24T11:00:00.000Z" });
+    due.register(owner, { entry_key: "work", due_at: "2026-12-24T12:00:00.000Z", work: true });
+    due.hold("personal", "2026-12-25T00:00:00.000Z");
+    due.hold("personal", null);
+    assert.deepEqual([due.missedAt(owner, "hourly", "2026-12-24T10:00:00.000Z"), due.missedAt(owner, "hourly", "2026-12-24T09:00:00.000Z")], [false, true], "only a time that fell into the hold was not missed");
+    assert.deepEqual([due.heldUntil("personal"), due.readyAt(owner, "hourly"), due.readyAt(owner, "work")], [null, "2026-12-24T11:00:00.000Z", "2026-12-24T12:00:00.000Z"]);
+  } finally { due.close(); rmSync(home, { recursive: true, force: true }); }
+});

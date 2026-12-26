@@ -10,6 +10,8 @@ A plugin registers a due entry in the Home's `due-registry` database with `servi
 
 An entry that repeats is registered with `services.due.repeat(entryKey, timing)`. The registry keeps the rule or interval, works out the next time with the SDK's one calendar arithmetic, and advances the entry after each wake and past each missed time. Platform services register in the same way under their own owner: the assistant's follow-ups are entries of `system.assistant`.
 
+The person can hold back what a partition does by itself until a time (`DueRegistry.hold`, the Host's `automatic.hold`). Entries that repeat skip the times in between; those that watch, and single ones registered with `work: true`, keep their own time and are handed out once the hold is over (`held_until`), so they are not missed. Reminders are registered without it and still come.
+
 An entry can also wait for one object to change (`services.due.watch`, `DueRegistry.watch` and `changed`). Whoever writes the object tells the registry, which places the entry a while after the last change and hands it over once. Such an entry is never expired.
 
 ## Where to read the code

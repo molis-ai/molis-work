@@ -88,7 +88,7 @@ async function acceptSampleRequirements(
     const request_id = acceptanceRequestId(item.subject);
     const entry = {
       caller,
-      action: Object.freeze({ source: "management" as const, conversation_ref: `demo:${item.subject.provider_id}`, message_ref: `demo:${request_id}` }),
+      action: Object.freeze({ source: "web" as const, conversation_ref: `demo:${item.subject.provider_id}`, message_ref: `demo:${request_id}` }),
       assertCurrent,
     };
     const { reference } = await readProjectReview(host, project, { action: { capability_id, provider_id }, request_id, draft }, entry);
@@ -183,7 +183,7 @@ export async function catalogFixtureBoard(
   const db = openTestSqlite(catalogPath);
   try {
     db.prepare(
-      "INSERT OR IGNORE INTO projects (project_id, display_name, source, data_class, created_at, updated_at) VALUES (?, ?, 'created', 'user', ?, ?)",
+      "INSERT OR IGNORE INTO projects (project_id, display_name, created_at, updated_at) VALUES (?, ?, ?, ?)",
     ).run(DEMO_PROJECT_ID, "Molis Work 示例项目", now, now);
   } finally {
     db.close();

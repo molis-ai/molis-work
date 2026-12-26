@@ -105,16 +105,23 @@ export async function collectPages<T>(read: (request: PageRequest) => Promise<Pa
   return items;
 }
 
-/** Read the owner’s preview in its published order. Each continuation goes through the same authority as the first read. */
-export async function readPresentationOverview(read: (request: PageRequest) => Promise<PresentationOverviewPage>, signal: AbortSignal): Promise<PresentationOverview> {
+/**
+ * Read the owner’s preview in its published order. Each continuation goes through the same authority as the first read. `wanted` is how many
+ * the reader has a place for: it stops there where the owner says how many there are in all, and reads on where it does not.
+ */
+export async function readPresentationOverview(read: (request: PageRequest) => Promise<PresentationOverviewPage>, signal: AbortSignal, wanted?: number): Promise<PresentationOverview> {
   let header: PresentationOverviewPage | undefined;
-  const subjects = await collectPages(async request => {
-    const page = await read(request);
-    header ??= page;
-    return page;
-  }, signal);
+  const subjects: PresentationOverview["subjects"] = [];
+  for await (const page of readPages(async request => {
+    const answer = await read(wanted === undefined ? request : { ...request, page_size: wanted });
+    header ??= answer;
+    return answer;
+  }, signal)) {
+    for (const item of page.items) subjects.push(item);
+    if (wanted !== undefined && header!.total !== undefined && subjects.length >= wanted) break;
+  }
   const first = header!;
-  return { ...(first.revision !== undefined ? { revision: first.revision } : {}), summary: first.summary, start: first.start, ...(first.lede ? { lede: first.lede } : {}),
+  return { ...(first.total !== undefined && first.total > subjects.length ? { total: first.total } : {}), ...(first.revision !== undefined ? { revision: first.revision } : {}), summary: first.summary, start: first.start, ...(first.lede ? { lede: first.lede } : {}),
     ...(first.outline ? { outline: first.outline } : {}), subjects };
 }
 
@@ -175,7 +182,7 @@ export function bindPresentationOverviewHandler(definition: ActionDefinition<Pag
     const next_cursor = end < subjects.length && items.length > 0
       ? cursor.encode(items[items.length - 1]!.kind, items[items.length - 1]!.id, end)
       : null;
-    return { summary, ...(first ? header : { start: [], revision: header.revision }), items, next_cursor };
+    return { summary, ...(first ? { ...header, ...(next_cursor === null ? {} : { total: subjects.length }) } : { start: [], revision: header.revision }), items, next_cursor };
   }, typeof availability === "function" ? { availability } : availability);
 }
 

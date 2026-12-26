@@ -161,7 +161,7 @@ function createWorkBarVm() {
   const { installStack, installLists, installWorkBar } = context.workBarExports as {
     installStack(parts: Record<string, unknown>, read: Record<string, unknown>): { paint(prefer?: string): void; close(give?: boolean): void; open(): void; answered(id: string, title: string, role: "approve" | "reject" | "revise"): void; };
     installLists(parts: Record<string, unknown>, read: Record<string, unknown>): { draw(fresh?: (event: { id: string }) => boolean): void; show(tab: string, give?: boolean): void };
-    installWorkBar(host: Record<string, unknown>): { conversation(now: { unread?: true; discussion?: boolean | null }): void } | undefined;
+    installWorkBar(host: Record<string, unknown>): { conversation(now: { unread?: true }): void } | undefined;
   };
   /** Runs what is due within `ms`; everything without it. */
   const flushTimers = (within = Infinity) => {
@@ -384,7 +384,7 @@ test("what waits for a press waits for a finger's click too, which comes some tu
   assert.equal(drawn, 3, "a mouse's click has come by then");
 });
 
-test("conversation preserves unread when discussion state is unchanged", () => {
+test("something new to read stays marked on the bar until its box is opened, whatever else it hears of the conversation", () => {
   const env = createWorkBarVm();
   const barEl = new FakeElement(env.doc, "[data-work-bar]");
   const line = new FakeElement(env.doc, "[data-work-line]");
@@ -422,10 +422,10 @@ test("conversation preserves unread when discussion state is unchanged", () => {
     openSurface() {},
   });
   assert.ok(bar);
-  bar.conversation({ discussion: false });
-  assert.equal(dot.hidden, true, "no unread while discussion has nothing new");
-  bar.conversation({ discussion: false, unread: true });
-  assert.equal(dot.hidden, true, "discussion dot stays off while bar is on discussion");
-  bar.conversation({ discussion: null });
-  assert.equal(dot.hidden, false, "unread flag was not dropped when discussion stayed unchanged");
+  bar.conversation({});
+  assert.equal(dot.hidden, true, "nothing new to read");
+  bar.conversation({ unread: true });
+  assert.equal(dot.hidden, false, "something new to read");
+  bar.conversation({});
+  assert.equal(dot.hidden, false, "a change that brings nothing new does not take the mark away");
 });

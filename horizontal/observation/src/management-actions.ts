@@ -410,9 +410,6 @@ export async function handleSettingsSet(
   input: ObservationSettingsUpdateInput,
 ): Promise<ObservationSettingsView> {
   assertPersonCaller(caller);
-  if (Object.hasOwn(input, "retention_mode") || Object.hasOwn(input, "space_reminder_bytes")) {
-    throw observationErrors.setting_invalid("Retention and alerts require a versioned preferences write", { key: "workbench.observation.error.save-preferences" });
-  }
   const readable = await resolveLiveReadableProjects(deps.env);
   await caller.beforeEffect();
   caller.assert_authority_current?.();

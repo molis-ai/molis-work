@@ -12,7 +12,7 @@
     "google-calendar.event.update": "修改 Google 日历日程",
     "google-calendar.event.update.description": "只修改 Google 主日历中该日程的指定字段。",
     "google-calendar.connection.auth-help": "使用带 calendar.readonly 的 Google 访问令牌。可与 Gmail 同一 OAuth 客户端，但 scope 要包含日历。",
-    "google-calendar.connection.inbound": "Feed 拉日程与会议",
+    "google-calendar.connection.inbound": "订阅拉日程与会议",
     "google-calendar.connection.summary": "日程与会议。",
     "google-calendar.connection.token-label": "Google 访问令牌（calendar.readonly）",
     "google-calendar.guide.mcp-connected-note": "需要 Google Workspace 开发者预览资格。",

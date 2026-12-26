@@ -114,7 +114,7 @@ test("a standing request waits in the platform's registry: it runs once per due 
     assert.equal(Date.parse(added.next_at!) - Date.parse(added.created_at), 120_000);
     await service.followUps.remove(added.followup_id);
 
-    // The person is still in a round of this work when a time comes: this time is skipped, not queued behind it.
+    // The person is still in a round of this work when a time comes: nothing starts over it, and the registry keeps the time to try again.
     t.signal.throwIfAborted();
     let release!: () => void;
     hold = new Promise(resolve => { release = resolve; });
@@ -133,16 +133,17 @@ test("a standing request waits in the platform's registry: it runs once per due 
       await service.send({ work_id: sent.work.work_id, text: "再补一句", request_id: "req-followups-2" }, {});
       await until(async () => (await service.read(sent.work.work_id)).work.state === "running", "the person's round");
       next.resolve();
-      const late = await until(() => service.followUps.list(sent.work.work_id).find(item => item.followup_id === racing.followup_id && item.last), "skipped after the work became busy");
-      assert.deepEqual([late.last!.outcome, late.last!.detail], ["skipped", { owner: "workbench", key: "workbench.assistant-followup.busy" }]);
+      const heldUp = () => clock.failures.filter(error => (error as ActionError).text_key === "workbench.assistant-followup.busy").length;
+      const kept = (id: string) => { const item = service.followUps.list(sent.work.work_id).find(one => one.followup_id === id)!; return [item.enabled, item.last, waiting().some(([key]) => key === id)]; };
+      await until(() => heldUp() === 1, "held up after the work became busy");
+      assert.deepEqual(kept(racing.followup_id), [true, undefined, true]);
+      await service.followUps.remove(racing.followup_id);
       const active = await service.read(sent.work.work_id);
       assert.ok(!active.rounds.at(-1)!.turns.some(turn => turn.kind === "user" && turn.text.includes("SCHEDULED_ONLY_17")));
       const soon = await service.followUps.save({ work_id: sent.work.work_id, text: "看一眼", at: new Date(now().getTime() + 400).toISOString(), label: "一会儿看一眼" });
-      const skipped = await until(() => service.followUps.list(sent.work.work_id).find(item => item.followup_id === soon.followup_id && item.last), "skipped");
-      const last = skipped.last!;
-      assert.deepEqual([last.outcome, last.detail, skipped.enabled], ["skipped", { owner: "workbench", key: "workbench.assistant-followup.busy" }, false]);
-      assert.equal(savedText(last.detail, "zh"), "上一轮还没结束，这一轮未启动");
-      assert.equal(savedText(last.detail, "en"), "The previous turn was still running, so this turn did not start.");
+      await until(() => heldUp() === 2, "held up by a round under way");
+      assert.deepEqual(kept(soon.followup_id), [true, undefined, true]);
+      await service.followUps.remove(soon.followup_id);
     } finally {
       next.resolve(); pause.mock.restore();
       t.signal.removeEventListener("abort", releaseRound);

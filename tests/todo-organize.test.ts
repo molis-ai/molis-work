@@ -218,8 +218,8 @@ test("applying choices: added with sources and waiting state, linked by dependen
   assert.equal(undone.removed_ids.length, 2);
   assert.equal((await f.me.invoke(todoActions.list, { view: "all" })).items.length, 0);
   const reopened = (await f.me.invoke(organize.get, { id: batch.batch_id })).batch;
-  assert.equal(reopened.status, "open", "撤销加入后，这两项回到待确认");
-  assert.deepEqual(reopened.candidates.map(candidate => candidate.decision?.action ?? null), [null, null, "ignored", "ignored"]);
+  assert.equal(reopened.status, "open", "撤销以后，加入的和忽略的都回到待确认");
+  assert.deepEqual(reopened.candidates.map(candidate => candidate.decision?.action ?? null), [null, null, null, null]);
 });
 
 test("an existing todo: the same thing merges sources, a hand-edited date stays the person's unless they take the new one, maybe-done completes only when chosen", async t => {
@@ -959,10 +959,10 @@ test("55-3 T3-02 reopened decisions survive pagination and explicit close across
     [{ kind: TODO_BATCH_SUBJECT_KIND, id: batch.batch_id }], "undo names the previously hidden batch that now needs review");
   const reopened = (await f.inA.invoke(organize.get, { id: batch.batch_id })).batch;
   // BP todo unverified: the fourth, unverified candidate was added with the others and comes back undecided after undo.
-  assert.deepEqual(reopened.candidates.map(c => c.decision?.action ?? null), [null, null, "ignored", null]);
+  assert.deepEqual(reopened.candidates.map(c => c.decision?.action ?? null), [null, null, null, null]);
   const kept = (await f.inA.invoke(todoActions.create, { title: "已采用的待办" })).item;
   const history = { ...batch, candidates: batch.candidates.map(candidate => ({ ...candidate, decision: {
-    action: "added", item_id: kept.id, reason: "", at: batch.created_at,
+    action: "added", item_id: kept.id, reason: "", at: batch.created_at, change_id: "done-before",
   } })) };
   const reads = t.mock.method(db, "get"), lists = t.mock.method(db, "all");
   const measure = async () => {
@@ -986,7 +986,7 @@ test("55-3 T3-02 reopened decisions survive pagination and explicit close across
     const owner = new TodoOrganizer(store), access = { actor: "user" as const, actorId: "web-user" };
     assert.deepEqual(owner.list(access).items, []);
     assert.equal(owner.get(batch.batch_id, access).status, "done");
-    assert.deepEqual(owner.get(batch.batch_id, access).candidates.map(c => c.decision?.action ?? null), [null, null, "ignored", null]);
+    assert.deepEqual(owner.get(batch.batch_id, access).candidates.map(c => c.decision?.action ?? null), [null, null, null, null]);
     assert.equal(owner.close(batch.batch_id, access).revision, closed.revision);
     const first = owner.list(access, "all");
     assert.deepEqual(first.items.map(batch => batch.batch_id), Array.from({ length: 50 }, (_, index) => `done-${index}`).sort().reverse());
@@ -1091,6 +1091,21 @@ test("a long relative date reaches quick entry, while out-of-range dates are omi
   ] }));
   const result = await f.me.invoke(todoDateActions.read, { text: "121天后检查，极远的日期截止", now: "2026-10-05T09:00" });
   assert.deepEqual(result.parts.map(part => [part.field, part.date]), [["planned_date", "2027-02-03"]]);
+});
+
+test("R-65 a wrong Ignore can be taken back: the candidate waits for a choice again, the same materials offer it again, and it is undone once", async t => {
+  const f = fixture(t, () => exampleAnswer());
+  const { batch } = await f.me.invoke(organize.extract, { materials: [MAIL] }), [first, second] = batch.candidates;
+  const ignore = (candidate_id: string) => f.me.invoke(organize.apply, { id: batch.batch_id, decisions: [{ candidate_id, action: "ignore" }] });
+  const wrong = await ignore(first!.candidate_id), meant = await ignore(second!.candidate_id);
+  const waiting = async () => (await f.me.invoke(organize.get, { id: batch.batch_id })).batch.candidates.filter(candidate => !candidate.decision).map(candidate => candidate.title);
+  assert.deepEqual(await waiting(), batch.candidates.slice(2).map(candidate => candidate.title));
+  assert.deepEqual(await f.me.invoke(todoActions.revert, { batch_id: wrong.change_batch_id }), { items: [], removed_ids: [] });
+  assert.deepEqual(await waiting(), [first, ...batch.candidates.slice(2)].map(candidate => candidate!.title), "only that one");
+  const again = (await f.me.invoke(organize.extract, { materials: [MAIL] })).batch;
+  assert.ok(again.candidates.some(candidate => candidate.title === first!.title) && !again.candidates.some(candidate => candidate.title === second!.title));
+  await assert.rejects(f.me.invoke(todoActions.revert, { batch_id: wrong.change_batch_id }), { code: "todo.not_found" });
+  assert.deepEqual(await f.me.invoke(todoActions.revert, { batch_id: meant.change_batch_id }), { items: [], removed_ids: [] });
 });
 
 test("pasted materials differing after the template have independent ignore decisions", async t => {

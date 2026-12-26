@@ -51,14 +51,10 @@ export const codingPrompts: readonly PromptDeclaration[] = [
     title: { key: "coding.agent-prompt.coding-planner.title" } },
   { prompt_id: "coding-reader", kind: "agent", class: "editable", reply_language: "follow",
     title: { key: "coding.agent-prompt.coding-reader.title" } },
-  { prompt_id: "coding-writer", kind: "agent", class: "editable", reply_language: "follow",
-    title: { key: "coding.agent-prompt.coding-writer.title" } },
   { prompt_id: "coding-reviewer", kind: "agent", class: "editable", reply_language: "follow",
     title: { key: "coding.agent-prompt.coding-reviewer.title" } },
   { prompt_id: "coding-builder", kind: "agent", class: "editable", reply_language: "follow",
     title: { key: "coding.agent-prompt.coding-builder.title" } },
-  { prompt_id: "coding-writers", kind: "agent", class: "editable", reply_language: "follow",
-    title: { key: "coding.agent-prompt.coding-writers.title" } },
   { prompt_id: "coding-compaction", kind: "agent", class: "editable", reply_language: "none",
     title: { key: "coding.agent-prompt.coding-compaction.title" }, purpose: { key: "coding.agent-prompt.coding-compaction.purpose" } },
   { prompt_id: "coding.commit-draft", kind: "instruction", class: "editable", reply_language: "follow",
@@ -115,7 +111,7 @@ export interface CodingSkillChoice {
 
 /**
  * Coding's own Skills (its Agent Manifest's `skills`) as a `SkillSelection` names them: from this installation, which the Host checks against
- * its record when a round starts (specs/capability-pack/contract-design.md §3.1). They are not in the catalog's three states.
+ * its record when a round starts (specs/archive/capability-pack/contract-design.md §3.1). They are not in the catalog's three states.
  */
 export function ownSkillRefs(context: Pick<PluginStartContext, "plugin_id" | "install_id">): Array<{ ref: SkillSelection; skill: (typeof codingSkills)[number] }> {
   const source = { kind: "plugin" as const, plugin_id: context.plugin_id };

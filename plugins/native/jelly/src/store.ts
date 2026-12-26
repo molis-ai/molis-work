@@ -23,7 +23,7 @@ export const JELLY_DATABASE: PartitionPluginDatabaseDeclaration = { version: 1, 
     completed_at TEXT, revision INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
   CREATE INDEX jelly_items_dates ON jelly_items (start_date, end_date);
   -- One-time creation tokens for jelly.item.discard (C-08, Decision 88 / Ruling 28 D1): binds discard to the exact creation call and revision.
-  CREATE TABLE jelly_item_creations (token TEXT PRIMARY KEY, item_id TEXT NOT NULL, created_revision INTEGER NOT NULL, created_at TEXT NOT NULL);
+  CREATE TABLE jelly_creations (token TEXT PRIMARY KEY, entry_id TEXT NOT NULL, created_revision INTEGER NOT NULL, created_at TEXT NOT NULL);
   CREATE TABLE jelly_series (id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('task', 'event')), category_id TEXT NOT NULL,
     start_date TEXT NOT NULL, end_date TEXT NOT NULL, start_time INTEGER, end_time INTEGER, time_zone TEXT, reminder_minutes INTEGER CHECK (reminder_minutes BETWEEN 0 AND 10080), notes TEXT NOT NULL,
     rule TEXT NOT NULL, exceptions TEXT NOT NULL, completions TEXT NOT NULL, revision INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
@@ -199,9 +199,10 @@ export function updateJellyOverview<K extends JellyRowKind>(db: OverviewRowsWrit
   }
 }
 
-const JELLY_ITEM_CREATION_TOKENS = createCreationTokenStore({
-  table: "jelly_item_creations",
-  idColumn: "item_id",
+/** What was just made and can be taken back while it is as it was: an event, or a note. */
+const JELLY_CREATION_TOKENS = createCreationTokenStore({
+  table: "jelly_creations",
+  idColumn: "entry_id",
   versionColumn: "created_revision",
   errors: {
     missingToken: () => jellyErrors.invalid("jelly.error.undo-token-missing", { key: "jelly.error.undo-token-missing" }),
@@ -351,25 +352,25 @@ export class JellyStore {
     if (stored && "exceptions" in stored) for (const exception of Object.values(stored.exceptions)) if (exception.patch?.category_id) ids.add(exception.patch.category_id);
     return ids;
   }
-  /** Record a one-time creation token so only the call that made this item can discard it while unchanged (C-08, Decision 88 / Ruling 28 D1). */
-  keepItemCreation(item: Pick<JellyItem, "id" | "revision">): string {
-    return JELLY_ITEM_CREATION_TOKENS.keep(this.db, item.id, item.revision);
+  /** Record a one-time creation token so only the call that made this event or note can discard it while unchanged (C-08, Decision 88 / Ruling 28 D1). */
+  keepCreation(entry: Pick<JellyItem | JellyNote, "id" | "revision">): string {
+    return JELLY_CREATION_TOKENS.keep(this.db, entry.id, entry.revision);
   }
-  /** Take back a single entry just created: requires the one-time creation token and deletes only while unchanged (C-08, Decision 88 / Ruling 28 D1). */
-  discardItem(id: string, creationToken: string): void {
-    const createdRevision = JELLY_ITEM_CREATION_TOKENS.consume(this.db, id, creationToken, {
+  /** Take back a single event or note just created: requires the one-time creation token and deletes only while unchanged (C-08, Decision 88 / Ruling 28 D1). */
+  discardCreated(kind: "item" | "note", id: string, creationToken: string): void {
+    const createdRevision = JELLY_CREATION_TOKENS.consume(this.db, id, creationToken, {
       readCurrentVersion: created => {
-        const before = this.require("item", id);
+        const before = this.require(kind, id);
         jellyAssert(before.revision === created, "jelly.error.undo-edited", jellyErrors.conflict, { title: before.title });
         return before.revision;
       },
     });
-    this.delete("item", id, createdRevision);
+    this.delete(kind, id, createdRevision);
   }
   delete(kind: JellyRowKind, id: string, expected: number): void {
     const changed = this.db.run(`DELETE FROM ${JELLY_TABLES[kind]} WHERE id = ? AND revision = ?`, [id, expected]);
     if (changed.changes !== 1) this.conflict(kind, id);
-    if (kind === "item") JELLY_ITEM_CREATION_TOKENS.clear(this.db, id);
+    if (kind === "item" || kind === "note") JELLY_CREATION_TOKENS.clear(this.db, id);
     updateJellyOverview(this.db, kind, id, null);
     this.changes.gone(SUBJECT_KINDS[kind], id);
   }
@@ -421,7 +422,7 @@ export function jellyCollection(projectId: string): PluginSyncCollectionDefiniti
         apply(key, value) {
           const { kind, id } = parseSyncKey(key), table = JELLY_TABLES[kind];
           if (value === null) {
-            if (kind === "item") db.prepare("DELETE FROM jelly_item_creations WHERE item_id = ?").run(id);
+            if (kind === "item" || kind === "note") db.prepare("DELETE FROM jelly_creations WHERE entry_id = ?").run(id);
             db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(id);
             updateJellyOverview(overview, kind, id, null);
             return;

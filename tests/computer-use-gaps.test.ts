@@ -544,10 +544,10 @@ test("W3-10-4-01 RAC-910: the computer tab hands the record's words to the Host,
   assert.ok(!posted.title.includes("算一笔"), "the title is not cut out of the goal");
   assert.ok(posted.text.includes(goal), "the goal goes whole into the text");
   assert.match(posted.text, /- 『TextEdit』打开/);
-  assert.deepEqual(stored.said, ["已放进 Shelf。"]);
+  assert.deepEqual(stored.said, ["已放进置物架。"]);
   const failed = await run({ ok: false, status: 500, body: { error: "Shelf 不在" } });
   assert.equal(failed.said.length, 1);
-  assert.notEqual(failed.said[0], "已放进 Shelf。");
+  assert.notEqual(failed.said[0], "已放进置物架。");
 });
 
 test("RAC-910 RAC-911: the Host puts a record on the Shelf only through Shelf's actions, and takes the text back when the screenshot cannot follow", async () => {

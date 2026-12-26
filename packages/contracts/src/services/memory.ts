@@ -1,13 +1,13 @@
-import { inputSchemaFor, type FlatUnion } from "../platform/action-types-meta.js";
+import { inputSchemaFor } from "../platform/action-types-meta.js";
 import type { CallPrincipal } from "../platform/permissions.js";
 import { isPluginUuid } from "../platform/plugin-identity.js";
 import { MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID } from "../platform/partition-scope.js";
 import { UUID_PATTERN } from "../platform/uuid.js";
-import { type MemoryPrefs, type MemoryPrefsView, type MemoryPrefsWriteRequest, type MemoryReadersView, type MemoryReaderWriteRequest, memoryPageAction, isMemorySessionTarget, memorySessionActions, memorySessionOperationSchemas, MEMORY_SCENE_SCHEMA } from "./memory-parts.js";
+import { type MemoryPrefs, type MemoryReadersView, type MemoryReaderWriteRequest, memoryPageAction, isMemorySessionTarget, memorySessionActions, memorySessionOperationSchemas, MEMORY_SCENE_SCHEMA } from "./memory-parts.js";
 import type { ActionDefinition } from "../platform/actions.js";
 import { defineDirectoryListAction } from "../platform/workbench-directory.js";
 
-export { type MemoryPrefs, type MemoryPrefsChange, type MemoryPrefsView, type MemoryPrefsWriteRequest, type MemoryPreset, type MemoryReader, type MemoryReadersView, type MemoryReaderWriteRequest } from "./memory-parts.js";
+export { type MemoryPrefs, type MemoryPrefsChange, type MemoryReader, type MemoryReadersView, type MemoryReaderWriteRequest } from "./memory-parts.js";
 export { memoryLearningActions } from "./memory-parts.js";
 export type { MemoryLearningRequest, MemoryLearningTaskRequest, MemoryLearningResult, MemoryLearningEnqueued, MemoryLearningOwnedSource } from "./memory-parts.js";
 export type { MemorySessionTarget, MemorySessionBinding, MemorySessionClearItem, MemorySessionClearResult, MemorySessionPendingOperation } from "./memory-parts.js";
@@ -556,13 +556,8 @@ const changeSchema = { type: "object", properties: {
   rule: nullableText, policy: { type: "object", properties: { policy: text, version: { type: "integer", minimum: 1 } }, required: ["policy", "version"] },
   trigger_evidence: { type: "array", items: evidenceSchema }, reason: nullableText, work: workRef, at: text, undoable: { type: "boolean" }, state: { enum: ["active", "undone"] } },
   required: ["change_id", "kind", "memory_id", "spaces", "text", "by", "rule", "reason", "work", "at", "undoable", "state"] };
-const prefsSwitches = { enabled: { type: "boolean" }, task_recall: { type: "boolean" }, form: { type: "boolean" }, auto: { type: "boolean" }, auto_merge: { type: "boolean" },
-  learn_from_work: { type: "boolean" }, learn_from_ui: { type: "boolean" } } as const;
-const prefsSchema = { type: "object", properties: prefsSwitches, required: Object.keys(prefsSwitches) };
-const prefsInputSchema = { type: "object", properties: prefsSwitches } as const;
 const readersSchema = { type: "object", properties: { scope: scopeSchema, project_id: nullableText, assistant: { type: "boolean" }, plugins: { type: "boolean" }, mcp_clients: { type: "boolean" },
   plugin: { type: "object", additionalProperties: { type: "boolean" } } }, required: ["scope", "project_id", "assistant", "plugins", "mcp_clients", "plugin"] };
-const prefsViewSchema = { type: "object", properties: { scope: scopeSchema, project_id: nullableText, prefs: prefsSchema }, required: ["scope", "project_id", "prefs"] };
 const recalledSchema = { type: "object", properties: { memory_id: text, version: { type: "integer", minimum: 1 }, spaces: spacesSchema, kind: formalKindSchema, text, source: sourceSchema,
   origin: text, applies: appliesSchema }, required: ["memory_id", "version", "spaces", "kind", "text", "source", "origin", "applies"] };
 const memoryText = { type: "string", minLength: 1, pattern: "\\S" } as const;
@@ -672,14 +667,6 @@ export const memoryActions = {
     title: "Undo a memory change", description: "Remove automatic additions, restore automatic replacements or re-enable entries disabled automatically or by the assistant on request. Do not undo an automatic addition once the person has stated, approved or edited it.",
     input_schema: inputSchemaFor<{ change_id: string }>()({ type: "object", properties: { change_id: memoryId }, required: ["change_id"] }),
     output_schema: { type: "object", properties: { change: changeSchema }, required: ["change"] } } } as ActionDefinition<{ change_id: string }, { change: MemoryChange }>,
-  prefs: { capability_id: "memory.prefs.read", operation: "query", action: { ...reads, audiences: person, permissions: [MEMORY_CONFIGURE_PERMISSION],
-    title: "View memory preferences", description: "Read the personal or project switches for using, saving and automatically saving memories and for learning from work and interface activity.",
-    input_schema: inputSchemaFor<{ scope?: MemoryScope }>()({ type: "object", properties: { scope: scopeSchema } }),
-    output_schema: prefsViewSchema } } as ActionDefinition<{ scope?: MemoryScope }, MemoryPrefsView>,
-  savePrefs: { capability_id: "memory.prefs.write", operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_CONFIGURE_PERMISSION],
-    title: "Change memory preferences", description: "Only the person can change these preferences. Apply changes on the next use.",
-    input_schema: inputSchemaFor<FlatUnion<MemoryPrefsWriteRequest>>()({ type: "object", properties: { scope: scopeSchema, prefs: prefsInputSchema, preset: { enum: ["off", "manual", "reviewed", "assisted"] } }, oneOf: [{ required: ["prefs"], not: { required: ["preset"] } }, { required: ["preset"], not: { required: ["prefs"] } }] }),
-    output_schema: prefsViewSchema } } as ActionDefinition<MemoryPrefsWriteRequest, MemoryPrefsView>,
   readers: { capability_id: "memory.readers.read", operation: "query", action: { ...reads, audiences: person, permissions: [MEMORY_CONFIGURE_PERMISSION],
     title: "View who can use memories", description: "Read which AI may use the person's own memories, or a project's: the assistant, plugins as a whole, single plugins and outside tools.",
     input_schema: inputSchemaFor<{ scope?: MemoryScope }>()({ type: "object", properties: { scope: scopeSchema } }),

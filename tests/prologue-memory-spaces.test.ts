@@ -30,7 +30,7 @@ async function fixture(t: { after(fn: () => Promise<void>): void }) {
   const address = server.address(); assert.ok(address && typeof address !== "string");
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
   const ledger = openMemoryLedger({ homeDirectory: home, storageOwner });
-  for (const key of ["personal", "project-default"]) ledger.savePrefs(caller.actor_id, key, defaultPrefs("reviewed"));
+  for (const key of ["personal", "project-default"]) ledger.savePrefs(caller.actor_id, key, { ...defaultPrefs(), auto: false });
   let alive = true, service!: MemoryService, beforeCaller: () => Promise<void> = async () => {};
   let transformCaller: (trusted: AgentMemoryCaller | undefined) => AgentMemoryCaller | undefined = trusted => trusted;
   /** 谁能用, as the permission service answers it: the spaces switched off for this reader. */

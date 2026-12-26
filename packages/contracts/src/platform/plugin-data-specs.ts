@@ -377,7 +377,7 @@ export interface HomeStoreBaseline {
  * installation it read it from, and keeps the result in the Home's rebuildable overview index (`horizontal/search`). Its reminder column
  * feeds the due registry (`horizontal/scheduler`), so a reminder synced from another device rings too.
  */
-export const OVERVIEW_KINDS = ["task", "event", "notification", "brief", "background_task", "scheduled_run"] as const;
+export const OVERVIEW_KINDS = ["task", "event", "notification", "brief", "background_task"] as const;
 export type OverviewKind = (typeof OVERVIEW_KINDS)[number];
 
 /** The table's name in a partition library; one table holds every kind the plugin declares. */
@@ -387,11 +387,8 @@ export const OVERVIEW_TASK_STATUSES = ["open", "done", "cancelled"] as const;
 export type OverviewTaskStatus = (typeof OVERVIEW_TASK_STATUSES)[number];
 export const OVERVIEW_NOTIFICATION_LEVELS = ["info", "warning", "urgent"] as const;
 export type OverviewNotificationLevel = (typeof OVERVIEW_NOTIFICATION_LEVELS)[number];
-/** What a scheduled run needs besides Molis Work running (the same words as `RunNeed`). */
-export const OVERVIEW_RUN_NEEDS = ["network", "model"] as const;
-export type OverviewRunNeed = (typeof OVERVIEW_RUN_NEEDS)[number];
 
-const OVERVIEW_COLUMNS_SQL = `kind TEXT NOT NULL CHECK (kind IN ('task', 'event', 'notification', 'brief', 'background_task', 'scheduled_run')),
+const OVERVIEW_COLUMNS_SQL = `kind TEXT NOT NULL CHECK (kind IN ('task', 'event', 'notification', 'brief', 'background_task')),
   row_id TEXT NOT NULL CHECK (length(row_id) > 0),
   title TEXT NOT NULL CHECK (length(title) > 0),
   status TEXT CHECK (status IS NULL OR status IN ('open', 'done', 'cancelled')),
@@ -411,8 +408,6 @@ const OVERVIEW_COLUMNS_SQL = `kind TEXT NOT NULL CHECK (kind IN ('task', 'event'
   waiting INTEGER CHECK (waiting IS NULL OR waiting IN (0, 1)),
   started_at TEXT,
   reports_to TEXT CHECK (reports_to IS NULL OR reports_to = 'assistant'),
-  missed_at TEXT,
-  needs_json TEXT,
   open_surface TEXT,
   open_id TEXT,
   updated_at TEXT NOT NULL`;
@@ -473,20 +468,12 @@ export interface OverviewBackgroundTaskRow extends OverviewRowBase {
   readonly reports_to?: "assistant" | null;
   readonly open?: OverviewOpen | null;
 }
-/** A run its owner makes on its own at a set time (`ScheduledRun`): when it is due, when it was missed if it was, what it needs and where it opens. */
-export interface OverviewScheduledRunRow extends OverviewRowBase {
-  readonly due_at: string;
-  readonly missed_at?: string | null;
-  readonly needs?: readonly OverviewRunNeed[];
-  readonly open?: OverviewOpen | null;
-}
 export interface OverviewRowByKind {
   task: OverviewTaskRow;
   event: OverviewEventRow;
   notification: OverviewNotificationRow;
   brief: OverviewBriefRow;
   background_task: OverviewBackgroundTaskRow;
-  scheduled_run: OverviewScheduledRunRow;
 }
 
 /** The overview kinds this plugin keeps, with optional refresh settings and a one-line label for its slice. */
@@ -503,7 +490,7 @@ export interface PluginOverviewProjectionDeclaration {
 
 /** The fields a row of the overview index may show beyond its identity; a reader granted fewer gets only those (`overview-readers`). */
 export const OVERVIEW_SUMMARY_FIELDS = ["title", "status", "due_at", "remind_at", "priority", "tags", "starts_at", "ends_at", "all_day", "time_zone",
-  "level", "source", "occurred_at", "summary", "state", "waiting", "started_at", "reports_to", "missed_at", "needs", "open", "updated_at"] as const;
+  "level", "source", "occurred_at", "summary", "state", "waiting", "started_at", "reports_to", "open", "updated_at"] as const;
 export type OverviewSummaryField = (typeof OVERVIEW_SUMMARY_FIELDS)[number];
 
 /** A row of the Home's overview index: the partition and installation are the platform's stamp, never the plugin's own word. */
@@ -548,7 +535,7 @@ export const overviewReadAction = {
   action: {
     kind: "query", effect: "read", scope: "home", audiences: ["user", "agent"], permissions: [], subject_kinds: [],
     title: "Read a cross-project overview",
-    description: "Read summaries of to-dos, calendar, notifications, briefs, background tasks and scheduled runs across projects and personal space. The person can see all. Their assistant sees only spaces the person enabled and selected in personal space settings. Never include originals or attachments.",
+    description: "Read summaries of to-dos, calendar, notifications, briefs and background tasks across projects and personal space. The person can see all. Their assistant sees only spaces the person enabled and selected in personal space settings. Never include originals or attachments.",
     input_schema: inputSchemaFor<OverviewReadRequest>()({
       type: "object",
       properties: {

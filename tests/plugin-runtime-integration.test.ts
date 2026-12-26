@@ -724,7 +724,6 @@ test("revoke withdraws enablement until enable, including delivery, routes, and 
       artifact_type_id: "audit.project",
       schema_version: 1,
       producer_plugin_id: producerId,
-      producer_binding_signature: "sig",
       owner_actor_id: "actor",
       content_kind: "reference",
       payload: null,

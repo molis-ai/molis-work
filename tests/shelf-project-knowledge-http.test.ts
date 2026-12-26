@@ -46,7 +46,7 @@ test("Shelf saves the confirmed full text into project knowledge, a new version 
   assert.equal(admitted.status, 200, JSON.stringify(admitted.body));
   const id = admitted.body.item.item_id, material = `/items/${id}/project-material`, path = at(project) + material;
   const preview = await request(path);
-  assert.equal(preview.status, 200, JSON.stringify(preview.body)); assert.equal(preview.body.payload.text, original);
+  assert.equal(preview.status, 200, JSON.stringify(preview.body)); assert.equal(preview.body.payload.text, original.slice(1), "all of it; the byte-order mark in front says how the file is written and is not one of its words");
   assert.equal(preview.body.project_title, "测试项目"); assert.ok(!JSON.stringify(preview.body).includes(home));
   assert.equal((await request(shelf + material)).status, 400, "outside a project there is no project to save into");
 

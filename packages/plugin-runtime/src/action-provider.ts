@@ -119,9 +119,11 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
       return refusals.availability(pending ? await pending : own(stripped));
     });
   };
+  // As the shell finds it: where the plugin is opened from, then the plugin itself.
+  const views = manifest.ui?.views, drawn = views?.find(view => view.slot === "navigator")?.icon ?? views?.find(view => view.slot === "stage")?.icon ?? manifest.ui?.icon, icon = typeof drawn === "string" ? drawn : undefined;
   return {
     provider: { provider_id: providerId, plugin_install_id: installId, plugin_id: manifest.plugin_uuid, title: manifest.name, text_prefix: words.prefix, kind: "plugin",
-      ...(manifest.summary ? { summary: manifest.summary } : {}), ...(manifest.adopts?.length ? { adopts: manifest.adopts } : {}),
+      ...(icon ? { icon } : {}), ...(manifest.summary ? { summary: manifest.summary } : {}), ...(manifest.adopts?.length ? { adopts: manifest.adopts } : {}),
       ...(nameText ? { title_text: nameText } : {}), ...(projectId ? { project_id: projectId } : {}) },
     definitions: manifest.actions ?? [], handlers: (contribution.actions ?? []).map(h => {
       const definition = manifest.actions!.find(d => d.capability_id === h.capability_id)!;

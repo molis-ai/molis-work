@@ -59,11 +59,14 @@ export interface RoleMaterial {
 const keyOf = (ownerId: string, id: string) => `${ownerId}/${id}`;
 
 /**
- * The prompt a role's material is: the first of its prompts that no later role of the same owner also composes. A role whose prompts all
- * belong to later roles has none and is not offered.
+ * The prompt a role's material is: the first that it alone composes, so what every role opens with is no role's own. Where each is shared,
+ * the first that no later role of the same owner also composes; a role whose prompts all belong to later roles has none and is not offered.
  */
-const ownPrompt = (owner: AgentDefinitionRegistration, role: AgentRoleRegistration): PromptDefinition | undefined =>
-  owner.prompts.find(prompt => role.prompt_ids.includes(prompt.prompt_id) && [...owner.roles].reverse().find(item => item.prompt_ids.includes(prompt.prompt_id)) === role);
+const ownPrompt = (owner: AgentDefinitionRegistration, role: AgentRoleRegistration): PromptDefinition | undefined => {
+  const composing = (prompt: PromptDefinition) => owner.roles.filter(item => item.prompt_ids.includes(prompt.prompt_id));
+  const last = owner.prompts.filter(prompt => composing(prompt).at(-1) === role);
+  return last.find(prompt => composing(prompt).length === 1) ?? last[0];
+};
 
 /**
  * The Host's register of Agent definitions: the roles and methods the system and each Plugin ship, held in memory and renewed every time
@@ -346,7 +349,7 @@ export function withPlatformPrompts(registrations: readonly AgentDefinitionRegis
 }
 
 /**
- * An instruction's `role_id` must be a role the same owner declares (specs/capability-pack/contract-design.md §4.2): otherwise the owner's
+ * An instruction's `role_id` must be a role the same owner declares (specs/archive/capability-pack/contract-design.md §4.2): otherwise the owner's
  * whole registration is refused, wherever it registers — a plugin's (`pluginAgentRegistration`) or the Host's own (`builtinRegistrations`).
  */
 export function assertInstructionRoles(registration: AgentDefinitionRegistration): void {

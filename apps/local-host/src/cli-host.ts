@@ -40,7 +40,6 @@ import {
   catalogManagementProject,
   catalogManagementProjects,
   residentManagementActions,
-  reviewOnly,
 } from "./management-action-client.js";
 import { preflightMemoryHome } from "./memory/memory-plugin-scene.js";
 import { NATIVE_SESSION_FILE } from "./personal-auth.js";
@@ -267,12 +266,12 @@ function printUninstallPlan(plan: MolisWorkUninstallPlan): void {
   printCliLine(plan.confirmation);
 }
 
-export async function runLocalUninstallCli(args: string[], withMolisWorkProjectCatalog: LocalWebCatalogRunner): Promise<number> {
+export async function runLocalUninstallCli(args: string[]): Promise<number> {
   if (args.includes("--help") || args.includes("-h")) {
     printUninstallHelp();
     return 0;
   }
-  const service = createLocalUninstallService({ homeDirectory: cliFlagValue(args, "--home") }, withMolisWorkProjectCatalog);
+  const service = createLocalUninstallService({ homeDirectory: cliFlagValue(args, "--home") });
   const purgeUserData = args.includes("--purge-user-data");
   const plan = await service.prepare({ purge_user_data: purgeUserData });
   if (!args.includes("--confirm")) {
@@ -357,9 +356,9 @@ export async function runV1CliScoped(args: string[], options: V1CliOptions): Pro
       if (connected && !project && !allowLocalFallback) throw new ActionError("actions.scope_mismatch", "Unregistered project database", { text_key: "workbench.cli.protocol-unregistered" });
       if (project && project.project_id !== reference.project_id) throw new ActionError("actions.scope_mismatch", "Project database mismatch", { text_key: "workbench.cli.protocol-project-mismatch" });
       if (project) reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-      const actions = project ? reviewOnly(residentManagementActions({ home, databasePath: project.database_path, projectId: project.project_id,
+      const actions = project ? residentManagementActions({ home, databasePath: project.database_path, projectId: project.project_id,
         origin, controlToken: connected?.controlToken, signal: options.signal, fallback,
-        uncertain: stage => cliText(stage === "interrupted" ? "workbench.cli.management-interrupted" : "workbench.cli.management-incomplete") })) : fallback();
+        uncertain: stage => cliText(stage === "interrupted" ? "workbench.cli.management-interrupted" : "workbench.cli.management-incomplete") }) : fallback();
       return dispatchCliProjectCommand(actions, args, input);
     });
   } finally { if (ownsLocalHost) await localHost?.close(); }
@@ -461,7 +460,7 @@ export function runLocalCli(args: string[], options: LocalCliOptions): Promise<n
     plugin: options.runPlugin,
     install: installArgs => runLocalInstallCli(installArgs, options.defaultSourceDirectory),
     service: runLocalServiceCli,
-    uninstall: uninstallArgs => runLocalUninstallCli(uninstallArgs, options.withCatalog),
+    uninstall: uninstallArgs => runLocalUninstallCli(uninstallArgs),
     v1: projectArgs => runV1CliScoped(projectArgs, {}),
   }));
 }

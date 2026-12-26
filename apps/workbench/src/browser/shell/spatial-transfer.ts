@@ -212,10 +212,12 @@ const surfaceOf = (plugin: string) =>
   [...document.querySelectorAll<HTMLElement>(surfaceSelector(plugin))].reverse().find(shown);
 
 function sideTarget(key: string | undefined, folded = true) {
-  const block = key ? document.querySelector(`[data-side-panel] [data-side-block=${quoted(key)}]`) : null;
+  // What has no tool there is not under 「更多」 either.
+  if (!key) return null;
+  const block = document.querySelector(`[data-side-panel] [data-side-block=${quoted(key)}]`);
   return firstShown(
     () => block?.querySelector(".mw-side-block__title") ?? block,
-    () => (key ? document.querySelector(`[data-side-tools] [data-side-tool=${quoted(key)}]`) : null),
+    oneEl(`[data-side-tools] [data-side-tool=${quoted(key)}]`),
     folded ? oneEl("[data-side-tools] [data-side-more]") : () => null,
   );
 }
@@ -419,7 +421,7 @@ async function runSpatialTransfer(
   }
 }
 
-/** The one owner of spatial transfer in the Workbench page (`spatial-transfer` in dom-events.ts; specs/spatial-transfer §5). */
+/** The one owner of spatial transfer in the Workbench page (`spatial-transfer` in dom-events.ts; specs/archive/spatial-transfer §5). */
 export function installSpatialTransfer(): void {
   if (globalThis.molisSpatialTransfer) return;
   const stage = document.createElement("div");

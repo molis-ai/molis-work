@@ -227,16 +227,13 @@ test("packed release completes fresh install, Web setup, Runtime dialogue, resta
     const packedReadme = await readFile(join(packageDirectory, "README.md"), "utf8");
     const packedChineseReadme = await readFile(join(packageDirectory, "README.zh.md"), "utf8");
     assert.match(packedReadme, /README\.zh\.md/);
-    assert.match(packedReadme, /docs\/screenshots\/showcase\/desktop-focus-en-dark\.jpg/);
-    assert.match(packedReadme, /docs\/screenshots\/showcase\/harness-narrow-en-dark\.jpg/);
-    assert.match(packedReadme, /docs\/screenshots\/showcase\/harness-runtime-en-dark\.jpg/);
-    assert.match(packedReadme, /docs\/screenshots\/showcase\/web-workspace-en-dark\.jpg/);
-    assert.doesNotMatch(packedReadme, /(?:-zh\.jpg|-zh\.png|light\.jpg|codex-internal)/);
-    assert.match(packedChineseReadme, /docs\/screenshots\/showcase\/desktop-focus-zh-dark\.jpg/);
-    assert.match(packedChineseReadme, /docs\/screenshots\/showcase\/harness-narrow-zh-dark\.jpg/);
-    assert.match(packedChineseReadme, /docs\/screenshots\/showcase\/harness-runtime-zh-dark\.jpg/);
-    assert.match(packedChineseReadme, /docs\/screenshots\/showcase\/web-workspace-zh-dark\.jpg/);
-    assert.doesNotMatch(packedChineseReadme, /(?:-en\.jpg|-en\.png|light\.jpg|codex-internal)/);
+    // Each README shows the pictures of its own language, and none of the retired terminal showcase.
+    assert.match(packedReadme, /docs\/screenshots\/soft-workbench\/home-en\.jpg/);
+    assert.match(packedReadme, /docs\/screenshots\/soft-workbench\/phone-en\.jpg/);
+    assert.doesNotMatch(packedReadme, /(?:-zh\.jpg|-zh\.png|showcase\/|codex-internal)/);
+    assert.match(packedChineseReadme, /docs\/screenshots\/soft-workbench\/home-zh\.jpg/);
+    assert.match(packedChineseReadme, /docs\/screenshots\/soft-workbench\/phone-zh\.jpg/);
+    assert.doesNotMatch(packedChineseReadme, /(?:-en\.jpg|-en\.png|showcase\/|codex-internal)/);
     assert.match(packedReadme, /pnpm install:local/);
     assert.match(packedReadme, /\.\/Start\.sh --env dev/);
     assert.match(packedReadme, /http:\/\/127\.0\.0\.1:4207/);
@@ -488,39 +485,49 @@ test("packed release completes fresh install, Web setup, Runtime dialogue, resta
         assert.equal(((rejectedOld.result ?? {}) as McpToolResult).isError, true);
       });
 
-      const genericEnvironment = {
+      const sessionEnvironment = {
         ...environment,
         MOLIS_WORK_HOME: molisWorkHome,
         MOLIS_WORK_MCP_AUDIENCE: "runtime",
-        MOLIS_WORK_RUNTIME_ID: "generic-mcp-host",
+        MOLIS_WORK_RUNTIME_ID: "claude-code",
         MOLIS_WORK_WEB_URL: origin,
         PWD: directory,
       };
       await withMcpClient(spawn(process.execPath, [installation.launchers.mcp], {
         cwd: directory,
-        env: genericEnvironment,
+        env: { ...sessionEnvironment, MOLIS_WORK_RUNTIME_ID: "generic-mcp-host" },
         stdio: ["pipe", "pipe", "pipe"],
-      }), async (genericMcp) => {
-        await genericMcp.initialize();
-        const genericSessionA = { sessionId: "generic-session-a" };
+      }), async (unconnected) => {
+        await unconnected.initialize();
+        const refused = await unconnected.request("tools/call", { name: "molis_work_v1_context_list_projects", arguments: {}, _meta: { sessionId: "generic-session" } });
+        const answer = (refused.result ?? {}) as McpToolResult;
+        assert.deepEqual([answer.isError, (JSON.parse(answer.content[0]!.text) as { code: string }).code], [true, "actions.connection_required"], "a tool nobody connected sees no project");
+      });
+      await withMcpClient(spawn(process.execPath, [installation.launchers.mcp], {
+        cwd: directory,
+        env: sessionEnvironment,
+        stdio: ["pipe", "pipe", "pipe"],
+      }), async (sessionMcp) => {
+        await sessionMcp.initialize();
+        const sessionA = { sessionId: "session-a" };
         // The directory is linked to one project, so a new Session connects to it (W1-18-SESSION-CONFIRM, user decision 2026-12-10).
-        const genericSuggested = await genericMcp.call("molis_work_v1_context_resolve", {}, genericSessionA) as { status: string; connection: { project_id: string } | null };
-        assert.equal(genericSuggested.status, "bound");
-        assert.equal(genericSuggested.connection?.project_id, created.project.project_id);
-        const genericBound = await genericMcp.call("molis_work_v1_context_bind", {
+        const suggested = await sessionMcp.call("molis_work_v1_context_resolve", {}, sessionA) as { status: string; connection: { project_id: string } | null };
+        assert.equal(suggested.status, "bound");
+        assert.equal(suggested.connection?.project_id, created.project.project_id);
+        const boundAgain = await sessionMcp.call("molis_work_v1_context_bind", {
           project_id: created.project.project_id,
-        }, genericSessionA) as { connection: { project_id: string } };
-        assert.equal(genericBound.connection.project_id, created.project.project_id);
-        const genericResolved = await genericMcp.call("molis_work_v1_context_resolve", {}, genericSessionA) as { status: string; connection: { project_id: string } };
-        assert.equal(genericResolved.status, "bound");
-        assert.equal(genericResolved.connection.project_id, created.project.project_id);
-        const freshGenericSession = await genericMcp.call(
+        }, sessionA) as { connection: { project_id: string } };
+        assert.equal(boundAgain.connection.project_id, created.project.project_id);
+        const resolved = await sessionMcp.call("molis_work_v1_context_resolve", {}, sessionA) as { status: string; connection: { project_id: string } };
+        assert.equal(resolved.status, "bound");
+        assert.equal(resolved.connection.project_id, created.project.project_id);
+        const freshSession = await sessionMcp.call(
           "molis_work_v1_context_resolve",
           {},
-          { sessionId: "generic-session-b" },
+          { sessionId: "session-b" },
         );
-        assert.equal(freshGenericSession.status, "bound");
-        assert.equal((freshGenericSession.connection as { project_id: string }).project_id, created.project.project_id);
+        assert.equal(freshSession.status, "bound");
+        assert.equal((freshSession.connection as { project_id: string }).project_id, created.project.project_id);
       });
 
       const removePlanResponse = await post(origin, token, "/api/settings/runtimes/codex/plan", { action: "remove" });

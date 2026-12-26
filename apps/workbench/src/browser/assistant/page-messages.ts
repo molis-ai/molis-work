@@ -96,18 +96,14 @@ export function createPageMessages(options: Options) {
   const unread = new WeakSet<PageMessage>();
   const take = async (message: PageMessage, fill: (text: string) => void, unconfirmed = false) => {
     if (message.work_id && !listed(message.work_id) && !await findWork(message.work_id)) return;
-    const moved = composer.toAssistant();
-    // What was sent before the discussion took the box may still be settling, its words with it.
-    if (moved && (editorState.sending || composer.checkingReceipt())) { host.showToast?.(readText("workbench.assistant-send.pending-request")); showOffer(message, unconfirmed); return; }
     if (message.work_id) { composer.askAssistant(); const opened = switchTo(message.work_id), current = samePlace(); await opened; if (!current()) return; }
-    const current = samePlace(), written = moved || message.work_id || unread.has(message) ? await composer.unsent() : input.value; if (!current()) return;
+    const current = samePlace(), written = message.work_id || unread.has(message) ? await composer.unsent() : input.value; if (!current()) return;
     if (written === null) { unread.add(message); host.showToast?.(readText("workbench.assistant-send.draft-unread"), true); showOffer(message, unconfirmed); return; }
     bring(message); if (message.text) fill(written ? written + "\n" + message.text : message.text); setPanel(true); typeableOrCap(input, session.signal);
   };
   const delegate = async (message: PageMessage) => {
     if (editorState.sending) { showOffer(message, false); return; }
     if (message.work_id && !listed(message.work_id) && !await findWork(message.work_id)) return;
-    composer.toAssistant();
     if (message.work_id) composer.askAssistant();
     let current = samePlace(); await (message.work_id ? switchTo(message.work_id) : heading.aboutObject(message.object));
     if (!current()) return;
@@ -130,8 +126,8 @@ export function createPageMessages(options: Options) {
     const named = typeof detail.work_id === "string" && detail.work_id ? detail.work_id : "";
     const files = Array.isArray(detail.files) ? detail.files : [];
     const hasMaterials = Array.isArray(detail.materials) && detail.materials.length > 0;
-    if (named) { if (!listed(named) && !await findWork(named)) return; composer.toAssistant(); composer.askAssistant(); const run = typeof detail.run_id === "string" && detail.run_id; void (named === session.curId ? reload().then(poll) : switchTo(named)).then(() => { if (run && session.curId === named) showRound(run); }); }
-    else { composer.toAssistant(); if (detail.ask || files.length > 0 || hasMaterials) composer.askAssistant(); if (detail.new === true) void heading.startNew(); }
+    if (named) { if (!listed(named) && !await findWork(named)) return; composer.askAssistant(); const run = typeof detail.run_id === "string" && detail.run_id; void (named === session.curId ? reload().then(poll) : switchTo(named)).then(() => { if (run && session.curId === named) showRound(run); }); }
+    else { if (detail.ask || files.length > 0 || hasMaterials) composer.askAssistant(); if (detail.new === true) void heading.startNew(); }
     const source = tidySource(detail.source);
     const held = tray.files.length, count = appendOpenMaterials(tray, detail, source, tidyMessage);
     const put = tray.files.slice(held);

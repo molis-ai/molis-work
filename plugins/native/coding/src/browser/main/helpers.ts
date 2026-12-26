@@ -5,7 +5,7 @@ import { type StatusMessage, showFailure, el, type Lifetime, type ShowReviews } 
 import type { RunView, McpServer, SkillChoice } from "./shapes.js";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CODING_PLUGIN_ID } from "../../contract.js";
-import { BUILTIN_METHOD_WORDS } from "../../words.js";
+import { BUILTIN_METHOD_WORDS, wayOfRole, type CodingWay } from "../../words.js";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import type { InteractionClient, InteractionClientHost } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { UiPageDrafts, UiPageInstructionSettings, UiPageReturns, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -51,8 +51,7 @@ export function phaseRing(phase: string): string {
 }
 
 /**
- * A session is "on show" from the moment it is opened until its tab closes or it is archived. Going back to the directory on a
- * narrow screen does not end it: the faces there describe the session the person just left.
+ * A conversation is "on show" from the moment it is opened until its tab closes or it is archived; the front page's box writes to one that is not.
  */
 export function onShow(page: Page): boolean {
   return page.s.sessionOnShow && Boolean(page.s.current);
@@ -140,11 +139,11 @@ export function sessionPath(id: string, run?: string): string {
   return "/sessions/" + encodeURIComponent(id) + (run === undefined ? "" : "/runs/" + encodeURIComponent(run));
 }
 
-/** Says something under the header; an error is marked as one. */
+/** Says something on the page on show, over the box; an error is marked as one. */
 export function status(page: Page, message: StatusMessage, error = false): void {
-  const { lifetime, q } = page;
+  const { lifetime, q, s } = page;
   if (!lifetime.alive) return;
-  const node = q("[data-coding-status]");
+  const node = q(s.sessionOnShow ? "[data-coding-status]" : "[data-coding-home-status]");
   if (typeof message === "string") node.textContent = message;
   else {
     if (isAbort(message.error)) return;
@@ -280,28 +279,25 @@ function row(options: { kind: string; name: string; size: string; title?: string
 const extension = (path: string): string => fileKindExtension(path);
 
 // Merged from browser/main/composer-state.ts
-/** The way of working a round's role came from; a parallel round's is left out, its assignments being chosen anew each time. */
-export const INTENT_BY_ROLE: Readonly<Record<string, string>> = { builder: "execute", writer: "edit", reader: "discuss", reviewer: "review", planner: "plan" };
+/** How a round works unless the person said otherwise: it does the work, where the runtime can. */
+export const defaultWay = (page: Page): CodingWay => page.s.writes === false ? "discuss" : "execute";
 
-/** The ways of working whose round changes nothing, with what the empty box then asks for; never inferred from the words sent. */
-const READ_ONLY_PROMPTS: Readonly<Record<string, string>> = {
-  discuss: "coding.composer.placeholder-discuss", plan: "coding.composer.placeholder-plan",
-};
+/** What the empty box asks for while a round only looks; never inferred from the words sent. */
+const READ_ONLY_PROMPTS = { discuss: "coding.composer.placeholder-discuss", plan: "coding.composer.placeholder-plan", review: "coding.composer.placeholder-review" } as const;
 
 /** A round of the session on show is under way (paused included): words go to it, and stop and pause are offered. */
 export const roundActive = (page: Page) => Boolean(page.s.lastRun && !isTerminalOrReconcilingAgentPhase(page.s.lastRun.phase));
 
-/** The way of working the words sent now go to: the round's own while one runs, else the one chosen for the next. */
-export const wayNow = (page: Page): string | undefined => roundActive(page) ? INTENT_BY_ROLE[page.s.lastRun!.frozen.role_id] : page.s.intent;
+/** How the round the words sent now go to works: the one under way, else the next. */
+export const wayNow = (page: Page): CodingWay => roundActive(page) ? wayOfRole(page.s.lastRun!.frozen.role_id) ?? page.s.intent : page.s.intent;
 
-export const changesNothing = (way: string | undefined) => way !== undefined && way in READ_ONLY_PROMPTS;
-
-/** The empty box asks for what the way of working is for, and says first when it changes no files. */
+/** The empty box asks for what the round is for, and says first when it changes no files. */
 export function promptOf(page: Page): string {
   const way = wayNow(page);
-  // A review runs commands, so nothing says that it changes no files.
-  if (!changesNothing(way)) return page.readText(way === "review" && !roundActive(page) ? "coding.composer.placeholder-review" : "coding.composer.placeholder");
-  return page.readText(roundActive(page) ? "coding.composer.placeholder-readonly-round" : READ_ONLY_PROMPTS[way!]!);
+  // A review runs commands, so nothing says of one under way that it changes no files.
+  if (way === "review" && roundActive(page)) return page.readText("coding.composer.placeholder");
+  return page.readText(way === "execute" ? page.s.sessionOnShow && page.s.allRuns.length ? "coding.composer.placeholder" : "coding.composer.placeholder-first"
+    : roundActive(page) ? "coding.composer.placeholder-readonly-round" : READ_ONLY_PROMPTS[way]);
 }
 
 /**
@@ -313,7 +309,7 @@ export function unread(page: Page): boolean {
 }
 
 export function sessionSending(page: Page, id = page.s.current): boolean {
-  return page.s.sending || Boolean(id && page.s.sendingSessions?.has(id));
+  return Boolean(id && page.s.sendingSessions?.has(id));
 }
 
 export function shut(page: Page): boolean {
@@ -482,15 +478,14 @@ export interface CodingHost extends Pick<UiPluginClientHost, "onRefresh" | "show
   showNetwork(place: Element, session: { readonly runtime_id: string; readonly session_id: string } | null): void;
   openItem(kind: string, id: string, title?: string): void;
   openBeside?(kind: string, id?: string, title?: string): void;
+  openPlugin?(kind: string): void;
   surfaceFor?(kind: string): string | null;
   revealTask?(): void;
   receipts: HostReceipts;
   interaction(card: HTMLElement, options: InteractionClientHost): HostInteraction;
-  selectWorkspace(id: string): Promise<void>;
-  offerCommitDraft?(workspaceId: string, message: string): Promise<"applied" | "suggested">;
-  /** An action this page declared, as the person (the files face reads folders and opens files through the platform). */
+  /** An action this page declared, or another plugin's it depends on, as the person. */
   invokeAction<Output = unknown>(reference: import("@molis-ai/molis-work-contracts/platform/actions").ActionReference, input: unknown): Promise<Output>;
-  addWorkspace(path: string): Promise<{ readonly workspace_id: string }>;
+  addWorkspace(): Promise<{ readonly workspace_id: string } | null>;
   /** Turns on reading the output's instruction files after the Host's own dialog (`UiPageWorkspaces.readInstructions`); refused when declined. */
   readInstructions(): Promise<UiPageInstructionSettings>;
   confirm(question: string): Promise<boolean>;
@@ -498,8 +493,6 @@ export interface CodingHost extends Pick<UiPluginClientHost, "onRefresh" | "show
   readonly view: import("@molis-ai/molis-work-contracts/platform/ui").UiPageView;
   readonly drafts: UiPageDrafts;
   readonly returns: UiPageReturns;
-  /** The directory column's face was chosen; the embedded Git shows its changes under the files face. */
-  onDirectoryFace?(face: string): void;
 }
 
 // Merged from browser/main/answered.ts
@@ -532,14 +525,14 @@ export async function openMaterials(page: Page) {
 export function drawComposer(page: Page) {
   const { readText, q, refs, root, s } = page, composer = refs.composer;
   if (!composer) return;
-  const active = roundActive(page), busy = s.sending || Boolean(s.sendingSessions?.has(s.current));
-  const composerBusy = s.composerSending || Boolean(s.composerSendingSessions?.has(s.current));
+  const active = roundActive(page), busy = sessionSending(page);
+  const composerBusy = Boolean(s.composerSendingSessions?.has(s.current));
   // A subtask's tab without its own input yet (being read, or not readable): nothing said then may go to the conversation instead.
   const subtask = root.dataset.codingShowing === "child";
   composer.hold(unread(page) ? readText("coding.composer.reading-session") : subtask ? readText("coding.records.subtask-unread") : busy && !composerBusy ? readText("coding.composer.busy") : null);
   composer.setRunning(active);
   const title = s.state.sessions.find(item => item.session_id === s.current)?.title ?? "";
-  const drawn = JSON.stringify([s.current, s.sessionOnShow, s.record, title, active, s.lastRun?.phase, busy, wayNow(page), s.intents, refs.composerModels.summary(), s.lastRun?.frozen.instructions?.trusted, s.lastRun?.frozen.instructions?.files.length, counts(page), unread(page), s.workspaceId, s.state.models.length, s.state.workspaces?.length ?? 0, s.recovery, s.checkpointBusy]);
+  const drawn = JSON.stringify([s.current, s.sessionOnShow, s.record, title, active, s.lastRun?.phase, busy, wayNow(page), s.writes, refs.composerModels.summary(), s.lastRun?.frozen.instructions?.trusted, s.lastRun?.frozen.instructions?.files.length, counts(page), unread(page), s.workspaceId, s.state.models.length, s.state.workspaces?.length ?? 0, s.recovery, s.checkpointBusy]);
   if (drawn !== s.composerDrawn) {
     s.composerDrawn = drawn;
     page.input.placeholder = promptOf(page);
@@ -547,10 +540,8 @@ export function drawComposer(page: Page) {
     refs.nextRound?.();
   }
   drawRulesLabel(page);
-  q("[data-coding-rename]").hidden = !s.current;
-  q("[data-coding-archive]").hidden = !s.current;
   q("[data-coding-memory-open]").hidden = !s.current;
-  for (const name of ["workspace", "goal", "writer-directories"]) q<HTMLButtonElement>("[data-coding-" + name + "-open]").disabled = shut(page);
+  for (const button of root.querySelectorAll<HTMLButtonElement>("[data-coding-workspace-open],[data-coding-goal-open],[data-coding-worktrees-open]")) button.disabled = shut(page);
 }
 
 /** What the next round is given, as ＋ counts it (materials, Character, MCP materials, methods). */
@@ -562,14 +553,14 @@ export function counts(page: Page) {
   };
 }
 
-/** The rewind buttons of the checkpoints list are for a writable, idle session. */
+/** The rewind buttons of the checkpoints list are for an idle session: going back is the person's own change of files, whatever the next round may do. */
 function checkpointButtons(page: Page, active: boolean) {
   const { q } = page, { s } = page;
-  const writable = ["edit", "execute"].includes(s.intent), busy = s.sending || Boolean(s.sendingSessions?.has(s.current));
+  const busy = sessionSending(page);
   q<HTMLButtonElement>("[data-coding-checkpoints-refresh]").disabled = !s.current || s.checkpointLoading;
   q("[data-coding-checkpoints-list]").querySelectorAll("button").forEach(button => {
-    button.disabled = Boolean(!writable || active || busy || s.recovery || s.checkpointBusy || s.checkpointLoading);
-    button.title = !writable ? uiText.text("coding.worktrees.needs-writing") : active ? uiText.text("coding.run.wait-end") : s.checkpointBusy ? uiText.text("coding.checkpoints.busy") : "";
+    button.disabled = Boolean(active || busy || s.recovery || s.checkpointBusy || s.checkpointLoading);
+    button.title = active ? uiText.text("coding.run.wait-end") : s.checkpointBusy ? uiText.text("coding.checkpoints.busy") : "";
   });
 }
 
@@ -577,7 +568,7 @@ function checkpointButtons(page: Page, active: boolean) {
 export function controls(page: Page) {
   const { lifetime } = page, { composerModels } = page.refs, { s } = page;
   if (!lifetime.alive) return;
-  const active = roundActive(page), busy = s.sending || Boolean(s.sendingSessions?.has(s.current));
+  const active = roundActive(page), busy = sessionSending(page);
   composerModels.controls({ active, sending: busy || unread(page), run: s.lastRun });
   drawComposer(page);
   checkpointButtons(page, active);

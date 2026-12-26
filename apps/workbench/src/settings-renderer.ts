@@ -13,7 +13,7 @@ import type { MolisWorkSettingsView } from "./settings-view.js";
 import type { createWorkbenchSettingsNavigation } from "./settings-navigation.js";
 import { renderAppearanceNotice, renderAppearanceSettingsDocument, renderRuntimePlanDialog, appearanceClientTag, appearanceHead, type WorkbenchAppearancePorts } from "./settings-appearance.js";
 import { findPluginSettingsNavItem } from "./plugin-settings-catalog.js";
-import { renderSettingsSurface, groupedGlobalSettingsSections } from "./settings-navigation.js";
+import { renderDeveloperSettings, renderPagesUnder, renderSettingsSurface, groupedGlobalSettingsSections } from "./settings-navigation.js";
 import { renderCharacters } from "./characters/ui.js";
 import type { ProjectSettingsPagePorts } from "./project-settings-pages.js";
 import { renderConnectorsSettings } from "./settings-connectors.js";
@@ -75,7 +75,7 @@ const PLATFORM_SETTINGS_PAGES: Readonly<Record<PlatformSettingsPage, (page: Sett
   storage: ({ contextProject }) => renderStorageSettings(contextProject?.project_id ?? null),
   models: ({ view, primitives: { readText, escapeHtml } }) => view.model_settings
     ? renderModelSettingsDocument({ ...view.model_settings, primitives: { readText, escape: escapeHtml, icon: modelIcon } }) : "",
-  assistant: ({ primitives: { readText }, contextProject }) => renderAssistantSettings({ readText, projectId: contextProject?.project_id ?? null }),
+  assistant: ({ primitives: { readText, settingsContextHref }, contextProject }) => renderAssistantSettings({ readText, projectId: contextProject?.project_id ?? null, usageHref: settingsContextHref("/settings/usage", contextProject) }),
   characters: ({ view, primitives: { escapeHtml } }) => view.characters
     ? renderCharacters({ ...view.characters, primitives: { escape: escapeHtml } }) : "",
   prompts: ({ view }) => renderPromptSettings({ displayModel: view.agent_display_model }),
@@ -88,7 +88,8 @@ const PLATFORM_SETTINGS_PAGES: Readonly<Record<PlatformSettingsPage, (page: Sett
   authorizations: ({ view, contextProject }) => renderAuthorizationSettings(view.projects, contextProject?.project_id ?? null, view.show_project_approval_rules),
   history: ({ capabilities }) => capabilities?.history() ?? "",
   projects: ({ view, primitives }) => renderProjectSettings(view, primitives),
-  update: ({ view }) => renderUpdateSettings(view),
+  update: ({ view, primitives: { settingsContextHref }, contextProject }) => renderUpdateSettings(view, renderPagesUnder("update", path => settingsContextHref(path, contextProject))),
+  developer: ({ primitives: { settingsContextHref }, contextProject }) => renderDeveloperSettings(path => settingsContextHref(path, contextProject)),
   diagnostics: ({ view, primitives }) => renderDiagnosticsSettings(view, primitives),
 };
 

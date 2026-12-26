@@ -48,7 +48,6 @@ export function startedLike(round: AgentRunView, rules: Declared) {
 export function goesOnLike(round: AgentRunView, rules: Declared) {
   const { frozen } = round, actions = frozen.action_tools?.filter((ref: ExactActionReference) => ref.provider_id !== SKILLS_PROVIDER_ID);
   return { ...startedLike(round, rules),
-    ...(frozen.subagent_workspaces ? { subagent_workspaces: frozen.subagent_workspaces } : {}),
     ...(frozen.character ? { character: stableRefOf(frozen.character.ref) } : {}),
     ...(frozen.character_skill_ids ? { character_skill_ids: frozen.character_skill_ids } : {}),
     skills: frozen.skills.filter(skill => !skill.named).map(skill => skill.ref),

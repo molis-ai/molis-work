@@ -20,7 +20,7 @@
     "gitlab.merge.state": "GitLab · 关闭或重开合并请求",
     "gitlab.merge.state.help": "按项目路径和项目内编号关闭或重开 GitLab 合并请求。",
     "gitlab.connection.auth-help": "GitLab PAT，需要 read_api 或 read_user。默认 gitlab.com。",
-    "gitlab.connection.inbound": "Feed 拉 Issue 与 MR",
+    "gitlab.connection.inbound": "订阅拉 Issue 与 MR",
     "gitlab.connection.summary": "仓库、Issue 与 MR。",
     "gitlab.connection.token-label": "GitLab Personal Access Token",
     "gitlab.guide.cli-link": "查看 GitLab CLI 登录",

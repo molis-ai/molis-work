@@ -98,6 +98,6 @@ node --import tsx --test tests/inbox-native-plugin.test.ts tests/inbox-plugin.te
 - [Inbox / Feed plugin split requirements](../../../specs/archive/inbox-feed-plugin-split/spec.md)
 
 
-From the original records of this project's Inbox, the project home page picks five readable open items. It borrows only Feed's and Goals' public read permissions to show the original's title and source. After waiting, it checks the item's revision, status and related original. A recommendation is shown only when an original judgment record exists. Opening goes back to the actual Inbox entry, and handling still goes through the original contextual preparation, confirmation and status actions.
+From the original records of this project's Inbox, the project home page takes the readable open items in their own order. It borrows only Feed's and Goals' public read permissions to show the original's title and source. After waiting, it checks the item's revision, status and related original. A recommendation is shown only when an original judgment record exists. Opening goes back to the actual Inbox entry, and handling still goes through the original contextual preparation, confirmation and status actions.
 
 `inbox.events` stays for callers that still consume the item window, and keeps supplying items from the original attention records. After an item is completed or ignored it is withdrawn, and the body and the link to the target still go through the common object query.

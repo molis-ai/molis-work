@@ -208,18 +208,21 @@ export function focusEditor(page: ShelfPage): void {
   editor.setSelectionRange(end, end);
 }
 
-/** Opens the item's copy as a download in a browser, where the desktop would hand the file over. */
-export const download = (page: ShelfPage, item: Item): void => {
-  Object.assign(document.createElement("a"), { href: fileUrl(page, item.item_id), download: item.name || "" }).click();
-};
+/** Saves the items' copies to the computer in a browser, where the desktop would hand the files over. False when the person let them go. */
+export async function saveCopies(page: ShelfPage, items: readonly Item[]): Promise<boolean> {
+  const fallback = uiText.text("shelf.preview.could-not-read-this-copy");
+  return page.host.downloadAll(await Promise.all(items.map(async item => {
+    const response = await molisWorkRequest<Response>(fileUrl(page, item.item_id), { as: "response", scope: page.lifetime, fallback });
+    if (!response.ok) throw new Error(fallback);
+    return { blob: await response.blob(), filename: item.name || "" };
+  })));
+}
 
 /** The whole copy as text. A copy that cannot be read is said in Shelf's own words, whatever the Host answered. */
 async function readFullText(page: ShelfPage, item: Item, beginEdit = false): Promise<string> {
   const version = page.textVersion;
   const fallback = uiText.text("shelf.preview.could-not-read-this-copy");
-  const response = await molisWorkRequest<Response>(fileUrl(page, item.item_id), { as: "response", scope: page.lifetime, fallback });
-  if (!response.ok) throw new Error(fallback);
-  const text = await response.text();
+  const { text, response } = await readText(page, fileUrl(page, item.item_id), fallback);
   page.lifetime.assertCurrent();
   if (version !== page.textVersion) throw new DOMException("Content changed", "AbortError");
   if (beginEdit) {
@@ -280,7 +283,7 @@ function fillChildDoc(page: ShelfPage): void {
   if (!doc || !selectedChild) return;
   const fallback = uiText.text("shelf.preview.could-not-read-this-copy");
   readText(page, childUrl(page, selectedChild.item_id, selectedChild.relative), fallback)
-    .then((text) => {
+    .then(({ text }) => {
       if (!doc.isConnected) return;
       doc.querySelectorAll("p.muted").forEach((node) => node.remove());
       if (!text) {

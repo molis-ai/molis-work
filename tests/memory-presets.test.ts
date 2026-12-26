@@ -11,6 +11,7 @@ import { MolisWorkLocalHost, ensureSystemAgentService, prologueMemoryBackend } f
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openAccess, memoryServiceHome, observeMemoryBackend, originalMemorySources, scriptedMemoryExtraction } from "./fixtures/memory-service-home.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { changeMemoryPrefs, prefsOf, readMemoryPrefs, savePrefs } from "./fixtures/memory-prefs.js";
 
 const projectId = "project-onboarding-00000000-0000-4000-8000-000000000001";
 const person: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, consumer: "ui", person: true };
@@ -45,22 +46,16 @@ async function memoryHome(t: TestContext) {
   return { get current() { return current; }, async reopen() { await current.close(); current = await open(); return current; } };
 }
 
-// MEM-24: presets are real writes, with one persisted configuration and retained finer choices.
-test("four memory recipes preserve finer choices and persist the effective switches after restart", async t => {
+// MEM-24: one switch moved leaves the others as they were, also after a restart.
+test("a memory switch the person moves changes only itself and is kept after restart", async t => {
   const env = await memoryHome(t), { actions, ledger } = env.current;
-  assert.equal((await actions.invoke(memoryActions.prefs, { scope: "personal" })).prefs.auto, true);
-  const detailed = { learn_from_work: false, learn_from_ui: false };
-  await actions.invoke(memoryActions.savePrefs, { scope: "personal", prefs: detailed });
-  for (const [preset, expected] of [["manual", [true, false, false, false]], ["reviewed", [true, true, false, true]], ["assisted", [true, true, true, true]], ["off", [false, true, true, true]]] as const) {
-    const { prefs } = await actions.invoke(memoryActions.savePrefs, { scope: "personal", preset });
-    assert.deepEqual([prefs.enabled, prefs.form, prefs.auto, prefs.task_recall], expected);
-    assert.equal(prefs.learn_from_work, false); assert.equal(prefs.learn_from_ui, false);
-    assert.equal(Object.hasOwn(ledger.prefs(LOCAL_PERSON_ACTOR_ID, "personal")!, "preset"), false);
-  }
+  assert.equal((await readMemoryPrefs(actions, { scope: "personal" })).prefs.auto, true);
+  await changeMemoryPrefs(actions, { scope: "personal", prefs: { learn_from_work: false, learn_from_ui: false } });
+  const { prefs } = await changeMemoryPrefs(actions, { scope: "personal", prefs: { auto: false } });
+  assert.deepEqual([prefs.enabled, prefs.form, prefs.auto, prefs.task_recall, prefs.learn_from_work, prefs.learn_from_ui], [true, true, false, true, false, false]);
   const prior = ledger.prefs(LOCAL_PERSON_ACTOR_ID, "personal");
-  const reopened = await env.reopen();
-  assert.deepEqual(reopened.ledger.prefs(LOCAL_PERSON_ACTOR_ID, "personal"), prior);
-  await assert.rejects(reopened.actions.invoke(memoryActions.savePrefs, { preset: "manual", prefs: {} } as never), { code: "actions.input_invalid" });
+  assert.deepEqual(prior, prefs);
+  assert.deepEqual((await env.reopen()).ledger.prefs(LOCAL_PERSON_ACTOR_ID, "personal"), prior);
 });
 
 // MEM-24: all old write branches remain under off, while the person can still inspect and clear data.
@@ -73,7 +68,7 @@ test("off blocks saving accepting restoring changing where used and importing bu
   const candidate = await service.propose({ ...worker, project_id: null }, { ...proposal, text: "周报使用短段落" });
   const pack = await service.exportPackage(person, ["*", "personal"]);
   const historyBeforeOff = await service.history(person, kept.memory_id);
-  service.savePrefs(person, "personal", "off");
+  savePrefs(service, person, "personal", "off");
   const changes = ledger.changes(person.actor_id, 100).length;
   for (const action of [
     () => service.write(person, { spaces: ["*"], text: "新增" }),
@@ -114,7 +109,7 @@ test("manual allows personal saving and acceptance while task reads and learning
   // Both work in the personal space, so what they keep and read is under the person's own switches.
   const own = { ...worker, project_id: null }, me = { ...person, project_id: null };
   const candidate = await service.propose(own, proposal);
-  service.savePrefs(person, "personal", "manual");
+  savePrefs(service, person, "personal", "manual");
   const accepted = await service.accept(person, candidate.candidate_id);
   assert.ok(accepted.memory);
   const saved = await service.write(person, { spaces: ["*"], text: "周报用短句" }); assert.equal(saved.outcome, "written");
@@ -130,18 +125,18 @@ test("manual allows personal saving and acceptance while task reads and learning
   assert.equal((await service.recall(me, { query: "周报" }, { readMode: "explicit" })).items.length, 2);
   service = (await env.reopen()).service;
   assert.equal((await service.history(person, accepted.memory!.memory_id)).revisions.length, 1);
-  service.savePrefs(person, "personal", "reviewed"); service.savePrefs(person, "personal", { form: false });
+  savePrefs(service, person, "personal", "reviewed"); savePrefs(service, person, "personal", { form: false });
   assert.equal((await service.recall(own, { query: "周报" })).items.length, 2);
-  assert.equal(service.prefs(person, "personal").prefs.enabled, true);
+  assert.equal(prefsOf(service, person, "personal").prefs.enabled, true);
 });
 
 // MEM-24: actual UI route provides explicit intent, while ordinary Action/MCP contexts cannot get it from model input.
-// MEM-32: under the manual preset task recall is off and only the person's explicit entry reads.
+// MEM-32: with task recall off and only the person's explicit entry reads.
 test("manual recall is explicit only at the protected memory HTTP entry and not from action arguments or MCP identity", async t => {
   const web = await serveHomeRuntime(t);
   const actions = bindActionClient(web.host.homeActionClient(), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
   await actions.invoke(memoryActions.write, { spaces: ["*"], text: "周报先写风险" });
-  await actions.invoke(memoryActions.savePrefs, { scope: "personal", preset: "manual" });
+  await changeMemoryPrefs(actions, { scope: "personal", preset: "manual" });
   const task = await actions.invoke(memoryActions.recall, { query: "周报" });
   assert.equal(task.state, "off"); assert.equal(task.items.length, 0);
   // A read mode is the preset's, never the caller's: one named in the input is dropped (W1-b), and the recall stays off.
@@ -165,14 +160,14 @@ test("disabled task reads do no backend scan and a closing switch rejects an in-
   let scans = 0;
   const own = { ...worker, project_id: null };
   const checked = new MemoryService({ access: openAccess, ledger, backend: observeMemoryBackend(backend, bound => ({ ...bound, list: async (...args) => { scans += 1; return bound.list(...args); } })) });
-  service.savePrefs(person, "personal", "manual");
+  savePrefs(service, person, "personal", "manual");
   assert.equal((await checked.recall(own)).state, "off"); assert.equal(scans, 0);
-  service.savePrefs(person, "personal", "reviewed");
+  savePrefs(service, person, "personal", "reviewed");
   let release!: () => void, entered!: () => void;
   const ready = new Promise<void>(done => { entered = done; }), blocked = new Promise<void>(done => { release = done; });
   const waiting = new MemoryService({ access: openAccess, ledger, backend: observeMemoryBackend(backend, bound => ({ ...bound, list: async (...args) => { const rows = await bound.list(...args); entered(); await blocked; return rows; } })) });
   const pending = waiting.recall(own, { query: "周报" });
-  await ready; service.savePrefs(person, "personal", "off"); release();
+  await ready; savePrefs(service, person, "personal", "off"); release();
   await assert.rejects(pending, { code: "memory.forbidden", text_key: "workbench.memory.error.access-changed" });
 });
 
@@ -183,13 +178,13 @@ test("a Character's memory is under its project's switches, which survive restar
   const held = (await service.write(character, { for_character: true, text: "周报先写决定" })).memory!;
   assert.deepEqual([held.character_id, held.spaces], ["writer", [projectId]]);
   assert.equal((await service.recall(carrying, { query: "周报" })).items.length, 1);
-  const saved = service.savePrefs(character, "project", "manual");
+  const saved = savePrefs(service, character, "project", "manual");
   assert.equal(saved.project_id, person.project_id); assert.equal(saved.prefs.task_recall, false);
-  assert.equal(service.prefs(person, "project").prefs.task_recall, false);
+  assert.equal(prefsOf(service, person, "project").prefs.task_recall, false);
   ({ service } = await env.reopen());
-  assert.equal(service.prefs(character, "project").prefs.task_recall, false);
+  assert.equal(prefsOf(service, character, "project").prefs.task_recall, false);
   assert.equal((await service.recall(carrying, { query: "周报" })).items.length, 0);
-  service.savePrefs(character, "project", "off");
+  savePrefs(service, character, "project", "off");
   const memories = await service.list(person, { spaces: [projectId] });
   assert.deepEqual(memories.items.map(item => item.memory_id), [held.memory_id]);
   assert.deepEqual(await service.clear(person, [projectId]), {
@@ -202,7 +197,7 @@ test("off preserves removal undo and prevents upkeep from changing disabled scop
   const sources = originalMemorySources([projectId]), extraction = scriptedMemoryExtraction();
   const env = await memoryServiceHome(t, { projects: [projectId], sources: sources.port, generate: extraction.generate });
   const service = await env.open(), backend = env.raw(person);
-  service.savePrefs(person, "personal", "assisted");
+  savePrefs(service, person, "personal", "assisted");
   const text = "以后周报先写风险";
   const originals = [sources.add("independent-input-a", text), sources.add("independent-input-b", text)];
   extraction.set([{ ...proposal, text, basis: "explicit", quote: text }]);
@@ -210,7 +205,7 @@ test("off preserves removal undo and prevents upkeep from changing disabled scop
   assert.equal(kept.formation.outcome, "completed");
   assert.equal(kept.learned[0]?.outcome, "written", "only two real independent originals authorize automatic retention");
   const auto = (await service.changes(person)).find(item => item.undoable)!;
-  service.savePrefs(person, "personal", "off"); service.savePrefs(person, "project", "off");
+  savePrefs(service, person, "personal", "off"); savePrefs(service, person, "project", "off");
   const before = await backend.list();
   const report = await service.upkeep(person, { objectState: async () => { throw new Error("closed scope must not be inspected"); } });
   assert.deepEqual([report.expired, report.unused, report.merged, report.basis_gone, report.resumed], [0, 0, 0, 0, 0]);

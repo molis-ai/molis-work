@@ -142,7 +142,7 @@ export async function handleLocalRuntimeSettingsHttp(
 }
 
 /** Read-only Catalog inspection for local uninstall. */
-export function createLocalUninstallService(options: Omit<MolisWorkUninstallServiceOptions, "projects">, _withMolisWorkProjectCatalog?: LocalWebCatalogRunner): MolisWorkUninstallService {
+export function createLocalUninstallService(options: Omit<MolisWorkUninstallServiceOptions, "projects">): MolisWorkUninstallService {
   const homeDirectory = resolveConfiguredHome(options.homeDirectory);
   const projects: UninstallProjectAccess = {
     async inspect() {

@@ -198,7 +198,7 @@ function bindDialogDismissal(dialog: HTMLElement, host: WorkBarHost, onDialogTog
   document.addEventListener("pointerdown", event => {
     asked = false;
     const target = event.target instanceof Element ? event.target : null;
-    if (target?.closest("[data-discussion-return-bottom], [data-side-files-preview][data-returnable]")) return;
+    if (target?.closest("[data-side-files-preview][data-returnable]")) return;
     if (dialog.hasAttribute("data-max") && target?.closest("[data-directory-toggle], [data-workspace-history], [data-assistant-chrome], [data-side-reading] [data-side-block=files]")) return;
     if (dialog.hidden || !target?.closest("[data-tab-workspace], .immersive-titlebar, [data-side-panel]") || target.closest("[data-work-line], [data-work-task-float], [popover], dialog, .mw-menu, .mw-ctx, .mw-ctx-menu")) return;
     settled(leave);
@@ -355,7 +355,6 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   const projectCache = `molis.work-line.last:${document.body.dataset.projectId ?? ""}`;
   let events = new Map<string, WorkLineEvent>(), issues: readonly MainlineIssue[] = [], shown = "", focused = "", pressing = "", paged = "", followed = false;
   let activeItemId: string | null = null, otherItemsWaiting = 0, knownAt: string | null = null, unread = false, tasksReady = false;
-  let discussion: boolean | null = null;
   let taskItems: Readonly<Record<string, { readonly item_id: string; readonly name: string }>> = {};
   const itemScope = () => Boolean(activeItemId && !lineIsWhole());
   const cacheKey = () => itemScope() ? projectCache + ":item:" + activeItemId : projectCache;
@@ -414,8 +413,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     records: () => host.records?.(),
   });
 
-  // Its dot is about what it opens: the assistant's conversation, or the one of the discussion while the bar is set to that.
-  const paintKey = () => { if (!dialog.hidden && discussion === null) unread = false; paintExpand(discussion ?? unread); };
+  const paintKey = () => { if (!dialog.hidden) unread = false; paintExpand(unread); };
   const paintExpand = bindWorkBarDialog(keys, dialog, host, () => {
     paintKey();
     cardStack.paint(dialog.hidden ? [...events.values()].find(one => keyOf(one.subject) === focused)?.id : undefined);
@@ -567,9 +565,6 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     placed: task => renderPlacedReply(events, task), place: subject => tasks.place(subject), waiting, goWaiting,
     focus(subject) { focused = subject ? keyOf(subject) : ""; try { sessionStorage.setItem(focusKey(), focused); } catch { /* window only */ } pressing = ""; list.draw(); cardStack.paint(); },
     conversation(now) {
-      // Told of every change in the discussion, most of which are nothing to the bar.
-      if (now.discussion !== null && now.discussion !== undefined && now.discussion === discussion && now.unread === undefined) return;
-      if (now.discussion !== undefined) discussion = now.discussion;
       if (now.unread && dialog.hidden) unread = true;
       paintKey(); cardStack.paint();
     },

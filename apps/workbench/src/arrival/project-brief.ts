@@ -1,4 +1,4 @@
-import { t as uiText, renderButton, renderSkeleton } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { runStateText, t as uiText, renderButton, renderSkeleton } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
  * The project brief: what the project list says about one project, as the line under the names (docs/design/whole-product, 项目入口):
@@ -186,7 +186,7 @@ export function createWorkbenchProjectBriefRenderer(primitives: ProjectBriefPrim
   }
 
   function renderProjectBrief(model: ProjectBriefModel): string {
-    const waits = model.waits.map(wait => `<a class="credits-wait" href="${escapeHtml(hrefFor(model.project_id, wait.open))}" data-act="enter-item"><i aria-hidden="true"></i><span class="mw-sr-only">${uiText("workbench.project-brief.needs-approval")}</span><strong>${escapeHtml(wait.title)}</strong><small>${escapeHtml(wait.caption)}</small></a>`).join("");
+    const waits = model.waits.map(wait => `<a class="credits-wait" href="${escapeHtml(hrefFor(model.project_id, wait.open))}" data-act="enter-item"><i aria-hidden="true"></i><span class="mw-sr-only">${escapeHtml(runStateText("awaiting-review"))}</span><strong>${escapeHtml(wait.title)}</strong><small>${escapeHtml(wait.caption)}</small></a>`).join("");
     return say(sentence(model)) + (waits ? `<div class="credits-waits">${waits}</div>` : "") + (model.partial ? say(uiText.text("workbench.project-brief.part-not-read"), again(), true) : "");
   }
 

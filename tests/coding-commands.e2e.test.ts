@@ -7,7 +7,7 @@ import { createServer } from "node:http";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { asideReply } from "./fixtures/background-calls.js";
 import { openCoding } from "./fixtures/coding-browser.js";
-import { CODING_BOX, CODING_COMPOSER, CODING_SEND, codingControl, CODING_MODEL } from "./fixtures/coding-composer.js";
+import { CODING_BOX, CODING_COMPOSER, CODING_ONLY_LOOKS, CODING_SEND, CODING_MODEL } from "./fixtures/coding-composer.js";
 import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
 // Coding A2 (docs/design/coding-daily-basics scheme A): typing / lists every command in three groups — built-in, this project's
@@ -179,13 +179,12 @@ test("Coding A1 A2 B35-R7 the / menu sends the exact prompt and /init writes onl
   await owner.evaluate(`[...document.querySelectorAll(${JSON.stringify(`${MENU} [data-composer-command]`)})].find(r=>r.querySelector('.mw-menu__shortcut')?.textContent==='/init').click()`);
   await owner.waitFor(`document.querySelector(${JSON.stringify(`${CODING_COMPOSER} [data-composer-chip]`)})?.textContent.includes('/init')`, 10_000);
   assert.match(await owner.evaluate<string>(`document.querySelector(${JSON.stringify(`${CODING_COMPOSER} [data-composer-chip] .mw-cmdchip__source`)}).textContent`), /^内置$/);
-  const intent = await owner.evaluate<string>(`document.querySelector(${JSON.stringify(codingControl("intent"))}).value`);
-  assert.ok(["execute", "edit"].includes(intent), `/init takes a way of working that writes: ${intent}`);
+  assert.equal(await owner.evaluate(CODING_ONLY_LOOKS), false, "/init takes a way of working that writes");
   assert.match(await owner.evaluate<string>(`document.querySelector(${JSON.stringify(`${CODING_COMPOSER} [data-composer-prompt] > pre`)}).textContent`), /^读这个仓库，在工作区根目录起草一份 AGENTS\.md/);
   await owner.evaluate(`document.querySelector(${JSON.stringify(CODING_SEND)}).click()`);
   await waitFor(`posts.filter(one=>/\\/runs$/.test(one.path)).length>${before}`, 30_000);
   const drafted = await evaluate<Record<string, unknown>>(`JSON.parse(posts.filter(one=>/\\/runs$/.test(one.path)).at(-1).body)`);
-  assert.equal(drafted.intent, intent);
+  assert.equal(drafted.intent, "execute");
   assert.match(String(drafted.task), /^读这个仓库，在工作区根目录起草一份 AGENTS\.md[\s\S]*写进仓库之前会先给人审。$/);
 
   const reviewPath = `/projects/${opened.projectId}/api/agent/reviews`;
@@ -208,16 +207,15 @@ test("Coding A1 A2 B35-R7 the / menu sends the exact prompt and /init writes onl
   }
   assert.equal(written, review.document.after_text, "approval writes the exact reviewed file");
 
-  // The approved edit becomes a reviewable change. Split and unified use the same snapshot and keep the line remark.
+  // The approved edit becomes a reviewable change. A line number takes a remark there and then; split and unified keep it.
   await waitFor(`document.querySelectorAll('[data-coding-outcome] [data-coding-change-open]').length >= 2`, 60_000);
   await evaluate(`document.querySelector('[data-coding-outcome] [data-coding-change-open]').click()`);
   await waitFor(`document.querySelector('[data-coding-change-body]')?.textContent.includes('Run the repository tests.')`, 30_000);
-  await evaluate(`document.querySelector('[data-coding-change-save]').click()`);
   await waitFor(`!!document.querySelector('[data-coding-change-body] [data-line-side="after"]')`, 30_000);
   await evaluate(`document.querySelector('[data-coding-change-body] [data-line-side="after"]').click()`);
-  await waitFor(`!!document.querySelector('[data-coding-feedback-list] textarea')`, 10_000);
+  await waitFor(`!!document.querySelector('[data-coding-line-note] textarea')`, 10_000);
   await evaluate(`(() => {
-    const field = document.querySelector('[data-coding-feedback-list] textarea');
+    const field = document.querySelector('[data-coding-line-note] textarea');
     field.value = '保留这一行'; field.dispatchEvent(new Event('input', { bubbles: true }));
     const original = window.fetch;
     window.changeReads = 0;
@@ -230,7 +228,7 @@ test("Coding A1 A2 B35-R7 the / menu sends the exact prompt and /init writes onl
   for (const layout of ["split", "unified"]) {
     await evaluate(`document.querySelector('[data-coding-change-layout="${layout}"]').click()`);
     await waitFor(`!!document.querySelector('[data-coding-change-body] [data-mode="${layout}"]')`, 10_000);
-    assert.equal(await evaluate(`document.querySelector('[data-coding-feedback-list] textarea').value`), "保留这一行");
+    assert.equal(await evaluate(`document.querySelector('[data-coding-line-note] textarea').value`), "保留这一行");
     assert.equal(await evaluate(`document.querySelector('[data-coding-change-patch]').disabled`), false);
   }
   assert.equal(await evaluate(`window.changeReads`), 0);

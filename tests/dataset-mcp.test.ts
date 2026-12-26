@@ -85,9 +85,12 @@ test("W5-01-DATASET-02: Dataset standard MCP preserves tables and publications a
   // 决定 70: an update that read an earlier version is merged, not refused: the columns added since stay.
   dataset = (await call(writer, "update", { id: dataset.id, title: "读得早的改动", read_version: original.version })).dataset;
   assert.deepEqual([dataset.title, dataset.columns.at(-1).name], ["读得早的改动", "MCP 列名"]);
-  dataset = (await call(writer, "rollback", { id: dataset.id, version_id: version.id })).dataset;
+  const names = (table: { columns: Array<{ name: string }> }) => table.columns.map(column => column.name), changed = names(dataset), back = await call(writer, "rollback", { id: dataset.id, version_id: version.id });
+  dataset = back.dataset;
   assert.deepEqual(dataset.columns, original.columns); assert.deepEqual(dataset.rows, original.rows);
-  assert.equal((await call(reader, "versions", { id: dataset.id })).items[0].id, version.id);
+  assert.deepEqual((await call(reader, "versions", { id: dataset.id })).items.map((item: { id: string }) => item.id), [back.replaced_version_id, version.id], "what the rollback replaced is a version too");
+  assert.deepEqual(names((await call(writer, "rollback", { id: dataset.id, version_id: back.replaced_version_id })).dataset), changed, "and can be put back");
+  dataset = (await call(writer, "rollback", { id: dataset.id, version_id: version.id })).dataset;
   const db = openPartitionLibraryDatabase(home, a.project_id, DATASET_PLUGIN_ID);
   try {
     const sentinel = (await call(writer, "create", { title: "Constraint fixture" })).dataset;

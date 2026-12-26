@@ -7,7 +7,7 @@ import {
   type ContentAdoptionRevertResult, type ContentOfferOutput,
 } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { objectSchema as object, createActionDefinition, definePublishedKind, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { objectSchema as object, createActionDefinition, definePublishedKind, defineSelfRunningAction, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { recurrenceTimingSchema } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { characterRoleActions, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -124,7 +124,8 @@ export const workflowsActions = {
   autoReview,
   autoOpen: define<{ on: true }>()("auto.open", "让它自己跑", "Turn on starting by itself for exactly what the person has just read.", "local_write", autoSchemas.open, object({ on: { const: true } }), write,
     { audiences: ["user"], invalidates: ["self"], requires_trusted_decision: true, trusted_decision_request: { capability_id: autoReview.capability_id }, trusted_grant: { id: "id", title: "title", version: "version", uses: "uses" } }),
-  autoClose: define<{ on: false }>()("auto.close", "关上自己跑", "Turn off starting by itself. A run it started by itself stops; one the person started goes on.", "local_write", autoSchemas.close, object({ on: { const: false } }), write, { invalidates: ["self"] }),
+  autoClose: define<{ on: false }>()("auto.close", "关上自己跑", "Turn off starting by itself. A run it started by itself stops; one the person started goes on.", "local_write", autoSchemas.close, object({ on: { const: false } }), write, { invalidates: ["self"], audiences: ["user", "agent", "workflow", "mcp"] }),
+  autoRunning: defineSelfRunningAction("workflows.auto.running", "会自己跑的工作流", ["workflows:read"]),
   autoWake: define<{ taken: true }>()("auto.wake", "到点了", "The platform woke Workflows for one of its times.", "local_write", autoSchemas.wake, object({ taken: { const: true } }), tells, { audiences: ["plugin"], subject_kinds: [], invalidates: ["self", "overview"], execution: { cost: "metered" } }),
   begin: define<RunView>()("runs.begin", "自己开始跑", "A workflow the person turned on starts at its time.", "local_write", autoSchemas.begin, runView, tells, { ...carries, audiences: ["workflow"] }),
   carryOn: define<RunView>()("runs.carry-on", "自己接着跑", "A run that started by itself goes on as the workflow after the person dealt with what it waited for.", "local_write", autoSchemas.carryOn, runView, tells, { ...carries, audiences: ["workflow"] }),
@@ -158,7 +159,7 @@ const WORK_ENDED: readonly string[] = ["workflows.work.gone", "workflows.work.fa
 
 
 export function createWorkflowsActionHandlers(projectId: string, ports: WorkflowsActionPorts): ActionHandlerBinding[] {
-  const { auto, executor, moves, standing, standingItem, placeOf, lapsed, carryOn, dealtWith, halt, lapses, lets, goesOnAfter, goesOnFrom, doneByPerson, busy, take } = createRuns(ports, workflowsActions);
+  const { auto, executor, moves, standing, standingItem, placeOf, lapsed, carryOn, dealtWith, halt, lapses, lets, goesOnAfter, goesOnFrom, doneByPerson, busy, take } = createRuns(ports, { begin: workflowsActions.begin, carryOn: workflowsActions.carryOn, close: workflowsActions.autoClose.capability_id });
   const inScope = (caller: ActionExecutionContext) => {
     if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "Workflow requested for another project", { text_key: "common.error.forbidden" });
   };
@@ -384,6 +385,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     bind(workflowsActions.autoLook, (input, caller, reach) => auto.look(input.id, controlOf(caller), reach)),
     bind(workflowsActions.autoReview, (input, _caller, reach) => auto.review(input.request_id, reach)),
     bind(workflowsActions.autoOpen, async (input, caller, reach) => { const was = auto.turnedOff(input.id), opened = await auto.open(input, controlOf(caller), reach); if (was) await auto.dealt(input.id); return opened; }),
+    bindActionHandler(workflowsActions.autoRunning, () => ({ items: auto.running() })),
     bind(workflowsActions.autoClose, async input => { await auto.close(input.id); return { on: false as const }; }),
     bind(workflowsActions.autoWake, async (input, caller) => {
       if (caller.principal?.kind !== "plugin" || caller.principal.plugin_uuid !== WORKFLOWS_PLUGIN_ID) throw new ActionError("actions.forbidden", "Only Workflows takes its own times", { text_key: "common.error.forbidden" });

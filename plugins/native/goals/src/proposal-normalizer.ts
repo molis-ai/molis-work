@@ -33,7 +33,6 @@ export interface NormalizedGoalTreeProposalItem {
   explanation: GoalTreeProposalItemExplanation | null;
   confidence: number;
   affected_objects: ProposalAffectedObject[];
-  requires_user_confirmation: true;
   supersedes_item_id: string | null;
 }
 
@@ -419,7 +418,6 @@ const goals_goal_tree_proposal = defineErrorCodes("goals.goal_tree_proposal", {
   use_event_agree: "invalid",
   user_actor_required: "invalid",
   user_authority_required: "invalid",
-  user_confirmation_required: "invalid",
   whole_confirmation_ambiguous: "invalid",
   whole_confirmation_conflict: "invalid",
   whole_confirmation_mixed: "invalid",
@@ -485,7 +483,6 @@ export const treeErrors = {
   "goals.goal_tree_proposal.use_event_agree": goals_goal_tree_proposal.use_event_agree,
   "goals.goal_tree_proposal.user_actor_required": goals_goal_tree_proposal.user_actor_required,
   "goals.goal_tree_proposal.user_authority_required": goals_goal_tree_proposal.user_authority_required,
-  "goals.goal_tree_proposal.user_confirmation_required": goals_goal_tree_proposal.user_confirmation_required,
   "goals.goal_tree_proposal.whole_confirmation_ambiguous": goals_goal_tree_proposal.whole_confirmation_ambiguous,
   "goals.goal_tree_proposal.whole_confirmation_conflict": goals_goal_tree_proposal.whole_confirmation_conflict,
   "goals.goal_tree_proposal.whole_confirmation_mixed": goals_goal_tree_proposal.whole_confirmation_mixed,

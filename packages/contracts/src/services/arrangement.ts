@@ -48,8 +48,8 @@ export interface ArrangementProposal {
 
 export interface ArrangementState {
   target: ArrangementTargetKind;
-  /** What the space already has; null for a project not made yet. */
-  space: { title: string; plugins: ArrangementPlugin[]; roles: string[]; guidance: string[] } | null;
+  /** What the space already has; null for a project not made yet. `guidance` is null when it could not be read. */
+  space: { title: string; plugins: ArrangementPlugin[]; roles: string[]; guidance: string[] | null } | null;
   /** Every plugin on this computer a space can open. */
   available_plugins: ArrangementPlugin[];
   /** What the person chose to be read. Held and left-out files are never listed. */
@@ -98,7 +98,7 @@ const none = objectSchema({});
 
 const state = objectSchema({
   target: { enum: ["new_project", "personal", "project"] },
-  space: { oneOf: [objectSchema({ title: token, plugins: { type: "array", items: plugin }, roles: tokens, guidance: tokens }), nullValue] },
+  space: { oneOf: [objectSchema({ title: token, plugins: { type: "array", items: plugin }, roles: tokens, guidance: { oneOf: [tokens, nullValue], description: "What the project is told in every conversation. Null when it could not be read: say so instead of taking it for none." } }), nullValue] },
   available_plugins: { type: "array", items: plugin },
   materials: { type: "array", items: objectSchema({ label: token, title: { type: "string" }, chars: { type: "integer", minimum: 0 } }) },
   proposal: { oneOf: [proposal, nullValue] },

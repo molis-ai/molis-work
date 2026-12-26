@@ -1,5 +1,5 @@
 import { AGENT_QUESTION_UNAVAILABLE_KEYS } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import { listArg, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, tryUiText, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isRoundDirectory, materialLabels, methodLabel, explainCodingFailure, codingUsageSummary, codingGoalVersionLabel, childStepLabel, codingErrors, codingText } from "./words.js";
 import { capabilityStepName, isTerminalAgentPhase, type AgentCommandOutput, type AgentRunView, type AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { roundRequest, type CodingRunView, personalSupplement } from "./rounds.js";
@@ -8,7 +8,7 @@ import { activeLeafSteps } from "./active-steps.js";
 import type { ArtifactReference, ArtifactVersionRecord, FixedVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError, bindArtifactPreview, defineArtifactPreviewAction, type KeptVersionReader, bindActionHandler, defineErrorCodes, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext, PluginArtifactClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { CODING_REPORT_TYPE, codingArtifacts, type CodingReport, type CodingChangeSet, CODING_CHANGESET_TYPE, CODING_PLAN_TYPE, CODING_ARTIFACT_SCHEMA_VERSIONS } from "./artifacts.js";
+import { CODING_REPORT_TYPE, codingArtifacts, type CodingReport, type CodingChangeSet, CODING_ARTIFACT_SCHEMA_VERSIONS } from "./artifacts.js";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { confirmedPlan, type CodingFixedPlan } from "./plans.js";
 import { executionSteps } from "./active-steps.js";
@@ -83,10 +83,6 @@ export async function readCodingExecutionReport(context: PluginStartContext, ses
   return { report, reference, version: kept.ordinal, saved_at: kept.fixed_at };
 }
 
-/** How the round ended, as the report's status says it. */
-const REPORT_PHASE = { completed: "coding.report.doc.phase.completed", failed: "coding.report.doc.phase.failed",
-  stopped: "coding.report.doc.phase.stopped", cancelled: "coding.report.doc.phase.cancelled" } as const;
-
 function literal(value: string): string {
   const fences = value.match(/`+/g) ?? [];
   const fence = "`".repeat(Math.max(3, ...fences.map(item => item.length + 1)));
@@ -104,7 +100,6 @@ export function createCodingExecutionReport(input: {
   if (!isTerminalAgentPhase(run.phase)) {
     throw codingErrors.invalid("Cannot save a report until the round settles", { key: "coding.server.report-not-ready" });
   }
-  const phase = (value: string) => codingText(REPORT_PHASE[value as keyof typeof REPORT_PHASE]);
   // The opening and subsequent material blocks use the same transport role. Only the receipt names the request.
   const task = roundRequest(run) || codingText("coding.turn.request-unavailable");
   // Why the round ended, in the same words its card says; the run's `stop_reason` is for developers.
@@ -152,7 +147,7 @@ export function createCodingExecutionReport(input: {
     openSteps.length ? codingText("coding.report.doc.remaining-steps", { count: openSteps.length, steps: listArg(openSteps.slice(0, 6).map(n => n.title ?? n.id)) }) : "",
     run.awaiting_input.length ? codingText("coding.report.doc.remaining-questions", { count: run.awaiting_input.length }) : "",
     unknownCmdCount > 0 ? codingText("coding.report.doc.remaining-commands", { count: unknownCmdCount }) : "",
-    run.phase !== "completed" ? codingText("coding.report.doc.remaining-phase", { phase: phase(run.phase) }) : "",
+    run.phase !== "completed" ? codingText("coding.report.doc.remaining-phase", { phase: runStateText(run.phase) }) : "",
   ].filter(Boolean).join(" ") || codingText("coding.report.doc.remaining-none");
   const lastCheckpoint = run.turn_changes?.at(-1)?.files?.at(-1)?.checkpoint_id;
   const whereSummary = [
@@ -177,7 +172,7 @@ export function createCodingExecutionReport(input: {
     ...(input.goal_source_error ? { goal_source_error: structuredClone(input.goal_source_error) } : {}),
     frozen: structuredClone(frozen), usage: structuredClone(run.usage), commands: structuredClone(input.commands),
     body_markdown: [
-      section(codingText("coding.report.doc.status"), `${codingText("coding.report.doc.status-body", { phase: phase(run.phase) })}\n${codingText("coding.report.doc.status-ended", { ended: run.ended_at ?? codingText("coding.report.doc.ended-unrecorded") })}${failure ? `\n${failure.title}${codingText("coding.timeline.colon")}${failure.hint}` : ""}`),
+      section(codingText("coding.report.doc.status"), `${codingText("coding.report.doc.status-body", { phase: runStateText(run.phase) })}\n${codingText("coding.report.doc.status-ended", { ended: run.ended_at ?? codingText("coding.report.doc.ended-unrecorded") })}${failure ? `\n${failure.title}${codingText("coding.timeline.colon")}${failure.hint}` : ""}`),
       section(codingText("coding.report.doc.delivered-heading"), deliveredSummary),
       section(codingText("coding.report.doc.verified-heading"), verifiedSummary),
       section(codingText("coding.report.doc.remaining-heading"), remainingSummary),
@@ -192,7 +187,6 @@ export function createCodingExecutionReport(input: {
       section(codingText("coding.report.doc.commands-heading"), commandEvidence || codingText(run.command_outputs === undefined ? "coding.report.doc.commands-no-index" : "coding.report.doc.commands-none")),
       section(codingText("coding.report.doc.activity-heading"), activity ? literal(activity) : codingText("coding.report.doc.activity-none")),
       section(codingText("coding.report.doc.character-heading"), frozen.character ? literal(`${frozen.character.title}\n${codingText("coding.report.doc.character-saved", { at: frozen.character.saved_at })}\n${codingText("coding.report.doc.character-tools", { tools: frozen.host_tools?.length ? listArg(frozen.host_tools) : codingText("coding.report.doc.character-no-tools") })}\n\n${frozen.character.instructions}`) : codingText("coding.report.doc.character-none")),
-      ...(frozen.subagent_workspaces?.length ? [section(codingText("coding.report.doc.subagent-heading"), `${literal(frozen.subagent_workspaces.map(item => item.directory.canonical_path).join("\n"))}\n${codingText("coding.report.doc.subagent-note")}`)] : []),
       section(codingText("coding.report.doc.config-heading"), literal([
         codingText("coding.report.doc.config-model", { model: frozen.model_id }),
         codingText("coding.report.doc.config-role", { role: frozen.role_id }),
@@ -459,10 +453,3 @@ export function codingOutputs(context: PluginStartContext, types: readonly strin
 /** The references of one kind of Coding's own fixed versions. */
 export const codingOutputReferences = (context: PluginStartContext, type: string): ArtifactReference[] => codingOutputs(context, [type]).map(output => output.reference);
 
-/** Every fixed output of this project's Coding sessions (reports, then change sets, then plans), with the session it came from. */
-export const sessionOutputs = (context: PluginStartContext) => codingOutputs(context, [CODING_REPORT_TYPE, CODING_CHANGESET_TYPE, CODING_PLAN_TYPE])
-  .flatMap(({ reference, record }) => {
-    const session = record.artifact_type_id === CODING_REPORT_TYPE ? codingReportEntry(record)?.session_id : record.metadata.session_id;
-    const kind = record.artifact_type_id === CODING_REPORT_TYPE ? "report" : record.artifact_type_id === CODING_PLAN_TYPE ? "plan" : "changeset";
-    return typeof session === "string" ? [{ reference, session_id: session, kind }] : [];
-  });

@@ -36,7 +36,7 @@ export interface ActionGatewayOwner {
  * stdio MCP, the management MCP, the command line, the Runtime's launcher — posts here and names an `operation` in a header and in
  * the body; there is no second internal address. The header picks the operation's checks and size limit before any of the body is read.
  * Must be mounted after the existing local origin, control-token and one-time-key gate (C-01); each operation then keeps the
- * checks it had (client proof for the directory, control token only for maintenance, the platform review operations only for management).
+ * checks it had (client proof for the directory and the connection tools, control token only for maintenance, the platform review operations only for management).
  */
 export async function handleActionGatewayHttp(request: IncomingMessage, response: ServerResponse, url: URL, owner: ActionGatewayOwner): Promise<boolean> {
   if (url.pathname !== ACTION_GATEWAY_PATH) return false;

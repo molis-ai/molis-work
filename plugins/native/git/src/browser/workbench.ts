@@ -1,5 +1,5 @@
 import { requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { escapeHtml, icon, mountPluginStage, renderStateRing, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, icon, mountPluginStage, renderPageHead, renderStateRing, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { GitFactoryHost } from "./types.js";
 
 const uiText = globalThis.t;
@@ -25,7 +25,7 @@ const iconButton = (hook: string, label: string, glyph: PluginIconName, hidden =
 
 /** The page's name and what can be done to the whole repository; then which branch this is and how it stands against its remote. */
 function head(manage: string): string {
-  return `<header class="plugin-stage-chrome git-chrome">
+  return renderPageHead({ title: uiText.text("git.directory.name"), className: "git-chrome", actions: `
       ${button("data-git-push", uiText("git.op.push"), { kind: "secondary", glyph: "upload", hidden: true })}${button("data-git-pull", uiText("git.op.pull"), { kind: "secondary", glyph: "download", hidden: true })}
       <button type="button" class="mw-btn mw-btn--ghost mw-btn--icon-only" data-git-refresh aria-label="${uiText("git.dir.refresh")}" title="${uiText("git.dir.refresh")}"><span class="mw-spinner" hidden></span>${icon("refresh")}</button>
       <details class="plugin-stage-more git-more"><summary class="mw-btn mw-btn--ghost mw-btn--icon-only" aria-label="${uiText("git.more")}" title="${uiText("git.more")}">${icon("more")}</summary><div class="plugin-stage-more-actions">
@@ -34,8 +34,8 @@ function head(manage: string): string {
         ${button("data-git-history", uiText("git.history.title"), { glyph: "history" })}
         ${button("data-git-signing-open", uiText("git.signing.open"), { glyph: "settings" })}
         <a class="mw-btn mw-btn--ghost" href="${manage}">${icon("folder-tree")}<span>${uiText("git.stage.manage")}</span></a>
-      </div></details>
-    </header>
+        ${button("data-mw-help-trigger=\"true\" data-help-topic=\"page\" aria-controls=\"mw-help-region\"", uiText("common.help.title"), { glyph: "question" })}
+      </div></details>` }) + `
     <p class="git-where"><button type="button" class="git-branch" data-git-branch-toggle aria-haspopup="dialog" aria-expanded="false">${icon("git-branch")}<strong data-git-branch translate="no"></strong>${icon("chevron-down")}</button><span data-git-sync></span></p>`;
 }
 

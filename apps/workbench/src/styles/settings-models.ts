@@ -43,6 +43,10 @@ const MODEL_SETTINGS_BODY = `
 .model-option .mw-choice__check,.model-option:hover > svg { color:var(--ink); }
 .model-settings-document .model-resume { margin-top:20px; }
 .model-fallback-note { display:block; color:var(--muted); }
+.model-uses { margin-top:10px; }
+.model-judgment-key { display:flex; gap:8px; max-width:420px; margin:0 0 12px; }
+.model-judgment-key[hidden] { display:none; }
+.model-judgment-key .mw-input { flex:1; min-width:0; }
 .model-fallback-facts { display:grid; gap:12px; margin:0; }
 .model-fallback-fact { display:grid; grid-template-columns:minmax(88px,max-content) minmax(0,1fr); gap:16px; align-items:baseline; }
 .model-fallback-fact dt { color:var(--muted); }
@@ -336,13 +340,6 @@ export const CAPABILITIES_STYLES = `
   .settings-page:is([data-settings-section="judgment-rules"], [data-settings-section="library"]) .settings-content > .settings-breadcrumb,
   .settings-stage .settings-content[data-capabilities] > [data-settings-panel] > .settings-breadcrumb { margin: 0; padding: 16px 32px 0; }
   .capabilities-system-editor { position: relative; background: var(--paper); }
-  .capabilities-system-editor .capabilities-stage-chrome { container-type: inline-size; }
-  .capabilities-system-editor .capabilities-stage-chrome h1 { flex: 1; min-width: 0; margin: 0; font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  /* On a narrow list the title keeps one line: Help keeps its icon and its name for screen readers, and the create button its natural width. */
-  @container (max-width: 420px) {
-    .capabilities-system-editor .capabilities-stage-chrome .tree-create { flex: none; }
-    .capabilities-system-editor .capabilities-stage-chrome .mw-settings-help-btn [data-slot="button-label"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  }
   .capabilities-system-editor[data-expanded="true"] > .plugin-stage-list { display: none; }
   .capabilities-system-editor > .plugin-stage-workspace { position: absolute; inset: 0; overflow: hidden; }
   .capabilities-system-editor .plugin-stage-list .mw-stage-entry { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 12px; color: var(--ink); background: transparent; border: 0; border-bottom: 1px solid var(--line); text-align: left; }

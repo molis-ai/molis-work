@@ -40,7 +40,7 @@ test("user decisions share the action path without granting user authority to mo
     permissions: ["goals:read", "goals:write", "goals:decide"] };
   const goal_id = "USER-DECISION";
   const payload = { goal_id, idempotency_key: "decision", conclusion: "允许发布当前结果", effects: [{ kind: "authorize_action" as const, action: "publish" }], scope: { action: "publish" } };
-  const provenance = { source: "management", conversation_ref: "conversation://untrusted", message_ref: "message://untrusted" };
+  const provenance = { source: "web", conversation_ref: "conversation://untrusted", message_ref: "message://untrusted" };
   const trusted: ActionCallContext = { ...caller, user_action: provenance };
   const cursor = () => host.withProject(ref, r => goalApplicationOf(r).goalEvents.readState(project.project_id, goal_id).goal_event_cursor);
   try {
@@ -62,6 +62,7 @@ test("user decisions share the action path without granting user authority to mo
     await assert.rejects(client.invoke(caller, goalsActions.decide, payload), { code: "goals.event_decision.untrusted_actor" });
     await assert.rejects(client.invoke({ ...trusted, principal: { kind: "assistant" } }, goalsActions.decide, payload), { code: "goals.event_decision.untrusted_actor" });
     await assert.rejects(client.invoke({ ...trusted, user_action: { ...provenance, source: "runtime_dialogue" } }, goalsActions.decide, payload), { code: "goals.event_decision.runtime_dialogue_not_user" });
+    await assert.rejects(client.invoke({ ...trusted, user_action: { ...provenance, source: "management" } }, goalsActions.decide, payload), { code: "actions.forbidden" }, "no decision comes from a management entry");
     // W1-b: none of these is the caller's to give. Each is dropped before the handler, so a direct call is answered as the plain one (only
     // the protected entry decides), and a prepared request carries the plain payload for the person to approve.
     const answer = (call: Promise<unknown>) => call.then(() => "ok", (error: { code?: string }) => error.code);
@@ -75,16 +76,16 @@ test("user decisions share the action path without granting user authority to mo
     assert.equal(await cursor(), before, "no direct or prepared call appends a decision");
     const command = await mcp.prepare(goalsActions.decide, payload);
     // W1-b: an authority beside the approved command is not the caller's to give. It is dropped before the handler, so the decision is
-    // recorded under the protected entry's own authority (the person, from the management entry), whatever the claim said.
+    // recorded under the protected entry's own authority (the person, on the page), whatever the claim said. The management MCP only read it.
     const [first, ...others] = [{ ...provenance, actor_id: LOCAL_PERSON_ACTOR_ID }, { ...provenance, actor_kind: "runtime" }, { ...provenance, authority_source: "web" }]
       .map(authority => ({ ...command, authority }));
-    const { record, result } = await mcp.submit<GoalEventDecisionResult>(first!);
+    const { record, result } = await web.submit<GoalEventDecisionResult>(first!);
     assert.ok(result);
     assert.doesNotMatch(JSON.stringify(record), /untrusted|"runtime"|authority_source/u);
-    for (const claimed of others) assert.deepEqual(await mcp.submit(claimed), { record, replayed: true });
+    for (const claimed of others) assert.deepEqual(await web.submit(claimed), { record, replayed: true });
     assert.equal(record.actor_id, LOCAL_PERSON_ACTOR_ID);
-    assert.equal(record.source.entry.source, "management");
-    assert.match(record.source.entry.message_ref, /^management:/u);
+    assert.equal(record.source.entry.source, "web");
+    assert.match(record.source.entry.message_ref, /^web:/u);
     assert.equal(result.decision.governance_decision_id, record.decision_id);
     const expected = { record, replayed: true };
     assert.deepEqual(await web.submit(command), expected, "a retry uses the original receipt and provenance");

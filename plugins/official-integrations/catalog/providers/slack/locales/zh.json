@@ -6,7 +6,7 @@
     "slack.message.send": "发送消息",
     "slack.message.description": "用所选 Slack 账号发消息或回复会话。",
     "slack.connection.auth-help": "可使用机器人或用户令牌。搜索消息需要有 search:read 权限的用户令牌。",
-    "slack.connection.inbound": "Feed 读取频道列表",
+    "slack.connection.inbound": "订阅读取频道列表",
     "slack.connection.summary": "频道、消息与 Canvas。",
     "slack.connection.token-label": "Slack 令牌",
     "slack.guide.mcp-connected-note": "需要符合 Slack 应用和工作区条件。",

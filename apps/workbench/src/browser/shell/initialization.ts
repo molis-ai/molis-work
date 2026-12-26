@@ -296,7 +296,6 @@ function mountHomeAndDeferred(
       openItem: (...args) => tw?.openItem(...args),
       openBeside: (...args) => tw?.openBeside(...args),
       openPlugin: (...args) => tw?.openPlugin(...args),
-      setItemView: (plugin, view, paneId) => tw?.setItemView!(plugin, view!, paneId),
       focusPane: (paneId) => tw?.focusPane?.(paneId),
       hideDirectory: () => refs.immersiveNavigation?.hideDirectory(),
       showToast,

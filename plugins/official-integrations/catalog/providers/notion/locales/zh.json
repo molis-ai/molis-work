@@ -4,7 +4,7 @@
   "locale": "zh",
   "messages": {
     "notion.connection.auth-help": "Notion 内部集成令牌。集成必须被分享到要读取的页面。",
-    "notion.connection.inbound": "Feed 拉页面与数据库更新",
+    "notion.connection.inbound": "订阅拉页面与数据库更新",
     "notion.connection.summary": "页面与数据库。",
     "notion.connection.token-label": "Notion Internal Integration Token",
     "notion.connection.token-placeholder": "ntn_… 或 secret_…",

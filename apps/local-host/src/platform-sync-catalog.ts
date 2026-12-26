@@ -53,16 +53,17 @@ export function isHostedPlatformPart(pluginId: string): boolean {
 /**
  * That Home-wide state the shell itself shows may have changed: the Home's appearance, its sync status, a connection authorization
  * a page is waiting for. The owner says so here; the Host that holds the Home's page bus passes it to `GET /api/events` as one
- * `platform` frame, and each page reads that state again with its own authority (nothing is polled). The word carries only its topic.
+ * `platform` frame, and each page reads that state again with its own authority (nothing is polled). The word carries only its topic,
+ * and the project when the change is of one project's discussion.
  */
-type Listener = (topic: PlatformShellTopic) => void;
+type Listener = (topic: PlatformShellTopic, project: string | null) => void;
 /** One Home, however its path is spelled. */
 const LISTENERS = homeListeners<Listener>("platform-changes");
 
-/** `topic` may have changed in `home`. Said synchronously after the owner's own write; the bus does the rest. */
-export function platformChanged(home: string, topic: PlatformShellTopic): void {
+/** `topic` may have changed in `home`, for `project` alone when one is named. Said synchronously after the owner's own write; the bus does the rest. */
+export function platformChanged(home: string, topic: PlatformShellTopic, project: string | null = null): void {
   for (const listener of LISTENERS.of(home)) {
-    try { listener(topic); } catch { /* one listener's fault stays its own; the write stands */ }
+    try { listener(topic, project); } catch { /* one listener's fault stays its own; the write stands */ }
   }
 }
 

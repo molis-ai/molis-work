@@ -10,6 +10,9 @@ export const changeGroups = [
 export type GitListKind = typeof changeGroups[number]["kind"];
 export const sideOf = (kind: GitListKind) => kind === "staged" ? "index" : "worktree";
 
+/** What the person's own press on Git's page approves by itself, besides staging: it only changes this folder's history on this computer and can be taken back. */
+export const LOCAL_PRESS: ReadonlySet<string> = new Set(["commit", "commit-undo"]);
+
 /** A partially staged file has two rows. Its display label may also include a previous name. */
 export const changeId = (path: readonly string[], side: "index" | "worktree") => JSON.stringify([path, side]);
 
@@ -24,6 +27,17 @@ export function readBranchId(id: string): { workspace_id: string; branch: string
   try {
     const value: unknown = JSON.parse(id.slice("branch:".length));
     if (Array.isArray(value) && value.length === 3 && value.every(part => typeof part === "string" && part)) return { workspace_id: value[0], branch: value[2] };
+  } catch { /* Not one of Git's own. */ }
+  return undefined;
+}
+
+/** Where Git opens for what another page handed over to be committed: one of the project's folders. */
+export const handoverId = (workspaceId: string) => `commit:${JSON.stringify([workspaceId])}`;
+export function readHandoverId(id: string): string | undefined {
+  if (!id.startsWith("commit:")) return undefined;
+  try {
+    const value: unknown = JSON.parse(id.slice("commit:".length));
+    if (Array.isArray(value) && value.length === 1 && typeof value[0] === "string" && value[0]) return value[0];
   } catch { /* Not one of Git's own. */ }
   return undefined;
 }

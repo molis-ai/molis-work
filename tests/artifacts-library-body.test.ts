@@ -126,8 +126,8 @@ test("a 成果库 version with inline content is refused by the registration and
     assert.deepEqual(lib.artifacts.query.listArtifacts(PROJECT), [], "nothing refused was written");
     // A row written past the registration (the store's own SQL) is refused by the table itself.
     const now = "2026-12-17T00:00:00.000Z";
-    lib.db.prepare(`INSERT INTO artifacts (artifact_id, visibility, project_id, owner_actor_id, producer_plugin_id, producer_binding_signature, created_at)
-      VALUES ('raw-inline', 'library', ?, 'person', ?, ?, ?)`).run(PROJECT, ARTIFACT_PRODUCER.plugin_id, ARTIFACT_PRODUCER.binding_signature, now);
+    lib.db.prepare(`INSERT INTO artifacts (artifact_id, visibility, project_id, owner_actor_id, producer_plugin_id, created_at)
+      VALUES ('raw-inline', 'library', ?, 'person', ?, ?)`).run(PROJECT, ARTIFACT_PRODUCER.plugin_id, now);
     const insert = (visibility: "library" | "internal", artifact_id: string, title: string | null) => lib.db.prepare(`INSERT INTO artifact_versions (version_uuid, artifact_id,
       visibility, version, artifact_type_id, schema_version, content_kind, payload_json, content_ref, content_digest, size_bytes, scope, availability, lifecycle_state,
       created_by, created_at, origin_json, title, media_type) VALUES (?, ?, ?, 1, ?, 1, 'inline', '{}', NULL, ?, 2, 'personal', 'available', 'active', 'person', ?, ?, ?, ?)`)
@@ -136,11 +136,11 @@ test("a 成果库 version with inline content is refused by the registration and
     assert.throws(() => insert("library", "raw-inline", "Raw"), /CHECK constraint failed/u);
     assert.equal((lib.db.prepare("SELECT COUNT(*) AS n FROM artifact_versions WHERE visibility = 'library'").get() as { n: number } | undefined)?.n, 0);
     // The same row as a process item is what process items are: inline content, written as it is.
-    lib.db.prepare(`INSERT INTO artifacts (artifact_id, visibility, project_id, owner_actor_id, producer_plugin_id, producer_binding_signature, created_at)
-      VALUES ('raw-inline', 'internal', ?, 'person', ?, ?, ?)`).run(PROJECT, OWNER, OWNER, now);
+    lib.db.prepare(`INSERT INTO artifacts (artifact_id, visibility, project_id, owner_actor_id, producer_plugin_id, created_at)
+      VALUES ('raw-inline', 'internal', ?, 'person', ?, ?)`).run(PROJECT, OWNER, now);
     insert("internal", "raw-inline", null);
     const item = lib.process.commands.registerVersion({ project_id: PROJECT, actor_id: "person", artifact_id: "process-inline", version: 1, artifact_type_id: TYPE,
-      schema_version: 1, producer: { plugin_id: OWNER, binding_signature: OWNER }, content: { kind: "inline", payload: DOCUMENT } }).artifact;
+      schema_version: 1, producer: { plugin_id: OWNER }, content: { kind: "inline", payload: DOCUMENT } }).artifact;
     assert.deepEqual([item.content_kind, item.payload], ["inline", DOCUMENT]);
   } finally { lib.close(); }
 });
@@ -174,7 +174,7 @@ test("a library reference names the version's own UUID, its body in this project
     assert.equal(lib.artifacts.query.listArtifacts(PROJECT).length, before, "nothing refused was written");
     // Process items keep their own rule: a reference that names no version is theirs to record.
     const item = lib.process.commands.registerVersion({ project_id: PROJECT, actor_id: "person", artifact_id: "process-item", version: 1, artifact_type_id: TYPE,
-      schema_version: 1, producer: { plugin_id: OWNER, binding_signature: OWNER }, content: reference("https://example.invalid/private") }).artifact;
+      schema_version: 1, producer: { plugin_id: OWNER }, content: reference("https://example.invalid/private") }).artifact;
     assert.equal(item.content_ref, "https://example.invalid/private");
   } finally { lib.close(); }
 });
@@ -190,25 +190,24 @@ test("the kept-version rebuild leaves library-kept rows alone, whatever the owne
     };
     // One the 成果库 imported, and one a restored bundle brought onto the line of an owner that keeps its own versions.
     const line = ownerLineId(OWNER, "doc", "doc-1");
-    const rows = [keptRow("document-1", ARTIFACT_PRODUCER), keptRow(line, { plugin_id: OWNER, binding_signature: OWNER })];
+    const rows = [keptRow("document-1", ARTIFACT_PRODUCER), keptRow(line, { plugin_id: OWNER })];
     const read = () => rows.map(row => lib.artifacts.query.getArtifactVersion(PROJECT, row));
     const before = read();
     const fixed: PluginFixedVersion = { version_uuid: randomUUID(), object_kind: "doc", object_id: "doc-1", ordinal: 1, source_revision: "1", artifact_type_id: TYPE,
       schema_version: 1, title: "Doc", media_type: "application/json", sha256: "c".repeat(64), size: 10, fixed_at: "2026-12-17T01:00:00.000Z", fixed_by: "person",
       withdrawn_at: null, local_refs_json: null };
-    const owner = { plugin_id: OWNER, binding_signature: OWNER };
-    assert.deepEqual(lib.artifacts.commands.reconcileOwnerVersions(PROJECT, owner, { versions: [fixed] }), { added: 1, removed: 0, skipped: 0 });
+    assert.deepEqual(lib.artifacts.commands.reconcileOwnerVersions(PROJECT, OWNER, { versions: [fixed] }), { added: 1, removed: 0, skipped: 0 });
     assert.equal(lib.artifacts.query.getArtifactVersion(PROJECT, fixed)?.version, 2, "the owner's version takes the number the library-kept one leaves");
     assert.deepEqual(read(), before);
-    lib.artifacts.commands.reconcileOwnerVersions(PROJECT, owner, { unavailable: true, reason: "owner_unavailable" });
+    lib.artifacts.commands.reconcileOwnerVersions(PROJECT, OWNER, { unavailable: true, reason: "owner_unavailable" });
     assert.equal(lib.artifacts.query.getArtifactVersion(PROJECT, fixed)?.availability, "unavailable");
     assert.deepEqual(read(), before, "an owner that cannot answer marks only its own versions");
-    lib.artifacts.commands.reconcileOwnerVersions(PROJECT, owner, { versions: [] });
+    lib.artifacts.commands.reconcileOwnerVersions(PROJECT, OWNER, { versions: [] });
     assert.equal(lib.artifacts.query.getArtifactVersion(PROJECT, fixed), null);
     assert.deepEqual(read(), before, "an owner that no longer has a version drops only its own");
     assert.deepEqual(lib.artifacts.commands.keptVersionOwners(PROJECT), [], "no library-kept line is counted as an owner's");
     // The journal marks library-kept lines as facts to replicate, and never a line that only indexes an owner's versions.
-    lib.artifacts.commands.reconcileOwnerVersions(PROJECT, owner, { versions: [{ ...fixed, object_id: "doc-2", version_uuid: randomUUID() }] });
+    lib.artifacts.commands.reconcileOwnerVersions(PROJECT, OWNER, { versions: [{ ...fixed, object_id: "doc-2", version_uuid: randomUUID() }] });
     const marked = lib.marked();
     assert.ok(marked.some(([project, kind, id]) => project === PROJECT && kind === "artifact" && id === "document-1"));
     assert.ok(marked.some(([, , id]) => id === line));
@@ -270,7 +269,7 @@ test("a read for a bundle (bytes_up_to) hands out a body that is not JSON and an
     schema_version: 1, title: "封面", media_type: "image/png", sha256, size: picture.byteLength, fixed_at: "2026-12-17T01:00:00.000Z", fixed_by: "person",
     withdrawn_at: null, local_refs_json: null };
   await store.put({ asset_uuid: fixed.version_uuid, owner: OWNER, partition_id: PROJECT, object_id: "picture-1", media_type: "image/png", content: picture });
-  lib.artifacts.commands.reconcileOwnerVersions(PROJECT, { plugin_id: OWNER, binding_signature: OWNER }, { versions: [fixed] });
+  lib.artifacts.commands.reconcileOwnerVersions(PROJECT, OWNER, { versions: [fixed] });
   type Read = ArtifactBrowserView & { content_base64?: string; original_base64?: string; withheld_bytes?: number };
   const read = (version_uuid: string, more: Record<string, unknown>) => invoke<Read>(artifactsActions.read.capability_id, { reference: { version_uuid }, ...more });
   const bundled = await read(fixed.version_uuid, { with_content: true, bytes_up_to: 1024 });

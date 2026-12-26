@@ -24,7 +24,7 @@ import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/ass
 import { agentTextMaterialContent, type AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { remindersOn, withoutQueuedReminders } from "./prologue-execution-reminders.js";
-import { DEFAULT_AGENT_EXECUTION_REMINDERS, isAgentExecutionReminders } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
+import { DEFAULT_AGENT_EXECUTION_REMINDERS } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
 import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
 import { skillAutoChars } from "@molis-ai/molis-work-contracts/services/skills";
 import { bindRoundTools } from "./prologue-action-tools.js";
@@ -37,7 +37,7 @@ import { roundGateway } from "./prologue-round-gateway.js";
 import { roundInstructions } from "./prologue-round-lifecycle.js";
 import { protocolSupportsKnob, runModelParams } from "./prologue-common.js";
 import { rolePromptReader } from "./prologue-model-switch.js";
-import { childGrant, type PrologueSubagentRoot } from "./prologue-subagents.js";
+import { childGrant } from "./prologue-subagents.js";
 import type { SurfaceAttachment } from "./prologue-surfaces.js";
 import type { PrologueEvent } from "./prologue-stream.js";
 import type { PrologueRuntimePort, PrologueStartInput } from "./prologue.js";
@@ -143,7 +143,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
   readonly submitResult?: ReturnType<typeof resultSubmissionTool>;
   readonly work?: PrologueWorkDelegation; readonly attemptIndex: number; readonly session: Session; readonly root: { ref: ExactRef<"authorized-root"> } | undefined; readonly bare: boolean; readonly credentialRef: ExactRef<"credential"> | undefined;
   readonly childRoles: Map<string, ChildRole>; readonly childMaterials: ChildMaterials; readonly childDispatches: ChildDispatches;
-  readonly childRoots: PrologueSubagentRoot[]; readonly runTools: string[];
+  readonly runTools: string[];
   readonly isRevoked: () => boolean;
   /** `watchChild`: a helper's run holds what the round's sends are checked by until it is over. */
   readonly holds: (run: Run) => void;
@@ -159,7 +159,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
   readonly modelIdleMs?: number;
   readonly repeatNotice?: boolean;
 }): Parameters<Runtime["startAgentRun"]>[0] {
-  const { session, root, bare, credentialRef, childRoles, childRoots } = parts;
+  const { session, root, bare, credentialRef, childRoles } = parts;
   const { budget, reasoning_effort, model_context } = input.provenance.frozen;
   const params = { ...runModelParams(input.model, budget, reasoning_effort, model_context?.window_tokens),
     // The model's own reasoning goes back as it came, within a round and from one to the next: a service that caches by exact prefix then
@@ -179,11 +179,9 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
     // Supplements kept in the session for the next round come in only when the Host says so (specs/ai-input-receipts §4.4).
     ...(input.queued ? { queued: input.queued } : {}),
     ...(childRoles.size ? { subagents: {
-      // The user's decision: a parent that split work across directories may read (never write) exactly those.
-      ...(childRoots.length ? { workspaces: childRoots.map(({ id, rootRef }) => ({ id, rootRef })), requireWorkspace: true, parentReads: true } : {}),
       ...(input.childSlot && { admission: "app" as const, dispatchAs: DELEGATION_TOOLS.start, childScope: parts.childScope }),
       onStarted: watchChild(deps, input, index, parts.attemptIndex, {
-        roles: childRoles, materials: parts.childMaterials, dispatches: parts.childDispatches, roots: childRoots, root, work: parts.work, isRevoked: parts.isRevoked, usePolicy: parts.usePolicy, holds: parts.holds,
+        roles: childRoles, materials: parts.childMaterials, dispatches: parts.childDispatches, root, work: parts.work, isRevoked: parts.isRevoked, usePolicy: parts.usePolicy, holds: parts.holds,
       }),
     } } : parts.runTools.includes(DELEGATION_TOOLS.start) ? {
       // Keep the SDK's pre-pruning argument check even when this Character has no native child role.
@@ -253,7 +251,6 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
         budgetChars: input.memory.budget_chars, budgetTokens: input.memory.budget_tokens } } : {}),
       // This round's project's kinds replace the Runtime's built-in ones; its subagents keep them (BL-152).
       ...(parts.referenceKinds ? { askUserReferenceKinds: parts.referenceKinds } : {}),
-      // Per-round repeatNotice override (Molis Prologue #262): toggles take effect on the next round without restarting Runtime.
       ...(parts.repeatNotice === false ? { repeatNotice: { consecutiveErrors: Infinity, repeatedCalls: Infinity, repeatedText: Infinity } } : {}),
     },
   };
@@ -320,12 +317,11 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     ? deps.options.modelIdleMinutes?.() ?? DEFAULT_MODEL_IDLE_MINUTES : undefined);
   // The person's execution reminder switches, read once for the round and kept with it; repeat notices as the runtime holds them (62-4B-1f).
   const switches = deps.options.executionReminders?.() ?? DEFAULT_AGENT_EXECUTION_REMINDERS;
-  if (!isAgentExecutionReminders(switches)) throw new RangeError("Invalid executionReminders");
   input.provenance.frozen.execution_reminders = structuredClone(switches);
   const ref = state.sessions.get(input.session_id);
   const stopping: { current: Promise<void> | undefined; replyOnly?: true } = { current: undefined };
   // What the Host is having the session go on from, when this is the round it asked for: the person may start one of their own meanwhile.
-  const goingOn = input.started_by === "person" ? undefined : goingOnFrom(runtime, input.session_id);
+  const goingOn = input.started_by === "person" || input.started_by === "telling" ? undefined : goingOnFrom(runtime, input.session_id);
   // A round of theirs may have taken it up, or it was given up: then this one starts nothing (S-continuation-start). One they queued is taken out of its queue below, and that says the same.
   const assertStillThere = () => {
     if (goingOn && !input.queued_wait_id && !stillThere(runtime, goingOn)) throw agentErrors.queue_given_up("What the session was to go on from was given up or taken up", { key: "workbench.agent-host.error.wait-given-up" });
@@ -436,7 +432,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       : await conversationRoot(runtime, index, input.root_path, input.provenance.frozen.execution === "read-only" || input.provenance.frozen.directory?.read_only === true);
     // Admission binds the reader before the SDK starts the child. Its observer must use the same
     // selection, even if several children were given the same role and frozen documents.
-    const { childRoots, childRoles, childInstructions, childMaterials, helper } = await childSetup(deps, input, actionTools?.names ?? [], work);
+    const { childRoles, childInstructions, childMaterials, helper } = await childSetup(deps, input, actionTools?.names ?? [], work);
     if (helper) limitHelperTools(runtime, input.session_id, helper.tools, runDone.signal);
     if (input.provenance.frozen.one_call) keepWithinCall(runtime, input.session_id, feedbackFor(input.selectPrompt)("oneCall"), runDone.signal);
     else if (childRoles.size && input.character.tools.includes("board-open")) keepHelpersOnStep(runtime, input.session_id, () => feedbackFor(input.selectPrompt)("delegateStep"), runDone.signal);
@@ -562,7 +558,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const { attemptIndex, abandon, recordMaterials } = await recordAttempt(deps, input, { ...input.provenance, task: input.task, ...(root ? { root_ref: root.ref } : {}),
       ...(input.model_selection ? { model_selection: structuredClone(input.model_selection) } : {}),
       frozen_model: structuredClone(input.model), told: [...openings.told],
-      ...(materials.stepBoard ? { plan_revision: materials.stepBoard.revision } : {}), ...(goingOn && !input.queued_wait_id ? { by_itself: true as const } : {}), ...(goes_on_from ? { goes_on_from } : {}), ...(panel ? { side_panel: true as const } : {}), ...(saw_pick ? { saw_pick } : {}), ...(childRoles.size ? { subagent_roles: [...childRoles], subagent_roots: childRoots } : {}),
+      ...(materials.stepBoard ? { plan_revision: materials.stepBoard.revision } : {}), ...(goingOn && !input.queued_wait_id ? { by_itself: true as const } : input.started_by === "telling" ? { telling: true as const } : {}), ...(goes_on_from ? { goes_on_from } : {}), ...(panel ? { side_panel: true as const } : {}), ...(saw_pick ? { saw_pick } : {}), ...(childRoles.size ? { subagent_roles: [...childRoles] } : {}),
       ...(input.delivered_questions?.length ? { delivered_questions: [...input.delivered_questions] } : {}),
       ...(surface.desktop_target ? { desktop_target: surface.desktop_target } : {}) }, openings);
     const dispatchCompaction = <T>(send: () => Promise<T>) =>
@@ -576,7 +572,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         compactionConnection,
         childScope: enter => deps.dispatchGuards.run({ ...dispatchGuard, assertCurrent: assertChild,
           prepareDispatch: () => prepare(assertChild), beforeEffect: async () => (await prepare(assertChild))() }, enter),
-        attemptIndex, session, root, bare: reach.bare, credentialRef, childRoles, childMaterials, childDispatches, childRoots, isRevoked: () => revoked, holds, usePolicy: (id, assert) => { appliedPolicies.set(id, assert); }, ...prepared, work, reader, readOpening, submitResult, textResources: [...materials.textResources, ...ended], binding, referenceKinds,
+        attemptIndex, session, root, bare: reach.bare, credentialRef, childRoles, childMaterials, childDispatches, isRevoked: () => revoked, holds, usePolicy: (id, assert) => { appliedPolicies.set(id, assert); }, ...prepared, work, reader, readOpening, submitResult, textResources: [...materials.textResources, ...ended], binding, referenceKinds,
         ...(resolveCheck ? { resolveCheck } : {}),
         ...(modelIdleMs === undefined ? {} : { modelIdleMs }),
         repeatNotice: switches.repeat_notice,

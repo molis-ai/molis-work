@@ -342,6 +342,7 @@ test("a sheet being written on is never taken by a read under way, saves once ho
   await hold(`/materials/${slow.id}`);
   await frame.click(row(slow));
   await frame.waitFor(released);
+  await frame.click("#cognia-page-more-button");
   await frame.click("[data-cognia-action=add]");
   await frame.waitFor(visible(title));
   await type(title, "Ferry times");
@@ -371,6 +372,7 @@ test("a sheet being written on is never taken by a read under way, saves once ho
   await browser.click(entry(slow));
   await frame.waitFor(shown(slow));
   await frame.click(back);
+  await frame.click("#cognia-page-more-button");
   await frame.click("[data-cognia-action=add]");
   await frame.waitFor(visible(body));
   await new Promise(resolve => setTimeout(resolve, 200));

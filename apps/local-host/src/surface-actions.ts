@@ -176,7 +176,7 @@ function homePorts(host: SurfaceHostPorts, homeDirectory: string, sample: Return
   read: (view: ActionView, input: PageRequest, signal: AbortSignal, assertCurrent: () => void) => Promise<PresentationOverviewPage>) {
   let catalog: ReturnType<typeof surfaceHomeDirectory> | undefined;
   const ports: NonNullable<SurfaceComposePorts["home"]> = {
-    overview: (view, signal, assertCurrent) => readPresentationOverview(page => read(view, page, signal, assertCurrent), signal),
+    overview: (view, signal, assertCurrent, wanted) => readPresentationOverview(page => read(view, page, signal, assertCurrent), signal, wanted),
     acceptsEmptyInput: view => compileActionSchema(view.action.input_schema)({}) === true,
     hiddenAboveLabel: count => ({ owner: "workbench", key: "workbench.home.hidden-above", args: [{ name: "count", kind: "number", number: count }] }),
     ...(sample?.deadline ? { deadline: sample.deadline } : {}),

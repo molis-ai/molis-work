@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { applyRunEvent, emptyPrologueStreamState } from "@molis-ai/molis-work-service-agent-host/testing";
-import { roundChecks } from "../plugins/native/coding/src/round-checks.js";
+import { roundChecks, waitsForCommit } from "../plugins/native/coding/src/round-checks.js";
+import type { RunView } from "../plugins/native/coding/src/browser/main/shapes.js";
 import { roundChangesHtml } from "../plugins/native/coding/src/browser/change-view.js";
 import { command, drawRound, ended, inWords, line, readRound, round, rows, step, wrote } from "./fixtures/coding-round.js";
 
@@ -257,7 +258,8 @@ test("「没跑检查」 is said only where it is known", () => {
   assert.equal(none([wrote("w"), step("p", "run-command", "git push", "failed", { ended_by: "person-declined" })]).length, 1);
   assert.equal(none([wrote("w"), command("c", "pnpm test")]).length, 0);
   // What ran before the change is only counted on the line (decision ②).
-  assert.deepEqual([none([command("t", "pnpm test", 0), wrote("w")])[0]!.meta, none([command("t", "pnpm test", 0), wrote("w")])[0]!.actions], [undefined, undefined]);
+  const late = none([command("t", "pnpm test", 0), wrote("w")])[0]!;
+  assert.deepEqual([late.meta, late.actions?.map(action => action.label)], [undefined, ["跑一次"]], "and one can be asked for on the spot");
 });
 
 test("a round that was cut short still says that a command did not pass, and what the AI could not remember is no reading", () => {
@@ -332,4 +334,12 @@ test("a round that handed work to a subtask is not said to be unchecked: what th
 test("the page and the saved report judge a round alike", () => {
   const { failed, passed, none, edited } = roundChecks(ended([command("b", "pnpm test", 1), wrote("w1"), command("t", "pnpm test", 1), command("l", "pnpm lint", 0), wrote("w2", "b.ts")]));
   assert.deepEqual([failed.map(one => [one.command, one.end, one.stale, one.failed_before]), passed?.command, passed?.stale, none, edited], [[["pnpm test", 1, true, true]], "pnpm lint", true, false, ["a.ts", "b.ts"]]);
+});
+
+test("the commit is offered on the latest round that changed files, not lost to a later one that only answered", () => {
+  const edited = { ...ended([wrote("w1")]), ref: { run_id: "a" } } as unknown as RunView, talk = { ...ended([]), ref: { run_id: "b" } } as unknown as RunView, again = { ...ended([wrote("w2")]), ref: { run_id: "c" } } as unknown as RunView;
+  assert.deepEqual([edited, talk].map(run => waitsForCommit(run, [edited, talk])), [true, false]);
+  assert.deepEqual([edited, talk, again].map(run => waitsForCommit(run, [edited, talk, again])), [false, false, true]);
+  assert.equal(waitsForCommit(edited, [edited, { ...talk, phase: "running" } as RunView]), false, "a round under way may change them yet");
+  assert.equal(waitsForCommit(edited, [edited, { ...talk, commits: { count: 1 } } as unknown as RunView]), false, "committed since");
 });

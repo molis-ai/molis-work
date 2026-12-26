@@ -41,7 +41,7 @@ function harness(start = "2026-10-15T08:00:00.000Z", options: { file?: string; t
   const ports: AssistantFollowUpPorts<Work> = {
     actorId: "person", records: new AssistantFollowUpRecords(db, workId => changed.push(workId)), now: () => now, timeZone: options.timeZone ?? "Asia/Shanghai",
     work: id => { const work = works.get(id); if (!work) throw new Error("gone"); return work; },
-    tellMissed: (work, text, dedupe) => { if (store.notices.raise("stuck", PERSONAL_SPACE_PROJECT_ID, { work_id: work.work_id, text }, dedupe)) notices.push({ text, dedupe }); },
+    tell: (work, text, dedupe) => { if (store.notices.raise("stuck", PERSONAL_SPACE_PROJECT_ID, { work_id: work.work_id, text }, dedupe)) notices.push({ text, dedupe }); },
     setting: key => settings.get(key) ?? null, setSetting: (key, value) => { settings.set(key, value); },
     host: async () => ({}) as never, state: async () => workState, executorGone: async () => false,
     send: async (_work, request, requestId) => { sent.push({ request, words: scheduledMessage(request), requestId }); if (options.failSend !== undefined) throw new ActionError("actions.unavailable", "Attachment unavailable", { text_key: "workbench.assistant.error.file-unreadable", text_args: { title: options.failSend } }); }, // as AssistantService.send refuses: coded
@@ -123,7 +123,9 @@ test("FSS-38 FSS-39 nonempty follow-ups and notices retain stable keys, zoned in
     assert.equal(missed!.text, "未改写的安排");
     assert.deepEqual(missed!.last!.detail, { owner: "workbench", key: "workbench.assistant-followup.missed" });
     assert.match(savedText(missed!.last!.detail, "en")!, /Molis Work was not running/u);
-    const [notice] = toldNow(restarted.store.notices);
+    const told = toldNow(restarted.store.notices), keyed = (key: string) => told.find(one => "key" in one.text && one.text.key === key);
+    assert.ok(keyed("workbench.assistant-notice.followup-failed") && told.length === 2, "one that could not start is told too");
+    const notice = keyed("workbench.assistant-notice.followup-missed");
     assert.ok(notice && "key" in notice.text);
     assert.deepEqual(notice.text.args, [{ name: "label", kind: "text", text: "DST 原文" },
       { name: "at", kind: "date", at: missedAt, style: "datetime-with-seconds", time_zone: timeZone }]);
@@ -131,7 +133,7 @@ test("FSS-38 FSS-39 nonempty follow-ups and notices retain stable keys, zoned in
     assert.match(noticeText(notice, "zh"), /错过了「DST 原文」.*03:00:37/u);
     const { notification_id: _id, channel_id: _kind, arrived_at: _arrived, ...body } = notice;
     assert.equal(restarted.store.notices.raise("stuck", PERSONAL_SPACE_PROJECT_ID, body, `followup:${missedId}:${missedAt}:missed`), false);
-    assert.deepEqual(toldNow(restarted.store.notices), [notice], "a restart and replay of the same request cannot duplicate or rewrite the row");
+    assert.deepEqual(toldNow(restarted.store.notices), told, "a restart and replay of the same request cannot duplicate or rewrite the row");
   } finally { await restarted.close(); }
 });
 
@@ -208,45 +210,37 @@ test("W4-05-02 due reminders are told once each occurrence; the same item at a n
     [["personal", 'reminder:overview:"task:r1"@2026-10-15T07:58:00.000Z'], ["personal", 'reminder:overview:"task:r1"@2026-10-16T07:58:00.000Z'], ["project-a", 'reminder:overview:"task:r1"@2026-10-15T07:58:00.000Z']]);
 });
 
-test("RES-04 User 12-06 §5.3: missed follow-ups are never backfilled; upcoming times advance to the next slot and decideMissed returns gone", async () => {
+test("RES-04 User 12-06 §5.3: a follow-up whose time went by is not made up; a daily one goes on to its next time", async () => {
   const h = harness("2026-11-11T08:00:00.000Z");
   const daily = await h.followUps.save({ work_id: "w1", text: "汇总今天的工作", at: "2026-11-11T10:00:00.000Z", label: "每日汇总", repeat: EVERY_DAY });
   const once = await h.followUps.save({ work_id: "w1", text: "看一眼合同", at: "2026-11-11T11:00:00.000Z", label: "看合同" });
-  const window = (now: string, hours = 48) => ({ now, upcoming_until: new Date(Date.parse(now) + hours * 3_600_000).toISOString(), expired_after: null });
-  let view = h.followUps.runsOverview(window("2026-11-11T08:00:00.000Z"));
-  assert.deepEqual(view.upcoming.map(run => [run.title, run.due_at, run.needs, run.project_id]), [
-    ["每日汇总", "2026-11-11T10:00:00.000Z", ["model"], PERSONAL_SPACE_PROJECT_ID], ["看合同", "2026-11-11T11:00:00.000Z", ["model"], PERSONAL_SPACE_PROJECT_ID]]);
-  assert.deepEqual(view.missed, []);
-  assert.equal(view.expired, 0);
-  assert.deepEqual(h.followUps.runsOverview(window("2026-11-11T08:00:00.000Z", 1)).upcoming, [], "nothing outside the window");
-
-  // Molis Work was off past both times: each is recorded as missed on `last`, nothing is sent, and neither enters a 7-day backfill queue.
+  // Molis Work was off past both times: each is recorded as missed on `last`, and nothing is sent.
   await h.at("2026-11-11T12:00:00.000Z");
   assert.equal(h.sent.length, 0);
-  view = h.followUps.runsOverview(window("2026-11-11T12:00:00.000Z"));
-  assert.deepEqual(view.missed, [], "missed follow-ups are never queued for backfill");
-  assert.equal(view.expired, 0);
-  assert.deepEqual(view.upcoming.map(run => [run.title, run.due_at]), [["每日汇总", "2026-11-12T10:00:00.000Z"]], "the daily one goes on to tomorrow");
-  const list = h.followUps.list("w1");
-  assert.equal(list.find(item => item.followup_id === daily.followup_id)?.last?.outcome, "missed");
-  assert.equal(list.find(item => item.followup_id === once.followup_id)?.last?.outcome, "missed");
-  assert.equal(list.find(item => item.followup_id === once.followup_id)?.enabled, false, "one-off follow-up disables once missed");
-  assert.deepEqual(await h.followUps.decideMissed({ run_id: `followup:${daily.followup_id}:${Date.parse("2026-11-11T10:00:00.000Z")}`, decision: "run_now" }), { state: "gone" });
-  assert.deepEqual(await h.followUps.decideMissed({ run_id: "followup:nothing:1", decision: "skip" }), { state: "gone" });
-  assert.equal(h.sent.length, 0);
+  const find = (id: string) => h.followUps.list("w1").find(item => item.followup_id === id)!;
+  assert.deepEqual([find(daily.followup_id).last?.outcome, find(daily.followup_id).next_at], ["missed", "2026-11-12T10:00:00.000Z"], "the daily one goes on to tomorrow");
+  assert.deepEqual([find(once.followup_id).last?.outcome, find(once.followup_id).enabled], ["missed", false], "a single one is over");
 });
 
-test("a follow-up waits on a round the person has not checked and on a state that could not be read: skipped with its own reason", async () => {
-  for (const [state, key] of [["needs-check", "workbench.assistant-followup.needs-check"], ["unreadable", "workbench.assistant-followup.unreadable"]] as const) {
+test("a follow-up waits while the conversation is busy, unchecked or unreadable: it begins once that is over, and is told with its reason when it has to be passed over", async () => {
+  for (const [state, key] of [["running", "workbench.assistant-followup.busy"], ["needs-check", "workbench.assistant-followup.needs-check"], ["unreadable", "workbench.assistant-followup.unreadable"]] as const) {
     const h = harness("2026-11-21T08:00:00.000Z");
     const due = "2026-11-21T09:00:00.000Z";
     await h.followUps.save({ work_id: "w1", text: "看一眼", at: due, label: "一会儿看一眼" });
     h.state(state);
     await h.at("2026-11-21T09:00:20.000Z");
-    assert.equal(h.sent.length, 0, `${state}: no new round over what the person still owes`);
-    const last = h.followUps.list("w1")[0]!.last!;
-    assert.deepEqual([last.outcome, last.detail], ["skipped", { owner: "workbench", key }]);
-    assert.notEqual(savedText(last.detail, "zh"), savedText({ owner: "workbench", key: "workbench.assistant-followup.busy" }, "zh"), "not told as a round still running");
+    assert.deepEqual([h.sent.length, h.notices.length, h.followUps.list("w1")[0]!.enabled, h.waiting().length], [0, 0, true, 1], `${state}: no new round over what is there, and its time is kept`);
+    await h.at("2026-11-21T09:15:00.000Z");
+    const { last, enabled } = h.followUps.list("w1")[0]!;
+    assert.deepEqual([last!.outcome, last!.detail, enabled, h.sent.length], ["skipped", { owner: "workbench", key }, false, 0]);
+    assert.deepEqual(h.notices.map(({ text }) => "key" in text && text.key), ["workbench.assistant-notice.followup-held-up"]);
+
+    const later = "2026-11-21T10:00:00.000Z";
+    await h.followUps.save({ work_id: "w1", text: "再看一眼", at: later, label: "晚点" });
+    await h.at("2026-11-21T10:00:20.000Z");
+    h.state("completed");
+    await h.at("2026-11-21T10:02:00.000Z");
+    assert.deepEqual([h.sent.map(({ request }) => request.text), h.notices.length], [["再看一眼"], 1], "it began as soon as it could, and nothing is told");
     await h.close();
   }
 });

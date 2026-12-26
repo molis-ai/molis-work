@@ -40,25 +40,17 @@ interface StepActions {
   leaveNote(): void;
 }
 
-const PLACES = ["[data-discussion-dock]", "[data-discussion-bottom]"] as const;
-/** The box the person writes the conversation in, on the right or at the bottom. */
-export function focusBox(state: DiscussionState): void {
-  document
-    .querySelector<HTMLElement>(
-      state.dockedRight ? "[data-discussion-dock-input]" : "[data-assistant-composer] .mw-composer__input",
-    )
-    ?.focus();
-}
+export const pane = () => document.querySelector<HTMLElement>("[data-discussion-pane]");
+/** The box the person writes the conversation in. */
+export const focusBox = (): void => document.querySelector<HTMLElement>("[data-discussion-input]")?.focus();
 /** Nothing is written here without a name. Leads to where it is asked for and says so; false when a name is not what is missing. */
 export async function askName(state: DiscussionState, setError: (message: string) => void): Promise<boolean> {
   // The name could not be asked about: that is said already, with the way to try again.
   const unread = () => typeof state.error === "object";
   if (!state.booted || state.member || unread()) return false;
-  showMessages(state);
+  showMessages();
   uncover();
-  [...document.querySelectorAll<HTMLElement>("[data-discussion-name-gate] input, [data-discussion-dock-name-gate] input")]
-    .find((node) => node.checkVisibility())
-    ?.focus();
+  document.querySelector<HTMLElement>("[data-discussion-name-gate]:not([hidden]) input")?.focus();
   // Messages that were folded away are read again as they open, which takes down whatever was said before.
   await state.booting;
   if (!state.member && !unread()) setError(globalThis.t.text("workbench.discussion.name-first"));
@@ -66,35 +58,30 @@ export async function askName(state: DiscussionState, setError: (message: string
 }
 /** Nobody is on anything in particular: the page has the focus, or the messages they pressed among. */
 export const atRest = (active: Element | null): boolean =>
-  !active || active === document.body || active.matches("[data-discussion-messages], [data-discussion-dock-messages]");
-/** A phone, where the lists on the right take the place of the messages while they are open. */
+  !active || active === document.body || active.matches("[data-discussion-messages]");
+/** A phone, where the lists take the place of the messages while they are open. */
 export const onPhone = () => matchMedia("(max-width: 760px)").matches;
-/** Opens or folds the lists of topics and results on the right, which are a drawer of its own. */
-export function setDrawer(open: boolean): void {
-  const drawer = document.querySelector<HTMLElement>("[data-discussion-dock-drawer]");
-  if (drawer) drawer.hidden = !open;
-  document.querySelector("[data-discussion-dock-topics-toggle]")?.setAttribute("aria-expanded", String(open));
+/** What the drawer over the messages is for: choosing a topic, or looking for something; `null` folds it. */
+export function setDrawer(to: "topics" | "find" | null): void {
+  const drawer = document.querySelector<HTMLElement>("[data-discussion-drawer]");
+  if (!drawer) return;
+  if (to) drawer.dataset.for = to;
+  drawer.hidden = !to;
+  document.querySelector("[data-discussion-topics-toggle]")?.setAttribute("aria-expanded", String(to === "topics"));
+  document.querySelector("[data-discussion-find]")?.setAttribute("aria-expanded", String(to === "find"));
 }
-/** At the bottom they are in the side of the assistant's panel, which belongs to the assistant: its own button turns it. */
-export const turnSide = (): void => document.querySelector<HTMLElement>("[data-assistant-side-toggle]")?.click();
-/** Whether what is said among the messages can be seen, in either place. */
-export const inView = (): boolean =>
-  [...document.querySelectorAll<HTMLElement>("[data-discussion-dock], [data-discussion-bottom]")].some((node) => node.checkVisibility());
-/** The messages can be folded away or closed, in either place: something that happened among them brings them back. */
-export function showMessages(state: DiscussionState): void {
-  if (state.dockedRight) {
-    if (!document.querySelector("[data-discussion-dock]")?.checkVisibility())
-      document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "discussion", focus: false } }));
-  } else if (!state.bottomActive && document.querySelector("[data-assistant-island][data-receiver=discussion]"))
-    document.dispatchEvent(
-      new CustomEvent("molis:discussion-return-bottom", { detail: { threadId: state.target.threadId } }),
-    );
+export const drawerFor = () => {
+  const drawer = document.querySelector<HTMLElement>("[data-discussion-drawer]:not([hidden])");
+  return drawer ? drawer.dataset.for ?? "topics" : null;
+};
+/** Whether what is said among the messages can be seen. */
+export const inView = (): boolean => pane()?.checkVisibility() === true;
+/** The discussion can be folded away or closed: something that happened in it brings it back. */
+export function showMessages(): void {
+  if (!inView()) document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "discussion", focus: false } }));
 }
-/** The lists stand over the messages when there is no room beside them; a step or a message opened from them needs that room. */
-export function uncover(): void {
-  setDrawer(false);
-  if (document.querySelector("[data-assistant-panel][data-layout=drawer][data-side=open]")) turnSide();
-}
+/** The lists stand over the messages; a step or a message opened from them needs that room. */
+export const uncover = (): void => setDrawer(null);
 
 function field<K extends "input" | "textarea">(tag: K, label: string, value: string) {
   const row = el("label", "mw-disc-step-field"),
@@ -124,11 +111,10 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
     const active = document.activeElement;
     if (active?.closest("[data-discussion-step]")) active.scrollIntoView({ block: "nearest" });
   });
-  const placeNow = () => PLACES[state.dockedRight ? 0 : 1];
   /** Whether the person is still in the step, not writing somewhere else while it is on its way. */
   const attended = () => {
     const active = document.activeElement;
-    return atRest(active) || Boolean(document.querySelector(placeNow() + " [data-discussion-step]")?.contains(active));
+    return atRest(active) || Boolean(pane()?.querySelector("[data-discussion-step]")?.contains(active));
   };
 
   /** Takes the step off the page. Its words stay in the draft. */
@@ -137,28 +123,26 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
     open = null;
     // The line beside the box says from here on how it goes.
     actions.paintNotices();
-    for (const place of PLACES) {
-      const container = document.querySelector<HTMLElement>(place),
-        host = container?.querySelector<HTMLElement>("[data-discussion-step]");
-      if (!container || !host) continue;
-      container.toggleAttribute("data-stepping", false);
-      host.hidden = true;
-      host.replaceChildren();
-    }
+    const container = pane(),
+      host = container?.querySelector<HTMLElement>("[data-discussion-step]");
+    if (!container || !host) return;
+    container.toggleAttribute("data-stepping", false);
+    host.hidden = true;
+    host.replaceChildren();
   };
   /** Back to the messages, and to the button that led here. */
   const back = () => {
     const left = open?.step;
     clear();
     if (!left) return;
-    const container = document.querySelector<HTMLElement>(placeNow()),
+    const container = pane(),
       message = left.kind === "share" ? left.reply : left.source,
       row = message && container?.querySelector('[data-message="' + CSS.escape(message.id) + '"]'),
       opener =
         row?.querySelector<HTMLElement>("[data-discussion-act=" + left.kind + "]") ??
-        [...document.querySelectorAll<HTMLElement>("[data-discussion-new-topic]")].find((node) => node.checkVisibility());
+        document.querySelector<HTMLElement>("[data-discussion-topics-toggle]");
     if (opener) opener.focus({ preventScroll: true });
-    else focusBox(state);
+    else focusBox();
   };
 
   const topicForm = (mine: Open, source: ImMessage | null, fields: HTMLElement, send: HTMLButtonElement) => {
@@ -256,7 +240,7 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
         if (!stayed) return false;
         actions.setError("");
         void actions.selectTarget(made.threadId, made.messageId);
-        focusBox(state);
+        focusBox();
         return true;
       },
     });
@@ -267,12 +251,12 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
       const stayed = attended();
       clear();
       if (!taken) actions.setError(out.message);
-      if (stayed) document.querySelector<HTMLElement>(placeNow() + " [data-discussion-notices] button")?.focus();
+      if (stayed) pane()?.querySelector<HTMLElement>("[data-discussion-notices] button")?.focus();
       return;
     }
     mine.paint();
     // In a low window the whole step scrolls: why it was not taken comes into view, and the way to try again.
-    document.querySelector(placeNow() + " .mw-disc-step-acts")?.scrollIntoView({ block: "nearest" });
+    pane()?.querySelector(".mw-disc-step-acts")?.scrollIntoView({ block: "nearest" });
   };
 
   const draw = (mine: Open, host: HTMLElement) => {
@@ -339,20 +323,12 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
     if (!open) return;
     // Another conversation, or access that ended, takes the step with it: it shows someone's words.
     if (!state.booted || open.target !== state.target) return clear();
-    for (const [index, place] of PLACES.entries()) {
-      const container = document.querySelector<HTMLElement>(place),
-        host = container?.querySelector<HTMLElement>("[data-discussion-step]"),
-        on = (index === 0) === state.dockedRight;
-      if (!container || !host) continue;
-      container.toggleAttribute("data-stepping", on);
-      host.hidden = !on;
-      if (!on) host.replaceChildren();
-      else if (!host.firstElementChild) {
-        // Moved to the other place while it is on its way: the line beside the box follows it from here.
-        if (open.busy) return clear();
-        draw(open, host);
-      }
-    }
+    const container = pane(),
+      host = container?.querySelector<HTMLElement>("[data-discussion-step]");
+    if (!container || !host) return;
+    container.toggleAttribute("data-stepping", true);
+    host.hidden = false;
+    if (!host.firstElementChild) draw(open, host);
   };
   const start = (step: Step) => {
     clear();
@@ -361,15 +337,12 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
     uncover();
     paint();
   };
-  for (const place of PLACES)
-    document
-      .querySelector<HTMLElement>(place + " [data-discussion-step]")
-      ?.addEventListener("keydown", (event) => {
-        if (event.key !== "Escape" || composing(event)) return;
-        event.preventDefault();
-        event.stopPropagation();
-        back();
-      });
+  pane()?.querySelector<HTMLElement>("[data-discussion-step]")?.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || composing(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    back();
+  });
 
   return {
     paint,

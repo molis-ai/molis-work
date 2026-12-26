@@ -112,8 +112,8 @@ test("RAC-433 C-10 Coding's stage draws only its own isolated page and never spl
     assert.deepEqual(unavailable, []);
     assert.equal(new Set(surfaces.map(item => item.contribution_id)).size, 3, "one stage for each of the three plugins");
     const coding = await openedCoding(html, store, state);
-    assert.match(coding, /data-coding-directory/);
-    assert.match(coding, /data-coding-files-face/, "Coding's own files face draws in Coding's stage");
+    assert.match(coding, /data-coding-home/);
+    assert.match(coding, /data-coding-stage/, "Coding's own page draws in its stage");
     // C-10 frame isolation: neither Git nor Diff HTML is spliced into Coding's stage; each renders strictly in its own srcdoc frame.
     assert.doesNotMatch(coding, /data-git-browser|data-git-results/, "Git HTML never splices into Coding's frame");
     assert.doesNotMatch(coding, /data-files-browser|data-files-results/, "retired Files markup never appears in Coding's page");
@@ -154,7 +154,7 @@ test("RAC-435 an embedded plugin that is not running leaves its place in Coding'
     const stopped = withContribution(state, (pluginId, real) => pluginId === "920e5488-c8d1-41dc-a336-5bcfd3581a69" ? undefined : real);
     const { html } = await stagesFor(stopped, store, SHOWN);
     const coding = await openedCoding(html, store, stopped);
-    assert.match(coding, /data-coding-files-face/, "Coding's own files face still draws");
+    assert.match(coding, /data-coding-stage/, "Coding's own page still draws");
     assert.doesNotMatch(coding, /data-git-browser|data-git-results/, "Git's places are empty");
   });
 });
@@ -169,7 +169,7 @@ test("RAC-436 an embedded surface that fails leaves its place empty and the page
     const { html, unavailable } = await stagesFor(failing, store, SHOWN);
     const coding = await openedCoding(html, store, failing);
     assert.doesNotMatch(coding, /data-git-browser|data-git-results/, "Git's places are empty");
-    assert.match(coding, /data-coding-files-face/, "Coding's own files face still draws");
+    assert.match(coding, /data-coding-stage/, "Coding's own page still draws");
     assert.ok(unavailable.some(stage => stage.surface === builtinPluginUuid("git")), "Git's own stage, which fails the same way, is the unavailable shell");
     assert.ok(!unavailable.some(stage => stage.surface === builtinPluginUuid("coding")));
   });

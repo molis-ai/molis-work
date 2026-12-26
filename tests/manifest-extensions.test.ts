@@ -147,19 +147,19 @@ test("S07 file_handlers: validates valid declarations with Postel unknown-key to
 
   expectDeclarationRefusal(
     () => parsePluginManifest(makeManifest({ file_handlers: [{ extensions: ["csv"], preview_view: "main" }] })),
-    /无效扩展名/,
+    /invalid extension/,
   );
   expectDeclarationRefusal(
     () => parsePluginManifest(makeManifest({ file_handlers: [{ extensions: [".CSV"], preview_view: "main" }] })),
-    /无效扩展名/,
+    /invalid extension/,
   );
   expectDeclarationRefusal(
     () => parsePluginManifest(makeManifest({ file_handlers: [{ mime_types: ["not-a-mime"], preview_view: "main" }] })),
-    /无效 MIME/,
+    /invalid MIME/,
   );
   expectDeclarationRefusal(
     () => parsePluginManifest(makeManifest({ file_handlers: [{ preview_view: "main" }] })),
-    /至少需要声明 extensions 或 mime_types/,
+    /must declare at least one of extensions or mime_types/,
   );
   for (const handler of [
     { extensions: [".csv"] },
@@ -170,15 +170,15 @@ test("S07 file_handlers: validates valid declarations with Postel unknown-key to
   }
   expectDeclarationRefusal(
     () => parsePluginManifest(makeManifest({ file_handlers: [{ extensions: [".csv"], preview_view: "missing-view" }] })),
-    /未在 ui\.views 中声明/,
+    /not declared in ui\.views/,
   );
   expectDeclarationRefusal(
     () => parsePluginManifest(makeManifest({ file_handlers: [{ extensions: [".csv"], import_action: "missing.action" }] })),
-    /未在 actions 中声明/,
+    /not declared in actions/,
   );
   expectDeclarationRefusal(
     () => parsePluginManifest(makeManifest({ file_handlers: [{ extensions: [".csv"], export_action: "missing.export" }] })),
-    /未在 actions 中声明/,
+    /not declared in actions/,
   );
 });
 
@@ -729,7 +729,6 @@ test("S07 file_handlers (host-03): side-panel-files click, artifact preview open
             artifact_type_id: IMPORTED_DOCUMENT_TYPE,
             schema_version: IMPORTED_DOCUMENT_SCHEMA_VERSION,
             producer_plugin_id: "system.artifacts",
-            producer_binding_signature: "builtin",
             owner_actor_id: "person",
             origin: { kind: "imported", file_name: "diagram.foo" },
             title: "diagram.foo",
@@ -1535,13 +1534,13 @@ test("ai-03 observation.coverage: parsePluginManifest accepts valid declarations
     () => parsePluginManifest(makeManifest({
       observation: { coverage: [{ fact: "action.call", entries: ["plugin"], state: "complete" }] },
     })),
-    /前缀/,
+    /prefix/,
   );
   expectDeclarationRefusal(
     () => parsePluginManifest(makeManifest({
       observation: { coverage: [{ fact: `${SECOND_UUID}.spoof`, entries: ["plugin"], state: "complete" }] },
     })),
-    /前缀/,
+    /prefix/,
   );
   expectDeclarationRefusal(
     () => parsePluginManifest(makeManifest({
@@ -1552,13 +1551,13 @@ test("ai-03 observation.coverage: parsePluginManifest accepts valid declarations
         ],
       },
     })),
-    /重复/,
+    /twice/,
   );
   expectDeclarationRefusal(
     () => parsePluginManifest(makeManifest({
       observation: { coverage: [{ fact: `${PLUGIN_UUID}.no_entries`, entries: [], state: "complete" }] },
     })),
-    /非空数组/,
+    /non-empty array/,
   );
   expectDeclarationRefusal(
     () => parsePluginManifest(makeManifest({

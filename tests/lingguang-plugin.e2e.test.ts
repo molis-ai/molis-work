@@ -20,7 +20,7 @@ test("PRR-12 RAC-135 Lingguang captures a spark in the stage and opens the saved
   assert.ok(await stage.evaluate("!!document.querySelector('.mw-empty__mark use[href*=idea]')"));
   assert.equal(await stage.evaluate("document.querySelector('[data-lingguang-dispatch]').textContent"), "复制内容");
   assert.ok(await stage.evaluate("!!document.querySelector('dialog[data-lingguang-confirm]') && !!document.querySelector('[data-lingguang-brainstorm]')"));
-  const create = ".mw-stage-tree .tree-create[data-lingguang-capture]";
+  const create = ".mw-stage-tree .mw-page-head [data-lingguang-capture]";
   await stage.click(create);
   await stage.waitFor("document.querySelector('[data-lingguang-body]').checkVisibility()");
   assert.equal(await stage.evaluate("document.querySelector('[data-lingguang-todo][data-context-intake=todo]').textContent"), pageText("zh", "lingguang")("lingguang.convert.todo"));

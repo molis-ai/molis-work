@@ -73,7 +73,7 @@ export const shelfRuntimeActions = {
   preview: define<ShelfArtifactPreview>()("results.preview", "预览项目成果", "Preview the text and fingerprint of a pinned artifact version before copying it to the Shelf.",
     "query", object({ reference }), preview, ["artifact:read"]),
   // The answer repaints the personal panel, clipboard history included, so only that panel receives.
-  receive: define<{ item: ShelfItemRecord; snapshot: ShelfSnapshot }>()("results.receive", "把项目成果放进 Shelf",
+  receive: define<{ item: ShelfItemRecord; snapshot: ShelfSnapshot }>()("results.receive", "把项目成果放进置物架",
     "按已预览的指纹把固定版本成果复制进置物架；成果变化时拒绝", "local_write", object({ reference, expected_fingerprint: { type: "string", minLength: 1 } }),
     { type: "object", required: ["item", "snapshot"] }, ["artifact:read", "storage:private", "shelf:read", "shelf:write", "actions:invoke"], ["user"]),
 };

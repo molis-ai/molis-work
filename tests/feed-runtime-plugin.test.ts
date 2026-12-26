@@ -11,9 +11,9 @@ import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { ActionError, defineSubjectContextAction, JUDGMENT_RESULT_TYPE, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type WorkflowItemRef } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineSubjectContextAction, JUDGMENT_RESULT_TYPE, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type SelfRunningCollection, type WorkflowItemRef } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { IntegrationProviderPort, PluginBackgroundClient, PluginDatabase, PluginDatabaseTransaction, PluginDefinition, PluginJobControl, PluginWriteOptions } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { ATTENTION_ENTRIES_TABLE, OVERVIEW_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ATTENTION_ENTRIES_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { HOST_CONNECTION_CHANGED_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin-events";
 import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { PluginEvidenceClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
@@ -1664,11 +1664,10 @@ test("A4 a captured message previews as Markdown from the version Feed keeps of 
 test("RAC-510 a hand-in a capture rule matches is kept as a version of the message, as Feed's Manifest and the caller; a caller revoked at any point leaves no capture without its message", async t => {
   const f = await platform(t);
   await f.client.invoke(caller(RULES).context, feedRuleActions.create, { name: "pin it", match: { contains: "pin me" } });
-  const pinned = (itemId: string) => f.store.db.prepare(`SELECT i.producer_plugin_id AS plugin, i.producer_binding_signature AS signature,
-    v.created_by AS author FROM artifacts i JOIN artifact_versions v USING (artifact_id, visibility)
+  const pinned = (itemId: string) => f.store.db.prepare(`SELECT i.producer_plugin_id AS plugin, v.created_by AS author FROM artifacts i JOIN artifact_versions v USING (artifact_id, visibility)
     WHERE i.visibility = 'library' AND json_extract(v.origin_json, '$.subject.id') = ?`).all(itemId);
   const written = await f.client.invoke(caller(RECEIVE).context, feedContentActions.receive, { request_id: "pin-1", title: "Please pin me", body: "b" }).then(itemOf);
-  assert.deepEqual(pinned(written.item_id), [{ plugin: feedManifest.plugin_uuid, signature: feedManifest.plugin_uuid, author: OWNER }]);
+  assert.deepEqual(pinned(written.item_id), [{ plugin: feedManifest.plugin_uuid, author: OWNER }]);
   assert.equal(f.count(`SELECT count(*) AS n FROM ${ATTENTION_ENTRIES_TABLE} WHERE subject_id = ? AND reason = 'artifact_out_failed'`, written.item_id), 0, "the capture did not fail");
   for (const definition of [feedContentActions.receive, feedRuleActions.evaluate, feedSourceActions.sync, feedSourceActions.wake]) {
     const declared = feedManifest.actions!.find(action => action.capability_id === definition.capability_id)!.action.permissions;
@@ -2123,7 +2122,7 @@ test("FBR-01 FBR-02 FBR-04 FBR-05 owner pages include later data, facets and ded
   assert.deepEqual([...feed.reads.history("foreign-source")], []);
 });
 
-test("113-6 scheduled Feed pulls use the host's projection budget without catch-up rows", async t => {
+test("113-6 every source fetched by itself is listed with its next time, however many there are", async t => {
   const f = await syncing(t);
   const feed = createLocalFeedApplication(f.feedDb, undefined, DEMO_PROJECT_ID), source = feed.sources.get(DEMO_PROJECT_ID, f.sourceId);
   const now = Date.now();
@@ -2132,9 +2131,8 @@ test("113-6 scheduled Feed pulls use the host's projection budget without catch-
       schedule: { mode: "interval", enabled: true, interval_minutes: 60, next_pull_at: new Date(now + (120 + i) * 60_000).toISOString() } });
   })();
   await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.schedule, { source_id: source.source_id, mode: "interval", enabled: true, interval_minutes: 60 });
-  const projected = (prefix: string) => f.count(`SELECT COUNT(*) AS n FROM ${OVERVIEW_TABLE} WHERE kind = 'scheduled_run' AND row_id LIKE ?`, prefix + "%");
-  assert.equal(projected("pull:projection-next-"), 205);
-  assert.equal(projected("pull:projection-missed:"), 0, "missed pulls are no longer projected for catch-up (User 12-06 §5.3)");
+  const { items } = await f.client.invoke(caller(["feed:sources"]).context, { capability_id: "feed.sources.running" }, {}) as SelfRunningCollection;
+  assert.equal(items.filter(item => item.id.startsWith("projection-next-") && item.next_at! > new Date(now).toISOString() && item.stop).length, 205);
 });
 
 // QEA-74: the source owner must recheck after its actual Home hold reply, before the platform stores the body.

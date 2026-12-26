@@ -74,6 +74,25 @@ test("CUI-25: the waiting list shows the same words as the record, and no wordin
   assert.deepEqual([shown({ source: "app" }), shown({ source: "peer" }), shown({ source: "person" })].map(shownInQueue), [false, true, true], "a note no page lists does not hold up a new conversation either");
 });
 
+test("R-60 both pages say when the round was told it repeats itself, or reminded of something it did", () => {
+  const turn = (id: string, more: Partial<AgentTurnView>): AgentTurnView => ({ turn_id: id, kind: "notice", text: "", at: null, ...more });
+  const scope = (...new_modules: string[]) => ({ notice: "execution-reminder" as const, reminder: { kind: "scope" as const, step_modules: ["src"], new_modules } });
+  const turns = [...(["repeated-errors", "repeated-calls", "repeated-text"] as const).map(kind => turn(kind, { notice: "repeat", repeat: { kind, count: 3 } })),
+    turn("document", { notice: "execution-reminder", reminder: { kind: "living-document", path: "notes.md", bytes: 9000, appends: 3 } }),
+    turn("structure", { notice: "execution-reminder", reminder: { kind: "macro", changes: [{ path: "notes.md", change: "new-module" }] } }), turn("place", scope("notes.md")), turn("places", scope("notes.md", "a", "b", "c"))];
+  const ids = turns.map(item => item.turn_id);
+  assert.deepEqual(roundEntries({ turns, activity: [] } as never).flatMap(group => group.kind === "turn" ? [group.value.turn_id] : []), ids, "Coding");
+  assert.deepEqual(spokenTurns(turns, "").map(item => item.turn_id), ids, "the Assistant");
+  for (const locale of ["zh", "en", "ja"]) {
+    const read = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]), said = turns.map(item => agentHostNoticeText(item, read)!);
+    assert.equal(new Set(said).size, turns.length, locale);
+    for (const [at, text] of said.entries()) {
+      assert.ok(text && !/[{}]|common\./u.test(text), `${locale}: ${text}`);
+      assert.deepEqual([text.includes("notes.md"), text.includes("3")], [at > 2, at < 4 || at === 6], `${locale}: ${text}`);
+    }
+  }
+});
+
 test("CUI-25: both pages word a message, a priority and a plan change, and leave out a decision its step already shows", () => {
   const turn = (id: string, more: Partial<AgentTurnView>): AgentTurnView => ({ turn_id: id, kind: "notice", text: "", at: null, ...more });
   const turns = [turn("declined", { notice: "review-declined" }), turn("unknown", { notice: "host-note" }),

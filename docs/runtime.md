@@ -52,7 +52,7 @@ context_resolve → goals.list / goals.create → goals.state.read
 
 首次补充结果、普通备注和已授权范围内的工作不额外制造审批。替换已承诺的结果、退休或降级要求、取消人工验收等变化，Runtime需要引用对这份具体变化的有效用户决定。无关的批准、笼统的 `authorize_action` 或自填 `user_confirmed` 不能授权另一份变化。已有仍有效的同范围决定可以复用。
 
-Runtime 可以请求决定、读取状态并引用已有决定。把具体变化和返回的 Goal 页面交给用户，用户在受保护的 Web 或管理入口选择。Runtime 可以继续其他已获授权的工作。
+Runtime 可以请求决定、读取状态并引用已有决定。把具体变化和返回的 Goal 页面交给用户，用户在 Molis Work 工作台里选择。Runtime 可以继续其他已获授权的工作。
 
 配置版本标识类型配置，约定版本标识结果与承诺。修改正式约定或提交收尾时，可带上 `expected_config_version` 与 `expected_agreement_version` 作为读取时的基线。提供时须符合格式，基线较旧本身不触发拒绝。操作按当前状态处理，有疑问时先用 `goals.state.read` 核对变化。普通历史报告仍按实际类型版本保存。
 

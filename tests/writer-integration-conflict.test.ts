@@ -23,27 +23,27 @@ test("a file changed on both sides is never overwritten as-is: a clean three-way
   await git("init", "-q"); await git("config", "user.name", "Fixture"); await git("config", "user.email", "fixture@example.invalid");
   await writeFile(path.join(root, "clean.txt"), "one\ntwo\nthree\n"); await writeFile(path.join(root, "clash.txt"), "alpha\nbeta\n"); await writeFile(path.join(root, "append.ts"), "function a() {\n  return 1;\n}\n");
   await git("add", "."); await git("commit", "-qm", "base");
-  // The child's round ran in Git's derived directory `child`; the platform answers its frozen place for `{ source_run }` (batch 109-2).
-  const run = { session_id: "session", run_id: "run", subagent_id: "child" };
+  // The round ran in Git's derived directory `child`; the platform answers its frozen place for `{ source_run }` (batch 109-2).
+  const run = { session_id: "session", run_id: "run" };
   const vcs = testVcs({ folders: { main: root }, source_runs: { [sourceRunKey(run)]: { workspace_id: "main", derived: "child" } } }), context = testReadContext(vcs, { main: root });
   const tree = await createGitWorktreePort(vcs, "main").create(vcs.writer({ workspace_id: "main" }), "child"), childRoot = tree.directory;
   const selection = { workspace_id: "main", source_run: run };
   try {
-    // The child edits the last line of one file and the first line of another; the main workspace edits too.
+    // The round edits the last line of one file and the first line of another; the main workspace edits too.
     await writeFile(path.join(childRoot, "clean.txt"), "one\ntwo\nthree (child)\n"); await writeFile(path.join(childRoot, "clash.txt"), "alpha (child)\nbeta\n");
     await writeFile(path.join(root, "clean.txt"), "one (main)\ntwo\nthree\n"); await writeFile(path.join(root, "clash.txt"), "alpha (main)\nbeta\n");
     await writeFile(path.join(childRoot, "append.ts"), "function a() {\n  return 1;\n}\n\nfunction child() {\n  return 2;\n}\n");
     await writeFile(path.join(root, "append.ts"), "function a() {\n  return 1;\n}\n\nfunction main() {\n  return 3;\n}\n");
     const view = await readWriterIntegration(context, selection);
     const appended = view.files.find(file => file.path.join("/") === "append.ts")!;
-    assert.match(appended.conflict!.merged_text, /<<<<<<< workspace\n\nfunction main\(\) \{\n  return 3;\n\}\n\|{7} base\n=======\n\nfunction child\(\) \{\n  return 2;\n\}\n>>>>>>> subtask/,
+    assert.match(appended.conflict!.merged_text, /<<<<<<< workspace\n\nfunction main\(\) \{\n  return 3;\n\}\n\|{7} base\n=======\n\nfunction child\(\) \{\n  return 2;\n\}\n>>>>>>> worktree/,
       "a shared closing brace stays inside both sides, so keeping both yields whole functions");
     const clean = view.files.find(file => file.path.join("/") === "clean.txt")!, clash = view.files.find(file => file.path.join("/") === "clash.txt")!;
-    assert.equal(clean.selectable, false, "a conflict is never selectable as the child's plain version");
+    assert.equal(clean.selectable, false, "a conflict is never selectable as the round's plain version");
     assert.equal(clean.conflict?.clean, true); assert.equal(clean.conflict?.merged_text, "one (main)\ntwo\nthree (child)\n");
     assert.equal(clean.conflict?.base_text, "one\ntwo\nthree\n"); assert.equal(clean.reason, uiText.text("git.error.integration-merge-clean"));
     assert.equal(clash.conflict?.clean, false); assert.equal(clash.conflict?.markers, 1);
-    assert.match(clash.conflict!.merged_text, /<<<<<<< workspace\nalpha \(main\)\n\|{7} base\nalpha\n=======\nalpha \(child\)\n>>>>>>> subtask/, "each side is shown whole, with the original between them");
+    assert.match(clash.conflict!.merged_text, /<<<<<<< workspace\nalpha \(main\)\n\|{7} base\nalpha\n=======\nalpha \(child\)\n>>>>>>> worktree/, "each side is shown whole, with the original between them");
 
     const cleanChoice = { path: [...clean.path], revision: clean.revision! };
     const clashChoice = { path: [...clash.path], revision: clash.revision! };

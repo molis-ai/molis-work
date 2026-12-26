@@ -253,25 +253,23 @@ function stepLine(step: EvaluationStep): string {
 }
 
 function expectationNotes(result: EvaluationExpectationResult): string {
-  const reasons = result.unknown_reasons ?? [], failure = result.judge_failure?.trim() ?? "", rationale = result.rationale?.trim() ?? "";
+  const reasons = result.unknown_reasons ?? [], failure = result.judge_failure?.trim() ?? "";
   if (result.effective_verdict === "passed" && !failure && !reasons.length) return "";
   const parts: string[] = [];
   if (reasons.includes("judge_unavailable")) {
     parts.push(`<div class="ev-low ev-small" data-ev-unknown-reason="judge_unavailable">${esc(globalThis.t.text("workbench.evaluation.error.model-unavailable"))}</div>`);
   }
-  if (rationale) parts.push(`<div class="ev-low ev-small" data-ev-rationale>${esc(rationale)}</div>`);
-  const otherReasons = reasons.filter(reason => reason !== "judge_unavailable");
-  if (otherReasons.length && !rationale) {
-    parts.push(`<div class="ev-low ev-small" data-ev-unknown-reason="${esc(otherReasons.join(","))}">${esc(globalThis.format.list.text(otherReasons))}</div>`);
-  }
+  parts.push(`<div class="ev-low ev-small" data-ev-rationale>${esc(globalThis.say.text(result.rationale))}</div>`);
   if (failure) parts.push(`<div class="ev-low ev-xs" data-ev-judge-failure>${esc(failure)}</div>`);
   return parts.join("");
 }
 
-function judged(run: EvaluationRunView, sample: EvaluationSampleView | undefined): string {
+/** A shipped question's expectations go by the dictionary's words, the person's own by theirs. */
+function judged(run: EvaluationRunView, sample: EvaluationSampleView | undefined, question: EvaluationRoundQuestion | undefined): string {
   const readText = globalThis.t.text;
   return run.expectation_results.flatMap((result: EvaluationExpectationResult) => {
     const expectation = sample?.expectations.find(item => item.expectation_id === result.expectation_id);
+    const known = question?.sample_version === run.sample_version ? question.expectation_texts?.[result.expectation_id] : undefined;
     if (result.judge && result.judge.points.length) {
       const pointRows = result.judge.points.map(point => {
         const asked = expectation?.source === "evaluator" ? expectation.rule.points?.find(item => item.point_id === point.point_id) : undefined;
@@ -286,7 +284,7 @@ function judged(run: EvaluationRunView, sample: EvaluationSampleView | undefined
       const notes = showSummaryNotes ? expectationNotes(result) : "";
       return notes ? [...pointRows, `<div class="ev-step">${mark(result.effective_verdict)}<div>${notes}</div></div>`] : pointRows;
     }
-    return [`<div class="ev-step">${mark(result.effective_verdict)}<div><div>${esc(expectation?.description ?? result.expectation_id)}</div>${expectationNotes(result)}</div></div>`];
+    return [`<div class="ev-step">${mark(result.effective_verdict)}<div><div>${esc(known ? globalThis.say.text(known) : expectation?.description ?? result.expectation_id)}</div>${expectationNotes(result)}</div></div>`];
   }).join("");
 }
 
@@ -369,7 +367,7 @@ function renderQuestionBody(v: QuestionViewState): string {
       <h4>${esc(readText("workbench.settings-evaluation.reply"))}</h4><pre>${esc(run.answer.reply || readText("workbench.settings-evaluation.no-reply"))}</pre>
       ${boardSummary(run.answer.board ?? [])}
       ${run.answer.steps.map(step => `<h4>${esc(step.title ?? step.action)}</h4>${step.input ? `<pre>${esc(step.input)}</pre>` : ""}${step.result ? `<pre>${esc(step.result)}</pre>` : ""}`).join("")}</div>` : ""}` : ""}
-    ${showing === "was" ? "" : `<h3 class="ev-h3">${esc(readText("workbench.settings-evaluation.judged-on"))}</h3>${judged(run, asOf(run))}
+    ${showing === "was" ? "" : `<h3 class="ev-h3">${esc(readText("workbench.settings-evaluation.judged-on"))}</h3>${judged(run, asOf(run), question)}
     <h3 class="ev-h3">${esc(readText("workbench.settings-evaluation.your-view"))}</h3>${reviewBox}`}`}`;
 }
 

@@ -120,6 +120,9 @@ test("a downloaded table keeps its numbers, and a cell a spreadsheet would run s
   const text = store.importCsv(store.create({}).id, "t\n=1+1\n+cmd\n@x\n-1+cmd\n-5 kg");
   assert.equal(toCsv(text, true), "t\n'=1+1\n'+cmd\n'@x\n'-1+cmd\n'-5 kg");
   assert.equal(toCsv(text), "t\n=1+1\n+cmd\n@x\n-1+cmd\n-5 kg", "only the file is guarded");
+  // What the guard added comes off again; a ' the person wrote stays.
+  const back = store.importCsv(store.create({}).id, toCsv(text, true) + "\n'70s");
+  assert.deepEqual(back.rows.map(row => Object.values(row.cells)[0]), ["=1+1", "+cmd", "@x", "-1+cmd", "-5 kg", "'70s"]);
 });
 
 test("rows are appended by column name, each keyed item once, also after a rollback and a move", t => {

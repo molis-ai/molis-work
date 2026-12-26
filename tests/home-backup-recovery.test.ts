@@ -43,7 +43,7 @@ test("offline Home restore preserves Project, Goal history, and Artifact version
       for (const version of [1, 2]) versions.set(version, (await keepLibraryVersion(home, artifacts, { ...pinnedArtifact(`第${version}版报告`, { kind: "item", id: "report" }, String(version)),
         project_id: project.project_id, artifact_id: "report", version, actor_id: "user",
         artifact_type_id: "example.report", schema_version: 1,
-        producer: { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", binding_signature: "example-publisher" },
+        producer: { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f" },
         payload: { text: `第${version}版报告`, custom: [null, 7, "附件说明"] },
       })).artifact.version_uuid);
     } catch (error) { source.close(); throw error; }

@@ -24,14 +24,9 @@ const ITEM_WORD = {
   workspace: "workbench.plugin-context.workspace",
   plan: "workbench.plugin-context.plan",
 } satisfies Record<PluginContextItem, string>;
-const STATE_WORD = {
-  on: "workbench.plugin-context-settings.state-on",
-  some: "workbench.plugin-context-settings.state-some",
-  off: "workbench.plugin-context-settings.state-off",
-};
 
 /**
- * 「插件能看到的工作内容」: one switch for every plugin, then each plugin's own, then its items; under it, whether each plugin's AI may use the
+ * 「插件能看到的工作内容」: one switch for every plugin, then each plugin's own; under it, whether each plugin's AI may use the
  * side panel's browser and the computer. Only what the person turned off is kept.
  */
 export function pluginContextView(part: (name: string) => HTMLElement) {
@@ -41,13 +36,10 @@ export function pluginContextView(part: (name: string) => HTMLElement) {
   let state: PluginContextSettings | null = null, reads: ReadonlyMap<string, LastRead> = new Map();
   let saving = false, readsAsked = false;
 
-  const toggle = (name: string, checked: boolean, disabled: boolean, plugin_uuid: string, item?: PluginContextItem) => renderSettingRow({ name, label: true, className: "mw-setting-row--sub",
-    control: renderSwitch({ checked, disabled, attrs: { "data-context-plugin": plugin_uuid, ...(item ? { "data-context-item": item } : {}) } }) });
-
-  const summaryOf = ({ plugin_uuid, enabled, off }: PluginRow) => {
-    const count = off.length, last = reads.get(plugin_uuid);
-    const now = ui(STATE_WORD[!state!.enabled || !enabled || count === PLUGIN_CONTEXT_ITEM_IDS.length ? "off" : count ? "some" : "on"], { count });
-    return last ? ui("workbench.plugin-context-settings.last-read", { state: now, item: ui(ITEM_WORD[last.item]), time: { kind: "date", at: last.at, style: "datetime" } }) : now;
+  /** What it read last and when, or nothing where no record names it. */
+  const lastRead = ({ plugin_uuid }: PluginRow) => {
+    const last = reads.get(plugin_uuid);
+    return last ? ui("workbench.plugin-context-settings.last-read", { item: ui(ITEM_WORD[last.item]), time: { kind: "date", at: last.at, style: "datetime" } }) : "";
   };
 
   /** Draws the rows again and leaves the keyboard on the switch it was on. */
@@ -69,17 +61,15 @@ export function pluginContextView(part: (name: string) => HTMLElement) {
     redraw(panelList, asking.map(({ plugin_uuid, title, side_panel }) => renderSettingRow({ name: title, label: true,
       control: renderSwitch({ checked: side_panel, disabled: saving, attrs: { "data-context-plugin": plugin_uuid, "data-context-side-panel": true } }) })).join(""));
     if (!fold.open) return;
-    const open = new Set([...list.querySelectorAll<HTMLDetailsElement>("details[open]")].map(node => node.dataset.pluginContext));
     // First what the person turned off, then the plugins that read lately, the rest by name as the Host lists them.
-    const at = ({ plugin_uuid }: PluginRow) => reads.get(plugin_uuid)?.at ?? "", touched = ({ enabled, off }: PluginRow) => Number(!enabled || off.length > 0);
-    redraw(list, [...plugins].sort((a, b) => touched(b) - touched(a) || at(b).localeCompare(at(a))).map(plugin => renderSettingRow({
-      name: plugin.title, hint: summaryOf(plugin), attrs: { "data-plugin-context": plugin.plugin_uuid },
-      fold: { label: ui("workbench.plugin-context-settings.adjust"), open: open.has(plugin.plugin_uuid), body: toggle(ui("workbench.plugin-context-settings.one"), plugin.enabled, saving || !enabled, plugin.plugin_uuid)
-        + PLUGIN_CONTEXT_ITEM_IDS.map(item => toggle(ui(ITEM_WORD[item]), !plugin.off.includes(item), saving || !enabled || !plugin.enabled, plugin.plugin_uuid, item)).join("") },
+    const at = ({ plugin_uuid }: PluginRow) => reads.get(plugin_uuid)?.at ?? "";
+    redraw(list, [...plugins].sort((a, b) => Number(a.enabled) - Number(b.enabled) || at(b).localeCompare(at(a))).map(plugin => renderSettingRow({
+      name: plugin.title, hint: lastRead(plugin), label: true, className: "mw-setting-row--sub", attrs: { "data-plugin-context": plugin.plugin_uuid },
+      control: renderSwitch({ checked: plugin.enabled, disabled: saving || !enabled, attrs: { "data-context-plugin": plugin.plugin_uuid } }),
     })).join(""));
   }
 
-  async function save(body: { plugin_uuid?: string; item?: string; side_panel?: true; enabled: boolean }) {
+  async function save(body: { plugin_uuid?: string; side_panel?: true; enabled: boolean }) {
     if (saving) return;
     saving = true;
     error.hidden = true;
@@ -110,8 +100,8 @@ export function pluginContextView(part: (name: string) => HTMLElement) {
 
   all.addEventListener("change", () => void save({ enabled: all.checked }));
   for (const box of [list, panelList]) box.addEventListener("change", event => {
-    const input = event.target as HTMLInputElement, { contextPlugin: plugin_uuid, contextItem: item, contextSidePanel } = input.dataset;
-    if (plugin_uuid) void save({ plugin_uuid, ...(item ? { item } : {}), ...(contextSidePanel === undefined ? {} : { side_panel: true as const }), enabled: input.checked });
+    const input = event.target as HTMLInputElement, { contextPlugin: plugin_uuid, contextSidePanel } = input.dataset;
+    if (plugin_uuid) void save({ plugin_uuid, ...(contextSidePanel === undefined ? {} : { side_panel: true as const }), enabled: input.checked });
   });
   fold.addEventListener("toggle", () => { paint(); void readRecords(); });
 

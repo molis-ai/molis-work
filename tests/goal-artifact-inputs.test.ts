@@ -42,7 +42,7 @@ test("a 成果 version becomes a Goal's input from its detail, shows on the Goal
     // The 成果库 keeps each body in the Home the served Host reads (batch 111-3b).
     for (const version of [1, 2]) ids.push((await keepLibraryVersion(served.home, library.artifacts, { project_id: DEMO_PROJECT_ID, actor_id: "web-user", artifact_id: "pages-brief", version,
       artifact_type_id: "io.molis.work.pages.document", schema_version: 1,
-      producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", binding_signature: "official-pages-binding" },
+      producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" },
       payload: { title: "需求说明", body: { type: "doc", content: [] } }, ...pinnedArtifact("需求说明", { kind: "pages_document", id: "brief" }, String(version)),
       ...(version > 1 ? { supersedes_version: 1 } : {}) })).artifact.version_uuid);
   } finally { releasePages(); }
@@ -202,10 +202,10 @@ test("a proposed input shows on the Goal as pending with 认可; the person's ac
   assert.equal(coordinator.goalInputs.list().find(item => item.binding_id === "binding-feed-b")?.state, "inactive");
 
   // What cannot be done says why and changes nothing.
-  for (const [body, code] of [[{ binding_id: "binding-feed-b", action: "accept" }, "goals.input_released"], [{ binding_id: "missing", action: "accept" }, "goals.not_found"],
-    [{ binding_id: "binding-feed-a", action: "other" }, undefined], [{ action: "accept" }, undefined]] as const) {
+  for (const [body, status, code] of [[{ binding_id: "binding-feed-b", action: "accept" }, 400, "goals.input_released"], [{ binding_id: "missing", action: "accept" }, 404, "goals.not_found"],
+    [{ binding_id: "binding-feed-a", action: "other" }, 400], [{ action: "accept" }, 400]] as const) {
     const refused = await post(body);
-    assert.equal(refused.status, 400, JSON.stringify(body));
+    assert.equal(refused.status, status, JSON.stringify(body));
     if (code) assert.equal((await refused.json() as { code: string }).code, code);
   }
 });

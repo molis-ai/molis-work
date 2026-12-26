@@ -540,7 +540,7 @@ test("L40: catalog-driven attachment factory preserves classification for dragge
     }
   }
   const createAttachments = assistantModule("attachments", {
-    File, FileReader: StubFileReader, crypto: { randomUUID: () => `uuid-${++seq}` }, listArg,
+    File, TextDecoder, FileReader: StubFileReader, crypto: { randomUUID: () => `uuid-${++seq}` }, listArg,
   }).createAttachments as (deps: {
     readText: (key: string) => string;
     api: (path: string, method: string, body: { name: string; data: string }) => Promise<unknown>;

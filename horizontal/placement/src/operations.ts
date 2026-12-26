@@ -8,7 +8,7 @@ import {
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { PluginFixedVersion } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
-import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { listArg, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
   PUSH_REFERENCE_KIND, type PlacedObject, type PlacementAssociation, type PlacementAttachKindView, type PlacementConvertRequest, type PlacementConvertTargetView,
@@ -126,7 +126,7 @@ export async function readPlacementIn(ports: PlacementPorts, object: PlacedObjec
     if (context.title && !ports.surfaceSource) { await ports.beforeEffect?.(); ports.titles.set(object.kind, object.id, context.title); }
     return { state: "ok", reason: null, context, plugin };
   } catch (error) {
-    if (error instanceof ActionError && error.code.endsWith(".not_found"))
+    if (actionErrorKind(error) === "not_found")
       return { state: "missing", reason: { text_key: "workbench.subject-reader.the-original-was-deleted" }, context: null, plugin };
     const unavailable = { text_key: "workbench.subject-reader.cannot-be-read-now" };
     return { state: "unavailable", reason: error instanceof ActionError ? readerWords(error, unavailable) : unavailable, context: null, plugin };
@@ -287,23 +287,24 @@ export async function attachRelationsOf(ports: Pick<PlacementPorts, "noun">, sco
   return { all, of, noun: kind => of(kind)?.noun ?? null };
 }
 
-/** Like `attachRelationsOf`, for a partition that may be gone: it has no relations. */
-async function attachRelations(ports: PlacementPorts, projectId: string): Promise<AttachRelations> {
+/** Like `attachRelationsOf`, for a partition that may be gone: it has no relations. `unread` is told of one that could not be asked now. */
+async function attachRelations(ports: PlacementPorts, projectId: string, unread: () => void): Promise<AttachRelations> {
   try { return await attachRelationsOf(ports, await ports.scope(projectId)); } catch (error) {
     // A partition that is gone has no relation; a relation with two owners is a refusal, not an absence.
     if (error instanceof ActionError && error.code === "placement.relation_ambiguous") throw error;
+    if (!(error instanceof ActionError && error.code === "placement.project_missing")) unread();
     return NO_RELATIONS;
   }
 }
 
-/** What one object is attached to through one relation, as its owner says; nothing when the owner cannot answer now. */
-async function attachTargetsOf(ports: PlacementPorts, projectId: string, relation: AttachRelation, subject: ActionSubject): Promise<ActionSubject[]> {
+/** What one object is attached to through one relation, as its owner says; `unread` when the owner cannot answer now. */
+async function attachTargetsOf(ports: PlacementPorts, projectId: string, relation: AttachRelation, subject: ActionSubject, unread: () => void): Promise<ActionSubject[]> {
   try {
     if (!relation.list) return [];
     const scope = await ports.scope(projectId);
     const result = await scope.client.invoke(scope.caller, relation.list, { subject }) as PlacementRelationResult;
     return result.targets.filter(target => target.kind === relation.target_kind);
-  } catch { return []; }
+  } catch { unread(); return []; }
 }
 
 export interface PlacementInstanceAccess {
@@ -338,16 +339,18 @@ export async function describePlacement(ports: PlacementPorts, self: PlacementIn
   for (const edge of self.edges(TYPES.attached)) if (sameObject(edge.source, object.kind, object.id)) attachedIn.add(edge.target.id);
   // The owners are whoever declares a 「挂到…」 relation in that project's directory, so the lookups below name no plugin.
   const relations = new Map<string, Promise<AttachRelations>>();
+  let partly = false;
+  const unread = () => { partly = true; };
   const relationsIn = (projectId: string) => {
     const cached = relations.get(projectId);
-    return cached ?? relations.set(projectId, attachRelations(ports, projectId)).get(projectId)!;
+    return cached ?? relations.set(projectId, attachRelations(ports, projectId, unread)).get(projectId)!;
   };
   const bound: { project_id: string; target: ActionSubject; noun: string }[] = [];
   const subject = { kind: object.kind, id: object.id };
   for (const projectId of attachedIn) {
     for (const relation of (await relationsIn(projectId)).all) {
       if (!relation.relates(object.kind)) continue;
-      for (const target of await attachTargetsOf(ports, projectId, relation, subject)) bound.push({ project_id: projectId, target, noun: relation.noun });
+      for (const target of await attachTargetsOf(ports, projectId, relation, subject, unread)) bound.push({ project_id: projectId, target, noun: relation.noun });
     }
   }
   for (const binding of bound) {
@@ -416,7 +419,7 @@ export async function describePlacement(ports: PlacementPorts, self: PlacementIn
   return {
     state: read.state, reason: read.reason && placementText(ports, read.reason.text_key, read.reason.text_args), object, title, plugin: read.plugin, location,
     moved_from: located.moved ? placementLocation(ports, input.project_id, spaces) : null,
-    associations,
+    associations, ...(partly ? { associations_partial: true as const } : {}),
     can: { move: movable, copy: !publishes && !!(tools.copier ?? tools.exporter), use_in_project: !publishes && read.state === "ok" && spaces.some(space => space.kind === "project" && space.project_id !== object.project_id) },
     open: read.context?.open ? { project_id: object.project_id, surface: read.context.open.surface, id: read.context.open.id } : null,
   };
@@ -540,7 +543,8 @@ export async function convertPlacement(ports: PlacementPorts, access: PlacementI
     source: identity(created.kind, created.id), target: identity(source.kind, source.id), cause: `placement.convert:${"attach_kind" in request.to ? request.to.attach_kind : request.to.station}` });
   const createdRead = actual ?? await access.read(created);
   const open = actual ? actual.context?.open && { ...actual.context.open, project_id: created.project_id } || null : await access.openOf(created);
-  return { object: created, title: createdRead.context?.title ?? title, location: placementLocation(ports, created.project_id, spaces), open, ...(noun ? { noun } : {}) };
+  return { object: created, title: createdRead.context?.title ?? title, location: placementLocation(ports, created.project_id, spaces), open, ...(noun ? { noun } : {}),
+    ...(request.payload?.body === undefined && read.context?.truncated ? { partial: true as const } : {}) };
 }
 
 /**

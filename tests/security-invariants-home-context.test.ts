@@ -6,6 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import test from "node:test";
 import { contextTool, homeContextHost, homeContextStdio } from "./fixtures/home-context-host.js";
+import { changeMcpClientCredential, createMcpClientProof } from "@molis-ai/molis-work-app-local-host";
 import { homeStorageTree } from "./fixtures/home-storage-files.js";
 import { storageOwnerProcesses } from "./fixtures/home-storage-owner.js";
 
@@ -77,6 +78,7 @@ test("S-03/S-07 RAC-105-A-10: context transport refuses foreign authority, open 
     tool: { name: "molis_work_v1_context_create_and_bind", arguments: { display_name: "forbidden", idempotency_key: "forbidden-create" } } };
   const send = (body: unknown, headers: Record<string, string> = {}, raw?: string) => fetch(endpoint, { method: "POST", headers: {
     origin: resident.origin, "content-type": "application/json", "x-molis-work-control-token": resident.token, "x-molis-work-idempotency-key": randomUUID(),
+    "x-molis-work-client-proof": createMcpClientProof(resident.home, "runtime:codex", resident.home, resident.host.instanceId),
     "x-molis-work-operation": typeof (body as { operation?: unknown }).operation === "string" ? (body as { operation: string }).operation : "context.tool", ...headers,
   }, body: raw ?? JSON.stringify(body) });
   const original = homeStorageTree(resident.home);
@@ -110,7 +112,8 @@ test("S-03/S-07 RAC-105-A-GW-02: the retained context deletion gate refuses untr
     metadata: { runtimeContext: { runtime_id: "codex", stable_work_context_id: "environment-session", host_declares_stable: true } },
     protocol: { runtimeSessionId: "protocol-session", runtimeSessionIdSource: "threadId" }, call_id: randomUUID(),
     tool: { name: "molis_work_v1_project_delete", arguments: input } };
-  const headers = () => ({ origin: resident.origin, "content-type": "application/json", "accept-language": "zh-CN", "x-molis-work-control-token": resident.token, "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-operation": "context.tool" });
+  const headers = () => ({ origin: resident.origin, "content-type": "application/json", "accept-language": "zh-CN", "x-molis-work-control-token": resident.token, "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-operation": "context.tool",
+    "x-molis-work-client-proof": createMcpClientProof(resident.home, "runtime:codex", resident.home, resident.host.instanceId) });
   const post = (body: unknown, extra: Record<string, string> = {}) => fetch(endpoint, { method: "POST", headers: { ...headers(), ...extra }, body: JSON.stringify(body) });
   const original = homeStorageTree(resident.home);
   for (const method of ["GET", "PUT", "PATCH", "DELETE"]) {
@@ -155,4 +158,33 @@ test("S-03/S-07 RAC-105-A-GW-02: the retained context deletion gate refuses untr
   assert.equal(conflict.status, 400);
   assert.equal((await conflict.json() as { code: string }).code, "catalog.deletion_idempotency_conflict");
   assert.deepEqual(homeStorageTree(resident.home), beforeConflict, "reusing the deletion key for another project does not delete or record anything");
+});
+
+test("S-07 a connection tool is the registered client's own: none without its proof, none for another client, and none once its connection is removed", { timeout: 60_000 }, async t => {
+  const resident = await homeContextHost(t), homeId = createHash("sha256").update(resolve(resident.home)).digest("hex");
+  await resident.catalog({ homeDirectory: resident.home }, catalog => catalog.createProject({ display_name: "移除后看不到", actor_id: "fixture-user" }));
+  changeMcpClientCredential(resident.home, "runtime:claude", "connect");
+  const call = async (operation: string, proof: string | null, tool?: object) => {
+    const response = await fetch(resident.origin + "/api/internal/action-service", { method: "POST", headers: { origin: resident.origin, "content-type": "application/json",
+      "x-molis-work-control-token": resident.token, "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-operation": operation,
+      ...(proof ? { "x-molis-work-client-proof": proof } : {}) }, body: JSON.stringify({ operation, home_id: homeId,
+        ...(operation === "context.describe" ? {} : { instance_id: resident.host.instanceId, call_id: randomUUID(), ...(tool ? { tool } : {}),
+          metadata: { runtimeContext: { runtime_id: "codex", stable_work_context_id: "one-session", host_declares_stable: true } }, protocol: { runtimeSessionId: null, runtimeSessionIdSource: null } }) }) });
+    return { status: response.status, text: await response.text() };
+  };
+  const proofOf = (client: string) => createMcpClientProof(resident.home, client, resident.home, resident.host.instanceId);
+  const list = { name: "molis_work_v1_context_list_projects", arguments: {} }, create = { name: "molis_work_v1_context_create_and_bind", arguments: { display_name: "不该建出来", idempotency_key: "removed" } };
+  const projects = () => resident.catalog({ homeDirectory: resident.home }, catalog => catalog.listProjects().map(project => project.display_name));
+  assert.match((await call("context.tool", proofOf("runtime:codex"), list)).text, /移除后看不到/u);
+  const issued = proofOf("runtime:codex"), before = await projects();
+  for (const [operation, tool] of [["context.describe"], ["context.restore"], ["context.alias"], ["context.tool", list], ["context.tool", create]] as const) {
+    assert.equal((await call(operation, null, tool)).status, 403, `${operation} without a proof`);
+  }
+  assert.equal((await call("context.tool", proofOf("runtime:claude"), list)).status, 403, "a client cannot ask as another");
+  changeMcpClientCredential(resident.home, "runtime:codex", "remove");
+  for (const tool of [list, create]) {
+    const refused = await call("context.tool", issued, tool);
+    assert.equal(refused.status, 403); assert.doesNotMatch(refused.text, /移除后看不到/u);
+  }
+  assert.deepEqual(await projects(), before);
 });

@@ -10,7 +10,7 @@ async function decide(page: TodoPage, batch: TodoBatch, decisions: CandidateDeci
   const payload = await page.request<ApplyPayload>("POST", `/organize/${encodeURIComponent(batch.batch_id)}/apply`, { decisions });
   for (const decision of decisions) page.state.choices.delete(decision.candidate_id);
   await page.load();
-  page.showNote(text, { undo: payload.results.some(result => result.item_id) ? { batch_id: payload.change_batch_id } : null });
+  page.showNote(text, { undo: { batch_id: payload.change_batch_id } });
 }
 
 async function stopPendingSave(state: TodoPage["state"]): Promise<void> {

@@ -71,8 +71,8 @@ test("a method a Plugin offers for business work is declared with business tools
   const when = { description: "用户要整理时使用。", applies_to: "assistant" };
   assert.equal(declared([{ skill_id: "notes", name: "纪要", summary: "整理纪要", tools: ["read-capability"], ...when }]), "");
   // RAC-1757: the same refusal after the T-111 renames (SKILL_TOOLS, inspectSkillDeclarations).
-  assert.match(declared([{ skill_id: "edit", name: "改代码", summary: "改文件", tools: ["edit-file"], ...when }]), /只能使用业务工具/);
-  assert.match(declared([{ skill_id: "x", name: "无说明", summary: "", tools: ["read-capability"], ...when }]), /适用说明/);
+  assert.match(declared([{ skill_id: "edit", name: "改代码", summary: "改文件", tools: ["edit-file"], ...when }]), /can only use business tools/);
+  assert.match(declared([{ skill_id: "x", name: "无说明", summary: "", tools: ["read-capability"], ...when }]), /description of when it applies/);
   const home = await mkdtemp(join(tmpdir(), "assistant-methods-registry-"));
   try {
     const registry = homeAgentDefinitions(home);
@@ -274,23 +274,20 @@ test("B1 B3 SKP-10: an Assistant round reads an auto assistant-only Skill throug
   } finally { await h.close(); }
 });
 
-test("assistant intake keeps distinct material and capability identities and full chosen names", () => {
+test("assistant intake keeps distinct material identities and full chosen names, and takes no action as a material", () => {
   const prefix = "界".repeat(260);
   const source = { surface: "s".repeat(120), title: prefix + "source" };
   const object = { kind: "k".repeat(100), id: "id".repeat(1001), title: prefix + "object" };
-  const capability = { capability_id: prefix + "cap", provider_id: prefix + "provider", title: prefix + "capability" };
   const method = { kind: "skill", ref: { source: { kind: "plugin", plugin_id: "provider" }, install_id: prefix + "install", skill_id: "review" } };
   const chosen = [
     { kind: "object", material_id: prefix + "a", title: object.title, source, object, explicit: true, reference: { subject: { kind: object.kind, id: object.id } }, text: prefix.repeat(3) },
     { kind: "method", material_id: prefix + "b", title: prefix + "skill", method, explicit: true },
-    { kind: "capability", material_id: prefix + "c", title: capability.title, capability, explicit: true },
   ];
-  const accepted = checkMaterials(chosen, 3);
-  assert.deepEqual(accepted.slice(0, 2), chosen.slice(0, 2));
-  assert.deepEqual(accepted[2]!.capability, capability);
-  assert.equal(accepted[2]!.title, capability.title);
+  const accepted = checkMaterials(chosen, 2);
+  assert.deepEqual(accepted, chosen);
   assert.deepEqual(accepted.map(item => item.material_id), chosen.map(item => item.material_id));
-  assert.throws(() => checkMaterials(chosen, 2), { code: "assistant.invalid" }, "the person's explicit budget still applies");
+  assert.throws(() => checkMaterials([{ kind: "capability", material_id: "c", title: "x", explicit: true, capability: { capability_id: "a", provider_id: "b", title: "x" } }], 3), { code: "assistant.invalid" });
+  assert.throws(() => checkMaterials(chosen, 1), { code: "assistant.invalid" }, "the person's explicit budget still applies");
 });
 
 test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot ordering, minute timestamp, and pinned situation", async t => {

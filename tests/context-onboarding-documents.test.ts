@@ -113,7 +113,7 @@ test("ONB-37 source code, config and files with no suffix are read for their tex
   const references = read.flatMap(r => "reference" in r ? [r.reference] : []), issues = read.flatMap(r => "issue" in r ? [r.issue] : []);
   assert.deepEqual(references.map(r => r.path), ["src/main.ts", "README", "Cargo.toml"], "ONB-37: read by what they hold, not by a list of suffixes");
   assert.deepEqual(issues.map(i => i.path), ["data.weird"]);
-  assert.deepEqual(issues[0]!.failure, { code: "material.encoding", text_key: "workbench.material.error.encoding" }, "ONB-38: invalid UTF-8 is reported and excluded");
+  assert.deepEqual(issues[0]!.failure, { code: "material.encoding", text_key: "workbench.material.error.binary" }, "ONB-38: a binary file is reported as one and excluded");
 });
 
 test("S-onboarding-secret-hold: .env and credential filenames are held even when the body has no long token", () => {

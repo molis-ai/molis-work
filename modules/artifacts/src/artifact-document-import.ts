@@ -162,7 +162,7 @@ async function saveDocument(ports: ArtifactDocumentImportPorts, document: Import
         producer: ARTIFACT_PRODUCER, content: body.content,
         metadata: { source: document.source, source_id: document.source_id, source_url: document.source_url,
           title: document.title, ...(document.connection_id ? { connection_id: document.connection_id } : {}) },
-        scope: "personal", supersedes_version: latest?.version ?? null,
+        supersedes_version: latest?.version ?? null,
         origin: { kind: "imported", file_name: filename ?? document.title },
         title: document.title, media_type: document.format === "file" ? document.original_file!.mime
           : document.format === "text" ? "text/plain" : "text/markdown",

@@ -237,7 +237,7 @@ Molis 的 `search.query` 已经跨插件、按权限返回；缺的是“规划�
 | LSP | `specs/coding-plugin/next-requirements.md` A4（✗，等 Q5） | **已排期，未开工** | 没有 Prologue LSP 模块，也没有声明式 `lspServers` |
 | Hooks 产品化 | Prologue `dist/hooks`；Coding B3（✗，等 Q3）；W5-13 日志 | **部分覆盖** | 运行时已有 hook bus；插件 manifest、规则文件、面板、沙箱都还没有 |
 | 插件/技能评测 | `specs/ai-development-handbook`；`pnpm studio:replay`；现有测试 | **部分覆盖** | 没有作者侧的 `eval` 用例、方差、触发率、评分闭环 |
-| Agent 定义增强 | Prologue `dist/agent`、`dist/character`；`specs/subagent-interaction` | **部分覆盖** | 有 tools/model；没有 Claude 那种触发描述/自动选择说明 |
+| Agent 定义增强 | Prologue `dist/agent`、`dist/character`；`specs/archive/subagent-interaction` | **部分覆盖** | 有 tools/model；没有 Claude 那种触发描述/自动选择说明 |
 | content-only 插件 | `specs/plugin-platform-v2`、`docs/system/THIRD-PARTY-PLUGINS.md`、plugin-builder | **未覆盖** | 现有 `PluginKind` 只有 native / integration / app，所有插件都要入口、动作或 UI |
 | 插件目录/元数据 | `specs/plugin-platform-v2`；BL-058（市场只列本地注册表）；plugin-builder | **部分覆盖** | 有安装、签名、授权；没有 category、tags、displayName、homepage、renames、安装前详情 |
 | 作者工具链 | plugin-builder、`skills/molis-plugin-dev`、`tooling/plugin-cli` | **部分覆盖** | 有创建/校验；没有 hook schema 校验、agent/skill linter、通用 eval、跨 surface UI 测试 |
@@ -262,7 +262,7 @@ Molis 的 `search.query` 已经跨插件、按权限返回；缺的是“规划�
 | 问卷/操作卡 | `specs/ai-interaction-experience`；#708 等 | **进行中** | — |
 | 工作树 | `specs/coding-plugin/spec.md` 的独立工作树；`coding-harness-optimization` R6 | **部分覆盖** | 设计有，落地程度要核对；没有 WorktreeCreate/Remove 钩子 |
 | checkpoint/rewind | 已在 main（Coding） | **已实现** | — |
-| 子代理 | 已在 main；`specs/subagent-interaction` 补 UI | **已实现/规划 UI** | — |
+| 子代理 | 已在 main；`specs/archive/subagent-interaction` 补 UI | **已实现/规划 UI** | — |
 | 图片输入/联网/沙盒/分叉/导出/长期记忆/旁问/多模型/编辑器/导入 | Coding A3、B1、B2、C1–C5、E1、E4、E5 | **已排期** | 等 Q1–Q8 拍板 |
 | plan mode | Prologue `AgentMode`；Coding 计划 | **已实现** | — |
 | Agent teams | 无；产品原则不派单 | **明确不做** | — |

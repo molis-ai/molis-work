@@ -572,7 +572,7 @@ test("any file imports as a 成果 with its original bytes and real media type; 
   const textResponse = await post({ source: "file", filename: "接着写.md", content: "# 接着写\n\n从这一版继续。" });
   const text = await textResponse.json() as { version_uuid: string };
   const textDetail = await (await get(`/artifacts/versions/${text.version_uuid}`)).text();
-  assert.match(textDetail, /data-artifact-continue="94020ba8-1177-4976-a21a-f2ee58b702e2"[^>]*>在 Pages 继续</);
+  assert.match(textDetail, /data-artifact-continue="94020ba8-1177-4976-a21a-f2ee58b702e2"[^>]*>在「文档」继续</);
   const download = await fetch(`${origin}/api/artifacts/versions/${text.version_uuid}/file`);
   assert.match(download.headers.get("content-disposition") ?? "", /^attachment;/);
   assert.equal(await download.text(), "# 接着写\n\n从这一版继续。");

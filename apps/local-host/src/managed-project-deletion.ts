@@ -98,7 +98,6 @@ export class ManagedProjectFiles {
     const record = this.projects.lifecycle.prepareRecord({
       project_id: input.projectId,
       display_name: input.displayName,
-      data_class: "user",
       ...(input.reserved ? { reserved_partition: true as const } : {}),
     });
     const stagingDirectory = join(this.projectsDirectory, `.staging-${record.project_id}-${randomUUID()}`);

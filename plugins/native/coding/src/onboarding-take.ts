@@ -20,7 +20,7 @@ export function codingOnboarding(a: CodingActivation): void {
   a.route.action(codingOnboardingTake, async (input, { api, execution, beforeWrite }) => {
     const projectId = a.context.project_id!, sessionId = sessionFor(projectId, input.request_id);
     const storage = a.context.services!.storage!, materials = materialSelection(input.materials);
-    // The next round's draft holds what onboarding brought, as a delegated session's does; each piece is read when that round starts.
+    // The next round's draft holds what onboarding brought; each piece is read when that round starts.
     const keepMaterials = async () => { if (materials.length && storage.get(`materials:${sessionId}`) == null) { await beforeWrite(); storage.set(`materials:${sessionId}`, JSON.stringify(materials)); } };
     // The first thing to do waits in the session's box. Only a box nobody has written in yet: a retry never puts it back over what they did there.
     const keepFirstTask = async () => { if (input.first_task) await execution.sessions.inputs.begin(beforeWrite, sessionId, input.first_task); };

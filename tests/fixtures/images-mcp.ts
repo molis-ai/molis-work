@@ -22,7 +22,7 @@ export async function openImagesMcp(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "images-mcp-"));
   const clients: Client[] = [];
   let calls = 0;
-  // Images uses only keyed HTTPS services (decision 98). The Host runs in the launcher and seed processes, which get the test's trust and DNS.
+  // Only a keyed HTTPS service makes pictures (S-60). The Host runs in the launcher and seed processes, which get the test's trust and DNS.
   const provider = await httpsImageProvider(t, async (request, response) => {
     for await (const _ of request) { /* drain the upload before replying */ }
     calls++;
@@ -56,13 +56,13 @@ export async function openImagesMcp(t: TestContext) {
     }
     return client;
   };
-  // The person saves the image service and picks a keyed account for it on the connection card (decision 98) (an MCP client may use the person's services, not write them: UPP-15). Run while no client is
-  // connected: the seed opens the same Home. That is one more Host start and a reconnect per test (about 5 s here, several times that on a
-  // loaded CI runner), which is why these tests allow 90 s.
-  const saveConnection = async (project = "a") => JSON.parse(execFileSync(process.execPath,
-    [...child.execArgv, fileURLToPath(new URL("./images-mcp-seed.ts", import.meta.url)), home, project, `${provider.origin}/v1`], { encoding: "utf8", env })) as { id: string };
-  const generate = async (client: Client, connectionId: string) => {
-    const input = { request_id: "same-click", connection_id: connectionId, prompt: "MCP image" };
+  // The person saves the image service with its key in the model settings (an MCP client may use it, not see or write it). Run while no client
+  // is connected: the seed opens the same Home. That is one more process and a reconnect per test, which is why these tests allow 90 s.
+  const saveService = async () => JSON.parse(execFileSync(process.execPath,
+    ["--import", "tsx", ...child.execArgv, fileURLToPath(new URL("./images-mcp-seed.ts", import.meta.url)), home, `${provider.origin}/v1`], { encoding: "utf8", env })) as { provider_id: string; model_id: string };
+  /** Names no model, as a client that is shown none does: the person's default image model makes the picture. */
+  const generate = async (client: Client) => {
+    const input = { request_id: "same-click", prompt: "MCP image" };
     const { job } = await callImageTool<{ job: ImageJob }>(client, "jobs.start", input);
     assert.equal((await callImageTool<{ job: ImageJob }>(client, "jobs.start", input)).job.id, job.id);
     const deadline = Date.now() + 5_000;
@@ -78,5 +78,5 @@ export async function openImagesMcp(t: TestContext) {
     assert.deepEqual(Buffer.from(image.base64, "base64"), Buffer.from(PNG, "base64"));
     return { jobId: job.id, input, query, image };
   };
-  return { connect, saveConnection, generate, providerCalls: () => calls };
+  return { connect, saveService, generate, providerCalls: () => calls };
 }

@@ -140,7 +140,7 @@ export function savedSkills(context: PluginStartContext, id: string): SkillSelec
   return typeof value === "string" ? skillSelection(JSON.parse(value)) : [];
 }
 /**
- * A round's Skills (specs/capability-pack/contract-design.md §2.3): what the delegating round hands over, then the session's own choice,
+ * A round's Skills (specs/archive/capability-pack/contract-design.md §2.3): what the delegating round hands over, then the session's own choice,
  * each whole reference once. Neither replaces the other; more than the limit is refused where the round starts (`skillSelection`).
  */
 export function mergedSkills(delegated: readonly SkillSelection[], saved: readonly SkillSelection[]): SkillSelection[] {

@@ -28,7 +28,7 @@
    字体、皮肤与语言系统
 7. specs/assistant-service-connections/spec.md
    助理统一服务接入
-8. specs/subagent-interaction/spec.md
+8. specs/archive/subagent-interaction/spec.md
    子代理查看、直接对话与父子任务动线（Prologue 与 Molis Work）
 9. specs/ai-development-handbook/spec.md
    Molis Work AI 能力开发手册（内部开发要求与参考实现）

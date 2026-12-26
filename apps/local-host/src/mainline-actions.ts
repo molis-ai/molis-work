@@ -5,7 +5,7 @@ import {
 import { isDirectHuman, isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineErrors, mainlineItemActions, type BackgroundTaskHeldReview } from "@molis-ai/molis-work-contracts/services/mainline";
+import { automaticActions, MAINLINE_PROVIDER_ID, mainlineActions, mainlineErrors, mainlineItemActions, type BackgroundTaskHeldReview } from "@molis-ai/molis-work-contracts/services/mainline";
 import { activeLocale, runWithRegisteredText, webSurfaceSession } from "@molis-ai/molis-work-host-base";
 import { resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
 import { isPresentationValuesReader, presentationFormFields } from "@molis-ai/molis-work-plugin-sdk/presentation";
@@ -14,14 +14,15 @@ import type { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import {
   completeItem, completeObject, convertItem, createItem, decideBackgroundTask, detachItem, editGroups,
   holdsBind, holdsCandidates, holdsCreate, holdsList, holdsRelease, moveItem, openObject, placeTask,
-  readBackgroundTasks, readContents, readItemSubject, readItemTasks, readMainline, readWaiting, readWorkLine,
-  removeItem, renameItem, restoreItem, runBackgroundTaskCommand, setFirst, switchItem, workLineContains,
+  readAutomatic, readBackgroundTasks, readContents, readItemSubject, readItemTasks, readMainline, readWaiting, readWorkLine,
+  removeItem, renameItem, restoreItem, runBackgroundTaskCommand, setFirst, stopAutomatic, switchItem, workLineContains,
   type ItemDeclaration, type MainlineItemPorts, type TaskReviewPorts, type WorkEventSliceReader,
 } from "@molis-ai/molis-work-service-mainline";
 import { readSurfaceValues, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import { resolveActionLibraryWords } from "./action-words.js";
 import { picksFolder, projectReviewForTask } from "./agent-review-http.js";
 import { attentionChanged } from "./attention-reader.js";
+import { holdPartition, partitionHeldUntil } from "./partition-platform-services.js";
 import type { ComputerRoundHolder } from "@molis-ai/molis-work-service-computer";
 import { hasProtectedWebAction } from "./installed-stage-identity.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
@@ -90,9 +91,21 @@ export function mainlineProvider(clientFor: (caller: ActionCallContext) => Actio
     bindActionHandler(mainlineItemActions.holdsCandidates, (input, caller) => holdsCandidates(caller, items, input)),
     bindActionHandler(mainlineItemActions.holdsCreate, (input, caller) => holdsCreate(caller, clientFor(caller), items, input)),
   ] : [];
+  const automaticHandlers = host ? [
+    bindActionHandler(automaticActions.read, (_input, caller) => readAutomatic(caller, clientFor(caller), partitionHeldUntil(host.homeDirectory, caller.project_id!),
+      views => resolveActionLibraryWords(views, { homeDirectory: host.homeDirectory }).providers)),
+    bindActionHandler(automaticActions.stop, (input, caller) => stopAutomatic(caller, clientFor(caller), input)),
+    bindActionHandler(automaticActions.hold, async (input, caller) => {
+      // What the person paused, nobody else lets go: an Agent, a workflow or a plugin by itself is refused, also when a plugin hands the call on (C-11).
+      if (caller.principal?.kind !== "human") throw new ActionError("actions.person_required", "Only the person pauses what runs by itself", { text_key: "common.error.forbidden" });
+      await caller.beforeEffect?.();
+      requireSynchronous(caller.assert_authority_current?.());
+      return { held_until: holdPartition(host.homeDirectory, caller.project_id!, input.until) };
+    }),
+  ] : [];
   return { provider: { provider_id: MAINLINE_PROVIDER_ID, title: "事项线与后台任务", title_text: { owner: "workbench", key: "workbench.provider.mainline" }, kind: "system" },
     definitions: [mainlineActions.line, mainlineActions.contains, mainlineActions.waiting, mainlineActions.place, mainlineActions.tasks, mainlineActions.command, mainlineActions.decide, mainlineActions.open,
-      ...(items ? Object.values(mainlineItemActions) : [])],
+      ...(items ? Object.values(mainlineItemActions) : []), ...(host ? Object.values(automaticActions) : [])],
     handlers: [
       bindActionHandler(mainlineActions.line, (input, caller) => readWorkLine(caller, clientFor(caller), input, items, reviews, slicesFor(caller))),
       bindActionHandler(mainlineActions.contains, (input, caller) => workLineContains(caller, clientFor(caller), input)),
@@ -102,7 +115,7 @@ export function mainlineProvider(clientFor: (caller: ActionCallContext) => Actio
       bindActionHandler(mainlineActions.command, (input, caller) => runBackgroundTaskCommand(caller, clientFor(caller), input)),
       bindActionHandler(mainlineActions.decide, (input, caller) => decideBackgroundTask(caller, clientFor(caller), input, reviews)),
       bindActionHandler(mainlineActions.open, (input, caller) => openObject(caller, clientFor(caller), input)),
-      ...itemHandlers,
+      ...itemHandlers, ...automaticHandlers,
     ] };
 }
 

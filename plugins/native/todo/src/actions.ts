@@ -321,7 +321,7 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
     bindActionHandler(todoActions.archive, (input, caller) => write(store => store.setArchived(input.id, input.archived, todoAccess(caller)))),
     bindActionHandler(todoActions.remove, (input, caller) => deleteItem(store => { store.delete(input.id, todoAccess(caller)); return { deleted: true as const, id: input.id }; })),
     bindActionHandler(todoActions.batch, (input, caller) => write(store => store.batch(input.ids, input.change, todoAccess(caller)))),
-    bindActionHandler(todoActions.revert, (input, caller) => write(store => store.revert(input, todoAccess(caller)))),
+    bindActionHandler(todoActions.revert, (input, caller) => write(store => new TodoOrganizer(store).revert(input, todoAccess(caller)))),
     bindActionHandler(todoActions.link, (input, caller) => write(store => store.link(input.id, { add: input.add, remove_link_id: input.remove_link_id }, todoAccess(caller)))),
     bindActionHandler(todoActions.dueReminders, (input, caller) => read(store => store.dueReminders(todoAccess(caller), ports.now?.(), input))),
     bindActionHandler(todoActions.acknowledgeReminder, (input, caller) => write(store => ({ item: store.acknowledgeReminder(input.id, input.remind_at, todoAccess(caller)) }))),

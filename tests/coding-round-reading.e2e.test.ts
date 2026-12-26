@@ -120,7 +120,7 @@ test("one round: what it did in a line, then its answer, its files, the commit, 
   const more = within("[data-coding-round-more]");
   await frame.click(more, 1, "center", 30_000);
   await frame.waitFor("document.querySelector('#coding-round-menu').matches(':popover-open')", 30_000);
-  assert.match(await frame.evaluate<string>(words("#coding-round-menu")), /并排查看全部改动.*提交这些改动.*执行报告.*回到改动之前/);
+  assert.match(await frame.evaluate<string>(words("#coding-round-menu")), /并排查看全部改动.*去提交.*执行报告.*回到改动之前/);
   const top = await frame.evaluate<number>(`Math.round(document.querySelector('${more}').getBoundingClientRect().top)`);
   await frame.click("#coding-round-menu [data-coding-change-open]", 1, "center", 30_000);
   await frame.waitFor("document.querySelector('[data-coding-change-reader]')?.checkVisibility() && document.querySelector('[data-coding-change-reader]').innerText.includes('draft-store.ts')", 30_000);

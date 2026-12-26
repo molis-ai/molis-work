@@ -1,9 +1,5 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import {
-  TRUSTED_REVIEW_COMMAND_SCHEMA,
-  TRUSTED_REVIEW_READ_SCHEMA,
-  trustedReviewActions,
-} from "@molis-ai/molis-work-contracts/services/project-approvals";
+import { TRUSTED_REVIEW_READ_SCHEMA, trustedReviewActions } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import type { McpPresentationErrorFactory, McpToolDefinition } from "./protocol.js";
 
 const V1_COMMON = {
@@ -13,11 +9,8 @@ const V1_COMMON = {
 
 const V1_STRING = { type: "string" };
 
-/** The platform's own review tools, over the common review references. */
-const MANAGEMENT_REVIEW_TOOL_NAMES = {
-  read: "molis_work_v1_review_request",
-  decide: "molis_work_v1_review_decide",
-} as const satisfies Record<keyof typeof trustedReviewActions, string>;
+/** The platform's own review tool, over the common review references. It only reads: a model may hold this connection, and a person decides in the workbench. */
+const REVIEW_REQUEST_TOOL = "molis_work_v1_review_request";
 
 const LIST_PROJECTS_TOOL = "molis_work_v1_context_list_projects";
 
@@ -124,21 +117,12 @@ const CONTEXT_TOOLS: McpToolDefinition[] = [
 
 const MANAGEMENT_REVIEW_TOOLS: readonly McpToolDefinition[] = [
   {
-    name: MANAGEMENT_REVIEW_TOOL_NAMES.read,
-    description: "Reads a request the installation can still decide, with its original project and original action. This call neither approves nor executes anything.",
+    name: REVIEW_REQUEST_TOOL,
+    description: "Reads a request that waits for the person's decision, or one already decided, with its original project and original action. This call neither approves nor executes anything, and no tool can: the person decides in the Molis Work workbench, so tell them to open the request there.",
     inputSchema: {
       ...TRUSTED_REVIEW_READ_SCHEMA,
       properties: { ...V1_COMMON, ...TRUSTED_REVIEW_READ_SCHEMA.properties },
       required: ["project_id"],
-    },
-  },
-  {
-    name: MANAGEMENT_REVIEW_TOOL_NAMES.decide,
-    description: "The person chooses the reviewed version and option returned by the previous request. The same operation ID returns the original decision.",
-    inputSchema: {
-      ...TRUSTED_REVIEW_COMMAND_SCHEMA,
-      properties: { ...V1_COMMON, ...TRUSTED_REVIEW_COMMAND_SCHEMA.properties },
-      required: ["project_id", ...TRUSTED_REVIEW_COMMAND_SCHEMA.required],
     },
   },
 ];
@@ -157,7 +141,7 @@ const PLATFORM_TOOL_NAMES: ReadonlySet<string> = new Set([
   ...RUNTIME_CONTEXT_TOOL_NAMES,
 ]);
 
-/** Every tool a management client lists: the review tools, then the connection tools. No plugin declares management tools (44B). */
+/** Every tool a management client lists: the review tool, then the connection tools. No plugin declares management tools (44B). */
 export function platformMcpTools(): McpToolDefinition[] {
   return [...MANAGEMENT_REVIEW_TOOLS, ...CONTEXT_TOOLS];
 }
@@ -180,12 +164,12 @@ export function changesRuntimeConnection(name: string): boolean {
 type McpActionReference = { readonly capability_id: string };
 
 /**
- * The Host's management port: the platform's two protected review operations on the bound project, as the person on this machine. No
- * plugin declares management tools (44B): a client that wants a plugin's actions calls the action tools its grant gives, like any other.
+ * The Host's management port: reads a review request in the bound project, as the person on this machine. No plugin declares management
+ * tools (44B): a client that wants a plugin's actions calls the action tools its grant gives, like any other.
  */
 export interface McpManagementActions {
   readonly project_id: string;
-  invoke<Output = unknown>(reference: McpActionReference, input: Record<string, unknown>, evidence?: unknown): Promise<Output>;
+  invoke<Output = unknown>(reference: McpActionReference, input: Record<string, unknown>): Promise<Output>;
 }
 
 export interface McpToolDispatchPorts {
@@ -193,21 +177,20 @@ export interface McpToolDispatchPorts {
   createError: McpPresentationErrorFactory;
 }
 
-/** Adapt the protected management tool wires over the port the Host built. */
+/** Adapt the management tool's wire over the port the Host built. */
 export async function dispatchMcpProjectTool(
   actions: McpManagementActions | null, name: string, arguments_: Record<string, unknown>, ports: McpToolDispatchPorts,
 ): Promise<string> {
-  if (name !== MANAGEMENT_REVIEW_TOOL_NAMES.read && name !== MANAGEMENT_REVIEW_TOOL_NAMES.decide) {
+  if (name !== REVIEW_REQUEST_TOOL) {
     throw ports.createError("mcp.tool_unknown", `Unknown V1 tool: ${name}`);
   }
   if (ports.audience !== "management" || !actions) {
     throw ports.createError("mcp.authority_denied",
-      "A user decision can be recorded only by the protected management entry or the Web. A Runtime can request or cite a saved decision but cannot approve on its own.");
+      "Only the management entry reads a review request here, and only the person decides it, in the workbench. A Runtime can request a decision or cite a saved one.");
   }
   const { database_path: _database, project_id, ...input } = arguments_;
   if (project_id !== actions.project_id) {
     throw new ActionError("actions.scope_mismatch", "MCP request outside the bound project", { text_key: "workbench.cli.protocol-scope-mismatch" });
   }
-  const reference = name === MANAGEMENT_REVIEW_TOOL_NAMES.read ? trustedReviewActions.read : trustedReviewActions.decide;
-  return JSON.stringify(await actions.invoke(reference, input), null, 2);
+  return JSON.stringify(await actions.invoke(trustedReviewActions.read, input), null, 2);
 }

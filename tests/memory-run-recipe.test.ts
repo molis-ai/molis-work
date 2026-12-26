@@ -7,6 +7,7 @@ import { memoryStorePlace } from "@molis-ai/molis-work-contracts/services/agent-
 import { openAccess } from "./fixtures/memory-service-home.js";
 import { MemoryService, type MemoryBackendPort, type MemoryCaller, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { memoryUses } from "./fixtures/memory-uses.js";
+import { savePrefs } from "./fixtures/memory-prefs.js";
 
 test("MEM-14 Run recipes use live switches without reading bodies, automatically pinning kinds or recording use", async t => {
   const home = await mkdtemp(join(tmpdir(), "memory-run-recipe-"));
@@ -17,8 +18,8 @@ test("MEM-14 Run recipes use live switches without reading bodies, automatically
   const service = new MemoryService({ access: openAccess, backend, ledger });
   const who: MemoryCaller = { actor_id: "alice", project_id: "project-a", consumer: "agent", current_scene: "coding", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
   const person = { ...who, consumer: "ui" as const, person: true };
-  service.savePrefs(person, "personal", "off");
-  service.savePrefs(person, "project", "reviewed");
+  savePrefs(service, person, "personal", "off");
+  savePrefs(service, person, "project", "reviewed");
   const recipe = await service.forRun(who, { query: "Solve a coding task", situation: { object_kind: "file" }, budget_chars: 3000 });
   assert.equal(recipe!.consumer, "agent"); assert.equal(recipe!.current_scene, "coding");
   assert.equal(recipe!.task, true); assert.equal(recipe!.skip, false);
@@ -27,11 +28,11 @@ test("MEM-14 Run recipes use live switches without reading bodies, automatically
   assert.deepEqual(recipe!.facts, { plugins: ["4195638c-0ef3-4d89-9f95-e97baad5e8c8"], object_kinds: ["file"] });
   assert.equal(recipe!.budget_tokens, undefined); assert.equal(recipe!.budget_chars, 3000);
   assert.deepEqual(memoryUses(home), []);
-  service.savePrefs(person, "project", "manual");
+  savePrefs(service, person, "project", "manual");
   const manual = await service.forRun(who, { query: "Solve a coding task" });
   assert.equal(manual!.task, false); assert.equal(manual!.skip, true);
   assert.deepEqual(manual!.spaces, recipe!.spaces, "kept from coming up by itself, it stays bound for what the round asks for");
-  service.savePrefs(person, "project", "reviewed");
+  savePrefs(service, person, "project", "reviewed");
   assert.equal((await service.forRun(who, {}, { skip: true }))!.skip, true);
   assert.equal((await service.forRun({ ...who, consumer: "assistant", current_scene: undefined, plugin_id: undefined }, {}))!.current_scene, "assistant");
   assert.equal(accesses, 0);

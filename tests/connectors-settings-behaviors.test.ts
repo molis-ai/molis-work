@@ -184,7 +184,7 @@ test("Connectors settings cards distinguish account states and never echo the se
         token_placeholder: "ww…:secret",
         auth_help: "微信个人号没有稳定官方接口。这里连的是企业微信自建应用，格式 corpid:corpsecret。",
         capabilities: [
-          { label: "Feed 拉企业微信通讯录", fulfillment: "live" as const },
+          { label: "订阅拉企业微信通讯录", fulfillment: "live" as const },
           { label: "Functions 可勾查看当前账号", fulfillment: "live" as const },
         ],
       },

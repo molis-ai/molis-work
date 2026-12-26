@@ -15,6 +15,8 @@ import { pullDueSource, type FeedDuePullOutcome } from "./source-scheduler.js";
 const syncInput = closed({ source_id: id, idempotency_key: { type: "string", maxLength: 200 }, mode: { enum: ["normal", "rebuild_cursor"] }, retry_set_aside: { type: "boolean" } }, ["source_id"]);
 const source = { type: "object", properties: { source_id: { type: "string" }, name: { type: "string" }, status: { type: "string" } }, required: ["source_id"] };
 const sourceResult: ActionSchema = { type: "object", properties: { source }, required: ["source"] };
+/** Seeing which sources are fetched and how often, and stopping that. Never what came from one: that is `feed:read`. */
+export const FEED_SOURCES_PERMISSION = "feed:sources";
 const SHARED: readonly ActionAudience[] = ["user", "agent", "mcp"];
 /** Disconnecting removes an account's credentials: only the person at this computer does that. */
 const LOCAL: readonly ActionAudience[] = ["user"];
@@ -48,6 +50,9 @@ export const feedSourceActions = {
     scheduleInput, sourceResult),
   enabled: define<{ source: FeedSourceRecord }>()("enabled", "暂停或恢复来源", "Pause or resume fetching from a source. Pausing keeps all items already received.", "local_write",
     closed({ source_id: id, enabled: { type: "boolean" } }, ["source_id", "enabled"]), sourceResult),
+  // What the one page of things that run by themselves stops a source with. It answers nothing of the source, so it asks for no reading of Feed (U-01).
+  stop: define<{ stopped: true }>()("stop", "停下自动拉取", "Stop fetching from a source by itself. It keeps everything already received and is resumed in Feed.", "local_write",
+    closed({ source_id: id }, ["source_id"]), closed({ stopped: { const: true } }, ["stopped"]), [...SHARED, "workflow"], [FEED_SOURCES_PERMISSION]),
   disconnect: define<{ source: FeedSourceRecord }>()("disconnect", "断开来源账号", "断开账号型来源所用的账号；公开来源请暂停或删除", "local_write",
     closed({ source_id: id }, ["source_id"]), sourceResult, LOCAL),
   sync: define<FeedSourceSyncResult>()("sync", "立即拉取", "Fetch new items from the source now and apply current capture rules. Retrying with the same idempotency_key does not fetch again, and items already received are not duplicated. A message of an account source that keeps failing to be read in is set aside and later ones still arrive; retry_set_aside also tries those again.", "local_write",
@@ -111,6 +116,7 @@ export function createFeedSourceHandlers(board: string, ports: FeedSourceActionP
     bindWaiting(a.delete, async (input, caller) => ({ source: await removeFeedSource(ports.sources(caller), input.source_id, input.history_decision, ports.retire), history_decision: input.history_decision })),
     bindSource(a.schedule, (input, caller) => ({ source: ports.sources(caller).configureSchedule(input.source_id, input) })),
     bindSource(a.enabled, (input, caller) => ({ source: ports.sources(caller).setEnabled(input.source_id, input.enabled) })),
+    bindSource(a.stop, (input, caller) => { ports.sources(caller).setEnabled(input.source_id, false); return { stopped: true as const }; }),
     bindSource(a.disconnect, (input, caller) => {
       if (!isAccountConnectorSyncKind(ports.feed().sources.get(board, input.source_id).sync_kind)) {
         throw feedErrors.source_invalid_state("Cannot disconnect a public source", { key: "feed.error.public-source-disconnect" });

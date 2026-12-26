@@ -53,7 +53,7 @@ for (const strategy of ["keyword", "vector-fallback"] as const) test(`${strategy
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
   const ledger = openMemoryLedger({ homeDirectory: home });
-  for (const key of ["personal", "project-default"]) ledger.savePrefs(caller.actor_id, key, defaultPrefs("reviewed"));
+  for (const key of ["personal", "project-default"]) ledger.savePrefs(caller.actor_id, key, { ...defaultPrefs(), auto: false });
   let alive = true, service!: MemoryService, failUsage = true;
   const owner: MemoryRuntimePolicyOwner = { alive: () => alive, ...policyFacts(() => service),
     projectExists: async id => id === project, deletingProject: () => undefined };
@@ -191,7 +191,7 @@ async function runRig(options: { read?: (read: Record<string, unknown>) => Recor
   initialOwner.release();
   }
   const ledger = openMemoryLedger({ homeDirectory: home });
-  if (ownHome) for (const key of ["personal", "project-default"]) ledger.savePrefs(caller.actor_id, key, defaultPrefs("reviewed"));
+  if (ownHome) for (const key of ["personal", "project-default"]) ledger.savePrefs(caller.actor_id, key, { ...defaultPrefs(), auto: false });
   let alive = true, service!: MemoryService;
   const owner: MemoryRuntimePolicyOwner = { alive: () => alive, ...policyFacts(() => service),
     projectExists: async id => id === project, deletingProject: () => undefined };
@@ -289,7 +289,7 @@ test("MEM-25 two scenes share one reference without copies, and Molis's authorit
     const owner = acquireStorageOwner(join(home, "agent-runtime"));
   owner.release();
     const seed = openMemoryLedger({ homeDirectory: home });
-    for (const key of ["personal", "project-default"]) seed.savePrefs(caller.actor_id, key, defaultPrefs("reviewed"));
+    for (const key of ["personal", "project-default"]) seed.savePrefs(caller.actor_id, key, { ...defaultPrefs(), auto: false });
     seed.close();
     const molis = await runRig({ home });
     let shared: Awaited<ReturnType<typeof molis.save>>;

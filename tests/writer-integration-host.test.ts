@@ -29,7 +29,7 @@ function response(name?:string,input?:unknown){const frames=[{type:"message_star
  {type:"content_block_stop",index:0},{type:"message_delta",delta:{stop_reason:name?"tool_use":"end_turn"},usage:{output_tokens:10}},{type:"message_stop"}];return new Response(frames.map(f=>`event: ${f.type}\ndata: ${JSON.stringify(f)}\n\n`).join(""),{headers:{"content-type":"text/event-stream"}});}
 
 /**
- * Since batch 109-2 the writers' worktrees and their integration are the Git plugin's: Git holds the review kinds and asks for the reviews
+ * Since batch 109-2 the separate worktrees and their integration are the Git plugin's: Git holds the review kinds and asks for the reviews
  * as itself (`services.reviews`), reading and writing through the platform's executor (`services.vcs`). A caller (Coding) calls Git's
  * plugin-only `git.writers.*` actions and needs only what they declare, the folder read; the platform answers whose session a source run
  * is from the call (S-50, git-plugin-contract-design §2(b) B3).
@@ -90,18 +90,16 @@ async function gitWorktree(composition:AgentHostComposition,caller:ReturnType<Re
  return made;
 }
 
-for (const parentOutcome of ["completed", "failed"] as const) test(`Git integrates an owned completed child after parent ${parentOutcome}, preserving rejection, stale proposal and restart evidence`,{timeout:120_000},async t=>{
- // Coding is on in the project, as the person adds it: dispatching a child writes its step on the conversation's board, which the Host
- // allows only a plugin enabled there (C-09). The calls below are that installation's own, through its SDK.
+for (const outcome of ["completed", "failed"] as const) test(`Git brings back what an owned round that ${outcome} left in its worktree, preserving rejection, stale proposal and restart evidence`,{timeout:120_000},async t=>{
+ // Coding is on in the project, as the person adds it. The calls below are that installation's own, through its SDK.
  const started=keepCodingStarts(t),f=await gitHomeHost(t,{plugins:["git","coding"].map(builtinPluginUuid),pluginManifests:[codingManifest]}),root=f.repo;
  await writeFile(path.join(root,"note.txt"),"base\n");await writeFile(path.join(root,"z-legacy.cfg"),"legacy=1\n");f.git("add",".");f.git("commit","-qm","base");
- let parentCalls=0,childCalls=0;
+ let calls=0;const readWhileRunning=Promise.withResolvers<void>();
  const modelEndpoint=await loopbackModel(t,async(_url,init)=>{
-  const body=JSON.parse(init.body);
-  const isChild=body.messages.some((m:any)=>m.role==='user'&&JSON.stringify(m.content).includes('CHILD_TASK'));
-  if(isChild){childCalls++;return childCalls===1?response("read",{path:"note.txt"}):childCalls===2?response("write",{path:"note.txt",text:"child result\n"}):response();}
-  parentCalls++;const character=JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)?.[0];assert.ok(character);
-  return parentCalls===1?response("dispatch-subagent",{instruction:"CHILD_TASK read and update note.txt",tools:["read","search","context-remaining","write","edit","run-command"],workspace:"child",character,idempotencyKey:"child",background:false}):parentOutcome === "failed" ? new Response(JSON.stringify({type:"error",error:{type:"invalid_request_error",message:"fixture parent cannot finish its report"}}),{status:400,headers:{"content-type":"application/json"}}):response();
+  if(!JSON.stringify(JSON.parse(init.body).messages).includes("WRITE_NOTE"))return response();
+  // The round is held at its first step until its worktree was asked for and refused: it writes without a card and would be over by then.
+  await readWhileRunning.promise;
+  calls++;return calls===1?response("read",{path:"note.txt"}):calls===2?response("write",{path:"note.txt",text:"worktree result\n"}):outcome === "failed" ? new Response(JSON.stringify({type:"error",error:{type:"invalid_request_error",message:"fixture round cannot finish its report"}}),{status:400,headers:{"content-type":"application/json"}}):response();
  });
  await seedConfiguredModels(f.home,[{provider_id:"fixture",model_id:"fixture"}],modelEndpoint,f.withCatalog);
  let composition=f.agent;await composition.ready;
@@ -111,24 +109,26 @@ for (const parentOutcome of ["completed", "failed"] as const) test(`Git integrat
  let closed=false;
  const other=await f.project("other"),elsewhere=reviewPlugins(f.host,other.reference,path.join(f.root,"other-plugins.sqlite"),{reviewPorts:()=>composition.pluginReviews});
  try{
-  // The child's worktree is Git's, in its derived directory beside the output, not a folder of the project (plan A).
-  const tree=await gitWorktree(composition,reads,f.workspaceId),childRoot=tree.canonical_path;
-  const adapter=composition.agentHost.adapter("prologue"),owner={project_id:f.projectId,plugin_id:CODING,install_id,actor_id:LOCAL_PERSON_ACTOR_ID},directory={canonical_path:root,realpath_verified:true};
+  // The worktree is Git's, in its derived directory beside the output, not a folder of the project (plan A).
+  const tree=await gitWorktree(composition,reads,f.workspaceId),treeRoot=tree.canonical_path;
+  const adapter=composition.agentHost.adapter("prologue"),owner={project_id:f.projectId,plugin_id:CODING,install_id,actor_id:LOCAL_PERSON_ACTOR_ID};
+  const output={workspace_id:f.workspaceId,canonical_path:root,realpath_verified:true,display_name:"Parent"};
   const session=await adapter.createSession({...owner,title:"integration"});
-  const handle=await composition.agentHost.start("prologue",{...owner,session,directory,role_id:"writers",task:"delegate once",subagent_workspaces:[{worktree_id:"child",directory:{canonical_path:childRoot,realpath_verified:true}}]}, {manifest:codingAgentManifest,prompts:codingPrompts,authorizedDirectories:[root],worktrees:async()=>[{worktree_id:"child",canonical_path:childRoot}]});
-  const source={session_id:session.session_id,run_id:handle.ref.run_id,subagent_id:"unknown"};
-  await assert.rejects(reads.invoke(gitActions.integrationRead,source),{code:"git.writer.unsettled"});
+  const handle=await composition.agentHost.start("prologue",{...owner,session,directory:{canonical_path:treeRoot,realpath_verified:true},role_id:"builder",task:"WRITE_NOTE in note.txt"},
+   {manifest:codingAgentManifest,prompts:codingPrompts,authorizedDirectories:[root],worktrees:async()=>[{worktree_id:tree.worktree_id,canonical_path:treeRoot}],
+    directories:{revision:"directories-1",default:output,folders:[{...output,access:"read_write" as const}],instructions_trusted:false}});
+  const source={session_id:session.session_id,run_id:handle.ref.run_id};
+  await assert.rejects(reads.invoke(gitActions.integrationRead,source),{code:"git.writer.unsettled"}).finally(()=>readWhileRunning.resolve());
   await settleRound(composition,f.projectId,handle.ref);
-  assert.equal((await adapter.read(handle.ref)).phase,parentOutcome);
-  // DEL-01/07/08: child worktree also removes z-legacy.cfg so the real integration review carries both modified and deleted files.
-  await rm(path.join(childRoot,"z-legacy.cfg"));
-  const children=await adapter.subagents!.list(handle.ref); assert.equal(children.length,1,JSON.stringify(await adapter.read(handle.ref))); source.subagent_id=children[0]!.subagent_id;
-  const view=await reads.invoke(gitActions.integrationRead,source);assert.equal(view.files[0]!.after_text,"child result\n");assert.equal(view.files[0]!.selectable,true);
+  assert.equal((await adapter.read(handle.ref)).phase,outcome);
+  // The worktree also loses z-legacy.cfg, so the real integration review carries both modified and deleted files.
+  await rm(path.join(treeRoot,"z-legacy.cfg"));
+  const view=await reads.invoke(gitActions.integrationRead,source);assert.equal(view.files[0]!.after_text,"worktree result\n");assert.equal(view.files[0]!.selectable,true);
   assert.deepEqual(view.files[1]?.path,["z-legacy.cfg"]);assert.equal(view.files[1]?.target,"deleted");assert.equal(view.files[1]?.after_text,null);assert.equal(view.files[1]?.selectable,true);
   assert.deepEqual([view.workspace_id,view.worktree_id],[f.workspaceId,tree.worktree_id],"the output it comes back to, and Git's worktree it comes from");
   await elsewhere.start(CODING,reader,[READ,VCS]);
   await assert.rejects(elsewhere.actions(CODING).invoke(gitActions.integrationRead,source),refusal("git.writer.session_foreign","git.error.writer.foreign-project"));
-  await assert.rejects(reads.invoke(gitActions.integrationRead,{...source,subagent_id:"forged"}),{code:"git.writer.unsettled"});
+  await assert.rejects(reads.invoke(gitActions.integrationRead,{...source,run_id:"forged"}),{code:"git.writer.source_missing"});
   const files=view.files.map(f=>({path:[...f.path],revision:f.revision!}));
   // W5-01-CODING-46: whose session this is decides who may integrate it, by plugin and installation together, never by a plugin's name.
   const asked=composition.agentHost.reviews.list(f.projectId).length,refuse=refusal("git.writer.session_foreign","git.error.writer.foreign-installation");
@@ -151,20 +151,15 @@ for (const parentOutcome of ["completed", "failed"] as const) test(`Git integrat
   await composition.agentHost.reviews.respond({review_id:pending.review_id, version: pendingReview.reference.version,decision:"reject",actor_id:"user"});assert.equal(await readFile(path.join(root,"note.txt"),"utf8"),"base\n");
   const stale=await reads.invoke(gitActions.integrationPrepare,{...source,files,operation_id:randomUUID()});
   const staleReview=composition.agentHost.reviews.get(stale.review_id)!;
-  await writeFile(path.join(childRoot,"note.txt"),"changed after review\n");
+  await writeFile(path.join(treeRoot,"note.txt"),"changed after review\n");
   await composition.agentHost.reviews.respond({review_id:stale.review_id, version: staleReview.reference.version,decision:"approve",actor_id:"user"});assert.ok(composition.agentHost.reviews.receipt(stale.review_id)?.effect_error);assert.equal(await readFile(path.join(root,"note.txt"),"utf8"),"base\n");
   const refreshed=await reads.invoke(gitActions.integrationRead,source),ready=await reads.invoke(gitActions.integrationPrepare,{...source,files:refreshed.files.map(f=>({path:[...f.path],revision:f.revision!})),operation_id:randomUUID()});
   const readyReview=composition.agentHost.reviews.get(ready.review_id)!;
   const index=await readFile(path.join(root,".git/index"));await composition.agentHost.reviews.respond({review_id:ready.review_id, version: readyReview.reference.version,decision:"approve",actor_id:"user"});
   assert.equal(composition.agentHost.reviews.receipt(ready.review_id)?.effect_settled,true);assert.equal(await readFile(path.join(root,"note.txt"),"utf8"),"changed after review\n");assert.deepEqual(await readFile(path.join(root,".git/index")),index);
-  await assert.rejects(access(path.join(root,"z-legacy.cfg")),{code:"ENOENT"},"DEL-01: confirmed integration removed z-legacy.cfg on disk");
-  // DEL-07 (as batch 109-2 changed it): the caller reads this round's settled subtask integration, with the deleted file, from Git's
-  // results; the round's own reviews never carry it, and another plugin reads none of it.
-  const liveRow=(await reads.invoke(gitActions.integrationResults,{})).find(row=>row.review_id===ready.review_id);
-  assert.ok(liveRow);assert.equal(liveRow.outcome,"succeeded");assert.deepEqual(liveRow.source,source);
-  assert.deepEqual(liveRow.files.map(file=>[file.path,file.before_text,file.after_text]),[["note.txt","base\n","changed after review\n"],["z-legacy.cfg","legacy=1\n",null]]);
+  await assert.rejects(access(path.join(root,"z-legacy.cfg")),{code:"ENOENT"},"the confirmed integration removed z-legacy.cfg on disk");
+  // DEL-07 (as batch 109-2 changed it): the integration is Git's operation; the round's own reviews never carry it, and another plugin reads none of them.
   assert.equal((await reads.invoke(agent.readRunReviews,[session,handle.ref])).some(row=>row.request.review_id===ready.review_id),false,"S-50: the round's reviews are its own");
-  assert.deepEqual((await other_plugin.invoke(gitActions.integrationResults,{})).map(row=>row.review_id),[],"another plugin reads no integration it did not ask for");
   await assert.rejects(other_plugin.invoke(agent.readRunReviews,[session,handle.ref]),{code:"agent.session_unknown"});
   // It comes back only to the folder the round ran in while that is still the default directory, and only from the worktree Git made for it.
   const moved=path.join(f.root,"moved");await mkdir(moved);
@@ -172,24 +167,24 @@ for (const parentOutcome of ["completed", "failed"] as const) test(`Git integrat
    await person.invoke(f.person,projectDirectoryActions.setDefault,{workspace_path,expected_revision:now.revision});};
   await setDefault(moved);await assert.rejects(reads.invoke(gitActions.integrationRead,source),{code:"actions.conflict"},"the round ran in a folder that is no longer the default directory");await setDefault(root);
   assert.equal((await reads.invoke(gitActions.integrationRead,source)).worktree_id,tree.worktree_id,"the default directory again: it reads");
-  f.git("worktree","remove","--force",childRoot);await assert.rejects(reads.invoke(gitActions.integrationRead,source),{code:"git.writer.workspace_unavailable"},"the child's worktree is gone");
-  const receipt=composition.agentHost.reviews.receipt(ready.review_id),request=composition.agentHost.reviews.get(ready.review_id),calls=parentCalls+childCalls;
-  // The next start of the Home: the review and its outcome are restored, and Git still reports it.
+  f.git("worktree","remove","--force",treeRoot);await assert.rejects(reads.invoke(gitActions.integrationRead,source),{code:"git.writer.workspace_unavailable"},"the worktree is gone");
+  const receipt=composition.agentHost.reviews.receipt(ready.review_id),request=composition.agentHost.reviews.get(ready.review_id),called=calls;
+  // The next start of the Home: the review and its outcome are restored.
   closed=true;await plugins.close();await elsewhere.close();
   const restarted=await f.restart();composition=restarted.agent;await composition.ready;await composition.agentHost.reviews.refresh(f.projectId);
   assert.deepEqual(composition.agentHost.reviews.receipt(ready.review_id),receipt);assert.deepEqual(composition.agentHost.reviews.get(ready.review_id),request);
-  // DEL-05/07: the settled integration stays in the queue Git's results read (`services.reviews.list`): Git's own, naming the round's child.
+  // The settled integration stays in the queue (`services.reviews.list`): Git's own, naming the round.
   const restoredRow=composition.agentHost.reviews.list(f.projectId).find(row=>row.review_id===ready.review_id);
   assert.ok(restoredRow?.operation&&"source_run" in restoredRow.operation);assert.equal(restoredRow.plugin_id,"920e5488-c8d1-41dc-a336-5bcfd3581a69");
   assert.deepEqual(restoredRow.operation.source_run,source);
   assert.deepEqual(restoredRow.document.kind==="file-changes"?restoredRow.document.files.map(file=>[file.path,file.after_text]):[],[["note.txt","changed after review\n"],["z-legacy.cfg",null]]);
-  await assert.rejects(composition.agentHost.reviews.respond({review_id:ready.review_id, version: readyReview.reference.version,decision:"approve",actor_id:"user"}), { code: "agent.review_already_decided" });assert.equal(parentCalls+childCalls,calls);
+  await assert.rejects(composition.agentHost.reviews.respond({review_id:ready.review_id, version: readyReview.reference.version,decision:"approve",actor_id:"user"}), { code: "agent.review_already_decided" });assert.equal(calls,called);
  }finally{if(!closed){await plugins.close();await elsewhere.close();}}
 });
 
 // Coding's 「用于下一轮」 (coordinator 2026-11-08): a session's rounds run in one of Git's worktrees of the output, and what they changed
-// comes back the way a writer's does, reviewed file by file. The worktree is the one the round's frozen record names, never the caller's.
-test("CODING-WORKTREE-05 CODING-WORKTREE-06 CODING-WORKTREE-08 a round that ran in a worktree Git made, never one of a writers round, brings what it wrote back to the output; a round in the output, or one whose worktree is not Git's, is refused",{timeout:120_000},async t=>{
+// comes back reviewed file by file. The worktree is the one the round's frozen record names, never the caller's.
+test("CODING-WORKTREE-05 CODING-WORKTREE-06 CODING-WORKTREE-08 a round that ran in a worktree Git made brings what it wrote back to the output; a round in the output, or one whose worktree is not Git's, is refused",{timeout:120_000},async t=>{
  const f=await gitHomeHost(t),root=f.repo;
  await writeFile(path.join(root,"note.txt"),"base\n");f.git("add",".");f.git("commit","-qm","base");
  let calls=0;
@@ -205,7 +200,6 @@ test("CODING-WORKTREE-05 CODING-WORKTREE-06 CODING-WORKTREE-08 a round that ran 
  registerCodingAgent(f.home,install_id);
  const reads=plugins.actions(CODING);
  try{
-  // Made straight from the writers dialog, never assigned to a writer.
   const made=await gitWorktree(composition,reads,f.workspaceId),treeRoot=made.canonical_path;
   const output={workspace_id:f.workspaceId,canonical_path:root,realpath_verified:true,display_name:"Parent"};
   const adapter=composition.agentHost.adapter("prologue"),owner={project_id:f.projectId,plugin_id:CODING,install_id,actor_id:LOCAL_PERSON_ACTOR_ID};
@@ -213,12 +207,11 @@ test("CODING-WORKTREE-05 CODING-WORKTREE-06 CODING-WORKTREE-08 a round that ran 
    directories:{revision:"directories-1",default:output,folders:[{...output,access:"read_write" as const}],instructions_trusted:false}};
   const session=await adapter.createSession({...owner,title:"worktree"});
   // CODING-WORKTREE-05: the round runs in the worktree and writes there; the folder itself is untouched.
-  const inTree=await composition.agentHost.start("prologue",{...owner,session,directory:{canonical_path:treeRoot,realpath_verified:true},role_id:"writer",task:"WRITE_NOTE in note.txt"},authority);
+  const inTree=await composition.agentHost.start("prologue",{...owner,session,directory:{canonical_path:treeRoot,realpath_verified:true},role_id:"builder",task:"WRITE_NOTE in note.txt"},authority);
   await settleRound(composition,f.projectId,inTree.ref);
   assert.equal(await readFile(path.join(treeRoot,"note.txt"),"utf8"),"from the worktree\n");assert.equal(await readFile(path.join(root,"note.txt"),"utf8"),"base\n");
   assert.deepEqual((await adapter.read(inTree.ref)).frozen.directories?.execution,{kind:"worktree",worktree_id:made.worktree_id});
-  // CODING-WORKTREE-06: a worktree made straight from the dialog, never a writer's, is read as a child's would be: named by the session and
-  // that round alone, as it is now.
+  // CODING-WORKTREE-06: the worktree is read by the session and that round alone, as it is now.
   const source={session_id:session.session_id,run_id:inTree.ref.run_id};
   const view=await reads.invoke(gitActions.integrationRead,source);
   assert.deepEqual([view.workspace_id,view.worktree_id,view.source_path],[f.workspaceId,made.worktree_id,treeRoot]);
@@ -238,39 +231,36 @@ test("CODING-WORKTREE-05 CODING-WORKTREE-06 CODING-WORKTREE-08 a round that ran 
   await assert.rejects(reads.invoke(gitActions.integrationRead,source),{code:"git.writer.workspace_unavailable"});
   elsewhere.mock.restore();
   // CODING-WORKTREE-05: what the person approves lands in the output, and the worktree stays (nothing removes it; switching the session
-  // back to the output is CODING-WORKTREE-07, tests/coding-writer-assignments-http.test.ts).
+  // back to the output is CODING-WORKTREE-07, tests/coding-session-worktree-http.test.ts).
   const asked=await reads.invoke(gitActions.integrationPrepare,{...source,files:view.files.map(f=>({path:[...f.path],revision:f.revision!})),operation_id:randomUUID()});
   const askedReview=composition.agentHost.reviews.get(asked.review_id)!;
-  assert.ok(askedReview.operation&&"source_run" in askedReview.operation&&askedReview.operation.source_run?.run_id===inTree.ref.run_id&&askedReview.operation.source_run.subagent_id===undefined,"the review names the round, with no child");
+  assert.ok(askedReview.operation&&"source_run" in askedReview.operation&&askedReview.operation.source_run?.run_id===inTree.ref.run_id,"the review names the round");
   await composition.agentHost.reviews.respond({review_id:asked.review_id, version: askedReview.reference.version,decision:"approve",actor_id:"user"});
   assert.equal(composition.agentHost.reviews.receipt(asked.review_id)?.effect_settled,true);
   assert.equal(await readFile(path.join(root,"note.txt"),"utf8"),"from the worktree\n");
   assert.equal(f.worktrees(),2,"the worktree is kept");
-  // DEL-02/07: Git's results report the worktree integration with no subagent_id, which Coding excludes from per-round change sets.
-  const wtRow=(await reads.invoke(gitActions.integrationResults,{})).find(row=>row.review_id===asked.review_id);
-  assert.ok(wtRow&&wtRow.outcome==="succeeded"&&wtRow.source?.subagent_id===undefined&&wtRow.source?.run_id===inTree.ref.run_id);
  }finally{await plugins.close();}
 });
 
 // A worktree Git made lies beside the folder it came from, so the folder is what the person allowed; the worktree itself is no folder of the project.
-test("C-03 after a restart a subtask goes on in the worktree Git made for it, and not while that worktree or its folder is gone or refused",{timeout:120_000},async t=>{
+test("C-03 after a restart a subtask goes on in the worktree its round works in, and not while that worktree or its folder is gone or refused",{timeout:120_000},async t=>{
  const started=keepCodingStarts(t),f=await gitHomeHost(t,{plugins:["git","coding"].map(builtinPluginUuid),pluginManifests:[codingManifest]}),root=f.repo;
  await writeFile(path.join(root,"note.txt"),"base\n");f.git("add",".");f.git("commit","-qm","base");
- let parentCalls=0,childCalls=0,workspace="";const read:string[]=[];
+ let parentCalls=0,childCalls=0;const read:string[]=[];
  const modelEndpoint=await loopbackModel(t,async(_url,init)=>{
   const body=JSON.parse(init.body),messages=JSON.stringify(body.messages);
   if(messages.includes("CHILD_TASK")){childCalls++;if(!messages.includes("GO_ON"))return response();if(!messages.includes("tool_result"))return response("read",{path:"note.txt"});read.push(messages);return response();}
-  const character=JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)?.[0];assert.ok(character);
-  return ++parentCalls===1?response("dispatch-subagent",{instruction:"CHILD_TASK look at note.txt",tools:["read"],workspace,character,idempotencyKey:"child",background:false}):response();
+  return ++parentCalls===1?response("dispatch-subagent",{instruction:"CHILD_TASK look at note.txt",tools:["read"],idempotencyKey:"child",background:false}):response();
  });
  await seedConfiguredModels(f.home,[{provider_id:"fixture",model_id:"fixture"}],modelEndpoint,f.withCatalog);
  let composition=f.agent;await composition.ready;
  const {install_id,actions}=await enabledCoding(f,started),tree=await gitWorktree(composition,actions,f.workspaceId);
- workspace=tree.worktree_id;await writeFile(path.join(tree.canonical_path,"note.txt"),"in the worktree\n");
- const owner={project_id:f.projectId,plugin_id:CODING,install_id,actor_id:LOCAL_PERSON_ACTOR_ID},directory={canonical_path:root,realpath_verified:true};
+ await writeFile(path.join(tree.canonical_path,"note.txt"),"in the worktree\n");
+ const owner={project_id:f.projectId,plugin_id:CODING,install_id,actor_id:LOCAL_PERSON_ACTOR_ID},output={workspace_id:f.workspaceId,canonical_path:root,realpath_verified:true,display_name:"Parent"};
  const session=await composition.agentHost.adapter("prologue").createSession({...owner,title:"worktree child"});
- const {ref}=await composition.agentHost.start("prologue",{...owner,session,directory,role_id:"writers",task:"delegate once",subagent_workspaces:[{worktree_id:workspace,directory:{canonical_path:tree.canonical_path,realpath_verified:true}}]},
-  {manifest:codingAgentManifest,prompts:codingPrompts,authorizedDirectories:[root],worktrees:async()=>[{worktree_id:workspace,canonical_path:tree.canonical_path}]});
+ const {ref}=await composition.agentHost.start("prologue",{...owner,session,directory:{canonical_path:tree.canonical_path,realpath_verified:true},role_id:"builder",task:"delegate once"},
+  {manifest:codingAgentManifest,prompts:codingPrompts,authorizedDirectories:[root],worktrees:async()=>[{worktree_id:tree.worktree_id,canonical_path:tree.canonical_path}],
+   directories:{revision:"directories-1",default:output,folders:[{...output,access:"read_write" as const}],instructions_trusted:false}});
  await settleRound(composition,f.projectId,ref);
  // The next start of the computer, with the catalog the web server holds, and the person opening the project again.
  const next=await f.restart();await next.host.ensureWebCatalog(f.home,openMolisWorkProjectCatalog).warm();
@@ -291,7 +281,7 @@ test("C-03 after a restart a subtask goes on in the worktree Git made for it, an
  const state=async()=>(await children.list(ref))[0]!.state;
  for(const deadline=Date.now()+60_000;await state()==="running";await new Promise(done=>setTimeout(done,20)))assert.ok(Date.now()<deadline,"the subtask must end");
  assert.equal(await state(),"completed");
- assert.match(read.at(-1)??"",/in the worktree/,"it works in its own worktree");
+ assert.match(read.at(-1)??"",/in the worktree/,"it works in the round's worktree");
 });
 
 test("P2-1b holdCommandWorkspace handles missing permissions safely and maps vanished directories to ActionError(actions.conflict)", { timeout: 60_000 }, async t => {

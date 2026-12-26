@@ -326,8 +326,8 @@ test("system agent service uses managed track when selected and never silently f
   const memory = openMemoryLedger({ homeDirectory: home });
   try {
     memory.transaction(() => {
-      memory.savePrefs(LOCAL_PERSON_ACTOR_ID, "personal", defaultPrefs("reviewed"));
-      memory.savePrefs(LOCAL_PERSON_ACTOR_ID, "project-default", defaultPrefs("reviewed"));
+      memory.savePrefs(LOCAL_PERSON_ACTOR_ID, "personal", { ...defaultPrefs(), auto: false });
+      memory.savePrefs(LOCAL_PERSON_ACTOR_ID, "project-default", { ...defaultPrefs(), auto: false });
     });
   } finally {
     memory.close();

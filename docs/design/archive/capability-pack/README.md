@@ -4,7 +4,7 @@
 
 这是参考原型，不是产品界面。
 
-- 需求：[能力包](../../../../specs/capability-pack/spec.md)；排期：[第 09 批](../../../../specs/post-anticorruption-roadmap/reference/batches/09.md) 9-11。
+- 需求：[能力包](../../../../specs/archive/capability-pack/spec.md)；排期：[第 09 批](../../../../specs/post-anticorruption-roadmap/reference/batches/09.md) 9-11。
 - 技能的三档与详情**原样复用**第 08 批已定、已实现的那一块（[技能包定样](../skill-packs/README.md)，产品代码 `apps/workbench/src/settings-skills.ts`），不重出样。
 
 ## 怎么打开

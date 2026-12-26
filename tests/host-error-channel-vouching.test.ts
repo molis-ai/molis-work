@@ -402,7 +402,7 @@ test("plugin-reviews-service throws actions.unavailable (without reconnect recov
     reviews: { kinds: [{ kind: "test-op", document: "operation", title_text: { key: `${pluginUuid}.title` }, writes_workspace: false }] },
   });
 
-  // 1. pluginSourceRunResolver with missing ports, missing runtime, or missing subagents -> actions.unavailable (never connection_required / reconnect).
+  // 1. pluginSourceRunResolver with missing ports or a missing runtime -> actions.unavailable (never connection_required / reconnect).
   const caller = { plugin_id: pluginUuid, install_id: "inst-rev", project_id: "p-1" };
   const source = { session_id: "s-1", run_id: "r-1" };
 
@@ -419,30 +419,6 @@ test("plugin-reviews-service throws actions.unavailable (without reconnect recov
     operations: async () => undefined,
   }));
   await assert.rejects(noRuntime.resolveSourceRun(caller, source), (error: unknown) =>
-    error instanceof ActionError && error.code === "actions.unavailable" && error.recovery === undefined);
-
-  const noSubagents = pluginSourceRunResolver(() => ({
-    defaultDirectory: async () => ({ workspace_id: "w-1", canonical_path: "/tmp/w-1", realpath_verified: true } as never),
-    queue: async () => assert.fail("unused"),
-    workspaces: async () => [],
-    writable: async () => [],
-    operations: async () => undefined,
-    runtime: async () => ({
-      readSession: async () => ({
-        owner: { project_id: "p-1", plugin_id: pluginUuid, install_id: "inst-rev" },
-        recovery: null,
-        runs: [{ run_id: "r-1", session_id: "s-1" }],
-        latest_run: { phase: "completed" },
-      }),
-      read: async () => ({
-        phase: "completed",
-        frozen: { directory: { canonical_path: "/tmp/w-1", realpath_verified: true } },
-      }),
-      assertDirectoriesIdle: async () => {},
-      subagents: undefined,
-    }) as never,
-  }));
-  await assert.rejects(noSubagents.resolveSourceRun(caller, { ...source, subagent_id: "child-1" }), (error: unknown) =>
     error instanceof ActionError && error.code === "actions.unavailable" && error.recovery === undefined);
 
   // 2. pluginReviewsFor.list (unavailable ports -> vouched actions.unavailable) & prepare (plugin check callback -> NOT vouched).

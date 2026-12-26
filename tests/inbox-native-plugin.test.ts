@@ -118,7 +118,7 @@ test("Inbox lists Attention reason, related object, and next step without copyin
     subject_type: "goal_decision",
     subject_id: "goal-1",
     reason: "goal_decision",
-    kind_label: "Inbox · 目标决定",
+    kind_label: "收件箱 · 目标决定",
     source_label: "Molis Work",
     title: "确认高保真边界",
     reason_label: "Molis Work 等待决定",
@@ -132,7 +132,7 @@ test("Inbox lists Attention reason, related object, and next step without copyin
     subject_type: "source_fault",
     subject_id: "source-1",
     reason: "source_fault",
-    kind_label: "Inbox · 来源故障",
+    kind_label: "收件箱 · 来源故障",
     source_label: "Gmail",
     title: "来源「Gmail」需要处理",
     reason_label: "来源需要人工恢复",
@@ -235,7 +235,7 @@ test("W6 the suggested-rule summary draws its reason itself and never the unavai
   for (const locale of ["zh", "en"] as const) {
     const html = render(locale), start = html.indexOf('class="inbox-more"');
     assert.ok(start >= 0, `${locale}: the suggested-rule summary is drawn`);
-    const block = html.slice(start, html.indexOf("</details>", start));
+    const block = html.slice(start, html.indexOf("</div>", start));
     assert.match(block, /此能力需要已配置的个人服务/u, `${locale}: an owner's reason is kept, not looked up as a key`);
     assert.doesNotMatch(block, /…|这句话暂时显示不了|This text cannot be shown right now/u, `${locale}: no unavailable placeholder`);
     assert.doesNotMatch(block, /inbox\.[a-z-]+(?:\.[a-z0-9-]+)+/u, `${locale}: no bare key`);
@@ -271,7 +271,7 @@ test("Inbox judgment routes bind and unbind through Host ports", async () => {
     },
     readJudgment: () => ({
       function_key: key,
-      functions: [{ function_key: "system_pick_inbox_next", name: "挑 Inbox 下一步" }],
+      functions: [{ function_key: "system_pick_inbox_next", name: "挑收件箱下一步" }],
     }),
     writeJudgment: (next) => {
       key = next;

@@ -1,10 +1,9 @@
 import { rankWorkLineEvents, placedWorkLineEvent, toldOnce, workLineTasksBySubject, WORK_LINE_UNDER_WAY_STATES } from "@molis-ai/molis-work-contracts/services/mainline";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isDeepStrictEqual } from "node:util";
-import { ActionError, BACKGROUND_TASKS_OUTPUT_TYPE, RUN_DECISION_INPUT_TYPE, RUN_DECISION_OUTPUT_TYPE, RUNS_OVERVIEW_INPUT_TYPE, RUNS_OVERVIEW_OUTPUT_TYPE,
-  TASK_SERVES_RELATION, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, assertWorkEventWindow, type ActionCallContext, type ActionClient, type ActionExecutionContext,
+import { ActionError, BACKGROUND_TASKS_OUTPUT_TYPE, TASK_SERVES_RELATION, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, assertWorkEventWindow, type ActionCallContext, type ActionClient, type ActionExecutionContext,
   type ActionProvider, type ActionReference, type ActionSubject, type ActionView, type BackgroundTask, type BackgroundTaskAnswer, type BackgroundTaskCollection,
-  type BackgroundTaskCommand, type BackgroundTaskDecision, type BackgroundTaskPhrase, type OpenTarget, type RetainedActionAuthority, type RunsWindow,
+  type BackgroundTaskCommand, type BackgroundTaskDecision, type BackgroundTaskPhrase, type OpenTarget, type RetainedActionAuthority,
   type TaskServesRole, type WorkEvent, type WorkEventCollection, type WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 import { STATE_RING_FAMILIES, type ReviewOwner, type ReviewReference, type StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
 import { MAINLINE_ARRANGE_PERMISSION, mainlineErrors, type BackgroundTaskCommandRequest, type BackgroundTaskCommandResult, type BackgroundTaskDecideRequest,
@@ -12,9 +11,11 @@ import { MAINLINE_ARRANGE_PERMISSION, mainlineErrors, type BackgroundTaskCommand
   type ObjectOpenResult, type TaskPlaceRequest, type TaskPlaceResult, type WaitingItem, type WaitingReadResult, type WorkLineContainsRequest, type WorkLineEvent,
   type WorkLineReadRequest, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { PRESENTATION_VALUES_INPUT_TYPE, PRESENTATION_VALUES_OUTPUT_TYPE, type OwnedPresentationObject, type PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { codeOf, untilCancelled } from "./sources.js";
 import { checkItemPlacement, itemLineScope, placeInItem, taskBelongsToItem, type ItemLineScope, type MainlineItemPorts } from "./items.js";
-import { actionReferenceOf, compareCodeUnits, createExecutionLifetime, isProjectReadQuery, isRecord as record, resolveActionSubject, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
+import { actionReferenceOf, compareCodeUnits, isProjectReadQuery, isRecord as record, resolveActionSubject, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 
+export { readAutomatic, stopAutomatic } from "./automatic.js";
 export { MAINLINE_HOME_TABLES, completeItem, completeObject, convertItem, createItem, createMainlineService, detachItem, editGroups, holdsBind, holdsCandidates, holdsCreate, holdsList, holdsRelease,
   moveItem, readContents, readItemSubject, readMainline, removeItem, renameItem, restoreItem, setFirst, switchItem, type ItemDeclaration, type MainlineItemPorts, type MainlineService } from "./items.js";
 
@@ -24,28 +25,6 @@ export { MAINLINE_HOME_TABLES, completeItem, completeObject, convertItem, create
 const TOKEN = /^[a-zA-Z0-9_-]{1,64}$/;
 const STATES: ReadonlySet<string> = new Set(STATE_RING_FAMILIES.flatMap(family => [...family.states]));
 const text = (value: unknown, max = Infinity): value is string => typeof value === "string" && value.length > 0 && value.length <= max;
-const codeOf = (error: unknown) => error instanceof ActionError ? error.code : "actions.execution_failed";
-
-// Periodic run owners report missed runs through the runs overview types; map each missed run into a waiting task row.
-const MISSED_RUN_KIND = "scheduled_run";
-const isRunsSource = (view: ActionView): boolean => view.action.input_type === RUNS_OVERVIEW_INPUT_TYPE && view.action.output_type === RUNS_OVERVIEW_OUTPUT_TYPE && isProjectReadQuery(view);
-const isRunDecisionOf = (view: ActionView, source: Required<ActionReference>): boolean =>
-  view.action.input_type === RUN_DECISION_INPUT_TYPE && view.action.output_type === RUN_DECISION_OUTPUT_TYPE && view.provider.provider_id === source.provider_id && view.availability.available;
-const missedRunsWindow = (now: Date = new Date()): RunsWindow => ({ now: now.toISOString(), upcoming_until: now.toISOString(), expired_after: now.toISOString() });
-
-function missedRunTasks(output: unknown, decide: Required<ActionReference> | undefined): unknown {
-  if (!record(output) || !record(output.source) || !Array.isArray(output.missed)) return null;
-  const owner = output.source.title;
-  const answer = (role: "approve" | "reject", run: unknown, decision: "run_now" | "skip", summary: string) =>
-    ({ role, action: { capability_id: decide!.capability_id }, input: { run_id: run, decision }, summary });
-  return { source: { surface: output.source.surface, title: owner, icon: "clock" }, tasks: output.missed.filter(record).map(run => ({
-    subject: { kind: MISSED_RUN_KIND, id: run.run_id }, title: run.title, state: "answer", waiting: true, updated_at: run.missed_at, step: { text: uiText.text("workbench.mainline.missed-step") }, details: [],
-    executor: { kind: "plugin", label: owner }, serves: [], scope: "project", commands: [],
-    decisions: decide ? [{ id: "missed", ask: uiText.text("workbench.mainline.missed-ask"), changes: [],
-      answers: [answer("approve", run.run_id, "run_now", uiText.text("workbench.mainline.run-now")), answer("reject", run.run_id, "skip", uiText.text("workbench.mainline.skip-once"))] }] : [],
-    open: record(run.open) ? { kind: "item", surface: run.open.surface, id: run.open.id, title: run.title, label: uiText.text("workbench.mainline.open") } : null,
-  })) };
-}
 
 function phraseOf(value: unknown): BackgroundTaskPhrase | null {
   return record(value) && text(value.text) && Object.keys(value).length === 1 ? { text: value.text } : null;
@@ -148,17 +127,9 @@ export function backgroundTaskRows(output: unknown, source: Required<ActionRefer
   return tasks.flatMap(task => { const row = backgroundTaskRow(task, source, origin, kinds); return row ? [row] : []; });
 }
 
-const isTaskProvider = (view: ActionView) => view.action.output_type === BACKGROUND_TASKS_OUTPUT_TYPE && isProjectReadQuery(view);
-const isTaskSource = (view: ActionView) => isTaskProvider(view) || isRunsSource(view);
+const isTaskSource = (view: ActionView) => view.action.output_type === BACKGROUND_TASKS_OUTPUT_TYPE && isProjectReadQuery(view);
 const referenceOf = actionReferenceOf;
 const same = sameActionReference;
-
-/** Waits until the provider answers or the caller's signal cancels the read (Decision 88 / D8: no platform wall-clock cutoff). */
-async function untilCancelled<T>(signal: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
-  const lifetime = createExecutionLifetime({ signal });
-  try { lifetime.assertActive(); return await lifetime.wait(work(lifetime.signal)); }
-  finally { lifetime.dispose(); }
-}
 
 /** Whether a page is told less than the provider sent: a task left out, or one whose place to open was not one. */
 const partlyRead = (output: unknown, rows: readonly SourceTaskRow[]): boolean => {
@@ -166,17 +137,12 @@ const partlyRead = (output: unknown, rows: readonly SourceTaskRow[]): boolean =>
   return tasks.length !== rows.length || tasks.some((task, at) => record(task) && task.open !== null && rows[at]!.open === null);
 };
 
-async function rowsFrom(caller: ActionCallContext, client: Pick<ActionClient, "invoke">, view: ActionView, views: readonly ActionView[]): Promise<{ rows: SourceTaskRow[]; partly: boolean } | null> {
-  const from = (output: unknown, kinds: readonly string[]) => { const rows = backgroundTaskRows(output, source, kinds); return rows && { rows, partly: partlyRead(output, rows) }; };
-  const source = referenceOf(view), ask = (input: unknown) => untilCancelled(caller.signal, signal => client.invoke({ ...caller, query_only: true, signal }, source, input));
-  if (isTaskProvider(view)) {
-    const read = from(await ask({}), view.action.subject_kinds ?? []);
-    // Whose row stands for another one's is the platform's to say: a plugin that said it could take what somebody else asks from before the person.
-    if (view.provider.kind !== "system") for (const row of read?.rows ?? []) delete row.carried_in;
-    return read;
-  }
-  const decide = views.find(other => isRunDecisionOf(other, source));
-  return from(missedRunTasks(await ask(missedRunsWindow()), decide && referenceOf(decide)), [MISSED_RUN_KIND]);
+async function rowsFrom(caller: ActionCallContext, client: Pick<ActionClient, "invoke">, view: ActionView): Promise<{ rows: SourceTaskRow[]; partly: boolean } | null> {
+  const source = referenceOf(view), output = await untilCancelled(caller.signal, signal => client.invoke({ ...caller, query_only: true, signal }, source, {}));
+  const rows = backgroundTaskRows(output, source, view.action.subject_kinds ?? []);
+  // Whose row stands for another one's is the platform's to say: a plugin that said it could take what somebody else asks from before the person.
+  if (view.provider.kind !== "system") for (const row of rows ?? []) delete row.carried_in;
+  return rows && { rows, partly: partlyRead(output, rows) };
 }
 
 export async function readBackgroundTasks(caller: ActionCallContext, client: ActionClient, discovered?: readonly ActionView[], reviews?: TaskReviewPorts): Promise<BackgroundTasksReadResult> {
@@ -186,7 +152,7 @@ export async function readBackgroundTasks(caller: ActionCallContext, client: Act
     const source = referenceOf(view), issue = (code: string) => ({ tasks: [], issues: [{ source, title: view.action.title, code }] });
     if (!view.availability.available) return view.availability.code === "actions.plugin_disabled" ? { tasks: [], issues: [] } : issue(view.availability.code);
     try {
-      const read = await rowsFrom(caller, client, view, views);
+      const read = await rowsFrom(caller, client, view);
       if (!read) return issue("actions.output_invalid");
       const { rows } = read, told: MainlineIssue[] = read.partly ? issue("actions.output_invalid").issues : [];
       let reviewIssue: MainlineIssue | undefined;
@@ -216,7 +182,7 @@ export async function runBackgroundTaskCommand(caller: ActionCallContext, client
   const views = await client.discover(caller), view = views.find(candidate => isTaskSource(candidate) && same(request.source, referenceOf(candidate)));
   if (!view?.availability.available) throw mainlineErrors.source_changed("Background task provider unavailable", { key: "workbench.mainline.error.source-changed" });
   const source = referenceOf(view);
-  const rows = (await rowsFrom(caller, client, view, views))?.rows;
+  const rows = (await rowsFrom(caller, client, view))?.rows;
   const task = rows?.find(row => row.subject.kind === request.subject.kind && row.subject.id === request.subject.id);
   const asked = { ...request.command, action: { ...request.command.action, provider_id: request.command.action.provider_id ?? source.provider_id } };
   const command = task?.commands.find(offered => isDeepStrictEqual(offered, asked));
@@ -234,7 +200,7 @@ export async function decideBackgroundTask(caller: ActionExecutionContext, clien
   if (!view?.availability.available) throw mainlineErrors.source_changed("Background task provider unavailable", { key: "workbench.mainline.error.source-changed" });
   const source = referenceOf(view);
   const sourceAuthority = request.review_version && caller.retainAuthority?.([source]);
-  const readTask = async () => (await rowsFrom(caller, client, view, views))?.rows.find(row => sameSubject(row.subject, request.subject));
+  const readTask = async () => (await rowsFrom(caller, client, view))?.rows.find(row => sameSubject(row.subject, request.subject));
   const task = await readTask();
   const changed = () => mainlineErrors.decision_changed("Task decision or offered answer changed", { key: "workbench.mainline.error.decision-changed" });
   const held = task?.held_reviews;

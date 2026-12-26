@@ -107,17 +107,17 @@ type Segment = string | { readonly param: string };
 
 /** The segments of a declared path, or what is wrong with it. */
 function declaredSegments(path: unknown): readonly Segment[] | string {
-  if (typeof path !== "string" || !path.startsWith("/")) return "路径必须以 / 开头";
+  if (typeof path !== "string" || !path.startsWith("/")) return "The path must start with /";
   if (path === "/") return [];
   const parts = path.slice(1).split("/");
-  if (parts.length > PAGE_ROUTE_LIMITS.segments) return `路径最多 ${PAGE_ROUTE_LIMITS.segments} 段`;
+  if (parts.length > PAGE_ROUTE_LIMITS.segments) return `The path can have at most ${PAGE_ROUTE_LIMITS.segments} segments`;
   const segments: Segment[] = [];
   for (const part of parts) {
     if (part.startsWith(":")) {
-      if (!PARAM_NAME.test(part.slice(1))) return `参数名 ${part} 只能用小写字母、数字和下划线，以字母开头`;
+      if (!PARAM_NAME.test(part.slice(1))) return `Parameter name ${part} can only use lowercase letters, digits and underscores, starting with a letter`;
       segments.push({ param: part.slice(1) });
     } else if (LITERAL.test(part)) segments.push(part);
-    else return `路径段 “${part}” 只能是小写字母、数字、下划线和连字符，不能为空`;
+    else return `Path segment “${part}” can only use lowercase letters, digits, underscores and hyphens, and cannot be empty`;
   }
   return segments;
 }
@@ -138,34 +138,34 @@ export function pageRouteProblems(manifest: PluginManifest): string[] {
   const problems: string[] = [];
   const known = new Set<string>();
   if (declared !== undefined) {
-    if (!Array.isArray(declared)) return ["ui.page_routes 必须为数组"];
-    if (declared.length > PAGE_ROUTE_LIMITS.routes) problems.push(`ui.page_routes 最多 ${PAGE_ROUTE_LIMITS.routes} 条`);
+    if (!Array.isArray(declared)) return ["ui.page_routes must be an array"];
+    if (declared.length > PAGE_ROUTE_LIMITS.routes) problems.push(`ui.page_routes can have at most ${PAGE_ROUTE_LIMITS.routes} entries`);
     const seen = new Map<string, readonly Segment[]>();
     for (const route of declared as unknown[]) {
       const id = isRecord(route) && typeof route.route_id === "string" ? route.route_id : "";
-      if (!isRecord(route) || !ROUTE_ID.test(id)) { problems.push("页面路由缺少合法的 route_id（小写字母、数字、连字符，以字母开头）"); continue; }
-      if (seen.has(id)) { problems.push(`页面路由重复：${id}`); continue; }
+      if (!isRecord(route) || !ROUTE_ID.test(id)) { problems.push("A page route is missing a valid route_id (lowercase letters, digits, hyphens, starting with a letter)"); continue; }
+      if (seen.has(id)) { problems.push(`Page route is repeated: ${id}`); continue; }
       const segments = declaredSegments(route.path);
-      if (typeof segments === "string") { problems.push(`页面路由 ${id} 的 ${segments}`); continue; }
+      if (typeof segments === "string") { problems.push(`Page route ${id}: ${segments}`); continue; }
       if (Object.keys(route).some(key => !["route_id", "path", "query", "params"].includes(key))) {
-        problems.push(`页面路由 ${id} 含有不支持的字段`);
+        problems.push(`Page route ${id} has unsupported fields`);
         continue;
       }
       const query: unknown = route.query ?? [];
       if (!Array.isArray(query) || query.length > PAGE_ROUTE_LIMITS.query || query.some(name => typeof name !== "string" || !PARAM_NAME.test(name))) {
-        problems.push(`页面路由 ${id} 的 query 必须是最多 ${PAGE_ROUTE_LIMITS.query} 个参数名（小写字母、数字、下划线）`);
+        problems.push(`Page route ${id}: query must be at most ${PAGE_ROUTE_LIMITS.query} parameter names (lowercase letters, digits, underscores)`);
         continue;
       }
       const constants = route.params;
       if (constants !== undefined && (!isRecord(constants) || Object.keys(constants).length > PAGE_ROUTE_LIMITS.input
         || Object.entries(constants).some(([name, value]) => !PARAM_NAME.test(name) || typeof value !== "string" || !withinLimit(value)))) {
-        problems.push(`页面路由 ${id} 的 params 必须是最多 ${PAGE_ROUTE_LIMITS.input} 个合法参数名与有界字符串常量`);
+        problems.push(`Page route ${id}: params must be at most ${PAGE_ROUTE_LIMITS.input} valid parameter names with bounded string constants`);
         continue;
       }
       const names = [...parameterNames(segments, query as string[]), ...Object.keys(constants ?? {})];
-      for (const name of names) if (TRUSTED_PARAMS.includes(name)) problems.push(`页面路由 ${id} 不能声明可信字段 ${name}`);
-      if (new Set(names).size !== names.length) problems.push(`页面路由 ${id} 的参数名重复`);
-      for (const [other, otherSegments] of seen) if (overlap(segments, otherSegments)) problems.push(`页面路由 ${id} 与 ${other} 能匹配同一个路径`);
+      for (const name of names) if (TRUSTED_PARAMS.includes(name)) problems.push(`Page route ${id} cannot declare trusted field ${name}`);
+      if (new Set(names).size !== names.length) problems.push(`Page route ${id} has a repeated parameter name`);
+      for (const [other, otherSegments] of seen) if (overlap(segments, otherSegments)) problems.push(`Page routes ${id} and ${other} can match the same path`);
       seen.set(id, segments);
       for (const name of names) known.add(name);
     }
@@ -174,15 +174,15 @@ export function pageRouteProblems(manifest: PluginManifest): string[] {
     for (const field of ["input", "read_input"] as const) {
       const names: unknown = view.stage_data?.[field];
       if (names === undefined) continue;
-      const path = `视图 ${view.view_id} 的 stage_data.${field}`;
+      const path = `View ${view.view_id} stage_data.${field}`;
       if (!Array.isArray(names) || !names.length || names.length > PAGE_ROUTE_LIMITS.input || names.some(name => typeof name !== "string" || !PARAM_NAME.test(name))) {
-        problems.push(`${path} 必须是 1 到 ${PAGE_ROUTE_LIMITS.input} 个参数名`);
+        problems.push(`${path} must be 1 to ${PAGE_ROUTE_LIMITS.input} parameter names`);
         continue;
       }
-      if (new Set(names).size !== names.length) problems.push(`${path} 有重复的参数名`);
+      if (new Set(names).size !== names.length) problems.push(`${path} has repeated parameter names`);
       for (const name of names) {
-        if (TRUSTED_PARAMS.includes(name)) problems.push(`${path} 不能声明可信字段 ${name}`);
-        if (field === "input" && !known.has(name)) problems.push(`${path} 指向 ${name}，本 Manifest 的 page_routes 没有这个参数`);
+        if (TRUSTED_PARAMS.includes(name)) problems.push(`${path} cannot declare trusted field ${name}`);
+        if (field === "input" && !known.has(name)) problems.push(`${path} points to ${name}, but this Manifest's page_routes has no such parameter`);
       }
     }
   }

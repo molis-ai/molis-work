@@ -34,6 +34,9 @@ const ACTION_TEXT = {
   "jelly.category.save": ["jelly.cap.category-save.title", "jelly.cap.category-save.description"],
   "jelly.category.delete": ["jelly.cap.category-delete.title", "jelly.cap.category-delete.description"],
   "jelly.note.save": ["jelly.cap.note-save.title", "jelly.cap.note-save.description"],
+  "jelly.note.create": ["jelly.cap.note-create.title", "jelly.cap.note-create.description"],
+  "jelly.note.discard": ["jelly.cap.note-discard.title", "jelly.cap.note-discard.description"],
+  "jelly.fragment.offers": ["jelly.cap.fragment-offers.title", "jelly.cap.fragment-offers.description"],
   "jelly.note.delete": ["jelly.cap.note-delete.title", "jelly.cap.note-delete.description"],
   "jelly.restore": ["jelly.cap.restore.title", "jelly.cap.restore.description"],
   "jelly.search.entries": ["jelly.cap.search-entries.title", "jelly.cap.search-entries.description"],
@@ -102,5 +105,5 @@ export const jellyManifest: PluginManifest = {
           { id: "scope", heading: { key: "common.help.section-scope" }, body: { key: "jelly.help.scope" } },
         ],
       }],
-    }, search_row: { selector: "[data-jelly-id]", id_dataset: "jellyId" }, contributions: [JELLY_UI_CONTRIBUTION_ID], views: [{ view_id: "jelly", slot: "navigator", title: "Jelly", contribution_id: JELLY_UI_CONTRIBUTION_ID, icon: "calendar", order: 34, group: "personal", accepts_objects: true, refresh: { revalidate_on_visible: true } }] },
+    }, search_row: { selector: "[data-jelly-id]", id_dataset: "jellyId" }, contributions: [JELLY_UI_CONTRIBUTION_ID], views: [{ view_id: "jelly", slot: "navigator", title: "Jelly", title_text: { key: "jelly.directory.name" }, contribution_id: JELLY_UI_CONTRIBUTION_ID, icon: "calendar", order: 34, group: "personal", accepts_objects: true, refresh: { revalidate_on_visible: true } }] },
 };

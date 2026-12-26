@@ -3,12 +3,12 @@ import type { PluginDueClient } from "@molis-ai/molis-work-contracts/platform/pl
 import { collectPagesSync } from "@molis-ai/molis-work-plugin-sdk";
 import type { FeedApplication } from "./application.js";
 import { feedAttachmentActions } from "./attachments.js";
-import { feedArtifactPreview, feedContentActions, feedDirectoryListAction, feedSearchEntriesAction, feedSourceSubjectAction, feedSubjectAction, feedWorkEventsAction } from "./content-actions.js";
+import { feedArtifactPreview, feedContentActions, feedDirectoryListAction, feedRunningAction, feedSearchEntriesAction, feedSourceSubjectAction, feedSubjectAction, feedWorkEventsAction } from "./content-actions.js";
 import { pullSchedule } from "./source-plan.js";
 import { FEED_INBOX_ACTIONS, feedInboxActions } from "./inbox-actions.js";
 import { feedInformationPlanAction } from "./information-plan.js";
 import { feedItemActions } from "./item-actions.js";
-import { feedPresentationActions, feedRunsActions, rulePublication, sourcePublication } from "./platform-actions.js";
+import { feedPresentationActions, rulePublication, sourcePublication } from "./platform-actions.js";
 import { feedQueryActions } from "./query-actions.js";
 import { feedRuleActions } from "./rule-actions.js";
 import { feedSourceActions } from "./source-actions.js";
@@ -85,8 +85,8 @@ export const FEED_PROJECT_ACTIONS: ActionDefinition[] = [
   ...[
     feedArtifactPreview, ...Object.values(feedContentActions), ...Object.values(feedQueryActions), ...Object.values(feedRuleActions),
     ...Object.values(feedItemActions), ...Object.values(feedSourceActions), ...FEED_INBOX_ACTIONS,
-    feedSubjectAction, feedSourceSubjectAction, feedSearchEntriesAction, feedDirectoryListAction,
-    feedWorkEventsAction, ...Object.values(feedRunsActions), feedInformationPlanAction, ...feedPresentationActions, ...Object.values(feedAttachmentActions),
+    feedSubjectAction, feedSourceSubjectAction, feedSearchEntriesAction, feedDirectoryListAction, feedRunningAction,
+    feedWorkEventsAction, feedInformationPlanAction, ...feedPresentationActions, ...Object.values(feedAttachmentActions),
   ].map(runtimeAction),
 ];
 

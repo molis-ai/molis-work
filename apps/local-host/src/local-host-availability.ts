@@ -151,7 +151,7 @@ export class HostAvailability {
     if (caller.project_id) this.options.assertProjectAvailable?.(caller.project_id);
     const definition = this.capabilities.descriptor(capability, caller.project_id, callerSees(caller));
     if (!definition?.action || !definition.action_provider) return;
-    admitPluginCall(caller, definition.action);
+    admitPluginCall(caller);
     const availability = await this.capabilities.availabilityAsync(caller, definition);
     if (!availability.available) {
       // A disabled plugin has no directory entry. Its saved reference still gets the project's own refusal before dispatch (decision 92 ②).

@@ -1,7 +1,7 @@
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import {
   ACTION_USAGES_OUTPUT_TYPE, actionFieldLabel, DUE_REMINDERS_INPUT_TYPE, FRAGMENT_OFFERS_OUTPUT_TYPE,
-  isArtifactCompareAction, isArtifactLinkSubjectsAction, isArtifactPreviewAction, isArtifactReferrersAction, isIrreversible, isSubjectReader, JUDGMENT_SLOTS_OUTPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE,
+  isArtifactCompareAction, isArtifactLinkSubjectsAction, isArtifactPreviewAction, isArtifactReferrersAction, isIrreversible, isSubjectReader, JUDGMENT_SLOTS_OUTPUT_TYPE, SELF_RUNNING_OUTPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE,
   type ActionSchema, type ActionView, type EffectClass, type ExactActionReference,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterRefKey, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -37,6 +37,8 @@ export interface Ability {
   readonly description: string;
   /** The provider's name, and who owns the objects it acts on (`EntityRef.owner`). */
   readonly group: string;
+  /** The picture its provider goes by, where it has one. */
+  readonly icon?: string;
   readonly owner: string;
   readonly effect: EffectClass;
   readonly subject_kinds: readonly string[];
@@ -132,7 +134,7 @@ export function isAbility(view: ActionView): boolean {
 }
 
 /** What answers the platform rather than a person: it reads an object for a page, offers what to do with a selection, or feeds a list of the platform's own. */
-const PLATFORM_ANSWERS: readonly unknown[] = [FRAGMENT_OFFERS_OUTPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, ACTION_USAGES_OUTPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, PRESENTATION_OVERVIEW_OUTPUT_TYPE, JUDGMENT_SLOTS_OUTPUT_TYPE];
+const PLATFORM_ANSWERS: readonly unknown[] = [FRAGMENT_OFFERS_OUTPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, ACTION_USAGES_OUTPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, PRESENTATION_OVERVIEW_OUTPUT_TYPE, JUDGMENT_SLOTS_OUTPUT_TYPE, SELF_RUNNING_OUTPUT_TYPE];
 const answersPlatform = ({ action }: ActionView): boolean => PLATFORM_ANSWERS.includes(action.output_type) || action.input_type === DUE_REMINDERS_INPUT_TYPE || isSubjectReader(action)
   || isArtifactPreviewAction(action) || isArtifactCompareAction(action) || isArtifactReferrersAction(action) || isArtifactLinkSubjectsAction(action);
 
@@ -159,7 +161,7 @@ export function unavailableReason(view: ActionView): string | undefined {
 
 export function abilityOf(view: ActionView): Ability {
   const reason = unavailableReason(view), job = view.action.background_job;
-  return { action: reference(view), title: view.action.title, description: view.action.description, group: view.provider.title, owner: ownerOf(view), effect: view.action.effect,
+  return { action: reference(view), title: view.action.title, description: view.action.description, group: view.provider.title, ...(view.provider.icon ? { icon: view.provider.icon } : {}), owner: ownerOf(view), effect: view.action.effect,
     subject_kinds: view.action.subject_kinds, fields: fieldsOf(view), gives: job ? [] : handedOn(view.action.output_schema as Schema | undefined), lists: listsOf(view),
     from: view.action.account ? "service" : view.provider.kind === "system" ? "platform" : "plugin", ...(view.action.account ? { service: view.action.account.service_id } : {}),
     available: reason === undefined, ...(reason === undefined ? {} : { reason }) };

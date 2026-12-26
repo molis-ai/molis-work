@@ -343,6 +343,6 @@ export const PLUGIN_ROWS_CLIENT_SCRIPT = readFileSync(new URL("./plugin-rows.js"
 // The row frame only needs these parts of the immutable dictionaries. It never opens the editor or loads project text.
 export const DEV_BOARD_PLUGINS = {
   shelf: { manifest: shelfManifest, words: ["shelf.board-specimens.", "shelf.rows."] },
-  coding: { manifest: codingManifest, stylesheet: CODING_STYLES, words: ["coding.board.", "coding.directory.", "coding.state.", "coding.phase.", "coding.session.short.", "coding.session.reconcile"] },
+  coding: { manifest: codingManifest, stylesheet: CODING_STYLES, words: ["coding.board.", "coding.directory.list", "coding.home.", "coding.session.", "coding.state.", "coding.steps."] },
   diff: { manifest: diffManifest, words: ["diff."] },
 };

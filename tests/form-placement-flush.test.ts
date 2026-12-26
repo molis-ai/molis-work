@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageClientScript } from "./fixtures/page-client-script.js";
 import { chinesePagePacks, installPageClientText, pageTextForPacks } from "./fixtures/page-text-packs.js";
 
@@ -49,6 +50,7 @@ function element(): Node {
 test("LOGIC-08 moving the open form stores its unsaved editor edits first", async t => {
   const packs = chinesePagePacks("form");
   t.after(installPageClientText("zh", packs));
+  t.after(installTextForTest({ locale: "zh", packs }));
   const calls: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
   const form = { id: "f1", project_id: "p", title: "试用反馈", description: "", status: "draft", questions: [], version: 3, updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z" };
   const lifetime = new AbortController();
@@ -152,6 +154,7 @@ test("LOGIC-08 moving the open form stores its unsaved editor edits first", asyn
 test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/delete, drops stale editorSeq save, and wires draft-flush", async t => {
   const packs = chinesePagePacks("form");
   t.after(installPageClientText("zh", packs));
+  t.after(installTextForTest({ locale: "zh", packs }));
   const formA = { id: "f1", project_id: "p", title: "表单 A", description: "", status: "draft", questions: [], version: 1, updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z" };
   const formB = { id: "f2", project_id: "p", title: "表单 B", description: "", status: "draft", questions: [], version: 1, updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z" };
   const lifetime = new AbortController();
@@ -370,6 +373,7 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
 test("P2-10 Form: disposes saveTimer/autosave on abort, supersedes slow A->B row clicks with choose/unchoose, and shows save error on cancelled discard", async t => {
   const packs = chinesePagePacks("form");
   t.after(installPageClientText("zh", packs));
+  t.after(installTextForTest({ locale: "zh", packs }));
   const formA = { id: "f1", project_id: "p", title: "表单 A", description: "", status: "draft", questions: [], version: 1, updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z" };
   const formB = { id: "f2", project_id: "p", title: "表单 B", description: "", status: "draft", questions: [], version: 1, updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z" };
   const formC = { id: "f3", project_id: "p", title: "表单 C", description: "", status: "draft", questions: [], version: 1, updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z" };

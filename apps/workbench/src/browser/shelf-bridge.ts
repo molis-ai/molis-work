@@ -27,9 +27,6 @@ export function shelfSettingsBridge(pluginId: string): FrameSurfaceBridge | unde
             ).__TAURI__?.core?.invoke?.(name) ?? null)
           : null,
       refreshPreferences: () => globalThis.molisWorkRefreshShelfPreferences?.(),
-      notifyRefresh: () => {
-        window.dispatchEvent(new CustomEvent("molis:shelf-refresh"));
-      },
     },
   };
 }

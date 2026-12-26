@@ -756,7 +756,7 @@ test("form: startup list failure reports once, showFailure ignores AbortError/de
     route: (path: string) => path,
     onRefresh: () => () => {},
     actionAvailability: async () => ({ available: true }),
-    download: async () => {},
+    download: async () => true,
     interaction: {},
     confirmBox: async () => false,
   });
@@ -875,11 +875,10 @@ test("coding: composer-mount includes recovery: stepOf(error) when submit fails 
     s: {
       current: "session-a",
       sessionOnShow: true,
-      sending: false,
-      composerSending: false,
       composerDrawn: "",
-      intent: "edit",
-      intents: [{ value: "edit", label: "Edit" }],
+      intent: "execute",
+      writes: true,
+      allRuns: [],
       lastRun: { ref: { run_id: "run-1" }, phase: "running", frozen: { instructions: { trusted: true, files: [] } } },
       state: { sessions: [], models: [], workspaces: [] },
       materialSelections: new Map(),
@@ -930,8 +929,8 @@ for (const [now, pictures, chosen, went] of [["running", 0, {}, true], ["complet
   let submit: ((input: unknown, signal: AbortSignal, ack: () => void) => Promise<{ state: string; message?: string }>) | undefined, acknowledged = 0;
   (context.window as Record<string, unknown>).molisComposer = (_el: unknown, opts: { submit: typeof submit }) => { submit = opts.submit; return { refresh() {}, hold() {}, setRunning() {} }; };
   const mod = runInContext(bundleModule("plugins/native/coding/src/browser/main/composer-mount.ts"), context) as { mountCodingComposer: (page: unknown, id: string) => void };
-  const run = (run_id: string, phase: string) => ({ ref: { run_id }, phase, frozen: { role_id: "writer", provider_id: "p", model_id: "m" } }), root = doc.createElement("div"), box = { refresh() {}, hold() {}, setRunning() {} };
-  const s = { current: "a", sessionOnShow: true, composerDrawn: "", intent: pick.intent ?? "edit", intents: [], lastRun: run("before", "completed"), state: { sessions: [], models: [], workspaces: [] }, follow: { resume() {} }, generation: 1,
+  const run = (run_id: string, phase: string) => ({ ref: { run_id }, phase, frozen: { role_id: "builder", provider_id: "p", model_id: "m" } }), root = doc.createElement("div"), box = { refresh() {}, hold() {}, setRunning() {} };
+  const s = { current: "a", sessionOnShow: true, composerDrawn: "", intent: pick.intent ?? "execute", writes: true, allRuns: [], lastRun: run("before", "completed"), state: { sessions: [], models: [], workspaces: [] }, follow: { resume() {} }, generation: 1,
     materialSelections: new Map(), characterSelections: new Map(pick.character ? [["a", {}]] : []), characterTitles: new Map(), mcpSourceSelections: new Map(), methodSelections: new Map(pick.skill ? [["a", [{}]]] : []), configurations: new Map(), statuses: new Map(),
     // The page reads the conversation again and finds what goes on there.
     loading: true, get reading() { s.lastRun = run("after", now); return Promise.resolve("read"); } };
@@ -988,7 +987,7 @@ test("images: showFailure ignores AbortError and dead scope", () => {
     };
   };
   const root = doc.createElement("div");
-  for (const name of ["compose", "prompt", "size", "ratio", "generate", "result", "dialog", "connection-form", "connection-name", "connection-url", "connection-model", "service-menu", "note"]) {
+  for (const name of ["compose", "prompt", "size", "ratio", "generate", "result", "dialog", "model", "note"]) {
     const el = doc.createElement("div");
     el.setAttribute(`data-images-${name}`, "");
     if (name === "note") el.hidden = true;

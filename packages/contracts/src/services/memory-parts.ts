@@ -81,20 +81,8 @@ export interface MemoryPrefs {
   learn_from_ui: boolean;
 }
 
-export type MemoryPreset = "off" | "manual" | "reviewed" | "assisted";
-
 /** The switches to change. One left out stays as it is saved. */
 export type MemoryPrefsChange = Partial<MemoryPrefs>;
-
-/** Exactly one source of changes; the recipe is not another persisted setting. */
-export type MemoryPrefsWriteRequest = { scope?: MemoryScope } &
-  ({ prefs: MemoryPrefsChange; preset?: never } | { preset: MemoryPreset; prefs?: never });
-
-export interface MemoryPrefsView {
-  scope: MemoryScope;
-  project_id: string | null;
-  prefs: MemoryPrefs;
-}
 
 /** 谁能用: the assistant (with the platform's own AI), every plugin at once, outside tools, or one plugin by its UUID. */
 export type MemoryReader = "assistant" | "plugins" | "mcp_clients" | (string & {});

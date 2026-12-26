@@ -132,7 +132,7 @@ export function createPluginOutputsClient(input: PluginWiringServicesInput, asse
       input.requireGrant("artifact:write");
       const artifact = artifacts.read(request.reference);
       if (!artifact || artifact.version_uuid !== request.reference.version_uuid || !usableVersion(artifact)
-        || artifact.producer_plugin_id !== pluginId || artifact.producer_binding_signature !== manifest.plugin_uuid) {
+        || artifact.producer_plugin_id !== manifest.plugin_uuid) {
         throw platformRefusal(pluginWiringErrors.port_binding_invalid("Output requires an available version owned by this plugin", { key: "workbench.plugin-runtime.error.own-version" }));
       }
       if (artifact.artifact_type_id !== declared.artifact_type_id || artifact.schema_version !== declared.schema_version) {

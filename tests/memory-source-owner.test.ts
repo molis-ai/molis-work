@@ -23,6 +23,7 @@ import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { memoryServiceHome, openAccess, originalMemorySources, policyFacts, STORE, scriptedMemoryExtraction } from "./fixtures/memory-service-home.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { prefsOf, savePrefs } from "./fixtures/memory-prefs.js";
 
 const actor = LOCAL_PERSON_ACTOR_ID, coding = "4195638c-0ef3-4d89-9f95-e97baad5e8c8", project = "source-project";
 const sourceRef = (session: string, input: string, kind = "original"): AgentMemorySourceRef => ({
@@ -134,12 +135,12 @@ test("MEM-35: a canonical original stays one source across continuation/restart 
   const checking = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>(); t.after(() => resume.resolve()); let checked = 0;
   f.installation(async () => { if (++checked === 2) { checking.resolve(); await resume.promise; } return true; });
   const beforePreferenceChange = f.sources.resolve(f.caller, f.request([ref])); await checking.promise;
-  f.service.savePrefs(person, "project", { learn_from_work: false });
+  savePrefs(f.service, person, "project", { learn_from_work: false });
   resume.resolve();
   assert.deepEqual(await beforePreferenceChange, [], "personal learning rechecks the original project's formation choice after awaiting its installation owner");
   f.installation(async () => true);
   assert.equal((await f.sources.resolve({ ...f.caller, source_use: "explicit" }, f.request([ref]))).length, 1, "explicit save is independent from automatic learning");
-  f.service.savePrefs(person, "project", { learn_from_work: true, auto: false });
+  savePrefs(f.service, person, "project", { learn_from_work: true, auto: false });
   const learning: MemoryCaller = { ...f.caller, consumer: "agent", operation_id: "first-learning" };
   const input = { said: [text], sources: snapshots } satisfies Parameters<MemoryService["learnFromWork"]>[1];
   const firstLearning = await f.service.learnFromWork(learning, input);
@@ -253,13 +254,13 @@ test("MEM-35: the person accepts an existing failed-original candidate with auto
   await assert.rejects(f.service.accept({ ...human, person: false }, candidate.candidate_id), { code: "memory.forbidden" });
 
   for (const scope of ["personal", "project"] as const) {
-    const prefs = f.service.prefs(human, scope).prefs;
-    f.service.savePrefs(human, scope, { ...prefs, form: false, auto: false, learn_from_work: false, learn_from_ui: false });
+    const prefs = prefsOf(f.service, human, scope).prefs;
+    savePrefs(f.service, human, scope, { ...prefs, form: false, auto: false, learn_from_work: false, learn_from_ui: false });
   }
   assert.equal((await f.sources.resolve(human, f.request([ref])))[0]?.text, text, "manual acceptance remains separate from automatic and source-consumer switches");
-  f.service.savePrefs(human, "project", { enabled: false });
+  savePrefs(f.service, human, "project", { enabled: false });
   assert.deepEqual(await f.sources.resolve(human, f.request([ref])), [], "the project it came from must still have its memory on");
-  f.service.savePrefs(human, "project", { enabled: true });
+  savePrefs(f.service, human, "project", { enabled: true });
   let checks = 0;
   f.installation(async () => ++checks < 2);
   await assert.rejects(f.service.accept({ ...human, operation_id: "accept-with-revoked-source-install" }, candidate.candidate_id,
@@ -280,7 +281,7 @@ test("MEM-35: the person accepts an existing failed-original candidate with auto
     "accepted: the suggestion became the entry itself");
   assert.equal(accepted.memory.memory_id, candidate.candidate_id, "one table: the same record, under the same id");
   for (const scope of ["personal", "project"] as const) {
-    const prefs = f.service.prefs(human, scope).prefs;
+    const prefs = prefsOf(f.service, human, scope).prefs;
     assert.equal(prefs.form, false); assert.equal(prefs.learn_from_work, false);
   }
 });

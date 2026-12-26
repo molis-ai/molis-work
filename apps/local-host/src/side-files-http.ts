@@ -229,7 +229,7 @@ export async function handleSideFilesHttp(request: IncomingMessage, response: Se
   } catch (error) {
     if (error instanceof ActionError) {
       const refused = localizeActionErrorResponse(error);
-      json(/not_found$/u.test(error.code) ? 404 : refused.status, refused.body);
+      json(refused.status, refused.body);
       return true;
     }
     sendLocalWebRefusal(response, error);
@@ -240,7 +240,7 @@ export async function handleSideFilesHttp(request: IncomingMessage, response: Se
 /** Control messages use the existing budget. Only import preview takes the whole package. */
 const KIT_MAX_BODY_BYTES = 16 * 1024 * 1024;
 
-/** The 「能力包」 page's actions (specs/capability-pack/contract-design.md §4.7, §4.9), each by its own path; the provider only where two could answer. */
+/** The 「能力包」 page's actions (specs/archive/capability-pack/contract-design.md §4.7, §4.9), each by its own path; the provider only where two could answer. */
 type KitRoute = { capability_id: string; provider_id?: string };
 const KIT_ROUTES = new Map<string, KitRoute>([
   ["list", kitCatalogActions.list],
@@ -616,7 +616,6 @@ export function stageArtifact(view: SubjectArtifactEmbed["view"], typeTitle?: st
       version,
       created_at,
       type_title: typeTitle ?? t.text(isImportedDocumentVersion(selected) ? "workbench.browser-ui.imported-file-type" : "workbench.browser-ui.other-type"),
-      personal: selected.scope === "personal",
       notice,
       ...(unavailable_reason ? { unavailable_reason } : {}),
       ...(document ? { document } : {}),

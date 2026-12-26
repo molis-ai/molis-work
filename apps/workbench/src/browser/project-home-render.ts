@@ -45,8 +45,11 @@ export const hasCorrectionScope = (position: Position | undefined): position is 
 
 export const correctionText = (id: keyof typeof CORRECTION_KEYS) => say.text({ owner: "workbench", key: CORRECTION_KEYS[id] });
 
+/** What can be corrected about one thing here: a menu, or the button itself when there is only the one (「remove」 is always offered). */
 export function correctionMenu(items: readonly PresentationAction[], className = "") {
-  if (!items.length) return "";
+  const [only, second] = items;
+  if (!only) return "";
+  if (!second) return renderButton({ label: only.label, variant: "ghost", icon: "x", iconOnly: true, className, attrs: { title: only.label, "data-presentation-action": only.key } });
   const more = say.text({ owner: "workbench", key: "common.presentation.more" });
   return '<details class="mw-presentation__more ' + className + '"><summary aria-haspopup="menu" aria-label="' + e(more)
     + '" class="mw-btn mw-btn--ghost mw-btn--icon mw-btn--icon-only">' + icon("more") + "</summary>"
@@ -69,23 +72,27 @@ export function objectCorrections(data: SurfaceHomeDisplay, group: SurfaceGroup,
   return choices;
 }
 
+const restoreButton = () => renderButton({ label: correctionText("restore-position"), variant: "ghost", className: "surface-correction-default",
+  attrs: { "data-presentation-action": restorePosition } });
+
 export function correctionHeader(data: SurfaceHomeDisplay, index: number, options: CorrectionRender | undefined) {
   const position = data.position;
   if (!options || !hasCorrectionScope(position) || !position.forms.length) return "";
   const { controls, recovery, defaults = true, headerOnly } = options, expected_revision = data.corrections_revision;
   const hasRows = !!data.groups[index]?.items.length;
-  const settings = defaults && (hasRows || expected_revision !== "0" || position.kind === "home");
+  // Restoring is offered once there is something to restore.
+  const settings = defaults && expected_revision !== "0";
   if (!settings && !hasRows && !recovery) return "";
   if (settings) controls.set(restorePosition, { correction: "reset", expected_revision });
   if (recovery) controls.set(restoreObject, { correction: "reset", subject: recovery, expected_revision });
-  if (headerOnly) return settings ? correctionMenu([{ key: restorePosition, label: correctionText("restore-position") }], "surface-correction-default") : "";
+  if (headerOnly) return settings ? restoreButton() : "";
   // A page that says how it is ordered in its own headings (`quiet`) shows this line only once the person has changed something.
   if (options.quiet && expected_revision === "0" && !recovery) return "";
   const reason = options.quiet ? undefined : position.reasons?.[index] ?? data.reason;
   return '<div class="surface-correction-reason" data-surface-correction-reason><div>'
     + (reason ? "<p>" + say(reason) + "</p>" : "")
     + "<small>" + e(correctionText(position.kind)) + "</small></div>"
-    + (settings ? correctionMenu([{ key: restorePosition, label: correctionText("restore-position") }], "surface-correction-default") : "")
+    + (settings ? restoreButton() : "")
     + (recovery ? '<div class="surface-correction-recovery" role="status">' + e(correctionText("removed")) + renderButton({
       label: correctionText("restore"), variant: "ghost", attrs: { "data-presentation-action": restoreObject },
     }) + "</div>" : "") + "</div>";
@@ -405,6 +412,7 @@ function turnOf(row: SurfaceHomeRowDisplay, waiting: boolean): FirstPageTurn {
 const after = (at: string | null, since: string | null) => Boolean(at && since && Date.parse(at) > Date.parse(since));
 const dateArg = (name: string, at: string, style: "time" | "datetime") => ({ name, kind: "date" as const, at, style });
 const sameDay = (at: string) => new Date(at).toDateString() === new Date().toDateString();
+const thisYear = (at: string) => new Date(at).getFullYear() === new Date().getFullYear();
 /** 「读于 …」 for the margin: when the page's facts were last read. */
 export const homeReadAt = (at: string) => homeAt("workbench.home.read-at", at);
 const homeAt = (key: string, at: string) => say.text({ owner: "workbench", key, args: [dateArg("at", at, sameDay(at) ? "time" : "datetime")] });
@@ -440,7 +448,7 @@ function sinceSection(data: SurfaceHomeDisplay, view: HomePageView, controls: Ma
     if (event.open) controls.set(key, { owner_plugin_id: event.source.provider_id!, target: { kind: "recent_event",
       event: { window: recent.window, source: event.source, event_id: event.event_id, target: event.open } } });
     const title = event.open ? `<button type="button" class="mw-first-page__link" data-home-control="${e(key)}">${e(event.title)}</button>` : e(event.title);
-    return `<div class="home-recent-row" data-home-recent="${e(event.id)}"><time datetime="${e(event.occurred_at)}">${e(globalThis.format.date(event.occurred_at, "date"))}</time><div>${title}<small>${e(event.summary)}</small></div></div>`;
+    return `<div class="home-recent-row" data-home-recent="${e(event.id)}"><time datetime="${e(event.occurred_at)}">${e(globalThis.format.date(event.occurred_at, sameDay(event.occurred_at) ? "time" : thisYear(event.occurred_at) ? "month-day" : "date"))}</time><div>${title}<small>${e(event.summary)}</small></div></div>`;
   }).join("");
   const fold = more > 0 ? { key: "more", label: home("workbench.home.since-more", more) } : view.showAll && rows.length > opening ? { key: "less", label: home("workbench.home.show-less") } : null;
   const quiet = (fold ? `<p class="mw-first-page__quiet"><button type="button" class="mw-first-page__link" data-home-control="${fold.key}" aria-expanded="${fold.key === "less"}">${e(fold.label)}</button></p>` : "")
@@ -526,14 +534,18 @@ function pluginSection(data: SurfaceHomeDisplay, block: Extract<HomeBlock, { kin
     return row ? [{ item: block.form ? { ...item, form: block.form } : item, row }] : [];
   });
   const key = blockKey(block), opened = view.opened?.has(key) ?? false, rows = opened ? items : items.slice(0, block.count ?? BLOCK_ROWS.plugin);
-  const more = items.length - rows.length, unreadable = group.state === "unreadable";
-  if (!rows.length && !unreadable) return "";
-  const fold = more > 0 ? { key: "more:" + key, label: home("workbench.home.since-more", more) } : opened && items.length > (block.count ?? BLOCK_ROWS.plugin) ? { key: "less:" + key, label: home("workbench.home.show-less") } : null;
+  const more = items.length - rows.length, unread = group.state === "unreadable" || group.state === "reading" ? group.state : null;
+  if (!rows.length && !unread) return "";
+  // What the home has not read of this plugin is on the plugin's own page. While rows are folded away one count says both.
+  const rest = group.plugin_card?.rest ?? 0, open = rest && !more ? group.plugin_card?.open : undefined, restKey = controlKey(block.plugin_id, "rest");
+  if (open) controls.set(restKey, { owner_plugin_id: block.plugin_id, target: open });
+  const fold = more > 0 ? { key: "more:" + key, label: home("workbench.home.since-more", more + rest) } : opened && items.length > (block.count ?? BLOCK_ROWS.plugin) ? { key: "less:" + key, label: home("workbench.home.show-less") } : null;
   const summary = group.plugin_card?.summary ? say.text(group.plugin_card.summary) : undefined;
   return renderFirstPageSection({ title: ownerOf(data, block.plugin_id).name, ...(summary ? { note: summary } : {}), attrs: { "data-home-group": key },
     body: `<div class="home-rows mw-first-page__rows">${rows.map(({ item, row }) => rowHtml(row, item, group, data, controls, false, undefined, fix, { page: true, overrides })).join("")}</div>`
       + (fold ? `<p class="mw-first-page__quiet"><button type="button" class="mw-first-page__link" data-home-control="${e(fold.key)}" aria-expanded="${fold.key.startsWith("less:")}">${e(fold.label)}</button></p>` : "")
-      + (unreadable ? `<p class="mw-first-page__quiet">${e(home("workbench.home.word.unreadable"))}</p>` : "") });
+      + (rest && !more ? `<p class="mw-first-page__quiet">${open ? `<button type="button" class="mw-first-page__link" data-home-control="${e(restKey)}">${e(home("workbench.home.since-more", rest))}</button>` : e(home("workbench.home.since-more", rest))}</p>` : "")
+      + (unread ? `<p class="mw-first-page__quiet">${e(home(unread === "reading" ? "workbench.home.word.reading" : "workbench.home.word.unreadable"))}</p>` : "") });
 }
 
 function startSection(view: HomePageView, primary = true): string {
@@ -557,7 +569,8 @@ function marginHtml(data: SurfaceHomeDisplay, shown: readonly Shown[], view: Hom
     const unreadable = group.state === "unreadable" || mine.some(entry => entry.row.read.state === "unreadable");
     const turn: FirstPageTurn = mine.some(entry => entry.turn === "waiting") ? "waiting" : mine.some(entry => entry.turn === "blocked") ? "blocked"
       : mine.some(entry => after(entry.at, view.since)) ? "changed" : "idle";
-    if (group.state !== "disabled" && !unreadable && !mine.length && !numbers.has(owner)) { quiet++; return ""; }
+    const reading = !unreadable && group.state === "reading";
+    if (group.state !== "disabled" && !unreadable && !reading && !mine.length && !numbers.has(owner)) { quiet++; return ""; }
     const control = (suffix: string, target: HomeControl["target"] | undefined) => {
       if (!target) return undefined;
       const id = controlKey(owner, suffix);
@@ -565,9 +578,9 @@ function marginHtml(data: SurfaceHomeDisplay, shown: readonly Shown[], view: Hom
       return id;
     };
     const open = control("open", card?.open), enable = group.state === "disabled" ? control("enable", card?.enable) : undefined;
-    const word = group.state === "disabled" ? home("workbench.home.word.disabled") : unreadable ? home("workbench.home.word.unreadable") : group.state === "stale" ? home("workbench.home.word.stale") : home(TURN_KEYS[turn]);
+    const word = group.state === "disabled" ? home("workbench.home.word.disabled") : unreadable ? home("workbench.home.word.unreadable") : reading ? home("workbench.home.word.reading") : group.state === "stale" ? home("workbench.home.word.stale") : home(TURN_KEYS[turn]);
     return renderFirstPageSource({ ...(numbers.has(owner) ? { index: numbers.get(owner)! } : {}), icon: display.icon && PLUGIN_ICON_NAMES.includes(display.icon) ? display.icon : "package", name: display.name, word,
-      turn: group.state === "disabled" || unreadable || group.state === "stale" ? "idle" : turn, ...(open ? { control: { "data-home-control": open } } : {}),
+      turn: group.state === "disabled" || unreadable || reading || group.state === "stale" ? "idle" : turn, ...(open ? { control: { "data-home-control": open } } : {}),
       after: enable ? link("workbench.home.enable", enable) : unreadable ? link("workbench.home.word.reread", "refresh") : "",
       attrs: { "data-home-card": owner, "data-home-state": unreadable ? "unreadable" : group.state } });
   }).join("");

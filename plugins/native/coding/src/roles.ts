@@ -15,24 +15,20 @@ const BUILDER_SKILLS = [...ROLE_SKILLS, { source: { kind: "plugin" as const, plu
  *
  * Roles are declared here and frozen by the Host before a Run starts; an
  * adapter never reads this file and never invents a role. The user-facing
- * wording is 讨论 / 规划 / 执行 — these internal ids are not shown.
+ * wording is one switch, 只看不改, and the commands for a plan and a review (`CODING_WAYS` in words.ts).
  */
 
 export const CODING_READER_ROLE = "reader";
 export const CODING_PLANNER_ROLE = "planner";
 export const CODING_REVIEWER_ROLE = "reviewer";
-export const CODING_WRITER_ROLE = "writer";
 export const CODING_BUILDER_ROLE = "builder";
-export const CODING_WRITERS_ROLE = "writers";
 
-/** Every role this Plugin offers. The user picks one per session. */
+/** Every role this Plugin offers. */
 export const CODING_ROLE_IDS = [
   CODING_READER_ROLE,
   CODING_PLANNER_ROLE,
   CODING_REVIEWER_ROLE,
-  CODING_WRITER_ROLE,
   CODING_BUILDER_ROLE,
-  CODING_WRITERS_ROLE,
 ] as const;
 
 export type CodingRoleId = (typeof CODING_ROLE_IDS)[number];
@@ -41,15 +37,8 @@ export const codingAgentManifest: AgentManifest = {
   work_policies: true,
   conversation: {
     role_id: CODING_BUILDER_ROLE,
-    // It works through its own sub-tasks: a role of the person's cannot stand in for it.
-    own_role_only: [CODING_WRITERS_ROLE],
     full: { prompt_id: "coding-compaction" },
   },
-  // A named child role brings the tools it declares, as far as its parent holds them (the user's "just give the tools"):
-  // a parent that leaves one out of its dispatch list no longer fails the dispatch, and a child never exceeds its parent.
-  subagents: { parent_role_ids: ["writers"], roles: [
-    { role_id: "coding-builder", name: "独立实现", execution: "operate", host_tools: ["ask-user", "read-file", "list", "search", "write", "edit-file", "run-command"] },
-  ] },
   mcp: true,
   skills: codingSkills.map(({ body: _body, ...declaration }) => ({ ...declaration, body: skillBodyPath(declaration.skill_id) })),
   roles: [
@@ -77,18 +66,6 @@ export const codingAgentManifest: AgentManifest = {
       host_tools: ["context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "read-file", "list", "search", "find-symbol", "run-command"],
     },
     {
-      role_id: CODING_WRITERS_ROLE,
-      name: "并行写入",
-      // Parallel writers work in their own worktrees; the parent itself only
-      // reads and reports; integration is a separate reviewed Host operation.
-      // The parent holds the writing tools only to hand them to its children:
-      // its own directory is read-only in the runtime, which refuses them there.
-      execution: "read-only",
-      subagent_workspaces: "required",
-      prompts: ["coding-base", "coding-writers"], skills: ROLE_SKILLS,
-      host_tools: ["context-remaining", "ask-user", "read-file", "list", "search", "find-symbol", "dispatch-subagent", "await-subagents", "steer-subagent", "board-read", "board-open", "board-plan", "board-report", "session-send", "write", "edit-file", "run-command"],
-    },
-    {
       role_id: CODING_BUILDER_ROLE,
       name: "构建者",
       // Edits and runs commands. Needs a Runtime that supports both under Host
@@ -101,14 +78,6 @@ export const codingAgentManifest: AgentManifest = {
       // board-wait: the step waits on something outside (a result file, a read-only query's state) with the round over; a wait is a read.
       // board-plan: work for another conversation of the project goes onto that conversation's board as a cell for it (a letter does not move steps between boards).
       host_tools: ["suggest-action", "context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "read-file", "list", "search", "find-symbol", "write", "edit-file", "run-command", "start-command", "command-output", "command-stop", "await-commands", "dispatch-subagent", "await-subagents", "steer-subagent", "board-read", "board-open", "board-plan", "board-report", "board-wait", "session-send"],
-    },
-    {
-      role_id: CODING_WRITER_ROLE,
-      name: "改写者",
-      // File-only work does not request command permission.
-      execution: "text-edit",
-      prompts: ["coding-base", "coding-writer"], skills: ROLE_SKILLS,
-      host_tools: ["context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "read-file", "list", "search", "find-symbol", "write", "edit-file", "session-send"],
     },
   ],
 };

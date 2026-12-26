@@ -13,11 +13,10 @@ import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work
 import { imagesActions } from "@molis-ai/molis-work-plugin-images";
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { molisWorkHostProjectReference, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { httpsImageProvider } from "./fixtures/https-image-provider.js";
-import { pinImageAccountByCard } from "./fixtures/images-runtime.js";
+import { saveImageService } from "./fixtures/image-services.js";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=";
@@ -80,14 +79,12 @@ test("Images Web and the standard MCP launcher share live jobs through the resid
       assert.equal(result.isError, false, JSON.stringify(result)); return result.structuredContent as any;
     };
 
-    const { connection } = await http("POST", "/connections", { name: "Concurrent", api_format: "openai-images", base_url: `${provider.origin}/v1`, model: "fixture" });
-    // Images uses only keyed services (decision 98): the person pins a model-api account to this service on the connection card.
-    pinImageAccountByCard(home, connection, withConnectorConnections(home, store => store.createToken({ serviceId: "model-api", displayName: "fixture", token: "fixture-image-key" })).connection_id);
-    // The job actions are project-scoped; Home-wide connection actions would need a separate global grant. The Host saves a grant only for
-    // an action that can then be used, so the person adds the image service first and grants after.
+    // The person saves the image service with its key in the model settings.
+    const { model } = await saveImageService(home, { name: "Concurrent", base_url: `${provider.origin}/v1`, model: "fixture", key: "fixture-image-key" });
+    // The Host saves a grant only for an action that can then be used, so the person adds the image service first and grants after.
     await web.grant(caller.actor_id, project.project_id, (await host.inspectActions(caller, ref)).filter(view => view.action.scope === "project" && Object.values(imagesActions).some(action => action.capability_id === view.capability_id)));
     const { client, transport } = await connect();
-    const input = (name: string) => ({ connection_id: connection.id, request_id: name, prompt: name });
+    const input = (name: string) => ({ model, request_id: name, prompt: name });
 
     // A request may reach either entry first. Every reply identifies the same job; the provider sees it once.
     const submissions = await Promise.all([

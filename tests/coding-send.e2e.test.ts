@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { pressReadLost } from "@molis-ai/molis-work-test-kit/browser";
-import { CODING_BOX, CODING_COMPOSER, CODING_OPEN, CODING_READONLY_READY, CODING_SEND, codingControl } from "./fixtures/coding-composer.js";
+import { CODING_BOX, CODING_COMPOSER, CODING_ON_SHOW, CODING_ONLY_LOOKS, CODING_OPEN, CODING_SEND, codingControl, codingLookOnly } from "./fixtures/coding-composer.js";
 import { openConversation } from "./fixtures/coding-conversation.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
@@ -57,12 +57,11 @@ test("words sent stand in the conversation while the Host is still answering; re
 });
 
 test("a message on its way, or whose answer was lost, when the person turns to another conversation is in its round and nowhere else when they come back", { timeout: 300_000 }, async t => {
-  const { page, frame, id, another, draft } = await openConversation(t, () => cogniaModelResponse("好的。"));
+  const { page, frame, id, another, draft, open } = await openConversation(t, () => cogniaModelResponse("好的。"));
   const box = `document.querySelector('${CODING_BOX}').value`, other = await another("Another one");
   await frame.evaluate(`(()=>{window.cut='';window.lose=false;window.go=null;window.asked=0;const inner=window.fetch;window.fetch=async(input,init)=>{const path=String(input?.url||input);
     if(cut&&path.endsWith(cut)){cut='';throw new TypeError('connection dropped');}
     if(init?.method==='POST'&&/\\/sessions\\/[^/]+\\/runs$/.test(path)){asked++;if(asked===1)await new Promise(resolve=>{go=resolve;});if(lose){lose=false;await inner(input,init);throw new TypeError('connection dropped');}}return inner(input,init);};})()`);
-  const open = async (session: string) => { await page.evaluate("window.dispatchEvent(new Event('focus'))"); await frame.waitFor(`document.querySelector('[data-coding-session="${session}"]')`, 60_000); await frame.click(`[data-coding-session="${session}"]`, 1, "center", 30_000); await frame.waitFor(`document.querySelector('[data-coding-session="${session}"]')?.getAttribute('aria-current')==='true'`, 60_000); await page.wait(CODING_OPEN, { timeoutMs: 60_000 }); };
   await page.fill(CODING_BOX, "看看登录入口");
   await page.wait(`!document.querySelector('${CODING_SEND}').disabled`, { timeoutMs: 30_000 });
   await page.evaluate(`document.querySelector('${CODING_SEND}').click()`);
@@ -128,8 +127,7 @@ test("words displaced by newer ones survive a reload: refused ones come back exa
     const arrived = (): Promise<void> => page.wait(`!window.beforeReload && document.readyState==='complete'`, { timeoutMs: 60_000 })
       .catch(error => { if (pressReadLost(error)) return arrived(); throw error; });
     await arrived();
-    await frame.waitFor(`document.querySelector('[data-coding-session="${id}"]')?.checkVisibility()`, 60_000);
-    if (!await page.evaluate(CODING_OPEN)) await frame.click(`[data-coding-session="${id}"]`);
+    await frame.waitFor(`${CODING_ON_SHOW} === '${id}'`, 60_000);
     await page.wait(CODING_OPEN, { timeoutMs: 60_000 });
   };
   await hold("refuse");
@@ -205,29 +203,26 @@ test("words sent before the project's models are read go out once they are, and 
   assert.equal(await page.evaluate("asked"), 1);
 });
 
-/** The bar as the person meets it: what stands in it, whether its parts share a row, and what a press at the middle of each reaches. */
-const BAR = `(()=>{const part=name=>document.querySelector('${CODING_COMPOSER} '+name),box=part('.mw-composer__input'),trigger=document.querySelector('${codingControl("intent")}')?.closest('.mw-select-picker').querySelector('button');
-  const at=node=>node.getBoundingClientRect(),middle=node=>at(node).top+at(node).height/2,shown=node=>Boolean(node?.checkVisibility()),edge=at(part('.mw-composer__box'));
-  const reached=node=>{const it=at(node),hit=document.elementFromPoint(it.left+it.width/2,it.top+it.height/2);return it.right<=edge.right+1&&Boolean(hit)&&(hit===node||node.contains(hit)||hit.contains(node));};
-  return {strip:shown(part('.mw-composer__notice')),says:document.getElementById(box.getAttribute('aria-describedby')??'')?.textContent??'',asks:box.placeholder,lock:part('.mw-composer__controls')?.closest('.mw-composer').dataset.notice==='readonly',
-    choice:shown(trigger),row:shown(trigger)&&Math.abs(middle(trigger)-middle(box))<2,words:at(box).width,mode:trigger?at(trigger).width:0,
-    blocked:[...document.querySelectorAll('${CODING_COMPOSER} .mw-composer__end button, ${CODING_COMPOSER} [data-composer-add]')].filter(node=>shown(node)&&!reached(node)).map(node=>node.title||node.textContent)};})()`;
-type Bar = { strip: boolean; says: string; asks: string; lock: boolean; choice: boolean; row: boolean; words: number; mode: number; blocked: string[] };
+/** The bar as the person meets it: what stands over the box and in it, and what a press at the middle of each reaches. */
+const BAR = `(()=>{const part=name=>document.querySelector('${CODING_COMPOSER} '+name),box=part('.mw-composer__input'),look=document.querySelector('${codingControl("look-only")}');
+  const at=node=>node.getBoundingClientRect(),shown=node=>Boolean(node?.checkVisibility());
+  const reached=node=>{const it=at(node),hit=document.elementFromPoint(it.left+it.width/2,it.top+it.height/2);return it.left>=0&&it.right<=innerWidth+1&&Boolean(hit)&&(hit===node||node.contains(hit)||hit.contains(node));};
+  return {strip:shown(part('.mw-composer__notice')),asks:box.placeholder,looks:look?.getAttribute('aria-pressed')==='true',over:shown(look)&&at(look).bottom<=at(part('.mw-composer__box')).top+1,held:Boolean(look?.disabled),
+    words:at(box).width,key:look?at(look).height:0,
+    blocked:[...document.querySelectorAll('${CODING_COMPOSER} .mw-composer__end button, ${CODING_COMPOSER} [data-composer-add], ${codingControl("look-only")}')].filter(node=>shown(node)&&!reached(node)).map(node=>node.title||node.textContent)};})()`;
+type Bar = { strip: boolean; asks: string; looks: boolean; over: boolean; held: boolean; words: number; key: number; blocked: string[] };
 
-test("the way of working is chosen beside who the words go to, and a round that changes no files says so there, in one row on a phone too", { timeout: 180_000 }, async t => {
-  const { page, read } = await openConversation(t, () => cogniaModelResponse("好的。")), choice = `document.querySelector('${codingControl("intent")}')`, look = () => page.evaluate<Bar>(BAR);
-  await page.wait(CODING_READONLY_READY, { timeoutMs: 30_000 });
-  const wide = await look();
-  assert.deepEqual([wide.strip, wide.row], [false, true], "no row of its own above the words");
-  assert.ok(wide.says, "what holds for the next send is still read with the box");
+test("a round changes files unless the switch over the box says that it only looks; it stands there on a phone too", { timeout: 180_000 }, async t => {
+  const { page, read } = await openConversation(t, () => cogniaModelResponse("好的。")), look = () => page.evaluate<Bar>(BAR);
+  await page.wait(`(${BAR}).over`, { timeoutMs: 30_000 });
+  const writes = await look();
+  assert.deepEqual([writes.looks, writes.strip], [false, false], "nothing to choose before the first words, and nothing said in a row of its own");
   await page.evaluate(`document.querySelector('${CODING_BOX}').focus()`);
   // Who the words go to stands above the box, so the outline is the box's and the bar round both has none.
   assert.deepEqual(await page.evaluate(`['[data-assistant-island]', '${CODING_COMPOSER} .mw-composer__box'].map(part => getComputedStyle(document.querySelector(part)).boxShadow === 'none')`), [true, false], "one outline, round what is written");
-  // What a picture may come to is said beside it, and the round still changes no files.
-  await page.evaluate(`(async()=>{const c=document.createElement('canvas');c.width=c.height=4;const blob=await new Promise(done=>c.toBlob(done,'image/png')),data=new DataTransfer();data.items.add(new File([blob],'shot.png',{type:'image/png'}));
-    document.querySelector('${CODING_BOX}').dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));})()`);
+  // What a picture may come to is said beside it.
+  await page.evaluate(ATTACH_PNG("shot.png"));
   await page.wait(`(${BAR}).strip`, { timeoutMs: 30_000 });
-  const pictured = await look(); assert.equal(pictured.lock, true); assert.notEqual(pictured.says, wide.says);
   await page.evaluate(`document.querySelector('${CODING_COMPOSER} [data-composer-remove]').click()`);
   await page.wait(`!(${BAR}).strip`, { timeoutMs: 30_000 });
   for (const width of [800, 600, 441, 375, 320]) {
@@ -235,35 +230,37 @@ test("the way of working is chosen beside who the words go to, and a round that 
     // The workbench rearranges itself to the new width first.
     await page.wait(`!(${BAR}).blocked.length`, { timeoutMs: 10_000 }).catch(() => undefined);
     const narrow = await look();
-    assert.deepEqual([narrow.strip, narrow.row, narrow.blocked], [false, true, []], `at ${width}px`);
-    // The choice is a circle the size of the keys beside it: 44px under a finger, smaller where there is a mouse.
-    assert.ok(narrow.words >= 44 && narrow.mode >= (width > 760 ? 32 : 44), `at ${width}px both the words and the choice can be pressed: ${JSON.stringify(narrow)}`);
+    assert.deepEqual([narrow.strip, narrow.over, narrow.blocked], [false, true, []], `at ${width}px`);
+    assert.ok(narrow.words >= 44 && narrow.key >= (width > 760 ? 28 : 44), `at ${width}px both the words and the switch can be pressed: ${JSON.stringify(narrow)}`);
   }
-  await page.evaluate(`${choice}.closest('.mw-select-picker').querySelector('button').click()`);
-  await page.evaluate("document.querySelector('[data-mw-select-option][data-value=edit]').click()");
-  await page.wait(`!document.querySelector('${CODING_COMPOSER} .mw-composer').dataset.notice`, { timeoutMs: 30_000 });
-  const writes = await look();
-  assert.deepEqual([writes.strip, writes.row, writes.says], [false, true, ""]);
-  assert.notEqual(writes.asks, wide.asks);
-  await until(async () => JSON.stringify((await read()).body).includes('"intent":"edit"') || undefined);
+  await page.evaluate(codingLookOnly(true));
+  await page.wait(CODING_ONLY_LOOKS, { timeoutMs: 30_000 });
+  // The empty box says that no files change.
+  await page.wait(`(${BAR}).asks !== ${JSON.stringify(writes.asks)}`, { timeoutMs: 30_000 });
+  await until(async () => JSON.stringify((await read()).body).includes('"intent":"discuss"') || undefined);
+  await page.evaluate(codingLookOnly(false));
+  await until(async () => JSON.stringify((await read()).body).includes('"intent":"execute"') || undefined);
 });
 
-test("while a round runs the bar shows that round's own way of working, and its stop and send are never pushed out", { timeout: 180_000 }, async t => {
+test("while a round runs the switch shows that round's own way and cannot be pressed, and its stop and send are never pushed out", { timeout: 180_000 }, async t => {
   let answer = () => {}; const { home, page, start } = await openConversation(t, async () => { await new Promise<void>(resolve => { answer = resolve; }); return cogniaModelResponse("好的。"); });
-  await page.wait(CODING_READONLY_READY, { timeoutMs: 30_000 });
-  // The next round is set to discuss; the one under way may write, so nothing may say that it changes no files.
-  for (const [intent, lock] of [["execute", false], ["review", false], ["discuss", true]] as const) {
+  // The next round is set to only look; the one under way may write, so nothing may say that it changes no files.
+  await page.wait(`(${BAR}).over`, { timeoutMs: 30_000 });
+  await page.evaluate(codingLookOnly(true));
+  await page.wait(CODING_ONLY_LOOKS, { timeoutMs: 30_000 });
+  for (const [intent, looks] of [["execute", false], ["review", true], ["discuss", true]] as const) {
     await page.viewport(1440, 900);
     const ref = await start("看看登录入口", intent);
     await page.wait(`document.querySelector('${CODING_COMPOSER} [data-composer-stop]')?.checkVisibility()`, { timeoutMs: 60_000 });
-    await page.wait(`(${BAR}).lock===${lock}`, { timeoutMs: 30_000 });
+    await page.wait(`(${BAR}).looks===${looks}`, { timeoutMs: 30_000 });
     for (const width of [1440, 800, 520, 400]) {
       await page.viewport(width, 800);
       await page.fill(CODING_BOX, "顺便看看退出登录");
       await page.wait(`!(${BAR}).blocked.length`, { timeoutMs: 10_000 }).catch(() => undefined);
       const bar = await page.evaluate<Bar>(BAR);
-      assert.deepEqual([bar.lock, bar.strip, bar.blocked], [lock, false, []], `${intent} at ${width}px`);
-      if (lock) assert.ok(bar.choice, "a round that changes no files says so at every width");
+      assert.deepEqual([bar.looks, bar.held, bar.over, bar.strip, bar.blocked], [looks, true, true, false, []], `${intent} at ${width}px`);
+      // A review runs commands: neither its switch nor its box says that it changes no files.
+      if (intent === "review") assert.doesNotMatch(bar.asks + await page.evaluate<string>(`document.querySelector(${JSON.stringify(codingControl("look-only"))}).textContent`), /不改/u);
     }
     await page.fill(CODING_BOX, ""); answer();
     await home.ended(ref);
@@ -276,17 +273,10 @@ const ATTACH_PNG = (name: string) => `(async()=>{const c=document.createElement(
   document.querySelector('${CODING_BOX}').dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));})()`;
 
 test("lost send that never reached the server preserves unsent words, attachments and restore across session switches without stranding check", { timeout: 300_000 }, async t => {
-  const { page, frame, id, another } = await openConversation(t, () => cogniaModelResponse("好的。"));
+  const { page, frame, id, another, open } = await openConversation(t, () => cogniaModelResponse("好的。"));
   const other = await another("Another session");
   const box = `document.querySelector('${CODING_BOX}').value`;
   const pictures = `document.querySelectorAll('${CODING_COMPOSER} [data-composer-remove]').length`;
-  const open = async (session: string) => {
-    await page.evaluate("window.dispatchEvent(new Event('focus'))");
-    await frame.waitFor(`document.querySelector('[data-coding-session="${session}"]')`, 60_000);
-    await frame.click(`[data-coding-session="${session}"]`, 1, "center", 30_000);
-    await frame.waitFor(`document.querySelector('[data-coding-session="${session}"]')?.getAttribute('aria-current')==='true'`, 60_000);
-    await page.wait(CODING_OPEN, { timeoutMs: 60_000 });
-  };
   await frame.evaluate(`(()=>{window.dropMode='';window.dropHold=null;window.sentRuns=[];const inner=window.fetch;
     window.fetch=async(input,init)=>{const path=String(input?.url||input);
       if(init?.method==='POST'&&/\\/sessions\\/[^/]+\\/runs$/.test(path)){
@@ -348,7 +338,7 @@ test("first-chunk data-streamed reveal, prep-fold toggle persistence, historical
   const streamGate = new Promise<void>(resolve => { releaseStream = resolve; });
   t.after(() => releaseStream());
   const sseEvent = (type: string, value: object) => `event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`;
-  const { page, frame, id, another } = await openConversation(t, async request => {
+  const { page, frame, id, another, open } = await openConversation(t, async request => {
     turn += 1;
     if (turn === 1) {
       const tool = request.tools?.find(one => one.name === "context-remaining")
@@ -375,13 +365,6 @@ test("first-chunk data-streamed reveal, prep-fold toggle persistence, historical
     return cogniaModelResponse("最终完整回复内容。");
   });
   const other = await another("Other conversation");
-  const open = async (session: string) => {
-    await page.evaluate("window.dispatchEvent(new Event('focus'))");
-    await frame.waitFor(`document.querySelector('[data-coding-session="${session}"]')`, 60_000);
-    await frame.click(`[data-coding-session="${session}"]`, 1, "center", 30_000);
-    await frame.waitFor(`document.querySelector('[data-coding-session="${session}"]')?.getAttribute('aria-current')==='true'`, 60_000);
-    await page.wait(CODING_OPEN, { timeoutMs: 60_000 });
-  };
   const literal = '{"kind":"review-rejected","request":"保留 **原字**、<b> 和  两个空格"}';
   const longMessage = [literal, ...Array.from({ length: 24 }, (_, index) => `历史长消息第 ${index + 1} 段，用于验证超过三百像素的历史用户消息折叠与查词展开能力。`)].join("\n\n");
   await page.fill(CODING_BOX, longMessage);
@@ -423,15 +406,8 @@ test("first-chunk data-streamed reveal, prep-fold toggle persistence, historical
 });
 
 test("an in-flight send in session A leaves session B controls enabled and allows sending in B concurrently", { timeout: 240_000 }, async t => {
-  const { page, frame, id, another } = await openConversation(t, () => cogniaModelResponse("好的。"));
+  const { page, frame, id, another, open } = await openConversation(t, () => cogniaModelResponse("好的。"));
   const other = await another("Session B");
-  const open = async (session: string) => {
-    await page.evaluate("window.dispatchEvent(new Event('focus'))");
-    await frame.waitFor(`document.querySelector('[data-coding-session="${session}"]')`, 60_000);
-    await frame.click(`[data-coding-session="${session}"]`, 1, "center", 30_000);
-    await frame.waitFor(`document.querySelector('[data-coding-session="${session}"]')?.getAttribute('aria-current')==='true'`, 60_000);
-    await page.wait(CODING_OPEN, { timeoutMs: 60_000 });
-  };
   await frame.evaluate(`(()=>{window.goA=null;const inner=window.fetch;
     window.fetch=async(input,init)=>{const path=String(input?.url||input);
       if(init?.method==='POST'&&path.endsWith('/sessions/${id}/runs')&&!window.goA){
@@ -448,10 +424,8 @@ test("an in-flight send in session A leaves session B controls enabled and allow
 
   // Switch to Session B while Session A's send is still in-flight: B's controls stay enabled and B can send immediately.
   await open(other);
-  const bState = await page.evaluate<{ intentDisabled: boolean; boxDisabled: boolean }>(
-    `(()=>{const intent=document.querySelector('${codingControl("intent")}');const box=document.querySelector('${CODING_BOX}');return {intentDisabled:Boolean(intent?.disabled),boxDisabled:Boolean(box?.disabled)};})()`,
-  );
-  assert.deepEqual(bState, { intentDisabled: false, boxDisabled: false }, "Session B composer and mode picker must stay enabled while Session A is sending");
+  const bState = await page.evaluate(`['${codingControl("look-only")}','${CODING_BOX}'].map(part=>Boolean(document.querySelector(part)?.disabled))`);
+  assert.deepEqual(bState, [false, false], "Session B composer and its switch must stay enabled while Session A is sending");
   const workspaceDisabled = await frame.evaluate<boolean>("Boolean(document.querySelector('[data-coding-workspace-open]')?.disabled)");
   assert.equal(workspaceDisabled, false, "Session B workspace control must stay enabled while Session A is sending");
 
@@ -464,4 +438,33 @@ test("an in-flight send in session A leaves session B controls enabled and allow
   await frame.evaluate("window.goA()");
   await open(id);
   await frame.waitFor("document.querySelector('[data-run] .coding-turn[data-kind=user]')?.textContent.includes('会话 A 正在发送') && Boolean(document.querySelector('[data-run]:not([data-live])'))", 60_000);
+});
+
+test("a remark on a changed line is written under the line and goes to the conversation as the person's next message, with what the box holds left alone", { timeout: 240_000 }, async t => {
+  const { page, frame, start, home, draft } = await openConversation(t, () => cogniaModelResponse("好的。"));
+  const ref = await start("把有效期改成七天");
+  await home.ended(ref);
+  await frame.waitFor("document.querySelector('[data-run]:not([data-live])')", 60_000);
+  await page.fill(CODING_BOX, "还没写完的话");
+  await until(async () => await draft() === "还没写完的话" || undefined);
+  const review = { review_id: "review", before_text: "export const days = 1;\nexport const name = 'a';\n", after_text: "export const days = 7;\nexport const name = 'a';\n", decision: "approved", execution: "applied" };
+  const changes = { change: { scope: "run-frozen", run_id: ref.run_id, applied: true, coverage: "text-reviews", origin: { session_id: "s", runtime_session_id: "r", workspace_id: "w", workspace_name: "work" },
+    files: [{ path: "src/session.ts", kind: "modified", added_lines: 1, removed_lines: 1, review }] }, reference: null, output: null, saved_at: null };
+  await frame.evaluate(`(()=>{const inner=window.fetch;window.fetch=async(input,init)=>String(input?.url||input).includes('/changeset')?Response.json(${JSON.stringify(changes)}):inner(input,init);
+    const open=document.createElement('button');open.dataset.codingChangeOpen=${JSON.stringify(ref.run_id)};document.querySelector('[data-coding-workbench]').append(open);open.click();open.remove();})()`);
+  const line = "[data-coding-change-body] [data-line-side=after][data-line='1']", field = "[data-coding-line-note] textarea";
+  await frame.waitFor(`document.querySelector("${line}")?.checkVisibility()`, 30_000);
+  await frame.click(line);
+  await frame.waitFor(`document.activeElement === document.querySelector('${field}')`, 10_000);
+  // Nothing written: Escape puts it away and the line has the keyboard again.
+  await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await frame.waitFor(`!document.querySelector('${field}') && document.activeElement === document.querySelector("${line}")`, 10_000);
+  await frame.click(line);
+  await frame.waitFor(`document.activeElement === document.querySelector('${field}')`, 10_000);
+  await page.command("Input.insertText", { text: "写成常量 WEEK" });
+  await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", text: "\r", windowsVirtualKeyCode: 13 });
+  await frame.waitFor(`!document.querySelector('${field}') && document.querySelectorAll('[data-run]').length === 2`, 60_000);
+  const sent = await frame.evaluate<string>("[...document.querySelectorAll('[data-run] .coding-turn[data-kind=user]')].at(-1).textContent");
+  for (const part of ["src/session.ts", "第 1 行", "export const days = 7;", "写成常量 WEEK"]) assert.ok(sent.includes(part), sent);
+  assert.equal(await page.evaluate(`document.querySelector('${CODING_BOX}').value`), "还没写完的话");
 });

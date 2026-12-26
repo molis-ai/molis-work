@@ -68,7 +68,7 @@ export function pagesDisplayTitle(subject: { id: string; title: string }, kind =
 }
 
 /** The project home's part of Pages: the documents edited last, and `pages.create` as the place to start. */
-export const pagesPresentationOverview = definePresentationOverviewAction("pages.presentation.overview", "Pages 首页概况", ["pages:read"]);
+export const pagesPresentationOverview = definePresentationOverviewAction("pages.presentation.overview", "文档首页概况", ["pages:read"]);
 const PAGES_STARTS = [{ capability_id: "pages.create" }];
 
 const DISPLAY_FIELDS = ["title", "updated_at"] as const;
@@ -106,16 +106,13 @@ export function readPagesPresentation(db: PagesSql, input: PresentationValuesInp
   }) };
 }
 
-/** The home opens a plugin's section with five rows, which is what the other plugins' overviews give. Every document is on the Pages page. */
-const HOME_DOCUMENTS = 5;
-
 /**
- * The documents edited last, in the list's own order of time (its index answers this without a body). Templates are left out: the
+ * The documents, the one edited last first, in the list's own order of time (its index answers this without a body). Templates are left out: the
  * Pages page and the workbench directory keep them in a group of their own, apart from the documents.
  */
 export function readPagesOverview(db: PagesSql): PresentationOverview {
   const recent = db.all(`SELECT id FROM pages WHERE id NOT IN (SELECT page_id FROM page_templates)
-    ORDER BY -unixepoch(updated_at), lower(title), id LIMIT ?`, [HOME_DOCUMENTS]);
+    ORDER BY -unixepoch(updated_at), lower(title), id`);
   return { summary: { key: recent.length ? "pages.presentation.summary" : "pages.presentation.empty" },
     subjects: recent.map(row => ({ kind: PAGES_SUBJECT_KIND, id: String(row.id) })), start: PAGES_STARTS };
 }

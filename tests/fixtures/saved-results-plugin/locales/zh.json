@@ -1,0 +1,15 @@
+{
+  "format_version": 1,
+  "owner": "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40",
+  "locale": "zh",
+  "messages": {
+    "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.main.saved": "已保存的结果：{count}",
+    "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.main.saved-count": "已保存 {count} 个结果",
+    "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.main.source": "来源：{names}",
+    "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.error.result-missing": "这条示例结果已经不在了，请重新保存后再试。",
+    "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.main.title": "保存的结果",
+    "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.permission.artifact-read.reason": "读取先前保存的示例结果版本",
+    "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.permission.artifact-write.reason": "将示例结果保存到成果库",
+    "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.permission.storage-private.reason": "在本地保存这个示例插件的计数数据"
+  }
+}

@@ -247,17 +247,17 @@ function holdNextProjectListing(t: TestContext, actions: ActionService, project:
 test("search source protocol rejects declarations that do not honor the canonical contract", () => {
   assert.deepEqual(inspectActionDeclarations([entries, reader, personalEntries], undefined), []);
   const broken = { ...entries, action: { ...entries.action, search_source: { kinds: [{ kind: "other", title: "别的", surface: "notes" }] } } };
-  assert.match(inspectActionDeclarations([broken], undefined).join(), /搜索来源协议/);
+  assert.match(inspectActionDeclarations([broken], undefined).join(), /search source protocol/);
   const badSurface = { ...entries, action: { ...entries.action, search_source: { kinds: [{ kind: "note", title: "笔记", surface: "not a surface" }] } } };
-  assert.match(inspectActionDeclarations([badSurface], undefined).join(), /搜索来源协议/);
+  assert.match(inspectActionDeclarations([badSurface], undefined).join(), /search source protocol/);
   const loose = { ...entries, action: { ...entries.action, output_schema: { type: "object" } } };
-  assert.match(inspectActionDeclarations([loose], undefined).join(), /搜索来源协议/);
+  assert.match(inspectActionDeclarations([loose], undefined).join(), /search source protocol/);
   // A source may be narrower than the default, never closed to the local person who builds the index.
   const localOnly = defineSearchEntriesAction("notes.local.search.entries", [{ kind: "note", title: "笔记", surface: "notes" }], "本机笔记", ["notes:read"], "project", ["user"]);
   assert.deepEqual(localOnly.action.audiences, ["user"]);
   assert.deepEqual(inspectActionDeclarations([localOnly], undefined), []);
   const agentOnly = { ...entries, action: { ...entries.action, audiences: ["agent", "mcp"] } };
-  assert.match(inspectActionDeclarations([agentOnly], undefined).join(), /搜索来源协议/);
+  assert.match(inspectActionDeclarations([agentOnly], undefined).join(), /search source protocol/);
   const page = searchEntriesPage([3, 1, 2].map(n => ({ subject: { kind: "note", id: `n${n}` }, revision: "1", title: "", summary: "", updated_at: null, content: "summary" as const, open: null })), { cursor: null, limit: 2 }, "fixture");
   assert.deepEqual(page.entries.map(entry => entry.subject.id), ["n1", "n2"]);
   const rest = searchEntriesPage([3, 1, 2].map(n => ({ subject: { kind: "note", id: `n${n}` }, revision: "1", title: "", summary: "", updated_at: null, content: "summary" as const, open: null })), { cursor: page.next_cursor, limit: 2 }, "fixture");
@@ -880,13 +880,13 @@ const retiredQuery = { capability_id: "memos.search.query", operation: "query" a
 
 test("a declaration of the retired on-demand source protocol is refused, and cannot be registered", async t => {
   const f = await fixture(t);
-  assert.match(inspectActionDeclarations([retiredQuery], undefined).join(), /搜索来源协议/, "the old declaration no longer passes as a source");
+  assert.match(inspectActionDeclarations([retiredQuery], undefined).join(), /search source protocol/, "the old declaration no longer passes as a source");
   assert.throws(() => f.actions.registerProvider({ provider: { provider_id: "memos", plugin_id: "memos", title: "备忘插件", kind: "plugin" }, definitions: [retiredQuery],
     handlers: [{ capability_id: retiredQuery.capability_id, handle: () => ({ hits: [] }) }] }), (error: unknown) => {
     assert.ok(error instanceof ActionError);
     assert.equal(error.code, "actions.definition_invalid");
     assert.equal(error.text_key, "common.error.invalid");
-    assert.ok(Array.isArray(error.cause) && error.cause.some(problem => /搜索来源协议/u.test(problem)));
+    assert.ok(Array.isArray(error.cause) && error.cause.some(problem => /search source protocol/u.test(problem)));
     return true;
   });
 });

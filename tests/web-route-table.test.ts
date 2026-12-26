@@ -129,7 +129,6 @@ const PROJECT_PROBES: Probe[] = [
   { method: "GET", path: "/api/plugins/2c190cf4-acdf-4090-b805-ddfbc6327da3/datasets/no-such" },
   { method: "GET", path: "/api/images" },
   { method: "GET", path: "/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94/jobs" },
-  { method: "GET", path: "/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94/connections" },
   { method: "GET", path: "/api/ppt" },
   { method: "GET", path: "/api/plugins/a1be8c16-c50b-45ea-9235-3bc9a4df9e89/ppt" },
   { method: "GET", path: "/api/plugins/a1be8c16-c50b-45ea-9235-3bc9a4df9e89/ppt/no-such", refusalOwner: "ppt" },

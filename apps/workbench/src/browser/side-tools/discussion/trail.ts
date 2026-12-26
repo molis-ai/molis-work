@@ -16,15 +16,13 @@ import {
   type Search,
   type Stop,
 } from "./room.js";
-import { atRest, onPhone, setDrawer, showMessages, turnSide, uncover, type Steps } from "./steps.js";
+import { atRest, drawerFor, focusBox, onPhone, pane, setDrawer, showMessages, uncover, type Steps } from "./steps.js";
 
-const inputs = () =>
-  document.querySelectorAll<HTMLInputElement>("[data-discussion-search], [data-discussion-dock-search]");
-const lists = () =>
-  document.querySelectorAll<HTMLElement>("[data-discussion-search-results], [data-discussion-dock-search-results]");
-const shownList = () => [...lists()].find((list) => list.checkVisibility());
-const backButton = () =>
-  [...document.querySelectorAll<HTMLElement>("[data-discussion-back]")].find((node) => node.checkVisibility());
+const input = () => document.querySelector<HTMLInputElement>("[data-discussion-search]");
+const list = () => document.querySelector<HTMLElement>("[data-discussion-search-results]");
+const shownList = () => (list()?.checkVisibility() ? list()! : undefined);
+const backButtonNode = () => document.querySelector<HTMLElement>("[data-discussion-back]");
+const backButton = () => document.querySelector<HTMLElement>("[data-discussion-back]:not([hidden])");
 
 /** A long message starts a little before the words that were looked for. */
 function excerpt(body: string, text: string): string {
@@ -46,7 +44,7 @@ function foundIn(message: ImMessage, text: string): string {
 export function createTrail(state: DiscussionState, reading: Reading, rooms: Room, steps: () => Steps) {
   const { t } = globalThis;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const drawn = new WeakMap<HTMLElement, Search | null>();
+  let drawn: Search | null | undefined;
 
   const set = (change: Partial<Search>) => {
     state.search = { ...state.search!, ...change };
@@ -64,25 +62,15 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
     if (atRest(active) || !active!.checkVisibility()) next()?.focus({ preventScroll: true });
   };
   /** Where looking for something starts: the box itself while it is in view, or the button that opens it. */
-  const searchStart = () =>
-    [...inputs()].find((input) => input.checkVisibility()) ??
-    // Spread over the page, the assistant's panel has a button of its own for them.
-    [
-      ...document.querySelectorAll<HTMLElement>(
-        state.dockedRight
-          ? "[data-discussion-dock-topics-toggle]"
-          : "[data-assistant-side-toggle], [data-assistant-info-toggle]",
-      ),
-    ].find((button) => button.checkVisibility());
+  const searchStart = () => (input()?.checkVisibility() ? input() : document.querySelector<HTMLElement>("[data-discussion-find]"));
   const visit = async (threadId: string, messageId: string) => {
     steps().leave();
-    // What goes with the next message stays in view while the messages are folded away, and can be followed from there.
-    showMessages(state);
+    showMessages();
     uncover();
     await rooms.selectTarget(threadId, messageId, true);
     paint();
     // Pressed among the messages, what led here has gone out of view with them.
-    if (document.activeElement?.closest("[data-discussion-messages], [data-discussion-dock-messages]")) backButton()?.focus({ preventScroll: true });
+    if (document.activeElement?.closest("[data-discussion-messages]")) backButton()?.focus({ preventScroll: true });
     else keepFocus(backButton);
   };
   /** Follows a quote, a shared reply or a topic's source to the message itself. */
@@ -102,12 +90,8 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
     const at = state.trail.indexOf("results");
     return at < 0 ? state.trail : state.trail.slice(0, at);
   };
-  const openLists = () => {
-    if (state.dockedRight) setDrawer(true);
-    else turnSide();
-  };
   const showResults = () => {
-    openLists();
+    setDrawer("find");
     shownList()?.querySelector<HTMLElement>("[aria-current=true]")?.focus();
     paint();
   };
@@ -119,14 +103,11 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
     const now = document.activeElement;
     if (now !== from && !atRest(now) && now!.checkVisibility()) return;
     const { message, act } = stop.from;
-    // It was opened from the list of conclusions: that list is what comes back, unless it is still beside the messages.
-    if (act.startsWith("conclusion-") && ![...document.querySelectorAll("[data-discussion-conclusions]")].some((node) => node.checkVisibility())) openLists();
     const row = message ? `[data-message="${CSS.escape(message)}"] ` : "",
-      opener = act
-        ? [...document.querySelectorAll<HTMLElement>(row + `[data-discussion-act="${act}"]`)].find((node) =>
-            node.checkVisibility(),
-          )
-        : undefined;
+      acts = act ? [...document.querySelectorAll<HTMLElement>(row + `[data-discussion-act="${act}"]`)] : [];
+    // What a conclusion rests on is folded in it, and was open when it was left from there.
+    for (const node of acts) node.closest(".mw-disc-conclusion-sources")?.setAttribute("open", "");
+    const opener = acts.find((node) => node.checkVisibility());
     if (opener) opener.focus({ preventScroll: true });
     else keepFocus(searchStart);
   };
@@ -151,13 +132,12 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
     if (state.search?.hit) set({ hit: "" });
     else paintBack();
   };
-  /** A conversation chosen from the list. At the bottom the list can stand over the messages, and on a phone it leaves them no room anywhere. */
+  /** A conversation chosen from the list, which folds: on to what they came to write, or on a phone to what was said. */
   const choose = (threadId: string) => {
     steps().leave();
-    if (!state.dockedRight || onPhone()) {
-      uncover();
-      keepFocus(searchStart);
-    }
+    uncover();
+    if (onPhone()) document.querySelector<HTMLElement>("[data-discussion-topics-toggle]")?.focus({ preventScroll: true });
+    else focusBox();
     void rooms.selectTarget(threadId);
   };
   const back = () => {
@@ -204,7 +184,8 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
     clearTimeout(timer);
     const text = typed.trim();
     state.search = text ? { text, items: [], next: null, answered: false, failed: false, hit: "" } : null;
-    for (const input of inputs()) if (input.value !== typed) input.value = typed;
+    const field = input();
+    if (field && field.value !== typed) field.value = typed;
     paint();
     if (text) timer = setTimeout(() => void readPage(null), 220);
   };
@@ -235,8 +216,8 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
     nextButton(label, () => void readPage(next));
   const paintList = (list: HTMLElement) => {
     const { search } = state;
-    if (drawn.get(list) === search) return;
-    drawn.set(list, search);
+    if (drawn === search) return;
+    drawn = search;
     list.hidden = !search;
     if (!search) return list.replaceChildren();
     if (!search.answered) return list.replaceChildren(el("p", "mw-disc-waiting", t.text("workbench.discussion.searching")));
@@ -253,7 +234,7 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
       rows.push(none);
     }
     // They scroll with the lists they stand in.
-    const scroller = list.closest<HTMLElement>("[data-discussion-dock-drawer], [data-discussion-side]") ?? list,
+    const scroller = list.closest<HTMLElement>("[data-discussion-drawer]") ?? list,
       { scrollTop } = scroller,
       name = (row: Element | null) => (row as HTMLElement | null)?.dataset.discussionResult ?? (row as HTMLElement | null)?.dataset.discussionTopicResult,
       focused = list.contains(document.activeElement) ? name(document.activeElement) : undefined;
@@ -265,73 +246,61 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
   const paintBack = () => {
     const stop = state.trail.at(-1),
       toResults = stop === "results" && anyFound() && !shownList();
-    for (const button of document.querySelectorAll<HTMLElement>("[data-discussion-back]")) {
-      button.hidden = !stop;
-      const label = button.querySelector("span") ?? button,
-        text = toResults ? t.text("workbench.discussion.back-results") : t.text("workbench.discussion.back-place");
-      if (label.textContent !== text) label.textContent = text;
-    }
+    const button = document.querySelector<HTMLElement>("[data-discussion-back]");
+    if (!button) return;
+    button.hidden = !stop;
+    const label = button.querySelector("span") ?? button,
+      text = toResults ? t.text("workbench.discussion.back-results") : t.text("workbench.discussion.back-place");
+    if (label.textContent !== text) label.textContent = text;
   };
   function paint() {
     // Another project, or access that ended, took the words looked for with it.
-    if (!state.search) for (const input of inputs()) if (input.value.trim()) input.value = "";
-    for (const list of lists()) paintList(list);
+    const field = input(),
+      results = list();
+    if (!state.search && field?.value.trim()) field.value = "";
+    if (results) paintList(results);
     paintBack();
   }
 
   const bind = () => {
-    for (const input of inputs()) {
-      if (input.dataset.bound) continue;
-      input.dataset.bound = "1";
-      input.addEventListener("input", () => look(input.value));
-      const panel = input.parentElement!;
-      panel.addEventListener("keydown", (event) => {
-        if (event.key !== "Escape" || composing(event)) return;
-        const drawer = panel.closest<HTMLElement>("[data-discussion-dock-drawer]");
-        // One step at a time: back to where they were reading, then the words, then the drawer.
-        if (state.origin) leaveResults();
-        else if (input.value) look("");
-        else if (drawer) uncover();
-        else return;
-        event.preventDefault();
-        event.stopPropagation();
-        keepFocus(searchStart);
-      });
-    }
+    const field = input(),
+      place = pane(),
+      results = list();
+    if (!field || !place || place.dataset.bound) return;
+    place.dataset.bound = "1";
+    field.addEventListener("input", () => look(field.value));
+    field.parentElement!.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || composing(event)) return;
+      // One step at a time: back to where they were reading, then the words, then the drawer.
+      if (state.origin) leaveResults();
+      else if (field.value) look("");
+      else uncover();
+      event.preventDefault();
+      event.stopPropagation();
+      keepFocus(searchStart);
+    });
     // Away from the lists too, Escape takes the last step back, while there is one, before it puts the discussion away.
-    for (const place of document.querySelectorAll<HTMLElement>(
-      "[data-discussion-dock], [data-discussion-bottom], [data-discussion-carried]",
-    )) {
-      if (place.dataset.backBound) continue;
-      place.dataset.backBound = "1";
-      place.addEventListener("keydown", (event) => {
-        if (event.key !== "Escape" || event.defaultPrevented || composing(event)) return;
-        const target = event.target as Element,
-          typing = target.closest("input, textarea"),
-          step = !typing && backButton();
-        // What is open over a message closes first.
-        if (target.closest("dialog[open], [popover]:popover-open, .mw-presentation__more[open]")) return;
-        // Then the lists on the right, from the box too, unless the step back is the one that leaves what was found in them.
-        if (place.querySelector("[data-discussion-dock-drawer]:not([hidden])") && (!step || state.trail.at(-1) !== "results")) {
-          uncover();
-          keepFocus(searchStart);
-        } else if (step) back();
-        else return;
-        event.preventDefault();
-        event.stopPropagation();
-      });
-    }
-    for (const list of lists()) {
-      if (list.dataset.bound) continue;
-      list.dataset.bound = "1";
-      // Opening or folding the lists changes where the way back leads.
-      new ResizeObserver(paintBack).observe(list);
-    }
-    for (const button of document.querySelectorAll<HTMLElement>("[data-discussion-back]")) {
-      if (button.dataset.bound) continue;
-      button.dataset.bound = "1";
-      button.addEventListener("click", back);
-    }
+    place.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || event.defaultPrevented || composing(event)) return;
+      const target = event.target as Element,
+        typing = target.closest("input, textarea"),
+        step = !typing && backButton();
+      // What is open over a message closes first.
+      if (target.closest("dialog[open], [popover]:popover-open, .mw-presentation__more[open]")) return;
+      // Then the lists, from the box too, unless the step back is the one that leaves what was found in them.
+      const lists = drawerFor();
+      if (lists === "topics" || (lists && (!step || state.trail.at(-1) !== "results"))) {
+        uncover();
+        if (lists === "find") keepFocus(searchStart);
+        else keepFocus(() => document.querySelector<HTMLElement>("[data-discussion-topics-toggle]"));
+      } else if (step) back();
+      else return;
+      event.preventDefault();
+      event.stopPropagation();
+    });
+    // Opening or folding the results changes where the way back leads.
+    if (results) new ResizeObserver(paintBack).observe(results);
+    backButtonNode()?.addEventListener("click", back);
   };
   return { bind, paint, follow, choose, end };
 }

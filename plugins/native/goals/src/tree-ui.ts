@@ -203,7 +203,6 @@ function renderGoalList(view: GoalsTreeView, selectedId: string, archiveView: bo
 function renderTreeChrome(view: GoalsTreeView): string {
   return `<header class="tree-chrome" data-tree-chrome data-directory-list-actions>
     <div class="tree-tools">
-      <button class="mw-btn mw-btn--primary tree-create" type="button" data-open-create>${icon("plus")}<span>${uiText("goals.tree-ui.new-goal")}</span></button>
       <div class="tree-filter-control">
         <button class="mw-btn mw-btn--ghost tree-filter-trigger" type="button" data-tree-filter-trigger aria-expanded="false" aria-controls="tree-status-filter" aria-label="${uiText("goals.tree-ui.filter-goals")}" title="${uiText("goals.tree-ui.filter-goals")}">${icon("filter")}<span>${uiText("goals.tree-ui.status")}</span></button>
       </div>

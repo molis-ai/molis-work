@@ -392,12 +392,11 @@ for (const source of ["instruction", "brief", "missing", "person", "parked", "co
   }
 });
 
-for (const scenario of ["execute", "replaced", "parallel", "early", "moved", "sibling", "yield", "yield-replaced"] as const) test("Coding takes up only the original child grant and leaves personal input queued: " + scenario, { timeout: 60_000 }, async t => {
+for (const scenario of ["execute", "replaced", "early", "moved", "sibling", "yield", "yield-replaced"] as const) test("Coding takes up only the original child grant and leaves personal input queued: " + scenario, { timeout: 60_000 }, async t => {
   const yields = scenario === "yield" || scenario === "yield-replaced";
   const replace = scenario === "replaced" || scenario === "yield-replaced", plugin = builtinPluginUuid("coding");
   const f = await gitHomeHost(t, { plugins: [builtinPluginUuid("git"), plugin], pluginManifests: [codingManifest], host: { completeText: undefined } });
   const { web } = await serveTestHost(t, { home: f.home, host: f.host });
-  let worktree: string | undefined;
   const hold = Promise.withResolvers<void>();
   let opened = false, delegated = false, reports = 0, children = 0, sibling = false;
   const note = "Check my unreleased notes next turn.";
@@ -406,8 +405,7 @@ for (const scenario of ["execute", "replaced", "parallel", "early", "moved", "si
     const tools = (body.tools as Array<{ name: string }> | undefined)?.map(tool => tool.name) ?? [];
     if (!tools.includes("delegate-work") && user.includes("MODULE_RETURN")) { children++; return "The module has three public methods."; }
     if (!tools.includes("delegate-work")) return "Check public API";
-    // A round whose children each write in a folder of their own hands nothing to a role of the space; any other may.
-    assert.equal(tools.includes("check-delegated-work"), !worktree);
+    assert.ok(tools.includes("check-delegated-work"), "a round may hand work to a role of the space");
     if (!opened) {
       opened = true;
       return reply({ name: "board-open", input: { id: "api-review", title: "API review", onFailure: "block-for-human" } });
@@ -433,7 +431,7 @@ for (const scenario of ["execute", "replaced", "parallel", "early", "moved", "si
     delegated = true;
     await hold.promise;
     return reply({ name: "delegate-work", input: { subagent: {
-      character, tools: ["read", "search"], ...(worktree ? { workspace: worktree } : {}), instruction: "MODULE_RETURN", ...(yields ? { yield: true } : { background: true }), idempotencyKey: "methods",
+      character, tools: ["read", "search"], instruction: "MODULE_RETURN", ...(yields ? { yield: true } : { background: true }), idempotencyKey: "methods",
     } } });
   }, f.withCatalog);
   t.after(() => hold.resolve());
@@ -441,15 +439,6 @@ for (const scenario of ["execute", "replaced", "parallel", "early", "moved", "si
   await f.agent.ready;
   const host = f.agent.agentHost, adapter = host.adapter("prologue");
   const api = "/projects/" + f.projectId + "/api", base = api + "/plugins/" + plugin;
-  if (scenario === "parallel" || scenario === "early" || scenario === "yield") {
-    const setup = await web.post<{ review_id: string; directory: { worktree_id: string } }>(
-      base + "/workspaces/" + f.workspaceId + "/writers", { operation_id: randomUUID() });
-    const review = host.reviews.get(setup.review_id)!;
-    const { receipt } = await web.post<{ receipt: { effect_settled: boolean } }>(api + "/agent/reviews/decide",
-      { review_id: setup.review_id, version: review.reference.version, decision: "approve" });
-    assert.ok(receipt.effect_settled);
-    worktree = setup.directory.worktree_id;
-  }
   const { session } = await web.post<{ session: { session_id: string } }>(base + "/sessions", {});
   const path = base + "/sessions/" + session.session_id;
   const original = host.start.bind(host);
@@ -466,8 +455,7 @@ for (const scenario of ["execute", "replaced", "parallel", "early", "moved", "si
   });
   const { run: { ref } } = await web.post<{ run: { ref: AgentRunRef } }>(path + "/runs", {
     task: "Check the module's public API in the background", workspace_id: f.workspaceId,
-    ...(worktree ? { intent: "parallel", writer_assignments: [{ worktree_id: worktree, task: "Check public API" }] } : { intent: "execute" }),
-    provider_id: "local-only", model_id: "fixture-model",
+    intent: "execute", provider_id: "local-only", model_id: "fixture-model",
   });
   await untilPasses(() => assert.ok(delegated), { timeout: 10_000 });
   const inputId = randomUUID();
@@ -513,9 +501,8 @@ for (const scenario of ["execute", "replaced", "parallel", "early", "moved", "si
     await untilPasses(async () => assert.equal((await adapter.read(next)).phase, "completed"), { timeout: 10_000 });
     const prior = (await adapter.read(ref)).frozen, resumed = (await adapter.read(next)).frozen;
     assert.equal(resumed.role_id, prior.role_id);
-    assert.equal(resumed.execution, "read-only");
+    assert.equal(resumed.execution, prior.execution);
     assert.deepEqual(resumed.directory, prior.directory);
-    assert.deepEqual(resumed.subagent_workspaces, prior.subagent_workspaces);
     assert.ok((await read()).queued_inputs?.some(one => one.input_id === receipt.input_id && one.text === note));
     assert.ok(requests.requests.every(request => !JSON.stringify(request).includes(note)));
     return;
@@ -533,15 +520,6 @@ for (const scenario of ["execute", "replaced", "parallel", "early", "moved", "si
   }, { timeout: 15_000 });
   const last = await read();
   assert.equal(last.runs.length, replace ? 1 : 2);
-  if (worktree) {
-    const report = await adapter.read({ session_id: ref.session_id, run_id: last.runs[1]!.run_id });
-    assert.deepEqual(report.frozen.directory, (await adapter.read(ref)).frozen.directory);
-    assert.equal(report.frozen.role_id, "writers");
-    assert.equal(report.frozen.execution, "read-only");
-    assert.deepEqual(report.frozen.subagent_workspaces?.map(row => row.worktree_id), [worktree]);
-    assert.deepEqual(report.frozen.subagent_workspaces, (await adapter.read(ref)).frozen.subagent_workspaces);
-    assert.equal(f.git("status", "--porcelain"), "");
-  }
   assert.equal(children, 1);
   assert.equal(reports, replace ? 0 : 1);
   assert.ok(last.queued_inputs?.some(one => one.input_id === receipt.input_id && one.text === note));

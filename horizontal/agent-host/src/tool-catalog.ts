@@ -37,7 +37,7 @@ export function freezeExecutionPlan(request: AgentStartRequest): AgentExecutionP
   return structuredClone(plan);
 }
 
-// Every tool an Agent round can be given, in one place (specs/capability-pack/contract-design.md §5): the names roles' `host_tools`
+// Every tool an Agent round can be given, in one place (specs/archive/capability-pack/contract-design.md §5): the names roles' `host_tools`
 // use, where each comes from, and the runtime's own name for it. Groups already named elsewhere (the capability gateway, the step
 // tools, the conversation tools) are read from there, not written again; a role naming anything else is refused (`agent.role_tool_unknown`).
 
@@ -255,34 +255,33 @@ export interface ChildParent {
  * What a child role may hold, written once because both places that freeze one need it: the Host checks the declaration before
  * the runtime is asked (`run-start.ts`), and the Prologue adapter makes the character from the frozen input later
  * (`adapters/prologue-child-setup.ts`). A child shares what its parent was given: the conversation tools its parent holds, and the
- * folder tools when there is a folder to work in. A child in its own folder (one of the Host's worktrees) may write there within its
- * declared execution; any other child stays within its parent's tools and execution (`C-11`, narrowing only).
+ * folder tools when there is a folder to work in. It stays within its parent's tools and execution
+ * (`C-11`, narrowing only).
  */
-function childRoleTools(execution: AgentRoleExecution, ownFolder: boolean, parent: ChildParent): readonly string[] {
+function childRoleTools(execution: AgentRoleExecution, parent: ChildParent): readonly string[] {
   const held = (tool: string) => parent.tools.includes(tool);
-  const folder = ownFolder || parent.folder;
+  const { folder } = parent;
   return [
     ...CONVERSATION_CHILD_HOST_TOOLS.filter(tool => tool === "context-remaining" || held(tool)),
     ...(folder ? ["read-file", "list", "search"] : []),
-    ...(folder && execution !== "read-only" && (ownFolder || held("write") || held("edit-file")) ? ["write", "edit-file"] : []),
+    ...(folder && execution !== "read-only" && (held("write") || held("edit-file")) ? ["write", "edit-file"] : []),
     ...(folder && execution === "operate" ? ["run-command"] : []),
     ...(held("await-commands") ? ["command-output", "await-commands"] : []),
   ];
 }
 
-/** The platform's helper: everything a child in its parent's folder may hold of what the parent has. */
-export const helperTools = (parent: ChildParent): string[] => [...childRoleTools(parent.execution, false, parent)].filter(tool => parent.tools.includes(tool));
+/** The platform's helper: everything a child may hold of what its parent has. */
+export const helperTools = (parent: ChildParent): string[] => [...childRoleTools(parent.execution, parent)].filter(tool => parent.tools.includes(tool));
 
-/** Whether a child role stays within what its own folder and its parent allow. */
-export function childRoleToolsFit(execution: AgentRoleExecution, tools: readonly string[], ownFolder: boolean, parent: ChildParent): boolean {
-  const allowed = childRoleTools(execution, ownFolder, parent);
-  return (ownFolder || executionWithin(execution, parent.execution))
-    && tools.every(tool => allowed.includes(tool) && (ownFolder || parent.tools.includes(tool)));
+/** Whether a child role stays within what its parent allows. */
+export function childRoleToolsFit(execution: AgentRoleExecution, tools: readonly string[], parent: ChildParent): boolean {
+  const allowed = childRoleTools(execution, parent);
+  return executionWithin(execution, parent.execution) && tools.every(tool => allowed.includes(tool) && parent.tools.includes(tool));
 }
 
-/** Refuse a child role that reaches past what its own folder and its parent allow (BL-305: one cap, one message). */
-export function assertChildRoleTools(execution: AgentRoleExecution, tools: readonly string[], ownFolder: boolean, parent: ChildParent): void {
-  if (!childRoleToolsFit(execution, tools, ownFolder, parent)) throw agentErrors.role_execution_exceeded("Child role exceeds the parent tool or directory scope", { key: "workbench.agent-host.error.child-tools" });
+/** Refuse a child role that reaches past what its parent allows (BL-305: one cap, one message). */
+export function assertChildRoleTools(execution: AgentRoleExecution, tools: readonly string[], parent: ChildParent): void {
+  if (!childRoleToolsFit(execution, tools, parent)) throw agentErrors.role_execution_exceeded("Child role exceeds the parent tool or directory scope", { key: "workbench.agent-host.error.child-tools" });
 }
 
 /** A matrix with everything unsupported, for an adapter to narrow honestly. */

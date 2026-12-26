@@ -161,7 +161,7 @@ test("读不到的命令回执如实说未知；服务中断后继续时，按�
 
 test("没有结束的轮次不能接着做：在交给运行时之前拒绝，也不读它的评审、回执和子任务", async () => {
   const refused: Array<[Probe, string]> = [
-    [{ runs: [run("r1", { phase: "running", frozen: { role_id: "writers" } })] }, "agent.session_busy"],
+    [{ runs: [run("r1", { phase: "running", frozen: { role_id: "crew" } })] }, "agent.session_busy"],
     [{ runs: [run("r1")], continued: "elsewhere" }, "agent.run_unknown"],
     [{ runs: [run("r1")], extra: { continued_from: undefined } }, "agent.capability_unavailable"],
   ];
@@ -221,23 +221,23 @@ test("最后通过的检查之后又改过文件时，记录会说", async () =>
   assert.deepEqual(record.commands.items, [{ command: "pnpm test", status: "exited", exit_code: 0 }]);
 });
 
-test("并行和协作轮次也能接着做：列出子任务的状态、改动和结论；只交本人的原分工，读不到说读不到", async () => {
-  const child = (over: object) => ({ subagent_id: "a", parent_run: ref("r1"), role_id: "coding-builder", role_name: "独立实现",
+test("派出过子任务的轮次也能接着做：列出子任务的状态、改动和结论；只交本人的原分工，读不到说读不到", async () => {
+  const child = (over: object) => ({ subagent_id: "a", parent_run: ref("r1"), role_id: "helper", role_name: "帮手",
     task: "RAW_UNKNOWN_OLD_OPENING", continuation_task: { status: "available", text: "子任务 A：新增 src/export-json.ts 和测试" },
-    state: "completed", result: "两个文件已写好，5/5 通过", workspace_path: "/w/writer-08b7", ...over }) as unknown as AgentSubagentView;
-  const writers = run("r1", { phase: "failed", stop_reason: "MODEL_NETWORK_FAILED: fetch failed", frozen: { role_id: "writers", host_tools: ["dispatch-subagent"] } });
+    state: "completed", result: "两个文件已写好，5/5 通过", workspace_path: "/w/child-08b7", ...over }) as unknown as AgentSubagentView;
+  const parent = run("r1", { phase: "failed", stop_reason: "MODEL_NETWORK_FAILED: fetch failed", frozen: { role_id: "crew", host_tools: ["dispatch-subagent"] } });
   const listed: string[] = [];
-  const { record, material } = await resume({ runs: [writers], subagents: async target => { listed.push(target.run_id); return [
+  const { record, material } = await resume({ runs: [parent], subagents: async target => { listed.push(target.run_id); return [
     child({ activity: [{ call_id: "w1", name: "write", activity_kind: "file-change", target: "src/export-json.ts", state: "completed" }, { call_id: "w2", name: "write", activity_kind: "file-change", target: "test/export-json.test.ts", state: "completed" }] }),
-    child({ subagent_id: "b", continuation_task: { status: "unavailable" }, state: "failed", result: null, error: "TOOL_FAILED", workspace_path: "/w/writer-d7ca" }),
+    child({ subagent_id: "b", continuation_task: { status: "unavailable" }, state: "failed", result: null, error: "TOOL_FAILED", workspace_path: "/w/child-d7ca" }),
   ]; } });
   assert.deepEqual(listed, ["r1"]);
   const [finished, failed] = record.subtasks.items;
-  assert.deepEqual(finished, { id: "a", state: "completed", directory: "writer-08b7", task: "子任务 A：新增 src/export-json.ts 和测试",
+  assert.deepEqual(finished, { id: "a", state: "completed", directory: "child-08b7", task: "子任务 A：新增 src/export-json.ts 和测试",
     changed: ["src/export-json.ts", "test/export-json.test.ts"], result: "两个文件已写好，5/5 通过" });
-  assert.deepEqual(failed, { id: "b", state: "failed", directory: "writer-d7ca", task: null, changed: [], error: "TOOL_FAILED" });
-  assert.doesNotMatch(material.text, /RAW_UNKNOWN_OLD_OPENING|独立实现/, "an opening of unknown source and a localized role name are not handed on");
-  const unread = await resume({ runs: [writers], subagents: async () => { throw new Error("unreadable"); } });
+  assert.deepEqual(failed, { id: "b", state: "failed", directory: "child-d7ca", task: null, changed: [], error: "TOOL_FAILED" });
+  assert.doesNotMatch(material.text, /RAW_UNKNOWN_OLD_OPENING|帮手/, "an opening of unknown source and a localized role name are not handed on");
+  const unread = await resume({ runs: [parent], subagents: async () => { throw new Error("unreadable"); } });
   assert.equal(unread.record.subtasks, null, "unreadable does not mean no children");
 });
 
@@ -245,7 +245,7 @@ test("计划的子任务从这个计划的每一轮里算，新的在前；别�
   const board = (plan: number) => ({ taskboard_id: "b", plan, version: 1, terminal: false, nodes: [{ id: "step-1", title: "t", state: "ready", dependsOn: [], reports: [] }] });
   const round = (id: string, plan: number, role_id: string) => run(id, { phase: id === "r4" ? "failed" : "completed", frozen: { role_id, host_tools: role_id === "reader" ? ["read-file"] : ["dispatch-subagent"] }, step_board: board(plan), activity: [], command_outputs: [] });
   const listed: string[] = [];
-  await resume({ runs: [round("r1", 1, "writers"), round("r2", 2, "writers"), round("r3", 1, "reader"), round("r4", 1, "coordinator")],
+  await resume({ runs: [round("r1", 1, "crew"), round("r2", 2, "crew"), round("r3", 1, "reader"), round("r4", 1, "coordinator")],
     subagents: async target => { listed.push(target.run_id); return []; } });
   assert.deepEqual(listed, ["r4", "r1"], "only rounds of the same plan that hand out subtasks, newest first");
 });

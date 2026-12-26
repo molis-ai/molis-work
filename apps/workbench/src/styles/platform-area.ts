@@ -80,7 +80,7 @@ export const CONNECTION_NEED_AREA_STYLES = `
 .connection-need-area .mw-field{display:grid;gap:4px;margin:0}
 .connection-need-area__key{display:flex;align-items:end;gap:8px}.connection-need-area__key>.mw-field{flex:1;min-width:0}
 .connection-need-area__accounts{display:grid;gap:4px}.connection-need-area__accounts .mw-choice{min-width:0;min-height:40px;text-align:left}.connection-need-area__accounts .mw-choice__label{white-space:normal;overflow-wrap:anywhere}
-.connection-need-area__scope,.connection-need-area__hint{margin:0;color:var(--muted);font-size:12px;line-height:18px;overflow-wrap:anywhere}
+.connection-need-area__scope{margin:0;color:var(--muted);font-size:12px;line-height:18px;overflow-wrap:anywhere}
 .mw-platform-area__head>.connection-need-area__scope{flex:1 0 100%;min-width:0}
 .connection-need-area__more{display:flex;justify-content:flex-start;min-width:0}
 .connection-need-area__note{margin:0;color:var(--muted);font-size:12px;line-height:18px}.connection-need-area__note:empty{display:none}
@@ -271,6 +271,7 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-rows { display: grid; min-inline-size: 0; }
   .home-recent-row { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 12px; padding-block: 10px; }
   .home-recent-row time, .home-recent-row small { color: var(--muted); font-size: var(--type-note-size, 12px); }
+  .home-recent-row time { white-space: nowrap; }
   .home-recent-row small { display: block; margin-block-start: 3px; }
   .home-recent-row button { max-inline-size: 100%; text-align: start; overflow-wrap: anywhere; }
   @media (max-width: 480px) { .home-recent-row { grid-template-columns: 68px minmax(0, 1fr); gap: 8px; } }

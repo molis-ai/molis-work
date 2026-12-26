@@ -2,6 +2,16 @@
 
 状态：本地联验中（2026-12-25）。Codex 维护需求与样稿，Claude 实现 132-2～5，Codex 负责 132-6。一骏已确认[第 132 批](../post-anticorruption-roadmap/reference/batches/132.md)独立成批，纳入 1.0 前的本地体验验收，排在团队协作之前。2026-12-21 本人确认 132-1 的[交互定样](#im-01-sample)。132-2 的[阅读与未读](#im-reading)、132-3 的[草稿与发送](#im-sending)已落到产品。132-4 的[话题、查找与来源定位](#im-topics)分三块落到产品。132-5 的[人工结论](#im-conclusion-sample)于 2026-12-23 由本人确认定样，已落到产品，AI 整理仍另定。[132-6 联验](#im-local-review)已修复通知定位，本地服务、工作台逻辑和页面联验见下文，本人验收待完成。
 
+<a id="im-one-place"></a>
+**2026-12-24 改定（本人确认）。** 1.0 会有群聊，讨论只留右边一处。底部「发给」里不再有讨论，也不再有「停靠到右侧、移回底部」。下文凡写「底部」「两种打开方式」的都由这一条取代：
+
+- 右栏标题一行放话题名、成员和查找。没加人时不画头像和成员。
+- 没定的和定下来的排在消息上面，没定的在前。按开一条看依据，本人接着「定下来」或「改一版」。
+- 本人的话能改、能删，删了当场能撤。引用它、以它为依据的地方写「这句话已被删除」。重开应用后，删掉的原文从本机库里清掉。
+- 「结果不明、先核对」由程序做：用同一张收据自己再送几次，不行才说「没发出去」，给「再发一次」。
+- 团队空间接通群聊之前不画讨论的入口。
+- 群聊用云端那一套后台；没登录或没有团队时，右边仍是本机的讨论。助理要读群聊，由项目负责人准一次、随时能收回（本人 12-25 定，[决定 126](../post-anticorruption-roadmap/reference/decisions.md#decision-126) ①）。都在 [SRV-6-A](../post-anticorruption-roadmap/reference/batches/srv-6.md#srv-6-group-chat) 做，做完之前没有加人和 @助理；「问助理」是把那句话带到底部自己的助理那里。
+
 **如何使用**　本文维护当前 IM 需求。沿用个人空间一人群、主讨论和项目内公开话题、统一聊天底座及工作台布局等已有决定。交互定样和保留的候选见[范围与取舍](#choices)。[归档版](../archive/molis-work-im/redesign-v2/spec.md)保留原始场景与历史证据。
 
 ## 1. 要完成的事
@@ -20,7 +30,7 @@
 | 已有能力与证据 | 需要继续验证或补齐 |
 | --- | --- |
 | [个人分区 R21](../unified-partition-plugins/spec.md)、[本机连接](../../apps/local-host/src/im-server.ts)、[消息合同](../../packages/contracts/src/services/im.ts)支持个人一人群、每项目唯一主讨论和项目内公开话题 | 首次命名、空群、同名项目、切账号和拒绝访问时，能否辨认当前身份、收件人及可见范围 |
-| [113 合并聊天底座](../slimming-and-unified-permissions/spec.md)和 [91B-1](../post-anticorruption-roadmap/reference/batches/91b.md#details-91b-1)已交付。[底部与右栏](../../apps/workbench/src/discussion-unified.ts)共用[讨论控制器](../../apps/workbench/src/browser/side-tools/discussion/entry.ts)，底部信息栏有新话题、成员，右栏抽屉有搜索和话题 | 从右栏独立完成同样的任务需要几步，收起、停靠、返回时去向和焦点是否明确。归档版的独立分屏、顶部常驻标签和旧 `im-ui` 不再作为实现依据 |
+| [113 合并聊天底座](../slimming-and-unified-permissions/spec.md)和 [91B-1](../post-anticorruption-roadmap/reference/batches/91b.md#details-91b-1)已交付。[底部与右栏](../../apps/workbench/src/discussion-pane.ts)共用[讨论控制器](../../apps/workbench/src/browser/side-tools/discussion/entry.ts)，底部信息栏有新话题、成员，右栏抽屉有搜索和话题 | 从右栏独立完成同样的任务需要几步，收起、停靠、返回时去向和焦点是否明确。归档版的独立分屏、顶部常驻标签和旧 `im-ui` 不再作为实现依据 |
 | [消息行](../../apps/workbench/src/browser/side-tools/discussion/view.ts)已能引用、从原话开题及分享回复。[搜索](../../apps/workbench/src/browser/side-tools/discussion/trail.ts)可查正文和话题，[房间读取](../../apps/workbench/src/browser/side-tools/discussion/room.ts)能跨页定位和回到最新 | 引用和分享能否直接回原句，再回结果与原阅读位置。现有读游标在显示最新页时取末条，实测上翻、遮挡和后台到达会不会提前消未读 |
 | [草稿](../../apps/workbench/src/browser/side-tools/discussion/drafts.ts)按项目和话题保存（一个项目只有一个群，群开好之前写的字也在同一份草稿里），132-3 起含光标和引用。[发送](../../apps/workbench/src/browser/side-tools/discussion/outgoing.ts)有在途复用、重载重试和确认后刷新 | 核对账号隔离、引用随草稿恢复和迟到回执。开题与分享有独立提交路径，需分别验证丢回执时只写一次 |
 | [本机 IM](../../modules/local-collab/src/im/)与[对象读取](../../apps/local-host/src/im-server.ts)已有真实路径。[云端讨论](../../server/src/im/)、[云端适配](../../apps/local-host/src/cloud-im-http.ts)和[双账号记录](../../docs/qa/2026-12-12/team-sync.md)也已存在 | 132 负责本地路径和已有隔离，团队空间拒绝本机通道时绝不转成本地群。后续按[团队同步整改](../team-collaboration/sync-remediation.md)补验共享与撤权 |
@@ -135,7 +145,7 @@ AI 只准备供人核对的内容。发布、指派、发起确认、覆盖业�
 
 本样以原文、选区、引用和查找为主。格式、回应、复制定位链接、按人或时间筛选、文件检索暂缓，先核对原句能否找回。撤回、删除、归档等保留 §5 的权限与历史问题。没有为这些候选放空按钮。
 
-**验证与边界。** Node 24.15.0、pnpm 11.9.0 构建通过。沿用隔离测试入口 `node scripts/machine-slot.mjs run test --label im132-local-suite -- node scripts/run-tests.mjs --verbose tests/im-local-project.test.ts tests/discussion-unified.test.ts tests/discussion-unified.e2e.test.ts`，共 18 项通过。上述两项中断另在隔离环境实操复现。样稿定向操作覆盖中英日、深浅、1440／1024／390、键盘输入与返回、触屏模拟开题、切换语言后保留引用与后写文字、三种中断恢复、结论修订和事项回查。仅样稿内存演示，不跨刷新。未读分界、查找分页、送达核对、文件选区与事项关系均使用示例，未接入真实权限、通知、模型或团队。未验证系统软键盘、读屏、真机和本人实际操作感受，IM-02～14 仍按原表。
+**验证与边界。** Node 24.15.0、pnpm 11.9.0 构建通过。沿用隔离测试入口 `node scripts/machine-slot.mjs run test --label im132-local-suite -- node scripts/run-tests.mjs --verbose tests/im-local-project.test.ts tests/discussion.test.ts tests/discussion.e2e.test.ts`，共 18 项通过。上述两项中断另在隔离环境实操复现。样稿定向操作覆盖中英日、深浅、1440／1024／390、键盘输入与返回、触屏模拟开题、切换语言后保留引用与后写文字、三种中断恢复、结论修订和事项回查。仅样稿内存演示，不跨刷新。未读分界、查找分页、送达核对、文件选区与事项关系均使用示例，未接入真实权限、通知、模型或团队。未验证系统软键盘、读屏、真机和本人实际操作感受，IM-02～14 仍按原表。
 
 <a id="im-reading"></a>
 ### 132-2 · 双入口、阅读与未读（2026-12-22）
@@ -167,7 +177,7 @@ AI 只准备供人核对的内容。发布、指派、发起确认、覆盖业�
 
 **标题和亮点的定样（2026-12-24）。** 一骏看过真实页面做的样稿后答复「按推荐的做」。标题用「主讨论」加「周五发布 · 2 位成员」，没有用 132-1 样稿的空间名在前：空间名和页面大标题重复，几个话题的第一行也会一样。按点亮的「讨论」直接到新消息，没有用「回到上次那段再自己找」。「^」原来在讨论有新消息时一律点亮，按下去可能是空的助理对话，这一条不再沿用。
 
-**验证。** `tests/discussion-unified.e2e.test.ts` 的 7 个 IM-02、IM-03、IM-12 用例在隔离 Home 和专用浏览器里跑，第二位成员的消息直接写入本机讨论库，读位置从库里核对。`tests/discussion-unified.test.ts` 验连接途中换项目。中英日、深浅色、1440 与 390 宽度各截图看过。
+**验证。** `tests/discussion.e2e.test.ts` 的 7 个 IM-02、IM-03、IM-12 用例在隔离 Home 和专用浏览器里跑，第二位成员的消息直接写入本机讨论库，读位置从库里核对。`tests/discussion.test.ts` 验连接途中换项目。中英日、深浅色、1440 与 390 宽度各截图看过。
 
 **没有验的。** 真机触屏与系统软键盘、读屏、桌面版的 WebKit、两台设备的真实成员。换账号沿用整页重载，没有单独实测。团队空间目前不走这套界面。接入时，协作批要处理团队服务不给出未读、撤回后同一条消息换序号，以及离线缓存误报没有更早历史。几千条未读会一次补齐，没有测过耗时。查找命中后往后续读、从查找结果返回原位置归 132-4，光标随草稿恢复已由 132-3 补上。
 
@@ -245,7 +255,7 @@ AI 只准备供人核对的内容。发布、指派、发起确认、覆盖业�
 | 只带对象的消息被引用、分享、开题或查到 | 不写出对象名称。草稿引用、分享、开题预览和查找结果写「这条消息只带了对象」，已发出的引用写「查看原话」，点开是那条消息。对象本身仍由原主人按当时的权限显示 |
 | 打开原件再回来 | 正在读的那一行和写了一半的回复都在 |
 
-**验证。** `tests/discussion-unified.e2e.test.ts` 新增 13 条 IM-05～09、12 用例，在隔离 Home 与专用无头浏览器通过。三块合入后又按 `molis-code-review` 整体审过一次，补了 7 条把它们连起来走的用例：消息收起时看清带了什么并换序、右栏关掉后没发出去、Esc 与迟到的返回、底部的 Esc 与收起时点引用、不再核对后等待提示消失、开着实时更新时手下的话题和按钮不动、右栏输入框与底部同一套规则。随后收拾小问题时再补 5 条：只带对象的提示与选择框的 Enter、离开后被拒的话题回到表单、跳到最新一页时未读数完整、失权再恢复、连上之前输入的查找词。这 12 条都先在修之前的构建上确认会失败。2026-12-23 再审一次后，又补了 8 条按人手操作的用例：鼠标移到消息上点引用、只用键盘进出底部的列表、在 390 宽度的触屏上选话题和带 7 个对象、右栏的 Esc、写到一半停靠、没填名字（右栏与窄屏底部）、看依据时回到最新。随后又补 8 条：两个窗口的先后与说法、本机存不下时、在别的话题时消息和结论没发出去、隔天的日期、同名对象、卡片重试、问要不要离开时选了留下。合入后又完整审了一遍，再补：在项目列表上换选项目、转回助理后没发出去、按名字找话题、第一次读取失败后仍收到更新、撤权后等着写的那次不写入，以及触屏和键盘用例里的矮窗口与焦点。两个权限、引用和分享不带对象副本、失权后的读取由已有的 `tests/security-invariants-im-discussion-surfaces.test.ts` 覆盖。右栏、底部和 390 宽度，中英日和深浅色都看过截图。
+**验证。** `tests/discussion.e2e.test.ts` 新增 13 条 IM-05～09、12 用例，在隔离 Home 与专用无头浏览器通过。三块合入后又按 `molis-code-review` 整体审过一次，补了 7 条把它们连起来走的用例：消息收起时看清带了什么并换序、右栏关掉后没发出去、Esc 与迟到的返回、底部的 Esc 与收起时点引用、不再核对后等待提示消失、开着实时更新时手下的话题和按钮不动、右栏输入框与底部同一套规则。随后收拾小问题时再补 5 条：只带对象的提示与选择框的 Enter、离开后被拒的话题回到表单、跳到最新一页时未读数完整、失权再恢复、连上之前输入的查找词。这 12 条都先在修之前的构建上确认会失败。2026-12-23 再审一次后，又补了 8 条按人手操作的用例：鼠标移到消息上点引用、只用键盘进出底部的列表、在 390 宽度的触屏上选话题和带 7 个对象、右栏的 Esc、写到一半停靠、没填名字（右栏与窄屏底部）、看依据时回到最新。随后又补 8 条：两个窗口的先后与说法、本机存不下时、在别的话题时消息和结论没发出去、隔天的日期、同名对象、卡片重试、问要不要离开时选了留下。合入后又完整审了一遍，再补：在项目列表上换选项目、转回助理后没发出去、按名字找话题、第一次读取失败后仍收到更新、撤权后等着写的那次不写入，以及触屏和键盘用例里的矮窗口与焦点。两个权限、引用和分享不带对象副本、失权后的读取由已有的 `tests/security-invariants-im-discussion-surfaces.test.ts` 覆盖。右栏、底部和 390 宽度，中英日和深浅色都看过截图。
 
 **没有验的。** 真机触屏与系统输入法、读屏、桌面版 WebKit、两台设备的真实成员、真实换账号。文档选区送进讨论草稿由 119-5 做了（[外部引文](#im-excerpts)），连同取消不发消息一起在 132-6 联验。几千条历史里一直往后续读没有测过耗时。记录丢回执的核对归 132-5。
 
@@ -300,7 +310,7 @@ AI 只准备供人核对的内容。发布、指派、发起确认、覆盖业�
 - 依据只能来自同一个讨论，依据有几条照常显示。原话里带了对象时，和引用一样不返回对象，也不说有几个对象（`S-im-discussion-objects`）。
 - [写结论的部分](../../apps/workbench/src/browser/side-tools/discussion/note.ts)点开才加载。[结论列表](../../apps/workbench/src/browser/side-tools/discussion/conclusions.ts)展开时才读取。
 
-**验证。** `tests/im-domain.test.ts` 4 条：保存与读回、两处同时修订和重试、各种拒绝都不写入、旧库照常发言和记录。`tests/discussion-unified.e2e.test.ts` 13 条 IM-02、05、06、08、11、12 用例：在消息上勾依据并收起再接着写、丢回执、等结果时去做别的、修订与分享后的「后来改过」、拒绝后改好再保存、Esc 与返回的先后、读不到时不能保存、写的时候别人又发言、失权与换项目、底部与放弃后撤销、写到一半转给助理、本机存不下、服务端不记结论、结论列表。这份用例不在 PR 的 CI 里，用 `full-suite.yml` 的 `only_files` 跑。另用真实服务和隔离的临时数据，在内置浏览器里走过右栏和底部，1440、1024、390 宽，浅色和深色，中英日。
+**验证。** `tests/im-domain.test.ts` 4 条：保存与读回、两处同时修订和重试、各种拒绝都不写入、旧库照常发言和记录。`tests/discussion.e2e.test.ts` 13 条 IM-02、05、06、08、11、12 用例：在消息上勾依据并收起再接着写、丢回执、等结果时去做别的、修订与分享后的「后来改过」、拒绝后改好再保存、Esc 与返回的先后、读不到时不能保存、写的时候别人又发言、失权与换项目、底部与放弃后撤销、写到一半转给助理、本机存不下、服务端不记结论、结论列表。这份用例不在 PR 的 CI 里，用 `full-suite.yml` 的 `only_files` 跑。另用真实服务和隔离的临时数据，在内置浏览器里走过右栏和底部，1440、1024、390 宽，浅色和深色，中英日。
 
 **不做。** AI 整理仍另定，IM-11 的 AI 部分不在本期验。关联事项已由 [122-2](../post-anticorruption-roadmap/reference/batches/122.md#batch-122-item-2) 做好：每条消息旁边有「放进事项」（[主线 §4.3](../work-mainline/spec.md)）。换人接手修订、由别人确认或取消，归团队协作。
 
@@ -387,7 +397,7 @@ AI 只准备供人核对的内容。发布、指派、发起确认、覆盖业�
 pnpm --filter @molis-ai/molis-work-app-workbench run build
 pnpm --filter @molis-ai/molis-work-app-local-host run build
 node --test tests/im-domain.test.ts tests/im-local-project.test.ts tests/security-invariants-im-discussion-surfaces.test.ts
-node --test tests/discussion-unified.test.ts tests/discussion-unified.e2e.test.ts tests/discussion-reading.e2e.test.ts tests/discussion-sending.e2e.test.ts
+node --test tests/discussion.test.ts tests/discussion.e2e.test.ts tests/discussion-reading.e2e.test.ts tests/discussion-sending.e2e.test.ts
 node --test tests/cloud-im-search.test.ts tests/security-invariants-team-discussion.test.ts
 pnpm t1
 ```

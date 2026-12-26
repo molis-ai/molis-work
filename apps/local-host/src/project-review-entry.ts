@@ -1,6 +1,6 @@
 import type { HostPersonEntry } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionUserAction,
+import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionCallContext, type ActionExecutionContext, type ActionUserAction,
   type ActionReference, type InferActionInput, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -12,7 +12,7 @@ import { authorizationSettingsControl } from "./authorization-settings-control.j
 import { entryUserAction } from "./entry-user-action.js";
 import { withProtectedHostAction } from "./installed-stage-identity.js";
 import { openProjectPersonContext } from "./local-web-actions.js";
-import { decideProjectReview, readProjectReview, type GrantShown, type ProtectedReviewEntry, type SendShown } from "./project-review-commands.js";
+import { decideProjectReview, readProjectReview, type GrantShown, type ProtectedReviewEntry, type ReadReviewEntry, type SendShown } from "./project-review-commands.js";
 import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import { readLocalWebBody, sendLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
 import { webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
@@ -65,18 +65,19 @@ async function controls({ host, project, shown, onSaved }: Entry, exposed: Actio
 }
 
 /**
- * The management entry's calls (the CLI, the management MCP): one frozen `user_action` per call, issued by `invokeProjectReviewManagement`
- * alone, for the person on this machine and the project the transport verified. They go through the same two registered actions as the
- * page's, so the kernel settles each one: a refusal before the owner's action runs (cancelled, disconnected, stale) leaves its row as well.
+ * The management entry's reads (the CLI, the management MCP): one frozen `user_action` per call, issued by `readProjectReviewManagement`
+ * alone, for the person on this machine and the project the transport verified. They go through the same registered read as the page's, so
+ * the kernel settles each one: a refusal before the owner's action runs (cancelled, disconnected, stale) leaves its row as well. The
+ * entry only reads: what is at its other end may be a model, so the person's decision is made in the workbench.
  */
-interface ManagementReview extends Entry {
-  readonly action: ActionUserAction & { readonly source: "management" };
+interface ManagementRead extends Pick<Entry, "host" | "project"> {
+  readonly action: ActionUserAction;
   assertCurrent(): void;
   readonly signal?: AbortSignal;
 }
-const managementIssued = new WeakMap<ActionUserAction, ManagementReview>();
+const managementIssued = new WeakMap<ActionUserAction, ManagementRead>();
 
-function managementEntryOf(caller: ActionCallContext): ManagementReview | undefined {
+function managementReadOf(caller: ActionCallContext): ManagementRead | undefined {
   const held = caller.user_action ? managementIssued.get(caller.user_action) : undefined;
   if (!held) return undefined;
   if (caller.audience !== "user" || caller.actor_id !== LOCAL_PERSON_ACTOR_ID || caller.host_plugin || caller.delegated_by
@@ -84,33 +85,26 @@ function managementEntryOf(caller: ActionCallContext): ManagementReview | undefi
   return held;
 }
 
-async function managementControls(held: ManagementReview): Promise<ProtectedReviewEntry> {
+async function managementControls(held: ManagementRead): Promise<ReadReviewEntry> {
   const caller = await projectReviewPerson(held, held.signal, held.assertCurrent);
   return { caller, action: held.action, assertCurrent: held.assertCurrent };
 }
 
-/** One of the two review actions, served to the page's door and to the management entry. */
-function reviewEntryAction<Input, Output>(defined: { readonly definition: ActionDefinition<Input, Output> },
-  serve: (entry: Entry, input: Input, controls: ProtectedReviewEntry) => Promise<Output>) {
-  const decides = defined.definition.operation === "command";
-  return defineAction<Input, Output>(defined.definition, async (caller, input) => {
-    const held = managementEntryOf(caller), entry = held ?? door.entryOf(caller);
-    const own = held ? await managementControls(held) : await controls(entry, caller);
-    return await serve(entry, input, decides ? await goingOn(entry, own) : own);
-  });
-}
+const readFromPage = async (entry: Entry, input: unknown, caller: ActionExecutionContext) => readProjectReview(entry.host, entry.project, input, await controls(entry, caller));
 
 export const projectReviewEntryActions = {
-  read: reviewEntryAction(door.define({ ...trustedReviewActions.read, scope: "project", effect: "read", title: "读取原决定请求",
-    description: "向原动作提供方读取本人的待审对象和选项，或按原引用打开已决定的记录。", input_schema: TRUSTED_REVIEW_READ_SCHEMA }, unreachable),
-  (entry, input, controls) => readProjectReview(entry.host, entry.project, input, controls)),
-  decide: reviewEntryAction(door.define({ ...trustedReviewActions.decide, scope: "project", effect: "local_write", title: "提交本人决定",
-    description: "对原请求的已阅版本选择一项，并在原动作实际提交时保存决定。", input_schema: TRUSTED_REVIEW_COMMAND_SCHEMA }, unreachable),
-  (entry, input, controls) => decideProjectReview(entry.host, entry.project, input, controls)),
+  /** Served to the page's door and to the management entry. */
+  read: defineAction(door.define({ ...trustedReviewActions.read, scope: "project", effect: "read", title: "读取原决定请求",
+    description: "向原动作提供方读取本人的待审对象和选项，或按原引用打开已决定的记录。", input_schema: TRUSTED_REVIEW_READ_SCHEMA }, readFromPage).definition,
+  async (caller, input) => {
+    const held = managementReadOf(caller);
+    return held ? readProjectReview(held.host, held.project, input, await managementControls(held)) : readFromPage(door.entryOf(caller), input, caller);
+  }),
+  /** The page's door alone. */
+  decide: door.define({ ...trustedReviewActions.decide, scope: "project", effect: "local_write", title: "提交本人决定",
+    description: "对原请求的已阅版本选择一项，并在原动作实际提交时保存决定。", input_schema: TRUSTED_REVIEW_COMMAND_SCHEMA },
+    async (entry, input, caller) => decideProjectReview(entry.host, entry.project, input, await goingOn(entry, await controls(entry, caller)))),
 };
-
-/** `door.define` gives the definition; the handler is `reviewEntryAction`'s, which serves both entries. */
-function unreachable(): never { throw new ActionError("actions.forbidden", "Original approval entry closed", { text_key: "workbench.project.error.review-expired" }); }
 
 const projectRuleEntries = {
   read: door.define({ ...projectApprovalRuleActions.read, scope: "project", effect: "read", title: "查看项目审批规则",
@@ -178,22 +172,22 @@ export function decideFromCard({ host, project, request, accountCurrent, pageCur
   return door.invoke({ host, request, reference: project, entry: { host, project, shown, onSaved: now => { saved = now; } }, assertCurrent }, projectReviewEntryActions.decide.definition, command);
 }
 
-/** The resident management transport has verified Home, project, origin, token and one-time key. */
-export async function invokeProjectReviewManagement(host: HostPersonEntry, project: LocalHostProjectReference, name: keyof typeof trustedReviewActions,
-  input: unknown, callId: string, signal?: AbortSignal, accountCurrent?: () => void) {
+/** Reads a review request for the management entry. The resident management transport has verified Home, project, origin, token and one-time key. */
+export async function readProjectReviewManagement(host: HostPersonEntry, project: LocalHostProjectReference, input: unknown, callId: string,
+  signal?: AbortSignal, accountCurrent?: () => void) {
   const assertCurrent = () => {
     signal?.throwIfAborted();
     requireSynchronous(accountCurrent?.());
     if (host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Management host is closing", { text_key: "common.error.unavailable" });
   };
   assertCurrent();
-  const action = Object.freeze({ ...entryUserAction("management", project.project_id, { id: callId }), source: "management" as const });
+  const action = Object.freeze(entryUserAction("management", project.project_id, { id: callId }));
   managementIssued.set(action, { host, project, action, assertCurrent, ...(signal ? { signal } : {}) });
-  const definition = projectReviewEntryActions[name].definition;
+  const { definition } = projectReviewEntryActions.read;
   const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user",
     principal: { kind: "human", entry: "cli" }, permissions: [], user_action: action, allowed_actions: [{ capability_id: definition.capability_id }], call_id: callId,
     ...(signal ? { signal } : {}), validate_authority: async () => { assertCurrent(); }, assert_authority_current: () => { assertCurrent(); } };
   // Held as a protected action for the call, so the Host keeps its identity (`snapshotHostUserAction`) and the handler finds it here.
-  try { return await withProtectedHostAction(action, () => bindActionClient(host.actionClient(project), () => caller).invoke(definition as ActionDefinition<unknown, unknown>, input)); }
+  try { return await withProtectedHostAction(action, () => bindActionClient(host.actionClient(project), () => caller).invoke(definition, input as TrustedReviewRead)); }
   finally { managementIssued.delete(action); }
 }

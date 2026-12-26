@@ -270,7 +270,7 @@ export class LocalMcpServer {
     const previous = this.runtimeConnection;
     try {
       return await forwardMcpContext({
-        url: this.actionServiceUrl!, host: { ...host, homeDirectory: connected.homeDirectory }, controlToken: connected.controlToken, context, operation, tool, signal,
+        url: this.actionServiceUrl!, host: { ...host, homeDirectory: connected.homeDirectory }, controlToken: connected.controlToken, credentialHomeDirectory: host.homeDirectory, context, operation, tool, signal,
         checkCurrent: () => { signal.throwIfAborted(); if (this.runtimeContextHost !== host) throw mcpErrors.context_changed("MCP caller or project connection changed", { key: "workbench.mcp-access.error.rediscover" }); },
         updateCache: (update: ContextCacheUpdate) => {
           this.catalogCache = undefined;

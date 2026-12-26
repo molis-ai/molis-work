@@ -95,7 +95,7 @@ test("push accepts a producer's three artifact roles with or without local refer
 
 test("push only accepts distinct, named kinds and their declared fields", () => {
   assert.match(manifestProblems({ ...producing(noteType()), push: { kinds: [publishNote], extra: true } }), /push/u);
-  assert.match(manifestProblems(publishing(publishNote, publishNote)), /push\.kinds.*重复/u);
+  assert.match(manifestProblems(publishing(publishNote, publishNote)), /push\.kinds.*repeated/u);
   for (const kind of [undefined, "", "Bad-kind", 1]) {
     assert.match(manifestProblems(publishing({ ...publishNote, kind })), /push\.kinds/u);
   }
@@ -130,19 +130,19 @@ test("push rejects malformed local references", () => {
 // ---- (a) the name and the preview ------------------------------------------------------------------------------------
 
 test("a produced type without a display name is refused", () => {
-  assertRefused(producing(noteType({ title: undefined })), [`成果类型 ${KEY} 缺少显示名（title）`]);
-  assertRefused(producing(noteType({ title: "  " })), [`成果类型 ${KEY} 缺少显示名（title）`]);
-  assertRefused(producing(noteType({ title: 7 })), [`成果类型 ${KEY} 缺少显示名（title）`]);
+  assertRefused(producing(noteType({ title: undefined })), [`Artifact type ${KEY} is missing its display name (title)`]);
+  assertRefused(producing(noteType({ title: "  " })), [`Artifact type ${KEY} is missing its display name (title)`]);
+  assertRefused(producing(noteType({ title: 7 })), [`Artifact type ${KEY} is missing its display name (title)`]);
 });
 
 test("a produced type without a preview action is refused", () => {
-  assertRefused(producing(noteType({ preview: undefined })), [`成果类型 ${KEY} 缺少预览动作（preview）`]);
-  assertRefused(producing(noteType({ preview: "preview" })), [`成果类型 ${KEY} 缺少预览动作（preview）`]);
+  assertRefused(producing(noteType({ preview: undefined })), [`Artifact type ${KEY} is missing its preview action (preview)`]);
+  assertRefused(producing(noteType({ preview: "preview" })), [`Artifact type ${KEY} is missing its preview action (preview)`]);
 });
 
 test("a preview that is not one of the plugin's own preview queries is refused", () => {
-  const wrong = (action: { capability_id: string }) => `成果类型 ${KEY} 的预览动作 ${action.capability_id} 不是本插件声明的预览查询`;
-  assertRefused(producing(noteType({ preview: { capability_id: `${ID}.nowhere` } })), [`成果类型 ${KEY} 的预览动作 ${ID}.nowhere 不是本插件声明的预览查询`]);
+  const wrong = (action: { capability_id: string }) => `Artifact type ${KEY}: preview action ${action.capability_id} is not a preview query declared by this plugin`;
+  assertRefused(producing(noteType({ preview: { capability_id: `${ID}.nowhere` } })), [`Artifact type ${KEY}: preview action ${ID}.nowhere is not a preview query declared by this plugin`]);
   assertRefused(producing(noteType({ preview: reference(compare) })), [wrong(compare)]);
   assertRefused(producing(noteType({ preview: reference(pin) })), [wrong(pin)]);
   assertRefused(producing(noteType({ preview: reference(preview) }), [asCommand(preview), pin, compare, resume]), [wrong(preview)]);
@@ -152,30 +152,30 @@ test("a preview that is not one of the plugin's own preview queries is refused",
 // ---- (b) fixing on the spot, comparing and continuing -----------------------------------------------------------------
 
 test("a type that can be pinned on the spot has a compare action, and the pin is for one kind of object", () => {
-  assertRefused(producing(noteType({ compare: undefined })), [`成果类型 ${KEY} 可以当场固定，必须声明比较动作（compare）`]);
+  assertRefused(producing(noteType({ compare: undefined })), [`Artifact type ${KEY} can be pinned on the spot, so it must declare a compare action (compare)`]);
   const twoKinds = altered(pin, { subject_kinds: ["note", "page"] });
-  assertRefused(producing(noteType(), [preview, twoKinds, compare, resume]), [`成果类型 ${KEY} 的固定动作 ${ref(pin)} 必须恰好对一种对象`]);
-  assertRefused(producing(noteType(), [preview, altered(pin, { subject_kinds: [] }), compare, resume]), [`成果类型 ${KEY} 的固定动作 ${ref(pin)} 必须恰好对一种对象`]);
+  assertRefused(producing(noteType(), [preview, twoKinds, compare, resume]), [`Artifact type ${KEY}: pin action ${ref(pin)} must apply to exactly one kind of object`]);
+  assertRefused(producing(noteType(), [preview, altered(pin, { subject_kinds: [] }), compare, resume]), [`Artifact type ${KEY}: pin action ${ref(pin)} must apply to exactly one kind of object`]);
   assert.equal(manifestProblems(producing(noteType({ pin: undefined, compare: undefined }), [preview])), "", "a type nobody pins on the spot needs no compare");
 });
 
 test("a pin or compare that is not the plugin's own action of that kind is refused", () => {
-  assertRefused(producing(noteType({ pin: reference(preview) })), [`成果类型 ${KEY} 的固定动作 ${ref(preview)} 不是本插件声明的固定命令`]);
-  assertRefused(producing(noteType({ pin: { capability_id: `${ID}.nowhere` } })), [`成果类型 ${KEY} 的固定动作 ${ID}.nowhere 不是本插件声明的固定命令`]);
-  assertRefused(producing(noteType({ compare: reference(preview) })), [`成果类型 ${KEY} 的比较动作 ${ref(preview)} 不是本插件声明的比较查询`]);
-  assertRefused(producing(noteType(), [preview, pin, asCommand(compare), resume]), [`成果类型 ${KEY} 的比较动作 ${ref(compare)} 不是本插件声明的比较查询`]);
-  assertRefused(producing(noteType(), [preview, asQuery(pin), compare, resume]), [`成果类型 ${KEY} 的固定动作 ${ref(pin)} 不是本插件声明的固定命令`]);
+  assertRefused(producing(noteType({ pin: reference(preview) })), [`Artifact type ${KEY}: pin action ${ref(preview)} is not a pin command declared by this plugin`]);
+  assertRefused(producing(noteType({ pin: { capability_id: `${ID}.nowhere` } })), [`Artifact type ${KEY}: pin action ${ID}.nowhere is not a pin command declared by this plugin`]);
+  assertRefused(producing(noteType({ compare: reference(preview) })), [`Artifact type ${KEY}: compare action ${ref(preview)} is not a compare query declared by this plugin`]);
+  assertRefused(producing(noteType(), [preview, pin, asCommand(compare), resume]), [`Artifact type ${KEY}: compare action ${ref(compare)} is not a compare query declared by this plugin`]);
+  assertRefused(producing(noteType(), [preview, asQuery(pin), compare, resume]), [`Artifact type ${KEY}: pin action ${ref(pin)} is not a pin command declared by this plugin`]);
 });
 
 test("a continue intake names only types this Manifest produces or reads, each once, on a continue command; a type no longer names it", () => {
   const read = (actions: ReadonlyArray<unknown>, types: Part[] = [{ artifact_type_id: "other.file", schema_version: 2 }]) => declarationManifest({ actions, artifacts: { produces: [], consumes: types } });
   const other = { artifact_type_id: "other.file", schema_version: 2 };
   assert.equal(manifestProblems(read([resumeFrom([other])])), "");
-  assertRefused(read([resumeFrom([{ artifact_type_id: "other.file", schema_version: 3 }])]), [`能力 ${ref(resume)} 从成果 other.file@3 继续，但本 Manifest 没有在 artifacts.produces 或 consumes 里声明这个类型`]);
-  assertRefused(read([resumeFrom([other, other])]), [`能力 ${ref(resume)} 的继续入口把同一个成果类型列了不止一次`]);
+  assertRefused(read([resumeFrom([{ artifact_type_id: "other.file", schema_version: 3 }])]), [`Action ${ref(resume)} continues from artifact other.file@3, but this Manifest does not declare that type in artifacts.produces or consumes`]);
+  assertRefused(read([resumeFrom([other, other])]), [`Action ${ref(resume)}: its intake lists the same artifact type more than once`]);
   assertRefused(read([altered(resumeFrom([other]), { input_type: undefined })]), [`Action ${ref(resume)} accepts artifacts but does not match defineArtifactContinueAction`]);
   assertRefused(read([resumeFrom([other])], [{ ...other, continue: reference(resume) }]),
-    [`成果类型 other.file@2 不再声明 continue：「从这一版继续」写在继续动作的 intake 上（accepts: [{ kind: "artifact", artifact_types, file? }]，contract-design §2.3）`]);
+    [`Artifact type other.file@2 no longer declares continue: "continue from this version" goes on the intake of the continuing action (accepts: [{ kind: "artifact", artifact_types, file? }], contract-design §2.3)`]);
   assert.equal(manifestProblems(read([])), "", "a type that is only read needs nothing");
 });
 
@@ -190,18 +190,18 @@ test("every problem of every type is reported, produced types first, each in the
       consumes: [{ artifact_type_id: "other.file", schema_version: 1, continue: reference(compare) }],
     },
   });
-  const gone = (key: string) => `成果类型 ${key} 不再声明 continue：「从这一版继续」写在继续动作的 intake 上（accepts: [{ kind: "artifact", artifact_types, file? }]，contract-design §2.3）`;
+  const gone = (key: string) => `Artifact type ${key} no longer declares continue: "continue from this version" goes on the intake of the continuing action (accepts: [{ kind: "artifact", artifact_types, file? }], contract-design §2.3)`;
   assertRefused(input, [
-    `成果类型 ${KEY} 缺少显示名（title）`,
-    `成果类型 ${KEY} 缺少预览动作（preview）`,
-    `成果类型 ${KEY} 的固定动作 ${ref(compare)} 不是本插件声明的固定命令`,
-    `成果类型 ${KEY} 可以当场固定，必须声明比较动作（compare）`,
-    "成果类型 example.other@3 缺少显示名（title）",
-    "成果类型 example.other@3 缺少预览动作（preview）",
-    `成果类型 example.other@3 的比较动作 ${ref(preview)} 不是本插件声明的比较查询`,
+    `Artifact type ${KEY} is missing its display name (title)`,
+    `Artifact type ${KEY} is missing its preview action (preview)`,
+    `Artifact type ${KEY}: pin action ${ref(compare)} is not a pin command declared by this plugin`,
+    `Artifact type ${KEY} can be pinned on the spot, so it must declare a compare action (compare)`,
+    "Artifact type example.other@3 is missing its display name (title)",
+    "Artifact type example.other@3 is missing its preview action (preview)",
+    `Artifact type example.other@3: compare action ${ref(preview)} is not a compare query declared by this plugin`,
     gone("example.other@3"),
     gone("other.file@1"),
-    `能力 ${ref(resume)} 从成果 missing.type@1 继续，但本 Manifest 没有在 artifacts.produces 或 consumes 里声明这个类型`,
+    `Action ${ref(resume)} continues from artifact missing.type@1, but this Manifest does not declare that type in artifacts.produces or consumes`,
   ]);
 });
 
@@ -212,9 +212,9 @@ test("the artifact problems come after the ones the other declarations raise, in
   });
   assertRefused(input, [
     `Action ${ID}.broken has incomplete input, output, permission, or display metadata`,
-    `成果类型 ${KEY} 缺少显示名（title）`,
-    `成果类型 ${KEY} 的固定动作 ${ref(pin)} 不是本插件声明的固定命令`,
-    `成果类型 ${KEY} 的比较动作 ${ref(compare)} 不是本插件声明的比较查询`,
+    `Artifact type ${KEY} is missing its display name (title)`,
+    `Artifact type ${KEY}: pin action ${ref(pin)} is not a pin command declared by this plugin`,
+    `Artifact type ${KEY}: compare action ${ref(compare)} is not a compare query declared by this plugin`,
   ]);
 });
 
@@ -229,12 +229,12 @@ test("declarations that are not what the shape rules expect do not make the chec
 test("N26: produced and consumed types require declarations for the actions they name", () => {
   const input = (artifacts: Part) => declarationManifest({ artifacts, actions: [] });
   const result = (artifacts: Part) => manifestProblems(input(artifacts));
-  assert.match(result({ produces: [{ artifact_type_id: TYPE_ID, schema_version: 1 }], consumes: [] }), /缺少显示名/);
-  assert.match(result({ produces: [noteType()], consumes: [] }), /不是本插件声明的预览查询/);
-  assert.match(result({ produces: [noteType({ preview: undefined })], consumes: [] }), /预览/);
+  assert.match(result({ produces: [{ artifact_type_id: TYPE_ID, schema_version: 1 }], consumes: [] }), /is missing its display name/);
+  assert.match(result({ produces: [noteType()], consumes: [] }), /is not a preview query declared by this plugin/);
+  assert.match(result({ produces: [noteType({ preview: undefined })], consumes: [] }), /preview/);
   assert.equal(result({ produces: [], consumes: [{ artifact_type_id: "other.file", schema_version: 1 }] }), "");
   assert.equal(result({ produces: [], consumes: [] }), "");
-  assert.match(result({ produces: [], consumes: [{ artifact_type_id: "other.file", schema_version: 1, continue: reference(resume) }] }), /不再声明 continue/);
+  assert.match(result({ produces: [], consumes: [{ artifact_type_id: "other.file", schema_version: 1, continue: reference(resume) }] }), /no longer declares continue/);
 });
 
 // ---- (e) Runtime applies it on install, from the same parser ------------------------------------------------------------
@@ -246,7 +246,7 @@ function definitionOf(manifest: Record<string, unknown>): PluginDefinition {
 test("Runtime refuses to install a plugin whose type has no preview, and installs one that has", () => {
   const unreadable = definitionOf(declarationManifest({ artifacts: { produces: [{ artifact_type_id: TYPE_ID, schema_version: 1, title: "笔记" }], consumes: [] } }));
   assert.throws(() => new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }).install({ definition: unreadable, deployment: "local" }),
-    (error: unknown) => (error instanceof ActionError && error.kind === "invalid") && error.code === "plugin.declaration_invalid" && declarationIssues(error).includes(`成果类型 ${KEY} 缺少预览动作（preview）`));
+    (error: unknown) => (error instanceof ActionError && error.kind === "invalid") && error.code === "plugin.declaration_invalid" && declarationIssues(error).includes(`Artifact type ${KEY} is missing its preview action (preview)`));
   const note = artifactPreview(ID, TYPE_ID);
   const readable = definitionOf(declarationManifest({ actions: [note.definition], artifacts: { produces: [note.type], consumes: [] } }));
   assert.equal(new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }).install({ definition: readable, deployment: "local" }).install.plugin_id, ID);

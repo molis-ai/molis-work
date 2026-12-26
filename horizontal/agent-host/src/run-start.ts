@@ -9,7 +9,7 @@ import { COMPACTION, currentCharacterMatches } from "./run-prompts.js";
 import { characterMatchesSelection, parseCharacterChoiceRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import { type AgentPromptText, type AgentRoleDeclaration, type AgentRoleExecution, executionWithin, fitsRole, HELPER_ROLE_ID, hostToolWithin, isAgentHostTool, SUBMIT_RESULT_TOOL, orderPromptsByLayer, takesCharacters } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
-import type { AgentActionClient, AgentActionOffer, AgentFrozenCharacter, AgentFrozenRole, AgentFrozenSubagentRole, AgentMcpLibrary, AgentRunHandle, AgentRunView, AgentRuntimeAdapter, AgentRoundSkill, AgentSessionView, AgentSkillOwner, AgentStartRequest, AgentSubagentWorkspace, AgentWorkingDirectory, AgentStartExecution, AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActionClient, AgentActionOffer, AgentFrozenCharacter, AgentFrozenRole, AgentFrozenSubagentRole, AgentMcpLibrary, AgentRunHandle, AgentRunView, AgentRuntimeAdapter, AgentRoundSkill, AgentSessionView, AgentSkillOwner, AgentStartRequest, AgentWorkingDirectory, AgentStartExecution, AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { declaredCompactionLine, effectiveCompactionAboveTokens } from "./adapters/prologue-frozen.js";
 import { SUGGEST_HOST_TOOL } from "./adapters/prologue-action-tools.js";
 import type { AgentHost, AgentRoundCalls, AgentStartAuthority } from "./index.js";
@@ -38,7 +38,7 @@ export function missingRuntimeCapabilities(adapter: AgentRuntimeAdapter, tools: 
  * The Host's read of a project's confirmed guidance, as the person on this machine reads it. A project that has stated none, or whose
  * read the Host refused, gives no entries, and its rounds start without a project layer.
  */
-export type AgentProjectGuidance = (project_id: string) => Promise<readonly ProjectGuidancePromptEntry[]>;
+export type AgentProjectGuidance = (project_id: string) => Promise<readonly ProjectGuidancePromptEntry[] | null>;
 
 /**
  * The project layer of a round: the confirmed entries inside the registered frame, rendered by the one renderer so its bytes are the
@@ -179,11 +179,11 @@ function frozenActionClient(source: AgentActionClient, validateCharacter: (() =>
 export interface AgentHostWorktree { worktree_id: string; canonical_path: string }
 
 /**
- * The Host's worktrees, read only when a request names a directory other than a read-write folder or hands children their own: reading
- * them runs Git, and most rounds work in a folder of the project.
+ * The Host's worktrees, read only when a request names a directory other than a read-write folder: reading them runs Git, and most rounds
+ * work in a folder of the project.
  */
-export async function worktreesFor(authority: AgentStartAuthority, directory: AgentWorkingDirectory | undefined, children = 0): Promise<readonly AgentHostWorktree[]> {
-  const needed = children > 0 || directory !== undefined && !authority.authorizedDirectories.includes(directory.canonical_path);
+export async function worktreesFor(authority: AgentStartAuthority, directory: AgentWorkingDirectory | undefined): Promise<readonly AgentHostWorktree[]> {
+  const needed = directory !== undefined && !authority.authorizedDirectories.includes(directory.canonical_path);
   return needed && authority.worktrees ? authority.worktrees() : [];
 }
 
@@ -430,56 +430,30 @@ export function frozenCompaction(adapter: AgentRuntimeAdapter, authority: Prompt
 }
 
 /**
- * Each writing child's own directory: one of the Host's worktrees, named by its own `worktree_id`, distinct and never the main workspace;
- * only for a declared read-only coordinator. A round recorded under another name for it is not read as one (it is refused, and started again).
- */
-function childWorkspacesOf(adapter: AgentRuntimeAdapter, role: AgentRoleDeclaration, execution: AgentRoleExecution, request: AgentStartRequest,
-  manifest: AgentDeclaration, worktrees: readonly AgentHostWorktree[]): AgentSubagentWorkspace[] | undefined {
-  if (role.subagent_workspaces !== "required") {
-    if (request.subagent_workspaces?.length) throw agentErrors.directory_unauthorized("Role does not declare isolated subtask directories", { key: "common.error.invalid" });
-    return undefined;
-  }
-  if (execution !== "read-only" || !manifest.subagents?.parent_role_ids.includes(role.role_id)) throw agentErrors.role_execution_exceeded("Isolated directories require a declared read-only coordinator", { key: "common.error.invalid" });
-  if (!adapter.subagents?.workspaces || !request.subagent_workspaces?.length) throw agentErrors.capability_unavailable("Each writing subtask needs an authorized directory", { key: "workbench.agent-host.error.subtask-folder-required" });
-  // Children's own folders are worktrees of the round's main folder, kept apart from it: a round without one hands none out.
-  if (!request.directory) throw agentErrors.directory_unauthorized("Isolated subtask directories require a main directory", { key: "workbench.agent-host.error.folder-required" });
-  const ids = new Set<string>(), paths = new Set<string>();
-  return request.subagent_workspaces.map(grant => {
-    const path = grant.directory?.canonical_path;
-    if (!/^[A-Za-z0-9][A-Za-z0-9._~-]{0,63}$/.test(grant.worktree_id) || ids.has(grant.worktree_id)
-      || !grant.directory?.realpath_verified || !worktrees.some(tree => tree.worktree_id === grant.worktree_id && tree.canonical_path === path)
-      || path === request.directory?.canonical_path || paths.has(path)) throw agentErrors.directory_unauthorized("Subtask worktree is unrecognized, duplicated or the main workspace", { key: "workbench.agent-host.error.subtask-folder-invalid" });
-    ids.add(grant.worktree_id); paths.add(path); return structuredClone(grant);
-  });
-}
-
-/**
  * What a round that hands work out may hand it to: the platform's helper, which does one part of the round's own work with what the round
- * itself may use, and the child roles its Plugin declares beside it, each with no tool its parent does not hold (unless it writes in its
- * own directory). A parent whose children each need a directory of their own names the child, so it gets no helper. The round's tools
- * match: one that hands nothing out holds no tool to do it with. Both come from this one judgment; the adapters only repeat it as a check.
+ * itself may use, and the child roles its Plugin declares beside it, each with no tool its parent does not hold. The round's tools match:
+ * one that hands nothing out holds no tool to do it with. Both come from this one judgment; the adapters only repeat it as a check.
  */
 export function frozenSubagents(adapter: AgentRuntimeAdapter, role: AgentRole, execution: AgentRoleExecution, request: AgentStartRequest,
-  authority: PromptAuthority & Pick<AgentStartAuthority, "folder_for_round_only">, hostTools: readonly string[], worktrees: readonly AgentHostWorktree[] = []) {
-  const childWorkspaces = childWorkspacesOf(adapter, role, execution, request, authority.manifest, worktrees);
-  if (!hostTools.some(handsOut)) return { subagents: undefined, childWorkspaces, hostTools: [...hostTools] };
+  authority: PromptAuthority & Pick<AgentStartAuthority, "folder_for_round_only">, hostTools: readonly string[]) {
+  if (!hostTools.some(handsOut)) return { subagents: undefined, hostTools: [...hostTools] };
   if (!adapter.subagents || adapter.descriptor.capabilities.subagents === "unsupported") throw agentErrors.capability_unavailable("Runtime does not support subtasks", { key: "common.error.invalid" });
-  const ownFolder = Boolean(childWorkspaces), folder = request.directory !== undefined;
+  const folder = request.directory !== undefined;
   const parent = (held: readonly string[], reach = execution): ChildParent => ({ tools: held, execution: reach, folder });
   const base = (role.prompts ?? []).filter(id => authority.prompts?.some(p => p.prompt_id === id && p.layer === "base"));
   const subagents: AgentFrozenSubagentRole[] = declaredChildren(authority.manifest, role.role_id).flatMap(child => {
     const tools = child.host_tools ?? [], childExecution = child.execution ?? "read-only";
     // A Character only narrows what its round may do: a child that needs a tool the Character left out, or acts further than it, is not handed out this
     // round, and the round still runs. A child the role's own declaration cannot hold is the Plugin's mistake, and refused.
-    if (!childRoleToolsFit(childExecution, tools, ownFolder, parent(hostTools)) && childRoleToolsFit(childExecution, tools, ownFolder, parent(role.host_tools, role.execution))) return [];
-    assertChildRoleTools(childExecution, tools, ownFolder, parent(hostTools));
+    if (!childRoleToolsFit(childExecution, tools, parent(hostTools)) && childRoleToolsFit(childExecution, tools, parent(role.host_tools, role.execution))) return [];
+    assertChildRoleTools(childExecution, tools, parent(hostTools));
     if (missingRuntimeCapabilities(adapter, tools).length) throw agentErrors.capability_unavailable("Runtime cannot run the declared child role", { key: "common.error.invalid" });
     if (!authority.prompts?.some(prompt => prompt.prompt_id === child.role_id)) throw agentErrors.role_not_declared("Child role prompt is missing", { key: "common.error.invalid" });
     return [{ role_id: child.role_id, name: child.name, execution: childExecution, host_tools: [...tools], prompts: composeRolePrompts({ ...child, prompts: [...base, child.role_id] }, authority) }];
   });
-  if (!ownFolder && authority.assignment) subagents.push({ role_id: HELPER_ROLE_ID, name: "Helper", execution, host_tools: helperTools({ ...parent(hostTools), folder: folder && !authority.folder_for_round_only }),
+  if (authority.assignment) subagents.push({ role_id: HELPER_ROLE_ID, name: "Helper", execution, host_tools: helperTools({ ...parent(hostTools), folder: folder && !authority.folder_for_round_only }),
     prompts: composeRolePrompts({ role_id: HELPER_ROLE_ID, name: "Helper", prompts: [...base, authority.assignment.prompt_id] }, { ...authority, prompts: [...authority.prompts ?? [], authority.assignment], follows: undefined }) });
-  return subagents.length ? { subagents, childWorkspaces, hostTools: [...hostTools] } : { subagents: undefined, childWorkspaces, hostTools: hostTools.filter(tool => !handsOut(tool)) };
+  return subagents.length ? { subagents, hostTools: [...hostTools] } : { subagents: undefined, hostTools: hostTools.filter(tool => !handsOut(tool)) };
 }
 
 /** The child roles a Plugin declares for one of its roles. */
@@ -496,7 +470,6 @@ interface StartFrozen {
   gateway: unknown;
   character: AgentFrozenCharacter | undefined;
   characterSkillIds: string[] | undefined;
-  childWorkspaces: AgentSubagentWorkspace[] | undefined;
   hostTools: readonly string[];
   mcp: unknown;
   sources: unknown;
@@ -527,14 +500,13 @@ function compactionMatches(
  * wider authority.
  */
 export function widensFrozen(handle: AgentRunHandle, expected: StartFrozen): boolean {
-  const { request, role, execution, actionRefs, gateway, character, characterSkillIds, childWorkspaces, hostTools, mcp, sources, compaction, skills, replyLocale } = expected;
+  const { request, role, execution, actionRefs, gateway, character, characterSkillIds, hostTools, mcp, sources, compaction, skills, replyLocale } = expected;
   return JSON.stringify(handle.frozen.directory) !== JSON.stringify(request.directory)
     || hostTools.length === 0 && handle.frozen.host_tools.length !== 0
     || JSON.stringify(handle.frozen.action_tools ?? []) !== JSON.stringify(actionRefs)
     || Boolean(handle.frozen.action_gateway) !== Boolean(gateway)
     || JSON.stringify(handle.frozen.character) !== JSON.stringify(character)
     || JSON.stringify(handle.frozen.character_skill_ids) !== JSON.stringify(characterSkillIds)
-    || JSON.stringify(handle.frozen.subagent_workspaces) !== JSON.stringify(childWorkspaces)
     || character !== undefined && JSON.stringify(handle.frozen.host_tools) !== JSON.stringify(hostTools)
     || JSON.stringify(handle.frozen.mcp_sources ?? []) !== JSON.stringify(sources)
     || JSON.stringify(handle.frozen.mcp_tools) !== JSON.stringify(mcp)
@@ -662,7 +634,7 @@ export function subagentExecution(given: AgentStartAuthority, runtimeId: string,
       // the parent's recipe. A child that goes on after that is gone, or with no round to answer for what it is shown, still has the tool, which then refuses.
       const tools = granted.memory ?? (authority.space && memory ? await roundMemory(withinCharacter(await authority.actions(runtimeId, { session, memory, context, ...forWork }), parent.character), owner.project_id || null) : undefined);
       const kept = tools && lookups?.through(tools, "sub-task");
-      // A child's gateway requests changes only where both it and its parent may (C-11: narrowing only, its own folder notwithstanding).
+      // A child's gateway requests changes only where both it and its parent may (C-11: narrowing only).
       return { operate: role.execution === "operate" && parent.execution === "operate", client: {
         discover: () => discover.call(granted), invoke: (...args) => invoke.call(granted, ...args),
         ...(check ? { check: (...args: Parameters<NonNullable<typeof check>>) => check.call(granted, ...args) } : {}),

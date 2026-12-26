@@ -138,7 +138,8 @@ async function askAgain(page: GitPage): Promise<void> {
   // Decided a moment before: that decision stands, and the page goes on from it.
   if (!withdrawn) { await refreshPrepared(page); return; }
   page.waiting = null; page.lastPrepared = null; page.asked = null;
-  const refused = await ask(page, asked.operation, asked.title), said = page.q("[data-git-signing-said]"), again = page.asked !== null;
+  // Choosing how it is signed is no word to commit: the new card waits as the old one did.
+  const refused = await ask(page, asked.operation, asked.title, undefined, undefined, false), said = page.q("[data-git-signing-said]"), again = page.asked !== null;
   if (!page.lifetime.alive) return;
   // The choice made way for the new card (`paintResigning`), and the focus goes back to what opened it. The old card is gone either way.
   const words = document.createElement("p"), why = document.createElement("p");

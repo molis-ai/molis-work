@@ -1,0 +1,75 @@
+import type { CommitHandover } from "../action-definitions.js";
+import { changeId } from "../changes.js";
+import { home, moreChanges, paint, refresh, showFolder } from "./list.js";
+import { begin, inItem, request, sayFailure, tell, type GitPage } from "./page.js";
+import { leavePull } from "./pulls.js";
+import { useDraft } from "./source.js";
+
+const uiText = globalThis.t;
+
+/** Another page, Coding for one, handed over the files of a round of work to be committed here: the list of that folder, with those files picked. */
+export function openHandover(page: GitPage, folder: string, again: boolean): void {
+  page.handedTo = folder;
+  // The workbench says what its tab holds again at any press in the page: that closes nothing the person has just opened.
+  if (again && page.folder === folder) return;
+  expect(page, folder);
+  // What it changed is newer than what this page may have read.
+  if (page.folder === folder) void refresh(page); else showFolder(page, folder);
+}
+
+/**
+ * More was handed over while this tab was already there: the workbench has nothing new to open, so the read says it (`handed`). True when
+ * another folder is being read for it now.
+ */
+export function handedAgain(page: GitPage, waiting: readonly string[]): boolean {
+  const folder = page.handedTo;
+  if (folder === null || page.handing !== null || !waiting.includes(folder)) return false;
+  expect(page, folder);
+  if (page.workspace === folder) return false;
+  showFolder(page, folder);
+  return true;
+}
+
+/** Back to the list, where the files are picked once the folder is read. */
+function expect(page: GitPage, folder: string): void {
+  page.directoryItem = undefined; page.reopen = null;
+  leavePull(page);
+  if (inItem(page)) home(page);
+  page.handing = folder;
+}
+
+/** Once the folder is read. What was handed over is given once, so what the person picks or writes after it stays theirs. */
+export async function takeHandover(page: GitPage): Promise<void> {
+  const folder = page.handing;
+  if (folder === null || page.workspace !== folder || !page.view) return;
+  page.handing = null;
+  const end = begin(page);
+  try {
+    const { handed } = await request<{ handed: CommitHandover | null }>(page, "/commits/taken", "POST", { workspace_id: folder });
+    if (handed && page.workspace === folder) await fill(page, handed);
+  } catch (error) {
+    if (page.lifetime.alive && page.workspace === folder) sayFailure(page, target => molisWorkRequest.show(target, error, uiText.text("git.handed.unread"), { retry: () => { page.handing = folder; void takeHandover(page); } }));
+  } finally { end(); }
+}
+
+async function fill(page: GitPage, { paths, message }: CommitHandover): Promise<void> {
+  const wanted = new Set(paths), of = (kind: "changes" | "staged") => new Set(page.changeRows.filter(row => row.kind === kind).map(row => row.path.join("/")).filter(path => wanted.has(path)));
+  // A row that is not in the list cannot be picked: the pages it may be on are read first.
+  for (let cursor = page.changesCursor, before = null as string | null; cursor !== null && cursor !== before && new Set([...of("changes"), ...of("staged")]).size < wanted.size; cursor = page.changesCursor) {
+    before = cursor;
+    await moreChanges(page);
+  }
+  const open = of("changes"), staged = [...of("staged")].filter(path => !open.has(path));
+  page.picks.staged.clear(); page.picks.changes.clear();
+  for (const path of open) page.picks.changes.add(changeId(path.split("/"), "worktree"));
+  paint(page);
+  if (!open.size && !staged.length) { tell(page, uiText.text("git.handed.none")); return; }
+  const written = Boolean(page.message.value.trim());
+  page.handedMessage = page.draft = message;
+  if (!written && message && !page.waiting) useDraft(page);
+  const count = open.size, total = wanted.size;
+  tell(page, [
+    !count ? uiText.text("git.handed.staged", { count: staged.length }) : count === total ? uiText.text("git.handed.picked", { count }) : uiText.text("git.handed.some", { count, total }),
+    ...(written && message ? [uiText.text("git.handed.message-kept")] : []),
+  ].join(" "));
+}

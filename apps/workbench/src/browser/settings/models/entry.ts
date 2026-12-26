@@ -1,4 +1,7 @@
 import {
+  DEFAULT_MODEL_SETTING,
+  IMAGE_MODEL_SETTING,
+  type ModelChoiceSetting,
   isModelPrice,
   MODEL_FALLBACK_SETTING as FALLBACK_KEY,
   PRICED_MODEL_API_FORMATS,
@@ -11,6 +14,8 @@ import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/u
 import type { VoiceSettings } from "@molis-ai/molis-work-contracts/services/voice";
 import { updateConnectionProgress, type ConnectionProgressState } from "../../service-connection-item.js";
 import { actionButton, element as el, type ModelOptions } from "../elements.js";
+import { bindJudgmentModel } from "../judgment-model.js";
+import { chooseModel } from "../model-choice.js";
 
 type Control = HTMLButtonElement | HTMLInputElement | HTMLSelectElement;
 interface ReleasedKey {
@@ -144,6 +149,42 @@ function modelFields(root: HTMLElement) {
       .find(Boolean);
   };
   return { find, noKey, canPrice, credential, snapshotProvider, invalidField };
+}
+
+/**
+ * What a use that names no model goes to (`use`: writing and working, or pictures): picked in its line, kept at once, and taken back from the
+ * toast. The page is read again, since other lines name the model too.
+ */
+function bindModelUse(root: HTMLElement, refresh: () => Promise<void>, use: "default" | "image", setting: typeof DEFAULT_MODEL_SETTING | typeof IMAGE_MODEL_SETTING, said: (model: string) => string) {
+  root.addEventListener("change", (event) => {
+    const pick = (event.target as Element).closest<HTMLSelectElement>(`[data-model-${use}-choice]`);
+    if (!pick) return;
+    const [provider_id, model_id] = JSON.parse(pick.value) as [string, string], model = pick.selectedOptions[0]!.text;
+    const error = root.querySelector<HTMLElement>(`[data-model-${use}-error]`)!;
+    const put = async (value: ModelChoiceSetting) => {
+      const before = await chooseModel(setting, value);
+      await refresh();
+      root.querySelector<HTMLElement>(`[data-model-${use}-choice]`)?.focus({ preventScroll: true });
+      return before;
+    };
+    error.hidden = pick.disabled = true;
+    put({ provider_id, model_id }).then(
+      (before) => window.molisToast?.(said(model), { undo: () => void put(before).catch(failed) }),
+      failed,
+    );
+    function failed(failure: unknown) {
+      pick!.disabled = false;
+      pick!.value = [...pick!.options].find((option) => option.defaultSelected)?.value ?? "";
+      const line = root.querySelector<HTMLElement>(`[data-model-${use}-error]`) ?? error;
+      line.hidden = false;
+      molisWorkRequest.show(line, failure);
+    }
+  });
+}
+
+async function readPage(query = ""): Promise<HTMLElement | null> {
+  const text = await molisWorkRequest<string>("/settings/models" + query, { as: "text", fallback: globalThis.t.text("workbench.settings-models.cannot-load-model-settings") });
+  return new DOMParser().parseFromString(text, "text/html").querySelector<HTMLElement>("[data-model-settings]");
 }
 
 // 备用模型 (104-1): read from and written through the model preferences.
@@ -297,7 +338,7 @@ interface ModelView {
   ids(): HTMLInputElement[];
   focusDraft(): void;
   focusProvider(id: string): void;
-  choose(show: boolean): void;
+  choose(show: boolean, group?: string): void;
   markListed(): void;
   pick(id: string): void;
   refresh(query?: string): Promise<void>;
@@ -377,13 +418,14 @@ function createModelView(root: HTMLElement, options: ModelOptions, otherTabs: Br
       const rows = [...root.querySelectorAll<HTMLButtonElement>("[data-model-provider]")];
       (rows.find((row) => row.dataset.modelProvider === id) ?? rows[0] ?? find("[data-model-template]"))?.focus();
     },
-    choose(show) {
+    choose(show, group) {
       root.querySelectorAll<HTMLElement>("[data-model-selection]").forEach((node) => { node.hidden = !show; });
       root.querySelectorAll<HTMLElement>("[data-model-main]").forEach((node) => { node.hidden = show; });
       if (show) {
         const selected = find('[data-model-template][aria-pressed="true"]');
         const manual = find("[data-model-add-provider]");
-        (selected ?? (find("[data-model-draft]") ? manual : find("[data-model-template]") ?? manual))?.focus();
+        const asked = group ? find(`.model-templates--${group} [data-model-template]`) : null;
+        (asked ?? selected ?? (find("[data-model-draft]") ? manual : find("[data-model-template]") ?? manual))?.focus();
       } else if (find("[data-model-draft]")) view.focusDraft();
       else find("[data-model-choose]")?.focus();
     },
@@ -409,14 +451,7 @@ function createModelView(root: HTMLElement, options: ModelOptions, otherTabs: Br
       clearTimeout(view.recheck);
       view.recheck = undefined;
       view.edits += 1;
-      const doc = new DOMParser().parseFromString(
-        await molisWorkRequest<string>("/settings/models" + query, {
-          as: "text",
-          fallback: globalThis.t.text("workbench.settings-models.cannot-load-model-settings"),
-        }),
-        "text/html",
-      );
-      const replacement = doc.querySelector<HTMLElement>("[data-model-settings]");
+      const replacement = await readPage(query);
       if (!replacement) throw new Error(globalThis.t.text("workbench.settings-models.model-settings-page-incomplete"));
       clearTimeout(view.recheck);
       view.recheck = undefined;
@@ -595,7 +630,7 @@ async function saveModelProvider(view: ModelView, detail: HTMLElement, provider:
   );
   view.released(saved.released_key);
   if (saved.first_model_ready) view.otherTabs?.postMessage("ready");
-  tellSaved(view, { first: Boolean(saved.first_model_ready), ready: !saved.platform_credits && saved.health?.status === "ready" });
+  tellSaved(view, { first: Boolean(saved.first_model_ready), ready: !saved.platform_credits && saved.health?.status === "ready" && TEXT_MODEL_API_FORMATS.includes(saved.provider.api_format) });
 }
 
 /** Tells what waited for a model. It may read the settings again first, so it is not waited for: the page can be used meanwhile. */
@@ -623,7 +658,7 @@ async function handleModelClick(view: ModelView, button: HTMLButtonElement) {
     clearPrice(editor);
     editor.querySelector("input")!.dispatchEvent(new Event("input", { bubbles: true }));
   } else if (button.matches("[data-model-choose]")) {
-    view.choose(true);
+    view.choose(true, button.dataset.modelChoose);
   } else if (
     button.matches("[data-model-resume]") ||
     (detail?.hasAttribute("data-model-draft") &&
@@ -731,7 +766,7 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
   syncKeyField();
   root.addEventListener("input", (event) => {
     const target = event.target as HTMLInputElement;
-    if (target.closest?.("[data-model-fallback], [data-managed-track]")) return;
+    if (target.closest?.("[data-model-uses], [data-managed-track]")) return;
     if (target.closest?.("[data-model-picker]")) {
       const words = target.value.trim().toLowerCase();
       view.picks().forEach((o) => { o.hidden = Boolean(words) && !o.textContent!.toLowerCase().includes(words); });
@@ -814,6 +849,9 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
   });
   bindFallback(root);
   bindVoiceService(root);
+  bindModelUse(root, () => view.refresh(), "default", DEFAULT_MODEL_SETTING, (model) => globalThis.t.text("workbench.settings-models.use-default-changed", { model }));
+  bindModelUse(root, () => view.refresh(), "image", IMAGE_MODEL_SETTING, (model) => globalThis.t.text("workbench.settings-models.use-image-changed", { model }));
+  bindJudgmentModel(root, () => readPage());
   const onBeforeUnload = (event: BeforeUnloadEvent) => {
     if (!root.isConnected) return window.removeEventListener("beforeunload", onBeforeUnload);
     if (view.dirty) {

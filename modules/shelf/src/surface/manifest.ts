@@ -73,8 +73,8 @@ export const shelfManifest: PluginManifest = {
     record_row: { selector: "[data-shelf-item][data-shelf-entry]", id_dataset: "shelfItem" },
     style_features: ["settings-document"],
     views: [
-      { view_id: "side", slot: "side", title: "Shelf", contribution_id: SHELF_UI_CONTRIBUTION_ID, icon: "library", order: 0 },
-      { view_id: "settings", slot: "settings", title: "Shelf", contribution_id: SHELF_SETTINGS_UI_CONTRIBUTION_ID, icon: "library", settings_data: { action: "shelf.snapshot" } },
+      { view_id: "side", slot: "side", title: "Shelf", title_text: { key: "shelf.directory.name" }, contribution_id: SHELF_UI_CONTRIBUTION_ID, icon: "library", order: 0 },
+      { view_id: "settings", slot: "settings", title: "Shelf", title_text: { key: "shelf.directory.name" }, contribution_id: SHELF_SETTINGS_UI_CONTRIBUTION_ID, icon: "library", settings_data: { action: "shelf.snapshot" } },
     ],
   },
 };

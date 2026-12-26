@@ -64,7 +64,7 @@ test("a round that ends waiting on an answer or a background command waits as th
     const id = definition.capability_id, input = args as unknown as any[];
     if (id === projectDirectoryActions.get.capability_id) return [{ workspace_id: "work", canonical_path: root }] as Output;
     if (id === agent.readProjectBoard.capability_id) return { items: [], overlaps: [] } as Output;
-    if (id === agent.availableRoles.capability_id) return [{ role_id: "builder", available: true }, { role_id: "writers", available: true }] as Output;
+    if (id === agent.availableRoles.capability_id) return [{ role_id: "builder", available: true }] as Output;
     if (id === agent.listActions.capability_id) return [] as Output;
     if (id === agent.readSession.capability_id) return { runs: [], latest_run: ran.length ? { ref: { session_id: "sdk-b", run_id: ran.at(-1) } } : null } as Output;
     if (id === agent.readRun.capability_id) return { ref: input[1], started_at: now(), turns: [{ kind: "user", text: "HOW THE WAIT STANDS" }], frozen: { ...began.filter(one => one.run_id === input[1].run_id).map(({ from }) => ({ goes_on: "wait", continued_from: { session_id: "sdk-b", run_id: from } }))[0], role_id: "builder", directory: { canonical_path: root, realpath_verified: true }, directories: { default: "work", execution: { kind: "folder", workspace_id: "work" } },

@@ -74,8 +74,8 @@ function shapeOf(value: unknown): string | null {
 /** Why this is not a value of the type, or `null` when it is one. */
 export function tokenValueProblem(value: unknown, type: UiRoleSpec["type"]): string | null {
   const shape = shapeOf(value);
-  if (shape === null) return `不是合法的令牌值，这些文件不收 CSS 文本、函数和 URL：${JSON.stringify(value)?.slice(0, 80) ?? "空"}`;
-  return SHAPES_OF_TYPE[type].includes(shape) ? null : `${type} 类型的角色不收这种值`;
+  if (shape === null) return `Not a valid token value; these files do not take CSS text, functions or URLs: ${JSON.stringify(value)?.slice(0, 80) ?? "empty"}`;
+  return SHAPES_OF_TYPE[type].includes(shape) ? null : `A role of type ${type} does not take this kind of value`;
 }
 
 /** The roles a value reads. */
@@ -117,34 +117,34 @@ const isOneOf = <T>(value: unknown, allowed: readonly T[]): value is T => (allow
 const isPositiveInteger = (value: unknown): boolean => Number.isSafeInteger(value) && (value as number) > 0;
 
 function checkPattern(sink: ProblemSink, path: string, value: unknown, pattern: RegExp, what: string): void {
-  if (typeof value !== "string" || !pattern.test(value)) sink.add(path, "ui.file_value", `${what}的形状不对：${JSON.stringify(value)?.slice(0, 80) ?? "空"}`, `${what}只用允许的字符，形状见 ${String(pattern)}`);
+  if (typeof value !== "string" || !pattern.test(value)) sink.add(path, "ui.file_value", `Wrong shape for ${what}: ${JSON.stringify(value)?.slice(0, 80) ?? "empty"}`, `Use only the allowed characters in ${what}; for the shape see ${String(pattern)}`);
 }
 
 function checkDefinitionRef(sink: ProblemSink, path: string, value: unknown): void {
   const ref = readObject(sink, value, path, ["id", "revision"]);
   if (ref === null) return;
-  checkPattern(sink, childPath(path, "id"), ref.id, UI_FILE_PATTERNS.definition_id, "id ");
-  if (!isPositiveInteger(ref.revision)) sink.add(childPath(path, "revision"), "ui.file_value", "revision 必须是正整数", "写 1、2 这样的数");
+  checkPattern(sink, childPath(path, "id"), ref.id, UI_FILE_PATTERNS.definition_id, "id");
+  if (!isPositiveInteger(ref.revision)) sink.add(childPath(path, "revision"), "ui.file_value", "revision must be a positive integer", "Write a number such as 1 or 2");
 }
 
 function checkIdentity(sink: ProblemSink, file: Record<string, unknown>): void {
-  checkPattern(sink, "$.id", file.id, UI_FILE_PATTERNS.definition_id, "id ");
-  if (!isPositiveInteger(file.revision)) sink.add("$.revision", "ui.file_value", "revision 必须是正整数", "写 1、2 这样的数");
+  checkPattern(sink, "$.id", file.id, UI_FILE_PATTERNS.definition_id, "id");
+  if (!isPositiveInteger(file.revision)) sink.add("$.revision", "ui.file_value", "revision must be a positive integer", "Write a number such as 1 or 2");
 }
 
 function checkTextRef(sink: ProblemSink, path: string, value: unknown): void {
-  for (const reason of textRefProblems(value)) sink.add(path, "ui.file_text_ref", reason, "内置的写 key，用户起的写 literal");
+  for (const reason of textRefProblems(value)) sink.add(path, "ui.file_text_ref", reason, "Write key for built-in ones and literal for ones named by the user");
 }
 
 function checkFollows(sink: ProblemSink, roles: ReadonlyMap<string, { role: UiRoleSpec; path: string }>): void {
   for (const { role, path } of roles.values()) {
-    if (role.follows !== undefined && !roles.has(role.follows)) sink.add(childPath(path, "follows"), "ui.spec_unknown_role", `follows 指向的 ${role.follows} 不在规格里`, "写规格里有的角色");
-    else if (role.follows !== undefined && roles.get(role.follows)!.role.varies_by !== role.varies_by) sink.add(childPath(path, "follows"), "ui.spec_follows_axis", `${role.name} 和它跟随的 ${role.follows} 分的份数不一样`, "两个角色的 varies_by 要相同");
-    if (role.alias_of !== undefined && !roles.has(role.alias_of)) sink.add(childPath(path, "alias_of"), "ui.spec_unknown_role", `alias_of 指向的 ${role.alias_of} 不在规格里`, "写规格里有的角色");
+    if (role.follows !== undefined && !roles.has(role.follows)) sink.add(childPath(path, "follows"), "ui.spec_unknown_role", `${role.follows}, which follows points to, is not in the spec`, "Write a role that is in the spec");
+    else if (role.follows !== undefined && roles.get(role.follows)!.role.varies_by !== role.varies_by) sink.add(childPath(path, "follows"), "ui.spec_follows_axis", `${role.name} and ${role.follows}, which it follows, have different numbers of parts`, "The varies_by of the two roles must be the same");
+    if (role.alias_of !== undefined && !roles.has(role.alias_of)) sink.add(childPath(path, "alias_of"), "ui.spec_unknown_role", `${role.alias_of}, which alias_of points to, is not in the spec`, "Write a role that is in the spec");
     const seen = new Set([role.name]);
     for (let next = role.follows; next !== undefined; next = roles.get(next)?.role.follows) {
       if (seen.has(next)) {
-        sink.add(childPath(path, "follows"), "ui.role_cycle", `follows 成环：${[...seen, next].join(" → ")}`, "断开其中一环");
+        sink.add(childPath(path, "follows"), "ui.role_cycle", `follows forms a cycle: ${[...seen, next].join(" → ")}`, "Break one of the links");
         break;
       }
       seen.add(next);
@@ -155,27 +155,27 @@ function checkFollows(sink: ProblemSink, roles: ReadonlyMap<string, { role: UiRo
 function readRoles(sink: ProblemSink, groups: unknown): Map<string, { role: UiRoleSpec; path: string }> {
   const roles = new Map<string, { role: UiRoleSpec; path: string }>();
   if (!Array.isArray(groups) || groups.length === 0) {
-    sink.add("$.groups", "ui.file_wrong_type", "groups 必须是不空的数组", "写成 [{ \"group\": …, \"roles\": […] }]");
+    sink.add("$.groups", "ui.file_wrong_type", "groups must be a non-empty array", "Write it as [{ \"group\": …, \"roles\": […] }]");
     return roles;
   }
   groups.forEach((value: unknown, groupIndex) => {
     const groupPath = `$.groups[${groupIndex}]`;
     const group = readObject(sink, value, groupPath, ["group", "roles"]);
     if (group === null) return;
-    checkPattern(sink, childPath(groupPath, "group"), group.group, UI_FILE_PATTERNS.role_name, "组名");
+    checkPattern(sink, childPath(groupPath, "group"), group.group, UI_FILE_PATTERNS.role_name, "group name");
     if (!Array.isArray(group.roles)) {
-      sink.add(childPath(groupPath, "roles"), "ui.file_wrong_type", "roles 必须是数组", "写成 [{ \"name\": …, \"type\": …, \"varies_by\": … }]");
+      sink.add(childPath(groupPath, "roles"), "ui.file_wrong_type", "roles must be an array", "Write it as [{ \"name\": …, \"type\": …, \"varies_by\": … }]");
       return;
     }
     group.roles.forEach((entry: unknown, index) => {
       const path = `${groupPath}.roles[${index}]`;
       const role = readObject(sink, entry, path, ["name", "type", "varies_by"], ["follows", "alias_of", "locked"]);
       if (role === null) return;
-      checkPattern(sink, childPath(path, "name"), role.name, UI_FILE_PATTERNS.role_name, "角色名");
-      if (!isOneOf(role.type, UI_ROLE_TYPES)) sink.add(childPath(path, "type"), "ui.file_value", "type 不认识", `写 ${UI_ROLE_TYPES.join("、")} 之一`);
-      if (!isOneOf(role.varies_by, UI_ROLE_VARIES_BY)) sink.add(childPath(path, "varies_by"), "ui.file_value", "varies_by 不认识", `写 ${UI_ROLE_VARIES_BY.join("、")} 之一`);
+      checkPattern(sink, childPath(path, "name"), role.name, UI_FILE_PATTERNS.role_name, "role name");
+      if (!isOneOf(role.type, UI_ROLE_TYPES)) sink.add(childPath(path, "type"), "ui.file_value", "Unknown type", `Write one of ${UI_ROLE_TYPES.join(", ")}`);
+      if (!isOneOf(role.varies_by, UI_ROLE_VARIES_BY)) sink.add(childPath(path, "varies_by"), "ui.file_value", "Unknown varies_by", `Write one of ${UI_ROLE_VARIES_BY.join(", ")}`);
       if (typeof role.name !== "string") return;
-      if (roles.has(role.name)) sink.add(childPath(path, "name"), "ui.spec_repeated_role", `角色 ${role.name} 写了两次`, "只留一个");
+      if (roles.has(role.name)) sink.add(childPath(path, "name"), "ui.spec_repeated_role", `Role ${role.name} is written twice`, "Keep only one");
       roles.set(role.name, { role: entry as UiRoleSpec, path });
     });
   });
@@ -185,7 +185,7 @@ function readRoles(sink: ProblemSink, groups: unknown): Map<string, { role: UiRo
 function readFontRoles(sink: ProblemSink, fontRoles: unknown, roles: ReadonlyMap<string, unknown>): Set<string> {
   const tokens = new Set<string>();
   if (!Array.isArray(fontRoles)) {
-    sink.add("$.font_roles", "ui.file_wrong_type", "font_roles 必须是数组", `列出 ${UI_FONT_ROLE_NAMES.join("、")}`);
+    sink.add("$.font_roles", "ui.file_wrong_type", "font_roles must be an array", `List ${UI_FONT_ROLE_NAMES.join(", ")}`);
     return tokens;
   }
   const named = new Set<unknown>();
@@ -193,8 +193,8 @@ function readFontRoles(sink: ProblemSink, fontRoles: unknown, roles: ReadonlyMap
     const path = `$.font_roles[${index}]`;
     const fontRole = readObject(sink, value, path, ["name", "tokens"]);
     if (fontRole === null) return;
-    if (!isOneOf(fontRole.name, UI_FONT_ROLE_NAMES)) sink.add(childPath(path, "name"), "ui.file_value", "字体角色不认识", `写 ${UI_FONT_ROLE_NAMES.join("、")} 之一`);
-    if (named.has(fontRole.name)) sink.add(childPath(path, "name"), "ui.spec_repeated_role", `字体角色 ${String(fontRole.name)} 写了两次`, "只留一个");
+    if (!isOneOf(fontRole.name, UI_FONT_ROLE_NAMES)) sink.add(childPath(path, "name"), "ui.file_value", "Unknown font role", `Write one of ${UI_FONT_ROLE_NAMES.join(", ")}`);
+    if (named.has(fontRole.name)) sink.add(childPath(path, "name"), "ui.spec_repeated_role", `Font role ${String(fontRole.name)} is written twice`, "Keep only one");
     named.add(fontRole.name);
     const tokenFields = ["family", "weight", "tracking", "size", "line_height"] as const;
     const declared = readObject(sink, fontRole.tokens, childPath(path, "tokens"), [], tokenFields);
@@ -202,12 +202,12 @@ function readFontRoles(sink: ProblemSink, fontRoles: unknown, roles: ReadonlyMap
       if (!declared || declared[field] === undefined) continue;
       const token = declared[field];
       const tokenPath = childPath(childPath(path, "tokens"), field);
-      checkPattern(sink, tokenPath, token, UI_FILE_PATTERNS.role_name, "令牌名");
-      if (roles.has(token as string) || tokens.has(token as string)) sink.add(tokenPath, "ui.spec_repeated_role", `令牌 ${String(token)} 已经有别的角色在用`, "换一个名字：一个令牌只有一个来源");
+      checkPattern(sink, tokenPath, token, UI_FILE_PATTERNS.role_name, "token name");
+      if (roles.has(token as string) || tokens.has(token as string)) sink.add(tokenPath, "ui.spec_repeated_role", `Token ${String(token)} is already used by another role`, "Use another name: a token has only one source");
       tokens.add(token as string);
     }
   });
-  for (const name of UI_FONT_ROLE_NAMES) if (!named.has(name)) sink.add("$.font_roles", "ui.file_missing_field", `缺少字体角色 ${name}`, `加上 ${name}`);
+  for (const name of UI_FONT_ROLE_NAMES) if (!named.has(name)) sink.add("$.font_roles", "ui.file_missing_field", `Font role ${name} is missing`, `Add ${name}`);
   return tokens;
 }
 
@@ -217,16 +217,16 @@ function checkLocked(sink: ProblemSink, roles: ReadonlyMap<string, { role: UiRol
     const lockedPath = childPath(path, "locked");
     const problem = tokenValueProblem(role.locked, role.type);
     if (problem !== null) {
-      sink.add(lockedPath, "ui.file_token_value", problem, "写成规格第 3.2 节的结构");
+      sink.add(lockedPath, "ui.file_token_value", problem, "Write it in the structure of spec section 3.2");
       continue;
     }
-    for (const ref of tokenValueRefs(role.locked)) if (!roles.has(ref) && !tokens.has(ref)) sink.add(lockedPath, "ui.spec_unknown_role", `引用的 ${ref} 不在规格里`, "写规格里有的角色");
+    for (const ref of tokenValueRefs(role.locked)) if (!roles.has(ref) && !tokens.has(ref)) sink.add(lockedPath, "ui.spec_unknown_role", `The referenced ${ref} is not in the spec`, "Write a role that is in the spec");
   }
 }
 
 function checkComponents(sink: ProblemSink, components: unknown): void {
   if (!Array.isArray(components) || !components.length) {
-    sink.add("$.components", "ui.file_wrong_type", "components 必须是不空的数组", "列出规格板实际实现的组件");
+    sink.add("$.components", "ui.file_wrong_type", "components must be a non-empty array", "List the components the spec board actually implements");
     return;
   }
   const seen = new Set<string>();
@@ -237,20 +237,20 @@ function checkComponents(sink: ProblemSink, components: unknown): void {
     const row = readObject(sink, entry, path, ["kind", "catalog", "name", "description", "group", "use", "intents", "data", "icon"]);
     if (!row) return;
     const kind = childPath(path, "kind");
-    checkPattern(sink, kind, row.kind, UI_FILE_PATTERNS.definition_id, "组件 kind ");
+    checkPattern(sink, kind, row.kind, UI_FILE_PATTERNS.definition_id, "component kind");
     if (typeof row.kind === "string") {
-      if (seen.has(row.kind)) sink.add(kind, "ui.spec_repeated_component", `组件 ${row.kind} 写了两次`, "一个 kind 只登记一条");
+      if (seen.has(row.kind)) sink.add(kind, "ui.spec_repeated_component", `Component ${row.kind} is written twice`, "Register each kind only once");
       seen.add(row.kind);
     }
-    if (typeof row.catalog !== "string" || !row.catalog.trim() || row.catalog.length > 80) sink.add(childPath(path, "catalog"), "ui.file_value", "catalog 必须是 1 到 80 字符的组件名", "写对应原语的名称");
+    if (typeof row.catalog !== "string" || !row.catalog.trim() || row.catalog.length > 80) sink.add(childPath(path, "catalog"), "ui.file_value", "catalog must be a component name of 1 to 80 characters", "Write the name of the matching primitive");
     checkTextRef(sink, childPath(path, "name"), row.name);
     checkTextRef(sink, childPath(path, "description"), row.description);
     for (const [field, allowed] of Object.entries(choices)) {
-      if (!isOneOf<unknown>(row[field], allowed)) sink.add(childPath(path, field), "ui.file_value", `${field} 的取值不认识`, "使用共同规格允许的值");
+      if (!isOneOf<unknown>(row[field], allowed)) sink.add(childPath(path, field), "ui.file_value", `Unknown value for ${field}`, "Use a value the shared spec allows");
     }
     if (!Array.isArray(row.intents) || row.intents.some(intent => !isOneOf(intent, intents)) || new Set(row.intents).size !== row.intents.length
       || (row.use === "part" && !row.intents.length)) {
-      sink.add(childPath(path, "intents"), "ui.file_value", "intents 须列出互不重复的用途，可装入的组件至少有一种", "按组件能承担的用途填写");
+      sink.add(childPath(path, "intents"), "ui.file_value", "intents must list distinct purposes, and an installable component has at least one", "Fill in by the purposes the component can serve");
     }
   });
 }
@@ -274,21 +274,21 @@ export function parseUiSpecFile(source: string, options: UiFileOptions = {}): Ui
 }
 
 function checkSkinRole(sink: ProblemSink, path: string, name: string, value: unknown, where: UiRoleSpec["varies_by"], roles: ReadonlyMap<string, UiRoleSpec>, tokens: ReadonlySet<string>, isBaseline: boolean): void {
-  checkPattern(sink, path, name, UI_FILE_PATTERNS.role_name, "角色名");
+  checkPattern(sink, path, name, UI_FILE_PATTERNS.role_name, "role name");
   const role = roles.get(name);
   if (role === undefined) {
-    sink.add(path, "ui.skin_unknown_role", `规格里没有角色 ${name.slice(0, 60)}`, "只写规格里有的角色，皮肤不能加令牌");
+    sink.add(path, "ui.skin_unknown_role", `The spec has no role ${name.slice(0, 60)}`, "Write only roles that are in the spec; a skin cannot add tokens");
     return;
   }
-  if (role.locked !== undefined) sink.add(path, "ui.skin_locked_role", `${name} 不可定制：触控和焦点底线不能被皮肤改`, "删掉这一行");
-  if (role.alias_of !== undefined && !isBaseline) sink.add(path, "ui.skin_alias_role", `${name} 在后层样式里绑到了 ${role.alias_of}，写了不会生效`, `删掉这一行，改 ${role.alias_of}`);
-  if (role.varies_by !== where) sink.add(path, "ui.skin_wrong_axis", `${name} 的 varies_by 是 ${role.varies_by}，不该写在这里`, role.varies_by === "theme" ? "写进 light 和 dark" : role.varies_by === "none" ? "写进 shared" : "写进 terminal");
+  if (role.locked !== undefined) sink.add(path, "ui.skin_locked_role", `${name} cannot be customized: a skin cannot change the minimums for touch and focus`, "Delete this line");
+  if (role.alias_of !== undefined && !isBaseline) sink.add(path, "ui.skin_alias_role", `${name} is bound to ${role.alias_of} in a later style layer, so writing it has no effect`, `Delete this line and change ${role.alias_of}`);
+  if (role.varies_by !== where) sink.add(path, "ui.skin_wrong_axis", `${name} has varies_by ${role.varies_by} and does not belong here`, role.varies_by === "theme" ? "Write it in light and dark" : role.varies_by === "none" ? "Write it in shared" : "Write it in terminal");
   const problem = tokenValueProblem(value, role.type);
   if (problem !== null) {
-    sink.add(path, "ui.file_token_value", problem, "写成规格第 3.2 节的结构");
+    sink.add(path, "ui.file_token_value", problem, "Write it in the structure of spec section 3.2");
     return;
   }
-  for (const ref of tokenValueRefs(value as Parameters<typeof tokenValueRefs>[0])) if (!roles.has(ref) && !tokens.has(ref)) sink.add(path, "ui.skin_unknown_role", `引用的 ${ref} 不在规格里`, "写规格里有的角色");
+  for (const ref of tokenValueRefs(value as Parameters<typeof tokenValueRefs>[0])) if (!roles.has(ref) && !tokens.has(ref)) sink.add(path, "ui.skin_unknown_role", `The referenced ${ref} is not in the spec`, "Write a role that is in the spec");
 }
 
 const specRoles = (spec: UiSpecFile): ReadonlyMap<string, UiRoleSpec> => new Map(spec.groups.flatMap((group) => group.roles.map((role) => [role.name, role] as const)));
@@ -310,7 +310,7 @@ export function parseSkinFile(source: string, spec: UiSpecFile, options: UiFileO
   checkDefinitionRef(sink, "$.recommended_font", skin.recommended_font);
   checkTextRef(sink, "$.name", skin.name);
   const named = isRecord(skin.spec) ? skin.spec : {};
-  if (named.id !== spec.id || named.revision !== spec.revision) sink.add("$.spec", "ui.skin_spec_mismatch", `这款皮肤写给 ${String(named.id)} 第 ${String(named.revision)} 版，现在的规格是 ${spec.id} 第 ${spec.revision} 版`, "按现在的规格改好，再改 spec");
+  if (named.id !== spec.id || named.revision !== spec.revision) sink.add("$.spec", "ui.skin_spec_mismatch", `This skin is written for ${String(named.id)} revision ${String(named.revision)}, but the current spec is ${spec.id} revision ${spec.revision}`, "Update it to the current spec, then change spec");
   const isBaseline = skin.id === spec.baseline_skin.id && skin.revision === spec.baseline_skin.revision;
   const roles = specRoles(spec);
   const tokens = specFontTokens(spec);
@@ -325,43 +325,43 @@ export function parseSkinFile(source: string, spec: UiSpecFile, options: UiFileO
 }
 
 function checkFontName(sink: ProblemSink, path: string, value: unknown): void {
-  checkPattern(sink, path, value, UI_FILE_PATTERNS.font_name, "字体名");
-  if (typeof value === "string" && CSS_WIDE_KEYWORDS.has(value.toLowerCase())) sink.add(path, "ui.font_keyword", `${value} 是 CSS 关键字，不是字体名：写进去整条 font-family 都会失效`, "写真实的字体名");
+  checkPattern(sink, path, value, UI_FILE_PATTERNS.font_name, "font name");
+  if (typeof value === "string" && CSS_WIDE_KEYWORDS.has(value.toLowerCase())) sink.add(path, "ui.font_keyword", `${value} is a CSS keyword, not a font name: writing it would invalidate the whole font-family`, "Write a real font name");
 }
 
 function checkFontRole(sink: ProblemSink, path: string, value: unknown, faces: ReadonlySet<unknown>): void {
   const role = readObject(sink, value, path, [], ["families", "weight", "tracking_em", "size_px", "line_height"]);
   if (role === null) return;
-  if (role.weight !== undefined && !(Number.isInteger(role.weight) && (role.weight as number) >= 1 && (role.weight as number) <= 1000)) sink.add(childPath(path, "weight"), "ui.file_value", "weight 必须是 1 到 1000 的整数", "写 400、500 这样的数");
-  if (role.tracking_em !== undefined && !(typeof role.tracking_em === "number" && Math.abs(role.tracking_em) <= 1)) sink.add(childPath(path, "tracking_em"), "ui.file_value", "tracking_em 必须是 -1 到 1 的数", "写 -0.011 这样的数");
+  if (role.weight !== undefined && !(Number.isInteger(role.weight) && (role.weight as number) >= 1 && (role.weight as number) <= 1000)) sink.add(childPath(path, "weight"), "ui.file_value", "weight must be an integer from 1 to 1000", "Write a number such as 400 or 500");
+  if (role.tracking_em !== undefined && !(typeof role.tracking_em === "number" && Math.abs(role.tracking_em) <= 1)) sink.add(childPath(path, "tracking_em"), "ui.file_value", "tracking_em must be a number from -1 to 1", "Write a number such as -0.011");
   for (const [field, [min, max]] of Object.entries(UI_FONT_METRICS)) {
     const metric = role[field];
     if (metric !== undefined && !(typeof metric === "number" && metric >= min && metric <= max)) {
-      sink.add(childPath(path, field), "ui.file_value", `${field} 必须是 ${min} 到 ${max} 的数`, `填写 ${min} 到 ${max} 之间的数`);
+      sink.add(childPath(path, field), "ui.file_value", `${field} must be a number from ${min} to ${max}`, `Enter a number between ${min} and ${max}`);
     }
   }
   if (role.families === undefined) return;
   if (!Array.isArray(role.families) || role.families.length === 0) {
-    sink.add(childPath(path, "families"), "ui.file_wrong_type", "families 必须是不空的数组", "写成 [{ \"system\": … }, { \"face\": … }]");
+    sink.add(childPath(path, "families"), "ui.file_wrong_type", "families must be a non-empty array", "Write it as [{ \"system\": … }, { \"face\": … }]");
     return;
   }
   role.families.forEach((entry: unknown, index) => {
     const entryPath = `${path}.families[${index}]`;
     const family = readObject(sink, entry, entryPath, [], ["system", "face"]);
     if (family === null) return;
-    if ((family.system === undefined) === (family.face === undefined)) sink.add(entryPath, "ui.file_value", "system 和 face 只能写一个", "系统字体写 system，方案自带的字体写 face");
+    if ((family.system === undefined) === (family.face === undefined)) sink.add(entryPath, "ui.file_value", "Only one of system and face can be written", "Write system for a system font and face for a font the scheme ships");
     if (family.system !== undefined) checkFontName(sink, childPath(entryPath, "system"), family.system);
     if (family.face === undefined) return;
     checkFontName(sink, childPath(entryPath, "face"), family.face);
-    if (!faces.has(family.face)) sink.add(childPath(entryPath, "face"), "ui.font_unknown_face", `faces 里没有 ${String(family.face).slice(0, 60)}`, "在 faces 里加上它，或写 system");
+    if (!faces.has(family.face)) sink.add(childPath(entryPath, "face"), "ui.font_unknown_face", `faces has no ${String(family.face).slice(0, 60)}`, "Add it to faces, or write system");
   });
 }
 
 function checkUnicodeRange(sink: ProblemSink, path: string, entry: unknown): void {
-  checkPattern(sink, path, entry, UI_FILE_PATTERNS.unicode_range, "unicode_range ");
+  checkPattern(sink, path, entry, UI_FILE_PATTERNS.unicode_range, "unicode_range");
   if (typeof entry !== "string") return;
   const [start, end = start] = entry.slice(2).split("-").map((digits) => Number.parseInt(digits, 16));
-  if (start! > LARGEST_CODE_POINT || end! > LARGEST_CODE_POINT || start! > end!) sink.add(path, "ui.file_value", `${entry} 不是有效的码位范围`, `码位不超过 U+10FFFF，范围从小到大`);
+  if (start! > LARGEST_CODE_POINT || end! > LARGEST_CODE_POINT || start! > end!) sink.add(path, "ui.file_value", `${entry} is not a valid code point range`, "Code points do not exceed U+10FFFF, and ranges go from low to high");
 }
 
 function checkFontFace(sink: ProblemSink, path: string, value: unknown): void {
@@ -369,9 +369,9 @@ function checkFontFace(sink: ProblemSink, path: string, value: unknown): void {
   if (face === null) return;
   checkFontName(sink, childPath(path, "family"), face.family);
   const weight = Array.isArray(face.weight) && face.weight.length === 2 && (face.weight[0] as number) <= (face.weight[1] as number) ? face.weight : [face.weight];
-  if (!weight.every((one: unknown) => Number.isInteger(one) && (one as number) >= 1 && (one as number) <= 1000)) sink.add(childPath(path, "weight"), "ui.file_value", "weight 必须是 1 到 1000 的整数，或从小到大的两个整数", "写 400 或 [100, 900]");
-  checkPattern(sink, childPath(path, "resource"), face.resource, UI_FILE_PATTERNS.resource_id, "资源 id ");
-  if (!Array.isArray(face.unicode_range) || face.unicode_range.length === 0) sink.add(childPath(path, "unicode_range"), "ui.file_wrong_type", "unicode_range 必须是不空的数组", "写 [\"U+0000-00FF\"] 这样的范围");
+  if (!weight.every((one: unknown) => Number.isInteger(one) && (one as number) >= 1 && (one as number) <= 1000)) sink.add(childPath(path, "weight"), "ui.file_value", "weight must be an integer from 1 to 1000, or two integers from low to high", "Write 400 or [100, 900]");
+  checkPattern(sink, childPath(path, "resource"), face.resource, UI_FILE_PATTERNS.resource_id, "resource id");
+  if (!Array.isArray(face.unicode_range) || face.unicode_range.length === 0) sink.add(childPath(path, "unicode_range"), "ui.file_wrong_type", "unicode_range must be a non-empty array", "Write a range such as [\"U+0000-00FF\"]");
   else face.unicode_range.forEach((entry: unknown, index) => checkUnicodeRange(sink, `${path}.unicode_range[${index}]`, entry));
 }
 
@@ -385,7 +385,7 @@ export function parseFontScheme(source: string, options: UiFileOptions = {}): Ui
   checkIdentity(sink, scheme);
   checkTextRef(sink, "$.name", scheme.name);
   const faces = Array.isArray(scheme.faces) ? scheme.faces : [];
-  if (!Array.isArray(scheme.faces)) sink.add("$.faces", "ui.file_wrong_type", "faces 必须是数组", "没有自带字体就写 []");
+  if (!Array.isArray(scheme.faces)) sink.add("$.faces", "ui.file_wrong_type", "faces must be an array", "Write [] if no font is shipped");
   faces.forEach((face: unknown, index) => checkFontFace(sink, `$.faces[${index}]`, face));
   const declared = new Set(faces.map((face: unknown) => (isRecord(face) ? face.family : undefined)));
   const roles = readObject(sink, scheme.roles, "$.roles", UI_FONT_ROLE_NAMES);
@@ -394,27 +394,27 @@ export function parseFontScheme(source: string, options: UiFileOptions = {}): Ui
 }
 
 function checkPackagePath(sink: ProblemSink, path: string, value: unknown): void {
-  if (typeof value !== "string" || !value.split("/").every((segment) => PATH_SEGMENT.test(segment))) sink.add(path, "ui.registry_path", `路径 ${JSON.stringify(value)?.slice(0, 80) ?? "空"} 不是包内相对路径`, "写 fonts/a.woff2 这样的路径，不以 / 开头，不写 ..，不写反斜杠");
+  if (typeof value !== "string" || !value.split("/").every((segment) => PATH_SEGMENT.test(segment))) sink.add(path, "ui.registry_path", `Path ${JSON.stringify(value)?.slice(0, 80) ?? "empty"} is not a relative path inside the package`, "Write a path such as fonts/a.woff2, not starting with /, without .. or backslashes");
 }
 
 function checkResourceRow(sink: ProblemSink, path: string, value: unknown, ids: Set<unknown>): void {
   const binary = isRecord(value) && (value.kind === "font" || value.kind === "asset");
   const row = readObject(sink, value, path, ["id", "owner", "package", "path", "load", "kind", ...(binary ? ["sha256", "license"] : [])], ["route"]);
   if (row === null) return;
-  checkPattern(sink, childPath(path, "id"), row.id, UI_FILE_PATTERNS.resource_id, "资源 id ");
-  if (ids.has(row.id)) sink.add(childPath(path, "id"), "ui.registry_repeated_id", `资源 ${String(row.id)} 登记了两次`, "只留一行");
+  checkPattern(sink, childPath(path, "id"), row.id, UI_FILE_PATTERNS.resource_id, "resource id");
+  if (ids.has(row.id)) sink.add(childPath(path, "id"), "ui.registry_repeated_id", `Resource ${String(row.id)} is registered twice`, "Keep only one row");
   ids.add(row.id);
-  if (!isOneOf(row.kind, UI_RESOURCE_KINDS)) sink.add(childPath(path, "kind"), "ui.file_value", "kind 不认识：这张表只收随产品发行、有包内路径的文件", `写 ${UI_RESOURCE_KINDS.join("、")} 之一`);
-  if (!isOneOf(row.load, UI_RESOURCE_LOADS)) sink.add(childPath(path, "load"), "ui.file_value", "load 不认识", `写 ${UI_RESOURCE_LOADS.join("、")} 之一`);
-  if (typeof row.owner !== "string" || row.owner === "") sink.add(childPath(path, "owner"), "ui.file_value", `owner 必须是非空字符串`, "写主人的名字");
-  checkPattern(sink, childPath(path, "package"), row.package, PACKAGE_NAME, "包名");
+  if (!isOneOf(row.kind, UI_RESOURCE_KINDS)) sink.add(childPath(path, "kind"), "ui.file_value", "Unknown kind: this table only takes files that ship with the product and have a path inside a package", `Write one of ${UI_RESOURCE_KINDS.join(", ")}`);
+  if (!isOneOf(row.load, UI_RESOURCE_LOADS)) sink.add(childPath(path, "load"), "ui.file_value", "Unknown load", `Write one of ${UI_RESOURCE_LOADS.join(", ")}`);
+  if (typeof row.owner !== "string" || row.owner === "") sink.add(childPath(path, "owner"), "ui.file_value", `owner must be a non-empty string`, "Write the owner's name");
+  checkPattern(sink, childPath(path, "package"), row.package, PACKAGE_NAME, "package name");
   checkPackagePath(sink, childPath(path, "path"), row.path);
-  if (row.route !== undefined) checkPattern(sink, childPath(path, "route"), row.route, UI_FILE_PATTERNS.route, "route ");
+  if (row.route !== undefined) checkPattern(sink, childPath(path, "route"), row.route, UI_FILE_PATTERNS.route, "route");
   if (!binary) return;
-  checkPattern(sink, childPath(path, "sha256"), row.sha256, SHA256, "sha256 ");
+  checkPattern(sink, childPath(path, "sha256"), row.sha256, SHA256, "sha256");
   const license = readObject(sink, row.license, childPath(path, "license"), ["spdx", "source"], ["notice_path"]);
   if (license === null) return;
-  for (const name of ["spdx", "source"]) if (license[name] !== undefined && (typeof license[name] !== "string" || license[name] === "")) sink.add(childPath(childPath(path, "license"), name), "ui.file_value", `${name} 必须是不空的字符串`, "写清楚许可和来源");
+  for (const name of ["spdx", "source"]) if (license[name] !== undefined && (typeof license[name] !== "string" || license[name] === "")) sink.add(childPath(childPath(path, "license"), name), "ui.file_value", `${name} must be a non-empty string`, "State the license and source clearly");
   if (license.notice_path !== undefined) checkPackagePath(sink, childPath(childPath(path, "license"), "notice_path"), license.notice_path);
 }
 
@@ -425,7 +425,7 @@ export function parseResourceRegistry(source: string, options: UiFileOptions = {
   const { sink, value } = read;
   const registry = readObject(sink, value, "$", ["resources"], ["format_version"]);
   if (registry === null) return finishFile(sink, value);
-  if (registry.resources !== undefined && !Array.isArray(registry.resources)) sink.add("$.resources", "ui.file_wrong_type", "resources 必须是数组", "一行一个资源");
+  if (registry.resources !== undefined && !Array.isArray(registry.resources)) sink.add("$.resources", "ui.file_wrong_type", "resources must be an array", "One resource per row");
   const ids = new Set<unknown>();
   (Array.isArray(registry.resources) ? registry.resources : []).forEach((row: unknown, index) => checkResourceRow(sink, `$.resources[${index}]`, row, ids));
   return finishFile(sink, value);
@@ -486,7 +486,7 @@ function fillAxes(spec: UiSpecFile, skin: UiSkinFile, baseline: AxisValues | nul
     for (const axis of AXES_OF[role.varies_by]) {
       const value = valueOf(role, axis);
       if (value !== undefined) values[axis][role.name] = value;
-      else if (baseline === null) problems.push({ file: `${skin.id}.json`, path: `$.${axis}.${role.name}`, code: "ui.skin_role_missing", reason: `基线皮肤没有给 ${role.name} 值`, fix: "基线皮肤要写全规格里的角色" });
+      else if (baseline === null) problems.push({ file: `${skin.id}.json`, path: `$.${axis}.${role.name}`, code: "ui.skin_role_missing", reason: `The baseline skin gives no value for ${role.name}`, fix: "A baseline skin must give every role in the spec" });
     }
   }
   return values;
@@ -501,7 +501,7 @@ function cycleProblems(skin: UiSkinFile, values: AxisValues, problems: UiFilePro
     const visit = (name: string, trail: readonly string[]): void => {
       if (trail.includes(name)) {
         const cycle = [...trail.slice(trail.indexOf(name)), name].join(" → ");
-        if (!reported.has(name)) problems.push({ file: `${skin.id}.json`, path: `$.${theme}.${name}`, code: "ui.role_cycle", reason: `引用成环：${cycle}`, fix: "断开其中一环" });
+        if (!reported.has(name)) problems.push({ file: `${skin.id}.json`, path: `$.${theme}.${name}`, code: "ui.role_cycle", reason: `References form a cycle: ${cycle}`, fix: "Break one of the links" });
         reported.add(name);
         return;
       }
@@ -517,7 +517,7 @@ function cycleProblems(skin: UiSkinFile, values: AxisValues, problems: UiFilePro
 /** The whole value of a skin, or of the baseline when `skin` is left out. A cycle, or a baseline that does not write every role, is a problem here. */
 export function resolveSkin(spec: UiSpecFile, baseline: UiSkinFile, skin?: UiSkinFile): UiFileResult<UiResolvedSkin> {
   const problems: UiFileProblem[] = [];
-  if (!sameRef(baseline, spec.baseline_skin)) problems.push({ file: `${baseline.id}.json`, path: "$.id", code: "ui.skin_not_baseline", reason: `规格的基线皮肤是 ${spec.baseline_skin.id} 第 ${spec.baseline_skin.revision} 版`, fix: "把那一份传进来" });
+  if (!sameRef(baseline, spec.baseline_skin)) problems.push({ file: `${baseline.id}.json`, path: "$.id", code: "ui.skin_not_baseline", reason: `The baseline skin of the spec is ${spec.baseline_skin.id} revision ${spec.baseline_skin.revision}`, fix: "Pass that one in" });
   const base = fillAxes(spec, baseline, null, problems);
   const chosen = skin ?? baseline;
   const values = skin === undefined ? base : fillAxes(spec, skin, base, problems);
@@ -610,14 +610,14 @@ function cssFamily(family: UiFontFamily): string {
 export function resolveFontScheme(spec: UiSpecFile, baseline: UiFontSchemeFile, scheme?: UiFontSchemeFile): UiFileResult<UiResolvedFont> {
   const chosen = scheme ?? baseline;
   const problems: UiFileProblem[] = [];
-  if (baseline.id !== spec.baseline_font.id || baseline.revision !== spec.baseline_font.revision) problems.push({ file: `${baseline.id}.json`, path: "$.id", code: "ui.font_not_baseline", reason: `规格的基线字体是 ${spec.baseline_font.id} 第 ${spec.baseline_font.revision} 版`, fix: "把那一份传进来" });
+  if (baseline.id !== spec.baseline_font.id || baseline.revision !== spec.baseline_font.revision) problems.push({ file: `${baseline.id}.json`, path: "$.id", code: "ui.font_not_baseline", reason: `The baseline font of the spec is ${spec.baseline_font.id} revision ${spec.baseline_font.revision}`, fix: "Pass that one in" });
   const tokens: Record<string, string> = {};
   const used = new Set<string>();
   const bodyFamily = spec.font_roles.find(role => role.name === "body")?.tokens.family;
   const write = (token: string | undefined, value: string | undefined, role: string, field: keyof UiFontRole) => {
     if (token === undefined) return;
     if (value !== undefined) tokens[token] = value;
-    else problems.push({ file: `${baseline.id}.json`, path: `$.roles.${role}.${field}`, code: "ui.font_role_missing", reason: `基线字体没有给 ${role} 的 ${field}`, fix: "基线字体要写全规格要的值" });
+    else problems.push({ file: `${baseline.id}.json`, path: `$.roles.${role}.${field}`, code: "ui.font_role_missing", reason: `The baseline font gives no ${field} for ${role}`, fix: "A baseline font must give every value the spec requires" });
   };
   for (const { name, tokens: names } of spec.font_roles) {
     const role: UiFontRole = { ...baseline.roles[name], ...chosen.roles[name] };
@@ -648,7 +648,7 @@ export function fontFaceRules(font: UiResolvedFont, registry: UiResourceRegistry
   const rules = font.faces.flatMap((face) => {
     const row = registry.resources.find((candidate) => candidate.id === face.resource);
     if (row === undefined || row.kind !== "font" || row.route === undefined) {
-      problems.push({ file: `${font.ref.id}.json`, path: "$.faces", code: "ui.font_resource_unknown", reason: `字体 ${face.family} 的资源 ${face.resource} 不是登记表里带 route 的字体`, fix: "在登记表加这一行，或改 resource" });
+      problems.push({ file: `${font.ref.id}.json`, path: "$.faces", code: "ui.font_resource_unknown", reason: `Resource ${face.resource} of font ${face.family} is not a font with a route in the registry`, fix: "Add this row to the registry, or change resource" });
       return [];
     }
     const format = FONT_FORMATS[row.route.slice(row.route.lastIndexOf(".") + 1)];

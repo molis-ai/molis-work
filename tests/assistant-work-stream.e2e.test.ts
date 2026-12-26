@@ -14,6 +14,7 @@ import { DatabaseSync } from "node:sqlite";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { AssistantStore, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { openDetails, openWork, putInput, readWork, seedWork, sendBarrier, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
+import { replayWork } from "./fixtures/assistant-stream-replay.js";
 
 const answer = "document.querySelector('[data-assistant-thread] .assistant-msg--assistant')";
 const input = "document.querySelector('[data-assistant-composer] .mw-composer__input')";
@@ -41,7 +42,7 @@ test("PWA-134: pause at a model boundary, resume the same round and stop only th
   const state = "document.querySelector('[data-assistant-work-state]')";
   const button = (kind: string) => '.assistant-summary [data-assistant-control="' + kind + '"]';
   const visible = (kind: string) => `document.querySelector('${button(kind)}')?.checkVisibility()`;
-  const shown = (key: string) => `${state}?.checkVisibility() && ${state}.textContent === ${JSON.stringify(word("workbench.assistant-island." + key))}`;
+  const shown = (key: string) => `${state}?.checkVisibility() && ${state}.textContent === ${JSON.stringify(word("common.run-state." + key))}`;
   await browser.setViewport(1440, 960);
   await browser.navigate(() => command("Page.navigate", { url: browser.origin + "/projects/" + browser.projectId + "/" }, sessionId));
   await waitFor(input);
@@ -83,7 +84,7 @@ test("PWA-134: pause at a model boundary, resume the same round and stop only th
   const resumed = await waitWork(browser, id, v => v.work.state === "running" && v.rounds[0]?.phase === "running");
   assert.deepEqual(resumed.rounds.map(round => round.run_id), [run]);
   assert.equal((await readWork(browser, other.work.work_id)).work.state, "running");
-  await waitFor(shown("progress") + " && " + visible("stop"));
+  await waitFor(shown("running") + " && " + visible("stop"));
 
   // Delay delivery to the real adapter, without manufacturing a stop result.
   assert.ok(browser.localHost);
@@ -113,6 +114,59 @@ test("PWA-134: pause at a model boundary, resume the same round and stop only th
   const completed = await waitWork(browser, other.work.work_id, v => v.work.state === "completed");
   assert.deepEqual(completed.rounds.map(round => round.run_id), [other.run_id]);
   assert.equal(calls.length, 3, "no new round or replay on either work");
+});
+
+test("PWA-134: a settled snapshot takes “pausing” off the work list and the maximized directory at once", { timeout: 90_000 }, async t => {
+  const page = await replayWork(t, "project");
+  if (!page) return;
+  const { waitFor, click, evaluate, workId } = page;
+  const word = pageText("zh");
+  const pausing = word("common.run-state.pausing");
+  const paused = word("common.run-state.paused");
+
+  const listMeta = `document.querySelector('[data-assistant-works] [data-work-id="${workId}"] .assistant-works-meta')?.textContent`;
+  const dirLink = `document.querySelector('.assistant-directory [data-work-id="${workId}"]')`;
+
+  // Open the floating work list first so its initial /works load settles before replaying stream frames.
+  await click("[data-assistant-works-toggle]");
+  await waitFor(`Boolean(${listMeta})`);
+
+  // Emit a live snapshot where the work is waiting for input with pending_control = "pausing" and has an active step.
+  await evaluate(`(() => {
+    sample.work = { ...sample.work, revision: sample.work.revision + 1, state: "waiting-input", pending_control: "pausing" };
+    sample.next_html = "<div>waiting</div>";
+    sample.rounds.at(-1).phase = "awaiting-input";
+    sample.rounds.at(-1).steps = [{ text: "确认执行方案", state: "in-progress" }];
+    snapshot();
+  })()`);
+  await waitFor(`document.querySelector('[data-assistant-work-state]')?.textContent === ${JSON.stringify(pausing)}`);
+  await waitFor(`${listMeta}?.includes(${JSON.stringify(pausing)})`);
+  // Emit the settled paused snapshot with pending_control omitted (as workView() produces) and verify work list updates immediately without a /works reload.
+  await evaluate(`(() => {
+    const { pending_control: _cleared, ...rest } = sample.work;
+    sample.work = { ...rest, revision: rest.revision + 1, state: "paused" };
+    sample.rounds.at(-1).phase = "paused";
+    snapshot();
+  })()`);
+  await waitFor(`document.querySelector('[data-assistant-work-state]')?.textContent === ${JSON.stringify(paused)}`);
+  await waitFor(`${listMeta}?.includes(${JSON.stringify(paused)}) && !${listMeta}?.includes(${JSON.stringify(pausing)})`);
+
+  // Maximize and verify the directory updates from pausing -> paused immediately on stream snapshots too.
+  await click("[data-assistant-expand]");
+  await waitFor(`Boolean(${dirLink})`);
+  await evaluate(`(() => {
+    sample.work = { ...sample.work, revision: sample.work.revision + 1, state: "running", pending_control: "pausing" };
+    sample.rounds.at(-1).phase = "running";
+    snapshot();
+  })()`);
+  await waitFor(`${dirLink}?.title?.includes(${JSON.stringify(pausing)})`);
+  await evaluate(`(() => {
+    const { pending_control: _cleared, ...rest } = sample.work;
+    sample.work = { ...rest, revision: rest.revision + 1, state: "paused" };
+    sample.rounds.at(-1).phase = "paused";
+    snapshot();
+  })()`);
+  await waitFor(`${dirLink}?.title?.includes(${JSON.stringify(paused)}) && !${dirLink}?.title?.includes(${JSON.stringify(pausing)})`);
 });
 
 test("CUI-01: one live Assistant stream appends to the same reply; a reread never sends the message again", { timeout: 90_000 }, async t => {

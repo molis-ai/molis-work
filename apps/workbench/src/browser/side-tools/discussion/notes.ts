@@ -1,7 +1,8 @@
+import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ImConclusionHead, ImMessage } from "@molis-ai/molis-work-contracts/services/im";
 import type { Drafts, NoteSource } from "./drafts.js";
 import type { Sender } from "./outgoing.js";
-import { el, formatTime, smallButton, wordsOf, type DiscussionState, type Room } from "./room.js";
+import { el, formatTime, wordsOf, type DiscussionState, type Room } from "./room.js";
 
 /** What writing a conclusion needs from the discussion around it. */
 export interface NoteActions {
@@ -24,7 +25,8 @@ export interface NoteActions {
 }
 export interface Recorder {
   record(message: ImMessage): void;
-  revise(message: ImMessage): void;
+  /** `settle`: it was open until now, and what is written settles it. */
+  revise(message: ImMessage, settle?: boolean): void;
   resume(name: string): void;
   paint(): void;
   leave(): void;
@@ -41,10 +43,12 @@ export const sourceOf = ({ id, sequence, thread_id }: ImMessage): NoteSource => 
 export const sourceLine = (message: ImMessage) =>
   (message.author?.display_name || "") + " · " + formatTime(message.created_at) + "  " + wordsOf(message);
 
-const kindOf = ({ open, version }: { open: boolean; version: number }) =>
-  open
-    ? globalThis.t.text("workbench.discussion.question-version", { version })
-    : globalThis.t.text("workbench.discussion.conclusion-version", { version });
+/** The first version is just that it was settled; which one it is matters once there are more. */
+const kindOf = ({ open, version }: { open: boolean; version: number }) => {
+  const { t } = globalThis;
+  if (version === 1) return t.text(open ? "workbench.discussion.question-label" : "workbench.discussion.settled");
+  return open ? t.text("workbench.discussion.question-version", { version }) : t.text("workbench.discussion.conclusion-version", { version });
+};
 type Follow = (threadId: string, messageId: string, act: string) => void;
 /** A line that leads to another message of the discussion. */
 function lead(cls: string, act: string, text: string, go: () => void) {
@@ -58,7 +62,12 @@ function lead(cls: string, act: string, text: string, go: () => void) {
 /** Says that a message holds or shares a conclusion, which version, and whether it is still open. */
 export function conclusionKind({ conclusion, shared_reply }: ImMessage): HTMLElement[] {
   const version = conclusion ?? shared_reply?.conclusion;
-  return version ? [el("p", "mw-disc-conclusion-kind", kindOf(version))] : [];
+  if (!version) return [];
+  const kind = el("p", "mw-disc-conclusion-kind");
+  kind.innerHTML = icon(version.open ? "circle" : "check");
+  kind.append(kindOf(version));
+  kind.toggleAttribute("data-open", version.open);
+  return [kind];
 }
 
 /** What a message says of the conclusion it holds or shares: above its words, and below them. What came later is painted apart. */
@@ -71,7 +80,6 @@ export function conclusionParts(message: ImMessage, follow: Follow): { above: HT
   next.dataset.conclusionNext = "";
   if (conclusion) {
     const sources = el("details", "mw-disclosure mw-disc-conclusion-sources");
-    sources.open = true;
     sources.append(
       el("summary", "", globalThis.t.text("workbench.discussion.conclusion-sources", { count: conclusion.sources.length })),
       ...conclusion.sources.map((source) =>
@@ -85,12 +93,16 @@ export function conclusionParts(message: ImMessage, follow: Follow): { above: HT
   return { above: conclusionKind(message), below };
 }
 
-/** Rows stay as they were drawn; which version is the newest, and what can be done with it, is said again when that changes. */
+/** Whether this is what the conclusion says now: only that can be revised. */
+export const isNewest = ({ conclusion }: ImMessage, state: DiscussionState): boolean =>
+  Boolean(conclusion) && (state.conclusions?.get(conclusion!.conclusion_id)?.version ?? 0) <= conclusion!.version;
+
+/** Rows stay as they were drawn; whether a newer version came since is said again when that changes. */
 export function paintNext(
   row: HTMLElement,
   message: ImMessage,
   state: DiscussionState,
-  { follow, revise, share }: { follow: Follow; revise(message: ImMessage): void; share(message: ImMessage): void },
+  follow: Follow,
 ): void {
   const host = row.querySelector<HTMLElement>(":scope > [data-conclusion-next]"),
     { conclusion } = message,
@@ -101,8 +113,6 @@ export function paintNext(
     drawn = later ? String(later.version) : head ? "newest" : "";
   if (host.dataset.conclusionNext === drawn && host.childElementCount) return;
   const held = host.contains(document.activeElement);
-  // An older version keeps its words. What it rested on is folded away, one press from being read.
-  if (later) row.querySelector("details")?.removeAttribute("open");
   host.dataset.conclusionNext = drawn;
   const parts: HTMLElement[] = [];
   if (later) {
@@ -123,15 +133,6 @@ export function paintNext(
           () => follow(message.thread_id || "", from.message_id, "revised-from"),
         ),
       );
-    if (conclusion && head) {
-      const act = (name: string, label: string, run: (message: ImMessage) => void) => {
-        const button = smallButton(label, () => run(message), "secondary");
-        button.dataset.discussionAct = name;
-        parts.push(button);
-      };
-      if (message.thread_id) act("share", globalThis.t.text("workbench.discussion.share-main"), share);
-      if (message.author.id === state.member?.id) act("revise", globalThis.t.text("workbench.discussion.conclusion-revise"), revise);
-    }
   }
   host.replaceChildren(...parts);
   host.hidden = !parts.length;
@@ -168,7 +169,7 @@ export function createNotes(state: DiscussionState, drafts: Drafts, actions: Not
   };
   return {
     record: (message: ImMessage) => void start((it) => it.record(message)),
-    revise: (message: ImMessage) => void start((it) => it.revise(message)),
+    revise: (message: ImMessage, settle = false) => void start((it) => it.revise(message, settle)),
     resume: (name: string) => void start((it) => it.resume(name)),
     paint: () => recorder?.paint(),
     leave: () => recorder?.leave(),

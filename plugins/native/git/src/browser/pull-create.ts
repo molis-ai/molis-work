@@ -26,7 +26,7 @@ export function paintPullRequest(page: GitPage): void {
   if (page.resultSelection.kind !== "pr" || !summary) return;
   const { title, base, form, card, create } = parts(page), now = opening.get(page), others = branchesOf(page).filter(branch => branch !== summary.branch), picked = page.formDraft?.entry.value?.prBase;
   page.q("[data-git-pr-from]").textContent = summary.branch ?? "";
-  setOptions(base, others, picked && others.includes(picked) ? picked : ["main", "master"].find(branch => others.includes(branch)));
+  setOptions(base, others, picked && others.includes(picked) ? picked : others.find(branch => branch === summary.main_branch));
   form.hidden = create.hidden = Boolean(now?.asking);
   card.hidden = !form.hidden;
   create.disabled = !now?.clear || !others.length || !title.value.trim();

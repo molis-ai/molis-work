@@ -1,4 +1,4 @@
-import { listArg, recurrenceText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderRunState, listArg, recurrenceText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { TODO_PLUGIN_ID, type TodoChange, type TodoItem, type TodoLink, type TodoSource } from "../contract.js";
 import { iconSvg, isoDay, make, monthDay, weekday, type AssistantWork, type TodoPage } from "./page.js";
 
@@ -119,14 +119,6 @@ const FIELD_KEYS: Record<string, string> = {
   title: "todo.field.title-name", notes: "todo.field.notes", due_date: "todo.field.due-date", due_time: "todo.field.due-time",
   planned_date: "todo.field.planned-date", remind_at: "todo.quick.remind", important: "todo.field.important", waiting: "todo.field.waiting", repeat: "todo.field.repeat",
 };
-const WORK_STATE_KEYS: Record<string, string> = {
-  idle: "todo.work.idle", running: "todo.status.doing", "waiting-input": "todo.work.waiting-input", "waiting-review": "todo.work.waiting-review", paused: "todo.work.paused",
-  completed: "todo.status.done", failed: "todo.work.failed", stopped: "todo.work.stopped", "needs-check": "todo.work.needs-check", unreadable: "todo.work.unreadable",
-};
-const WORK_STATE_MARKS: Record<string, string> = {
-  running: "running", completed: "round-ended", "waiting-input": "answer", "waiting-review": "approval", "needs-check": "verify", unreadable: "unavailable", paused: "paused", failed: "failed", stopped: "stopped", idle: "idle",
-};
-const WORK_STATE_TONES: Record<string, string> = { running: "progress", completed: "done", "waiting-input": "attention", "waiting-review": "attention", "needs-check": "attention", failed: "blocked" };
 const RESULT_STATE_KEYS: Record<string, string> = { changed: "todo.result.changed", missing: "todo.result.missing", unavailable: "todo.result.unavailable", moved: "todo.result.moved" };
 const RELATION_KEYS: Record<string, string> = { blocked_by: "todo.relation.blocked-by", blocks: "todo.relation.blocks", split_from: "todo.relation.split-from", merged: "todo.relation.merged", related: "todo.relation.related" };
 
@@ -173,10 +165,8 @@ export function renderWorks(page: TodoPage): void {
     const go = make("button", `mw-btn mw-btn--sm mw-btn--${yours ? "primary" : "ghost"}`, uiText.text(work.state === "waiting-review" ? "todo.work.review" : work.state === "waiting-input" ? "todo.work.answer" : "todo.work.continue"));
     go.type = "button";
     go.dataset.todoContinueWork = work.work_id;
-    const mark = make("span", `mw-status mw-status--${WORK_STATE_TONES[work.state] ?? "quiet"}`);
-    mark.dataset.mwState = WORK_STATE_MARKS[work.state] || "idle";
-    mark.append(make("span", "", WORK_STATE_KEYS[work.state] ? uiText.text(WORK_STATE_KEYS[work.state]!) : work.state));
-    line.append(mark, make("strong", "", work.title || uiText.text("todo.work.unnamed")), go);
+    line.insertAdjacentHTML("beforeend", renderRunState(work.state));
+    line.append(make("strong", "", work.title || uiText.text("todo.work.unnamed")), go);
     block.append(line);
     for (const result of work.results || []) {
       const row = make("div", "todo-out todo-work-result");

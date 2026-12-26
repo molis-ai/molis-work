@@ -2,7 +2,7 @@ import { type AgentSubagentConversation, isTerminalAgentPhase, agentHostCapabili
 import type { PluginInteractionClient, PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { actionCardView, type ActionCard, questionDraftMaterial } from "@molis-ai/molis-work-plugin-sdk";
-import { catalogLabels, codingErrors } from "./words.js";
+import { catalogLabels, codingErrors, wayOfRole } from "./words.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillPick } from "@molis-ai/molis-work-contracts/services/skills";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
@@ -111,13 +111,6 @@ export async function reaskMaterial(drafts: Readonly<Record<string, unknown>>, r
  * the person's original task, as Coding recorded it when that round started (rounds.ts).
  */
 
-/** The intent a role was started with; parallel rounds carry assignments a continuation cannot re-derive. */
-const INTENT_BY_ROLE: Record<string, string> = {
-  builder: "execute", writer: "edit", reader: "discuss", planner: "plan", reviewer: "review",
-  // A parallel round goes on with its own subtasks; the Host's record lists the finished ones so they are not sent again.
-  writers: "parallel",
-};
-
 interface ContinuationInput {
   /** 1-based position of the round in its session. */
   number: number;
@@ -134,7 +127,7 @@ export function codingContinuation(input: ContinuationInput): { intent: string; 
       ? codingErrors.invalid("Cannot resume a completed round", { key: "coding.server.continue-already-done" })
       : codingErrors.invalid("Cannot resume an active round", { key: "coding.server.continue-not-ended" });
   }
-  const intent = INTENT_BY_ROLE[run.frozen.role_id];
+  const intent = wayOfRole(run.frozen.role_id);
   if (!intent) throw codingErrors.invalid("Round mode does not support resuming", { key: "coding.server.continue-unsupported-mode" });
   if (!roundTaskText(run).text.trim()) throw codingErrors.invalid("Original task is missing", { key: "coding.server.continue-missing-task" });
   const state = run.phase === "completed" ? tryUiText("coding.round.plan-left", { count: left })

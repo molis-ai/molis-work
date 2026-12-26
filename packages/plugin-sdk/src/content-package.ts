@@ -35,7 +35,7 @@ export function codePackageFiles(manifest: PluginManifest) {
  */
 function packageMethodProblems(manifest: PluginManifest): PluginDeclarationProblem[] {
   return (manifest.methods ?? []).flatMap(({ skill_id, body }) =>
-    body === undefined ? [{ skill_id, reason: `方法 ${skill_id} 要写 body：正文随包发布，在 ${skillBodyPath(skill_id)}` }] : []);
+    body === undefined ? [{ skill_id, reason: `Skill ${skill_id} needs body: the text ships with the package, at ${skillBodyPath(skill_id)}` }] : []);
 }
 
 /**
@@ -68,9 +68,9 @@ export interface ContentPackage {
 
 /** Complete a content declaration with the publishing identity and its single manifest mirror, then check the result. */
 export function completeContentPackagePayload(input: ContentPackageDraft, publisher: PluginManifest["publisher"]): PluginPackagePayload {
-  if (Object.hasOwn(input.manifest, "publisher")) refuseDeclarations([{ path: "publisher", reason: "草稿的作者信息在组包时填写" }]);
+  if (Object.hasOwn(input.manifest, "publisher")) refuseDeclarations([{ path: "publisher", reason: "A draft's author information is filled in when the package is built" }]);
   if (input.files.some(file => file.path === CONTENT_PACKAGE_FILES.manifest)) {
-    refuseDeclarations([{ path: CONTENT_PACKAGE_FILES.manifest, reason: "组包时会生成 manifest.json，请移除草稿里的重复文件" }]);
+    refuseDeclarations([{ path: CONTENT_PACKAGE_FILES.manifest, reason: "manifest.json is generated when the package is built; remove the duplicate file from the draft" }]);
   }
   const manifest = { ...input.manifest, publisher };
   const files = [{ path: CONTENT_PACKAGE_FILES.manifest, content_base64: Buffer.from(JSON.stringify(manifest)).toString("base64") }, ...input.files];
@@ -87,23 +87,23 @@ export function completeContentPackagePayload(input: ContentPackageDraft, publis
  * whoever packs a folder from disk refuses a symbolic link there.
  */
 export function parseContentPackage(payload: unknown): ContentPackage {
-  if (!isRecord(payload) || !Array.isArray(payload.files)) refuseDeclarations([{ reason: "内容包的 payload 要有 files 列表" }]);
+  if (!isRecord(payload) || !Array.isArray(payload.files)) refuseDeclarations([{ reason: "The content package payload needs a files list" }]);
   // manifest.json is compared with the Manifest as the payload carries it, not with what parsing returns, so a default the parser
   // fills in later cannot turn a well-formed package into one that differs.
   const written = payload.manifest;
   const manifest = parsePluginManifest(written);
-  if (!declaresOnly(manifest)) refuseDeclarations([{ reason: "内容包只接受没有代码入口的插件" }]);
+  if (!declaresOnly(manifest)) refuseDeclarations([{ reason: "A content package only accepts plugins without code entrypoints" }]);
   const { files, problems } = decodedFiles(payload.files as unknown[]);
   const manifestBytes = files.get(CONTENT_PACKAGE_FILES.manifest);
-  if (!manifestBytes) problems.push({ path: CONTENT_PACKAGE_FILES.manifest, reason: "包里找不到" });
+  if (!manifestBytes) problems.push({ path: CONTENT_PACKAGE_FILES.manifest, reason: "Not found in the package" });
   const skills = readPackagedSkills(manifest.methods ?? [], files);
   problems.push(...skills.problems);
   const expected = new Set([CONTENT_PACKAGE_FILES.manifest, ...skills.paths, ...pluginLocaleFilePaths(manifest)]);
   const blueprint = readBlueprintPack(manifest, files, expected, problems);
   const localeFiles = inspectLocaleFiles(manifest, files, problems);
   if (blueprint) inspectAnswerSlots(manifest, [blueprint.default, ...blueprint.others.map(other => other.blueprint)], localeFiles, problems);
-  for (const path of files.keys()) if (!expected.has(path)) problems.push({ path, reason: "声明里没有这个文件" });
-  if (manifestBytes && !isDeepStrictEqual(jsonOf(manifestBytes), JSON.parse(JSON.stringify(written)))) problems.push({ path: CONTENT_PACKAGE_FILES.manifest, reason: "与包的 Manifest 不一致" });
+  for (const path of files.keys()) if (!expected.has(path)) problems.push({ path, reason: "This file is not in the declaration" });
+  if (manifestBytes && !isDeepStrictEqual(jsonOf(manifestBytes), JSON.parse(JSON.stringify(written)))) problems.push({ path: CONTENT_PACKAGE_FILES.manifest, reason: "Does not match the package's Manifest" });
   if (problems.length) refuseDeclarations(problems);
   return { manifest, skills: skills.bodies, ...(blueprint ? { blueprint } : {}), ...(localeFiles.size ? { locale_files: Object.fromEntries(localeFiles) } : {}) };
 }
@@ -115,7 +115,7 @@ function readBlueprintPack(manifest: PluginManifest, files: ReadonlyMap<string, 
     expected.add(path);
     const bytes = files.get(path);
     const parsed = bytes ? jsonOf(bytes) : undefined;
-    if (parsed === undefined) problems.push({ path, reason: bytes ? "场景文件必须是有效的 UTF-8 JSON" : "包里找不到" });
+    if (parsed === undefined) problems.push({ path, reason: bytes ? "A scene file must be valid UTF-8 JSON" : "Not found in the package" });
     return parsed;
   };
   const original = read(blueprintFilePath());
@@ -141,7 +141,7 @@ function inspectLocaleFiles(manifest: PluginManifest, files: ReadonlyMap<string,
     if (!problem.blocking) continue;
     problems.push({
       path: problem.key === null ? problem.file : `${problem.file}:${problem.key}`,
-      reason: undecodable.has(problem.file) ? "语言文件必须是有效的 UTF-8 文字" : `${problem.reason}。 ${problem.fix}`,
+      reason: undecodable.has(problem.file) ? "A locale file must be valid UTF-8 text" : `${problem.reason}. ${problem.fix}`,
     });
   }
   return texts;
@@ -156,29 +156,29 @@ function inspectAnswerSlots(manifest: PluginManifest, blueprints: readonly Bluep
   const file = `locales/${manifest.ui.locales?.default}.json`, spoken = jsonOf(Buffer.from(localeFiles.get(file) ?? "")), messages = isRecord(spoken) && isRecord(spoken.messages) ? spoken.messages : {};
   for (const key of keys) {
     const said = messages[key];
-    if (typeof said === "string" && !said.includes(BLUEPRINT_ANSWER)) problems.push({ path: `${file}:${key}`, reason: `要用 ${BLUEPRINT_ANSWER} 写明回答放在哪里` });
+    if (typeof said === "string" && !said.includes(BLUEPRINT_ANSWER)) problems.push({ path: `${file}:${key}`, reason: `${BLUEPRINT_ANSWER} must say where the answer goes` });
   }
 }
 
 /** The package's files by path, within the package limits; a file that cannot be one is a problem, not a stop. */
 function decodedFiles(rows: readonly unknown[]): { files: Map<string, Buffer>; problems: PluginDeclarationProblem[] } {
   const files = new Map<string, Buffer>(), seen = new Set<string>(), problems: PluginDeclarationProblem[] = [];
-  if (rows.length > SKILL_LIMITS.filesPerPackage) refuseDeclarations([{ reason: `内容包至多 ${SKILL_LIMITS.filesPerPackage} 个文件` }]);
+  if (rows.length > SKILL_LIMITS.filesPerPackage) refuseDeclarations([{ reason: `A content package holds at most ${SKILL_LIMITS.filesPerPackage} files` }]);
   let total = 0;
   for (const row of rows) {
     const path = isRecord(row) && typeof row.path === "string" ? row.path : undefined;
     const escape = packagePathProblem(path);
     if (escape) { problems.push({ ...(path === undefined ? {} : { path }), reason: escape }); continue; }
-    if (seen.has(path!)) { problems.push({ path, reason: "文件重复" }); continue; }
+    if (seen.has(path!)) { problems.push({ path, reason: "File is repeated" }); continue; }
     seen.add(path!);
     const encoded = (row as Record<string, unknown>).content_base64;
-    if (typeof encoded !== "string" || encoded.length % 4 !== 0) { problems.push({ path, reason: "内容不是有效的 base64" }); continue; }
+    if (typeof encoded !== "string" || encoded.length % 4 !== 0) { problems.push({ path, reason: "Content is not valid base64" }); continue; }
     // The size is read off the encoding, so an oversized file, or a package past its total, is refused before any of it is decoded.
     const size = encoded.length / 4 * 3 - (encoded.endsWith("==") ? 2 : encoded.endsWith("=") ? 1 : 0);
-    if (size > SKILL_LIMITS.fileBytes) { problems.push({ path, reason: `超过 ${SKILL_LIMITS.fileBytes} 字节` }); continue; }
-    if (!/^[A-Za-z0-9+/]*={0,2}$/u.test(encoded)) { problems.push({ path, reason: "内容不是有效的 base64" }); continue; }
+    if (size > SKILL_LIMITS.fileBytes) { problems.push({ path, reason: `Exceeds ${SKILL_LIMITS.fileBytes} bytes` }); continue; }
+    if (!/^[A-Za-z0-9+/]*={0,2}$/u.test(encoded)) { problems.push({ path, reason: "Content is not valid base64" }); continue; }
     total += size;
-    if (total > SKILL_LIMITS.packageBytes) refuseDeclarations([...problems, { reason: `内容包合计超过 ${SKILL_LIMITS.packageBytes} 字节` }]);
+    if (total > SKILL_LIMITS.packageBytes) refuseDeclarations([...problems, { reason: `The content package exceeds ${SKILL_LIMITS.packageBytes} bytes in total` }]);
     files.set(path!, Buffer.from(encoded, "base64"));
   }
   return { files, problems };
@@ -258,15 +258,15 @@ function mediaTypeOf(path: string): string {
  */
 export function skillFromFolder(files: ReadonlyMap<string, Uint8Array>, options: { applies_to?: SkillAppliesTo } = {}): FolderSkill {
   const body = files.get(CONTENT_PACKAGE_FILES.body);
-  if (!body) refuseDeclarations([{ path: CONTENT_PACKAGE_FILES.body, reason: "技能目录里找不到" }]);
+  if (!body) refuseDeclarations([{ path: CONTENT_PACKAGE_FILES.body, reason: "Not found in the skill directory" }]);
   let markdown: string;
-  try { markdown = new TextDecoder("utf-8", { fatal: true }).decode(body); } catch { return refuseDeclarations([{ path: CONTENT_PACKAGE_FILES.body, reason: "不是 UTF-8 文字" }]); }
+  try { markdown = new TextDecoder("utf-8", { fatal: true }).decode(body); } catch { return refuseDeclarations([{ path: CONTENT_PACKAGE_FILES.body, reason: "Not UTF-8 text" }]); }
   const problems: PluginDeclarationProblem[] = [], resources: Array<{ path: string; role: SkillResourceRole; bytes: Uint8Array }> = [];
   for (const [path, bytes] of [...files].sort(([a], [b]) => compareCodeUnits(a, b))) {
     if (path === CONTENT_PACKAGE_FILES.body) continue;
     const escape = packagePathProblem(path), role = ROLES.find(([, folder]) => path.startsWith(`${folder}/`))?.[0];
     if (escape) problems.push({ path, reason: escape });
-    else if (!role) problems.push({ path, reason: `不在 ${ROLES.map(([, folder]) => `${folder}/`).join("、")} 下：只有这几处的文件能随技能带上` });
+    else if (!role) problems.push({ path, reason: `Not under ${ROLES.map(([, folder]) => `${folder}/`).join(", ")}: only files there can ship with a skill` });
     else resources.push({ path, role, bytes });
   }
   if (problems.length) refuseDeclarations(problems);

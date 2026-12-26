@@ -644,7 +644,7 @@ test("S-reserved-host-prefix a package whose text_prefix is one of the platform'
     assert.deepEqual(results, { workbench: "plugin.id_namespace_conflict",
       shelf: "plugin.id_namespace_conflict", "plugin-builder": "plugin.id_namespace_conflict" }, "a platform prefix is the platform's");
     // `common` is no prefix at all: the SDK refuses the Manifest before a package can even be signed.
-    await assert.rejects(h.service.preview({ bundle: keyed("common", PACKAGE_PLUGIN_ID) }, who), declarationRefusal(/ui\.locales\.text_prefix 不能是 common/u));
+    await assert.rejects(h.service.preview({ bundle: keyed("common", PACKAGE_PLUGIN_ID) }, who), declarationRefusal(/text_prefix cannot be common/u));
     h.nothingWritten();
     assert.equal(await confirmIn(h.service)(keyed("notes", PACKAGE_PLUGIN_ID)), "installed", "a prefix of its own installs");
   } finally { await h.done(); }

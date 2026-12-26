@@ -13,7 +13,7 @@ import { PROLOGUE_RUNTIME_ID, callerTells, cameAlone, catalogueRoles, givenIn, p
 import { agentWorkRows, keepAgentWork, settleAgentWork, type AgentWorkRow as Row } from "./agent-works-store.js";
 import type { AgentHostComposition, PluginRoundKind, PluginRoundReport, PluginWorkControl } from "./agent-host-composition.js";
 import { HOSTED_STATE, hostedPlaceOf, type HostedPlace } from "./assistant/assistant-hosted.js";
-import { stateOf } from "./assistant/assistant-present.js";
+import { stateOf, stopWords } from "./assistant/assistant-present.js";
 import { cameThere, endRounds, type RoundsKeeper } from "./assistant/handed-conversation.js";
 import { tellPart } from "./notifications/parts.js";
 import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
@@ -228,8 +228,8 @@ export class AgentWorks {
     const row = this.#own(whose, id), at = row && await this.#look(row);
     if (!row || !at) return { state: "gone", reply: null, open: null };
     if (at.settled) this.#settle(row, overAs(at));
-    const { state, reply, submitted_result, open } = at;
-    return { state: row.over === "ended" ? "failed" : state, reply, ...(submitted_result ? { submitted_result } : {}), open };
+    const { state, reply, submitted_result, problem, open } = at;
+    return { state: row.over === "ended" ? "failed" : state, reply, ...(problem ? { problem } : {}), ...(submitted_result ? { submitted_result } : {}), open };
   }
 
   /** Whom a piece of work can be given to there, of the roles whoever asks may read (`read`): the list an AI's round reads (`catalogueRoles`), and the person's own roles that are not in the project. */
@@ -367,7 +367,7 @@ export class AgentWorks {
     const over = (state: PluginAgentWork["state"]) => state === "succeeded" || state === "failed";
     if (row.place === ASSISTANT) {
       const assistant = this.#assistant(), at = await assistant.look(row.conversation_id);
-      return at && { state: at.state, reply: at.reply, open: { surface: ASSISTANT, id: row.conversation_id }, settled: over(at.state), last: at.last, end: () => this.#endRounds(row, at.rounds, assistant.keeper(row.conversation_id)) };
+      return at && { state: at.state, reply: at.reply, ...(at.problem ? { problem: at.problem } : {}), open: { surface: ASSISTANT, id: row.conversation_id }, settled: over(at.state), last: at.last, end: () => this.#endRounds(row, at.rounds, assistant.keeper(row.conversation_id)) };
     }
     const adapter = this.#adapter(), session = await adapter.readSession({ runtime_id: RUNTIME, session_id: row.session_id }).catch(missing);
     if (session?.owner.plugin_id !== row.place) return undefined;
@@ -376,7 +376,7 @@ export class AgentWorks {
     const recovery = latest && Boolean(session.recovery) && last.phase !== "awaiting-input";
     const home = this.ports.homeDirectory, of = { id: row.session_id, session_id: row.session_id, title: session.title }, undone = { what: "unfinished", key: `round-done:${last.ref.run_id}` } as const;
     const state = recovery || !agentRoundOver(last) ? HOSTED_STATE[stateOf(last.phase, recovery)] : next ?? HOSTED_STATE[stateOf(last.phase, false)];
-    return { state, reply: state === "running" ? null : saidLast(last), ...(last.submitted_result ? { submitted_result: last.submitted_result } : {}),
+    return { state, reply: state === "running" ? null : saidLast(last), ...(state === "failed" && last.stop_category ? { problem: stopWords(last) } : {}), ...(last.submitted_result ? { submitted_result: last.submitted_result } : {}),
       // One that only read answered a call of the plugin's: there is no conversation in it to open.
       open: last.frozen.one_call ? null : { surface: row.place, id: row.conversation_id }, settled: over(state), last: last.ref,
       // What somebody began there in words of their own is theirs, also while the work goes on with it.

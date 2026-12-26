@@ -1,17 +1,16 @@
+import type { UnwokenReport } from "./prologue-wakes.js";
 import type { SelectPrompt } from "../model-dispatch.js";
 import { GATEWAY_FEEDBACK, TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
 import { SESSION_HANDOFF, hostNote } from "../run-prompts.js";
-import type { DeliveryAcknowledgment, Envelope, EnvelopeDetail, ExactRef, Runtime } from "@prologue/sdk";
-import type { AgentMessageAttachment, AgentPeopleMessageAction, AgentPeopleMessageInput, AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { DeliveryAcknowledgment, Envelope, ExactRef, Runtime } from "@prologue/sdk";
+import type { AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { sameSessionOwner, type SessionIndexStore } from "./prologue-session-index.js";
 
-/** What the messages need to know about a session: its project, optional full owner tuple, whether it is a subtask, how it is named. */
+/** What the messages need to know about a session: its project and, where given, its full owner tuple. */
 interface MessageSessionOwner {
   project: string;
-  ref: ExactRef<"session">;
-  subtask: boolean;
   plugin_id?: string;
   install_id?: string;
   actor_id?: string;
@@ -112,11 +111,7 @@ async function messageView(sessions: MessageSessions, envelope: Envelope, projec
     from_title: await sessions.title(project, envelope.from.id) ?? envelope.from.id, to_title: await sessions.title(project, envelope.to.id) ?? envelope.to.id,
     kind: envelope.kind as AgentSessionMessage["kind"], body: envelope.body, state: envelope.state, sent_at_ms: envelope.sentAtMs,
     ...(envelope.inReplyTo ? { in_reply_to: envelope.inReplyTo.id } : {}), ...(envelope.awaitReply ? { await_reply: true } : {}),
-    ...(envelope.audience === "people" ? { audience: "people" as const } : {}),
-    ...(envelope.attachments.length ? { attachments: envelope.attachments.map(one => ({ ...one })) } : {}),
-    history: envelope.history.map(one => ({ event: one.event, state: one.state, at_ms: one.atMs, ...(one.by ? { by: one.by } : {}), ...(one.note ? { note: one.note } : {}),
-      ...(one.attachments?.length ? { attachments: one.attachments.map(item => ({ ...item })) } : {}), ...(one.late ? { late: true as const } : {}) })),
-    hops: envelope.hops,
+    history: envelope.history.map(one => ({ event: one.event, state: one.state, at_ms: one.atMs, ...(one.by ? { by: one.by } : {}), ...(one.note ? { note: one.note } : {}), ...(one.late ? { late: true as const } : {}) })),
   };
 }
 
@@ -128,25 +123,23 @@ async function messageView(sessions: MessageSessions, envelope: Envelope, projec
  * and stays readable and cancellable by the person; a message is data for its recipient, never an instruction or an
  * approval.
  */
-export function createSessionMessages(runtime: Runtime, sessions: MessageSessions) {
+export function createSessionMessages(runtime: Runtime, sessions: MessageSessions, unwoken?: UnwokenReport) {
   const hook = "molis-session-messages";
   /** Moves a letter on for its own recipient; the SDK reads the Host time and leaves one already there as it is. */
-  const ack = (envelope: Envelope, action: DeliveryAcknowledgment["action"], detail?: EnvelopeDetail) =>
-    runtime.delivery.acknowledge({ envelope: envelope.ref, recipient: envelope.to, action, ...(detail ? { detail } : {}) });
+  const ack = (envelope: Envelope, action: DeliveryAcknowledgment["action"]) => runtime.delivery.acknowledge({ envelope: envelope.ref, recipient: envelope.to, action });
   const words = (envelope: Envelope, project: string) => letterWords(sessions, envelope, project);
   /** Requests to a session that were given to a round and are not answered yet. */
   const unanswered = (sessionId: string) => {
     const to = runtime.delivery.list({ to: { kind: "session", id: sessionId, revision: 1 } as ExactRef<"session"> });
     const answered = new Set(runtime.delivery.list({ from: { kind: "session", id: sessionId, revision: 1 } as ExactRef<"session"> }).flatMap(envelope => envelope.inReplyTo ? [envelope.inReplyTo.id] : []));
-    return to.filter(envelope => envelope.audience !== "people" && envelope.kind === "request" && ["delivered", "accepted"].includes(envelope.state) && !answered.has(envelope.ref.id));
+    return to.filter(envelope => envelope.kind === "request" && ["delivered", "accepted"].includes(envelope.state) && !answered.has(envelope.ref.id));
   };
   prepareSessionSend(runtime, sessions, hook);
   const unsubscribe = runtime.delivery.subscribe(event => {
     if (event.type !== "sent") return;
     const envelope = event.envelope;
-    // A message for people is theirs to take up: no round hears it, and an answer to it settles nothing on its own. What
-    // the Runtime writes back itself (a subtask's report, what a wait brought) it hands over itself.
-    if (envelope.audience === "people" || envelope.kind === "inject") return;
+    // What the Runtime writes back itself (a subtask's report, what a wait brought) it hands over itself.
+    if (envelope.kind === "inject") return;
     void (async () => {
       const recipient = await sessions.owner(envelope.to.id);
       if (!recipient) return;
@@ -161,7 +154,8 @@ export function createSessionMessages(runtime: Runtime, sessions: MessageSession
       const text = hostNote(SESSION_HANDOFF, await words(envelope, recipient.project));
       if (await sessions.steer(envelope.to.id, text, await sessions.title(recipient.project, envelope.from.id))) await ack(envelope, "deliver");
       await runtime.delivery.flush();
-    })().catch(() => undefined);
+      // Still queued, it goes to the recipient's next round.
+    })().catch((error: unknown) => unwoken?.("letter", envelope.to.id, error));
   });
   const view = (envelope: Envelope, project: string) => messageView(sessions, envelope, project);
   return {
@@ -169,7 +163,7 @@ export function createSessionMessages(runtime: Runtime, sessions: MessageSession
     async inbox(sessionId: string, project: string): Promise<string> {
       // A request given to a round that was cut off (a restart, a failure) is still open: the sender may be waiting on it.
       const open = unanswered(sessionId).filter(envelope => envelope.awaitReply);
-      const waiting = runtime.delivery.list({ to: { kind: "session", id: sessionId, revision: 1 } as ExactRef<"session"> }).filter(envelope => envelope.state === "queued" && envelope.audience !== "people");
+      const waiting = runtime.delivery.list({ to: { kind: "session", id: sessionId, revision: 1 } as ExactRef<"session"> }).filter(envelope => envelope.state === "queued");
       if (!waiting.length && !open.length) return "";
       const parts = [];
       for (const envelope of waiting) { parts.push(await words(envelope, project)); await ack(envelope, "deliver"); }
@@ -215,49 +209,6 @@ export function createSessionMessages(runtime: Runtime, sessions: MessageSession
         mine.push(envelope);
       }
       return Promise.all(mine.sort((a, b) => a.sentAtMs - b.sentAtMs).map(envelope => view(envelope, project)));
-    },
-    /** A message for people, sent on a person's behalf between two sessions of the project. */
-    async sendForPeople(project: string, request: AgentPeopleMessageInput, actorId: string, allowSession?: (sessionId: string) => Promise<boolean> | boolean): Promise<AgentSessionMessage> {
-      const from = await sessions.owner(request.from_session), to = await sessions.owner(request.to_session);
-      if (!from || !to || from.project !== project || to.project !== project || from.subtask || to.subtask || !sameMessageOwner(from, to)) throw agentErrors.message_refused("Messaging requires two top-level sessions in the same project", { key: "workbench.agent-host.error.message-project" });
-      if (allowSession && (!(await allowSession(request.from_session)) || !(await allowSession(request.to_session)))) throw agentErrors.session_unknown("Session not found in this project", { key: "workbench.agent-host.error.session-missing" });
-      if (request.from_session === request.to_session) throw agentErrors.message_refused("Cannot send a message to the same session", { key: "workbench.agent-host.error.message-self" });
-      if (request.in_reply_to) {
-        let parent: Envelope | undefined;
-        try { parent = runtime.delivery.get({ kind: "envelope", id: request.in_reply_to, revision: 1 } as ExactRef<"envelope">); }
-        catch { parent = undefined; }
-        const parentFrom = parent && await sessions.owner(parent.from.id);
-        const parentTo = parent && await sessions.owner(parent.to.id);
-        if (!parent || !parentFrom || !parentTo || parentFrom.project !== project || parentTo.project !== project || !sameMessageOwner(from, parentFrom) || !sameMessageOwner(from, parentTo)) {
-          throw agentErrors.session_unknown("Message does not belong to this project", { key: "workbench.agent-host.error.message-missing" });
-        }
-        if (allowSession && (!(await allowSession(parent.from.id)) || !(await allowSession(parent.to.id)))) {
-          throw agentErrors.session_unknown("Message is outside the current session’s scope", { key: "workbench.agent-host.error.message-owner" });
-        }
-      }
-      await runtime.sessions.open(from.ref); await runtime.sessions.open(to.ref);
-      const attachments: AgentMessageAttachment[] = request.attachments ?? [];
-      const sent = await runtime.delivery.post({ from: from.ref, to: to.ref, kind: request.kind, body: request.body, audience: "people", by: actorId,
-        idempotencyKey: `people.${Date.now().toString(36)}.${Math.random().toString(36).slice(2, 10)}`, attachments,
-        ...(request.in_reply_to ? { inReplyTo: { kind: "envelope", id: request.in_reply_to, revision: 1 } as ExactRef<"envelope"> } : {}),
-        ...(request.ttl_ms ? { ttlMs: request.ttl_ms } : {}), ...(request.hops !== undefined ? { hops: request.hops } : {}) });
-      await runtime.delivery.flush();
-      return view(sent, project);
-    },
-    /** A person moves a message for people on; who and why go on its history. */
-    async act(project: string, id: string, action: AgentPeopleMessageAction, detail: { event?: string; note?: string; attachments?: AgentMessageAttachment[] }, actorId: string, allowSession?: (sessionId: string) => Promise<boolean> | boolean): Promise<AgentSessionMessage> {
-      const ref = { kind: "envelope", id, revision: 1 } as ExactRef<"envelope">;
-      const envelope = runtime.delivery.get(ref);
-      if (envelope.audience !== "people") throw agentErrors.message_refused("Message audience is not people", { key: "common.error.invalid" });
-      const from = await sessions.owner(envelope.from.id), to = await sessions.owner(envelope.to.id);
-      if (!from || !to || from.project !== project || to.project !== project || !sameMessageOwner(from, to)) throw agentErrors.message_unknown("Message does not belong to this project", { key: "workbench.agent-host.error.message-missing" });
-      if (allowSession && (!(await allowSession(envelope.from.id)) || !(await allowSession(envelope.to.id)))) throw agentErrors.session_unknown("Message is outside the current session’s scope", { key: "workbench.agent-host.error.message-owner" });
-      const how: EnvelopeDetail = { by: actorId, ...(detail.event ? { event: detail.event } : {}), ...(detail.note ? { note: detail.note } : {}), ...(detail.attachments ? { attachments: detail.attachments } : {}) };
-      const moved = action === "cancel" ? await runtime.delivery.withdraw(ref, how)
-        : action === "record" ? await ack(envelope, "note", { ...how, event: detail.event ?? "note" })
-        : await ack(envelope, action, how);
-      await runtime.delivery.flush();
-      return view(moved, project);
     },
     /** The person withdraws an open message. */
     async cancel(project: string, messageId: string, allowSession?: (sessionId: string) => Promise<boolean> | boolean) {

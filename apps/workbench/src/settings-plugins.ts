@@ -97,14 +97,14 @@ function runningSection(): string {
  * 设置 › 运行与更新 (运行 folded in by batch 113): the desktop's two running switches and the version in use. There is no way back to an
  * earlier version: the Home has no upgrade or rollback engine (zero migration, decision 70).
  */
-export function renderUpdateSettings(view: MolisWorkSettingsView): string {
+export function renderUpdateSettings(view: MolisWorkSettingsView, more = ""): string {
   const current = view.diagnostics.version ?? uiText.text("workbench.settings-update.unknown-version");
   const version = renderSettingsSection({ className: "settings-section", attrs: { "aria-label": uiText.text("workbench.settings-update.version") },
     body: renderSettingRow({ name: uiText.text("workbench.settings-update.current-version"), hint: "Molis Work", control: `<span class="setting-number">${escapeHtml(current)}</span>` }) });
   return `<section class="settings-document" aria-labelledby="settings-title" data-update-settings>
     <header class="settings-heading"><div class="settings-heading-title"><h1 id="settings-title" tabindex="-1">${uiText("workbench.settings-sections.running-and-updates")}</h1></div></header>
     <div hidden data-running-open>${renderButton({ label: uiText.text("workbench.settings-running.open"), variant: "secondary", size: "sm" })}</div>
-    ${runningSection()}${version}
+    ${runningSection()}${version}${more}
   </section>`;
 }
 
@@ -150,7 +150,7 @@ export function renderUsageSettings(view: Pick<MolisWorkSettingsView, "projects"
  * taken off at that partition's door.
  */
 /** The mark each kind of thing an uninstall left behind is shown with (BL-915); the page draws them from these templates. */
-export const PLUGIN_RETAINED_ICONS = { owner_files: "folder", network_credential: "key", declared_rule: "tune", image_slot: "sparkles" } as const satisfies Record<PluginRetainedKind, PluginIconName>;
+export const PLUGIN_RETAINED_ICONS = { owner_files: "folder", network_credential: "key", declared_rule: "tune" } as const satisfies Record<PluginRetainedKind, PluginIconName>;
 
 export const { kinds: PLUGIN_RETAINED_WORDS, reasons: PLUGIN_RETAINED_REASON_WORDS } = retainedWords(key => key);
 

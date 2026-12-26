@@ -34,7 +34,7 @@ test("a directory is the person's own read with the platform's types and schemas
   const list = defineDirectoryListAction("notes.directory.list", ["notes:read"]);
   assert.deepEqual(inspectActionDeclarations([list], undefined), []);
   for (const action of [{ ...list.action, effect: "local_write" as const }, { ...list.action, audiences: ["agent" as const] }, { ...list.action, output_schema: { type: "object" } }]) {
-    assert.ok(inspectActionDeclarations([{ ...list, action }], undefined).some(problem => problem.includes("目录协议 v1")), JSON.stringify(Object.keys(action)));
+    assert.ok(inspectActionDeclarations([{ ...list, action }], undefined).some(problem => problem.includes("directory protocol v1")), JSON.stringify(Object.keys(action)));
   }
 });
 

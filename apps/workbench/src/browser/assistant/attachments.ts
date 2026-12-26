@@ -1,3 +1,4 @@
+import { fileText } from "@molis-ai/molis-work-plugin-sdk/file-text";
 import {
   CONVERSATION_ATTACHMENT_FORMATS, CONVERSATION_ATTACHMENT_LIMITS,
 } from "@molis-ai/molis-work-contracts/services/materials";
@@ -87,7 +88,7 @@ export const createAttachments = ({ readText, api }: { readText: ReadText; api: 
     const { subject, pin } = item.ref;
     return { material_id: "pick-" + crypto.randomUUID(), kind: "object", title: item.title, explicit: true, reference: item.search ? { hit_id: item.search.hit_id } : { material: item.ref },
       ...(item.search ? { text: item.search.snippet, source: { surface: item.search.plugin_id, plugin_id: item.search.plugin_id, title: item.search.plugin_title } } : {}),
-      object: { kind: subject.kind, id: subject.id, title: item.title, ...(pin.mode === "current" ? { version: pin.read_revision } : {}) }, capability: { ...item.source, title: item.title } };
+      object: { kind: subject.kind, id: subject.id, title: item.title, ...(pin.mode === "current" ? { version: pin.read_revision } : {}) } };
   };
   // A page's own `@` pick (`mention`) is that page's: the Assistant's composer has no `mentions`, so none is the Assistant's to send.
   const materialOf = (item: ComposerMaterial) => item.kind === "material" ? pick(item) : item.kind === "attachment" ? held.get(item.ref) || null : null;
@@ -104,9 +105,10 @@ export const createAttachments = ({ readText, api }: { readText: ReadText; api: 
       const { material } = await api<{ material: AssistantMaterial }>("/attachments", "POST", file, undefined, signal);
       return material;
     }
-    try {
-      return { material_id: "file-" + crypto.randomUUID(), kind: "file", title: file.name, text: await file.text(), explicit: true };
-    } catch { throw new Error(readText("workbench.assistant-attachments.can-t-read-file")); }
+    const bytes = await file.arrayBuffer().catch(() => { throw new Error(readText("workbench.assistant-attachments.can-t-read-file")); });
+    const text = fileText(new Uint8Array(bytes));
+    if (text === null) throw new Error(readText("workbench.material.error.encoding"));
+    return { material_id: "file-" + crypto.randomUUID(), kind: "file", title: file.name, text, explicit: true };
   };
   return {
     accept: formats.accept,

@@ -4,11 +4,11 @@ import { escapeHtml, t, type MwSubtaskConversationView } from "@molis-ai/molis-w
 
 export type SubtaskSpecimenState = "running" | "round-ended" | "answer" | "approval" | "stopped" | "failed" | "interrupted" | "unavailable";
 const STATE_WORD = {
-  running: "common.conversation.phase.running",
-  "round-ended": "common.conversation.phase.completed",
-  answer: "common.conversation.phase.awaiting-input",
-  approval: "workbench.subtask-conversation.approval",
-  stopped: "common.conversation.phase.stopped",
+  running: "common.run-state.running",
+  "round-ended": "common.run-state.ended",
+  answer: "common.run-state.needs-answer",
+  approval: "common.run-state.needs-decision",
+  stopped: "common.run-state.stopped",
   failed: "workbench.subtask-conversation.failed",
   interrupted: "workbench.subtask-conversation.interrupted",
   unavailable: "workbench.subtask-conversation.unavailable",

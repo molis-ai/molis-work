@@ -44,9 +44,12 @@ test("RAC-625 RAC-626 RAC-628 RAC-629: installed MCP cold start, contention, can
     const count = (await readdir(f.attempts)).length;
     const forged = await peer.request("tools/call", { name: "molis_work_v1_review_decide", arguments: { database_path: managed.database_path,
       project_id: managed.project_id, choice_id: "approve", request_key: "forged-decision", actor_id: "forged" } }).promise;
-    assert.equal((forged.result as { isError: boolean }).isError, true); assert.equal((await readdir(f.attempts)).length, count);
+    // No tool decides for the person: the name is unknown, and the resident is not started for it.
+    const unknown = forged.result as { isError: boolean; content: Array<{ text: string }> };
+    assert.equal(unknown.isError, true); assert.equal((JSON.parse(unknown.content[0]!.text) as { code: string }).code, "mcp.tool_unknown");
+    assert.equal((await readdir(f.attempts)).length, count);
     // A read of a review that is not there runs on the cold-started resident and is refused there by the platform's review service (44B: the
-    // management MCP serves only the review tools).
+    // management MCP serves only the review read).
     const read = await peer.request("tools/call", { name: "molis_work_v1_review_request", arguments: {
       database_path: managed.database_path, project_id: managed.project_id,
       reference: { owner: { kind: "trusted-decision", project_id: managed.project_id, scope: "project", provider_id: "autostart-probe" }, id: "none", version: "1" } } }).promise;

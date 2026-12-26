@@ -24,12 +24,6 @@ export function firstCharacters(value: string, limit: number): string {
 
 export const required = requiredQuery(selector => `Pages page is missing ${selector}`);
 
-/**
- * The workbench acts for a press (a download, a move) within five seconds of it and drops what comes later without an answer. A page whose
- * own work took longer than this asks for another press, so it never says something was done that was not.
- */
-export const PRESS_HOLDS_MS = 3_500;
-
 export const stop = (event: Event) => { event.preventDefault(); event.stopPropagation(); };
 
 /** The failure's HTTP status, when it has one. */

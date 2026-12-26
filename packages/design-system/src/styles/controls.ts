@@ -157,12 +157,6 @@ export const PLUGIN_COSS_CONTROL_STYLES = `
   :where(input, select, textarea) { accent-color: var(--action); }
   :where(button:disabled, [aria-disabled="true"]) { cursor: not-allowed; }
 
-  .tree-create {
-    height: var(--control-h);
-    border: 1px solid transparent; border-radius: var(--radius-control);
-    background: var(--control-fill); color: var(--ink); box-shadow: none; font-weight: var(--weight-control);
-    &:hover { background: var(--nav-hover); color: var(--ink); }
-  }
   :where(button:not(:disabled), summary):active { filter: brightness(.94); }
   :where(input, textarea, select) { transition: border-color 130ms var(--ease-quint), box-shadow 130ms var(--ease-quint); }
   :where(dialog) {
@@ -199,8 +193,7 @@ export const COSS_CONTROL_STYLES = `
   :where(input, select, textarea) { accent-color: var(--action); }
   :where(button:disabled, [aria-disabled="true"]) { cursor: not-allowed; }
 
-  /* Create and filter in a plugin toolbar are soft buttons: a wash, no outline, the control height. */
-  body.immersive-workbench .tree-create,
+  /* The filter in a plugin's head is a soft button: a wash, no outline, the control height. */
   body.immersive-workbench [data-tree-filter-trigger] {
     height: var(--control-h);
     min-height: var(--control-h);
@@ -211,7 +204,6 @@ export const COSS_CONTROL_STYLES = `
     box-shadow: none;
     font-weight: var(--weight-control, 500);
   }
-  body.immersive-workbench .tree-create:hover,
   body.immersive-workbench [data-tree-filter-trigger]:is(:hover, .is-active, [aria-expanded="true"]) {
     background: var(--nav-hover);
     color: var(--ink);
@@ -613,8 +605,6 @@ export const COMPOSER_STYLES = /* @__PURE__ */ (() => `${COMPOSER_PATTERN_STYLES
   .mw-composer__foot { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 44px; padding: 6px 8px 8px; }
   .mw-composer__start, .mw-composer__end, .mw-composer__controls { display: flex; align-items: center; gap: 4px; min-width: 0; }
   .mw-composer__start { flex: 1; }
-  .mw-composer__choice { display: contents; }
-  .mw-composer__choice > svg { display: none; }
   /* A scene control is as wide as its choice and gives way when the bar is crowded, the longest first; a short one stays whole. */
   .mw-composer__controls .mw-select-picker { flex: 0 1 auto; width: auto; min-width: 4.5rem; max-width: 15rem; }
   .mw-composer__controls .mw-select-picker__trigger { width: 100%; min-width: 0; }

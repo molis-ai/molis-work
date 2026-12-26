@@ -33,7 +33,8 @@ export function createPlacementCards(readText: PlacementHost["translate"]) {
   region.setAttribute("aria-live", "polite");
   document.body.append(region);
   // Cards sit over the bottom of the stage, where plugins keep their composers: once the person moves on (types somewhere,
-  // or presses outside a card) the informational ones step aside. Errors stay until closed. A plugin focusing a field does not count.
+  // or presses outside a card) the informational ones step aside. Errors, and cards that hold something for the person (`stay`), stay
+  // until closed. A plugin focusing a field does not count.
   const settle = (event: Event) => {
     if (
       event.target &&
@@ -42,7 +43,7 @@ export function createPlacementCards(readText: PlacementHost["translate"]) {
     )
       return;
     region
-      .querySelectorAll<HTMLElement>(".placement-toast:not(.placement-toast--error)")
+      .querySelectorAll<HTMLElement>(".placement-toast:not(.placement-toast--error, .placement-toast--stay)")
       .forEach((item) => item.remove());
   };
   window.addEventListener("molis:surface-interaction", settle);
@@ -157,7 +158,7 @@ export function createPlacementCards(readText: PlacementHost["translate"]) {
       undefined,
       "mw-toast placement-toast" + (tone ? " placement-toast--" + tone : "") + (tone === "error" ? " is-error" : ""),
     );
-    if (tone) item.dataset.mwState = tone === "error" ? "failed" : "done";
+    if (tone) item.dataset.mwState = tone === "error" ? "failed" : tone === "stay" ? "waiting" : "done";
     const text = domNode("div", undefined, "placement-toast-text");
     text.append(domNode("strong", title));
     if (detail) {
@@ -188,7 +189,8 @@ export function createPlacementCards(readText: PlacementHost["translate"]) {
     if (onDismiss) dismissals.set(item, onDismiss);
     mountRegion();
     region.append(item);
-    while (region.children.length > 3) region.firstElementChild!.remove();
+    while (region.children.length > 3) (region.querySelector(".placement-toast:not(.placement-toast--stay)") ?? region.firstElementChild!).remove();
+    if (tone === "stay") return item;
     const timer = setTimeout(() => item.remove(), actions && actions.length ? 14000 : 7000);
     // Reaching for one of its buttons keeps the card (its text lets clicks through, so it gets no pointer events itself).
     item
@@ -427,7 +429,14 @@ export function createPlacementPanel(env: PlacementCtx) {
     if (view.moved_from) fact(readText("workbench.placement.previously"), view.moved_from.title);
     panel.append(facts, domNode("h3", readText("workbench.placement.linked-work")));
     const list = domNode("div", undefined, "placement-panel-links");
-    if (!view.associations.length)
+    if (view.associations_partial) {
+      const line = domNode("p", readText("workbench.placement.links-unread") + " ", "placement-panel-warning");
+      const again = domNode("button", readText("common.control.retry"), "mw-btn mw-btn--link");
+      again.setAttribute("type", "button");
+      again.addEventListener("click", () => void openPanel(anchor, object));
+      line.append(again);
+      list.append(line);
+    } else if (!view.associations.length)
       list.append(
         domNode("p", readText("workbench.placement.none-yet-that-s-fine-can-organize-later"), "placement-panel-empty"),
       );

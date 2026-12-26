@@ -2,7 +2,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { chmod, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { gitEditor, chooseConflict, edit, decide, toList } from "./fixtures/git-edit-drafts.js";
+import { askUnpressed, gitEditor, chooseConflict, edit, decide, toList } from "./fixtures/git-edit-drafts.js";
 import { sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
@@ -100,7 +100,7 @@ test("129-2 Git opens the directory's selected change, reads it as it is then, a
   assert.deepEqual(reads, ["/diff", "/diff"]);
 });
 
-test("91B-3 Git stages every change under one review, leaves out what it cannot show, and goes on to the commit", { timeout: 180_000 }, async t => {
+test("91B-3 Git stages the picked changes and then the rest at a press, says what it leaves alone, commits at a press and takes the commit back", { timeout: 180_000 }, async t => {
   const ctx = await gitEditor(t, false, chrome); if (!ctx) return;
   const { browser, frame, root, git } = ctx;
   await writeFile(join(root, "one.txt"), "changed one\n"); await writeFile(join(root, "two.txt"), "changed two\n");
@@ -114,7 +114,8 @@ test("91B-3 Git stages every change under one review, leaves out what it cannot 
   // A row shows its box once the pointer is on it.
   for (const name of ["one.txt", "two.txt"]) await frame.evaluate(`document.querySelector('[data-git-group=changes] [title="${name}"] .mw-check').click()`);
   assert.equal(await frame.evaluate("document.querySelector('[data-git-all=stage]').textContent"), "暂存这 2 个");
-  await frame.click("[data-git-all=stage]");
+  // Asked for by the page with nobody pressing, it waits on its card.
+  await askUnpressed(ctx, "[data-git-all=stage]");
   await browser.waitFor("document.querySelectorAll('[data-host-review-slot] .agent-review-changed').length === 2");
   assert.match(await browser.evaluate<string>("document.querySelector('[data-host-review-slot] .agent-review-changed').textContent"), /one\.txt.*\+1.*−1.*base one\.txt.*changed one/su);
   assert.deepEqual(staged(), [], "asking changes nothing");
@@ -126,24 +127,30 @@ test("91B-3 Git stages every change under one review, leaves out what it cannot 
   await toList(frame);
   assert.deepEqual(await frame.evaluate("[document.querySelector('[data-git-all=stage]').disabled, document.querySelector('[data-git-waiting]').checkVisibility()]"), [true, true]);
   await frame.click("[data-git-waiting]");
-  await decide(ctx, "approve");
-  // Asked from the list, it ends at the list.
+  await decide(ctx, "reject");
+  await frame.waitFor("document.querySelector('[data-git-browser]').checkVisibility() && !document.querySelector('[data-git-all=stage]').disabled", 30_000);
+  assert.deepEqual(staged(), []);
+  // The person's own press is the approval: no card, and it ends at the list it was pressed in.
+  await frame.click("[data-git-all=stage]");
   await frame.waitFor("document.querySelector('[data-git-group=staged] [data-git-count]').textContent === '2' && document.querySelector('[data-git-browser]').checkVisibility()", 30_000);
   assert.deepEqual(staged(), ["one.txt", "two.txt"]);
 
-  // Then everything that is left; the card names the picture it leaves alone.
+  // Then everything that is left; the page names the picture it leaves alone.
   await frame.click("[data-git-all=stage]");
-  await browser.waitFor("document.querySelector('[data-host-review-slot]')?.textContent.includes('没有包括') && document.querySelector('[data-host-review-slot]').textContent.includes('logo.png')");
-  await decide(ctx, "approve");
-  await frame.waitFor("document.querySelector('[data-git-group=staged] [data-git-count]').textContent === '3'", 30_000);
+  await frame.waitFor("document.querySelector('[data-git-group=staged] [data-git-count]').textContent === '3' && document.querySelector('[data-git-sc-status]')?.textContent.includes('logo.png')", 30_000);
   assert.deepEqual(staged(), ["new.txt", "one.txt", "two.txt"]);
 
   await edit(ctx, "commit-message", "All three");
   await frame.click("[data-git-commit]");
-  await decide(ctx, "approve");
   await frame.waitFor("document.querySelector('[data-git-good-title]').checkVisibility() && document.querySelector('[data-git-good-what]').textContent.includes('All three')", 30_000);
   assert.equal(git("show", "--name-only", "--format=%s", "HEAD"), "All three\n\nnew.txt\none.txt\ntwo.txt");
   assert.equal(await frame.evaluate("document.querySelector('[data-git-commit-message]').value"), "");
+  assert.equal(await browser.evaluate("document.querySelectorAll('[data-agent-review-approve]').length"), 0, "nothing was asked again");
+
+  // Taken back, its files are staged as before and the words are in the box again.
+  await frame.click("[data-git-good-next] button:last-child");
+  await frame.waitFor("document.querySelector('[data-git-group=staged] [data-git-count]').textContent === '3' && document.querySelector('[data-git-commit-message]').value === 'All three'", 30_000);
+  assert.deepEqual([git("log", "-1", "--format=%s"), staged(), await readFile(join(root, "one.txt"), "utf8")], ["Initial", ["new.txt", "one.txt", "two.txt"], "changed one\n"]);
 });
 
 test("91B-3 Git reads on from file to file, and goes to the next one once a file is staged", { timeout: 180_000 }, async t => {
@@ -181,11 +188,10 @@ test("91B-3 Git reads on from file to file, and goes to the next one once a file
   await frame.waitFor(readable("b.txt"), 30_000);
   // Staged from the file, the next one that can be read opens: not the first again, and not the one without a comparison.
   await frame.click("[data-git-index-action]");
-  await decide(ctx, "approve");
   await frame.waitFor(readable("d.txt"), 30_000);
   assert.equal(git("diff", "--cached", "--name-only"), "b.txt");
   // A review left for now goes back to the file it was asked from.
-  await frame.click("[data-git-index-action]");
+  await askUnpressed(ctx, "[data-git-index-action]");
   await frame.waitFor("document.querySelector('[data-git-results]').dataset.kind === 'review'");
   await frame.click("[data-git-close]");
   await frame.waitFor(readable("d.txt"), 30_000);
@@ -195,7 +201,7 @@ test("91B-3 Git reads on from file to file, and goes to the next one once a file
 const openFile = (name: string) => `[data-git-group=changes] [title="${name}"]`;
 const readable = (name: string) => `document.querySelector('[data-git-title]').textContent==='${name}' && !document.querySelector('[data-git-index-action]').hidden && document.querySelector('[data-git-results]').getAttribute('aria-busy')==='false'`;
 
-for (const reply of ["success", "failure"] as const) test(`QEA-78 git keeps the later file's diff when an earlier staging review ${reply} arrives`,{timeout:120_000},async t=>{
+for (const reply of ["success", "failure"] as const) test(`QEA-78 git keeps the later file's diff when an earlier staging ${reply} arrives`,{timeout:120_000},async t=>{
   const ctx=await gitEditor(t,false,chrome);if(!ctx)return;
   const {browser,frame,root,git}=ctx;
   await writeFile(join(root,"one.txt"),"changed one\n");await writeFile(join(root,"two.txt"),"changed two\n");
@@ -205,26 +211,22 @@ for (const reply of ["success", "failure"] as const) test(`QEA-78 git keeps the 
   await frame.waitFor(readable("one.txt"), 30_000);
   await frame.evaluate(`{const request=molisWorkRequest;window.molisWorkRequest=Object.assign(async(url,options)=>{const value=await request(url,options);if(String(url).endsWith('/prepare-index')||options?.body?.reference?.capability_id==='git.prepare-index'){window.reviewReplyHeld=true;await new Promise(resolve=>window.releaseReviewReply=resolve);window.reviewReplyDelivered=true;if(${JSON.stringify(reply)}==="failure")throw new Error("qea-old-index-reply");}return value;},request);}`);
   await frame.click('[data-git-index-action]');await frame.waitFor("window.reviewReplyHeld===true", 30_000);
+  assert.equal(git("diff","--cached","--name-only"),"one.txt","what the person pressed for is done before it is answered");
   try {
     await frame.click('[data-git-step="1"]');
     await frame.waitFor(readable("two.txt"));
-    assert.equal(git("diff","--cached","--name-only"),"","preparing a review never stages the file by itself");
   } finally {await frame.evaluate("releaseReviewReply()");}
-  await frame.waitFor("window.reviewReplyDelivered===true && !document.querySelector('[data-git-waiting]').hidden", 30_000);
+  // Both ways it is done at the Host, and the page finds out.
+  await frame.waitFor("window.reviewReplyDelivered===true && document.querySelector('[data-git-group=staged]')?.textContent.includes('one.txt')", 30_000);
   assert.equal(await frame.evaluate("document.querySelector('[data-git-title]').textContent"),"two.txt","the earlier reply does not take the later file away");
-  // Both ways the review exists at the Host, and the page knows it waits: one operation at a time.
-  assert.equal(await frame.evaluate("document.querySelector('[data-git-index-action]').disabled"), true);
-  await toList(frame);
-  await frame.click("[data-git-waiting]");
-  await decide(ctx, "approve");
-  await frame.waitFor("document.querySelector('[data-git-group=staged]')?.textContent.includes('one.txt')", 30_000);
-  assert.equal(git("diff", "--cached", "--name-only"), "one.txt", "the accepted old review still writes only its original file");
+  assert.equal(git("diff", "--cached", "--name-only"), "one.txt", "it wrote only its original file");
   await frame.waitFor(readable("two.txt") + " && !document.querySelector('[data-git-index-action]').disabled", 30_000);
 });
 
-test(`QEA-78 git finds the review of a lost staging response, or retries it as the original operation, and writes only once`, { timeout: 120_000 }, async t => {
+test(`QEA-78 git finds what became of a lost staging response, or retries it as the original operation, and writes only once`, { timeout: 120_000 }, async t => {
   const ctx = await gitEditor(t, false, chrome); if (!ctx) return;
   const { frame, root, browser, git } = ctx;
+  await browser.setViewport(780, 493);
   await writeFile(join(root, "one.txt"), "retry original staging review\n");
   await frame.click("[data-git-refresh]"); await ctx.show();
   await frame.click("[data-git-path]");
@@ -243,15 +245,13 @@ test(`QEA-78 git finds the review of a lost staging response, or retries it as t
   await frame.click("[data-git-index-action]");
   await frame.waitFor("document.querySelector('[data-git-notice]').textContent.includes('qea-staging-reply-lost') && !document.querySelector('[data-git-index-action]').disabled");
   await frame.click("[data-git-index-action]");
-  await frame.waitFor("document.querySelector('[data-git-reviews]').checkVisibility()");
+  await frame.waitFor("document.querySelector('[data-git-group=staged]')?.textContent.includes('one.txt')", 30_000);
   const ids = await frame.evaluate<string[]>("preparedOperations");
   assert.equal(ids.length, 2); assert.equal(ids[0], ids[1], "an explicit retry uses the original identity");
-  const reviews = await browser.web.get<{ reviews: Array<{ request: { operation?: { kind: string } } }> }>(`/projects/${browser.projectId}/api/agent/reviews?status=pending`);
+  const reviews = await browser.web.get<{ reviews: Array<{ request: { operation?: { kind: string } } }> }>(`/projects/${browser.projectId}/api/agent/reviews`);
   assert.equal(reviews.reviews.filter(row => row.request.operation?.kind === "git-index").length, 1);
-  assert.equal(git("diff", "--cached", "--name-only"), "");
-  await decide(ctx, "approve");
-  await frame.waitFor("document.querySelector('[data-git-group=staged]')?.textContent.includes('one.txt')", 30_000);
   assert.equal(git("show", ":one.txt"), "retry original staging review");
+  assert.equal(await frame.evaluate("document.querySelector('[data-git-failed]').hidden"), true, "what was done is not said to have failed");
 
   // With its record readable, a lost answer needs no second try.
   await frame.evaluate("{const request=molisWorkRequest;let lost=false;window.molisWorkRequest=Object.assign(async(url,options)=>{const value=await request(url,options);if(String(url).endsWith('/prepare-index')&&!lost){lost=true;throw new Error('qea-staging-reply-lost');}return value;},request);}");
@@ -259,7 +259,6 @@ test(`QEA-78 git finds the review of a lost staging response, or retries it as t
   await frame.click("[data-git-group=staged] [data-git-path]");
   await frame.waitFor(readable("one.txt"), 30_000);
   await frame.click("[data-git-index-action]");
-  await decide(ctx, "approve");
   await frame.waitFor("document.querySelector('[data-git-group=staged]').hidden", 30_000);
   assert.equal(git("diff", "--cached", "--name-only"), "");
 });
@@ -344,13 +343,13 @@ const holdReads = ({ frame }: Editor) => frame.evaluate(`{
   }, request);
 }`);
 const idOf = ({ frame }: Editor, name: string) => frame.evaluate<string>(`document.querySelector('[data-git-browser] [data-git-path][title="${name}"]').dataset.gitPath`);
-/** Asks for a commit of what is staged, and waits for its card. */
+/** The page asks for a commit of what is staged with nobody pressing, and waits for its card. */
 async function askCommit(ctx: Editor, message: string) {
   const { frame } = ctx;
   await frame.click("[data-git-refresh]"); await ctx.show();
   await edit(ctx, "commit-message", message);
   await frame.waitFor("!document.querySelector('[data-git-commit]').disabled", 30_000);
-  await frame.click("[data-git-commit]");
+  await askUnpressed(ctx, "[data-git-commit]");
   await frame.waitFor("document.querySelector('[data-git-results]').dataset.kind === 'review' && !document.querySelector('[data-git-refresh]').disabled", 30_000);
 }
 /** Approves the card, and picks a file, as the directory does, before the page has read the folder after it. */

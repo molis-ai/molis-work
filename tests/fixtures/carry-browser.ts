@@ -39,7 +39,7 @@ export async function sideBySide(t: TestContext, more: readonly string[] = []) {
   })()`);
   await navigate(() => command("Page.navigate", { url: origin + home }, sessionId));
   await right.waitFor("document.querySelectorAll('.ProseMirror p').length === 2");
-  await left.waitFor("document.querySelector('[data-assistant-context] h1')?.getClientRects().length");
+  await left.waitFor("document.querySelector('[data-assistant-context] [id^=goal-title-]')?.getClientRects().length");
 
   const frameAt = (plugin: string) => evaluate<{ left: number; top: number }>(`(() => { const { left, top } = document.querySelector('iframe[data-plugin-frame="${plugin}"]').getBoundingClientRect(); return { left, top }; })()`);
   const mouse = (type: string, x: number, y: number) => command("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 }, sessionId);
@@ -76,14 +76,14 @@ export async function sideBySide(t: TestContext, more: readonly string[] = []) {
   };
   const take = async (words: string) => {
     await left.evaluate(`(() => {
-      const heading = document.querySelector('[data-assistant-context] h1'), text = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT).nextNode();
+      const heading = document.querySelector('[data-assistant-context] [id^=goal-title-]'), text = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT).nextNode();
       const from = text.data.search(/\\S/), selection = getSelection();
       selection.removeAllRanges(); selection.setBaseAndExtent(text, from, text, from + ${words.length});
     })()`);
     await waitFor(handy);
     return press();
   };
-  const title = await left.evaluate<string>("document.querySelector('[data-assistant-context] h1').textContent.trim()");
+  const title = await left.evaluate<string>("document.querySelector('[data-assistant-context] [id^=goal-title-]').textContent.trim()");
   return { ...browser, left, right, goals, pages, id, title, frameAt, mouse, pressWords, carry, chip, undo, box, place, press, take };
 }
 

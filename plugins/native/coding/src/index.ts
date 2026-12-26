@@ -9,27 +9,19 @@ export { codingResultDocumentHandler } from "./report.js";
 export { codingOutputReferences, codingOutputs } from "./report.js";
 export { codingInteractionData } from "./interaction-data.js";
 export { codingContinuation } from "./interaction-data.js";
-export { codingRetryRequest } from "./delegation.js";
 export { roundRequest, roundTask, roundTaskText, saveRound, withRound, type CodingRound, type CodingRunView } from "./rounds.js";
 export { commitDraftMaterial } from "./routes-changesets.js";
 export { planMaterial, planTask } from "./plans.js";
 export { executionSteps, isValidFibonacciStoryPoints, parseCodingPlan } from "./active-steps.js";
 export { workspaceFileIndex, workspacePick, type WorkspaceEntry } from "./materials.js";
-export { writeCheckCache, type CodingWriteCheck } from "./writers.js";
-export { DELEGATION_STATE_KEY, type DelegationState } from "./delegation-view.js";
-export { codingSubtaskFollow, SUBTASK_FOLLOWERS } from "./delegation.js";
+export { writeCheckCache, type CodingWriteCheck } from "./write-checks.js";
+export { codingSubtaskFollow, SUBTASK_FOLLOWERS } from "./subtask-follow.js";
 export { codingRunForDisplay, codingRunSummary, codingSessionUsage, summaryCache, summariesFingerprint, SESSION_WINDOW, SESSION_PAGE, type CodingRunSummary, type CodingSessionUsage } from "./session-window.js";
 
 export {
   CODING_PLUGIN_ID,
   codingManifest,
 } from "./manifest.js";
-export {
-  projectCodingIdentity,
-  type CodingIdentityInput,
-  type CodingIdentityLayer,
-  type CodingIdentityView,
-} from "./projection.js";
 export {
   CODING_SETTINGS_UI_CONTRIBUTION_ID,
   CODING_UI_CONTRIBUTION_ID,
@@ -57,17 +49,10 @@ export {
   type CodingReport,
 } from "./artifacts.js";
 export {
-  filterSessions,
-  groupByGoal,
-  needsYou,
-  toolAvailability,
-  type CodingDirectoryFilter,
+  underWay,
+  waitsOnPerson,
   type CodingSessionEntry,
-  type CodingSessionGroup,
   type CodingSessionState,
-  type CodingToolAvailability,
-  type CodingToolInput,
-  type CodingToolPage,
 } from "./projection.js";
 export {
   CodingSessionStore,
@@ -85,8 +70,6 @@ export {
   CODING_PLANNER_ROLE,
   CODING_REVIEWER_ROLE,
   CODING_ROLE_IDS,
-  CODING_WRITERS_ROLE,
-  CODING_WRITER_ROLE,
   codingAgentManifest,
   type CodingRoleId,
 } from "./roles.js";
@@ -100,49 +83,7 @@ export type { CodingExecution } from "./routes.js";
 export type { CodingModelChoice } from "./routes.js";
 export { planContinuesAfterTalk } from "./routes.js";
 export { sessionTitleFor, sessionTitleText, type SessionTitleSource } from "./words.js";
-export {
-  projectCheckpoints,
-  projectSubagents,
-  type ChildAcceptance,
-  type CheckpointRow,
-  type CheckpointsPhase,
-  type CheckpointsProjectionInput,
-  type CodingCheckpointsView,
-  type CodingSubagentsView,
-  type SubagentRow,
-  type SubagentsProjectionInput,
-} from "./delegation.js";
-export {
-  CODING_FILE_CHANGED_EVENT,
-  CODING_PREFERENCE_EVENT,
-  CODING_WORKSPACE_INVALIDATED_EVENT,
-  codingEventTypes,
-  parseCodingPreference,
-  parseCodingFileChanged,
-  parseCodingWorkspaceInvalidated,
-  type CodingFileChanged,
-  type CodingPreference,
-  type CodingWorkspaceInvalidated,
-} from "./events.js";
-export {
-  projectRecovery,
-  type CodingRecoveryView,
-  type RecoverableRun,
-  type RecoveryGap,
-  type RecoveryPhase,
-  type RecoveryProjectionInput,
-} from "./recovery.js";
-export {
-  projectWriterChanges,
-  projectWriters,
-  type ChangesProjectionInput,
-  type CodingWritersView,
-  type WriterAssignment,
-  type WriterChangesView,
-  type WriterFileChange,
-  type WriterSlot,
-  type WritersProjectionInput,
-} from "./writers.js";
+export { CODING_RUN_UPDATED_EVENT, codingEventTypes } from "./events.js";
 export { CODING_STYLES } from "./styles.js";
 export type { CodingCharacterChoice } from "./characters.js";
 

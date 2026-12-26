@@ -35,7 +35,7 @@ export function resetEditors(page: GitPage): void {
   page.scStatus.replaceChildren();
   page.heard.textContent = "";
   page.q("[data-git-failed]").hidden = page.q("[data-git-good]").hidden = true;
-  page.nextStep = null;
+  page.nextStep = null; page.handedMessage = "";
   page.q("[data-git-branches]").hidden = page.q("[data-git-files]").hidden = true;
   drawForm(page, emptyForm());
 }

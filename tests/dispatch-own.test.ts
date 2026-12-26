@@ -7,7 +7,7 @@ import { agentConversationActions } from "@molis-ai/molis-work-contracts/service
 import { agentHostCapabilities, type AgentRunRef, type AgentRunView, type AgentSessionListed, type AgentStartExecution } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { HELPER_ROLE_ID } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { createAgentConversationSource } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
-import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { runStateText, installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { registerAgentHostCapabilities, standing } from "@molis-ai/molis-work-service-agent-host";
 import { handOut, OWNER, step, world, type Body, type Reply } from "./fixtures/dispatch-world.js";
 import { finishSteps } from "./fixtures/board-report.js";
@@ -392,7 +392,7 @@ for (const [who, role, purpose] of [["a role", undefined, "information"], ["anot
   const listed = async () => ((await ask(agentHostCapabilities.listSessions, ["prologue"])) as { sessions: AgentSessionListed[] }).sessions.find(one => one.session_id === session)!.state;
   const { source, view } = pageOf(ask, session, round => { asked.splice(0, asked.length, ...round.awaiting_input); return []; });
   const { status, running } = await view();
-  assert.deepEqual([asked.map(one => one.prompt), status, running, await listed()], [["Which month counts?"], { state: "answer", label: "phase.awaiting-input" }, false, "waiting-person"]);
+  assert.deepEqual([asked.map(one => one.prompt), status, running, await listed()], [["Which month counts?"], { state: "answer", label: runStateText("awaiting-input") }, false, "waiting-person"]);
   const [question] = asked, answer = { id: "answer", label: "answer", ref: JSON.stringify({ pending_id: question!.pending_id, pending_revision: question!.pending_revision, text: "March, the 3rd" }) }, { signal } = new AbortController();
   // Another plugin's AI takes it as the person's, so a call nobody pressed brings it none.
   if (role) {

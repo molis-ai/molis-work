@@ -1,26 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { pluginConsentActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
-import { DUE_REMINDER_SCHEMA, PERSONAL_SPACE_PROJECT_ID, SCHEDULED_RUN_SCHEMA, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { DUE_REMINDER_SCHEMA, PERSONAL_SPACE_PROJECT_ID, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { evaluationActions } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { pluginInstallationsFor } from "../apps/local-host/dist/installed-stage-identity.js";
 
-test("P1-21: DueReminder and ScheduledRun schemas reject null project_id and accept PERSONAL_SPACE_PROJECT_ID", () => {
+test("P1-21: the DueReminder schema rejects null project_id and accepts PERSONAL_SPACE_PROJECT_ID", () => {
   const validateReminder = compileActionSchema(DUE_REMINDER_SCHEMA as unknown as ActionSchema);
   const baseReminder = { reminder_id: "r1", due_at: "2026-12-01T10:00:00.000Z", title: "Review", subject: null, open: null };
   assert.equal(validateReminder({ ...baseReminder, project_id: PERSONAL_SPACE_PROJECT_ID }), true, JSON.stringify(validateReminder.errors));
   assert.equal(validateReminder({ ...baseReminder, project_id: "proj-1" }), true, JSON.stringify(validateReminder.errors));
   assert.equal(validateReminder({ ...baseReminder, project_id: null }), false);
   assert.equal(validateReminder({ ...baseReminder, project_id: "" }), false);
-
-  const validateRun = compileActionSchema(SCHEDULED_RUN_SCHEMA as unknown as ActionSchema);
-  const baseRun = { run_id: "run-1", title: "Digest", due_at: "2026-12-01T10:00:00.000Z", open: null, needs: ["model"] };
-  assert.equal(validateRun({ ...baseRun, project_id: PERSONAL_SPACE_PROJECT_ID }), true, JSON.stringify(validateRun.errors));
-  assert.equal(validateRun({ ...baseRun, project_id: "proj-1" }), true, JSON.stringify(validateRun.errors));
-  assert.equal(validateRun({ ...baseRun, project_id: null }), false);
-  assert.equal(validateRun({ ...baseRun, project_id: "" }), false);
 });
 
 test("P1-22: observation prompts use hash and evaluation baseline_conditions.plugins uses UUID list", () => {

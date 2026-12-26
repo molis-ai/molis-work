@@ -77,7 +77,7 @@ export function createPositionCorrections(root: HTMLElement, ports: {
   let task: AbortController | undefined, valid = false;
   let prompt: { dialog: HTMLDialogElement; revision: string; anchor: HTMLElement } | undefined;
   let focusAfter: { anchor: HTMLElement; selector: string } | undefined;
-  const resetFocus = ".surface-correction-default summary";
+  const resetFocus = "button.surface-correction-default";
   function dismiss() { const current = prompt; prompt = undefined; current?.dialog.close(); current?.dialog.remove(); }
   function suspend() { valid = false; task?.abort(); task = undefined; dismiss(); }
   function clear() { suspend(); controls.clear(); recovery = position = focusAfter = undefined; }

@@ -1,5 +1,5 @@
 import { ActionError, defineErrorCodes, pluginMayNameTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
-import { t, tryUiText, t as uiText, type MwComposerAiLabels } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t, tryUiText, t as uiText, type MwComposerAiLabels, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { CodingSessionState } from "./projection.js";
 import { agentUsageFieldCoverage, STOPPED_ROUND_MATERIAL_PREFIX, type AgentFrozenSkill, type AgentRunUsage, type AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
@@ -7,15 +7,14 @@ import { WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modu
 import type { MaterialNotices, MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/services/models";
 
-export const codingErrors = defineErrorCodes("coding", { invalid: "invalid", cooperation_ended: "invalid" });
+export const codingErrors = defineErrorCodes("coding", { invalid: "invalid" });
 export const codingText = t.text;
-export type CodingText = typeof codingText;
 
 /** A finished round can lack a child receipt. Only the live timeline knows when to show work in progress. */
 export function childStepLabel(step: { state: string; error_code?: string }): string {
-  return t.text(step.state === "completed" ? "coding.delegation-state.completed"
+  return t.text(step.state === "completed" ? "coding.timeline.completed"
     : step.state !== "failed" ? "coding.timeline.no-result"
-    : step.error_code === "CANCELLED" ? "coding.state.cancelled" : "coding.timeline.failed");
+    : step.error_code === "CANCELLED" ? "common.run-state.stopped" : "coding.timeline.failed");
 }
 
 /** Some successful replies include a refusal (for example, an accepted answer whose next round could not start). */
@@ -28,75 +27,42 @@ export function codingRefusalText(error: unknown, fallback: string): string {
 }
 
 // Merged from session-title.ts
-/** What a session's title is shown from: the stored title, whether it is untitled, and whether it was made for a delegation. */
-export interface SessionTitleSource { readonly title?: string | null; readonly untitled?: boolean; readonly delegated?: boolean }
+/** What a session's title is shown from: the stored title, and whether it is untitled. */
+export interface SessionTitleSource { readonly title?: string | null; readonly untitled?: boolean }
 
 /**
  * A session title for a reader, the one rule the server and the page share: an untitled session renders its localized
- * placeholder (`coding.session.new-title`), and a session made for a delegation carries the delegation mark beside its title.
- * Storage keeps `untitled: true` with an empty `title` rather than a localized string; the label and delegation mark are drawn
- * here at display time.
+ * placeholder (`coding.session.new-title`). Storage keeps `untitled: true` with an empty `title` rather than a localized string;
+ * the label is drawn here at display time.
  */
-export const sessionTitleText = (session: SessionTitleSource | null | undefined, untitled: string): string => {
-  const title = session?.untitled ? uiText.text("coding.session.new-title") : session?.title || untitled;
-  return session?.delegated && title ? uiText.text("coding.session.delegated-title", { title }) : title;
-};
+export const sessionTitleText = (session: SessionTitleSource | null | undefined, untitled: string): string =>
+  session?.untitled ? uiText.text("coding.session.new-title") : session?.title || untitled;
 
 /** A session title for a reader on the server: a session with no title at all reads as untitled. */
-export const sessionTitleFor = (session: SessionTitleSource): string => {
-  const title = session.untitled ? uiText.text("coding.session.new-title") : session.title || uiText.text("coding.session.untitled");
-  return session.delegated && title ? uiText.text("coding.session.delegated-title", { title }) : title;
-};
+export const sessionTitleFor = (session: SessionTitleSource): string =>
+  session.untitled ? uiText.text("coding.session.new-title") : session.title || uiText.text("coding.session.untitled");
 
 // Merged from session-marks.ts
-const SESSION_WORD = {
-  idle: "coding.state.idle",
-  running: "coding.state.running",
-  paused: "coding.state.paused",
-  "waiting-answer": "coding.state.waiting-answer",
-  "waiting-approval": "coding.state.waiting-approval",
-  failed: "coding.state.failed",
-  stopped: "coding.phase.stopped",
-  cancelled: "coding.state.cancelled",
-  "reconcile-required": "coding.session.reconcile",
-  queued: "coding.state.queued",
-  done: "coding.state.done",
-} as const;
-export const sessionLabel = (state: CodingSessionState) => t.text(SESSION_WORD[state]);
+export const sessionLabel = (state: CodingSessionState) => runStateText(state);
 
 /**
  * How a session's state reads in the directory: its words (a message key) and its state ring (`data-mw-state`). One table for
  * the Host's first paint (ui.ts) and the page's live list (client.ts), so the row the page draws over the first paint is the
  * same row (specs/visual-ui-experience VUX-31, VUX-39).
  */
-export const CODING_SESSION_MARKS: Record<CodingSessionState, { readonly label: string; readonly ring: string }> = {
-  "idle": { label: SESSION_WORD.idle, ring: "idle" },
-  "running": { label: SESSION_WORD.running, ring: "running" },
-  "paused": { label: SESSION_WORD.paused, ring: "paused" },
-  "waiting-answer": { label: SESSION_WORD["waiting-answer"], ring: "answer" },
-  "waiting-approval": { label: SESSION_WORD["waiting-approval"], ring: "approval" },
-  "failed": { label: SESSION_WORD.failed, ring: "failed" },
-  "stopped": { label: SESSION_WORD.stopped, ring: "stopped" },
-  "cancelled": { label: SESSION_WORD.cancelled, ring: "cancelled" },
-  "reconcile-required": { label: SESSION_WORD["reconcile-required"], ring: "verify" },
-  "queued": { label: SESSION_WORD.queued, ring: "idle" },
-  "done": { label: SESSION_WORD.done, ring: "idle" },
+export const CODING_SESSION_MARKS: Record<CodingSessionState, string> = {
+  "idle": "idle",
+  "running": "running",
+  "paused": "paused",
+  "waiting-answer": "answer",
+  "waiting-approval": "approval",
+  "failed": "failed",
+  "stopped": "stopped",
+  "cancelled": "cancelled",
+  "reconcile-required": "verify",
+  "queued": "idle",
+  "done": "idle",
 };
-
-/**
- * The states that ask something of the person: waiting on them, or failed. In the directory only these say so, in the short
- * word given here (a message key); every other state is its ring alone, so the session's name has the line (screen-polish
- * §6.1, POLISH-23). The state's full words stay the chip's title and what a screen reader hears.
- */
-export const CODING_SESSION_ASKS: Readonly<Record<string, string>> = {
-  "paused": "coding.session.short.paused",
-  "waiting-answer": "coding.session.short.waiting",
-  "waiting-approval": "coding.session.short.waiting",
-  "failed": "coding.session.short.failed",
-  "reconcile-required": "coding.session.short.reconcile",
-};
-
-export const sessionAsk = (state: CodingSessionState) => CODING_SESSION_ASKS[state] ? t.text(CODING_SESSION_ASKS[state]!) : "";
 
 // Merged from goal-versions.ts
 /**
@@ -136,27 +102,15 @@ export function codingComposerLabels(readText: (key: string) => string, mac: boo
   };
 }
 
-/** The ways of working, in the bar's order, with their words (and, for writing and running, the words while they are not there yet). */
-const INTENT_WORDS: Record<string, string> = {
-  discuss: "coding.intent.discuss",
-  plan: "coding.intent.plan",
-  parallel: "coding.intent.parallel",
-  edit: "coding.intent.edit",
-  execute: "coding.intent.execute",
-  review: "coding.intent.review",
-};
-const PENDING_WORDS: Record<string, string> = { edit: "coding.intent.edit-pending", execute: "coding.intent.execute-pending" };
+/** The ways a round works, each with the role it is (`roles.ts`). It changes files unless the person asked it only to look; a plan and a review only look too. */
+export const CODING_WAYS = { execute: "builder", discuss: "reader", plan: "planner", review: "reviewer" } as const;
+export type CodingWay = keyof typeof CODING_WAYS;
+export const isCodingWay = (value: unknown): value is CodingWay => typeof value === "string" && Object.hasOwn(CODING_WAYS, value);
+/** The way a round of this role worked. */
+export const wayOfRole = (role: string): CodingWay | undefined => (Object.keys(CODING_WAYS) as CodingWay[]).find(way => CODING_WAYS[way] === role);
 
-/**
- * The ways of working as the bar's select lists them: one this session's runtime has no role for (`offered` false) is listed and
- * cannot be chosen, writing and running saying they are not there yet. The first screen offers what every runtime has.
- */
-export function codingIntentOptions(readText: (key: string) => string, offered: (intent: string) => boolean): { value: string; label: string; disabled?: boolean }[] {
-  return Object.keys(INTENT_WORDS).map(value => {
-    const on = offered(value);
-    return { value, label: readText(!on && PENDING_WORDS[value] ? PENDING_WORDS[value]! : INTENT_WORDS[value]!), ...(on ? {} : { disabled: true }) };
-  });
-}
+const WAY_WORDS = { execute: "coding.intent.execute", discuss: "coding.intent.discuss", plan: "coding.intent.plan", review: "coding.intent.review" } as const satisfies Record<CodingWay, string>;
+export const codingWayName = (way: CodingWay): string => uiText.text(WAY_WORDS[way]);
 
 // Merged from material-labels.ts
 export const knowledgeCatalogId = "knowledge-catalog";

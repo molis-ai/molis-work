@@ -191,9 +191,9 @@ test("W4-1: an offers query with no choices of its own is allowed only as some e
   assert.equal(manifestProblems(manifest([writing({ intake: intake() }), bare, itemReader])), "Action example.prepare has no fragment offer choices and is not referenced as prepare by any intake or attach");
   const fileOnly = writing({ intake: intake({ accepts: [{ kind: "text" }, { kind: "file", hint: "收下", prepare: { capability_id: "example.prepare" } }] }), undo: { capability_id: "example.undo", input: { id: "id" } } });
   assert.doesNotMatch(manifestProblems(manifest([fileOnly, bare, itemReader])), /not referenced as prepare/u, "a query named only by a file material is used");
-  assert.deepEqual(inspectActionDeclarations([bare], []).filter(message => message.includes("片段动作选项")), [], "by itself, an empty list is a query that only prepares");
+  assert.deepEqual(inspectActionDeclarations([bare], []).filter(message => message.includes("fragment offer choices")), [], "by itself, an empty list is a query that only prepares");
   const broken = { ...prepare, action: { ...(prepare.action as unknown as Part), fragment_offer_choices: undefined, input_type: "molis.fragment-offers.input.v1" } };
-  assert.ok(inspectActionDeclarations([broken], []).some(message => message.includes("片段动作选项")), "no list at all is still refused");
+  assert.ok(inspectActionDeclarations([broken], []).some(message => message.includes("fragment offer choices")), "no list at all is still refused");
 });
 
 test("W1-04: a right-panel cell lists the kinds it shows, each with a reader in the same Manifest; no other slot may", () => {

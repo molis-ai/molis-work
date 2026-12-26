@@ -18,13 +18,14 @@ import { person as runtimePerson, serveHomeRuntime } from "./fixtures/home-runti
 import { serveTestHost } from "./fixtures/test-home.js";
 import { operationStep } from "./fixtures/memory-operation-steps.js";
 import { noteUse } from "./fixtures/memory-uses.js";
+import { prefsOf, savePrefs } from "./fixtures/memory-prefs.js";
 
 async function memoryHome(t: Parameters<typeof memoryServiceHome>[0], clock: { now: Date }) {
   const extraction = scriptedMemoryExtraction();
   const originals = originalMemorySources(["project-a"], () => clock.now.getTime());
   const env = await memoryServiceHome(t, { projects: ["project-a"], now: () => clock.now, sources: originals.port, generate: extraction.generate });
   return { ...env, async automatic(memory: MemoryService, operation: string, place: "personal" | "project", text: string, kind: "preference" | "convention") {
-    memory.savePrefs(person(), place, "assisted");
+    savePrefs(memory, person(), place, "assisted");
     const project = place === "project" ? "project-a" : null;
     const sources = [originals.add(`${operation}:input-1`, text), originals.add(`${operation}:input-2`, text), originals.add(`${operation}:trigger`, "以后按这些要求执行")];
     extraction.set([{ text, kind, basis: "explicit", quote: text }]);
@@ -336,7 +337,7 @@ test("a model-selected paraphrase waits for review when the person turns off aut
   const a = await env.automatic(memory, "merge-a", "project", "发布前先跑全量回归", "convention");
   const b = await env.automatic(memory, "merge-b", "project", "Run the regression suite before shipping", "convention");
   const result = await memory.upkeep(person(), { tidy: async () => {
-    memory.savePrefs(person(), "project", { auto_merge: false });
+    savePrefs(memory, person(), "project", { auto_merge: false });
     return { duplicates: [[a.memory_id, b.memory_id]], conflicts: [] };
   } });
   assert.equal(result.merged, 0);
@@ -345,9 +346,9 @@ test("a model-selected paraphrase waits for review when the person turns off aut
   assert.deepEqual(new Set((await memory.list(person(), { spaces: ["project-a"] })).items.map(item => item.memory_id)), new Set([a.memory_id, b.memory_id]));
   await env.close();
   const reopened = await env.open();
-  assert.equal(reopened.prefs(person(), "project").prefs.auto_merge, false);
+  assert.equal(prefsOf(reopened, person(), "project").prefs.auto_merge, false);
   await reopened.resolvePair(person(), pair!.pair_id, "both");
-  reopened.savePrefs(person(), "project", { auto_merge: true });
+  savePrefs(reopened, person(), "project", { auto_merge: true });
   await reopened.write(person(), { text: "New material for the next maintenance pass" });
   const again = await reopened.upkeep(person(), { tidy: async () => ({
     duplicates: [[a.memory_id, b.memory_id]], conflicts: [],
@@ -795,12 +796,12 @@ test("a step cut short where memory is switched off since holds up no other spac
   const fault = t.mock.method(env.ledger(), "saveChange", (record: Parameters<typeof save>[0]) => { if (record.kind === "auto_disabled") throw new Error("stopped"); return save(record); });
   clock.now = after(2);
   await assert.rejects(nightly(), /stopped/); fault.mock.restore();
-  memory.savePrefs(person(), "project", { enabled: false });
+  savePrefs(memory, person(), "project", { enabled: false });
   clock.now = after(4);
   assert.equal((await nightly()).expired, 1);
   assert.equal(memory.lastUpkeep(LOCAL_PERSON_ACTOR_ID)!.at, clock.now.toISOString());
   assert.deepEqual(env.ledger().changesOf(here).map(change => change.kind).sort(), ["auto_disabled", "kept"]);
-  memory.savePrefs(person(), "project", { enabled: true });
+  savePrefs(memory, person(), "project", { enabled: true });
   await nightly();
   assert.deepEqual([env.ledger().changesOf(there).map(change => change.kind).sort(), env.ledger().tasks("upkeep-step", LOCAL_PERSON_ACTOR_ID, { state: "pending" })], [["auto_disabled", "kept"], []]);
 });
@@ -860,16 +861,16 @@ test("a step cut short in a project the person then put in the trash holds up no
 test("memory switched off, or one of them forgotten, while the model is asked: nothing is written for it, and nothing more is sent", { timeout: 60_000 }, async t => {
   const clock = { now: new Date("2026-03-01T04:00:00.000Z") }, env = await twoProjects(t, clock), { memory } = env, sent: string[] = [];
   const one = await env.saved("project-a", "Deploy on Fridays", { rests_on: { kind: "page", id: "release" } }), two = await env.saved("project-a", "Never deploy on Fridays");
-  const contradiction = { duplicates: [], conflicts: [{ a: one.memory_id, b: two.memory_id, why: "They contradict" }] }, off = () => { memory.savePrefs(person(), "project", { enabled: false }); };
+  const contradiction = { duplicates: [], conflicts: [{ a: one.memory_id, b: two.memory_id, why: "They contradict" }] }, off = () => { savePrefs(memory, person(), "project", { enabled: false }); };
   const run = (options: Partial<Parameters<MemoryService["upkeep"]>[1]>) => memory.upkeep(person(null), { ...options });
   const written = () => [env.ledger().pairs(LOCAL_PERSON_ACTOR_ID).length, env.ledger().tasks("tidy", LOCAL_PERSON_ACTOR_ID).length];
 
   await run({ tidy: async () => { off(); return contradiction; } });
   assert.deepEqual(written(), [0, 0], "switched off while the model answered");
-  memory.savePrefs(person(), "project", { enabled: true });
+  savePrefs(memory, person(), "project", { enabled: true });
   await run({ objectState: async () => { off(); return "unknown"; }, tidy: async entries => { sent.push(...entries.map(entry => entry.text)); return null; } });
   assert.deepEqual(sent, [], "switched off before the model was asked");
-  memory.savePrefs(person(), "project", { enabled: true });
+  savePrefs(memory, person(), "project", { enabled: true });
 
   const due = await env.saved("project-b", "Until tomorrow", { expires_at: "2026-03-02T00:00:00.000Z" });
   clock.now = new Date("2026-03-02T04:00:00.000Z");
@@ -979,8 +980,8 @@ test("a pause taken but not written down keeps its line and its undo, though mem
   clock.now = new Date("2026-03-02T04:00:00.000Z");
   await assert.rejects(taking(async (bound, input) => { await bound.disable(input); throw new Error("stopped"); }).upkeep(person(null), {}), /stopped/);
   clock.now = new Date("2026-03-03T04:00:00.000Z");
-  await taking(async (bound, input) => { memory.savePrefs(person(), "project", { enabled: false }); return bound.disable(input); }).upkeep(person(null), {});
-  memory.savePrefs(person(), "project", { enabled: true });
+  await taking(async (bound, input) => { savePrefs(memory, person(), "project", { enabled: false }); return bound.disable(input); }).upkeep(person(null), {});
+  savePrefs(memory, person(), "project", { enabled: true });
   clock.now = new Date("2026-03-04T04:00:00.000Z"); await memory.upkeep(person(null), {});
   assert.deepEqual(env.ledger().changesOf(ends.memory_id).map(change => change.kind).sort(), ["auto_disabled", "kept"]);
 });

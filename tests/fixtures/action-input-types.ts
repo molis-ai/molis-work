@@ -88,51 +88,51 @@ inputSchemaFor<[id?: string, limit?: number]>()({ type: "array", items: [{ type:
 /* ---------- inputSchemaFor: refused, by the check that should refuse it ---------- */
 
 // Schema looser than the interface: the schema lets in what the handler cannot take.
-inputSchemaFor<{ a: string }>()({ type: "object" }); // rejects: schema 比接口松
-inputSchemaFor<{ a: string }>()({ type: "object", properties: { a: { type: "string" } } }); // rejects: schema 比接口松
+inputSchemaFor<{ a: string }>()({ type: "object" }); // rejects: the schema is looser than the interface
+inputSchemaFor<{ a: string }>()({ type: "object", properties: { a: { type: "string" } } }); // rejects: the schema is looser than the interface
 // A field's type does not match.
-inputSchemaFor<{ a: string }>()({ type: "object", properties: { a: { type: "integer" } }, required: ["a"] }); // rejects: schema 比接口松
+inputSchemaFor<{ a: string }>()({ type: "object", properties: { a: { type: "integer" } }, required: ["a"] }); // rejects: the schema is looser than the interface
 // `required` lost its literals while the interface has a required field.
 declare const widenedRequired: string[];
-inputSchemaFor<{ a: string }>()({ type: "object", properties: { a: { type: "string" } }, required: widenedRequired }); // rejects: schema 比接口松
+inputSchemaFor<{ a: string }>()({ type: "object", properties: { a: { type: "string" } }, required: widenedRequired }); // rejects: the schema is looser than the interface
 // Interface wider than the schema: a caller writes what the interface allows and is refused at run time.
-inputSchemaFor<{ a?: string }>()({ type: "object", properties: { a: { type: "string" } }, required: ["a"] }); // rejects: 接口比 schema 宽
-inputSchemaFor<{ a: "x" | "y" }>()({ type: "object", properties: { a: { enum: ["x"] } }, required: ["a"] }); // rejects: 接口比 schema 宽
+inputSchemaFor<{ a?: string }>()({ type: "object", properties: { a: { type: "string" } }, required: ["a"] }); // rejects: the interface is wider than the schema
+inputSchemaFor<{ a: "x" | "y" }>()({ type: "object", properties: { a: { enum: ["x"] } }, required: ["a"] }); // rejects: the interface is wider than the schema
 // Interface keys the schema does not know: at the top, nested, in array elements, in each position of a tuple, optional and required.
-inputSchemaFor<{ a: string; extra?: string }>()({ type: "object", properties: { a: { type: "string" } }, required: ["a"] }); // rejects: 接口有 schema 不认识的键
-inputSchemaFor<{ a: { b: string; extra?: string } }>()({ type: "object", properties: { a: { type: "object", properties: { b: { type: "string" } }, required: ["b"] } }, required: ["a"] }); // rejects: 接口有 schema 不认识的键
-inputSchemaFor<{ a: { b: string; extra?: string }[] }>()({ type: "object", properties: { a: { type: "array", items: { type: "object", properties: { b: { type: "string" } }, required: ["b"] } } }, required: ["a"] }); // rejects: 接口有 schema 不认识的键
-inputSchemaFor<[first: { a: string; extra?: string }, second: { b: string }]>()({ type: "array", minItems: 2, maxItems: 2, items: [{ type: "object", properties: { a: { type: "string" } }, required: ["a"] }, { type: "object", properties: { b: { type: "string" } }, required: ["b"] }] }); // rejects: 接口有 schema 不认识的键
-inputSchemaFor<[first: { a: string }, second: { b: string; extra?: string }]>()({ type: "array", minItems: 2, maxItems: 2, items: [{ type: "object", properties: { a: { type: "string" } }, required: ["a"] }, { type: "object", properties: { b: { type: "string" } }, required: ["b"] }] }); // rejects: 接口有 schema 不认识的键
-inputSchemaFor<[first: string, second?: { b: string; extra?: string }]>()({ type: "array", minItems: 1, maxItems: 2, items: [{ type: "string" }, { type: "object", properties: { b: { type: "string" } }, required: ["b"] }] }); // rejects: 接口有 schema 不认识的键
+inputSchemaFor<{ a: string; extra?: string }>()({ type: "object", properties: { a: { type: "string" } }, required: ["a"] }); // rejects: the interface has keys the schema does not know
+inputSchemaFor<{ a: { b: string; extra?: string } }>()({ type: "object", properties: { a: { type: "object", properties: { b: { type: "string" } }, required: ["b"] } }, required: ["a"] }); // rejects: the interface has keys the schema does not know
+inputSchemaFor<{ a: { b: string; extra?: string }[] }>()({ type: "object", properties: { a: { type: "array", items: { type: "object", properties: { b: { type: "string" } }, required: ["b"] } } }, required: ["a"] }); // rejects: the interface has keys the schema does not know
+inputSchemaFor<[first: { a: string; extra?: string }, second: { b: string }]>()({ type: "array", minItems: 2, maxItems: 2, items: [{ type: "object", properties: { a: { type: "string" } }, required: ["a"] }, { type: "object", properties: { b: { type: "string" } }, required: ["b"] }] }); // rejects: the interface has keys the schema does not know
+inputSchemaFor<[first: { a: string }, second: { b: string; extra?: string }]>()({ type: "array", minItems: 2, maxItems: 2, items: [{ type: "object", properties: { a: { type: "string" } }, required: ["a"] }, { type: "object", properties: { b: { type: "string" } }, required: ["b"] }] }); // rejects: the interface has keys the schema does not know
+inputSchemaFor<[first: string, second?: { b: string; extra?: string }]>()({ type: "array", minItems: 1, maxItems: 2, items: [{ type: "string" }, { type: "object", properties: { b: { type: "string" } }, required: ["b"] }] }); // rejects: the interface has keys the schema does not know
 // A required key the schema does not have is an extra key too; the schema then lets in what the interface cannot take, so that check speaks first.
-inputSchemaFor<{ a: string; extra: string }>()({ type: "object", properties: { a: { type: "string" } }, required: ["a"] }); // rejects: schema 比接口松
-inputSchemaFor<{ a: { b: string; extra: string } }>()({ type: "object", properties: { a: { type: "object", properties: { b: { type: "string" } }, required: ["b"] } }, required: ["a"] }); // rejects: schema 比接口松
-inputSchemaFor<[first: { a: string; extra: string }, second: { b: string }]>()({ type: "array", minItems: 2, maxItems: 2, items: [{ type: "object", properties: { a: { type: "string" } }, required: ["a"] }, { type: "object", properties: { b: { type: "string" } }, required: ["b"] }] }); // rejects: schema 比接口松
+inputSchemaFor<{ a: string; extra: string }>()({ type: "object", properties: { a: { type: "string" } }, required: ["a"] }); // rejects: the schema is looser than the interface
+inputSchemaFor<{ a: { b: string; extra: string } }>()({ type: "object", properties: { a: { type: "object", properties: { b: { type: "string" } }, required: ["b"] } }, required: ["a"] }); // rejects: the schema is looser than the interface
+inputSchemaFor<[first: { a: string; extra: string }, second: { b: string }]>()({ type: "array", minItems: 2, maxItems: 2, items: [{ type: "object", properties: { a: { type: "string" } }, required: ["a"] }, { type: "object", properties: { b: { type: "string" } }, required: ["b"] }] }); // rejects: the schema is looser than the interface
 // An action that takes nothing: `Record<string, never>` is its right interface, and a named key is noticed either way round.
 inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} });
-inputSchemaFor<{ extra?: string }>()({ type: "object", properties: {} }); // rejects: 接口有 schema 不认识的键
-inputSchemaFor<Record<string, never>>()({ type: "object", properties: { extra: { type: "string" } } }); // rejects: schema 比接口松
+inputSchemaFor<{ extra?: string }>()({ type: "object", properties: {} }); // rejects: the interface has keys the schema does not know
+inputSchemaFor<Record<string, never>>()({ type: "object", properties: { extra: { type: "string" } } }); // rejects: the schema is looser than the interface
 // An all-optional interface over a bare `{ type: "object" }`: assignable both ways, so only the key walk sees it.
-inputSchemaFor<{ a?: string }>()({ type: "object" }); // rejects: 接口有 schema 不认识的键
+inputSchemaFor<{ a?: string }>()({ type: "object" }); // rejects: the interface has keys the schema does not know
 // Schema keys the interface does not have: at the top, nested, in array elements, in each position of a tuple.
-inputSchemaFor<{ a: string }>()({ type: "object", properties: { a: { type: "string" }, extra: { type: "string" } }, required: ["a"] }); // rejects: schema 有接口没写的键
-inputSchemaFor<{ a: { b: string } }>()({ type: "object", properties: { a: { type: "object", properties: { b: { type: "string" }, extra: { type: "string" } }, required: ["b"] } }, required: ["a"] }); // rejects: schema 有接口没写的键
-inputSchemaFor<{ a: { b: string }[] }>()({ type: "object", properties: { a: { type: "array", items: { type: "object", properties: { b: { type: "string" }, extra: { type: "string" } }, required: ["b"] } } }, required: ["a"] }); // rejects: schema 有接口没写的键
-inputSchemaFor<[first: { a: string }, second: { b: string }]>()({ type: "array", minItems: 2, maxItems: 2, items: [{ type: "object", properties: { a: { type: "string" }, extra: { type: "string" } }, required: ["a"] }, { type: "object", properties: { b: { type: "string" } }, required: ["b"] }] }); // rejects: schema 有接口没写的键
-inputSchemaFor<[first: { a: string }, second: { b: string }]>()({ type: "array", minItems: 2, maxItems: 2, items: [{ type: "object", properties: { a: { type: "string" } }, required: ["a"] }, { type: "object", properties: { b: { type: "string" }, extra: { type: "string" } }, required: ["b"] }] }); // rejects: schema 有接口没写的键
+inputSchemaFor<{ a: string }>()({ type: "object", properties: { a: { type: "string" }, extra: { type: "string" } }, required: ["a"] }); // rejects: the schema has keys the interface does not
+inputSchemaFor<{ a: { b: string } }>()({ type: "object", properties: { a: { type: "object", properties: { b: { type: "string" }, extra: { type: "string" } }, required: ["b"] } }, required: ["a"] }); // rejects: the schema has keys the interface does not
+inputSchemaFor<{ a: { b: string }[] }>()({ type: "object", properties: { a: { type: "array", items: { type: "object", properties: { b: { type: "string" }, extra: { type: "string" } }, required: ["b"] } } }, required: ["a"] }); // rejects: the schema has keys the interface does not
+inputSchemaFor<[first: { a: string }, second: { b: string }]>()({ type: "array", minItems: 2, maxItems: 2, items: [{ type: "object", properties: { a: { type: "string" }, extra: { type: "string" } }, required: ["a"] }, { type: "object", properties: { b: { type: "string" } }, required: ["b"] }] }); // rejects: the schema has keys the interface does not
+inputSchemaFor<[first: { a: string }, second: { b: string }]>()({ type: "array", minItems: 2, maxItems: 2, items: [{ type: "object", properties: { a: { type: "string" } }, required: ["a"] }, { type: "object", properties: { b: { type: "string" }, extra: { type: "string" } }, required: ["b"] }] }); // rejects: the schema has keys the interface does not
 // An open interface over a schema that names its keys.
-inputSchemaFor<{ a: Record<string, unknown> }>()({ type: "object", properties: { a: { type: "object", properties: { b: { type: "string" } } } }, required: ["a"] }); // rejects: schema 有接口没写的键
+inputSchemaFor<{ a: Record<string, unknown> }>()({ type: "object", properties: { a: { type: "object", properties: { b: { type: "string" } } } }, required: ["a"] }); // rejects: the schema has keys the interface does not
 // Tuple length or element does not match.
-inputSchemaFor<[a: string, b: string]>()({ type: "array", minItems: 1, maxItems: 1, items: { type: "string" } }); // rejects: schema 比接口松
-inputSchemaFor<[a: string]>()({ type: "array", minItems: 2, maxItems: 2, items: { type: "string" } }); // rejects: schema 比接口松
-inputSchemaFor<[a: string]>()({ type: "array", minItems: 1, maxItems: 1, items: { type: "integer" } }); // rejects: schema 比接口松
+inputSchemaFor<[a: string, b: string]>()({ type: "array", minItems: 1, maxItems: 1, items: { type: "string" } }); // rejects: the schema is looser than the interface
+inputSchemaFor<[a: string]>()({ type: "array", minItems: 2, maxItems: 2, items: { type: "string" } }); // rejects: the schema is looser than the interface
+inputSchemaFor<[a: string]>()({ type: "array", minItems: 1, maxItems: 1, items: { type: "integer" } }); // rejects: the schema is looser than the interface
 // An interface that needs both elements over a schema that does not require them: the schema lets in `[]`.
-inputSchemaFor<[id: string, limit: number]>()({ type: "array", items: [{ type: "string" }, { type: "integer" }] }); // rejects: schema 比接口松
-inputSchemaFor<[id: string, limit: number]>()({ type: "array", maxItems: 2, items: [{ type: "string" }, { type: "integer" }], additionalItems: false }); // rejects: schema 比接口松
+inputSchemaFor<[id: string, limit: number]>()({ type: "array", items: [{ type: "string" }, { type: "integer" }] }); // rejects: the schema is looser than the interface
+inputSchemaFor<[id: string, limit: number]>()({ type: "array", maxItems: 2, items: [{ type: "string" }, { type: "integer" }], additionalItems: false }); // rejects: the schema is looser than the interface
 // A schema that lost its literals: there is nothing to compare, and an interface with fields is refused rather than trusted.
 declare const erased: ActionSchema;
-inputSchemaFor<{ a: string }>()(erased); // rejects: schema 比接口松
+inputSchemaFor<{ a: string }>()(erased); // rejects: the schema is looser than the interface
 
 // Returns the erased upper bound: no literal reaches a `.d.ts`.
 const returned = inputSchemaFor<{ a: string }>()({ type: "object", properties: { a: { type: "string" } }, required: ["a"] });
@@ -149,12 +149,12 @@ same<Equal<FlatUnion<{ a: string; b?: number }>, { a: string; b?: number }>>();
 // A union with null is not a case to flatten: null goes and every key turns optional, so the definition is looser than its interface.
 same<Equal<FlatUnion<{ a: string; b?: number } | null>, { a?: string; b?: number }>>();
 // A key too many, a field of the wrong type, a discriminant value that does not match, a key required that one branch does not have.
-inputSchemaFor<FlatUnion<Started>>()({ type: "object", properties: { ...flatSchemaFields, extra: { type: "string" } }, required: ["kind"] }); // rejects: schema 有接口没写的键
-inputSchemaFor<FlatUnion<Started>>()({ type: "object", properties: { ...flatSchemaFields, title: { type: "integer" } }, required: ["kind"] }); // rejects: schema 比接口松
-inputSchemaFor<FlatUnion<Started>>()({ type: "object", properties: { ...flatSchemaFields, kind: { enum: ["new"] } }, required: ["kind"] }); // rejects: 接口比 schema 宽
-inputSchemaFor<FlatUnion<Started>>()({ type: "object", properties: flatSchemaFields, required: ["kind", "title"] }); // rejects: 接口比 schema 宽
+inputSchemaFor<FlatUnion<Started>>()({ type: "object", properties: { ...flatSchemaFields, extra: { type: "string" } }, required: ["kind"] }); // rejects: the schema has keys the interface does not
+inputSchemaFor<FlatUnion<Started>>()({ type: "object", properties: { ...flatSchemaFields, title: { type: "integer" } }, required: ["kind"] }); // rejects: the schema is looser than the interface
+inputSchemaFor<FlatUnion<Started>>()({ type: "object", properties: { ...flatSchemaFields, kind: { enum: ["new"] } }, required: ["kind"] }); // rejects: the interface is wider than the schema
+inputSchemaFor<FlatUnion<Started>>()({ type: "object", properties: flatSchemaFields, required: ["kind", "title"] }); // rejects: the interface is wider than the schema
 // Flattening is written at the definition: a bare union over a flat schema is refused.
-inputSchemaFor<Started>()({ type: "object", properties: flatSchemaFields, required: ["kind"] }); // rejects: schema 比接口松
+inputSchemaFor<Started>()({ type: "object", properties: flatSchemaFields, required: ["kind"] }); // rejects: the schema is looser than the interface
 
 /* ---------- `properties` beside a top-level oneOf or anyOf ---------- */
 
@@ -166,26 +166,26 @@ const onePerTarget = [{ required: ["workspace_id"] }, { required: ["workspace_pa
 inputSchemaFor<FlatUnion<Target>>()({ type: "object", properties: targetFields, required: ["expected_revision"], oneOf: onePerTarget });
 inputSchemaFor<FlatUnion<Target>>()({ type: "object", properties: targetFields, required: ["expected_revision"], anyOf: onePerTarget });
 // The checks do not loosen beside either keyword: too many keys either way round, a field of the wrong type, a key missing from `required`, a key required that a branch does not have.
-inputSchemaFor<FlatUnion<Target> & { extra?: string }>()({ type: "object", properties: targetFields, required: ["expected_revision"], oneOf: onePerTarget }); // rejects: 接口有 schema 不认识的键
-inputSchemaFor<FlatUnion<Target> & { extra?: string }>()({ type: "object", properties: targetFields, required: ["expected_revision"], anyOf: onePerTarget }); // rejects: 接口有 schema 不认识的键
-inputSchemaFor<FlatUnion<Target>>()({ type: "object", properties: { ...targetFields, extra: stringField }, required: ["expected_revision"], oneOf: onePerTarget }); // rejects: schema 有接口没写的键
-inputSchemaFor<FlatUnion<Target>>()({ type: "object", properties: { ...targetFields, extra: stringField }, required: ["expected_revision"], anyOf: onePerTarget }); // rejects: schema 有接口没写的键
-inputSchemaFor<FlatUnion<Target>>()({ type: "object", properties: { ...targetFields, workspace_id: { type: "integer" } }, required: ["expected_revision"], oneOf: onePerTarget }); // rejects: schema 比接口松
-inputSchemaFor<FlatUnion<Target>>()({ type: "object", properties: { ...targetFields, workspace_id: { type: "integer" } }, required: ["expected_revision"], anyOf: onePerTarget }); // rejects: schema 比接口松
-inputSchemaFor<FlatUnion<Target>>()({ type: "object", properties: targetFields, oneOf: onePerTarget }); // rejects: schema 比接口松
-inputSchemaFor<FlatUnion<Target>>()({ type: "object", properties: targetFields, anyOf: onePerTarget }); // rejects: schema 比接口松
-inputSchemaFor<FlatUnion<Target>>()({ type: "object", properties: targetFields, required: ["expected_revision", "workspace_id"], oneOf: onePerTarget }); // rejects: 接口比 schema 宽
-inputSchemaFor<FlatUnion<Target>>()({ type: "object", properties: targetFields, required: ["expected_revision", "workspace_id"], anyOf: onePerTarget }); // rejects: 接口比 schema 宽
+inputSchemaFor<FlatUnion<Target> & { extra?: string }>()({ type: "object", properties: targetFields, required: ["expected_revision"], oneOf: onePerTarget }); // rejects: the interface has keys the schema does not know
+inputSchemaFor<FlatUnion<Target> & { extra?: string }>()({ type: "object", properties: targetFields, required: ["expected_revision"], anyOf: onePerTarget }); // rejects: the interface has keys the schema does not know
+inputSchemaFor<FlatUnion<Target>>()({ type: "object", properties: { ...targetFields, extra: stringField }, required: ["expected_revision"], oneOf: onePerTarget }); // rejects: the schema has keys the interface does not
+inputSchemaFor<FlatUnion<Target>>()({ type: "object", properties: { ...targetFields, extra: stringField }, required: ["expected_revision"], anyOf: onePerTarget }); // rejects: the schema has keys the interface does not
+inputSchemaFor<FlatUnion<Target>>()({ type: "object", properties: { ...targetFields, workspace_id: { type: "integer" } }, required: ["expected_revision"], oneOf: onePerTarget }); // rejects: the schema is looser than the interface
+inputSchemaFor<FlatUnion<Target>>()({ type: "object", properties: { ...targetFields, workspace_id: { type: "integer" } }, required: ["expected_revision"], anyOf: onePerTarget }); // rejects: the schema is looser than the interface
+inputSchemaFor<FlatUnion<Target>>()({ type: "object", properties: targetFields, oneOf: onePerTarget }); // rejects: the schema is looser than the interface
+inputSchemaFor<FlatUnion<Target>>()({ type: "object", properties: targetFields, anyOf: onePerTarget }); // rejects: the schema is looser than the interface
+inputSchemaFor<FlatUnion<Target>>()({ type: "object", properties: targetFields, required: ["expected_revision", "workspace_id"], oneOf: onePerTarget }); // rejects: the interface is wider than the schema
+inputSchemaFor<FlatUnion<Target>>()({ type: "object", properties: targetFields, required: ["expected_revision", "workspace_id"], anyOf: onePerTarget }); // rejects: the interface is wider than the schema
 // A branch's `required` makes nothing required in the type: an interface that promises the field, or a bare union, is refused rather than trusted.
-inputSchemaFor<{ expected_revision: number; workspace_id: string; workspace_path?: string }>()({ type: "object", properties: targetFields, required: ["expected_revision"], oneOf: onePerTarget }); // rejects: schema 比接口松
-inputSchemaFor<Target>()({ type: "object", properties: targetFields, required: ["expected_revision"], oneOf: onePerTarget }); // rejects: schema 比接口松
-inputSchemaFor<Target>()({ type: "object", properties: targetFields, required: ["expected_revision"], anyOf: onePerTarget }); // rejects: schema 比接口松
+inputSchemaFor<{ expected_revision: number; workspace_id: string; workspace_path?: string }>()({ type: "object", properties: targetFields, required: ["expected_revision"], oneOf: onePerTarget }); // rejects: the schema is looser than the interface
+inputSchemaFor<Target>()({ type: "object", properties: targetFields, required: ["expected_revision"], oneOf: onePerTarget }); // rejects: the schema is looser than the interface
+inputSchemaFor<Target>()({ type: "object", properties: targetFields, required: ["expected_revision"], anyOf: onePerTarget }); // rejects: the schema is looser than the interface
 
 /* ---------- A limit that is not a literal ---------- */
 
 declare const limit: number;
 inputSchemaFor<string[]>()({ type: "array", minItems: 1, maxItems: limit, items: { type: "string" } });
-inputSchemaFor<[only: string]>()({ type: "array", minItems: 1, maxItems: limit, items: { type: "string" } }); // rejects: schema 比接口松
+inputSchemaFor<[only: string]>()({ type: "array", minItems: 1, maxItems: limit, items: { type: "string" } }); // rejects: the schema is looser than the interface
 
 /* ---------- bindActionHandler ---------- */
 
@@ -225,13 +225,13 @@ const extended = define<unknown>()("extended", objectSchema({ ids: { ...arraySch
 same<Equal<typeof extended, ActionDefinition<{ readonly ids: string[] }, unknown>>>();
 // What the helpers build is held to an interface like a schema written out, and each way of being wrong is refused.
 inputSchemaFor<{ tags: string[]; note?: string | null }>()(objectSchema({ tags: arraySchema(text), note: nullableSchema(text) }, ["tags"]));
-inputSchemaFor<{ a: number }>()(objectSchema({ a: text })); // rejects: schema 比接口松
-inputSchemaFor<{ a: string }>()(objectSchema({ a: text }, [])); // rejects: schema 比接口松
-inputSchemaFor<{ a?: string }>()(objectSchema({ a: text })); // rejects: 接口比 schema 宽
-inputSchemaFor<{ a: string[]; extra?: string }>()(objectSchema({ a: arraySchema(text) }, ["a"])); // rejects: 接口有 schema 不认识的键
-inputSchemaFor<{ a: string }>()(objectSchema({ a: text, extra: text }, ["a"])); // rejects: schema 有接口没写的键
-inputSchemaFor<{ a: number[] }>()(objectSchema({ a: arraySchema(text) })); // rejects: schema 比接口松
-inputSchemaFor<{ a: string }>()(objectSchema({ a: nullableSchema(text) })); // rejects: schema 比接口松
+inputSchemaFor<{ a: number }>()(objectSchema({ a: text })); // rejects: the schema is looser than the interface
+inputSchemaFor<{ a: string }>()(objectSchema({ a: text }, [])); // rejects: the schema is looser than the interface
+inputSchemaFor<{ a?: string }>()(objectSchema({ a: text })); // rejects: the interface is wider than the schema
+inputSchemaFor<{ a: string[]; extra?: string }>()(objectSchema({ a: arraySchema(text) }, ["a"])); // rejects: the interface has keys the schema does not know
+inputSchemaFor<{ a: string }>()(objectSchema({ a: text, extra: text }, ["a"])); // rejects: the schema has keys the interface does not
+inputSchemaFor<{ a: number[] }>()(objectSchema({ a: arraySchema(text) })); // rejects: the schema is looser than the interface
+inputSchemaFor<{ a: string }>()(objectSchema({ a: nullableSchema(text) })); // rejects: the schema is looser than the interface
 bindActionHandler(nested, input => input.missing); // rejects: Property 'missing' does not exist
 // Properties only known at run time: no literal to read, so nothing is required and a field reads as unknown, never as `any`.
 declare const runtimeProperties: Record<string, unknown>;

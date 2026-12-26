@@ -1,4 +1,3 @@
-import { OVERVIEW_REFRESH_ENTRY_KEY } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pageText } from "./fixtures/page-text.js";
 import { startService } from './fixtures/integration-plugins.js';
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
@@ -36,8 +35,6 @@ import { withConnectorConnections } from '@molis-ai/molis-work-service-connector
 import { pluginBindingScope } from '@molis-ai/molis-work-service-connectors/testing';
 import { createPackageProject, openTestHome } from './fixtures/test-home.js';
 import { ref as actionRef } from './fixtures/home-sandbox.js';
-import { FEED_PLUGIN_ID } from '@molis-ai/molis-work-plugin-feed';
-import { fireScheduleDue, openScheduleDatabase } from './fixtures/schedule-runtime.js';
 import { callAs, callerPlugin, issuedCaller, registerProbe, startProjectPlugins } from './fixtures/plugin-callers.js';
 import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, withStage } from './fixtures/code-package.js';
 import { CONTENT_PLUGIN_ID, contentBundle } from './fixtures/content-package.js';
@@ -86,13 +83,11 @@ const fixtureActions = (lookup: boolean, prefix = 'installedfixture'): Record<st
   [prefix + '.save']: { operation: 'command', input: { type: 'object', required: ['value'], properties: { value: { type: 'string' } } },
     body: "services.storage.set('value', input.value); return input.value;" },
   [prefix + '.read']: { operation: 'query', input: { type: 'null' }, body: "return services.storage.get('value') ?? 'empty';" },
-  [prefix + '.schedule']: { operation: 'command', input: { type: 'string' },
-    body: "return (await services.actions.invoke({ capability_id: 'schedules.add', version: 1 }, { operation: '" + prefix + ".save', at: input, input: { value: 'scheduled' }, notify_done: false })).scheduleId;" },
   ...(lookup ? { [prefix + '.lookup']: { operation: 'command' as const, input: { type: 'null' },
     body: "const value = await services.actions.invoke({ capability_id: 'fixture.lookup', version: 1 }, null); services.storage.set('value', value); return value;" } } : {}),
 });
 
-/** The fixture's action `operation` (`save`, `read`, `schedule`, `lookup`) as the Host offers it under the installation's provider. */
+/** The fixture's action `operation` (`save`, `read`, `lookup`) as the Host offers it under the installation's provider. */
 const fixtureAction = (release: { pluginId: string }, operation: string) => ({ capability_id: 'installedfixture.' + operation, provider_id: release.pluginId });
 
 /** A partition library with the overview table, and the action that adds a task row to it through the plugin's own database service. */
@@ -116,7 +111,7 @@ function keptFixture(home: string, publisher: ReturnType<typeof packageAuthor>, 
     if (options.code !== undefined) withStage(files, manifest);
     // A plugin is its UUID and its content: revision N is the same plugin with other content.
     return { ...manifest, summary: 'Revision ' + version,
-      permissions: [{ permission: 'storage:private', reason: 'Keep the value' }, { permission: 'capabilities:call', reason: 'Schedule its own save' },
+      permissions: [{ permission: 'storage:private', reason: 'Keep the value' }, { permission: 'capabilities:call', reason: 'Call what the space offers' },
         ...(overview ? OVERVIEW_PERMISSIONS.map(permission => ({ permission, reason: 'Its overview rows' })) : []),
         ...(options.ownerFiles ? OWNER_FILES.map(permission => ({ permission, reason: 'Its own files' })) : [])],
       ...(overview ? { databases: overview.databases, overview_projection: overview.overview_projection } : {}),
@@ -163,8 +158,7 @@ async function cataloguedFixture(home: string, name: string, overview = false) {
   const project = await withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: name, actor_id: 'test-user' }));
   const fixture = await publishedFixture(home, name, false, false, undefined, { databasePath: project.database_path, projectId: project.project_id }, undefined, overview);
   await withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => {
-    catalog.setProjectPlugin(project.project_id, 'test-user', { plugin_id: fixture.release.pluginId, enabled: true,
-      expected_revision: catalog.projectPluginMembershipWithRevision(project.project_id).revision });
+    catalog.setPartitionPlugins(project.project_id, 'test-user', { changes: [{ plugin_id: fixture.release.pluginId, enabled: true }], expected_revision: catalog.projectPluginMembershipWithRevision(project.project_id).revision });
   });
   return fixture;
 }
@@ -221,7 +215,7 @@ test('Host discovery and invocation keep the installed identity across an upgrad
 });
 
 for (const installation of ['retained', 'lifecycle'] as const) {
-test(`QEA-81 SYS-15-S1 Host restores ${installation} installed actions and scheduled operations, retains data across restart and leaves authoring untouched`, sandboxTimeout, async () => {
+test(`QEA-81 SYS-15-S1 Host restores ${installation} installed actions, retains data across restart and leaves authoring untouched`, sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-headless-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await publishedFixture(home, 'project', false, installation === 'lifecycle'), { release, ref } = fixture;
@@ -234,38 +228,22 @@ test(`QEA-81 SYS-15-S1 Host restores ${installation} installed actions and sched
       await installed.lifecycle('install', release, { consent: true });
       const record = ours(installed.records())[0]!;
       assert.deepEqual([record.execution, record.plugin_id, record.package_digest], ['sandbox', release.packaged.manifest.plugin_uuid, release.digest]);
-      assert.ok(record.grants.includes('capabilities:call'), 'installing granted scheduling with the rest');
+      assert.ok(record.grants.includes('capabilities:call'), 'installing granted it with the rest');
     }
     await host.inspectActions(caller, ref);
     const client = host.actionClient(ref), discovered = await client.discover(caller);
-    assert.equal(discovered.filter(view => view.capability_id.startsWith('installedfixture.')).length, 3);
+    assert.equal(discovered.filter(view => view.capability_id.startsWith('installedfixture.')).length, 2);
     const privateValues = () => host.withProject(ref, () => readPartitionPrivateValues(partitionRoot(home, ref.project_id), fixture.install.install_id, home));
     const beforeRead = await privateValues();
     assert.equal(await client.invoke(caller, action('read'), null), 'empty', 'null reaches the declared contract unchanged');
     assert.deepEqual(await privateValues(), beforeRead, 'SYS-15-S1 a sandbox query never persists an unchanged private snapshot');
     assert.equal(await client.invoke(caller, action('save'), { value: 'original data' }), 'original data');
-    const at = Date.now() + 60_000;
-    await client.invoke(caller, action('schedule'), new Date(at).toISOString());
     await host.close();
     assert.equal(withInstalls(home, rows => rows.get(fixture.install.install_id)?.state), 'installed', 'normal Host close preserves enabled intent');
     host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
     await host.inspectActions(caller, ref);
     assert.equal(await host.actionClient(ref).invoke(caller, action('read'), null), 'original data');
-    await host.withProject(ref, async () => {
-      const scheduleStorage = openScheduleDatabase(home, DEMO_PROJECT_ID);
-      try {
-        const dueEntries = () => runningPartitionPlatformServices(home)!.due.entries({ partition_id: DEMO_PROJECT_ID }).items
-          // Schedule's own look back, should this time pass with nobody there; it is gone once nothing is waited for.
-          .filter(entry => entry.entry_key !== OVERVIEW_REFRESH_ENTRY_KEY);
-        // Demo Feed sources are manual, so the one time waited for is this test's own (RAC-1170, RAC-1171): its operation's side effect
-        // is the `read` answering 'scheduled' below, and nothing is waited for after it.
-        assert.deepEqual(dueEntries().map(entry => [entry.plugin_id === FEED_PLUGIN_ID, entry.entry_key.replace(/:.*/u, ''), entry.due_at]), [[false, 'operation', new Date(at).toISOString()]]);
-        assert.deepEqual(await fireScheduleDue(home, DEMO_PROJECT_ID, new Date(at + 1000)), { invoked: 1, failed: 0, skipped: 0 });
-        assert.deepEqual([dueEntries(), scheduleStorage.db.prepare('SELECT state FROM schedule_runs').all().map(row => (row as { state: string }).state)], [[], ['succeeded']]);
-        assert.equal(withInstalls(home, rows => rows.get(fixture.install.install_id)?.manifest_digest), fixture.install.manifest_digest, 'no same-version manifest rewrite');
-      } finally { scheduleStorage.close(); }
-    });
-    assert.equal(await host.actionClient(ref).invoke(caller, action('read'), null), 'scheduled');
+    assert.equal(withInstalls(home, rows => rows.get(fixture.install.install_id)?.manifest_digest), fixture.install.manifest_digest, 'no same-version manifest rewrite');
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 }
@@ -285,7 +263,7 @@ test('explicitly disabled installations stay disabled after Host restart and onl
     const restored = await rig.control(); assert.equal(ours(restored.installations())[0]?.state, 'disabled');
     await rig.switchOn();
     assert.deepEqual(await rig.switchedOff(), []);
-    assert.equal(await rig.generated(), 3);
+    assert.equal(await rig.generated(), 2);
     const action = (operation: string) => fixtureAction(fixture.release, operation);
     await rig.host.actionClient(fixture.ref).invoke(here, action('save'), { value: 'kept across reinstall' });
     await restored.lifecycle('uninstall', fixture.release, { keepData: true });
@@ -311,8 +289,8 @@ test('an installation is restored from its install record alone, and a missing p
       .flat().filter(view => view.capability_id.startsWith(prefix)).length;
     // User decision 2026-12-04: no approval is kept beside the install record, so none is looked for. The record is written only after the person's
     // confirmation (S-84), and an installation it lists runs again after a restart with what it was granted.
-    assert.equal(await served('installedfixture.'), 3, 'restored from the install record, with no separate approval');
-    assert.equal(await served('installedsecond.'), 3);
+    assert.equal(await served('installedfixture.'), 2, 'restored from the install record, with no separate approval');
+    assert.equal(await served('installedsecond.'), 2);
     assert.equal(one.recoveryErrors.get(first.release.pluginId), undefined, 'nothing is reported missing for it');
     assert.equal(one.installations().find(view => view.pluginId === first.release.pluginId)?.state, 'running');
     await releaseInstalledPlugins(stores[1]!, DEMO_PROJECT_ID);
@@ -355,8 +333,7 @@ async function hostWithProject(home: string, fixture: Awaited<ReturnType<typeof 
   /** The partition members the person switched off here (「停用」), as the catalog keeps them, read while this Host is open. */
   const switchedOff = () => catalog({ homeDirectory: home }, opened => opened.disabledPartitionPlugins(projectId));
   /** Writes the package's partition membership straight into the catalog this Host holds, as a membership `set` does before it refreshes. */
-  const member = (enabled: boolean, pluginId = fixture.release.pluginId) => catalog({ homeDirectory: home }, opened => opened.setProjectPlugin(projectId, 'test-user', { plugin_id: pluginId, enabled,
-    expected_revision: opened.projectPluginMembershipWithRevision(projectId).revision }));
+  const member = (enabled: boolean, pluginId = fixture.release.pluginId) => catalog({ homeDirectory: home }, opened => opened.setPartitionPlugins(projectId, 'test-user', { changes: [{ plugin_id: pluginId, enabled }], expected_revision: opened.projectPluginMembershipWithRevision(projectId).revision }));
   return { control, generated, switchOff, switchOn, switchedOff, member, caller: here, get host() { return host; }, reopen() { host = open(); return host; } };
 }
 
@@ -550,7 +527,7 @@ test('a disabled installation switches versions and stays disabled, before and a
     assert.deepEqual(rows(again), [{ state: 'disabled' }]);
     await rig.switchOn();
     assert.deepEqual(rows(again), [{ state: 'running' }], 'enable starts the version the installation is on, whatever release the caller names');
-    assert.equal(await rig.generated(), 3);
+    assert.equal(await rig.generated(), 2);
     assert.equal(await rig.host.actionClient(fixture.ref).invoke(rig.caller, action(v3, 'read'), null), 'empty');
     await again.lifecycle('upgrade', fixture.next(4), { consent: true });
     assert.deepEqual(rows(again), [{ state: 'running' }], 'an enabled installation switches as before');
@@ -1241,7 +1218,7 @@ test('RAC-1150 RAC-1195 disabling a crashed installation withdraws it, records i
     assert.equal(ours(restored.installations())[0]?.state, 'disabled', 'the restart does not try to start it again');
     assert.equal(await rig.generated(), 0);
     await rig.switchOn();
-    assert.equal(await rig.generated(), 3, 'enable starts it and offers its actions again');
+    assert.equal(await rig.generated(), 2, 'enable starts it and offers its actions again');
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -1416,7 +1393,7 @@ test('RAC-1696 disabling an installation stopped with preserve_enabled records i
   const fixture = await cataloguedFixture(home, 'project'), rig = await hostWithProject(home, fixture);
   try {
     const installed = await rig.control(), pluginPlatform = installed.platformFor(fixture.release.pluginId), runtime = pluginPlatform.runtime, id = fixture.install.install_id;
-    assert.equal(await rig.generated(), 3, 'it runs with its actions offered before anyone stops it');
+    assert.equal(await rig.generated(), 2, 'it runs with its actions offered before anyone stops it');
     await runtime.stop(id, { preserve_enabled: true });
     assert.equal(runtime.get(id)?.state, 'installed', 'the stop keeps it startable');
     assert.equal(pluginPlatform.supervisor.state(fixture.release.pluginId)?.status, 'running', 'the Supervisor still counts it as running');
@@ -1432,7 +1409,7 @@ test('RAC-1696 disabling an installation stopped with preserve_enabled records i
     assert.equal(await rig.generated(), 0, 'none of its actions is offered');
     await rig.switchOn();
     assert.equal(ours(restored.installations())[0]?.state, 'running', 'only an explicit enable runs it');
-    assert.equal(await rig.generated(), 3, 'enable offers its actions again');
+    assert.equal(await rig.generated(), 2, 'enable offers its actions again');
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
 

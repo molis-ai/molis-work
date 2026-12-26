@@ -24,10 +24,12 @@ import {openMolisWorkProjectCatalog,withMolisWorkProjectCatalog} from '@molis-ai
 import {bindPersonalSpaceAuthority,createPersonalSync,createWebCatalogAccess,discoverRuntimeSyncCollections,MolisWorkLocalHost,molisWorkHostProjectReference,pluginSyncNamespace,projectCatalogSyncSelection,ProjectDeletionService} from '@molis-ai/molis-work-app-local-host';
 import {pagesManifest} from '@molis-ai/molis-work-plugin-pages';
 
-import {artifactSyncSelection,createPersonalArtifactRegistration,createProjectChunkedContent,createProjectEvidenceContent} from '@molis-ai/molis-work-app-local-host';
+import {artifactSyncSelection,createPersonalArtifactRegistration,createPersonalFixedVersionBindings,createProjectChunkedContent,createProjectEvidenceContent} from '@molis-ai/molis-work-app-local-host';
 import {LocalProjectDatabase,openProjectVersionStores} from '@molis-ai/molis-work-app-local-host';
-import {ARTIFACT_PRODUCER,ArtifactsModule,artifactContentDigest,canonicalArtifactJson,createArtifactReplication,libraryBodyOf} from '@molis-ai/molis-work-module-artifacts';
+import {ARTIFACT_PRODUCER,ArtifactsModule,artifactContentDigest,canonicalArtifactJson,createArtifactReplication,createProcessItemReplication,libraryBodyOf,ProcessItemsModule} from '@molis-ai/molis-work-module-artifacts';
 import {IMPORTED_DOCUMENT_TYPE} from '@molis-ai/molis-work-contracts/modules/artifacts';
+import {FILE_SNAPSHOT_TYPE} from '@molis-ai/molis-work-contracts/modules/workspace-artifacts';
+import {MATERIALS_PROVIDER_ID} from '@molis-ai/molis-work-contracts/platform/project-materials';
 
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
@@ -129,7 +131,7 @@ test('Host sync: Pages waits for its folder and imported versions travel indepen
     for(const version of [1,2]){
       const {artifact}=await keepLibraryVersion(f.homes[0],owner,{project_id:project.project_id,artifact_id:'linked-artifact',version,actor_id:'alice',
         artifact_type_id:'io.molis.work.document',schema_version:1,origin:{kind:'imported',file_name:'report.json'},title:'Report',media_type:'application/json',
-        producer:{plugin_id:'94020ba8-1177-4976-a21a-f2ee58b702e2',binding_signature:'official-pages-binding'},
+        producer:{plugin_id:'94020ba8-1177-4976-a21a-f2ee58b702e2'},
         payload:{title:'固定成果',version,text:'完整正文'}});
       references.push({version_uuid:artifact.version_uuid});
     }
@@ -277,7 +279,7 @@ test('S-140 PCSYNC-14 Host refuses malformed fixed content and never creates the
   await keepLibraryVersion(f.homes[0],new ArtifactsModule({db:source.db,appendEvent:e=>source.appendEvent(e),eventCursor:id=>source.eventCursor(id)}),{
     project_id:project.project_id,artifact_id:'fixed-report',version:1,actor_id:'alice',artifact_type_id:'d91a8c21-a846-4afb-8463-25cf375569c2',schema_version:1,
     origin:{kind:'imported',file_name:'report.json'},title:'Report',media_type:'application/json',
-    producer:{plugin_id:'db155760-96b5-4c7f-aa1c-ce05ad88f8c4',binding_signature:'writer-signature'},payload:{text:'Complete report'},
+    producer:{plugin_id:'db155760-96b5-4c7f-aa1c-ce05ad88f8c4'},payload:{text:'Complete report'},
   });
   const artifact=createArtifactReplication(source.db,{spaceId:f.space.spaceId,projectId:project.project_id,authorize:check},{appendEvent:e=>source.appendEvent(e),eventCursor:id=>source.eventCursor(id)}).read('fixed-report')!;
   const target=createPersonalArtifactRegistration(f.homes[1],f.space.spaceId,'alice',check,withMolisWorkProjectCatalog).registration;
@@ -295,6 +297,30 @@ test('S-140 PCSYNC-14 Host refuses malformed fixed content and never creates the
   await target.prepare!(event);
   const projects = await withMolisWorkProjectCatalog({homeDirectory:f.homes[1]},c=>c.listProjects());
   assert.deepEqual(projects.map(project => project.display_name),[title],'the catalog keeps the complete project name after fixed content is prepared');
+});
+
+test('a process item from another device names the platform\'s materials source for its whole line and only for the types that source writes',async t=>{
+  const f=fixture(t),check=()=>{};
+  const project=await withMolisWorkProjectCatalog({homeDirectory:f.homes[0]},c=>c.createProject({display_name:'平台来源',actor_id:'alice'}));
+  await withMolisWorkProjectCatalog({homeDirectory:f.homes[1]},c=>c.ensureSyncedProject({project_id:project.project_id,display_name:project.display_name,actor_id:'alice'},check));
+  const source=new LocalProjectDatabase(project.database_path);t.after(()=>source.close());
+  const journal={appendEvent:(e:Parameters<typeof source.appendEvent>[0])=>source.appendEvent(e),eventCursor:(id:string)=>source.eventCursor(id)};
+  const items=new ProcessItemsModule({db:source.db,...journal}),replication=createProcessItemReplication(source.db,{spaceId:f.space.spaceId,projectId:project.project_id,authorize:check},journal);
+  const sent=(artifact_id:string,plugin_id:string,artifact_type_id:string)=>{
+    items.commands.registerVersion({project_id:project.project_id,artifact_id,version:1,actor_id:'alice',artifact_type_id,schema_version:1,producer:{plugin_id},content:{kind:'inline',payload:{text:artifact_id}}});
+    return {key:JSON.stringify([project.project_id,'process_item',artifact_id]),operationId:artifact_id,deviceId:'source',base:0,revision:1,
+      value:{project:{id:project.project_id,title:project.display_name},artifact:replication.read(artifact_id)!}};
+  };
+  const target=createPersonalFixedVersionBindings(f.homes[1],f.space.spaceId,'alice',check,withMolisWorkProjectCatalog).registrations.find(row=>row.selection.collection_id==='process_items')!;
+  const own=sent('own',MATERIALS_PROVIDER_ID,FILE_SNAPSHOT_TYPE),plugin='db155760-96b5-4c7f-aa1c-ce05ad88f8c4';
+  await target.prepare!(own);
+  await target.prepare!(sent('a-plugin',plugin,FILE_SNAPSHOT_TYPE));
+  await assert.rejects(()=>target.prepare!(sent('another-type',MATERIALS_PROVIDER_ID,'d91a8c21-a846-4afb-8463-25cf375569c2')),{code:'host.version_sync_invalid',text_key:'workbench.personal.error.original-kept'});
+  for(const part of ['identity','version'] as const){
+    const mixed=structuredClone(own);
+    if(part==='identity')mixed.value.artifact.identity.producer_plugin_id=plugin;else mixed.value.artifact.versions[0]!.producer_plugin_id=plugin;
+    await assert.rejects(()=>target.prepare!(mixed),{code:'artifacts.sync_invalid'},`${part}: one line has one producer`);
+  }
 });
 
 test('Host sync: a version the 成果库 keeps the body of reaches the other device with that body, sent as an attachment of its line',{timeout:60000},async t=>{
@@ -343,7 +369,7 @@ test('P1-09 data-11 & data-12: personal artifact replica preserves unknown field
     project_id: projectA.project_id, artifact_id: 'shared-art', version: 1, actor_id: 'alice',
     artifact_type_id: 'd91a8c21-a846-4afb-8463-25cf375569c2', schema_version: 1,
     origin: { kind: 'imported', file_name: 'report.json' }, title: 'Report A', media_type: 'application/json',
-    producer: { plugin_id: 'db155760-96b5-4c7f-aa1c-ce05ad88f8c4', binding_signature: 'writer-signature' },
+    producer: { plugin_id: 'db155760-96b5-4c7f-aa1c-ce05ad88f8c4' },
     payload: { text: 'From device A' },
   });
   const artifactA = createArtifactReplication(sourceA.db, { spaceId: f.space.spaceId, projectId: projectA.project_id, authorize: check }, { appendEvent: e => sourceA.appendEvent(e), eventCursor: id => sourceA.eventCursor(id) }).read('shared-art')!;
@@ -371,7 +397,7 @@ test('P1-09 data-11 & data-12: personal artifact replica preserves unknown field
     project_id: projectA.project_id, artifact_id: 'shared-art', version: 1, actor_id: 'alice',
     artifact_type_id: 'd91a8c21-a846-4afb-8463-25cf375569c2', schema_version: 1,
     origin: { kind: 'imported', file_name: 'report.json' }, title: 'Report B', media_type: 'application/json',
-    producer: { plugin_id: 'db155760-96b5-4c7f-aa1c-ce05ad88f8c4', binding_signature: 'writer-signature' },
+    producer: { plugin_id: 'db155760-96b5-4c7f-aa1c-ce05ad88f8c4' },
     payload: { text: 'Conflicting local B' },
   });
   await target.refresh();
@@ -392,7 +418,7 @@ test('P1-09 data-11 & data-12: personal artifact replica preserves unknown field
     project_id: projectA.project_id, artifact_id: 'shared-art', version: 2, supersedes_version: 1, actor_id: 'alice',
     artifact_type_id: 'd91a8c21-a846-4afb-8463-25cf375569c2', schema_version: 1,
     origin: { kind: 'imported', file_name: 'report.json' }, title: 'Report B v2', media_type: 'application/json',
-    producer: { plugin_id: 'db155760-96b5-4c7f-aa1c-ce05ad88f8c4', binding_signature: 'writer-signature' },
+    producer: { plugin_id: 'db155760-96b5-4c7f-aa1c-ce05ad88f8c4' },
     payload: { text: 'Local v2 after resolve' },
   });
   const nextOut = target.withReplica(r => r.next())!;

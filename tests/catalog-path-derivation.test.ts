@@ -32,12 +32,12 @@ test("RAC-2300 the catalog stores no path: a project's database is derived from 
   const first = scratch(), second = scratch();
   try {
     const { db, projects } = open(join(first, "catalog.db"), first);
-    const record = projects.lifecycle.prepareRecord({ project_id: "project-a", display_name: "甲", data_class: "user" });
+    const record = projects.lifecycle.prepareRecord({ project_id: "project-a", display_name: "甲" });
     projects.lifecycle.register(record, "project.created", "tester");
     assert.equal(record.database_path, join(first, "project-a", "molis-work.db"));
     assert.equal(projects.query.getProject("project-a").database_path, record.database_path);
     assert.deepEqual((db.prepare("PRAGMA table_info(projects)").all() as Array<{ name: string }>).map(column => column.name),
-      ["project_id", "display_name", "source", "data_class", "created_at", "updated_at"], "the projects table has no path column");
+      ["project_id", "display_name", "created_at", "updated_at"], "the projects table has no path column");
     db.pragma("wal_checkpoint(TRUNCATE)"); db.close();
     // The same catalog file, restored into a Home somewhere else.
     copyFileSync(join(first, "catalog.db"), join(second, "catalog.db"));
@@ -56,11 +56,11 @@ test("RAC-2301 a project id that is not one plain path segment has no directory:
     for (const id of ["..", ".", "../escape", "a/b", "a\\b", "nul\0byte", "/absolute"]) {
       assert.throws(() => projectDatabasePath(directory, id), { code: "catalog.project_storage_invalid" }, JSON.stringify(id));
       assert.throws(() => projectDirectoryPath(directory, id), { code: "catalog.project_storage_invalid" }, JSON.stringify(id));
-      assert.throws(() => projects.lifecycle.prepareRecord({ project_id: id, display_name: "逃逸", data_class: "user" }), { code: "catalog.project_storage_invalid" }, JSON.stringify(id));
+      assert.throws(() => projects.lifecycle.prepareRecord({ project_id: id, display_name: "逃逸" }), { code: "catalog.project_storage_invalid" }, JSON.stringify(id));
     }
     assert.equal(projects.query.listProjects().length, 0, "nothing was registered");
     // A row written around the module (a catalog edited by hand) is not read into a path outside the directory either.
-    db.prepare("INSERT INTO projects (project_id, display_name, source, data_class, created_at, updated_at) VALUES ('../x', 'x', 'created', 'user', 't', 't')").run();
+    db.prepare("INSERT INTO projects (project_id, display_name, created_at, updated_at) VALUES ('../x', 'x', 't', 't')").run();
     assert.throws(() => projects.query.listProjects(), { code: "catalog.project_storage_invalid" });
     assert.throws(() => listProjectDatabasePaths(db, directory), { code: "catalog.project_storage_invalid" });
     db.close();
@@ -71,7 +71,7 @@ test("RAC-2302 the project.created event records the project, not a path; the mo
   const directory = scratch();
   try {
     const { db, projects } = open(join(directory, "catalog.db"), directory);
-    const record = projects.lifecycle.prepareRecord({ project_id: "project-b", display_name: "乙", data_class: "user" });
+    const record = projects.lifecycle.prepareRecord({ project_id: "project-b", display_name: "乙" });
     projects.lifecycle.register(record, "project.created", "tester");
     const payload = JSON.parse(String(db.prepare<unknown[], { payload_json: unknown }>("SELECT payload_json FROM project_events WHERE type = 'project.created'").get()?.payload_json));
     assert.deepEqual(payload, { project_id: "project-b" });

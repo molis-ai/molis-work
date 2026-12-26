@@ -5,7 +5,7 @@ import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/
 import type { TextArg, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionErrorKind, arraySchema as array, createActionDefinition, nullableSchema as nullable, objectSchema as object, subjectContextPage, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { activeUiLocale, format, listArg, tryUiText, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { choices, cursorKey, date, decision, finishPage, id, isTodoDate, localDate, materialInput, open, pageFields, pageOutput, pageSize, subject, text, time, todoErrors, todoModelRequired, type TodoCandidateDecision } from "./action-schema.js";
+import { choices, cursorKey, date, decision, finishPage, id, isTodoDate, localDate, materialInput, open, pageFields, pageOutput, pageSize, subject, text, time, todoErrors, todoModelRequired, type TodoCandidateDecision, type TodoRevertInput } from "./action-schema.js";
 import { TODO_PLUGIN_ID, TODO_SUBJECT_KIND, todoSourceRef, type TodoBatch, type TodoBatchMaterial, type TodoBatchNoteEntry, type TodoCandidate, type TodoItem, type TodoMaterialFailure, type TodoRawReply, type TodoSourceInput } from "./contract.js";
 import { TODO_ORGANIZE_REPLY_SCHEMA, replyFlags, type TodoModelCall, type TodoOrganizeReply } from "./date-reading.js";
 import { organizeCandidates, organizeParts, organizePrompt, type TodoCandidateDraft, type TodoOrganizeMaterial } from "./organize-model.js";
@@ -318,7 +318,7 @@ export class TodoOrganizer {
           [key, fingerprint(candidate.title), outcome === "ignored" ? "ignored" : "handled", itemId, reason, at]);
         }
         if (itemId) adopted.add(candidate.candidate_id);
-        body.candidates[index] = { ...candidate, existing: record, decision: { action: outcome, item_id: itemId, reason, at } };
+        body.candidates[index] = { ...candidate, existing: record, decision: { action: outcome, item_id: itemId, reason, at, change_id: changeBatch } };
         results.push({ candidate_id: candidate.candidate_id, action: outcome, item_id: itemId });
       }
       const decisionsById = new Map(body.candidates.map(candidate => [candidate.candidate_id, candidate.decision]));
@@ -338,6 +338,32 @@ export class TodoOrganizer {
     });
     this.store.batchChanged(batchId);
     return { batch: this.get(batchId, access), change_batch_id: changeBatch, results };
+  }
+
+  /** Undoes a change to the to-dos and, when it came from choices about a batch, the candidates it ignored with it. */
+  revert(target: TodoRevertInput, access: TodoAccess): { items: TodoItem[]; removed_ids: string[] } {
+    return this.store.inTransaction(() => {
+      const chosenAgain = target.batch_id ? this.takeBackIgnored(target.batch_id) : false;
+      return chosenAgain && !this.db.get("SELECT 1 FROM todo_changes WHERE batch_id = ?", [target.batch_id!]) ? { items: [], removed_ids: [] } : this.store.revert(target, access);
+    });
+  }
+
+  /** The candidates that change ignored wait for a choice again, and the same materials offer them again. */
+  private takeBackIgnored(changeId: string): boolean {
+    const row = this.db.get(`SELECT * FROM todo_batches WHERE EXISTS (SELECT 1 FROM json_each(todo_batches.body_json, '$.candidates') AS candidate
+      WHERE candidate.value ->> '$.decision.change_id' = ? AND candidate.value ->> '$.decision.action' = 'ignored')`, [changeId]) as BatchRow | undefined;
+    if (!row) return false;
+    const body = decodeBody(row);
+    body.candidates = body.candidates.map(candidate => {
+      if (candidate.decision?.change_id !== changeId || candidate.decision.action !== "ignored") return candidate;
+      for (const { material } of candidate.evidence) {
+        this.db.run("DELETE FROM todo_source_memory WHERE source_key = ? AND fingerprint = ? AND decision = 'ignored'", [body.materials[material - 1]!.source_key, fingerprint(candidate.title)]);
+      }
+      return { ...candidate, decision: null };
+    });
+    this.db.run("UPDATE todo_batches SET body_json = ?, status = 'open', updated_at = ?, revision = revision + 1 WHERE batch_id = ?", [JSON.stringify(body), this.store.clock().toISOString(), row.batch_id]);
+    this.store.batchChanged(row.batch_id);
+    return true;
   }
 
   close(batchId: string, access: TodoAccess): TodoBatch {
@@ -407,7 +433,7 @@ const candidateFields = {
   existing: nullable(object({ item_id: id, title: text, relation: { enum: ["same", "update", "conflict", "maybe_done", "reopen"] }, changes: changeValues,
     protected: array(object({ field: { enum: ["title", "due_date", "due_time", "planned_date", "notes"] }, value: nullable(text) })), reason: text })),
   selected: { type: "boolean" },
-  decision: nullable(object({ action: { enum: ["added", "merged", "updated", "ignored"] }, item_id: nullable(id), reason: text, at: text })),
+  decision: nullable(object({ action: { enum: ["added", "merged", "updated", "ignored"] }, item_id: nullable(id), reason: text, at: text, change_id: id })),
 };
 const batchSchema = object({
   batch_id: id, title: text, origin: { enum: ["assistant", "onboarding", "manual"] }, method: text,

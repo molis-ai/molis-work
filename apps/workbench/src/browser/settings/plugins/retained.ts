@@ -6,12 +6,10 @@ export function retainedWords(readText: (key: string) => string) {
     owner_files: readText("workbench.settings-plugins.files-saved"),
     network_credential: readText("workbench.settings-plugins.network-credentials-used"),
     declared_rule: readText("workbench.settings-plugins.judgment-rules-brought"),
-    image_slot: readText("workbench.settings-plugins.image-slots-bound"),
   } as const satisfies Record<PluginRetainedKind, string>;
   const reasons = {
     ownership_unverified: readText("workbench.settings-plugins.couldn-t-confirm-plugin-s-so-left"),
     other_holder: readText("workbench.settings-plugins.same-plugin-elsewhere-another-project-personal-space"),
-    inventory_unavailable: readText("workbench.settings-plugins.some-data-couldn-t-read-check-whether"),
   } as const satisfies Record<PluginRetainedReason, string>;
   return { kinds, reasons };
 }

@@ -297,12 +297,17 @@ test("123-6 the documents set runs on its own and a confident answer without a l
   assert.ok(done.questions.length > 0);
   assert.deepEqual(done.sets.map(set => set.set_id), ["documents"]);
   assert.ok(done.questions.every(question => question.verdict === "failed"));
-  for (const id of ["bank.documents.empty", "bank.documents.denied"]) {
+  for (const id of ["bank.documents.empty", "bank.documents.denied", "bank.documents.contract"]) {
     const question = done.questions.find(item => item.sample_id === id);
     assert.ok(question);
     const run = await fx.call<EvaluationRunView>(evaluationActions.runsGet, { run_id: question.run_ids[0]! });
     assert.ok(run.expectation_results.some(result => result.stage === "execution" && result.effective_verdict === "failed"));
   }
+  // A shipped check and the reason it failed both reach the page as dictionary words with their facts.
+  const contract = done.questions.find(item => item.sample_id === "bank.documents.contract")!;
+  assert.deepEqual(contract.expectation_texts, { "check-1": { owner: "workbench", key: "workbench.evaluation.check.opened-once" }, answer: contract.title_text });
+  const unopened = await fx.call<EvaluationRunView>(evaluationActions.runsGet, { run_id: contract.run_ids[0]! });
+  assert.deepEqual(unopened.expectation_results[0]!.rationale, { owner: "workbench", key: "workbench.evaluation.reason.not-observed-of", args: [{ name: "what", kind: "text", text: "action.call" }] });
 });
 
 test("125-5 the time set runs on its own, and saying it is set without setting it cannot pass", async t => {

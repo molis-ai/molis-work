@@ -59,6 +59,8 @@ export interface PlacementDescription {
   location: PlacementLocation | null;
   moved_from: PlacementLocation | null;
   associations: PlacementAssociation[];
+  /** Some owner could not say now what this is attached to: there may be more than `associations` lists. */
+  associations_partial?: true;
   can: { move: boolean; copy: boolean; use_in_project: boolean };
   open: PlacementOpen | null;
 }
@@ -89,6 +91,8 @@ export interface PlacementConvertResponse {
   object: PlacedObject; title: string; location: PlacementLocation; open: PlacementOpen | null;
   /** Made into a target of a 「挂到…」 relation: the noun its owner gives that kind (a Goal), so the person reads what it became. */
   noun?: string;
+  /** The source could be read only in part, so the new object holds the part from its beginning. */
+  partial?: true;
 }
 export interface PlacementMoveResponse { object: PlacedObject; location: PlacementLocation; open: PlacementOpen | null }
 export interface PlacementSpaceView { project_id: string; title: string; kind: "personal" | "project" }
@@ -108,7 +112,7 @@ const association = { type: "object", properties: { key: { type: ["string", "nul
   label: { type: "string" }, target: { type: "object" }, since: { type: ["string", "null"] }, removable: { type: "boolean" } },
   required: ["key", "type", "label", "target", "since", "removable"] };
 const description = { type: "object", properties: { state, reason: { type: ["string", "null"] }, object: PLACED_OBJECT_SCHEMA, title: { type: "string" }, plugin,
-  location: nullable(location), moved_from: nullable(location), associations: { type: "array", items: association },
+  location: nullable(location), moved_from: nullable(location), associations: { type: "array", items: association }, associations_partial: { const: true },
   can: { type: "object", properties: { move: { type: "boolean" }, copy: { type: "boolean" }, use_in_project: { type: "boolean" } }, required: ["move", "copy", "use_in_project"] },
   open }, required: ["state", "reason", "object", "title", "plugin", "location", "moved_from", "associations", "can", "open"] };
 const related = { type: "object", properties: { key: { type: "string" }, object: PLACED_OBJECT_SCHEMA, title: { type: "string" }, state, reason: { type: ["string", "null"] },
@@ -153,7 +157,7 @@ export const placementActions = {
     title: "Convert to another content type", description: "Only the person may send content or an explicit payload to a destination plugin to create a new object with provenance. Preserve the source and reuse request_id on retries. Reject missing plugins, unsupported types and unreadable sources.",
     input_schema: inputSchemaFor<PlacementConvertRequest>()(object({ source: PLACED_OBJECT_SCHEMA, to: { anyOf: [object({ station: { type: "string", pattern: "^[a-z][a-z0-9-]{1,40}$" } }), object({ attach_kind: kindSchema })] },
       to_project_id: projectRef, request_id: id, payload: object({ title: { type: "string" }, body: { type: "string" }, url: nullable({ type: "string" }) }, ["title", "body"]) }, ["source", "to", "to_project_id", "request_id"])),
-    output_schema: object({ object: PLACED_OBJECT_SCHEMA, title: { type: "string" }, location, open, noun: { type: "string" } }, ["object", "title", "location", "open"]) } } as ActionDefinition<PlacementConvertRequest, PlacementConvertResponse>,
+    output_schema: object({ object: PLACED_OBJECT_SCHEMA, title: { type: "string" }, location, open, noun: { type: "string" }, partial: { const: true } }, ["object", "title", "location", "open"]) } } as ActionDefinition<PlacementConvertRequest, PlacementConvertResponse>,
 };
 
 /**

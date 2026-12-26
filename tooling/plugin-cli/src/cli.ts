@@ -22,7 +22,7 @@ import {
  * directory or a package and installs it in one step. Those marked `host` run only through the Molis Work app's `molis-work plugin`.
  */
 const COMMANDS: readonly { line: string; host?: true }[] = [
-  { line: "create <directory> [--name <name>] [--source <id>]" },
+  { line: "create <directory> [--name <name>]" },
   { line: "pack <directory> [<output.json>]" },
   { line: "dev <directory> [--state <directory>] [--locale <language>]", host: true },
   { line: "install <directory | package.json> [<project-id>]", host: true },
@@ -121,7 +121,7 @@ export async function runPluginCli(args: readonly string[], output: PluginCliOut
     return 0;
   }
   const [command, ...rest] = args;
-  const read = command === "create" ? readArgs(rest, { min: 1, max: 1 }, ["name", "source"])
+  const read = command === "create" ? readArgs(rest, { min: 1, max: 1 }, ["name"])
     : command === "pack" ? readArgs(rest, { min: 1, max: 2 }, [])
       : command === "dev" ? readArgs(rest, { min: 1, max: 1 }, ["state", "locale"])
         : command === "install" ? readArgs(rest, { min: 1, max: 2 }, [])
@@ -134,10 +134,8 @@ export async function runPluginCli(args: readonly string[], output: PluginCliOut
   if (command === "create") {
     try {
       const name = read.options.get("name");
-      const source = read.options.get("source");
       const result = await createPluginProject({
         directory: first,
-        ...(source === undefined ? {} : { source }),
         ...(name === undefined ? {} : { name }),
       });
       say(output, "stdout", { created: true, ...result });

@@ -8,7 +8,7 @@ import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES, type PageRequest } from ".
  * What the person is working on, for the plugins that work for them (62-4B-2c, the user's decision of 2026-12-20): the context column of the
  * action directory. A call into a plugin carries none of it; a plugin that needs an item calls its action from inside the call it is running.
  *
- * Every plugin may read every item until the person turns one off, for that plugin or for all of them. The switch is the permission
+ * Every plugin may read every item until the person turns this off, for that plugin or for all of them. The switch is the permission
  * service's own (`service:context:<item>`), so nothing here decides who may read. An item outside this table is never handed to a plugin.
  */
 
@@ -88,10 +88,10 @@ export const pluginTurnAction = { capability_id: "context.turn.read", operation:
 } as ActionDefinition<Record<string, never>, { value: PluginTurnFacts | null }>;
 
 /**
- * The person's switches (`/api/settings/plugin-context`): for every plugin, for each one, and the items turned off for it; and, for a plugin
+ * The person's switches (`/api/settings/plugin-context`): for every plugin and for each one; and, for a plugin
  * that asks for it (`agent:side-panel`), whether its AI may use the side panel's browser and the computer.
  */
 export interface PluginContextSettings {
   readonly enabled: boolean;
-  readonly plugins: readonly { readonly plugin_uuid: string; readonly title: string; readonly enabled: boolean; readonly off: readonly PluginContextItem[]; readonly side_panel?: boolean }[];
+  readonly plugins: readonly { readonly plugin_uuid: string; readonly title: string; readonly enabled: boolean; readonly side_panel?: boolean }[];
 }

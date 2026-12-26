@@ -412,7 +412,7 @@ export interface PluginManifest {
   state_machines?: readonly import("./plugin-role-state-specs.js").StateMachineDeclaration[];
   /** The plugin's own files in the Home (`services.ownerFiles`, PG-102): a root and its top-level entries, like `databases.home` declared here and nowhere else. */
   owner_files?: import("./plugin-capability-specs.js").PluginOwnerFilesDeclaration;
-  /** The image connections this plugin uses (`services.imageGeneration`, PG-102): the namespace its bindings live in and the permissions that read, bind and generate. */
+  /** The plugin makes pictures with the person's image models (`services.imageGeneration`, PG-102): the permission of its own that starts one. */
   image_generation?: import("./plugin-host-specs.js").PluginImageGenerationDeclaration;
   /** Personal-space membership. Installed code still executes in its partition's sandbox. */
   runtime?: PluginRuntimeDeclaration;

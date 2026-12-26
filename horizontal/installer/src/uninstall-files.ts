@@ -78,7 +78,7 @@ export interface UninstallReceipt {
   plan_id: string;
   home_directory: string;
   purge_user_data: boolean;
-  preserved_projects: Array<{ project_id: string; display_name: string; data_class: string }>;
+  preserved_projects: Array<{ project_id: string; display_name: string }>;
   completed_steps: string[];
   removed_paths: string[];
   state: "in_progress" | "complete" | "failed";

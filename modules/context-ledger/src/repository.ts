@@ -38,7 +38,7 @@ export interface ContextLedgerDatabase {
 /** The context ledger's tables, for a database's baseline to include (repository-anti-corruption §4.1). */
 export const CONTEXT_LEDGER_SCHEMA = `
   CREATE TABLE context_edges (
-    scope_kind TEXT NOT NULL CHECK (scope_kind IN ('personal', 'team_project')),
+    scope_kind TEXT NOT NULL CHECK (scope_kind = 'personal'),
     scope_id TEXT NOT NULL,
     edge_key TEXT NOT NULL,
     revision INTEGER NOT NULL CHECK (revision > 0),

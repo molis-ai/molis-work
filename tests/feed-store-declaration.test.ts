@@ -83,7 +83,7 @@ const MOVED_INDEXES = ["feed_item_events_project_item_idx", "feed_items_project_
 const statementsOf = (db: DatabaseSync) => Object.fromEntries((db.prepare("SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL").all() as { name: string; sql: string }[]).map(row => [row.name, row.sql]));
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
 
-test("RAC-2360 RAC-2362 RAC-496 Feed's partition declaration owns the complete current tables and indexes beside its out rules, attention and overview tables", () => {
+test("RAC-2360 RAC-2362 RAC-496 Feed's partition declaration owns the complete current tables and indexes beside its out rules and attention tables", () => {
   const before = new DatabaseSync(":memory:"), declared = new DatabaseSync(":memory:"), baseline = new DatabaseSync(":memory:");
   try {
     before.exec(fixture("goal-event-history/approved.sql"));
@@ -95,9 +95,9 @@ test("RAC-2360 RAC-2362 RAC-496 Feed's partition declaration owns the complete c
       assert.ok(is[name], `${name} is declared by Feed`);
       assert.equal(name in statementsOf(baseline), false, `${name} is not the platform baseline's`);
     }
-    const ownExtras = ["molis_attention_entries", "molis_attention_entries_status", "molis_overview_rows", "molis_overview_rows_remind"];
+    const ownExtras = ["molis_attention_entries", "molis_attention_entries_status"];
     assert.deepEqual(Object.keys(is).sort(), [...MOVED_TABLES, ...MOVED_INDEXES, "feed_out_rules", "feed_out_rules_project_enabled_idx", "feed_judgments_waiting", "feed_new_mail", "feed_attachments", "feed_attachment_fetches", ...ownExtras].sort(),
-      "and the declaration holds the out rules, what waits to be judged, what was told, the files messages came with, attention, overview and nothing else");
+      "and the declaration holds the out rules, what waits to be judged, what was told, the files messages came with, attention and nothing else");
     const shapeBefore = describeSqliteSchema(before as never), shapeDeclared = describeSqliteSchema(declared as never);
     // Sources may omit event times. Local observation, import and update times remain required.
     const optionalTimes = new Set(["feed_items.source_created_at", "feed_items.source_updated_at", "signals.occurred_at"]);

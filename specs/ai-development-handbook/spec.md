@@ -110,7 +110,7 @@ Skill 可以包含适用的确定步骤和脚本，但必须说明哪些是业�
 | [灵光提示词](../../plugins/native/lingguang/src/prompts.ts)与[动作](../../plugins/native/lingguang/src/actions.ts) | 稳定指令登记，本次灵光、历史与用户输入作为材料，经共享模型入口调用 | 一个有界对话如何给足语境，如何避免把资料拼成系统命令 |
 | [Coding 角色](../../plugins/native/coding/src/roles.ts)与[提示词](../../plugins/native/coding/src/prompts.ts) | 角色、工具、工作方式与用户任务分开，原 Host 负责权限和执行 | 哪些属于角色目的、可调整方法、上下文与真正硬边界；核对现有文案而非整份照抄 |
 | 生成插件 AI 接入（已移除路径 `skills/molis-plugin-dev/generated-ai.md`）与[AI 开发 Skill](../../skills/molis-prologue-ai/SKILL.md) | 内置/生成插件共用模型服务，接入与权限由平台提供 | 如何让作者写业务意图、数据和方法，避免自建模型或 Agent 引擎 |
-| [主动式助理需求](../proactive-assistant/spec.md)与[子代理交互需求](../subagent-interaction/spec.md) | 场景方法与平台调度分工，以及主子任务的上下文、输入和交回关系 | 设计示例须标明“需求/待实现”，不能当作已运行的参考代码 |
+| [主动式助理需求](../proactive-assistant/spec.md)与[子代理交互需求](../archive/subagent-interaction/spec.md) | 场景方法与平台调度分工，以及主子任务的上下文、输入和交回关系 | 设计示例须标明“需求/待实现”，不能当作已运行的参考代码 |
 
 基础例子应包含可理解的输入、指令/Skill、上下文组成、实际工具或调用、输出与失败反馈。用现有代码入口和测试接缝验证，避免写只会按 fixture 名字返回预期答案的演示程序。不要求为凑示例数量新造模块。
 

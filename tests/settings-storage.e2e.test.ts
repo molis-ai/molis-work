@@ -36,7 +36,13 @@ test("storage is measured when its page is opened: real sizes by space and by pl
     }, request);
   })()`);
   const program = "performance.getEntriesByType('resource').filter(entry => entry.name.endsWith('/assets/molis-work-settings-storage.js')).length";
-  const section = (id: string) => page.click(`[data-directory-panel=settings] [data-settings-section="${id}"]`);
+  // A page that stands under another is opened from there.
+  const section = async (id: "storage" | "usage" | "diagnostics" | "work-records") => {
+    const parent = { storage: "update", usage: "assistant", diagnostics: "developer", "work-records": "developer" }[id], link = `[data-settings-panel=${parent}] a[href^="/settings/${id}"]`;
+    await page.click(`[data-directory-panel=settings] [data-settings-section="${parent}"]`);
+    await page.wait(`document.querySelector(${JSON.stringify(link)})?.checkVisibility()`);
+    await page.click(link);
+  };
 
   await page.click("[data-bar-you]");
   await page.click('#mw-account-menu [data-directory-open="settings"]');
@@ -79,13 +85,16 @@ test("storage is measured when its page is opened: real sizes by space and by pl
   await page.wait("reads[2].left");
   await page.click("[data-bar-you]");
   await page.click('#mw-account-menu [data-directory-open="settings"]');
-  await page.wait("reads.length === 4 && document.querySelector('[data-storage-measuring]').checkVisibility()");
+  // The settings open on the row it stands under.
+  await page.wait("document.querySelector('[data-settings-panel=update] a[href^=\"/settings/storage\"]')?.checkVisibility()");
+  await section("storage");
+  await page.wait("reads.length === 4 && document.querySelector('[data-storage-measuring]')?.checkVisibility()");
 
   // Not measured: asked again by keyboard, the person is taken to what came of it.
   await page.evaluate("globalThis.held = false; globalThis.lost = true");
   await section("diagnostics");
   await section("storage");
-  await page.wait("document.querySelector('[data-storage-retry]').checkVisibility()");
+  await page.wait("document.querySelector('[data-storage-retry]')?.checkVisibility()");
   await page.evaluate("globalThis.lost = false; document.querySelector('[data-storage-retry]').focus()");
   await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
   await page.command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });

@@ -288,7 +288,7 @@ function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; rest
   }
   for (const key of before) if (!c.seen.has(key)) saySideShown(key, false);
   for (const key of c.seen) {
-    if (key === "discussion" && !before.has(key)) void globalThis.molisWorkDiscussion?.openInSide?.(asked?.key === key && asked.pressed);
+    if (key === "discussion" && !before.has(key)) void globalThis.molisWorkDiscussion?.open(asked?.key === key && asked.pressed);
     loadSideFrame(c, key);
     if (key === asked?.key) {
       const frame = asked.target ? sideFrameOf(c, key) : null;

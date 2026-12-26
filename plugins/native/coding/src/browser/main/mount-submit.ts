@@ -1,8 +1,9 @@
 import { CODING_PLUGIN_ID } from "../../contract.js";
-import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, t as uiText, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { commandsClient, type Command as CommandItem } from "../draft.js";
 import { refreshState, startRound, mountReturns, chooseIntent } from "./configuration.js";
-import { loadArchivedDirectory } from "./workspace.js";
+import { holdExamples, newTalk, refreshFold } from "./home.js";
+import { codingWayName } from "../../words.js";
 import { askOverlap } from "./results-index.js";
 import { stopLive, renderPriority, readCurrent } from "./read.js";
 import { stopBoard } from "./board.js";
@@ -14,13 +15,13 @@ import type { Overlap, RoundSelection } from "./shapes.js";
 
 /** The palette and the page's shortcuts; the suggestions on the welcome wait while the composer holds words. */
 function mountCommands(page: Page) {
-  const { readText, host, input, lifetime, refs, s, turns } = page;
+  const { readText, host, input, lifetime, refs, s } = page;
   refs.commandsUi = commandsClient({
     lifetime, translate: readText, q: page.q, input: () => input, status: s.ports.status, commands: () => codingCommands(page), current: () => s.current,
-    sessions: () => s.state.sessions.map(session => ({ ...session, state_label: s.SESSION_STATE[session.state] || "" })),
+    sessions: () => s.state.sessions.map(session => ({ ...session, state_label: runStateText(session.state) })),
     openSession: (id, title) => { host.openItem(CODING_PLUGIN_ID, id, title || ""); return select(page, id); },
   });
-  lifetime.listen(input, "input", () => turns.querySelectorAll<HTMLButtonElement>("[data-coding-prompt]").forEach(button => { button.disabled = Boolean(input.value.trim()); }));
+  lifetime.listen(input, "input", () => holdExamples(page));
 }
 
 /** Marks the session as one other sessions working on the same files should wait for, or clears the mark. */
@@ -62,15 +63,13 @@ function mountSend(page: Page) {
   const { lifetime, q, s } = page;
   s.queuedKey = "";
   const priority = q<HTMLButtonElement>("[data-coding-priority]");
-  // The header's ⋯ menu holds it: choosing closes the menu. A press outside and Escape close it as they close every floating
-  // menu (the frame's floating-details).
-  lifetime.listen(priority, "click", () => { q<HTMLDetailsElement>("[data-coding-head-more]").open = false; void togglePriority(page, priority); });
+  lifetime.listen(priority, "click", () => void togglePriority(page, priority));
   mountReturns(page);
 }
 
 /**
  * Reads the session each time the page is shown; while shown, a running round is drawn from the stream that follows it (live.ts). Everything else
- * is read again when the Host says Coding's data changed: a session written by a command or a background job, a writer directory, a
+ * is read again when the Host says Coding's data changed: a session written by a command or a background job, a worktree, a
  * review that ended, or a refresh the views declare (focus, which brings back models and directories changed in settings).
  */
 export function mountRefresh(page: Page) {
@@ -87,7 +86,7 @@ export function mountRefresh(page: Page) {
       // The open session does not wait for the directory, whose read asks the Host about every session. A notice naming only other
       // sessions leaves it as it is.
       const open = !subjects || subjects.some(subject => subject.kind !== "coding_session" || subject.id === s.current);
-      await Promise.all([open ? readCurrent(page) : undefined, refreshState(page), loadArchivedDirectory(page, "again"), refs.writerDirectories.refresh(), refs.integrations.refreshReviews()]);
+      await Promise.all([open ? readCurrent(page) : undefined, refreshState(page), refreshFold(page), refs.worktrees.refresh(), refs.integrations.refreshReviews()]);
     } catch (error) { if (!signal.aborted) status(page, { error }); }
   });
   if (off) lifetime.own(off);
@@ -100,17 +99,13 @@ export function mountComposer(page: Page) {
 }
 
 // Merged from browser/main/commands.ts
-/** One command for each way of working the composer offers. */
+/** A plan first, or a review: the next rounds only look, as the switch in the bar then says, until it is pressed off (a plan carried out ends it too). */
 function intentCommands(page: Page): CommandItem[] {
-  const { readText, refs, s } = page;
-  return s.intents.map(option => ({
-    slash: option.value, label: readText("coding.palette.intent", { intent: option.label.replace(/\s*[（(].*[）)]/, "") }), hint: readText("coding.palette.intent-hint"), keywords: ["方式", "intent"],
-    enabled: !option.disabled && !shut(page) && !roundActive(page),
-    run: () => {
-      chooseIntent(page, option.value);
-      status(page, readText("coding.intent.next", { intent: option.label }));
-      refs.composer.focus();
-    },
+  const { readText, refs } = page;
+  return (["plan", "review"] as const).map(way => ({
+    slash: way, label: codingWayName(way), hint: readText(way === "plan" ? "coding.palette.plan-hint" : "coding.palette.review-hint"), keywords: ["只看", "read only"],
+    enabled: !shut(page) && !roundActive(page),
+    run: () => { chooseIntent(page, way); refs.composer.focus(); },
   }));
 }
 
@@ -119,7 +114,7 @@ const counted = (label: string, count: number) => count ? label + " · " + count
 
 /** What sets the next round, offered in the composer's ＋ (with its glyph) as well as under `/` and in the palette. */
 function choiceCommands(page: Page): CommandItem[] {
-  const { readText, q, refs, s } = page, open = !shut(page), held = counts(page), context = q("[data-coding-context]");
+  const { readText, refs, s } = page, open = !shut(page), held = counts(page);
   return [
     // The model and the rules of the round (screen-polish §6.7): one row here, in place of two controls in the bar's bottom row. First, so it is seen without scrolling ＋.
     { slash: "settings", label: readText("coding.round-settings.title"), hint: roundSettingsHint(page), keywords: ["模型", "规则", "model", "rules", "设置"], adds: "settings", enabled: open,
@@ -130,12 +125,6 @@ function choiceCommands(page: Page): CommandItem[] {
       keywords: ["character", "角色"], adds: "user", enabled: open, run: () => refs.openCharacter() },
     { slash: "methods", label: counted(readText("coding.attach.method"), held.methods), hint: readText("coding.palette.methods-hint"), keywords: ["skill", "技能"], adds: "list", enabled: open, run: () => openMethods(page) },
     { slash: "mcp", label: counted(readText("coding.attach.mcp"), held.mcp), hint: readText("coding.mcp.title"), keywords: ["resource", "资料"], adds: "network", enabled: open, run: () => page.refs.hooks.openMcp(page) },
-    { slash: "delegate", label: readText("coding.delegate.title"), hint: readText("coding.palette.delegate-hint"), keywords: ["委派", "delegate"], adds: "share", enabled: open, run: () => refs.cooperationUi.openDialog() },
-    // This session's memory: what it has learned and can clear, one press away rather than under 工作区与目标.
-    { slash: "memory", label: readText("coding.memory.session"), hint: readText("coding.palette.memory-hint"), keywords: ["记忆", "memory", "清除"], adds: "sparkles", enabled: Boolean(s.current),
-      run: () => q<HTMLButtonElement>("[data-coding-memory-open]").click() },
-    { slash: "context", label: readText("coding.attach.context"), hint: context.hidden ? readText("coding.context.show") : readText("coding.context.hide"), keywords: ["workspace", "goal", "目录", "目标"], adds: "tune",
-      run: () => { context.hidden = !context.hidden; } },
   ];
 }
 
@@ -157,9 +146,12 @@ function builtInCommands(page: Page, init: CommandItem): CommandItem[] {
     { slash: "compact", label: uiText.text("coding.palette.compact"), hint: uiText.text("coding.palette.compact-hint"), keywords: ["摘要", "整理", "context"], enabled: Boolean(open && s.runtimeSessionId),
       run: () => page.refs.usageMeter.compact() },
     { slash: "usage", label: readText("coding.meter.title"), hint: readText("coding.palette.usage-hint"), keywords: ["cost", "费用", "预算", "context"], enabled: q("[data-coding-meter]").dataset.available === "true", run: () => q("[data-coding-meter-toggle]").click() },
+    // This conversation's memory stands in its own menu; here it is found by typing.
+    { slash: "memory", label: readText("coding.memory.session"), hint: readText("coding.palette.memory-hint"), keywords: ["记忆", "memory", "清除"], enabled: Boolean(s.current),
+      run: () => q<HTMLButtonElement>("[data-coding-memory-open]").click() },
     { slash: "model", label: readText("coding.palette.model"), hint: readText("coding.palette.model-hint"), keywords: ["model"], enabled: open, run: () => openRoundSettings(page, "model") },
     { slash: "workspace", label: readText("coding.workspace.title"), hint: readText("coding.palette.workspace-hint"), keywords: ["目录", "folder"], enabled: open, run: () => q<HTMLDialogElement>("[data-coding-workspace-dialog]").showModal() },
-    { slash: "new", label: readText("coding.palette.new"), keys: "Mod+Alt+N", keywords: ["new", "会话"], run: () => q("[data-coding-new]").click() },
+    { slash: "new", label: readText("coding.palette.new"), keys: "Mod+Alt+N", keywords: ["new", "会话", "对话"], run: () => newTalk(page) },
     { slash: "stop", label: readText("coding.run.stop-title"), hint: readText("coding.palette.stop-hint"), keywords: ["stop", "停止"], enabled: roundActive(page) && !sessionSending(page), run: () => page.refs.hooks.stopRound(page) },
     { slash: "results", label: readText("coding.results.title"), keys: "Mod+Alt+R", keywords: ["review", "审查", "结果"], run: () => q("[data-coding-results-open]").click() },
     { slash: "palette", label: readText("coding.palette.label"), keys: "Mod+Shift+P", keywords: ["command", "命令"], run: () => commandsUi.openPalette() },

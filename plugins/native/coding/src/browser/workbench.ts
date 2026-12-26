@@ -37,7 +37,7 @@ export interface CodingWorkbenchHost extends Pick<UiPluginClientHost, "onRefresh
 }
 
 /**
- * Mounts Coding's isolated `srcdoc` page (`src/browser/main`); its files face is Coding's own (`main/files-face.ts`), and partner
+ * Mounts Coding's isolated `srcdoc` page (`src/browser/main`); partner
  * plugins such as Git render strictly in their own isolated frames (`C-10`). Built with esbuild into `dist/client.mjs`.
  */
 export function codingWorkbench(host: CodingWorkbenchHost): void {
@@ -58,12 +58,13 @@ export function codingWorkbench(host: CodingWorkbenchHost): void {
   mountCoding({ ...lent, onRefresh: host.onRefresh, runs: host.runs, boards: host.boards, messages: host.messages, view: host.view, interaction: host.interaction, receipts: host.receipts, drafts: host.drafts, returns: host.returns,
     revealTask: () => { if (matchMedia("(max-width: 600px)").matches) host.hideDirectory?.(); },
     showReviews, showNetwork: (element, session) => host.network.show(element, session),
-    addWorkspace: (workspacePath: string) => host.workspaces.add(workspacePath),
+    addWorkspace: () => host.workspaces.add(),
     readInstructions: () => host.workspaces.readInstructions(),
-    selectWorkspace: async () => undefined, invokeAction: host.invokeAction,
+    invokeAction: host.invokeAction,
     openItem: (plugin: string, id: string, title?: string) => host.openItem?.(plugin, id, title),
     recordSelected: (id: string, title: string) => host.recordSelected?.(id, title),
     openBeside: (plugin: string, id: string, title?: string) => host.openBeside?.(plugin, id, title),
+    openPlugin: (plugin: string) => host.openPlugin?.(plugin),
     surfaceFor: host.surfaceFor,
   });
 }

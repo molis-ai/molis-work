@@ -76,7 +76,7 @@ async function fixture(script: (body: Wire) => Response | Promise<Response>, che
     async close() { await adapter.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await rm(root, { recursive: true, force: true }); } };
 }
 
-test("a child without its own folder cannot exceed its parent even when all its tools are shared", async t => {
+test("a child cannot exceed its parent even when all its tools are shared", async t => {
   const f = await fixture(() => reply());
   t.after(() => f.close());
   const session = await f.adapter.createSession({ ...owner, title: "Child limits" });
@@ -708,9 +708,9 @@ test("a child waits for the person until the last thing it asked is decided, and
   assert.equal(await phase("failed", [], true), "reconcile-required");
 });
 
-// SAI-06/08/09/10: original pending owner, normal-shutdown recovery with inherited and explicitly assigned workspaces.
-for (const scenario of ["live", "shared", "worktree"] as const) test(`child original question answers once${scenario === "live" ? " while live" : ` after normal shutdown and resumes only its queued answer (${scenario})`}`, { timeout: 60_000 }, async t => {
-  const parked = scenario !== "live", separate = scenario === "worktree";
+// SAI-06/08/09/10: original pending owner, normal-shutdown recovery in the folder the parent works in.
+for (const scenario of ["live", "parked"] as const) test(`child original question answers once${scenario === "live" ? " while live" : " after normal shutdown and resumes only its queued answer"}`, { timeout: 60_000 }, async t => {
+  const parked = scenario === "parked";
   let childCalls = 0, parentCalls = 0;
   let allowed = new Set<string>();
   let withdrawAtAcceptance = false, acceptanceChecks = 0;
@@ -720,7 +720,7 @@ for (const scenario of ["live", "shared", "worktree"] as const) test(`child orig
       if (++parentCalls === 1) return reply({ name: "board-open", input: { id: "duration", title: "Ask for the duration", onFailure: "block-for-human" } });
       if (parentCalls > 2) return reply(undefined, "Parent finished.");
       const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0]; assert.ok(character);
-      return reply({ name: "dispatch-subagent", input: { instruction: "SAI_QUESTION_CHILD: ask the original duration question.", tools: [], character, idempotencyKey: "question-child", background: true, ...(separate ? { workspace: "original-tree" } : {}) } });
+      return reply({ name: "dispatch-subagent", input: { instruction: "SAI_QUESTION_CHILD: ask the original duration question.", tools: [], character, idempotencyKey: "question-child", background: true } });
     }
     if (++childCalls === 1) {
       await ask.promise;
@@ -728,12 +728,12 @@ for (const scenario of ["live", "shared", "worktree"] as const) test(`child orig
     }
     assert.match(JSON.stringify(body.messages), /45/u, "the actual child model consumes the original answer");
     if (parked && childCalls === 2) return reply({ name: "read", input: { path: "placement.txt" } });
-    if (parked) assert.match(JSON.stringify(body.messages), separate ? /MOLIS_ORIGINAL_CHILD_TREE/ : /MOLIS_ORIGINAL_OUTPUT/);
+    if (parked) assert.match(JSON.stringify(body.messages), /MOLIS_ORIGINAL_OUTPUT/);
     return reply(undefined, "The child recorded 45 minutes.");
   }, {
     directoryAuthorized: async (project, path) => project === owner.project_id && allowed.has(path),
-    async holdWorkspaceDirectory(project, path, worktreeId) {
-      if (project !== owner.project_id || !allowed.has(path) || worktreeId !== (separate ? "original-tree" : undefined)) return undefined;
+    async holdWorkspaceDirectory(project, path) {
+      if (project !== owner.project_id || !allowed.has(path)) return undefined;
       const assertCurrent = () => {
         if (withdrawAtAcceptance) acceptanceChecks++;
         if (!allowed.has(path)) throw new Error("fixture original directory revoked");
@@ -742,28 +742,18 @@ for (const scenario of ["live", "shared", "worktree"] as const) test(`child orig
     },
   });
   try {
-    const paths = ["output", "original-tree", "other"].map(name => join(f.root, name));
+    const paths = ["output", "other"].map(name => join(f.root, name));
     await Promise.all(paths.map(path => mkdir(path)));
-    const [output, worktree, other] = await Promise.all(paths.map(path => realpath(path))) as [string, string, string];
-    const childPath = separate ? worktree : output;
-    allowed = new Set([output, childPath]);
-    await Promise.all([writeFile(join(output, "placement.txt"), "MOLIS_ORIGINAL_OUTPUT"), writeFile(join(worktree, "placement.txt"), "MOLIS_ORIGINAL_CHILD_TREE")]);
-    const manifest = codingWithChild();
-    if (separate) {
-      const parent = manifest.roles.find(role => role.role_id === "builder")!;
-      parent.subagent_workspaces = "required";
-      parent.execution = "read-only";
-      parent.host_tools = ["read-file", "dispatch-subagent", "await-subagents", "ask-user"];
-      Object.assign(manifest.subagents!.roles[0]!, { execution: "read-only", host_tools: ["ask-user", "read-file", "list", "search"] });
-    }
+    const [output, other] = await Promise.all(paths.map(path => realpath(path))) as [string, string];
+    allowed = new Set([output]);
+    await writeFile(join(output, "placement.txt"), "MOLIS_ORIGINAL_OUTPUT");
     const directory = { canonical_path: output, realpath_verified: true };
-    const tree = { worktree_id: "original-tree", directory: { canonical_path: worktree, realpath_verified: true } };
     const session = await f.adapter.createSession({ ...owner, title: "Original question parent" });
-    const parent = await f.host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Dispatch the question child.", ...(separate ? { subagent_workspaces: [tree] } : {}) },
-      { manifest, prompts: codingPrompts, authorizedDirectories: [output], ...(separate ? { worktrees: async () => [{ worktree_id: tree.worktree_id, canonical_path: worktree }] } : {}) });
+    const parent = await f.host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Dispatch the question child." },
+      { manifest: codingWithChild(), prompts: codingPrompts, authorizedDirectories: [output] });
     const port = () => f.adapter.subagents!;
     await f.until(() => childCalls === 1);
-    const [child] = await port().list(parent.ref); assert.ok(child?.child_run); assert.equal(child.workspace_path, childPath);
+    const [child] = await port().list(parent.ref); assert.ok(child?.child_run); assert.equal(child.workspace_path, output);
     const ownerSession = { runtime_id: "prologue", session_id: parent.ref.session_id };
     const task = (snapshot: AgentConversationBoardView) => snapshot.tasks.find(one => one.id === child.node_id);
     const seen: string[] = [], errors: unknown[] = [];
@@ -823,29 +813,29 @@ for (const scenario of ["live", "shared", "worktree"] as const) test(`child orig
         assert.equal(childCalls, 1);
       };
       await refuse("resume-other-actor", { ...control, actor_id: "someone-else" });
-      allowed.delete(childPath); allowed.add(other);
+      allowed.delete(output); allowed.add(other);
       await refuse("resume-only-other-directory-authorized");
-      allowed.add(childPath);
+      allowed.add(output);
       // Host 5 checks the directory once at the guarded commit that also takes the queued answer.
       const storage = Object.getPrototypeOf(createNodeHost({ storageRoot: join(f.root, "sdk") }).storage);
       const commit = storage.commitGuarded;
       const gate = t.mock.method(storage, "commitGuarded", function (this: unknown, records: Array<{ kind: string; metadata: { sessionId?: string; state?: string } }>, check: () => void) {
         if (records.some(row => row.kind.endsWith("~runs") && row.metadata.sessionId === child.child_run!.session_id && row.metadata.state === "prepared")) {
           withdrawAtAcceptance = true;
-          allowed.delete(childPath);
+          allowed.delete(output);
         }
         return commit.call(this, records, check);
       });
       try { await refuse("resume-directory-revoked-at-acceptance"); }
       finally { gate.mock.restore(); withdrawAtAcceptance = false; }
       assert.equal(acceptanceChecks, 1, "the original directory was checked at acceptance before consuming the answer");
-      allowed.add(childPath);
-      const held = childPath + "-held";
-      await rename(childPath, held);
+      allowed.add(output);
+      const held = output + "-held";
+      await rename(output, held);
       try {
-        await symlink(other, childPath);
-        try { await refuse("resume-directory-replaced-by-link"); } finally { await unlink(childPath); }
-      } finally { await rename(held, childPath); }
+        await symlink(other, output);
+        try { await refuse("resume-directory-replaced-by-link"); } finally { await unlink(output); }
+      } finally { await rename(held, output); }
       resumed = await port().command!(parent.ref, child.subagent_id, resume, control);
       assert.equal(resumed.state, "applied");
       assert.equal(resumed.run.session_id, child.child_run.session_id);
@@ -869,7 +859,7 @@ for (const scenario of ["live", "shared", "worktree"] as const) test(`child orig
     if (resumed?.state === "applied") {
       assert.deepEqual(await port().checkRequest!(parent.ref, child.subagent_id, "resume-duration", owner.actor_id), resumed);
       assert.deepEqual((await port().list(parent.ref))[0]?.child_run, resumed.run);
-      assert.equal((await port().list(parent.ref))[0]?.workspace_path, childPath);
+      assert.equal((await port().list(parent.ref))[0]?.workspace_path, output);
       assert.deepEqual((await port().conversation!(parent.ref, child.subagent_id)).messages, finished.messages);
     }
     const candidateRuns = port().resultCandidates!(new Set([parent.ref.session_id]))

@@ -125,13 +125,13 @@ test('Schedule keeps the submitting draft stable, retries failures, and opens th
   await child.waitFor(form);
   await child.evaluate(`${form}.elements.title.value = '第二轮交互检查'; ${form}.elements.instructions.value = '仅用于隔离测试';`);
   await child.click(save);
-  await child.waitFor("document.querySelector('.sch-side [data-schedule-error]').textContent.includes('服务暂时不可用')");
+  await child.waitFor("document.querySelector('.sch-panel [data-schedule-error]').textContent.includes('服务暂时不可用')");
   assert.equal(await child.evaluate(`${form}.elements.title.value`), '第二轮交互检查');
   await child.click(save);
   await waitFor('Boolean(window.releaseScheduleResponse)');
   // 服务接入 §10.6 ASC-85 (renumbered from duplicate ASC-40): leaving is deliberately attempted while the real save response is held.
-  assert.deepEqual(await child.evaluate("[...document.querySelectorAll('.sch-side-head, .sch-side-body, .sch-side-foot')].map(part => part.inert)"), [true, true, true]);
-  const closeBox = await child.evaluate<{ x: number; y: number }>("(()=>{const r=document.querySelector('.sch-side-head [data-schedule-act=\"close\"]').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()");
+  assert.deepEqual(await child.evaluate("document.querySelector('.sch-panel').inert"), true);
+  const closeBox = await child.evaluate<{ x: number; y: number }>("(()=>{const r=document.querySelector('.sch-panel [data-schedule-act=\"back\"]').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()");
   const frameBox = await evaluate<{ x: number; y: number }>(`(()=>{const r=document.querySelector('iframe[data-plugin-frame="${SCHEDULE}"]').getBoundingClientRect();return{x:r.x,y:r.y}})()`);
   for (const type of ['mousePressed', 'mouseReleased']) await command('Input.dispatchMouseEvent', { type, x: closeBox.x + frameBox.x, y: closeBox.y + frameBox.y, button: 'left', clickCount: 1 }, sessionId);
   for (const type of ['keyDown', 'keyUp']) await command('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, sessionId);
@@ -139,10 +139,9 @@ test('Schedule keeps the submitting draft stable, retries failures, and opens th
   assert.equal(await evaluate('window.scheduleRequests'), 2);
   assert.equal(await child.evaluate(`${form}.elements.title.value`), '第二轮交互检查');
   await evaluate('window.releaseScheduleResponse()');
-  await child.waitFor("document.querySelector('.sch-side h2')?.textContent === '第二轮交互检查' && !document.querySelector('[data-schedule-form]')");
+  await child.waitFor("document.querySelector('.sch-row[aria-expanded=true] .sch-title')?.textContent === '第二轮交互检查' && !document.querySelector('[data-schedule-form]')");
   assert.equal(await child.evaluate("document.querySelectorAll('[data-schedule-row]').length"), 1);
-  await child.click('[data-schedule-act="close"]');
   await child.click('[data-schedule-act="new"]');
   await child.waitFor(form);
-  assert.deepEqual(await child.evaluate(`[${form}.elements.title.value, document.querySelector('${save}').disabled, document.querySelector('.sch-side-body').inert]`), ['', false, false]);
+  assert.deepEqual(await child.evaluate(`[${form}.elements.title.value, document.querySelector('${save}').disabled, document.querySelector('.sch-panel').inert]`), ['', false, false]);
 });

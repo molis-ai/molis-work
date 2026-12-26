@@ -48,6 +48,46 @@ const draft = (templateId: string | null) => render({ providers: [], health: [],
   draft_provider: provider({ provider_id: "draft-1", credential_ref: "" }), draft_template_id: templateId,
   key_hint: "在 Alpha 控制台的 API Keys 里新建一把" });
 
+test("each use of a model is one line: the default the person picked, the first of theirs when it is gone, and what judges", () => {
+  const two = provider({ models: [{ model_id: "alpha-large", enabled: true }, { model_id: "alpha-small", enabled: true }] });
+  const judging = (current: string | null, options: readonly string[]) => {
+    const option = (model_id: string) => ({ provider_id: "alpha-1", model_id, label: `Alpha · ${model_id}`, probabilities: false });
+    return { status: { current: current === null ? null : option(current), follows_default: current !== null, default_label: current === null ? null : option(current).label }, options: options.map(option), typesafe: null, namesakes: [] };
+  };
+  const list = (model: Partial<ModelSettingsModel>) => render({ providers: [two], health: [{ ...providerHealth(two, true), status: "ready" }], selected_provider_id: null, ...model });
+  const chosen = (html: string) => /data-model-default-choice[^>]*>.*?<option value="([^"]*)"[^>]* selected/s.exec(html)?.[1]?.replaceAll("&quot;", '"');
+  assert.equal(chosen(list({})), '["alpha-1","alpha-large"]', "none picked: the first of theirs");
+  assert.equal(chosen(list({ default_model: { provider_id: "alpha-1", model_id: "alpha-small" } })), '["alpha-1","alpha-small"]');
+  const gone = list({ default_model: { provider_id: "alpha-1", model_id: "alpha-retired" } });
+  assert.equal(chosen(gone), '["alpha-1","alpha-large"]');
+  assert.match(gone, /alpha-retired/, "and it is said which one is gone");
+  const judges = (view: ReturnType<typeof judging>) => { const html = list({ judgment: view }); return html.slice(html.indexOf("data-judgment-settings")); };
+  assert.doesNotMatch(judges(judging("alpha-large", ["alpha-large"])), /disabled selected/);
+  const offered = judges(judging(null, ["alpha-large"]));
+  assert.match(offered, /现在没有判断用的模型/);
+  assert.match(offered, /<option value="" disabled selected>选一个模型<\/option>/, "nothing is shown as chosen");
+  assert.doesNotMatch(judges(judging(null, [])), /data-judgment-pick/);
+});
+
+test("making pictures is a line of its own: the image model in use, the first of theirs when the pick is gone, and with none the way to add a service", () => {
+  const choices = [{ provider_id: "studio", model_id: "draw", label: "Studio · Draw" }, { provider_id: "other", model_id: "paint", label: "Other · Paint" }];
+  const line = (image_model: ModelSettingsModel["image_model"]) => {
+    const html = render({ providers: [provider()], health: [], selected_provider_id: null, image_model }), at = html.indexOf("data-model-image>");
+    return at < 0 ? "" : html.slice(at, html.indexOf("data-model-image-error", at));
+  };
+  const chosen = (html: string) => /data-model-image-choice[^>]*>.*?<option value="([^"]*)"[^>]* selected/s.exec(html)?.[1]?.replaceAll("&quot;", '"');
+  const picked = line({ choices, current: choices[1]! });
+  assert.equal(chosen(picked), '["other","paint"]');
+  assert.match(picked, /生图/);
+  assert.equal(picked.match(/<option/g)?.length, 2, "only what can be used now is offered");
+  const gone = line({ choices, current: choices[0]!, unavailable: { label: "Retired" } });
+  assert.equal(chosen(gone), '["studio","draw"]');
+  assert.match(gone, /Retired/, "and it is said which one is gone");
+  const none = line({ choices: [], current: null });
+  assert.doesNotMatch(none, /<select/);
+  assert.match(none, /<button[^>]*data-model-choose="image"/, "with none, the line leads to adding a service");
+});
+
 test("ASC-60 a draft asks for one key and says where to get it; what its template fills in folds into 高级", () => {
   const filled = draft("alpha");
   assert.match(before(filled), /<label for="model-api-key">Alpha 的 API 密钥<\/label>/, "the key is asked by the provider's name");

@@ -7,9 +7,10 @@ import { FORM_ACTION_PERMISSIONS, FORM_PLUGIN_ID, formActions } from "@molis-ai/
 import { partitionInstallation } from "./fixtures/home-runtime.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
+import { personNotifications } from "../apps/local-host/dist/notifications/list.js";
 
 async function openForm(t: TestContext) {
-  const { host, createProject } = await openTestHome(t, { host: { completeText: null }, catalogPolicy: true });
+  const { home, host, createProject } = await openTestHome(t, { host: { completeText: null }, catalogPolicy: true });
   const { reference, project_id } = await createProject("Answers", [FORM_PLUGIN_ID, DATASET_PLUGIN_ID]);
   const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
     permissions: [...new Set([...FORM_ACTION_PERMISSIONS, ...DATASET_ACTION_PERMISSIONS])] };
@@ -23,7 +24,7 @@ async function openForm(t: TestContext) {
   const table = async () => { const { dataset: now } = await actions.invoke(datasetActions.get, { id: dataset.id });
     return { columns: now.columns.map(column => column.name), rows: now.rows.map(row => now.columns.map(column => row.cells[column.id])) }; };
   const status = () => actions.invoke(formActions.table, { id: form.id });
-  return { host, space: { reference, project_id }, client, caller, actions, form, dataset, answer, table, status };
+  return { home, host, space: { reference, project_id }, client, caller, actions, form, dataset, answer, table, status };
 }
 
 test("123-2 answers reach the chosen table under its own columns, each once; nothing goes in by itself until the person turns it on", async t => {
@@ -64,7 +65,7 @@ test("123-2 answers reach the chosen table under its own columns, each once; not
 });
 
 test("123-2 while the table's plugin is off the form keeps collecting, and afterwards only the missing answers go in", async t => {
-  const { host, space, actions, form, dataset, answer, table, status } = await openForm(t);
+  const { home, host, space, actions, form, dataset, answer, table, status } = await openForm(t);
   const target = { provider_id: DATASET_PLUGIN_ID, item_id: dataset.id };
   await actions.invoke(formActions.linkTable, { id: form.id, target, automatic: true });
   await answer("周宁", "2", "b-1");
@@ -80,7 +81,14 @@ test("123-2 while the table's plugin is off the form keeps collecting, and after
   await actions.invoke(datasetActions.delete, { id: dataset.id });
   await answer("何川", "1", "b-3");
   assert.deepEqual([(await status()).link?.state, (await status()).waiting], ["missing", 1]);
-  assert.equal((await actions.invoke(formActions.results, { id: form.id })).analysis.submission_count, 3);
+  // R-57: nobody watches the results page of a form that fills its table by itself, so it is told, once for as long as it lasts.
+  const told = () => personNotifications(home, null, () => ({})).items.filter(notice => notice.open?.id === form.id);
+  assert.equal(told().length, 1);
+  await answer("高远", "2", "b-4");
+  assert.equal(told().length, 1);
+  await actions.invoke(formActions.linkTable, { id: form.id, target: null });
+  assert.deepEqual(told(), [], "it is over once the table is no longer chosen");
+  assert.equal((await actions.invoke(formActions.results, { id: form.id })).analysis.submission_count, 4);
 });
 
 test("123-2 a caller who may not write the table leaves it as it is, and the answer is still kept", async t => {

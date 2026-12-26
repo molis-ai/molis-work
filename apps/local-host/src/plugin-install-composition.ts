@@ -34,7 +34,7 @@ import { declarationText, directoryWordResolver } from "./ui-text-provider.js";
 import { draftSkill, SkillAuthoringService } from "./skill-authoring.js";
 import { localSkillScan, type SkillImportPorts, SkillImportService } from "./skill-authoring.js";
 
-// 「导出这个包」's package part (specs/capability-pack/contract-design.md §4.9): the plugin install service hands out a content package
+// 「导出这个包」's package part (specs/archive/capability-pack/contract-design.md §4.9): the plugin install service hands out a content package
 // exactly as it kept it from the install. It never re-signs, so a third party's package keeps its signer and this Home's keeps its own.
 
 const text = { type: "string", minLength: 1, maxLength: 200 } as const;

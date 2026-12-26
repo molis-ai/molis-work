@@ -162,7 +162,7 @@ export interface PptPage {
   refreshOutlineSource(signal: AbortSignal): Promise<void>;
   // Installed by the present part.
   present(record: Ppt, start: number): void;
-  printDeck(record: Ppt): void;
+  printDeck(record: Ppt): Promise<void>;
 }
 
 /** A required element of the mounted page. */

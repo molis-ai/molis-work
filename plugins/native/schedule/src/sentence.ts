@@ -3,7 +3,7 @@ import type { PromptCall, PromptDeclaration } from "@molis-ai/molis-work-contrac
 import type { PluginModelRequest, PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createActionDefinition, nullableSchema as nullable, objectSchema as object, recurrenceProblem, recurrenceRuleSchema, recurrenceTimingSchema, type InferActionInput, type RecurrenceTiming } from "@molis-ai/molis-work-plugin-sdk";
 import { addLocalDays, localDate } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { text } from "./action-schema.js";
+import { text } from "./shared.js";
 
 export const schedulePrompts: readonly PromptDeclaration[] = [
   { prompt_id: "schedule.sentence.read", kind: "instruction", class: "editable", reply_language: "follow",

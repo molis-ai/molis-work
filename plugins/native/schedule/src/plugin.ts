@@ -1,15 +1,139 @@
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { SCHEDULE_RECONCILE_JOB } from "./action-schema.js";
-import { createScheduleHandlers, scheduleWakeAction } from "./actions.js";
-import { scheduleManifest } from "./manifest.js";
-import { scheduleUiContribution } from "./manifest-metadata.js";
-import { scheduleCollection } from "./replication.js";
+import { ActionError, bindActionHandler, searchText, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type SelfRunning } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginActionDirectory, PluginDefinition, PluginDueClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { assistantScheduledActions } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
+import { MAINLINE_PROVIDER_ID, automaticActions, type AutomaticReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
+import { bindSearchEntriesHandler, collectPagesSync, modelAvailabilityOf, pageCaller, pageInOrder, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { dateArg, recurrenceTimingText, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { scheduleDirectoryHandler } from "./directory.js";
-import { ScheduleRuntime } from "./runtime.js";
+import { scheduleActions, scheduleManifest, scheduleUiContribution, scheduleWakeAction, type ScheduleItem, type ScheduleRunView } from "./manifest.js";
 import { promptBodies } from "./native-markdown.js";
+import { scheduleCollection } from "./replication.js";
+import { ScheduleRuntime, authorityOf } from "./runtime.js";
 import { scheduleSentenceHandler } from "./sentence.js";
-import { modelAvailabilityOf } from "@molis-ai/molis-work-plugin-sdk";
+import { SCHEDULE_PLUGIN_ID, SCHEDULE_RECONCILE_JOB, assertProject, scheduleErrors, timingOf, type ScheduleListRequest, type ScheduleTiming } from "./shared.js";
+import { insertTask, latestRuns, listTasks, mustTask, saveTask, type ScheduleRun, type ScheduleTask } from "./store.js";
+
+/** "Every Monday, 09:00" or one time, in the reader's language: for search and for whoever asks when it runs. */
+export function whenText(timing: ScheduleTiming): string {
+  if (!timing.repeat) return t.text("common.generated.formatted", { value: dateArg(timing.run_at!, "datetime") });
+  return recurrenceTimingText(timing.repeat);
+}
+
+const RECENT = 20;
+
+export function createScheduleHandlers(runtime: ScheduleRuntime, services: { readonly due: PluginDueClient; readonly directory?: PluginActionDirectory; modelReady(): boolean }): ActionHandlerBinding[] {
+  const { projectId } = runtime;
+  // What came of a run, as the platform's one table says it.
+  const HOW: Partial<Record<ScheduleRunView["state"], NonNullable<SelfRunning["last"]>["state"]>> = { running: "running", waiting: "waiting", succeeded: "done", gone: "done", failed: "failed", missed: "failed" };
+  const bind = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext) => O | Promise<O>) =>
+    bindActionHandler(definition, (input, caller) => { assertProject(caller, projectId); return handle(input, caller); });
+
+  /** Rows as pages show them. How a conversation stands is the Assistant's to say, asked once for all of them. */
+  async function views(tasks: readonly ScheduleTask[], caller: ActionExecutionContext, options: { runs: number; reply?: true }): Promise<ScheduleItem[]> {
+    const kept = latestRuns(runtime.db, tasks.map(task => task.task_id), options.runs), coming = runtime.coming();
+    const missed = new Map<string, ScheduleRunView[]>();
+    if (tasks.length) for (const entry of collectPagesSync(cursor => services.due.missed({ cursor }))) {
+      const id = entry.entry_key.slice(entry.entry_key.indexOf(":") + 1);
+      // One that was begun and cut off says itself what became of it.
+      if (kept.get(id)?.some(run => run.due_at === entry.due_at)) continue;
+      missed.set(id, [{ due_at: entry.due_at, state: "missed", work_id: null, problem: null, reply: null }, ...(missed.get(id) ?? [])]);
+    }
+    const opened = [...kept.values()].flat().filter(run => run.state === "opened").map(run => run.work_id!);
+    const works = new Map(opened.length ? (await runtime.assistant(assistantScheduledActions.read, { work_ids: [...new Set(opened)], ...(options.reply ? { with_reply: true } : {}) }, authorityOf(caller))).works.map(work => [work.work_id, work] as const) : []);
+    const runView = (run: ScheduleRun): ScheduleRunView => {
+      const work = run.work_id === null ? undefined : works.get(run.work_id);
+      return { due_at: run.due_at, state: run.state === "opened" ? work?.state ?? "gone" : run.state === "starting" ? "running" : run.state, work_id: run.work_id, problem: run.problem, reply: work?.reply ?? null };
+    };
+    return tasks.map(task => {
+      const { task_id: id, enabled, title, run_at, repeat, updated_at, instructions, subject, set_by } = task, next_at = coming(task);
+      const runs = [...(kept.get(id) ?? []).map(runView), ...(missed.get(id) ?? [])].sort((a, b) => b.due_at.localeCompare(a.due_at)).slice(0, options.runs);
+      return { id, title, run_at, repeat, next_at, state: next_at ? "on" : enabled ? "ended" : "paused", updated_at, instructions, subject, set_by, runs };
+    });
+  }
+  const one = async (key: string, caller: ActionExecutionContext) => ({ item: (await views([mustTask(runtime.db, key)], caller, { runs: RECENT, reply: true }))[0]! });
+  // The soonest first, then what is off or over by its last change.
+  const order = (a: ScheduleItem, b: ScheduleItem) => Number(!a.next_at) - Number(!b.next_at) || (a.next_at && b.next_at ? a.next_at.localeCompare(b.next_at) : b.updated_at.localeCompare(a.updated_at)) || a.id.localeCompare(b.id);
+  /** The platform's own checks apply to the person who asked; without `actions:delegate` given there is nobody to ask for. */
+  const delegated = <O>(action: { readonly capability_id: string }, input: unknown): Promise<O> => {
+    if (!services.directory) throw new ActionError("actions.unavailable", "Schedule cannot reach the action directory", { text_key: "common.error.unavailable" });
+    return services.directory.invoke<O>({ capability_id: action.capability_id, provider_id: MAINLINE_PROVIDER_ID }, input);
+  };
+  const nowIso = () => new Date(runtime.clock()).toISOString();
+
+  return [
+    bind(scheduleActions.list, async (input: ScheduleListRequest, caller) => {
+      const model_ready = services.modelReady();
+      if (input.subject) return { items: (await views(listTasks(runtime.db, input.subject), caller, { runs: RECENT, reply: true })).sort(order), next_cursor: null, model_ready };
+      return { ...pageInOrder((await views(listTasks(runtime.db), caller, { runs: 1 })).sort(order), input, 100, pageCaller(caller), ["schedule.list"]), model_ready };
+    }),
+    bind(scheduleActions.others, async () => {
+      const read = await delegated<AutomaticReadResult>(automaticActions.read, {}), own = (source: { provider_id: string; capability_id: string }) => source.capability_id === scheduleActions.running.capability_id;
+      return { ...read, items: read.items.filter(row => !own(row.source)), issues: read.issues.filter(issue => !own(issue.source)) };
+    }),
+    bind(scheduleActions.stopOther, input => delegated<{ stopped: true }>(automaticActions.stop, input)),
+    bind(scheduleActions.hold, input => delegated<{ held_until: string | null }>(automaticActions.hold, input)),
+    bind(scheduleActions.running, async (_input, caller) => ({
+      items: (await views(listTasks(runtime.db), caller, { runs: 1 })).filter(item => item.state === "on").map((item): SelfRunning => {
+        const [last] = item.runs, how = last && HOW[last.state];
+        return { id: item.id, title: item.title, when: item.repeat ? { rule: item.repeat } : { at: item.run_at! }, next_at: item.next_at, state: how === "waiting" ? "waiting" : "on",
+          ...(last && how ? { last: { at: last.due_at, state: how } } : {}), open: { kind: "item", surface: SCHEDULE_PLUGIN_ID, id: item.id, title: item.title, label: t.text("schedule.directory.name") },
+          stop: { action: { capability_id: scheduleActions.setEnabled.capability_id }, input: { id: item.id, enabled: false } } };
+      }) })),
+    bind(scheduleActions.get, (input, caller) => one(input.id, caller)),
+    bind(scheduleActions.create, async (input, caller) => {
+      const timing = timingOf(input, runtime.clock());
+      if (!timing) throw scheduleErrors.invalid("Say when it runs", { key: "schedule.error.timing-missing" });
+      const task = await runtime.write(caller, (tx, touched) => {
+        const made = insertTask(tx, { title: input.title, instructions: input.instructions, subject: input.subject ?? null, set_by: caller.delegated_by ?? null, ...timing }, nowIso());
+        touched(made.task_id);
+        return made;
+      });
+      return one(task.task_id, caller);
+    }),
+    bind(scheduleActions.update, async (input, caller) => {
+      const timing = timingOf(input, runtime.clock());
+      await runtime.write(caller, (tx, touched) => {
+        const before = mustTask(tx, input.task_id);
+        saveTask(tx, { ...before, ...(input.title === undefined ? {} : { title: input.title }), ...(input.instructions === undefined ? {} : { instructions: input.instructions }),
+          ...(input.subject === undefined ? {} : { subject: input.subject }), ...(timing ? { ...timing, enabled: true } : {}) }, nowIso());
+        touched(before.task_id);
+      });
+      return one(input.task_id, caller);
+    }),
+    bind(scheduleActions.setEnabled, async (input, caller) => {
+      await runtime.write(caller, (tx, touched) => {
+        const task = mustTask(tx, input.id);
+        if (input.enabled && !task.enabled && !runtime.next({ ...task, enabled: true })) throw scheduleErrors.invalid("Its time has passed", { key: "schedule.error.time-past" });
+        saveTask(tx, { ...task, enabled: input.enabled }, nowIso());
+        touched(input.id);
+      });
+      return one(input.id, caller);
+    }),
+    bind(scheduleActions.run, async (input, caller) => {
+      await runtime.runNow(mustTask(runtime.db, input.id), authorityOf(caller));
+      return one(input.id, caller);
+    }),
+    bind(scheduleActions.remove, async (input, caller) => {
+      await runtime.remove(mustTask(runtime.db, input.id).task_id, caller);
+      return { deleted: true as const };
+    }),
+    bindSearchEntriesHandler(scheduleActions.entries, caller => {
+      assertProject(caller, projectId);
+      return listTasks(runtime.db).map(task => ({ subject: { kind: "schedule_task", id: task.task_id }, revision: task.updated_at, title: task.title,
+        summary: searchText(`${whenText(task)} ${task.instructions}`, 600), updated_at: task.updated_at, content: "context" as const, open: { surface: SCHEDULE_PLUGIN_ID, id: task.task_id } }));
+    }),
+    bind(scheduleActions.subject, (input, caller) => {
+      const task = mustTask(runtime.db, input.subject_id);
+      return subjectContextPage({ subject: { kind: "schedule_task", id: task.task_id }, revision: task.updated_at, title: task.title,
+        content: [whenText(task), task.instructions].join("\n\n"), open: { surface: SCHEDULE_PLUGIN_ID, id: task.task_id } }, input, caller);
+    }),
+    bind(scheduleWakeAction, async (input, caller) => {
+      if (caller.principal?.kind !== "plugin" || caller.principal.plugin_uuid !== SCHEDULE_PLUGIN_ID) throw new ActionError("actions.forbidden", "Only Schedule takes its own times", { text_key: "common.error.forbidden" });
+      await runtime.due(input, authorityOf(caller));
+      return { taken: true as const };
+    }),
+  ];
+}
 
 /** One instance per partition keeps that partition's schedule. It runs no clock: the platform wakes it for each time (`services.due`). */
 export function createSchedulePlugin(): PluginDefinition {

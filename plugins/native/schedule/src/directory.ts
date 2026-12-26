@@ -1,8 +1,7 @@
 import type { ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindDirectoryListHandler } from "@molis-ai/molis-work-plugin-sdk";
-import { scheduleDirectoryAction } from "./action-schema.js";
 import type { ScheduleRuntime } from "./runtime.js";
-import { assertProject } from "./shared.js";
+import { assertProject, scheduleDirectoryAction } from "./shared.js";
 import { listTasks } from "./store.js";
 
 /** The directory beside the page: what is still to come in this project, soonest first. */

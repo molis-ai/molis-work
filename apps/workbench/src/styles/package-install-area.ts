@@ -6,8 +6,8 @@ import { INSTALL_DETAIL_STYLES } from "./install-details.js";
  * parts of the component board are new here: the sheet (`install-sheet`: the band that says who draws it, the head, its one list of
  * permissions, the foot, a result in the sheet's own place), the permission tile (`install-tile`: a tinted mark, a name, one line; install
  * means grant, so a tile is read, not pressed), the chip (`install-chip`) and the three steps
- * (`install-steps`). Every part has a fixed height, so the height the shell counts (`packageInstallHeight`) is the height drawn: the
- * sheet stands in one screen and only a package asking for more than the cap makes the middle scroll. Every line is one line, cut short.
+ * (`install-steps`). The shell reserves row heights in `packageInstallHeight`. Access and scope notices wrap in full.
+ * The middle can scroll when a package asks for more than the cap holds.
  * A tile that lists exact addresses (`[data-addresses]`: the sites a package reaches, a service it reaches with the person's account) is
  * its name and note, then one 16px monospaced line per address, at most three, the last folding the rest.
  * Under 480px (the area's narrow step) the foot stacks, its buttons are 44px targets and an
@@ -43,6 +43,11 @@ ${INSTALL_DETAIL_STYLES}
 .install-sheet__replacement p{margin:0}
 .install-sheet__news{display:flex;align-items:center;gap:8px;height:32px;margin:0 20px 12px;padding:0 12px;border-radius:10px;background:color-mix(in srgb,var(--accent-soft) 60%,transparent);white-space:nowrap;overflow:hidden}
 .install-sheet__news svg{flex:none;width:14px;height:14px;color:var(--accent-strong)}.install-sheet__news span{overflow:hidden;text-overflow:ellipsis}
+.install-sheet__news:is([data-personal-space-warning],[data-predecessor-notice]){display:grid;grid-template-columns:14px minmax(0,1fr);height:auto;padding-block:6px;white-space:normal;overflow-wrap:anywhere;line-height:18px}
+.install-sheet__inherit{grid-column:2;display:flex;align-items:baseline;gap:6px}
+.install-sheet__inherit input{flex:none;margin:0}
+.install-sheet__access{display:grid;grid-template-columns:14px minmax(0,1fr);align-items:start;gap:8px;margin:0;padding:0 4px;color:var(--muted);font-size:12px;line-height:18px;overflow-wrap:anywhere}
+.install-sheet__access svg{width:14px;height:14px;margin-top:2px}
 .install-sheet__grid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;padding:4px 20px 16px}
 @container (min-width:640px){.install-sheet__grid:not([data-single]){grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 .install-sheet__grid section{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:8px;min-width:0}
@@ -90,7 +95,7 @@ li.install-tile:focus-visible{outline:var(--focus-stroke);outline-offset:2px}
 .install-sheet .mw-btn{flex:none;height:36px;min-height:0;margin-block:0}
 .install-steps{display:flex;align-items:center;max-width:100%;margin:0 auto;padding:0;overflow:hidden;list-style:none}
 .install-steps li{display:inline-flex;align-items:center;gap:6px;min-width:0;color:var(--muted);font-size:12px;font-weight:var(--weight-control,560);transition:color var(--dur-move) var(--ease-quint)}
-.install-steps li>span{white-space:nowrap}
+.install-steps li>span{min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:16px}
 .install-steps li+li::before{content:"";flex:none;width:28px;height:1px;margin:0 10px;background:var(--line-strong)}
 .install-steps li:is([data-state=doing],[data-state=done]){color:var(--ink)}.install-steps li[data-state=failed]{color:var(--red)}
 .install-steps .mw-state-ring{flex:none;margin:0}

@@ -336,15 +336,18 @@ export function createBrowserView(root: HTMLElement, projectId: string) {
     live.innerHTML = "";
     live.hidden = true;
   };
-  const showError = (error: unknown, fallback?: string) => {
+  const showError = (error: unknown, fallback?: string, saved?: string) => {
     const fallbackText = fallback ?? globalThis.t.text("workbench.side-panel-browser.that-did-not-finish");
     const text = molisWorkRequest.text(error, fallbackText);
     if (live) {
       live.hidden = !text;
-      if (text) molisWorkRequest.show(live, error, fallbackText);
+      if (text) {
+        molisWorkRequest.show(live, error, fallbackText);
+        if (saved) live.prepend(saved, " ");
+      }
       else live.innerHTML = "";
     }
-    say(text, true);
+    say(saved ? `${saved} ${text}` : text, true);
   };
   const inLive = (target: EventTarget | null) =>
     Boolean(
@@ -432,7 +435,7 @@ function sitesMarkup(here: string, rows: Site[], enabled: boolean): string {
   const mine = rows.find((row) => row.scope === here);
   const label = (row: Site) =>
     row.decision === "allow"
-      ? globalThis.t.text("workbench.side-panel-browser.may-act-without-asking")
+      ? globalThis.t.text("workbench.side-panel-browser.routine-actions-allowed")
       : globalThis.t.text("workbench.side-panel-browser.blocked-looking-acting");
   const others = rows.filter((row) => row.scope !== here);
   return (
@@ -563,7 +566,7 @@ interface BrowserReviews {
   visible(): boolean;
   current(): BrowserPageState | null;
   say(text: string, urgent?: boolean): void;
-  fail(error: unknown): void;
+  fail(error: unknown, fallback?: string, saved?: string): void;
 }
 
 const fieldOf = (row: SurfaceReview, key: string) => (row.request.document.fields || []).find((field) => field.key === key);
@@ -617,6 +620,12 @@ export function bindBrowserReviews({ routePrefix, approval, visible, current, sa
     },
     // W2-18-BROWSER-GRANT-01: the site is saved first; a refused save throws there, so the step is not approved.
     decide: (decision: "approve" | "reject", site?: string) =>
-      card.decide(decision, decision === "approve" && !site ? { lifespan: "once" } : {}, site ? () => setSite(site, "allow") : undefined),
+      card.decide(decision, decision === "approve" && !site ? { lifespan: "once" } : {}, decision === "approve" && site ? {
+        fallback: globalThis.t.text("workbench.side-panel-browser.not-saved"),
+        async save() {
+          await setSite(site, "allow");
+          return globalThis.t.text("workbench.side-panel-browser.site-permission-saved", { site });
+        },
+      } : undefined),
   };
 }

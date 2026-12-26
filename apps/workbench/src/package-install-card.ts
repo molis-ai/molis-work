@@ -185,13 +185,14 @@ function contentHeight(view: PackageInstallView, wide: boolean): number {
   if (view.stage === "failed") return wide ? 344 : 388;
   const gap = wide ? 8 : 6, title = 18 + gap, head = wide ? 76 : 70 + 28 * (headRows(sheet) - 1), foot = wide ? 60 : 96, pad = wide ? 20 : 12;
   if (sheet.installed_elsewhere) return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + head + (wide ? 44 : 58) + pad + foot);
-  const tiles = packageInstallTiles(sheet), strips = 1 + (sheet.jobs.length ? 1 : 0) + (sheet.artifact_reads?.length ? 1 : 0) + (sheet.agent_prompts?.length ?? 0);
+  const tiles = packageInstallTiles(sheet), strips = (sheet.jobs.length ? 1 : 0) + (sheet.artifact_reads?.length ? 1 : 0) + (sheet.agent_prompts?.length ?? 0);
   const tall = (tile: PackageInstallTile) => addressLines(tile) ? LISTED[size] + addressLines(tile) * ADDRESS : TILE[size];
-  const body = title + tiles.reduce((sum, tile) => sum + tall(tile), 0) + Math.max(tiles.length - 1, 0) * gap + strips * (gap + STRIP[size]) - (tiles.length ? 0 : gap)
+  // The scope of access wraps in full, including on touch screens where there is no hover tooltip.
+  const body = title + tiles.reduce((sum, tile) => sum + tall(tile), 0) + Math.max(tiles.length - 1, 0) * gap + strips * (gap + STRIP[size]) + (tiles.length ? gap : 0) + (wide ? 36 : 72)
     + (tiles.length ? gap + (wide ? 36 : 54) : 0);
   const news = sheet.replacing && sheet.permissions.some(row => row.fresh) ? (wide ? 44 : 40) : 0;
-  const personalSpaceWarn = sheet.runtime_scope === "home" ? (wide ? 44 : 40) : 0;
-  const predecessorNotice = sheet.predecessor ? (wide ? 44 : 40) : 0;
+  const personalSpaceWarn = sheet.runtime_scope === "home" ? (wide ? 48 : 60) : 0;
+  const predecessorNotice = sheet.predecessor ? (wide ? 84 : 120) + (sheet.predecessor.can_inherit_grants ? (wide ? 44 : 62) : 0) : 0;
   // The handover and uninstall lines wrap independently: at the narrow step the longest language (English, Japanese) takes three and four.
   // Leave a separate line for a changed author.
   const author = sheet.replacing_author === undefined ? 0 : wide ? 1 : 2, left = sheet.takes_over_uninstalled;
@@ -275,9 +276,11 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
     ? `<p class="${PART}news" data-personal-space-warning>${icon("alert-triangle")}<span>${escape(t("workbench.plugins.install.personal-space-scope-warning"))}</span></p>`
     : "";
   const predecessorNotice = sheet.predecessor
-    ? `<div class="${PART}news" data-predecessor-notice="${escape(sheet.predecessor.plugin_id)}">${icon("database")}<span>${escape(t("workbench.plugins.install.predecessor-read-notice", { name: sheet.predecessor.name || sheet.predecessor.plugin_id }))}</span>`
+    ? `<div class="${PART}news" data-predecessor-notice="${escape(sheet.predecessor.plugin_id)}">${icon("database")}<span>${escape(sheet.predecessor.name
+      ? t("workbench.plugins.install.predecessor-read-notice", { name: sheet.predecessor.name })
+      : t("workbench.plugins.install.unnamed-predecessor"))}</span>`
       + (sheet.predecessor.can_inherit_grants
-        ? `<label class="${PART}inherit"><input type="checkbox" data-inherit-predecessor-grants><span>${escape(t("workbench.settings-plugins.takes-over-agreements"))}</span></label>`
+        ? `<label class="${PART}inherit"><input type="checkbox" data-inherit-predecessor-grants><span>${escape(t("workbench.settings-plugins.inherit-predecessor-permissions"))}</span></label>`
         : "")
       + `</div>`
     : "";
@@ -324,7 +327,7 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
       + `<section><h4>${escape(t("workbench.package-install-card.what-it-may-do"))}<span>${escape(t("workbench.package-install-card.switch-off-or-uninstall-anytime"))}</span></h4>`
         + (asked.length ? `<ul class="${PART}tiles">${asked.map(entry => tile(entry)).join("")}</ul>` : "")
         + (asked.length ? `<p class="${PART}lasting">${escape(t("workbench.install-review.lasting"))}</p>` : "")
-        + strip("eye", t(seesWorkKey(packageInstallRows(sheet).map(row => row.permission)))) + artifactReads
+        + `<p class="${PART}access">${icon("eye")}<span>${escape(t(seesWorkKey(packageInstallRows(sheet).map(row => row.permission))))}</span></p>` + artifactReads
         + (sheet.jobs.length ? strip("clock", sheet.jobs.length > 1 ? t("workbench.package-install-card.background-count-things-first", { count: sheet.jobs.length, first: sheet.jobs[0]!.reason }) : t("workbench.package-install-card.background-reason", { reason: sheet.jobs[0]!.reason })) : "")
         + prompts + "</section></div>";
   if (sheet.installed_elsewhere && view.stage !== "working") {

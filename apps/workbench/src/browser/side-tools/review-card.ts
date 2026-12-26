@@ -1,5 +1,5 @@
 import { escapeHtml as esc, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { readReviewNotice, type AgentReviewReceipt, type AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { aiName, reviewFieldText, reviewWordsText, type SurfaceReview } from "./reviews.js";
 
 /** One answer the person can give: what the tool's own click handler reads back, and the words on it. */
@@ -27,7 +27,7 @@ export interface ReviewCardTool {
   /** Look again every two seconds while a card with an answer to give is in view: whoever waits on it can go without a word. */
   readonly watches?: boolean;
   drawn?(row: SurfaceReview, summary: string): void;
-  fail(error: unknown): void;
+  fail(error: unknown, fallback?: string, saved?: string): void;
 }
 
 /** The answers every card has; a tool names its own lasting one. */
@@ -121,22 +121,34 @@ export function bindReviewCard(tool: ReviewCardTool) {
     if (rows && (!onlyInView || tool.visible())) draw(rows[0] ?? null);
     watch();
   };
-  /** `how` is what approving means beyond this answer; `before` has to succeed first, or nothing is approved. */
-  const decide = async (decision: "approve" | "reject", how: { lifespan: "once" } | { remember: "permanent" } | Record<string, never> = {}, before?: () => Promise<unknown>) => {
+  /** A site grant is a separate write. Its confirmation still matters if the subsequent decision fails. */
+  const decide = async (decision: "approve" | "reject", how: { lifespan: "once" } | { remember: "permanent" } | Record<string, never> = {}, before?: { save(): Promise<string>; fallback: string }) => {
     const id = idOf(shown), version = shown?.request.reference.version;
     if (!id || deciding.has(id)) return;
     deciding.add(id);
     paintBusy();
+    const fallback = globalThis.t.text("workbench.side-panel-review.answer-not-sent");
+    let saved: string | undefined;
     try {
-      await before?.();
-      await molisWorkRequest(`${routePrefix}/api/agent/reviews/decide`, {
+      saved = await before?.save();
+      const answer = await molisWorkRequest<{ receipt: AgentReviewReceipt }>(`${routePrefix}/api/agent/reviews/decide`, {
         body: { review_id: id, version, decision, ...how },
-        fallback: globalThis.t.text("workbench.side-panel-review.answer-not-sent"),
+        fallback,
       });
+      const receipt = answer?.receipt;
+      if (receipt?.review_id !== id || receipt.status !== (decision === "approve" ? "approved" : "rejected")) {
+        tool.fail(undefined, fallback, saved);
+        void refresh(true);
+        return;
+      }
+      // A decision can be recorded without delivery or without the requested lasting permission.
+      const notices = [receipt.decision_save_error, receipt.delivery_error, receipt.effect_uncertain, receipt.effect_error, receipt.remember_error]
+        .flatMap(notice => notice ? [readReviewNotice(notice, text => globalThis.say.text(text))] : []);
+      if (notices.length) tool.fail(undefined, [...new Set(notices)].join(" "), saved);
       if (idOf(shown) === id) draw(null);
       void refresh(true);
     } catch (error) {
-      tool.fail(error);
+      tool.fail(error, before && !saved ? before.fallback : fallback, saved);
     } finally {
       deciding.delete(id);
       if (idOf(shown) === id) paintBusy();

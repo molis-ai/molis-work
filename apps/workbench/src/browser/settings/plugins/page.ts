@@ -280,7 +280,7 @@ function buildInstallReview(page: PluginPage, shown: Preview, fromRelease: boole
       const label = el("label", "settings-checkbox");
       const input = el("input", "", null, { type: "checkbox" });
       input.dataset.inheritPredecessorGrants = "";
-      label.append(input, el("span", "", readText("workbench.settings-plugins.takes-over-agreements")));
+      label.append(input, el("span", "", readText("workbench.settings-plugins.inherit-predecessor-permissions")));
       inheritPredecessorCheckbox = input;
       panel.append(label);
     }

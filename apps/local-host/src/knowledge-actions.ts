@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   ActionError, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, actionReachesAudience, bindActionHandler,
   isSearchEntriesSource, isSubjectReader, searchRevisionOf,
-  type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionProviderRegistration,
+  type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionInputAuthority, type ActionProviderRegistration,
   type ActionReference, type ActionSubject, type ActionSubjectState, type ActionView,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -18,9 +18,9 @@ import { searchSourceKey, type SearchIndexPort } from "@molis-ai/molis-work-cont
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { localizeActionErrorResponse, outsideWebSessionRequest } from "@molis-ai/molis-work-host-base";
 import {
-  KnowledgeCards, KnowledgeOrganizer, KnowledgeService, knowledgeCardSource, knowledgeCatalog,
+  aiReadingAuthority, KnowledgeCards, KnowledgeOrganizer, KnowledgeService, knowledgeCardSource, knowledgeCatalog,
   knowledgeCutPieces, knowledgeErrors, knowledgeLocateData, knowledgeReader, locateSections, openKnowledgeCards,
-  type KnowledgeAccess, type KnowledgeCatalogSnapshot, type KnowledgeDraft, type KnowledgeLocateDraft,
+  type KnowledgeAccess, type KnowledgeCatalogSnapshot, type KnowledgeDraft, type KnowledgeLocateDraft, type KnowledgeOrganizerOptions,
   type KnowledgeLocator, type KnowledgeSource, type KnowledgeSourceState, type KnowledgeWriter,
 } from "@molis-ai/molis-work-service-knowledge";
 import type { SearchService } from "@molis-ai/molis-work-service-search";
@@ -53,6 +53,7 @@ export interface KnowledgeHostPorts {
   writer?(): KnowledgeWriter | null;
   locator?(): KnowledgeLocator | null;
   quota?: { pieces: number; chars: number };
+  sameContent?: KnowledgeOrganizerOptions["sameContent"];
   onError?(error: unknown, where: string): void;
 }
 
@@ -65,6 +66,9 @@ export interface KnowledgeHost {
   projectDeleted(projectId: string): void;
   tally(projectId: string, views: readonly ActionView[]): { total: number; sources: Array<{ plugin_title: string; count: number }> };
   catalog(projectId: string, views: readonly ActionView[], words: string, access: KnowledgeAccess): Promise<PreparedKnowledgeCatalog>;
+  /** What a call that answers a model may be given of the pieces the person keeps from AI (`aiReadingAuthority`). */
+  aiReading(caller: ActionCallContext, definition: ActionDefinition, input: unknown): ActionInputAuthority | undefined;
+  keptFromAi(projectId: string, subject: ActionSubject): boolean;
   close(): Promise<void>;
 }
 
@@ -274,7 +278,7 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
       return querySubjectState({ caller, client: ports.clientFor(caller) }, subject, source);
     },
     writer: ports.writer ?? (() => knowledgeModelWriter(ports.homeDirectory)),
-    ...(ports.quota ? { quota: ports.quota } : {}),
+    ...(ports.quota ? { quota: ports.quota } : {}), ...(ports.sameContent ? { sameContent: ports.sameContent } : {}),
     ...(ports.onError ? { onError: ports.onError } : {}),
   });
   const discoverViews = (asked: KnowledgeAccess) => matchingActions(asked.client as HostActionClient, knowledgeReader(asked), isKnowledgeSourceAction);
@@ -369,6 +373,8 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
         return { catalog, ...(control ? { control } : {}) };
       } catch (error) { dispatch.dispose(); throw error; }
     },
+    aiReading: (caller, definition, input) => aiReadingAuthority(store, caller, definition, input),
+    keptFromAi: (projectId, subject) => store.get(projectId, subject)?.excluded === true,
     close: async () => {
       service.close();
       closed = true;

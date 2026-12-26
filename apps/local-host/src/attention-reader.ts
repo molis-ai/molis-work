@@ -1,9 +1,9 @@
 import { lstatSync } from "node:fs";
-import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import type { CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
 import {
-  ATTENTION_ENTRIES_TABLE, ATTENTION_ENTRY_COLUMNS, ATTENTION_SYNC_COLLECTION, PLUGIN_ATTENTION_WRITE_PERMISSION, attentionEntryKey,
+  ATTENTION_ENTRIES_TABLE, ATTENTION_ENTRY_COLUMNS, ATTENTION_SYNC_COLLECTION, PLUGIN_ATTENTION_WRITE_PERMISSION, attentionEntryKey, attentionEntryOfKey,
   type AttentionPage, type PluginAttentionDeclaration, type PluginAttentionEntryRecord, type PluginAttentionEntryReference,
   type PluginAttentionSubjectReference, type PluginInstanceRecord,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -297,6 +297,31 @@ export function attentionReader(main: AttentionMainDatabase, home: string | unde
 }
 
 const active = (entry: PluginAttentionEntryRecord) => entry.status === "open" || entry.status === "in_progress";
+
+/**
+ * What else is the same content as a subject: the object an Inbox entry stands as, and every entry that stands as that object. An entry stands
+ * as its object when its owner declares it under the object's own kind (a message) and it carries no words of its own; one declared under a name
+ * of its own (a decision a goal waits for) speaks of its object and is not it.
+ */
+export function sameAttentionContent(main: AttentionMainDatabase, home: string, projectId: string): (subject: ActionSubject) => (other: ActionSubject) => boolean {
+  const reader = attentionReader(main, home, projectId);
+  const standsAs = (entry: PluginAttentionEntryRecord) => (entry.object_kind ?? entry.subject_type) === entry.subject_type
+    && !(typeof entry.detail?.title === "string" && entry.detail.title.trim());
+  const objectOf = (subject: ActionSubject): ActionSubject | undefined => {
+    const named = attentionEntryOfKey(subject.id);
+    if (!named) return subject;
+    if (!reader.owners.some(owner => owner.owner_plugin_uuid === named.owner_plugin_uuid)) return undefined;
+    try { const entry = reader.get(named); return standsAs(entry) ? { kind: entry.subject_type, id: entry.subject_id } : undefined; }
+    catch (error) { if (error instanceof ActionError) return undefined; throw error; }
+  };
+  return subject => {
+    const object = objectOf(subject);
+    if (!object) return () => false;
+    const keys = new Set(reader.owners.filter(({ declaration }) => declaration.subjects.some(({ type, object_kind }) => type === object.kind && (object_kind ?? type) === type))
+      .flatMap(({ owner_plugin_uuid }) => reader.findForSubject({ owner_plugin_uuid, subject_type: object.kind, subject_id: object.id })).filter(standsAs).map(attentionEntryKey));
+    return other => keys.has(other.id) || keys.size > 0 && other.kind === object.kind && other.id === object.id;
+  };
+}
 
 export function attentionOverviewNotificationRows(main: AttentionMainDatabase, home: string, projectId: string, request: { cursor?: string | null }) {
   const page = attentionReader(main, home, projectId).page(request, active);

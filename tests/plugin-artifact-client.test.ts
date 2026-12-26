@@ -191,8 +191,10 @@ test("the artifact provider exposes only the operations its installation declare
     const manifest: PluginManifest = { ...artifactAuthor(permission ?? "none").manifest,
       permissions: grants.map(permission => ({ permission, reason: "Test" })), artifacts: { produces: [], consumes: [] }, actions: [] };
     let hosted!: ReturnType<typeof createPluginArtifactClient>;
+    const answered: unknown[] = [];
     const definition: PluginDefinition = { manifest, async start(context) {
-      hosted = createPluginArtifactClient({ assertInput: assertActionInput, api, process: processItems, context, manifest, actions,
+      hosted = createPluginArtifactClient({ assertInput: assertActionInput, api, process: processItems, context, manifest, forModel: () => ({ for_model: true }),
+        actions: { ...actions, client: { ...actions.client, invokeSync: (caller, definition, value) => { answered.push(caller.for_model); return actions.client.invokeSync(caller, definition, value); } } },
         project_id: DEMO_PROJECT_ID, actor_id: "author", plugin_caller: sessionCaller(manifest, context, "author"),
         assertCallerCurrent: () => assertPluginActionCurrent(context) });
       return {};
@@ -203,7 +205,10 @@ test("the artifact provider exposes only the operations its installation declare
       principal: { kind: "plugin", plugin_uuid: manifest.plugin_uuid }, plugin_install_id: install.install_id,
       permissions: ["artifact:read", "artifact:write"] }).filter(row => row.provider.provider_id === `sdk.artifacts.${install.install_id}`);
     assert.deepEqual(new Set(offered.flatMap(row => row.action.permissions)), new Set(grants));
-    if (permission === "artifact:read") assert.deepEqual(hosted.client.listConsumable(), []);
+    if (permission === "artifact:read") {
+      assert.deepEqual(hosted.client.listConsumable(), []);
+      assert.deepEqual(answered, [true], "read inside a call that answers a model, it says so: what is kept from AI stays kept");
+    }
     else assert.throws(() => hosted.client.listConsumable(), { code: "artifacts.plugin_denied" });
     await runtime.stop(install.install_id);
   }

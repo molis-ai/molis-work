@@ -327,9 +327,9 @@ export function assistantPersonActions(localHost: HostActionClients,
       return {
         discover: async () => client.discover(await context),
         discoverOne: async action => client.discoverOne(await context, action),
-        invoke: async (action, input) => {
-          if (!decision) return client.invoke(await context, action, input);
-          const caller = { ...await context, user_action: decision.entry };
+        invoke: async (action, input, as) => {
+          if (!decision) return client.invoke({ ...await context, ...as }, action, input);
+          const caller = { ...await context, ...as, user_action: decision.entry };
           await decision.beforeEffect();
           if (action.provider_id !== AUTOMATION_ADOPTION_PROVIDER_ID) return client.invoke(caller, action, input);
           assertPersonDecisionProject(caller.project_id, decision);
@@ -349,7 +349,7 @@ export function assistantPersonActions(localHost: HostActionClients,
         return views;
       },
       discoverOne: async action => client.discoverOne(await personContext(reference), action),
-      invoke: async (action, input) => client.invoke(await personContext(reference), action, input),
+      invoke: async (action, input, as) => client.invoke({ ...await personContext(reference), ...as }, action, input),
     };
   };
   const personBound = (reference: LocalHostProjectReference): BoundActionClient => {

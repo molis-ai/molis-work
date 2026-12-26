@@ -89,6 +89,7 @@
     "cognia.error.source-folder-mismatch": "这个文件夹与所选来源不符。请选择原来的文件夹，或新建来源。",
     "cognia.error.source-name-required": "请填写来源名称。",
     "cognia.error.source-unavailable": "这个来源已不存在或是内置来源，请选择其他导入来源。",
+    "cognia.error.source-kept-from-ai": "引用的一份材料你设成了不让 AI 读。先放开它，再重写这条结论。",
     "cognia.error.text-materials-required": "无法读取附件里的文字。请选择 Markdown 或纯文本资料。",
     "cognia.error.title-required": "请填写资料标题。",
     "cognia.field.body": "正文",

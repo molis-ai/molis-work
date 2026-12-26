@@ -27,9 +27,7 @@ export function fillPrompt(body: string, params: Readonly<Record<string, string 
 
 /** A single template at the end of the dynamic system segment (specs/prompt-governance §3.3). */
 export const REPLY_LANGUAGE = internalPrompt("system:agent-host", "reply-language",
-  "Reply language: {{language}}. Write every reply to the person in {{language}}, including any progress updates, "
-  + "even when they type in another language or the materials and methods you were given are in another language. "
-  + "If the person explicitly asks for another language, use that one. Do not translate the person's own content or earlier conversation unless they ask.");
+  "Reply language: {{language}}. Use it for replies and progress updates unless the person requests another language. Preserve machine fields. Keep the person’s own content and earlier conversation in the original language unless asked to translate.");
 
 export function replyLanguageLine(language: string): string {
   const name = language.trim();

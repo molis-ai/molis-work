@@ -111,9 +111,9 @@ test("switching language lands on the address asked for, its query unchanged", a
 
 test("RAC-1317 market relationships format the actual plugin names", () => runWithLocale("en", () => {
   const words = [
-    ["workbench.plugin-workbench.removing-also-removes-list", "Removing also removes: Author’s plugin"],
+    ["workbench.plugin-workbench.removing-also-removes-list", "Also removes: Author’s plugin"],
     ["workbench.plugin-workbench.plugins-that-depend-not-added-list", "Plugins that depend on it are not added with it: Author’s plugin"],
-    ["workbench.immersive-shell.plugins-that-depend-not-added-list", "; plugins that depend on it are not added with it: Author’s plugin"],
+    ["workbench.immersive-shell.plugins-that-depend-not-added-list", ". These plugins depend on it but won’t be added: Author’s plugin"],
   ];
   for (const [key, expected] of words) assert.equal(t.text(key!, { list: "Author’s plugin" }), expected);
   assert.equal(t.text(SETTINGS), "Settings");
@@ -151,7 +151,7 @@ test("every translator call in the product source has a registered English word"
 
 test("FSS-36 Goal work states have complete explanations and keep concise Chinese labels", () => {
   const states: [GoalPresentationState, string][] = [
-    ["waiting_for_human", "需要你决定"], ["executing", "正在推进"], ["execution_blocked", "可记录，尚不可完成"], ["execution_pending", "可记录"],
+    ["waiting_for_human", "需要你决定"], ["executing", "正在推进"], ["execution_blocked", "可记录，仍有未解决的问题"], ["execution_pending", "可记录"],
     ["satisfied", "已完成"], ["invalidated", "已取消"], ["trashed", "回收站"], ["archived", "已归档"],
   ];
   for (const [state, label] of states) {

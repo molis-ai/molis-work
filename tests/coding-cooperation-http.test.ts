@@ -151,7 +151,7 @@ test("委派与交付走会话间的信：只由对应一方推进，发送即�
     let seen = (await call(`/sessions/A/delegations`)).body.outgoing.find((item: { delegation_id: string }) => item.delegation_id === id);
     assert.equal(seen.state, "committing");
     assert.deepEqual(seen.receipts.map((receipt: { event: string }) => receipt.event), ["submitted", "delivered", "accepted", "started"]);
-    assert.equal(seen.receipts[2].note, "发送第一轮即视为接受");
+    assert.equal(seen.receipts[2].note, "发送首条消息即表示接受委派");
 
     const first = await call(`/sessions/${C}/delegations/${id}/deliveries`, "POST", { run_id: "r1", kind: "report", note: "已补三个测试" });
     assert.equal(first.status, 200, JSON.stringify(first.body));

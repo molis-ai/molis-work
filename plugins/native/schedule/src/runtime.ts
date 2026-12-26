@@ -281,7 +281,7 @@ export class ScheduleRuntime {
         if (now?.enabled && !retry && !this.unknownIds(tx).has(id) && beginRun(tx, id, dueAt, stamp())) return now;
         // Begun before and cut off: it may have taken effect.
         if (now && run?.state === "starting") {
-          endRun(tx, id, dueAt, { state: "unknown", problem: { text_key: "schedule.run.interrupted" } }, at);
+          endRun(tx, id, dueAt, { state: "unknown", problem: { text_key: "schedule.run.operation-interrupted" } }, at);
           notify(operationUnsure(now, dueAt, at));
         }
         touched("operation", id);
@@ -373,7 +373,8 @@ export class ScheduleRuntime {
         // Within the grace a conversation is asked for again, and a retry still waits for its turn. An operation cut off is never asked again.
         const operation = getOperation(tx, run.timer_id), waits = !operation || run.state === "retry";
         if (waits && now - Date.parse(run.started_at) <= RUN_MISSED_GRACE_MS) continue;
-        const problem = { text_key: run.state === "retry" ? "schedule.error.plugin-not-running" : "schedule.run.interrupted" };
+        const problem = { text_key: run.state === "retry" ? "schedule.error.plugin-not-running"
+          : operation ? "schedule.run.operation-interrupted" : "schedule.run.interrupted" };
         endRun(tx, run.timer_id, run.due_at, { state: operation ? "unknown" : "failed", problem }, at);
         const task = operation ? null : getTask(tx, run.timer_id);
         if (task) notify(notOpened(task, run.due_at, problem));

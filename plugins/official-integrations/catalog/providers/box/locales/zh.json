@@ -10,7 +10,7 @@
     "box.file.rename": "重命名 Box 文件",
     "box.file.rename.description": "在原文件夹内修改 Box 文件名。",
     "box.connection.auth-help": "Box 开发者令牌或 OAuth access token。",
-    "box.connection.inbound": "项目资料可读 Box 文件",
+    "box.connection.inbound": "可读取 Box 文件并订阅文件变化",
     "box.connection.summary": "云盘文件。",
     "box.connection.token-label": "Box 访问令牌",
     "box.guide.cli-link": "查看 Box 官方 CLI",
@@ -18,7 +18,7 @@
     "box.guide.mcp-link": "查看 Box 官方 MCP",
     "box.guide.oauth-link": "查看 Box OAuth 认证",
     "box.guide.token-note": "Box Developer Console 可创建应用和临时开发者令牌；开发者令牌会过期。",
-    "box.oauth.note": "读权限在 Box 应用后台配置。",
+    "box.oauth.note": "在 Box 应用后台配置读取权限。上传文件或改名还需写入权限。",
     "box.setup.open-box-developer-console": "打开 Box 开发者控制台",
     "box.permission.network.reason": "搜索和下载 Box 文件，经授权后上传和改名",
     "box.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
@@ -29,6 +29,6 @@
     "box.file.upload.description": "按指定名称将选中的原件上传到 Box 文件夹。",
     "box.does.things": "文件",
     "box.does.writes": "上传、改名",
-    "box.does.watches": "新改的文件"
+    "box.does.watches": "有变化的文件"
   }
 }

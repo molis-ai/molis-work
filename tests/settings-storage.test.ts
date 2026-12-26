@@ -41,10 +41,10 @@ function drawn(use: WebStorageUse, view: "space" | "plugin", locale: WebLocale =
 
 test("by space: the largest first and open, its plugins by size, then the space's own, then what is shared", () => {
   const { rows, total, html } = drawn(USE, "space");
-  assert.deepEqual(rows.map(row => row.head), ["River &lt;b&gt; 800 MB", "Personal space 210 MB", "Boat Recycled At least 80 MB", "Lost Not read", "Shared Search, work records, installed plugins 200 MB"]);
+  assert.deepEqual(rows.map(row => row.head), ["River &lt;b&gt; 800 MB", "Personal space 210 MB", "Boat In trash At least 80 MB", "Lost Couldn’t read", "Shared across spaces Search, work records, installed plugins 200 MB"]);
   assert.deepEqual(rows.map(row => [row.open, row.hidden]), [[true, false], [false, true], [false, true], [false, true], [false, false]]);
-  assert.deepEqual(rows[0]!.lines, ["Images 1 kB — 700 MB", "Plugins not installed here 35 MB — —", "Pages 20 MB — —", "The space itself 40 MB — 5 MB"]);
-  assert.deepEqual(rows[1]!.lines, ["Pages 100 MB 50 MB 50 MB", "The space itself 10 MB — —"]);
+  assert.deepEqual(rows[0]!.lines, ["Images 1 kB — 700 MB", "Plugins not installed here 35 MB — —", "Pages 20 MB — —", "Space data 40 MB — 5 MB"]);
+  assert.deepEqual(rows[1]!.lines, ["Pages 100 MB 50 MB 50 MB", "Space data 10 MB — —"]);
   assert.deepEqual(rows.map(row => row.share && Math.round(Number(row.share))), [100, 26, 10, 0, undefined], "bars are measured against the largest row");
   assert.equal(total, "At least 1.3 GB");
   assert.doesNotMatch(html, /gone-1|River <b>/u, "no id stands in for a name, and a title is text");
@@ -52,33 +52,33 @@ test("by space: the largest first and open, its plugins by size, then the space'
 
 test("a place that could not be read is never shown as empty, and can be measured again where it is", () => {
   const { rows, html } = drawn(USE, "space");
-  assert.deepEqual(rows[2]!.lines, ["Images Not read — 80 MB", "The space itself — — —"]);
+  assert.deepEqual(rows[2]!.lines, ["Images Couldn’t read — 80 MB", "Space data — — —"]);
   assert.deepEqual(rows.map(row => row.again), [false, false, true, true, false]);
   assert.match(html, /1 item could not be read/u);
   assert.match(html, /4 items could not be read/u);
   assert.match(html, /<span aria-hidden="true">—<\/span><span class="mw-sr-only">None<\/span>/u, "nothing there is said aloud too");
   const unshared = drawn({ partitions: [], shared: null }, "space");
-  assert.deepEqual(unshared.rows.map(row => [row.head.replace(/ 1 item.*/u, ""), row.again]), [["Shared Search, work records, installed plugins Not read", true]]);
+  assert.deepEqual(unshared.rows.map(row => [row.head.replace(/ 1 item.*/u, ""), row.again]), [["Shared across spaces Search, work records, installed plugins Couldn’t read", true]]);
 });
 
 test("by plugin: the same numbers the other way round, adding up to the same total", () => {
   const { rows, total } = drawn(USE, "plugin");
-  assert.deepEqual(rows.map(row => row.head), ["Images At least 780 MB", "Pages 220 MB", "Plugins not installed here 35 MB", "The space itself At least 55 MB", "Shared Search, work records, installed plugins 200 MB"]);
-  assert.deepEqual(rows[0]!.lines, ["River &lt;b&gt; 1 kB — 700 MB", "Boat Recycled Not read — 80 MB", "Lost Not read — Not read"]);
+  assert.deepEqual(rows.map(row => row.head), ["Images At least 780 MB", "Pages 220 MB", "Plugins not installed here 35 MB", "Space data At least 55 MB", "Shared across spaces Search, work records, installed plugins 200 MB"]);
+  assert.deepEqual(rows[0]!.lines, ["River &lt;b&gt; 1 kB — 700 MB", "Boat In trash Couldn’t read — 80 MB", "Lost Couldn’t read — Couldn’t read"]);
   assert.deepEqual(rows[1]!.lines, ["Personal space 100 MB 50 MB 50 MB", "River &lt;b&gt; 20 MB — —"]);
   assert.equal(total, drawn(USE, "space").total);
 });
 
 test("sizes and names are in the page's language", () => {
-  assert.deepEqual(drawn(USE, "space", "zh").rows.map(row => row.head), ["River &lt;b&gt; 800 MB", "个人空间 210 MB", "Boat 已回收 至少 80 MB", "Lost 没读到", "大家共用的 搜索、工作记录、已装的插件 200 MB"]);
+  assert.deepEqual(drawn(USE, "space", "zh").rows.map(row => row.head), ["River &lt;b&gt; 800 MB", "个人空间 210 MB", "Boat 已移入回收站 至少 80 MB", "Lost 无法读取", "各空间共用 搜索、工作记录、已装的插件 200 MB"]);
   assert.equal(drawn(USE, "space", "ja").total, "少なくとも 1.3 GB");
 });
 
 test("the page opens with nothing measured, offers no clean-up and leads to where space is freed", () => {
   const html = withPageText("zh", [], () => renderStorageSettings("river"));
-  assert.match(html, /role="status">[\s\S]*正在量…/u);
+  assert.match(html, /role="status">[\s\S]*正在统计…/u);
   assert.match(html, /aria-busy="true"/u);
-  assert.match(html, /role="group" aria-label="怎么看"[^>]* hidden><button type="button" aria-pressed="true" data-storage-by="space">按空间<\/button><button type="button" aria-pressed="false" data-storage-by="plugin">按插件<\/button>/u);
+  assert.match(html, /role="group" aria-label="分组方式"[^>]* hidden><button type="button" aria-pressed="true" data-storage-by="space">按空间<\/button><button type="button" aria-pressed="false" data-storage-by="plugin">按插件<\/button>/u);
   assert.match(html, /<a href="\/projects\/river\/settings\/plugins">卸载插件<\/a>/u);
   assert.match(html, /<a href="\/settings\/projects">删掉项目<\/a>/u);
   assert.equal((html.match(/<button/gu) ?? []).length, 3, "two views and a retry: nothing here deletes");

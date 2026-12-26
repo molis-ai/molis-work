@@ -56,7 +56,7 @@ test("124-5 a mail's files: listed with their size, opened beside the page, put 
   await view.click(row);
   await view.waitFor(`document.querySelectorAll('[data-feed-attachment]').length === 7`);
   assert.deepEqual(await view.evaluate(`[...document.querySelectorAll('[data-feed-attachment]')].map(node => [node.querySelector('strong').textContent, node.querySelector('small').textContent, ...[...node.querySelectorAll('button')].map(one => one.textContent)])`), [
-    ["布景清单.txt", "1.2 MB", "问", "打开"], ["报价.xls", "86 KB · 可能带程序，只能问，不在这里打开", "问"], ["合同扫描.pdf", "40 MB", "问", "打开"], ["搭建录像.mov", "18 MB", "打开"], ["灯光控制.exe", "3 MB · 只存着，不在这里打开"],
+    ["布景清单.txt", "1.2 MB", "问", "打开"], ["报价.xls", "86 KB · 仅支持提问，不能在这里打开", "问"], ["合同扫描.pdf", "40 MB", "问", "打开"], ["搭建录像.mov", "18 MB", "打开"], ["灯光控制.exe", "3 MB · 只支持保存，无法在这里打开"],
     ["合同.docx", "41 KB", "问", "打开"], ["预算.xlsx", "20 KB", "问", "打开"]]);
   await shot("wide-list");
 

@@ -57,12 +57,12 @@ test("canvas has an honest empty state and localizes controls without translatin
   const emptyHtml = renderer.renderGoalMomentum(empty, "", []);
   const emptyBlock = emptyHtml.match(/<div class="goal-canvas-empty mw-empty"[^>]*>[\s\S]*?<\/div>/)?.[0] ?? "";
   assert.match(emptyBlock, /还没有目标/);
-  assert.match(emptyBlock, /目标和依赖会作为节点出现在这里/);
+  assert.ok(emptyBlock.includes(t.text("goals.momentum-ui.goals-dependencies-will-appear-here-nodes")));
   assert.doesNotMatch(emptyBlock, /data-open-create|mw-btn|<h2>|<button/);
   assert.doesNotMatch(emptyHtml, /从想要的结果开始|创建第一条 Goal/);
   const emptyEnglish = withGoalLocale("en", () => renderer.renderGoalMomentum(empty, "", []));
   assert.match(emptyEnglish, /No Goals yet/);
-  assert.match(emptyEnglish, /Goals and dependencies will appear here as nodes\./);
+  assert.ok(emptyEnglish.includes(withGoalLocale("en", () => t.text("goals.momentum-ui.goals-dependencies-will-appear-here-nodes"))));
   const user = item("USER", "目标关系");
   const model = view([user]);
   const html = withGoalLocale("en", () => renderer.renderGoalMomentum(model, "USER", model.goals));

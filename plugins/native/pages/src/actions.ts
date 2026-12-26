@@ -87,7 +87,7 @@ const searchRefresh = <I, O>(definition: ActionDefinition<I, O>): ActionDefiniti
  * it shows nothing on the bar by itself. Selecting inside Pages offers it too: pulling a passage out into a document of its own.
  */
 const PAGES_INTAKE = { intake_id: PAGES_DOCUMENT_INTAKE, item_kind: PAGES_SUBJECT_KIND, title: "文档", title_text: { key: "pages.intake.document.title" }, verb: "存为文档", verb_text: { key: "pages.intake.document.verb" }, material_field: "markdown",
-  describe: "能独立成篇、以后还要改的内容：一段完整的说明、方案或纪要；一句话的事、要跟进的事、一闪而过的想法不放这里",
+  describe: "Use for a self-contained document the person expects to edit later. Route tasks, brief reminders and tentative ideas elsewhere.",
   examples: ["把这段整理成一篇文档", "把这份会议纪要存成文档", "这个方案单独写成一篇"], prepare: { capability_id: "pages.intake.offers" },
   accepts: [{ kind: "text" }, { kind: "file", hint: "存成一篇文档，放进这里", hint_text: { key: "pages.intake.file.hint" }, prepare: { capability_id: "pages.file.offers" } }],
   // The project home's starting point (contract-design §2.4), on the same entry.
@@ -200,7 +200,7 @@ export const pagesActions = {
     generateInput, object({ document: page, replayed: { type: "boolean" } }), [...read, ...write, "model:invoke"], { cost: "metered" }, "concurrent"), DOCUMENT_GENERATION_PROTOCOL.generate),
   // Only proposes text: nothing in the document changes until the person applies it through `update`.
   // execution.cost ("metered") and model:invoke keep it out of auto-run read queries (Decision 107 #26).
-  ai: define<PagesAiResult>()("ai", "文档写作助手", "Use a text model to propose candidate text. Only a subsequent action or the person's acceptance writes it. Refuse when no model is available.", "query",
+  ai: define<PagesAiResult>()("ai", "文档写作助手", "Use the configured text model to suggest text. This metered call leaves the document unchanged. A later write or the person's acceptance applies the change. Refuse if no model is available.", "query",
     aiInput, object({ text, command: text, style: text, not_shorter: { type: "boolean" }, items: array(text), json_invalid: { const: true }, truncated: { const: true } }, ["text", "command"]), [...read, "model:invoke"], { cost: "metered" }, "concurrent"),
   extract: define<{ document: PagesRecord; cards: number; created: PagesRecord[] }>()("extract", "提取任务与知识", "Extract task cards and knowledge pages from the document. Save all results in one transaction.", "local_write", object({ id }), object({ document: page, cards: { type: "integer", minimum: 0 }, created: array(page) }), [...read, ...write]),
 };

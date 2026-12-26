@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { pageText } from "./fixtures/page-text.js";
 import { writeFile } from "node:fs/promises";
 import test from "node:test";
 import { runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
@@ -40,7 +41,11 @@ test("115-9 the person turns on being heard on GitHub where Git's settings are, 
   await git.click(SWITCH);
   await wait(`document.querySelector('${CARD}')?.checkVisibility()`);
   await wait(`!document.querySelector('${OPEN}')?.disabled`);
-  assert.match(await page.evaluate<string>(`document.querySelector('${CARD}').innerText`), /照我在 PR 里留的话去改[\s\S]*linwan 写的、以 \/molis 开头的评论[\s\S]*把活交给能改项目文件的插件\s*Coder[\s\S]*提交和推送/u);
+  const card = await page.evaluate<string>(`document.querySelector('${CARD}').innerText`);
+  const zh = pageText("zh", "git");
+  const title = card.indexOf(zh("git.notes.card.title")), trigger = card.indexOf(zh("git.notes.card.read", { account: "linwan" }));
+  assert.ok(title >= 0 && trigger > title, card);
+  assert.match(card.slice(trigger), /委派给可修改项目文件的插件\s*Coder[\s\S]*提交和推送/u);
   await shot("card");
   await press(`${CARD} [data-framed-control="later"]`);
   await shows(`document.querySelector('${SWITCH}')?.disabled === false && !document.querySelector('[data-git-notes-card]')`);

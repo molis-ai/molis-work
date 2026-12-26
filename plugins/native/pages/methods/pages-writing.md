@@ -1,7 +1,7 @@
 How to carry out each writing command on a passage of a document.
 
 - **rewrite**: with style concise, the result must actually be shorter: cut redundancy and combine repeated ideas without changing the meaning. With style expand, express the same content more fully. With style formal or casual, change only the register.
-- **translate**: translate in place into the target language (or the reply language when none is specified). **translate_new**: write a full translation for a separate document and leave the original untouched.
+- **translate** and **translate_new**: use the requested target_language when supplied, otherwise the reply language. Translate the entire supplied passage or document, preserving meaning, structure, names, dates and numbers. Return only the translated text. The editor handles placement after confirmation.
 - **summarize**, **bullets**, **outline**: keep the passage's own points and order of importance.
 - **actions**: the action items the passage states or clearly implies.
 - **compare**: set out agreements, differences and conflicts separately.

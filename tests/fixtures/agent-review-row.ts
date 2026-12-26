@@ -64,7 +64,7 @@ export const reviewDocuments: { readonly [K in ReviewKind]: { readable: Extract<
     "file-changes": { readable: { ...files, files: [...files.files] }, unreadable: broken(files as unknown as AgentReviewDocument, { files: [] }, { files: [null] }) },
     operation: { readable: operation, unreadable: broken(operation, { fields: undefined }, { fields: [null] }) },
     command: { readable: command, unreadable: broken(command, { args: undefined }, { grants: null }) },
-    "tool-operation": { readable: tool, unreadable: broken(tool, { summary_text: undefined }, { plugin_review: { kind: "k", title: "t", fields: [null] } }) },
+    "tool-operation": { readable: tool, unreadable: broken(tool, { summary_text: undefined }, { plugin_review: { kind: "k", title_text: ["t"], fields: [null] } }) },
     mcp: { readable: mcp, unreadable: broken(mcp, { arguments_json: undefined }) },
     "step-continuation": { readable: step, unreadable: broken(step, { next: undefined }, { finished: null }) },
     rewind: { readable: { ...rewind, files: [...rewind.files] }, unreadable: broken(rewind as unknown as AgentReviewDocument, { files: [] }, { files: [null] }) },

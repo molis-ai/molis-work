@@ -4,7 +4,7 @@ import { ActionError, sameCarriedRecord, type PlacementExport, type PlacementRec
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { canonicalJsonText, liveMarks, mergeLine, mergeLines } from "@molis-ai/molis-work-plugin-sdk";
 import { addDays, cursorKey, finishPage, isTodoDate, localDate, pageSize, todoErrors, type TodoBatchChange, type TodoCreateInput, type TodoFields, type TodoLinkChange, type TodoLinkInput, type TodoRevertInput } from "./action-schema.js";
-import { TODO_SUBJECT_KIND, type TodoChange, type TodoItem, type TodoLink, type TodoRepeat, type TodoSourceInput, type TodoStatus, type TodoView, type TodoWaitingPerson } from "./contract.js";
+import { REMINDER_LATE_MINUTES, TODO_SUBJECT_KIND, type TodoChange, type TodoItem, type TodoLink, type TodoRepeat, type TodoSourceInput, type TodoStatus, type TodoView, type TodoWaitingPerson } from "./contract.js";
 import { noteFollowUp, type FollowUpChanges } from "./reminders.js";
 import { nextRepeat, repeatWithReminder, startRepeat } from "./repeat.js";
 import { carriedTodo, todoRecord, validRepeat } from "./replication.js";
@@ -445,7 +445,7 @@ export class TodoStore extends TodoStoreBase {
       ${cursor ? `AND (${instant}, id) > (?, ?)` : ""} ORDER BY ${instant}, id LIMIT ?`,
     [now.toISOString(), ...(cursor ?? []), size + 1]) as readonly (ItemRow & { due_key: string })[];
     return finishPage(rows, size, row => [row.due_key, row.id],
-      row => ({ item: fromRow(row), late: Date.parse(row.remind_at!) < now.getTime() - 30 * 60_000 }));
+      row => ({ item: fromRow(row), late: Date.parse(row.remind_at!) < now.getTime() - REMINDER_LATE_MINUTES * 60_000 }));
   }
 
   acknowledgeReminder(id: string, observedAt: string, access: TodoAccess): TodoItem {

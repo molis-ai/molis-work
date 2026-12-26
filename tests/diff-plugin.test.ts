@@ -300,8 +300,8 @@ test("折叠只收起远离改动的未改变行，行号按钮仍在原处可�
   const primitives = { escape: (value: unknown) => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"), text: diffPageText("zh"), icon: (name: string) => `<svg data-icon="${name}"></svg>` };
   const html = renderDiff({ labels: DIFF_LABELS, view, primitives, line_feedback: true, fold_context: 3, sides: false });
   assert.doesNotMatch(html, /mw-diff-sides/, "宿主已写明文件时不重复对比两侧");
-  assert.match(html, /data-diff-unfold="0"[^>]*>.*展开 6 行未改变/, "改动上方离得远的 6 行收起");
-  assert.match(html, /data-diff-unfold="1"[^>]*>.*展开 7 行未改变/, "改动下方离得远的 7 行收起");
+  assert.match(html, /data-diff-unfold="0"[^>]*>.*展开 6 行未改动的内容/, "改动上方离得远的 6 行收起");
+  assert.match(html, /data-diff-unfold="1"[^>]*>.*展开 7 行未改动的内容/, "改动下方离得远的 7 行收起");
   assert.equal(html.match(/data-diff-folded=/g)?.length, 13);
   assert.match(html, /data-diff-folded="0" hidden><span class="mw-diff-before"><button[^>]*data-line="1"/, "收起的行仍能按原行号评论");
   assert.doesNotMatch(html, /data-diff-folded="\d+" hidden><span class="mw-diff-before"><button[^>]*data-line="7"/, "改动前后 3 行保持可见");
@@ -338,8 +338,8 @@ test("VUX-33 行的几何共用一份：行号列按最长的行号定宽；并�
   const added = rows.find(([, , cells]) => cells!.includes(">added</code>"))![2]!;
   assert.match(added, /^<span class="mw-diff-before" data-kind="blank"><\/span><code class="mw-diff-left" data-kind="blank"><\/code>/, "只有一侧的行，另一侧留同高的空位");
   for (const html of [unified, split]) {
-    assert.match(html, /展开 6 行未改变/);
-    assert.match(html, /展开 7 行未改变/);
+    assert.match(html, /展开 6 行未改动的内容/);
+    assert.match(html, /展开 7 行未改动的内容/);
     assert.equal(html.match(/<li data-kind="[^"]+" data-diff-folded=/g)?.length, 13, "两种视图收起同样的行");
   }
   assert.equal(split.match(/data-line-side="before"/g)?.length, unified.match(/data-line-side="before"/g)?.length, "并排里修改前的每个行号仍可评论");

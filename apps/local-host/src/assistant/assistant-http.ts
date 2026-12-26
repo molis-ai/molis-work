@@ -7,14 +7,13 @@ import { hostWorkTitler, AssistantService, type AssistantServicePorts } from "./
 import { ASSISTANT_ATTACHMENT_OWNER, assistantAttachmentImage, assistantAttachments, assertPinnedMaterialNotCredential, c03WorkspaceMaterialForbidden } from "./assistant-attachments.js";
 import { AGENT_BOARD_CHANGE_SCHEMA } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentStartAuthority, AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ASSISTANT_DUE_OWNER } from "./assistant-followups.js";
 import { attachPlatformDue, platformDueEntries } from "../partition-platform-services.js";
 import { ExecutorHandedWorks, executorHandedRegistration, handedWorksOf } from "./executor-handed.js";
 import { handedConversation } from "./handed-conversation.js";
 import { asHanded, hostedPlace, hostedPlaceOf, type HoldFolder } from "./assistant-hosted.js";
 import { assistantScheduledRegistration } from "./assistant-scheduled.js";
-import { holdRoundFolder, RUNTIME, workReference, assistantResolveRole, assistantRoleCatalog } from "./assistant-service-shared.js";
+import { pageEventText, holdRoundFolder, RUNTIME, workReference, assistantResolveRole, assistantRoleCatalog } from "./assistant-service-shared.js";
 import { pluginPageRequest } from "../plugin-page-authority.js";
 import { connectedAccountServices, spacePlugins } from "../plugin-directory.js";
 import { pluginInstallRecords } from "../plugin-install-records.js";
@@ -478,7 +477,11 @@ export const assistantPanelActions = {
     const { service, terminals } = of(entry), terminal_reading = !entry.page && !body.written_by && body.reask === undefined && body.subtask === undefined && typeof body.work_id === "string"
       ? await terminals.reading(body.work_id) : null;
     const typed = !body.written_by && body.reask === undefined && typeof body.text === "string" && typeof body.request_id === "string";
-    return service.send(pageBody<AssistantSendInput>(body), { ...folderAccess(entry), ...(session_handoff ? { session_handoff } : {}), ...(terminal_reading ? { terminal_reading } : {}), ...entry.language(), project_ref: await pagePartition(entry),
+    if (body.browser_returned !== undefined && (body.browser_returned !== true || entry.page || body.written_by !== "page" ||
+      typeof body.work_id !== "string" || body.board_go_on !== undefined || body.reask !== undefined || body.subtask !== undefined || body.session_handoff !== undefined))
+      throw assistantErrors.invalid("Invalid browser handback", { key: "common.error.invalid" });
+    return service.send(pageBody<AssistantSendInput>(body), { ...folderAccess(entry),
+      ...(body.browser_returned ? { page_event: { source: "browser-returned" as const } } : {}), ...(session_handoff ? { session_handoff } : {}), ...(terminal_reading ? { terminal_reading } : {}), ...entry.language(), project_ref: await pagePartition(entry),
       beforeStart: async () => { await control.beforeEffect(); }, assertBeforeStart: control.assertCurrent,
       ...(!entry.page && isDirectLocalPerson(caller) && (typed || body.board_go_on === true) ? { own_act: true as const } : {}),
       ...(typed ? { original_input: {
@@ -631,10 +634,12 @@ export const assistantPanelActions = {
   redoCard: panel("works.cards.redo", "local_write", "重新准备一张操作卡", ofItem, async (entry, input, caller) => {
     // A stale card is prepared again only when asked: the request goes in as the page's words, nothing runs in its place.
     const control = assistantPermissionCaller(caller, entry.page);
-    const { service } = of(entry), card = service.offers.card(input.work_id, input.item);
-    return service.send({ work_id: input.work_id, request_id: randomUUID(), ...(card.run_id ? { written_by: "page" as const, goes_on_run: card.run_id } : {}), text: uiText.text("workbench.assistant-http.suggestion-title-did-not-run-why-read-latest",
-      { title: card.title, why: card.outcome ? say.text(card.outcome) : uiText.text("workbench.assistant-http.data-changed-after-was-suggested") }) },
-      { ...folderAccess(entry), ...entry.language(), project_ref: await pagePartition(entry), beforeStart: async () => { await control.beforeEffect(); }, assertBeforeStart: control.assertCurrent }, "page",
+    const { service } = of(entry), card = service.offers.cardToRefresh(input.work_id, input.item);
+    const page_event = { source: "refresh-offer" as const, title: card.title,
+      outcome: card.outcome ?? { owner: "workbench", key: "workbench.assistant-http.data-changed-after-was-suggested" } };
+    return service.send({ work_id: input.work_id, request_id: randomUUID(), written_by: "page", ...(card.run_id ? { goes_on_run: card.run_id } : {}),
+      text: pageEventText(page_event) }, { ...folderAccess(entry), ...entry.language(), page_event, project_ref: await pagePartition(entry),
+        beforeStart: async () => { await control.beforeEffect(); }, assertBeforeStart: control.assertCurrent }, "page",
       () => { caller.signal?.throwIfAborted(); return true; });
   }, true),
 };

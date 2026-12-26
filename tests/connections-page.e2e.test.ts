@@ -231,8 +231,8 @@ test("ASC-74 ASC-77: a switch with places it could not check or plugins that fai
   const result = `document.querySelector('${row(WORK)} [data-connection-result]')`;
   await page.wait(`${result}?.textContent.includes('没能全部查到或换到')`);
   const said = await text(page, result);
-  assert.match(said, /换过去 2 处，没能全部查到或换到：.*没能查：Feed 暂时没回答.*1 个用它的插件没换成/);
-  assert.doesNotMatch(said, /不用换|都换过去了/, "with places unchecked or a plugin failed, it never says all is well");
+  assert.match(said, /换过去 2 处，没能全部查到或换到：.*没能查：Feed 暂时没回答.*另有 1 项切换失败，可能仍在使用原连接/);
+  assert.doesNotMatch(said, /不用换|已切换全部/, "with places unchecked or a plugin failed, it never says all is well");
   assert.ok(!said.includes(word("zh", ORIGINAL_STAYS)), "with places unchecked or a plugin failed, it never says the account keeps working");
 
   // A switch that fails (it may have timed out after the service moved some uses) reads the service's uses again.
@@ -256,7 +256,7 @@ test("ASC-74 ASC-77: after a new login takes over the old account's uses, both a
   // Back from the login of one more account, added to take over 工作 GitLab's uses.
   await page.evaluate(`sessionStorage.setItem('molis-connectors-notice', JSON.stringify({ service: 'gitlab', id: '${HOME}', replaces: '${WORK}', message: '已连上「个人 GitLab」。' }))`);
   await open("gitlab");
-  const move = `[...document.querySelectorAll('${row(HOME)} [data-connection-result] .mw-btn')].find(button => button.textContent.includes('换到这条'))`;
+  const move = `[...document.querySelectorAll('${row(HOME)} [data-connection-result] .mw-btn')].find(button => button.textContent.includes('切换到新连接'))`;
   await page.wait(`Boolean(${move})`);
   await page.wait(`document.querySelector('[data-connection-usages="${WORK}"]')?.textContent.includes('等 3 处')`);
   await page.evaluate(`${move}.click()`);
@@ -265,7 +265,7 @@ test("ASC-74 ASC-77: after a new login takes over the old account's uses, both a
   usages.set(WORK, { usages: [], issues: [] });
   usages.set(HOME, { usages: three, issues: [] });
   answer(request, { results: [{ provider_id: "system.connectors", switched: ["feed:1", "assistant:1", "slot:1"], refused: [] }], failed: [] });
-  await page.wait(`document.querySelector('${row(HOME)} [data-connection-result]')?.textContent.includes('都换过去了')`);
+  await page.wait(`document.querySelector('${row(HOME)} [data-connection-result]')?.textContent.includes('已切换全部 3 处')`);
   await page.wait(`document.querySelector('[data-connection-usages="${WORK}"]')?.textContent === '还没有地方在用' && document.querySelector('[data-connection-usages="${HOME}"]')?.textContent.includes('等 3 处')`);
   assert.deepEqual(exceptions, []);
 });
@@ -297,7 +297,7 @@ test("124-2: a line says what happened and has the one action beside it; 「⋯�
   await open("notion");
   assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-connection-line]')].map(item => item.dataset.connectionLine)"), [WORK, HOME], "what needs the person comes first");
   await page.wait(`${words(WORK)}.textContent.includes('每周收集来信')`);
-  assert.equal(await text(page, words(WORK)), `${clock} 授权过期，每周收集来信、入场指引停着；重新登录后接着跑，设置都在。`);
+  assert.equal(await text(page, words(WORK)), `${clock} 发现连接需要重新验证。每周收集来信、入场指引已暂停，设置仍保留。`);
   assert.equal(await page.evaluate(`document.querySelectorAll('${line(WORK)} .connection-line__side > .mw-btn--primary').length`), 1);
   assert.equal(await page.evaluate(`document.querySelectorAll('${line(HOME)} .connection-line__mark .mw-status').length`), 0, "a working line has no mark");
 
@@ -321,7 +321,7 @@ test("124-2: a line says what happened and has the one action beside it; 「⋯�
   await page.click(`${line(WORK)} [data-line-act="remove"]`);
   const confirm = `document.querySelector('${line(WORK)} [data-more-remove]')`;
   assert.equal(await page.evaluate(`!${confirm}.hidden && ${confirm}.closest('[popover]').matches(':popover-open')`), true, "said in the same place, before anything is done");
-  assert.match(await text(page, `${confirm}.querySelector('[data-remove-words]')`), /^每周收集来信、入场指引不再更新，已经收进来的都留着。/);
+  assert.match(await text(page, `${confirm}.querySelector('[data-remove-words]')`), /^移除后，每周收集来信、入场指引将停止更新，已导入的内容仍保留。/);
   await page.click(`${line(WORK)} [data-line-act="remove-confirm"]`);
   const removed = await next();
   assert.equal(removed.url, `/api/settings/connectors/connections/${WORK}/manage`);
@@ -364,7 +364,7 @@ test("a local program's line says how far it reaches; letting it out of the isol
   await page.click(`${own} [data-line-act="free"]`);
   const asked = `document.querySelector('${own} [data-more-free]')`;
   assert.equal(await page.evaluate(`!${asked}.hidden && ${asked}.closest('[popover]').matches(':popover-open')`), true, "said in the same place, before anything is done");
-  assert.match(await text(page, asked), /能读写这台电脑上你的所有文件/);
+  assert.match(await text(page, asked), /关闭隔离后，程序可按你的权限读写这台电脑上的文件/);
   await page.click(`${own} [data-line-act="free-cancel"]`);
   assert.equal(await page.evaluate(`${asked}.hidden`), true);
   await page.click(`${own} [data-line-act="free"]`);
@@ -379,7 +379,7 @@ test("a local program's line says how far it reaches; letting it out of the isol
   answer(freed, {});
   await page.wait(`document.querySelector('${own} [data-line-act="isolate"]')`);
   await page.click(`${own} .connection-line__more`);
-  assert.match(await text(page, `document.querySelector('${own} .connection-more__facts')`), /没有隔离/);
+  assert.match(await text(page, `document.querySelector('${own} .connection-more__facts')`), /未隔离，可按你的权限读写文件/);
   await page.click(`${own} [data-line-act="isolate"]`);
   const back = await next();
   assert.deepEqual([back.method, JSON.parse(back.body)], ["PATCH", { isolated: true }]);
@@ -424,7 +424,7 @@ test("124-2: the box finds a service by name, asks an address for its header and
   const sent = JSON.parse(first.body) as Record<string, string>;
   assert.deepEqual([sent.endpoint, sent.sign_in_header, sent.token, sent.connect_timeout_ms, sent.idle_timeout_ms, sent.display_name], ["https://mcp.riverside.example/mcp", "X-Venue-Key", "fixture-only-venue-key", "10000", "300000", "mcp.riverside.example"]);
   assert.equal(await page.evaluate(`${below("trying")}.hidden`), false);
-  answer(first, { error: "对方说没有权限（401）。看看 X-Venue-Key 的值对不对，填的都还在。", code: "connector.mcp.authorization" }, 400);
+  answer(first, { error: "服务拒绝了访问（401）。请核对 X-Venue-Key 的值，已填写的内容仍保留。", code: "connector.mcp.authorization" }, 400);
   const value = `document.querySelector('${box} [data-protocol-field="token"]')`;
   await page.wait(`${value}.getAttribute('aria-invalid') === 'true'`);
   assert.equal(await page.evaluate(`${value}.value`), "fixture-only-venue-key", "what was typed is still there");
@@ -454,7 +454,7 @@ test("124-2: the box finds a service by name, asks an address for its header and
     mcp_waits: { connect_timeout_ms: 10_000, idle_timeout_ms: 300_000 }, status: status({}, ["空档", "订场地"]) } as never);
   answer(last, { connection_id: KEY, tools: [], resources: [] });
   await page.wait(`Boolean(document.querySelector('${line(KEY)}'))`);
-  assert.match(await text(page, words(KEY)), /^能做 2 件事/);
+  assert.match(await text(page, words(KEY)), /^可用能力 2 项/);
   assert.equal(await page.evaluate(`document.querySelector('${box} [data-box-input]').value`), "", "the box is ready for the next one");
   assert.equal(await page.evaluate("document.documentElement.outerHTML.includes('fixture-only-venue-key')"), false);
 
@@ -489,7 +489,7 @@ test("124-2: the search source changes in its sentence; one without a key asks f
   const pick = "document.querySelector('[data-web-search-pick]')", form = "[data-web-search-key=tavily]", said = "document.querySelector('[data-web-search-said]')", engine = "document.querySelector('[data-browser-search-engine]')";
   const choose = (id: string) => page.evaluate(`(${pick}.value = '${id}', ${pick}.dispatchEvent(new Event('change', { bubbles: true })))`);
   // The chosen source is gone: the sentence says searches wait, until another one is chosen.
-  assert.match(await text(page, "document.querySelector('.connection-say.is-needed')"), /选的来源现在用不了，网页搜索停着/);
+  assert.match(await text(page, "document.querySelector('.connection-say.is-needed')"), /所选来源暂不可用，网页搜索已暂停/);
   assert.match(await text(page, "document.querySelector('[data-web-search-settings]')"), /上一次是 AI 搜的，.*，用的自带搜索。/);
   assert.equal(await text(page, `${pick}.querySelector('option[data-state=needs_attention]')`), "DeepSeek（账号要先处理）");
   await choose("builtin:anysearch");
@@ -539,7 +539,7 @@ test("the built-in search that ran out of its free quota stops saying so as soon
   await open("notion");
   const pick = "document.querySelector('[data-web-search-pick]')", builtin = `${pick}.querySelector('option[value="builtin:anysearch"]')`;
   const choose = () => page.evaluate(`(${pick}.value = '${HOME}', ${pick}.dispatchEvent(new Event('change', { bubbles: true })))`);
-  assert.match(await text(page, "document.querySelector('.connection-say.is-needed')"), /免费额度用完了/);
+  assert.match(await text(page, "document.querySelector('.connection-say.is-needed')"), /自带搜索的免费额度已用完/);
   assert.equal(await text(page, builtin), word("zh", "workbench.connection-lines.builtin-search-used-up"));
   await choose();
   answer(await next(), { error: "没有存上", code: "storage.failed" }, 500);
@@ -566,12 +566,12 @@ test("ASC-78 ASC-80: a login shows its steps and, when cancelled, changes nothin
   answer(start, { authorization_url: `${origin}/official-login`, authorization_id: AUTHORIZATION });
   const progress = "document.querySelector(\"[data-connector-item='gitlab'] [data-connector-add] [data-connection-progress]\")";
   await page.wait(`${progress}?.dataset.state === 'running'`);
-  assert.match(await text(page, progress), /第 1 步，共 3 步：在浏览器登录/);
+  assert.match(await text(page, progress), /第 1 步，共 3 步：在浏览器中登录/);
   const poll = await next();
   assert.equal(poll.url, `/api/settings/connectors/authorizations/${AUTHORIZATION}`);
   answer(poll, { status: "cancelled" });
   await page.wait(`${progress}?.dataset.state === 'cancelled'`);
-  assert.match(await text(page, "document.querySelector(\"[data-connector-item='gitlab'] [data-connector-add] [data-protocol-result]\")"), /没有连上：登录页关了，或在服务那边点了取消。这里什么都没改/);
+  assert.match(await text(page, "document.querySelector(\"[data-connector-item='gitlab'] [data-connector-add] [data-protocol-result]\")"), /未连接。登录页已关闭，或你在服务页面取消了登录。已有连接未更改/);
 
   // Return from the OAuth tab as a person does; background Chrome pages may suspend the click helper's animation frames.
   await page.command("Page.bringToFront");
@@ -607,7 +607,7 @@ test("ASC-78 ASC-80: a login shows its steps and, when cancelled, changes nothin
   assert.equal(await page.evaluate(`Boolean(${keyError})`), false, "another try clears the last refusal");
   answer(edited, limitedAnswer(), 429);
   await page.wait(`${keyProgress}?.dataset.state === 'hold'`);
-  assert.match(await text(page, result), /^微信说请求太多，这是服务那边的原因，不是你填错了。\d\d:\d\d 自动再查一次。还没保存，填的还在。$/);
+  assert.match(await text(page, result), /^微信 暂时限制了请求。保持表单打开且不修改内容，系统会在 \d\d:\d\d 尝试自动复查。还没保存，填的还在。$/);
   const scheduledTimer = await page.evaluate<number>("document.querySelector(\"[data-connector-auth='wechat']\").molisRetry");
   assert.ok(scheduledTimer, "rate-limited answer schedules an automatic retry timer");
   await page.fill("[data-connector-auth='wechat'] input[type=password]", "fixture-only-wechat-secret");
@@ -656,11 +656,11 @@ test("ASC-81 ASC-82: a new key the service refuses leaves the old one in use, sa
       await page.wait(note);
       const result = `${form}.closest('[data-connection-scope]').querySelector('[data-connection-result]')`;
       if (locale === "zh") {
-        assert.equal(await text(page, note), "微信拒绝了新密钥。旧密钥照常在用；新的没保存，填的还在。");
-        assert.equal(await text(page, result), "新密钥没有换上，旧密钥照常在用。");
+        assert.equal(await text(page, note), word("zh", "workbench.connectors-settings.name-refused-new-key-current-key-keeps-working").replace("{name}", "微信"));
+        assert.equal(await text(page, result), word("zh", "workbench.connectors-settings.new-key-wasn-t-put-current-key-keeps"));
       } else {
-        assert.match(await text(page, note), /refused the new key\. The current key keeps working/);
-        assert.equal(await text(page, result), "The new key wasn’t put in; the current key keeps working.");
+        assert.match(await text(page, note), /rejected the new key\. The original is unchanged/);
+        assert.equal(await text(page, result), word("en", "workbench.connectors-settings.new-key-wasn-t-put-current-key-keeps"));
       }
       assert.equal(await page.evaluate(`${form}.querySelector('input[type=password]').value`), "fixture-only-new-wechat-secret");
       assert.equal(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"), true, `${locale}/${theme}/${width}: no horizontal overflow`);
@@ -741,7 +741,7 @@ test("ASC-73 ASC-79: the page in both languages, themes and four widths: names o
     }
   }
   // English titles at 390 (#1862) and the switch words read as English; its sentences are joined with one space (M3).
-  assert.equal(await text(page, `document.querySelector('${row(WORK)} [data-connection-switch-panel] legend')`), "Which account should replace yijun-work where it is used");
+  assert.equal(await text(page, `document.querySelector('${row(WORK)} [data-connection-switch-panel] legend')`), word("en", "workbench.settings-connector-account.which-account-should-replace-account-where-used").replace("{account}", "yijun-work"));
   await page.click(`${row(WORK)} [data-connection-switch-go]`);
   answer(await next(), { results: [], failed: [] });
   const outcome = `document.querySelector('${row(WORK)} [data-connection-result]')`;

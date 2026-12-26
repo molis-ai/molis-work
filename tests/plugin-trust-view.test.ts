@@ -13,11 +13,11 @@ import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { escapeHtml, format, t as uiText, pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginTextOwnerOfPrefix } from "@molis-ai/molis-work-ui-host";
 import { PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, installHostUiText, installedPluginViews, pluginInstallActions, pluginInstallProvider } from "@molis-ai/molis-work-app-local-host";
-import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { PACKAGE_PLUGIN_ID, packageAuthor, packageManifest, codeBundle } from "./fixtures/code-package.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 
-import { renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
+import { catalogBoardText, renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
 
 // ac-trust T7: what the install preview and the plugin's detail page tell the person. RAC-405 the platform says what a permission is
 // (BL-353); RAC-406 the detail page lists what each installed plugin asked for and why, the jobs it keeps (BL-362), its listed author and the
@@ -28,14 +28,21 @@ const record = (patch: Partial<PluginInstanceRecord>): PluginInstanceRecord => (
   install_id: "install-1", installation_generation: "g1", plugin_id: PACKAGE_PLUGIN_ID, publisher_id: "example", manifest_digest: "digest", deployment: "local", selected_entrypoint: "./plugin.mjs", grants: [], execution: "sandbox", state: "running",
   recovery_count: 0, last_error_code: null, installed_at: AT, updated_at: AT, uninstalled_at: null, retain_private_data: false, ...patch });
 
+// Load the same on-demand dictionary as the component board HTTP route.
+const installSheetBoard = (lang: "zh" | "en" | "ja") => runWithLocale(lang, () => runWithRegisteredText(catalogBoardText,
+  () => renderMolisWorkPrimitiveCatalog(undefined, lang, "", undefined, undefined, { section: "install-sheet" })));
+
 test("UUID-10 a replacement sheet shows the named author change, inherited access and uninstall option", () => {
   installHostUiText();
-  for (const [lang, change, access, uninstall] of [
-    ["zh", "包里写的作者由Calendar Studio变为molis-samples", "包括已登录的外部账号", "撤回原插件的同意，再选「卸载并删除数据」"],
-    ["en", "from Calendar Studio to molis-samples", "data, permissions and connections, including signed-in external accounts", "revoke the current plugin’s agreements in plugin settings, then choose “Uninstall and delete data”"],
-    ["ja", "作者がCalendar Studioからmolis-samplesに変わります", "ログイン済みの外部アカウントも含まれます", "同意を取り消し、「アンインストールしてデータ削除」を選んで"],
+  for (const [lang, change, access] of [
+    ["zh", "包里写的作者由Calendar Studio变为molis-samples", "包括已登录的外部账号"],
+    ["en", "from Calendar Studio to molis-samples", "data, permissions and connections, including signed-in external accounts"],
+    ["ja", "作者がCalendar Studioからmolis-samplesに変わります", "ログイン済みの外部アカウントも含まれます"],
   ] as const) {
-    const board = runWithLocale(lang, () => renderMolisWorkPrimitiveCatalog(undefined, lang, "", undefined, undefined, { section: "install-sheet" }));
+    const words = workbenchText(lang);
+    const uninstall = words["workbench.settings-plugins.uninstall-first"]!;
+    assert.ok(uninstall.includes(words["workbench.settings-plugins.uninstall-delete-data"]!), lang + " points to the actual destructive action");
+    const board = installSheetBoard(lang);
     const reviews = board.split(/(?=<div class="mw-platform-area install-sheet" data-install-sheet-specimen=)/u)
       .filter(card => card.startsWith('<div class="mw-platform-area install-sheet" data-install-sheet-specimen="review"'));
     assert.ok(reviews.some(card => !card.includes('class="install-sheet__replacement"')), lang + " first install");
@@ -50,17 +57,24 @@ test("UUID-10 a replacement sheet shows the named author change, inherited acces
 
 test("UUID-10 other content for an uninstalled UUID says it takes over the kept data and agreements; the same bytes elsewhere join without asking", () => {
   installHostUiText();
-  for (const [lang, data, agreements, joined] of [
-    ["zh", "它会接手这些数据", "同意仍然有效，也会交给它", "已装过，直接加入本项目"],
-    ["en", "this package takes over that data", "still in force and pass to it", "joins this project as is"],
-    ["ja", "そのデータを引き継ぎます", "このパッケージにも引き継がれます", "そのままこのプロジェクトに追加します"],
+  for (const [lang, data, joined] of [
+    ["zh", "它会接手这些数据", "已装过，直接加入本项目"],
+    ["en", "this package takes over that data", "joins this project as is"],
+    ["ja", "そのデータを引き継ぎます", "そのままこのプロジェクトに追加します"],
   ] as const) {
-    const board = runWithLocale(lang, () => renderMolisWorkPrimitiveCatalog(undefined, lang, "", undefined, undefined, { section: "install-sheet" }));
+    const words = workbenchText(lang);
+    const agreements = words["workbench.settings-plugins.takes-over-agreements"]!;
+    const inherit = words["workbench.settings-plugins.inherit-predecessor-permissions"]!;
+    assert.notEqual(inherit, agreements, lang + " opting into inherited permissions differs from a reinstall notice");
+    const board = installSheetBoard(lang);
     const reviews = board.split(/(?=<div class="mw-platform-area install-sheet" data-install-sheet-specimen=)/u)
       .filter(card => card.startsWith('<div class="mw-platform-area install-sheet" data-install-sheet-specimen="review"'));
     const left = reviews.flatMap(card => card.match(/<div class="install-sheet__replacement">([\s\S]*?)<\/div>/u)?.[1] ?? []).filter(text => text.includes(data));
     assert.ok(left.length > 0, lang + " uninstalled takeover");
-    for (const text of left) assert.ok(text.includes(agreements) && text.includes("Calendar Studio"), lang + " agreements and author");
+    for (const text of left) {
+      assert.ok(text.includes(agreements) && text.includes("Calendar Studio"), lang + " agreements and author");
+      assert.ok(!text.includes(inherit), lang + " no permission transfer requested on reinstall");
+    }
     const elsewhere = reviews.filter(card => card.includes(joined));
     assert.ok(elsewhere.length > 0, lang + " installed elsewhere");
     for (const card of elsewhere) assert.ok(!card.includes("install-tile"), lang + " nothing asked again");
@@ -79,7 +93,8 @@ test("RAC-405 the platform names a platform permission and what it lets a plugin
     return { name: text[words.name], meaning: words.meaning ? text[words.meaning]!.replace("{target}", permissionTarget(permission)).replace("{permission}", permission) : null, own: words.own === true };
   };
   assert.match(say(zh, "storage:private").meaning!, /私有空间/);
-  assert.match(say(zh, "actions:delegate").meaning!, /你能做的事/);
+  assert.equal(say(zh, "actions:delegate").meaning, zh["workbench.permission-words.meaning-actions-delegate"]);
+  assert.equal(say(zh, "actions:delegate").own, false);
   assert.match(say(zh, "terminal:run").meaning!, /终端.*运行程序/u);
   assert.equal(say(zh, "network:api.example.com").meaning, "连接到这个网站：api.example.com");
   assert.equal(say(zh, "secret:weather-key").meaning, "使用你存放的这项密钥：weather-key");
@@ -102,7 +117,7 @@ test("RAC-405 the platform names a platform permission and what it lets a plugin
   for (const text of [zh, en, ja]) for (const words of entries) for (const key of [words.name, words.meaning]) if (key) assert.ok(text[key], key);
   for (const words of entries) for (const key of [words.name, words.meaning]) if (key) assert.doesNotMatch(en[key]!, /[\u4e00-\u9fff]/u, key);
   assert.equal(say(en, "network:api.example.com").meaning, "Connect to this site: api.example.com");
-  assert.equal(say(ja, "secret:weather-key").meaning, "保存したシークレットを使用：weather-key");
+  assert.equal(say(ja, "secret:weather-key").meaning, ja["workbench.permission-words.meaning-secret"]!.replace("{target}", "weather-key"));
   // Q-cf2-04: catastrophic backtracking OAuth setting patterns fail fast as invalid patterns.
   assert.equal(oauthSettingValueFault({ use: "path", pattern: "(a+)+$" }, `${"a".repeat(40)}!`, undefined), "pattern");
   assert.equal(oauthSettingValueFault({ use: "path", pattern: "(a|aa)+" }, `${"a".repeat(40)}!`, undefined), "pattern");
@@ -306,6 +321,18 @@ test("P1-08 & #449: home_library is retired, personal-space scope warning and su
   assert.ok(homeAndSupersedesHtml.includes("data-predecessor-notice"), "supersedes install shows predecessor read consent notice");
   assert.ok(homeAndSupersedesHtml.includes("Old Notes"));
   assert.ok(homeAndSupersedesHtml.includes("data-inherit-predecessor-grants"), "opt-in predecessor grant inheritance checkbox rendered");
+  assert.ok(homeAndSupersedesHtml.includes("workbench.settings-plugins.inherit-predecessor-permissions"));
+  assert.ok(!homeAndSupersedesHtml.includes("workbench.settings-plugins.takes-over-agreements"));
+  assert.ok(!homeAndSupersedesHtml.includes(" checked"), "never assume the person opted in");
+  const unnamed = packageInstallHtml(say, "Studio", {
+    stage: "review",
+    sheet: { ...baseSheet, predecessor: { plugin_id: "11111111-1111-4111-8111-111111111111", name: "", can_inherit_grants: false } },
+    step: 0, note: "", busy: false, answered: false,
+  });
+  assert.ok(unnamed.includes("workbench.plugins.install.unnamed-predecessor"));
+  assert.ok(!unnamed.includes("data-inherit-predecessor-grants"));
+  assert.ok(!unnamed.includes("workbench.settings-plugins.inherit-predecessor-permissions"));
+  assert.ok(!unnamed.includes("workbench.settings-plugins.takes-over-agreements"));
 });
 
 test("permissionWords maps common platform permissions to dedicated plain-language keys", () => {

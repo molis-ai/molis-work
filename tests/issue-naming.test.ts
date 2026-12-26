@@ -16,6 +16,7 @@ import { createPrologueNodeAdapter, READ_MATERIALS } from "@molis-ai/molis-work-
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { replyLanguage } from "../apps/local-host/dist/product-home.js";
+import { pageText } from "./fixtures/page-text.js";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -103,6 +104,21 @@ test("ISSUE-50 one bounded model call names a page draft and saves it once: the 
   assert.equal(fake.calls.length, 1); assert.equal(count(), 1);
 });
 
+test("short reports reach issue naming intact and the recording page cannot replace the reported place", async t => {
+  const { drafts, store } = await issues(t);
+  const page = { title: "Unrelated page", url: "/projects/p-1/" };
+  for (const [description, title] of [["闪退", "应用运行时闪退"], ["開けない", "開けない"], ["Inbox freezes", "Inbox freezes"]] as const) {
+    const draft_id = crypto.randomUUID();
+    await drafts.prepare({ draft_id, description, page }, caller);
+    const fake = model(() => ({ status: "named", title, type: "bug" }));
+    const result = await drafts.name(draft_id, caller, fake.client);
+    assert.equal(result.status, "saved");
+    assert.equal(data(fake.calls[0]!).description, description);
+    assert.equal(store.read(draft_id).description, description);
+    assert.equal(store.read(draft_id).title, title);
+  }
+});
+
 test("ISSUE-50 screenshots go to the model unless the model in use is marked as not reading images (an unmarked one gets them, decision 51); the words alone still go on without them", async t => {
   const { drafts } = await issues(t);
   for (const vision of [true, false, undefined]) for (const description of ["", "列表里的按钮显示错位"]) {
@@ -130,10 +146,9 @@ test("FSS-36 ISSUE-50 screenshots alone for a model marked as not reading images
     const answer = await issueText(locale, () => drafts.name(draft_id, caller, off.client));
     assert.ok("status" in answer && answer.status === "needs_input");
     const question = answer.question;
-    const clues = locale === "zh" ? ["已设为不能看图", "截图没有发给模型", "补充文字说明", "设置 › 模型", "开启看图能力并保存"]
-      : locale === "ja" ? ["画像入力に対応していない", "スクリーンショットは送信されませんでした", "テキストで補足", "設定 › モデル"]
-      : ["doesn’t support images", "Add a text note", "Settings › Models and save"];
-    for (const clue of clues) assert.ok(question.includes(clue), `${locale}: ${clue}`);
+    assert.equal(question, pageText(locale, "issues")("issues.naming.screenshots-unread"));
+    const settings = { zh: "设置 › 模型", ja: "設定 › モデル", en: "Settings › Models" };
+    assert.ok(question.includes(settings[locale]), "the person can locate the model’s image input setting");
     assert.ok(question.length <= 200 && !/[\r\n]/.test(question));
     if (locale === "en") assert.doesNotMatch(question, /\p{Script=Han}/u);
     if (locale === "ja") assert.match(question, /[\p{Script=Hiragana}\p{Script=Katakana}]/u);

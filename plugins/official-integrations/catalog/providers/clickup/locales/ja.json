@@ -7,11 +7,11 @@
     "clickup.task.search.help": "ClickUp ワークスペースのタスクをステータス、担当者、タグで絞り込みます。",
     "clickup.task.read": "ClickUp · タスクを読む",
     "clickup.task.read.help": "ClickUp のタスクとコメントを読みます。",
-    "clickup.connection.auth-help": "ClickUp の「Settings › Apps」で作成した API token を入力してください。Authorization ヘッダーに Bearer なしで送信されます。",
-    "clickup.connection.inbound": "Feed でタスクを取得",
-    "clickup.connection.summary": "タスクとドキュメント。",
+    "clickup.connection.auth-help": "ClickUp の「Settings › Apps」で API トークンを作成し、トークンだけを貼り付けてください。",
+    "clickup.connection.inbound": "フィードで最初のワークスペースのタスクを終了済みも含めて取得",
+    "clickup.connection.summary": "タスクとコメント。",
     "clickup.connection.token-label": "ClickUp API Token",
-    "clickup.guide.mcp-connected-note": "ClickUp 公式 MCP はパブリックベータ版です。",
+    "clickup.guide.mcp-connected-note": "利用可能な機能は ClickUp 公式 MCP の説明を確認してください。",
     "clickup.guide.mcp-link": "ClickUp 公式 MCP を見る",
     "clickup.guide.oauth-link": "ClickUp OAuth を見る",
     "clickup.setup.open-clickup-apps-settings": "ClickUp Apps 設定を開く",
@@ -22,10 +22,11 @@
     "clickup.task.create.help": "指定したリストにタスクを作成します。期限は Unix 時間のミリ秒で指定します。",
     "clickup.task.update": "ClickUp · タスクを更新",
     "clickup.task.update.help": "名前、状態、担当者または期限を変更します。期限は Unix 時間のミリ秒で指定します。",
+    "clickup.task.notify-author": "コメントの投稿者にも通知",
     "clickup.task.comment": "ClickUp · タスクにコメント",
-    "clickup.task.comment.help": "テキストでコメントし、タスクの作成者に通知するかを選びます。",
+    "clickup.task.comment.help": "テキストでコメントを投稿します。タスクのほかの担当者とウォッチャーには通知されます。コメントの投稿者にも通知するかを選択できます。",
     "clickup.does.things": "タスク",
     "clickup.does.writes": "作成・変更・コメント",
-    "clickup.does.watches": "タスクの更新"
+    "clickup.does.watches": "最初のワークスペースのタスク更新"
   }
 }

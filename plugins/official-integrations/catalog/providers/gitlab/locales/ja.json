@@ -19,21 +19,21 @@
     "gitlab.issue.state.help": "プロジェクトパスと内部番号を指定して GitLab の Issue を閉じるか再開します。",
     "gitlab.merge.state": "GitLab · マージリクエストを閉じる・再開する",
     "gitlab.merge.state.help": "プロジェクトパスと内部番号を指定して GitLab のマージリクエストを閉じるか再開します。",
-    "gitlab.connection.auth-help": "read_api または read_user 権限を持つ GitLab PAT を入力してください。既定のホストは gitlab.com です。",
-    "gitlab.connection.inbound": "Feed で Issue と MR を取得",
+    "gitlab.connection.auth-help": "gitlab.com の個人アクセストークンを使います。プロジェクトの読み取りには read_api、書き込みには api 権限が必要です。",
+    "gitlab.connection.inbound": "Feed で GitLab のアクティビティを取得",
     "gitlab.connection.summary": "リポジトリ、Issue、MR。",
     "gitlab.connection.token-label": "GitLab Personal Access Token",
     "gitlab.guide.cli-link": "GitLab CLI のログインを見る",
     "gitlab.guide.mcp-connected-note": "GitLab 公式 MCP はベータ版です。",
     "gitlab.guide.mcp-link": "GitLab 公式 MCP を見る",
     "gitlab.guide.oauth-link": "GitLab OAuth アプリを見る",
-    "gitlab.guide.token-note": "read_api または read_user 権限を持つ PAT を作成してください。",
+    "gitlab.guide.token-note": "個人アクセストークンを作成します。本人確認のみなら read_user、プロジェクトの読み取りには read_api、書き込みには api を選んでください。",
     "gitlab.setup.create-gitlab-personal-access-token": "GitLab Personal Access Token を作成",
-    "gitlab.permission.network.reason": "GitLab のアカウントデータを読み、承認された外部操作を実行します",
+    "gitlab.permission.network.reason": "GitLab のアクティビティ、ファイル、Issue、マージリクエストを取得し、確認後に Issue の作成、コメント、Issue やマージリクエストのクローズ・再開を行います",
     "gitlab.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
     "gitlab.permission.secret.reason": "安全に保存された GitLab の接続資格情報を使用します",
     "gitlab.does.things": "Issue・MR・リポジトリのファイル",
-    "gitlab.does.writes": "Issue の作成・コメント・状態の変更",
-    "gitlab.does.watches": "Issue と MR"
+    "gitlab.does.writes": "Issue の作成、コメント、Issue やマージリクエストのクローズ・再開",
+    "gitlab.does.watches": "GitLab のアクティビティ"
   }
 }

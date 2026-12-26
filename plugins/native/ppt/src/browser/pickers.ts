@@ -256,7 +256,7 @@ export async function openChartPicker(page: PptPage): Promise<void> {
       reading = answer;
       const chart = answer.chart!, rest = chart.points.at(-1)?.rest;
       if (!named) name.value = uiText.text("ppt.chart.default-title", { value: chart.source.value?.title ?? uiText.text("ppt.chart.rows"), group: chart.source.group.title });
-      say(!chart.points.length ? uiText.text("ppt.chart.no-rows") : rest ? uiText.text("ppt.chart.rest-note", { count: rest }) : "");
+      say(!chart.points.length ? uiText.text("ppt.chart.no-rows") : rest ? uiText.text("ppt.chart.rest-note", { count: rest, shown: chart.points.length - 1 }) : "");
       draw();
     } catch (error) { if (turn === reads) { say(""); picker.fail(error); } }
   };

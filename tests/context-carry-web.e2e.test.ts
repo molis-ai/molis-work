@@ -82,8 +82,8 @@ test("a link in a page goes by itself: to the message box with its address, into
   await left.frameCommand("Input.dispatchKeyEvent", { type: "rawKeyDown", key: ".", code: "Period", windowsVirtualKeyCode: 190, modifiers: 2 });
   await waitFor("document.querySelector('.mw-carry-ways')");
   const ways = await evaluate<string[]>("[...document.querySelectorAll('.mw-carry-ways [role=menuitem]')].map(item => item.textContent)");
-  assert.ok(ways.includes("说给助理") && ways.includes("Shelf") && ways.includes("入场指引 · 放成链接"), ways.join(" | "));
-  await evaluate("[...document.querySelectorAll('.mw-carry-ways [role=menuitem]')].find(item => item.textContent === '说给助理').click()");
+  assert.ok(ways.includes("放入助理输入框") && ways.includes("Shelf") && ways.includes("入场指引 · 放成链接"), ways.join(" | "));
+  await evaluate("[...document.querySelectorAll('.mw-carry-ways [role=menuitem]')].find(item => item.textContent === '放入助理输入框').click()");
   await waitFor(`${taken} === 1`);
   await undo();
 
@@ -157,7 +157,7 @@ test("what is on the page in the side panel's browser goes where it is let go: a
   const link = await lift("link", "步行路线");
   assert.equal(await evaluate("document.querySelector('.mw-carry-row:not([hidden])')"), null, "over the page it is the page's own");
   await carry(link, box);
-  await chip("放给助理，先不发出");
+  await chip("放入「助理」的输入框，先不发送");
   await mouse("mouseReleased", box.x, box.y);
   await waitFor(`${taken} === 1 && ${clean}`);
   assert.match((await evaluate<string[]>(strip))[0]!, /步行路线/);
@@ -190,7 +190,7 @@ test("what is on the page in the side panel's browser goes where it is let go: a
   // Out of a frame of another site, and that frame hears the person afterwards.
   await page.evaluate("getSelection().removeAllRanges()");
   await carry(await lift("other", "别站的链接"), box);
-  await chip("放给助理，先不发出");
+  await chip("放入「助理」的输入框，先不发送");
   await mouse("mouseReleased", box.x, box.y);
   await waitFor(`${taken} === 1 && ${clean}`);
   await undo();
@@ -219,8 +219,8 @@ test("what is on the page in the side panel's browser goes where it is let go: a
   await page.evaluate("getSelection().selectAllChildren(document.getElementById('words'))");
   await evaluate("document.querySelector('[data-browser-keys]').focus()");
   await b.command("Input.dispatchKeyEvent", { type: "rawKeyDown", key: ".", code: "Period", windowsVirtualKeyCode: 190, modifiers: 2 }, b.sessionId);
-  await waitFor("[...document.querySelectorAll('.mw-carry-ways [role=menuitem]')].some(item => item.textContent === '说给助理')");
-  await evaluate("[...document.querySelectorAll('.mw-carry-ways [role=menuitem]')].find(item => item.textContent === '说给助理').click()");
+  await waitFor("[...document.querySelectorAll('.mw-carry-ways [role=menuitem]')].some(item => item.textContent === '放入助理输入框')");
+  await evaluate("[...document.querySelectorAll('.mw-carry-ways [role=menuitem]')].find(item => item.textContent === '放入助理输入框').click()");
   await waitFor(`${taken} === 1`);
   await undo();
   const press = await at("lane"), before = await page.evaluate("clicks");

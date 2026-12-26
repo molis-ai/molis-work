@@ -1,5 +1,6 @@
 // Templates and the Word export (batch 123-3b), as a person goes through them: a project, the personal space and back.
 import assert from "node:assert/strict";
+import { pageText } from "./fixtures/page-text.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import test from "node:test";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -190,7 +191,7 @@ test("a personal template kept from a project is published back to it, and start
   await frame.evaluate(SLOW);
   await frame.click("[data-template-store]");
   await frame.waitFor("document.querySelector('[data-template-store]').textContent === '移到个人空间' && !document.querySelector('[data-template-store]').disabled");
-  assert.equal(await text("[data-template-lead]"), "模板已经生成，还放在这个项目里。再点一次，把它移到个人空间。");
+  assert.equal(await text("[data-template-lead]"), pageText("zh", "pages")("pages.template.move-lead"));
   const templates = async (space: string) => (await web.get<{ items: { title: string; source: string }[] }>(api(space, "/templates"))).items.filter(item => item.source === "saved").map(item => item.title);
   assert.deepEqual(await templates(river), ["Slow"]);
   await frame.click("[data-template-store]");

@@ -3,25 +3,25 @@
   "owner": "92d1dc47-57fd-4fb0-99f6-8203adc62a06",
   "locale": "en",
   "messages": {
-    "wechat.connection.auth-help": "Personal WeChat accounts have no stable official API. This connection uses a custom WeCom app with credentials in corpid:corpsecret format.",
-    "wechat.connection.inbound": "Feed reads the WeCom contacts list",
-    "wechat.connection.summary": "WeCom messages.",
+    "wechat.connection.auth-help": "Enter your organization’s CorpID and the custom WeCom app’s secret in separate fields. Personal WeChat accounts aren’t supported here.",
+    "wechat.connection.inbound": "Look up a WeCom member by user ID",
+    "wechat.connection.summary": "Look up WeCom members and send app messages.",
     "wechat.connection.title": "WeCom",
     "wechat.connection.token-label": "WeCom CorpID and Secret",
     "wechat.credential.corp-id": "Organization ID (CorpID)",
     "wechat.credential.corp-secret": "App secret",
-    "wechat.directory.name": "WeChat",
-    "wechat.guide.token-note": "Enter the CorpID and Secret of a custom WeCom app. Personal WeChat accounts don’t have this official API.",
+    "wechat.directory.name": "WeCom",
+    "wechat.guide.token-note": "Enter the CorpID and secret for a custom WeCom app in separate fields. Personal WeChat accounts aren’t supported here.",
     "wechat.setup.open-the-wecom-admin-console": "Open the WeCom admin console",
     "wechat.setup.view-wecom-developer-documentation": "View WeCom developer documentation",
     "wechat.permission.network.reason": "Look up WeCom members and, with your confirmation, send app messages",
     "wechat.permission.connections.reason": "Use the account you choose to run actions you request",
-    "wechat.permission.secret.reason": "Use your securely stored WeChat connection credentials",
+    "wechat.permission.secret.reason": "Use your securely stored WeCom app credentials",
     "wechat.member.read": "Look up a WeCom member",
     "wechat.member.read.help": "Look up a member by user ID within the WeCom application's visibility range.",
     "wechat.message.send": "Send a WeCom app message",
     "wechat.message.send.help": "Send text to WeCom users by ID. Check invaliduser and unlicenseduser for recipients who were skipped.",
     "wechat.does.things": "member profiles",
-    "wechat.does.writes": "sending messages"
+    "wechat.does.writes": "sending app messages"
   }
 }

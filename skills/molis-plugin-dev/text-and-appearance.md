@@ -1,6 +1,6 @@
 # Localizing plugin UI
 
-For product tone and visual choices, see the design guide (Skill `design-system`) and the interface design Skill (Skill `interface-design`). Installed authors can use the following checks directly. Rules are grouped by layer: what the Host and the CLI enforce, guidance they do not check, and rules for code in the molis-work repository.
+For product tone and visual choices, see the design guide (Skill `design-system`) and the interface design Skill (Skill `interface-design`). For an installed plugin, provide complete messages for every supported locale. Use your plugin’s text owner and the SDK’s formatters. Rules are grouped by layer: what the Host and the CLI enforce, guidance they do not check, and rules for code in the molis-work repository.
 
 ## Contract: what the Host enforces
 
@@ -20,7 +20,7 @@ This section is Contract, except the last paragraph, which is testing guidance.
 
 Declare each reason once with `defineErrorCodes` from `@molis-ai/molis-work-plugin-sdk`. In a [CLI sample project](authoring.md), follow `sampleErrors.result_missing` in `index.mjs`. The action code is `sample.result_missing` and its kind is `not_found`. The CLI writes the full message key using the project's own `ui.locales.text_prefix` in both the handler and the locale files. The Host resolves it against the installed plugin that handled the call.
 
-Call it as `(message, { key, args }, details?, recovery?)`: an English diagnostic, the words the person reads (required), safe caller details if needed, and the next step when this one failure needs a different one from its code. When a code always implies the next step (only save again, check the result first), declare it with the code; the page offers just that step. Arguments are data: text, a number, `listArg(items)`, `numberArg(...)` or `dateArg(...)` from `@molis-ai/molis-work-plugin-sdk/ui`. They are formatted where the words are shown, in the reader's language, so never format them at the raise. For a shared refusal use the exact published key, such as `common.error.not-found`. Never build it from the kind. Supported error kinds (`invalid`, `not_found`, `conflict`, `forbidden`, `unavailable`, `timeout`, `internal`) map to HTTP and action statuses through `defineErrorCodes`.
+Call it as `(message, { key, args }, details?, recovery?)`: an English diagnostic, the words the person reads (required), safe caller details if needed, and the next step when this one failure needs a different one from its code. When a code always implies the next step (only save again, check the result first), declare it with the code; the page offers just that step. Arguments are data: text, a number, `listArg(items)`, `numberArg(...)` or `dateArg(...)` from `@molis-ai/molis-work-plugin-sdk/ui`. They are formatted where the words are shown, in the reader's language, so never format them at the raise. For a shared refusal use the exact published key, such as `common.error.not-found`. Never build it from the kind. Choose the `ActionErrorKind` that describes the failure, such as `not_found` or `rate_limited`. The SDK maps it to an HTTP status.
 
 Try the same failure in each declared language. Verify the code stays the same, the right explanation appears and any unsent edits remain. If a write lost its reply, check what was saved before offering to repeat it.
 

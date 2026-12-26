@@ -30,7 +30,7 @@ const RUN_FAILURE: Readonly<Record<FeedRunFailure, string>> = Object.freeze({
 function showSyncResult(host: FeedPage["host"], { created, deduped, run }: SyncAnswer): void {
   const kind = run && feedRunFailure({ ...run, http_status: feedRunHttpStatus(run.receipt) }), reason = kind ? uiText.text(RUN_FAILURE[kind]) : null;
   if (reason) host.showToast(uiText.text("feed.sources.pull-failed-reason", { reason }), true);
-  else host.showToast(uiText.text("feed.sources.pull-complete-created-new-deduped-deduplicated", { created: created || 0, deduped: deduped || 0 }));
+  else host.showToast(uiText.text(run?.outcome === "partial" ? "feed.sources.pull-partial" : "feed.sources.pull-complete-created-new-deduped-deduplicated", { created: created || 0, deduped: deduped || 0 }));
 }
 
 const OPEN_CONFIG = "[data-feed-task-config]:not([hidden])", ADD_FORM = "[data-feed-add-form]", REGISTER = "[data-feed-source-register]";

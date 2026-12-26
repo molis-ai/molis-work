@@ -99,7 +99,7 @@ test("WLN-37 WLN-39: the Assistant's events and task rows are worded in the read
   assert.equal(zh.events.source.title, "助理"); assert.equal(en.events.source.title, "Assistant");
   const step = (answer: typeof en, id: string) => answer.tasks.tasks.find(task => task.subject.id === id)!;
   assert.equal(step(zh, "errand").step?.text, "正在办"); assert.equal(step(en, "errand").step?.text, "Working on it");
-  assert.equal(step(en, "tracked").decisions[0]!.why, "This step changes content, so it asks you first, as you set it");
+  assert.equal(step(en, "tracked").decisions[0]!.why, "Your settings require confirmation before this step.");
   assert.equal(step(en, "errand").commands[0]!.summary, "Stop “查一下汇率”", "the person's own words stay as written");
   const text = JSON.stringify(en);
   for (const own of ["查一下汇率", "整理访谈", "发布计划", "补发布说明", "先问预算", "把访谈整理成三段", "访谈纪要", "三段", "改 notes.md", "标题", "正文", "严格的编辑", "起草通知", "核对名单"]) assert.ok(text.includes(own) || !own, own);

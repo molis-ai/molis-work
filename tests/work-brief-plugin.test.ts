@@ -15,11 +15,13 @@ import { workbench as workBriefWorkbench } from "@molis-ai/molis-work-plugin-wor
 import type { PresentationOverviewPage } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { surfaceCompositionActions, type SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { defineSubjectContextAction, subjectContext } from "@molis-ai/molis-work-plugin-sdk";
-import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { dateArg, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { WebLocale } from "@molis-ai/molis-work-app-workbench";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
-import { pageTextScript } from "./fixtures/page-text.js";
+import { pageText, pageTextScript } from "./fixtures/page-text.js";
 import { settingsModule } from "./fixtures/workbench-browser-module.js";
 import { molisWorkHostProjectReference, pluginPagesFor, pluginSyncNamespace } from "@molis-ai/molis-work-app-local-host";
 import { openSqliteConnection, pluginLibraryFile } from "@molis-ai/molis-work-storage";
@@ -1259,7 +1261,8 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
   assert.equal(homeWin.__wb_ran, undefined, "nothing ran in the shell either");
 });
 
-test("WBR-04 WBR-25 publishing and comparing after a source is revoked use the visible brief and preserve the original pin", async t => {
+// LQ-03
+for (const author of ["user", "agent"] as const) test(`WBR-04 WBR-25 publishing after revocation preserves the original pin and filters the new copy (${author} draft)`, async t => {
   const { host, personal, project } = await serveHomeRuntime(t);
   const source = await personal([WORK_BRIEF_PLUGIN_ID, RISK_ID]);
   const destination = await project("Review", [WORK_BRIEF_PLUGIN_ID]);
@@ -1267,20 +1270,41 @@ test("WBR-04 WBR-25 publishing and comparing after a source is revoked use the v
   const me = bindActionClient(host.homeActionClient(), () => person([PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION]));
   const { risk } = await own.invoke(riskActions.create, { title: "Private supplier", statement: "Delay", impact: "high", likelihood: "medium" });
   const cite = { kind: "risk", id: risk.risk_id };
-  const { brief } = await own.invoke(workBriefActions.save, { request_id: once(), draft: {
+  const writer = author === "user" ? own : bindActionClient(host.actionClient(source.reference), (): ActionCallContext => ({
+    ...person([...WORK_BRIEF_WRITE, ...RISK_WRITE], source.project_id), audience: "agent", principal: { kind: "assistant" },
+  }));
+  const { brief, version } = await writer.invoke(workBriefActions.save, { request_id: once(), draft: {
     claims: [{ text: "Check delivery", cites: [cite] }], attention: [{ subject: cite, why: "Private escalation" }],
   } });
+  assert.ok(version?.sources.every(row => row.names === undefined), "display labels stay out of the writer's result");
   const pin = () => own.invoke(workBriefActions.fix, { brief_id: brief.brief_id });
-  const first = await pin();
+  const first = await runWithLocale("en", pin);
   const subject = { kind: "brief", id: brief.brief_id };
   const publish = () => me.invoke(publishingActions.publish, { subject, to_partition_ids: [destination.project_id] });
   const changed = async () => (await me.invoke(publishingActions.targets, { subject })).changed;
   const original = await publish();
   assert.equal(original.publication.version.asset_uuid, first.artifact.version_uuid);
   const here = { project_id: destination.project_id, reference_id: original.targets[0]!.reference_id! };
-  const read = async (version_uuid: string) => (await me.invoke(publishingActions.open, { ...here, version_uuid })).file.data;
+  const read = (version_uuid: string, locale: WebLocale = "en") => runWithLocale(locale, async () =>
+    (await me.invoke(publishingActions.open, { ...here, version_uuid })).file.data);
   const full = await read(first.artifact.version_uuid);
   assert.ok(full.includes("Private supplier") && full.includes("Private escalation"));
+  const originalVersion = first.version, originalCite = originalVersion.claims[0]!.cites[0]!;
+  assert.ok(originalVersion.sources.every(row => row.names === undefined), "translation tables stay out of the action response");
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const markdown = await read(first.artifact.version_uuid, locale);
+    const text = pageText(locale, "work-brief");
+    assert.ok(markdown.includes(text("work-brief.fixed.heading", { time: dateArg(originalVersion.as_of, "datetime"), version: originalVersion.version })));
+    assert.ok(markdown.includes(text("work-brief.fixed.citation", { title: originalCite.title, revision: originalCite.revision })));
+    assert.ok(markdown.includes("Check delivery") && markdown.includes("Private escalation"));
+    const risk = originalVersion.sources.find(row => row.plugin_id === RISK_ID);
+    assert.ok(risk?.read === "ok" && risk.read_at);
+    const sourceLine = text("work-brief.fixed.source-read", {
+      name: pageText(locale, "risk")("risk.directory.name"), status: text("work-brief.read.ok"), time: dateArg(risk.read_at, "datetime"),
+    });
+    assert.ok(markdown.includes(sourceLine), sourceLine);
+    assert.equal(await runWithLocale(locale, changed), false, "viewing another language does not change the pin");
+  }
   assert.equal(await changed(), false);
 
   await setServiceSwitch(host.permissions!.service, RISK_ID, source.project_id, "risk:read", false);
@@ -1292,6 +1316,11 @@ test("WBR-04 WBR-25 publishing and comparing after a source is revoked use the v
   assert.notEqual(uuid, first.artifact.version_uuid);
   const filtered = await read(uuid);
   assert.ok(filtered.includes("Check delivery"));
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const text = pageText(locale, "work-brief", "risk");
+    const line = text("work-brief.fixed.source", { name: text("risk.directory.name"), status: text("work-brief.read.unauthorized") });
+    assert.ok((await read(uuid, locale)).includes(line), "the source stays named after permission is revoked");
+  }
   assert.ok(!filtered.includes("Private supplier") && !filtered.includes("Private escalation"));
   const { selected } = await own.invoke(artifactsActions.read, { reference: { version_uuid: uuid }, with_content: true });
   const body = selected!.payload as { claims: Array<{ cites: unknown[] }>; attention: unknown[] };

@@ -90,7 +90,7 @@ test("a picture and several rows of the Shelf go into the message box as files, 
 
   await carry(await press("平面图.png"), box);
   await chip("平面图.png");
-  await chip("放给助理，先不发出");
+  await chip("放入「助理」的输入框，先不发送");
   await mouse("mouseReleased", box.x, box.y);
   await waitFor(`${clean} && ${strip}.join() === '平面图.png'`);
   assert.equal(await evaluate("document.querySelector('[data-assistant-composer] .mw-composer__input').value"), "", "nothing is written, and nothing is sent");
@@ -128,7 +128,7 @@ test("a picture and several rows of the Shelf go into the message box as files, 
   await side.frameCommand("Input.dispatchKeyEvent", { type: "keyDown", key: "m", code: "KeyM", text: "m", windowsVirtualKeyCode: 77 });
   await waitFor("document.activeElement?.closest('.mw-carry-ways')");
   const list = await evaluate<string[]>("[...document.querySelectorAll('.mw-carry-ways button')].map(item => item.textContent)");
-  assert.equal(list[0], "说给助理 · 「布展素材」是文件夹，整个放不进去");
+  assert.equal(list[0], "放入助理输入框 · 「布展素材」是文件夹，整个放不进去");
   assert.ok(!list.includes("Shelf"), "it is on the Shelf already");
   await side.frameCommand("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }).catch(() => undefined);
 });
@@ -174,7 +174,7 @@ test("in the desktop app a row goes where the workbench takes it, and at the edg
   const { side, row, press, strip, pick, evaluate, waitFor, mouse, carry, chip, box } = b, out = () => evaluate<[string, { paths: string[]; itemIds: string[] }][]>("invoked.filter(([name]) => name === 'files_drag_out')");
   assert.equal(await side.evaluate("document.querySelectorAll('[data-shelf-entry][draggable]').length"), 0);
   await carry(await press("平面图.png"), box);
-  await chip("放给助理，先不发出");
+  await chip("放入「助理」的输入框，先不发送");
   await mouse("mouseReleased", box.x, box.y);
   await waitFor(`${clean} && ${strip}.join() === '平面图.png'`);
   assert.deepEqual(await out(), [], "in the window it is the workbench that carries it");

@@ -15,7 +15,6 @@ const BUDGET_WORD = {
   observationLines: "workbench.settings-assistant.budget-observation-lines",
   observationBytes: "workbench.settings-assistant.budget-observation-bytes",
   imagesPerResponse: "workbench.settings-assistant.budget-images-per-response",
-  peopleBodyChars: "workbench.settings-assistant.budget-people-body-chars",
   untrustedChars: "workbench.settings-assistant.budget-untrusted-chars",
   instructionChars: "workbench.settings-assistant.budget-instruction-chars",
 } as const;

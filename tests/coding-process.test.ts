@@ -76,8 +76,8 @@ test("28 steps are one line: what is happening now beside what already did not p
   assert.deepEqual(readRound(round(LONG)), running);
   assert.match(line(round([step("child", "subagent", "Review", "started"), step("test", "run-command", "pnpm test", "started")])), /pnpm test$/, "the newest step that runs");
   const over = ended([...LONG.slice(0, -1), command("test", "pnpm test", 0)]);
-  assert.equal(line(over), "读取 12 个文件，运行 3 条命令，搜索 3 次内容", "12 files read and 3 commands; the files it wrote have a row of their own");
-  assert.deepEqual(rows(over).results, ["pnpm lint · 没通过 · 退出 2", "pnpm publish-docs · 没通过 · 被系统结束", "pnpm test · 通过"]);
+  assert.equal(line(over), "读取 12 个文件，运行 3 条命令，搜索内容 3 次", "12 files read and 3 commands; the files it wrote have a row of their own");
+  assert.deepEqual(rows(over).results, ["pnpm lint · 没通过 · 退出码 2", "pnpm publish-docs · 没通过 · 收到信号后终止", "pnpm test · 通过"]);
 });
 
 test("a finished reply can still have a queued or live child, but only its original attempt can settle the step", () => {
@@ -100,7 +100,7 @@ test("a finished reply can still have a queued or live child, but only its origi
 
 test("a step done again with success is said as that; a step left without a result when the round ended is in doubt", () => {
   const twice = [command("a", "node check.mjs", 1), step("b", "write", "a.ts"), command("c", "node check.mjs", 0)];
-  assert.deepEqual(rows(ended(twice)).marks, ["done"]); assert.equal(steps(ended(twice))[0]!.note, "退出 1", "what the first run came to stays with it");
+  assert.deepEqual(rows(ended(twice)).marks, ["done"]); assert.equal(steps(ended(twice))[0]!.note, "退出码 1", "what the first run came to stays with it");
   assert.equal(line(ended(twice)), "运行 2 条命令");
   assert.equal(line(ended([twice[0]!, command("c", "node other.mjs", 0)])), "运行 2 条命令，1 条没通过", "another command's success says nothing about this one");
   const cut = rows(ended([step("a", "run-command", "pnpm deploy", "started")], { phase: "failed" }));
@@ -192,8 +192,8 @@ test("what a round could not do is on its line of preparation, the newest round'
   const unread = prepared({ code_intelligence: { languages: [], problem: "Unexpected token" } });
   assert.equal(unread.limited, true); assert.match(unread.text, /读不了/); assert.doesNotMatch(unread.text, /\b0\b/, "settings that could not be read are not an empty list");
   // A material of which only the beginning was read is said once the round can no longer read on.
-  const text_materials = [{ material_id: "long", delivery: "clipped" }, { material_id: "short", delivery: "inline" }], clipped = /只读了开头/;
-  assert.match(prepared({ text_materials, code_intelligence: { languages } }, { skill_picks: ["a", "b", "c"].map(name => ({ ref: { skill_id: name }, name, picked: "auto" })) }).text, /2 份材料.*3 个技能.*Python.*只读了开头/);
+  const text_materials = [{ material_id: "long", delivery: "clipped" }, { material_id: "short", delivery: "inline" }], clipped = /只提供了部分内容/;
+  assert.match(prepared({ text_materials, code_intelligence: { languages } }, { skill_picks: ["a", "b", "c"].map(name => ({ ref: { skill_id: name }, name, picked: "auto" })) }).text, /2 份材料.*3 个技能.*Python.*只提供了部分内容/);
   assert.doesNotMatch(prepared({ text_materials }, { phase: "running" }).text, clipped);
   assert.doesNotMatch(prepared({ text_materials }, { activity: [{ name: "read-round-text", state: "completed", read_material_id: "long" }] }).text, clipped);
 });

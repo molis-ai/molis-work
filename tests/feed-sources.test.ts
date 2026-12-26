@@ -208,7 +208,7 @@ test("a web query source says which search last answered it, and nothing before 
     refusal = WEB_SEARCH_QUOTA_EXHAUSTED;
     const { source, run } = await service.sync(source_id, { idempotencyKey: "no-quota" });
     assert.deepEqual([run.error_code, source.status, source.last_error_code], [WEB_SEARCH_QUOTA_EXHAUSTED, "error", WEB_SEARCH_QUOTA_EXHAUSTED]);
-    assert.match(line(), /used up its free quota.*href="\/settings\/connectors/su, "the source says why nothing comes in, beside the link to where the search is chosen");
+    assert.match(line(), /reached its free limit.*href="\/settings\/connectors/su, "the source says why nothing comes in, beside the link to where the search is chosen");
     search = { source_id: "connection-2", title: "Brave Search" }; unread = true;
     await service.sync(source_id, { idempotencyKey: "unread" });
     assert.equal(shown(), "Brave Search", "a changed search shows even when none of its pages could be read");
@@ -723,7 +723,7 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
     assert.match(page, /data-feed-sources-dialog/);
     assert.match(page, /id="feed-source-dialog-title">添加来源/);
     assert.match(page, /<select class="mw-select" data-source-config-field="scope">[\s\S]*value="in:inbox is:unread" selected[\s\S]*value="is:starred"/);
-    assert.match(await readFeedFrame(await stage(), prefix, renderSourceWorkbench), /首次同步和增量同步都会执行同一范围；不做完整邮箱回填。/);
+    assert.match(await readFeedFrame(await stage(), prefix, renderSourceWorkbench), /首次和后续同步都按所选范围收信，不会导入整个邮箱的历史邮件。/);
     assert.match(page, /打开外部连接/);
     assert.match(page, /在「设置 › 外部连接」授权 Gmail 后创建来源，再在来源设置里为它选邮箱账号。/);
     // RAC-2667 (T-121): an account source's settings name the plugin, the slot and the record, never an account or an installation; the
@@ -789,7 +789,7 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
     assert.match(feedPage, new RegExp(`data-source-runtime-action="resume" data-source-id="${registeredBody.source.source_id}"`));
     const realPage = await readFeedFrame(await stage(), prefix, renderSourceWorkbench);
     assert.match(realPage, new RegExp(`data-real-source-id="${registeredBody.source.source_id}"`));
-    assert.match(realPage, /首次拉取后验证 Feed 并记录条件请求/);
+    assert.match(realPage, /首次拉取后检查是否支持/);
     assert.match(realPage, /data-source-runtime-action="pause"/);
     // 91B-2: the details and the schedule save with one 「保存来源设置」, and the schedule is a frequency said in words.
     assert.match(realPage, new RegExp(`data-source-config-save data-source-id="${registeredBody.source.source_id}"`));

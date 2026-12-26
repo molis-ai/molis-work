@@ -1,6 +1,6 @@
 import { isProxyConfigurationError } from "@molis-ai/molis-work-contracts/platform/public-address";
 import type { MaterialExtraction, MaterialWebsiteReader } from "@molis-ai/molis-work-contracts/services/materials";
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ShelfMaterialPorts } from "./contract.js";
 
 export function markdownFromExtract(sourceName: string, text: string): string {
@@ -19,10 +19,10 @@ export function extractionText(extracted: MaterialExtraction): string {
 export function extractionNote(extracted: MaterialExtraction): string {
   const incomplete = extracted.coverage.status !== "sufficient" || extracted.coverage.truncated;
   if (!incomplete) return "";
-  const separator = tryUiText("shelf.ai.issue-separator") ?? "; ";
-  const issues = extracted.coverage.issues.join(separator)
-    || (tryUiText("shelf.extract.partial-default") ?? "Only part of the content was extracted; check the original file.");
-  return `\n\n${tryUiText("shelf.extract.note", { issues }) ?? `Extraction note: ${issues}`}`;
+  const { issues } = extracted.coverage;
+  const detail = issues.length ? listArg(issues) : tryUiText("shelf.extract.partial-default") ?? "Only part of the content was extracted; check the original file.";
+  const note = tryUiText("shelf.extract.note", { issues: detail }) ?? `Extraction note: ${issues.length ? issues.join("; ") : detail}`;
+  return `\n\n${note}`;
 }
 
 export interface ShelfOcrLine {

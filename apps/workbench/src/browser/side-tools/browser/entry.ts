@@ -790,7 +790,7 @@ function mountBrowser() {
     toggleSites: async () => {},
   };
   const current = () => session.state;
-  const fail = (error: unknown, fallback?: string) => chrome.showError(error, fallback);
+  const fail = chrome.showError;
   const { follow, watchReview, decide } = bindBrowserReviews({
     routePrefix,
     approval,

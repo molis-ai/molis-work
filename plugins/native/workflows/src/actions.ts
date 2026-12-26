@@ -103,7 +103,7 @@ export const workflowsActions = {
     object({ id, have: { type: "array", items: text, description: "Results the caller has from an earlier read, each as `<step_id>@<ended_at>`. They are left out and their steps named in `same`." } }, ["id"]),
     object({ run, steps: { type: "array", items: object({ id: text, title: text, state: text }) }, imported: { type: "boolean" }, same: { type: "array", items: text } }, ["run", "steps", "imported"]), read,
     { job_report: { state: "run.state", title: "run.title", waiting: ["waiting", "checking", "held"], steps: "steps", open: { surface: WORKFLOWS_PLUGIN_ID, id: "run.workflow_id" } } }),
-  start: define<RunView>()("runs.start", "开始跑", "Start a workflow. It goes on by itself, step by step, and stops only for the person: to nod to a send, to read something, or when a step could not be done.",
+  start: define<RunView>()("runs.start", "开始跑", "Start a workflow and report its returned state. It may wait for review, require a decision about an unknown outcome or pause on a failed step. Starting a run does not establish completion.",
     "local_write", object({ id }), runView, carry, carries),
   // The person's own answers at a step. An Agent that started a run does not answer for them.
   answer: define<RunView>()("runs.answer", "接着跑",

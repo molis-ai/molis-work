@@ -297,9 +297,9 @@ test("SRB-09 each filed session is one material: the person's words, the tool's 
   const order = ["### 你 · 2026-09-01T09:00:00.000Z", "### 工具 · 2026-09-01T09:01:00.000Z", "### 工具步骤 · bash（成功） · 2026-09-01T09:05:00.000Z", "### 你 · 2026-09-02T08:00:00.000Z"]
     .map(head => text.indexOf(head));
   assert.ok(order.every((at, index) => at > 0 && (index === 0 || at > order[index - 1]!)), `entries in order across pages:\n${text}`);
-  assert.match(text, /「你」是本人说的，「工具」是工具的回复，「工具步骤」是工具执行的回执。时间是当时发生的时间/);
-  assert.doesNotMatch(text, /只读到一部分/);
-  assert.match(read.files[1]!.bytes!.toString("utf8"), /这次只读到一部分/, "a partial read says so, never passes for the whole");
+  assert.match(text, /「你」是你的发言，「工具」是工具的回复，「工具步骤」是操作的执行记录。时间为各条记录的发生时间/);
+  assert.doesNotMatch(text, /只读到了部分会话记录/);
+  assert.match(read.files[1]!.bytes!.toString("utf8"), /本次只读到了部分会话记录/, "a partial read says so, never passes for the whole");
 });
 
 test("onboarding reads the last session page, and sessions whose authority changed are left out of what the round may use", async t => {
@@ -449,7 +449,7 @@ test("decision 91: what the person said in a session goes into the material whol
   const text = read.files[0]!.bytes!.toString("utf8");
   const mine = text.slice(text.indexOf("### 你"), text.indexOf("### 工具"));
   assert.ok(mine.includes(said), "every character the person said");
-  assert.doesNotMatch(mine, /只读到一部分/, "and it does not say it was cut");
+  assert.doesNotMatch(mine, /只读到了部分会话记录/, "and it does not say it was cut");
 });
 
 test("2026-12-10: a long message the round reads in parts goes into the material whole, once; two different entries are not joined", async () => {

@@ -9,9 +9,9 @@
     "asana.task.read.help": "读取 Asana 任务和评论。",
     "asana.task.create": "Asana · 新建任务",
     "asana.task.create.help": "在指定的 Asana 工作区新建任务，可添加说明。",
-    "asana.connection.auth-help": "Asana PAT。拉指派给当前用户且未完成的任务。",
-    "asana.connection.inbound": "Feed 拉任务与项目",
-    "asana.connection.summary": "任务与项目。",
+    "asana.connection.auth-help": "使用 Asana 个人访问令牌。Feed 只读取账号首个工作区中分配给你的未完成任务。",
+    "asana.connection.inbound": "Feed 读取首个工作区中分配给你的未完成任务",
+    "asana.connection.summary": "任务与评论。",
     "asana.connection.token-label": "Asana Personal Access Token",
     "asana.guide.mcp-connected-note": "Asana MCP 的授权与普通 REST API 授权分开。",
     "asana.guide.mcp-link": "查看 Asana 官方 MCP",
@@ -26,7 +26,7 @@
     "asana.task.comment": "Asana · 评论任务",
     "asana.task.comment.help": "在指定的 Asana 任务下发表评论。",
     "asana.does.things": "任务",
-    "asana.does.writes": "建任务、修改、评论",
-    "asana.does.watches": "任务更新"
+    "asana.does.writes": "新建、修改和评论任务",
+    "asana.does.watches": "首个工作区中分配给你的未完成任务"
   }
 }

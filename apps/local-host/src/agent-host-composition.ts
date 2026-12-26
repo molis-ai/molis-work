@@ -721,6 +721,7 @@ async function startAuthority(
   const behind = workBehind(pieces_of_work ? { pieces_of_work } : outer?.caller), narrowed = reads !== undefined || report !== undefined;
   const starterContext = resolveTurnContextStarter(outer && "definition" in outer ? outer.caller.context_reader : undefined, turn_context);
   const starter = startedBy(invocation, !!(handed?.scheduled || handed?.alone));
+  const instruction = handed?.scheduled ?? handed?.pageInstruction;
   const holds = servicePermission(() => localHost.permissions?.service, projectRecord ? runtime.project_id : null);
   // The installation's own call with its own grants: how a round reads as the plugin that starts it, never as the round or the person.
   const asPlugin: ActionCallContext | undefined = caller && record ? { actor_id: caller.actor_id, project_id: runtime.project_id, audience: "plugin", principal: roundPrincipal,
@@ -732,7 +733,7 @@ async function startAuthority(
   const readSignal = readSignals.length > 1 ? AbortSignal.any(readSignals) : readSignals[0];
   return {
     call_id: callId,
-    ...(handed?.scheduled ? { round_instructions: [handed.scheduled] } : {}),
+    ...(instruction ? { round_instructions: [instruction] } : {}),
     ...(handed?.task ? { executor_task: handed.task } : {}),
     ...(handed?.opened ? { conversationOpened: handed.opened } : {}),
     assertMemories: (round, ids) => assertMemories(localHost, { project_id: runtime.project_id, consumer: "agent", plugin_id: pluginId, ...round }, ids),

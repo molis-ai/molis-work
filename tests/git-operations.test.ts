@@ -13,7 +13,7 @@ import type { PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platfo
 import { gatedWriter, workspaceContext } from "./fixtures/test-vcs.js";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginReviewField } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
-import { installTextForTest, say } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { installTextForTest, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 // Git words its cards and records as keys of its own language files; the assertions read them as a Chinese viewer would.
 const gitZh = new URL("../plugins/native/git/locales/zh.json", import.meta.url);
@@ -180,14 +180,14 @@ test("115-9 commit-push commits only the named files as the card shows them, lea
   const others = async () => { const found = (await ask(["fix.txt"])).document!.fields!.find(field => labelOf(field) === "推送的提交"); return found && valueOf(found); };
   assert.equal(await others(), undefined, "all of it is there already");
   await git("commit", "-q", "--no-verify", "--allow-empty", "-m", "beside", "--", "fix.txt"); await write("fix.txt", "seven\n");
-  assert.equal(await others(), "这一个，和本机还没推送的 1 个");
+  assert.equal(await others(), uiText.text("git.review.value.commits-with", { count: 1 }));
   // What came in by a merge goes out as well, and what the remote had is not missing for being its second parent.
   const alone = await git("rev-parse", "HEAD"), tree = await git("rev-parse", "HEAD^{tree}"), on = async (...parents: string[]) => git("commit-tree", tree, ...parents.flatMap(parent => ["-p", parent]), "-m", randomUUID());
   const there = await git("rev-parse", "origin/feature"), theirs = await on(there), merged = await on(alone, await on(await on(there)));
   await git("update-ref", "refs/remotes/origin/feature", theirs); await git("update-ref", "HEAD", merged);
   await assert.rejects(others(), refused("git.error.commit-files.behind"));
   await git("update-ref", "HEAD", await on(merged, theirs));
-  assert.equal(await others(), "这一个，和本机还没推送的 5 个");
+  assert.equal(await others(), uiText.text("git.review.value.commits-with", { count: 5 }));
   await git("update-ref", "refs/remotes/origin/feature", there); await git("update-ref", "HEAD", alone);
   await git("reset", "-q", "--soft", "HEAD^"); await git("restore", "--staged", "--worktree", "fix.txt"); await git("branch", "-q", "--set-upstream-to", "origin/feature");
 

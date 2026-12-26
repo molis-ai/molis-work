@@ -425,8 +425,8 @@ function displayReview(document: Document, raw: RawReview, titleOf: (value: stri
         const title = field.subject ? titleOf(field.value.trim()) : null;
         return { label: field.label_text, value: [title ? quoted(title) : field.value] };
       });
-      return registered ? { summary: [registered.title], fields: [
-        ...registered.fields.map(field => ({ label: [field.label], value: [field.value] })), ...fields,
+      return registered ? { summary: registered.title_text, fields: [
+        ...registered.fields.map(field => ({ label: field.label_text, value: [field.value] })), ...fields,
       ] } : { summary: document.summary_text, fields };
     }
     case "command": return { summary: [reviewText(document.background ? "workbench.assistant-review.run-background" : "workbench.assistant-review.run-command")],

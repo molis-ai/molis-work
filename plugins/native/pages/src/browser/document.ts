@@ -291,7 +291,10 @@ export function adoptSaved(page: PagesPage, draft: Draft, saved: PagesRecord): P
 export function enqueueSave(page: PagesPage, draft: Draft): Promise<PagesRecord> {
   const run = page.saveQueue.then(async () => {
     if (page.roomKey && page.sel?.id === draft.id && page.editor) {
-      if (page.roomReadOnly || !await page.Editor.confirmedForSave(page.editor)) throw new Error(uiText.text("pages.realtime.waiting"));
+      const result = page.roomReadOnly ? "read-only" : await page.Editor.confirmSave(page.editor);
+      if (result === "read-only") throw new Error(uiText.text("pages.realtime.save-read-only"));
+      if (result === "offline") throw new Error(uiText.text("pages.realtime.save-offline"));
+      if (result !== "confirmed") throw new Error(uiText.text("pages.realtime.waiting"));
     }
     if (page.sharedPreview?.id === draft.id) {
       await materializeShared(page, page.sharedPreview);
@@ -373,7 +376,7 @@ export function fillEditor(page: PagesPage, record: PagesRecord) {
         if (!page.roomReadOnly) queueSave(page);
       },
       storageFailed: () => showNote(page, uiText.text("pages.error.save"), true),
-      rejected: () => showNote(page, uiText.text("pages.realtime.rejected"), true),
+      rejected: reason => showNote(page, uiText.text(reason === "denied" ? "pages.realtime.rejected" : "pages.realtime.invalid"), true),
     });
   }
   const shareId = page.el<HTMLInputElement>("[data-pages-share-id]");

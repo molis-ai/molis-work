@@ -154,7 +154,7 @@ test("TCO-RT-01: a disconnected editor queues human typing, merges missed server
     assert.equal(room.writable, true);
     assert.equal(room.canUseAi, false);
     view.dispatch(view.state.tr.insertText("L", 2));
-    assert.equal(await room.confirm(), false);
+    assert.equal(await room.confirm(), "offline");
     await reconnected;
     assert.deepEqual(offsets, [0, 1]);
     receive({ type: "op", seq: 2, id: "remote", participant: ai, value: { edits: pageEdits(base, page(["b", "aRb"])) } });
@@ -165,7 +165,7 @@ test("TCO-RT-01: a disconnected editor queues human typing, merges missed server
     receive({ type: "op", seq: 3, id: pending.id, participant: alice, value: pending.value });
     await tick();
     assert.equal(view.state.doc.textContent, "aRLb");
-    assert.equal(await room.confirm(), true);
+    assert.equal(await room.confirm(), "confirmed");
     assert.equal(room.canUseAi, false);
   } finally { close(); }
 });
@@ -184,7 +184,10 @@ test("the editor consumes room replay, shows/removes peer cursors, and sends acc
     dispatch(tr: Transaction) { view.state = view.state.apply(tr); },
   };
   const editor = view;
-  const close = connectPageEditor(editor, { realtime: bridge }, "document-17", state => { locked = state; });
+  const rejections: string[] = [];
+  const close = connectPageEditor(editor, { realtime: bridge }, "document-17", state => { locked = state; }, undefined, {
+    title: () => "", receiveTitle() {}, rejected: reason => rejections.push(reason),
+  });
   await tick();
   assert.equal(locked, true);
   receive({ type: "ready", participant: alice, readOnly: false, aiAllowed: true });
@@ -205,7 +208,7 @@ test("the editor consumes room replay, shows/removes peer cursors, and sends acc
   const chunks = sent.filter(frame => frame.type === "op" && frame.ai);
   assert.equal(chunks.length, 2);
   let confirmed = false;
-  void session.confirm().then(ok => { confirmed = ok; });
+  void session.confirm().then(result => { confirmed = result === "confirmed"; });
   await tick();
   assert.equal(confirmed, false, "the local store must not save an unacknowledged AI result");
   let seq = 1;
@@ -231,15 +234,21 @@ test("the editor consumes room replay, shows/removes peer cursors, and sends acc
   assert.equal(session.writable, true);
   assert.equal(session.canUseAi, false);
   assert.ok(view.state.doc.eq(rewritten));
+  assert.deepEqual(rejections, ["denied"]);
+  receive({ type: "error", code: "INVALID_REALTIME_FRAME" });
+  await tick();
+  assert.deepEqual(rejections, ["denied", "invalid"]);
   receive({ type: "ready", readOnly: true, participant: alice });
   await tick();
   const prior = sent.length;
   assert.equal(locked, true);
+  assert.equal(await session.confirm(), "read-only");
   session.aiPresence(true);
   session.updated(rewritten, initial, false);
   assert.equal(sent.length, prior);
   close();
   assert.equal(closed, true);
+  assert.equal(await session.confirm(), "unconfirmed");
 });
 
 test("Pages coalesces cursor updates, sends the latest selection, and skips duplicate selections", async t => {
@@ -330,7 +339,7 @@ test("Pages reloads unconfirmed operations by id but takes only surviving human 
   view.dispatch(view.state.tr.insertText("撤销",6).setMeta("test-input","撤销"));
   view.dispatch(view.state.tr.delete(6,8));
   session.setTitle("公共标题 🌿",{before:"公共标题",end:7,inserted:" 🌿"});
-  assert.equal(await session.confirm(),false);
+  assert.equal(await session.confirm(), "offline");
   assert.deepEqual(recovery(),["中文粘贴"," 🌿"].sort());
   const pending=draft();
   first.close();
@@ -355,7 +364,7 @@ test("Pages reloads unconfirmed operations by id but takes only surviving human 
   let seq=4;
   for (const op of second.sent.slice(2)) second.receive({...op,type:"op",seq:++seq,participant:op.ai?ai:alice});
   await setImmediate();
-  assert.equal(await second.session.confirm(),true);
+  assert.equal(await second.session.confirm(), "confirmed");
   assert.deepEqual(draft(),[]);
   assert.deepEqual(recovery(),[]);
 });
@@ -439,7 +448,7 @@ test("P1-09 shared Pages offline recovery tracks multi-paragraph, CRLF, Markdown
   view.dispatch(view.state.tr.insertText("AI暗插", 1).setMeta("test-input", "AI暗插"));
   session.aiWriting = false;
 
-  assert.equal(await session.confirm(), false);
+  assert.equal(await session.confirm(), "offline");
   const storedRecovery = recovery();
   assert.ok(storedRecovery.some(text => text.includes("第一段") && text.includes("第二段")), `multi-paragraph CRLF paste recorded: ${JSON.stringify(storedRecovery)}`);
   assert.ok(storedRecovery.some(text => text.includes("重点说明")), `HTML paste recorded: ${JSON.stringify(storedRecovery)}`);

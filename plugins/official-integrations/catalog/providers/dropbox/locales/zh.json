@@ -6,7 +6,7 @@
     "dropbox.file.rename": "重命名 Dropbox 文件",
     "dropbox.file.rename.description": "输入改名前后的完整路径，在同一个 Dropbox 文件夹内改名。",
     "dropbox.connection.auth-help": "粘贴 Dropbox 应用的访问令牌。上传和改名需要文件写入权限。",
-    "dropbox.connection.inbound": "项目资料可读 Dropbox 文件",
+    "dropbox.connection.inbound": "将 Dropbox 文件保存为资料",
     "dropbox.connection.summary": "云盘文件。",
     "dropbox.connection.token-label": "Dropbox 访问令牌",
     "dropbox.guide.mcp-connected-note": "Dropbox 官方远程 MCP 处于 Beta。",
@@ -18,13 +18,13 @@
     "dropbox.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
     "dropbox.permission.secret.reason": "使用已安全保存的 Dropbox 连接凭据",
     "dropbox.file.search": "搜索 Dropbox 文件",
-    "dropbox.file.search.description": "按文件名或内容搜索。Dropbox 最多返回 10,000 条匹配结果，含文件夹。",
+    "dropbox.file.search.description": "按名称或内容搜索。Dropbox 最多匹配 10,000 项，文件夹占用名额，结果只显示文件。",
     "dropbox.file.read": "读取 Dropbox 文件",
     "dropbox.file.read.description": "按路径或文件 ID 下载 Dropbox 文件，保存为资料。",
     "dropbox.file.upload": "上传到 Dropbox",
     "dropbox.file.upload.description": "将选中的文件上传到 Dropbox。填写包含文件名的新路径。",
     "dropbox.does.things": "文件",
     "dropbox.does.writes": "上传、改名",
-    "dropbox.does.watches": "新改的文件"
+    "dropbox.does.watches": "新增或修改的文件"
   }
 }

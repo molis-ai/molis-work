@@ -223,7 +223,7 @@ test("118-2 what the person brings is told apart by kind, a password-like file i
   await press("Enter");
   await waitFor(on("materials"));
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-group]')].map(node => [node.dataset.group, node.textContent.trim(), node.getAttribute('aria-pressed')])"),
-    [["kind:document", "3 份文稿", "true"], ["kind:table", "1 张表", "true"], ["kind:secret", "1 份像密码的", "true"]]);
+    [["kind:document", "3 份文稿", "true"], ["kind:table", "1 张表", "true"], ["kind:secret", "1 份可能含密码的文件", "true"]]);
   await click("[data-group='kind:table']");
   await waitFor("document.querySelector('[data-group=\"kind:table\"]').getAttribute('aria-pressed') === 'false'");
   await click("#ob-files summary");

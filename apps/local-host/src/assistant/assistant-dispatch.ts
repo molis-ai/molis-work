@@ -26,7 +26,7 @@ import { randomUUID } from "node:crypto";
 import type { MemoryService } from "@molis-ai/molis-work-service-memory";
 import type { ExecutorHanded } from "./assistant-action-policy.js";
 import { asHanded } from "./assistant-hosted.js";
-import { AssistantInputs, addressesRound, assertRoundToAddress, inputEvent, inputsOf, type SendIntent } from "./assistant-inputs.js";
+import { AssistantInputs, addressesRound, assertRoundToAddress, inputEvent, pageEventOf, inputsOf, type SendIntent } from "./assistant-inputs.js";
 import { assertAssistantSessionSettled, assistantEndControl, assistantWorkEnding, assistantWorkPermission, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-permissions.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
@@ -48,6 +48,8 @@ function assertDispatchTarget(latest: Pick<AgentRunView, "ref" | "phase" | "ende
 
 function opening(intent: SendIntent | undefined, title: string): StoredRound["opening"] {
   if (intent?.schedule_label) return { kind: "scheduled", label: intent.schedule_label };
+  const event = pageEventOf(intent);
+  if (event) return { kind: "page", event };
   if (intent?.event?.source === "handback") return { kind: "handback", title,
     results: [...intent.event.results], pending: intent.event.pending };
   if (intent?.event?.source === "report") return { kind: "report",
@@ -185,8 +187,8 @@ export class AssistantDispatch {
     if (!this.ports.personActions) throw assistantErrors.unsupported("No executor action client", { key: "common.error.invalid" });
     const id = pluginId ?? ("executor" in work && work.executor.kind === "plugin" ? work.executor.plugin_id : undefined);
     if (!id) throw assistantErrors.invalid("Work is not assigned to a plugin", { key: "workbench.assistant.error.not-plugin" });
-    const handed = dispatch?.original || dispatch?.relayed || dispatch?.skills?.length || dispatch?.scheduled || dispatch?.roles || dispatch?.opened || dispatch?.pieces_of_work?.length || dispatch?.own_words !== undefined
-      ? { original: dispatch.original, own_words: dispatch.own_words, relayed: dispatch.relayed, skills: dispatch.skills, scheduled: dispatch.scheduled, roles: dispatch.roles, opened: dispatch.opened, pieces_of_work: dispatch.pieces_of_work } : undefined;
+    const handed = dispatch?.original || dispatch?.relayed || dispatch?.skills?.length || dispatch?.scheduled || dispatch?.pageInstruction || dispatch?.roles || dispatch?.opened || dispatch?.pieces_of_work?.length || dispatch?.own_words !== undefined
+      ? { original: dispatch.original, own_words: dispatch.own_words, relayed: dispatch.relayed, skills: dispatch.skills, scheduled: dispatch.scheduled, pageInstruction: dispatch.pageInstruction, roles: dispatch.roles, opened: dispatch.opened, pieces_of_work: dispatch.pieces_of_work } : undefined;
     return WorkExecutor.bind(await this.ports.personActions(work, dispatch ? "dispatch" : undefined, handed, id), id, dispatch?.control, needs);
   }
 
@@ -473,6 +475,7 @@ async function buildHandoverBrief(store: Pick<AssistantStore, "rounds">, link: P
   const history = store.rounds(work.work_id).filter(round => round.executor !== "plugin").map(round => {
     const written = round.written_by ?? "person", event = round.opening;
     switch (event?.kind) {
+      case "page": return { author: written, ...event.event };
       case "report": return { author: written, kind: event.kind, tasks: event.tasks.map(({ title, outcome }) => ({ title, outcome })) };
       case "handback": return { author: written, kind: event.kind, results: event.results, pending: event.pending };
       case "scheduled": return { author: written, kind: event.kind, text: round.text };
@@ -526,14 +529,15 @@ async function dispatchToExecutor(deps: DispatchBaseDeps & {
     assertSendCurrent(stillCurrent);
     handoff?.assertCurrent();
   };
-  const resume = intent?.event?.source === "parked-answer" ? intent.event : undefined;
+  const page = pageEventOf(intent) ? inputEvent(intent, text) : undefined;
+  const resume = intent?.event?.source === "parked-answer" ? intent.event : page?.event;
   let initial: ReturnType<AssistantInputs["compose"]> | undefined;
   const openingTask = () => initial ??= deps.inputs.compose(resume ? "" : text, told, context, { event: resume, roles: intent?.roles });
   // Words a page wrote for the person, with nothing else for this executor to be given once: its round shows them as written.
-  const relayed = intent?.byHost && intent.id && !intent.event && !intent.schedule_label && !intent.roles?.length && !skills.length && text.trim() ? { key: `send.${intent.id}`, text } : undefined;
+  const relayed = intent?.byHost && intent.id && (!intent.event || page) && !intent.schedule_label && !intent.roles?.length && !skills.length && text.trim() ? { key: `send.${intent.id}`, text } : undefined;
   // A part another plugin took begins and is called back in the Assistant's words. An answer to a question there goes on from the round that asked.
   const own_words = work.delegated_by?.taken && intent?.byHost && !resume && text.trim() ? text : undefined;
-  const executor = await deps.executorOf(work, undefined, { original: !intent?.byHost ? intent?.original_input : undefined, own_words, relayed, skills,
+  const executor = await deps.executorOf(work, undefined, { pageInstruction: page?.prompt, original: !intent?.byHost ? intent?.original_input : undefined, own_words, relayed, skills,
     roles: intent?.roles?.length ? { start: () => openingTask().delivery, uses: intent.roles.map(item => item.use) } : undefined,
     ...(intent?.schedule_label ? { scheduled: true as const } : {}), pieces_of_work: asHanded(deps.store, work, { host: intent?.byHost === true }).handed_for,
     opened: conversationId => deps.link.openedIn(work.work_id, conversationId),

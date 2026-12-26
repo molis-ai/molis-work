@@ -417,6 +417,17 @@ test("Home and the personal-space page discover the same executor and cannot bot
   assert.deepEqual((await service.reads.related(personalPartition.project_id, { kind: KIND, id: started.session_id })).map(w => w.work_id), [first.work.work_id]);
 });
 
+test("a browser handback starts the assigned plugin with event data and no localized caption", async () => {
+  const { exec, store, service, plugin, caller } = fixture();
+  const work = store.create({ actor_id: "web-user", title: "核对页面", scope: "project", origin: null, project_ref: PROJECT_REF });
+  await service.dispatcher.handover(work.work_id, { to: plugin });
+  await service.send({ work_id: work.work_id, text: "DISPLAY_ONLY", request_id: randomUUID(), written_by: "page" },
+    { ...caller, page_event: { source: "browser-returned" } });
+  const start = exec.calls.find(call => call.role === "run.start")!.input as { task: string };
+  assert.ok(start.task.includes("browser-returned"));
+  assert.ok(!start.task.includes("DISPLAY_ONLY"));
+});
+
 test("handing a report to a plugin passes the task outcome without the original display language", async () => {
   const { exec, store, service, plugin } = fixture();
   const project_ref = PROJECT_REF;
@@ -424,6 +435,9 @@ test("handing a report to a plugin passes the task outcome without the original 
   store.addRound(work.work_id, { run_id: "report", text: "CAPTION_ONLY", written_by: "host", report_only: true,
     opening: { kind: "report", tasks: [{ title: "整理周报", outcome: "done", origin: "DISPLAY_ONLY" }] },
     materials: [], context: null, started_at: work.created_at });
+  const event = { source: "refresh-offer" as const, title: "保留卡片标题", outcome: { owner: "workbench", key: "common.error.invalid" } };
+  store.addRound(work.work_id, { run_id: "refresh", text: "REDO_CAPTION", written_by: "page",
+    opening: { kind: "page", event }, materials: [], context: null, started_at: work.created_at });
   store.addRound(work.work_id, { run_id: "handback", text: "RESULT_CAPTION", written_by: "host",
     opening: { kind: "handback", results: ["材料复核"], pending: 1, title: "整理周报" },
     materials: [], context: null, started_at: work.created_at });
@@ -432,9 +446,10 @@ test("handing a report to a plugin passes the task outcome without the original 
   const start = exec.calls.find(call => call.role === "run.start")!.input as { material: { text: string } };
   assert.deepEqual(executorData(start.material.text, "work-handover").history, [
     { author: "host", kind: "report", tasks: [{ title: "整理周报", outcome: "done" }] },
+    { author: "page", ...event },
     { author: "host", kind: "handback", results: ["材料复核"], pending: 1 },
   ]);
-  assert.doesNotMatch(start.material.text, /CAPTION_ONLY|DISPLAY_ONLY|RESULT_CAPTION/u);
+  assert.doesNotMatch(start.material.text, /CAPTION_ONLY|DISPLAY_ONLY|RESULT_CAPTION|REDO_CAPTION/u);
 });
 
 test("B36F-02 an Assistant work handed to a plugin stays one work and needs an Assistant role again only after handback", async () => {

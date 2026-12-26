@@ -3,9 +3,9 @@
   "owner": "3367eca3-492e-40a1-960b-4a4282116ad9",
   "locale": "ja",
   "messages": {
-    "deepseek-search.connection.auth-help": "DeepSeek プラットフォームの API Key（モデル用と共通）を入力してください。成功した検索リクエストごとに残高から課金され、残高不足時は検索できません。接続時はキー確認のため残高照会のみ行い、課金されません。",
+    "deepseek-search.connection.auth-help": "DeepSeek の API キーを使用します。接続時は検索せず、残高照会でキーを確認します。検索には料金がかかる場合があります。残高と現在の料金をご確認ください。",
     "deepseek-search.connection.inbound": "Web 検索（既定に設定した場合に使用）",
-    "deepseek-search.connection.summary": "ドキュメント検索にも対応する DeepSeek の Web 検索です。成功リクエストごとに課金されます。",
+    "deepseek-search.connection.summary": "DeepSeek でウェブを検索します。料金は現在の利用条件をご確認ください。",
     "deepseek-search.connection.token-label": "DeepSeek API Key",
     "deepseek-search.setup.open-deepseek-api-keys": "DeepSeek API キーを開く",
     "deepseek-search.permission.network.reason": "DeepSeek Search でのウェブ検索とアカウント確認に使用します",

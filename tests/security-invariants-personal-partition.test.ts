@@ -245,7 +245,7 @@ test("UPP-02 S-personal-partition-reserved service-layer deletion, recycle, sync
   });
   const purgePlan = await uninstall.prepare({ purge_user_data: true });
   const projectsChange = purgePlan.changes.find(change => change.target === join(home, "projects"));
-  assert.equal(projectsChange?.description, "永久删除 1 个用户项目及 catalog", "personal space is excluded from user project count");
+  assert.equal(projectsChange?.description, "永久删除 1 个用户项目、个人空间数据和项目索引", "personal space is excluded from user project count");
   const keepPlan = await uninstall.prepare({ purge_user_data: false });
   assert.equal(keepPlan.status, "ready");
   await uninstall.confirm({ plan_id: keepPlan.plan_id, decision: "confirmed" });

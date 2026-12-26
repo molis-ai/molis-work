@@ -3,25 +3,25 @@
   "owner": "92d1dc47-57fd-4fb0-99f6-8203adc62a06",
   "locale": "ja",
   "messages": {
-    "wechat.connection.auth-help": "個人の WeChat アカウントには安定した公式 API がありません。ここでは企業版 WeChat（WeCom）のカスタムアプリを corpid:corpsecret 形式で接続します。",
-    "wechat.connection.inbound": "Feed で WeCom の連絡先一覧を取得",
-    "wechat.connection.summary": "WeCom メッセージ。",
+    "wechat.connection.auth-help": "WeCom の企業 ID（CorpID）と自社開発アプリのシークレットを別々の欄に入力します。個人の WeChat アカウントは使えません。",
+    "wechat.connection.inbound": "ユーザー ID で WeCom のメンバーを検索",
+    "wechat.connection.summary": "WeCom のメンバー検索とアプリメッセージの送信。",
     "wechat.connection.title": "WeCom（企業微信）",
     "wechat.connection.token-label": "WeCom CorpID・Secret",
     "wechat.credential.corp-id": "組織ID（CorpID）",
     "wechat.credential.corp-secret": "アプリシークレット",
-    "wechat.directory.name": "WeChat",
-    "wechat.guide.token-note": "WeCom カスタムアプリの CorpID と Secret を入力してください。個人の WeChat アカウントにはこの公式 API はありません。",
+    "wechat.directory.name": "WeCom（企業微信）",
+    "wechat.guide.token-note": "WeCom の自社開発アプリの CorpID とシークレットを別々の欄に入力してください。個人の WeChat アカウントは使えません。",
     "wechat.setup.open-the-wecom-admin-console": "WeCom 管理画面を開く",
     "wechat.setup.view-wecom-developer-documentation": "WeCom 開発者ドキュメントを見る",
     "wechat.permission.network.reason": "WeCom のメンバーを検索し、確認を得てアプリメッセージを送信します",
     "wechat.permission.connections.reason": "選択したアカウントでリクエストした操作を実行します",
-    "wechat.permission.secret.reason": "安全に保存された WeChat の接続資格情報を使用します",
+    "wechat.permission.secret.reason": "安全に保存された WeCom アプリの認証情報を使用します",
     "wechat.member.read": "WeCom のメンバーを検索",
     "wechat.member.read.help": "ユーザー ID で WeCom アプリから参照できるメンバーを検索します。",
-    "wechat.message.send": "WeCom アプリから送信",
+    "wechat.message.send": "WeCom のアプリメッセージを送信",
     "wechat.message.send.help": "メンバー ID を指定してテキストを送信します。送信対象外のメンバーは invaliduser と unlicenseduser で確認できます。",
     "wechat.does.things": "メンバー情報",
-    "wechat.does.writes": "メッセージの送信"
+    "wechat.does.writes": "アプリメッセージの送信"
   }
 }

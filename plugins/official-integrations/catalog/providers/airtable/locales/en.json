@@ -9,7 +9,7 @@
     "airtable.record.list.help": "List records in an Airtable table, optionally filtered by formula.",
     "airtable.record.read": "Airtable · Read a record",
     "airtable.record.read.help": "Read one Airtable record by ID.",
-    "airtable.connection.auth-help": "Use an Airtable PAT with schema.bases:read.",
+    "airtable.connection.auth-help": "Use an Airtable personal access token. Table schemas require schema.bases:read. Reading records requires data.records:read and writing them requires data.records:write.",
     "airtable.connection.inbound": "Feed reads the base list",
     "airtable.connection.summary": "Tables and records.",
     "airtable.connection.token-label": "Airtable Personal Access Token",

@@ -7,7 +7,7 @@ import type { AgentConversationBoardView } from "@molis-ai/molis-work-contracts/
 import { conversationTaskLines, conversationTaskProgress, foldTaskLines, followConversationBoard, type ConversationBoardState } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const words = {
-  states: { queued: "没轮到", running: "在办", waiting: "等你", held: "停着", checking: "在核对", failed: "没成", skipped: "跳过", done: "办完", unknown: "看不出在不在跑" },
+  states: { queued: "没轮到", running: "在办", waiting: "等你", held: "停着", checking: "在核对", failed: "没成", skipped: "跳过", done: "办完", unknown: "无法确认是否正在运行" },
   elapsed: (ms: number) => `${Math.round(ms / 60_000)} 分`,
 } as const;
 const NOW = 1_800_000_000_000;
@@ -54,7 +54,7 @@ test("a session of another tool has no attempt here, yet its line leads to it, a
   const holder = { kind: "external", entry_id: "codex", session_key: "xs_1", open: { surface: "sessions", id: "xs_1" } } as const, task = { id: "ext", generation: 1, title: "核对手机布局", title_from: "host", holder } as const;
   const line = (state: "held" | "unknown") => conversationTaskLines({ session_id: "talk", version: 1, tasks: [{ ...task, state }] }, { words, worker, now: NOW })[0]!;
   assert.deepEqual([line("held").note, line("held").opens], ["停着", true]);
-  assert.deepEqual([line("unknown").note, line("unknown").opens], ["看不出在不在跑", true]);
+  assert.deepEqual([line("unknown").note, line("unknown").opens], ["无法确认是否正在运行", true]);
 });
 
 test("a stage with more than two tasks done ahead of the one under way folds them into one line; a finished stage is one line", () => {

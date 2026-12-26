@@ -75,10 +75,10 @@ const update = serviceAction("clickup.task.update", {
 
 const comments = { method: "POST", path: "/api/v2/task/{task_id}/comment", definite_failures } as const;
 const post = serviceAction("clickup.task.comment", {
-  title: "ClickUp · Comment on a task", description: "Post a plain-text comment and choose whether to notify the task creator.",
+  title: "ClickUp · Comment on a task", description: "Post a plain-text comment. Other assignees and watchers are notified. Set notify_all to true to notify the comment author too.",
   title_text: { key: "clickup.task.comment" }, description_text: { key: "clickup.task.comment.help" },
   account: { ...writer, send: comments }, effect: "external_send",
-  input: objectSchema({ task_id: segment, comment_text: str, notify_all: { type: "boolean" } }), output: receipt,
+  input: objectSchema({ task_id: segment, comment_text: str, notify_all: { type: "boolean", title: "Also notify the comment author", title_text: { key: "clickup.task.notify-author" } } }), output: receipt,
 }, async ({ task_id, ...body }, { request, refuse }) => {
   const { data } = await request(comments.path, { method: comments.method, headers, body: JSON.stringify(body), response: objectSchema({}) });
   if (!("id" in data) || !(typeof data.id === "string" && data.id || Number.isSafeInteger(data.id))) return refuse();

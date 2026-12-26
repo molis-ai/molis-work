@@ -1,4 +1,4 @@
-import { resolveActionLibraryWords, type ActionLocaleReaders } from "./action-words.js";
+import { documentProviderNames, resolveActionLibraryWords, type ActionLocaleReaders } from "./action-words.js";
 import { artifactReadCallers } from "./plugin-callers.js";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -471,12 +471,20 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
     }));
   };
   return {
-    discover: async () => {
+    discover: async (of, display) => {
       const scope = originOf(), { caller, source } = delegate(scope);
       source();
       const views = await awake(scope, undefined, () => options.client.discover(caller));
       source();
-      return present(views, caller);
+      const selected = of ? views.filter(view => view.provider.plugin_id === of.plugin_id) : views;
+      const listed = present(selected, caller);
+      if (display?.provider_titles !== "all-locales") return listed;
+      // Keep the declared action and model-facing title intact. These names belong only to the document being saved.
+      const names = documentProviderNames(selected, options.projectReaders);
+      return listed.map(view => {
+        const labels = names.get(view.provider.provider_id);
+        return labels ? { ...view, provider: { ...view.provider, title_locales: labels } } : view;
+      });
     },
     discoverOne: async (reference: ActionReference) => {
       const ref = checkedReference(reference), scope = originOf(), { caller, source } = delegate(scope);

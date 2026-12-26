@@ -65,7 +65,7 @@ test("S-git-pull-notes the person's own words are handed over once, in their nam
   await s.open();
   const [grant] = s.grants();
   assert.deepEqual([(await s.view()).on, s.due().length, grant!.subjectKey, (grant!.coverage as { asks: unknown[] }).asks], [true, 1, `workflow:${GIT}:${WORK}`, []]);
-  assert.deepEqual((await s.allowed()).scope, ["读你在自己 PR 里的留话", "把活交给能改项目文件的插件", "看交出去的活做得怎么样"], "in Settings as on the card");
+  assert.deepEqual((await s.allowed()).scope, ["读你在自己 PR 里的留话", "委派给可修改项目文件的插件", "查看委派任务进度"], "in Settings as on the card");
   await s.look(); await s.look();
   assert.deepEqual([s.coding.given.length, s.log()], [0, []], "what was written before is not, and looking for nothing leaves no line in their record of calls");
 

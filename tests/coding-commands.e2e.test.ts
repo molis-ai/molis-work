@@ -108,7 +108,7 @@ test("Coding A1 A2 B35-R7 the / menu sends the exact prompt and /init writes onl
   assert.deepEqual(row("/补测试"), { name: "/补测试", hint: "要一个参数：文件", badge: "" }, JSON.stringify(shown));
   assert.deepEqual(row("/发版检查"), { name: "/发版检查", hint: "读不了：开头的设置写错了（缺结尾的 ---）", badge: "读不了" });
   assert.deepEqual(row("/review-ui"), { name: "/review-ui", hint: "也读 .claude/commands", badge: "" });
-  assert.equal(shown.note, "命令只是一段提示文字，不带任何权限。同名时项目的优先。");
+  assert.equal(shown.note, "命令只含提示文字，不授予权限。同名时内置命令优先，其次是项目命令，最后是个人命令。");
   for (const [width, height] of [[1440, 900], [390, 844]] as const) {
     await command("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 }, sessionId);
     await new Promise(resolve => setTimeout(resolve, 300));

@@ -14,7 +14,7 @@ import { definePrimaryPageContribution } from "@molis-ai/molis-work-plugin-sdk";
 export const codingSkills: readonly AgentSkillDefinition[] = [
   { skill_id: "coding-review-change", name: "Review changes", summary: "Find problems against the actual code and requirements, separating confirmed risks from items still to verify.", tools: ["read-file", "search"],
     body: methodBody("coding-review-change") },
-  { skill_id: "coding-diagnose-fix", name: "Find and fix a problem", summary: "Find a reproducible cause first, then make the smallest fix and check both failure and recovery.", tools: ["read-file", "search", "edit-file", "run-command"],
+  { skill_id: "coding-diagnose-fix", name: "Find and fix a problem", summary: "Diagnose the cause from reproducible evidence. When a fix is requested, make the smallest relevant change and check both failure and recovery.", tools: ["read-file", "search", "edit-file", "run-command"],
     body: methodBody("coding-diagnose-fix") },
   { skill_id: "coding-implement-change", name: "Implement a requirement", summary: "Connect the whole user path along the existing structure, checking the differences and when it is done.", tools: ["read-file", "search", "write", "edit-file", "run-command"],
     body: methodBody("coding-implement-change") },
@@ -61,6 +61,8 @@ export const codingPrompts: readonly PromptDeclaration[] = [
     title: { key: "coding.agent-prompt.coding-writers.title" } },
   { prompt_id: "coding-compaction", kind: "agent", class: "editable", reply_language: "none",
     title: { key: "coding.agent-prompt.coding-compaction.title" }, purpose: { key: "coding.agent-prompt.coding-compaction.purpose" } },
+  { prompt_id: "coding.rerun-check", kind: "instruction", class: "internal", reply_language: "none",
+    title: { key: "coding.agent-prompt.rerun-check.title" }, purpose: { key: "coding.agent-prompt.rerun-check.purpose" } },
   { prompt_id: "coding.commit-draft", kind: "instruction", class: "editable", reply_language: "follow",
     title: { key: "coding.agent-prompt.coding-commit-draft.title" }, purpose: { key: "coding.agent-prompt.coding-commit-draft.purpose" },
     used_by: [{ key: "coding.agent-prompt.coding-commit-draft.used-by-1" }],

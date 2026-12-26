@@ -9,13 +9,13 @@
     "x.post.read.description": "ID を指定して X のポストの全文を取得します。",
     "x.post.publish": "X に投稿または返信",
     "x.post.publish.description": "X にテキストを投稿するか、指定したポストに返信します。",
-    "x.cli.note": "初回は X 開発アプリの Client ID と Client Secret を入力し、コールバック http://localhost:8080/callback を登録してください（設定済みの場合は空欄のままで構いません）。xurl がローカルで認証を更新します。",
+    "x.cli.note": "初回は X 開発アプリの Client ID と Client Secret を入力し、コールバックに http://localhost:8080/callback を登録してください。設定済みなら入力は不要です。xurl が認証情報をこの端末に保存し、更新します。",
     "x.cli.app-client-id": "アプリのClient ID",
     "x.cli.app-client-secret": "アプリのClient Secret",
-    "x.connection.auth-help": "開発者ダッシュボードの App-Only Bearer は貼り付けないでください（/users/me が 403 になります）。tweet.read と users.read 権限を持つ OAuth 2.0 User Access Token（PKCE）またはユーザーコンテキストのトークンを使ってください。API はプラン別の従量課金となり、対応する開発者プランが必要です。",
+    "x.connection.auth-help": "tweet.read と users.read 権限のある OAuth ユーザーアクセストークンを使います。App-Only Bearer は使えません。投稿と返信には tweet.write も必要です。X 開発者アカウントで API の利用条件と料金を確認してください。",
     "x.connection.inbound": "Feed で自分のポストを取得",
     "x.connection.summary": "ポストとアカウント。",
-    "x.connection.token-label": "X Bearer / ユーザートークン",
+    "x.connection.token-label": "X ユーザーアクセストークン",
     "x.guide.cli-link": "X xurl",
     "x.guide.mcp-link": "X 公式 MCP",
     "x.guide.oauth-link": "X OAuth 2.0 PKCE を見る",
@@ -25,7 +25,7 @@
     "x.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
     "x.permission.secret.reason": "安全に保存された X の接続資格情報を使用します",
     "x.does.things": "ポスト",
-    "x.does.writes": "投稿",
+    "x.does.writes": "投稿と返信",
     "x.does.watches": "自分のポスト"
   }
 }

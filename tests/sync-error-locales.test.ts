@@ -74,9 +74,9 @@ test('the sync Host translates a saved round and a live refusal in each request 
     failure = serverCode;
     await service.run();
     for (const [language, retained] of [
-      ['en', /Local originals and queued changes are safe/],
+      ['en', reason === 'sync.maintenance' ? /Local originals and queued changes are safe/ : /Local originals and queued changes are preserved/],
       ['zh', /本机原件和待同步内容已保留/],
-      ['ja', /端末の原本と同期待ちは保持されています/],
+      ['ja', reason === 'sync.maintenance' ? /端末の原本と同期待ちは保持されています/ : /端末の原本と同期待ちの変更は保持されています/],
     ] as const) {
       const response = await fetch(origin + '/api/sync', {headers:{'accept-language':language}});
       const status = await response.json();

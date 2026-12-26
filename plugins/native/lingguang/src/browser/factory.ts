@@ -1,5 +1,5 @@
 import { icon, mountPluginStage, renderButton, renderSelectionBar } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { installChat, installMaterial } from "./chat.js";
+import { HANDOVER_MESSAGE_LIMIT, installChat, installMaterial } from "./chat.js";
 import { installCommands } from "./commands.js";
 import { installEditor } from "./editor.js";
 import { installList, installLoad } from "./list.js";
@@ -70,7 +70,7 @@ function mountLingguangWorkbench(root: HTMLElement): void {
         <input class="mw-input" data-lingguang-ask-input autocomplete="off" aria-label="${uiText("lingguang.assistant.ask")}" placeholder="${uiText("lingguang.assistant.ask")}">
         <button class="mw-btn mw-btn--secondary" type="button" data-lingguang-ask-bring>${uiText("lingguang.assistant.bring")}</button>
         <button class="mw-btn mw-btn--primary" type="submit">${uiText("lingguang.assistant.hand")}</button>
-        <p class="lingguang-hint">${uiText("lingguang.assistant.note")}</p>
+        <p class="lingguang-hint">${uiText("lingguang.assistant.note", { limit: HANDOVER_MESSAGE_LIMIT })}</p>
       </form>
       <div class="lingguang-editor" data-lingguang-pane="editor" data-draft-kept>
         <input class="mw-input lingguang-title" data-lingguang-title autocomplete="off" aria-label="${uiText("lingguang.editor.title-label")}" placeholder="${uiText("lingguang.editor.title-placeholder")}">

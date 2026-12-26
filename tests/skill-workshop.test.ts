@@ -16,6 +16,7 @@ import { currentObservationSource, readRecords } from "@molis-ai/molis-work-serv
 import { homeSqlitePath, openSqliteConnection } from "@molis-ai/molis-work-storage";
 import type { HostTextRequestOptions } from "@molis-ai/molis-work-service-models";
 import { DEMO_PROJECT_ID, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, handlePluginTrustHttp, homeAgentDefinitions, molisWorkHostProjectReference, pluginInstallActions, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { SkillWorkshop } from "../apps/local-host/dist/agent-definitions/skill-catalog-host.js";
 import { contentBundle } from "./fixtures/content-package.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { packageAuthor } from "./fixtures/package-author.js";
@@ -57,10 +58,10 @@ function modelDouble(answer: Model) {
 }
 /** The try's judge answers: each result whose text names `differs` is said to differ, the others match. */
 const judge = (prompt: string) => {
-  const results = [...prompt.matchAll(/\{"index":(\d+),"output":"((?:[^"\\]|\\.)*)"\}/gu)];
-  return JSON.stringify({ results: results.map(([, index, output]) => output!.includes("differs")
-    ? { index: Number(index), verdict: "differs", differences: ["少了按负责人分组"] }
-    : { index: Number(index), verdict: "match", differences: [] }) });
+  const { results } = parseFencedMaterials<{ results: Array<{ index: number; output: string; truncated: boolean }> }>(prompt);
+  return JSON.stringify({ results: results.map(({ index, output }) => output.includes("differs")
+    ? { index, verdict: "differs", differences: ["少了按负责人分组"] }
+    : { index, verdict: "match", differences: [] }) });
 };
 
 async function harness(model: ReturnType<typeof modelDouble> | null) {
@@ -268,6 +269,30 @@ test("PWA-16 a try's results come back whole; a judge that fails leaves them unj
   } finally { await h.close(); }
 });
 
+// LQ-06
+test("PWA-17 a partial replay reaches the judge as partial and stays unjudged without a verdict", sandboxTimeout, async () => {
+  const h = await harness(null);
+  try {
+    const output = "周报：A 完成", judged: unknown[] = [];
+    const workshop = new SkillWorkshop({
+      cases: homeAgentDefinitions(h.home).skillCases,
+      withSkills: async (_caller, use) => use([]),
+      model: () => async (_prompt, data, options) => {
+        if (options.structured?.name === "skill_trial_judge") {
+          judged.push(data.results);
+          return { value: "", structured: { results: [] }, validateResult() {} };
+        }
+        return { value: output, kept: "truncated", validateResult() {} };
+      },
+    });
+    const trial = await workshop.runTrial({ ...h.person, beforeEffect: async () => {} },
+      { scope: "project", fields: fields("周报整理"), case: KNOWN });
+    assert.deepEqual(judged, [[{ index: 0, output, truncated: true }]]);
+    assert.deepEqual(trial.cells.map(cell => [cell.truncated, cell.verdict, cell.output]), [[true, "unknown", output]]);
+    assert.deepEqual([trial.truncated, trial.judge_truncated, trial.verdict], [true, false, "unknown"]);
+  } finally { await h.close(); }
+});
+
 test("PWA-17 one cell that fails or runs out of time keeps the other cells' results and is marked failed; a cancel in any cell ends the whole try with nothing; no cell answering fails the try", sandboxTimeout, async () => {
   let coding: "error" | "cancel" | "ok" = "error", everyCell = false, cancel: AbortController | undefined;
   const model = modelDouble((prompt, judging) => {
@@ -285,6 +310,9 @@ test("PWA-17 one cell that fails or runs out of time keeps the other cells' resu
     const byConsumer = new Map(trial.cells.map(cell => [cell.consumer, cell]));
     assert.deepEqual([byConsumer.get("assistant")?.output, byConsumer.get("assistant")?.verdict, byConsumer.get("assistant")?.failed], ["周报：按负责人分组。", "match", undefined],
       "the cell that answered keeps its paid result and is judged");
+    const request = model.calls.find(call => call.judging)!;
+    assert.deepEqual(parseFencedMaterials<{ results: unknown }>(request.prompt).results,
+      [{ index: 0, output: "周报：按负责人分组。", truncated: false }], "only the surviving result reaches the judge, with its own completeness");
     const failed = byConsumer.get("coding")!;
     assert.deepEqual([failed.failed, failed.output, failed.verdict, failed.differences], [true, "", "unknown", []], "the failed cell is marked, with no text");
     assert.equal(typeof failed.error_code, "string");

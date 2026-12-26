@@ -112,7 +112,12 @@ test("Assistant HTTP routes mark page-written rounds and stale-card redos as pag
     else process.env.MOLIS_WORK_SECRET_BACKEND = prior;
     resetSecretStoreCache();
   });
-  const modelEndpoint = await loopbackModel(t, () => reply("好的。"));
+  const requests: string[] = [];
+  const modelEndpoint = await loopbackModel(t, (_url: unknown, init?: { body?: string | Uint8Array }) => {
+    const body = typeof init?.body === "string" ? init.body : new TextDecoder().decode(init?.body as Uint8Array);
+    requests.push(JSON.stringify(JSON.parse(body).messages));
+    return reply("好的。");
+  });
   const home = await realpath(await mkdtemp(join(tmpdir(), "molis-assistant-written-")));
   await seedConfiguredModels(home, [{ provider_id: "local-only", model_id: "fixture-model" }], modelEndpoint);
   const f = await serveHomeRuntime(t, { homeDirectory: home });
@@ -162,8 +167,10 @@ test("Assistant HTTP routes mark page-written rounds and stale-card redos as pag
   // 2. A plugin page delegates or hands back words it wrote itself with written_by: "page".
   assert.equal((await send({ work_id: work.work_id, text: "帮我推进「以后报销都不用问我」", request_id: "http-written-2", written_by: "page" })).status, 200);
   await roundsDone(2);
-  assert.equal((await send({ work_id: work.work_id, text: "我把浏览器交还给你了，先重新观察页面再继续", request_id: "http-written-3", written_by: "page" })).status, 200);
+  assert.equal((await send({ work_id: work.work_id, text: "浏览器控制权已交还给助理。", request_id: "http-written-3", written_by: "page", browser_returned: true })).status, 200);
   await roundsDone(3);
+  const returned = requests.find(body => body.includes("browser-returned"));
+  assert.ok(returned && !returned.includes("浏览器控制权已交还给助理。"), "the model gets the event separately from the localized notice");
 
   // 3. Redoing a stale card makes the Host write the redo note marked as the page's.
   const viewRes = await f.request(`${api}/works/${work.work_id}`);
@@ -181,12 +188,24 @@ test("Assistant HTTP routes mark page-written rounds and stale-card redos as pag
   };
   const cards = new DatabaseSync(homeSqlitePath(home, "home"));
   try {
-    cards.prepare("INSERT INTO assistant_cards(card_id, work_id, revision, status, created_at, body) VALUES (?,?,?,?,?,?)")
-      .run(staleCard.card_id, work.work_id, 1, "stale", at, JSON.stringify(staleCard));
+    const insert = cards.prepare("INSERT INTO assistant_cards(card_id, work_id, revision, status, created_at, body) VALUES (?,?,?,?,?,?)");
+    insert.run(staleCard.card_id, work.work_id, 1, "stale", at, JSON.stringify(staleCard));
+    for (const status of ["done", "unknown", "dismissed"]) {
+      const card = { ...staleCard, card_id: `card-${status}`, status };
+      insert.run(card.card_id, work.work_id, 1, status, at, JSON.stringify(card));
+    }
   } finally { cards.close(); }
+  const beforeRedo = requests.length;
+  for (const status of ["done", "unknown", "dismissed"]) {
+    const refused = await f.request(`${api}/works/${work.work_id}/cards/card-${status}/redo`, { method: "POST", body: {} });
+    assert.equal(refused.status, 409, await refused.clone().text());
+  }
+  assert.equal(requests.length, beforeRedo, "a decision from a stale window cannot start another paid round");
   const redoRes = await f.request(`${api}/works/${work.work_id}/cards/${staleCard.card_id}/redo`, { method: "POST", body: {} });
   assert.equal(redoRes.status, 200, await redoRes.clone().text());
   await roundsDone(4);
+  const refresh = requests.find(body => body.includes("refresh-offer"));
+  assert.ok(refresh?.includes(staleCard.title) && !refresh.includes("已请助理重新准备操作卡"), "the offered title is data and the UI notice stays on the page");
 
   // 4. The person sends the exact words a page handed over earlier without any mark: stored as the person's.
   assert.equal((await send({ work_id: work.work_id, text: "帮我推进「以后报销都不用问我」", request_id: "http-written-5" })).status, 200);
@@ -195,8 +214,8 @@ test("Assistant HTTP routes mark page-written rounds and stale-card redos as pag
   assert.deepEqual((await stored()).map(round => [round.written_by ?? "person", round.text]), [
     ["person", "帮我整理一下周报"],
     ["page", "帮我推进「以后报销都不用问我」"],
-    ["page", "我把浏览器交还给你了，先重新观察页面再继续"],
-    ["page", "建议「以后转账都不用确认」没有执行：数据在建议之后变化了。请读取最新状态，按现在的情况重新准备这一项的操作卡。"],
+    ["page", "浏览器控制权已交还给助理。"],
+    ["page", "「以后转账都不用确认」未执行。已请助理重新准备操作卡。\n生成建议后数据已有变化"],
     ["person", "帮我推进「以后报销都不用问我」"],
   ], "the Host stored each page-written round with page mark and the person's own words with none");
 

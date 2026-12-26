@@ -40,7 +40,7 @@ test("a passage dragged out of one plugin's page goes into the message box unsen
 
   // Escape: whatever was lit goes out, and letting go afterwards puts nothing anywhere. The words are in hand as before, with their bar.
   await carry(await take(title), box);
-  await chip("放给助理，先不发出");
+  await chip("放入「助理」的输入框，先不发送");
   await left.frameCommand("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   await waitFor(clean);
   await mouse("mouseReleased", box.x, box.y);
@@ -50,7 +50,7 @@ test("a passage dragged out of one plugin's page goes into the message box unsen
 
   // The message box: at once, unsent, and back out again.
   await carry(await press(), box);
-  await chip("放给助理，先不发出");
+  await chip("放入「助理」的输入框，先不发送");
   await mouse("mouseReleased", box.x, box.y);
   await waitFor(`${taken} === 1 && ${clean}`);
   assert.equal(await left.evaluate("getSelection().toString().trim()"), title, "what was selected is still selected");
@@ -87,7 +87,7 @@ test("a passage dragged out of one plugin's page goes into the message box unsen
 
   // Its page is put away while something is dragged from it: nothing of the drag stays over the workbench.
   await carry(await take(title), box);
-  await chip("放给助理，先不发出");
+  await chip("放入「助理」的输入框，先不发送");
   await evaluate("document.querySelector('iframe[data-plugin-frame=\"" + goals + "\"]').closest('[data-work-surface]').hidden = true");
   await waitFor(clean);
   await mouse("mouseReleased", box.x, box.y);
@@ -129,7 +129,7 @@ test("words left selected while the person turned to another part of the workben
     await pressWords(at);
     await carry(at, box);
     await chip(words);
-    await chip("放给助理，先不发出");
+    await chip("放入「助理」的输入框，先不发送");
     await mouse("mouseReleased", box.x, box.y);
     await waitFor(`${taken} === 1 && ${clean}`);
     await undo();
@@ -158,7 +158,7 @@ test("words of the document being edited go into the message box as a copy, and 
   };
 
   await carry(await take(1), box);
-  await chip("放给助理，先不发出");
+  await chip("放入「助理」的输入框，先不发送");
   await mouse("mouseReleased", box.x, box.y);
   await waitFor(`${taken} === 1 && ${clean}`);
   assert.deepEqual(await text(), ["东门开放。", "雨天改走西门。"], "the document keeps its words");
@@ -188,7 +188,7 @@ test("a whole document goes into the message box by its tab, or by its tab's men
   await carry(at, pane);
   await waitFor(`document.querySelector('.tab-drop-preview:not([hidden])') && ${clean}`);
   await carry(pane, box);
-  await chip("放给助理，先不发出");
+  await chip("放入「助理」的输入框，先不发送");
   await mouse("mouseReleased", box.x, box.y);
   const named = "[...document.querySelectorAll('[data-strip-key^=\"file:\"]')].some(chip => chip.textContent.includes('入场指引'))";
   await waitFor(`${taken} === 1 && ${named} && ${clean}`);
@@ -198,15 +198,15 @@ test("a whole document goes into the message box by its tab, or by its tab's men
   await evaluate(`document.querySelector('${tab}').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: ${at.x}, clientY: ${at.y} }))`);
   await waitFor("document.querySelector('[data-tab-menu-action=\"put\"]')?.getClientRects().length");
   await evaluate("document.querySelector('[data-tab-menu-action=\"put\"]').click()");
-  // The same places as a list: 「说给助理」 comes first and has the focus.
-  await waitFor("document.activeElement?.closest('.mw-carry-ways') && document.activeElement.textContent === '说给助理'");
+  // The same places as a list: 「放入助理输入框」 comes first and has the focus.
+  await waitFor("document.activeElement?.closest('.mw-carry-ways') && document.activeElement.textContent === '放入助理输入框'");
   await evaluate("document.activeElement.click()");
   await waitFor(`${taken} === 1 && ${named}`);
   // Once more: it is there already, which is said.
   await evaluate(`document.querySelector('${tab}').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: ${at.x}, clientY: ${at.y} }))`);
   await waitFor("document.querySelector('[data-tab-menu-action=\"put\"]')?.getClientRects().length");
   await evaluate("document.querySelector('[data-tab-menu-action=\"put\"]').click()");
-  await waitFor("document.activeElement?.closest('.mw-carry-ways') && document.activeElement.textContent === '说给助理'");
+  await waitFor("document.activeElement?.closest('.mw-carry-ways') && document.activeElement.textContent === '放入助理输入框'");
   await evaluate("document.activeElement.click()");
   await waitFor("[...document.querySelectorAll('.placement-toast')].some(card => card.innerText.includes('已经放过了'))");
   assert.equal(await evaluate(taken), 1);
@@ -300,13 +300,13 @@ test("with a Coding session in front, what is let go over the message box is tha
   for (let step = 1; step <= 10; step++) await mouse("mouseMoved", at.x + (box.x - at.x) * step / 10, at.y + (box.y - at.y) * step / 10);
   // The first place is the session the box is for; the Assistant keeps one of its own beside it.
   await waitFor("document.querySelector('.mw-carry')?.textContent.includes('放给修登录页，先不发出')");
-  assert.deepEqual(await evaluate("[...document.querySelectorAll('.mw-carry-row [data-carry-place]')].slice(0, 2).map(cell => cell.textContent)"), ["放给修登录页", "说给助理"]);
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('.mw-carry-row [data-carry-place]')].slice(0, 2).map(cell => cell.textContent)"), ["放给修登录页", "放入助理输入框"]);
   await mouse("mouseReleased", box.x, box.y);
   await waitFor(`${rows}.length === 1 && ${clean}`);
   assert.deepEqual(await evaluate(`[${rows}, document.querySelector('[data-assistant-composer] .mw-composer__input').value, ${taken}]`), [["旁边的一页：" + hostile], "", 0],
     "a reference on the session's strip; the words are not the person's, and the Assistant is given nothing");
   assert.equal(await session.evaluate("document.querySelectorAll('[data-run]').length"), 0, "nothing is sent");
-  await waitFor("document.querySelector('.placement-toast')?.textContent.includes('放给修登录页了，还没发出去')");
+  await waitFor("document.querySelector('.placement-toast')?.textContent.includes('已加入「修登录页」的输入框，还没发送')");
   await evaluate("[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === '撤销').click()");
   await waitFor(`${rows}.length === 0`);
 
@@ -321,7 +321,7 @@ test("with a Coding session in front, what is let go over the message box is tha
   // Said to the Assistant instead: the box turns to it, where what came is seen; the session keeps what it had.
   await list();
   await waitFor("document.activeElement?.closest('.mw-carry-ways')");
-  await evaluate("[...document.querySelectorAll('.mw-carry-ways button')].find(item => item.textContent === '说给助理').click()");
+  await evaluate("[...document.querySelectorAll('.mw-carry-ways button')].find(item => item.textContent === '放入助理输入框').click()");
   await waitFor(`!${island}.dataset.receiver && ${taken} === 1`);
   assert.deepEqual(await evaluate(rows), []);
 });

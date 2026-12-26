@@ -870,6 +870,10 @@ async function mountDatasetClient(
   const cleanups: Array<() => void> = [];
   t.after(() => { alive = false; life.abort(); for (const c of cleanups.splice(0)) c(); });
 
+  const locale = options.acceptLanguage ?? "zh";
+  const packs = locale === "zh" ? chinesePagePacks("dataset")
+    : [...chinesePagePacks("dataset"), shippedPagePack("workbench", locale), shippedPagePack("dataset", locale)];
+  const readText = pageTextForPacks(locale, packs);
   const authedFetch = (url: string, init?: RequestInit) => {
     const headers = new Headers(init?.headers);
     headers.delete("x-molis-work-page-session");
@@ -883,10 +887,10 @@ async function mountDatasetClient(
     origin: testHome.origin,
     token: () => testHome.controlToken,
     newKey: () => `k-${Date.now()}-${Math.random()}`,
-    readText: pageTextForPacks("zh", chinesePagePacks("dataset")),
+    readText,
   }, UI_HOST_CLIENT_CODES);
   // The page's helper is the request call with the shared failure view on it.
-  const view = createUiFailureView({ createElement: tag => new DatasetDomNode(tag) as never, copy: async () => {}, readText: pageTextForPacks("zh", chinesePagePacks("dataset")),
+  const view = createUiFailureView({ createElement: tag => new DatasetDomNode(tag) as never, copy: async () => {}, readText,
     setTimeout: (run, ms) => setTimeout(run, ms), clearTimeout: id => clearTimeout(id as ReturnType<typeof setTimeout>) });
   const molisWorkRequest = Object.assign(
     async (url: string, init: Record<string, unknown> = {}) => {
@@ -897,7 +901,7 @@ async function mountDatasetClient(
   );
 
   const fakeDocument = {
-    body, documentElement: { lang: "zh" }, activeElement: null,
+    body, documentElement: { lang: locale }, activeElement: null,
     createElement: (tag: string) => new DatasetDomNode(tag),
     createTextNode: (text: string) => Object.assign(new DatasetDomNode("#TEXT"), { textContent: text }),
     querySelector: (sel: string) => body.querySelector(sel),
@@ -936,7 +940,7 @@ async function mountDatasetClient(
   fakeWindow.window = fakeWindow;
   fakeWindow.globalThis = fakeWindow;
   const ctx = vm.createContext(fakeWindow);
-  vm.runInContext(pageTextScriptForPacks("zh", chinesePagePacks("dataset")), ctx);
+  vm.runInContext(pageTextScriptForPacks(locale, packs), ctx);
   const factory = vm.runInContext(pageClientScript("dataset"), ctx) as (host: unknown) => void;
   const prefix = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/${DATASET_PLUGIN_ID}`;
   factory({
@@ -1164,6 +1168,39 @@ test("F-plugins-rest-w2-13: a delayed autosave response after placement move doe
   await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && titleInput.value === "表 B", "open B after move");
   assert.equal(titleInput.value, "表 B");
 });
+
+for (const acceptLanguage of ["zh", "en", "ja"] as const) {
+  test(`Dataset in ${acceptLanguage} reports imported rows for pasted CSV and files after the replacement succeeds`, { timeout: 45_000 }, async t => {
+    const f = await mountDatasetClient(t, { acceptLanguage });
+    const find = (name: string) => f.bench.querySelector(`[data-dataset-${name}]`)!;
+    const note = find("note"), dialog = find("confirm"), input = find("import-input"), paste = find("csv");
+    const values = () => f.readStored(f.a.id).rows.map(row => Object.values(row.cells));
+    const words = pageTextForPacks(acceptLanguage, [shippedPagePack("dataset", acceptLanguage)]);
+    const ready = () => f.bench.getAttribute("aria-busy") === "false";
+    f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
+    await f.wait(() => ready() && find("title").value === "表 A", "open A");
+    paste.value = "name\nLee\nKim";
+    find("import").click();
+    await f.wait(() => dialog.open, "confirm paste");
+    assert.equal(note.hidden, true, "no success before confirmation");
+    dialog.close("ok");
+    await f.wait(() => ready() && !note.hidden, "paste result");
+    assert.deepEqual(values(), [["Lee"], ["Kim"]]);
+    assert.equal(note.textContent, words("dataset.import.done", { count: 2 }));
+    assert.ok(!note.textContent.toLowerCase().includes({ zh: "文件", en: "file", ja: "ファイル" }[acceptLanguage]),
+      "a paste does not claim the person imported a file");
+    const csv = "name\nJo";
+    input.files = [{ size: csv.length, text: async () => csv }];
+    input.dispatchEvent({ type: "change" });
+    await f.wait(() => dialog.open, "confirm file");
+    dialog.close("ok");
+    await f.wait(() => ready() && !note.hidden, "file result");
+    assert.deepEqual(values(), [["Jo"]]);
+    assert.equal(note.textContent, words("dataset.import.done", { count: 1 }));
+    if (acceptLanguage === "en") assert.ok(note.textContent.endsWith("1 row"));
+    assert.deepEqual(f.readStored(f.b.id), f.b, "another table is not replaced");
+  });
+}
 
 test("W2-18-DATASET-01/02: a file import finishes before the next press, respects placement invalidation, and replaces table cleanly despite external write", { timeout: 45_000 }, async t => {
   const csv = "名称,说明\n导入行,来自真实文件";

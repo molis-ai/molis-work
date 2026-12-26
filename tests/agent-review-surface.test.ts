@@ -105,7 +105,7 @@ test("APR-12: persisted person and policy sources are distinct; historical actor
   assert.equal(reviewSourceSummary(personRow).person, "user");
   assert.equal(reviewSourceSummary(row({ receipt: receipt() })).person, null);
   const policy = renderAgentReviewSurface({ rows: [row({ receipt: receipt({ source: { kind: "policy", owner: "agent.session-rule", id: "rule", revision: 1, set_by: "user", set_at: "2026-09-19T14:00:00Z" } }) })], primitives: p });
-  assert.match(policy, /data-review-source="policy"/); assert.match(policy, /自动策略/); assert.doesNotMatch(policy, /本人决定/);
+  assert.match(policy, /data-review-source="policy"/); assert.match(policy, /按规则自动处理/); assert.doesNotMatch(policy, /本人决定/);
   const history = renderAgentReviewSurface({ rows: [row({ receipt: receipt({ note: "approved by a human" }) })], primitives: p });
   assert.match(history, /data-review-source="unrecorded"/); assert.match(history, /来源未记录/);
   assert.match(person, /data-agent-review-version="shown-version"/);
@@ -116,7 +116,7 @@ test("APR-12: approval history shows the recorded automatic source in both langu
   const sources = [
     [{ kind: "delegation", delegation }, "沿用授权", "Delegated authority"],
     [{ kind: "policy", owner: "agent.session-rule", id: "rule", revision: 1, set_by: "original-grantor", set_at: "2026-09-19T14:00:00Z" },
-      "自动策略", "Automatic policy"],
+      "按规则自动处理", "Automatic rule"],
   ] as const;
   for (const [source, zh, en] of sources) {
     const recorded = row({ receipt: receipt({ source, decided_by: "original-grantor" }) });
@@ -133,7 +133,7 @@ test("APR-12: approval history shows the recorded automatic source in both langu
 // Spec §5.9 item 38: a write the round's read-write folder answered says so on its record, in each language, with no person on it.
 test("105-1: a write answered by its read-write folder names the folder as the reason", () => {
   const recorded = row({ receipt: receipt({ source: { kind: "policy", owner: "agent.folder-write", id: "dir:write:work", revision: 1, set_by: "local-person", set_at: "2026-12-15T00:00:00Z" }, decided_by: "local-person" }) });
-  for (const [locale, line] of [["zh", "文件夹可读写，AI 直接写入"], ["en", "The folder is read-write, so the AI wrote to it directly"], ["ja", "フォルダーが読み書き可のため、AI が直接書き込みました"]] as const) runWithLocale(locale, () => {
+  for (const [locale, line] of [["zh", "文件夹允许读写，本次写入已自动批准。"], ["en", "Write access to this folder allowed automatic approval of this change."], ["ja", "このフォルダーでは読み書きが許可されているため、書き込みは自動承認されました。"]] as const) runWithLocale(locale, () => {
     assert.equal(reviewSourceSummary(recorded).person, null);
     assert.ok(renderAgentReviewSurface({ rows: [recorded], primitives: p }).includes(`<p class="agent-review-rule">${line}</p>`), locale);
   });
@@ -317,7 +317,7 @@ test("manual rewind shows both full versions, distinguishes empty/deleted files 
     {path:'empty',change:'delete',before_text:'',after_text:null},
   ]};
   const html=renderAgentReviewSurface({rows:[item],primitives:p});
-  assert.match(html,/&lt;old&gt;/);assert.match(html,/&lt;new&gt;/);assert.match(html,/（空文件）/);assert.match(html,/文件将不存在/);assert.match(html,/不撤销命令/);assert.equal(isDecidable(item),true);
+  assert.match(html,/&lt;old&gt;/);assert.match(html,/&lt;new&gt;/);assert.match(html,/（空文件）/);assert.match(html,/回退将删除此文件/);assert.match(html,/不撤销命令/);assert.equal(isDecidable(item),true);
   item.receipt=receipt({effect_uncertain: notice('执行回执暂不可读')});assert.equal(reviewPhase(item),'reconcile');assert.equal(isDecidable(item),false);
   assert.match(renderAgentReviewSurface({rows:[item],primitives:p}),/执行回执暂不可读/);
   item.receipt=undefined;delete (item.request.document.files[0] as any).before_text;
@@ -349,17 +349,17 @@ test('a plugin operation with an unknown result shows a separate recovery entry,
   assert.match(html, /data-agent-review-inspect/); assert.doesNotMatch(html, /data-agent-review-approve/);
   // S-review-decision-provenance: the card names the plugin it is from, by the name the platform recorded, escaped as data.
   assert.match(html, /data-agent-review-origin="[^"]*">[^<]*&lt;Git&gt;/); assert.doesNotMatch(html, /<Git>/);
-  const recovery = renderAgentReviewRecovery({ review_id: 'r1', receipt: item.receipt!, observation: { revision: 'v1', observed_at: 'now', matches_before: false, matches_after: true, fields: [{ label_text: { literal: 'Branch' }, value: '<main>' }] }, can_confirm_happened: false, can_confirm_not_happened: false, can_acknowledge: true, message: '<img src=x>' }, p.escape);
+  const recovery = renderAgentReviewRecovery({ review_id: 'r1', receipt: item.receipt!, observation: { revision: 'v1', observed_at: '2026-09-21T23:55:00Z', matches_before: false, matches_after: true, fields: [{ label_text: { literal: 'Branch' }, value: '<main>' }] }, can_confirm_happened: false, can_confirm_not_happened: false, can_acknowledge: true, message: '<img src=x>' }, p.escape);
   assert.match(recovery, /<button(?![^>]* disabled)[^>]* data-review-acknowledge=/);
   assert.match(recovery, /<button[^>]* disabled[^>]* data-review-confirm-not=/); assert.doesNotMatch(recovery, /data-review-recovery-confirm/); assert.match(recovery, /&lt;img src=x&gt;/); assert.doesNotMatch(recovery, /<img src=x>/);
   assert.doesNotMatch(recovery, /maxlength/i, "决定 91: the person's reason is never cut short by the field");
   assert.match(recovery, /<dt>Branch<\/dt><dd translate="no">&lt;main&gt;<\/dd>/, 'what the plugin read is data');
   item.receipt = receipt({ effect_uncertain: notice('回执不可读'), acknowledged: { actor_id: 'user', at: '2026-09-22T00:00:00Z' } });
   const wentOn = renderAgentReviewSurface({ rows: [item], primitives: p });
-  assert.match(wentOn, /没能确认/); assert.doesNotMatch(wentOn, /已完成|原操作未发生/); assert.match(wentOn, /data-agent-review-inspect/);
+  assert.match(wentOn, /结果仍未确认/); assert.doesNotMatch(wentOn, /已完成|已按核对结果记为未执行/); assert.match(wentOn, /data-agent-review-inspect/);
   item.receipt = receipt({ effect_error: notice('原操作未发生'), reconciliation: { actor_id: 'user', at: '2026-09-22', reason: '<evidence>' } });
   const settled = renderAgentReviewSurface({ rows: [item], primitives: p });
-  assert.match(settled, /已核对：原操作未发生/); assert.match(settled, /&lt;evidence&gt;/); assert.match(settled, /data-review-undo-not/); assert.doesNotMatch(settled, /data-agent-review-inspect|已完成/);
+  assert.match(settled, /已按核对结果记为未执行/); assert.match(settled, /&lt;evidence&gt;/); assert.match(settled, /data-review-undo-not/); assert.doesNotMatch(settled, /data-agent-review-inspect|已完成/);
 });
 
 test("91B-3 a plugin's card shows what changes in each file, with the whole text on both sides within reach", () => {
@@ -407,7 +407,7 @@ test("a text edit reads as a unified diff with context and counts; a command rea
   command.request.document = { kind: "command", command: "node", args: ["--test", "a b.test.js", "it's"], cwd: ".", timeout_ms: 15000 };
   const commandHtml = renderAgentReviewSurface({ rows: [command], primitives: p });
   assert.match(commandHtml, /\$<\/span> node --test (&#39;|')a b\.test\.js(&#39;|') (&#39;|')it(&#39;|')\\(&#39;|')(&#39;|')s(&#39;|')</);
-  assert.match(commandHtml, /在 项目目录根路径 运行/);
+  assert.match(commandHtml, /在 项目根目录 运行/);
 });
 
 test("only an in-boundary command offers 'allow for this session', and a rule's approval says so", () => {
@@ -493,7 +493,7 @@ test("A4-2: the file card's check line, the fix-first refusal and the text as wr
   assert.match(errors, /TS2322<\/b><span>第 18 行 · string 不能赋给 number/);
   assert.match(errors, /已格式化 · 2 处/);
   // 105-1b scheme D: handing the errors back is the card's first answer and its default; writing as it is stays an answer, not the default.
-  assert.match(errors, /<button type="button" class="agent-review-op" data-deck-choice="fix" [^>]*data-agent-review-reject="r1" data-agent-review-fix data-agent-review-note="写入前的检查发现 2 个新错误，先修好再写这个文件：\napps\/local-host\/src\/connect.ts:18 TS2322 string 不能赋给 number"[^>]*aria-keyshortcuts="1">[\s\S]*?先让它修好/);
+  assert.match(errors, /<button type="button" class="agent-review-op" data-deck-choice="fix" [^>]*data-agent-review-reject="r1" data-agent-review-fix data-agent-review-note="写入前的检查发现 2 个新错误，先修好再写这个文件：\napps\/local-host\/src\/connect.ts:18 TS2322 string 不能赋给 number"[^>]*aria-keyshortcuts="1">[\s\S]*?先让 AI 修复/);
   assert.match(errors, /data-deck-default="fix"/);
   assert.match(errors, /data-deck-choice="approve" [^>]*data-agent-review-approve="r1"[^>]*aria-keyshortcuts="2"/, "writing as it is stays possible, no longer the default");
   assert.ok(errors.indexOf("data-agent-review-checks") < errors.indexOf("data-deck-more-body"), "the check line stays under the file's name, outside the folded change");
@@ -511,7 +511,7 @@ test("a card whose heading is what the operation says does not say it again belo
   const review = row(), summary = [{ owner: "workbench", key: "workbench.assistant-review.hand-over", args: textArgs({ title: "按钮", plugin: "Coding" }) }];
   const deck = (more: object) => { review.request.document = { kind: "tool-operation", tool: "publish", summary_text: summary, fields: [], ...more } as never; return renderAgentReviewSurface({ rows: [review], primitives: p }); };
   const times = (card: string, text: string) => card.split(text).length - 1;
-  const bare = deck({}), listed = deck({ fields: [{ key: "address", label_text: ["地址"], value: "example.com" }] }), titled = deck({ plugin_review: { kind: "send", title: "发布这一版", fields: [] } });
+  const bare = deck({}), listed = deck({ fields: [{ key: "address", label_text: ["地址"], value: "example.com" }] }), titled = deck({ plugin_review: { kind: "send", title_text: ["发布这一版"], fields: [] } });
   assert.deepEqual([times(bare, "把「按钮」交给 Coding 做"), /data-deck-more=/u.test(bare)], [1, false], "there is nothing more to open");
   assert.deepEqual([times(listed, "把「按钮」交给 Coding 做"), times(listed, "example.com"), /data-deck-more=/u.test(listed)], [1, 1, true]);
   assert.ok(times(titled, "把「按钮」交给 Coding 做") === 1 && titled.includes("发布这一版"));
@@ -528,12 +528,12 @@ test("a part that may go to another plugin is asked in the words for it on both 
   const deck = renderAgentReviewSurface({ rows: [review], primitives: p }), assistant = assistantReviewHtml(pending, pageText("zh"), assistantReviewDisplay(pending));
   for (const card of [deck, assistant]) {
     assert.match(card, /把「按钮」交给 Coding 做/u);
-    const at = ["把按钮改成蓝色", 'value="main" selected>官网', 'value="docs">&lt;文档&gt;', "这次可以", "以后都行", "不行"].map(part => card.indexOf(part));
+    const at = ["把按钮改成蓝色", 'value="main" selected>官网', 'value="docs">&lt;文档&gt;', "允许这一次", "始终允许", "不允许"].map(part => card.indexOf(part));
     assert.ok(at.every((place, index) => place > (at[index - 1] ?? -1)), JSON.stringify(at));
     assert.doesNotMatch(card, /跳过这次|允许执行|这个工具以后/u);
     assert.match(card, /<details[^>]*><summary[^>]*>备注 · 先看这句<\/summary><div[^>]*>先看这句\n&lt;b&gt;再看这句&lt;\/b&gt;<\/div><\/details>/u, "a long text says its title and how it begins, and opens in full where it stands");
     assert.match(card, /<span[^>]*>补充 · 就一句<\/span>/u);
-    assert.deepEqual([card.split("把「按钮」交给 Coding 做").length - 1, card.split("做到什么算完").length - 1], [1, 1], "what it is stands once, and what counts as done has one label, each requirement a line under it");
+    assert.deepEqual([card.split("把「按钮」交给 Coding 做").length - 1, card.split("完成条件").length - 1], [1, 1], "what it is stands once, and what counts as done has one label, each requirement a line under it");
     assert.match(card, />按钮是蓝色的\n- 字号不变\n- 只改这一个</u);
   }
   assert.doesNotMatch(deck, /data-deck-more-body/u, "what goes there stands on the card, not behind it");
@@ -544,7 +544,7 @@ test("a part that may go to another plugin is asked in the words for it on both 
   assert.match(own, /<select[^>]*data-deck-folder/u);
   assert.doesNotMatch(own, /这一轮|AI 会知道|接着改|只问在哪个/u);
   delete (review.request as { remember_tool?: true }).remember_tool;
-  assert.doesNotMatch(renderAgentReviewSurface({ rows: [review], primitives: p }), /以后都行/u, "it is let for good already: only the folder is asked");
+  assert.doesNotMatch(renderAgentReviewSurface({ rows: [review], primitives: p }), /始终允许/u, "it is let for good already: only the folder is asked");
 });
 
 test("R-2B: step-continuation cards explain batch continuation in zh/en/ja in every Agent's page and in the Assistant's", () => {

@@ -6,7 +6,7 @@
     "dropbox.file.rename": "Dropbox のファイル名を変更",
     "dropbox.file.rename.description": "変更前と変更後のフルパスを指定し、同じ Dropbox フォルダ内で名前を変更します。",
     "dropbox.connection.auth-help": "Dropbox アプリのアクセストークンを貼り付けてください。アップロードと名前の変更には書き込み権限が必要です。",
-    "dropbox.connection.inbound": "プロジェクト資料から Dropbox ファイルを読み取り",
+    "dropbox.connection.inbound": "Dropbox のファイルを資料として保存",
     "dropbox.connection.summary": "クラウドファイル。",
     "dropbox.connection.token-label": "Dropbox アクセストークン",
     "dropbox.guide.mcp-connected-note": "Dropbox 公式リモート MCP はベータ版です。",
@@ -18,13 +18,13 @@
     "dropbox.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
     "dropbox.permission.secret.reason": "安全に保存された Dropbox の接続資格情報を使用します",
     "dropbox.file.search": "Dropbox ファイルを検索",
-    "dropbox.file.search.description": "名前や内容で検索します。Dropbox の検索結果はフォルダを含めて最大 10,000 件です。",
+    "dropbox.file.search.description": "名前や内容で検索します。上限の 10,000 件にはフォルダも含まれますが、表示されるのはファイルだけです。",
     "dropbox.file.read": "Dropbox ファイルを読み取る",
     "dropbox.file.read.description": "パスまたはファイル ID で Dropbox ファイルを取得し、資料として保存します。",
     "dropbox.file.upload": "Dropbox にアップロード",
     "dropbox.file.upload.description": "ファイル名を含む新しいパスを指定して、選択したファイルを Dropbox にアップロードします。",
     "dropbox.does.things": "ファイル",
     "dropbox.does.writes": "アップロードと名前変更",
-    "dropbox.does.watches": "変更されたファイル"
+    "dropbox.does.watches": "新規・更新ファイル"
   }
 }

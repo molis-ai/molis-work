@@ -299,7 +299,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     assert.deepEqual(reopened.round_plans,changed.round_plans);assert.deepEqual(reopened.subagents,changed.subagents);
     const unreadable=makeRun("lost-plan","builder");unreadable.frozen.text_materials=[{material_id:"lost",title:"lost",subject:{kind:"coding_plan",id:"app"},read_revision:"999",source_version_uuid:"342aff9b-3894-5477-8d17-13cacc38716f"},{material_id:"foreign",title:"foreign",subject:{kind:"coding_plan",id:"other"},read_revision:"1",source_version_uuid:"accd7fd8-21b9-5fc8-b5c3-9f6a5b630a36"}];runs.push(unreadable);
     const lost=(await request()).body.round_plans.at(-1);
-    assert.equal(lost.run_id,"lost-plan");assert.equal(lost.revision,999);assert.equal(lost.plan,null);assert.match(lost.error,/不能替代/);
+    assert.equal(lost.run_id,"lost-plan");assert.equal(lost.revision,999);assert.equal(lost.plan,null);assert.match(lost.error,/不能用当前草稿代替/);
     assert.equal((await request()).body.round_plans.length,3,"foreign plan references do not expose another session's plan");
     runs.push(makeRun("labelled","reader","[retained assistant run:3-8qod6]\n结论：边界已核对。"));
     const labelled=(await request()).body.runs.find((run:any)=>run.ref.run_id==="labelled").turns.find((turn:any)=>turn.kind==="assistant");
@@ -328,7 +328,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     response=await request(stepPath,"POST",evaluation);assert.equal(response.status,200,JSON.stringify(response.body));assert.equal(response.body.verdict.revision,1);
     const acceptedReport = await request("/runs/execute-1/report");
     assert.equal(acceptedReport.status, 200, JSON.stringify(acceptedReport.body));
-    assert.match(acceptedReport.body.report.body_markdown, /用户已通过此步骤/);
+    assert.match(acceptedReport.body.report.body_markdown, /用户已验收此步骤/);
     assert.match(acceptedReport.body.report.title, new RegExp(`· 第 ${runs.findIndex(run=>run.ref.run_id==="execute-1")+1} 轮 · 执行报告$`), "reports of one session are told apart by their round");
     // P1-07: rework notes are optional; decision 91: long ones are kept whole, never refused or cut for their length.
     const longNotes="核对负数与零值输入，逐条写明。".repeat(400);
@@ -360,7 +360,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     const incompleteReport = (await request(reportPath)).body.report;
     assert.equal(incompleteReport.state, "failed");
     assert.equal(incompleteReport.steps.board.nodes[0].state, "running");
-    assert.match(incompleteReport.body_markdown, /模型报告执行中/);
+    assert.match(incompleteReport.body_markdown, /记录状态：执行中/);
     firstRun.phase = "completed";
     firstRun.step_board = structuredClone(originalBoard);
     firstRun.step_board_error = "原步骤图暂不可读";
@@ -395,7 +395,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     const plans = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) });
     plans.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, actor_id: "web-user", ...starts[1].execution_plan!.source });
     const missingPlanReport = (await request("/runs/execute-2/report", "POST", {})).body;
-    assert.match(missingPlanReport.report.steps.unavailable_reason, /固定计划暂不可读/);
+    assert.match(missingPlanReport.report.steps.unavailable_reason, /无法读取本轮使用的已确认计划，不能用当前草稿代替/);
     assert.equal(missingPlanReport.report.model_answer, "已收到");
     assert.equal(missingPlanReport.report.steps.board, undefined);
     // P1-17: single-user local plan edits & step verdicts save over whatever is there now, and need no change_reason.

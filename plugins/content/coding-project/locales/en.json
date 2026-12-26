@@ -5,10 +5,10 @@
   "messages": {
     "coding-project.title": "Writing code",
     "coding-project.audience": "Anyone who writes code on this computer",
-    "coding-project.work": "New code or existing: change it, look over the changes, commit, and keep what is left as to-dos.",
+    "coding-project.work": "Write or edit code, review and commit changes, and track remaining work as to-dos.",
     "coding-project.inputs": "A code folder",
-    "coding-project.outputs": "Changes you have looked over and can commit, and the to-dos you noted",
-    "coding-project.first-result": "An understanding of this code and what could be done first",
+    "coding-project.outputs": "Reviewed changes ready to commit and a list of remaining tasks",
+    "coding-project.first-result": "Understand the code and identify what to do first.",
     "coding-project.plugin.coding": "Coding",
     "coding-project.plugin.git": "Git",
     "coding-project.plugin.diff": "Diff",

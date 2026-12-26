@@ -252,7 +252,7 @@ test("using a personal object in two projects is a relation, not a copy; removin
   await f.service.link(clip, "q4"); // repeating records nothing new
   assert.deepEqual((await f.service.related("q4")).map(item => [item.title, item.state, item.location?.title]), [["竞品定价表", "ok", "个人空间"]]);
   const described = await f.service.describe(clip);
-  assert.deepEqual(described.associations.filter(link => link.type === "used_in").map(link => link.label).sort(), ["用于 项目「Q4 新版发布」", "用于 项目「客户访谈计划」"]);
+  assert.deepEqual(described.associations.filter(link => link.type === "used_in").map(link => link.label).sort(), ["用于项目「Q4 新版发布」", "用于项目「客户访谈计划」"]);
   await assert.rejects(f.service.link(clip, "personal"), { code: "placement.project_missing", text_key: "workbench.index.project-not-found" });
   assert.deepEqual(await f.service.unlink(a.key), { removed: true });
   assert.equal((await f.service.related("q4")).length, 0);
@@ -277,7 +277,7 @@ test("moving keeps the identity: old references find the new place, relations st
   const after = await f.service.describe(old);
   assert.equal(after.state, "ok");
   assert.equal(after.moved_from?.title, "个人空间");
-  assert.deepEqual(after.associations.filter(link => link.type === "used_in").map(link => link.label), ["用于 项目「客户访谈计划」"]);
+  assert.deepEqual(after.associations.filter(link => link.type === "used_in").map(link => link.label), ["用于项目「客户访谈计划」"]);
   assert.deepEqual(f.service.locate(old), { object: { kind: "note", id: "n1", project_id: "q4" }, moved: true });
   assert.deepEqual((await f.service.related("interview")).map(item => item.location?.title), ["项目「Q4 新版发布」"]);
   await assert.rejects(f.service.move(old, "q4"), { code: "placement.same_location", text_key: "workbench.index.s-already-here" });

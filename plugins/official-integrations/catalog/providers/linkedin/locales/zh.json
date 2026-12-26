@@ -3,19 +3,19 @@
   "owner": "c7cb76ba-8dfe-4598-aeab-3669224d4b77",
   "locale": "zh",
   "messages": {
-    "linkedin.post.publish": "发布 LinkedIn 帖子",
+    "linkedin.post.publish": "在 LinkedIn 公开发帖",
     "linkedin.post.publish.description": "以所选 LinkedIn 会员的身份发布公开文字帖。",
-    "linkedin.connection.auth-help": "LinkedIn OpenID 会员令牌（openid profile）。identity 打官方 /v2/userinfo。帖子列表要 Community Management 权限，多数开发者应用会 403，连接仍以 userinfo 成功为准。",
+    "linkedin.connection.auth-help": "请使用包含 openid 和 profile 权限的 LinkedIn 会员访问令牌。连接时只验证身份。发帖还需要 w_member_social 权限。",
     "linkedin.connection.inbound": "API 读取 OpenID 会员资料",
     "linkedin.connection.summary": "职业社交。",
     "linkedin.connection.token-label": "LinkedIn 访问令牌",
     "linkedin.guide.oauth-link": "查看 LinkedIn OAuth 2.0",
-    "linkedin.guide.token-note": "需要 OpenID 会员访问令牌；帖子权限另需审批。",
+    "linkedin.guide.token-note": "使用会员访问令牌。发帖需要单独授权。",
     "linkedin.oauth.note": "应用需开通 Sign In with LinkedIn。普通 OIDC 不提供帖子 Feed 权限。发帖需开通 Share on LinkedIn 并授予 w_member_social 权限。",
     "linkedin.setup.open-linkedin-developer-dashboard": "打开 LinkedIn 开发者后台",
     "linkedin.permission.network.reason": "读取 LinkedIn 账号信息，经你确认后公开发帖",
     "linkedin.permission.connections.reason": "使用你选择的账号执行你请求的操作",
     "linkedin.permission.secret.reason": "使用已安全保存的 LinkedIn 连接凭据",
-    "linkedin.does.writes": "发帖"
+    "linkedin.does.writes": "公开发帖"
   }
 }

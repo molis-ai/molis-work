@@ -4,7 +4,7 @@ import { renderEmpty, renderSelectionBar, renderSkeleton } from "@molis-ai/molis
 import { askHtml } from "./asks.js";
 import { spacesPicker } from "./places.js";
 import { openSide } from "./open.js";
-import { change, changeCards, forget, say, settle, store, takeBack } from "./store.js";
+import { change, changeCards, forget, restoreBatch, say, settle, store, takeBack } from "./store.js";
 import { act, awayWords, cardPath, cardsById, e, glyphAct, icon, isOver, onCards, samePlaces, tagOf, UNFILED } from "./words.js";
 
 interface PageState {
@@ -94,15 +94,27 @@ export function mountMemoryPage(root: HTMLElement, signal?: AbortSignal): void {
       actions: act(say("workbench.memory-page.put-on"), "choose", "cards", { variant: "ghost", attrs: { "aria-expanded": String(state.choosing === "cards") } }) + act(say("workbench.memory-page.where"), "choose", "places", { variant: "ghost", attrs: { "aria-expanded": String(state.choosing === "places") } }) + act(say("workbench.memory-page.forget"), "forget-selected", "", { variant: "ghost" }) })}</div>`;
   }
 
+  // These buttons expire with their rows, including while a toast would be paused by focus or hover.
+  function batchActions(): string {
+    const batches = [...store.undoBatches()];
+    return batches.map(([id, count], index) => {
+      const label = batches.length === 1 ? say("workbench.memory-page.restore-remaining", { count })
+        : say("workbench.memory-page.restore-numbered", { batch: index + 1, count });
+      return act(label, "restore-batch", id, { variant: "ghost" });
+    }).join("");
+  }
+
   /** Drawn again in place: the row or button that had the keyboard has it still, and what was being typed stays. */
   function paint(): void {
     const held = root.contains(document.activeElement) ? document.activeElement as HTMLElement : null, row = held?.closest<HTMLElement>("[data-memory-row]")?.dataset.memoryRow;
     const mark = held?.dataset.memoryAct, arg = held?.dataset.memoryArg;
+    const batches = root.querySelector<HTMLElement>("[data-memory-batches]");
+    if (batches && (held?.matches("[data-memory-find]") || held?.closest("[data-memory-add]"))) batches.innerHTML = batchActions();
     if (state.query !== undefined && held?.matches("[data-memory-find]") && store.board) { root.querySelector("[data-memory-found]")!.innerHTML = results(store.board); return; }
     if (state.adding && held?.closest("[data-memory-add]")) return;
     for (const id of state.selected) if (!store.board?.rows.some(one => one.memory_id === id)) state.selected.delete(id);
     if (!state.selected.size) state.choosing = undefined;
-    root.innerHTML = `<div class="memory-axis" aria-busy="${store.reading && !store.board}">${body()}</div>${store.board ? selectionHtml(store.board) : ""}`;
+    root.innerHTML = `<div class="memory-axis" aria-busy="${store.reading && !store.board}"><div data-memory-batches>${batchActions()}</div>${body()}</div>${store.board ? selectionHtml(store.board) : ""}`;
     const places = root.querySelector<HTMLElement>("[data-memory-places]");
     if (places && store.board) places.append(spacesPicker({ value: [], projects: store.board.projects, confirm: say("workbench.memory-page.places-do"), choose: spaces => void placeAll(spaces) }));
     if (!held || held.isConnected) return;
@@ -138,6 +150,7 @@ export function mountMemoryPage(root: HTMLElement, signal?: AbortSignal): void {
   const make = async (body: Parameters<typeof changeCards>[0]) => { if (making) return undefined; try { return await (making = changeCards(body)); } finally { making = undefined; } };
 
   const actions: Record<string, (arg: string) => void> = {
+    "restore-batch": id => void restoreBatch(id),
     open: show, select, "take-back": id => void takeBack(id), reload: () => void store.load(), find, "find-done": findDone,
     "open-away": id => { state.opened.add(id); paint(); },
     "put-back": id => void change({ memory_id: id, action: "enable" }, say("workbench.memory-page.put-back-done")),

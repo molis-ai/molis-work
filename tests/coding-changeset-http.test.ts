@@ -63,7 +63,7 @@ test("AC-09: Coding freezes original multi-edit reviews, binds feedback to exact
     const reading = changeView(saved.body, 1); assert.match(reading.html, /latest &lt;script&gt;/); assert.doesNotMatch(reading.html, /latest <script>/);
     const auto = changeView(saved.body, 1, true);
     assert.equal(auto.view_mode, "write", "第一次写入结果未知时不拼净变更");
-    assert.deepEqual(auto.net_groups, [{ path: "cart.mjs", indices: [0, 1], available: false, reason: "有写入未批准或执行结果不确定，只能逐次查看" }]);
+    assert.deepEqual(auto.net_groups, [{ path: "cart.mjs", indices: [0, 1], available: false, reason: "有修改未获批准、未生效或结果未知，请逐条查看。" }]);
     assert.match(reading.html, /评论修改后第 1 行/);
     // VUX-33: the reader asks for side by side; the same write, the same escaping and line feedback, in two columns.
     assert.match(reading.html, /data-mode="unified"/); assert.doesNotMatch(reading.html, /mw-diff-split/);

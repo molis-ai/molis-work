@@ -15,15 +15,15 @@ test("the strip says which pull request the branch is and what is left, and noth
     [{}, "#18 可以合并", true],
     [{ state: "failed", checks: { failed: 2 }, open_threads: 1 }, "#18 2 项检查没过 1 条讨论没处理", false],
     [{ state: "threads", open_threads: 3 }, "#18 3 条讨论没处理", false],
-    [{ state: "running" }, "#18 检查在跑", false],
+    [{ state: "running" }, "#18 检查进行中", false],
     // The checks passed, and it is not done all the same.
     [{ state: "changes" }, "#18 有人要求修改", false],
     [{ state: "conflict" }, "#18 和目标分支有冲突", false],
     [{ state: "behind" }, "#18 落后于目标分支", false],
-    [{ state: "waiting" }, "#18 在等别人", false],
+    [{ state: "waiting" }, "#18 等待中", false],
     [{ state: "draft" }, "#18 草稿", false],
-    [{ state: "waiting", checks: null, checks_unreadable: true }, "#18 在等别人 看不到检查", false],
-    [{ checks: null, checks_unreadable: true }, "#18 可以合并 看不到检查", false],
+    [{ state: "waiting", checks: null, checks_unreadable: true }, "#18 等待中 无法读取检查结果", false],
+    [{ checks: null, checks_unreadable: true }, "#18 可以合并 无法读取检查结果", false],
     [{ state: "failed", checks: { failed: 2 }, open_threads: 1, moved: true }, "#18 有新提交，打开看看", false],
   ];
   const done = (html: string) => html.includes(withPageText("zh", ["coding"], () => renderStateRing({ state: "done", size: 14 })));

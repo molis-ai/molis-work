@@ -219,7 +219,6 @@ function suggestTool(actions: NonNullable<AgentFrozenRole["actions"]>, byName: R
       summary: { type: "string", description: FIXED_SUGGEST.effect.body },
       input: capabilityInputSchema(FIXED_SUGGEST.input.body),
       editable: { type: "array", items: { type: "string" }, description: FIXED_SUGGEST.editable.body },
-      missing: { type: "array", items: { type: "object", properties: { field: { type: "string" }, question: { type: "string" } }, required: ["field", "question"] }, description: FIXED_SUGGEST.missing.body },
     } },
     effectKind: "external_send" as const, timeoutMs: 15_000 } };
 }

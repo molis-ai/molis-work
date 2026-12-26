@@ -12,19 +12,19 @@
     "linear.task.comment": "Linear · 评论任务",
     "linear.task.comment.help": "在指定的 Linear 任务下发表评论。",
     "linear.connection.auth-help": "使用 Linear 个人 API 密钥连接账号。",
-    "linear.connection.inbound": "Feed 读取 Issue",
-    "linear.connection.summary": "Issue、项目与周期。",
+    "linear.connection.inbound": "Feed 获取任务更新",
+    "linear.connection.summary": "任务和评论。",
     "linear.connection.token-label": "Linear API Key",
     "linear.guide.mcp-link": "查看 Linear 官方 MCP",
     "linear.guide.oauth-link": "查看 Linear OAuth 应用",
     "linear.setup.open-linear-api-settings": "打开 Linear API 设置",
-    "linear.permission.network.reason": "读取 Linear 账号数据，并执行你确认的外部操作",
+    "linear.permission.network.reason": "读取 Linear 任务和评论，经你确认后创建或修改任务、发表评论",
     "linear.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
     "linear.permission.secret.reason": "使用已安全保存的 Linear 连接凭据",
     "linear.task.search": "Linear · 搜索任务",
     "linear.task.search.help": "用关键词搜索匹配的 Linear 任务。",
     "linear.does.things": "任务",
-    "linear.does.writes": "建任务、修改、评论",
-    "linear.does.watches": "Issue 更新"
+    "linear.does.writes": "新建、修改任务和发表评论",
+    "linear.does.watches": "任务更新"
   }
 }

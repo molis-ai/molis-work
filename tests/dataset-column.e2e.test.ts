@@ -171,16 +171,19 @@ test("Dataset builds its empty table in the frame, confirms a paste and filters 
   assert.equal(await evaluate("!!document.querySelector('[data-dataset-column-name],[data-dataset-column-type]')"), false);
   await click("[data-dataset-paste-open]");
   await waitFor("document.activeElement.matches('[data-dataset-csv]')");
-  assert.equal(await evaluate("document.querySelector('.dataset-panel summary span').textContent"), "导入 CSV（会覆盖当前表）");
+  assert.equal(await evaluate("document.querySelector('.dataset-panel summary span').textContent"), "导入 CSV（替换所有行和列）");
   await frameCommand("Input.insertText", { text: "列\nA\nB\nC\nD\nE\nF\nG\nH" });
   await click("[data-dataset-import]");
   await waitFor("document.querySelector('[data-dataset-confirm]').open");
   await click("[data-dataset-confirm] [data-confirm-ok]");
   await waitFor("document.querySelector('input[type=search][data-dataset-filter]').checkVisibility()");
+  const note = "document.querySelector('[data-dataset-note]:not([hidden])')?.textContent";
+  await waitFor(`${note} === '已导入 8 行'`);
+  assert.equal(await evaluate("document.querySelectorAll('[data-dataset-row]').length"), 8);
   await click("[data-dataset-filter]");
   await frameCommand("Input.insertText", { text: "ZZ" });
   await waitFor("document.querySelector('[data-dataset-filter-empty]').checkVisibility()");
-  assert.equal(await evaluate("document.querySelector('[data-dataset-filter-empty]').textContent"), "没有匹配的格子");
+  assert.equal(await evaluate("document.querySelector('[data-dataset-filter-empty]').textContent"), "没有匹配的行");
 });
 
 test("91B-3 Dataset: the table stays open to typing while a column is being named, a failed save is retried in place and everything keeps one axis", { timeout: 100_000 }, async t => {

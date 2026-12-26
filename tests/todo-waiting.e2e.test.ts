@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { mailbox } from "./fixtures/letter-mailbox.js";
@@ -79,7 +81,9 @@ test("125-2 waits by person: the drafted letter goes out only on the person's ow
   await page.waitFor("document.querySelector('[data-todo-side]').hidden && document.querySelector('[data-todo-note-text]').textContent === '记下了，催过场地方'");
   for (const id of [hours, power]) assert.deepEqual([item(id).waiting!.follow_up_on, Boolean(item(id).waiting!.nudged_at), item(id).waiting!.contact, item(id).remind_at], [day(2), true, contact, null]);
   assert.equal(item(credits).waiting!.nudged_at, null);
-  assert.match(await page.evaluate<string>("document.querySelector('.todo-person-nudged').textContent"), /催过了；.*还没回再提醒你/u);
+  const nudged = await page.evaluate<string>("document.querySelector('.todo-person-nudged').textContent");
+  const followUp = pageText("zh", "todo")("todo.person.nudged-until", { when: "", date: dateArg(day(2), "month-day") });
+  assert.ok(nudged.endsWith(followUp) && nudged.length > followUp.length, "shows both the relative nudge time and the follow-up date");
   assert.equal(await page.evaluate(`document.querySelector('[data-todo-nudge="mail:${contact.address}"]')`), null, "nudged, and the day to look again is still ahead");
   await page.click(".todo-dock [data-todo-undo]");
   await page.waitFor(`document.querySelector('[data-todo-nudge="mail:${contact.address}"]')`);

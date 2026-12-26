@@ -73,13 +73,20 @@ test("Coding 自己的声明是合法的，且 base 那一段独立成层", () =
   assert.equal(base?.layer, "base", "产品约束不能被角色的措辞悄悄顶替");
   const roleOnly = codingPrompts.filter((prompt) => prompt.prompt_id !== "coding-base");
   assert.equal(roleOnly.every((prompt) => promptLayerOf(prompt) === "role"), true);
-  // search only looks inside files, and its own description says so (Prologue #43): every role can also look at directories,
-  // and the base does not say it a second time (C4).
-  assert.ok(codingAgentManifest.roles.every((role) => role.host_tools?.includes("list")), "every Coding role can list a directory");
+  // Every role receives the product limits exactly once. A command must never be the only route for file access.
+  // The SDK test in prologue-writer-authority exercises the read-only parent's separate execution boundary.
+  for (const role of codingAgentManifest.roles) {
+    assert.deepEqual(role.prompts, ["coding-base", `coding-${role.role_id}`], role.role_id);
+    const tools = new Set(role.host_tools);
+    for (const tool of ["read-file", "list", "search"]) assert.ok(tools.has(tool), `${role.role_id} needs ${tool}`);
+    if (tools.has("run-command") || role.execution === "text-edit") {
+      assert.ok(tools.has("edit-file") && tools.has("write"), `${role.role_id} needs reviewable writes`);
+    }
+    if (role.execution === "read-only" && !role.subagent_workspaces) {
+      for (const tool of ["edit-file", "write", "run-command"]) assert.ok(!tools.has(tool), `${role.role_id} cannot use ${tool}`);
+    }
+  }
   assert.doesNotMatch(base!.body, /search 只在文件内容里找文字|offset、limit/);
-  // Dedicated reads and writes retain their own permission and diff paths.
-  assert.ok(["cat", "sed -n", "grep", "wc"].every(example => base!.body.includes(example)));
-  assert.match(base!.body, /Edit only through edit or write/);
 });
 
 // BL-304：从 Coding 提示词里删掉的三句约束由工具自己的说明承担（Prologue #42、#43，C4）。
@@ -217,7 +224,7 @@ test("四层都出现，任务排在最后，而且任务不是包里带的", ()
   assert.equal(view.layers[3]?.owner, "你");
 });
 
-test("这一轮不能调工具时，说出来而不是画一个空列表", () => {
+test("无内置工具时，明确说明范围并保留任务空状态", () => {
   const view = projectCodingIdentity({
     frozen: {
       role_id: "reader", execution: "read-only", model_id: "m",
@@ -236,7 +243,7 @@ test("这一轮不能调工具时，说出来而不是画一个空列表", () =>
       formatDate: (value) => value,
     },
   });
-  assert.match(html, /不能调用任何工具/);
+  assert.match(html, /data-empty="true">本轮无可用的内置工具</);
   assert.match(html, /这一轮没有带任务文本/);
 });
 

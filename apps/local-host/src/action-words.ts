@@ -37,7 +37,7 @@ import { grantClientId, grantProjectId, listClientGrants } from "./mcp-action-cl
 import { HOST_SURFACE_REGISTRATIONS } from "./platform-sync-catalog.js";
 import { SYSTEM_LIBRARY_WORDS } from "./system-action-words.js";
 import { actionProviderReaders, manifestWordResolver, resolveActionProviderTitle, workbenchPlatformText } from "./ui-text-provider.js";
-import { currentLocale } from "./web-locale.js";
+import { currentLocale, WEB_LOCALES } from "./web-locale.js";
 
 export type ActionLocaleReaders = Pick<ReadonlyMap<string, PluginTextReader | null>, "get"> & {
   readonly manifests?: readonly PluginManifest[];
@@ -90,6 +90,18 @@ function namedFields<T>(schema: T, say: FieldNames): T {
   if (Array.isArray(schema)) return schema.map(part => namedFields(part, say)) as T;
   const { title, title_text } = schema as { title?: unknown; title_text?: { readonly key: string } }, parts = Object.fromEntries(Object.entries(schema as object).map(([name, part]) => [name, name === "title_text" ? part : namedFields(part, say)]));
   return (typeof title === "string" && title_text ? { ...parts, title: say(title, title_text) } : parts) as T;
+}
+
+/** Resolve public display names once per visible plugin, independently of who drafted the document. */
+export function documentProviderNames(views: readonly ActionView[], projectReaders?: ActionLocaleReaders) {
+  const readerForOwner = actionProviderReaders(owner => projectReaders?.get(owner));
+  const names = new Map<string, Readonly<Record<string, string>>>();
+  for (const { provider } of views) {
+    if (provider.kind !== "plugin" || !provider.title_text || names.has(provider.provider_id)) continue;
+    names.set(provider.provider_id, Object.fromEntries(WEB_LOCALES.map(locale =>
+      [locale, resolveActionProviderTitle(provider, { locale, readerForOwner })])));
+  }
+  return names;
 }
 
 /** People read the action's declared display words, including those owned by the system library. */

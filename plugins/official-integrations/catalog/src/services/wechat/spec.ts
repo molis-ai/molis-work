@@ -1,7 +1,7 @@
 import { asRecord, text, USER_AGENT } from "../../http.js";
 import { get, spec } from "../../catalog-entry.js";
 
-export default spec("wechat", "微信", "chat", { key: "wechat.connection.summary" }, { key: "wechat.connection.inbound" }, {
+export default spec("wechat", "企业微信", "chat", { key: "wechat.connection.summary" }, { key: "wechat.connection.inbound" }, {
   token_label: { key: "wechat.connection.token-label" },
   token_placeholder: "ww…:secret",
   auth_help: { key: "wechat.connection.auth-help" },

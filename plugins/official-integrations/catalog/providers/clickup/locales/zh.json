@@ -7,11 +7,11 @@
     "clickup.task.search.help": "按状态、负责人或标签筛选 ClickUp 工作区中的任务。",
     "clickup.task.read": "ClickUp · 读取任务",
     "clickup.task.read.help": "读取一条 ClickUp 任务及其评论。",
-    "clickup.connection.auth-help": "在 ClickUp 的 Settings › Apps 中创建 API token。请求头为 Authorization，不加 Bearer。",
-    "clickup.connection.inbound": "Feed 读取任务",
-    "clickup.connection.summary": "任务与文档。",
+    "clickup.connection.auth-help": "在 ClickUp 的 Settings › Apps 中创建 API 令牌，直接粘贴令牌即可。",
+    "clickup.connection.inbound": "Feed 读取首个工作区的任务，包括已关闭的任务",
+    "clickup.connection.summary": "任务与评论。",
     "clickup.connection.token-label": "ClickUp API Token",
-    "clickup.guide.mcp-connected-note": "ClickUp 官方 MCP 处于公开 Beta。",
+    "clickup.guide.mcp-connected-note": "可用功能请查看 ClickUp 官方 MCP 说明。",
     "clickup.guide.mcp-link": "查看 ClickUp 官方 MCP",
     "clickup.guide.oauth-link": "查看 ClickUp OAuth",
     "clickup.setup.open-clickup-apps-settings": "打开 ClickUp Apps 设置",
@@ -22,10 +22,11 @@
     "clickup.task.create.help": "在指定列表中新建任务。到期时间用 Unix 毫秒时间戳填写。",
     "clickup.task.update": "ClickUp · 修改任务",
     "clickup.task.update.help": "修改标题、状态、负责人或到期时间。时间用 Unix 毫秒时间戳填写。",
+    "clickup.task.notify-author": "同时通知评论发布者",
     "clickup.task.comment": "ClickUp · 评论任务",
-    "clickup.task.comment.help": "发表纯文本评论，并选择是否通知任务创建者。",
+    "clickup.task.comment.help": "发布纯文本评论。任务的其他负责人和关注者会收到通知，你可以选择是否也通知评论发布者。",
     "clickup.does.things": "任务",
-    "clickup.does.writes": "建任务、修改、评论",
-    "clickup.does.watches": "任务更新"
+    "clickup.does.writes": "新建、修改和评论任务",
+    "clickup.does.watches": "首个工作区的任务更新"
   }
 }

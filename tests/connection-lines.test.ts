@@ -54,7 +54,7 @@ test("124-3: with nothing judging, a model that can be picked is offered in plac
   const say = (current: typeof own | null, options: readonly (typeof own)[]) => runWithLocale("zh", () => renderJudgmentSentence({
     status: { current, follows_default: current !== null, default_label: current?.label ?? null }, options, typesafe: null, namesakes: [] }));
   const offered = say(null, [own]);
-  assert.match(offered, /现在没有判断用的模型/);
+  assert.match(offered, /还没选择判断模型/);
   assert.match(offered, /data-judgment-pick/);
   assert.match(offered, /<option value="" disabled selected>选一个模型<\/option>/, "nothing is shown as chosen");
   assert.ok(offered.includes("我的 · own-model"));

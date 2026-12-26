@@ -3,7 +3,7 @@
   "owner": "0b7c6fc7-7c69-4473-9243-e7ab05edb9e8",
   "locale": "en",
   "messages": {
-    "confluence.connection.auth-help": "Use the same Atlassian API token as Jira. Enter site|email|token.",
+    "confluence.connection.auth-help": "Enter your Confluence site domain, Atlassian email, and API token in separate fields. Omit https:// from the domain.",
     "confluence.connection.inbound": "Feed retrieves wiki pages",
     "confluence.connection.summary": "Wikis and pages.",
     "confluence.connection.token-label": "Confluence site, email and API token",
@@ -15,13 +15,13 @@
     "confluence.oauth.site-url": "Atlassian site",
     "confluence.setup.create-atlassian-api-token": "Create Atlassian API token",
     "confluence.setup.view-confluence-authentication-guide": "View Confluence authentication guide",
-    "confluence.permission.network.reason": "Read Confluence content and, with your confirmation, create pages and post comments",
+    "confluence.permission.network.reason": "Read Confluence content and, with your approval, create or edit pages and post comments",
     "confluence.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "confluence.permission.secret.reason": "Use your securely stored Confluence connection credentials",
     "confluence.content.search": "Search Confluence content",
     "confluence.content.search.description": "Search Confluence content with a CQL query.",
     "confluence.page.read": "Read a Confluence page",
-    "confluence.page.read.description": "Read a Confluence page in storage format.",
+    "confluence.page.read.description": "Read the Confluence page title and its body in storage format.",
     "confluence.page.create": "Create a Confluence page",
     "confluence.page.create.description": "Publish a Confluence page in the selected space, optionally under a parent page.",
     "confluence.page.comment": "Comment on a Confluence page",
@@ -29,7 +29,7 @@
     "confluence.page.update": "Update a Confluence page",
     "confluence.page.update.help": "Set page_id and id to the same page ID. Supply the next version number, title and full body in storage format.",
     "confluence.does.things": "pages",
-    "confluence.does.writes": "creating, changing or commenting",
+    "confluence.does.writes": "creating, editing, or commenting on pages",
     "confluence.does.watches": "page updates"
   }
 }

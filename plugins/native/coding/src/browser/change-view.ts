@@ -57,7 +57,7 @@ export function drawChange(body: ChangeData, index: number, showNet: boolean, la
     { source_plugin_id: CODING_PLUGIN_ID, content_version: body.version ?? 1 }, netFiles ? 0 : index, {
       empty: t.text("coding.change.reader.no-text-review"),
       missing: t.text("coding.change.reader.no-such-change"),
-      recovery: t.text("coding.change.reader.run-again"),
+      recovery: t.text("coding.change.reader.check-record"),
     });
   const net_groups = groups.map(group => ({ path: group.path, indices: group.indices, available: group.available,
     ...(group.available ? codingChangedLines(group.before_text, group.after_text) : { reason: group.reason }) }));

@@ -7,6 +7,7 @@ import { pageSize as validatePageSize, type InvalidateTopic, type Page, type Pag
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { arraySchema as array, createActionDefinition, defineErrorCodes, finishCursorPage, finishMappedPage, isIsoTimestamp, isRecord, mergeOwnFields, mergeRowExtras, nullableSchema, objectSchema as object, overviewRows, parseJsonTupleCursor, setOwnProperty, splitFields, sqlPlaceholders, type ActionShape, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
+import { LOCALE_TAG } from "@molis-ai/molis-work-contracts/platform/ui";
 import { textRefProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { BRIEF_KIND, BRIEF_LIMITS, WORK_BRIEF_PLUGIN_ID, briefFixed, emptyBriefBody, type BriefBody, type BriefChange, type BriefEdit, type BriefFixed, type BriefProposal, type BriefRecord, type BriefScope, type BriefVersion, type BriefVersionHead, type NextMark, type NextMarkState, type ProducedBy, type ProposalConflict } from "./model.js";
 
@@ -446,6 +447,8 @@ function portableBody(raw: unknown, fromLocal: boolean): string {
       && ["idle", "moving", "waiting", "blocked"].includes(String(row.turn)) && (row.read_at === undefined || isStamp(row.read_at)));
     requireBriefSync(textRefProblems(row.name, { owned: true }).length === 0
       && (row.summary === undefined || textRefProblems(row.summary, { owned: true }).length === 0));
+    if (row.names !== undefined) requireBriefSync(isRecord(row.names)
+      && Object.entries(row.names).every(([tag, name]) => LOCALE_TAG.test(tag) && isText(name)));
     for (const reference of syncList(row.subjects)) checkSubject(reference);
   }
   for (const value of syncList(body.claims)) {

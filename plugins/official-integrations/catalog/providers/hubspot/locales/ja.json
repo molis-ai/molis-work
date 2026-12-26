@@ -27,21 +27,21 @@
     "hubspot.deal.create.description": "指定したプロパティで HubSpot に取引を作成します。",
     "hubspot.deal.update": "取引を更新",
     "hubspot.deal.update.description": "HubSpot の取引を ID で指定し、選んだプロパティを更新します。",
-    "hubspot.connection.auth-help": "新規接続では crm.objects.contacts.read を付与した HubSpot Service Key をおすすめします。既存の Private App Token もそのまま使えます。",
+    "hubspot.connection.auth-help": "HubSpot Service Key または既存の Private App Token を使います。コンタクトの取得には crm.objects.contacts.read が必要です。会社や取引の取得、レコードの書き込みには対応する権限が別途必要です。",
     "hubspot.connection.inbound": "Feed でコンタクトを取得",
-    "hubspot.connection.summary": "CRM とマーケティング。",
+    "hubspot.connection.summary": "コンタクト、会社、取引。",
     "hubspot.connection.token-label": "HubSpot Service Key / 既存の Private App Token",
     "hubspot.connection.token-placeholder": "Service Key または pat-na1-…",
     "hubspot.guide.cli-link": "HubSpot CLI を見る",
     "hubspot.guide.mcp-link": "HubSpot 公式 MCP を見る",
     "hubspot.guide.oauth-link": "HubSpot OAuth を見る",
-    "hubspot.guide.token-note": "「Settings › Integrations › Service Keys」で読み取り専用の Service Key を作成してください。既存の Private App Token もそのまま使えます。",
+    "hubspot.guide.token-note": "「Settings › Integrations › Service Keys」で Service Key を作成します。コンタクトの購読には読み取り、編集には書き込みの権限が必要です。既存の Private App Token も使えます。",
     "hubspot.setup.view-hubspot-service-key-setup": "HubSpot Service Key の作成手順を見る",
     "hubspot.permission.network.reason": "HubSpot のレコードを検索し、確認を得てレコードを作成・更新します",
     "hubspot.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
     "hubspot.permission.secret.reason": "安全に保存された HubSpot の接続資格情報を使用します",
-    "hubspot.does.things": "連絡先・会社・商談",
+    "hubspot.does.things": "コンタクト・会社・取引",
     "hubspot.does.writes": "追加と変更",
-    "hubspot.does.watches": "連絡先"
+    "hubspot.does.watches": "コンタクト"
   }
 }

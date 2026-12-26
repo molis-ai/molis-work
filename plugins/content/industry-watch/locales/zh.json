@@ -21,7 +21,7 @@
     "industry-watch.ask.prompt": "盯哪个行业？",
     "industry-watch.ask.ai": "AI 行业",
     "industry-watch.ask.energy": "新能源行业",
-    "industry-watch.ask.consumer": "消费行业",
+    "industry-watch.ask.consumer": "消费品行业",
     "industry-watch.ask.health": "医疗健康行业",
     "industry-watch.ask.title": "{answer}观察",
     "industry-watch.ask.first-task": "帮我跟进「{answer}」：找几个靠谱的来源加进来，再根据它们写一篇本周观察。",

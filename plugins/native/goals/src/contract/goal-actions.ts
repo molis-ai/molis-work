@@ -143,8 +143,9 @@ export const goalEntryActions = {
   // R8 product preset (A4 #27): page cards run through the Assistant. Its gateway must ask the person even under automatic approval.
   fragmentSplit: { ...split, action: { ...split.action, audiences: ["user", "agent"] as const, scheduling: "concurrent" as const,
     plugin: false as const, delegation: "confirmation-only" as const,
-    agent_scenario: { id: "goal-steps", title: "Propose goal steps", instructions: "Ask the person before using the model to split the selection.",
-      review: { kind: "goal-steps", title: "Split into steps", fields: [{ field: "summary", label: "Proposal" }] } },
+    agent_scenario: { id: "goal-steps", title: "Propose goal steps", instructions: "Submit the selection through the Host review flow before using the metered model. The proposal requires separate approval in Goals.",
+      review: { kind: "goal-steps", title: "Propose steps with AI? Goals are created only after you approve the proposal.",
+        title_text: { key: "goals.split.review-title" }, fields: [{ field: "summary", label: "Request", label_text: { key: "goals.split.review-request" } }] } },
     permissions: [...split.action.permissions, "model:invoke", "attention:write"], execution: { cost: "metered" as const },
     intake: GOALS_TREE_INTAKE, result_view: { summary: "Split result", text_pointer: "/text", truncated_pointer: "/truncated", title_pointer: "/proposal/summary", link: GOALS_TREE_SUBMIT_RESULT.link } } },
   treeRead: goalAction<GoalTreeProposalListResult>()("goals.tree.read", "读取结构提案",

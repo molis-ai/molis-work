@@ -176,7 +176,9 @@ test("125-4b starting again puts right what a stop left: runs that never ended, 
   for (const [key] of bench.due.entries({ partition_id: "bench-project" }).items.map(entry => [entry.entry_key])) bench.due.cancel({ install_id: "schedule-install", plugin_id: "4bf2ba62-9fbf-4992-afb8-a439d8224336", partition_id: "bench-project" }, key!);
   await bench.start();
   assert.deepEqual((await bench.item(task.id)).runs[0]!, { due_at: "2026-12-13T15:00:00.000Z", state: "failed", work_id: null, result: null, problem: { text_key: "schedule.run.interrupted" }, reply: null });
-  assert.equal((await bench.item(scheduleId)).state, "review", "an operation cut off may have taken effect: the person decides");
+  const operation = await bench.item(scheduleId);
+  assert.equal(operation.state, "review", "an operation cut off may have taken effect: the person decides");
+  assert.deepEqual(operation.runs[0]!.problem, { text_key: "schedule.run.operation-interrupted" });
   assert.deepEqual([bench.told.map(sent => [sent.key, sent.channel_id]), bench.entries()], [
     [[`${task.id}:2026-12-13T15:00:00.000Z`, "failed"], [`unsure:${scheduleId}:2026-12-13T15:00:00.000Z:2026-12-14T02:00:00.000Z`, "failed"], ["kept", "done"]], [["task", "2026-12-14T15:00:00.000Z"]]]);
   await bench.start();

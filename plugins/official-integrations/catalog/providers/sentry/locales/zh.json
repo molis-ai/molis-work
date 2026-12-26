@@ -8,21 +8,21 @@
     "sentry.issue.read": "Sentry · 读取报错和堆栈",
     "sentry.issue.read.help": "读取 Sentry 报错及最近一次事件的堆栈。",
     "sentry.cli.note": "此入口连接 Sentry 官方云服务 sentry.io。",
-    "sentry.connection.auth-help": "Sentry User/Org Auth Token，需要 event:read、org:read。",
-    "sentry.connection.inbound": "Feed 读取错误列表",
-    "sentry.connection.summary": "错误与性能。",
+    "sentry.connection.auth-help": "使用带 event:read 和 org:read 权限的 Sentry 用户或组织令牌。修改报错状态还需 event:write。",
+    "sentry.connection.inbound": "Feed 读取当前连接的 Sentry 组织的报错列表",
+    "sentry.connection.summary": "报错和堆栈。",
     "sentry.connection.token-label": "Sentry Auth Token",
     "sentry.guide.cli-link": "Sentry CLI",
     "sentry.guide.mcp-link": "查看 Sentry 官方 MCP",
     "sentry.guide.oauth-link": "查看 Sentry OAuth 应用",
     "sentry.setup.create-sentry-auth-token": "创建 Sentry Auth Token",
-    "sentry.permission.network.reason": "读取 Sentry 账号数据，并执行你确认的外部操作",
+    "sentry.permission.network.reason": "读取 Sentry 报错和堆栈，经你确认后修改报错状态",
     "sentry.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
     "sentry.permission.secret.reason": "使用已安全保存的 Sentry 连接凭据",
     "sentry.issue.status": "Sentry · 修改报错状态",
-    "sentry.issue.status.help": "将 Sentry 报错标为已解决、忽略或重新打开。",
+    "sentry.issue.status.help": "将 Sentry 报错设为已解决、已忽略或未解决。",
     "sentry.does.things": "错误",
-    "sentry.does.writes": "改错误状态",
-    "sentry.does.watches": "错误列表"
+    "sentry.does.writes": "修改报错状态",
+    "sentry.does.watches": "当前组织的报错"
   }
 }

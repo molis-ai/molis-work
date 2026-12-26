@@ -27,7 +27,7 @@ import { ASSISTANT_ATTACHMENT_OWNER } from "./assistant-attachments.js";
 import { assistantReceiptPrefix } from "./assistant-setting-records.js";
 import { AssistantRelations, identity } from "./assistant-relations.js";
 import { workConnectionsKey } from "./assistant-work-connections.js";
-import type { PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { OwnedPrompt, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
 import { SCHEDULED_REQUEST } from "./assistant-agent.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -201,6 +201,7 @@ export async function purgeAssistantProject(home: string, projectId: string, liv
 /** What one Assistant dispatch hands the executor beyond the action input: original text, named Skills or scheduled origin. */
 export interface ExecutorHanded {
   scheduled?: true;
+  pageInstruction?: OwnedPrompt;
   /** The pieces of work it is for (`StoredWork.handed_for`): what the executor changes meanwhile was changed for them. */
   pieces_of_work?: ActionCallContext["pieces_of_work"];
   /** Work the person let run with nobody there begins it (S-unattended-work): nobody watches what its round does. */
@@ -225,6 +226,7 @@ interface ExecutorDelivery {
   capability_id: string;
   role: "run.start" | "run.control";
   scheduled?: typeof SCHEDULED_REQUEST;
+  pageInstruction?: OwnedPrompt;
   alone?: true;
   task?: TaskPromptDelivery;
   supplement?: { text: string; roles: readonly PromptUse[] };
@@ -266,7 +268,7 @@ export function executorInputActions(host: HostPersonEntry, project: LocalHostPr
     discoverOne: async reference => client.discoverOne(await current, reference),
     invoke: async (definition, input, control, transport) => {
       const caller = await current, role = workExecutorRoleOf(definition.action);
-      if (role === "run.start" && (skills || handed.scheduled || handed.alone || handed.roles || handed.opened || handed.own_words !== undefined) && !used.start) {
+      if (role === "run.start" && (skills || handed.scheduled || handed.pageInstruction || handed.alone || handed.roles || handed.opened || handed.own_words !== undefined) && !used.start) {
         const install_id = await installOf(definition, "Round executor installation mismatch");
         if (used.start) throw new ActionError("actions.forbidden", "Executor already received this round", { text_key: "common.error.forbidden" });
         used.start = true;
@@ -275,7 +277,7 @@ export function executorInputActions(host: HostPersonEntry, project: LocalHostPr
           : { input_id: randomUUID(), text: handed.own_words, written_by: "host", occurred_at: new Date().toISOString(), install_id, action: exact(definition) };
         const context: ExecutorCaller = { ...caller, ...(named ? { named_skills: named } : {}), ...(written ? { original_input: written } : {}),
           [delivery]: { install_id, role, capability_id: definition.capability_id, task: handed.roles?.start(),
-            ...(handed.scheduled ? { scheduled: SCHEDULED_REQUEST } : {}), ...(handed.alone ? { alone: true as const } : {}), ...(handed.opened ? { opened: handed.opened } : {}) } };
+            ...(handed.scheduled ? { scheduled: SCHEDULED_REQUEST } : {}), ...(handed.pageInstruction ? { pageInstruction: handed.pageInstruction } : {}), ...(handed.alone ? { alone: true as const } : {}), ...(handed.opened ? { opened: handed.opened } : {}) } };
         return bindActionClient(client, () => context).invoke(definition, input, control, transport);
       }
       if (role !== "run.control" || (input as { kind?: string })?.kind !== "steer") return bindActionClient(client, () => caller).invoke(definition, input, control, transport);

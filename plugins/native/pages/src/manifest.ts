@@ -91,9 +91,14 @@ export const PERMISSION_REASONS = {
 
 /** Everything Pages tells a model, as its Manifest declares it. Each body is `prompts/<prompt_id>.md`. */
 export const pagesPrompts: readonly PromptDeclaration[] = [
-  // The editor's writing helper: one command applied to the selected text, which keeps its own language. The command and the text are the call's data.
+  // Writing keeps the source language unless a translation supplies its own target.
   { prompt_id: "pages.writing-assistant", kind: "instruction", class: "editable", reply_language: "none",
     title: { key: "pages.agent-prompt.pages-writing-assistant.title" }, purpose: { key: "pages.agent-prompt.pages-writing-assistant.purpose" },
+    used_by: [{ key: "pages.agent-prompt.pages-writing-assistant.used-by-1" }],
+    skills: [{ source: { kind: "plugin", plugin_id: PAGES_PLUGIN_ID }, skill_id: "pages-writing" }] },
+  // Translations without an explicit target follow the current reply language, including for calls without a page.
+  { prompt_id: "pages.translate", kind: "instruction", class: "editable", reply_language: "follow",
+    title: { key: "pages.agent-prompt.pages-translate.title" }, purpose: { key: "pages.agent-prompt.pages-translate.purpose" },
     used_by: [{ key: "pages.agent-prompt.pages-writing-assistant.used-by-1" }],
     skills: [{ source: { kind: "plugin", plugin_id: PAGES_PLUGIN_ID }, skill_id: "pages-writing" }] },
   // A document drafted from materials the person picked in Inbox. Title, their requirements and the materials are the data.

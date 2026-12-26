@@ -650,6 +650,7 @@ const reviewedChinese: Readonly<Record<string, string>> = {
   "goals.guidance-document.how-runtime-uses": "AI 会怎么参考这份说明",
   "goals.guidance-document.only-active-revisions-sent-placed-before-round-s": "每次只把当前生效的说明发给 AI（放在具体任务之前）；修改或停用后，从下一次对话起生效。",
   "goals.inputs.create-goal": "或为这个目标新建",
+  "goals.inputs.follow-original-goal-sees-now-fix-version-goal": "「跟着原文」始终引用最新内容。「固定这一版」保留加入时的版本，不受后续修改影响。",
   "goals.workbench-stage.goal-workspace": "目标工作区",
 };
 
@@ -662,7 +663,7 @@ const reviewedEnglish: Readonly<Record<string, string>> = {
   "goals.inputs.couldn-t-remove": "Couldn’t remove it",
   "goals.inputs.couldn-t-accept": "Couldn’t accept it",
   "goals.inputs.version-can-t-be-found": "This version can’t be found",
-  "goals.inputs.follow-original-goal-sees-now-fix-version-goal": "“Follow the original”: the goal sees it as it is now. “Fix this version”: the goal uses the version saved when it was added; later edits don’t change it.",
+  "goals.inputs.follow-original-goal-sees-now-fix-version-goal": "“Follow the original” uses the latest content. “Fixed version” keeps the copy saved when added, even if the original changes.",
 };
 
 // Batch 44 (contract-design §9) gave the project guidance to the platform: its words keep their text under the workbench's own keys,

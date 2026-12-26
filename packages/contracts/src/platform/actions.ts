@@ -397,7 +397,12 @@ export interface AgentActionScenario {
   /** Stable heading of the authored instructions. The person's localized action and review titles are separate. */
   readonly title: string;
   readonly instructions: string;
-  readonly review?: { readonly kind: string; readonly title: string; readonly fields: readonly { readonly field: string; readonly label: string }[] };
+  readonly review?: {
+    readonly kind: string;
+    readonly title: string;
+    readonly title_text?: TextRef;
+    readonly fields: readonly { readonly field: string; readonly label: string; readonly label_text?: TextRef }[];
+  };
 }
 
 export const ACCOUNT_READ_AUDIENCES = ["user", "agent", "workflow", "mcp"] as const;
@@ -707,6 +712,8 @@ export interface ActionProvider {
    * Plugin Runtime), or a platform text key bound to the workbench owner for `kind: "system"` providers. Falls back to `title`.
    */
   readonly title_text?: OwnedTextRef;
+  /** Display-only names for a self-contained document, requested explicitly by the document producer from the delegated directory. */
+  readonly title_locales?: Readonly<Record<string, string>>;
   /**
    * Localized arguments whose own `OwnedTextRef` values are resolved in the active language and supplied to `title_text`
    * when shown (for example, `{ plugin }` on a per-plugin system provider such as `sdk.artifacts.<install>`).

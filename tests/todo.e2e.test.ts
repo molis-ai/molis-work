@@ -2,6 +2,7 @@ import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
+import { pageText } from "./fixtures/page-text.js";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { TODO_ACTION_PERMISSIONS, todoActions, todoOrganizeActions } from "@molis-ai/molis-work-plugin-todo";
@@ -137,7 +138,8 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   await waitFor("!document.querySelector('[data-todo-batch]').hidden && document.querySelector('[data-todo-batch-count]').textContent === '已选 2 件'");
   await screenshot("batch");
   await click("[data-todo-batch-action=shift]");
-  await waitFor("document.querySelector('[data-todo-note-text]').textContent === '已把 2 件推后一天'");
+  const zh = pageText("zh", "todo");
+  await waitFor(`document.querySelector('[data-todo-note-text]').textContent === ${JSON.stringify(zh("todo.note.batch-shift", { count: 2 }))}`);
   const shifted = byTitle("今天交周报")!.planned_date;
   assert.equal(shifted, expectedShift, "batch shift moves planned_date forward by exactly one calendar day");
   assert.equal(await evaluate("document.querySelector('[data-todo-batch]').hidden"), true);
@@ -196,7 +198,7 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   await click('[data-todo-pop-open="link"]');
   await waitFor("!document.querySelector('[data-todo-pop=link]').hidden && document.activeElement?.matches('[data-todo-link-search]')");
   await click(`[data-todo-link-pick="${byTitle("今天交周报")!.id}"]`);
-  await waitFor("document.querySelector('[data-todo-links]').textContent.includes('要等它先完成今天交周报') && document.querySelector('[data-todo-pop=link]').hidden");
+  await waitFor(`document.querySelector('[data-todo-links]').textContent.includes(${JSON.stringify(zh("todo.relation.blocked-by") + "今天交周报")}) && document.querySelector('[data-todo-pop=link]').hidden`);
 
   // Delete asks first and cannot be undone.
   await click("[data-todo-delete]");

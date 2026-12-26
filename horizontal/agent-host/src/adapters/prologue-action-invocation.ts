@@ -95,15 +95,15 @@ export const CAPABILITY_PARAMETERS = { type: "object", properties: {
 }, required: ["capability_id", "provider_id"], additionalProperties: true };
 
 /** What suggest-action takes: the button's words beside the same identity and input. */
-export const SUGGEST_PARAMETERS = { type: "object", properties: {
+export const suggestParameters = (acceptsMissing: boolean) => ({ type: "object", properties: {
   title: { type: "string", description: SUGGEST_FIELDS.title.body },
   summary: { type: "string", description: SUGGEST_FIELDS.summary.body },
   capability_id: { type: "string", description: CAPABILITY_FIELDS.id.body },
   provider_id: { type: "string", description: CAPABILITY_FIELDS.provider.body },
   input: capabilityInputSchema(SUGGEST_FIELDS.input.body),
   editable: { type: "array", items: { type: "string" }, description: SUGGEST_FIELDS.editable.body },
-  missing: { type: "array", items: { type: "object", properties: { field: { type: "string" }, question: { type: "string" } }, required: ["field", "question"] }, description: SUGGEST_FIELDS.missing.body },
-}, required: ["title", "summary", "capability_id", "provider_id", "input"], additionalProperties: true };
+  ...(acceptsMissing ? { missing: { type: "array", items: { type: "object", properties: { field: { type: "string" }, question: { type: "string" } }, required: ["field", "question"] }, description: SUGGEST_FIELDS.missing.body } } : {}),
+}, required: ["title", "summary", "capability_id", "provider_id", "input"], additionalProperties: true });
 
 /**
  * How much of what a round got wrong is declared. The tools stay the same few (the Assistant's main round is already past

@@ -8,21 +8,21 @@
     "sentry.issue.read": "Sentry · Read an issue and stack traces",
     "sentry.issue.read.help": "Read a Sentry issue and stack frames from its latest event.",
     "sentry.cli.note": "This connects to the official Sentry cloud service at sentry.io.",
-    "sentry.connection.auth-help": "Use a Sentry user or organization auth token with event:read and org:read.",
-    "sentry.connection.inbound": "Feed reads the error list",
-    "sentry.connection.summary": "Errors and performance.",
+    "sentry.connection.auth-help": "Use a Sentry user or organization token with event:read and org:read. Changing issue status also requires event:write.",
+    "sentry.connection.inbound": "Feed lists issues for the connected Sentry organization",
+    "sentry.connection.summary": "Issues and stack traces.",
     "sentry.connection.token-label": "Sentry Auth Token",
     "sentry.guide.cli-link": "Sentry CLI",
     "sentry.guide.mcp-link": "View the official Sentry MCP",
     "sentry.guide.oauth-link": "View Sentry OAuth app",
     "sentry.setup.create-sentry-auth-token": "Create Sentry auth token",
-    "sentry.permission.network.reason": "Read Sentry account data and perform the external actions you approve",
+    "sentry.permission.network.reason": "Read Sentry issues and stack traces and, with your approval, change issue status",
     "sentry.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "sentry.permission.secret.reason": "Use your securely stored Sentry connection credentials",
     "sentry.issue.status": "Sentry · Change issue status",
     "sentry.issue.status.help": "Resolve, ignore or reopen a Sentry issue.",
     "sentry.does.things": "errors",
-    "sentry.does.writes": "changing an error's status",
-    "sentry.does.watches": "the error list"
+    "sentry.does.writes": "changing issue status",
+    "sentry.does.watches": "issues in the connected organization"
   }
 }

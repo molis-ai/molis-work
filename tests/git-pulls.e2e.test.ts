@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { pageText } from "./fixtures/page-text.js";
 import test, { type TestContext } from "node:test";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
@@ -38,7 +39,9 @@ test("115-9 pull requests open in their place on Git's page and keep what was re
     store.bind({ scopeId: pluginBindingScope({ install_id: builtinPluginUuid("git") }), pluginId: builtinPluginUuid("git"), slotId: "github", serviceId: "github", connectionId: connection_id });
   });
   await refresh("document.querySelectorAll('.pr-row').length === 3");
-  assert.match(await said(), /轮到你的 PR\s*3[\s\S]*加上外带窗口[\s\S]*1 项检查没过 · 1 条讨论没处理[\s\S]*请你评审[\s\S]*可以合并[\s\S]*2 个在等别人 · 1 个刚合并/u);
+  const list = await said(), title = pageText("zh", "git")("git.pulls.your-turn");
+  assert.ok(list.includes(title), list);
+  assert.match(list.slice(list.indexOf(title) + title.length), /^\s*3[\s\S]*加上外带窗口[\s\S]*1 项检查没过 · 1 条讨论没处理[\s\S]*请你评审[\s\S]*可以合并[\s\S]*2 个在等别人 · 1 个刚合并/u);
 
   await frame.click(pressed("row:18"));
   await frame.waitFor("document.querySelector('.pr-log')?.textContent.includes('tests/visual/order.spec.ts:31')");

@@ -4,7 +4,7 @@ import { DraftStore, formDraft, type FormDraft } from "@molis-ai/molis-work-plug
 import { SHORTCUT_PREFIX } from "../../../action-schema.js";
 import type { ShelfItemKind, ShelfMethodRecipe, ShelfRecipeTrial, ShelfShortcutAction, ShelfSnapshotItem } from "../../../contract.js";
 import {
-  builtInTitle, methodOf, NEW_RECIPE, recipeEntry, recipeTitle, renderRecipeEditor, renderRecipeRows, renderRecipeTry, savedDraft, triable,
+  builtInTitle, methodOf, NEW_RECIPE, recipeEntry, recipeTitle, recipeTryHint, renderRecipeEditor, renderRecipeRows, renderRecipeTry, savedDraft, triable,
   type RecipeDraft, type RecipeEntry,
 } from "../../recipe-editor.js";
 import { escText } from "../dom.js";
@@ -219,7 +219,11 @@ export function installRecipeEditor(page: SettingsPage, root: HTMLElement, host:
   listen(box, "input", event => {
     const open = entryOf(state.slot), target = event.target as HTMLElement;
     if (!open) return;
-    if (target instanceof HTMLSelectElement) { state.options.set(open.slot, target.value); return; }
+    if (target instanceof HTMLSelectElement) {
+      state.options.set(open.slot, target.value);
+      said("[data-shelf-try-scope]", recipeTryHint(open, target.value));
+      return;
+    }
     const item = target.dataset.shelfTryItem;
     if (item) { if ((target as HTMLInputElement).checked) state.ticked.add(item); else state.ticked.delete(item); return; }
     const kinds = target.dataset.shelfRecipeKind !== undefined;

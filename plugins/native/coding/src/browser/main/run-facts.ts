@@ -16,7 +16,7 @@ function factsOf(page: Page, run: RunView): { values: Fact[]; unused: string[] }
   const { readText } = page, f: FrozenSetup = run.frozen, values: Fact[] = [[readText("coding.facts.model"), f.model_id], [readText("coding.facts.usage"), codingUsageSummary(run.usage, readText)], [readText("coding.facts.scope"), f.directory?.canonical_path || readText("coding.facts.no-directory"), true]], unused: string[] = [];
   if (run.code_revision) values.push([uiText.text("coding.facts.revision"), run.code_revision, true]);
   if (f.subagent_workspaces?.length) values.push([readText("coding.facts.subagent-dirs"), format.list.text(f.subagent_workspaces.map(item => item.directory.canonical_path)), true]);
-  values.push([readText("coding.facts.role"), f.role_id]);
+  values.push([readText("coding.facts.role"), page.s.ROLE_NAMES[f.role_id] ?? f.role_id]);
   if (f.skills.length) {
     const label = catalogLabels(page.s.state.skills ?? []);
     values.push([readText("coding.facts.methods"), format.list.text(f.skills.map(skill => skill.origin === "own" ? methodLabel(skill) : label(skill)))]);

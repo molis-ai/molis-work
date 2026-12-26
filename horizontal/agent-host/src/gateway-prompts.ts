@@ -27,11 +27,11 @@ export const CAPABILITY_FIELDS = {
 
 export const SUGGEST_FIELDS = {
   title: internalPrompt("system:agent-host", "tool.suggest.title",
-    "The button's words, verb first, at most 40 characters, e.g. \"Add three items to the plan\"."),
+    "Name the action and object in natural button language, at most 40 characters."),
   summary: internalPrompt("system:agent-host", "tool.suggest.summary",
     "What clicking does in the person's words: which object, which key values, dates with their day and time zone."),
   input: internalPrompt("system:agent-host", "tool.suggest.input",
-    "The full prepared JSON value matching input_schema from find-capabilities. For an object schema, put every required field inside input, including a field named title. The button title and summary do not supply business fields."),
+    "Prepare input according to input_schema from find-capabilities. Supply every required field unless this tool offers missing and you list the field there for the person to fill. Button text cannot supply business fields."),
   editable: internalPrompt("system:agent-host", "tool.suggest.editable",
     "Top-level input fields the person may adjust before running it."),
   missing: internalPrompt("system:agent-host", "tool.suggest.missing",
@@ -50,16 +50,16 @@ export const FIXED_SUGGEST = {
   action: internalPrompt("system:agent-host", "tool.offer.action",
     "The name of the action tool to offer."),
   title: internalPrompt("system:agent-host", "tool.offer.title",
-    "The button's words, verb first, at most 40 characters."),
+    "Name the action and object in natural button language, at most 40 characters."),
   effect: internalPrompt("system:agent-host", "tool.offer.effect",
     "What clicking does in the person's words: which object, which key values."),
   input: internalPrompt("system:agent-host", "tool.offer.input",
     "The full prepared input, exactly as that action tool takes it."),
-  editable: SUGGEST_FIELDS.editable, missing: SUGGEST_FIELDS.missing,
+  editable: SUGGEST_FIELDS.editable,
 } as const;
 
 /** The fields of an assignment, as they go together in one call (`DELEGATION_TOOLS.start`). */
-const ASSIGNMENT_FORM = `Give title, brief and acceptance, and role when one of the roles should do it: {"title": "Check the export", "brief": "...", "acceptance": "...", "role": "<an id from the roles directory>"}. With no role it is done as you would do it. Source text goes into materials as [{title, text}]. It runs on its own under the step you hold, so take one up with board-open first if you hold none, and its result comes back by itself: it has no idempotencyKey and no background.`;
+const ASSIGNMENT_FORM = `Give title, brief and acceptance. For a particular role, pass its id from the roles directory. With no role it is done as you would do it. Source text goes into materials as [{title, text}]. It runs on its own under the step you hold, so take one up with board-open first if you hold none, and its result comes back by itself: it has no idempotencyKey and no background.`;
 const HANDED_OUT = "Whoever does it sees only what you send, may use a helper of its own and hands nothing to a role. The Host enforces permissions and reviews. A result can list `writes`: the kinds of write that work sent and got no answer for; what they said stays there. With outcome `unknown` nobody knows whether it happened, and the person is asked: until they have said, do not do it again in any form, and nothing else is written or handed out either, by you or by what you handed out. Go on with what needs no write. `happened` means it was done: do not do it again. `not-happened` means it was not: do it only if it is still wanted.";
 
 /** Each main description and each parameter hint can be traced independently. A deferred tool
@@ -97,7 +97,7 @@ export const GATEWAY_GUIDES = {
     /** Where the round has helpers as well: the runtime offers both forms under this one name and refuses a call that mixes them. */
     withHelper: internalPrompt("system:agent-host", "tool.delegate.with-helper", [
       "Hand out one part of your work. Each call takes exactly one of two forms. A field of one form beside a field of the other is refused, and nothing runs.",
-      `1. A helper, for one small piece of this turn's work: subagent, and nothing beside it. {"subagent": {"instruction": "Count the orders marked returned in data/week-1.csv and give the number.", "idempotencyKey": "count-week-1"}} Everything about the helper goes inside subagent: tools and background too. The text it needs goes into instruction. It has no title, brief, acceptance, materials or role.`,
+      "1. For a small piece of this turn's work, send subagent alone. Put the instruction, idempotencyKey, tools and background settings inside it. Include any necessary text in instruction.",
       `2. An assignment, for a part worth a conversation of its own: no subagent. ${ASSIGNMENT_FORM}`,
       HANDED_OUT,
     ].join("\n")),
@@ -159,9 +159,9 @@ export const GATEWAY_GUIDES = {
   },
   [MEMORY_TOOLS.remember]: {
     description: internalPrompt("system:agent-host", "tool.remember",
-      "Store a preference, project background, fact summary, or experience the person explicitly asked to keep as reference data (not standing project rules, procedures, or one-off choices). Only when they ask: what they merely mention about how they like things is noted by itself after the round. What they ask the Assistant to keep is kept, a password included. When you are a plugin's AI and not the Assistant, this keeps nothing itself: it leaves a suggestion that waits for the person on their Memory page and takes effect only after they accept it. It is used only in the space it is saved from: this project, or the personal space. Only the person can widen that, in their memories. Pass expires_at for time-limited items and replaces to supersede an existing memory id. Report what was actually saved, or that it stayed a pending suggestion."),
+      "Store a preference, project background, fact summary, or experience the person explicitly asked to keep as reference data (not standing project rules, procedures, or one-off choices). Use their actual request as evidence. A plugin can only propose a memory for the person to accept. For the Assistant, report the returned status, including any pending review or refusal. It is used only in the space it is saved from: this project, or the personal space. Only the person can widen that, in their memories. Pass expires_at for time-limited items and replaces to supersede an existing memory id. Do not claim a pending suggestion has taken effect."),
     text: internalPrompt("system:agent-host", "tool.remember.text",
-      "What to keep. When it appears verbatim (case, width, whitespace, quote style and one trailing period may differ) inside exactly one message the person sent in this work, that whole message is recorded directly as their own words, never a cut piece; a rewrite, or text found in none or in several of their messages, becomes a suggestion awaiting approval."),
+      "Text to remember. A unique verbatim match may let the Assistant save the person’s entire original message. Rewritten or ambiguous text may require approval. Use the returned status."),
     character: internalPrompt("system:agent-host", "tool.remember.character",
       "true only when the person wants it used by the current Character alone. Omit otherwise."),
     said: internalPrompt("system:agent-host", "tool.remember.said",
@@ -362,7 +362,7 @@ export function toolReply(part: OwnedPrompt, select?: SelectPrompt): string {
 
 export const WAIT_QUERY = {
   description: internalPrompt("system:agent-host", "tool.wait.query",
-    "One of this round's read-only query action tools, asked again until its answer says a state."),
+    "Repeat an eligible read-only query from this round until its result matches a configured state."),
   tool: internalPrompt("system:agent-host", "tool.wait.query.tool",
     "The tool's name itself, as you call it: act__…, or read-capability."),
   input: internalPrompt("system:agent-host", "tool.wait.query.input",
@@ -381,13 +381,13 @@ export const WAIT_QUERY = {
 
 export const WAIT_FILE = {
   description: internalPrompt("system:agent-host", "tool.wait.file",
-    "Check for a file written since the run started. All paths must be relative to the run's directory, without ~ or parent traversal. Presence alone does not verify contents or prove job success."),
+    "Check for a file written since the run started. All paths must be relative to the run's directory, without ~ or parent traversal. Presence alone does not verify contents or prove job success. For dependent work keep the board-wait defaults until=\"success\" and onFailure=\"block\". Use onFailure=\"continue\" only for an explicit follow-up that can proceed after failure."),
   path: internalPrompt("system:agent-host", "tool.wait.file.path",
     "The file, relative to the round's directory."),
   marker: internalPrompt("system:agent-host", "tool.wait.file.marker",
     "A file that says it is complete, relative to the round's directory."),
   failed_marker: internalPrompt("system:agent-host", "tool.wait.file.failed",
-    "A file that signals failure, relative to the round's directory. If the next action requires success, keep the top-level board-wait defaults until=\"success\" and onFailure=\"block\" so failure stops for human review. Use onFailure=\"continue\" only for an explicit follow-up such as diagnosis."),
+    "Relative path of the file that signals failure."),
   non_empty: internalPrompt("system:agent-host", "tool.wait.file.non-empty",
     "Set true to keep waiting while the file is empty."),
 } as const;
@@ -541,7 +541,7 @@ export const GATEWAY_FEEDBACK = {
   memoryOff: internalPrompt("system:agent-host", "tool.feedback.memory-off",
     "Forming memories is switched off here; tell the person you did not keep it."),
   memoryIncognito: internalPrompt("system:agent-host", "tool.feedback.memory-incognito",
-    "Nothing was saved: the person made this conversation incognito, and what is said while it is so is not remembered, not even after they turn it off. If they asked you to remember this, tell them in one sentence, and that with incognito off they can say it again. Do not save it anywhere else instead."),
+    "No long-term memory was saved. Incognito mode preserves the conversation but prevents new memories. Turning it off does not save earlier messages retroactively. If they asked you to remember this, tell them in one sentence, and that with incognito off they can say it again. Do not save it anywhere else instead."),
   memoryCandidate: internalPrompt("system:agent-host", "tool.feedback.memory-candidate",
     "This was not saved directly. A suggestion on the work panel is waiting for the person's approval. Saving memories is on here. The card details explain why it was held."),
   memoryWaits: internalPrompt("system:agent-host", "tool.feedback.memory-waits",
@@ -607,7 +607,7 @@ export const GATEWAY_FEEDBACK = {
   ownTools: internalPrompt("system:agent-host", "tool.feedback.own-tools",
     "Only one of this round's own action tools can be suggested; nothing was suggested."),
   offerAsks: internalPrompt("system:agent-host", "tool.feedback.offer-asks",
-    "This one sends something out, deletes or runs a program, so the person is asked when it is called. Call it instead of suggesting it. Nothing was suggested."),
+    "No button was created and this attempt ran no action. Describe the suggestion in your reply. Request execution through normal review only if the person has asked for that action."),
   offerLimit: internalPrompt("system:agent-host", "tool.feedback.offer-limit",
     "The suggestion is over {{limit}} KiB; nothing was suggested."),
   timeout: internalPrompt("system:agent-host", "tool.feedback.timeout",
@@ -637,7 +637,7 @@ export const GATEWAY_FEEDBACK = {
   workReadOnly: internalPrompt("system:agent-host", "tool.feedback.work-read-only",
     "This work has read-only permission."),
   heldByGroup: internalPrompt("system:agent-host", "tool.feedback.held-by-group",
-    "Something was sent in this work, here or in another part of it, and nobody knows yet whether it happened. Until the person has said, no part of the work writes anything, hands anything out, puts a step on another conversation's board or writes to another conversation: do not try again or work around it. Go on with what needs no write, and say in your reply what is left to do. Nothing was run."),
+    "Something was sent in this work, here or in another part of it, and nobody knows yet whether it happened. Until the person has said, no part of the work writes anything, hands anything out, puts a step on another conversation's board or writes to another conversation: do not try again or work around it. Go on with what needs no write, and say in your reply what is left to do. This attempt did not run. The earlier outcome is still unknown."),
   workSuggest: internalPrompt("system:agent-host", "tool.feedback.work-suggest",
     "This work has read-only permission. Give the person your suggestion in the reply."),
   searchQuota: internalPrompt("system:agent-host", "tool.feedback.search-quota",

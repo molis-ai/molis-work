@@ -134,7 +134,7 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     const settingsHtml = runWithLocale("zh", () => runWithRegisteredText(pluginPackageText(codingManifest)!, () => renderCodingSettings(initial)));
     assert.match(settingsHtml, /data-coding-settings/);
     for (const runtime of state.body.runtimes) assert.ok(settingsHtml.includes(runtime.display_name));
-    assert.match(settingsHtml, /主任务只读；已分配子目录逐笔审查写入/);
+    assert.match(settingsHtml, /主任务只读。子任务可在各自的工作树中按权限修改文件和运行命令。/);
     assert.ok(settingsHtml.includes('/projects/' + projects[0] + '/'));
     const modelSettingsHtml = await (await fetch(origin + '/settings/models?project=' + projects[0])).text();
     assert.ok(modelSettingsHtml.includes(`/settings/${builtinPluginUuid("coding")}`));

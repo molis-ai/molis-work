@@ -9,9 +9,9 @@
     "asana.task.read.help": "Asana タスクとコメントを読みます。",
     "asana.task.create": "Asana · タスクを作成",
     "asana.task.create.help": "指定した Asana ワークスペースにメモ付きのタスクを作成できます。",
-    "asana.connection.auth-help": "Asana PAT を入力してください。あなたに割り当てられた未完了タスクを取得します。",
-    "asana.connection.inbound": "Feed でタスクとプロジェクトを取得",
-    "asana.connection.summary": "タスクとプロジェクト。",
+    "asana.connection.auth-help": "Asana の個人アクセストークンを使用します。フィードではアカウントの最初のワークスペースから自分に割り当てられた未完了タスクのみ取得します。",
+    "asana.connection.inbound": "フィードで最初のワークスペースから自分が担当する未完了タスクを取得",
+    "asana.connection.summary": "タスクとコメント。",
     "asana.connection.token-label": "Asana Personal Access Token",
     "asana.guide.mcp-connected-note": "Asana MCP の認証は通常の REST API 認証とは別です。",
     "asana.guide.mcp-link": "Asana 公式 MCP を見る",
@@ -27,6 +27,6 @@
     "asana.task.comment.help": "指定した Asana タスクにコメントします。",
     "asana.does.things": "タスク",
     "asana.does.writes": "作成・変更・コメント",
-    "asana.does.watches": "タスクの更新"
+    "asana.does.watches": "最初のワークスペースで自分が担当する未完了タスク"
   }
 }

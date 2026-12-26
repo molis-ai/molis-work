@@ -347,8 +347,12 @@ test("RCPT-382: the timeline says which session read what, how it will be handle
     assert.equal(page.acknowledged_actor_kind, "user");
     assert.equal(page.acknowledgement_runtime_name, "Claude Code");
     const userResponse = withGoalLocale("zh", () => renderGoalHistory(page));
-    assert.ok(userResponse.includes(`Claude Code 会话 ack-sess 在记录进度 ${note.observed_event_cursor} 读到了你的笔记「${reference.title}」`), userResponse);
-    for (const part of ["处理方式：留到后面某一步", SAID, "AI 自己说的，Molis 没有核对", `data-locate-event="${note.event_id}"`, "定位到被说明的记录"]) {
+    const zh = (key: string) => withGoalLocale("zh", () => t.text(key));
+    const acknowledgement = withGoalLocale("zh", () => t.text("goals.event-acknowledgement-body.who-read-what-title-cursor-cursor", {
+      who: "Claude Code 会话 ack-sess", what: "你的笔记", cursor: note.observed_event_cursor, title: reference.title,
+    }));
+    assert.ok(userResponse.includes(acknowledgement), userResponse);
+    for (const part of ["处理方式：留到后面某一步", SAID, zh("goals.event-acknowledgement-body.what-ai-says-itself-molis-has-not-checked"), `data-locate-event="${note.event_id}"`, zh("goals.event-acknowledgement-body.locate-record-answers")]) {
       assert.ok(userResponse.includes(part), `the card shows ${part}`);
     }
 
@@ -360,7 +364,7 @@ test("RCPT-382: the timeline says which session read what, how it will be handle
     assert.ok(second);
     assert.equal(second.acknowledged_actor_kind, "runtime");
     const runtimeResponse = withGoalLocale("zh", () => renderGoalHistory(second));
-    assert.ok(runtimeResponse.includes("读到了这条笔记「"), runtimeResponse);
+    assert.ok(runtimeResponse.includes("已读这条笔记「"), runtimeResponse);
     assert.ok(!runtimeResponse.includes("你的"), "the person did not write it");
 
     // English: every phrase the card adds has an English form; only the person's and the session's own words stay as written.
@@ -369,8 +373,8 @@ test("RCPT-382: the timeline says which session read what, how it will be handle
     const html = withGoalLocale("en", () => renderGoalHistory(page));
     assert.ok(html.includes(`read your note “${reference.title}” at record position ${note.observed_event_cursor}`), html);
     assert.ok(/Claude Code session ack-sess read/.test(html), html);
-    assert.ok(html.includes("How it will be handled:") && html.includes("Locate the record it answers") && html.includes(english("goals.event-acknowledgement-body.what-ai-says-itself-molis-has-not-checked")), html);
-    assert.notEqual(english("goals.event-acknowledgement-body.what-ai-says-itself-molis-has-not-checked"), "AI 自己说的，Molis 没有核对");
+    assert.ok(html.includes("How it will be handled:") && html.includes(english("goals.event-acknowledgement-body.locate-record-answers")) && html.includes(english("goals.event-acknowledgement-body.what-ai-says-itself-molis-has-not-checked")), html);
+    assert.notEqual(english("goals.event-acknowledgement-body.what-ai-says-itself-molis-has-not-checked"), zh("goals.event-acknowledgement-body.what-ai-says-itself-molis-has-not-checked"));
     // The meta line's type word is in the reader's language too (plugins-10), so the whole card is checked.
     const body = html.replaceAll(reference.title, "").replaceAll(SAID, "");
     assert.doesNotMatch(body, /\p{Script=Han}/u, "no Chinese is left around the person's words");

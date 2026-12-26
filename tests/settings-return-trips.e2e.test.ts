@@ -178,7 +178,7 @@ test("DRT-05 with platform credits on and nobody signed in, saving a service of 
   await go(source, { kind: "model" }, CARRY);
   await browser.waitFor("document.querySelector('[data-settings-return-bar]')?.dataset.returnBarState === 'waiting'", 15_000);
   await saveFirstModel(browser, standIn.baseUrl);
-  await browser.waitFor("[...document.querySelectorAll('[data-model-settings]')].some(node => node.textContent.includes('已保存。平台积分开着'))", 20_000);
+  await browser.waitFor("[...document.querySelectorAll('[data-model-settings]')].some(node => node.textContent.includes('已保存。未单独选择模型时仍使用平台模型'))", 20_000);
   assert.equal(await browser.evaluate("document.querySelector('[data-settings-return-bar]')?.dataset.returnBarState"), "waiting", "the page that asked is not told a model is there");
   assert.equal(await source.evaluate("window.went === undefined"), true);
   // The switch is the person's: once they turn it off their own is the default, and the settings close onto the page.

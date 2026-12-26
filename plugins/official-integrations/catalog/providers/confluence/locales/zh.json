@@ -3,7 +3,7 @@
   "owner": "0b7c6fc7-7c69-4473-9243-e7ab05edb9e8",
   "locale": "zh",
   "messages": {
-    "confluence.connection.auth-help": "与 Jira 相同的 Atlassian API token，格式 站点|邮箱|token。",
+    "confluence.connection.auth-help": "分别填写 Confluence 站点域名、Atlassian 邮箱和 API 令牌。域名不含 https://。",
     "confluence.connection.inbound": "Feed 拉知识库页面",
     "confluence.connection.summary": "知识库与页面。",
     "confluence.connection.token-label": "Confluence 站点、邮箱与 API token",
@@ -15,7 +15,7 @@
     "confluence.oauth.site-url": "Atlassian 站点",
     "confluence.setup.create-atlassian-api-token": "创建 Atlassian API Token",
     "confluence.setup.view-confluence-authentication-guide": "查看 Confluence 认证说明",
-    "confluence.permission.network.reason": "读取 Confluence 内容，经你确认后创建页面和发表评论",
+    "confluence.permission.network.reason": "读取 Confluence 内容，经你确认后创建或修改页面、发表评论",
     "confluence.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
     "confluence.permission.secret.reason": "使用已安全保存的 Confluence 连接凭据",
     "confluence.content.search": "搜索 Confluence 内容",
@@ -29,7 +29,7 @@
     "confluence.page.update": "修改 Confluence 页面",
     "confluence.page.update.help": "page_id 和 id 填同一页面编号，提交下一版本号、标题和存储格式的完整正文。",
     "confluence.does.things": "页面",
-    "confluence.does.writes": "建页面、修改、评论",
+    "confluence.does.writes": "新建、修改和评论页面",
     "confluence.does.watches": "页面更新"
   }
 }

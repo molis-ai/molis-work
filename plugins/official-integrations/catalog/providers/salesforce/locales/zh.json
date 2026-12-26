@@ -4,15 +4,15 @@
   "locale": "zh",
   "messages": {
     "salesforce.record.search": "搜索记录",
-    "salesforce.record.search.description": "在指定的 Salesforce 对象中搜索关键词，可按 API 名称选择返回字段。Salesforce 多数搜索最多返回 250 条，有的能到 2,000 条。",
+    "salesforce.record.search.description": "按关键词搜索指定的 Salesforce 对象，可用 API 名选择返回字段。结果达到 250 条或 2,000 条时可能不完整，请缩小搜索范围。",
     "salesforce.record.read": "读取记录",
     "salesforce.record.read.description": "按对象 API 名称和记录 ID 读取一条 Salesforce 记录。",
     "salesforce.record.create": "新建记录",
     "salesforce.record.create.description": "在 Salesforce 中新建一条记录，填写指定的字段。",
     "salesforce.record.update": "修改记录",
     "salesforce.record.update.description": "按 ID 修改一条 Salesforce 记录中的指定字段。",
-    "salesforce.connection.auth-help": "格式 instanceUrl|accessToken。instance 用 https://yourorg.my.salesforce.com；漏写 https:// 也会补上。",
-    "salesforce.connection.inbound": "Feed 拉 CRM 记录",
+    "salesforce.connection.auth-help": "在实例地址栏填写完整的 Salesforce 地址（如 https://yourorg.my.salesforce.com），在访问令牌栏单独粘贴令牌。",
+    "salesforce.connection.inbound": "Feed 获取 Salesforce 任务更新",
     "salesforce.connection.summary": "CRM 对象与记录。",
     "salesforce.connection.token-label": "Salesforce 实例与访问令牌",
     "salesforce.credential.instance-url": "实例地址",
@@ -27,8 +27,8 @@
     "salesforce.permission.network.reason": "查询 Salesforce 记录，经你确认后创建和更新记录",
     "salesforce.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
     "salesforce.permission.secret.reason": "使用已安全保存的 Salesforce 连接凭据",
-    "salesforce.does.things": "客户记录",
+    "salesforce.does.things": "CRM 记录",
     "salesforce.does.writes": "新增、修改记录",
-    "salesforce.does.watches": "记录更新"
+    "salesforce.does.watches": "任务更新"
   }
 }

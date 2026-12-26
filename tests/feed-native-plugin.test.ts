@@ -495,9 +495,9 @@ test("Feed judgment capture rule row renders in-place re-selection controls and 
     },
   ];
   for (const [locale, words] of [
-    ["zh", { bound: "使用判断规则", rechoose: "重新选规则", use: "改用这条", empty: "还没有能用的判断规则" }],
-    ["en", { bound: "Uses a judgment rule", rechoose: "Choose another rule", use: "Use this rule", empty: "No judgment rule is available yet" }],
-    ["ja", { bound: "判定ルールを使用", rechoose: "ルールを選び直す", use: "このルールを使う", empty: "使える判定ルールがまだありません" }],
+    ["zh", { bound: "使用判断规则", rechoose: "重新选规则", use: "改用这条" }],
+    ["en", { bound: "Uses a judgment rule", rechoose: "Choose another rule", use: "Use this rule" }],
+    ["ja", { bound: "判定ルールを使用", rechoose: "ルールを選び直す", use: "このルールを使う" }],
   ] as const) {
     const html = taskConfigPanel(drawFeed({
         surface: "workbench",
@@ -517,7 +517,11 @@ test("Feed judgment capture rule row renders in-place re-selection controls and 
     assert.match(judgmentRow, /data-feed-out-rule-rechoose-select/);
     assert.match(judgmentRow, /data-feed-out-rule-rechoose-save="rule-judgment"/);
     assert.ok(judgmentRow.includes(words.use), `${locale}: save replacement button`);
-    assert.ok(judgmentRow.includes(words.empty), `${locale}: empty replacement note`);
+    const text = pageText(locale, "feed");
+    assert.ok(judgmentRow.includes(text("feed.ui.no-rule-to-rechoose")), `${locale}: empty replacement note`);
+    const scope = text("feed.ui.apply-source-rules-scope");
+    assert.ok(html.includes(scope) && html.indexOf(scope) < html.indexOf("data-feed-out-rules-evaluate"), `${locale}: scope, fees and Inbox writes are disclosed before running rules`);
+    assert.ok(html.includes(text("feed.ui.run-source-rules")));
     assert.doesNotMatch(keywordRow, /data-feed-out-rule-rechoose|data-feed-rule-judgment-part/);
   }
 });
@@ -599,15 +603,17 @@ test("RING-05 Feed pull history separates running, interrupted, failed and compl
     { ...receipt, phase: "running" },
     { ...receipt, phase: "interrupted" },
     { ...receipt, phase: "terminal", error_code: "connector_rate_limited" },
-    { ...receipt, phase: "terminal", completed_at: "2026-10-13T00:00:01Z" },
+    { ...receipt, phase: "terminal", outcome: "completed", completed_at: "2026-10-13T00:00:01Z" },
+    { ...receipt, phase: "terminal", outcome: "partial", completed_at: "2026-10-13T00:00:02Z" },
   ] })] }) });
   const rows = [...html.matchAll(/<li data-run-state="([^"]+)">([\s\S]*?)<\/li>/g)];
-  assert.equal(rows.length, 4);
+  assert.equal(rows.length, 5);
   const expected = [
-    ["running", "syncing", "正在拉取", "已开始，等待来源返回"],
+    ["running", "syncing", "正在拉取", "正在等待来源响应…"],
     ["error", "interrupted", "拉取已中断", "已有内容仍在，请稍后重试。"],
     ["error", "failed", "拉取失败", "已有内容仍在，请稍后重试。"],
-    ["complete", "done", "拉取完成", "新增 2 条 · 跳过重复 1 条"],
+    ["complete", "done", "拉取完成", "新增 2 条 · 已有 1 条"],
+    ["complete", "done", "仅拉取部分内容", "新增 2 条 · 已有 1 条"],
   ];
   for (const [index, row] of rows.entries()) {
     const [phase, ring, title, summary] = expected[index]!;
@@ -835,8 +841,8 @@ test("91B-2 a source's settings read the same in the Feed page's panel and on th
   const panel = taskConfigPanel(drawFeed({ surface: "workbench", model: model({ sources: [scheduled] }) }), "source-a");
   const page = drawFeed({ surface: "source-workbench", model: model({ sources: [scheduled] }) });
   const titles = (html: string) => [...html.matchAll(/<header class="mw-settings-section__head"><h2[^>]*>([^<]+)<\/h2>/g)].map(match => match[1]);
-  assert.deepEqual(titles(panel), ["来源资料", "拉取计划", "运行", "移除来源"]);
-  assert.deepEqual(titles(page), ["来源资料", "拉取计划", "运行", "移除来源", "最近来自这个来源"], "the page adds what the source brought in lately");
+  assert.deepEqual(titles(panel), ["来源信息", "拉取计划", "拉取管理", "移除来源"]);
+  assert.deepEqual(titles(page), [...titles(panel), "此来源的最新消息"], "the page adds what the source brought in lately");
   // The settings, without the rule page and the add flow that share the panel and are hidden while the settings show.
   const settingsOf = (html: string) => html.slice(html.indexOf('<div class="feed-source-settings"'), html.includes('data-feed-config-section="rules"') ? html.indexOf('data-feed-config-section="rules"') : html.length);
   for (const html of [panel, page]) {

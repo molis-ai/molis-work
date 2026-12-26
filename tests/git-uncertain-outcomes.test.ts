@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { pageText } from "./fixtures/page-text.js";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -163,14 +164,15 @@ test("several addresses, or a remote that does not answer: the card says what wa
   s.commit("mine");
   const several = await s.goOn(await s.run({ action: "push", remote: "origin", set_upstream: false }));
   assert.deepEqual([several.view.observation!.matches_before, several.view.observation!.matches_after], [false, false]);
-  assert.match(several.text, /origin 有 2 个推送地址，这里只问了第一个/u);
+  assert.ok(several.text.includes(pageText("zh", "git")("git.standing.remote.several", { name: "origin", count: 2 })));
 
   s.git("config", "--unset-all", "remote.origin.pushurl"); s.commit("more"); await s.hook("pre-push", DIES);
   const lost = await s.run({ action: "push", remote: "origin", set_upstream: false });
   await s.hook("pre-push", "exit 0"); s.git("remote", "set-url", "origin", join(s.home, "nowhere.git"));
   const unread = await s.goOn(lost);
   assert.equal(unread.view.can_confirm_not_happened, false, "a remote that was not asked proves nothing");
-  assert.match(unread.text, /没能问到。请自己到 origin 上看「main」在哪/u);
+  const remote = pageText("zh", "git")("git.standing.remote.unread", { name: "origin", branch: "main" });
+  assert.ok(unread.text.includes(remote), "show which remote and branch still need verification");
 });
 
 test("a commit and a new branch cut off on the way are each shown as they stand and let go of the folder", { timeout: 300_000 }, async t => {
@@ -206,7 +208,9 @@ test("only what the person saw is settled: a folder that moved since is looked a
   s.commit("mine"); await s.hook("pre-push", DIES);
   const push = await s.run({ action: "push", remote: "origin", set_upstream: false }), { view } = await s.look(push.review_id);
   await s.write("note.txt", "moved\n");
-  await assert.rejects(s.settle(push.review_id, "acknowledge", view), /情况又变了|409/u);
+  await assert.rejects(s.settle(push.review_id, "acknowledge", view), {
+    status: 409, message: pageText("zh")("workbench.agent-review.acknowledge-changed"),
+  });
   assert.equal((await push.now()).outcome, "unknown");
   await s.settle(push.review_id, "acknowledge", (await s.look(push.review_id)).view);
   await s.restart();

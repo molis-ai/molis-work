@@ -1,6 +1,6 @@
 # Reference Plugin Families
 
-Use the closest example as a guide to the pattern you need. The judgment rule below the table is a platform requirement.
+In a checkout, check the closest example against the contract. Without the source tree, use the plugin-authoring Skill and verify the API in the installed SDK. The judgment rule below the table is a platform requirement.
 
 | Family | Closest Reference | Pattern |
 | --- | --- | --- |

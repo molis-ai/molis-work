@@ -9,7 +9,7 @@ import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { LocalSqliteStorage, ensureStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
 import type { StorageSpace } from "@molis-ai/molis-work-contracts/platform/storage";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ModelProviderStore, bindManagedAccount, configuredModelChoices, configuredRunModel, defaultTextModel, judgmentModelOptions, judgmentModelStatus, managedSettingsView, openConfiguredModels, readManagedPreferences, saveManagedPreferences, type HostTextOptions } from "@molis-ai/molis-work-service-models";
+import { ModelProviderStore, bindManagedAccount, configuredModelChoices, configuredRunModel, judgmentModelOptions, judgmentModelStatus, managedSettingsView, openConfiguredModels, readManagedPreferences, saveManagedPreferences, selectConfiguredTextModel, type HostTextOptions } from "@molis-ai/molis-work-service-models";
 import { clearManagedStatusCache, hostCompleteText, managedModelRecord } from "@molis-ai/molis-work-service-models/testing";
 import { JUDGMENT_MODEL_SETTING } from "@molis-ai/molis-work-contracts/services/models";
 import { keepModelSetting } from "./fixtures/model-settings.js";
@@ -235,19 +235,24 @@ test("a model the person named stays theirs while platform credits are on; only 
   const { current, follows_default } = judgmentModelStatus(home);
   assert.deepEqual([current?.provider_id, current?.label, follows_default], ["ollama", "Llama Local", false]);
 
+  /** The model a call that names none goes to. */
+  const unnamed = () => {
+    const opened = openConfiguredModels(home)!;
+    try { return selectConfiguredTextModel(home, opened.store)?.model.model_id; } finally { opened.storage.close(); }
+  };
   // It can still be picked, after the platform's.
   assert.deepEqual([...new Set(configuredModelChoices(home).map(choice => choice.provider_id))], ["molis-managed", "ollama"]);
   assert.ok(judgmentModelOptions(home).some(option => option.provider_id === "ollama"));
 
   for (const model_id of ["molis/deepseek-v4-pro", "molis/deepseek-flash"] as const) {
     saveManagedPreferences(home, { model_id });
-    assert.deepEqual([defaultTextModel(home)?.model_id, configuredModelChoices(home)[0]?.model_id], [model_id, model_id], "the platform model set as the default is the one a list starts from");
+    assert.deepEqual([unnamed(), configuredModelChoices(home)[0]?.model_id], [model_id, model_id], "the platform model set as the default is the one a list starts from");
   }
 
   // Signed out: a call that names none has no model, but the named one goes on and can still be picked.
   controller.abort();
   assert.deepEqual(configuredModelChoices(home).map(choice => choice.provider_id), ["ollama"]);
-  assert.deepEqual([defaultTextModel(home), round(), hostCompleteText({ homeDirectory: home, resolveInference })], [undefined, null, undefined]);
+  assert.deepEqual([unnamed(), round(), hostCompleteText({ homeDirectory: home, resolveInference })], [undefined, null, undefined]);
   assert.equal(judgmentModelStatus(home).current?.provider_id, "ollama");
   await named()!("named again");
   assert.equal(calls.at(-1)!.endpoint, "http://127.0.0.1:11434/v1/chat/completions");

@@ -85,7 +85,12 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
       if (view.phase !== "reconcile-required" && await a.waits.openWaitOf(execution.sessions.get(projectId, sessionId)).catch(() => undefined)) {
         const latest = execution.sessions.get(projectId, sessionId);
         await execution.sessions.setState(control.beforeEffect, projectId, sessionId, "queued", nextUpdatedAt(latest.updated_at));
-      } else await notices?.ended(view);
+      } else if (notices) {
+        // Looked at after what it waits for: a round that took that up is the latest by then, and that the one before it ended is no news.
+        const goneOn = await context.services!.actions!.invoke(agent.readSession, [session], { signal: control.signal, beforeEffect: control.beforeEffect })
+          .then(({ latest_run }) => latest_run !== null && latest_run.ref.run_id !== run.run_id, () => control.signal.aborted);
+        if (!goneOn) await notices.ended(view);
+      }
       try {
         if (round.receipted) await learnFrom(a, execution, codingJobWrite(control), view);
       } finally {

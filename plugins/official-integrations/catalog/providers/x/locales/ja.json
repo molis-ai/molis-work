@@ -13,7 +13,7 @@
     "x.cli.app-client-id": "アプリのClient ID",
     "x.cli.app-client-secret": "アプリのClient Secret",
     "x.connection.auth-help": "開発者ダッシュボードの App-Only Bearer は貼り付けないでください（/users/me が 403 になります）。tweet.read と users.read 権限を持つ OAuth 2.0 User Access Token（PKCE）またはユーザーコンテキストのトークンを使ってください。API はプラン別の従量課金となり、対応する開発者プランが必要です。",
-    "x.connection.inbound": "Feed でポストとアカウントを取得",
+    "x.connection.inbound": "Feed で自分のポストを取得",
     "x.connection.summary": "ポストとアカウント。",
     "x.connection.token-label": "X Bearer / ユーザートークン",
     "x.guide.cli-link": "X xurl",
@@ -26,6 +26,6 @@
     "x.permission.secret.reason": "安全に保存された X の接続資格情報を使用します",
     "x.does.things": "ポスト",
     "x.does.writes": "投稿",
-    "x.does.watches": "ポストとアカウントの動き"
+    "x.does.watches": "自分のポスト"
   }
 }

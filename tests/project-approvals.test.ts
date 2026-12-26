@@ -2274,3 +2274,18 @@ test("P0-01 C-09: explicit deny on service:functions:manage (partition or home) 
     assert.equal(permits(pluginCaller, functionAuthoringActions.create, functionsProvider.provider), true, `${label}: re-enable restores actionPermission`);
   }
 });
+
+test("S-08 decisions made on two devices before they met all stay on both", t => {
+  const from = projectLibrary(t), to = projectLibrary(t);
+  const sender = projectApprovalReplica(from, "p1", "same-space", () => undefined), receiver = projectApprovalReplica(to, "p1", "same-space", () => undefined);
+  const decide = (db: ReturnType<typeof projectLibrary>, id: string) => db.transaction(() => projectReviewDecisions(db, "p1").commit({ ...request,
+    reference: { ...request.reference, id }, request_key: `click-${id}` }, person, frozen, coverage, at, current.assertCurrent).record).immediate();
+  const theirs = decide(from, "review-a"), mine = decide(to, "review-b");
+  const first = sender.next()!;
+  receiver.receive({ ...first, revision: 1 }); sender.acknowledge(first.key, first.operationId, 1);
+  assert.deepEqual(receiver.conflicts(), []);
+  const joined = receiver.next()!;
+  assert.equal(joined.base, 1);
+  sender.receive({ ...joined, revision: 2 });
+  for (const db of [from, to]) assert.deepEqual([projectReviewDecisions(db, "p1").read(theirs.decision_id), projectReviewDecisions(db, "p1").read(mine.decision_id)], [theirs, mine]);
+});

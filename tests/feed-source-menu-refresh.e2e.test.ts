@@ -475,21 +475,28 @@ test('T405-17B5-UI-01: a real Feed refresh preserves retained menu focus and nev
 
 test('a Feed refresh that lands during a press on Help or while Help is open leaves its button in place', { timeout: 120_000 }, async t => {
   const b = await browser(t), help = '[data-feed-source-header] [data-mw-help-trigger]', dialog = "document.querySelector('[role=dialog].mw-help-card')";
-  const redraw = async () => {
+  const read = async () => {
     await createLocalFeedSourceService(b.store.db, b.projectId!).register({ kind: 'web_query', query: 'refresh ' + randomUUID() });
     await child(b).evaluate('window.__feedMenuTest.refresh()');
     await child(b).waitFor('window.__feedMenuTest.refreshState().held', limits.hold);
     await child(b).evaluate('t403Reads.release()');
-    await child(b).waitFor('(()=>{const s=window.__feedMenuTest.refreshState();return s.replaced&&s.pending===0;})()', limits.commit);
+    await child(b).waitFor('window.__feedMenuTest.refreshState().pending===0', limits.commit);
   };
+  const drawn = () => child(b).waitFor('window.__feedMenuTest.refreshState().replaced', limits.commit);
   try {
     await page(b, t, 1440, 900);
     const at = { ...await child(b).point(help), button: 'left', clickCount: 1 };
     await b.command('Input.dispatchMouseEvent', { type: 'mousePressed', ...at }, b.sessionId);
-    try { await redraw(); }
+    try {
+      await read();
+      await new Promise(resolve => setTimeout(resolve, 300));
+      assert.equal(await child(b).evaluate('window.__feedMenuTest.refreshState().replaced'), false, 'nothing is drawn again under the press');
+    }
     finally { await b.command('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at }, b.sessionId); }
     await child(b).waitFor(`${dialog}?.checkVisibility()`);
-    await redraw();
+    await drawn();
+    await read();
+    await drawn();
     for (const type of ['rawKeyDown', 'keyUp']) await b.command('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, b.sessionId);
     await child(b).waitFor(`!${dialog} && document.activeElement?.matches(${JSON.stringify(help)})`);
     assert.equal((await snapshot(b)).same, true);

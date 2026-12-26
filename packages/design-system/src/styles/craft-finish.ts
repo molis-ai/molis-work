@@ -110,11 +110,13 @@ const CRAFT_BAR_STYLES = `
     --assistant-min-height: min(280px, var(--assistant-room-y), var(--reading-content, 100dvh));
     --reading-height: max(var(--assistant-min-height), var(--reading-extent) - var(--assistant-foot));
     position: absolute; z-index: 50; left: 0; bottom: var(--assistant-foot); height: var(--reading-height, auto); display: flex; flex-direction: column; width: var(--assistant-w, 100%);
-    /* A retry or prompt may raise the dock. Give back the space below the reading position before moving the text. */
-    min-height: var(--assistant-min-height); max-height: min(62dvh, 560px, var(--assistant-room-y)); transform-origin: bottom center; animation: craft-dock-rise var(--dur-move) var(--ease-quint) both;
+    /* A retry or prompt may raise the dock. Give back the space below the reading position before moving the text.
+       A card that waits for approval is given its own height over all of these (assistant/card-room.ts). */
+    min-height: max(var(--assistant-min-height), min(var(--assistant-card-room, 0px), var(--assistant-room-y))); max-height: min(62dvh, 560px, var(--assistant-room-y)); transform-origin: bottom center; animation: craft-dock-rise var(--dur-move) var(--ease-quint) both;
   }
   ${ASSIST} .assistant-panel[hidden] { display: none; }
-  ${ASSIST}[data-side-lifted] .assistant-panel { max-height: min(40dvh, var(--assistant-room-y)); }
+  /* The side stands above it on a phone and is given what it leaves: a waiting card takes no more of it. */
+  ${ASSIST}[data-side-lifted] .assistant-panel { --assistant-card-room: 0px !important; max-height: min(40dvh, var(--assistant-room-y)); }
   /* Maximised: up to the tab strip (the height is measured, assistant-stage.ts); the work surface and the side give way and come back as they were. */
   ${ASSIST} .assistant-panel[data-max] { height: var(--assistant-room-y); max-height: none; animation: none; }
   ${ASSIST}[data-assistant-max] :is([data-plugin-stage], [data-side-panel], .side-panel-divider) { visibility: hidden; }

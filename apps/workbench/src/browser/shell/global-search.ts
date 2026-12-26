@@ -296,8 +296,11 @@ function renderPalette(s: SearchState) {
         escapeHtml(globalThis.t.text("workbench.global-search.ask-assistant-about", { query: query.trim() })) +
         "</button>"
       : "";
+  // Whatever else carries the words, a letter or a note, a project of that name can still be made; only a project already called that stands in the way.
+  const named = query.trim().toLowerCase();
+  const taken = [...document.querySelectorAll<HTMLElement>("#chooser-dir [data-name]")].some((row) => row.dataset.id !== "new" && row.dataset.name!.trim().toLowerCase() === named);
   const create =
-    noContent && !ordered.length && s.scope === "everywhere" && s.host.createProject
+    named && !taken && s.res.status === "done" && s.scope === "everywhere" && s.host.createProject
       ? '<button class="mw-btn mw-btn--secondary global-search-ask" type="button" data-global-search-create>' +
         icon("plus") +
         '<span data-slot="button-label">' +
@@ -344,7 +347,7 @@ function renderPalette(s: SearchState) {
     s.input.removeAttribute("aria-activedescendant");
     return;
   }
-  s.list.innerHTML = renderPaletteResultsHtml(ordered, s.sel, retryButton, s.res.next, widen, ask);
+  s.list.innerHTML = renderPaletteResultsHtml(ordered, s.sel, retryButton, s.res.next, widen, create + ask);
   paintSelection(s);
   presentDrawn(s);
 }

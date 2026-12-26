@@ -7,13 +7,13 @@ export default spec("supabase", "Supabase", "code", { key: "supabase.connection.
   token_placeholder: "sbp_…",
   auth_help: { key: "supabase.connection.auth-help" },
   permission_host: "api.supabase.com",
+  account_id: [[], ["identity:/id", "identity:/gotrue_id"], ["literal:workspaces"], ["context:authorized_workspaces"]],
   identity: {
     request: (ctx) => get("https://api.supabase.com/v1/profile", bearer(ctx)),
     read: (json) => text(asRecord(json)?.primary_email, asRecord(json)?.username, asRecord(json)?.gotrue_id),
   },
   feed: {
-    request: (ctx) => get("https://api.supabase.com/v1/projects", bearer(ctx)),
-    read: (json, ctx) => mapList(json, "supabase", (row) => item({
+    collect: async (ctx, http) => mapList((await http.json(get("https://api.supabase.com/v1/projects", bearer(ctx)))).json, "supabase", (row) => item({
       externalId: `supabase-${text(row.id, row.ref)}`,
       title: text(row.name) || catalogFallback("catalog.fallback.supabase-project", undefined, ctx.locale),
       summary: text(row.region, row.status),

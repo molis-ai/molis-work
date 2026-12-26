@@ -166,7 +166,11 @@ export async function writeTerminalLedger(env, receipt, settlement, meta) {
   }
 }
 
-/** Persist a body-free receipt, settle atomically with CAP_TO_HOLD and write the terminal ledger. */
+/**
+ * Persist a body-free receipt, settle atomically with CAP_TO_HOLD and write the terminal ledger.
+ * `settled: false`: the receipt is stored but Billing (or the ledger) did not answer. The guard alarm
+ * closes the hold from that receipt, so the caller must leave the guard open and keep the answer.
+ */
 export async function finalizeWithHold(env, context, summary) {
   const metering = meterUsage({
     pricing: context.pricing,
@@ -189,15 +193,20 @@ export async function finalizeWithHold(env, context, summary) {
     errorCode,
   });
   await context.notifyMetered?.(status, errorCode);
-  const settlement = await settleReceipt(env, receipt);
-  const row = await writeTerminalLedger(env, receipt, settlement, {
-    status,
-    errorCode,
-    startedAt: context.startedAt,
-    endedAt: summary.endedAt ?? Date.now(),
-    ttftMs: summary.ttftMs,
-  });
-  return { row, receipt, settlement, metering };
+  try {
+    const settlement = await settleReceipt(env, receipt);
+    const row = await writeTerminalLedger(env, receipt, settlement, {
+      status,
+      errorCode,
+      startedAt: context.startedAt,
+      endedAt: summary.endedAt ?? Date.now(),
+      ttftMs: summary.ttftMs,
+    });
+    return { settled: true, row, receipt, settlement, metering };
+  } catch (error) {
+    if (error instanceof GatewayError && error.code === 'BILLING_UNAVAILABLE') return { settled: false, receipt, metering };
+    throw error;
+  }
 }
 
 /** Close a hold that must not call the model (e.g. limited-policy input cap refusal). */

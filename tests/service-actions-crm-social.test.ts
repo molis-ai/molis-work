@@ -212,13 +212,14 @@ test("LinkedIn returns the post URN, distinguishes a missing grant and never rep
   const input = { author: "urn:li:person:abc", commentary: "新消息  Hello!\nAda", visibility: "PUBLIC",
     lifecycleState: "PUBLISHED", distribution: { feedDistribution: "MAIN_FEED" } };
   const id = "urn:li:share:123";
+  let posted = input.commentary;
   let response = new Response(null, { status: 201, headers: { "x-restli-id": id } });
   const { call, token, sent } = await setup(t, "linkedin", (url, init) => {
     assert.equal(url, "https://api.linkedin.com/rest/posts");
     assert.equal(init.method, "POST");
     assert.equal(init.headers["linkedin-version"], "202608");
     assert.equal(init.headers["x-restli-protocol-version"], "2.0.0");
-    assert.deepEqual(JSON.parse(init.body), input);
+    assert.deepEqual(JSON.parse(init.body), { ...input, commentary: posted });
     return response;
   });
   token();
@@ -230,6 +231,12 @@ test("LinkedIn returns the post URN, distinguishes a missing grant and never rep
   response = new Response(null, { status: 201 });
   await assert.rejects(call("linkedin.post.publish", input), { code: "actions.outcome_unknown" });
   assert.equal(sent.length, 4);
+
+  // LinkedIn reads these characters as markup; unescaped, "(beta)" cuts the post off there. The person's words arrive as they stand.
+  const commentary = "Release 2.0 (beta) \\o/ #opensource #3 # alone a_b *new* ~50% <x> [y] {z} | me@example.test";
+  posted = "Release 2.0 \\(beta\\) \\\\o/ #opensource #3 \\# alone a\\_b \\*new\\* \\~50% \\<x\\> \\[y\\] \\{z\\} \\| me\\@example.test";
+  response = new Response(null, { status: 201, headers: { "x-restli-id": id } });
+  assert.deepEqual(await call("linkedin.post.publish", { ...input, commentary }), { id });
 });
 
 test("Intercom searches with a structured filter and takes only the cursor from the next page", async t => {

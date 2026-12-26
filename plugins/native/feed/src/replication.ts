@@ -11,10 +11,13 @@ const syncError = definePluginSyncErrors("feed", {
   "feed.error.sync_rule_invalid": "feed.error.sync-rule-invalid",
 } as const);
 
-export const sourceSections: SyncSectionsDefinition = { kind: "project_sources", business: [syncSection(sourceContentReplicationDefinition())], platform: [], journal: false };
-export const messageSections: SyncSectionsDefinition = { kind: "project_feed", business: [syncSection(signalContentReplicationDefinition()), syncSection(feedContentReplicationDefinition())], platform: [], journal: false };
+export const sourceSections: SyncSectionsDefinition = { kind: "project_sources", business: [syncSection(sourceContentReplicationDefinition())], platform: [], journal: false, per_record: true };
+export const messageSections: SyncSectionsDefinition = { kind: "project_feed", business: [syncSection(signalContentReplicationDefinition()), syncSection(feedContentReplicationDefinition())], platform: [], journal: false, per_record: true };
 const sourceSectionsDeclaration = syncSectionsDeclaration(sourceSections);
-const sourceSectionsTracking = syncSectionsTracking(sourceSectionsDeclaration);
+/** A pull writes when it ran on the source's row; only what other devices are told of wakes an upload. */
+const SOURCE_FACTS = ["kind", "definition_id", "sync_kind", "name", "description", "origin", "config_json", "imported_at"];
+const sourceSectionsTracking: PluginSyncCollectionDefinition["tracking"] = syncSectionsTracking(sourceSectionsDeclaration)
+  .map(table => table.table === "feed_sources" ? { ...table, updateAny: [{ changed: SOURCE_FACTS }] } : table);
 const messageSectionsDeclaration = syncSectionsDeclaration(messageSections);
 const messageSectionsTracking = syncSectionsTracking(messageSectionsDeclaration);
 

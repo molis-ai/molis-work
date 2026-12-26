@@ -13,7 +13,8 @@ export async function withIntegrationHome(run: (home: {
   directory: string;
   store: () => LocalProjectDatabase;
   reopen: () => void;
-  chain: (port: IntegrationProviderPort) => ReturnType<typeof integrationChain>;
+  /** Pulls through `port`, or without one through the product's own plugins and the Host's account requests. */
+  chain: (port?: IntegrationProviderPort) => ReturnType<typeof integrationChain>;
 }) => Promise<void>): Promise<void> {
   const directory = mkdtempSync(join(tmpdir(), "integration-progress-"));
   const previous = [process.env.MOLIS_WORK_HOME, process.env.MOLIS_WORK_SECRET_BACKEND, process.env.NODE_ENV];
@@ -42,9 +43,9 @@ export async function withIntegrationHome(run: (home: {
   }
 }
 
-function integrationChain(store: LocalProjectDatabase, port: IntegrationProviderPort, directory: string) {
+function integrationChain(store: LocalProjectDatabase, port: IntegrationProviderPort | undefined, directory: string) {
   const feed = createLocalFeedApplication(store.db);
-  const sync = createLocalFeedConnectorSync(store.db, DEMO_PROJECT_ID, directory, () => port, feed);
+  const sync = createLocalFeedConnectorSync(store.db, DEMO_PROJECT_ID, directory, port && (() => port), feed);
   return { feed, sync, source(kind: "gmail" | "github") {
     const source = feed.sources.upsert(accountSourceRecord(kind, { status: "active" }));
     seedLocalFeedSourceAccount(directory, source);

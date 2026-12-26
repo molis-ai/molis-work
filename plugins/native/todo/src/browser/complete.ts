@@ -14,6 +14,8 @@ const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, m
 export function installComplete(page: TodoPage): void {
   const { el, state } = page;
   const inFlight = new Set<string>();
+  /** How many ticks were refused so far. */
+  let refused = 0;
 
   const paintMark = (row: HTMLElement, done: HTMLButtonElement, title: string, on: boolean, closedBefore: boolean) => {
     done.classList.toggle("is-done", on);
@@ -27,6 +29,13 @@ export function installComplete(page: TodoPage): void {
   const stepOut = async (id: string, row: HTMLElement) => {
     // The tick is seen before the row moves.
     if (!isCraftStill()) await pause(motionDuration("--dur-arrive", 320));
+    // Its neighbours do not move from under a press either. A page that is gone draws nothing, and its press is over.
+    const { signal } = page.host.scope;
+    await new Promise<void>(resolve => {
+      const over = () => { signal.removeEventListener("abort", over); resolve(); };
+      signal.addEventListener("abort", over);
+      if (signal.aborted) over(); else page.settled(over);
+    });
     if (!page.host.scope.alive || !row.isConnected) return;
     // Read after the pause: another row may have left meanwhile.
     const all = [...el.rowsEl.querySelectorAll<HTMLElement>("[data-todo-row]")];
@@ -71,7 +80,7 @@ export function installComplete(page: TodoPage): void {
     inFlight.add(id);
     const finishing = item.status !== "done";
     const closedBefore = item.status === "cancelled" || item.archived_at !== null;
-    const status = finishing ? "done" : "open";
+    const status = finishing ? "done" : "open", refusedBefore = refused;
     paintMark(row, done, item.title, finishing, closedBefore);
     done.setAttribute("aria-busy", "true");
     try {
@@ -82,6 +91,7 @@ export function installComplete(page: TodoPage): void {
         // Put back as it was: still a todo, and the same mark ticks it again.
         if (page.host.scope.alive) paintMark(row, done, item.title, !finishing, closedBefore);
         if (page.host.scope.alive && !isAbort(error)) {
+          refused++;
           page.showFailure(error, uiText.text(finishing ? "todo.error.complete" : "todo.error.reopen", { title: item.title }));
         }
         return;
@@ -96,6 +106,8 @@ export function installComplete(page: TodoPage): void {
       if (!page.host.scope.alive) return;
       if (state.selected?.id === id) await page.openDetail(id, true);
       if (!page.host.scope.alive) return;
+      // Ticked one after another, a later one can be refused while this list is still being read: that is what has to stay in view.
+      if (refused !== refusedBefore) return;
       const title = payload.item.title;
       page.showNote(finishing ? completedNote(payload) : uiText.text("todo.note.reopened", { title }), { undo: undoOf(payload) });
     } finally {

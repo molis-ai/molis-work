@@ -221,7 +221,7 @@ export function feedSources(page: FeedPage) {
     if (title) title.textContent = chosen?.querySelector("strong")?.textContent || uiText.text("feed.sources.all-messages");
     if (summary) summary.textContent = chosen?.dataset.feedSourceSummary || uiText.text("feed.sources.latest-updates-all-sources");
     all('button[data-feed-view]:not([data-feed-view="messages"]),.feed-source-tabs').forEach(node => node.hidden = id === "all" || id === "other");
-    const sync = q<HTMLButtonElement>("[data-feed-current-sync]"); if (sync) { sync.hidden = id === "all" || id === "other"; sync.dataset.feedSourceSync = id; sync.disabled = chosen?.dataset.feedSourceCanSync !== "true" || chosen.dataset.feedSourceState === "syncing"; }
+    const sync = q<HTMLButtonElement>("[data-feed-current-sync]"); if (sync) { sync.hidden = id === "all" || id === "other"; sync.dataset.feedSourceSync = id; sync.disabled = chosen?.dataset.feedSourceCanSync !== "true" || chosen.dataset.feedSourceState === "syncing"; sync.toggleAttribute("data-source-rebuild", chosen?.hasAttribute("data-feed-source-rebuild") === true); }
     const workbench = q("[data-feed-workbench]") || host.root;
     workbench.dataset.selectedSource = id;
     if (intent !== "restore" || changed) {
@@ -378,7 +378,9 @@ export function feedSources(page: FeedPage) {
         const check = page.guard();
         const action = runtime.dataset.sourceRuntimeAction || "sync";
         const id = runtime.dataset.sourceId || runtime.dataset.feedSourceSync!;
-        const result = await page.api<SyncAnswer>("/sources/" + encodeURIComponent(id) + "/" + action, "POST", runtime.hasAttribute("data-source-retry-set-aside") ? { retry_set_aside: true } : {});
+        const result = await page.api<SyncAnswer>("/sources/" + encodeURIComponent(id) + "/" + action, "POST", runtime.hasAttribute("data-source-retry-set-aside") ? { retry_set_aside: true }
+          // `pullRebuilds`: this pull finds a new position.
+          : runtime.hasAttribute("data-source-rebuild") ? { mode: "rebuild_cursor" } : {});
         await page.reread(check, changed(action === "sync" ? undefined : id));
         if (action === "sync") showSyncResult(host, result);
         else host.showToast(uiText.text(action === "pause" ? "feed.sources.source-paused-messages-history-retained" : action === "resume" ? "feed.sources.source-resumed" : "feed.sources.account-disconnected-no-further-pulls-will-run"));

@@ -33,7 +33,7 @@ export const API_OAUTH_PROVIDERS: Readonly<Record<string, ApiOAuthProvider>> = {
   "google-drive": google("https://www.googleapis.com/auth/drive.readonly"),
   outlook: microsoft("Mail.Read"), onedrive: microsoft("Files.Read.All"), sharepoint: microsoft("Sites.Read.All"), teams: microsoft("Chat.Read Team.ReadBasic.All Channel.ReadBasic.All"),
   dropbox: { authorize: "https://www.dropbox.com/oauth2/authorize", token: "https://api.dropboxapi.com/oauth2/token", scope: "account_info.read files.metadata.read files.content.read", pkce: true, optionalSecret: true, parameters: { token_access_type: "offline" } },
-  box: { authorize: "https://account.box.com/api/oauth2/authorize", token: "https://api.box.com/oauth2/token", scope: "" },
+  box: { authorize: "https://account.box.com/api/oauth2/authorize", token: "https://api.box.com/oauth2/token", scope: "root_readonly" },
   notion: { authorize: "https://api.notion.com/v1/oauth/authorize", token: "https://api.notion.com/v1/oauth/token", scope: "", auth: "basic", format: "json", parameters: { owner: "user" } },
   slack: { authorize: "https://slack.com/oauth/v2/authorize", token: "https://slack.com/api/oauth.v2.access", scope: "channels:read,groups:read,im:read,mpim:read,users:read" },
   discord: { authorize: "https://discord.com/oauth2/authorize", token: "https://discord.com/api/oauth2/token", scope: "identify guilds", auth: "basic", pkce: true },

@@ -140,3 +140,32 @@ test('T7 a team guidance receipt removes only its local draft prefix and receive
   sender.acknowledge(later.key,later.operationId,2);
   assert.deepEqual(pendingTeamGuidanceRevisions(writer.db),[]);
 });
+
+test('S-02 rules each device added by itself all stay, whichever order they meet in; one changed on both waits for the person', t => {
+  const devices = [library(t), library(t)] as const;
+  const replicas = devices.map(device => projectGuidanceReplica(device.db, 'p1', 'space', () => {}));
+  let revision = 0;
+  const log: Parameters<(typeof replicas)[number]['receive']>[0][] = [];
+  const settle = () => { for (let round = 0; round < 3; round++) for (const replica of replicas) {
+    for (const event of log) if (event.revision > replica.cursor()) replica.receive(event);
+    for (let change = replica.next(); change; change = replica.next()) { log.push({ ...change, revision: ++revision }); replica.acknowledge(change.key, change.operationId, revision); }
+  } };
+  const add = (device: number, content: string, key: string) =>
+    devices[device]!.guidance.add('p1', 'person', { ...write, kind: 'constraint', content, idempotency_key: key }).entry;
+  add(0, 'Shared', 'shared'); settle();
+  // Both take the next position, and both add one rule in the same words.
+  add(0, 'From A', 'a'); add(1, 'From B', 'b');
+  const twice = [add(0, 'Same words', 'same'), add(1, 'Same words', 'same')];
+  settle();
+  const contents = (device: number) => devices[device]!.guidance.read('p1').entries.map(entry => entry.content);
+  assert.deepEqual([...contents(0)].sort(), ['From A', 'From B', 'Same words', 'Same words', 'Shared']);
+  assert.deepEqual(contents(0), contents(1), 'both devices list them in one order');
+  assert.deepEqual(replicas.map(replica => replica.counts()), [{ pending: 0, conflicts: 0 }, { pending: 0, conflicts: 0 }]);
+  // The spare one can be stopped, though its twin says the same.
+  devices[0].guidance.update('p1', 'person', { ...write, guidance_id: twice[1]!.guidance_id, action: 'deactivate', idempotency_key: 'stop-spare' });
+  settle();
+  assert.deepEqual(devices[1].guidance.read('p1').entries.filter(entry => entry.active && entry.content === 'Same words').map(entry => entry.guidance_id), [twice[0]!.guidance_id]);
+  // Still refused where it would make a second one on purpose.
+  assert.throws(() => devices[0].guidance.update('p1', 'person', { ...write, guidance_id: twice[1]!.guidance_id, action: 'edit', kind: 'constraint', content: 'Shared', idempotency_key: 'copy' }),
+    { code: 'projects.guidance.duplicate' });
+});

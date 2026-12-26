@@ -266,6 +266,27 @@ export function sweepLocalDeletions(db:ReplicaDatabase,namespace:string,now:numb
   });
 }
 
+const CHANGE_JOURNAL = /^(sync_[a-f0-9]{28})_replica_changes$/;
+/** Superseded marks a plugin library's journal may keep before they are cleared. */
+const SUPERSEDED_MARKS = 1_000;
+/**
+ * The plugin journals of one library that hold far more change marks than changed records. Every write leaves a mark whether or not the
+ * collection is synced, and only an upload clears them, so without this a library that never syncs keeps one for every write it ever made.
+ */
+export function crowdedChangeJournals(db:ReplicaDatabase):string[] {
+  return db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name LIKE '%replica_changes'").all().flatMap(row=>{
+    const namespace=CHANGE_JOURNAL.exec(String(row.name))?.[1];
+    if(!namespace)return [];
+    const count=db.prepare(`SELECT COUNT(*)-COUNT(DISTINCT key) AS spare FROM ${namespace}_replica_changes`).get()!;
+    return Number(count.spare)>SUPERSEDED_MARKS?[namespace]:[];
+  });
+}
+/** Keeps each record's last mark: it alone says there is something to send, and that it is newer than a copy already frozen. */
+export function clearSupersededMarks(db:ReplicaDatabase,namespace:string):void {
+  if(!CHANGE_JOURNAL.test(`${namespace}_replica_changes`))throw new ActionError('sync.invalid_replica_namespace', 'Invalid replica namespace', { kind: 'internal', text_key: 'common.error.internal' });
+  db.prepare(`DELETE FROM ${namespace}_replica_changes WHERE seq NOT IN (SELECT MAX(seq) FROM ${namespace}_replica_changes GROUP BY key)`).run();
+}
+
 /** Returns true only for the transaction that first initialized the technical ledger, so an owner can seed existing business rows once. */
 export function initializeReplica(db: ReplicaDatabase,initialize=true): boolean {
   db.prepare("SELECT waiting FROM replica_conflicts LIMIT 0").all();
@@ -616,6 +637,17 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
       db.prepare('INSERT INTO replica_heads VALUES (?,?) ON CONFLICT(key) DO UPDATE SET revision=MAX(revision,excluded.revision)').run(key,revision);owner.authorize();
     });},
     next:options=>next(options),
+    uploadMark(key){
+      authorizeReplicaValue(held,key);
+      const mark=Number(db.prepare('SELECT COALESCE((SELECT through_seq FROM replica_outbox WHERE key=?1),(SELECT MAX(seq) FROM replica_changes WHERE key=?1),0) AS seq').get(key)!.seq);
+      owner.authorize();return mark;
+    },
+    renewUpload(key,mark){return replicaTransaction(db,()=>{
+      authorizeReplicaValue(held,key);
+      const newer=!!db.prepare('SELECT 1 FROM replica_changes WHERE key=? AND seq>? LIMIT 1').get(key,mark);
+      if(newer)db.prepare('DELETE FROM replica_outbox WHERE key=? AND through_seq<=?').run(key,mark);
+      owner.authorize();return newer;
+    });},
     nextConflictedUpload:excludeKeys=>next({excludeKeys},true),
     receive(event,options) { replicaTransaction(db,()=>{
       authorizeReplicaValue(owner,event.key,event.value);

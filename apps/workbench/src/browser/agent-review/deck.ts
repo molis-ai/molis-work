@@ -30,7 +30,6 @@ const STATE_WORD: Record<DeckChoice, Word> = {
 };
 export const choiceWord = (choice: DeckChoice) => STATE_WORD[choice]();
 const RING: Record<DeckChoice, string> = { approve: "done", always: "done", files: "done", skip: "cancelled", note: "cancelled", fix: "cancelled", later: "paused" };
-const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
 
 /**
  * 105-1b scheme D: a round's cards, one at a time. agent-review-surface.ts draws every card and this lays the person's state back on: each
@@ -169,7 +168,7 @@ export function reviewDecks(memory: ReviewMemory, busy: ReadonlySet<string>) {
     if (submit) {
       if (!submit.hasAttribute("aria-busy")) submit.disabled = locked || !count;
       write(one(submit, "[data-slot=button-label]"), unknown ? t.text("workbench.agent-review.deck-check-submission") : t.text("workbench.agent-review.deck-submit", { n: count }));
-      write(one(submit, ".mw-btn__key"), MOD + "↵");
+      write(one(submit, ".mw-btn__key"), (/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl") + "↵");
     }
     if (back) back.disabled = locked;
   };

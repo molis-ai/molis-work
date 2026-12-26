@@ -1,6 +1,6 @@
 {
-  "revision": "dd1d4ca40f6f4f9386dc5524075d78b8c6fe6ece",
-  "generatedAt": "2026-12-26T01:52:51Z",
+  "revision": "b3f77d553a0ebe3b5227e6cc69d707df9622b054",
+  "generatedAt": "2026-12-26T02:01:49Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -8934,7 +8934,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/dd1d4ca40f6f4f9386dc5524075d78b8c6fe6ece/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/b3f77d553a0ebe3b5227e6cc69d707df9622b054/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10103,10 +10103,6 @@
       "title": "115-2 后续 · 断网的对话删掉后，交出去的活不会又连上网"
     },
     {
-      "number": 4066,
-      "title": "左侧目录和事项页：人按着时不重画，松手后再画"
-    },
-    {
       "number": 4067,
       "title": "团队空间里也会换到备用模型；停下「定位章节」当场断开"
     },
@@ -10125,6 +10121,14 @@
     {
       "number": 4071,
       "title": "docs: repair broken links, BL tombstones, and 2026-12-24 architecture/Skill trims"
+    },
+    {
+      "number": 4072,
+      "title": "Coding：问题还没记下就重启、再停下的，通知也撤掉"
+    },
+    {
+      "number": 4073,
+      "title": "fix(gmail): handle needs_auth on full-message attachment reads and reuse body data"
     }
   ]
 }

@@ -119,11 +119,12 @@ test("deleting a project purges its conversations in one batch, takes a read-onl
     const [parent, child, readOnly, other] = [await runtime.sessions.create(), await runtime.sessions.create(), await runtime.sessions.create(), await runtime.sessions.create()];
     const index = (ref: { kind: "session"; id: string }, project: string, children: Array<{ kind: "session"; id: string }> = []): SessionIndex =>
       ({ schema: 1, ref, title: "t", owner: owner(project), attempts: [{ task: "t", child_openings: children.map(session => ({ session })) }] }) as never;
-    // A round of the parent's took a picture for the person (prologue-pictures.ts), and so did one of the other project's.
-    const base = runtime.resources.storedBytes, [taken, others] = [await stored(runtime, 700), await stored(runtime, 300)];
+    // A round of the parent's took a picture for the person (prologue-pictures.ts), and so did one of the other project's. The parent's was also pointed to a text too long to be said.
+    const base = runtime.resources.storedBytes, [taken, others, whole] = [await stored(runtime, 700), await stored(runtime, 300), await stored(runtime, 500)];
     const pictured = (value: SessionIndex, ref: ResourceRef): SessionIndex => { value.attempts[0]!.pictures = [{ picture_id: ref.id, call_id: "c", media_type: "image/png", at: "2026-12-24T00:00:00.000Z", ref: ref as never }]; return value; };
+    const pointed = (value: SessionIndex): SessionIndex => { value.attempts[0]!.told = [{ name: "given:goal", digest: "", ref: whole as never, whole: { id: "goal", header: 0, ref: whole as never } }]; return value; };
     // The sub-task's index is listed first: the order comes from who opened whom, not from the list.
-    for (const value of [index(child.ref, "gone"), pictured(index(parent.ref, "gone", [child.ref, readOnly.ref]), taken), pictured(index(other.ref, "kept"), others)]) await store.save(value);
+    for (const value of [index(child.ref, "gone"), pointed(pictured(index(parent.ref, "gone", [child.ref, readOnly.ref]), taken)), pictured(index(other.ref, "kept"), others)]) await store.save(value);
     const owned = parentsFirst(await store.ownedBy("gone"));
     assert.deepEqual(owned.map(one => one.ref.id), [parent.ref.id, child.ref.id]);
 
@@ -151,7 +152,7 @@ test("deleting a project purges its conversations in one batch, takes a read-onl
     assert.deepEqual((await purgeConversations(deps, parentsFirst(await store.ownedBy("gone")))).sort(), [parent.ref.id, child.ref.id, readOnly.ref.id].sort());
     assert.deepEqual(given[1], given[0], "the purge is finished with the same decisions");
     assert.deepEqual(await store.ownedBy("gone"), [], "the indexes go last");
-    assert.equal(runtime.resources.storedBytes, base + 300, "the picture went with its conversation, and the other project's stays");
+    assert.equal(runtime.resources.storedBytes, base + 300, "the picture and the long text went with their conversation, and the other project's stays");
 
     assert.equal((await runtime.sessions.open(other.ref))?.state, "active", "another project's conversation is untouched");
     assert.ok(await store.read(other.ref.id));

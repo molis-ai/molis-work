@@ -4,7 +4,7 @@ import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform
 import { agentRoundOver, endedOnUnknownWrite, stoppedByPerson, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { CODING_PLUGIN_ID } from "./contract.js";
-import { readStart } from "./rounds.js";
+import { readRound } from "./rounds.js";
 import type { CodingSessionRecord } from "./store.js";
 import { type CodingWaitView, heldForThem } from "./waits.js";
 import { sessionTitleFor } from "./words.js";
@@ -12,7 +12,7 @@ import { sessionTitleFor } from "./words.js";
 /** The job that tells the person. It alone holds `notifications:write`: a round is followed all the same once that is taken back. */
 export const CODING_TELL_JOB = "tell";
 
-type Run = Pick<AgentRunView, "ref" | "phase" | "ended_at" | "awaiting_input" | "stop_reason_code" | "stop_category" | "error_code"> & Partial<Pick<AgentRunView, "activity">>;
+type Run = Pick<AgentRunView, "ref" | "phase" | "ended_at" | "awaiting_input" | "stop_reason_code" | "stop_category" | "error_code"> & { readonly frozen?: Pick<AgentRunView["frozen"], "continued_from"> } & Partial<Pick<AgentRunView, "activity">>;
 type Host = Pick<PluginStartContext, "services">;
 
 /** The person has to look at it before anything of it goes on. */
@@ -38,10 +38,13 @@ function newsOf(run: Run): WorkExecutorNews | undefined {
 
 /**
  * Of a round another handed over through the executor protocol (the Assistant, or a plugin through it), and of what goes on from it, whoever handed it
- * over tells what it said it would (`caller_tells`). The rest is told here, as of a round the person starts in that session.
+ * over tells what it said it would (`caller_tells`). The rest is told here, as of a round the person starts in that session. One the platform started has it
+ * from the round before until Coding takes it in (`takeInRounds`).
  */
-const elsewhere = (context: Host, run: Pick<Run, "ref">, what: WorkExecutorTelling): boolean =>
-  (readStart(context.services?.storage, run.ref)?.caller_tells as readonly WorkExecutorTelling[] | undefined)?.includes(what) === true;
+const elsewhere = (context: Host, { ref, frozen }: Pick<Run, "ref" | "frozen">, what: WorkExecutorTelling): boolean => {
+  const storage = context.services?.storage, kept = readRound(storage, ref) ?? (frozen?.continued_from && readRound(storage, frozen.continued_from));
+  return kept?.caller_tells?.includes(what) === true;
+};
 
 /**
  * What there is to tell of the session's latest round and is left to whoever handed it over. `wait`: what it ended to wait for, looked at once it has

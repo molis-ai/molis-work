@@ -297,6 +297,7 @@ export const SYSTEM_LIBRARY_WORDS_EXTRA: Readonly<Record<string, { readonly titl
   "platform/agent.conversation.goal.close": { title: { key: "workbench.capability-library.platform--agent-conversation-goal-close.title" } },
   "platform/agent.conversation.goal.set": { title: { key: "workbench.capability-library.platform--agent-conversation-goal-set.title" } },
   "platform/agent.conversation.read": { title: { key: "workbench.capability-library.platform--agent-conversation-read.title" } },
+  "platform/agent.conversation.character.set": { title: { key: "workbench.capability-library.platform--agent-conversation-character-set.title" } },
   "platform/agent.conversation.remove": { title: { key: "workbench.capability-library.platform--agent-conversation-remove.title" } },
   "platform/agent.conversation.step-pause.set": { title: { key: "workbench.capability-library.platform--agent-conversation-step-pause-set.title" } },
   "platform/agent.inputs.send": { title: { key: "workbench.capability-library.platform--agent-inputs-send.title" } },

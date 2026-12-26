@@ -7,10 +7,8 @@ import { promisify } from "node:util";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { LOOPBACK_HOSTNAMES, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { BrowserPageProblem, BrowserStartFailureDetail } from "@molis-ai/molis-work-contracts/services/browser";
-import { BrowserSearch } from "./browser-search.js";
+import { atomicWriteFileSync } from "@molis-ai/molis-work-storage";
 import { createBrowserPage, type BrowserPage } from "./browser-page.js";
-export { browserAddress, loadFailureProblem, safeFilename, shortcutCommands } from "./browser-page.js";
-export type { BrowserListener, BrowserPage } from "./browser-page.js";
 import { CdpConnection, CdpError, type CdpParams } from "./cdp.js";
 import { locateBrowser, type LocatedBrowser } from "./locate.js";
 import { hostLog } from "@molis-ai/molis-work-host-base";
@@ -42,6 +40,49 @@ interface Running {
   readonly downloads: string;
 }
 
+// R8 catalog data (Q8): public address-bar search templates. Only an explicit selection enables one.
+const BROWSER_SEARCH_ENGINES = [
+  { id: "bing", name: "Bing", template: "https://www.bing.com/search?q={query}" },
+  { id: "google", name: "Google", template: "https://www.google.com/search?q={query}" },
+  { id: "duckduckgo", name: "DuckDuckGo", template: "https://duckduckgo.com/?q={query}" },
+  { id: "brave", name: "Brave Search", template: "https://search.brave.com/search?q={query}" },
+] as const;
+
+const BROWSER_SEARCH_CHOICES = BROWSER_SEARCH_ENGINES.map(({ id, name }) => ({ id, name }));
+
+export interface BrowserSearch {
+  readonly choices: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+  selected(): (typeof BROWSER_SEARCH_ENGINES)[number] | undefined;
+  select(id: unknown): void;
+  resolve(query: string): { url: string } | { query: string };
+}
+
+function createBrowserSearch(directory: string): BrowserSearch {
+  const file = path.join(directory, "search-engine");
+  const selected = () => {
+    try {
+      const saved = fs.readFileSync(file, "utf8");
+      return BROWSER_SEARCH_ENGINES.find(engine => engine.id === saved);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+      throw error;
+    }
+  };
+  return {
+    choices: BROWSER_SEARCH_CHOICES,
+    selected,
+    select(id: unknown): void {
+      const engine = BROWSER_SEARCH_ENGINES.find(candidate => candidate.id === id);
+      if (!engine) throw browserErrors.load_failed("Unknown browser search engine", { key: "common.error.invalid" });
+      atomicWriteFileSync(file, engine.id, { durable: true });
+    },
+    resolve(query: string): { url: string } | { query: string } {
+      const engine = selected();
+      return engine ? { url: engine.template.replace("{query}", () => encodeURIComponent(query)) } : { query };
+    },
+  };
+}
+
 export class BrowserHost {
   readonly search: BrowserSearch;
   private running: Promise<Running> | null = null;
@@ -57,7 +98,7 @@ export class BrowserHost {
 
   constructor(private readonly options: BrowserHostOptions) {
     const root = path.join(options.homeDirectory, "browser");
-    this.search = new BrowserSearch(root);
+    this.search = createBrowserSearch(root);
     this.profile = path.join(root, "profile");
     this.downloadDir = path.join(root, "downloads");
     this.uploadDir = path.join(root, "uploads");

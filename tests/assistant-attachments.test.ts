@@ -31,7 +31,7 @@ import { testPermissionService, withTestPermissions } from "./fixtures/test-perm
 import { AssistantMaterialAccess } from "../apps/local-host/dist/assistant/assistant-attachments.js";
 import { readComposerMaterials } from "../apps/local-host/dist/assistant/assistant-attachments.js";
 import { earlierAttachments } from "../apps/local-host/dist/assistant/assistant-earlier-attachments.js";
-import { AssistantInputs } from "../apps/local-host/dist/assistant/assistant-inputs.js";
+import { composeAssistantInput } from "../apps/local-host/dist/assistant/assistant-inputs.js";
 import { formatSentMaterialBlock, sourceMaterials } from "../apps/local-host/dist/assistant/assistant-external-sessions.js";
 import { pageText } from "./fixtures/page-text.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
@@ -47,7 +47,7 @@ test("the same file reads in the page language while what the model reads stays 
   // Reuse the same input identity so the evidence fence is deterministic across these requests.
   const sent = (["zh", "en", "ja"] as const).map(locale => runWithLocale(locale, () => ({
     block: formatSentMaterialBlock(file),
-    supplement: new AssistantInputs().compose("", [file], null, { key: "same-input" }).text,
+    supplement: composeAssistantInput("", [file], null, { key: "same-input" }).text,
   })));
   assert.deepEqual(sent[0], sent[1]);
   assert.deepEqual(sent[0], sent[2]);

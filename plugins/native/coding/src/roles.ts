@@ -4,7 +4,7 @@ import { plannerResultSchema } from "./active-steps.js";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { codingSkills } from "./skills.js";
 import { assistantMethod } from "@molis-ai/molis-work-contracts/services/assistant";
-import { CODING_PLUGIN_ID } from "./contract.js";
+import { CODING_PLUGIN_ID, codingRoundMaterials } from "./contract.js";
 
 /** Every Coding role reads project materials the platform's way; the builder also runs and waits on background commands. */
 const ROLE_SKILLS = [assistantMethod("project-materials")];
@@ -38,6 +38,7 @@ export const codingAgentManifest: AgentManifest = {
   conversation: {
     role_id: CODING_BUILDER_ROLE,
     full: { prompt_id: "coding-compaction" },
+    materials_action: codingRoundMaterials.capability_id,
   },
   mcp: true,
   skills: codingSkills.map(({ body: _body, ...declaration }) => ({ ...declaration, body: skillBodyPath(declaration.skill_id) })),

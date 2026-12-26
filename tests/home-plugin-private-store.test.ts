@@ -43,8 +43,9 @@ test("W3-06-F-05 W3-06-F-08 RAC-402 RAC-404 foreign-space home.db refuses Goals 
   const before = readStore(runtimePath(home)), beforeBytes = await readFile(runtimePath(home));
   const refusal = { code: "actions.forbidden", text_key: "common.error.forbidden" };
   assert.throws(() => openHomePluginStore(home), refusal);
-  // Whichever store is opened first says so, by its code; the project's own does it in its message.
-  const foreignSpace = (error: { code?: unknown; message?: string }) => error.code === "storage.space_ownership_mismatch" || error.message === "SPACE_OWNERSHIP_MISMATCH";
+  // Whichever store is opened first says so: by its code, the project's own in its message, the Home's plugin store as it refuses above.
+  const foreignSpace = (error: { code?: unknown; message?: string }) => error.code === "storage.space_ownership_mismatch" || error.message === "SPACE_OWNERSHIP_MISMATCH"
+    || error.code === refusal.code && error.message === "Plugin store belongs to a different space";
   const client = host.actionClient(one.reference, false), caller = person(["goals:read"], one.project_id);
   await assert.rejects(client.invoke(caller, goalsActions.snapshot, {}), foreignSpace);
   await assert.rejects(async () => client.discover(caller), foreignSpace);

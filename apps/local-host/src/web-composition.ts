@@ -5,7 +5,7 @@ import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platfor
 import type { HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { hostLog, runBackgroundWork } from "@molis-ai/molis-work-host-base";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
-import { createBrowserSurfaceDriver, lazyBrowserHost, locateBrowser } from "@molis-ai/molis-work-service-browser";
+import { createBrowserSurfaceDriver, homeBrowser, lazyBrowserHost, locateBrowser } from "@molis-ai/molis-work-service-browser";
 import { readStorageSpace, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { createLocalArtifactHttp } from "./artifact-library-http.js";
 import type { AssistantService } from "./assistant/assistant-service.js";
@@ -31,7 +31,6 @@ import type { PersonalAccountLease } from "./personal-auth.js";
 import type { MolisWorkProjectCatalog, MolisWorkProjectCatalogOptions } from "./project-catalog.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import type { HostPersonEntry, HostProjects } from "./project-host-ports.js";
-import { homeBrowser } from "./fixed-browser.js";
 import { createLocalWebAssets } from "./web-assets.js";
 import { LOCAL_PAGE_CSP } from "./web-http.js";
 import type { WebLocale } from "./web-locale.js";

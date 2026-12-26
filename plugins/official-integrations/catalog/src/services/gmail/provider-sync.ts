@@ -28,25 +28,38 @@ const isFile = (part: GmailPart) => Boolean(part.filename) || /^\s*attachment\b/
 
 const isText = (part: GmailPart) => part.mimeType === "text/plain" || part.mimeType === "text/html";
 
-/** The mail as its reader sees it, in Markdown: the plain text when the sender wrote one, line for line, otherwise the HTML's visible words. */
-function messageText(part: GmailPart, depth = 0): string {
-  if (depth > PART_DEPTH || isFile(part)) return "";
+interface BodyText { text: string; incomplete: boolean }
+const hasWholeBody = (part: BodyText) => !part.incomplete && !!part.text.trim();
+
+/** An alternative is a whole representation of the mail. A readable first paragraph in a mixed part is not enough. */
+function messageText(part: GmailPart, depth = 0): BodyText {
+  if (depth > PART_DEPTH || isFile(part)) return { text: "", incomplete: false };
   if (part.parts?.length) {
-    const text = part.parts.map(p => messageText(p, depth + 1)).filter(one => one.trim());
-    return part.mimeType === "multipart/alternative" ? text[0] ?? "" : text.join("\n\n");
+    const parts = part.parts.map(child => messageText(child, depth + 1));
+    if (part.mimeType === "multipart/alternative") {
+      return parts.find(hasWholeBody) ?? parts.find(child => child.text.trim()) ?? { text: "", incomplete: parts.some(child => child.incomplete) };
+    }
+    return { text: parts.map(child => child.text).filter(text => text.trim()).join("\n\n"), incomplete: parts.some(child => child.incomplete) };
   }
-  if (!part.body?.data || !isText(part)) return "";
+  if (!isText(part)) return { text: "", incomplete: false };
+  if (!part.body?.data) return { text: "", incomplete: !!part.body?.attachmentId || (part.body?.size ?? 0) > 0 };
   const decoded = Buffer.from(part.body.data, "base64url").toString("utf8");
-  return part.mimeType === "text/html" ? htmlText(decoded, { markdown: true, links: true }).text : plainMarkdown(decoded);
+  return { text: part.mimeType === "text/html" ? htmlText(decoded, { markdown: true, links: true }).text : plainMarkdown(decoded), incomplete: false };
 }
 
-/** The parts of the mail's text that are not in this answer: Google keeps a long one apart (`attachmentId`), and an outline says only its size. */
-function missingText(part: GmailPart, depth = 0): GmailPart[] {
-  if (depth > PART_DEPTH || isFile(part)) return [];
-  if (!part.parts?.length) return isText(part) && !part.body?.data && (part.body?.attachmentId || (part.body?.size ?? 0) > 0) ? [part] : [];
-  // Of the same text written twice, the first one that is here is the one read.
-  if (part.mimeType === "multipart/alternative" && messageText(part, depth)) return [];
-  return part.parts.flatMap(child => missingText(child, depth + 1));
+/** Reading a yielded part fills its body before traversal resumes. Stop at the first complete format, never halfway through a mixed one. */
+function* missingText(part: GmailPart, depth = 0): Generator<GmailPart> {
+  if (depth > PART_DEPTH || isFile(part)) return;
+  if (!part.parts?.length) {
+    if (isText(part) && !part.body?.data && part.body?.attachmentId) yield part;
+    return;
+  }
+  const alternative = part.mimeType === "multipart/alternative";
+  if (alternative && hasWholeBody(messageText(part, depth))) return;
+  for (const child of part.parts) {
+    yield* missingText(child, depth + 1);
+    if (alternative && hasWholeBody(messageText(child, depth + 1))) return;
+  }
 }
 
 /** Only body text uses this path automatically. A file is located separately, on demand. */
@@ -66,8 +79,8 @@ async function readMissingText(id: string, payload: unknown, read: (path: string
 /** Both interactive readers use the current account's request, which throws its own errors. If Google left a gap, say so before the text. */
 export async function readMessageBody(id: string, payload: GmailPart, get: (path: string) => Promise<Record<string, unknown>>) {
   await readMissingText(id, payload, async path => ({ ok: true, json: await get(path) }));
-  const body = messageText(payload);
-  if (!missingText(payload).length) return { body };
+  const { text: body, incomplete } = messageText(payload);
+  if (!incomplete) return { body };
   const notice = gmailSays("gmail.mail.incomplete");
   return body.trim() ? { body: `${notice}\n\n${body}` } : { body: "", reason: notice };
 }
@@ -251,14 +264,15 @@ function mapMessageDetailToItem(
   ];
   const snippet = typeof msgJson.snippet === "string" ? msgJson.snippet : "";
   const id = typeof msgJson.id === "string" && msgJson.id ? msgJson.id : fallbackId;
-  const body = messageText(payload as GmailPart).trim(), attachments = messageAttachments(payload as GmailPart);
+  const { text, incomplete } = messageText(payload as GmailPart);
+  const body = text.trim(), attachments = messageAttachments(payload as GmailPart);
   return {
     externalId: `${EXTERNAL_ID}${id}`,
     title: subject,
     summary: snippet || subject,
     ...(body ? { body } : {}),
     // An outline goes a few levels down, so one without any text may have it deeper.
-    ...(missingText(payload as GmailPart).length || opts.outline && !body ? { body_omitted: "too_large" } : {}),
+    ...(incomplete || opts.outline && !body ? { body_omitted: "too_large" } : {}),
     ...(attachments.length ? { attachments } : {}),
     url: `https://mail.google.com/mail/u/?authuser=${encodeURIComponent(opts.accountEmail)}#all/${encodeURIComponent(id)}`,
     occurredAt: gmailMessageOccurredAt(msgJson, headers, opts.nowMs),

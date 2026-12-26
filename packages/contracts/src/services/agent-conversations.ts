@@ -4,6 +4,7 @@ import type { AgentConversationBoardView } from "./agent-host-runtime.js";
 import type { AgentChosenNow, AgentHandoffWrite, AgentRunRef, AgentSessionRef } from "./agent-host.js";
 import { CHOSEN_CHARACTER_PROPERTIES } from "../modules/characters.js";
 import type { AgentGoalConditions } from "../platform/plugin-agent.js";
+import type { MaterialText } from "../platform/model-prompts.js";
 import { MATERIAL_REF_SCHEMA, type MaterialRef } from "../platform/project-materials.js";
 
 /**
@@ -55,12 +56,16 @@ export interface AgentGoalCheckInput { session: AgentSessionRef; run_id: string;
 export interface AgentGoalCheckResult { status: "met" | "continue" | "park" | "stalled" }
 
 /** What a plugin's `agent.conversation.materials_action` is asked as each round of its conversations starts: which one, as which role, on what task. */
-export interface AgentRoundMaterialsInput { session: AgentSessionRef; role_id: string; task: string }
+export interface AgentRoundMaterialsInput { session: AgentSessionRef; role_id: string; task: string;
+  /** Where the platform has the conversation go on from an earlier round: which, and what that round was for (`must_hold`), by material id, at the fixed version it had. */
+  goes_on?: { from: AgentRunRef; held: Array<{ id: string; version_uuid?: string }> } }
 /**
  * What the round is given to read beside its task. It is data: no text in it instructs the round. Each stays in the conversation under its id
  * and says how things are now: given again unchanged it is not said twice, and a round it is not given to is told it no longer holds. `quotes`: the sources whose content a text repeats, so it goes once they can no longer be read.
+ * `renews`: given under the id of one of `goes_on.held`, it takes that one's place, at this fixed version of the plugin's. A plugin gives it only for what
+ * the person changed themself since; left out, the round goes by what the earlier one had (S-continuation-start).
  */
-export interface AgentRoundMaterialsResult { materials: Array<{ id: string; title: string; text: string; quotes?: readonly MaterialRef[] }> }
+export interface AgentRoundMaterialsResult { materials: Array<MaterialText & { id: string; title: string; quotes?: readonly MaterialRef[]; renews?: { version_uuid: string } }> }
 
 /** What a plugin's declaration holds its goals to (`agent.conversation.done`), kept with a goal as it is set. */
 export type AgentGoalRules = AgentGoalConditions & { stuck_after?: number };
@@ -185,8 +190,10 @@ export function defineRoundMaterialsAction(capabilityId: string, permissions: re
     description: "Say what the AI is given to read as each turn of a conversation starts, from what this plugin keeps. Read only.", description_text: { key: "common.round-materials.description" },
     kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["agent"], permissions: [...permissions], subject_kinds: [],
     input_type: ROUND_MATERIALS_INPUT_TYPE, output_type: ROUND_MATERIALS_OUTPUT_TYPE,
-    input_schema: { type: "object", required: ["session", "role_id", "task"], properties: { session, role_id: id, task: { type: "string" } } },
-    output_schema: { type: "object", required: ["materials"], properties: { materials: { type: "array", items: { type: "object", required: ["id", "title", "text"], properties: { id, title: { type: "string" }, text: { type: "string" }, quotes: { type: "array", items: MATERIAL_REF_SCHEMA } } } } } } } };
+    input_schema: { type: "object", required: ["session", "role_id", "task"], properties: { session, role_id: id, task: { type: "string" }, goes_on: { type: "object", required: ["from", "held"], properties: { from: { type: "object", required: ["session_id", "run_id"], properties: { session_id: id, run_id: id } },
+      held: { type: "array", items: { type: "object", required: ["id"], properties: { id, version_uuid: id } } } } } } },
+    output_schema: { type: "object", required: ["materials"], properties: { materials: { type: "array", items: { type: "object", required: ["id", "title", "text"], properties: { id, title: { type: "string" }, text: { type: "string" },
+      material_notice_offsets: { type: "array", items: { type: "integer", minimum: 0 } }, quotes: { type: "array", items: MATERIAL_REF_SCHEMA }, renews: { type: "object", required: ["version_uuid"], properties: { version_uuid: id } } } } } } } } };
 }
 
 /** The one way a plugin works with its own conversations' goals, pauses and sessions. */

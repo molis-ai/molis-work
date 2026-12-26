@@ -2083,7 +2083,7 @@
     "workbench.grant-card.model": "用模型",
     "workbench.grant-card.asks": "等你",
     "workbench.grant-card.action": "{provider} · {action}",
-    "workbench.grant-card.hands": "把活交给 {plugin} 去做，它按自己的设置改项目里的文件",
+    "workbench.grant-card.hands": "把活交给 {plugin}，它按自己的设置和你给它的权限去做",
     "workbench.grant-card.account": "用 {account}",
     "workbench.grant-card.later": "到那一步才知道是哪一件",
     "workbench.grant-card.fresh": "新加的",

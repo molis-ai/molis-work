@@ -18,7 +18,7 @@ export const pullFixStopInput = objectSchema({ id });
  */
 const fix = objectSchema({ id, kind, target: id, head_sha: text, executor: text, state: { enum: ["running", "waiting", "succeeded", "failed", "gone"] },
   doing: nullableSchema(objectSchema({ kind: { enum: ["read", "change", "command", "other"] }, file: nullableSchema(text) })), files: arraySchema(text), mixed: arraySchema(text), beside: arraySchema(text), left: arraySchema(text), commit: nullableSchema(objectSchema({ id: text, pushed: flag })),
-  session: nullableSchema(objectSchema({ kind: text, id: text })) });
+  open: nullableSchema(objectSchema({ surface: text, id: text })) });
 /** Who can do it, those that can now first; and the folder as it is, for `fixBlock`. `remote`: where a push for the pull request goes. */
 const taker = objectSchema({ plugin_id: id, title: text, problem: nullableSchema(text), here: flag });
 const local = objectSchema({ head: nullableSchema(text), upstream: nullableSchema(text), behind: flag, merging: flag, remote: nullableSchema(text) });

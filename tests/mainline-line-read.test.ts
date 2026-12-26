@@ -182,6 +182,12 @@ test("WLN-39 attention.waiting.read counts what waits on the person once per obj
   assert.deepEqual(updated.items.map(item => item.subject.id), [longId, "first", "earlier", "other"]);
   assert.equal(updated.items[1]!.event_id, updatedLine.events[0]!.id);
   assert.equal(updated.counts.total, 4);
+  // A task that was cut off, or whose end nobody knows, stops for the person as one that asks does, also behind an event; one that ended badly says so itself.
+  plugin.state.answer = () => ({ source: SOURCE, tasks: [task("t-cut", ["e-cut"], { state: "interrupted", updated_at: at(9) }), task("t-check", [], { state: "verify", updated_at: at(8) }), task("t-failed", [], { state: "failed", updated_at: at(7) })] });
+  plugin.state.events = () => ({ source: SOURCE, events: [event("e-cut", "today", 4), event("e-seen", "occurred", 3, { state: "failed" })] });
+  const stopped = await client.invoke(me, mainlineActions.waiting, WINDOW), shown = (await client.invoke(me, mainlineActions.line, WINDOW)).events;
+  assert.deepEqual([stopped.items.map(item => item.subject.id), stopped.counts.total], [["e-cut", "t-check"], 2]);
+  assert.deepEqual(shown.map(row => [row.id.includes("e-cut"), row.waiting, row.line_state]).sort(), [[false, false, "failed"], [true, true, "interrupted"]]);
   // Nothing waits: an empty answer, not an error.
   plugin.state.answer = () => ({ source: SOURCE, tasks: [] }); plugin.state.events = () => ({ source: SOURCE, events: [event("e-quiet", "active", 2)] });
   assert.deepEqual(await client.invoke(me, mainlineActions.waiting, WINDOW), { items: [], counts: { total: 0 }, issues: [] });

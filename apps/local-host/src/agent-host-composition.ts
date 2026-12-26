@@ -634,7 +634,7 @@ function revokedUnlessHostClosing(signal: AbortSignal, localHost: Pick<HostProje
 /**
  * Who starts a round of a plugin's conversation, which says whether it may use the side panel: the person's own action, who is then there to
  * watch; or a job of the plugin's, whatever its name, which gets the panel only as the platform has that session go on (`roundPanel`). Nobody
- * for a request handed over on a schedule or by work that runs with nobody there (`unwatched`), an Agent's call, or a start outside every action and job. The Assistant's own rounds are asked about by
+ * for a request handed over on a schedule (`unwatched`), an Agent's call, or a start outside every action and job. The Assistant's own rounds are asked about by
  * `roundGetsSidePanel`.
  */
 export function startedBy(invocation: { readonly job: string } | { readonly definition: unknown; readonly caller: ActionCallContext } | undefined, unwatched: boolean): "person" | "job" | undefined {
@@ -711,7 +711,7 @@ async function startAuthority(
   const invocation = currentPluginInvocation(), outer = invocation && invocation.install_id === caller?.install_id ? invocation : undefined;
   const behind = workBehind(pieces_of_work ? { pieces_of_work } : outer?.caller), narrowed = reads !== undefined || report !== undefined;
   const starterContext = resolveTurnContextStarter(outer && "definition" in outer ? outer.caller.context_reader : undefined, turn_context);
-  const starter = startedBy(invocation, !!(handed?.scheduled || handed?.alone));
+  const starter = startedBy(invocation, !!handed?.scheduled);
   const holds = servicePermission(() => localHost.permissions?.service, projectRecord ? runtime.project_id : null);
   // The installation's own call with its own grants: how a round reads as the plugin that starts it, never as the round or the person.
   const asPlugin: ActionCallContext | undefined = caller && record ? { actor_id: caller.actor_id, project_id: runtime.project_id, audience: "plugin", principal: roundPrincipal,

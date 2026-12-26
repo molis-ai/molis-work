@@ -111,7 +111,7 @@ export function mainlineProvider(clientFor: (caller: ActionCallContext) => Actio
       bindActionHandler(mainlineActions.line, (input, caller) => readWorkLine(caller, clientFor(caller), input, items, reviews, slicesFor(caller))),
       bindActionHandler(mainlineActions.contains, (input, caller) => workLineContains(caller, clientFor(caller), input)),
       bindActionHandler(mainlineActions.waiting, (input, caller) => readWaiting(caller, clientFor(caller), input,
-        host && withPersonNotices(host.homeDirectory, false, ({ all }) => all.putOffs().filter(one => one.partition_id === caller.project_id)))),
+        host && withPersonNotices(host.homeDirectory, false, ({ all }) => all.putOffs().filter(one => one.partition_id === caller.project_id)) || undefined, reviews)),
       bindActionHandler(mainlineActions.place, (input, caller) => placeTask(caller, clientFor(caller), input, items)),
       bindActionHandler(mainlineActions.tasks, (_input, caller) => readBackgroundTasks(caller, clientFor(caller), undefined, reviews)),
       bindActionHandler(mainlineActions.command, (input, caller) => runBackgroundTaskCommand(caller, clientFor(caller), input)),

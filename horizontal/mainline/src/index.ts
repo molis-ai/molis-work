@@ -1,5 +1,5 @@
 import type { NotificationPutOff } from "@molis-ai/molis-work-contracts/services/notifications";
-import { eventSaid, stoppedForPerson, waitingMark, WORK_LINE_ASKING, rankWorkLineEvents, placedWorkLineEvent, toldOnce, workLineTasksBySubject, WORK_LINE_UNDER_WAY_STATES } from "@molis-ai/molis-work-contracts/services/mainline";
+import { eventSaid, stoppedForPerson, taskStopped, waitingMark, rankWorkLineEvents, placedWorkLineEvent, toldOnce, workLineTasksBySubject, WORK_LINE_UNDER_WAY_STATES } from "@molis-ai/molis-work-contracts/services/mainline";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isDeepStrictEqual } from "node:util";
 import { ActionError, BACKGROUND_TASKS_OUTPUT_TYPE, TASK_SERVES_RELATION, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, assertWorkEventWindow, type ActionCallContext, type ActionClient, type ActionExecutionContext,
@@ -310,7 +310,7 @@ const inScope = (scope: ItemLineScope, subject: ActionSubject) => scope.subjects
 
 export async function readItemTasks(caller: ActionCallContext, client: ActionClient, directory?: readonly ActionView[]) {
   const { tasks } = toldOnce({ tasks: (await readBackgroundTasks(caller, client, directory)).tasks, events: [] });
-  return { tasks: tasks.map(task => ({ subject: task.subject, serves: task.carried_in ? [...task.serves, { kind: task.carried_in.kind, id: task.carried_in.id }] : task.serves, waiting: task.waiting, running: !task.waiting && WORK_LINE_UNDER_WAY_STATES.includes(task.state) })) };
+  return { tasks: tasks.map(task => ({ subject: task.subject, serves: task.carried_in ? [...task.serves, { kind: task.carried_in.kind, id: task.carried_in.id }] : task.serves, waiting: taskStopped(task), running: !taskStopped(task) && WORK_LINE_UNDER_WAY_STATES.includes(task.state) })) };
 }
 
 function suggestionOf(scope: ItemLineScope, window: WorkEventWindow, events: readonly WorkLineEvent[]): WorkLineEvent {
@@ -358,11 +358,11 @@ function timeRoles(declared: OwnedPresentationObject): { title?: string; due?: s
   return { title: role("title"), due: role("due_at"), happened: role("happened_at"), status: declared.status?.field };
 }
 
-/** `putOffs`: what the person put off here; it waits for them again when its day comes or it stands otherwise (`waitingMark`). */
-export async function readWaiting(caller: ActionCallContext, client: ActionClient, window: WorkEventWindow, putOffs: readonly Pick<NotificationPutOff, "object_id" | "mark">[] = []): Promise<WaitingReadResult> {
-  const line = await readWorkLine(caller, client, window), { tasks, events } = toldOnce({ tasks: line.table.tasks, events: line.events });
-  const waitingTasks = tasks.filter(task => task.waiting), onLine = new Set(events.filter(event => !event.along_the_way).map(event => subjectKey(event.subject)));
-  const asksOf = (subject: ActionSubject) => tasks.filter(task => (task.waiting || WORK_LINE_ASKING.has(task.state)) && [task.subject, ...task.serves].some(one => sameSubject(one, subject)));
+/** `putOffs`: what the person put off here; it waits for them again when its day comes or it stands otherwise (`waitingMark`). `reviews`: as for the line, or a held approval reads otherwise here than where it was put off. */
+export async function readWaiting(caller: ActionCallContext, client: ActionClient, window: WorkEventWindow, putOffs: readonly Pick<NotificationPutOff, "object_id" | "mark">[] = [], reviews?: TaskReviewPorts): Promise<WaitingReadResult> {
+  const line = await readWorkLine(caller, client, window, undefined, reviews), { tasks, events } = toldOnce({ tasks: line.table.tasks, events: line.events });
+  const waitingTasks = tasks.filter(taskStopped), onLine = new Set(events.filter(event => !event.along_the_way).map(event => subjectKey(event.subject)));
+  const asksOf = (subject: ActionSubject) => tasks.filter(task => taskStopped(task) && [task.subject, ...task.serves].some(one => sameSubject(one, subject)));
   const later = (subject: ActionSubject, said?: readonly string[]) => putOffs.some(one => one.object_id === subject.id && one.mark === waitingMark(asksOf(subject), said));
   const items: WaitingItem[] = events.filter(event => event.waiting && !later(event.subject, eventSaid(event))).map(event => {
     const task = waitingTasks.find(candidate => candidate.serves.some(served => sameSubject(served, event.subject)));

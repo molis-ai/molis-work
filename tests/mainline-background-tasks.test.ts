@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { backgroundTaskRow, backgroundTaskRows, readBackgroundTasks } from "@molis-ai/molis-work-service-mainline";
 import { ActionError, bindActionClient, defineBackgroundTasksAction, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MAINLINE_CONTROL_PERMISSION, MAINLINE_PROVIDER_ID, MAINLINE_READ_PERMISSION, mainlineActions, type BackgroundTaskDecideRequest, type BackgroundTaskRow, type BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
+import { MAINLINE_CONTROL_PERMISSION, MAINLINE_PROVIDER_ID, MAINLINE_READ_PERMISSION, mainlineActions, type BackgroundTaskDecideRequest, type BackgroundTaskRow, type BackgroundTasksReadResult, type WaitingReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
+import { waitingMark, workLineWindow } from "@molis-ai/molis-work-contracts/services/work-line";
 import type { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { BACKGROUND_PLUGIN_ID, backgroundPlugin, backgroundRig } from "./fixtures/home-background-plugin.js";
 import { deferred } from "./fixtures/home-runtime.js";
 import { reviewDocuments } from "./fixtures/agent-review-row.js";
+import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
@@ -155,6 +157,11 @@ test("S-49 WLHR-01 WLHR-02: only the page gets the original proposal and only th
   assert.deepEqual(unprotected.tasks.find(task => task.subject.id === "held")?.decisions, [], "web-shaped provenance alone does not reveal the proposal");
   const postTable = await home.web.post<BackgroundTasksReadResult>(route, {});
   assert.deepEqual(postTable.tasks.find(task => task.subject.id === "held")?.decisions.map(decision => decision.id), ["owned"]);
+  // Put off as the page shows it, it is not counted there either: the number is read from the same row.
+  const waits = async () => (await home.web.post<WaitingReadResult>(projectRoute + "/api/mainline/waiting", workLineWindow(Date.now()))).items.map(item => item.subject.id);
+  assert.deepEqual(await waits(), ["held"]);
+  withPersonNotices(home.home, true, ({ all }) => all.putOff({ owner_id: view.provider.plugin_id! }, { partition_id: project.project_id, object_id: "held", mark: waitingMark([row]), until: "changed" }));
+  assert.deepEqual(await waits(), []);
   const answer: BackgroundTaskDecideRequest = { source: row.source, subject: row.subject, decision: "owned", role: "approve", review_version: "proposal-1" };
   const post = (input: BackgroundTaskDecideRequest) => home.web.post(route + "/decide", input);
   await assert.rejects(client.invoke(me, mainlineActions.decide, answer), { code: "actions.forbidden" }, "a user-shaped invocation needs the actual page entry");

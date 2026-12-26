@@ -1174,8 +1174,18 @@ test("S-agent-works S-unattended-work C-11 C-09 what the person let run with nob
   await until("its round to stop", async () => (await phases())[0] === "stopped");
   assert.equal((await w.read(id)).state, "failed");
   await assert.rejects(w.start("shop", { request_id: "again" }, by), none);
-  // Given anew it is given for what comes after.
+  // Taken back in the moment its round is taken up there: that round ends as well.
   await lets([SHOP]);
+  const start = w.adapter.start.bind(w.adapter), late = t.mock.method(w.adapter, "start", async (...given: Parameters<typeof start>) => { const run = await start(...given); await back(); return run; });
+  const caught = await w.start("shop", { request_id: "caught" }, by);
+  late.mock.restore();
+  await until("the round taken up in that moment to stop", async () => (await w.rounds((await w.read(caught)).open!.id))[0]?.phase === "stopped");
+  assert.equal((await w.read(caught)).state, "failed");
+  // Given anew it is given for what comes after. While that plugin takes no work, nobody does it in its place: its card named that one alone.
+  await lets([SHOP]);
+  await w.turn(SHOP, false);
+  await assert.rejects(w.start("shop", { request_id: "off" }, by), { text_key: "workbench.agent-host.error.role-unavailable" });
+  await w.turn(SHOP, true);
   const later = await w.start("shop", { request_id: "later" }, by);
   await until("the next to ask the person", async () => (await w.read(later)).state === "waiting");
   assert.equal((await w.read(id)).state, "failed");

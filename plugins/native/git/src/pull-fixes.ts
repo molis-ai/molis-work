@@ -23,7 +23,7 @@ interface Row extends Asked {
   /** What earlier tries at the same thing wrote and nobody committed yet. */
   readonly earlier: readonly Written[];
 }
-interface Folder { readonly local: PullFixes["local"]; readonly changed: readonly string[]; /** The remote is known to have every commit of it. */ readonly out: boolean }
+interface Folder { readonly branch: string | null; readonly local: PullFixes["local"]; readonly changed: readonly string[]; /** The remote is known to have every commit of it. */ readonly out: boolean }
 
 /** A plugin that can be handed work on the project's files, by its first way of doing it that changes them; `problem`: why it takes none now. */
 export interface FixTaker { readonly plugin_id: string; readonly role_id: string; readonly title: string; readonly folders: readonly string[]; readonly problem: string | null }
@@ -89,7 +89,7 @@ export function gitPullFixes(platform: GitPlatform, pulls: ReturnType<typeof git
     const [head, merging, upstream] = await Promise.all([headCommit(client, workspaceId), optionalGit(client, where, ["rev-parse", "-q", "--verify", "--end-of-options", "MERGE_HEAD"], 1),
       remote !== null && status.head.kind === "branch" ? remoteBranch(client, workspaceId, remote, status.head.name) : null]);
     const apart = head === null || upstream === null ? null : await apartOf(workspaceId, head, upstream), behind = apart ? apart.behind > 0 : upstream !== null && (head === null || !await holds(workspaceId, head, upstream));
-    return { local: { head, upstream, behind, merging: merging !== null, remote }, out: apart?.ahead === 0,
+    return { branch: status.head.kind === "branch" ? status.head.name : null, local: { head, upstream, behind, merging: merging !== null, remote }, out: apart?.ahead === 0,
       changed: [...new Set([...status.staged, ...status.unstaged, ...status.untracked, ...status.conflicted].map(change => change.path.join("/")))] };
   };
   /** A file as it is now, the way a written one is known; "" where it cannot be read. */
@@ -133,18 +133,18 @@ export function gitPullFixes(platform: GitPlatform, pulls: ReturnType<typeof git
   const workOf = async (row: Row) => {
     const { files = [], state, doing = null, open, theirs } = await agents().read({ request_id: row.request_id }), wrote = new Map(row.earlier.map(file => [file.path, file]));
     // While the person goes on in that conversation the files may still change: it is not over for this page either.
-    const work = { state: theirs && state !== "waiting" ? "running" as const : state, doing, session: open && { kind: open.surface, id: open.id } };
+    const work = { state: theirs && state !== "waiting" ? "running" as const : state, doing, open };
     for (const { path, digest } of files) wrote.set(path, { path, digest, mixed: row.began.own.includes(path) || (wrote.get(path)?.mixed ?? false) });
     return { row, work, wrote: [...wrote.values()] };
   };
   type Work = Awaited<ReturnType<typeof workOf>>;
   const told = async ({ row, work, wrote }: Work, all: readonly Work[], workspaceId: string, { local, changed, out }: Folder): Promise<PullFix> => {
-    const { id, kind, target, head_sha, executor, began } = row, { state, doing, session } = work, files = wrote.map(file => file.path);
+    const { id, kind, target, head_sha, executor, began } = row, { state, doing, open } = work, files = wrote.map(file => file.path);
     const committed = files.length ? await commitOf(workspaceId, began.head, local.head, files) : null, left: string[] = [];
     // Once a commit holds a file of it, or nobody can tell, a change in that file is somebody's later one, unless it is still as the fix left it.
     for (const { path, digest } of wrote) if (changed.includes(path) && (!committed || committed !== "apart" && !await commitOf(workspaceId, began.head, local.head, [path]) || await digestOf(workspaceId, path) === digest)) left.push(path);
     const commit = left.length || committed === "apart" ? null : committed, written = new Set(all.flatMap(one => one.wrote.map(file => file.path)));
-    return { id, kind, target, head_sha, executor, state, doing, files, mixed: wrote.filter(file => file.mixed).map(file => file.path), session, left,
+    return { id, kind, target, head_sha, executor, state, doing, files, mixed: wrote.filter(file => file.mixed).map(file => file.path), open, left,
       beside: state === "running" || state === "waiting" || !left.length ? [] : changed.filter(path => !began.changed.includes(path) && !written.has(path)),
       commit: commit && { id: commit.id, pushed: local.upstream !== null && (out || await holds(workspaceId, local.upstream, commit.id)) } };
   };
@@ -207,25 +207,36 @@ export function gitPullFixes(platform: GitPlatform, pulls: ReturnType<typeof git
       const [takers, pull] = await Promise.all([agreed ? [{ ...agreed, folders: [workspaceId], problem: null }] satisfies FixTaker[] : takersNow(), pulls.read(workspaceId, number)]);
       const taker = who === undefined ? bestTaker(takers, one => one.folders.includes(workspaceId)) : takers.find(one => one.plugin_id === who);
       if (!taker) throw gitRefusal("No plugin here works on the project's files", { key: "git.fix.error.nobody" });
-      const now = await localOf(workspaceId, remote), { local, changed } = now, block = fixBlock(pull, { taker: shownAs(taker, workspaceId), local });
-      if (block || !pull.mine || pull.state !== "open") throw gitRefusal("The pull request cannot be worked on from this folder now", { key: block ? REFUSED[block] : "git.fix.error.gone", args: { executor: taker.title, problem: taker.problem ?? "", branch: pull.head, count: pull.files_total } }, gitErrors.changed);
+      const now = await localOf(workspaceId, remote);
+      const refuse = (key: string) => gitRefusal("The pull request cannot be worked on from this folder now", { key, args: { executor: taker.title, problem: taker.problem ?? "", branch: pull.head, count: pull.files_total } }, gitErrors.changed);
+      const allowed = ({ branch, local }: Folder): void => { const block = branch === now.branch ? fixBlock(pull, { taker: shownAs(taker, workspaceId), local }) : "branch"; if (block) throw refuse(REFUSED[block]); };
+      allowed(now);
+      if (!pull.mine || pull.state !== "open") throw refuse("git.fix.error.gone");
       const id = createHash("sha256").update(JSON.stringify([repository, number, asked.kind, asked.target])).digest("hex").slice(0, 40), works = await Promise.all(stores().read(store => store.all(repository, number)).map(workOf)), last = works.find(one => one.row.id === id);
       if (last && (last.work.state === "running" || last.work.state === "waiting")) return told(last, works, workspaceId, now);
       const { task, title, text } = await materialOf(workspaceId, pull, asked);
-      // What an earlier fix here wrote is not the person's own change, for as long as it is as it was left; and one fix can go on from another.
-      const written = works.flatMap(one => one.wrote).filter(file => !file.mixed), own: string[] = [];
-      for (const path of changed) {
-        const left = written.filter(file => file.path === path).map(file => file.digest);
-        if (!left.length || !left.includes(await digestOf(workspaceId, path))) own.push(path);
-      }
-      const earlier = (last?.wrote ?? []).filter(file => changed.includes(file.path)).map(file => ({ ...file, mixed: file.mixed || own.includes(file.path) }));
-      const row: Row = { ...asked, id, request_id: randomUUID(), head_sha: pull.head_sha, executor: taker.title, began: { head: local.head, changed, own }, earlier };
+      const written = works.flatMap(one => one.wrote).filter(file => !file.mixed), request_id = randomUUID();
+      /**
+       * What it begins from, as the folder is right then: the person may have worked on in it, or left the branch, while the platform asked them. What an earlier
+       * fix here wrote is not their own change, for as long as it is as it was left; and one fix can go on from another.
+       */
+      const beginning = async (folder: Folder): Promise<Row> => {
+        allowed(folder);
+        const { local, changed } = folder, own: string[] = [];
+        for (const path of changed) {
+          const left = written.filter(file => file.path === path).map(file => file.digest);
+          if (!left.length || !left.includes(await digestOf(workspaceId, path))) own.push(path);
+        }
+        const earlier = (last?.wrote ?? []).filter(file => changed.includes(file.path)).map(file => ({ ...file, mixed: file.mixed || own.includes(file.path) }));
+        return { ...asked, id, request_id, head_sha: pull.head_sha, executor: taker.title, began: { head: local.head, changed, own }, earlier };
+      };
+      let row = await beginning(now);
       await beforeWrite();
       // Kept before it is handed over, so one that began is never lost sight of; one that was refused reads as gone.
       await stores().write(store => store.save(row, repository, number));
       try { await agents().start({ request_id: row.request_id, role: { kind: "plugin", plugin_id: taker.plugin_id, role_id: taker.role_id }, workspace_id: workspaceId, title, task, materials: [{ title, text }],
         // How one ends that began by itself, Git tells (`pull-notes.ts`), woken once it stands otherwise. Of one the person had done here, whoever does it does.
-        ...(agreed ? { caller_tells: ["end"] } : {}) });
+        ...(agreed ? { caller_tells: ["end"] } : {}) }, { beforeEffect: async () => { row = await beginning(await localOf(workspaceId, remote)); await stores().write(store => store.save(row, repository, number)); } });
         if (agreed) platform.services.due?.watch(FIX_ENTRY, { subject: { plugin_uuid: GIT_PLUGIN_ID, kind: AGENT_WORK_KIND, id: row.request_id }, quiet_ms: 200 }); }
       catch (error) {
         // Nothing is known to have begun: what the last try left is still there to be committed. When that cannot be asked, this one stays.
@@ -233,7 +244,7 @@ export function gitPullFixes(platform: GitPlatform, pulls: ReturnType<typeof git
         throw error;
       }
       const begun = await workOf(row);
-      return told(begun, [begun], workspaceId, now);
+      return told(begun, [begun], workspaceId, await localOf(workspaceId, remote));
     },
     async stop(id: string): Promise<{ stopped: true }> {
       const row = stores().read(store => store.find(id));

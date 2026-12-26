@@ -424,6 +424,10 @@ export class AgentHost implements AgentHostApi {
   }
   dispatches(owner: Installation): PluginDispatches | undefined { return this.#dispatches.get(installationKey(owner)); }
 
+  readonly #hearing = new Set<(run: AgentRunRef) => void>();
+  /** Told of each round a runtime took, whoever's conversation it is in. */
+  hearBegun(listener: (run: AgentRunRef) => void): () => void { this.#hearing.add(listener); return () => { this.#hearing.delete(listener); }; }
+
   get #tree(): ConversationTree {
     const { subagents, collaboration } = this.#adapters.get(PROLOGUE_RUNTIME_ID) ?? {};
     return { subagents, boards: collaboration?.boards };
@@ -822,6 +826,7 @@ export class AgentHost implements AgentHostApi {
     // Not kept, it is told once more: nothing is lost by it.
     await handing?.started().catch(() => undefined);
     this.dispatches(session.owner)?.began(handle);
+    for (const hear of this.#hearing) hear(handle.ref);
     return handle;
     } catch (error) { kept?.release(); disposeDispatch(); throw error; }
   }

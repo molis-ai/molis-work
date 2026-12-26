@@ -51,7 +51,7 @@ export interface PluginAgentWork {
   submitted_result?: AgentRunView["submitted_result"];
   /** Where the person opens the conversation (`openAgentWork` of the SDK's browser part); `id` is the session's for a role of the plugin's own. */
   open: { surface: string; id: string } | null;
-  /** What kind of step it is at, with the file when it is one. Only while a round of it runs. */
+  /** What kind of step it is at, with the file when it is one. Only while a round of it runs. This and what follows: of work in a plugin's conversation, never of work done in the Assistant. */
   doing?: { kind: "read" | "change" | "command" | "other"; file: string | null };
   /**
    * For work in a project folder: each file written in that conversation since, by the runtime's own receipts, with the digest of what was last left
@@ -62,7 +62,7 @@ export interface PluginAgentWork {
   theirs?: true;
 }
 
-/** What a piece of work is to `services.due.watch`: an object of the plugin whose work it is, that changes as `state` does. */
+/** What a piece of work is to `services.due.watch`: an object of the plugin whose work it is, that changes as `state` does, and as `theirs` comes and goes. */
 export const AGENT_WORK_KIND = "agent_work";
 
 /** Whom a piece of work can be given to (`PluginAgentStartInput.role`). */
@@ -101,8 +101,8 @@ export interface PluginAgentClient {
    * plugin that takes work, the ways it takes it, and no other role of it: `start` refuses that. The list an AI's round hands work out by.
    */
   roles(): Promise<readonly PluginAgentRole[]>;
-  /** By the id `start` gave, or by the `request_id` it was asked for with, which is known where that answer was lost: `gone` when nothing came of it. */
   /**
+   * By the id `start` gave, or by the `request_id` it was asked for with, which is known where that answer was lost: `gone` when nothing came of it.
    * `after`: answers once it stands otherwise than that, for a call or a job that has nothing else to do meanwhile; its `signal` ends the wait. One that is
    * not to stay up for it has the platform wake it instead: `services.due.watch` on `{ plugin_uuid: its own, kind: AGENT_WORK_KIND, id }`, by either id.
    */

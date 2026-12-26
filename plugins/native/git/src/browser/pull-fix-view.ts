@@ -94,7 +94,7 @@ export function fixPart(state: FixState, pull: PullDetail, kind: PullFix["kind"]
   const beside = fix.beside.length && !goes(fix) ? `<p class="pr-hint">${uiText(fix.beside.length > 5 ? "git.fix.beside-more" : "git.fix.beside", { files: format.list.text(fix.beside.slice(0, 5).map(baseName)), count: fix.beside.length })}</p>` : "";
   const ship = shipPart(state, pull, fix, inFile), sent = state.card?.place === shipPlace(fix) && state.card.stage === "sent";
   return { act, below: `<div class="pr-work" data-pull-anchor="fix:${esc(place)}"><p role="status">${renderStateRing({ state: RINGS[fix.state], size: 16 })}<span>${sent ? uiText("git.fix.shipped") : told(fix)}</span></p>${files}${mixed}${beside}${ship.above}<div class="pr-acts">${ship.act}${
-    goes(fix) ? button("fix-stop", uiText("git.fix.stop"), fix.id) : ""}${fix.session ? button("fix-open", uiText(fix.state === "waiting" ? "git.fix.answer" : "git.fix.open"), fix.id, fix.state === "waiting" ? "secondary" : "ghost") : ""}</div>${trouble}</div>` };
+    goes(fix) ? button("fix-stop", uiText("git.fix.stop"), fix.id) : ""}${fix.open ? button("fix-open", uiText(fix.state === "waiting" ? "git.fix.answer" : "git.fix.open"), fix.id, fix.state === "waiting" ? "secondary" : "ghost") : ""}</div>${trouble}</div>` };
 }
 
 /** Why a comment that begins with `/molis` is not gone by, for the person whose comment it is or who reads what somebody else tried. */

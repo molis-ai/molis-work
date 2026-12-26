@@ -98,7 +98,7 @@ function readCachedLine(key: string): { at: string; line: WorkLineDisplay } | nu
   catch { return null; }
 }
 const lineDisplaySignature = (result: WorkLineDisplay) => JSON.stringify([
-  result.events.map(ev => [ev.id, ev.title, ev.summary, ev.wing, ev.rank, stateOf(ev), ev.tasks.running, ev.tasks.waiting, Boolean(ev.suggestion)]),
+  result.events.map(ev => [ev.id, ev.title, ev.summary, ev.wing, ev.rank, stateOf(ev), ev.waiting, ev.tasks.running, ev.tasks.waiting, Boolean(ev.suggestion)]),
   result.issues.map(i => i.title),
 ]);
 function workCardParts(event: WorkLineEvent, focused: string) {

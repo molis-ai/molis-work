@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
-import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, unattendedWorkId } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { AGENT_WORK_KIND } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
@@ -49,7 +50,7 @@ async function handedOver(t: TestContext, afterwards?: () => Promise<string>) {
   });
   const session = (await waits())!.session_id, rounds = async () => { const { runs } = await f.adapter.readSession({ runtime_id: "prologue", session_id: session }); return Promise.all(runs.map(async run => (await f.adapter.read(run)).phase)); };
   await until("its round did not end", async () => (await rounds())[0] === "completed");
-  return { ...parked, read, waits, commands, rounds, back };
+  return { ...parked, f, project, session, read, waits, commands, rounds, back };
 }
 
 test("C-09 S-agent-works a round that ended to wait for its command is not done, and taken back, the wait and the command end with it", { timeout: 180_000 }, async t => {
@@ -58,6 +59,24 @@ test("C-09 S-agent-works a round that ended to wait for its command is not done,
   await s.back();
   await until("it waits still", async () => await s.waits() === undefined && (await s.commands())[0] !== "running");
   assert.deepEqual([(await s.read()).state, await s.rounds(), s.requests.length], ["failed", ["completed"], 4]);
+});
+
+test("S-agent-works what no event tells of is found by looking once a minute: the person gives up what it waited for on that plugin's page, and whoever handed it over is woken", { timeout: 180_000 }, async t => {
+  const looks: (() => void)[] = [], every = globalThis.setInterval;
+  t.mock.method(globalThis, "setInterval", ((go: () => void, ms: number, ...given: never[]) => { if (ms === 60_000) looks.push(go); return every(go, ms, ...given); }) as typeof setInterval);
+  const s = await handedOver(t), { due, timer } = runningPartitionPlatformServices(s.home)!, partition_id = s.project.project_id;
+  t.mock.method(timer, "arm", () => {});
+  const watch = () => due.watch({ install_id: "git", plugin_id: GIT, partition_id }, "note", { subject: { plugin_uuid: GIT, kind: AGENT_WORK_KIND, id: "note-1" }, quiet_ms: 1, most_ms: 60_000 }), woken = () => due.entries({ partition_id }).items.some(entry => entry.plugin_id === GIT);
+  for (const look of looks) look();
+  await new Promise(resolve => setTimeout(resolve, 300));
+  watch();
+  for (const look of looks) look();
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal(woken(), false, "it waits as it did");
+  await s.f.web.post(`/projects/${partition_id}/api/plugins/${CODING}/sessions/${(await s.read()).open!.id}/queued`, { action: "cancel", wait_id: (await s.waits())!.wait_id });
+  for (const look of looks) look();
+  await until("whoever handed it over was not woken", woken);
+  assert.notEqual((await s.read()).state, "running");
 });
 
 test("C-09 S-agent-works the round it went on in by itself is stopped when it is taken back", { timeout: 180_000 }, async t => {

@@ -24,7 +24,7 @@ test("a failed check and a thread are handed over with what they say, cleaned, a
   const s = await shop(t);
   assert.deepEqual((await s.list()).takers, [{ plugin_id: CODER, title: "Coder", problem: null, here: true }]);
   const check = await s.fix("check", "手机宽度截图");
-  assert.deepEqual([check.state, check.executor, check.files, check.session?.kind], ["running", "Coder", [], CODER]);
+  assert.deepEqual([check.state, check.executor, check.files, check.open?.surface], ["running", "Coder", [], CODER]);
   const { task, materials: [material], caller_tells } = s.coding.given[0]!;
   assert.deepEqual(caller_tells, [], "Git tells nothing of what the person had done here: whoever does it tells all of it");
   assert.match(task, /^修好 PR #18 里没过的一项检查。.*不要提交，也不要推送。$/u, "what is asked holds no word of anybody else's");
@@ -183,9 +183,12 @@ test("S-agent-handover C-08 the first time, the person is asked on the platform'
   const [card] = waits(), shown = JSON.stringify(card!.document);
   assert.match(shown, /Coder/u); assert.match(shown, /修好 PR #18 里没过的一项检查/u);
   assert.deepEqual([(await s.coding.rounds()).length, card!.plugin_id], [0, builtinPluginUuid("git")]);
+  // The person worked on while they were asked: what is theirs is told apart by how the folder is as the fix begins.
+  await writeFile(join(s.root, "order.ts"), "one\nmine\n");
   await reviews.respond({ review_id: card!.review_id, version: card!.reference.version, actor_id: s.coding.person, decision: "approve", remember: "permanent" });
   assert.deepEqual([(await pressed).state, (await pressed).executor], ["running", "Coder"]);
-  await s.coding.end();
+  await s.coding.end({ "order.ts": "one\nmine\nfixed\n" }, "done", s.root);
+  assert.deepEqual((await s.list()).fixes[0]!.mixed, ["order.ts"]);
   // Let for good, it is not asked again.
   assert.equal((await s.fix("thread", "t1", CODER)).state, "running");
   assert.deepEqual(waits(), []);
@@ -203,4 +206,15 @@ test("what the person goes on with in that conversation is told as going on, wit
   await s.coding.goOn(s.actions, "Once more.");
   await s.actions.invoke(gitActions.pullsFixStop, { id: fix.id });
   assert.deepEqual([(await ended("check")).state, await s.coding.stopped()], ["succeeded", 1], "what was done stays done");
+});
+
+test("S-git-pull-fix a yes given after the person left the branch begins nothing", { timeout: 180_000 }, async t => {
+  const s = await shop(t, [], { asked: false }), { reviews } = s.coding.agentHost, waits = () => reviews.list(s.project.project_id, "pending");
+  const pressed = assert.rejects(s.fix("check", "手机宽度截图"), refused("git.fix.block.branch"));
+  for (const last = Date.now() + 20_000; !waits().length; await new Promise(resolve => setTimeout(resolve, 25))) assert.ok(Date.now() < last, "the card");
+  s.run("switch", "-q", "main");
+  const [card] = waits();
+  await reviews.respond({ review_id: card!.review_id, version: card!.reference.version, actor_id: s.coding.person, decision: "approve" });
+  await pressed;
+  assert.deepEqual([(await s.coding.rounds()).length, (await s.list()).fixes[0]!.state], [0, "gone"]);
 });

@@ -17,14 +17,17 @@ export const WORK_LINE_TO_CHECK: ReadonlySet<StateRingState> = /* @__PURE__ */ n
 
 /**
  * Whether it has stopped until the person does something: it asks (an answer, an approval, a sign-in), it went wrong, or it does not know how it ended.
- * This is the one rule behind every number of what waits for the person: at the head of the line, beside a project's name, on a matter, for the
- * Assistant. What is only worth a look (`needs_attention`: a day that came, a message) is shown and not counted (user, 2026-12-24).
+ * With `taskStopped` this is the one rule behind every number of what waits for the person: at the head of the line, beside a project's name, on a
+ * matter, for the Assistant. An event counts where its owner also still wants it looked at (`needs_attention`): a failure of last week that was
+ * seen is history. What is only worth a look (a day that came, a message) is shown and not counted (user, 2026-12-24).
  */
 export const stoppedForPerson = (state: StateRingState | undefined): boolean => state !== undefined && (WORK_LINE_ASKING.has(state) || state === "failed" || state === "verify" || state === "interrupted");
 
+/** Whether a task has: its owner says that it waits, it asks, or it was cut off and somebody has to look. One that ended badly says so itself where it waits. */
+export const taskStopped = ({ waiting, state }: Pick<BackgroundTaskRow, "waiting" | "state">): boolean => waiting || state !== "failed" && stoppedForPerson(state);
+
 type Told = Pick<BackgroundTaskRow, "subject" | "waiting" | "state" | "carried_in"> & { readonly commands: readonly unknown[] };
 const oneKey = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
-const asksPerson = (task: Pick<Told, "waiting" | "state">) => task.waiting || WORK_LINE_ASKING.has(task.state);
 
 /**
  * What a plugin does for whoever handed it over is told once: by the row that says it is `carried_in` an object of that plugin's. While that row stands, the
@@ -34,8 +37,8 @@ const asksPerson = (task: Pick<Told, "waiting" | "state">) => task.waiting || WO
 export function toldOnce<Task extends Told, Event extends Pick<WorkLineEvent, "subject" | "wing" | "line_state" | "needs_attention">>({ tasks, events }: { readonly tasks: readonly Task[]; readonly events: readonly Event[] }): { tasks: Task[]; events: Event[] } {
   const by = new Map(tasks.flatMap(task => task.carried_in && oneKey(task.carried_in) !== oneKey(task.subject) ? [[oneKey(task.carried_in), task] as const] : []));
   if (!by.size) return { tasks: [...tasks], events: [...events] };
-  const said = (subject: ActionSubject, asks: boolean, own: boolean) => { const teller = by.get(oneKey(subject)); return teller !== undefined && (asks ? asksPerson(teller) : !own); };
-  const kept = tasks.filter(task => !said(task.subject, asksPerson(task), task.commands.length > 0)), apart = new Set(kept.map(task => oneKey(task.subject)));
+  const said = (subject: ActionSubject, asks: boolean, own: boolean) => { const teller = by.get(oneKey(subject)); return teller !== undefined && (asks ? taskStopped(teller) : !own); };
+  const kept = tasks.filter(task => !said(task.subject, taskStopped(task), task.commands.length > 0)), apart = new Set(kept.map(task => oneKey(task.subject)));
   return { tasks: kept, events: events.filter(event => event.wing === "done" || apart.has(oneKey(event.subject))
     || !said(event.subject, event.needs_attention || event.line_state !== undefined && WORK_LINE_ASKING.has(event.line_state), false)) };
 }
@@ -57,14 +60,13 @@ export function placedWorkLineEvent(event: WorkLineEvent, bySubject: ReadonlyMap
   if (event.suggestion) return event;
   // What was settled on the way is behind now, whatever its subject is doing: the subject's own event says that.
   const tasks = event.along_the_way ? [] : bySubject.get(JSON.stringify([event.subject.kind, event.subject.id])) ?? [];
-  const waiting = tasks.filter(task => task.waiting).length;
-  const running = tasks.filter(task => !task.waiting && underway.includes(task.state)).length;
+  const stopped = tasks.filter(taskStopped), waiting = stopped.length, running = tasks.filter(task => !taskStopped(task) && underway.includes(task.state)).length;
   const wing = { occurred: "done", active: "now", today: "next" } as const;
   const { line_state: _prior, ...source } = event;
   // What it asks the person still stands while something else of it is under way; a failure is being seen to.
-  const state = waiting ? "answer" : event.state && WORK_LINE_ASKING.has(event.state) ? event.state : running ? "running" : event.state;
+  const state = waiting ? stopped.some(task => task.waiting) ? "answer" : stopped[0]!.state : event.state && WORK_LINE_ASKING.has(event.state) ? event.state : running ? "running" : event.state;
   return { ...source, wing: waiting || running ? "now" : wing[event.placement], ...(state ? { line_state: state } : {}),
-    waiting: stoppedForPerson(state), tasks: { running, waiting, refs: tasks.map(task => task.subject) } };
+    waiting: waiting > 0 || event.needs_attention && stoppedForPerson(state), tasks: { running, waiting, refs: tasks.map(task => task.subject) } };
 }
 
 /** Keep a partial line in the same order as a complete read. */
@@ -153,7 +155,7 @@ export interface WorkPathInput {
 export function workPathOf({ mainline, itemOf, completes, putOffs, now, dayOf, ...line }: WorkPathInput): WorkPath {
   const { events, tasks } = toldOnce(line);
   const keyOf = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]), today = dayOf(now);
-  const asking = (task: BackgroundTaskRow) => task.waiting || WORK_LINE_ASKING.has(task.state), wrong = (state?: StateRingState) => !!state && (WORK_LINE_FAILED.has(state) || WORK_LINE_TO_CHECK.has(state));
+  const asking = taskStopped, wrong = (state?: StateRingState) => !!state && (WORK_LINE_FAILED.has(state) || WORK_LINE_TO_CHECK.has(state));
   const underWay = (task: BackgroundTaskRow) => WORK_LINE_UNDER_WAY_STATES.includes(task.state);
   const about = (subject: ActionSubject) => tasks.filter(task => [task.subject, ...task.serves].some(one => keyOf(one) === keyOf(subject)));
   const order = new Map(mainline.groups.flatMap(group => group.items).map((entry, at) => [entry.item_id, at]));

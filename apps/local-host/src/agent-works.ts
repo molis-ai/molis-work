@@ -45,6 +45,8 @@ interface Look extends PluginAgentWork {
   end(): Promise<void>;
   /** Tells the person that it did not get done, in the name of the plugin whose work it is; not where that said it tells them. */
   tellUndone?(): void;
+  /** Whether the person goes on in that conversation in words of their own now. */
+  goesOnThere?(): Promise<boolean>;
   /** What is done in that conversation now, the person's own rounds after it included. None of one that only answers a call. */
   there?(): Promise<Pick<PluginAgentWork, "doing" | "files" | "theirs">>;
   /** Ends what the person went on with there. */
@@ -112,7 +114,7 @@ export class AgentWorks {
   /** Whose last round was cut short as a plugin it needs stopped. Should that one be off then, and not only new, what the round left ends too. */
   readonly #cut = new Set<string>();
   /** How each piece of work stood when it was last looked at, and who waits in a call for it to stand otherwise. */
-  readonly #stood = new Map<string, PluginAgentWork["state"]>();
+  readonly #stood = new Map<string, string>();
   readonly #waiting = new Map<string, Set<() => void>>();
   /** Looked at now, by the piece of work: whether to look once more after that. */
   readonly #checking = new Map<string, boolean>();
@@ -126,7 +128,12 @@ export class AgentWorks {
     });
     const offReviews = ports.agentHost.reviews.observe(({ project_id }) => this.changedIn(project_id));
     const offChanged = onPluginChanged(which => { if (which === undefined || which === home) setImmediate(() => { void this.lookAtTurnedOff(); }); });
-    this.#off = () => { offRevoked(); offChanged(); offReviews(); };
+    // Whoever begins a round in a conversation that is at such work: the plugin hears of that one's end too.
+    const offBegan = ports.agentHost.hearBegun(run => { const row = this.#rows("session_id = ?", run.session_id).find(begun); if (row) this.#hear(row, run); });
+    // What no event tells of (a wait the person let go, a question answered that outlived a restart, a look that failed) is found by looking, here and for everyone.
+    const every = setInterval(() => { if (this.ports.hosted() === "running") for (const row of this.#rows("over IS NULL AND run_id IS NOT NULL")) this.#changed(row as Begun); }, LOOK_MS);
+    every.unref();
+    this.#off = () => { offRevoked(); offChanged(); offReviews(); offBegan(); clearInterval(every); };
   }
   dispose(): void { this.#off(); }
 
@@ -187,6 +194,8 @@ export class AgentWorks {
     const { takers } = this.ports, { project_id } = asking, { title, task, goal, materials, workspace_id, caller_tells, pieces_of_work } = asked;
     const taker = (await takers?.list(project_id))?.find(one => one.plugin_id === role.plugin_id);
     control.assertCurrent();
+    // The card named that plugin and no other: one that takes no work any more is not made up for by the Assistant.
+    if ((!takers || !taker) && asked.work !== undefined) throw refusal.role();
     if (!takers || !taker) return this.#withAssistant(asking, asked, role, control);
     const way = taker.roles.find(one => one.role_id === role.role_id);
     if (!way) throw refusal.role();
@@ -254,7 +263,7 @@ export class AgentWorks {
     return { state: row.over === "ended" ? "failed" : state, reply, ...(problem ? { problem } : {}), ...(submitted_result ? { submitted_result } : {}), open, ...await at.there?.() };
   }
 
-  /** The same, once it stands otherwise than `after`. What no event tells of, a wait the person let go on say, is looked at every quarter of a minute. */
+  /** The same, once it stands otherwise than `after`. What no event tells of is looked at more often while a call waits for it. */
   async readAfter(whose: Whose, id: Named, after: PluginAgentWork["state"], signal?: AbortSignal): Promise<PluginAgentWork> {
     for (;;) {
       signal?.throwIfAborted();
@@ -284,9 +293,10 @@ export class AgentWorks {
           this.#checking.set(row.id, false);
           const [now] = this.#rows("id = ?", row.id).filter(begun), at = now && await this.#look(now);
           if (!now) return;
-          const state = now.over === "ended" ? "failed" : at?.state ?? "gone";
-          if (this.#stood.get(now.id) === state) { if (now.over !== null) this.#stood.delete(now.id); continue; }
-          this.#stood.set(now.id, state);
+          const state = now.over === "ended" ? "failed" : at?.state ?? "gone", stands = `${state}${await at?.goesOnThere?.() ? " theirs" : ""}`;
+          if (this.#stood.get(now.id) === stands) continue;
+          this.#stood.delete(now.id); this.#stood.set(now.id, stands);
+          if (this.#stood.size > 1000) this.#stood.delete(this.#stood.keys().next().value!);
           for (const go of this.#waiting.get(now.id) ?? []) go();
           if (now.plugin_id) partitionObjectsChanged(this.ports.homeDirectory, now.project_id, now.plugin_id, [now.id, now.request_id].map(id => ({ kind: AGENT_WORK_KIND, id })), undefined, { gone: state === "gone" });
         } while (this.#checking.get(row.id));
@@ -442,6 +452,7 @@ export class AgentWorks {
     const keeper = this.ports.agentHost.dispatches(session.owner), { came, latest, next } = await cameThere(adapter, row, row.run_id, keeper);
     const ref = (run_id: string) => ({ session_id: row.session_id, run_id }), last = await adapter.read(ref(came.at(-1)?.run_id ?? row.run_id));
     const since = session.runs.slice(Math.max(0, session.runs.findIndex(run => run.run_id === row.run_id))), after = since.filter(run => !came.some(one => one.run_id === run.run_id));
+    const goesOnThere = async () => { const now = since.at(-1); return after.some(run => run.run_id === now?.run_id) && !agentRoundOver(await adapter.read(now!)); };
     const recovery = latest && Boolean(session.recovery) && last.phase !== "awaiting-input";
     const home = this.ports.homeDirectory, of = { id: row.session_id, session_id: row.session_id, title: session.title }, undone = { what: "unfinished", key: `round-done:${last.ref.run_id}` } as const;
     const state = recovery || !agentRoundOver(last) ? HOSTED_STATE[stateOf(last.phase, recovery)] : next ?? HOSTED_STATE[stateOf(last.phase, false)];
@@ -451,10 +462,10 @@ export class AgentWorks {
       // What somebody began there in words of their own is theirs, also while the work goes on with it.
       end: () => this.#endRounds(row, came.filter(one => !one.said).map(one => ref(one.run_id)), keeper),
       tellUndone: () => { if (!callerTells(undone, last.frozen.caller_tells ?? [])) tellPart(home, row, of, of, undone); },
-      ...(last.frozen.one_call ? {} : { endTheirs: () => this.#endRounds(row, after, keeper), there: async () => {
-        const rounds = await Promise.all(since.map(run => adapter.read(run))), now = rounds.at(-1), doing = doingOf(last), theirs = now && !agentRoundOver(now) && after.some(run => run.run_id === now.ref.run_id);
+      ...(last.frozen.one_call ? {} : { goesOnThere, endTheirs: () => this.#endRounds(row, after, keeper), there: async () => {
+        const rounds = await Promise.all(since.map(run => adapter.read(run))), doing = doingOf(last);
         const files = last.frozen.directory && filesOf([...rounds.flatMap(round => round.turn_changes ?? []), ...await wroteInParts(adapter, row, since, keeper)]);
-        return { ...(doing ? { doing } : {}), ...(files?.length ? { files } : {}), ...(theirs ? { theirs } : {}) };
+        return { ...(doing ? { doing } : {}), ...(files?.length ? { files } : {}), ...(await goesOnThere() ? { theirs: true as const } : {}) };
       } }) };
   }
 
@@ -493,13 +504,21 @@ export class AgentWorks {
     })));
   }
 
-  /** Hears a round of it end. The plugin that does the round is kept up by whoever starts any round (`dispatch/kept.ts`). */
-  #follow(row: Begun, run: AgentRunRef, over?: () => void): void {
-    let ended = false;
+  /** Looks at it again each time a round there stands otherwise. */
+  #hear(row: Begun, run: AgentRunRef): void {
     let stood = "";
     const off = this.#adapter().observe(run, view => {
       const stands = `${view.phase} ${view.awaiting_input.length}`;
       if (stands !== stood) { stood = stands; this.#changed(row); }
+      if (agentRoundOver(view)) queueMicrotask(() => off());
+    });
+  }
+
+  /** Hears a round of it end. The plugin that does the round is kept up by whoever starts any round (`dispatch/kept.ts`). */
+  #follow(row: Begun, run: AgentRunRef, over?: () => void): void {
+    let ended = false;
+    this.#hear(row, run);
+    const off = this.#adapter().observe(run, view => {
       if (ended || !agentRoundOver(view)) return;
       ended = true;
       queueMicrotask(() => off());
@@ -556,6 +575,8 @@ function placeFor({ folders, folder }: { readonly folders: readonly { readonly w
   if (named !== undefined && !folders.some(one => one.workspace_id === named) || named === undefined && !folder && folders.length > 1) throw refusal.folder();
   return named ?? folder ?? folders[0]?.workspace_id ?? null;
 }
+/** How often open work is looked at though nothing said that it changed. */
+const LOOK_MS = 60_000;
 const DOING = { "file-read": "read", "file-change": "change", command: "command" } as const;
 function doingOf({ phase, activity }: Pick<AgentRunView, "phase" | "activity">): PluginAgentWork["doing"] {
   const step = phase === "running" ? activity.filter(one => one.state === "started").at(-1) : undefined;

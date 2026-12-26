@@ -19,7 +19,7 @@ const message = (more: Partial<PullMessage> = {}): PullMessage => ({ id: "c1", b
 const thread = (more: Partial<PullTalk["threads"][number]> = {}): PullTalk["threads"][number] => ({ id: "t1", comment_id: 77, can_reply: true, can_resolve: true, path: "src/order.ts", line: 8, original_line: 8, start_line: null, side: "after", resolved: false, outdated: false, hunk: "@@ -1,40 +1,41 @@\n a\n-b\n+c\n d", comments: [message()], comments_total: 1, ...more });
 const talk = (more: Partial<PullTalk> = {}): PullTalk => ({ head_sha: HEAD, read_at: null, threads: [thread()], comments: [], reviews: [], more: false, cut: false, ...more });
 const state = (more: Partial<State> = {}): State => ({ answer: { state: "ready", repository: { owner: "corner", name: "shop" }, viewer: "linwan", open: [summary()], open_total: 1, merged: [], read_at: "2026-12-23T01:00:00Z" }, failed: false, reading: false, connecting: false, rest: false, open: 18, detail: detail(), talk: talk(), detailFailed: false, talkFailed: false,
-  items: new Set(), files: new Set(), patches: new Map(), checks: new Map(), more: new Set(), card: null, sends: [], checking: null, trouble: null, posted: null, clock: 0, behind: false, review: NO_REVIEW, method: null, fixes: null, starting: null, fixTrouble: null, messages: new Map(), waits: null, switchable: true, ...more });
+  items: new Set(), files: new Set(), patches: new Map(), checks: new Map(), more: new Set(), card: null, sends: [], checking: null, trouble: null, posted: null, clock: 0, behind: false, review: NO_REVIEW, method: null, fixes: null, starting: null, startingWith: null, fixTrouble: null, messages: new Map(), waits: null, switchable: true, ...more });
 const drawn = (more: Partial<State> = {}) => withPageText("zh", ["git"], () => sectionHtml(state(more)));
 const words = (html: string) => html.replace(/<[^>]+>/gu, " ").replace(/\s+/gu, " ");
 
@@ -76,7 +76,7 @@ test("under a comment that begins with /molis stands what became of it, while th
   }
   assert.deepEqual(page(own(), {}, { detail: detail({ here: true, mine: false }) }), [null, false], "somebody else's pull request");
   // Begun, it is told as any other fix, with the way to commit it.
-  const fix = { id: "f1", kind: "note", target: "n1", head_sha: HEAD, executor: "Coder", state: "succeeded", doing: null, files: ["src/a.ts"], mixed: [], beside: [], left: ["src/a.ts"], commit: null, session: null };
+  const fix = { id: "f1", kind: "note", target: "n1", head_sha: HEAD, executor: "Coder", state: "succeeded", doing: null, files: ["src/a.ts"], mixed: [], beside: [], left: ["src/a.ts"], commit: null, open: null };
   const html = drawn({ items: new Set(["talk"]), detail: detail({ here: true }), talk: talk({ threads: [thread({ comments: [message(), own()] })] }), fixes: { takers: [taker], local, fixes: [fix], notes: { ...on, taken: [{ id: "n1", refused: null }] } } as never });
   assert.match(words(html), /Shorter title.*Coder 改了 1 个文件/u);
   assert.match(html, /data-fix-message="f1"[^>]*>按 PR 里的留话修改 a\.ts</u);
@@ -188,7 +188,7 @@ test("what can be fixed is offered on one's own pull request where it can be don
     assert.deepEqual(starts({ fixes: fixes(), ...more }), []);
     assert.match(words(drawn({ ...open, fixes: fixes(), ...more })), said);
   }
-  const fix = { id: "f1", kind: "check" as const, target: "phone", head_sha: HEAD, executor: "Coder", state: "running" as const, doing: { kind: "change" as const, file: "src/<b>.ts" }, files: [], mixed: [], beside: [], left: [], commit: null, session: { kind: "coding_session", id: "s1" } };
+  const fix = { id: "f1", kind: "check" as const, target: "phone", head_sha: HEAD, executor: "Coder", state: "running" as const, doing: { kind: "change" as const, file: "src/<b>.ts" }, files: [], mixed: [], beside: [], left: [], commit: null, open: { surface: "coder", id: "s1" } };
   const going = drawn({ ...open, fixes: fixes({ fixes: [fix] }) });
   assert.match(going, /Coder 在修 · 在改 &lt;b&gt;\.ts/u);
   assert.deepEqual([starts({ fixes: fixes({ fixes: [fix] }) }), offers(going).filter(([name]) => name!.startsWith("fix-")).map(([name]) => name)], [[["thread:t1", true]], ["fix-stop", "fix-open"]]);
@@ -256,6 +256,15 @@ test("a fix is committed and pushed on its own branch only, also where the page 
   };
   assert.deepEqual(await press("pickup"), [1, null, null, true]);
   for (const elsewhere of ["main", null]) assert.deepEqual(await press(elsewhere), [0, null, null, false], `on ${elsewhere}`);
+});
+
+test("the way to the conversation that fixes it opens it beside the page, whichever plugin has it", async () => {
+  const { fixing } = await import("../plugins/native/git/src/browser/pull-fixes.js"), opened: unknown[] = [];
+  const on = (open: object | null) => ({ page: { host: { openBeside: (...where: unknown[]) => { opened.push(where); } } }, state: { fixes: { fixes: [{ id: "f1", open }] } } }) as unknown as Parameters<typeof fixing>[0];
+  assert.equal(fixing(on({ surface: "coder", id: "s1" }), "fix-open", "f1", false), true);
+  assert.deepEqual(opened, [["coder", "s1"]]);
+  fixing(on(null), "fix-open", "f1", false);
+  assert.equal(opened.length, 1, "one whose conversation is gone opens nothing");
 });
 
 test("a note for a review is never dropped by writing another, by leaving it as it was, or by posting", async () => {

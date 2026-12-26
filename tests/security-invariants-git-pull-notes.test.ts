@@ -92,6 +92,15 @@ test("S-git-pull-notes the person's own words are handed over once, in their nam
   await until(() => s.coding.given.length === before + 2, "the next one is not begun");
   assert.deepEqual([s.coding.given.length, s.coding.given.at(-1)!.task.includes("再把标题改短")], [before + 2, true]);
   assert.deepEqual(s.told().map(([, key]) => key).sort(), ["git.notes.notice.done"]);
+  // The person goes on in that conversation once its work is over: the next one waits until they are done, and no longer than that, with nothing looking.
+  await s.coding.end();
+  await until(() => s.told().length === 2 && !s.due().some(entry => entry.entry_key === "fix"), "the end of the second is not told, or wakes Git still");
+  await s.coding.goOn(s.actions, "And one thing of mine.");
+  s.say(s.words("n3", "/molis 第三处"));
+  await s.look(); await s.look();
+  assert.equal(s.coding.given.length, before + 2);
+  await s.coding.end();
+  await until(() => s.coding.given.length === before + 3, "the third is not begun once they are done");
   assert.deepEqual(new Set(withPersonNotices(s.home.home, false, ({ all }) => all.current())!.filter(row => row.owner_id === GIT).map(row => row.content.open?.title)), new Set(["#18"]), "the same each time, so none they have seen is new again");
   assert.deepEqual(s.world.writes, [], "nothing was written to GitHub");
   assert.equal(s.run("log", "--format=%s", "-1"), "init", "and nothing committed");

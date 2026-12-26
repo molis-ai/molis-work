@@ -2088,7 +2088,7 @@
     "workbench.grant-card.model": "モデルを使う",
     "workbench.grant-card.asks": "確認を待つ",
     "workbench.grant-card.action": "{provider} · {action}",
-    "workbench.grant-card.hands": "{plugin}に作業を任せます。プロジェクトのファイルは、そのプラグイン自身の設定に従って変更されます",
+    "workbench.grant-card.hands": "{plugin}に作業を任せます。そのプラグイン自身の設定と、あなたが許可した範囲で行われます",
     "workbench.grant-card.account": "{account} を使用",
     "workbench.grant-card.later": "どれを使うかはその手順で決まります",
     "workbench.grant-card.fresh": "追加",

@@ -1,4 +1,4 @@
-import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort, openAgentWork } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { PullFix, PullFixes } from "../pull-fix-schemas.js";
 import type { PullDetail } from "../pull-schemas.js";
 import { inFolder, request, type GitPage } from "./page.js";
@@ -138,7 +138,7 @@ export function fixing(on: FixingPage, name: string, value: string, inFile: bool
     case "fix-card": if (fix && !state.card) void (page.inPlace = inPlace(on, fix, inFile)).show(); return true;
     case "fix-stop": if (fix) void stop(on, fix); return true;
     // Beside this page, not in its place.
-    case "fix-open": { const surface = fix?.session && page.host.surfaceFor(fix.session.kind); if (surface) page.host.openBeside(surface, fix!.session!.id); return true; }
+    case "fix-open": if (fix?.open) openAgentWork(page.host, fix.open); return true;
     case "fix-branch": void page.hooks.prepare({ action: "branch-switch", name: value }, uiText.text("git.op.switch-to", { name: value })); return true;
     case "fix-file": void page.hooks.openDiff(value.split("/"), "worktree"); return true;
   }

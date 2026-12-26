@@ -708,19 +708,11 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
       transform var(--dur-move) var(--ease-quint), opacity var(--dur-hover) var(--ease-quint);
     will-change: auto;
   }
-  ${PAGES} :is(.mw-btn, .mw-toggle, .tree-create, .plugin-market-project-trigger):active:not(:disabled, [aria-disabled="true"], [aria-expanded="true"], [aria-haspopup]) {
+  ${PAGES} :is(.mw-btn, .mw-toggle, .plugin-market-project-trigger):active:not(:disabled, [aria-disabled="true"], [aria-expanded="true"], [aria-haspopup]) {
     transform: scale(.97); filter: none; transition-duration: var(--dur-press);
   }
   /* Buttons: graphite primary keeps a flat fill; secondary keeps its paper border and lift from BUTTON_STYLES. */
   ${PAGES} .mw-btn--primary { background-image: none; }
-  ${WORKBENCH} .plugin-stage-chrome .tree-create {
-    border-color: transparent; background: var(--control-fill); box-shadow: none;
-  }
-  ${WORKBENCH} .plugin-stage-chrome .tree-create:hover { border-color: transparent; background: var(--nav-hover); box-shadow: none; }
-  /* The Goals directory's create action is that page's one graphite button, like every other list page's first create. */
-  ${WORKBENCH} .tree-chrome .tree-create { border-color: transparent; box-shadow: none; background: var(--action); color: var(--action-ink); }
-  ${WORKBENCH} .tree-chrome .tree-create svg { color: currentColor; }
-  ${WORKBENCH} .tree-chrome .tree-create:hover { background: var(--action-hover, color-mix(in srgb, var(--action) 90%, var(--action-ink))); }
   ${PAGES} .mw-btn:disabled, ${PAGES} .mw-btn[aria-disabled="true"] { box-shadow: none; background-image: none; }
 
   /* Segmented controls: the thumb settles on a spring; slots brighten on hover. */
@@ -912,35 +904,12 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
   /* ─── Feed: a lone source tab is not a choice (the column itself lives in the Feed plugin stylesheet) ─── */
 
   /* ─── Plugin list pages (Pure Studio): a page heading, one centred column, rows that breathe ───
-     The heading is the surface's own label, set once as --stage-title on the shell, so a plugin that re-renders
-     its list keeps it. It is drawn text only (the tab and the surface label already name the page for assistive tech). */
+     The heading is the page's own head (renderPageHead). */
   @media (min-width: 761px) {
     ${STAGE_LIST} {
       padding: 32px max(32px, calc((100% - 960px) / 2)) 56px;
     }
-    /* One header on every page: the title and one sentence on the left, the page's actions on the right, on the title's line. */
-    ${STAGE_LIST} > .plugin-stage-chrome {
-      position: relative; inset: auto; z-index: 5; display: grid; grid-auto-flow: column; grid-template-columns: minmax(0, 1fr);
-      grid-auto-columns: auto; grid-template-rows: auto auto; align-items: center; column-gap: 8px; row-gap: 4px;
-      width: auto; max-width: none; height: auto; min-height: 40px; flex: none; margin: 0 0 24px; padding: 0;
-    }
-    ${STAGE_LIST} > .plugin-stage-chrome > * { grid-row: 1; }
-    ${STAGE_LIST} > .plugin-stage-chrome::before {
-      content: var(--stage-title, "") / ""; grid-row: 1; grid-column: 1; min-width: 0;
-      font-size: 24px; font-weight: var(--weight-title, 600); letter-spacing: -.02em; line-height: 1.3; color: var(--ink);
-      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    }
-    ${STAGE_LIST} > .plugin-stage-chrome::after {
-      content: var(--stage-desc, "") / ""; grid-row: 2; grid-column: 1; min-width: 0;
-      font-size: 13px; line-height: 1.5; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    }
-    ${STAGE_LIST} > .plugin-stage-chrome .tree-create { min-height: var(--control-h, 32px); padding: 0 12px; border-radius: 8px; font-size: 13px; }
-    ${STAGE_LIST} > .plugin-stage-chrome .tree-create:first-of-type { background: var(--action); color: var(--action-ink); }
-    ${STAGE_LIST} > .plugin-stage-chrome .tree-create:first-of-type svg { color: currentColor; }
-    ${STAGE_LIST} > .plugin-stage-chrome .tree-create:first-of-type:hover { background: var(--action-hover, color-mix(in srgb, var(--action) 90%, var(--action-ink))); }
-    /* That create is the page's one primary action; an empty state repeating it steps down to secondary. */
-    ${STAGE_LIST}:has(> .plugin-stage-chrome .tree-create) .mw-empty .mw-btn--primary { border-color: transparent; background: var(--control-fill); color: var(--ink); }
-    ${STAGE_LIST}:has(> .plugin-stage-chrome .tree-create) .mw-empty .mw-btn--primary:hover:not(:disabled) { background: var(--nav-hover); }
+    ${STAGE_LIST} > .mw-page-head { flex: none; margin-block-end: 16px; }
     /* Rows: one comfortable line with a wash on hover; groups read as quiet section labels. */
     ${STAGE_LIST} .mw-stage-entry {
       height: auto; min-height: 44px; grid-template-rows: auto; padding: 8px 12px; border-radius: 8px;
@@ -964,20 +933,9 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
     /* The open item: the list becomes a soft side column, as in the Feed and Goals columns. */
     ${STAGE_OPEN} > .plugin-stage-list { background: var(--surface-soft); }
   }
-  /* Phones keep the stacked header: the title and its sentence above the actions. */
   @media (max-width: 760px) {
     ${STAGE_LIST} { padding-top: 16px; }
-    ${STAGE_LIST} > .plugin-stage-chrome {
-      position: relative; inset: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
-      width: auto; max-width: none; height: auto; min-height: 0; flex: none; margin: 0 0 16px; padding: 0;
-    }
-    ${STAGE_LIST} > .plugin-stage-chrome::before {
-      content: var(--stage-title, "") / ""; order: -2; flex: 1 0 100%;
-      font-size: 20px; font-weight: var(--weight-title, 600); letter-spacing: -.02em; line-height: 1.3; color: var(--ink);
-    }
-    ${STAGE_LIST} > .plugin-stage-chrome::after {
-      content: var(--stage-desc, "") / ""; order: -1; flex: 1 0 100%; margin: -4px 0 4px; font-size: 13px; line-height: 1.5; color: var(--muted);
-    }
+    ${STAGE_LIST} > .mw-page-head { flex: none; margin-block-end: 16px; }
     ${STAGE_LIST} .mw-stage-entry { height: auto; min-height: 48px; grid-template-rows: auto; }
   }
 
@@ -1030,7 +988,7 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
     /* State still changes and focus still moves; only the movement goes. Transitions stop too, not just animations:
        a 0s duration (not 1ms) so a new size or position is there the moment the state changes. */
     ${PAGES} *, ${PAGES} *::before, ${PAGES} *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; animation-delay: 0ms !important; transition-duration: 0s !important; transition-delay: 0s !important; scroll-behavior: auto !important; }
-    ${PAGES} :is(.mw-btn, .mw-toggle, .tree-create, .tab-item, .tab-view-chip, .home-day, [data-kanban-card], .mw-check, .mw-radio):is(:active, :hover) { transform: none !important; }
+    ${PAGES} :is(.mw-btn, .mw-toggle, .tab-item, .tab-view-chip, .home-day, [data-kanban-card], .mw-check, .mw-radio):is(:active, :hover) { transform: none !important; }
     ${PAGES} :is(.mw-btn, .tab-item, [data-kanban-card], .plugin-market-body .mw-card, .plugin-market-installed-row > *):hover { transform: none !important; }
     ${PAGES} :is(.assistant-side-action, .assistant-segment, .assistant-head .dock-window-action, .info-tab, .assistant-control, .assistant-start, .assistant-copy, .assistant-jump):active { transform: none !important; }
     .craft-burst { transition: none; }

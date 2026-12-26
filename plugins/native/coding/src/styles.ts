@@ -18,38 +18,19 @@ export const CODING_STYLES = `
 [data-coding-subagents] textarea { width:100%; resize:vertical; }
 .coding-plan-after { color:var(--muted); font-size:12px; }
 .coding-material pre { max-height:14rem; max-width:100%; overflow:auto; white-space:pre; font-size:12px; }
-[data-coding-workbench] { container: molis-coding / inline-size; --coding-bar: var(--mw-bar-column, 680px); --coding-reading: max(var(--coding-bar), 720px); } /* the reading column starts at the left edge of the bar's input (UIV-19; the bar says its width and where it stands) and is 720px wide where the dialogue has the room (POLISH-25), the bar's own width at least */
-.coding-layout { display:grid; grid-template-columns:240px minmax(0,1fr); height:100%; min-height:0; }
+[data-coding-workbench] { container: molis-coding / inline-size; --coding-bar: var(--mw-bar-column, 680px); --coding-reading: var(--coding-bar); } /* the reading column starts at the left edge of the bar's input (UIV-19; the bar says its width and where it stands) and is 720px wide where the dialogue has the room (POLISH-25), the bar's own width at least */
+.coding-layout { height:100%; min-height:0; }
+/* One of the two is on show: the front page, or a conversation (browser/main/home.ts). */
+[data-coding-detail=true] .coding-home, [data-coding-workbench]:not([data-coding-detail=true]) .coding-stage, .coding-home-back { display:none; }
+.coding-home { position:relative; box-sizing:border-box; height:100%; padding:32px 24px calc(24px + var(--mw-bar-over,0px)); overflow-y:auto; overscroll-behavior:contain; }
+.coding-home__column { display:grid; grid-template-columns:minmax(0,1fr); gap:24px; width:min(100%,680px); margin:0 auto; }
+.coding-home__column > [hidden], .coding-home__status:empty, [data-coding-home-next]:empty { display:none; }
+.coding-home__status { margin:0; color:var(--muted); font-size:13px; line-height:1.6; }
+.coding-home__none { margin:0; padding:12px 0; color:var(--muted); font-size:13px; line-height:1.6; }
+/* What a list stands for goes on under it with no box of its own; the rings hang left of the text, as on every front page. */
+.coding-home [data-coding-home-kept] { padding:0; background:none; }
+.coding-home [data-coding-home-kept] [aria-expanded=true] svg { transform:rotate(90deg); }
 .coding-layout .coding-stage { min-width:0; }
-.coding-directory-back { display:none; }
-.coding-directory { box-sizing:border-box; height:100%; min-height:0; padding-top:8px; }
-.coding-directory .mw-dir__body { min-height:0; }
-[data-coding-workbench]:not([data-coding-detail=true]) :is(.coding-dialogue,.coding-tools) { display:none; }
-[data-coding-detail=true] .coding-start { display:none; }
-/* Each face owns the directory column: the session list and its search only show on the sessions face. */
-.coding-directory:not([data-coding-current-face=sessions]) :is(.coding-query,[data-coding-sessions],[data-coding-new],[data-coding-search-toggle]) { display:none; }
-.coding-face-panel { display:flex; flex-direction:column; gap:8px; min-height:0; padding:0 4px; }
-.coding-face-panel[hidden] { display:none; }
-.coding-face-meta, .coding-face-note { margin:0; padding:0 4px; font-size:11px; line-height:16px; }
-.coding-face-meta { color:var(--muted); font-variant-numeric:tabular-nums; }
-.coding-face-note { color:var(--faint); }
-.coding-face-panel > .mw-btn { align-self:flex-start; height:28px; min-height:28px; padding:0 8px; font-size:12px; }
-.coding-face-panel > .mw-btn svg { width:14px; height:14px; }
-.coding-files-where { display:flex; align-items:center; gap:8px; padding:0 4px; min-width:0; }
-.coding-files-where .mw-select { flex:1; min-width:0; }
-.coding-files-tree ul { list-style:none; margin:0; padding:0; display:grid; gap:2px; }
-.coding-files-tree ul ul { padding-left:14px; }
-.coding-files-tree .mw-dir-row[aria-expanded=true] .mw-dir-row__icon { color:var(--ink); }
-.coding-outline { display:flex; flex-direction:column; gap:1px; min-height:0; overflow:auto; overscroll-behavior:contain; }
-.coding-outline .mw-dir__heading { display:flex; align-items:baseline; gap:6px; }
-.coding-outline .mw-dir__heading small { color:var(--faint); font-size:11px; font-weight:400; font-variant-numeric:tabular-nums; }
-.coding-goal-face-current { display:grid; gap:4px; padding:8px; border:1px solid var(--line); border-radius:8px; background:var(--paper); font-size:12px; line-height:16px; }
-.coding-goal-face-current strong { font-size:13px; line-height:18px; font-weight: var(--weight-control, 500); color:var(--ink); overflow-wrap:anywhere; }
-.coding-goal-face-current span { color:var(--muted); overflow-wrap:anywhere; }
-.coding-goal-face-actions { display:flex; flex-wrap:wrap; gap:4px; }
-.coding-goal-face-actions .mw-btn { height:28px; min-height:28px; padding:0 8px; font-size:12px; }
-.coding-goal-face-actions .mw-btn svg { width:14px; height:14px; }
-[data-coding-artifact-directory] .coding-search { padding:0 4px; }
 /* A plan's steps: the Goal list's row grammar — 28px rows, indented by depth, with state, prerequisites and who holds each. */
 .coding-board-entry { display:grid; column-gap:12px; align-items:center; }
 .coding-board-tree { margin:0; padding:0; list-style:none; }
@@ -120,30 +101,17 @@ export const CODING_STYLES = `
 .coding-tasks-line { max-width:var(--coding-reading); margin:0 auto; }
 [data-coding-showing=board] .coding-tasks-line { display:none; }
 .coding-tasks { box-sizing:border-box; height:100%; overflow:auto; overscroll-behavior:contain; padding:12px 16px 24px 24px; }
-.coding-artifact-row { width:100%; cursor:pointer; }
-[data-coding-artifact-list] .mw-empty { padding:16px 8px; }
-.coding-faces { display:flex; gap:4px; padding:0 4px 8px; }
-.coding-faces .coding-face { flex:1; background:transparent; border:0; border-radius:var(--radius-item); box-shadow:none; }
-.coding-faces .coding-face[aria-pressed=true] { color:var(--plugin-tint,var(--ink)); background:var(--nav-active); }
-.coding-face svg { width:16px; height:16px; }
-.coding-query { padding:0 4px 8px; }
-.coding-search { display:block; }.coding-search input { width:100%; }
-.coding-filters { display:flex; margin-top:8px; }
-.coding-filter { flex:1; min-width:0; }
-/* The list scrolls inside the directory; left to overflow, older sessions painted over the new-session button. */
-.coding-session-list { flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; }
-.coding-session-row { margin-bottom:1px; }
-.coding-session-time { font-variant-numeric:tabular-nums; }
 .coding-stage { height:100%; min-height:0; display:grid; grid-template-columns:minmax(0,1fr); }
 [data-coding-results=true] .coding-stage { grid-template-columns:minmax(0,1fr) 320px; }
 /* The bar's input grows over the page's foot while there is more than a line in it: the conversation and what asks stay above it. */
 .coding-dialogue { position:relative; box-sizing:border-box; min-width:0; padding-bottom:var(--mw-bar-over,0px); }
 .mw-layout-primitives .coding-dialogue-head { display:flex; align-items:center; justify-content:space-between; gap:12px; }
-.coding-identity { display:flex; align-items:flex-start; gap:8px; min-width:0; }
-.coding-identity-copy { flex:1; min-width:0; }
-.coding-identity-copy h2,.coding-identity-copy p { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.coding-identity { display:flex; flex:1 1 auto; align-items:center; gap:8px; min-width:0; }
+/* The title, then the folder it works in, on one line; the folder goes under it where there is no room. */
+.coding-identity-copy { display:flex; flex:1; flex-wrap:wrap; align-items:baseline; gap:0 14px; min-width:0; }
+.coding-identity-copy h2 { min-width:0; max-width:100%; margin-inline-start:-6px; }
+.coding-identity-copy p { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .coding-identity-copy p { max-width:60ch; }
-.coding-context { flex-wrap:wrap; gap:4px; margin:0; padding:0; }
 [data-coding-goal-dialog] [data-coding-goal-list] {
   display:flex; flex-direction:column; gap:1px; max-height:280px; overflow:auto; margin:0; padding:4px 0;
 }
@@ -154,6 +122,7 @@ export const CODING_STYLES = `
 .coding-workspace svg { width:12px; height:12px; margin-right:4px; }
 /* Tab and return-to-opener must leave room for the floating jump button. */
 /* What is placed inside it, such as words only a screen reader gets, scrolls with it instead of making the page longer. */
+.coding-next-round { justify-content:flex-start; }
 .coding-turns { position:relative; overflow-anchor:none; overscroll-behavior:contain; scroll-padding-block-end:64px; }
 /* A long session keeps dozens of rounds in the page. Rounds out of view skip layout and paint, so drawing earlier rounds while
    scrolling does not relayout every round already there. A round is skipped once it has ended and its height is known (round-heights.ts); its
@@ -174,46 +143,22 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 .coding-palette-detail { color:var(--muted); font-size:12px; }
 .coding-palette-empty { padding:16px; color:var(--muted); font-size:13px; }
 .coding-palette-foot { margin:0; padding:8px 16px; border-top:1px solid var(--line); color:var(--faint); font-size:11px; }
-/* Sessions working together: the receiving session's banner, and the asking session's cards in the results panel. */
-.coding-delegation-banner { display:grid; gap:8px; margin:0 auto 4px; width:min(100%,var(--coding-reading)); padding:12px 16px; border:1px solid color-mix(in srgb,var(--accent,var(--ink)) 25%,var(--line)); border-radius:12px; background:color-mix(in srgb,var(--accent,var(--ink)) 4%,var(--paper)); font-size:13px; }
-.coding-coop-head { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
-.coding-delegation-banner.is-ended { padding:8px 12px; gap:4px; background:transparent; }
-.coding-delegation-banner.is-ended .coding-coop-head { font-size:12px; }
-.coding-coop-line { display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin:0; min-width:0; overflow-wrap:anywhere; }
-.coding-coop-line .mw-btn { min-height:24px; height:auto; padding:4px; max-width:100%; white-space:normal; text-align:left; overflow-wrap:anywhere; }
-.coding-coop-note { margin:0; font-size:12px; color:var(--muted); }
-.coding-coop-rejected { margin:0; font-size:12px; color:var(--amber); }
-.coding-coop-gone { color:var(--muted); font-style:italic; }
-.coding-coop-task > summary, .coding-coop-receipts > summary { cursor:pointer; font-size:12px; color:var(--muted); }
-.coding-coop-task p { margin:8px 0 0; white-space:pre-wrap; }
-.coding-coop-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
-.coding-coop-reason { display:grid; gap:8px; width:100%; }
-.coding-coop-deliver { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
-.coding-coop-deliver .mw-select { width:auto; }
-.coding-coop-deliver .mw-input { flex:1 1 160px; min-width:0; }
-.coding-coop-receipts ol { display:grid; gap:4px; margin:8px 0 0; padding:0 0 0 16px; font-size:12px; }
-.coding-coop-receipts li { display:flex; flex-wrap:wrap; gap:4px 8px; }
-.coding-coop-receipts time { color:var(--muted); font-variant-numeric:tabular-nums; }
-.coding-coop-late { color:var(--amber); }
-.coding-cooperation { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; min-width:0; }
-.coding-cooperation h3, .coding-cooperation h4 { margin:0; }
-.coding-coop-card { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; padding:12px; border:1px solid var(--line); border-radius:10px; min-width:0; overflow-wrap:anywhere; }
-.coding-coop-card > .mw-btn { justify-self:start; }
-.coding-coop-delivery { display:grid; grid-template-columns:minmax(0,1fr); min-width:0; gap:8px; padding:8px 12px; border-radius:8px; background:color-mix(in srgb,var(--ink) 4%,transparent); }
-.coding-coop-delivery p { margin:0; font-size:12px; overflow-wrap:anywhere; }
-.coding-coop-related { display:grid; gap:4px; margin:0; padding:0; list-style:none; }
-.coding-coop-related li { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; min-width:0; }
-.coding-coop-related .mw-btn { min-height:24px; height:auto; padding:4px; max-width:100%; white-space:normal; text-align:left; overflow-wrap:anywhere; }
-.coding-coop-mail { display:grid; gap:8px; margin:0; padding:0; list-style:none; }
-.coding-coop-mail li { display:grid; gap:4px; min-width:0; padding:8px 0; border-top:1px solid var(--line); }
-.coding-coop-mail li:first-child { border-top:0; }
-.coding-coop-mail li[data-state="cancelled"], .coding-coop-mail li[data-state="expired"] { opacity:.7; }
-.coding-coop-mail .coding-coop-line { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; }
-.coding-coop-mail .coding-coop-line .mw-btn { min-height:24px; height:auto; padding:4px; max-width:100%; white-space:normal; text-align:left; overflow-wrap:anywhere; }
-.coding-coop-mail > li > .mw-btn { justify-self:start; }
+/* The session's messages with others of the project and its background commands, in the results panel. */
+.coding-mail { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; min-width:0; }
+.coding-mail h3 { margin:0; }
+.coding-mail-head { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
+.coding-mail-line { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; margin:0; min-width:0; overflow-wrap:anywhere; }
+.coding-mail-line .mw-btn { min-height:24px; height:auto; padding:4px; max-width:100%; white-space:normal; text-align:left; overflow-wrap:anywhere; }
+.coding-mail-note { margin:0; font-size:12px; color:var(--muted); }
+.coding-mail-body > summary { cursor:pointer; font-size:12px; color:var(--muted); }
+.coding-mail-body p { margin:8px 0 0; white-space:pre-wrap; }
+.coding-mail-list { display:grid; gap:8px; margin:0; padding:0; list-style:none; }
+.coding-mail-list li { display:grid; gap:4px; min-width:0; padding:8px 0; border-top:1px solid var(--line); }
+.coding-mail-list li:first-child { border-top:0; }
+.coding-mail-list li[data-state="cancelled"], .coding-mail-list li[data-state="expired"] { opacity:.7; }
+.coding-mail-list > li > .mw-btn { justify-self:start; }
 
 .coding-background-command { font-family:var(--mw-font-mono, ui-monospace, monospace); font-size:12px; overflow-wrap:anywhere; min-width:0; }
-.coding-delegate-outputs { display:grid; gap:4px; border:0; padding:0; margin:0; }
 .coding-earlier { display:block; margin:4px auto 24px; min-height:32px; padding:0 16px; border:1px solid var(--line); border-radius:var(--r-control); background:var(--paper); color:var(--muted); font:inherit; font-size:12px; cursor:pointer; }
 .coding-earlier:hover:not(:disabled) { color:var(--ink); border-color:color-mix(in srgb,var(--ink) 30%,var(--line)); }
 .coding-earlier:disabled { cursor:progress; }
@@ -221,7 +166,6 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 .coding-title-reply > summary { display:inline-flex; align-items:center; gap:8px; cursor:pointer; }
 .coding-title-reply > summary svg { width:14px; height:14px; }
 .coding-title-reply > pre { max-height:18rem; overflow:auto; margin:8px 0 0; padding:12px; border-radius:8px; background:color-mix(in srgb,var(--ink) 4%,var(--paper)); white-space:pre-wrap; font:12px/1.6 inherit; }
-.coding-start .mw-empty { padding:24px 0; }
 .coding-dialogue > [data-coding-report-reader]:not([hidden]) ~ :is(.coding-composer,.coding-status) { display:none; }
 /* The report reads like a document in the same column as the conversation, with its actions kept in reach. */
 [data-coding-report-reader] > header { position:sticky; top:0; z-index:2; display:flex; flex-wrap:wrap; align-items:center; gap:8px; max-width:var(--coding-reading); margin:0 auto; padding:12px 0; border-bottom:1px solid var(--line); background:color-mix(in srgb,var(--paper) 94%,transparent); backdrop-filter:blur(8px); }
@@ -258,7 +202,6 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 .coding-composer { flex:none; display:flex; flex-direction:column; align-items:center; gap:8px; border:0; background:transparent; }
 /* What sits over the bar's box keeps the box's own width (the turns alone read at 720): wider, its right end would run under the workbench's 帮助. */
 .coding-composer > * { width:min(100%, var(--coding-bar)); }
-.coding-composer > :is(.coding-context,.coding-next-round) { justify-content:flex-start; }
 
 /* A ring and a percentage under the composer; the panel opens above it. */
 .coding-meter { position:relative; flex:none; }
@@ -337,17 +280,12 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
   [data-coding-results=true] .coding-dialogue { display:none; }
 }
 @container molis-coding (max-width:760px) {
-  .coding-layout { grid-template-columns:minmax(0,1fr); }
-  [data-coding-workbench]:not([data-coding-detail=true],[data-companion-open=true]) .coding-stage { display:none; }
-  :is([data-coding-detail=true],[data-companion-open=true]) .coding-directory { display:none; }
-  .coding-directory-back { display:inline-flex; }
-  .mw-layout-primitives .coding-directory { width:100%; }
+  .coding-home { padding:16px 16px calc(16px + var(--mw-bar-over,0px)); }
+  .coding-home-back { display:inline-flex; }
   .mw-layout-primitives .coding-dialogue-head { padding:16px 16px 8px; }
   .mw-layout-primitives .coding-dialogue > .mw-frame__panel { padding:8px 16px 16px; }
   .mw-layout-primitives .coding-composer { padding:8px 16px 16px; }
   .coding-identity-copy p { max-width:38vw; }
-  .coding-welcome { padding:16px 0; }
-  .coding-starters { display:grid; }
   .coding-tools { border:0; }
   .coding-turns { flex:1 1 160px; min-height:80px; }
   .coding-dialogue { overflow-y:auto; }
@@ -411,41 +349,27 @@ button.coding-given__item:focus-visible { outline:var(--focus-stroke); outline-o
 .coding-live-quiet { margin:6px 0 0 22px; color:var(--muted); font-size:12px; line-height:1.5; }
 @media (prefers-reduced-motion: reduce) { .coding-inline-review { animation:none; } }
 
-/* A new session opens like a blank page: the question, the composer, and a few ways in. */
+/* What there is to say before anything was begun: what it does without asking, and a few ways in. */
+.coding-welcome { width:min(100%, var(--coding-reading)); margin:auto auto 0; padding:0 0 16px; text-align:left; animation:craft-rise var(--dur-move) var(--ease-quint); }
+.coding-home .coding-welcome { margin:24px 0 0; }
+.coding-welcome h2 { margin:0 0 8px; font-size:24px; line-height:32px; font-weight:var(--weight-title,600); letter-spacing:-.02em; color:var(--ink); }
+.coding-welcome > p { max-width:56ch; margin:0; color:var(--muted); font-size:14px; line-height:1.6; }
+.coding-welcome ul { display:flex; flex-wrap:wrap; gap:8px; margin:16px 0 0; padding:0; list-style:none; }
 .coding-dialogue > .coding-turns[data-coding-welcoming] { display:flex; flex-direction:column; }
 .coding-turns[data-coding-welcoming] ~ .coding-composer { margin-bottom:clamp(24px, 18vh, 180px); }
 .coding-turns[data-coding-welcoming] ~ :is(.coding-status:empty,.coding-jump) { display:none; }
-.coding-welcome { width:min(100%, var(--coding-reading)); margin:auto auto 0; padding:0 0 16px; text-align:left; animation:craft-rise var(--dur-move) var(--ease-quint); }
-.coding-welcome h2 { margin:8px 0; font-size:24px; font-weight:500; letter-spacing:-.01em; color:var(--ink); }
-.coding-welcome > p { margin:0; color:var(--muted); font-size:13px; line-height:1.6; }
-.coding-welcome-kicker { display:inline-flex; align-items:center; gap:8px; margin:0 !important; padding:4px 12px 4px 8px; border-radius:var(--r-tag); background:var(--rail); color:var(--muted) !important; font-size:12px !important; }
-.coding-welcome-kicker svg { width:14px; height:14px; }
-.coding-starters { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; margin-top:16px; }
-.coding-starter { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:12px; min-height:44px; padding:12px; border:1px solid var(--line); border-radius:10px; background:var(--paper); color:var(--ink); text-align:left; font:inherit; cursor:pointer; transition:border-color 130ms var(--ease-quint), background-color 130ms var(--ease-quint); }
-.coding-starter:hover:not(:disabled) { border-color:var(--line-strong); background:var(--nav-hover); }
-.coding-starter:disabled { opacity:.5; cursor:default; }
-.coding-starter svg { width:16px; height:16px; color:var(--muted); }
-.coding-starter strong { font-weight:500; font-size:13px; }
-.coding-starter small { font-size:11px; color:var(--faint); }
 @container molis-coding (max-width:640px) {
-  .coding-turns .coding-welcome .coding-welcome-kicker { box-sizing:border-box; max-width:100%; }
-  .coding-welcome-kicker svg { flex:none; }
-  .coding-welcome-kicker span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .coding-starters { grid-template-columns:minmax(0,1fr); }
-  .coding-starter { padding-block:8px; }
   /* Leave the fixed help key its 44px hit area and bottom inset, also when the resume prompt is present. */
   .coding-turns[data-coding-welcoming] ~ .coding-composer { margin-bottom:46px; }
 }
 
-.coding-start { display:grid; place-items:center; min-height:0; height:100%; padding:24px; }
-.coding-start-hero { display:grid; justify-items:center; gap:12px; max-width:420px; text-align:center; animation:craft-rise var(--dur-move) var(--ease-quint); }
-.coding-start-hero h2 { margin:8px 0 0; font-size:24px; font-weight:500; color:var(--ink); }
-.coding-start-hero p { margin:0 0 8px; color:var(--muted); font-size:13px; line-height:1.6; }
-.coding-start-hero small { color:var(--faint); font-size:12px; }
 
-.coding-identity { align-items:center; }
-.coding-identity-copy h2 { font-size:15px; font-weight:500; line-height:1.35; color:var(--ink); }
-.coding-workspace-chip { display:inline-flex; align-items:center; gap:4px; max-width:100%; margin-top:4px; color:var(--muted); font-size:12px; }
+.coding-title { max-width:100%; padding:2px 6px; overflow:hidden; border:0; border-radius:var(--r-control,8px); background:none; color:inherit; font:inherit; text-align:start; text-overflow:ellipsis; white-space:nowrap; cursor:text; }
+.coding-title:hover { background:var(--nav-hover); }
+.coding-title:focus-visible { outline:var(--focus-stroke); outline-offset:var(--focus-stroke-inset); }
+.coding-title-field { width:min(100%,36ch); height:28px; min-height:28px; font:inherit; }
+.coding-workspace-chip .mw-btn { min-width:0; overflow:hidden; font-size:12px; text-overflow:ellipsis; }
+.coding-workspace-chip { display:inline-flex; align-items:center; gap:6px; max-width:100%; color:var(--muted); font-size:12px; }
 .coding-pull { display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap; max-width:100%; min-height:24px; margin:0; padding:0 8px; vertical-align:middle; text-align:start; border:0; border-radius:8px; background:none; color:var(--muted); font:inherit; font-size:12px; cursor:pointer; }
 .coding-pull[hidden] { display:none; }
 .coding-pull:hover { background:var(--nav-hover); color:var(--ink-soft); }
@@ -456,13 +380,12 @@ button.coding-given__item:focus-visible { outline:var(--focus-stroke); outline-o
 .coding-pull > svg:last-child { width:12px; height:12px; }
 .coding-workspace-chip svg { width:12px; height:12px; flex:none; opacity:.75; }
 .coding-workspace-chip span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.coding-workspace-chip > [data-coding-workspace-label] { display:inline-flex; align-items:center; gap:6px; min-width:0; }
 .coding-head-actions { display:flex; align-items:center; gap:8px; flex:none; }
 
-/* The header's buttons stand as tall as the view switch beside them, in its type size. */
-.coding-head-actions .coding-results-toggle { height:32px; min-height:32px; padding:0 12px; gap:8px; font-size:12px; color:var(--ink); }
+/* Results: its glyph and how many there are; its name is read out and shown on hover. */
+.coding-head-actions .coding-results-toggle { height:32px; min-height:32px; padding:0 8px; gap:6px; font-size:12px; color:var(--ink-soft); }
 .coding-head-actions .coding-results-toggle svg { width:16px; height:16px; }
-.coding-phase { display:inline-flex; align-items:center; gap:8px; height:24px; padding:0 12px; border-radius:var(--r-tag); font-size:12px; background:color-mix(in srgb, var(--blue) 10%, transparent); color:var(--blue-dark, var(--blue)); }
-.coding-phase[data-phase=awaiting-review], .coding-phase[data-phase=awaiting-input] { background:color-mix(in srgb, var(--amber) 14%, transparent); color:var(--amber); }
 
 /* Change reader: a compact index of writes, folded hunks, and comments docked below. */
 .coding-change { display:flex; flex-direction:column; min-height:100%; font-size:13px; color:var(--ink); }
@@ -517,30 +440,18 @@ button.coding-given__item:focus-visible { outline:var(--focus-stroke); outline-o
 [data-coding-change-reader] [data-line] { all:unset; box-sizing:border-box; display:block; width:100%; padding-right:4px; border-radius:4px; text-align:right; cursor:pointer; }
 [data-coding-change-reader] [data-line]:hover { background:color-mix(in srgb,var(--blue) 14%,transparent); color:var(--blue); }
 [data-coding-change-reader] [data-line]:focus-visible { outline:var(--focus-stroke); outline-offset:-2px; color:var(--blue); }
-[data-coding-change-reader] li[data-coding-commented] { box-shadow:inset 3px 0 0 var(--blue); }
-.coding-change-feedback { position:sticky; bottom:0; z-index:1; display:grid; gap:8px; margin-top:auto; padding:12px 12px 36px 24px; border-top:1px solid var(--line); background:var(--paper); }
-.coding-change-feedback > header { display:flex; align-items:baseline; gap:8px; }
-.coding-change-feedback h4 { margin:0; font-size:13px; font-weight:600; }
-[data-coding-feedback-count] { font-size:11px; color:var(--muted); }
-[data-coding-feedback-hint] { margin:0; font-size:12px; color:var(--muted); }
-[data-coding-feedback-list] { display:grid; gap:8px; max-height:32vh; overflow:auto; }
-[data-coding-feedback-list]:empty { display:none; }
-.coding-feedback-item { display:grid; gap:4px; padding:8px; border:1px solid var(--line); border-radius:8px; animation:craft-rise var(--dur-move) var(--ease-quint); }
-.coding-feedback-where { display:flex; align-items:center; gap:8px; color:var(--muted); font:11.5px var(--font-mono,ui-monospace,SFMono-Regular,Menlo,monospace); }
-.coding-feedback-where span { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.coding-feedback-item .coding-feedback-remove { width:24px; height:24px; min-height:24px; padding:0; justify-content:center; }
-.coding-feedback-remove svg { width:12px; height:12px; }
-.coding-feedback-item textarea { width:100%; min-height:52px; resize:vertical; }
-.coding-change-feedback-foot { display:flex; align-items:center; justify-content:flex-end; gap:12px; }
-.coding-change-feedback:has([data-coding-feedback-list]:empty) .coding-change-feedback-foot { display:none; }
-.coding-change-feedback:has([data-coding-feedback-list]:empty) { gap:4px; padding-block:12px; }
-.coding-change-feedback-foot .mw-btn { flex:none; }
+.coding-change-body { container-type:inline-size; }
+.coding-change-body .mw-diff .mw-diff-rows > .coding-line-note { display:block; padding:6px 12px 10px; background:var(--diff-bg); }
+.coding-line-note-box { position:sticky; left:12px; display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:end; gap:6px; width:calc(100cqi - 50px); max-width:640px; padding:8px; border-radius:var(--r-card); background:var(--paper); box-shadow:var(--lift-2); font-family:var(--font); animation:craft-rise var(--dur-move) var(--ease-quint); }
+.coding-line-note-box textarea { min-height:32px; max-height:160px; }
+.coding-line-note-status { grid-column:1 / -1; margin:0; font-size:12px; line-height:1.5; color:var(--muted); }
+.coding-line-note-status:empty { display:none; }
 @container molis-coding (max-width:760px) {
   .coding-change-head { padding:12px 8px 12px 16px; }
   .coding-change-actions .mw-btn,.coding-change-write { min-height:44px; }
   .coding-change-actions .coding-change-close { width:44px; }
   [data-coding-change-reader] [data-line] { min-height:32px; line-height:32px; }
-  .coding-change-feedback-foot { flex-direction:column; align-items:stretch; }
+  .coding-line-note-box .mw-btn { min-height:44px; min-width:44px; }
 }
 @media (prefers-reduced-motion:no-preference) {
   [data-coding-change-reader]:not([hidden]) { animation:craft-rise var(--dur-move) var(--ease-quint) both; }
@@ -556,7 +467,7 @@ button.coding-given__item:focus-visible { outline:var(--focus-stroke); outline-o
 .coding-facts-round { font-size:11px; color:var(--faint); }
 .coding-facts dl { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:8px 16px; margin:0; font-size:13px; }
 .coding-result.coding-facts dt { margin:0; color:var(--muted); }
-.coding-usage-why, [data-coding-subagents] .coding-sub-usage { white-space:pre-line; }
+[data-coding-subagents] .coding-sub-usage { white-space:pre-line; }
 .coding-recovery-input { white-space:pre-wrap; }
 .coding-result.coding-facts dd { margin:0; color:var(--ink); overflow-wrap:anywhere; }
 .coding-facts dd.is-path { font:12px var(--font-mono,ui-monospace,SFMono-Regular,Menlo,monospace); }
@@ -580,21 +491,6 @@ button.coding-given__item:focus-visible { outline:var(--focus-stroke); outline-o
   .coding-outcome .mw-btn,.coding-outcome-name,.coding-command > summary { min-height:44px; }
 }
 
-/* Session rows use the shared state ring; labels retain the session's own state. One line per session: the title, its state
-   as a chip tinted by its own colour, then the time — the state never drops to a line of its own. */
-.coding-session-state { display:inline-flex; align-items:center; gap:4px; }
-.mw-dir-row.coding-session-row { height:44px; min-height:44px; align-items:center; padding-block:0; }
-@media (hover:hover) and (pointer:fine) { .mw-dir-row.coding-session-row { height:32px; min-height:32px; } }
-.mw-dir-row.coding-session-row .mw-dir-row__icon { margin-top:0; }
-.mw-dir-row.coding-session-row .mw-dir-row__copy { grid-template-columns:minmax(min(4em,40%),1fr) minmax(0,auto) auto; grid-template-rows:none; align-items:center; column-gap:8px; }
-.mw-dir-row.coding-session-row .mw-dir-row__headline { display:contents; }
-.mw-dir-row.coding-session-row .coding-session-state { order:1; display:block; min-width:0; height:20px; padding:0 7px 0 5px; overflow:hidden; border-radius:6px; background:color-mix(in srgb,currentColor 10%,transparent); color:var(--muted); font-size:11px; line-height:20px; text-overflow:ellipsis; white-space:nowrap; }
-.mw-dir-row.coding-session-row .coding-session-time { order:2; }
-.mw-dir-row.coding-session-row .coding-session-state[data-state=running] { color:var(--blue); }
-.mw-dir-row.coding-session-row .coding-session-state:is([data-state=paused],[data-state=waiting-answer],[data-state=waiting-approval]) { color:var(--amber); }
-.mw-dir-row.coding-session-row .coding-session-state:is([data-state=failed],[data-state=reconcile-required]) { color:var(--red); }
-.mw-dir-row.coding-session-row .coding-session-state[data-state=done] { color:var(--green); }
-
 /* Streaming caret: sits after the last line the model has written so far. */
 .coding-turn.is-writing > :last-child::after,.coding-turn.is-writing:not(:has(> *))::after { content:""; display:inline-block; width:.45em; height:1.05em; margin-left:4px; vertical-align:-.15em; border-radius:1px; background:var(--ink); opacity:.55; }
 @media (prefers-reduced-motion:no-preference) { .coding-turn.is-writing > :last-child::after,.coding-turn.is-writing:not(:has(> *))::after,.coding-turn.is-writing > :is(ul,ol):last-child > li:last-child::after { animation: none; } }
@@ -612,9 +508,6 @@ button.coding-given__item:focus-visible { outline:var(--focus-stroke); outline-o
 .coding-turn.is-continuation summary svg { width:12px; height:12px; flex:none; }
 .coding-continuation-facts { margin:8px 0 0; padding:12px 16px; border-left:2px solid var(--line); color:var(--muted); font-size:13px; line-height:1.7; }
 
-.coding-filter-count { display:inline-flex; align-items:center; justify-content:center; min-width:16px; height:16px; margin-left:4px; padding:0 4px; border-radius:var(--r-tag); background:color-mix(in srgb,var(--ink) 8%,transparent); font-size:11px; font-variant-numeric:tabular-nums; }
-.coding-filter[data-coding-filter=needs-you] .coding-filter-count { background:color-mix(in srgb,var(--amber) 18%,transparent); color:var(--amber); }
-.coding-filter-count[hidden] { display:none; }
 
 /* Running plan: the round's own step graph under the task, with the person's controls while it runs. */
 .coding-plan-progress { max-width:76ch; margin:0 auto 24px; padding:12px 16px; border:1px solid var(--line); border-radius:12px; background:var(--paper); font-size:13px; animation:craft-rise var(--dur-move) var(--ease-quint); }
@@ -650,9 +543,9 @@ dialog.mw-dialog--form[data-coding-integration-dialog] > .mw-form { max-height:m
 }
 dialog[data-coding-integration-dialog] .mw-form__body { grid-template-columns:minmax(0,1fr); }
 /* Long repository paths and translated controls must fit the worktree dialog at phone widths. */
-dialog[data-coding-writer-directories-dialog] :is(.mw-dialog__shell,.mw-form__body) { min-width:0; grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere; }
-dialog[data-coding-writer-directories-dialog] .mw-form__body > * { min-width:0; }
-dialog[data-coding-writer-directories-dialog] .mw-form__footer { flex-wrap:wrap; }
+dialog[data-coding-worktrees-dialog] :is(.mw-dialog__shell,.mw-form__body) { min-width:0; grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere; }
+dialog[data-coding-worktrees-dialog] .mw-form__body > * { min-width:0; }
+dialog[data-coding-worktrees-dialog] .mw-form__footer { flex-wrap:wrap; }
 [data-coding-integration-files] > .coding-material > * { min-width:0; max-width:100%; }
 .coding-integration-diff { margin-top:8px; }
 .coding-integration-diff > summary { cursor:pointer; font-size:12px; color:var(--muted); }
@@ -688,41 +581,6 @@ dialog.mw-dialog--form.coding-rules { width:min(560px,calc(100vw - 32px)); }
 [data-taken-pictures] { box-sizing:border-box; width:min(100%,var(--coding-reading)); margin:0 auto 24px; }
 
 
-/* 6.1 Directory column. The tab on show carries its name; the others are their icon, named on hover. */
-.coding-faces .coding-face { flex:0 0 32px; display:inline-flex; align-items:center; justify-content:center; gap:6px; min-width:0; padding:0; }
-.coding-faces .coding-face[aria-pressed=true] { flex:1 1 auto; justify-content:flex-start; padding:0 8px; }
-.coding-face svg { flex:none; }
-.coding-face-name { display:none; min-width:0; overflow:hidden; font-size:12px; text-overflow:ellipsis; white-space:nowrap; }
-.coding-face[aria-pressed=true] .coding-face-name { display:block; }
-.coding-directory .mw-dir__tools [data-coding-new] svg { width:16px; height:16px; }
-.coding-directory:not([data-coding-current-face=sessions]) :is([data-coding-archived],[data-coding-archived-more]) { display:none; }
-/* A session's row: the name takes the line. A state that asks nothing of the person is its ring alone; one that waits on
-   them, or failed, says so in a word. The time shows when the row is pointed at, or under the name where there is no pointer. */
-.mw-dir-row.coding-session-row .coding-session-state { display:inline-flex; align-items:center; gap:4px; max-width:9em; }
-.mw-dir-row.coding-session-row .coding-session-state[data-quiet=true] { --ring-size:13px; gap:0; padding:0 3px; background:transparent; }
-/* The word is drawn, not written: the chip's text stays the state's whole sentence. Its empty text alternative (the second
-   declaration, where the engine knows it) keeps a screen reader from reading the word after the sentence. */
-.coding-session-state[data-word]::after { content:attr(data-word); content:attr(data-word) / ""; }
-.coding-session-state[data-word]::after, .coding-session-pre { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.coding-session-pre { color:var(--muted); }
-@media (hover:hover) and (pointer:fine) {
-  .mw-dir-row.coding-session-row .coding-session-time { display:none; }
-  .mw-dir-row.coding-session-row:is(:hover,:focus-visible) .coding-session-time { display:block; }
-}
-@media not ((hover:hover) and (pointer:fine)) {
-  .mw-dir-row.coding-session-row .mw-dir-row__copy { grid-template-columns:minmax(min(4em,40%),1fr) minmax(0,auto); grid-template-rows:auto auto; row-gap:0; }
-  .mw-dir-row.coding-session-row .coding-session-title { grid-area:1 / 1; }
-  .mw-dir-row.coding-session-row .coding-session-time { grid-area:2 / 1; justify-self:start; color:var(--faint); font-size:11px; line-height:14px; }
-  .mw-dir-row.coding-session-row .coding-session-state { grid-area:1 / 2 / 3 / 3; align-self:center; }
-}
-/* 「已归档」 is a filter at the foot of the column. */
-.coding-archived-row { flex:none; display:flex; align-items:center; gap:8px; width:100%; height:32px; margin-top:4px; padding:0 8px; border:0; border-radius:var(--radius-item); background:transparent; color:var(--muted); font:inherit; font-size:12px; text-align:left; cursor:pointer; }
-.coding-archived-row:hover { background:var(--nav-hover); color:var(--ink); }
-.coding-archived-row[aria-pressed=true] { background:var(--nav-active); color:var(--ink); }
-.coding-archived-row svg { flex:none; width:14px; height:14px; }
-.coding-archived-row svg:last-child { margin-left:auto; color:var(--faint); }
-@media not ((hover:hover) and (pointer:fine)) { .coding-archived-row { height:44px; } }
-
 /* 6.2, 6.3 What a round was prepared with: one line above the answer, the cards inside it. Amber only when it asks for something. */
 .coding-prep { box-sizing:border-box; width:min(100%,var(--coding-reading)); min-width:0; margin:0 auto 12px; }
 .coding-prep-line { list-style:none; display:flex; align-items:center; gap:8px; min-height:32px; padding:0 12px; border-radius:8px; background:var(--surface-soft,var(--rail)); color:var(--muted); font-size:12px; cursor:pointer; }
@@ -739,15 +597,7 @@ dialog.mw-dialog--form.coding-rules { width:min(560px,calc(100vw - 32px)); }
 @media (prefers-reduced-motion:reduce) { .coding-prep > summary > svg:last-child,.coding-run-details > summary > svg:last-child { transition:none; } }
 
 
-/* 6.4 Header: the title on one line, the place it works in under it, and one outlined key. */
-.coding-identity-copy h2 { font-size:17px; font-weight:600; line-height:24px; }
-.coding-workspace-chip { margin-top:0; }
-.coding-head-more { position:relative; flex:none; }
-.coding-head-more[hidden] { display:none; }
-.coding-head-more > summary { list-style:none; width:32px; height:32px; min-height:32px; padding:0; justify-content:center; color:var(--muted); cursor:pointer; }
-.coding-head-more > summary::-webkit-details-marker { display:none; }
-.coding-head-more > summary svg { width:16px; height:16px; }
-.coding-head-more > .mw-menu { position:absolute; top:calc(100% + 4px); right:0; z-index:30; min-width:11rem; }
+.coding-identity-copy h2 { font-size:17px; font-weight:600; line-height:24px; color:var(--ink); }
 .coding-results-count { display:inline-flex; align-items:center; justify-content:center; min-width:16px; height:16px; padding:0 4px; border-radius:var(--r-tag); background:color-mix(in srgb,var(--ink) 8%,transparent); color:var(--ink); font-size:11px; font-variant-numeric:tabular-nums; }
 .coding-results-count[hidden] { display:none; }
 
@@ -768,19 +618,18 @@ dialog.mw-dialog--form.coding-rules { width:min(560px,calc(100vw - 32px)); }
 .coding-run-details > summary::-webkit-details-marker { display:none; }
 .coding-run-details[open] > summary { margin-bottom:12px; }
 .coding-result .coding-run-details > summary h3 { color:var(--muted); font-size:12px; }
-@media not ((hover:hover) and (pointer:fine)) {  .coding-prep-line { min-height:44px; } .coding-changed-file { min-height:44px; } .coding-head-more > summary { width:44px; height:44px; } }
+@media not ((hover:hover) and (pointer:fine)) { .coding-prep-line { min-height:44px; } .coding-changed-file { min-height:44px; } }
 /* 6.3 The reply reads across its column: prose to 76 characters (the frame's own panels stop at 52), code to the column's edge. */
 .mw-layout-primitives .mw-frame__panel .coding-turn p { max-width:76ch; }
-/* UIV-19: align Coding's conversation column with the window-centred bar input when the dialogue clears the directory. The left
-   edge is the bar's wherever the bar's own width fits (--coding-bar); from there the column runs to 720px (--coding-reading,
-   POLISH-25) or to 12px short of the dialogue's edge, whichever comes first.
-   Percentages in padding resolve against .coding-dialogue's inline size without making it a container query root, keeping
-   long-turn streaming style invalidation O(1) (VUX-36). */
+/* The title, the conversation and what sits over the bar stand in the bar's own column: its left edge (the bar says where it is, else the
+   middle) and its width. Percentages in padding resolve against .coding-dialogue's inline size without making it a container query root,
+   keeping long-turn streaming style invalidation O(1) (VUX-36). */
 @container molis-coding (min-width:761px) {
-  .mw-layout-primitives .coding-dialogue > :is(.coding-turns,.coding-composer,[data-coding-report-reader]) { --coding-bar-x:var(--mw-bar-left, calc(240px + (100% - var(--coding-reading)) / 2)); --coding-pad-start:clamp(12px, var(--coding-bar-x) - 240px, max(12px, 100% - 12px - var(--coding-bar))); padding-left:var(--coding-pad-start); padding-right:max(12px, 100% - var(--coding-reading) - var(--coding-pad-start)); }
-  /* What sits over the bar's box is as wide as the box and starts at its left edge too, not centred in the wider reading column. */
+  .coding-dialogue > * { --coding-start:clamp(12px, var(--mw-bar-left, calc((100% - var(--coding-reading)) / 2)), max(12px, 100% - 12px - var(--coding-reading))); }
+  .mw-layout-primitives .coding-dialogue > :is(.coding-dialogue-head,.coding-turns,.coding-composer,[data-coding-report-reader]) { padding-left:var(--coding-start); padding-right:max(12px, 100% - var(--coding-reading) - var(--coding-start)); }
+  /* What sits over the bar's box is as wide as the box and starts at its left edge too. */
   .mw-layout-primitives .coding-dialogue > .coding-composer { align-items:flex-start; }
-  .mw-layout-primitives .coding-dialogue > :is(.coding-delegation-banner,.coding-status,.coding-queued) { box-sizing:border-box; --coding-bar-x:var(--mw-bar-left, calc(240px + (100% - var(--coding-reading)) / 2)); --coding-pad-start:clamp(12px, var(--coding-bar-x) - 240px, max(12px, 100% - 12px - var(--coding-bar))); width:min(100% - var(--coding-pad-start) - 12px, var(--coding-reading)); margin-left:var(--coding-pad-start); margin-right:auto; }
+  .mw-layout-primitives .coding-dialogue > :is(.coding-status,.coding-queued) { box-sizing:border-box; width:min(100% - var(--coding-start) - 12px, var(--coding-reading)); margin-left:var(--coding-start); margin-right:auto; }
 }
 
 /* CUI-06 / D-41 historical long user message folding (>300px) with until-found tail. */

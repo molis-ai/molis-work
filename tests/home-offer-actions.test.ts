@@ -106,9 +106,9 @@ test("unknown SDK plugin prepares real actions, Home revalidates exact input and
   // An option whose target is not registered with it is refused for that, whatever else is right about it.
   assert.throws(() => service.registerProvider({ provider: { provider_id: "missing-target", title: "No target", kind: "plugin" }, definitions: [offers],
     handlers: [{ ...offers, handle: () => ({ offers: [] }) }] }), { code: "actions.definition_invalid",
-    text_key: "common.error.invalid", cause: ["能力 unknown.note.offers 的事项选项 notes.replace 的目标动作 unknown.note.replace 不在同一提供方的声明里，或范围不同"] });
+    text_key: "common.error.invalid", cause: ["Action unknown.note.offers: target action unknown.note.replace of subject offer notes.replace is not declared by the same provider, or has a different scope"] });
   const elsewhere = { ...write, action: { ...write.action, subject_kinds: ["page"] } };
   assert.throws(() => service.registerProvider({ provider: { provider_id: "other-kind", title: "Other kind", kind: "plugin" }, definitions: [offers, elsewhere],
     handlers: [{ ...offers, handle: () => ({ offers: [] }) }, { ...elsewhere, handle: () => ({ revision: 1, text: "" }) }] }), { code: "actions.definition_invalid",
-    text_key: "common.error.invalid", cause: ["能力 unknown.note.offers 的事项选项 notes.replace 的目标动作 unknown.note.replace 不支持声明的事项类型"] });
+    text_key: "common.error.invalid", cause: ["Action unknown.note.offers: target action unknown.note.replace of subject offer notes.replace does not support the declared subject kinds"] });
 });

@@ -50,8 +50,8 @@ for (const change of ["cancel", "recover in another instance"] as const) {
         }) },
       } };
     } });
-    const client = f.client(), { connection } = await f.connection();
-    const input = { request_id: "first", connection_id: connection.id, prompt: "纸雕  狐狸\n夜色" };
+    const client = f.client(), { model } = await f.service();
+    const input = { request_id: "first", model, prompt: "纸雕  狐狸\n夜色" };
     const { job } = await client.invoke(actions.start, input), { id } = job;
     const stored = () => {
       const db = new DatabaseSync(f.library(), { readOnly: true });

@@ -119,10 +119,16 @@ export interface PluginReviewRequest {
   readonly commit_as?: PluginReviewCommitAs;
   /**
    * A finished agent run whose frozen place is the operation's source. The platform resolves it and checks, when the review is asked, when
-   * the person approves and before execution, that the run's session belongs to the calling installation, that the run and the session's
-   * latest run have ended, and that no child still runs or awaits reconciling. The plugin never names that place's directory.
+   * the person approves and before execution, that the run's session belongs to the calling installation and that the run and the session's
+   * latest run have ended. The plugin never names that place's directory.
    */
   readonly source_run?: PluginVcsSourceRun;
+  /**
+   * What the person pressed for on this plugin's own page, when it only stages, unstages, commits, or takes back the last commit in this folder:
+   * their press is the approval, so it runs before `prepare` answers, with a writing executor that can do nothing else. Asked by anyone else
+   * (an AI, another plugin, a tool), the same request waits for the person like any review.
+   */
+  readonly local_press?: true;
 }
 
 /**
@@ -144,9 +150,10 @@ export interface PluginReviewHandlers<Result> {
   execute(execution: PluginReviewExecution): Promise<Result>;
 }
 
-/** The review's identity; the person decides later, in the platform's queue. */
+/** The review's identity; the person decides later, in the platform's queue. `outcome`: what came of one their press approved (`local_press`). */
 export interface PluginReviewTicket {
   readonly review_id: string;
+  readonly outcome?: PluginReviewOutcome;
 }
 
 /**

@@ -38,9 +38,9 @@ test("a link to the web goes as its name and its address, and words of a page wi
   assert.deepEqual([page.asked, page.kept], [[], [{ text: "报名说明\nhttps://example.com/a", source: { kind: "web_page", id: "https://example.com/a", title: "报名说明", plugin_id: "browser" } }]]);
   assert.equal(setup(t, { receiver: "page", excerpts: false }) && messageBox(link, page.ports).refused, "carry.not-taken:修登录页", "one that takes only objects does not take it");
   // In the discussion they are a quote like any other, from nowhere that anybody could be asked about.
-  const room = setup(t, { receiver: "discussion" });
-  await messageBox(link, room.ports).put();
-  await messageBox(words, room.ports).put();
+  const { discussionBox } = await import("../apps/workbench/src/browser/contextual/carry-box.js"), room = setup(t, { dock: true });
+  await discussionBox(link, room.ports).put();
+  await discussionBox(words, room.ports).put();
   assert.deepEqual(room.draft.excerpts.map(({ text, source }) => ({ text, source })), [{ text: "报名说明\nhttps://example.com/a", source: { kind: "none" } }, { text: "东门集合。\n带好水。", source: { kind: "none" } }]);
 });
 
@@ -143,8 +143,8 @@ test("until the page's plugin has been asked, nothing says a whole object can go
 
 test("words are not put under a conclusion that covers the discussion's box; while the box is there to be seen it takes them", async t => {
   const { discussionBox } = await import("../apps/workbench/src/browser/contextual/carry-box.js");
-  for (const [box, where] of [[messageBox, { receiver: "discussion" }], [discussionBox, { dock: true }]] as const) for (const note of ["covers", "aside"] as const) {
-    const s = setup(t, { ...where, note }), at = box(passage, s.ports), why = note === "covers" ? "carry.writing-conclusion" : null;
+  for (const note of ["covers", "aside"] as const) {
+    const s = setup(t, { dock: true, note }), at = discussionBox(passage, s.ports), why = note === "covers" ? "carry.writing-conclusion" : null;
     assert.equal(await at.refuses(), why);
     await at.put();
     assert.deepEqual([s.draft.excerpts.length, s.refused], why ? [0, [why]] : [1, []]);
@@ -158,19 +158,19 @@ test("the list of places keeps a box that takes nothing of this, with why: the b
 });
 
 test("a box that turns to one that takes nothing says that and nothing before it, once", async t => {
-  const s = setup(t, { source: "gone" }), { cells } = drawn(t), heard: string[] = [];
+  const s = setup(t, { read: () => { throw Object.assign(new Error("no"), { shown: "没有权限读取" }); } }), { cells } = drawn(t), heard: string[] = [];
   Object.assign(globalThis.window, { molisAnnounce: (words: string) => { heard.push(words); } });
   await import("../apps/workbench/src/browser/contextual/carry.js");
-  const drag = globalThis.molisWorkCarry!.begin(passage, null, s.ports);
+  const drag = globalThis.molisWorkCarry!.begin(whole(), null, s.ports);
   drag.step({ phase: "move", x: 10, y: 10 });
   await s.settled();
-  s.island.dataset.receiver = "discussion";
+  s.island.dataset.receiver = "page";
   await new Promise(resolve => setTimeout(resolve, 600));
-  assert.deepEqual(heard, ["carry.to-receiver:common.assistant", "carry.checking", "carry.source-gone"]);
-  assert.deepEqual(cells(), ["carry.give-to:项目主讨论 carry.nowhere ✕"]);
+  assert.deepEqual(heard, ["carry.to-receiver:common.assistant", "carry.checking", "没有权限读取"]);
+  assert.deepEqual(cells().slice(0, 1), ["carry.give-to:修登录页 carry.nowhere ✕"]);
   drag.step({ phase: "drop", x: 10, y: 10 });
   await s.settled();
-  assert.deepEqual([s.refused, s.opened], [["carry.source-gone"], []]);
+  assert.deepEqual([s.refused, s.opened], [["没有权限读取"], []]);
 });
 
 test("files let go on the very words of a place that has just gone to another page go to that page", async t => {

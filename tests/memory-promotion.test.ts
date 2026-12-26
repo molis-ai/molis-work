@@ -6,6 +6,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contrac
 import type { AgentMemoryCapability, AgentMemorySourceSnapshot } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MemoryCaller, MemoryProposal } from "@molis-ai/molis-work-service-memory";
 import { memoryServiceHome, scriptedMemoryExtraction, STORE } from "./fixtures/memory-service-home.js";
+import { savePrefs } from "./fixtures/memory-prefs.js";
 
 const actor = LOCAL_PERSON_ACTOR_ID;
 const person: MemoryCaller = { actor_id: actor, project_id: "project-a", consumer: "ui", person: true };
@@ -30,8 +31,8 @@ async function fixture(t: Parameters<typeof memoryServiceHome>[0], now?: () => D
     },
   } });
   let memory = await env.open();
-  memory.savePrefs(person, "project", "assisted");
-  memory.savePrefs(person, "personal", { learn_from_work: false });
+  savePrefs(memory, person, "project", "assisted");
+  savePrefs(memory, person, "personal", { learn_from_work: false });
   const learn = async (operation: string, originals: AgentMemorySourceSnapshot[], proposed = proposal(originals[0]!.text)) => {
     for (const source of originals) sources.set(source.event_id, source);
     extraction.set([proposed]);
@@ -67,7 +68,7 @@ test("MEM-09 an original promotes once, also under a new job, and undoing it kee
 // accepted nor promoted by a later original.
 test("MEM-21 an expired candidate cannot be accepted, and a later original does not promote it", { timeout: 20_000 }, async t => {
   let clock = 1_795_000_000_000;
-  const env = await fixture(t, () => new Date(clock)), text = "以后发布前先写回滚步骤"; env.memory().savePrefs(person, "project", { auto: false });
+  const env = await fixture(t, () => new Date(clock)), text = "以后发布前先写回滚步骤"; savePrefs(env.memory(), person, "project", { auto: false });
   assert.equal((await env.learn("first", [snapshot("person-input-1", text)]))[0]!.outcome, "candidate");
   const [waiting] = await env.memory().candidates(person, { spaces: ["project-a"] });
   assert.ok(waiting); assert.equal(waiting.state, "pending");
@@ -181,14 +182,14 @@ test("MEM-09 a source withdrawn after the App decided prevents the formal commit
 test("MEM-09 cancellation and current automatic/formation switches are rechecked after the App decided", { timeout: 20_000 }, async t => {
   const env = await fixture(t), decide = env.memory().promotion.decide;
   for (const mode of ["cancel", "auto", "form"] as const) {
-    env.memory().savePrefs(person, "project", "assisted");
+    savePrefs(env.memory(), person, "project", "assisted");
     const signal = new AbortController(), text = `以后发布说明先写${mode}结论`;
     const sources = [snapshot(`${mode}-1`, text), snapshot(`${mode}-2`, text)];
     for (const source of sources) env.sources.set(source.event_id, source);
     const mocked = t.mock.method(env.memory().promotion, "decide", (caller: Parameters<typeof decide>[0], request: Parameters<typeof decide>[1]) => {
       const answer = decide(caller, request);
       if (mode === "cancel") signal.abort();
-      else env.memory().savePrefs(person, "project", { [mode]: false });
+      else savePrefs(env.memory(), person, "project", { [mode]: false });
       return answer;
     });
     env.extraction.set([proposal(text)]);
@@ -201,7 +202,7 @@ test("MEM-09 cancellation and current automatic/formation switches are rechecked
 });
 
 test("MEM-09 manual acceptance and explicit saves retain source identity for permanent forgetting", { timeout: 20_000 }, async t => {
-  const env = await fixture(t), text = "以后邮件只写确认过的数字"; env.memory().savePrefs(person, "project", { auto: false });
+  const env = await fixture(t), text = "以后邮件只写确认过的数字"; savePrefs(env.memory(), person, "project", { auto: false });
   const source = snapshot("accepted-source", text);
   const [suggestion] = await env.learn("manual-review", [source]);
   const accepted = await env.memory().accept(person, suggestion!.candidate_id!);

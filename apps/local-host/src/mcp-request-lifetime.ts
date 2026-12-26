@@ -29,7 +29,7 @@ export function withCallIdMeta(result: string | McpToolResult): string | McpTool
 }
 
 /** A management call whose result is unknown: the model behind the management MCP reads this. */
-const managementUncertain = modelUncertainDelivery("Check the result by its call number first; do not start another management operation.");
+const managementUncertain = modelUncertainDelivery("The read changed nothing: read the request again.");
 
 export const createPresentationError: McpPresentationErrorFactory = (code, message, details) => {
   const kind = mcpErrorKind(code);

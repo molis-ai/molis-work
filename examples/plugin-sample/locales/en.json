@@ -70,6 +70,8 @@
     "notes.permission.agent-run.reason": "Let the sample’s helper work on what you ask for",
     "notes.action.notes-from-file.title": "Make a note from a file",
     "notes.action.notes-from-file.description": "Read the text of a PDF, Word, Excel, web page or text file and keep it as a sample note",
+    "notes.action.notes-remind.title": "Remind me about a note",
+    "notes.action.notes-remind.description": "Be told about a sample note at the time you set",
     "notes.permission.materials-read.reason": "Read the text of a file you turn into a note",
     "notes.permission.notifications-write.reason": "Tell you when a time the sample set has come",
     "notes.notification.time-came": "A time came",

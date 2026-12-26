@@ -232,8 +232,6 @@ export interface AgentSubagentControl {
 }
 
 export interface AgentSubagentsCapability {
-  /** Distinct child roots and their review/recovery bridge are actually wired. */
-  workspaces?: true;
   list(run: AgentRunRef): Promise<AgentSubagentView[]>;
   /** Children in the supplied parent order. Only parents with children need a full Run read. */
   listForRuns?(parents: readonly AgentRunRef[]): Promise<AgentSubagentView[]>;

@@ -5,7 +5,7 @@ import { capability, permissionSubjectOf, type UnifiedPermissionService } from "
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { systemOutputSource } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import {
-  ARTIFACT_PRODUCER, LIBRARY_BODY_MEDIA_TYPE, contentAssetOf, isLibraryBodyMediaType, isLibraryKeptVersion,
+  LIBRARY_BODY_MEDIA_TYPE, contentAssetOf, isLibraryBodyMediaType, isLibraryKeptVersion,
   libraryBodyAsset, libraryOriginalAsset, type KeptContent, type KeptOriginal,
 } from "@molis-ai/molis-work-module-artifacts";
 import type { PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
@@ -132,7 +132,6 @@ export function projectArtifactDeclaration(db: PluginRuntimeDatabase, version: A
   const sameType = (type: { artifact_type_id: string; schema_version: number }) => type.artifact_type_id === version.artifact_type_id && type.schema_version === version.schema_version;
   const host = HOST_ARTIFACT_PRODUCERS.find(row => row.plugin_id === id);
   if (host) {
-    if (ARTIFACT_PRODUCER.binding_signature !== version.producer_binding_signature) return undefined;
     const source = { ...host, artifacts: { produces: host.produces.filter(sameType), consumes: [] } };
     return artifactTypeDeclarations([source]).get(artifactTypeDeclarationKey(id, version.artifact_type_id));
   }

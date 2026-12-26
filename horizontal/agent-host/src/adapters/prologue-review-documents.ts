@@ -206,7 +206,7 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
         ? "workbench.assistant-review.overlap-running" : "workbench.assistant-review.overlap-waiting", { title: conversation.title })]);
     } catch { /* the card still shows the change itself */ }
   }
-  // A write into the round's own folder, or a sub-task's into the workspace it was given (user 2026-12-21), carries that folder as its
+  // A write into the round's own folder, or a sub-task's into it (user 2026-12-21), carries that folder as its
   // permission: a folder that was read-write when the round started answers the write while it stays so (spec §5.9 item 38).
   const run = pending.origin?.run ? deps.state.activeRuns.get(pending.origin.run) : undefined, directories = attempt?.frozen.directories;
   if (permit && index && directories) {

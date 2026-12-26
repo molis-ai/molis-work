@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { homeHostUrl, MolisWorkLocalHost, molisWorkHostProjectReference, RuntimeProjectConnection } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential, homeHostUrl, MolisWorkLocalHost, molisWorkHostProjectReference, RuntimeProjectConnection } from "@molis-ai/molis-work-app-local-host";
 import { createMcpContextPresenter } from "@molis-ai/molis-work-app-mcp";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/project-guidance";
@@ -44,6 +44,8 @@ test("official MCP connection summaries obey live action grants, preserve bindin
     await actions.invoke(projectGuidanceActions.add, { kind: "constraint", content: "Authorized project instruction", reason: "Fixture",
       confirmation_summary: "Exact instruction confirmed", idempotency_key: "guidance-context" });
     await withHostCatalog({ homeDirectory: home }, c => c.bindRuntimeContext({ context: runtimeContext, project_id: project.project_id, actor_id: "user" }));
+    // Connecting the tool in settings is what gives it its credential.
+    changeMcpClientCredential(home, "runtime:context-actions", "connect");
     const bindingsBefore = await withHostCatalog({ homeDirectory: home }, c => c.listRuntimeContextBindings());
     const cursorBefore = await host.withProject(ref, r => r.store.eventCursor(project.project_id));
     await sdk.connect(new StdioClientTransport({ command: process.execPath,

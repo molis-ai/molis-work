@@ -18,7 +18,6 @@ const FAILURE_KEYS = {
   timeout: "images.failure.timeout",
   no_image: "images.failure.no_image",
   invalid_image: "images.failure.invalid_image",
-  invalid_url: "images.failure.invalid_url",
   connection_changed: "images.failure.connection_changed",
   provider_failed: "images.failure.provider_failed",
   runtime_unavailable: "images.failure.runtime_unavailable",
@@ -96,12 +95,8 @@ const invalidCursor = (): never => {
   throw imagesErrors.invalid("Invalid image page cursor", { key: "common.error.invalid" });
 };
 
-export function pagePosition(cursor: string): [string, string] {
+function pagePosition(cursor: string): [string, string] {
   return parseJsonTupleCursor(cursor, ["string", "string"], invalidCursor) ?? invalidCursor();
-}
-
-export function pageCursor(row: { created_at: string; id: string }): string {
-  return JSON.stringify([row.created_at, row.id]);
 }
 
 /**

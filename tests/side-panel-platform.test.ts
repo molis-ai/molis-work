@@ -53,11 +53,11 @@ test("file source declarations pass the manifest check only in the protocol's ex
   assert.equal(entries.action.file_source?.role, "entries");
   assert.deepEqual(entries.action.audiences, ["user"], "a side panel source is for the person unless its owner widens it");
   const closedToUser = { ...entries, action: { ...entries.action, audiences: ["agent" as const] } };
-  assert.match(inspectActionDeclarations([closedToUser], undefined).join(""), /文件来源协议/u);
+  assert.match(inspectActionDeclarations([closedToUser], undefined).join(""), /file source protocol/u);
   const wrongRole = { ...content, action: { ...content.action, file_source: { kinds, role: "entries" as const } } };
-  assert.match(inspectActionDeclarations([wrongRole], undefined).join(""), /文件来源协议/u);
+  assert.match(inspectActionDeclarations([wrongRole], undefined).join(""), /file source protocol/u);
   const loose = { ...entries, action: { ...entries.action, output_schema: { type: "object" } } };
-  assert.match(inspectActionDeclarations([loose], undefined).join(""), /文件来源协议/u);
+  assert.match(inspectActionDeclarations([loose], undefined).join(""), /file source protocol/u);
   void canonical;
 });
 

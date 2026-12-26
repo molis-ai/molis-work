@@ -4,7 +4,6 @@ import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { KeychainUnavailableError } from "@molis-ai/molis-work-storage";
 import type {
-  ImageModelTemplate,
   ModelApiFormat,
   ModelProviderHealth,
   ModelProviderRecord,
@@ -21,6 +20,7 @@ import {
   inspectPromptCacheChoice,
   inspectThinkingChoice,
   isCompactAtPercent,
+  isImageModelApiFormat,
   isModelPrice,
   isModelThinkingMode,
   providerHealth,
@@ -370,11 +370,11 @@ interface ModelProviderTemplate {
    * Models whose names the provider keeps stable (aliases), each with the window its documentation promises; the person can change
    * it. Empty when we cannot promise a name: the person types it.
    */
-  models: readonly (Required<Pick<ModelRecord, "model_id" | "context_tokens">> & Pick<ModelRecord, "price" | "thinking_off">)[];
+  models: readonly Pick<ModelRecord, "model_id" | "context_tokens" | "price" | "thinking_off">[];
   /** Where the person gets a key: the console and its section, as a stable interface key (no link to follow blind). */
   key_hint: string;
-  /** The image model this service offers as a starting choice. Omitted base_url uses the service address. */
-  image?: Pick<ImageModelTemplate, "model" | "sizes" | "api_format"> & { base_url?: string };
+  /** The sizes (or, for Gemini, aspect ratios) an image template's model takes. */
+  sizes?: readonly string[];
   /** `none`: a model served on this machine, reached without a key (D-30). Absent: the provider needs a key. */
   auth_mode?: "none";
   /** How this service reads a request, as tried against it. */
@@ -404,6 +404,9 @@ const TEMPLATE_DISPLAY_NAME: Readonly<Record<string, string>> = {
   glm: "workbench.model-provider-template.glm-name",
   "anthropic-compatible": "workbench.model-provider-template.anthropic-compatible-name",
   "openai-compatible": "workbench.model-provider-template.openai-compatible-name",
+  "openai-images": "workbench.model-provider-template.openai-images-name",
+  "gemini-images": "workbench.model-provider-template.gemini-images-name",
+  "compatible-images": "workbench.model-provider-template.compatible-images-name",
 };
 const TEMPLATE_KEY_HINT: Readonly<Record<string, string>> = {
   anthropic: "workbench.model-provider-template.anthropic-key",
@@ -423,9 +426,7 @@ const ANY_CONSOLE = "workbench.settings-models.find-api-key-services-console";
 export const MODEL_PROVIDER_TEMPLATES: readonly ModelProviderTemplate[] = [
   { template_id: "anthropic", display_name: "Anthropic", base_url: "https://api.anthropic.com", api_format: "anthropic-messages", models: [],
     key_hint: TEMPLATE_KEY_HINT.anthropic! },
-  // R8: provider catalog data, including the image model and its accepted sizes.
   { template_id: "openai", display_name: "OpenAI", base_url: "https://api.openai.com/v1", api_format: "openai-chat-completions", models: [],
-    image: { api_format: "openai-images", model: "gpt-image-1.5", sizes: ["1024x1024", "1536x1024", "1024x1536", "auto"] },
     key_hint: TEMPLATE_KEY_HINT.openai! },
   // Editable defaults only, checked 2026-12-19. DeepSeek off-peak (peak is double), MiniMax standard up to 512K.
   // https://api-docs.deepseek.com/zh-cn/quick_start/pricing/ · https://platform.minimax.cn/docs/pricing/overview
@@ -450,10 +451,7 @@ export const MODEL_PROVIDER_TEMPLATES: readonly ModelProviderTemplate[] = [
     key_hint: TEMPLATE_KEY_HINT.glm! },
   { template_id: "openrouter", display_name: "OpenRouter", base_url: "https://openrouter.ai/api/v1", api_format: "openai-chat-completions", models: [],
     key_hint: TEMPLATE_KEY_HINT.openrouter! },
-  // R8: provider catalog data. Image generation uses the native Gemini endpoint and accepts aspect ratios.
   { template_id: "gemini", display_name: "Gemini", base_url: `${GEMINI_BASE_URL}/openai`, api_format: "openai-chat-completions", models: [],
-    image: { api_format: "gemini-images", base_url: GEMINI_BASE_URL, model: "gemini-3.1-flash-image",
-      sizes: ["1:1", "3:2", "2:3", "4:3", "3:4", "16:9", "9:16", "21:9"] },
     key_hint: TEMPLATE_KEY_HINT.gemini! },
   // Models served on this machine, at each app's default port, reached without a key (BLIND-18).
   { template_id: "ollama", display_name: "Ollama", base_url: "http://127.0.0.1:11434/v1", api_format: "openai-chat-completions", models: [],
@@ -462,6 +460,12 @@ export const MODEL_PROVIDER_TEMPLATES: readonly ModelProviderTemplate[] = [
     key_hint: TEMPLATE_KEY_HINT["lm-studio"]!, auth_mode: "none" },
   { template_id: "anthropic-compatible", display_name: "Anthropic 兼容", display_name_key: TEMPLATE_DISPLAY_NAME["anthropic-compatible"], base_url: "", api_format: "anthropic-messages", models: [], key_hint: ANY_CONSOLE },
   { template_id: "openai-compatible", display_name: "OpenAI 兼容", display_name_key: TEMPLATE_DISPLAY_NAME["openai-compatible"], base_url: "", api_format: "openai-chat-completions", models: [], key_hint: ANY_CONSOLE },
+  // R8: provider catalog data. The services that make pictures, with the sizes their model takes; Gemini's own endpoint takes aspect ratios.
+  { template_id: "openai-images", display_name: "OpenAI 生图", display_name_key: TEMPLATE_DISPLAY_NAME["openai-images"], base_url: "https://api.openai.com/v1", api_format: "openai-images",
+    models: [{ model_id: "gpt-image-1.5" }], sizes: ["1024x1024", "1536x1024", "1024x1536", "auto"], key_hint: TEMPLATE_KEY_HINT.openai! },
+  { template_id: "gemini-images", display_name: "Gemini 生图", display_name_key: TEMPLATE_DISPLAY_NAME["gemini-images"], base_url: GEMINI_BASE_URL, api_format: "gemini-images",
+    models: [{ model_id: "gemini-3.1-flash-image" }], sizes: ["1:1", "3:2", "2:3", "4:3", "3:4", "16:9", "9:16", "21:9"], key_hint: TEMPLATE_KEY_HINT.gemini! },
+  { template_id: "compatible-images", display_name: "OpenAI 兼容生图", display_name_key: TEMPLATE_DISPLAY_NAME["compatible-images"], base_url: "", api_format: "openai-images", models: [], key_hint: ANY_CONSOLE },
 ];
 
 const addressOf = (baseUrl: string): string => baseUrl.trim().replace(/\/+$/u, "");
@@ -506,12 +510,12 @@ export function modelTemplateChoices(): readonly ModelTemplateChoice[] {
     fills_base_url: template.base_url !== "",
     fills_model: template.models.length > 0,
     ...(template.auth_mode === "none" ? { no_key: true as const } : {}),
+    ...(isImageModelApiFormat(template.api_format) ? { makes_images: true as const } : {}),
   }));
 }
 
-/** Image choices in provider catalog order, including only the public fields the plugin's form uses. */
-export function imageModelTemplates(): readonly ImageModelTemplate[] {
-  return MODEL_PROVIDER_TEMPLATES.flatMap(({ template_id, display_name, base_url, image }) => image
-    ? [{ template_id, display_name, base_url: image.base_url ?? base_url, api_format: image.api_format, model: image.model, sizes: [...image.sizes] }]
-    : []);
+/** The sizes or aspect ratios an image model takes, for a model of the catalog at its own address; any other service knows its own. */
+export function imageModelSizes(provider: Pick<ModelProviderRecord, "base_url" | "api_format">, modelId: string): readonly string[] | undefined {
+  return MODEL_PROVIDER_TEMPLATES.find(known => known.sizes && known.api_format === provider.api_format && known.base_url === addressOf(provider.base_url)
+    && known.models.some(model => model.model_id === modelId))?.sizes;
 }

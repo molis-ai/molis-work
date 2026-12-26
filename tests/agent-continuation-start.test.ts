@@ -256,6 +256,9 @@ test("a session's rounds in a row are counted from the person's last one", () =>
   assert.equal(roundsAlone([ran(), ran(true), {}, ran(true)]), 2, "one that never got a run is none");
   assert.equal(roundsAlone([ran(true), ran()]), 0);
   assert.equal(roundsAlone([]), 0);
+  const told = { run_id: "r", telling: true as const };
+  assert.deepEqual([roundsAlone([ran(), ran(true), told, ran(true), told]), roundsAlone([ran(true), ran(), told])], [2, 0], "RRC-01 RRC-02 one that only told the person something neither counts nor begins the count again");
+  assert.equal(stoppedByPerson([{ run_id: "r", stop_intent: "stopped" }, told]), true, "nor does it take back their stop");
 });
 
 /** An Agent Host as the hub sees it: which runtimes are registered, and the one starter each serves. */

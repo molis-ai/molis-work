@@ -272,8 +272,8 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
 // ---- event information cards & pages -----------------------------------------------------------------------------------------------
 
 const ASK_WORD = {
-  approve: "workbench.work-line.asked-approve",
-  decide: "workbench.work-line.asked-decide",
+  approve: "common.run-state.needs-decision",
+  decide: "common.run-state.needs-decision",
   failed: "workbench.work-line.asked-failed",
   done: "workbench.work-line.asked-done",
 } as const;

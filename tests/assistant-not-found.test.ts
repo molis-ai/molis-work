@@ -20,7 +20,7 @@ function assistant(t: { after: (fn: () => void) => void }) {
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   let attached: PlatformDueOwner | undefined;
   const service = new AssistantService(store, { personalSpace, host: async () => { throw new Error("no runtime here"); }, authority: noRounds,
-    due: { register: (_partition, entry) => entry.due_at, repeat: () => null, cancel: () => undefined, attach: owner => { attached = owner; return () => undefined; } } }, "web-user");
+    due: { register: (_partition, entry) => entry.due_at, repeat: () => null, missedAt: () => true, next: () => null, cancel: () => undefined, attach: owner => { attached = owner; return () => undefined; } } }, "web-user");
   t.after(() => service.continuations.close());
   const work = () => store.create({ actor_id: "web-user", title: "整理", scope: "project", origin: null, project_ref: project });
   const read = store.get.bind(store), seen: string[] = [];

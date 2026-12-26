@@ -7,7 +7,7 @@ import { arrangementErrors, type ArrangementMaterial, type ArrangementPlugin, ty
 import { appearanceLocale } from "@molis-ai/molis-work-host-base";
 import { arrangementProvider, type ArrangementRecord, type SceneSnapshot } from "@molis-ai/molis-work-service-blueprints";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
-import { ASSISTANT_WORK_KIND } from "./assistant/assistant-line-actions.js";
+import { ASSISTANT_WORK_KIND } from "./assistant/assistant-service-shared.js";
 import { assistantRoleCatalog } from "./assistant/assistant-service-shared.js";
 import type { PersonActions } from "./assistant/assistant-executor.js";
 import { adoptedReferences } from "./context-onboarding-adopt.js";
@@ -23,7 +23,7 @@ export interface ArrangementHost {
   /** A space's own facts, read as the person whose space it is; the round only learns what the tool answers. */
   readonly person: (reference: LocalHostProjectReference) => PersonActions;
   readonly project: (projectId: string) => Promise<{ reference: LocalHostProjectReference; title: string }>;
-  readonly guidance: (reference: LocalHostProjectReference) => Promise<readonly Pick<ProjectGuidanceEntryRecord, "active" | "content">[]>;
+  readonly guidance: (reference: LocalHostProjectReference) => Promise<readonly Pick<ProjectGuidanceEntryRecord, "active" | "content">[] | null>;
   readonly packs: (locale: string) => readonly SceneSnapshot[];
   /** The project's own AI over its external sessions, which the person's read permit decides. */
   readonly sessions: (reference: LocalHostProjectReference) => BoundActionClient;
@@ -40,13 +40,13 @@ function openablePlugins(home: string): (ArrangementPlugin & { manifest: Paramet
 
 /** What a space already has, for the round that arranges it and for the page beside it: its open plugins, its roles and what it is told. */
 export async function arrangedSpace(home: string, projectId: string, title: string, catalog: Promise<CharacterRoleCatalog>,
-  guidance: Promise<readonly Pick<ProjectGuidanceEntryRecord, "active" | "content">[]>): Promise<NonNullable<ArrangementState["space"]>> {
+  guidance: Promise<readonly Pick<ProjectGuidanceEntryRecord, "active" | "content">[] | null>): Promise<NonNullable<ArrangementState["space"]>> {
   const reach = readPartitionReachSync(home, projectId);
   const [roles, told] = await Promise.all([catalog, guidance]);
   return { title,
     plugins: reach && !reach.recycled ? openablePlugins(home).filter(({ plugin_uuid, manifest }) => partitionReachesPlugin(plugin_uuid, manifest, reach.reachable, reach.disabled))
       .map(({ manifest: _manifest, ...plugin }) => plugin) : [],
-    roles: (roles.in_project ? roles.members : roles.originals).map(role => role.title), guidance: told.flatMap(entry => entry.active ? [entry.content] : []) };
+    roles: (roles.in_project ? roles.members : roles.originals).map(role => role.title), guidance: told && told.flatMap(entry => entry.active ? [entry.content] : []) };
 }
 
 /** The arranging conversation's tools over this Home (118-2): its rounds, their materials, and what the space already has. */

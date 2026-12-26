@@ -3,7 +3,7 @@ import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AssistantFollowUps } from "./assistant-followups.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
-import { assistantAsksPerson, assistantRoundOpen, assistantStateUnknown, assistantWaitsOnPerson, type AssistantWorkState, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
+import { assistantAsksPerson, assistantRoundOpen, assistantStateResumes, assistantStateUnknown, assistantWaitsOnPerson, type AssistantSavedText, type AssistantWorkState, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import { callerTells } from "@molis-ai/molis-work-service-agent-host";
 import { stillHosted } from "./assistant-hosted.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
@@ -23,7 +23,7 @@ const SUBTASK_RESULT = "workbench.assistant-notice.subtask-result";
 /** Whether it waits for the person until they have done something about it. */
 export const newsWaits = (news: WorkExecutorNews | null): boolean => news !== null && NEWS[news.what][0] === "confirm";
 
-export type AssistantNoticesLinks = Pick<AssistantWorkReads, "assistantPart" | "news" | "phases" | "workObjects"> & { continuations: Pick<AssistantContinuations, "attach" | "pending" | "fromParts">; followUps: Pick<AssistantFollowUps<StoredWork>, "pending" | "attach">; jobs: Pick<AssistantJobs, "attach">; delegations: Pick<AssistantDelegations, "attach" | "dispatches"> };
+export type AssistantNoticesLinks = Pick<AssistantWorkReads, "assistantPart" | "news" | "phases" | "rewinding" | "stateSafely" | "workObjects"> & { continuations: Pick<AssistantContinuations, "attach" | "pending" | "fromParts">; followUps: Pick<AssistantFollowUps<StoredWork>, "pending" | "attach">; jobs: Pick<AssistantJobs, "attach">; delegations: Pick<AssistantDelegations, "attach" | "dispatches"> };
 
 /**
  * What a conversation has to tell the person: its change of state, new material elsewhere (one look at a time), and the timed work the Host attaches to when it starts. Only its ports reach the Host; the
@@ -52,7 +52,7 @@ export class AssistantNotices {
     if (before === null) return;
     const rounds = this.store.rounds(work.work_id);
     // What it asked before is answered, or asked anew below. What waits in the approval queue is told, and over, from there.
-    this.store.notices.over("confirm", `${work.work_id}:`);
+    this.store.notices.over("confirm", `${work.work_id}:`, state === "needs-check" ? this.#heldKey(work) : undefined);
     if (state === "running") this.#goesOn(work);
     // One round may ask more than once: each time it comes to ask is told.
     const round = rounds.at(-1)?.run_id ?? "none", asks = assistantAsksPerson(state) ? `:${this.now().toISOString()}` : "";
@@ -66,7 +66,8 @@ export class AssistantNotices {
     }
     // To be checked for a round before the latest, which only looked and ended as any other: the person knows of that one.
     if (state === "needs-check" && this.link.phases.get(work.work_id) === "completed") { if (!work.delegated_by) raise("done"); }
-    else if (state === "needs-check") raise("unfinished");
+    // It goes on only once they have looked: a round cut off, a write nobody knows the end of, or a step that could not begin by itself. Files being put back is no such thing.
+    else if (state === "needs-check") { if (!this.link.rewinding.has(work.work_id) && !this.store.notices.stands("confirm", this.#heldKey(work))) this.#tell(work, "held", this.#heldKey(work)); }
     // What they said became of what was broken off, or that they closed it, is no news to them.
     else if (state === "failed" && before !== "needs-check") raise("unfinished");
     // An approval, the question before a next step included, is told from the platform's queue (`notifications/reviews.ts`).
@@ -76,6 +77,12 @@ export class AssistantNotices {
     // words are the delegating work's, not the person's, so it never learns from those).
     if (state === "completed" && before !== "completed" && !work.delegated_by && round !== "none") this.#learn(work, round);
   }
+
+  /** It could not go on by itself: told with why, in place of the plain word that it waits for them. */
+  held(work: StoredWork, text: AssistantSavedText): void {
+    this.store.notices.raise("confirm", workPartition(work), { work_id: work.work_id, text: "original" in text ? { literal: text.original } : text }, this.#heldKey(work));
+  }
+  #heldKey(work: StoredWork): string { return `${work.work_id}:${this.store.rounds(work.work_id).at(-1)?.run_id ?? "none"}:needs-check`; }
 
   /** What was last looked at of each plugin-carried work: its state, and the news the plugin left to the Assistant with it. */
   readonly #looked = new Map<string, string>();
@@ -187,6 +194,11 @@ export class AssistantNotices {
     signal.addEventListener("abort", this.link.followUps.attach(), { once: true });
     // Works whose sub-tasks all came back while the Host was away go on now.
     await this.link.delegations.attach(signal).catch(() => undefined);
+    // What was going on when the Host stopped is looked at once: one that now waits for the person says so with no page open.
+    for (const work of this.store.list(this.actorId, { limit: -1 })) {
+      if (signal.aborted) return false;
+      if (assistantStateResumes(this.store.observed.of(this.actorId, work.work_id))) this.notice(work, await this.link.stateSafely(work));
+    }
     return !signal.aborted;
   }
 

@@ -1,26 +1,21 @@
 export const TODO_STYLES = `
   [data-todo=workbench] { --plugin-tint: var(--ink-soft); }
   [data-todo=workbench] .todo-list { display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; }
-  /* The header is in the flow (several rows), so the space the shell keeps for its single-row chrome is not needed. */
-  body.immersive-workbench .plugin-stage-shell[data-todo=workbench] > .todo-list.plugin-stage-list { padding-top: 16px; }
   /* The page: its name and how much is in it, the views under them, then the parts (docs/design/whole-product, 125-1 \`todos\`). */
-  body.immersive-workbench .plugin-stage-shell[data-todo=workbench] > .todo-list.plugin-stage-list { --todo-pad: max(24px, calc((100% - 874px) / 2)); padding-inline: var(--todo-pad); }
-  .todo-chrome { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; min-width: 0; }
-  .todo-heading { display: flex; align-items: baseline; gap: 10px; margin: 0; font-size: 24px; font-weight: var(--weight-title, 600); line-height: 1.3; }
-  .todo-heading > span { color: var(--muted); font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; }
-  .todo-chrome > .todo-views { grid-column: 1 / -1; grid-row: 2; justify-self: start; }
-  .todo-chrome .todo-views { display: flex; flex-wrap: wrap; gap: 2px; max-width: 100%; }
-  .todo-chrome .todo-views .mw-toggle { flex: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  body.immersive-workbench .plugin-stage-shell[data-todo=workbench] > .todo-list.plugin-stage-list { padding-inline: var(--mw-page-insets, max(24px, calc((100% - 680px) / 2))); }
+  /* Beside an open one the list has less room than the page: it is centred in its own. */
+  body.immersive-workbench .plugin-stage-shell[data-todo=workbench][data-todo-side-open] > .todo-list.plugin-stage-list { padding-inline: max(24px, calc((100% - 680px) / 2)); }
+  .todo-views { display: flex; flex-wrap: wrap; gap: 2px; max-width: 100%; }
+  .todo-views .mw-toggle { flex: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
   @container plugin-stage (max-width: 520px) {
-    .todo-chrome .todo-views { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
-    .todo-chrome .todo-views .mw-toggle { min-height: 36px; padding-inline: 4px; white-space: normal; overflow-wrap: anywhere; }
+    .todo-views { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
+    .todo-views .mw-toggle { min-height: 36px; padding-inline: 4px; white-space: normal; overflow-wrap: anywhere; }
     .todo-review-toggle { grid-column: 1 / -1; }
   }
   @media (pointer: coarse) {
-    .todo-chrome .todo-views .mw-toggle { min-height: 44px; min-width: 44px; }
+    .todo-views .mw-toggle { min-height: 44px; min-width: 44px; }
   }
-  .todo-chrome-tools { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .todo-search { width: 200px; max-width: 100%; }
+  .todo-list > .mw-page-head { margin-block-end: 6px; }
   [data-todo-scope].is-current { background: var(--nav-active); color: var(--ink); }
 
   /* Jotting is quiet, as on the project home: one soft well, its edge only while writing; what was read from the words lands beneath. */
@@ -432,9 +427,6 @@ export const TODO_STYLES = `
 
   /* A narrow pane: views over the search, and the marks go under the name so the name keeps its width. */
   @container plugin-stage (max-width: 720px) {
-    .todo-chrome { grid-template-columns: minmax(0, 1fr); }
-    .todo-chrome > .todo-views { grid-row: auto; justify-self: stretch; }
-    .todo-search { width: auto; flex: 1; }
     body.immersive-workbench .plugin-stage-list .todo-row > .todo-entry.mw-stage-entry { display: flex; flex-wrap: wrap; gap: 2px 12px; }
     .todo-title { flex: 1 0 100%; }
     .todo-meta { flex-wrap: wrap; justify-content: flex-start; }

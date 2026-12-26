@@ -31,7 +31,7 @@ for (const [key, locator] of [["file", "project://result.txt"], ["opaque", "arti
     source_type: "reference", source_ref: locator, snapshot_digest: null, state: "confirmed", reason: "fixture", created_by: "fixture-user",
     created_at: new Date().toISOString() });
 }
-const producer = { plugin_id: "75b9e3e9-03f5-40c1-9b29-b9dbcbad7fb3", binding_signature: "fixture-signature" };
+const producer = { plugin_id: "75b9e3e9-03f5-40c1-9b29-b9dbcbad7fb3" };
 const artifact_type_id = "a62a1b3e-2c8c-4874-ba2f-9e1932865d15";
 installProducers(store.db, { plugin_id: producer.plugin_id, artifact_types: [artifact_type_id] });
 const ledger = createContextLedger(store.db, { authorize: () => true });

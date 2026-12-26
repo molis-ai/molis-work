@@ -293,3 +293,4 @@ export function pushUniqueReceipt<T extends { readonly receiptRef: { readonly ki
 ): void {
   if (!events.some(saved => same(saved.receiptRef, event.receiptRef))) events.push(event);
 }
+

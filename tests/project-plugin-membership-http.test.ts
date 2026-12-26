@@ -4,15 +4,15 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { PluginHostExecutor, runningPluginPlatform, runningProjectPluginPlatforms } from "@molis-ai/molis-work-app-local-host";
-import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
+import { PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions, type VersionedPartitionPluginMembership, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
 import { registration as schedule } from "@molis-ai/molis-work-plugin-schedule/registration";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { deferred, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 
-const getMembership = { ...projectPluginActions.get, provider_id: PROJECT_WORKSPACE_PROVIDER_ID };
-const setMembership = { ...projectPluginActions.set, provider_id: PROJECT_WORKSPACE_PROVIDER_ID };
+const getMembership = { ...partitionPluginActions.get, provider_id: PROJECT_WORKSPACE_PROVIDER_ID };
+const setMembership = { ...partitionPluginActions.set, provider_id: PROJECT_WORKSPACE_PROVIDER_ID };
 const settingsPath = (id: string) => `/api/settings/projects/${encodeURIComponent(id)}/plugins`;
 
 function membershipEvents(home: string, projectId: string) {
@@ -45,17 +45,18 @@ test("SPC-C08 public membership actions and HTTP use the same observation, accep
   });
   const caller = { ...person(["projects:settings"], project.project_id), actor_id: "test-action-person" };
   const client = f.host.actionClient(project.reference, false), actions = bindActionClient(client, () => caller);
-  const read = () => actions.invoke(getMembership, {});
+  /** The action names the partition too; the settings index names it `project_id`. */
+  const read = async () => { const { partition_id, ...membership } = await actions.invoke(getMembership, {}); assert.equal(partition_id, project.project_id); return membership; };
   assert.deepEqual(await read(), observed);
-  assert.deepEqual(await client.invoke({ ...caller, audience: "agent", permissions: [] }, getMembership, {}), observed);
-  const input = { plugin_id: builtinPluginUuid("schedule"), enabled: false, expected_revision: observed.revision };
+  assert.deepEqual(await client.invoke({ ...caller, audience: "agent", permissions: [] }, getMembership, {}), { partition_id: project.project_id, ...observed });
+  const input = { changes: [{ plugin_id: builtinPluginUuid("schedule"), enabled: false }], expected_revision: observed.revision };
   for (const forbidden of [{ ...caller, permissions: [] }, { ...caller, audience: "agent" as const }]) {
     await assert.rejects(client.invoke(forbidden, setMembership, input), { code: "actions.forbidden" });
   }
   await assert.rejects(client.invoke({ ...caller, project_id: other.project_id }, setMembership, input), { code: "actions.scope_mismatch" });
   const post = (method: string, body: object) => f.request(settingsPath(project.project_id), { method, body });
   for (const body of [
-    // The wire shape is the action input schema now: a non-string id is refused there, not by a second field list in the transport.
+    // A non-string id is refused by the action's input schema, not by a second field list in the transport.
     { plugin_id: 7, expected_revision: observed.revision },
     // `enabled` is the transport's own value (POST/DELETE); like the old envelope, a client value is refused.
     { plugin_id: builtinPluginUuid("schedule"), expected_revision: observed.revision, enabled: false }]) {
@@ -68,7 +69,8 @@ test("SPC-C08 public membership actions and HTTP use the same observation, accep
 
   // An identity or another project named in the input is dropped before the change: it is the caller's own change of this project
   // (the events below name the caller, and the other project is untouched).
-  const disabled = await actions.invoke(setMembership, { ...input, actor_id: "forged", project_id: other.project_id } as never);
+  const { partition_id, ...disabled } = await actions.invoke(setMembership, { ...input, actor_id: "forged", project_id: other.project_id } as never);
+  assert.equal(partition_id, project.project_id);
   assert.equal(disabled.plugins.includes(builtinPluginUuid("schedule")), false);
   assert.notEqual(disabled.revision, observed.revision);
   assert.deepEqual(await fromIndex(f, project.project_id), disabled);
@@ -116,7 +118,7 @@ test("SPC-C08 the final synchronous fence refuses a membership write whose autho
   } };
   try {
     await assert.rejects(f.host.actionClient(project.reference, false).invoke(caller, setMembership,
-      { plugin_id: builtinPluginUuid("schedule"), enabled: false, expected_revision: observed.revision }), { code: "actions.forbidden" });
+      { changes: [{ plugin_id: builtinPluginUuid("schedule"), enabled: false }], expected_revision: observed.revision }), { code: "actions.forbidden" });
   } finally { blocker.close(); }
   assert.equal(checks, 2);
   assert.deepEqual(await fromIndex(f, project.project_id), observed);
@@ -136,7 +138,7 @@ test("SPC-C08 closing the project's existing runtime cancels a pending membershi
   });
   const caller = person(["projects:settings"], project.project_id);
   const refused = assert.rejects(f.host.actionClient(project.reference, false).invoke(caller, setMembership,
-    { plugin_id: builtinPluginUuid("schedule"), enabled: false, expected_revision: observed.revision }), { code: "host.project_closing" });
+    { changes: [{ plugin_id: builtinPluginUuid("schedule"), enabled: false }], expected_revision: observed.revision }), { code: "host.project_closing" });
   try {
     await entered.promise;
     assert.equal(await f.host.closeProject(project.reference), true);
@@ -209,7 +211,7 @@ test("SPC-C08 HTTP reports both failed runtime switches after commit and reopeni
   });
   const receipt = async (response: Response) => {
     assert.equal(response.status, 503, await response.clone().text());
-    const answer = await response.json() as { code: string; details: { committed: boolean; membership?: VersionedProjectPluginMembership; committed_membership?: VersionedProjectPluginMembership } };
+    const answer = await response.json() as { code: string; details: { committed: boolean; membership?: VersionedPartitionPluginMembership; committed_membership?: VersionedPartitionPluginMembership } };
     assert.equal(answer.code, "host.project_plugins_refresh_failed");
     assert.equal(answer.details.committed, true);
     return answer.details;
@@ -231,7 +233,7 @@ test("SPC-C08 HTTP reports both failed runtime switches after commit and reopeni
   try {
     const details = await receipt(await switchSchedule("DELETE", initial.revision));
     disabled = await fromIndex(f, project.project_id);
-    assert.deepEqual(details.membership, disabled);
+    assert.deepEqual(details.membership, { partition_id: project.project_id, ...disabled });
     assert.equal(details.committed_membership, undefined);
     assert.notEqual(disabled.revision, initial.revision);
     assert.equal(disabled.plugins.includes(builtinPluginUuid("schedule")), false);
@@ -247,8 +249,8 @@ test("SPC-C08 HTTP reports both failed runtime switches after commit and reopeni
   assert.equal(membershipEvents(f.home, project.project_id).length, 1);
 
   const catalog = await f.host.ensureWebCatalog(f.home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: f.home }, value => value);
-  const read = catalog.projectPluginMembershipWithRevision.bind(catalog);
-  t.mock.method(catalog, "projectPluginMembershipWithRevision", (...args: Parameters<typeof read>) => {
+  const read = catalog.partitionPluginMembership.bind(catalog);
+  t.mock.method(catalog, "partitionPluginMembership", (...args: Parameters<typeof read>) => {
     if (failReadback) throw new Error("fixture versioned readback failed");
     return read(...args);
   });
@@ -261,7 +263,7 @@ test("SPC-C08 HTTP reports both failed runtime switches after commit and reopeni
   assert.equal(membershipEvents(f.home, project.project_id).length, 2);
   failReadback = false;
   const enabled = await fromIndex(f, project.project_id);
-  assert.deepEqual(details.committed_membership, enabled);
+  assert.deepEqual(details.committed_membership, { partition_id: project.project_id, ...enabled });
   assert.equal(enabled.plugins.includes(builtinPluginUuid("schedule")), true);
   assert.notEqual(enabled.revision, disabled.revision);
   const repeated = await switchSchedule("POST", enabled.revision);
@@ -285,7 +287,7 @@ test("adding a plugin that was switched off here switches it on; every answer sa
   const id = builtinPluginUuid("schedule"), other = builtinPluginUuid("todo");
   const catalog = f.host.ensureWebCatalog(f.home, openMolisWorkProjectCatalog);
   const client = bindActionClient(f.host.actionClient(project.reference), () => person(["projects:settings"], project.project_id));
-  for (const plugin of [id, other]) await client.invoke(setMembership, { plugin_id: plugin, enabled: true });
+  for (const plugin of [id, other]) await client.invoke(setMembership, { changes: [{ plugin_id: plugin, enabled: true }] });
   await catalog.withCatalog({ homeDirectory: f.home }, opened => { for (const plugin of [id, other]) opened.setPartitionPluginDisabled(project.project_id, plugin, LOCAL_PERSON_ACTOR_ID, true); });
   const { revision } = await client.invoke(getMembership, {});
   const answered = await f.request(settingsPath(project.project_id), { method: "POST", body: { plugin_id: id, expected_revision: revision } });

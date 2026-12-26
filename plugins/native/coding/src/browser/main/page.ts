@@ -1,13 +1,13 @@
 import type { CodingImages } from "./goals.js";
 import type { ComposerHandle, ComposerMention, ScrollFollower } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import type { codingComposerLabels } from "../../words.js";
+import type { codingComposerLabels, CodingWay } from "../../words.js";
 import type { createCodingCodePaint } from "./code-paint.js";
 import type { cardRenderer } from "../actions.js";
 import type { CharacterRef } from "../composer-model.js";
 import type { ChangesetClient } from "../changeset.js";
 import type { CommandsClient } from "../draft.js";
 import type { ComposerModels } from "../composer-model.js";
-import type { CooperationClient } from "../cooperation.js";
+import type { SessionMailClient } from "../session-mail.js";
 import type { InputEditor } from "../draft.js";
 import type { CodingDraft } from "../draft.js";
 import type { InputReceipts } from "../input-receipts.js";
@@ -19,8 +19,7 @@ import type { SubagentGroup, SubagentGroups } from "../subagents.js";
 import type { SubtaskRecord } from "../subagents.js";
 import type { Lifetime, PagePorts, Query, Translate } from "../dom.js";
 import type { UsageMeter } from "../usage-meter.js";
-import type { WriterDirectories } from "../writers.js";
-import type { WriterIntegration } from "../writers.js";
+import type { WorktreeIntegration, Worktrees } from "../worktrees.js";
 import type { CodingHost } from "./helpers.js";
 import type {
   ArtifactRow, SessionRecord, GoalChoice, GoalSummary, McpSourceRef, ProgressView, SkillSelection, ReportOutput, RunView, SessionConfiguration, SessionData, StateRead,
@@ -29,11 +28,10 @@ import type {
 /** Everything the page remembers between one event and the next. */
 export interface State {
   ROLE_NAMES: Record<string, string>;
-  SECTION_SHORT: Record<string, string>;
-  SESSION_STATE: Record<string, string>;
   allRuns: RunView[];
   answeredQuestions: Set<string>;
-  artifactRows: ArtifactRow[];
+  /** The saved results, once read for the fold on the front page. */
+  artifactRows: ArtifactRow[] | null;
   artifactTicket: number;
   /** The task board of the session on show, as the page follows it (board.ts). */
   board: import("./board.js").BoardFollow | null;
@@ -63,7 +61,6 @@ export interface State {
   /** What the composer's bar was last drawn from (`controls`): drawn again only when it changed, so an open select is not closed under the person. */
   composerDrawn: string;
   /** The composer's own send is on its way: unlike a round started by another button, the person may go on writing. */
-  composerSending: boolean;
   /** Sessions currently sending from the composer, scoped per session so switching sessions never locks another. */
   composerSendingSessions?: Set<string>;
   configurations: Map<string, Partial<SessionConfiguration> | undefined>;
@@ -72,10 +69,9 @@ export interface State {
   current: string;
   /** Where the conversation was when a report came over it; null while it followed its newest line. */
   dialogueOffset: number | null;
-  directoryClaimed: boolean;
-  archivedDirectory?: { rows: SessionRecord[]; next_cursor: string | null; loading: boolean };
-  directoryGroups: Map<string, HTMLElement>;
-  directoryRows: Map<string, HTMLElement>;
+  /** The archived conversations read so far, and which of the two folds under the front page's list is open. */
+  archived: { rows: SessionRecord[]; next_cursor: string | null; loading: boolean; read: boolean } | null;
+  homeFold: "archived" | "saved" | null;
   earlierFingerprint: string;
   earlierRuns: RunView[];
   earlierWatch: IntersectionObserver;
@@ -94,10 +90,10 @@ export interface State {
   goalSaving: boolean;
   goalTicket: number;
   indexSignature: string;
-  /** The way of working the next round is started in (the composer's first control). */
-  intent: string;
-  /** The ways of working as the bar lists them: one this session's runtime has no role for cannot be chosen. */
-  intents: readonly { readonly value: string; readonly label: string; readonly disabled?: boolean }[];
+  /** How the next round works. */
+  intent: CodingWay;
+  /** Whether a round can change files with this session's runtime; null until that is read. */
+  writes: boolean | null;
   indexed: HTMLElement[];
   itemTicket: number;
   lastData: SessionData | null;
@@ -126,7 +122,6 @@ export interface State {
   olderViews: Map<string, RunView>;
   pageLoading: boolean;
   paintFrame: number;
-  phases: Record<string, string>;
   planEntries: PlanEntry[];
   ports: PagePorts;
   progressSaving: boolean;
@@ -156,13 +151,12 @@ export interface State {
   /** Tells when a round of the conversation has been laid out (round-heights.ts). */
   roundSizes: ResizeObserver;
   /** The session last read here and its name, for its tab while the list does not have it. */
-  read: { readonly id: string; readonly title: string } | null;
+  read: { readonly id: string; readonly title: string; readonly version: string } | null;
   /** What the approvals on show were last asked for (run-block.ts). */
   reviewsOf: string;
   runtimeId: string | null;
   runtimeSessionId: string | null;
   selectionTask: Promise<unknown> | undefined;
-  sending: boolean;
   /** Sessions currently submitting a round or supplement, scoped per session so another session stays interactive. */
   sendingSessions?: Set<string>;
   sessionOnShow: boolean;
@@ -184,7 +178,6 @@ export interface WorktreeChoice { readonly worktree_id: string; readonly canonic
 
 /** The pieces the page is made of, each built once when the page mounts. */
 export interface Refs {
-  filesFace: import("./results-index.js").FilesFace;
   changeReview: ChangesetClient;
   codeSource: ReturnType<typeof createCodingCodePaint>["source"];
   commandsUi: CommandsClient;
@@ -198,17 +191,17 @@ export interface Refs {
   composerModels: ComposerModels;
   /** Draws what the next round is given as tags over the box (composer-mount.ts); set when a composer first mounts. */
   nextRound?: () => void;
-  cooperationUi: CooperationClient;
   draft: CodingDraft;
   inputEditor: InputEditor;
   growCode: ReturnType<typeof createCodingCodePaint>["growCode"];
   inputReceipts: InputReceipts;
-  integrations: WriterIntegration;
+  integrations: WorktreeIntegration;
+  mail: SessionMailClient;
   paintBlock: ReturnType<typeof createCodingCodePaint>["paintBlock"];
   paintRows: ReturnType<typeof createCodingCodePaint>["paintRows"];
   planProgress: PlanProgress;
   /** What `@` names in the composer: the workspace's files and their definitions (mentions.ts). */
-  mentions: (query: string, signal: AbortSignal) => Promise<readonly ComposerMention[]>;
+  mentions: ((query: string, signal: AbortSignal) => Promise<readonly ComposerMention[]>) & { forget(): void };
   /** Opens the choice of the Character the next round is given. */
   openCharacter: () => void;
   plans: PlansClient;
@@ -220,7 +213,7 @@ export interface Refs {
   /** How each round reads: its one line, and under the answer what it changed, checked and could not settle. */
   roundView: import("./round-view.js").RoundView;
   usageMeter: UsageMeter;
-  writerDirectories: WriterDirectories;
+  worktrees: Worktrees;
   /** The markers in answers and the list of sources after them (CUI-11). */
   citations: import("./report.js").Citations;
   /** Folds tall historical user turns (>300px) with until-found search support (CUI-06 / D-41). */
@@ -254,7 +247,6 @@ export interface Page {
   readonly host: CodingHost;
   readonly readText: Translate;
   readonly root: HTMLElement;
-  readonly directory: HTMLElement;
   readonly lifetime: Lifetime;
   readonly q: Query;
   readonly turns: HTMLElement;

@@ -38,15 +38,11 @@ import { worksInFolder } from "../tool-catalog.js";
 
 /** Going on with a subtask after its first attempt: whose directory and grant it still holds, how its next attempt opens, and the port that lists, asks and stops subtasks. */
 
-/** The SDK's retained worktree binding selects one frozen Host grant. Shared children inherit their original parent's directory. */
+/** A child works in its original parent's directory. The Host gives none a directory of its own, so one the SDK has bound to another is refused. */
 function continuationDirectory(child: SubagentHandle, parent: SessionIndex["attempts"][number]): string | undefined {
   if (!child.root) return undefined;
   const atDispatch = sameRef(child.attempts?.[0] ?? child.run, child.run);
-  if (child.workspace) {
-    const binding = child.workspace;
-    const matches = parent.subagent_roots?.filter(root => root.id === binding.id && sameRef(root.rootRef, binding.rootRef));
-    if (matches?.length === 1 && (!atDispatch || sameRef(child.root, binding.rootRef))) return matches[0]!.path;
-  } else if (parent.root_ref && parent.frozen.directory?.realpath_verified && (!atDispatch || sameRef(child.root, parent.root_ref))) {
+  if (!child.workspace && parent.root_ref && parent.frozen.directory?.realpath_verified && (!atDispatch || sameRef(child.root, parent.root_ref))) {
     return parent.frozen.directory.canonical_path;
   }
   throw agentErrors.directory_unauthorized("Cannot verify the subtask directory grant", { key: "workbench.prologue.error.subtask-folder" });
@@ -140,9 +136,9 @@ function continuationAuthority(deps: PortDeps, input: Pick<Parameters<NonNullabl
 
 type ChildContinuation = Parameters<NonNullable<PrologueSubagentHooks["continueChild"]>>[0];
 
-async function holdRenewalDirectory(deps: PortDeps, projectId: string, directory: string, worktreeId?: string): Promise<ReviewDecisionControl> {
+async function holdRenewalDirectory(deps: PortDeps, projectId: string, directory: string): Promise<ReviewDecisionControl> {
   const refuse = () => agentErrors.directory_unauthorized("Subtask directory changed or access expired", { key: "workbench.prologue.error.subtask-folder" });
-  const proof = await deps.options.checks?.holdWorkspaceDirectory?.(projectId, directory, worktreeId).catch(() => undefined);
+  const proof = await deps.options.checks?.holdWorkspaceDirectory?.(projectId, directory).catch(() => undefined);
   if (!proof) throw refuse();
   return {
     beforeEffect: async () => { try { await proof.beforeEffect(); } catch { throw refuse(); } },
@@ -165,7 +161,7 @@ async function prepareContinuationWorkspace(deps: PortDeps, { child, parentRun, 
   const currentRoot = child.root && deps.runtime.workspace.get(child.root);
   const renew = child.root !== undefined && !sameRef(currentRoot?.ref, child.root);
   if (renew && (!directory || actorId !== parent.owner.actor_id)) throw agentErrors.directory_unauthorized("Caller cannot renew the subtask directory grant", { key: "workbench.prologue.error.folder-renewal" });
-  const directoryProof = renew ? await holdRenewalDirectory(deps, parent.owner.project_id, directory!, child.workspace?.id) : undefined;
+  const directoryProof = renew ? await holdRenewalDirectory(deps, parent.owner.project_id, directory!) : undefined;
   if (held && !directoryProof) await assertContinuationDirectory(deps, parent.owner, held);
   const writes = role.execution === "operate" || role.execution === "text-edit";
   const canWrite = child.envelope?.sandbox === "workspace-write" || child.envelope?.sandbox === "danger-full-access";
@@ -412,7 +408,6 @@ export function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePo
         child_openings: attempts.length === 1 && !attempt.refused ? attempt.child_openings : undefined,
         path: attempt.frozen.directory?.canonical_path ?? null,
         roles: attempt.subagent_roles ?? [],
-        roots: attempt.subagent_roots,
         plan_revision: attempt.plan_revision,
         budgets: attempt.subagent_budgets,
         person_openings: personalContinuationOpenings(attempts),
@@ -439,7 +434,6 @@ export function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePo
       continueChild: input => continueSubagentAttempt(deps, input, restoreRole),
     });
   return {
-    workspaces: true as const,
     ...port,
     async admission(parent, child) {
       const index = await deps.index.read(parent.session_id);

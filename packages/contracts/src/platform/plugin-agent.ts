@@ -100,8 +100,6 @@ export interface AgentRoleDeclaration {
   host_tools?: string[];
   /** Object schema for this role's submit-result tool. Its arguments belong to the calling round. */
   result_schema?: Extract<JsonSchema, { type: "object" }>;
-  /** Read-only parent roles that must hand each child its own directory. */
-  subagent_workspaces?: "required";
 }
 
 /** Optional display words shared by the Host and the Manifest translation check. */
@@ -123,7 +121,7 @@ export interface AgentSubagentRoleDeclaration {
   parent_role_ids?: string[];
 }
 
-/** Child roles of a plugin's own, beside the platform's helper (`HELPER_ROLE_ID`), for a part that needs another prompt or its own folder. */
+/** Child roles of a plugin's own, beside the platform's helper (`HELPER_ROLE_ID`), for a part that needs another prompt. */
 export interface AgentSubagentsDeclaration {
   parent_role_ids: string[];
   roles: AgentSubagentRoleDeclaration[];

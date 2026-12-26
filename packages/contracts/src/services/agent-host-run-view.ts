@@ -188,15 +188,16 @@ export type AgentPeerNotice = typeof AGENT_PEER_NOTICES[number];
  * the model was told of the person's refusal, which the declined step itself shows. `host-note`: the Host told the model something and
  * kept no words or facts for people with it.
  */
-export type AgentPlatformNotice = "repeat" | "execution-reminder" | "review-declined" | "host-note" | AgentHostNotice;
+export type AgentPlatformNotice = "review-declined" | "host-note" | AgentHostNotice;
 export const isAgentPeerNotice = (notice: AgentPeerNotice | AgentPlatformNotice | undefined): notice is AgentPeerNotice =>
   (AGENT_PEER_NOTICES as readonly string[]).includes(notice ?? "");
 
 /**
  * What the Host itself tells the person: a round it closed after an interruption, history it held back, a message from another
- * conversation, another conversation given priority over shared files, a changed plan, the browser given back. Every page words these.
+ * conversation, another conversation given priority over shared files, a changed plan, the browser given back, that the round was told it
+ * keeps repeating itself, or was reminded of something it did. Every page words these.
  */
-export const AGENT_HOST_NOTICES = ["recovered", "history-omitted", "session-message", "session-priority", "plan-updated", "browser-returned"] as const;
+export const AGENT_HOST_NOTICES = ["recovered", "history-omitted", "session-message", "session-priority", "plan-updated", "browser-returned", "repeat", "execution-reminder"] as const;
 export type AgentHostNotice = typeof AGENT_HOST_NOTICES[number];
 export const isAgentHostNotice = (notice: AgentPeerNotice | AgentPlatformNotice | undefined): notice is AgentHostNotice =>
   (AGENT_HOST_NOTICES as readonly string[]).includes(notice ?? "");
@@ -218,12 +219,18 @@ const RECOVERED_OPERATION_KEYS = {
   unknown: "common.agent.recovered.operation.unknown",
 } as const satisfies Record<AgentRecoveredOperationOutcome, string>;
 
+const REPEAT_KEYS = {
+  "repeated-errors": "common.agent.note.repeated-errors",
+  "repeated-calls": "common.agent.note.repeated-calls",
+  "repeated-text": "common.agent.note.repeated-text",
+} as const satisfies Record<NonNullable<AgentTurnView["repeat"]>["kind"], string>;
+
 /**
  * A Host notice in words (decision 97), read with the page's own reader of platform words; undefined for any other turn. A recovered
  * round says it ended, then one line per operation the runtime settled, its own summary in a slot; held-back history says how many parts;
  * a message or a priority names the other conversation as it was called then, or says only that there is one when it had no title yet.
  */
-export function agentHostNoticeText(turn: Pick<AgentTurnView, "notice" | "recovered" | "history" | "other_session">,
+export function agentHostNoticeText(turn: Pick<AgentTurnView, "notice" | "recovered" | "history" | "other_session" | "repeat" | "reminder">,
   read: (key: string, args?: Record<string, string | number>) => string): string | undefined {
   if (turn.notice === "recovered") return [read("common.agent.recovered.notice"),
     ...(turn.recovered?.operations ?? []).map(operation => read(RECOVERED_OPERATION_KEYS[operation.outcome], { summary: operation.summary }))].join("\n");
@@ -232,6 +239,14 @@ export function agentHostNoticeText(turn: Pick<AgentTurnView, "notice" | "recove
   if (turn.notice === "session-priority") return turn.other_session ? read("common.agent.note.session-priority", { ...turn.other_session }) : read("common.agent.note.session-priority-untitled");
   if (turn.notice === "plan-updated") return read("common.agent.note.plan-updated");
   if (turn.notice === "browser-returned") return read("common.agent.note.browser-returned");
+  if (turn.notice === "repeat") return turn.repeat && read(REPEAT_KEYS[turn.repeat.kind], { count: turn.repeat.count });
+  if (turn.notice === "execution-reminder" && turn.reminder) {
+    const { reminder } = turn;
+    if (reminder.kind === "living-document") return read("common.agent.note.reminder-document", { path: reminder.path, count: reminder.appends });
+    if (reminder.kind === "macro") return read("common.agent.note.reminder-structure", { path: reminder.changes[0]?.path ?? "" });
+    const [first = "", ...more] = reminder.new_modules;
+    return more.length ? read("common.agent.note.reminder-places", { path: first, count: more.length }) : read("common.agent.note.reminder-place", { path: first });
+  }
   return undefined;
 }
 
@@ -240,10 +255,8 @@ export interface AgentTurnView {
   kind: AgentTurnKind;
   text: string;
   /**
-   * Localized presentation for an empty notice only; never authorship, authority or a model instruction. `repeat`: the runtime noted
-   * that the round keeps repeating itself (`repeat`); `execution-reminder`: the platform reminded the round of something it did
-   * (`reminder`, 62-4B-1f); `review-declined`: the model was told of a refusal; `recovered`, `history-omitted`,
-   * `session-message`, `session-priority`, `plan-updated` and `browser-returned`: the Host's own notices (`recovered`, `history`, `other_session`), worded
+   * Localized presentation for an empty notice only; never authorship, authority or a model instruction. `review-declined`: the model was told
+   * of a refusal; the Host's own notices (`AGENT_HOST_NOTICES`, with `recovered`, `history`, `other_session`, `repeat` or `reminder`) are worded
    * through `agentHostNoticeText`; `host-note`: a note to the model with nothing for people.
    */
   notice?: AgentPeerNotice | AgentPlatformNotice;

@@ -214,8 +214,8 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     // Every round's project layer, read for the round's own project whoever starts it.
     projectGuidance: async projectId => {
       let reference: LocalHostProjectReference | undefined;
-      // A project the Host cannot place now starts its round without the layer, as a refused read does (`projectGuidanceEntries`).
-      try { reference = await roundProject(projectId); } catch { return []; }
+      try { reference = await roundProject(projectId); }
+      catch (error) { hostLog.warn("projects", "guidance_unread", error, { project_id: projectId }); return null; }
       return reference ? projectGuidanceEntries(options.localHost, reference) : [];
     },
     parts: {
@@ -284,6 +284,7 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
         // the Host's search path the way every local program is (C-06).
         ...(codeServers === undefined ? {} : { codeIntelligence: { ...codeServers, findProgram: (name: string) => resolveLocalExecutable(name, hostSearchPathNow()) } }),
         reviewQueue: agentHost.reviews,
+        unwoken: (what, id, error) => hostLog.warn("agent-host", "waiting_not_woken", error, { what, id }),
         // 75-A: a request whose provider sent no cost is estimated at the person's own price for that model, and only then.
         modelPrice: options.prologue.modelPrice ?? modelPriceEstimator(options.homeDirectory ?? resolveConfiguredHome()),
         app: { appId: PROLOGUE_APP_ID, appVersion: PRODUCT_VERSION },
@@ -928,14 +929,14 @@ function hostConditionChecks(options: AgentHostCompositionOptions): NonNullable<
   return { directoryAuthorized: async (project, directory) => draft(project, directory) !== undefined || await runsIn(project, directory) !== undefined,
     workspaceAt: runsIn,
     holdCommandWorkspace: (project, id, directory, tree) => holdCommandWorkspace(options.localHost, project, id, directory, tree),
-    holdWorkspaceDirectory: async (project, directory, worktreeId) => {
-      const held = worktreeId ? undefined : draft(project, directory);
+    holdWorkspaceDirectory: async (project, directory) => {
+      const held = draft(project, directory);
       if (held) return held;
       const places = await runPlaces(options, project);
-      const folder = worktreeId ? undefined : places.writable.find(item => item.canonical_path === directory);
+      const folder = places.writable.find(item => item.canonical_path === directory);
       if (folder) return holdCommandWorkspace(options.localHost, project, folder.workspace_id, directory);
       if (!places.default) return undefined;
-      const tree = (await places.worktrees()).find(row => row.canonical_path === directory && (!worktreeId || row.worktree_id === worktreeId));
+      const tree = (await places.worktrees()).find(row => row.canonical_path === directory);
       if (!tree) return undefined;
       return holdCommandWorkspace(options.localHost, project, places.default.workspace_id, directory, tree.worktree_id);
     },

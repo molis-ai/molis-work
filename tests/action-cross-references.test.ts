@@ -52,7 +52,7 @@ test("an undo names another command of the same registration, fills its inputs f
   const many = defined("notes.remove-many", "command", { input_schema: { type: "object", properties: { ids: { type: "array", items: ID } }, required: ["ids"] } });
   assert.deepEqual(problems(add({ undo: undo({ capability_id: "notes.remove-many", input: { ids: ["note.id"] } }) }), many), [], "a one-item list wraps the value");
   assert.deepEqual(problems(add({ undo: undo({ capability_id: "notes.remove-many", input: { ids: ["note.key"] } }) }), many),
-    ["能力 notes.add 的撤销输入位置 note.key 不在本次输出的合同里"], "the path inside the list is the one looked up");
+    ["Action notes.add: undo input position note.key is not in the contract of this output"], "the path inside the list is the one looked up");
   assert.deepEqual(problems(add({ undo: undo({ input: { note_id: "note.id", reason: "note.version" } }) }), remove({ input_schema: { ...REMOVE_INPUT, properties: { note_id: ID, reason: ID } } })), [],
     "an input the undo command takes but does not need may be filled");
 });
@@ -68,21 +68,21 @@ test("134-4 a change is read back by a query of the same registration, filled wh
 });
 
 test("an undo whose command is not in the group, or is the change itself, is refused", () => {
-  assert.deepEqual(problems(add()), ["能力 notes.add 的撤销命令 notes.remove 不在同一提供方的声明里"]);
-  assert.deepEqual(problems(add({ undo: undo({ capability_id: "notes.add" }) })), ["能力 notes.add 的撤销命令不能是它自己"]);
+  assert.deepEqual(problems(add()), ["Action notes.add: undo command notes.remove is not declared by the same provider"]);
+  assert.deepEqual(problems(add({ undo: undo({ capability_id: "notes.add" }) })), ["Action notes.add: the undo command cannot be the action itself"]);
 });
 
 test("an undo command that is a query, or lives in another scope, is refused", () => {
-  assert.deepEqual(problems(add(), remove({ kind: "query" }, { operation: "query" })), ["能力 notes.add 的撤销命令 notes.remove 不是同一范围的命令"]);
-  assert.deepEqual(problems(add(), remove({ scope: "home" })), ["能力 notes.add 的撤销命令 notes.remove 不是同一范围的命令"]);
+  assert.deepEqual(problems(add(), remove({ kind: "query" }, { operation: "query" })), ["Action notes.add: undo command notes.remove is not a command of the same scope"]);
+  assert.deepEqual(problems(add(), remove({ scope: "home" })), ["Action notes.add: undo command notes.remove is not a command of the same scope"]);
 });
 
 test("an undo fills exactly the inputs its command takes: no field it does not take, none left out that it requires", () => {
-  assert.deepEqual(problems(add({ undo: undo({ input: { note_id: "note.id", extra: "note.id" } }) }), remove()), ["能力 notes.add 的撤销输入字段 extra 不是 notes.remove 的输入"]);
+  assert.deepEqual(problems(add({ undo: undo({ input: { note_id: "note.id", extra: "note.id" } }) }), remove()), ["Action notes.add: undo input field extra is not an input of notes.remove"]);
   assert.deepEqual(problems(add(), remove({ input_schema: { ...REMOVE_INPUT, properties: { note_id: ID, version: ID }, required: ["note_id", "version"] } })),
-    ["能力 notes.add 的撤销输入缺少 notes.remove 的必填输入 version"]);
+    ["Action notes.add: the undo input is missing required input version of notes.remove"]);
   assert.deepEqual(problems(add({ undo: undo({ input: { note_id: "note.id" } }) }), remove({ input_schema: { type: "object" } })),
-    ["能力 notes.add 的撤销输入字段 note_id 不是 notes.remove 的输入"], "an input that is not described is not an input");
+    ["Action notes.add: undo input field note_id is not an input of notes.remove"], "an input that is not described is not an input");
 });
 
 test("the inputs an undo command takes and requires are read through its schema's branches: a branch's own requirement is no one's", () => {
@@ -90,24 +90,24 @@ test("the inputs an undo command takes and requires are read through its schema'
   assert.deepEqual(problems(add(), branches(true)), [], "a field of one branch is an input, and what only a branch requires is not required of every value");
   assert.deepEqual(problems(add({ undo: undo({ input: { other: "note.id" } }) }), branches(false)), []);
   const together = remove({ input_schema: { type: "object", allOf: [{ properties: { note_id: ID, reason: ID }, required: ["note_id", "reason"] }] } });
-  assert.deepEqual(problems(add(), together), ["能力 notes.add 的撤销输入缺少 notes.remove 的必填输入 reason"], "what every branch of an allOf requires is required");
+  assert.deepEqual(problems(add(), together), ["Action notes.add: the undo input is missing required input reason of notes.remove"], "what every branch of an allOf requires is required");
   const ref = { $ref: "#/definitions/reason" };
   for (const allOf of [[{ anyOf: [ref, {}] }, ref], [ref, { anyOf: [ref, {}] }]]) {
     const command = remove({ input_schema: { ...REMOVE_INPUT, allOf, definitions: { reason: { properties: { reason: ID }, required: ["reason"] } } } });
-    assert.deepEqual(problems(add(), command), ["能力 notes.add 的撤销输入缺少 notes.remove 的必填输入 reason"]);
+    assert.deepEqual(problems(add(), command), ["Action notes.add: the undo input is missing required input reason of notes.remove"]);
   }
   const referenced = remove({ input_schema: { $ref: "#/definitions/input", definitions: { input: REMOVE_INPUT } } });
   assert.deepEqual(problems(add(), referenced), []);
   assert.deepEqual(problems(add({ undo: undo({ input: { extra: "note.id" } }) }), referenced),
-    ["能力 notes.add 的撤销输入字段 extra 不是 notes.remove 的输入", "能力 notes.add 的撤销输入缺少 notes.remove 的必填输入 note_id"], "a reference is followed for both properties and requirements");
+    ["Action notes.add: undo input field extra is not an input of notes.remove", "Action notes.add: the undo input is missing required input note_id of notes.remove"], "a reference is followed for both properties and requirements");
 });
 
 test("an undo reads its inputs from places the change's output declares", () => {
-  const missing = "能力 notes.add 的撤销输入位置 note.id 不在本次输出的合同里";
+  const missing = "Action notes.add: undo input position note.id is not in the contract of this output";
   assert.deepEqual(problems(add({ output_schema: undefined }), remove()), [missing], "no output schema, nothing to read from");
   assert.deepEqual(problems(add({ output_schema: { type: "object" } }), remove()), [missing], "an open object declares no field");
   assert.deepEqual(problems(add({ output_schema: { type: "object", properties: { note: { type: "object", properties: { key: ID } } } } }), remove()), [missing]);
-  assert.deepEqual(problems(add({ undo: undo({ input: { note_id: ["note.title"] } }) }), remove()), ["能力 notes.add 的撤销输入位置 note.title 不在本次输出的合同里"]);
+  assert.deepEqual(problems(add({ undo: undo({ input: { note_id: ["note.title"] } }) }), remove()), ["Action notes.add: undo input position note.title is not in the contract of this output"]);
 });
 
 // ---- background jobs ----------------------------------------------------------------------------------------------------------
@@ -117,17 +117,17 @@ test("a background job names a status query of the same registration that takes 
 });
 
 test("a status query that is missing, is a command, or lives in another scope is refused", () => {
-  const refused = "能力 jobs.start 的后台任务状态查询 jobs.status 不在同一提供方的声明里，或不是同一范围的查询";
+  const refused = "Action jobs.start: background task status query jobs.status is not declared by the same provider, or is not a query of the same scope";
   assert.deepEqual(problems(start()), [refused]);
   assert.deepEqual(problems(start(), status({ kind: "operation" }, { operation: "command" })), [refused]);
   assert.deepEqual(problems(start(), status({ scope: "home" })), [refused]);
 });
 
 test("the job id is read from the output of the command; the status query takes it in the named input and reports the state in the named output", () => {
-  assert.deepEqual(problems(start({ output_schema: { type: "object", properties: { run: { type: "object" } } } }), status()), ["能力 jobs.start 的任务标识位置 run.jobId 不在本次输出的合同里"]);
-  assert.deepEqual(problems(start({ background_job: job({ input: "job_id" }) }), status()), ["能力 jobs.start 的状态查询输入位置 job_id 不在 jobs.status 的输入合同里"]);
-  assert.deepEqual(problems(start({ background_job: job({ state: "phase" }) }), status()), ["能力 jobs.start 的状态位置 phase 不在 jobs.status 的输出合同里"]);
-  assert.deepEqual(problems(start(), status({ output_schema: undefined })), ["能力 jobs.start 的状态位置 status 不在 jobs.status 的输出合同里"]);
+  assert.deepEqual(problems(start({ output_schema: { type: "object", properties: { run: { type: "object" } } } }), status()), ["Action jobs.start: task id position run.jobId is not in the contract of this output"]);
+  assert.deepEqual(problems(start({ background_job: job({ input: "job_id" }) }), status()), ["Action jobs.start: status query input position job_id is not in the input contract of jobs.status"]);
+  assert.deepEqual(problems(start({ background_job: job({ state: "phase" }) }), status()), ["Action jobs.start: state position phase is not in the output contract of jobs.status"]);
+  assert.deepEqual(problems(start(), status({ output_schema: undefined })), ["Action jobs.start: state position status is not in the output contract of jobs.status"]);
 });
 
 // ---- fragment and subject options ---------------------------------------------------------------------------------------------
@@ -140,20 +140,20 @@ const subjects = (...choices: SubjectOfferChoice[]) => defineSubjectOffersAction
 test("each fragment option points at an action of the same registration and scope", () => {
   const make = defined("notes.make", "command");
   assert.deepEqual(problems(fragments(fragmentChoice), make), []);
-  const refused = "能力 notes.fragments 的片段选项 make 的目标动作 notes.make 不在同一提供方的声明里，或范围不同";
+  const refused = "Action notes.fragments: target action notes.make of fragment offer make is not declared by the same provider, or has a different scope";
   assert.deepEqual(problems(fragments(fragmentChoice)), [refused]);
   assert.deepEqual(problems(fragments(fragmentChoice), defined("notes.make", "command", { scope: "home" })), [refused]);
   assert.deepEqual(problems(fragments(fragmentChoice, { ...fragmentChoice, offer_id: "second", action: { capability_id: "notes.other" } }), make),
-    ["能力 notes.fragments 的片段选项 second 的目标动作 notes.other 不在同一提供方的声明里，或范围不同"], "every option is read");
+    ["Action notes.fragments: target action notes.other of fragment offer second is not declared by the same provider, or has a different scope"], "every option is read");
 });
 
 test("each subject option points at an action of the same registration and scope that handles the option's subject kinds", () => {
   const open = defined("notes.open", "command", { subject_kinds: ["note"] });
   assert.deepEqual(problems(subjects(subjectChoice), open), []);
-  const refused = "能力 notes.offers 的事项选项 open 的目标动作 notes.open 不在同一提供方的声明里，或范围不同";
+  const refused = "Action notes.offers: target action notes.open of subject offer open is not declared by the same provider, or has a different scope";
   assert.deepEqual(problems(subjects(subjectChoice)), [refused]);
   assert.deepEqual(problems(subjects(subjectChoice), defined("notes.open", "command", { subject_kinds: ["note"], scope: "home" })), [refused]);
-  const unsupported = "能力 notes.offers 的事项选项 open 的目标动作 notes.open 不支持声明的事项类型";
+  const unsupported = "Action notes.offers: target action notes.open of subject offer open does not support the declared subject kinds";
   assert.deepEqual(problems(subjects(subjectChoice), defined("notes.open", "command", { subject_kinds: ["page"] })), [unsupported]);
   assert.deepEqual(problems(subjects(subjectChoice), defined("notes.open", "command", { subject_kinds: [] })), [], "a target that names no kinds handles any");
   assert.deepEqual(problems(subjects({ ...subjectChoice, subject_kinds: ["note"] }), defined("notes.open", "command", { subject_kinds: ["note", "page"] })), [], "it may handle more");
@@ -163,7 +163,7 @@ test("a subject option offered for fewer kinds than its query is held to those k
   const query = defined("notes.offers", "query", { subject_kinds: ["note", "page"], subject_offer_choices: [{ ...subjectChoice, subject_kinds: ["page"] }] });
   assert.deepEqual(problems(query, defined("notes.open", "command", { subject_kinds: ["page"] })), []);
   assert.deepEqual(problems(query, defined("notes.open", "command", { subject_kinds: ["note"] })),
-    ["能力 notes.offers 的事项选项 open 的目标动作 notes.open 不支持声明的事项类型"]);
+    ["Action notes.offers: target action notes.open of subject offer open does not support the declared subject kinds"]);
 });
 
 test("a subject option offered for kinds its query does not have is the shape check's to report, not reported again here", () => {
@@ -181,12 +181,12 @@ const subject = (resultSubject: unknown, over: Part = {}) => defined("notes.save
 test("a result object is read from places the output declares", () => {
   assert.deepEqual(problems(subject({ id: "note.id" })), []);
   assert.deepEqual(problems(subject({ id: "note.id", revision: "note.version" })), []);
-  assert.deepEqual(problems(subject({ id: "note.key" })), ["能力 notes.save 的结果对象位置 note.key 不在输出合同里"]);
-  assert.deepEqual(problems(subject({ id: "note.id", revision: "note.rev" })), ["能力 notes.save 的结果对象位置 note.rev 不在输出合同里"]);
-  assert.deepEqual(problems(subject({ id: "note.key", revision: "note.rev" })), ["能力 notes.save 的结果对象位置 note.key 不在输出合同里", "能力 notes.save 的结果对象位置 note.rev 不在输出合同里"]);
-  assert.deepEqual(problems(subject({ id: "note.id" }, { output_schema: undefined })), ["能力 notes.save 的结果对象位置 note.id 不在输出合同里"], "no output schema declares nothing");
-  assert.deepEqual(problems(subject({ revision: "note.version" })), ["能力 notes.save 的结果对象位置必须写成输出里的路径"]);
-  assert.deepEqual(problems(subject({ id: "note.id", revision: 3 })), ["能力 notes.save 的结果对象位置必须写成输出里的路径"]);
+  assert.deepEqual(problems(subject({ id: "note.key" })), ["Action notes.save: result subject position note.key is not in the output contract"]);
+  assert.deepEqual(problems(subject({ id: "note.id", revision: "note.rev" })), ["Action notes.save: result subject position note.rev is not in the output contract"]);
+  assert.deepEqual(problems(subject({ id: "note.key", revision: "note.rev" })), ["Action notes.save: result subject position note.key is not in the output contract", "Action notes.save: result subject position note.rev is not in the output contract"]);
+  assert.deepEqual(problems(subject({ id: "note.id" }, { output_schema: undefined })), ["Action notes.save: result subject position note.id is not in the output contract"], "no output schema declares nothing");
+  assert.deepEqual(problems(subject({ revision: "note.version" })), ["Action notes.save: result subject positions must be written as paths in the output"]);
+  assert.deepEqual(problems(subject({ id: "note.id", revision: 3 })), ["Action notes.save: result subject positions must be written as paths in the output"]);
 });
 
 test("CORE-14 input_subject is validated against input_schema just like result_subject", () => {
@@ -195,15 +195,15 @@ test("CORE-14 input_subject is validated against input_schema just like result_s
   assert.deepEqual(problems(withInput({ id: "doc_id" })), []);
   assert.deepEqual(problems(withInput({ id: "doc_id", expected_revision: "expected_cursor" })), []);
   assert.deepEqual(problems(withInput({ id: "target.id", expected_revision: "target.base_rev" })), []);
-  assert.deepEqual(problems(withInput({ id: "missing_id" })), ["能力 notes.update 的输入对象位置 missing_id 不在输入合同里"]);
-  assert.deepEqual(problems(withInput({ id: "doc_id", expected_revision: "missing_rev" })), ["能力 notes.update 的输入对象位置 missing_rev 不在输入合同里"]);
-  assert.deepEqual(problems(withInput("doc_id")), ["能力 notes.update 的输入对象声明必须是对象，写明 id（可加 expected_revision）在输入里的路径"]);
-  assert.deepEqual(problems(withInput({ id: "doc_id", expected_revision: 3 })), ["能力 notes.update 的输入对象位置必须写成输入里的路径"]);
+  assert.deepEqual(problems(withInput({ id: "missing_id" })), ["Action notes.update: input subject position missing_id is not in the input contract"]);
+  assert.deepEqual(problems(withInput({ id: "doc_id", expected_revision: "missing_rev" })), ["Action notes.update: input subject position missing_rev is not in the input contract"]);
+  assert.deepEqual(problems(withInput("doc_id")), ["Action notes.update: the input subject declaration must be an object giving the input path of id (and optionally expected_revision)"]);
+  assert.deepEqual(problems(withInput({ id: "doc_id", expected_revision: 3 })), ["Action notes.update: input subject positions must be written as paths in the input"]);
   for (const absent of [undefined, null]) assert.deepEqual(problems(withInput(absent)), []);
 });
 
 test("a result object that is not an object is refused, whatever it is: nothing else reports it, and at use the string would stop the Assistant after the change was made", () => {
-  const notAnObject = "能力 notes.save 的结果对象声明必须是对象，写明 id（可加 revision）在输出里的路径";
+  const notAnObject = "Action notes.save: the result subject declaration must be an object giving the output path of id (and optionally revision)";
   for (const declared of ["note.id", "", true, 0, 3, ["note.id"], []]) assert.deepEqual(problems(subject(declared)), [notAnObject], JSON.stringify(declared));
   for (const absent of [undefined, null]) assert.deepEqual(problems(subject(absent)), [], `${absent}: not declared`);
   assert.deepEqual(problems(subject(false)), [], "false: declared to answer with something else than its subject kind (134-4)");
@@ -227,7 +227,7 @@ test("a path is found through properties, branches and references inside the sch
   assert.deepEqual(found({ type: "object", properties: { note: { $ref: "#/definitions/a~1b" } }, definitions: { "a/b": note } }), [], "~1 is a slash in a pointer");
   assert.deepEqual(found({ type: "object", properties: { note: { $ref: "#/definitions/a~0b" } }, definitions: { "a~b": note } }), [], "~0 is a tilde");
   assert.deepEqual(found({ type: "object", properties: { note: { $ref: "#/definitions/a%20b" } }, definitions: { "a b": note } }), [], "a pointer in a URI is percent-decoded");
-  const missing = ["能力 notes.save 的结果对象位置 note.id 不在输出合同里"];
+  const missing = ["Action notes.save: result subject position note.id is not in the output contract"];
   assert.deepEqual(found({ type: "object", properties: { note: { $ref: "other.json#/note" } } }), missing, "another document is not followed");
   assert.deepEqual(found({ type: "object", properties: { note: { $ref: "#/definitions/absent" } } }), missing);
   assert.deepEqual(found({ type: "object", properties: { note: { $ref: "#/definitions/%zz" } } }), missing, "a pointer that cannot be decoded names nothing");
@@ -265,14 +265,14 @@ test("problems come in the order of the definitions, then undo, job, fragment op
     fragment_offer_choices: [fragmentChoice], subject_offer_choices: [subjectChoice],
   });
   assert.deepEqual(problems(everything, add()), [
-    "能力 notes.all 的撤销命令 notes.gone 不在同一提供方的声明里",
-    "能力 notes.all 的撤销输入位置 note.id 不在本次输出的合同里",
-    "能力 notes.all 的后台任务状态查询 jobs.status 不在同一提供方的声明里，或不是同一范围的查询",
-    "能力 notes.all 的任务标识位置 run.jobId 不在本次输出的合同里",
-    "能力 notes.all 的片段选项 make 的目标动作 notes.make 不在同一提供方的声明里，或范围不同",
-    "能力 notes.all 的事项选项 open 的目标动作 notes.open 不在同一提供方的声明里，或范围不同",
-    "能力 notes.all 的结果对象位置 note.id 不在输出合同里",
-    "能力 notes.add 的撤销命令 notes.remove 不在同一提供方的声明里",
+    "Action notes.all: undo command notes.gone is not declared by the same provider",
+    "Action notes.all: undo input position note.id is not in the contract of this output",
+    "Action notes.all: background task status query jobs.status is not declared by the same provider, or is not a query of the same scope",
+    "Action notes.all: task id position run.jobId is not in the contract of this output",
+    "Action notes.all: target action notes.make of fragment offer make is not declared by the same provider, or has a different scope",
+    "Action notes.all: target action notes.open of subject offer open is not declared by the same provider, or has a different scope",
+    "Action notes.all: result subject position note.id is not in the output contract",
+    "Action notes.add: undo command notes.remove is not declared by the same provider",
   ]);
   assert.deepEqual(problems(add(), remove(), add({ undo: undo({ capability_id: "notes.gone" }) })), [], "a repeat is the shape check's to report");
 });
@@ -302,16 +302,16 @@ test("a query that lists things says where the list is and what tells one item f
   const list = (over: Part = {}, items: unknown = { type: "array", items: item }) => defined("notes.list", "query", { output_schema: output(items), result_items: { list: "found.items", id: "id", title: "note.title", ...over } });
   assert.deepEqual(problems(list()), []);
   assert.deepEqual(problems(list({}, { type: "array", items: { anyOf: [{ type: "null" }, item] } })), [], "the item is read through its branches");
-  assert.deepEqual(problems(list({ list: "items" })), ["能力 notes.list 的列表位置 items 不在本次输出的合同里"]);
-  assert.deepEqual(problems(list({ id: "key", title: "title" })), ["能力 notes.list 的列表 found.items 里，每一项没有写明 key", "能力 notes.list 的列表 found.items 里，每一项没有写明 title"]);
-  assert.deepEqual(problems(list({}, item)), ["能力 notes.list 的列表 found.items 里，每一项没有写明 id", "能力 notes.list 的列表 found.items 里，每一项没有写明 note.title"], "one thing is not a list of them");
-  for (const kind of [{ type: "object" }, { properties: { a: ID } }, { type: "boolean" }, {}]) assert.deepEqual(problems(list({ id: "key", title: undefined }, { type: "array", items: { properties: { key: kind } } })), ["能力 notes.list 的列表 found.items 里，每一项没有写明 key"], "only a text or a number tells one from another");
+  assert.deepEqual(problems(list({ list: "items" })), ["Action notes.list: list position items is not in the contract of this output"]);
+  assert.deepEqual(problems(list({ id: "key", title: "title" })), ["Action notes.list: each item of list found.items must declare key", "Action notes.list: each item of list found.items must declare title"]);
+  assert.deepEqual(problems(list({}, item)), ["Action notes.list: each item of list found.items must declare id", "Action notes.list: each item of list found.items must declare note.title"], "one thing is not a list of them");
+  for (const kind of [{ type: "object" }, { properties: { a: ID } }, { type: "boolean" }, {}]) assert.deepEqual(problems(list({ id: "key", title: undefined }, { type: "array", items: { properties: { key: kind } } })), ["Action notes.list: each item of list found.items must declare key"], "only a text or a number tells one from another");
   assert.deepEqual(problems(list({ id: "key", title: undefined }, { type: "array", items: { properties: { key: { anyOf: [{ type: "null" }, { type: "integer" }] } } } })), []);
   assert.deepEqual(problems(list({ id: ["note.title", "id"] })), []);
-  assert.deepEqual(problems(list({ id: ["id", "key"] })), ["能力 notes.list 的列表 found.items 里，每一项没有写明 key"], "each of the fields that only together tell it apart");
+  assert.deepEqual(problems(list({ id: ["id", "key"] })), ["Action notes.list: each item of list found.items must declare key"], "each of the fields that only together tell it apart");
   const paged = (input: Part, answer: Part = { next_cursor: ID }) => defined("notes.list", "query", { input_schema: { type: "object", properties: input }, output_schema: { type: "object", properties: { items: { type: "array", items: item }, ...answer } }, result_items: { list: "items", id: "id", next: "after" } });
   assert.deepEqual(problems(paged({ after: ID })), []);
-  for (const wrong of [paged({ cursor: ID }), paged({ after: ID }, {})]) assert.deepEqual(problems(wrong), ["能力 notes.list 翻页要用的输入 after 或输出 next_cursor 没有写明"]);
+  for (const wrong of [paged({ cursor: ID }), paged({ after: ID }, {})]) assert.deepEqual(problems(wrong), ["Action notes.list: the paging input after or the output next_cursor is not declared"]);
   const shape = ["Action notes.list result_items must be on a query and give the dot path of a list in its output, and of the id (and title) inside one item; next names an input"];
   for (const wrong of ["items", { list: "found.items" }, { list: "found.items[]", id: "id" }, { list: "found.items", id: "id", next: "" }, { list: "found.items", id: [] }, { list: "found.items", id: ["id"] }]) assert.deepEqual(inspectActionDeclarations([defined("notes.list", "query", { output_schema: output({ type: "array", items: item }), result_items: wrong })], undefined), shape);
   assert.deepEqual(inspectActionDeclarations([defined("notes.list", "command", { output_schema: output({ type: "array", items: item }), result_items: { list: "found.items", id: "id" } })], undefined), shape);
@@ -320,31 +320,31 @@ test("a query that lists things says where the list is and what tells one item f
 test("the Kernel refuses a registration whose references do not hold, with the problems found", () => {
   assert.equal(registered(add(), remove()), undefined);
   assert.equal(registered(start(), status()), undefined);
-  assert.deepEqual(refused(add()), ["能力 notes.add 的撤销命令 notes.remove 不在同一提供方的声明里"]);
-  assert.deepEqual(refused(add(), remove({ scope: "home" })), ["能力 notes.add 的撤销命令 notes.remove 不是同一范围的命令"]);
-  assert.deepEqual(refused(add({ output_schema: undefined }), remove()), ["能力 notes.add 的撤销输入位置 note.id 不在本次输出的合同里"]);
-  assert.deepEqual(refused(start()), ["能力 jobs.start 的后台任务状态查询 jobs.status 不在同一提供方的声明里，或不是同一范围的查询"]);
-  assert.deepEqual(refused(fragments(fragmentChoice)), ["能力 notes.fragments 的片段选项 make 的目标动作 notes.make 不在同一提供方的声明里，或范围不同"]);
-  assert.deepEqual(refused(subjects(subjectChoice)), ["能力 notes.offers 的事项选项 open 的目标动作 notes.open 不在同一提供方的声明里，或范围不同"]);
-  assert.deepEqual(refused(subject({ id: "note.key" })), ["能力 notes.save 的结果对象位置 note.key 不在输出合同里"]);
-  assert.deepEqual(refused(subject("note.id")), ["能力 notes.save 的结果对象声明必须是对象，写明 id（可加 revision）在输出里的路径"]);
+  assert.deepEqual(refused(add()), ["Action notes.add: undo command notes.remove is not declared by the same provider"]);
+  assert.deepEqual(refused(add(), remove({ scope: "home" })), ["Action notes.add: undo command notes.remove is not a command of the same scope"]);
+  assert.deepEqual(refused(add({ output_schema: undefined }), remove()), ["Action notes.add: undo input position note.id is not in the contract of this output"]);
+  assert.deepEqual(refused(start()), ["Action jobs.start: background task status query jobs.status is not declared by the same provider, or is not a query of the same scope"]);
+  assert.deepEqual(refused(fragments(fragmentChoice)), ["Action notes.fragments: target action notes.make of fragment offer make is not declared by the same provider, or has a different scope"]);
+  assert.deepEqual(refused(subjects(subjectChoice)), ["Action notes.offers: target action notes.open of subject offer open is not declared by the same provider, or has a different scope"]);
+  assert.deepEqual(refused(subject({ id: "note.key" })), ["Action notes.save: result subject position note.key is not in the output contract"]);
+  assert.deepEqual(refused(subject("note.id")), ["Action notes.save: the result subject declaration must be an object giving the output path of id (and optionally revision)"]);
 });
 
 test("the Kernel reports a shape problem and a reference problem together, shape first, and a shape problem alone when the definition is incomplete", () => {
   const untitled = defined("notes.untitled", "command", { title: "" });
   assert.deepEqual(refused(untitled), ["Action notes.untitled has incomplete input, output, permission, or display metadata"]);
-  assert.deepEqual(refused(untitled, add()), ["Action notes.untitled has incomplete input, output, permission, or display metadata", "能力 notes.add 的撤销命令 notes.remove 不在同一提供方的声明里"]);
+  assert.deepEqual(refused(untitled, add()), ["Action notes.untitled has incomplete input, output, permission, or display metadata", "Action notes.add: undo command notes.remove is not declared by the same provider"]);
   assert.deepEqual(refused(add({ undo: undo({ input: { note_id: "not a path" } }) }), remove()), ["Action notes.add undo must be a reversible command declaring a same-provider undo capability_id and output paths for its input"]);
 });
 
 test("a Manifest whose references do not hold is not a Manifest: parsing it names the problems, and a group that holds parses", () => {
   assert.equal(manifestProblems(declarationManifest({ actions: [add(), remove()] })), "");
-  assert.equal(manifestProblems(declarationManifest({ actions: [add()] })), "能力 notes.add 的撤销命令 notes.remove 不在同一提供方的声明里");
+  assert.equal(manifestProblems(declarationManifest({ actions: [add()] })), "Action notes.add: undo command notes.remove is not declared by the same provider");
   assert.equal(manifestProblems(declarationManifest({ actions: [start(), status({ output_schema: undefined })] })),
-    "能力 jobs.start 的状态位置 status 不在 jobs.status 的输出合同里");
+    "Action jobs.start: state position status is not in the output contract of jobs.status");
   assert.equal(manifestProblems(declarationManifest({ actions: [defined("notes.untitled", "command", { title: "" }), add()] })),
-    "Action notes.untitled has incomplete input, output, permission, or display metadata；能力 notes.add 的撤销命令 notes.remove 不在同一提供方的声明里");
-  assert.equal(manifestProblems(declarationManifest({ actions: [subject("note.id")] })), "能力 notes.save 的结果对象声明必须是对象，写明 id（可加 revision）在输出里的路径");
+    "Action notes.untitled has incomplete input, output, permission, or display metadata；Action notes.add: undo command notes.remove is not declared by the same provider");
+  assert.equal(manifestProblems(declarationManifest({ actions: [subject("note.id")] })), "Action notes.save: the result subject declaration must be an object giving the output path of id (and optionally revision)");
   assert.throws(() => parsePluginManifest(declarationManifest({ actions: [add()] })), (error: unknown) => (error instanceof ActionError && error.kind === "invalid") && error.code === "plugin.declaration_invalid");
 });
 
@@ -353,7 +353,7 @@ test("the Plugin Runtime does not install a plugin whose Manifest has a referenc
   const runtime = new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS });
   assert.doesNotThrow(() => runtime.install({ definition: definition(add(), remove()), deployment: "local", grants: [] }));
   assert.throws(() => new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }).install({ definition: definition(add()), deployment: "local", grants: [] }),
-    (error: unknown) => (error instanceof ActionError && error.kind === "invalid") && error.code === "plugin.declaration_invalid" && /撤销命令 notes\.remove 不在同一提供方的声明里/.test(declarationIssues(error)));
+    (error: unknown) => (error instanceof ActionError && error.kind === "invalid") && error.code === "plugin.declaration_invalid" && /undo command notes\.remove is not declared by the same provider/.test(declarationIssues(error)));
 });
 
 // ---- the bundled Manifests ----------------------------------------------------------------------------------------------------

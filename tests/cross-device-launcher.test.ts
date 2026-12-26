@@ -88,7 +88,7 @@ test('compiled standalone launcher starts headless, restores a real Catalog proj
     const payload={content:'CLI restored body'},canonical=canonicalArtifactJson(payload);
     const bundle={format:'molis-work-assets',version:2,source_project_id:'headless-source',title:'Headless import',sections:[],dependencies:[],artifacts:[{
       version_uuid:randomUUID(),artifact_id:'headless-artifact',version:1,artifact_type_id:'io.test.document',schema_version:1,owner_actor_id:'source-owner',
-      producer:{plugin_id:'3fcbfd13-5353-4ea8-8119-111e4bff3529',binding_signature:'original'},content:{kind:'json',payload},content_digest:artifactContentDigest(canonical),size_bytes:Buffer.byteLength(canonical),
+      producer:{plugin_id:'3fcbfd13-5353-4ea8-8119-111e4bff3529'},content:{kind:'json',payload},content_digest:artifactContentDigest(canonical),size_bytes:Buffer.byteLength(canonical),
       metadata:{title:'CLI artifact'},scope:'team_project',availability:'available',lifecycle_state:'active',
       origin:{kind:'pinned',subject:{kind:'document',id:'headless-artifact'},revision:'1'},title:'CLI artifact',media_type:'application/json',trace:[],supersedes_version:null,
     }]};
@@ -148,19 +148,12 @@ test('W2-18-CONTINUITY-QA-01 BL-1032: the documented QA command starts, restores
     assert.equal(document.schema_version, declaration.schema_version);
     assert.deepEqual(document.producer, {
       plugin_id: pagesManifest.plugin_uuid,
-      binding_signature: pagesManifest.plugin_uuid,
     });
     assert.equal(document.origin.subject.kind, PAGES_SUBJECT_KIND);
     const invite=await fetch(origin+'/continuity/api/projects/continuity-qa/invite',{
       method:'POST',headers:{origin,cookie,'content-type':'application/json'},body:JSON.stringify({role:'viewer'}),
     });
-    assert.equal(invite.status,200);
-    const joined=await fetch(origin+'/continuity/api/connect',{method:'POST',headers:{origin,'content-type':'application/json'},
-      body:JSON.stringify({code:(await invite.json()).code,display_name:'QA viewer',device_label:'Viewer phone'})});
-    assert.equal(joined.status,200);
-    const viewer=joined.headers.get('set-cookie')!.split(';')[0]!;
-    const view=await fetch(origin+'/continuity/api/projects/continuity-qa',{headers:{cookie:viewer}});
-    assert.equal(view.status,403,"pairing does not grant another device the owner's project client permission");
+    assert.deepEqual([invite.status,(await invite.json()).code],[403,'im.continuity.private_artifact'],"the pinned version is its owner's own, so no other member is invited");
     server.child.kill('SIGTERM');assert.equal(await server.exited,0,server.errors());server=undefined;
     server=launch([directory,'--port','0'],entry,['--import','tsx']);origin=await listening(server);
     const restarted=await get();

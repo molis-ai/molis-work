@@ -79,7 +79,7 @@ export function validateSettingsDeclaration(manifest: {
 }): readonly PluginDeclarationProblem[] {
   const declaration = manifest.settings_entries;
   if (declaration === undefined) return [];
-  if (!isJsonObject(declaration)) return [{ path: root, reason: "设置声明必须是对象" }];
+  if (!isJsonObject(declaration)) return [{ path: root, reason: "A settings declaration must be an object" }];
   const definitions: readonly unknown[] = Array.isArray(manifest.actions) ? manifest.actions : [];
   return [
     ...extraFields(declaration, ["entries", "read", "write"], root),
@@ -92,27 +92,27 @@ export function settingsActionProblems(declaration: { readonly read?: unknown; r
   const problems: PluginDeclarationProblem[] = [];
   const readScope = inspectEndpoint(declaration.read, definitions, "read", problems);
   const writeScope = inspectEndpoint(declaration.write, definitions, "write", problems);
-  if (readScope && writeScope && readScope !== writeScope) problems.push({ path: `${root}.write`, reason: "设置读写动作必须使用同一个 scope" });
+  if (readScope && writeScope && readScope !== writeScope) problems.push({ path: `${root}.write`, reason: "Settings read and write actions must use the same scope" });
   return problems;
 }
 
 function inspectEndpoint(ref: unknown, definitions: readonly unknown[], name: SettingsEndpoint, problems: PluginDeclarationProblem[]): ActionMetadata["scope"] | undefined {
   const path = `${root}.${name}`;
   if (!isJsonObject(ref) || !isId(ref.capability_id)) {
-    problems.push({ path, reason: "设置动作引用需要有效的 capability_id" });
+    problems.push({ path, reason: "A settings action reference needs a valid capability_id" });
     return;
   }
   problems.push(...extraFields(ref, ["capability_id"], path));
   const candidates = definitions.filter(isJsonObject).filter(row => row.capability_id === ref.capability_id);
   const definition = candidates[0];
   if (candidates.length !== 1 || !isJsonObject(definition?.action)) {
-    problems.push({ path, reason: "设置动作必须引用本主人唯一声明的动作" });
+    problems.push({ path, reason: "A settings action must refer to an action that this owner declares exactly once" });
     return;
   }
   const action = definition.action, expected = endpoints[name];
   const effects: readonly unknown[] = name === "read" ? ["read"] : WRITE_EFFECTS;
   if (definition.operation !== expected.operation || action.kind !== expected.kind || !effects.includes(action.effect)) {
-    problems.push({ path, reason: `设置动作必须是 ${expected.operation}，效果为 ${effects.join(" | ")}` });
+    problems.push({ path, reason: `A settings action must be a ${expected.operation} with effects ${effects.join(" | ")}` });
   }
   const audiences: readonly unknown[] = Array.isArray(action.audiences) ? action.audiences : [];
   const validAudiences = name === "read"
@@ -123,15 +123,15 @@ function inspectEndpoint(ref: unknown, definitions: readonly unknown[], name: Se
     : audiences.length === expected.audiences.length && expected.audiences.every(audience => audiences.includes(audience));
   if (!validAudiences) {
     problems.push({ path, reason: name === "read"
-      ? `设置读动作受众必须包含 user，且只能是 ${expected.audiences.join("、")} 的子集`
-      : `设置动作受众必须是 ${expected.audiences.join("、")}` });
+      ? `The audiences of a settings read must include user and be among ${expected.audiences.join(", ")}`
+      : `The audiences of a settings action must be ${expected.audiences.join(", ")}` });
   }
   if (action.input_type !== expected.input_type || action.output_type !== SETTINGS_READ_OUTPUT_TYPE
     || !sameSchema(action.input_schema, expected.input_schema) || !sameSchema(action.output_schema, SETTINGS_READ_OUTPUT_SCHEMA)) {
-    problems.push({ path, reason: "设置动作必须使用平台固定的输入输出类型及 schema" });
+    problems.push({ path, reason: "A settings action must use the platform's fixed input and output types and schema" });
   }
   if (action.scope === "home" || action.scope === "project") return action.scope;
-  problems.push({ path, reason: "设置动作 scope 必须是 home 或 project" });
+  problems.push({ path, reason: "The scope of a settings action must be home or project" });
 }
 
 /**
@@ -140,37 +140,37 @@ function inspectEndpoint(ref: unknown, definitions: readonly unknown[], name: Se
  */
 export function validateAdoptsDeclaration(manifest: { readonly adopts?: unknown; readonly actions?: unknown; readonly plugin_uuid?: unknown; readonly ui?: unknown }): readonly PluginDeclarationProblem[] {
   if (manifest.adopts === undefined) return [];
-  if (!Array.isArray(manifest.adopts)) return [{ path: "adopts", reason: "adopts 必须是数组" }];
+  if (!Array.isArray(manifest.adopts)) return [{ path: "adopts", reason: "adopts must be an array" }];
   const definitions: readonly unknown[] = Array.isArray(manifest.actions) ? manifest.actions : [], owner = draftTextOwner(manifest);
   const problems: PluginDeclarationProblem[] = [], types = new Set<string>();
   for (const [index, entry] of (manifest.adopts as unknown[]).entries()) {
     const at = `adopts[${index}]`;
-    if (!isJsonObject(entry)) { problems.push({ path: at, reason: "内容采用声明必须是对象" }); continue; }
+    if (!isJsonObject(entry)) { problems.push({ path: at, reason: "A content adoption declaration must be an object" }); continue; }
     problems.push(...extraFields(entry, ["type", "title", "schema", "adopt", "read", "revert", "offer"], at), ...wordProblems(entry.title, owner, `${at}.title`));
-    if (!isBlueprintContentType(entry.type)) problems.push({ path: `${at}.type`, reason: "内容类型必须是 <主人>.<名字>.v<正整数>" });
-    else if (types.has(entry.type)) problems.push({ path: `${at}.type`, reason: "同一种内容只能声明一次" });
+    if (!isBlueprintContentType(entry.type)) problems.push({ path: `${at}.type`, reason: "The content type must be <owner>.<name>.v<positive integer>" });
+    else if (types.has(entry.type)) problems.push({ path: `${at}.type`, reason: "The same content type can only be declared once" });
     else types.add(entry.type);
     try { assertJsonSchema(entry.schema, schemaFailure); }
-    catch (error) { problems.push({ path: `${at}.schema`, reason: error instanceof Error ? error.message : "内容 schema 无效" }); continue; }
+    catch (error) { problems.push({ path: `${at}.schema`, reason: error instanceof Error ? error.message : "Invalid content schema" }); continue; }
     const body = entry.schema as Parameters<typeof contentAdoptionInputSchema>[0], scopes = new Set<unknown>();
     const endpoint = (name: "adopt" | "read" | "revert" | "offer", input: unknown, output: unknown) => {
       const ref = entry[name], path = `${at}.${name}`;
       if ((name === "revert" || name === "offer") && ref === undefined) return;
       const found = isJsonObject(ref) && isId(ref.capability_id) ? definitions.filter(isJsonObject).filter(row => row.capability_id === ref.capability_id) : [];
       const action = found.length === 1 ? found[0]!.action : undefined;
-      if (!isJsonObject(ref) || !isJsonObject(action)) { problems.push({ path, reason: "必须引用本插件唯一声明的动作" }); return; }
+      if (!isJsonObject(ref) || !isJsonObject(action)) { problems.push({ path, reason: "Must refer to an action that this plugin declares exactly once" }); return; }
       problems.push(...extraFields(ref, ["capability_id"], path));
       scopes.add(action.scope);
       const reads = name === "read" || name === "offer", audiences: readonly unknown[] = Array.isArray(action.audiences) ? action.audiences : [];
-      if (found[0]!.operation !== (reads ? "query" : "command") || action.effect !== (reads ? "read" : "local_write")) problems.push({ path, reason: reads ? "读回动作必须是只读查询" : "采用与撤销动作只能写本机数据" });
-      if (!audiences.includes("user")) problems.push({ path, reason: "采用由本人发起，动作受众必须有 user" });
-      if (!sameSchema(action.input_schema, input) || !sameSchema(action.output_schema, output)) problems.push({ path, reason: "输入输出必须是平台固定的采用 schema，只有 body 用声明的 schema" });
+      if (found[0]!.operation !== (reads ? "query" : "command") || action.effect !== (reads ? "read" : "local_write")) problems.push({ path, reason: reads ? "The read-back action must be a read-only query" : "Adopt and undo actions can only write local data" });
+      if (!audiences.includes("user")) problems.push({ path, reason: "Adoption is started by the person, so the action audiences must include user" });
+      if (!sameSchema(action.input_schema, input) || !sameSchema(action.output_schema, output)) problems.push({ path, reason: "Input and output must be the platform's fixed adoption schema, with only body using the declared schema" });
     };
     endpoint("adopt", contentAdoptionInputSchema(body), CONTENT_ADOPTION_RESULT_SCHEMA);
     endpoint("read", contentAdoptionReadInputSchema(body), contentAdoptionReadOutputSchema());
     endpoint("revert", CONTENT_ADOPTION_REVERT_INPUT_SCHEMA, CONTENT_ADOPTION_REVERT_RESULT_SCHEMA);
     endpoint("offer", CONTENT_OFFER_INPUT_SCHEMA, contentOfferOutputSchema(body));
-    if (scopes.size > 1) problems.push({ path: at, reason: "采用、读回与撤销动作必须使用同一个 scope" });
+    if (scopes.size > 1) problems.push({ path: at, reason: "Adopt, read-back and undo actions must use the same scope" });
   }
   return problems;
 }
@@ -182,28 +182,28 @@ function sameSchema(value: unknown, expected: unknown): boolean {
 
 function entryProblems(value: unknown, owner: TextOwner | null): PluginDeclarationProblem[] {
   const path = `${root}.entries`;
-  if (!Array.isArray(value)) return [{ path, reason: "设置条目必须是数组" }];
+  if (!Array.isArray(value)) return [{ path, reason: "Settings entries must be an array" }];
   const entries: readonly unknown[] = value;
   const problems: PluginDeclarationProblem[] = [], seen = new Set<string>();
   for (const [index, entry] of entries.entries()) {
     const at = `${path}[${index}]`;
-    if (!isJsonObject(entry)) { problems.push({ path: at, reason: "设置条目必须是对象" }); continue; }
+    if (!isJsonObject(entry)) { problems.push({ path: at, reason: "A settings entry must be an object" }); continue; }
     problems.push(...extraFields(entry, ["key", "title", "summary", "layers", "schema", "consequence", "device_only"], at));
-    if (!isText(entry.key)) problems.push({ path: `${at}.key`, reason: "设置 key 必须是非空字符串" });
-    else if (seen.has(entry.key)) problems.push({ path: `${at}.key`, reason: "设置 key 重复" });
+    if (!isText(entry.key)) problems.push({ path: `${at}.key`, reason: "The setting key must be a non-empty string" });
+    else if (seen.has(entry.key)) problems.push({ path: `${at}.key`, reason: "Setting key is repeated" });
     else seen.add(entry.key);
     if (!choiceList(entry.layers, SETTINGS_LAYERS) || entry.layers.length === 0) {
-      problems.push({ path: `${at}.layers`, reason: "设置必须声明不重复的 project 或 personal 写入层" });
+      problems.push({ path: `${at}.layers`, reason: "A setting must declare distinct project or personal write layers" });
     }
     if (entry.device_only !== undefined && (entry.device_only !== true || !Array.isArray(entry.layers) || entry.layers.length !== 1 || entry.layers[0] !== "personal"))
-      problems.push({ path: at + ".device_only", reason: "仅此设备的设置须使用个人层" });
+      problems.push({ path: at + ".device_only", reason: "A setting for this device only must use the personal layer" });
     if (entry.consequence !== undefined && !choiceList(entry.consequence, SETTINGS_CONSEQUENCES)) {
-      problems.push({ path: `${at}.consequence`, reason: `设置后果必须是 ${SETTINGS_CONSEQUENCES.join("、")} 中不重复的值` });
+      problems.push({ path: `${at}.consequence`, reason: `Setting consequences must be distinct values among ${SETTINGS_CONSEQUENCES.join(", ")}` });
     }
     problems.push(...wordProblems(entry.title, owner, `${at}.title`));
     if (entry.summary !== undefined) problems.push(...wordProblems(entry.summary, owner, `${at}.summary`));
     try { assertJsonSchema(entry.schema, schemaFailure); }
-    catch (error) { problems.push({ path: `${at}.schema`, reason: error instanceof Error ? error.message : "设置值 schema 无效" }); }
+    catch (error) { problems.push({ path: `${at}.schema`, reason: error instanceof Error ? error.message : "Invalid setting value schema" }); }
   }
   return problems;
 }
@@ -218,11 +218,11 @@ function wordProblems(value: unknown, owner: TextOwner | null, path: string): Pl
   const problems = textRefProblems(value, { literal: false });
   if (problems.length) return problems.map(reason => ({ path, reason }));
   if (owner !== null && tryOwnedTextRef(value, owner) !== null) return [];
-  return [{ path, reason: "设置文字的键必须使用本主人的前缀或平台共有的 common." }];
+  return [{ path, reason: "Keys of setting text must use this owner's prefix or the platform's shared common." }];
 }
 
 function extraFields(value: Record<string, unknown>, keys: readonly string[], path: string): PluginDeclarationProblem[] {
-  return Object.keys(value).filter(key => !keys.includes(key)).map(key => ({ path: `${path}.${key}`, reason: `不认识字段 ${quoted(key)}` }));
+  return Object.keys(value).filter(key => !keys.includes(key)).map(key => ({ path: `${path}.${key}`, reason: `Unknown field ${quoted(key)}` }));
 }
 
 export interface SettingsOwnerScope {

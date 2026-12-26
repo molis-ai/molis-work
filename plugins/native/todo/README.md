@@ -12,7 +12,7 @@ Open to-dos mirror as `task` rows in the platform overview table (`src/store-sup
 
 Views refresh via `host.onRefresh` (push and visibility), updating list, due reminders, dependent organize results, and related open details while preserving unsaved input for save-time merge. Open to-dos subscribe to `host.assistant.work.changed@1` (`refresh.triggers`), and the mainline declares a 1-minute tick for clock-driven overdue/reminder states; unchanged or retried writes do not re-notify.
 
-Home overview (`todo.presentation.overview` in [presentation.ts](src/presentation.ts), up to 5 items via `homeItems` in [views.ts](src/views.ts)) orders `today` (overdue first), `upcoming`, then `unscheduled`, omitting empty sections and excluding future-planned, beyond-week, or pre-follow-up waiting items. `todo.presentation.values` fetches title/status/due for up to 50 items without notes; there is no blank start action, and open-item writes invalidate `home`.
+Home overview (`todo.presentation.overview` in [presentation.ts](src/presentation.ts), as many as the person set there, via `homeItems` in [views.ts](src/views.ts)) orders `today` (overdue first), `upcoming`, then `unscheduled`, omitting empty sections and excluding future-planned, beyond-week, or pre-follow-up waiting items. `todo.presentation.values` fetches title/status/due for up to 50 items without notes; there is no blank start action, and open-item writes invalidate `home`.
 
 `todo.items.list`, `todo.organize.list`, `todo.reminders.due`, and `todo.items.get` (`history`) paginate via `cursor` / `page_size` (default 50, `next_cursor: null` at end). View counts cover all matching items.
 

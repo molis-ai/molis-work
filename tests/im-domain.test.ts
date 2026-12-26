@@ -463,7 +463,8 @@ test("IM-11 a conclusion keeps the person's words, the messages it rests on and 
     // Revised, the oldest one is the last saved.
     const revised = (await f.post(alice.session, `${topic}/conclusions`, { body: "移动端也周五发。", open: false, source_ids: [tested.id], revises_id: message.id })).body.message as ImMessage;
     assert.deepEqual((await c.state()).conclusions!.map(head => head.message_id), [revised.id, open.id]);
-    assert.deepEqual((await f.call(bob.session, "GET", `${path}/conclusions`)).body.items.map((m: ImMessage) => m.id), [revised.id, open.id]);
+    // The list read above the messages puts what is still open first, however old.
+    assert.deepEqual((await f.call(bob.session, "GET", `${path}/conclusions`)).body.items.map((m: ImMessage) => m.id), [open.id, revised.id]);
   } finally { await f.close(); }
 });
 
@@ -693,6 +694,82 @@ test("F-modules-server-30 renaming a member emits a member event to project disc
     assert.equal(renamed.status, 200);
     const after = (f.db.prepare("SELECT COUNT(*) AS n FROM mw_events WHERE scope_kind='room' AND scope_id=? AND kind='member' AND entity_id=?").get(room.id, alice.member.id) as { n: number }).n;
     assert.equal(after, before + 1, "project discussion room receives member event on rename");
+  } finally { await f.close(); }
+});
+
+test("the owner is told the newest unread words of others in each conversation, and a change names only its own project", async () => {
+  const f = await fixture();
+  try {
+    const alice = await f.person("Alice"), bob = await f.person("Bob");
+    const open = async (id: string) => {
+      f.db.prepare("INSERT INTO mw_projects VALUES (?,?,?,'{}')").run(id, id, alice.member.id);
+      f.db.prepare("INSERT INTO mw_access VALUES (?,?,'owner'),(?,?,'editor')").run(id, alice.member.id, id, bob.member.id);
+      return (await f.post(alice.session, `/projects/${id}/room`)).body.room.id as string;
+    };
+    const one = await open("one"), two = await open("two");
+    const say = async (who: { session: string }, path: string, body: string) => (await f.post(who.session, path + "/messages", { body })).body.message.id as string;
+    await say(bob, `/rooms/${one}`, "first");
+    const latest = await say(bob, `/rooms/${one}`, "second");
+    const thread = (await f.post(alice.session, `/rooms/${one}/threads`, { title: "Mobile", source_message_id: latest })).body.thread.id as string;
+    const inTopic = await say(bob, `/rooms/${one}/threads/${thread}`, "in the topic");
+    const elsewhere = await say(bob, `/rooms/${two}`, "elsewhere");
+    await say(alice, `/rooms/${one}`, "my own words");
+    const unread = () => f.domain.unreadByOwners().map(row => [row.project_id, row.thread_id, row.message_id, row.author, row.body]);
+    assert.deepEqual(unread(), [["one", null, latest, "Bob", "second"], ["one", thread, inTopic, "Bob", "in the topic"], ["two", null, elsewhere, "Bob", "elsewhere"]]);
+    assert.equal((await f.post(alice.session, `/rooms/${one}/read`, { message_id: latest })).status, 200);
+    assert.deepEqual(unread().map(row => row[2]), [inTopic, elsewhere]);
+    assert.deepEqual(f.domain.changedProjects().toSorted(), ["one", "two"]);
+    await say(alice, `/rooms/${two}`, "only here");
+    assert.deepEqual(f.domain.changedProjects(), ["two"]);
+    assert.deepEqual(f.domain.changedProjects(), [null], "a change that names no project is every page's");
+  } finally { await f.close(); }
+});
+
+test("IM-14 only its author changes a message or takes it back; back it comes whole until the next start, and then nothing of its words is kept", async () => {
+  const c = await conclusionFixture(), { f, alice, bob, path, asked, tested, topic } = c;
+  try {
+    const mine = await c.say(alice.session, "On Thrusday, yes."), answer = await c.say(bob.session, "Settled then.", path, { quote_id: mine.id });
+    const change = (who: { session: string }, id: string, what: string, body: Record<string, unknown> = {}) => f.post(who.session, `${path}/messages/${id}/${what}`, body);
+    const read = async (id: string) => ((await f.call(alice.session, "GET", `${path}/messages?limit=50`)).body as ImMessagePage).messages.find(one => one.id === id);
+    const kept = () => (f.db.prepare("SELECT body,edited_at,deleted_at FROM im_messages WHERE id=?").get(mine.id)) as { body: string; edited_at: string | null; deleted_at: string | null };
+    for (const what of ["edit", "delete", "restore"]) assert.equal((await change(bob, mine.id, what, { body: "not what they said" })).body.code, "im.author_required");
+    assert.deepEqual({ ...kept() }, { body: "On Thrusday, yes.", edited_at: null, deleted_at: null });
+
+    const words = "On Friday,  yes.";
+    const edited = (await change(alice, mine.id, "edit", { body: words })).body.message as ImMessage;
+    assert.equal(edited.body, words); assert.ok(edited.edited_at);
+    assert.equal((await read(answer.id))!.quoted_message!.body, words, "whoever quoted it shows what it says now");
+
+    // Put into one of the person's work items it is read by its id, and is gone there too.
+    const project = (f.db.prepare("SELECT r.project_id FROM im_rooms r JOIN im_messages m ON m.room_id=r.id WHERE m.id=?").get(mine.id) as { project_id: string }).project_id;
+    assert.equal(f.domain.messageIn(project, mine.id)?.body, words);
+    assert.equal((await change(alice, mine.id, "delete")).status, 200);
+    assert.equal(await read(mine.id), undefined);
+    assert.equal(f.domain.messageIn(project, mine.id), undefined);
+    assert.partialDeepStrictEqual(await read(answer.id), { quoted_message: { id: mine.id, body: "", deleted: true } });
+    assert.deepEqual((await f.call(bob.session, "GET", `${path}/search?q=Friday`)).body.items, []);
+    assert.equal((await f.post(bob.session, `${path}/messages`, { body: "about that", quote_id: mine.id })).status, 404);
+    assert.equal((await change(alice, mine.id, "edit", { body: "too late" })).status, 404);
+    assert.equal(((await change(alice, mine.id, "restore")).body.message as ImMessage).body, words);
+    assert.equal((await read(mine.id))!.body, words);
+
+    // What was settled is revised, not edited: what it said stays as it was agreed.
+    const settled = (await f.post(bob.session, `${topic}/conclusions`, { body: "Desktop first.", open: false, source_ids: [tested.id, asked.id] })).body.message as ImMessage;
+    assert.equal((await change(bob, settled.id, "edit", { body: "Mobile first." })).body.code, "im.conclusion_not_editable");
+
+    // Shared on without a word of one's own: the owner's notice and the list say it only while it is still said.
+    const told = (await f.post(alice.session, `${topic}/messages`, { body: "Said on Friday, in the topic." })).body.message as ImMessage;
+    await f.post(bob.session, `${topic}/share`, { message_id: told.id });
+    const says = async () => [f.domain.unreadByOwners().map(row => row.body), ((await f.call(alice.session, "GET", "/rooms")).body.rooms as { latest_message: string | null }[]).map(room => room.latest_message)].flat();
+    assert.ok((await says()).includes(told.body), "while it is there it says so");
+    await change(alice, told.id, "delete");
+    assert.ok(!(await says()).includes(told.body), "taken back, nowhere");
+
+    await change(alice, mine.id, "delete");
+    f.domain.forgetDeleted();
+    assert.equal(kept().body, "");
+    assert.deepEqual(f.db.prepare("SELECT result_json FROM im_receipts WHERE instr(result_json,'Friday,') OR instr(result_json,'Thrusday')").all(), [], "nor in the answers kept for a request sent twice");
+    assert.equal((await change(alice, mine.id, "restore")).body.code, "im.message_forgotten");
   } finally { await f.close(); }
 });
 

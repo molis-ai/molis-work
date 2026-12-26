@@ -1,10 +1,9 @@
 import { ASSISTANT_BUDGET_SETTING, DEFAULT_ASSISTANT_BUDGETS, isAssistantBudget, assistantBudgetSchema } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { rollbackPreservingError, type openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
-import { resolveEffectiveSetting, type SettingSnapshot, type SettingsOwnerScope, type SettingsRequestIdentity, type SettingsTransaction, type SettingsWriteReceipt, assertJsonMatches, isTimeZone, bindSettingsHandlers, defineSettingsActions } from "@molis-ai/molis-work-plugin-sdk";
-import type { JsonValue, JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
+import { resolveEffectiveSetting, type SettingSnapshot, type SettingsOwnerScope, type SettingsRequestIdentity, type SettingsTransaction, type SettingsWriteReceipt, bindSettingsHandlers, defineSettingsActions } from "@molis-ai/molis-work-plugin-sdk";
+import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import { assistantErrors } from "./assistant-errors.js";
-import { AGENT_EXECUTION_REMINDERS_SETTING, DEFAULT_AGENT_EXECUTION_REMINDERS, type AgentExecutionReminders, isAgentExecutionReminders, AGENT_EXECUTION_REMINDERS_SCHEMA } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
 import type { ActionCallContext, ActionHandlerBinding, ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { SettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/settings";
@@ -17,10 +16,7 @@ function checkedBudgets(value: unknown) {
 
 export const LOOKBACK_KEY = "assistant.lookback";
 
-export const REPORT_SCHEDULE_KEY = "assistant.report_schedule";
-
-const names = new Map([[ASSISTANT_BUDGET_SETTING, "budgets"], [LOOKBACK_KEY, "lookback"], [REPORT_SCHEDULE_KEY, "report_schedule"],
-  [AGENT_EXECUTION_REMINDERS_SETTING, "execution_reminders"]]);
+const names = new Map([[ASSISTANT_BUDGET_SETTING, "budgets"], [LOOKBACK_KEY, "lookback"]]);
 
 export const assistantReceiptPrefix = (projectId: string | null) => "preferences/receipt/" + JSON.stringify(projectId) + "/";
 
@@ -66,11 +62,6 @@ export class AssistantSettingRecords {
     return effective.value;
   }
 
-  /** The person's execution reminder switches, for every Agent of the Home (62-4B-1f). */
-  executionReminders(actor: string): AgentExecutionReminders {
-    return executionReminders(this.effectiveValue(actor, AGENT_EXECUTION_REMINDERS_SETTING));
-  }
-
   budgets(actor: string) {
     return checkedBudgets(this.effectiveValue(actor, ASSISTANT_BUDGET_SETTING));
   }
@@ -80,15 +71,12 @@ export class AssistantSettingRecords {
     if (!name) throw assistantErrors.setting_invalid("Unknown assistant setting", { key: "common.error.invalid" });
     const row = this.row(actor, name), revision = String(row?.revision ?? 0);
     const observed = { key, revision, layer_revisions: { personal: revision } };
-    const fallback = key === ASSISTANT_BUDGET_SETTING ? DEFAULT_ASSISTANT_BUDGETS : key === REPORT_SCHEDULE_KEY ? defaultReportSchedule()
-      : key === AGENT_EXECUTION_REMINDERS_SETTING ? structuredClone(DEFAULT_AGENT_EXECUTION_REMINDERS) : LOOKBACK_DEFAULT;
+    const fallback = key === ASSISTANT_BUDGET_SETTING ? DEFAULT_ASSISTANT_BUDGETS : LOOKBACK_DEFAULT;
     if (!row || this.get(actor, "inherited/" + name) === revision) return { ...observed, state: "ok", layers: { provider_default: fallback } };
     try {
       const value: JsonValue = JSON.parse(String(row.value));
       if (key === ASSISTANT_BUDGET_SETTING) checkedBudgets(value);
-      if (key === AGENT_EXECUTION_REMINDERS_SETTING) executionReminders(value);
       if (key === LOOKBACK_KEY) lookbackHours(value);
-      if (key === REPORT_SCHEDULE_KEY) validateReportSchedule(value);
       return { ...observed, state: "ok", layers: { provider_default: fallback, personal: value } };
     } catch { return { key, revision, state: "unavailable", reason: readWorkbenchText("common.error.conflict") }; }
   }
@@ -110,11 +98,6 @@ export class AssistantSettingRecords {
         let encoded: string;
         if (key === ASSISTANT_BUDGET_SETTING) {
           encoded = JSON.stringify("set" in change ? checkedBudgets(value) : DEFAULT_ASSISTANT_BUDGETS);
-        } else if (key === REPORT_SCHEDULE_KEY) {
-          if ("set" in change) validateReportSchedule(value);
-          encoded = JSON.stringify(value ?? defaultReportSchedule());
-        } else if (key === AGENT_EXECUTION_REMINDERS_SETTING) {
-          encoded = JSON.stringify("set" in change ? executionReminders(value) : DEFAULT_AGENT_EXECUTION_REMINDERS);
         } else {
           if ("set" in change) lookbackHours(value);
           encoded = JSON.stringify(value ?? LOOKBACK_DEFAULT);
@@ -140,33 +123,6 @@ export function lookbackHours(value: JsonValue): number {
   return hours;
 }
 
-export function executionReminders(value: unknown): AgentExecutionReminders {
-  if (!isAgentExecutionReminders(value)) throw assistantErrors.setting_invalid("Invalid execution reminder switches", { key: "workbench.settings-assistant.execution-reminders-invalid" });
-  return value;
-}
-
-export const reportScheduleSchema: JsonSchema = {
-  type: "object", required: ["enabled", "frequency", "time", "time_zone"],
-  properties: {
-    enabled: { type: "boolean" }, frequency: { type: "string", enum: ["daily", "weekly", "monthly"] },
-    time: { type: "string", minLength: 5, maxLength: 5 }, time_zone: { type: "string", minLength: 1, maxLength: 100 },
-    weekday: { type: "integer", minimum: 1, maximum: 7 }, month_day: { type: "integer", minimum: 1, maximum: 31 },
-  },
-};
-
-export function defaultReportSchedule() {
-  return { enabled: false, frequency: "daily", time: "09:00", time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone };
-}
-
-export function validateReportSchedule(value: JsonValue) {
-  assertJsonMatches(reportScheduleSchema, value, () => { throw assistantErrors.setting_invalid("Report schedule schema validation failed", { key: "common.error.invalid" }); });
-  const record = value as Record<string, JsonValue>;
-  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(record.time))) throw assistantErrors.setting_invalid("Invalid 24-hour report time", { key: "workbench.assistant.error.report-time" });
-  if (!isTimeZone(String(record.time_zone))) throw assistantErrors.setting_invalid("Unknown report time zone", { key: "workbench.assistant.error.report-zone" });
-  if ((record.frequency === "weekly") !== Object.hasOwn(record, "weekday") || (record.frequency === "monthly") !== Object.hasOwn(record, "month_day"))
-    throw assistantErrors.setting_invalid("Report day does not match frequency", { key: "workbench.assistant.error.report-day" });
-}
-
 export const assistantSettingActions = defineSettingsActions({
   scope: "home",
   readAudiences: ["user"],
@@ -181,12 +137,7 @@ const declaration: SettingsDeclaration = {
     { key: LOOKBACK_KEY, title: { key: "workbench.settings-assistant.lookback" }, layers: ["personal"], consequence: ["reach"],
       schema: { type: "object", required: ["count", "unit"], properties: {
         count: { type: "integer", minimum: 1 }, unit: { type: "string", enum: ["hours", "days", "weeks"] } } } },
-    { key: REPORT_SCHEDULE_KEY, title: { key: "workbench.settings-assistant.report-schedule" },
-      summary: { key: "workbench.settings-assistant.report-effect" }, layers: ["personal"], consequence: ["schedule"], schema: reportScheduleSchema },
     { key: ASSISTANT_BUDGET_SETTING, title: { key: "workbench.settings-assistant.budgets" }, layers: ["personal"], schema: assistantBudgetSchema },
-    // One set of switches for every Agent's rounds (62-4B-1f); the repeat notice takes effect when the Home next starts its runtime.
-    { key: AGENT_EXECUTION_REMINDERS_SETTING, title: { key: "workbench.settings-assistant.execution-reminders" }, layers: ["personal"],
-      schema: AGENT_EXECUTION_REMINDERS_SCHEMA },
   ],
   read: { capability_id: assistantSettingActions.read.capability_id },
   write: { capability_id: assistantSettingActions.write.capability_id },

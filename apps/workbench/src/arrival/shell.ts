@@ -29,7 +29,6 @@ import { pluginDirectoryFor } from "../plugin-catalog.js";
 import { LOGIN_ENTRY_STYLES } from "../styles/arrival.js";
 import { createBriefTime, createWorkbenchProjectBriefRenderer } from "./project-brief.js";
 
-export { RUNTIME_PANEL_CLIENT_SCRIPT } from "../scripts/control.js";
 
 /** Provider marks are part of the sign-in choices, independent of installed integrations. */
 export const LOGIN_PROVIDER_MARKS = `<template data-login-mark="GOOGLE">
@@ -48,15 +47,6 @@ export const CHOOSER_CLIENT_SCRIPT = readFileSync(new URL("../../dist/chooser-cl
 let chooserSearchClient: string | undefined;
 export function renderMolisWorkChooserSearchClientScript(): string {
   return chooserSearchClient ??= readFileSync(new URL("../../dist/chooser-search.js", import.meta.url), "utf8");
-}
-
-/**
- * Where what runs on its own here is shown (specs/proactive-assistant/resident-runtime-design.md §4): the notice of what was missed at
- * the top of the project list when Molis Work opens again. The page's program (`RUNTIME_PANEL_CLIENT_SCRIPT`) fills it from
- * `/api/runtime/overview`; it stays hidden until there is something to say.
- */
-export function renderRuntimePanel(): string {
-  return `<section class="runtime-panel" data-runtime-panel aria-label="${uiText("workbench.runtime-panel.label")}" hidden><div data-runtime-body aria-live="polite"></div></section>`;
 }
 
 /**
@@ -246,7 +236,6 @@ export function createWorkbenchProjectChooserRenderer(p: ArrivalPrimitives) {
     // Known before the first paint: the first look in this window plays the opening, so the names are not shown and then taken away.
     const opening = `<script>try{if(!sessionStorage.getItem("molis-work:arrived")&&!navigator.webdriver&&!matchMedia("(prefers-reduced-motion:reduce)").matches){const d=document.documentElement.dataset;d.arriving="";setTimeout(()=>delete d.arriving,3000)}}catch{}</script>`;
     const stage = `${opening}<main class="arrival-stage" id="stage"><div class="chooser" data-view="chooser" data-selected="${escapeHtml(selected)}" data-projects="${projects.length}">
-      ${renderRuntimePanel()}
       <nav class="credits" id="chooser-dir" data-overflow-fade="block" aria-label="${uiText("workbench.chooser.personal-space-projects")}">${shown.map(credit).join("")}</nav>
       <div class="credits-line" id="chooser-line" aria-live="polite">${line}</div>
       <p class="ob-error" role="alert" data-chooser-search-error hidden></p>
@@ -316,7 +305,7 @@ export function renderPersonalAccountEntry(controlToken: string, message?: strin
         </div>
       </div></div></main>
     </div>${renderShellEnvironmentBadge(environmentName)}
-      <script>${ARRIVAL_MOTION_CLIENT_SCRIPT};${loginMark}(${installationLogin}, ${!!message});</script>
+      <script>${ARRIVAL_MOTION_CLIENT_SCRIPT};${loginMark}(${installationLogin});</script>
       <script>${UI_REQUEST_CLIENT_SCRIPT}${!message && installationLogin ? ACCOUNT_CLIENT_SCRIPT : `;${login}(${!!message});`}</script>`});
 }
 

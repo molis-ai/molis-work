@@ -138,43 +138,32 @@ test("BL Skills: directory choice, preview and confirmed snapshot in the real se
 test("BL Coding: create, inspect dirty removal, confirm and refresh an owned worktree", { timeout: 180_000 }, async t => {
   const { execFileSync } = await import("node:child_process");
   const { access } = await import("node:fs/promises");
-  const { openCoding } = await import("./fixtures/coding-browser.js");
+  const { openCoding } = await import("./fixtures/coding-browser.js"), { CODING_ON_SHOW } = await import("./fixtures/coding-composer.js");
   const c = await openCoding(t); assert.ok(c); const b = c.owner;
   const repo = join(b.homeDirectory, "coding-first-read");
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], { cwd: repo, encoding: "utf8" });
   git("init", "-q", "-b", "main"); git("add", "."); git("commit", "-qm", "fixture");
   const openDirectories = async () => {
-    await c.waitFor("!document.querySelector('[data-coding-writer-directories-create]').disabled && !document.querySelector('[data-coding-writer-directories-list] section > button:disabled')");
-    const shown = () => c.waitFor("document.querySelector('[data-coding-writer-directories-dialog]').open");
-    if (await c.evaluate("document.querySelector('[data-coding-writer-directories-open]').checkVisibility()")) { await c.click("[data-coding-writer-directories-open]"); await shown(); return; }
-    const { CODING_BOX, CODING_COMPOSER } = await import("./fixtures/coding-composer.js");
-    await b.click(CODING_BOX);
-    await c.type("");
-    await b.click(`${CODING_COMPOSER} [data-composer-add]`);
-    // The first menu still has a loading row. Once sources arrive, the menu is replaced and its commands move.
-    const menu = `${CODING_COMPOSER} [data-compose-menu]:not([hidden]) .mw-menu`;
-    await b.waitFor(`(() => {
-      const list = document.querySelector(${JSON.stringify(menu)});
-      return list && !list.querySelector('[role=status]') && !list.getAnimations().some(a => a.playState === 'running')
-        && [...list.querySelectorAll('.mw-menu__shortcut')].some(n => n.textContent.trim() === '/context');
-    })()`);
-    const commandId = await b.evaluate<string>(`[...document.querySelectorAll(${JSON.stringify(menu + " [data-composer-command]")})].find(n => n.querySelector('.mw-menu__shortcut')?.textContent.trim() === '/context').dataset.composerCommand`);
-    await b.click(`${menu} [data-composer-command="${commandId}"]`);
-    await c.click("[data-coding-writer-directories-open]");
+    await c.waitFor("!document.querySelector('[data-coding-worktrees-create]').disabled && !document.querySelector('[data-coding-worktrees-list] section > button:disabled')");
+    const shown = () => c.waitFor("document.querySelector('[data-coding-worktrees-dialog]').open");
+    await c.click("#coding-head-more-button");
+    await c.waitFor("document.querySelector('[data-coding-worktrees-open]').checkVisibility()");
+    // The page may still scroll to what the last press did, which puts a menu away: the item is pressed at once.
+    await c.evaluate("document.querySelector('[data-coding-worktrees-open]').click()");
     await shown();
   };
   t.after(async () => { await screenshot(b, "coding-final").catch(() => {}); });
   const owner = await c.start("检查独立工作树移除");
   // The footer moves when the first read fills the blank list, even when there are no worktrees.
-  const empty = () => c.waitFor("!!document.querySelector('[data-coding-writer-directories-list] > p:only-child')", 20000);
+  const empty = () => c.waitFor("!!document.querySelector('[data-coding-worktrees-list] > p:only-child')", 20000);
   await openDirectories();
   await empty();
   // Where the card sits in the results panel on every frame it shows: nothing may come in above it once it can be pressed.
-  await c.evaluate(`(() => { const card = document.querySelector('[data-coding-writer-directory-reviews]'), at = window.__cardAt = [];
+  await c.evaluate(`(() => { const card = document.querySelector('[data-coding-worktree-reviews]'), at = window.__cardAt = [];
     const frame = () => { if (card.checkVisibility() && card.offsetHeight && at.at(-1) !== card.offsetTop) at.push(card.offsetTop); requestAnimationFrame(frame); }; frame(); })()`);
-  await c.click("[data-coding-writer-directories-create]");
+  await c.click("[data-coding-worktrees-create]");
   const approve =async (phase = "done") => {
-    await c.evaluate("document.querySelector('[data-coding-writer-directory-reviews]').scrollIntoView({block:'center'})");
+    await c.evaluate("document.querySelector('[data-coding-worktree-reviews]').scrollIntoView({block:'center'})");
     await b.waitFor("[...document.querySelectorAll('[data-host-review-slot] [data-agent-review-approve]')].some(n => getComputedStyle(n).visibility === 'visible' && n.getBoundingClientRect().height > 0)", 20000);
     const reviewId = await b.evaluate<string>("[...document.querySelectorAll('[data-host-review-slot] [data-agent-review-approve]')].find(n => getComputedStyle(n).visibility === 'visible').dataset.agentReviewApprove");
     await b.click(`[data-agent-review-approve="${reviewId}"]`);
@@ -185,25 +174,25 @@ test("BL Coding: create, inspect dirty removal, confirm and refresh an owned wor
   const cardAt = await c.evaluate<number[]>("window.__cardAt");
   assert.equal(cardAt.length, 1, "the review card moved while it could be pressed: " + cardAt.join(", "));
   await openDirectories();
-  await c.waitFor("document.querySelectorAll('[data-coding-writer-directories-list] section').length===1", 20000);
-  const tree = await c.evaluate<string>("document.querySelector('[data-coding-writer-directories-list] section p').textContent");
+  await c.waitFor("document.querySelectorAll('[data-coding-worktrees-list] section').length===1", 20000);
+  const tree = await c.evaluate<string>("document.querySelector('[data-coding-worktrees-list] section p').textContent");
   await writeFile(join(tree, "unfinished.txt"), "preserve until confirmed\n");
   const route = `/projects/${b.projectId}/?openPlugin=${builtinPluginUuid("coding")}&openItem=${owner}`;
   for (const locale of ["zh", "en"]) {
     await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=" + locale + "&next=" + encodeURIComponent(route) }, b.sessionId));
     await b.surfaceReady(builtinPluginUuid("coding"));
-    await c.waitFor(`document.querySelector('[data-coding-session][aria-current=true]')?.dataset.codingSession === ${JSON.stringify(owner)} && document.querySelector('[data-coding-workspace-label]')?.textContent.includes('coding-first-read')`);
+    await c.waitFor(`${CODING_ON_SHOW} === ${JSON.stringify(owner)} && document.querySelector('[data-coding-workspace-label]')?.textContent.includes('coding-first-read') && document.querySelector('[data-coding-welcome]')?.textContent.includes('coding-first-read')`);
     await openDirectories();
-    try { await c.waitFor("document.querySelectorAll('[data-coding-writer-directories-list] section').length===1"); } catch (error) { t.diagnostic(await c.evaluate("document.querySelector('[data-coding-writer-directories-dialog]').innerText")); throw error; }
+    try { await c.waitFor("document.querySelectorAll('[data-coding-worktrees-list] section').length===1"); } catch (error) { t.diagnostic(await c.evaluate("document.querySelector('[data-coding-worktrees-dialog]').innerText")); throw error; }
     for (const theme of ["light", "dark"]) for (const width of [390, 1024, 1440]) {
       await b.setViewport(width, 1000);
       await b.evaluate(`document.documentElement.dataset.theme='${theme}';document.documentElement.dataset.resolvedTheme='${theme}'`);
-      assert.equal(await c.evaluate("[...document.querySelectorAll('[data-coding-writer-directories-dialog], [data-coding-writer-directories-dialog] .mw-form__body, [data-coding-writer-directories-dialog] .mw-form__footer')].every(n => n.scrollWidth <= n.clientWidth + 2)"), true, "worktree dialog fits " + width);
-      await c.evaluate("document.querySelector('[data-coding-writer-directories-list]').scrollIntoView({block:'start'})");
+      assert.equal(await c.evaluate("[...document.querySelectorAll('[data-coding-worktrees-dialog], [data-coding-worktrees-dialog] .mw-form__body, [data-coding-worktrees-dialog] .mw-form__footer')].every(n => n.scrollWidth <= n.clientWidth + 2)"), true, "worktree dialog fits " + width);
+      await c.evaluate("document.querySelector('[data-coding-worktrees-list]').scrollIntoView({block:'start'})");
       await screenshot(b, `coding-worktree-${locale}-${theme}-${width}`);
     }
   }
-  await c.click("[data-coding-writer-directories-list] section > button");
+  await c.click("[data-coding-worktrees-list] section > button");
   await b.waitFor("[...document.querySelectorAll('[data-host-review-slot]')].some(n => n.textContent.includes('uncommitted') && n.textContent.includes('unfinished.txt') && getComputedStyle(n).visibility === 'visible')", 20000);
   await access(tree);
   await screenshot(b, "coding-dirty-removal-review");
@@ -213,20 +202,20 @@ test("BL Coding: create, inspect dirty removal, confirm and refresh an owned wor
   await assert.rejects(access(tree), { code: "ENOENT" });
   await screenshot(b, "coding-worktree-removed");
   // A's historical receipt cannot announce success for a different B that is still pending or failed.
-  await c.click("[data-coding-writer-directories-create]");
+  await c.click("[data-coding-worktrees-create]");
   await approve();
   await openDirectories();
-  await c.waitFor("document.querySelectorAll('[data-coding-writer-directories-list] section').length===1");
-  const secondTree = await c.evaluate<string>("document.querySelector('[data-coding-writer-directories-list] section p').textContent");
-  await c.click("[data-coding-writer-directories-list] section > button");
+  await c.waitFor("document.querySelectorAll('[data-coding-worktrees-list] section').length===1");
+  const secondTree = await c.evaluate<string>("document.querySelector('[data-coding-worktrees-list] section p').textContent");
+  await c.click("[data-coding-worktrees-list] section > button");
   await b.waitFor("!!document.querySelector('[data-host-review-slot] [data-agent-review-reject]')", 20000);
   await openDirectories();
-  await c.waitFor("document.querySelectorAll('[data-coding-writer-directories-list] section').length===1");
-  assert.notEqual(await c.evaluate("document.querySelector('[data-coding-writer-directories-status]').textContent"), "Worktree removed", "A's old success is silent while B is pending");
+  await c.waitFor("document.querySelectorAll('[data-coding-worktrees-list] section').length===1");
+  assert.notEqual(await c.evaluate("document.querySelector('[data-coding-worktrees-status]').textContent"), "Worktree removed", "A's old success is silent while B is pending");
   await writeFile(join(secondTree, "arrived-later.txt"), "changed since the clean removal proposal\n");
-  await c.click("[data-coding-writer-directories-close]");
+  await c.click("[data-coding-worktrees-close]");
   await approve("failed");
   await openDirectories();
-  await c.waitFor("document.querySelectorAll('[data-coding-writer-directories-list] section').length===1");
-  assert.notEqual(await c.evaluate("document.querySelector('[data-coding-writer-directories-status]').textContent"), "Worktree removed", "A's old success is silent after B fails");
+  await c.waitFor("document.querySelectorAll('[data-coding-worktrees-list] section').length===1");
+  assert.notEqual(await c.evaluate("document.querySelector('[data-coding-worktrees-status]').textContent"), "Worktree removed", "A's old success is silent after B fails");
 });

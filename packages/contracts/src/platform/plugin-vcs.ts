@@ -26,7 +26,6 @@ export interface PluginVcsDeclaration {
 export interface PluginVcsSourceRun {
   readonly session_id: string;
   readonly run_id: string;
-  readonly subagent_id?: string;
 }
 
 /**

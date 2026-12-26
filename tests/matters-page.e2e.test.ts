@@ -257,14 +257,17 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
   await t.test("a message of the discussion goes into a matter, leads there, and is found again from it; taking it out leaves the message", async () => {
     await openSideTool(browser, "discussion");
     // Nobody spoke here yet, so it asks for a name once it has been read; before that the box is only drawn, and what is sent from it waits for the name.
-    await waitFor("document.querySelector('[data-discussion-dock-name-form]')?.checkVisibility()");
-    await evaluate("{ const form = document.querySelector('[data-discussion-dock-name-form]'), input = form.querySelector('input'); input.value = 'Ada'; input.dispatchEvent(new Event('input', { bubbles: true })); form.requestSubmit(); }");
-    await waitFor("document.querySelector('[data-discussion-dock-name-gate]').hidden && document.querySelector('[data-discussion-dock-input]')?.checkVisibility()");
-    await evaluate("{ const input = document.querySelector('[data-discussion-dock-input]'); input.focus(); input.value = 'The venue costs at most 3000.'; input.dispatchEvent(new Event('input', { bubbles: true })); }");
-    await click("[data-discussion-dock-send]");
-    const message = "[...document.querySelectorAll('[data-discussion-dock-messages] [data-message]')].find(one => one.textContent.includes('at most 3000'))";
+    await waitFor("document.querySelector('[data-discussion-name-form]')?.checkVisibility()");
+    await evaluate("{ const form = document.querySelector('[data-discussion-name-form]'), input = form.querySelector('input'); input.value = 'Ada'; input.dispatchEvent(new Event('input', { bubbles: true })); form.requestSubmit(); }");
+    await waitFor("document.querySelector('[data-discussion-name-gate]').hidden && document.querySelector('[data-discussion-input]')?.checkVisibility()");
+    await evaluate("{ const input = document.querySelector('[data-discussion-input]'); input.focus(); input.value = 'The venue costs at most 3000.'; input.dispatchEvent(new Event('input', { bubbles: true })); }");
+    await click("[data-discussion-send]");
+    const message = "[...document.querySelectorAll('[data-discussion-messages] [data-message]')].find(one => one.textContent.includes('at most 3000'))";
     await waitFor(`!!${message}`);
-    await evaluate(`${message}.querySelector('[data-discussion-act="matter"]').click()`);
+    await evaluate(`${message}.querySelector('[data-discussion-act="more"]').click()`);
+    const putIn = "[...document.querySelectorAll('[data-choice]')].find(one => one.textContent.startsWith(t.text('workbench.discussion.put-in-matter')))";
+    await waitFor(`!!${putIn}`);
+    await evaluate(`${putIn}.click()`);
     await waitFor("[...document.querySelectorAll('[data-choice]')].some(one => one.textContent.startsWith('Update the guide'))");
     await shot("8-choose");
     await evaluate("[...document.querySelectorAll('[data-choice]')].find(one => one.textContent.startsWith('Update the guide')).click()");

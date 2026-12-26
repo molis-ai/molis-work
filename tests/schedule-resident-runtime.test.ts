@@ -5,34 +5,26 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginDefinition, PluginDueContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   DEMO_PROJECT_ID, LocalActionGatewayClient, LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, runningPartitionPlatformServices, seedDemoBoard,
 } from "@molis-ai/molis-work-app-local-host";
 import { FEED_ACTION_PERMISSIONS, FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
-import { scheduledOperationActions } from "@molis-ai/molis-work-plugin-schedule";
+import { scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { serveTestHost } from "./fixtures/test-home.js";
-import { openScheduleDatabase, scheduledOwnerPlugin, scheduleTold } from "./fixtures/schedule-runtime.js";
+import { scheduleTold } from "./fixtures/schedule-runtime.js";
 import { createLocalFeedSourceService } from "./fixtures/feed-library.js";
 
-const automaticSchedule: ActionDefinition<{ text: string; at: string }, { scheduleId: string }> = {
-  capability_id: "fixture.periodic.register", operation: "command", action: {
-    title: "Register a run", description: "The plugin consumes the public Schedule action", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
-    audiences: ["mcp"], permissions: [], subject_kinds: [],
-    input_schema: { type: "object", properties: { text: { type: "string" }, at: { type: "string" } }, required: ["text", "at"] },
-    output_schema: { type: "object", properties: { scheduleId: { type: "string" } }, required: ["scheduleId"] },
-  },
-};
-function residentOwner() {
-  const owner = scheduledOwnerPlugin(), start = owner.definition.start;
-  owner.definition.manifest.actions = [...owner.definition.manifest.actions!, automaticSchedule];
-  owner.definition.start = async context => {
-    const contribution = await start(context);
-    return { ...contribution, actions: [...contribution.actions!, { ...automaticSchedule, handle: async (_caller, raw) =>
-      context.services!.actions!.invoke(scheduledOperationActions.add, { at: (raw as { at: string }).at, operation: "summarize", input: { text: (raw as { text: string }).text }, notify_done: true }) }] };
-  };
-  return owner;
+/** A plugin that keeps one time of its own (`services.due`) and works when it comes. */
+function residentOwner(work: (delivery: PluginDueContext) => Promise<void>) {
+  const definition: PluginDefinition = { manifest: { plugin_uuid: "c0e291ad-8f48-464e-b0b8-d86e558306a8", name: "定时笔记", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    permissions: [{ permission: "owner:read", reason: "Its own library" }, { permission: "owner:write", reason: "Its own library" }], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    databases: { partition: { version: 1, read_permission: "owner:read", write_permission: "owner:write", schema: "CREATE TABLE kept (id INTEGER PRIMARY KEY)" } } },
+    async start(context) { due = context.services!.due!; return { onDue: async (_entry, delivery) => { calls++; await work(delivery); return {}; } }; } };
+  let due: NonNullable<NonNullable<Parameters<PluginDefinition["start"]>[0]["services"]>["due"]> | undefined, calls = 0;
+  return { definition, calls: () => calls, at: (due_at: string) => due!.register({ entry_key: "once", due_at }) };
 }
 async function waitAutomatic(check: () => boolean | Promise<boolean>) {
   const end = Date.now() + 10000;
@@ -40,31 +32,32 @@ async function waitAutomatic(check: () => boolean | Promise<boolean>) {
 }
 
 // Only the production setInterval is advanced: no manual schedule.tick and no project page.
-test("W2-18-SCHEDULE-01: persistent and gateway-created public jobs execute without any project page", { timeout: 60000 }, async t => {
+test("W2-18-SCHEDULE-01: what was set before a restart and what a client sets over the gateway both run without any project page", { timeout: 60000 }, async t => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const home = await mkdtemp(join(tmpdir(), "schedule-resident-")), previous = process.env.MOLIS_WORK_SECRET_BACKEND;
   process.env.MOLIS_WORK_SECRET_BACKEND = "file";
-  const owner = residentOwner(), options = { homeDirectory: home, membersWithoutCatalog: "every shipped plugin" as const, completeText: null, pluginFixtures: { project: [owner.definition] } };
+  const options = { homeDirectory: home, membersWithoutCatalog: "every shipped plugin" as const, completeText: null };
   let host = new MolisWorkLocalHost(options), served = await serveTestHost(null, { home, host });
   try {
     const project = await served.createProject("Resident public jobs"), actor = "runtime:periodic";
-    await served.grant(actor, project.project_id, [automaticSchedule]);
-    const caller = { actor_id: actor, project_id: project.project_id, audience: "mcp" as const, principal: { kind: "mcp_client" as const, client_id: actor }, permissions: [] };
+    await served.grant(actor, project.project_id, [scheduleActions.create]);
+    const caller = { actor_id: actor, project_id: project.project_id, audience: "mcp" as const, principal: { kind: "mcp_client" as const, client_id: actor }, permissions: ["schedule:read", "schedule:write"] };
     const gateway = () => new LocalActionGatewayClient({ url: served.origin, homeDirectory: home, clientId: actor, projectId: project.project_id, controlToken: served.controlToken });
     let client = gateway(); await client.discover(caller);
     const at = new Date(Date.now() + 1_500).toISOString();
-    await client.invoke(caller, automaticSchedule, { text: "Persisted automatic run", at });
+    await client.invoke(caller, scheduleActions.create, { title: "Persisted automatic run", instructions: "Summarize supplied facts", at });
     await served.close(); await host.close();
     host = new MolisWorkLocalHost(options); served = await serveTestHost(null, { home, host });
     assert.equal(host.status().projects.length, 0, "launch leaves projects unopened until the first round");
     await new Promise(resolve => setTimeout(resolve, Math.max(0, Date.parse(at) - Date.now() + 20)));
     t.mock.timers.tick(30000);
     await waitAutomatic(() => host.status().projects.some(row => row.project_id === project.project_id && row.state === "ready"));
-    const told = () => scheduleTold(home, project.project_id).map(row => (row.content.detail as { literal: string }).literal);
+    // With no model there is no conversation to open, so each time comes to one notice that it did not run.
+    const told = () => scheduleTold(home, project.project_id).map(row => row.content.open?.title);
     await waitAutomatic(() => told().includes("Persisted automatic run"));
     client = gateway(); await client.discover(caller);
     const freshAt = new Date(Date.now() + 1_500).toISOString();
-    await client.invoke(caller, automaticSchedule, { text: "Gateway automatic run", at: freshAt });
+    await client.invoke(caller, scheduleActions.create, { title: "Gateway automatic run", instructions: "Summarize supplied facts", at: freshAt });
     await new Promise(resolve => setTimeout(resolve, 120)); t.mock.timers.tick(30000);
     await waitAutomatic(() => told().includes("Gateway automatic run"));
     t.mock.timers.tick(30000); await new Promise(resolve => setTimeout(resolve, 30));
@@ -78,17 +71,16 @@ test("W2-18-SCHEDULE-01: persistent and gateway-created public jobs execute with
   }
 });
 
-for (const disposition of ["service", "project", "delete"] as const) test(`W2-18-SCHEDULE-02: ${disposition} close revokes a real waiting scheduled dependency`, { timeout: 60000 }, async t => {
+for (const disposition of ["service", "project", "delete"] as const) test(`W2-18-SCHEDULE-02: ${disposition} close revokes a plugin's own time while it is being carried out`, { timeout: 60000 }, async t => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const home = await mkdtemp(join(tmpdir(), "schedule-resident-stop-"));
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), late = Promise.withResolvers<void>(), aborted = Promise.withResolvers<void>();
   let revoked = false, effects = 0;
-  const owner = residentOwner();
-  owner.execute(async caller => {
-    caller.signal?.addEventListener("abort", () => aborted.resolve(), { once: true });
+  const owner = residentOwner(async delivery => {
+    delivery.signal.addEventListener("abort", () => aborted.resolve(), { once: true });
     entered.resolve(); await release.promise;
-    try { await caller.beforeEffect(); effects++; return { text: "Forbidden late result" }; }
-    catch (error) { revoked = caller.signal?.aborted === true; throw error; }
+    try { delivery.beforeEffect(); effects++; }
+    catch (error) { revoked = delivery.signal.aborted; throw error; }
     finally { late.resolve(); }
   });
   let host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, pluginFixtures: { project: [owner.definition] } });
@@ -97,7 +89,7 @@ for (const disposition of ["service", "project", "delete"] as const) test(`W2-18
     const project = await served.createProject("Waiting public job");
     await host.inspectActions({ actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, project.reference);
     const at = new Date(Date.now() + 1_500).toISOString();
-    const created = await owner.actions(project.project_id).invoke(scheduledOperationActions.add, { at, operation: "summarize", input: { text: "waiting" }, notify_done: true });
+    owner.at(at);
     await new Promise(resolve => setTimeout(resolve, 120)); t.mock.timers.tick(30000);
     await Promise.race([entered.promise, new Promise((_, reject) => setTimeout(() => reject(new Error("scheduled dependency did not start")), 10000))]);
     const closing = disposition === "service" ? Promise.all([served.close(), host.close()]) : disposition === "project" ? host.closeProject(project.reference)
@@ -111,16 +103,8 @@ for (const disposition of ["service", "project", "delete"] as const) test(`W2-18
       host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, pluginFixtures: { project: [owner.definition] } });
       served = await serveTestHost(null, { home, host });
       await host.inspectActions({ actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, project.reference);
-      await waitAutomatic(async () => {
-        const storage = openScheduleDatabase(home, project.project_id);
-        try { return (storage.db.prepare("SELECT state FROM schedule_runs WHERE timer_id = ?").get((created as { scheduleId: string }).scheduleId) as { state: string } | undefined)?.state === "unknown"; }
-        finally { storage.close(); }
-      });
-      assert.deepEqual(scheduleTold(home, project.project_id), []);
-      // A run cut off waits for the person, not for its next time.
-      await waitAutomatic(() => runningPartitionPlatformServices(home)!.due.entries({ partition_id: project.project_id }).items.length === 0);
-      t.mock.timers.tick(30000); await new Promise(resolve => setTimeout(resolve, 50));
-      assert.equal(owner.calls(), 1, "prepared operation is never dispatched again after cancellation");
+      // Cut off within the grace, its time comes again: whether that is worth doing twice is the plugin's to say.
+      await waitAutomatic(() => owner.calls() === 2);
     } else assert.equal(host.status().projects.some(row => row.project_id === project.project_id), false);
   } finally { release.resolve(); await served.close(); await host.close(); await rm(home, { recursive: true, force: true }); }
 });

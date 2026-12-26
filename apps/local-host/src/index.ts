@@ -30,9 +30,7 @@ export { closePartitionLibraries, closePluginLibraries, openPartitionPluginDatab
 export { type ProjectLibrary } from "./plugin-executor.js";
 export { pluginImageGenerationFor } from "./plugin-image-generation-service.js";
 export { pluginModelFor } from "./plugin-model-service.js";
-export { forgetPluginImageBindings, pluginImageNamespace } from "./plugin-image-generation-service.js";
 // Only for tests (the installation-bindings invariants); goes with installed-* in wave 3.
-export { forgetHomeChoicesOf } from "./plugin-executor.js";
 export { createPluginPlatform } from "./plugin-platform.js";
 export { bindDeclaredDefaults } from "./plugin-platform.js";
 export { HOME_DATABASE_TABLES, homeStores } from "./home-stores.js";
@@ -45,7 +43,7 @@ export { BrowserSiteDecisions } from "./browser/browser-http.js";
 export { describePluginTablesRefusal, describeUnavailable, diagnosticId, storeRefusal, type UnavailableBlock, type UnavailableOwner, type UnavailableReason } from "./home-stores.js";
 export { projectDatabases } from "./project-database-schema.js";
 export { acquireHomeOwner } from "./home-storage-lifetime.js";
-export { bindStandaloneReviewActions, catalogManagementProject, reviewOnly } from "./management-action-client.js";
+export { bindStandaloneReviewActions, catalogManagementProject, residentManagementActions } from "./management-action-client.js";
 export { requestResidentHomeSnapshot } from "./home-backup.js";
 export { createHomeSnapshot, createOnlineHomeSnapshot, restoreHomeSnapshot, listRestoredOriginals, removeRestoredOriginals, type HomeRestoreOriginals, type HomeSnapshotOptions, type HomeSnapshotResult,
   type HomeRestoreOptions, type HomeRestoreResult, type HomeSnapshotEntry, type HomeSnapshotManifest } from "./home-backup.js";
@@ -327,7 +325,7 @@ export { stopOriginalRun, stopOriginalRunWithSettlement } from "./assistant/assi
 export { AssistantReportRounds, AssistantTaskReports, REPORT_SURFACE, reportOnlyAuthority, type TaskReport } from "./assistant/assistant-task-reports.js";
 export { reportTurn } from "./assistant/assistant-dispatch.js";
 export { ASSISTANT_AGENT, ASSISTANT_REPORT_ROLE_ID } from "./assistant/assistant-agent.js";
-export { roundGetsSidePanel, roundStartInput } from "./assistant/assistant-service-shared.js";
+export { ASSISTANT_WORK_KIND, roundGetsSidePanel, roundStartInput } from "./assistant/assistant-service-shared.js";
 // The Home's one Assistant as the Host composes it, its person clients included: what a check of who it calls as runs against.
 export { assistantPanelActions, assistantPanelProvider, assistantServiceFor, closeAssistantService, type AssistantHttpPorts } from "./assistant/assistant-http.js";
 export { assistantSurroundings } from "./assistant/assistant-work-connections.js";
@@ -359,7 +357,7 @@ export { registerMemoryProjectDeletion } from "./memory/memory-effect.js";
 export { registerAgentSessionsProjectDeletion } from "./system-agent-service.js";
 export { computerRoundStop, handleComputerHttp, type ComputerShelf } from "./computer/computer-http.js";
 export { assistantRelatedAction, assistantRelatedRegistration, type RelatedWorksSource } from "./assistant/assistant-line-actions.js";
-export { ASSISTANT_LINE_ACTIONS, ASSISTANT_TASK_TABLE_ACTION, ASSISTANT_WORK_KIND, assistantBackgroundTasks, assistantLineRegistration, type AssistantLineSource } from "./assistant/assistant-line-actions.js";
+export { ASSISTANT_LINE_ACTIONS, ASSISTANT_TASK_TABLE_ACTION, assistantBackgroundTasks, assistantLineRegistration, type AssistantLineSource } from "./assistant/assistant-line-actions.js";
 export { assistantThreadActions } from "./assistant/assistant-line-actions.js";
 export { ComputerSettings } from "./computer/computer-settings.js";
 export { createDesktopActionRiskAssessor } from "./computer/computer-action-risk.js";
@@ -375,7 +373,7 @@ export {fileAccountSecrets,PersonalAuth,personalCloudConfig} from './personal-au
 export {personalReturnPath} from './personal-http.js';
 export {PersonalWebSessions} from './personal-auth.js';
 export {createPersonalNativeSession,NATIVE_SESSION_FILE,NATIVE_SESSION_HEADER} from './personal-auth.js';
-export {artifactSyncSelection,createPersonalArtifactRegistration} from './personal-config-sync.js';
+export {artifactSyncSelection,createPersonalArtifactRegistration,createPersonalFixedVersionBindings} from './personal-config-sync.js';
 export { projectOrNull } from "./catalog-lookup.js";
 export { createProjectArrivalHttp } from "./project-arrival.js";
 export { markProjectOpened, PROJECT_ARRIVAL_FILE, readProjectArrival, setProjectDescription } from "./project-arrival.js";
@@ -388,7 +386,7 @@ export { onPlatformChange, platformChanged } from "./platform-sync-catalog.js";
 export { handleBrowserHttp } from "./browser/browser-http.js";
 export { attachMolisWorkBrowserSocket } from "./browser/browser-http.js";
 export { attentionOwnersOf, attentionReader, attentionSurfaceEntries, type AttentionOwnerSource, type AttentionReader } from "./attention-reader.js";
-export { backgroundWorkUnderWay, homeBackgroundTaskOf, homeBackgroundTasks, homeOverviewRows, overviewRowsFor, homeScheduledRuns, hostBackgroundTasks, scheduledRunsOf, type HomeScheduledRuns, hostOverviewSource, REPORTED_ENDED_SHOWN_MS, type HomeOverviewPartition, type HomeOverviewSource, type HomeRun, type HomeRunsOwner } from "./home-overview.js";
+export { backgroundWorkUnderWay, homeBackgroundTaskOf, homeBackgroundTasks, homeOverviewRows, overviewRowsFor, hostBackgroundTasks, hostOverviewSource, REPORTED_ENDED_SHOWN_MS, type HomeOverviewPartition, type HomeOverviewSource } from "./home-overview.js";
 export type { HomeBackgroundTaskRow } from "@molis-ai/molis-work-contracts/services/mainline";
 export { startWebProjectSchedulers } from "./web-composition.js";
 export { reportSqliteVersion, sqliteVersionNotice } from "./navigation-pins-store.js";
@@ -446,9 +444,7 @@ export { SkillCatalog, type CatalogSkill, type SkillCatalogPorts } from "./agent
 
 export { restoreWorkAssets, readRestoredAssets, type WorkAssetRestoreWarning } from "./work-assets.js";
 export { exportPluginData, pluginDataActionProvider, type PluginDataExportPorts } from "./plugin-data-export.js";
-export { runtimeOverview, decideRuntimeRun, runtimeExpiredSeenRequest, runtimeRunDecisionRequest, type RuntimeOverview, type RuntimeOverviewPorts, type RunsClient } from "./runtime-overview.js";
-export { expiredOwnerKey, expiredSeen, markExpiredSeen, type ExpiredSeen } from "./navigation-pins-store.js";
-export { HostPresence, currentHostPresence, PRESENCE_HEARTBEAT_MS, PRESENCE_SLEEP_AFTER_MS, type RuntimeGap } from "./host-endpoint.js";
+export { HostSleepWatch, SLEEP_AFTER_MS } from "./host-endpoint.js";
 export { attachHostPresence, homeHostUrl, HOST_CANDIDATE_PORTS, HOST_PORT_SPAN, isLoopbackPortAvailable, readHostEndpoint, removeHostEndpoint, selectAvailableHostPort, SPARE_HOST_PORT_MAX, SPARE_HOST_PORT_MIN, writeHostEndpoint } from "./host-endpoint.js";
 export { residentHostAddress } from "./resident-host-request.js";
 export { webEntryDoor, webEntryProvider, type WebEntryDoor, type WebEntryCall } from "./web-entry-actions.js";

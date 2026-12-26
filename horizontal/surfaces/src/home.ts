@@ -1,7 +1,7 @@
 import { actionReachesAudience, requireSynchronous, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PresentationOverview, PresentationOverviewDeclaration } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { SurfaceGroup, SurfaceHomeEnable, SurfaceHomeStart, SurfaceInstallationRef, SurfaceLede, SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { HomeLayout, SurfaceGroup, SurfaceHomeEnable, SurfaceHomeStart, SurfaceInstallationRef, SurfaceLede, SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { actionReferenceOf, compareCodeUnits, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 import { isPresentationOverviewReader, presentationOverviewProblems } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { tryOwnedTextRef, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -65,6 +65,14 @@ function groupInstallations(plugins: readonly SurfacePlugin[]) {
   return groups;
 }
 
+/** What the home reads of each plugin beyond the rows it opens with: what may have changed since the person was last here is found among these. */
+const READ_AHEAD = 20;
+/** How many objects of one plugin the home reads: the rows the person asked for, and one more for each they took off the page. */
+function wantedOf(layout: HomeLayout | null | undefined, owner: string): number {
+  const block = layout?.blocks.find(entry => entry.kind === "plugin" && entry.plugin_id === owner), count = block?.kind === "plugin" ? block.count ?? 0 : 0;
+  return Math.max(READ_AHEAD, count) + (layout?.row_overrides?.filter(entry => entry.hidden).length ?? 0);
+}
+
 async function readOverviews(read: ComposeRead, home: SurfaceHomePorts, groups: ReadonlyMap<string, HomePlugin[]>, considered: Set<ActionView>) {
   const jobs = [...groups.values()].flatMap(entries => {
     const matches: OverviewJob[] = [];
@@ -79,8 +87,8 @@ async function readOverviews(read: ComposeRead, home: SurfaceHomePorts, groups: 
     return matches.length === 1 ? matches : [];
   });
   read.retain(jobs.map(job => job.view));
-  const overviews = new Map<string, OverviewAnswer>();
-  await read.deadline.read(jobs, read.current, ({ view }, signal) => home.overview(view, signal, read.current), (job, result) => {
+  const overviews = new Map<string, OverviewAnswer>(), layout = read.ports.homeLayout?.();
+  const unanswered = await read.deadline.read(jobs, read.current, ({ view, plugin }, signal) => home.overview(view, signal, read.current, wantedOf(layout, plugin.plugin_id)), (job, result) => {
     const owner = job.plugin.plugin_id, words = job.plugin.text_owner;
     if ("value" in result) {
       const answer = result.value;
@@ -96,7 +104,7 @@ async function readOverviews(read: ComposeRead, home: SurfaceHomePorts, groups: 
       : `invalid:${presentationOverviewProblems(job.declaration, result.value).slice(0, 3).join(",") || "summary"}`;
     read.ports.diagnostic?.("overview_unavailable", { plugin_id: owner, provider_id: job.view.provider.provider_id, ref: viewRef(job.view), reason });
   });
-  return overviews;
+  return { overviews, reading: new Set(read.deadline.progressive ? unanswered.map(job => job.plugin.plugin_id) : []) };
 }
 
 function openFor(entries: readonly HomePlugin[]): SurfacePluginCard["open"] {
@@ -154,7 +162,7 @@ interface CardPlan {
 }
 
 function cardPlans(read: ComposeRead, home: SurfaceHomePorts, groups: ReadonlyMap<string, HomePlugin[]>, overviews: ReadonlyMap<string, OverviewAnswer>,
-  considered: Set<ActionView>): CardPlan[] {
+  reading: ReadonlySet<string>, considered: Set<ActionView>): CardPlan[] {
   const used: ActionView[] = [];
   const plans = [...groups].map(([owner, entries]): CardPlan => {
     const order = Math.min(...entries.map(plugin => plugin.home.order));
@@ -168,10 +176,10 @@ function cardPlans(read: ComposeRead, home: SurfaceHomePorts, groups: ReadonlyMa
     if (overview) {
       const start = startsFor(overview, read, home, considered, used);
       return { owner, order, state: "ok", card: { ...card, ...(overview.answer.revision === undefined ? {} : { revision: overview.answer.revision }), summary: overview.summary, ...(overview.note ? { note: overview.note } : {}), ...(start.length ? { start } : {}),
-        ...(overview.lede ? { lede: overview.lede } : {}) } };
+        ...(overview.answer.total === undefined ? {} : { rest: overview.answer.total - overview.answer.subjects.length }), ...(overview.lede ? { lede: overview.lede } : {}) } };
     }
     const undeclared = entries.some(plugin => plugin.state === "running" && !plugin.home.unavailable) && entries.every(plugin => !plugin.presentation?.overview);
-    return { owner, order, state: undeclared ? "undeclared" : "unreadable", card };
+    return { owner, order, state: undeclared ? "undeclared" : reading.has(owner) ? "reading" : "unreadable", card };
   });
   read.retain(used);
   return plans;
@@ -203,8 +211,8 @@ export async function composeHome(read: ComposeRead, home: SurfaceHomePorts) {
   const attention = readAttention(read);
   const groups = groupInstallations(read.plugins);
   const considered = new Set<ActionView>();
-  const overviews = await readOverviews(read, home, groups, considered);
-  const cards = cardPlans(read, home, groups, overviews, considered);
+  const { overviews, reading } = await readOverviews(read, home, groups, considered);
+  const cards = cardPlans(read, home, groups, overviews, reading, considered);
   // The completion order of parallel overview reads must not order objects or revisions.
   const sources = [...groups.keys()].flatMap(owner => {
     const overview = overviews.get(owner);
@@ -217,14 +225,14 @@ export async function composeHome(read: ComposeRead, home: SurfaceHomePorts) {
   const attended = new Set(objects.readable.filter(row => row.attention).map(row => row.item.owner_plugin_id));
   cards.sort((a, b) => Number(attended.has(b.owner)) - Number(attended.has(a.owner))
     || a.order - b.order || compareCodeUnits(a.owner, b.owner));
-  const attentionGroup: SurfaceGroup = { kind: "attention", ...groupState(attentionRows, attention.unreadable || objects.unreadableAttention),
+  const attentionGroup: SurfaceGroup = { kind: "attention", ...groupState(attentionRows, attention.unreadable || objects.unreadableAttention, objects.readingAttention),
     items: attentionRows.map(row => row.item), ...(objects.excluded ? { excluded: objects.excluded } : {}) };
   const displayed = [...attentionRows];
   const pluginGroups = cards.map(({ owner, state, card }): SurfaceGroup => {
     const rows = objects.visible.filter(row => !row.attention && row.inOverview && row.item.owner_plugin_id === owner);
     displayed.push(...rows);
     const count = objects.readable.filter(row => row.inOverview && row.item.owner_plugin_id === owner && above.has(subjectKey(row.item.subject))).length;
-    return { kind: "plugin", owner_plugin_id: owner, ...(state === "ok" ? groupState(rows, objects.unreadableOwners.has(owner)) : { state }),
+    return { kind: "plugin", owner_plugin_id: owner, ...(state === "ok" ? groupState(rows, objects.unreadableOwners.has(owner), objects.readingOwners.has(owner)) : { state }),
       items: rows.map(row => row.item), plugin_card: card, ...(count ? { hidden_above: { count, label: home.hiddenAboveLabel(count) } } : {}) };
   });
   const catalog = read.plugins.map(plugin => [plugin.plugin_id, plugin.scope, plugin.install_id, plugin.state, plugin.revision, plugin.home])

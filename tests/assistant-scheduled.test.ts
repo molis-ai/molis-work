@@ -90,7 +90,7 @@ test("125-3a S-notification-source the first round's end is told under the plugi
   // It has ended once nothing it handed out is still to come back, which is looked up: told a moment later.
   let partsOut: "running" | null = "running";
   const looked = () => new Promise(resolve => setImmediate(resolve));
-  const notices = new AssistantNotices(b.store, {} as never, "person", () => new Date("2026-12-14T01:00:00.000Z"), { assistantPart: async () => ({ sourceViews: [] }), continuations: { fromParts: async () => partsOut } } as never, new AbortController().signal);
+  const notices = new AssistantNotices(b.store, {} as never, "person", () => new Date("2026-12-14T01:00:00.000Z"), { rewinding: new Set(), assistantPart: async () => ({ sourceViews: [] }), continuations: { fromParts: async () => partsOut } } as never, new AbortController().signal);
   const told = () => b.store.notices.all.current().filter(row => row.state === "new").map(row => [row.owner_id, row.install_id, row.partition_id, row.channel_id, row.level, row.work_id]);
   const own = (channel: string, level: string, work_id: string) => [KEEPER, "keeper-install", PROJECT, channel, level, work_id];
 

@@ -129,7 +129,7 @@ export class AssistantMaterialAccess {
       if (code === "material.locked_office") throw assistantErrors.invalid("Office document is locked", { key: "workbench.material.error.office-locked" });
       if (code === "material.office_too_old") throw assistantErrors.invalid("Office document predates Office 97", { key: "workbench.material.error.office-too-old" });
       if (code === "material.attachment.unsupported") throw assistantErrors.unsupported("Unsupported attachment format", { key: "workbench.assistant.error.file-unsupported" });
-      if (code === "material.attachment.too_large") throw assistantErrors.invalid("Attachment exceeds size limits", { key: "workbench.assistant.error.file-large", args: { title: name } });
+      if (code === "material.attachment.too_large" || code === "material.too_large") throw assistantErrors.invalid("Attachment exceeds size limits", { key: "workbench.assistant.error.file-large", args: { title: name } });
       throw assistantErrors.invalid("Attachment upload failed", { key: "workbench.assistant.error.file-unreadable", args: { title: name } });
     }
     try { return await this.useAttachment(name, kept, control.signal); }
@@ -350,22 +350,15 @@ export function checkMaterials(value: unknown, maxMaterials: number): AssistantM
   return value.map((raw, index) => {
     const item = raw as AssistantMaterial;
     const invalidMaterial = () => assistantErrors.invalid("Invalid material payload", { key: "workbench.assistant.error.material-invalid", args: { index: index + 1 } });
-    if (!item || typeof item !== "object" || !["selection", "object", "text", "file", "image", "capability", "method"].includes(item.kind)
+    if (!item || typeof item !== "object" || !["selection", "object", "text", "file", "image", "method"].includes(item.kind)
       || typeof item.title !== "string" || typeof item.explicit !== "boolean" || item.text !== undefined && typeof item.text !== "string"
       || item.url !== undefined && !isWebAddress(item.url)) {
       throw invalidMaterial();
     }
     const material_id = String(item.material_id || `m${index + 1}`);
-    // A capability picked with “/”: only its exact identity travels to the model.
     // A method chosen with “/”: only its identity; the Host adds the registered body before the round.
     if (item.kind === "method") {
       return { material_id, kind: "method" as const, title: item.title, explicit: true, method: checkedMethodSelection(item.method) };
-    }
-    if (item.kind === "capability") {
-      const cap = item.capability;
-      if (!cap || !text(cap.capability_id) || !text(cap.provider_id) || typeof cap.title !== "string") throw invalidMaterial();
-      const capability = { capability_id: cap.capability_id, provider_id: cap.provider_id, title: cap.title };
-      return { material_id, kind: "capability" as const, title: capability.title, explicit: true, capability };
     }
     // An image the person added: only the reference the platform gave when it kept the picture as a conversation attachment.
     if (item.kind === "image") {

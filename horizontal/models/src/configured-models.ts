@@ -8,6 +8,7 @@ import { LocalSqliteStorage, createLazyFileSecretStore, peekSealedEntry, runWith
 import type { ResolvedModelSelection } from "@molis-ai/molis-work-service-agent-host";
 import { type ConnectorConnectionStore, connectorChangeMark, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { modelHost } from "./model-host.js";
+import { savedDefaultModel } from "./model-settings.js";
 import { ModelProviderStore, modelProvidersChanged, type ModelSecretPort } from "./model-provider-store.js";
 
 import { MANAGED_PROVIDER_ID, isManagedModelId, isTrustedManagedProvider, managedChoiceList, managedModelRecord, managedPreferences } from "./managed-models.js";
@@ -149,7 +150,7 @@ function ownTextProviders(home: string, store: ModelProviderStore): readonly Mod
 /**
  * The models a call may use, in the one order every call follows. A named one is alone, whichever is in use: turning the platform's models
  * on replaces no choice the person made (user decision 2026-12-23). When none is named: the platform's while they are in use, else the
- * person's own services in turn. No key is looked at yet.
+ * one the person picked for this, then their own services in turn. No key is looked at yet.
  */
 function textModelCandidates(home: string, store: ModelProviderStore, selection?: TextModelSelection): readonly { provider: ModelProviderRecord; model: ModelRecord }[] {
   const preferences = managedPreferences(store);
@@ -159,12 +160,17 @@ function textModelCandidates(home: string, store: ModelProviderStore, selection?
     // Never silently fall back to a saved BYOK provider when the managed track cannot run.
     return managed ? [managed] : [];
   }
-  return ownTextProviders(home, store).flatMap(provider => {
-    if (selection && provider.provider_id !== selection.provider_id) return [];
-    const model = provider.models.find(row => row.enabled && (!selection || row.model_id === selection.model_id));
-    return model ? [{ provider, model }] : [];
-  });
+  const own = ownTextProviders(home, store);
+  const named = (choice: TextModelSelection) => own.flatMap(provider => provider.provider_id === choice.provider_id ? provider.models.filter(row => row.enabled && row.model_id === choice.model_id).map(model => ({ provider, model })) : []);
+  if (selection) return named(selection);
+  const picked = defaultChoice(home), first = picked ? named(picked) : [];
+  return [...first, ...own.flatMap(provider => {
+    const model = provider.models.find(row => row.enabled);
+    return model && !first.some(one => one.provider === provider && one.model === model) ? [{ provider, model }] : [];
+  })];
 }
+/** A pick that cannot be read stops nobody: the services are taken in order, as they are without one. */
+const defaultChoice = (home: string) => { try { return savedDefaultModel(home); } catch { return null; } };
 
 /** The first of them whose connection can be used now. It unlocks no key. */
 export function selectConfiguredTextModel(home: string, store: ModelProviderStore, selection?: TextModelSelection): ConfiguredTextModel | undefined {

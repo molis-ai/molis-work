@@ -78,8 +78,8 @@ export const artifactsActions = {
   importExternal: define<ArtifactImportResult>()("import.external", "导入外部文档", "Read a link through a document account connected to this Home and save a personal snapshot. No writeback or automatic sync.", "local_write",
     externalImportInput, imported, [...write, "connectors:document:read"], "concurrent"),
   importSources: define<{ sources: Record<string, boolean>; offered: ArtifactDocumentSourceOffer[]; connections: ConnectorConnectionView[] }>()("import.sources", "文档来源连接状态", "Check connection status for supported document import sources without returning credentials.", "query", object({}), object({ sources: { type: "object", additionalProperties: { type: "boolean" } }, offered: array(object({ source: text, service_id: text, plugin_id: id, label_ref: OWNED_TEXT_REF_SCHEMA, problem: object({ code: text, text_key: text, reason: text }) }, ["source", "service_id", "plugin_id", "label_ref"])), connections: array({ type: "object", additionalProperties: true }) })),
-  subjectEmbeds: define<{ embeds: SubjectArtifactEmbed[] }>()("subject.embeds", "读取对象的成果引用", "Read explicit artifact ledger links for the plugin object, including input, output and pinned versions. Retain invalid references and never infer links.", "query", object({ subject_id: id, supported_types: consumerTypes }, ["subject_id"]),
-    object({ embeds: array(object({ relationship: { enum: ["input", "output"] }, view: browser })) })),
+  subjectEmbeds: define<{ embeds: SubjectArtifactEmbed[] }>()("subject.embeds", "读取对象的成果引用", "Read explicit artifact ledger links for the plugin object, including input, output and pinned versions. proposal marks a link the person has not confirmed. Retain invalid references and never infer links.", "query", object({ subject_id: id, supported_types: consumerTypes }, ["subject_id"]),
+    object({ embeds: array(object({ relationship: { enum: ["input", "output"] }, proposal: { type: "boolean" }, view: browser })) })),
   links: define<ArtifactReferences>()("links", "这一版被谁引用", "Group links by the plugin that declares each link type. List objects using this revision as input or output, including proposals, and count other references. Read only.",
     "query", object({ reference }), object({ plugins: array(object({ plugin_id: id, plugin_title: text, objects: array(object({ id, title: text,
       role: { enum: ["input", "output"] }, proposal: { type: "boolean" }, open: object({ surface: id, id }) })) })), other: { type: "integer", minimum: 0 } }),
@@ -278,7 +278,7 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
     bindActionHandler(artifactsActions.importSources, async (_input, caller) => ({ sources: await ports.importSources(), offered: (await ports.importOffered?.(caller)) ?? [], connections: (await ports.importConnections?.()) ?? [] })),
     bindActionHandler(artifactsActions.subjectEmbeds, async (input, caller) => ({ embeds: await Promise.all(readSubjectArtifactEmbeds({ projectId: ports.projectId,
       subjectId: input.subject_id, artifacts: ports.artifacts.query, ledger: ports.ledger, linkKinds: ports.linkKinds, supportedTypes: input.supported_types })
-      .map(embed => embed.relationship === "output" ? withDeliveredBody(ports, embed, caller) : embed)) })),
+      .map(embed => embed.relationship === "output" && !embed.proposal ? withDeliveredBody(ports, embed, caller) : embed)) })),
     bindActionHandler(artifactsActions.projectReference, (input, caller) => ports.openProjectReference(input, caller)),
     bindActionHandler(artifactsActions.pluginInputs, async input => ({ inputs: await ports.pluginInputs?.(requireUsable(ports, input.reference)) ?? [] })),
     bindActionHandler(artifactsActions.bindPluginInput, async (input, caller) => {

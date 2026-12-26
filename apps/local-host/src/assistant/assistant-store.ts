@@ -20,7 +20,7 @@ import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-
 import { AssistantRelations } from "./assistant-relations.js";
 import { AssistantUsageLedger } from "./assistant-usage-ledger.js";
 import type { AssistantCardChoice, AssistantRoundResult, AssistantCharacter, AssistantContextSnapshot, AssistantHandoffFact, AssistantHandoffPreview, AssistantUnsettledChange, AssistantExecutor, AssistantMaterial, AssistantSurfaceRef, AssistantWork, AssistantUndoable } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { MemoryConversation } from "@molis-ai/molis-work-contracts/services/memory";
+import type { MemoryConversationState } from "@molis-ai/molis-work-service-memory";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
@@ -89,7 +89,7 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "pending_contr
   /** 「每步先问我」 turned on before the work had a conversation: its next round puts it on that one, which keeps it from then on (`step_pause_mode`). */
   ask_each_step?: true;
   /** 无痕 (116-3) of a work with no conversation of its own to keep it on: not started yet, or carried in a plugin's. */
-  remembering?: MemoryConversation;
+  remembering?: MemoryConversationState;
 }
 
 /** Preserve the original action separately from both its display label and the command that undoes it. */
@@ -666,6 +666,12 @@ export function assistantWorkForSession(db: DatabaseSync, actorId: string, sessi
   const store = new AssistantStore(db);
   const rows = db.prepare("SELECT work_id FROM assistant_works WHERE actor_id=? AND json_extract(body,'$.session_id')=? LIMIT 2").all(actorId, sessionId);
   return rows.length === 1 ? store.get(actorId, String(rows[0]!.work_id)) : undefined;
+}
+
+/** The work a plugin's conversation carries, by the Runtime conversation its rounds run in. */
+export function assistantWorkCarriedIn(db: DatabaseSync, actorId: string, conversationId: string): StoredWork | undefined {
+  const row = db.prepare("SELECT work_id FROM assistant_works WHERE actor_id=? AND json_extract(body,'$.executor.runtime_session_id')=? LIMIT 1").get(actorId, conversationId);
+  return row && new AssistantStore(db).get(actorId, String(row.work_id));
 }
 
 /**

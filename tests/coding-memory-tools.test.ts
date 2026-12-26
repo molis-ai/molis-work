@@ -89,7 +89,7 @@ test("115-2A: a helper of the Assistant looks up with the Assistant's own look-u
   const given = async (memory: object | undefined) => (await execution(memory).subagentGateway!({ role_id: "helper", execution: "operate", host_tools: [] } as never, { session_id: "child", runtime_id: "prologue" })).client.memory!;
   const kept = { items: [{ memory_id: "m1", used_in: "everywhere", text: "回答先给结论" }] }, call = { signal: new AbortController().signal, operation_id: "op" };
   const own = await given({ list: async () => kept, remember: async () => assert.fail("a helper keeps nothing"), forget: async () => assert.fail("nor forgets") });
-  assert.deepEqual(Object.keys(own), ["list"]);
+  assert.deepEqual(Object.keys(own), ["list"], "without a round to answer for what it was shown, that is all");
   assert.deepEqual(await own.list(call), kept);
   await assert.rejects((await given(undefined)).list(call), { code: "memory.unavailable" });
 });

@@ -1290,6 +1290,7 @@
     "coding.report.doc.verified-cancelled": ", cancelled: {count}",
     "coding.report.doc.verified-after": "Run since the changes, each command by its latest run:",
     "coding.report.doc.verified-none-after": "No command was run after the changes, so they are not verified.",
+    "coding.report.doc.verified-subtasks": "This turn ran no check commands itself. What its subtasks ran is in their own records.",
     "coding.report.doc.verified-unknown": "Some commands have an unknown exit status. Their results need checking and don’t count as passed.",
     "coding.report.doc.remaining-steps": "Plan steps not finished: {count} ({steps}).",
     "coding.report.doc.remaining-questions": "Questions left unanswered: {count}.",

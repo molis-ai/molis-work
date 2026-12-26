@@ -44,7 +44,6 @@
     "pages.error.sync-folder-id-invalid": "文档文件夹标识无效",
     "pages.error.sync-folder-pending": "等待文档所属文件夹",
     "pages.error.sync-generation-busy": "文档正在生成，请在生成结束后重试同步。",
-    "pages.error.sync-goal-pending": "关联目标还没到达",
     "pages.error.sync-image-depth-limit": "文档图片结构过深",
     "pages.error.sync-image-encoding-invalid": "文档图片编码无效",
     "pages.error.sync-image-reference-invalid": "文档图片引用无效",

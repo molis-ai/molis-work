@@ -201,6 +201,12 @@ test("CUI-25: no internal name, code or runtime wording reaches the line, the ro
   }
 });
 
+test("a round that handed work to a subtask is not said to be unchecked: what the subtask ran is in its own record", () => {
+  const own = [wrote("w1")], judged = (activity: Parameters<typeof ended>[0]) => roundChecks({ ...ended(activity), write_checks: [] }).none;
+  assert.equal(judged(own), true);
+  assert.equal(judged([...own, step("child-1", "subagent", "tester", "completed")]), false);
+});
+
 test("the page and the saved report judge a round alike", () => {
   const { failed, passed, none, edited } = roundChecks(ended([command("b", "pnpm test", 1), wrote("w1"), command("t", "pnpm test", 1), command("l", "pnpm lint", 0), wrote("w2", "b.ts")]));
   assert.deepEqual([failed.map(one => [one.command, one.end, one.stale, one.failed_before]), passed?.command, passed?.stale, none, edited], [[["pnpm test", 1, true, true]], "pnpm lint", true, false, ["a.ts", "b.ts"]]);

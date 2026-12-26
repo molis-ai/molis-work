@@ -2,7 +2,9 @@ import { isGraphqlRead, CREDENTIAL_HEADERS, HEADER_NAME, HEADER_VALUE_INVALID, T
 import { ACCOUNT_READ_AUDIENCES, type ActionAccount, SERVICE_SEND_FAILURES, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isForbiddenDeclaredEnvKey, isStartupCodeVariable } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { isSafeOAuthPattern } from "./oauth-pattern.js";
+import { assertJsonSchema } from "./json-schema.js";
 import { isRecord } from "./json-value.js";
+import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
 import { isLocalOnlyHostname, isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import {
   CONNECTION_SERVICE_CATEGORIES,
@@ -40,7 +42,7 @@ const CARD_FIELDS = new Set(["purpose", "provider", "preferred_method", "credent
 const DOES_FIELDS = new Set(["things", "writes", "watches"]);
 const CREDENTIAL_FIELDS = new Set(["label", "type", "placeholder", "role"]);
 const CREDENTIAL_TYPES = new Set(["text", "email", "url", "password"]);
-const INTEGRATION_FIELDS = new Set(["integration_id", "kind", "service_id", "document_source", "title", "connection_methods", "read_methods", "max_query_characters", "setup", "presentation", "hosts"]);
+const INTEGRATION_FIELDS = new Set(["integration_id", "kind", "service_id", "document_source", "title", "connection_methods", "read_methods", "read_posts", "max_query_characters", "setup", "presentation", "hosts"]);
 const SOURCE_READ_METHODS = new Set(["GET", "HEAD", "POST"]);
 const CREDENTIAL_SCHEMES = new Set(["bearer", "bot", "bare", "basic"]);
 const FORBIDDEN_CREDENTIAL_HEADERS = new Set(["host", "cookie", "content-length", "content-type", "transfer-encoding", "connection", "proxy-authorization"]);
@@ -95,6 +97,15 @@ function validPost(post: NonNullable<ActionAccount["post"]>, query: unknown) {
     [...Object.keys(post.fixed), ...post.parameters].every(key => !["operationName", "extensions", "_method"].includes(key));
 }
 
+/** One text field of the input, a mark to put in front, and the marks it is put in front of, each named once. */
+function validEscape(escape: unknown, properties: Record<string, unknown>) {
+  if (!isRecord(escape) || Object.keys(escape).some(key => !["field", "prefix", "characters", "before_word"].includes(key))) return false;
+  const field = typeof escape.field === "string" && Object.hasOwn(properties, escape.field) ? properties[escape.field] : undefined;
+  const marks = (value: unknown) => typeof value === "string" && value !== "" && !/[\p{L}\p{N}\s\p{Cc}]/u.test(value) && new Set(value).size === [...value].length;
+  return isRecord(field) && field.type === "string" && marks(escape.prefix) && marks(escape.characters) &&
+    (escape.before_word === undefined || marks(escape.before_word) && marks(escape.characters as string + escape.before_word));
+}
+
 /** Only a service's own plugin can provide its account actions. Writes identify the reviewed request up front. */
 export function validServiceAction(definition: ActionDefinition, services: readonly PluginConnectionServiceDeclaration[] | undefined) {
   const { account, input_schema: input, permissions, effect, scheduling, delegation } = definition.action;
@@ -146,7 +157,9 @@ export function validServiceAction(definition: ActionDefinition, services: reado
   if (send.encoding !== undefined && (send.encoding !== "rfc5322" || send.upload !== undefined ||
     !["to", "subject", "text"].every(field) || Object.hasOwn(properties, "raw") ||
     Object.values(properties).some(schema => !isRecord(schema) || schema.type !== "string"))) return false;
-  if (Object.keys(send).some(key => !["method", "path", "origin", "encoding", "graphql", "upload", "definite_failures"].includes(key))) return false;
+  if (Object.keys(send).some(key => !["method", "path", "origin", "encoding", "escape", "graphql", "upload", "definite_failures"].includes(key))) return false;
+  if (send.escape !== undefined && !validEscape(send.escape, properties)) return false;
+  if (send.escape !== undefined && (send.encoding !== undefined || send.graphql !== undefined || send.upload !== undefined || parts.includes("{" + send.escape.field + "}"))) return false;
   if (send.graphql !== undefined && (send.method !== "POST" || send.encoding !== undefined || send.upload !== undefined || typeof send.graphql !== "string" || !/^mutation\b/u.test(send.graphql))) return false;
   const file = send.upload;
   if (file !== undefined && (!isRecord(file) || typeof file.field !== "string" || !field(file.field) || typeof file.content_type !== "string" ||
@@ -162,7 +175,7 @@ export function validServiceAction(definition: ActionDefinition, services: reado
     ["POST", "PUT", "PATCH"].includes(send.method);
 }
 
-export function integrationDeclarationProblems(manifest: { permissions?: unknown; plugin_uuid?: unknown; ui?: { locales?: unknown }; connection_services?: unknown; integrations?: unknown; source_presentations?: unknown }): string[] {
+export function integrationDeclarationProblems(manifest: { actions?: unknown; permissions?: unknown; plugin_uuid?: unknown; ui?: { locales?: unknown }; connection_services?: unknown; integrations?: unknown; source_presentations?: unknown }): string[] {
   const { connection_services: services, integrations, source_presentations: presentations } = manifest;
   if (services === undefined && integrations === undefined && presentations === undefined) return [];
   const problems: string[] = [];
@@ -189,7 +202,7 @@ export function integrationDeclarationProblems(manifest: { permissions?: unknown
     else {
       const seen = new Set<string>();
       for (const integration of integrations) {
-        problems.push(...integrationProblems(integration, serviceIds, seen, word));
+        problems.push(...integrationProblems(integration, serviceIds, ownOrigins(services, integration), sendPaths(manifest.actions, integration), seen, word));
         if (!isRecord(integration)) continue;
         const permission = integration.kind === "site_reader" ? "materials:fetch" : integration.kind === "recent_mail" ? "connections:use" : undefined;
         if (permission && (!Array.isArray(manifest.permissions) || !manifest.permissions.some(item => item?.permission === permission))) {
@@ -329,8 +342,11 @@ function cardProblems(id: string, value: unknown, auth: unknown, word: WordCheck
       if (!["site,username,secret", "site,secret", "username,secret", "header,secret"].includes(roles.join())) problems.push(`Invalid credential roles for ${id}`);
       if (credential.exchange !== undefined) {
         const exchange = credential.exchange;
-        if (!isRecord(exchange) || roles.join() !== "username,secret" || Object.keys(exchange).some(key => !["url", "username", "secret", "result", "expires_in", "as_query"].includes(key))
+        if (!isRecord(exchange) || roles.join() !== "username,secret" || Object.keys(exchange).some(key => !["url", "username", "secret", "result", "expires_in", "as_query", "expired"].includes(key))
           || ![exchange.username, exchange.secret, exchange.result, exchange.expires_in, exchange.as_query === undefined ? "token" : exchange.as_query].every(key => typeof key === "string" && /^[a-z][a-z0-9_]*$/u.test(key))
+          || exchange.expired !== undefined && (!isRecord(exchange.expired) || Object.keys(exchange.expired).sort().join() !== "codes,field"
+            || typeof exchange.expired.field !== "string" || !/^[a-z][a-z0-9_]*$/u.test(exchange.expired.field)
+            || !Array.isArray(exchange.expired.codes) || !exchange.expired.codes.length || !exchange.expired.codes.every(Number.isSafeInteger))
           || exchange.username === exchange.secret || typeof exchange.url !== "string" || !/^https:\/\/[^/]+\/[A-Za-z0-9_/-]+$/u.test(exchange.url))
           problems.push(`Invalid credential exchange for ${id}`);
       }
@@ -658,7 +674,7 @@ function linkProblems(id: string, value: unknown, word: WordCheck): string[] {
   return bad ? [`连接服务 ${id} 的 setup_links 每项要有 label 和 https 地址`] : [];
 }
 
-function integrationProblems(value: unknown, serviceIds: ReadonlyMap<string, ReadonlySet<string>>, seen: Set<string>, word: WordCheck): string[] {
+function integrationProblems(value: unknown, serviceIds: ReadonlyMap<string, ReadonlySet<string>>, origins: readonly string[], sends: readonly string[], seen: Set<string>, word: WordCheck): string[] {
   if (!isRecord(value) || typeof value.integration_id !== "string" || !INTEGRATION_ID.test(value.integration_id)) {
     return ["集成的 integration_id 必须是小写字母开头、只含小写字母、数字和连字符、至多 64 个字符的名字"];
   }
@@ -709,7 +725,51 @@ function integrationProblems(value: unknown, serviceIds: ReadonlyMap<string, Rea
       problems.push(`来源集成 ${id} 的 read_methods 只能是不重复的 GET、HEAD、POST`);
     }
   }
+  if (value.read_posts !== undefined && (value.kind !== "source" || !Array.isArray(value.read_methods) || !value.read_methods.includes("POST")
+    || !Array.isArray(value.read_posts) || !value.read_posts.length || !value.read_posts.every(post => validReadPost(post, origins, sends)))) {
+    problems.push(`来源集成 ${id} 的 read_posts 每项要有本插件服务的完整地址和写死形状的 body，并在 read_methods 里写 POST`);
+  }
   return problems;
+}
+
+/** The fixed origins of the integration's service, when this Manifest declares that service. */
+function ownOrigins(services: unknown, integration: unknown): readonly string[] {
+  const service = Array.isArray(services) && isRecord(integration) ? services.find(entry => isRecord(entry) && entry.service_id === integration.service_id) : undefined;
+  return isRecord(service) && Array.isArray(service.origins) ? service.origins : [];
+}
+
+/** Where the plugin's actions send by POST through the integration's service. */
+function sendPaths(actions: unknown, integration: unknown): readonly string[] {
+  if (!Array.isArray(actions) || !isRecord(integration)) return [];
+  return actions.flatMap(entry => {
+    const account = isRecord(entry) && isRecord(entry.action) ? entry.action.account : undefined;
+    const send = isRecord(account) && account.service_id === integration.service_id ? account.send : undefined;
+    return isRecord(send) && send.method === "POST" && typeof send.path === "string" ? [send.path] : [];
+  });
+}
+
+/** A read by POST: an exact address of the plugin's own service, and a body with nothing left open but the values of named fields. */
+function validReadPost(post: unknown, origins: readonly string[], sends: readonly string[]) {
+  if (!isRecord(post) || Object.keys(post).sort().join() !== "body,url" || typeof post.url !== "string") return false;
+  const url = URL.parse(post.url);
+  if (!url || url.href !== post.url || url.search || url.hash || !origins.includes(url.origin) || !fixedPath(url.pathname)) return false;
+  try { assertJsonSchema(post.body, () => { throw null; }); } catch { return false; }
+  if (!("type" in post.body) || post.body.type !== "object" && post.body.type !== "null" || !closedShape(post.body)) return false;
+  // Where the plugin's own actions send, only a document that reads is a read (S-69).
+  const parts = url.pathname.split("/"), query = post.body.type === "object" ? post.body.properties.query : undefined;
+  return query && "const" in query && isGraphqlRead(query.const) || !sends.some(path => {
+    const sent = path.split("?", 1)[0]!.split("/");
+    return sent.length === parts.length && sent.every((part, index) => part.startsWith("{") || part === parts[index]);
+  });
+}
+
+function closedShape(schema: JsonSchema): boolean {
+  if ("anyOf" in schema) return schema.anyOf.every(closedShape);
+  if (schema.type === "array") return closedShape(schema.items);
+  if (schema.type !== "object") return true;
+  return schema.additionalProperties === false && Object.entries(schema.properties).every(([name, field]) =>
+    // C-08: what a service may run as a document is written here, never by the worker.
+    (name !== "query" || "type" in field && (field.type === "object" || typeof field.const === "string")) && closedShape(field));
 }
 
 function connectionMethodProblems(id: string, value: unknown, declared: ReadonlySet<string> | undefined): string[] {

@@ -20,7 +20,8 @@ export function parseSyncTracking(value: unknown): readonly SyncTrackedTable[] {
   for (const input of list(value)) {
     const entry = row(input,['table','key','lookup','where','revision','updateAny','existsAny']); if (!id(entry.table)) failSchema();
     for (const inputPart of list(entry.key)) {
-      const part = row(inputPart,['column','literal','scope']); if (Object.keys(part).length !== 1) failSchema();
+      const part = row(inputPart,['column','literal','scope','first']); if (Object.keys(part).length !== 1) failSchema();
+      if ('first' in part) { ids(part.first); continue; }
       if ('column' in part ? !id(part.column) : 'scope' in part ? part.scope !== 'projectId' : !(part.literal === null || typeof part.literal === 'string' || typeof part.literal === 'number' && Number.isFinite(part.literal))) failSchema();
     }
     if(entry.existsAny!==undefined)for(const inputRelation of list(entry.existsAny)){
@@ -76,25 +77,26 @@ export function syncAggregateDeclaration(definitions: readonly SyncAggregateDefi
 /** Convert an owner's row projection into data-only relations; arbitrary predicates never enter the public service. */
 export function syncSection(definition: ProjectReplicaDefinition): SyncSectionDefinition {
   const tables: SyncSectionTable[] = definition.tables.map(table => {
-    let parent: SyncSectionTable['parent'];
+    let parent: SyncSectionTable['parent'] = table.parent;
     if (table.where) {
       const match = /^([a-z_]+) IN \(SELECT ([a-z_]+) FROM ([a-z_]+) WHERE project_id=\?\)$/u.exec(table.where);
       if (!match) throw syncError('invalid', 'sync.section_ownership_missing');
       parent = { column: match[1]!, key: match[2]!, table: match[3]! };
     }
     return { name: table.name, columns: [...table.columns], keys: [...table.keys], ...(table.keepRoot ? {keepRoot:true} : {}),
-      ...(table.projectColumn ? { projectColumn: table.projectColumn } : {}), ...(parent ? {parent} : {}) };
+      ...(table.projectColumn ? { projectColumn: table.projectColumn } : {}), ...(parent ? {parent} : {}), ...(table.record ? {record:[...table.record]} : {}) };
   });
   return { id: definition.id, tables, journalTypes: [...definition.journalTypes], receiptOperations: [...definition.receiptOperations], sequenceFields: [...definition.sequenceFields],
-    validate: definition.validate, ...(definition.beforeClear ? {beforeClear:definition.beforeClear} : {}), ...(definition.project ? {project:definition.project} : {}), ...(definition.restore ? {restore:definition.restore} : {}), ...(definition.contentRefs ? {contentRefs:definition.contentRefs} : {}) };
+    validate: definition.validate, ...(definition.beforeClear ? {beforeClear:definition.beforeClear} : {}), ...(definition.project ? {project:definition.project} : {}), ...(definition.restore ? {restore:definition.restore} : {}), ...(definition.merge ? {merge:definition.merge} : {}), ...(definition.contentRefs ? {contentRefs:definition.contentRefs} : {}) };
 }
 
 export function syncSectionsDeclaration(definition: SyncSectionsDefinition): SyncSectionsDeclaration {
-  return {kind:definition.kind, platform:[...definition.platform], journal:definition.journal, ...(definition.journalIgnoredTypes?{journalIgnoredTypes:[...definition.journalIgnoredTypes]}:{}),
-    business:definition.business.map(({validate:_validate,project:_project,restore:_restore,contentRefs:_refs,beforeClear:_clear,...declaration}) => structuredClone(declaration))};
+  return {kind:definition.kind, platform:[...definition.platform], journal:definition.journal, ...(definition.per_record?{per_record:true as const}:{}), ...(definition.journalIgnoredTypes?{journalIgnoredTypes:[...definition.journalIgnoredTypes]}:{}),
+    business:definition.business.map(({validate:_validate,project:_project,restore:_restore,merge:_merge,contentRefs:_refs,beforeClear:_clear,...declaration}) => structuredClone(declaration))};
 }
 
 export function syncSectionsTracking(definition: SyncSectionsDeclaration): readonly SyncTrackedTable[] {
+  if (definition.per_record) return recordSectionsTracking(definition);
   return definition.business.flatMap(owner => owner.tables.map(table => {
     const column = table.parent?.projectColumn ?? table.projectColumn ?? 'project_id';
     // A table without a partition column holds only its library's partition (U3); the platform binds it.
@@ -104,6 +106,15 @@ export function syncSectionsTracking(definition: SyncSectionsDeclaration): reado
       ...(table.parent ? { lookup: {table:table.parent.table, match:[{column:table.parent.key,rowColumn:table.parent.column},
         ...(table.columns.includes(ownProject) ? [{column, rowColumn:ownProject}] : [])]} } : {})};
   }));
+}
+
+/** Every row marks the one record it belongs to; a child whose parent went with it is marked by the parent's own row. */
+function recordSectionsTracking(definition: SyncSectionsDeclaration): readonly SyncTrackedTable[] {
+  const tables = definition.business.flatMap(owner => owner.tables), rooted = new Map(tables.map(table => [table.name, table.record]));
+  const key = (record: readonly string[] | undefined): readonly SyncKeyPart[] => [{scope:'projectId'},{literal:definition.kind},{first:record ?? failSchema()}];
+  return tables.map(table => table.parent
+    ? {table:table.name, key:key(rooted.get(table.parent.table)), lookup:{table:table.parent.table, match:[{column:table.parent.key,rowColumn:table.parent.column}]}}
+    : {table:table.name, key:key(table.record)});
 }
 
 const JOURNAL_TYPE_PATTERN = /^[a-z][a-z0-9_.]*%?$/u;
@@ -120,17 +131,19 @@ export function parseSyncSections(input: unknown): SyncSectionsDeclaration {
   const list=(value:unknown):unknown[]=>{if(!Array.isArray(value))fail();return value;};
   const names=(value:unknown)=>{for(const name of list(value))if(typeof name!=='string'||!name||name.length>200)fail();};
   const matching=(value:unknown,pattern:RegExp)=>{for(const name of list(value))if(typeof name!=='string'||!name||name.length>200||!pattern.test(name))fail();};
-  const value=object(input,['kind','business','platform','journal','journalIgnoredTypes']);
+  const value=object(input,['kind','business','platform','journal','journalIgnoredTypes','per_record']);
   if(typeof value.kind!=='string'||!/^[a-z][a-z0-9_]*$/u.test(value.kind)||typeof value.journal!=='boolean')fail();
   if(list(value.platform).some(p=>p!=='relation-edges'))fail();
   if(value.journalIgnoredTypes!==undefined)matching(value.journalIgnoredTypes,JOURNAL_IGNORED_PATTERN);
+  if(value.per_record!==undefined&&value.per_record!==true)fail();
   const business=list(value.business);if(!business.length&&!list(value.platform).length)fail();
   for(const item of business){const section=object(item,['id','tables','journalTypes','receiptOperations','sequenceFields']);if(typeof section.id!=='string')fail();
     matching(section.journalTypes,JOURNAL_TYPE_PATTERN);
     matching(section.receiptOperations,RECEIPT_OPERATION_PATTERN);
     matching(section.sequenceFields,SEQUENCE_FIELD_PATTERN);
-    for(const item of list(section.tables)){const table=object(item,['name','columns','keys','keepRoot','projectColumn','parent']);if(typeof table.name!=='string')fail();names(table.columns);names(table.keys);
+    for(const item of list(section.tables)){const table=object(item,['name','columns','keys','keepRoot','projectColumn','parent','record']);if(typeof table.name!=='string')fail();names(table.columns);names(table.keys);
       if(table.keepRoot!==undefined&&typeof table.keepRoot!=='boolean')fail();if(table.projectColumn!==undefined&&typeof table.projectColumn!=='string')fail();
+      if(table.record!==undefined){names(table.record);if(!list(table.record).length)fail();}
       if(table.parent!==undefined){const parent=object(table.parent,['table','column','key','projectColumn']);for(const key of ['table','column','key'])if(typeof parent[key]!=='string')fail();}
     }
   }

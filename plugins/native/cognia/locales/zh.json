@@ -316,6 +316,7 @@
     "cognia.recheck.blanks": "只改了空白和换行，文字没有变。",
     "cognia.reading.version-before": "看上一版",
     "cognia.draft.replaces": "存了就更新原来那条结论，上一版还留着",
+    "cognia.draft.replaces-changed": "写这份之后，你又改过原来那条结论；更新会整篇换掉，改过的那版还留在历史里",
     "cognia.draft.update": "更新这条结论",
     "cognia.draft.updated": "「{title}」已更新，上一版还留着",
     "cognia.error.recheck-uncited": "这份资料没有附出处，没法重新核对。",

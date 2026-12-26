@@ -913,9 +913,17 @@ test("91-3: answering a parked question on a streamed work surfaces transient af
     field.value = "按最终版本核对";
     field.dispatchEvent(new Event("input", { bubbles: true }));
   })()`);
+  // The stream is ahead of the answer to the person's own press: it says that the answer waits, and why the round could not start comes after.
+  const answered = Promise.withResolvers<string>();
+  t.after(page.on("Fetch.requestPaused", event => answered.resolve(String(event.requestId))));
+  await page.command("Fetch.enable", { patterns: [{ urlPattern: "*/answer*", requestStage: "Response" }] }, page.sessionId);
   await page.click(`${card} [type=submit]`);
   await page.waitFor(`!document.querySelector('${card}') && Boolean(document.querySelector('[data-assistant-thread] .mw-tray'))`, 15_000);
-  await page.waitFor("Boolean(document.querySelector('[data-assistant-thread] .assistant-problem'))", 15_000);
+  const refusal = "document.querySelector('[data-assistant-thread] .assistant-problem')";
+  await page.waitFor(`${refusal}?.textContent.includes('下一轮还没开始')`, 15_000);
+  await page.command("Fetch.continueRequest", { requestId: await answered.promise }, page.sessionId);
+  await page.command("Fetch.disable", {}, page.sessionId);
+  await page.waitFor(`${refusal}?.textContent.includes('下一轮没能开始：')`, 15_000).catch(() => {});
   const problemText = await page.evaluate<string>("document.querySelector('[data-assistant-thread] .assistant-problem').textContent");
   assert.match(problemText, /下一轮没能开始：/u, `expected transient afterParkedAnswer refusal banner (not generic sessionProblem), got: ${problemText}`);
   assert.match(problemText, /模型|model/u, `expected specific model-missing refusal reason to survive SSE streaming, got: ${problemText}`);

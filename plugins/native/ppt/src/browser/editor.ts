@@ -1,5 +1,5 @@
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { fixedVersionCell, isAbort, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { afterPress, fixedVersionCell, isAbort, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { itemsAfterSave, itemsForSave } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { createSaveWatcher, fieldAfterSave } from "@molis-ai/molis-work-plugin-sdk/page-work";
@@ -126,11 +126,14 @@ async function refreshDirectory(page: PptPage, { signal, target }: RefreshEvent)
 export function installList(page: PptPage): void {
   const { el, s } = page;
 
-  page.renderList = () => {
+  // A row drawn again under a press takes the click with it: the rows wait for the press to end.
+  const settled = afterPress(target => el.rowsEl.contains(target), page.host.scope.signal);
+  const drawRows = () => {
     const top = el.list.scrollTop || 0;
     paintDirectoryRows(page);
     el.list.scrollTop = top;
   };
+  page.renderList = () => settled(drawRows);
 
   page.markSelected = (id) => {
     el.list.querySelectorAll<HTMLElement>("[data-ppt-id]").forEach((row) => {

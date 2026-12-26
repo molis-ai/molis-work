@@ -31,6 +31,7 @@
   },
   "dependencies": {
     "@molis-ai/molis-work-contracts": "workspace:*",
+    "@molis-ai/molis-work-host-base": "workspace:*",
     "@molis-ai/molis-work-plugin-sdk": "workspace:*",
     "@molis-ai/molis-work-service-code-intelligence": "workspace:*",
     "@molis-ai/molis-work-service-prompts": "workspace:*",

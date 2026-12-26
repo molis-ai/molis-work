@@ -18,7 +18,7 @@ import { agentErrors } from "../errors.js";
 import { createHash } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentConversationCapability, AgentForkOrigin } from "@molis-ai/molis-work-contracts/services/agent-conversations";
-import { goalObjective, goalOf } from "./prologue-board-view.js";
+import { goalObjective, goalOf } from "./prologue-goal.js";
 import { toldBefore } from "./prologue-openings.js";
 import type { RunDeps } from "./prologue-node-port.js";
 import { answersTo } from "./prologue-network.js";

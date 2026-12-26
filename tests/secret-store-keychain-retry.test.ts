@@ -133,6 +133,40 @@ test("Keychain failure does not block another Home or cache ordinary environment
   }, "exit 36");
 });
 
+test("a new master key reaches the Keychain on standard input, never as an argument, and a refused one falls back to the key file",
+  { skip: process.platform !== "darwin" }, () => withKeychainFixture(({ root }) => {
+    process.env.MOLIS_WORK_ENCRYPTION_KEY = "";
+    const seen = join(root, "seen"), item = join(root, "item"), bin = join(root, "bin", "security");
+    // Finds the item once it is there; `-i` runs the command it reads, as add-only as the real one.
+    const install = (add: string) => writeFileSync(bin, `#!/bin/sh
+printf '%s\\n' "$*" >> '${seen}'
+case "$1" in
+  -i) read -r line; printf '%s\\n' "$line" > '${root}/line'; set -- $line; [ ! -e '${item}' ] || exit 45; ${add} ;;
+  find-generic-password) [ -e '${item}' ] || exit 44; while read -r key; do printf '%s\\n' "$key"; done < '${item}' ;;
+  *) exit 2 ;;
+esac
+`, { mode: 0o700 });
+    install(`printf '%s\\n' "$7" > '${item}'`);
+    resetSecretStoreCache();
+    const home = join(root, "new-home");
+    const store = runWithMolisWorkHome(home, createFileSecretStore);
+    store.put("fixture", "credential");
+    assert.equal(store.backend().kind, "keychain+aes-gcm");
+    const key = readFileSync(item, "utf8").trim();
+    assert.equal(Buffer.from(key, "base64").length, 32);
+    assert.equal(readFileSync(join(root, "line"), "utf8").trim(),
+      `add-generic-password -a install-master-key -s com.molis.work.feed.secretstore -w ${key} -T /usr/bin/security`);
+    assert.equal(readFileSync(seen, "utf8").includes(key), false, "no argument carries the key");
+    resetSecretStoreCache();
+    assert.equal(runWithMolisWorkHome(home, createFileSecretStore).get("fixture"), "credential");
+
+    rmSync(item);
+    install("exit 1");
+    resetSecretStoreCache();
+    const other = join(root, "refused-home");
+    assert.equal(runWithMolisWorkHome(other, createFileSecretStore).backend().kind, "aes-gcm-file");
+  }, "exit 44"));
+
 test("lazy credentials preserve their Home and only unlock an existing credential", { skip: process.platform !== "darwin" }, () =>
   withKeychainFixture(({ home, root, calls, allow }) => {
     const lazy = runWithMolisWorkHome(home, createLazyFileSecretStore);
@@ -310,7 +344,7 @@ async function withFreshHomeKeychain(behavior: string, run: (fixture: { home: st
   const old = { PATH: process.env.PATH, MOLIS_WORK_SECRET_BACKEND: process.env.MOLIS_WORK_SECRET_BACKEND,
     MOLIS_WORK_ENCRYPTION_KEY: process.env.MOLIS_WORK_ENCRYPTION_KEY };
   mkdirSync(bin);
-  writeFileSync(join(bin, "security"), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${calls}'\n${behavior}\n`, { mode: 0o700 });
+  writeFileSync(join(bin, "security"), `#!/bin/sh\ncalls='${calls}'\nprintf '%s\\n' "$*" >> "$calls"\n${behavior}\n`, { mode: 0o700 });
   try {
     process.env.PATH = bin;
     process.env.MOLIS_WORK_SECRET_BACKEND = "keychain";
@@ -339,7 +373,8 @@ test("a fresh Home never deletes or replaces an existing Keychain item it cannot
 
 test("a fresh Home creates the missing Keychain item add-only and trusted for the security CLI",
   { skip: process.platform !== "darwin" }, () => withFreshHomeKeychain(
-    `case "$1" in add-generic-password) exit 0;; *) exit 44;; esac`, ({ home, calls }) => {
+    // `security -i` runs the command on its standard input; the fixture notes it like a command of its own.
+    `case "$1" in -i) read -r line; printf '%s\\n' "$line" >> "$calls";; *) exit 44;; esac`, ({ home, calls }) => {
       const store = runWithMolisWorkHome(home, createFileSecretStore);
       assert.equal(store.backend().kind, "keychain+aes-gcm");
       const added = calls().filter(line => line.startsWith("add-generic-password"));
@@ -486,9 +521,10 @@ test("M9 macOS Keychain calls omit 3s wall-clock on -w read and add-generic-pass
         '    shell: options.shell,',
         '    leakedProductEnv: Object.keys(options.env ?? {}).filter((k) => k.startsWith("MOLIS_WORK_")),',
         '  });',
-        '  if (args[0] === "add-generic-password") {',
-        '    const wIdx = args.indexOf("-w");',
-        '    storedKey = wIdx >= 0 ? args[wIdx + 1] : null;',
+        '  if (args[0] === "-i") {',
+        '    const command = options.input.trim().split(" "), wIdx = command.indexOf("-w");',
+        '    recorded.at(-1).command = command;',
+        '    storedKey = wIdx >= 0 ? command[wIdx + 1] : null;',
         '    return "";',
         '  }',
         '  if (args[0] === "find-generic-password" && storedKey) {',
@@ -532,12 +568,12 @@ test("M9 macOS Keychain calls omit 3s wall-clock on -w read and add-generic-pass
       );
       const parsed = JSON.parse(out) as {
         reopened: string;
-        calls: Array<{ args: string[]; timeout?: number; shell?: boolean; leakedProductEnv: string[] }>;
+        calls: Array<{ args: string[]; command?: string[]; timeout?: number; shell?: boolean; leakedProductEnv: string[] }>;
       };
       assert.equal(parsed.reopened, "secret-payload");
       const passwordReads = parsed.calls.filter(c => c.args[0] === "find-generic-password" && c.args.includes("-w"));
       const metadataReads = parsed.calls.filter(c => c.args[0] === "find-generic-password" && !c.args.includes("-w"));
-      const writes = parsed.calls.filter(c => c.args[0] === "add-generic-password");
+      const writes = parsed.calls.filter(c => c.command?.[0] === "add-generic-password");
       assert.equal(passwordReads.length, 2, "首次创建前探测与重开读取均带 -w");
       assert.equal(metadataReads.length, 1, "不带 -w 的 keychainItemExists 元数据探测");
       assert.equal(writes.length, 1, "首次缺失时写入钥匙串");
@@ -551,7 +587,8 @@ test("M9 macOS Keychain calls omit 3s wall-clock on -w read and add-generic-pass
         assert.equal(call.timeout, undefined, "add-generic-password 不得挂 3s 墙钟");
         assert.equal(call.shell, false);
         assert.deepEqual(call.leakedProductEnv, []);
-        assert.deepEqual(call.args.slice(-2), ["-T", "/usr/bin/security"]);
+        assert.deepEqual(call.args, ["-i"], "the key is not an argument");
+        assert.deepEqual(call.command!.slice(-2), ["-T", "/usr/bin/security"]);
       }
       assert.equal(metadataReads[0]!.timeout, 3000, "不带 -w 的元数据探测保留 3s 超时");
       assert.equal(metadataReads[0]!.shell, false);

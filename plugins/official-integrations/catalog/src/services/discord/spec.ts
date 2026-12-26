@@ -1,6 +1,6 @@
 import { asRecord, text, USER_AGENT } from "../../http.js";
 import { catalogFallback } from "../../fallback-text.js";
-import { item, mapList, get, spec } from "../../catalog-entry.js";
+import { item, mapList, get, spec, homeAccount } from "../../catalog-entry.js";
 import type { CatalogAuthContext } from "../../http.js";
 
 function discordHeaders(ctx: CatalogAuthContext): Record<string, string> {
@@ -13,13 +13,13 @@ export default spec("discord", "Discord", "chat", { key: "discord.connection.sum
   token_placeholder: "MTIz…",
   auth_help: { key: "discord.connection.auth-help" },
   permission_host: "discord.com",
+  account_id: homeAccount("/id"),
   identity: {
     request: (ctx) => get("https://discord.com/api/v10/users/@me", discordHeaders(ctx)),
     read: (json) => text(asRecord(json)?.username, asRecord(json)?.global_name),
   },
   feed: {
-    request: (ctx) => get("https://discord.com/api/v10/users/@me/guilds", discordHeaders(ctx)),
-    read: (json, ctx) => mapList(json, "discord", (row) => item({
+    collect: async (ctx, http) => mapList((await http.json(get("https://discord.com/api/v10/users/@me/guilds", discordHeaders(ctx)))).json, "discord", (row) => item({
       externalId: `discord-${text(row.id)}`,
       title: text(row.name) || catalogFallback("catalog.fallback.discord-server", undefined, ctx.locale),
       kind: "message",

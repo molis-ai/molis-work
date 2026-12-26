@@ -417,6 +417,18 @@ test("P1-62: selecting the other-account source option hides the generic add for
   assert.equal(panels.get("account")!.hidden, true);
 });
 
+test("pull now finds a new position only when the service no longer keeps the last one, and the words name that button", () => {
+  const lost = source({ status: "error", last_error_code: "connector.stale_history" });
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const html = drawFeed({ surface: "workbench", model: model({ sources: [lost] }) }, locale);
+    assert.match(taskConfigPanel(html, "source-a"), /data-source-runtime-action="sync" data-source-rebuild data-source-id="source-a">/, locale);
+    assert.match(html, /data-feed-source-rebuild/, locale);
+    const text = pageText(locale, "feed");
+    assert.ok(text("feed.error.pull-history-expired").includes(text("feed.ui.pull-now")), `${locale}: the sentence says which button repairs it`);
+  }
+  assert.doesNotMatch(drawFeed({ surface: "workbench", model: model({ sources: [source({ status: "error", last_error_code: "connector.provider" })] }) }), /source-rebuild/);
+});
+
 test("a source with a message that could not be read in says so where it is listed and offers to retry it", () => {
   for (const locale of ["zh", "en", "ja"] as const) {
     const words = pageText(locale, "feed")("feed.ui.not-read-in-count", { count: 2 });

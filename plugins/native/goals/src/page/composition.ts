@@ -118,7 +118,7 @@ export function composeGoalsPage(host: Pick<UiPluginClientHost, "projectId" | "p
   const decorate = (item: GoalsPageView["goals"][number]) => ({ ...item,
     ...(item.goal.goal_id === selected?.goal_id ? { event_document: selected.document } : {}),
     ...(artifact && item.goal.goal_id === artifact.subject_id
-      ? { artifact_embed_html: renderSubjectArtifacts(artifact), artifact_outputs: artifact.outputs, artifact_inputs: artifact.inputs } : {}),
+      ? { artifact_embed_html: renderSubjectArtifacts(artifact), artifact_outputs: artifact.outputs, artifact_proposed_outputs: artifact.proposed_outputs, artifact_inputs: artifact.inputs } : {}),
     ...(states.has(item.goal.goal_id) ? { presentation_status: states.get(item.goal.goal_id) } : {}),
   });
   const projectId = host.projectId();

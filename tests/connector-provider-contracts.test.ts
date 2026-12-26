@@ -9,10 +9,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { completeApiOAuth, startApiOAuth } from "@molis-ai/molis-work-service-connectors";
+import { completeApiOAuth, startApiOAuth, withConnectorProtocols } from "@molis-ai/molis-work-service-connectors";
 import {
   apiOAuthContext, connectorProtocolSecrets, oauthAuthorizationUrl, oauthClientAuth, oauthEndpoint, oauthMethodOption, oauthScope, oauthSecretRequired,
-  resolveApiOAuthToken, resolveOAuthSettings,
+  readConnectorConnectionView, resolveApiOAuthToken, resolveOAuthSettings,
 } from "@molis-ai/molis-work-service-connectors/testing";
 import type { PluginOAuthMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { CATALOG_OAUTH_METHODS } from "@molis-ai/molis-work-integration-catalog";
@@ -253,4 +253,40 @@ for (const serviceId of ["outlook", "dropbox", "gitlab", "airtable", "x", "cloud
     }) as typeof fetch);
     assert.equal(await resolveApiOAuthToken(home, start.connection_id, connectorControl()), "public-access");
   } finally { await host.close(); rmSync(home, { recursive: true, force: true }); }
+});
+
+// RFC 6749 §5.1: a service leaves the scope out of its answer when it granted what was asked for. HubSpot names it `scopes`, in a list.
+test("the permissions a sign-in granted are read where each service says them, and are the ones asked for when it says nothing", async () => {
+  for (const [serviceId, granted, profile] of [
+    ["figma", {}, { id: "7", handle: "Ada" }],
+    ["asana", {}, { data: { gid: "7", name: "Ada" } }],
+    ["box", {}, { id: "7", login: "ada@example.test" }],
+    ["hubspot", (asked: string[]) => ({ scopes: asked }), { portalId: 7, hub_domain: "fixture" }],
+  ] as const) {
+    const home = mkdtempSync(join(tmpdir(), "molis-granted-scopes-")), origin = "http://127.0.0.1:19478";
+    const host = oauthHost(home);
+    const answered = (asked: string[]) => typeof granted === "function" ? granted(asked) : granted;
+    let withheld = false;
+    const authorize = async (upgrade?: { connectionId: string; additionalScopes: string[] }) => {
+      const start = await startApiOAuth(home, { serviceId, displayName: "Work", origin, ...(upgrade ? { ...upgrade, clientId: "" } : { clientId: "app", clientSecret: "secret" }) });
+      const params = new URL(start.authorization_url).searchParams;
+      const asked = (params.get("scope") ?? "").split(/[ ,]+/u).filter(Boolean);
+      await completeApiOAuth(home, { origin, state: params.get("state")!, code: "code" }, (async (_input, init) => init?.method === "POST"
+        ? Response.json({ access_token: "access", refresh_token: "refresh", ...(withheld ? { scope: "other", scopes: ["other"] } : answered(asked)) }) : Response.json(profile)) as typeof fetch);
+      return { id: start.connection_id, asked };
+    };
+    try {
+      const { id, asked } = await authorize();
+      const stored = () => withConnectorProtocols(home, store => store.get(id))?.grantedScopes;
+      assert.deepEqual(stored()?.toSorted(), asked.toSorted(), `${serviceId}: the sign-in's own permissions`);
+      const extra = readConnectorConnectionView(home, id)!.missing_scopes![0]!;
+      withheld = true;
+      await assert.rejects(authorize({ connectionId: id, additionalScopes: [extra] }), { text_key: "workbench.connectors.error.scope-missing" }, `${serviceId}: an answer that names less is not taken for a yes`);
+      withheld = false;
+      await authorize({ connectionId: id, additionalScopes: [extra] });
+      assert.ok(stored()?.includes(extra), `${serviceId}: and what the person then allowed`);
+      await resolveApiOAuthToken(home, id, connectorControl(), true, (async () => Response.json({ access_token: "again", refresh_token: "again" })) as typeof fetch);
+      assert.ok(stored()?.includes(extra), `${serviceId}: a refresh that says nothing changes nothing`);
+    } finally { await host.close(); rmSync(home, { recursive: true, force: true }); }
+  }
 });

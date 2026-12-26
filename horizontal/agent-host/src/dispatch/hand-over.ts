@@ -8,7 +8,7 @@ import { DELEGATION_TOOLS } from "../gateway-prompts.js";
 import { askInQueue, type Asking } from "../person-asks.js";
 import { handWorkPermission, mayHandWork, reviewField, reviewText } from "../review-decisions.js";
 import type { AgentReviewQueue } from "../reviews.js";
-import { boardsOf, handoutChanged, inHandoutEffect, theirOwn, worksFor } from "./parts.js";
+import { answering, boardsOf, handoutChanged, inHandoutEffect, theirOwn, worksFor } from "./parts.js";
 import type { DispatchConversation, DispatchPlace, DispatchScene, DispatchTaken, DispatchTaker, DispatchTakers } from "./port.js";
 import { dispatchRole, type DispatchRole, type RolePlaces } from "./roles.js";
 
@@ -244,7 +244,7 @@ export async function openPart(scene: Pick<DispatchScene, "host" | "takers">, fr
   assertCurrent();
   const { session_id, runtime_session_id } = await scene.takers!.open(from.space, there, { title: given.title, done_when: doneWhen(given) }, assertCurrent);
   await boards.handouts.load(runtime_session_id);
-  await boards.handouts.adopt(runtime_session_id, { board: from.board!, role_id: there.role_id, as: { id: characterRefKey(as.ref), character_id: as.character_id, title: as.title }, taken_as: session_id });
+  await boards.handouts.adopt(runtime_session_id, { board: from.board!, role_id: there.role_id, as: { id: characterRefKey(as.ref), character_id: as.character_id, title: as.title }, taken_as: session_id, ...answering(boards, from) });
   return { plugin_id: there.plugin_id, session_id, runtime_session_id };
 }
 

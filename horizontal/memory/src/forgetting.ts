@@ -382,6 +382,8 @@ export interface SpaceClearResult { forgotten: string[]; kept: string[] }
 export function createSpaceClear(ports: {
   ledger: MemoryLedgerPort; backend: MemoryBackendPort; operations: MemoryOperations; forgetting: MemoryForgettingApi;
   now(): Date; beforeEffect?(): void | Promise<void>; assertCurrent?(): void;
+  /** One also used elsewhere stays, and the log says where it is used from now on. A deleted project's own log goes with it (`forgetSpace`). */
+  recordKept?(caller: MemoryCaller, kept: { memory_id: string; spaces: string[]; version: number }): void;
 }) {
   /** `whole`: the project itself goes, and with it what the person forgot a moment ago and could still take back. */
   const select = async (caller: MemoryCaller, spaces: readonly string[], whole: boolean): Promise<SpaceClearPlan> => {
@@ -439,7 +441,10 @@ export function createSpaceClear(ports: {
       if (!entry || sameSpaces(next, used) || !next.length) continue;
       const updated = await backend.setMeta({ memory_id, ...operations.formal(caller, { entry }, "spaces"), meta: { ...entry.meta, applies_when: { ...entry.meta.applies_when, spaces: next } } });
       await ports.beforeEffect?.(); caller.signal?.throwIfAborted(); ports.assertCurrent?.();
-      ledger.addRevision(memory_id, { version: updated.version, change: "edited", by: "person", at: ports.now().toISOString() });
+      ledger.transaction(() => {
+        ledger.addRevision(memory_id, { version: updated.version, change: "edited", by: "person", at: ports.now().toISOString() });
+        ports.recordKept?.(caller, { memory_id, spaces: next, version: updated.version });
+      });
     }
     await ports.beforeEffect?.(); caller.signal?.throwIfAborted(); ports.assertCurrent?.();
     // A deleted project's is complete only with its ledger rows (`purgeProjectMemories`).

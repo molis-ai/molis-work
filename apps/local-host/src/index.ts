@@ -348,7 +348,7 @@ export { libraryBodyJsonNow, openLibraryOriginal, openVersionBody, versionBodyCo
 export { purgeAssistantProject } from "./assistant/assistant-action-policy.js";
 export { logMemoryLearning, prologueMemoryBackend } from "./memory/memory-host.js";
 export { memoryRuntimePolicy, type MemoryForgettingPhase, type MemoryRuntimePolicyOwner } from "./memory/memory-runtime-policy.js";
-export { memorySceneChoices, memorySceneTaxonomy, pluginMemoryScene, skillConsumerOf } from "./memory/memory-plugin-scene.js";
+export { memorySceneTaxonomy, pluginMemoryScene, skillConsumerOf } from "./memory/memory-plugin-scene.js";
 export { memorySources, type MemorySourceOwner } from "./memory/memory-runtime-policy.js";
 export { memoryCaller } from "./memory/memory-effect.js";
 export { memoryInputSnapshots } from "./memory/memory-plugin-scene.js";

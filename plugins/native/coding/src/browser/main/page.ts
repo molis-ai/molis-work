@@ -78,6 +78,8 @@ export interface State {
   follow: ScrollFollower;
   /** Runs started from this view before switching sessions: their user opening is never folded (CUI-06). */
   freshRuns: Set<string>;
+  /** What the memory block beside the page was last told is in front (`followMemory`). */
+  memoryFollowed: string;
   /** Supplement texts just sent in this view before switching sessions: never folded (CUI-06). */
   freshSentText: Set<string>;
   generation: number;

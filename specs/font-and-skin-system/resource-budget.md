@@ -395,7 +395,7 @@ load 之前的传输（不含这个文档和其他载入后的请求）是这样
 
 ### 6.5 第 16 批 Folio 生产字体候选（2026-11-08）
 
-以下比较沿用用户已选的「杏纸与常青」和 Resource Han Rounded v1.910 + Nunito。样张来自 [Folio 配色定样](../../docs/design/folio-baseline/README.md)。测量基点 `63c6edfdd6`，仅用于批准生产裁法、分发名字和新增资源。原型与真实工作台及插件组合的 FSS-02 验收分开。
+以下比较沿用用户已选的「杏纸与常青」和 Resource Han Rounded v1.910 + Nunito。样张来自 [Folio 配色定样](../../docs/design/archive/folio-baseline/README.md)。测量基点 `63c6edfdd6`，仅用于批准生产裁法、分发名字和新增资源。原型与真实工作台及插件组合的 FSS-02 验收分开。
 
 **共同字符范围与字重。** 四个中文文件组均覆盖 GB2312 的 6,763 个汉字，以及 `U+2E80-2EFF, U+3000-303F, U+31C0-31EF, U+FE10-FE1F, U+FE30-FE4F, U+FF00-FFEF` 内上游有的 481 个标点与符号，共 7,244 个 `cmap` 码位。定样另带 566 个 GB2312 非汉字码位，生产候选裁掉这部分。用既有转换工具按原 glyph order 规范化 OpenType Coverage，`ROND=100`，分别实例化真实 `wght` 400／500／600／700，经 `Cu2QuPen` 转 TrueType 后再裁出候选。所有文件保留 `GPOS`、`GSUB`，有 `glyf`，静态中文各片 `OS/2.usWeightClass` 与声明字重一致，粗体的 `fsSelection`、`head.macStyle` 已核。四份中文 `发布国` 的轮廓不同，同重在三种裁法里相同。
 
@@ -446,7 +446,7 @@ load 之前的传输（不含这个文档和其他载入后的请求）是这样
 
 拉丁 `folio-nunito-latin.woff2`（200～1000，39,128 B），样式 `folio-rounded.css`（32,911 B）。乙的生产候选目录为 `/private/tmp/folio16-budget.sY7iPx/b-two/`，其中 `folio-rounded.json` 给出逐文件字重和完整 `unicode_range`，`registry-fixture.json` 给出逐文件 URL、来源及摘要；许可原文在上一级 `OFL-RHR.txt` 和 `OFL-Nunito.txt`。同级 `a-all/`、`c-four/` 是另外两个候选。`candidates.json` 有码位数、轮廓摘要与每个文件的准确大小，`measurement.json` 有逐样张请求及逐路径 HTTP 字节。
 
-从本工作树根目录复现（读取原定样输入和已生成页面，只在本次独立临时目录写结果）。如需从上游重建中间字体，按[定样的转换步骤](../../docs/design/folio-baseline/README.md#临时字体与复现)将 `FOLIO_FONT_DIR` 指向另一独立目录，再用 `--source` 传给候选脚本。
+从本工作树根目录复现（读取原定样输入和已生成页面，只在本次独立临时目录写结果）。如需从上游重建中间字体，按[定样的转换步骤](../../docs/design/archive/folio-baseline/README.md#临时字体与复现)将 `FOLIO_FONT_DIR` 指向另一独立目录，再用 `--source` 传给候选脚本。
 
 ```sh
 folio_budget_dir=/private/tmp/folio16-budget.sY7iPx

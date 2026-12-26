@@ -290,28 +290,28 @@ export class TeamAIInvocation {
   /**
    * Re-check authorization after content was committed and before financial closure. A live
    * authority refusal or a durable revocation version bump means the member/seat/policy was
-   * withdrawn; an expired token (401) is deferred to the caller without discarding content.
+   * withdrawn (`failure`, which discards the answer). An expired token (401), a rate limit or an
+   * authority that cannot answer says nothing about the member: the paid answer stays, this
+   * response withholds it (`deferred`), and a replay reads it once the access check passes.
    */
   async postCommitAccess(request, state) {
     let permit;
     try {
       permit = await this.ctx.exports.RealtimeAuthority.fetch(aiAccessRequest(request));
     } catch {
-      return {failure:unavailable()};
+      return {deferred:unavailable()};
     }
-    if (permit.status === 401) return {tokenExpired:true};
-    if (!permit.ok) {
-      return {failure:new GatewayError(permit.status === 403 || permit.status === 404 ? 403 : permit.status,
-        'TEAM_ACCESS_DENIED')};
-    }
+    if (permit.status === 401) return {deferred:new GatewayError(401, 'TEAM_ACCESS_DENIED')};
+    if (permit.status === 429 || permit.status >= 500) return {deferred:new GatewayError(permit.status, 'TEAM_AI_SERVICE_UNAVAILABLE')};
+    if (!permit.ok) return {failure:new GatewayError(403, 'TEAM_ACCESS_DENIED')};
     let principal;
-    try { principal = await permit.json(); } catch { return {failure:unavailable()}; }
+    try { principal = await permit.json(); } catch { return {deferred:unavailable()}; }
     if (principal?.userId !== state.actorUserId || principal?.teamId !== state.ownerId
         || !sameAccess(state.proof, principal.proof)) {
       return {failure:new GatewayError(403, 'TEAM_ACCESS_CHANGED')};
     }
     let revoked;
-    try { revoked = await this.proofRevoked(state.proof); } catch { return {failure:unavailable()}; }
+    try { revoked = await this.proofRevoked(state.proof); } catch { return {deferred:unavailable()}; }
     if (revoked) return {failure:new GatewayError(403, 'TEAM_ACCESS_CHANGED')};
     return {ok:true};
   }
@@ -635,13 +635,14 @@ export class TeamAIInvocation {
               await saveResult(this.env.DB, state, {
                 text:result.text,
                 configuredModel:result.configuredModel,
+                truncated:result.truncated,
               }, signal);
               // Re-check cancellation and access after the content commit and before any
               // financial closure. A withdrawn member must never keep committed answer rows.
               if (signal.aborted) throw cancelled();
               const access = await this.postCommitAccess(request, state);
               if (access.failure) throw access.failure;
-              if (access.tokenExpired) deferred.error = new GatewayError(401, 'TEAM_ACCESS_DENIED');
+              if (access.deferred) deferred.error = access.deferred;
             } catch (error) {
               failure = error instanceof GatewayError
                 ? error
@@ -736,9 +737,8 @@ export class TeamAIInvocation {
             await this.complete(state);
             return;
           }
-          if (access.tokenExpired && deferred) {
-            deferred.error = new GatewayError(401, 'TEAM_ACCESS_DENIED');
-          }
+          // A check that passes now clears an earlier one that could not be made; an expired token still has to be renewed.
+          if (deferred && (access.deferred || deferred.error?.status !== 401)) deferred.error = access.deferred ?? null;
         }
         await writeTerminalLedger(this.env, receipt, settlement, this.terminalMeta(state, receipt));
       } catch (error) {

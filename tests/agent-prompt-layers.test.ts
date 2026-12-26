@@ -15,6 +15,7 @@ import type { AgentFrozenRole, AgentStartRequest } from "@molis-ai/molis-work-co
 import { AgentHost, WORK_POLICIES } from "@molis-ai/molis-work-service-agent-host";
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
+import { defineRoundMaterialsAction } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -62,7 +63,7 @@ test("不认识的层级被拒，而不是当成默认值收下", () => {
 
 test("Coding 自己的声明是合法的，且 base 那一段独立成层", () => {
   // Coding's roles carry catalog Skills, so its Manifest declares `skills:read` (127-3).
-  assert.equal(manifestProblems(declarationManifest({ agent: codingAgentManifest, prompts: declarationsOf(codingPrompts),
+  assert.equal(manifestProblems(declarationManifest({ agent: codingAgentManifest, prompts: declarationsOf(codingPrompts), actions: [defineRoundMaterialsAction(codingAgentManifest.conversation!.materials_action!, [])],
     permissions: [{ permission: "skills:read", reason: "Read the Skills its roles carry" }] })), "");
   const base = codingPrompts.find((prompt) => prompt.prompt_id === "coding-base");
   assert.equal(base?.layer, "base", "产品约束不能被角色的措辞悄悄顶替");

@@ -9,6 +9,7 @@ import { changesetsRoutes } from "./routes-changesets.js";
 import { codingExecutor } from "./executor.js";
 import { codingDrafts } from "./drafts.js";
 import { excerptRoutes } from "./excerpts.js";
+import { codingRoundGoal } from "./goal-context.js";
 import { codingOnboarding } from "./onboarding-take.js";
 import { goalsRoutes, setupRoutes, worktreesRoutes } from "./routes-setup.js";
 import { sessionsRoutes } from "./routes-sessions.js";
@@ -83,6 +84,7 @@ export function codingSurface(context: PluginStartContext, sessions: CodingSessi
   codingExecutor(activation);
   codingDrafts(activation);
   codingOnboarding(activation);
+  actions.push(codingRoundGoal(activation));
   codingMemoryLearning(activation);
   startCodingObservation(activation);
   return { routes, actions, startQueued: activation.waits.startByItself };

@@ -2655,7 +2655,7 @@ test("count incomplete usage once per request, including separate gaps and late 
     agent.record({ fact: "agent.model_request", outcome: "succeeded", stage: "response-observed", work,
       detail: { model_call_id }, occurred_at: "2026-11-15T09:00:00.000Z" });
   }
-  const receipt = (model_call_id: string, counts: { input_tokens?: number; output_tokens?: number }) => {
+  const receipt = (model_call_id: string, counts: { input_tokens?: number; output_tokens?: number; cache_read_tokens?: number }) => {
     agent.record({ fact: "agent.usage", outcome: "succeeded", stage: "model", work,
       detail: { model_call_id, prompt_includes_cache: true, ...counts }, occurred_at: "2026-11-15T09:00:00.020Z" });
   };
@@ -2663,14 +2663,17 @@ test("count incomplete usage once per request, including separate gaps and late 
     fx.layer.flush();
     const { usage } = await fx.user.invoke(evaluationActions.runsExecute, { sample_id: "split-usage" });
     assert.deepEqual([usage.model_requests, usage.requests_without_usage, usage.input_tokens, usage.output_tokens], [2, missing, input, output]);
+    return usage;
   };
-  receipt("first", { input_tokens: 37 });
-  receipt("second", { output_tokens: 6 });
-  await check(2, 37, 6);
+  receipt("first", { input_tokens: 37, cache_read_tokens: 5 });
+  receipt("second", { output_tokens: 6, cache_read_tokens: 10 });
+  const partial = await check(2, 37, 6);
+  assert.deepEqual([partial.cache_read_tokens, partial.matched_prompt_tokens, partial.matched_cache_read_tokens, partial.requests_without_cache_pair], [15, 37, 5, 1]);
   receipt("first", { output_tokens: 0 });
   await check(1, 37, 6);
   receipt("second", { input_tokens: 10 });
-  await check(0, 47, 6);
+  const full = await check(0, 47, 6);
+  assert.deepEqual([full.matched_prompt_tokens, full.matched_cache_read_tokens, full.requests_without_cache_pair], [47, 15, 0]);
 });
 
 test("an experiment compares costs for matching trials and counts each run only once", async t => {

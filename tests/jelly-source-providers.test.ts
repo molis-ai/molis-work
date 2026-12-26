@@ -364,6 +364,12 @@ test("BL492-06 a read that carries a list takes a lookup answer in 198.18.0.0/15
   assert.equal(asked, 0, "the answer was taken as it came");
   assert.deepEqual(await resolveMaterialPublicAddresses("docs.example.com", undefined, { ...fakeIpLookup("198.18.0.58"), lookupRecords }), [{ address: "93.184.216.34", family: 4 }], "no list: the fallback, as before");
   assert.equal(asked, 1);
+  // Dual-stack fake-IP placeholders (IPv4 + IPv6) under an allowed list still fall back to configured DNS instead of failing closed early.
+  assert.deepEqual(await resolveMaterialPublicAddresses("docs.example.com", undefined, {
+    async lookup() { return [{ address: "198.18.0.58", family: 4 }, { address: "fdfe:dcba:9876::3d", family: 6 }]; },
+    lookupRecords,
+  }, undefined, true), [{ address: "93.184.216.34", family: 4 }], "allowed list + dual-stack placeholder falls back to configured DNS");
+  assert.equal(asked, 2);
   assert.equal(isMaterialPublicAddress("198.18.0.58"), false, "S-10's table is untouched: the range is not public");
 });
 
@@ -374,9 +380,13 @@ test("BL492-06 the exception is that range and no other: everything else reserve
   for (const neighbour of ["198.17.255.255", "198.20.0.0"]) assert.equal(isMaterialPublicAddress(neighbour), true, neighbour);
   assert.deepEqual((await resolveMaterialPublicAddresses("docs.example.com", undefined, fakeIpLookup("198.18.0.0", "198.19.255.255"), undefined, true)).map(item => item.address), ["198.18.0.0", "198.19.255.255"], "both ends of the range");
   await refused("198.18.0.5", "10.0.0.5");
-  // The IPv6 block of the same proxy is not part of the decision: it is not taken directly, it is not public, and it is refused here.
-  await assert.rejects(resolveMaterialPublicAddresses("docs.example.com", undefined, { async lookup() { return [{ address: "fdfe:dcba:9876::1", family: 6 }]; }, async lookupRecords() { return [{ address: "fdfe:dcba:9876::1", family: 6 }]; } }, undefined, true),
-    refusal("material.source.private_address"));
+  // The IPv6 block of the same proxy is not part of the decision: it is not taken directly, falls back to configured DNS, and when DNS also returns a placeholder it is refused with the proxy-address remedy.
+  let ipv6RecordsCalls = 0;
+  await assert.rejects(resolveMaterialPublicAddresses("docs.example.com", undefined, {
+    async lookup() { return [{ address: "fdfe:dcba:9876::1", family: 6 }]; },
+    async lookupRecords() { ipv6RecordsCalls++; return [{ address: "fdfe:dcba:9876::1", family: 6 }]; },
+  }, undefined, true), { code: "material.source.private_address", text_key: "workbench.material.error.proxy-address" });
+  assert.equal(ipv6RecordsCalls, 1);
 });
 
 test("BL492-07 a URL written as an IP address is refused, 198.18.x.x included, with a list or without", async () => {

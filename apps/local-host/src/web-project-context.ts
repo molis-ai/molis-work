@@ -19,6 +19,7 @@ import { webSurfaceSession } from "@molis-ai/molis-work-host-base";
 import type { ResolvedWebBoardOptions, WebRequestContext } from "./web-routing.js";
 import type { ShelfRouteProjectPlugins } from "./shelf-part-http.js";
 import { hostDependencyCheck } from "./plugin-actions-client.js";
+import { projectWorkspaceContext } from "./mcp-authority.js";
 import { projectPluginJudge } from "./project-plugin-state.js";
 import { isHostedPlatformPart } from "./platform-sync-catalog.js";
 import { matchingActions } from "./local-host-project-line.js";
@@ -163,7 +164,9 @@ export function homeRouteProjectPlugins({ composition, serverOptions }: WebReque
     let databasePath: string, displayName: string;
     try { const project = catalog.getProject(projectId); databasePath = project.database_path; displayName = project.display_name; } catch { return null; /* No such project: the route refuses, saying so. */ }
     const judge = projectPluginJudge(catalog, projectId, home);
-    return { database_path: databasePath, display_name: displayName, reaches: (pluginId: string) => {
+    return { database_path: databasePath, display_name: displayName,
+      workspace: () => projectWorkspaceContext(composition.withCatalog, home, projectId),
+      reaches: (pluginId: string) => {
       if (isHostedPlatformPart(pluginId)) return true;
       return judge(pluginId) === true;
     } };

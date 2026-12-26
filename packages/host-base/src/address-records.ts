@@ -56,13 +56,21 @@ export interface ResolvedHostAddress {
  * Explicit fake-IP policy for public-address resolution (S-10 + user decision 2026-09-27):
  * - `"allow-placeholder"`: accept IPv4 `198.18.0.0/15` directly for approved/allowlisted hostnames without querying system DNS (still
  *   refusing IPv6 fake-IP `fdfe:dcba:9876::/48` and all non-public ranges).
+ * - `"allow-ipv4-or-reverify-all"`: for allowlisted material reads — accept IPv4 `198.18.0.0/15` (and public / allowed personal-network
+ *   addresses) directly without querying system DNS, while still falling back to configured DNS when every system answer is a fake-IP
+ *   placeholder containing non-IPv4 placeholders (such as dual-stack `[198.18.x.x, fdfe:dcba:9876::*]` or IPv6-only `fdfe:dcba:9876::*`),
+ *   failing closed with `"proxy_placeholder"` when configured DNS still returns any placeholder.
  * - `"reverify-all-placeholder"`: for arbitrary untrusted URLs in the material reader — query configured DNS only when every system
  *   lookup answer is a fake-IP placeholder (refusing mixed `[placeholder, public]` without DNS), and fail closed with
  *   `"proxy_placeholder"` when configured DNS still returns any placeholder.
  * - `"reverify-any-placeholder"`: for untrusted plugin network traffic — when all lookup answers are public or placeholder (including
  *   mixed public + placeholder), query configured DNS and dial only the verified public DNS records.
  */
-export type FakeIpPolicy = "allow-placeholder" | "reverify-all-placeholder" | "reverify-any-placeholder";
+export type FakeIpPolicy =
+  | "allow-placeholder"
+  | "allow-ipv4-or-reverify-all"
+  | "reverify-all-placeholder"
+  | "reverify-any-placeholder";
 
 export type PublicAddressRejection =
   | "lookup_failed"
@@ -89,15 +97,18 @@ function raceWithSignal<T>(work: () => Promise<T>, signal?: AbortSignal): Promis
   if (!signal) return work();
   signal.throwIfAborted();
   return new Promise<T>((resolve, reject) => {
-    const finish = (error: unknown, value?: T) => {
+    let settled = false;
+    const finish = (rejected: boolean, error: unknown, value?: T) => {
+      if (settled) return;
+      settled = true;
       signal.removeEventListener("abort", onAbort);
-      if (error !== undefined) reject(error);
+      if (rejected) reject(error);
       else resolve(value!);
     };
-    const onAbort = () => finish(signal.reason);
+    const onAbort = () => finish(true, signal.reason);
     signal.addEventListener("abort", onAbort, { once: true });
     void Promise.resolve().then(() => { signal.throwIfAborted(); return work(); })
-      .then(value => finish(undefined, value), error => finish(error)).catch(reject);
+      .then(value => finish(false, undefined, value), error => finish(true, error));
     if (signal.aborted) onAbort();
   });
 }
@@ -164,8 +175,10 @@ export async function resolvePublicAddresses<T extends ResolvedHostAddress = Res
     }
   };
 
-  if (fakeIp === "reverify-all-placeholder") {
-    if (system.every(item => isProxyPlaceholderAddress(item.address))) {
+  if (fakeIp === "reverify-all-placeholder" || fakeIp === "allow-ipv4-or-reverify-all") {
+    const allowDirectFakeIp = fakeIp === "allow-ipv4-or-reverify-all";
+    if (system.every(item => isProxyPlaceholderAddress(item.address))
+      && !(allowDirectFakeIp && system.every(item => isPublicAddress(item.address, { fakeIpProxy: true })))) {
       const fetched = await fetchRecords();
       if (!fetched.ok) return { ok: false, reason: "records_failed", cause: fetched.cause };
       signal?.throwIfAborted();
@@ -175,7 +188,7 @@ export async function resolvePublicAddresses<T extends ResolvedHostAddress = Res
       }
       return { ok: true, addresses: fetched.records as readonly T[] };
     }
-    if (system.some(item => !allowedAddress(item.address, false))) return { ok: false, reason: "private_address" };
+    if (system.some(item => !allowedAddress(item.address, allowDirectFakeIp))) return { ok: false, reason: "private_address" };
     return { ok: true, addresses: system };
   }
 

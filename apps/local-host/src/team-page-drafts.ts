@@ -303,7 +303,8 @@ export interface PendingTeamPublication { clientId: string; text: string }
 export function listPendingPublications(home: string, teamId: string, publisher: string): PendingTeamPublication[] {
   return withHomeDatabase(home, TEAM_PUBLICATION_TABLES, ({ reader }) =>
     reader.prepare("SELECT client AS clientId,text FROM team_publications_pending WHERE team=? AND publisher=? ORDER BY rowid")
-      .all(teamId, publisher) as unknown as PendingTeamPublication[]);
+      .all(teamId, publisher)
+      .map(row => ({ clientId: String(row.clientId), text: String(row.text) })));
 }
 
 /** A retry is lookup-only. It cannot replace the confirmed text or create another intent. */

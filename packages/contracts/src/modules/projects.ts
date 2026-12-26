@@ -535,7 +535,7 @@ export const projectPluginActions = {
     action: {
       title: "View project plugins",
       description: "Read the current project's plugin membership and visibility settings with a version to check when saving.",
-      kind: "query", effect: "read", scope: "project", audiences: ["user", "plugin", "agent"], permissions: [], subject_kinds: ["project"],
+      kind: "query", effect: "read", scope: "project", audiences: ["user", "plugin", "agent", "workflow", "mcp"], permissions: [], subject_kinds: ["project"],
       input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
       output_schema: projectPluginMembershipSchema, output_type: "project.plugin_membership",
     },
@@ -575,7 +575,7 @@ export const partitionPluginActions = {
     action: {
       title: "View enabled plugins",
       description: "List enabled plugins in this personal or project partition and return the version to check when saving.",
-      kind: "query", effect: "read", scope: "project", audiences: ["user", "plugin", "agent"], permissions: [], subject_kinds: ["project"],
+      kind: "query", effect: "read", scope: "project", audiences: ["user", "plugin", "agent", "workflow", "mcp"], permissions: [], subject_kinds: ["project"],
       input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
       output_schema: partitionPluginMembershipSchema, output_type: "partition.plugin_membership",
     },

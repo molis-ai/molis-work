@@ -334,8 +334,13 @@ async function readSource(owner: MemorySourceOwner, caller: AgentMemoryCaller, r
   }
   const space = sourceSpace(caller, request.target, projectId);
   if (!space || projectId && await owner.policy.projectExists(projectId) !== true || !await owner.sessionAllowed(session.owner)) return undefined;
-  const work = () => !assistant || owner.assistantSourceWork?.(identity.actor_id, identity.session_id,
-    caller.source_use === "explicit" && caller.session_id === identity.session_id)?.project_id === projectId;
+  const work = () => {
+    if (!assistant) return true;
+    if (owner.assistantSourceWork === undefined) return false;
+    const found = owner.assistantSourceWork(identity.actor_id, identity.session_id,
+      caller.source_use === "explicit" && caller.session_id === identity.session_id);
+    return found !== undefined && found.project_id === projectId;
+  };
   if (!work() || !sourceFormationAllowed(owner, caller, space, sourcePluginId, ref)) return undefined;
 
   let text: string, at: number, runRef;

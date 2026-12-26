@@ -186,10 +186,10 @@ function createCoreRequestHandler(env: CoreRequestEnv): (request: http.IncomingM
           }, controlToken, url.searchParams.get("challenge"));
           return;
         }
-        if (await handleBrowserHttp(request, response, url, { browsers: browserHost, projectExists, sites, decideSite: decision => agents.decideSurfaceSite(decision) })) return;
+        if (await handleBrowserHttp(request, response, url, { browsers: browserHost, projectExists, sites, decideSite: decision => agents.decideSurfaceSite(decision), host: localHost, assertAccountCurrent: serverOptions.assertAccountCurrent })) return;
         if (await handlePluginStudioSandboxPreviewHttp(request, response, url, storageHome, origin(), webPageToken(request))) return;
-        if (await computer.handleHttp(request, response, url)) return;
-        if (await voice.handleHttp(request, response, url)) return;
+        if (await computer.handleHttp(request, response, url, { host: localHost, assertAccountCurrent: serverOptions.assertAccountCurrent })) return;
+        if (await voice.handleHttp(request, response, url, { host: localHost, assertAccountCurrent: serverOptions.assertAccountCurrent })) return;
         if (await im.handle(request, response, url, origin(), () => webRequestAuthenticated(request, controlToken))) return;
         if (await handleActionGatewayHttp(request, response, url, {
           home: storageHome, host: localHost, withCatalog, credentialHome: serverOptions.mcpCredentialHomeDirectory ?? storageHome,

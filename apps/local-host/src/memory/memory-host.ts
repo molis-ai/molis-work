@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ActionError, bindActionHandler, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
@@ -9,7 +9,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import {
-  isMemorySessionScene, MEMORY_EVERYWHERE, MEMORY_PROVIDER_ID, MEMORY_UNFILED, memoryActions, memoryLearningActions, type MemoryBoard, type MemoryCandidate, type MemoryCategory, type MemoryConversation, type MemoryListResponse, type MemoryOperationsPage, type MemoryPageResponse, type MemoryReaderCards, type MemoryReadersView, type MemoryRound, type MemoryTidied,
+  isMemorySessionScene, MEMORY_CONFIGURE_PERMISSION, MEMORY_EVERYWHERE, MEMORY_PROVIDER_ID, MEMORY_UNFILED, memoryActions, memoryLearningActions, type MemoryBoard, type MemoryCandidate, type MemoryCategory, type MemoryConversation, type MemoryListResponse, type MemoryOperationsPage, type MemoryPageResponse, type MemoryReaderCards, type MemoryReadersView, type MemoryRound, type MemoryTidied,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { hostLog, localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import type { AgentHost, PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
@@ -54,6 +54,48 @@ export { prologueMemoryBackend } from "./memory-effect.js";
 /** This Home's person. Agents, plugins and external clients act on their behalf, so personal memories are theirs. */
 const LOCAL_PERSON = LOCAL_PERSON_ACTOR_ID;
 const RUNTIME = "prologue";
+
+const memoryConversationInputSchema = {
+  type: "object",
+  properties: {
+    incognito: { type: "boolean" },
+    no_earlier: { type: "boolean" },
+  },
+  required: ["incognito"],
+} as const;
+
+export type MemoryConversationSetInput = InferActionInput<typeof memoryConversationInputSchema>;
+
+/** Sets incognito mode for the currently bound conversation session (person-only, via `system.memory`). */
+export const memoryConversationSetAction: ActionDefinition<InferActionInput<typeof memoryConversationInputSchema>, { readonly conversation: MemoryConversation }> = {
+  capability_id: "memory.conversation.set",
+  operation: "command",
+  action: {
+    title: "Set conversation incognito mode",
+    description: "Turn incognito mode on or off for this conversation, and optionally withhold earlier memories from it.",
+    kind: "operation",
+    effect: "local_write",
+    scope: "home",
+    audiences: ["user"],
+    permissions: [MEMORY_CONFIGURE_PERMISSION],
+    subject_kinds: [],
+    input_schema: memoryConversationInputSchema,
+    output_schema: {
+      type: "object",
+      properties: {
+        conversation: {
+          type: "object",
+          properties: {
+            incognito: { type: "boolean" },
+            no_earlier: { type: "boolean" },
+          },
+          required: ["incognito", "no_earlier"],
+        },
+      },
+      required: ["conversation"],
+    },
+  },
+};
 
 interface MemoryHost {
   readonly service: MemoryService;
@@ -413,6 +455,15 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     bindActionHandler(memoryActions.upkeep, async (_input, context) => { if (!isDirectPerson(context)) throw memoryErrors.forbidden("Only the person can start memory upkeep", { key: "workbench.memory.error.person-only" }); const call = forCall(context); await context.beforeEffect(); return upkeepNow(call, context); }),
     bindActionHandler(memoryActions.batch, async (input, context) => { const call = forCall(context); await context.beforeEffect(); return call.changeBatch(caller(context), input); }),
     bindActionHandler(memoryActions.sessionClear, async (_input, context) => { const call = forCall(context); await context.beforeEffect(); return call.sessionClear.clear(caller(context)); }),
+    bindActionHandler(memoryConversationSetAction, async (input, context) => {
+      if (!isDirectPerson(context)) throw memoryErrors.forbidden("Only the person can change conversation incognito mode", { key: "workbench.memory.error.person-only" });
+      const bound = context.memory_session;
+      if (!bound) throw memoryErrors.forbidden("A bound conversation session is required", { key: "common.error.forbidden" });
+      const call = forCall(context);
+      await context.beforeEffect();
+      bound.assertCurrent();
+      return { conversation: call.saveConversation(caller(context), bound.session.session_id, { incognito: input.incognito, no_earlier: input.no_earlier === true }) };
+    }),
     bindActionHandler(memoryActions.operations, (input, context) => forCall(context).listOperations(caller(context), input)),
     bindActionHandler(memoryActions.clear, async (input, context) => { const call = forCall(context); await context.beforeEffect(); return call.clear(caller(context), input.spaces); }),
     bindActionHandler(memoryActions.export, async (input, context) => ({ package: await forCall(context).exportPackage(caller(context), input.spaces) })),
@@ -420,7 +471,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
       return call.importPackage(caller(context), input.spaces, input.package).catch(vendorKeyInWords); }),
   ];
   const dispose = ports.localHost.actionRegistry().registerProvider({ provider: { provider_id: MEMORY_PROVIDER_ID, title: "记忆", title_text: { owner: "workbench", key: "workbench.provider.memory" }, kind: "system" },
-    definitions: [memoryWorkEventsAction, ...Object.values(memoryActions), ...Object.values(memorySettingActions), memoryLearningActions.enqueue, memoryLearningActions.form], handlers: bindings });
+    definitions: [memoryWorkEventsAction, memoryConversationSetAction, ...Object.values(memoryActions), ...Object.values(memorySettingActions), memoryLearningActions.enqueue, memoryLearningActions.form], handlers: bindings });
   const deletion = registerMemoryProjectDeletion({ ...ports, backend, ledger, alive: businessAlive });
   const host: MemoryHost = {
     service,
@@ -680,9 +731,7 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
       if (session && parts.length === 1 && parts[0] === "conversation") {
         const { incognito, no_earlier } = body as Partial<MemoryConversation>;
         if (typeof incognito !== "boolean" || no_earlier !== undefined && typeof no_earlier !== "boolean") throw memoryErrors.invalid("Incognito is on or off", { key: "common.error.invalid" });
-        const host = memoryHostFor(ports.localHost)!, caller = host.caller(await context());
-        session.assertCurrent();
-        return { status: 200, body: { conversation: host.service.saveConversation(caller, session.session.session_id, { incognito, no_earlier: no_earlier === true }) } };
+        return { status: 200, body: await call(memoryConversationSetAction, { incognito, ...(no_earlier !== undefined ? { no_earlier } : {}) }) };
       }
       if (session && parts.length === 1 && parts[0] === "clear") return { status: 200, body: await call(memoryActions.sessionClear, body) };
       if (parts.length === 1 && parts[0] === "recall") return { status: 200, body: await call(memoryActions.recall, body) };

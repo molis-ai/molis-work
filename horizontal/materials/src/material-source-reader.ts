@@ -54,14 +54,13 @@ interface MaterialSourceResolverPorts {
 export async function resolveMaterialPublicAddresses(hostname: string, signal?: AbortSignal, ports: MaterialSourceResolverPorts = {}, beforeDispatch?: () => void | Promise<void>, fakeIpProxy = false, pasted = false): Promise<Address[]> {
   if (signal?.aborted) throw materialSourceErrors.cancelled("Source read cancelled", { key: "common.error.cancelled" });
   const resolved = await resolvePublicAddresses<Address>(hostname, {
-    fakeIp: fakeIpProxy ? "allow-placeholder" : "reverify-all-placeholder",
+    fakeIp: fakeIpProxy ? "allow-ipv4-or-reverify-all" : "reverify-all-placeholder",
     signal,
     allowPersonalNetwork: pasted,
     beforeDispatch,
     ...(ports.lookup ? { lookup: ports.lookup } : {}),
     ...(ports.lookupRecords ? { lookupRecords: ports.lookupRecords } : {}),
   });
-  if (signal?.aborted) throw materialSourceErrors.cancelled("Source read cancelled", { key: "common.error.cancelled" });
   if (resolved.ok) return [...resolved.addresses];
   if (resolved.reason === "lookup_failed") throw resolved.cause;
   if (resolved.reason === "records_failed") {

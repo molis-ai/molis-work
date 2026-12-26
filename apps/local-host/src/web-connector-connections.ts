@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionExecutionContext, type ActionProviderRegistration, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, isDirectHuman, mcpReadTrust, permissionScopeKey, subjectKeyOf, type PermissionScope } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
@@ -23,7 +23,8 @@ import {
 import { oauthReturnLocation, requestedOAuthReturn } from "./onboarding-sign-in.js";
 import { homeIntegrationRegistry, integrationRegistryFor } from "./integration-registry.js";
 import { bindLocalWebActions, localPersonCaller } from "./local-web-actions.js";
-import type { HostPersonEntry } from "./project-host-ports.js";
+import type { HostActionClients, HostPersonEntry } from "./project-host-ports.js";
+import { responseAbortSignal, webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import { readLocalWebBody, requestAbortSignal, requestHost, respondLocalWebRefusal, sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 
 const CONNECTION_ITEM_PATH = /^\/api\/settings\/connectors\/connections\/([a-z0-9-]+)$/u;
@@ -163,6 +164,180 @@ async function createTokenConnection(
   } catch (error) { setup?.fail(); throw error; }
 }
 
+interface ConnectorWebDoorEntry {
+  readonly home: string;
+  readonly host?: HostPersonEntry;
+  readonly beforeEffect?: () => void | Promise<void>;
+  readonly assertCurrent: () => void;
+}
+
+export interface ConnectorCliAvailabilityView {
+  readonly state: string;
+  readonly binary: string;
+  readonly install_url: string;
+  readonly powershell_module?: string | undefined;
+  readonly module_command?: string | undefined;
+  readonly version?: string | undefined;
+  readonly setup_available: boolean;
+  readonly environment_fields?: ReadonlyArray<{ readonly name: string; readonly label: string; readonly secret: boolean }> | undefined;
+  readonly note?: string | undefined;
+}
+
+const connectorWebDoor = webEntryDoor<ConnectorWebDoorEntry>("connectors");
+
+export const connectorWebDoorActions = {
+  mcpTrust: connectorWebDoor.define({
+    capability_id: "connectors.mcp.trust.set",
+    scope: "home",
+    effect: "local_write",
+    title: "Manage MCP tool trust settings",
+    description: "Inspect or update read-only annotation trust and remembered tool approvals for one MCP server.",
+    input_schema: {
+      type: "object",
+      properties: {
+        server_id: { type: "string" },
+        project_id: { type: "string" },
+        enabled: { type: "boolean" },
+        details: { type: "boolean" },
+        identity: { type: "string" },
+        revoke: { type: "string" },
+        expired: { type: "boolean" },
+        grants: { type: "array", items: { type: "string" } },
+      },
+    },
+  }, async (entry, input, caller) => {
+    if (!entry.host) throw new ActionError("actions.forbidden", "Only the person can change MCP trust", { text_key: "common.error.forbidden" });
+    const check = () => {
+      requireSynchronous(caller.assert_authority_current?.());
+      caller.signal?.throwIfAborted();
+      entry.assertCurrent();
+    };
+    return mcpTrustSetting(entry.host, entry.home, input as Record<string, unknown>, check, caller);
+  }),
+  updateConnection: connectorWebDoor.define({
+    capability_id: "connectors.connection.update",
+    scope: "home",
+    effect: "local_write",
+    title: "Update non-secret connection settings",
+    description: "Rename a saved connection, toggle local MCP isolation, or confirm updated service addresses without handling credentials.",
+    input_schema: {
+      type: "object",
+      properties: {
+        connection_id: { type: "string", pattern: "^[a-z0-9-]{1,100}$" },
+        display_name: { type: "string" },
+        isolated: { type: "boolean" },
+        confirm_addresses: { type: "string" },
+        revision: { type: "string" },
+      },
+      required: ["connection_id"],
+    },
+  }, async (entry, input, caller) => {
+    await caller.beforeEffect();
+    requireSynchronous(caller.assert_authority_current?.());
+    caller.signal?.throwIfAborted();
+    entry.assertCurrent();
+    if (typeof input.isolated === "boolean") {
+      setLocalMcpIsolation(entry.home, input.connection_id, input.isolated);
+      return { connection_id: input.connection_id };
+    }
+    if (typeof input.confirm_addresses === "string" && typeof input.revision === "string") {
+      return { connection: confirmAddresses(entry.home, input.connection_id, input.revision, input.confirm_addresses) };
+    }
+    const connection = withConnectorConnections(entry.home, store => {
+      let updated = store.require(input.connection_id);
+      if (typeof input.display_name === "string") updated = store.rename(updated.connection_id, input.display_name);
+      return store.view(updated);
+    });
+    if (typeof input.display_name === "string") settleConnectionNotices(entry.home, input.connection_id);
+    return { connection };
+  }),
+  disconnectConnection: connectorWebDoor.define({
+    capability_id: "connectors.connection.disconnect",
+    scope: "home",
+    effect: "local_write",
+    title: "Disconnect connection",
+    description: "Disconnect a saved connection locally while retaining its record for reconnection.",
+    input_schema: {
+      type: "object",
+      properties: { connection_id: { type: "string", pattern: "^[a-z0-9-]{1,100}$" } },
+      required: ["connection_id"],
+    },
+  }, async (entry, input, caller) => {
+    await caller.beforeEffect();
+    requireSynchronous(caller.assert_authority_current?.());
+    caller.signal?.throwIfAborted();
+    entry.assertCurrent();
+    return controlConnectorConnection(entry.home, input.connection_id, "disconnect");
+  }),
+  cliStatus: connectorWebDoor.define({
+    capability_id: "connectors.cli.status.read",
+    scope: "home",
+    effect: "read",
+    title: "Read official CLI availability",
+    description: "Inspect whether an official service CLI binary is installed on this computer without executing it.",
+    input_schema: { type: "object", properties: { service_id: { type: "string" } }, required: ["service_id"] },
+  }, async (entry, input, caller): Promise<ConnectorCliAvailabilityView> => {
+    requireSynchronous(caller.assert_authority_current?.());
+    caller.signal?.throwIfAborted();
+    entry.assertCurrent();
+    return cliAvailability((await homeIntegrationRegistry(entry.home)).connectionService(input.service_id));
+  }),
+  cliCheck: connectorWebDoor.define({
+    capability_id: "connectors.cli.check",
+    scope: "home",
+    effect: "exec",
+    title: "Check official CLI installation",
+    description: "Run the official service CLI version check on this computer without reading account credentials.",
+    input_schema: { type: "object", properties: { service_id: { type: "string" } }, required: ["service_id"] },
+  }, async (entry, input, caller): Promise<ConnectorCliAvailabilityView> => {
+    await caller.beforeEffect();
+    requireSynchronous(caller.assert_authority_current?.());
+    caller.signal?.throwIfAborted();
+    entry.assertCurrent();
+    const call_id = currentCallId();
+    return checkCli(entry.home, input.service_id, {
+      actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user",
+      principal: { kind: "human", entry: "workbench" }, permissions: [],
+      ...(caller.signal ? { signal: caller.signal } : {}), ...(call_id ? { call_id } : {}),
+    });
+  }),
+  cliConnect: connectorWebDoor.define({
+    capability_id: "connectors.cli.connect.web",
+    scope: "home",
+    effect: "exec",
+    title: "Complete official CLI connection",
+    description: "Verify the signed-in official CLI account and save the connection without accepting secret parameters.",
+    input_schema: {
+      type: "object",
+      properties: {
+        service_id: { type: "string" },
+        display_name: { type: "string" },
+        setup_id: { type: "string" },
+      },
+      required: ["service_id"],
+    },
+  }, async (entry, input, caller) => {
+    await caller.beforeEffect();
+    const beforeEffect = async () => {
+      await caller.beforeEffect();
+      requireSynchronous(caller.assert_authority_current?.());
+      caller.signal?.throwIfAborted();
+      entry.assertCurrent();
+      await entry.beforeEffect?.();
+    };
+    if (input.setup_id) {
+      return connectPreparedCli(entry.home, input.setup_id, { beforeEffect, ...(caller.signal ? { signal: caller.signal } : {}) }, input.service_id);
+    }
+    const setup = startConnectorSetupSubmission(entry.home, undefined, { service_id: input.service_id, method: "cli" });
+    try {
+      return await connectCli(entry.home, { serviceId: input.service_id, displayName: input.display_name ?? "" }, caller.signal, beforeEffect, setup?.submit);
+    } catch (error) { setup?.fail(); throw error; }
+  }),
+};
+
+export const connectorWebDoorProvider = (): ActionProviderRegistration =>
+  webEntryProvider("system.connectors.web", "服务连接设置", Object.values(connectorWebDoorActions), { owner: "workbench", key: "workbench.provider.connectors" });
+
 async function patchConnectorConnection(
   request: IncomingMessage,
   response: ServerResponse,
@@ -171,35 +346,76 @@ async function patchConnectorConnection(
   remember: ConnectorMcpDirectory["remember"] | undefined,
   signal: AbortSignal,
   assertCurrent: () => void,
+  actions?: BoundActionClient,
+  host?: Pick<HostActionClients, "actionClient" | "homeActionClient">,
 ): Promise<void> {
   assertCurrent();
   const body = await readLocalWebBody(request);
   assertCurrent();
+  const doorCall = host ? { host, request, entry: { home: homeDirectory, assertCurrent }, signal, assertCurrent } : undefined;
   if (typeof body.isolated === "boolean") {
-    setLocalMcpIsolation(homeDirectory, connectionId, body.isolated);
-    sendJson(response, 200, { connection_id: connectionId });
+    const result = doorCall
+      ? await connectorWebDoor.invoke(doorCall, connectorWebDoorActions.updateConnection.definition, { connection_id: connectionId, isolated: body.isolated })
+      : (setLocalMcpIsolation(homeDirectory, connectionId, body.isolated), { connection_id: connectionId });
+    assertCurrent();
+    sendJson(response, 200, result);
     return;
   }
   if (typeof body.confirm_addresses === "string" && typeof body.revision === "string") {
-    sendJson(response, 200, { connection: confirmAddresses(homeDirectory, connectionId, body.revision, body.confirm_addresses) });
+    const result = doorCall
+      ? await connectorWebDoor.invoke(doorCall, connectorWebDoorActions.updateConnection.definition, { connection_id: connectionId, confirm_addresses: body.confirm_addresses, revision: body.revision })
+      : { connection: confirmAddresses(homeDirectory, connectionId, body.revision, body.confirm_addresses) };
+    assertCurrent();
+    sendJson(response, 200, result);
     return;
   }
-  const completion: ConnectorActivation | undefined = typeof body.token === "string" ? withConnectorConnections(homeDirectory, store => {
+  // C-02: token replacement stays direct so secrets never enter ActionService or ActionCallLog.
+  if (typeof body.token !== "string") {
+    let renamed: { connection: unknown } | undefined;
+    if (typeof body.display_name === "string") {
+      renamed = doorCall
+        ? await connectorWebDoor.invoke(doorCall, connectorWebDoorActions.updateConnection.definition, { connection_id: connectionId, display_name: body.display_name }) as { connection: unknown }
+        : (() => {
+          const updated = withConnectorConnections(homeDirectory, store => store.view(store.rename(store.require(connectionId).connection_id, body.display_name as string)));
+          settleConnectionNotices(homeDirectory, connectionId);
+          return { connection: updated };
+        })();
+    }
+    if (typeof body.enabled === "boolean") {
+      assertCurrent();
+      if (actions) {
+        const result = await actions.invoke(connectorManagementActions.control, { connection_id: connectionId, action: body.enabled ? "enable" : "disable" });
+        assertCurrent();
+        sendJson(response, 200, result);
+        return;
+      }
+      const result = controlConnectorConnection(homeDirectory, connectionId, body.enabled ? "enable" : "disable");
+      const verification = body.enabled && remember ? await verifyEnabledConnection(homeDirectory, connectionId, remember) : undefined;
+      assertCurrent();
+      sendJson(response, 200, { ...result, ...(verification ? { verification } : {}) });
+      return;
+    }
+    const connection = renamed ? renamed.connection : withConnectorConnections(homeDirectory, store => store.view(store.require(connectionId)));
+    assertCurrent();
+    sendJson(response, 200, { connection });
+    return;
+  }
+  const completion: ConnectorActivation = withConnectorConnections(homeDirectory, store => {
     const current = store.require(connectionId);
     if (store.addressChange(current)) throw connectorErrors["connector.connection.invalid"]("Service address confirmation required", { key: "workbench.connectors.error.confirm-address" });
     return { kind: "token", input: normalizeConnectorTokenInput({ serviceId: current.service_id, displayName: typeof body.display_name === "string" ? body.display_name : current.display_name, token: body.token as string }),
       target: { connectionId: current.connection_id, expectedRevision: current.updated_at } };
-  }, "required") : undefined;
+  }, "required");
   const setupId = typeof body.setup_id === "string" ? body.setup_id : undefined;
-  const plan = completion ? { service_id: completion.input.serviceId, method: "token" as const, connection_id: connectionId } : undefined;
+  const plan = { service_id: completion.input.serviceId, method: "token" as const, connection_id: connectionId };
   // A new key replaces the old one only once the service accepts it (§13.6 ④d): until then, and when it is refused, the old key stays.
   // The check is held to the version of the connection read above, and the save compares that version again.
-  if (plan) checkConnectorSetupSubmission(homeDirectory, setupId, plan);
-  const checked = completion?.target?.expectedRevision ? await checkCandidateKey(homeDirectory, { serviceId: completion.input.serviceId,
+  checkConnectorSetupSubmission(homeDirectory, setupId, plan);
+  const checked = completion.target?.expectedRevision ? await checkCandidateKey(homeDirectory, { serviceId: completion.input.serviceId,
     token: completion.input.token, target: { connectionId: completion.target.connectionId, expectedRevision: completion.target.expectedRevision } }, { signal }) : null;
   assertCurrent();
-  const setup = plan ? startConnectorSetupSubmission(homeDirectory, setupId, plan) : undefined;
-  if (setup && completion) {
+  const setup = startConnectorSetupSubmission(homeDirectory, setupId, plan);
+  if (setup) {
     try {
       assertCurrent();
       const result = setup.submit(completion);
@@ -208,23 +424,9 @@ async function patchConnectorConnection(
       return;
     } catch (error) { setup.fail(); throw error; }
   }
-  const connection = completion ? activateConnectorConnection(homeDirectory, completion) : withConnectorConnections(homeDirectory, (store) => {
-    let updated = store.require(connectionId);
-    if (typeof body.display_name === "string") updated = store.rename(updated.connection_id, body.display_name);
-    return store.view(updated);
-  });
-  // A rename is a new version of the connection (`updated_at`): the notices of the old one are settled, and a run starts again (ASC-58).
-  if (!completion && typeof body.display_name === "string") settleConnectionNotices(homeDirectory, connectionId);
-  if (typeof body.enabled === "boolean") {
-    assertCurrent();
-    const result = controlConnectorConnection(homeDirectory, connectionId, body.enabled ? "enable" : "disable");
-    const verification = body.enabled && remember ? await verifyEnabledConnection(homeDirectory, connectionId, remember) : undefined;
-    assertCurrent();
-    sendJson(response, 200, { ...result, ...(verification ? { verification } : {}) });
-    return;
-  }
-  // A replaced key was checked before it went in; a rename is not a change to check.
-  const verification = completion ? passedCheck(homeDirectory, connectionId, checked) : undefined;
+  const connection = activateConnectorConnection(homeDirectory, completion);
+  // A replaced key was checked before it went in.
+  const verification = passedCheck(homeDirectory, connectionId, checked);
   sendJson(response, 200, { connection, ...(verification ? { verification } : {}) });
 }
 
@@ -233,6 +435,7 @@ export async function handleConnectorConnectionsHttp(
   remember?: ConnectorMcpDirectory["remember"],
   actions?: BoundActionClient,
   accountCurrent?: () => void,
+  host?: Pick<HostActionClients, "actionClient" | "homeActionClient">,
 ): Promise<boolean> {
   if (!homeDirectory) return false;
   if (actions && await handleConnectionActionsHttp(request, response, url, actions)) return true;
@@ -282,10 +485,15 @@ export async function handleConnectorConnectionsHttp(
     } else if (request.method === "POST" && collection) {
       await createTokenConnection(request, response, homeDirectory, controller.signal, assertCurrent);
     } else if (item && request.method === "PATCH") {
-      await patchConnectorConnection(request, response, homeDirectory, item[1]!, remember, controller.signal, assertCurrent);
+      await patchConnectorConnection(request, response, homeDirectory, item[1]!, remember, controller.signal, assertCurrent, actions, host);
     } else if (item && request.method === "DELETE") {
       assertCurrent();
-      sendJson(response, 200, controlConnectorConnection(homeDirectory, item[1]!, "disconnect"));
+      const result = host
+        ? await connectorWebDoor.invoke({ host, request, entry: { home: homeDirectory, assertCurrent }, signal: controller.signal, assertCurrent },
+          connectorWebDoorActions.disconnectConnection.definition, { connection_id: item[1]! })
+        : controlConnectorConnection(homeDirectory, item[1]!, "disconnect");
+      assertCurrent();
+      sendJson(response, 200, result);
     } else {
       sendJson(response, 405, { error: "Method not allowed" });
     }
@@ -323,7 +531,7 @@ export async function handleConnectorLocalHttp(
 export async function handleConnectorApiMethodsHttp(
   request: IncomingMessage, response: ServerResponse, url: URL, home: string | undefined,
   mcpTools: ConnectorMcpDirectory["remember"], beforeEffect: () => void | Promise<void>,
-  control?: { signal?: AbortSignal; assertCurrent?: () => void },
+  control?: { signal?: AbortSignal; assertCurrent?: () => void; host?: Pick<HostActionClients, "actionClient" | "homeActionClient"> },
 ): Promise<boolean> {
   const item = METHOD_API_ITEM.exec(url.pathname);
   if (!home) return false;
@@ -358,12 +566,23 @@ export async function handleConnectorApiMethodsHttp(
       connectionId: str("connection_id") || undefined, setupId: str("setup_id") || undefined, signal: control?.signal }));
     else if (url.pathname === `${METHOD_API_ROOT}/device/poll`) sendJson(response, 200, await pollDeviceOAuth(home, { origin, state: str("state"), ...(control?.signal ? { signal: control.signal } : {}) }));
     // Reading what this computer has runs nothing; only the person's check runs the client.
-    else if (url.pathname === `${METHOD_API_ROOT}/cli/status`) sendJson(response, 200, cliAvailability((await homeIntegrationRegistry(home)).connectionService(str("service_id"))));
-    else if (url.pathname === `${METHOD_API_ROOT}/cli/check`) {
+    else if (url.pathname === `${METHOD_API_ROOT}/cli/status`) {
+      const result = control?.host
+        ? await connectorWebDoor.invoke({ host: control.host, request, entry: { home, assertCurrent: () => control.assertCurrent?.() }, signal: control.signal, assertCurrent: control.assertCurrent },
+          connectorWebDoorActions.cliStatus.definition, { service_id: str("service_id") })
+        : cliAvailability((await homeIntegrationRegistry(home)).connectionService(str("service_id")));
+      sendJson(response, 200, result);
+    } else if (url.pathname === `${METHOD_API_ROOT}/cli/check`) {
       control?.assertCurrent?.();
-      const call_id = currentCallId(), signal = control?.signal;
-      sendJson(response, 200, await checkCli(home, str("service_id"), { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user",
-        principal: { kind: "human", entry: "workbench" }, permissions: [], ...(signal ? { signal } : {}), ...(call_id ? { call_id } : {}) }));
+      const result = control?.host
+        ? await connectorWebDoor.invoke({ host: control.host, request, entry: { home, assertCurrent: () => control.assertCurrent?.() }, signal: control.signal, assertCurrent: control.assertCurrent },
+          connectorWebDoorActions.cliCheck.definition, { service_id: str("service_id") })
+        : await (() => {
+          const call_id = currentCallId(), signal = control?.signal;
+          return checkCli(home, str("service_id"), { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user",
+            principal: { kind: "human", entry: "workbench" }, permissions: [], ...(signal ? { signal } : {}), ...(call_id ? { call_id } : {}) });
+        })();
+      sendJson(response, 200, result);
     }
     else if (url.pathname === `${METHOD_API_ROOT}/cli/login`) {
       const id = str("setup_id"), service = str("service_id");
@@ -383,6 +602,19 @@ export async function handleConnectorApiMethodsHttp(
     }
     else if (url.pathname === `${METHOD_API_ROOT}/cli/job`) sendJson(response, 200, cliLoginJob(home, str("job_id"), typeof body.input === "string" ? body.input : undefined, body.cancel === true));
     else if (url.pathname === `${METHOD_API_ROOT}/cli/connect`) {
+      if (control?.host) {
+        const result = await connectorWebDoor.invoke({
+          host: control.host, request,
+          entry: { home, beforeEffect, assertCurrent: () => control.assertCurrent?.() },
+          signal: control.signal, assertCurrent: control.assertCurrent,
+        }, connectorWebDoorActions.cliConnect.definition, {
+          service_id: str("service_id"),
+          ...(str("display_name") ? { display_name: str("display_name") } : {}),
+          ...(str("setup_id") ? { setup_id: str("setup_id") } : {}),
+        });
+        sendJson(response, 200, result);
+        return true;
+      }
       if (str("setup_id")) { sendJson(response, 200, await connectPreparedCli(home, str("setup_id"), { beforeEffect, ...(control?.signal ? { signal: control.signal } : {}) }, str("service_id"))); return true; }
       const setup = startConnectorSetupSubmission(home, str("setup_id") || undefined, { service_id: str("service_id"), method: "cli" });
       try {
@@ -437,7 +669,7 @@ export async function handleConnectorMethodsHttp(request: IncomingMessage, respo
   const mcpControl = { signal: disconnected.signal, beforeDispatch: assertCurrent, assertCurrent };
   try {
     if (await handleConnectorLocalHttp(request, response, url, home, remember, assertAuthorized)) return true;
-    if (await handleConnectorApiMethodsHttp(request, response, url, home, remember, assertCurrent, { signal: disconnected.signal, assertCurrent })) return true;
+    if (await handleConnectorApiMethodsHttp(request, response, url, home, remember, assertCurrent, { signal: disconnected.signal, assertCurrent, host: localHost })) return true;
     const item = MCP_CONNECTION_PATH.exec(url.pathname);
     if (url.pathname !== `${MCP_METHOD_PREFIX}/start` && url.pathname !== `${MCP_METHOD_PREFIX}/complete` && url.pathname !== `${MCP_METHOD_PREFIX}/callback` && url.pathname !== `${MCP_METHOD_PREFIX}/trust` && !item) return false;
     try {
@@ -455,7 +687,36 @@ export async function handleConnectorMethodsHttp(request: IncomingMessage, respo
       const body = await readLocalWebBody(request);
       assertCurrent();
       if (url.pathname === `${MCP_METHOD_PREFIX}/trust`) {
-        sendJson(response, 200, await mcpTrustSetting(localHost, home, body, assertCurrent));
+        const { server_id: serverId, project_id: projectId, enabled, details, identity, revoke, expired, grants } = body;
+        if (typeof serverId !== "string" || !serverId || serverId.includes(":")
+          || (projectId !== undefined && (typeof projectId !== "string" || !projectId))
+          || (enabled !== undefined && typeof enabled !== "boolean")
+          || (details !== undefined && typeof details !== "boolean")
+          || (identity !== undefined && typeof identity !== "string")
+          || (revoke !== undefined && (enabled !== undefined || typeof revoke !== "string" || !revoke || details !== true))
+          || (expired !== undefined && typeof expired !== "boolean")
+          || (grants !== undefined && (!Array.isArray(grants) || !grants.every(item => typeof item === "string")))) {
+          throw connectorErrors["connector.mcp.configuration"]("Invalid MCP trust setting", { key: "common.error.invalid" });
+        }
+        const trustInput = {
+          server_id: serverId,
+          ...(projectId !== undefined ? { project_id: projectId } : {}),
+          ...(enabled !== undefined ? { enabled } : {}),
+          ...(details !== undefined ? { details } : {}),
+          ...(identity !== undefined ? { identity } : {}),
+          ...(revoke !== undefined ? { revoke } : {}),
+          ...(expired !== undefined ? { expired } : {}),
+          ...(grants !== undefined ? { grants } : {}),
+        };
+        const result = await connectorWebDoor.invoke({
+          host: localHost,
+          request,
+          entry: { home, host: localHost, assertCurrent },
+          signal: responseAbortSignal(response),
+          assertCurrent,
+        }, connectorWebDoorActions.mcpTrust.definition, trustInput);
+        assertCurrent();
+        sendJson(response, 200, result);
         return true;
       }
       if (url.pathname === `${MCP_METHOD_PREFIX}/complete` && typeof body.returned_url === "string") {
@@ -528,8 +789,8 @@ export async function handleConnectorMethodsHttp(request: IncomingMessage, respo
 }
 
 /** POST /trust reads without enabled. The authenticated settings entry supplies the person, never the body. */
-async function mcpTrustSetting(host: HostPersonEntry, home: string, body: Record<string, unknown>, assertCurrent: () => void) {
-  const caller = localPersonCaller(undefined, []), permissions = host.permissions?.service;
+async function mcpTrustSetting(host: HostPersonEntry, home: string, body: Record<string, unknown>, assertCurrent: () => void, executionCaller?: ActionExecutionContext) {
+  const caller = executionCaller ?? localPersonCaller(undefined, []), permissions = host.permissions?.service;
   const { server_id: serverId, project_id: projectId, enabled, revoke } = body;
   if (!permissions || !isDirectHuman(caller) || (enabled !== undefined || revoke !== undefined) && caller.allowed_effects) {
     throw new ActionError("actions.forbidden", "Only the person can change MCP trust", { text_key: "common.error.forbidden" });
@@ -551,6 +812,8 @@ async function mcpTrustSetting(host: HostPersonEntry, home: string, body: Record
   const check = () => { assertCurrent(); connector?.check(); };
   check();
   if (enabled !== undefined) {
+    await executionCaller?.beforeEffect();
+    check();
     const input = { scope, subjectKey: subjectKeyOf({ kind: "mcp", serverId }), capability: capability.mcpTrustAnnotations };
     if (enabled) {
       await permissions.recordGrant(caller, { ...input, origin: "explicit_grant", source: "ui_toggle", coverage: { identity } }, check);
@@ -586,6 +849,7 @@ async function mcpTrustSetting(host: HostPersonEntry, home: string, body: Record
     // Recheck the exact group shown. Revoking an old schema must leave a new approval for this name intact.
     const group = result.remembered.find(row => row.tool === revoke && !!row.expired === !!body.expired);
     if (!group || JSON.stringify(body.grants) !== JSON.stringify(group.grants)) throw new ActionError("actions.provider_changed", "MCP grants changed", { text_key: "common.error.conflict" });
+    await executionCaller?.beforeEffect();
     for (const id of group.grants) { check(); await permissions.revoke(caller, id); }
     result.remembered.splice(result.remembered.indexOf(group), 1);
   }

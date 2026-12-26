@@ -277,7 +277,7 @@ interface Options {
 function recoveryPanel(round: AssistantRecovery["rounds"][number], readText: ReadText): HTMLElement {
   const holder = document.createElement("div");
   holder.innerHTML = renderOutcomes({ items: round.operations.map((op) => ({ outcome: op.outcome, text: op.summary, verbatim: true })), blockers: round.blockers,
-    ...(round.can_close ? { actions: renderButton({ variant: "primary", size: "sm", label: readText("workbench.assistant-island.checked-close-turn"), attrs: { "data-assistant-round-close": round.run_id } }) } : {}) });
+    ...(round.can_close ? { actions: renderButton({ variant: "primary", size: "sm", label: readText("workbench.assistant-island.close-turn"), attrs: { "data-assistant-round-close": round.run_id } }) } : {}) });
   return holder.firstElementChild as HTMLElement;
 }
 

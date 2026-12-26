@@ -263,7 +263,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
       ...(reasons.length ? { recovery: { required: true as const, reason: [...new Set(reasons)].join(tryUiText("workbench.agent-host.recovery.joiner") ?? "; ") } } : {}) };
   };
 
-  /** The recovery port: inspect, and close an interrupted round once nothing about it is left unknown. */
+  /** The recovery port: inspect, and close an interrupted round. A write of it that nobody can vouch for stays unknown, with its card. */
   const port: NonNullable<PrologueRuntimePort["recovery"]> = {
     inspect: session => inspect(session.session_id),
     checkSteps: async run => {

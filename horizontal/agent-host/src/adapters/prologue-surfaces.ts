@@ -52,7 +52,7 @@ interface SurfaceBinding {
   shotOf(bytes: Uint8Array): string | undefined;
 }
 
-/** Whether the round's model reads pictures, as its settings say now, and whether it was given one of the page: it keeps that until the round ends. */
+/** Whether the round's model reads pictures, as its settings said when the round began or changed to it, and whether it was given one of the page: it keeps that until the round ends. */
 export interface RoundSight { reads: boolean; given: boolean }
 
 /** One SDK target holds one exact context. Cleanup may outlive it, but cannot act on the next binding. */

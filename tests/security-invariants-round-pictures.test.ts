@@ -94,18 +94,21 @@ test("S-round-pictures every screenshot of a page is kept with its step, read ba
   }
 });
 
-test("S-round-pictures a round that was given a picture is not handed to a model that reads none, and one not marked gets no more of them", { timeout: 60_000 }, async t => {
-  const run = Promise.withResolvers<AgentRunRef>(), change = async (model_id: string) => adapter.control(await run.promise, { kind: "switch-model", provider_id: "p", model_id });
-  const { adapter, bodies, round } = await runtime(t, await home(t), surface("browser"), ["screenshot", "screenshot"], true, async turn => {
-    if (turn !== 2) return;
-    await assert.rejects(change("blind"), { code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.switch-images" });
-    await change("unmarked");
-  });
-  try {
-    assert.equal((await round(run.resolve)).view.phase, "completed");
-    const pictures = bodies.map(body => JSON.stringify(body).split('"type":"image"').length - 1);
-    assert.deepEqual([(bodies as unknown as { model: string }[]).map(({ model }) => model), pictures], [["fixture", "fixture", "fixture", "unmarked"], [0, 0, 1, 1]]);
-  } finally { await adapter.close(); }
+test("S-round-pictures a round that was given a picture goes to no model that is not marked as reading them, and one it goes to first gets no picture unless it is", { timeout: 60_000 }, async t => {
+  for (const looks of ["before", "after"] as const) {
+    const run = Promise.withResolvers<AgentRunRef>(), change = async (model_id: string) => adapter.control(await run.promise, { kind: "switch-model", provider_id: "p", model_id });
+    const { adapter, bodies, round } = await runtime(t, await home(t), surface("browser"), ["screenshot", "screenshot"], true, async turn => {
+      if (turn !== (looks === "before" ? 0 : 2)) return;
+      if (looks === "before") return change("unmarked");
+      for (const other of ["blind", "unmarked"]) await assert.rejects(change(other), { code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.switch-images" });
+      await change("other");
+    });
+    try {
+      assert.equal((await round(run.resolve)).view.phase, "completed");
+      const sent = bodies.map(body => [(body as unknown as { model: string }).model, JSON.stringify(body).split('"type":"image"').length - 1]);
+      assert.deepEqual(sent, looks === "before" ? [["fixture", 0], ["unmarked", 0], ["unmarked", 0], ["unmarked", 0]] : [["fixture", 0], ["fixture", 0], ["fixture", 1], ["other", 2]], looks);
+    } finally { await adapter.close(); }
+  }
 });
 
 test("S-round-pictures a picture of the computer stays in the computer's own record, and a page on no site names none", { timeout: 60_000 }, async t => {

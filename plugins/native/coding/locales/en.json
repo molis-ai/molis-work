@@ -1226,7 +1226,7 @@
     "coding.quote": "“{title}”",
     "coding.receiver.detail": "Coding session",
     "coding.recovery.check-failed": "Check failed.",
-    "coding.recovery.checked": "Checked. Turns whose operations have clear results can be ended; then send what the next turn should do.",
+    "coding.recovery.checked": "Checked. Interrupted turns can be ended; then send what the next turn should do. If nobody knows whether a step happened, its card stays, and nothing more is written until you answer it.",
     "coding.recovery.end": "End the interrupted turn",
     "coding.recovery.end-failed": "Could not end the interrupted turn.",
     "coding.recovery.ended": "The interrupted turn has ended; the original task and checked results are kept. Type what the next turn should do to carry on.",

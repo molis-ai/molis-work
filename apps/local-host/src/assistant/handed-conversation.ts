@@ -49,7 +49,7 @@ async function handedOn(runtime: ConversationRuntime, { session_id }: Pick<At, "
   return (await Promise.all(parts.map(async ({ part }) => (await runtime.readSession({ runtime_id: RUNTIME, session_id: part.session_id! })).runs))).flat();
 }
 
-/** One that was cut off as the computer was restarted has nothing going to be stopped: it is closed, and the question it waited on with it. What cannot be closed yet is for the person to check there. */
+/** One that was cut off as the computer was restarted has nothing going to be stopped: it is closed, and the question it waited on with it. A write of it that nobody can vouch for keeps its card there. */
 async function stopRound(runtime: ConversationRuntime, run: AgentRunRef): Promise<void> {
   try { await stopOriginalRun(runtime as AgentRuntimeAdapter, run, DECIDED); } catch (error) {
     const at = { runtime_id: RUNTIME, session_id: run.session_id }, cut = (await runtime.recovery?.inspect(at))?.runs.find(({ run_id, live }) => run_id === run.run_id && !live);

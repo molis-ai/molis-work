@@ -36,8 +36,9 @@ export async function switchRunModel(input: {
   await control.beforeModelSwitch?.();
   if (!next) throw agentErrors.capability_unavailable("Selected replacement model is unavailable", { key: "workbench.agent-host.error.switch-missing" });
   const frozen = view.frozen;
-  // Asked again as the switch is taken: the round goes on looking meanwhile.
-  const carriesPictures = (): void => { if ((frozen.image_materials?.length || control.sight?.given) && next.vision === false) throw agentErrors.capability_unavailable("Replacement model cannot accept images", { key: "workbench.agent-host.error.switch-images", args: { model: next.model } }); };
+  // The new model takes over what the round has: the person's own pictures unless it is marked as not reading them, a page's only when it is
+  // marked as reading them. Asked again as the switch is taken: the round goes on looking meanwhile.
+  const carriesPictures = (): void => { if (frozen.image_materials?.length && next.vision === false || control.sight?.given && next.vision !== true) throw agentErrors.capability_unavailable("Replacement model cannot accept images", { key: "workbench.agent-host.error.switch-images", args: { model: next.model } }); };
   carriesPictures();
   const window = frozen.model_context?.window_tokens;
   const nextWindow = next.context_tokens ?? input.defaultWindow;

@@ -378,7 +378,7 @@ export async function recoverAndContinue(page: Page, runId: string) {
     if (!lifetime.alive || s.current !== id) return;
     const entry = report.runs.find(run => run.run_id === runId);
     // The round's subtasks were cut off with it; they are settled together, or a new round would be refused.
-    const blocked = report.runs.find(run => !run.can_close);
+    const blocked = report.runs.find(run => !run.can_close || run.operations.some(({ outcome }) => outcome === "unknown"));
     if (!entry || blocked || report.blockers.length) {
       root.dataset.codingResults = "true";
       s.recoveryKey = "";
